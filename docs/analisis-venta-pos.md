@@ -41,6 +41,22 @@ está en PHP: está en la base.
 | 7    | `sp_pos_generar_asientos_contables` (466 líneas, 24 INSERT, con `SAVEPOINT`)                                                                                                                             | tablas contables                                                               |
 | 8    | `COMMIT`                                                                                                                                                                                                 |                                                                                |
 
+## Cómo confirmar los hallazgos
+
+`sql/diagnostico/diagnostico-venta-pos.mjs` mide H1 y H2 sobre la base real **en modo
+de solo lectura** (transacción `READ ONLY`, 20 s máximo por consulta; solo imprime
+conteos, tiempos y planes):
+
+```bash
+cd /var/www/erp-node
+node sql/diagnostico/diagnostico-venta-pos.mjs /var/www/erp-mercaboy/apipos/.env
+```
+
+⚠ La copia de apipos que atiende ventas usa la base **`mercaboy` en `localhost`**,
+mientras que erp-node está configurado contra `mercaboy_erp_24` en `192.168.254.233`
+(la que "no tiene facturas"). Antes de enrutar endpoints a erp-node hay que
+confirmar cuál es la base de producción y apuntar `tenants/mercaboy.env` a ella.
+
 ## 2. Hallazgos
 
 ### H1. La numeración recorre `llx_facture` en cada venta y reintenta en cascada (alta)
