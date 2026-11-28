@@ -57,6 +57,15 @@ mientras que erp-node está configurado contra `mercaboy_erp_24` en `192.168.254
 (la que "no tiene facturas"). Antes de enrutar endpoints a erp-node hay que
 confirmar cuál es la base de producción y apuntar `tenants/mercaboy.env` a ella.
 
+### Primera corrida (2026-11-28, base `mercaboy` local)
+
+- MySQL 9.7.4, `REPEATABLE-READ`, `innodb_lock_wait_timeout = 50`,
+  `slow_query_log = OFF`, `innodb_print_all_deadlocks = ON`.
+- Solo 19 facturas, todas del 2026-11-27: es una instalación nueva, **no la base donde
+  se presentan los bloqueos**. Sin duplicados por `ref_local`; el índice no es único.
+- Las ventas usan la resolución de factura (`MBOY`), no una resolución POS.
+- Falta correr el script en la base del cliente con carga real.
+
 ## 2. Hallazgos
 
 ### H1. La numeración recorre `llx_facture` en cada venta y reintenta en cascada (alta)
