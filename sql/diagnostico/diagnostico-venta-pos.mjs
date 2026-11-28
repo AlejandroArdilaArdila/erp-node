@@ -125,7 +125,7 @@ try {
       `  [${prefijo}] rango ${de}-${a}, último ${ultimo}, facturas ${cnt.c}, huecos ${huecos} → ${huecos > 0 ? 'cada venta ejecuta también la búsqueda de huecos (NOT IN)' : 'sin huecos'}`,
     );
     const plan = await q(
-      `EXPLAIN SELECT CAST(SUBSTRING(ref, ? + 1) AS UNSIGNED) u FROM llx_facture WHERE ${filtro} ORDER BY CAST(SUBSTRING(ref, ? + 1) AS UNSIGNED) DESC LIMIT 1`,
+      `EXPLAIN FORMAT=TRADITIONAL SELECT CAST(SUBSTRING(ref, ? + 1) AS UNSIGNED) u FROM llx_facture WHERE ${filtro} ORDER BY CAST(SUBSTRING(ref, ? + 1) AS UNSIGNED) DESC LIMIT 1`,
       [n, prefijo, n, n],
     );
     console.log(
