@@ -66,6 +66,73 @@ confirmar cuál es la base de producción y apuntar `tenants/mercaboy.env` a ell
 - Las ventas usan la resolución de factura (`MBOY`), no una resolución POS.
 - Falta correr el script en la base del cliente con carga real.
 
+## Prueba de carga (2026-11-28, base de pruebas `mercaboy`)
+
+`sql/diagnostico/carga-venta-pos.mjs` llama a `sp_pos_validar_factura_pos` con los mismos
+50 parámetros que arma apipos, N ventas a la vez, de 5 a 15 líneas tomadas de 40
+productos (los más vendidos se repiten entre ventas), pago con Credibanco (genera
+asientos). MySQL 9.7.4 local, sin HTTP.
+
+| Variante                              | 10 a la vez    | 25 a la vez     | 50 a la vez           |
+| ------------------------------------- | -------------- | --------------- | --------------------- |
+| Original (REPEATABLE READ)            | 3 OK, 7 fallan | 5 OK, 20 fallan | 6 OK, 44 fallan       |
+| Solo READ COMMITTED                   | 3 OK           | 7 OK            | 8 OK                  |
+| Solo bloqueo ordenado de productos    | 6 OK           | 7 OK            | 3 OK                  |
+| **READ COMMITTED + bloqueo ordenado** | **10 OK**      | **25 OK**       | **50 OK** (p95 2,1 s) |
+
+- **Todas las fallas son deadlocks** (`40001`). El procedimiento no reintenta y apipos
+  los devuelve como `AUTH_ERROR` (HTTP 400): para el cajero, la venta falla.
+- Después de las pruebas, la integridad es correcta: 196 facturas con numeración
+  continua y sin repetidos, stock cuadrado, asientos balanceados, totales iguales a la
+  suma de las líneas.
+- La latencia de 2,1 s con 50 ventas viene de que todas comparten 40 productos y ahora
+  esperan en fila en vez de fallar. Con un catálogo real se comparten menos.
+
+### Causa de los deadlocks (confirmada con `SHOW ENGINE INNODB STATUS`)
+
+Dos bloqueos sobre las mismas filas de `llx_product`, tomados en orden distinto:
+
+1. **Bloqueo compartido (S) temprano:** con `REPEATABLE READ`, leer `llx_product` dentro de
+   la transacción (al crear las líneas, `INSERT … SELECT`) bloquea las filas en modo S.
+   Además, el upsert de `llx_product_stock` verifica la clave foránea hacia `llx_product`
+   **antes** de bloquear la fila de stock, y eso también toma un S.
+2. **Bloqueo exclusivo (X) al final:** `UPDATE llx_product SET stock = …` necesita X sobre
+   las mismas filas.
+
+Dos ventas que comparten un producto tienen cada una el S y esperan el X de la otra.
+Hacen falta **las dos medidas**: `READ COMMITTED` elimina los S de las lecturas, y el
+`SELECT … FOR UPDATE` ordenado por id, antes del upsert, elimina el de la clave foránea
+(regla 3 del ADR 0004).
+
+### Cambio probado en el procedimiento (en los dos upserts de stock de `sp_pos_crear_ticket_v1`)
+
+```sql
+-- Antes del INSERT INTO llx_product_stock:
+SELECT GROUP_CONCAT(p.rowid ORDER BY p.rowid) INTO @v_productos_bloqueados
+  FROM llx_product p
+ WHERE p.rowid IN (SELECT idProduct FROM tmp_stock_agregado)
+ ORDER BY p.rowid
+   FOR UPDATE;
+```
+
+Más `READ COMMITTED` en la conexión de apipos: en `config/database.php`, conexión
+`mysql`, opción `'isolation_level' => 'READ COMMITTED'` (Laravel la aplica con
+`SET SESSION TRANSACTION ISOLATION LEVEL`). La prueba se hizo en la base de pruebas y el
+procedimiento original quedó restaurado.
+
+### Hallazgos nuevos de la prueba
+
+- **H7. El error real queda oculto en MySQL 9.** `VALUES(reel)` en
+  `ON DUPLICATE KEY UPDATE` está obsoleto en MySQL 9 y genera una advertencia; el
+  manejador de errores del procedimiento informa la **primera** condición del
+  diagnóstico (la advertencia) en vez del error. En producción (MySQL 8.0) no aplica,
+  pero sí al actualizar MySQL. Se corrige con la sintaxis de tabla derivada
+  (`… AS dt ON DUPLICATE KEY UPDATE reel = reel + dt.delta`).
+- **H8. Un deadlock se le muestra al cajero como error.** El procedimiento hace
+  `ROLLBACK` y devuelve el mensaje; nadie reintenta. En erp-node,
+  `TransaccionesLegado` ya reintenta la transacción completa ante deadlock (regla 6 del
+  ADR 0004).
+
 ## 2. Hallazgos
 
 ### H1. La numeración recorre `llx_facture` en cada venta y reintenta en cascada (alta)
@@ -124,8 +191,7 @@ Lo bueno: el upsert de stock sale de una tabla temporal con clave primaria por
 producto, así que en la práctica va **ordenado por id de producto**, lo que evita
 deadlocks entre ventas (regla 3 del ADR 0004).
 
-**Confirmar:** `llx_product_stock` / `llx_product` en `esperas.tsv` y en los
-deadlocks del log de errores de MySQL.
+**Confirmado** con la prueba de carga (ver arriba): es la causa de todos los deadlocks.
 
 ### H5. Cada venta escribe el SQL completo en un log y lanza hasta 4 procesos (media, fácil de corregir)
 
