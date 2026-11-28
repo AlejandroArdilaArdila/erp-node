@@ -1,0 +1,13 @@
+--- a/config/database.php
++++ b/config/database.php
+@@ -59,6 +59,10 @@
+             'prefix_indexes' => true,
+             'strict' => true,
+             'engine' => null,
++            // READ COMMITTED evita los S locks de las lecturas dentro de la venta (deadlocks con
++            // ventas simultaneas, ver erp-node/docs/analisis-venta-pos.md). Se revierte con
++            // DB_ISOLATION_LEVEL="REPEATABLE READ" en el .env.
++            'isolation_level' => env('DB_ISOLATION_LEVEL', 'READ COMMITTED'),
+             'options' => extension_loaded('pdo_mysql') ? array_filter([
+                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
+             ]) : [],

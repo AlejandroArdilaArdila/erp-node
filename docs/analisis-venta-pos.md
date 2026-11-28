@@ -119,6 +119,12 @@ Más `READ COMMITTED` en la conexión de apipos: en `config/database.php`, conex
 `mysql`, opción `'isolation_level' => 'READ COMMITTED'` (Laravel la aplica con
 `SET SESSION TRANSACTION ISOLATION LEVEL`). La prueba se hizo en la base de pruebas y el
 procedimiento original quedó restaurado.
+Los dos cambios están listos para revisar en `sql/propuestas-apipos/`; el script del
+procedimiento se validó de nuevo con 10, 25 y 50 ventas (todas OK).
+
+Limitación: en la base de pruebas solo 54 productos tienen stock suficiente, así que
+las ventas comparten productos más que en un catálogo real (peor caso). Con 54
+productos, el original sigue fallando en la mayoría de las ventas simultáneas.
 
 ### Hallazgos nuevos de la prueba
 

@@ -1,0 +1,11 @@
+--- a/app/Services/Facturacion/FacturacionService.php
++++ b/app/Services/Facturacion/FacturacionService.php
+@@ -471,8 +471,6 @@
+             'AUTH_ERROR' => 400,
+         ];
+ 
+-        $this->serviceGlobal->copiarSqlAlPortapapeles('sp_pos_validar_factura_pos', $parametros);
+-
+         if ($razon !== 'OK') {
+             // Solo se copia a procedimientos.log/portapapeles cuando el SP fallo -
+             // hacerlo siempre (exito incluido) hizo crecer el log a 200+MB.
