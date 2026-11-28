@@ -72,15 +72,45 @@ try {
     ),
   );
 
-  console.log('\n== H1: numeración (prefijos POS activos)');
-  const prefijos = await q(
-    `SELECT rowid, prefijo, de, a FROM llx_facturacione_config_invoice_pos WHERE estado = 1`,
+  console.log('\n== H1: numeración (todas las resoluciones activas)');
+  const tablasResolucion = [
+    'llx_facturacione_config_invoice',
+    'llx_facturacione_config_invoice_pos',
+    'llx_facturacione_config_invoice_borrador',
+    'llx_facturacione_config_creditnote',
+    'llx_facturacione_config_creditnote_pos',
+    'llx_facturacione_config_creditnote_borrador',
+  ];
+  const existentes = new Set(
+    (
+      await q(
+        `SELECT table_name t FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN (?)`,
+        [tablasResolucion],
+      )
+    ).map((r) => r.t),
   );
-  for (const { prefijo, de, a } of prefijos) {
+  const prefijos = [];
+  for (const tabla of tablasResolucion) {
+    if (!existentes.has(tabla)) {
+      console.log(`  ${tabla}: no existe`);
+      continue;
+    }
+    const filas = await q(`SELECT prefijo, de, a FROM ${tabla} WHERE estado = 1`);
+    console.log(`  ${tabla}: ${filas.length} activa(s)`);
+    for (const f of filas) prefijos.push({ ...f, tabla });
+  }
+  console.log('  prefijos usados en los últimos 30 días (facturas no PROV):');
+  console.log(
+    await q(
+      `SELECT LEFT(ref, LENGTH(ref) - LENGTH(REGEXP_SUBSTR(ref, '[0-9]+$'))) prefijo, COUNT(*) facturas FROM llx_facture WHERE datec >= NOW() - INTERVAL 30 DAY AND ref NOT LIKE '(PROV%' GROUP BY prefijo ORDER BY facturas DESC LIMIT 10`,
+    ),
+  );
+  for (const { prefijo, de, a, tabla } of prefijos) {
+    if (!prefijo) continue;
     const n = prefijo.length;
     const filtro = `ref LIKE CONCAT(?, '%') AND ref NOT LIKE '%PROV%' AND SUBSTRING(ref, ? + 1, 1) REGEXP '^[0-9]$'`;
     const [ult] = await t(
-      `  [${prefijo}] último número (lo que hace cada venta)`,
+      `  [${prefijo}] (${tabla.replace('llx_facturacione_config_', '')}) último número (lo que hace cada venta)`,
       `SELECT CAST(SUBSTRING(ref, ? + 1) AS UNSIGNED) u FROM llx_facture WHERE ${filtro} ORDER BY CAST(SUBSTRING(ref, ? + 1) AS UNSIGNED) DESC LIMIT 1`,
       [n, prefijo, n, n],
     );
@@ -104,7 +134,12 @@ try {
     );
   }
 
-  console.log('\n== Concurrencia real: ventas POS por minuto (últimos 30 días)');
+  console.log('\n== Concurrencia real (últimos 30 días)');
+  console.log(
+    await q(
+      `SELECT COUNT(*) facturas_30_dias, MIN(datec) primera, MAX(datec) ultima FROM llx_facture WHERE datec >= NOW() - INTERVAL 30 DAY AND ref NOT LIKE '(PROV%'`,
+    ),
+  );
   console.log(
     await q(
       `SELECT MAX(n) max_por_minuto, ROUND(AVG(n),1) promedio_minutos_con_venta FROM (SELECT DATE_FORMAT(datec, '%Y-%m-%d %H:%i') m, COUNT(*) n FROM llx_facture WHERE datec >= NOW() - INTERVAL 30 DAY AND ref NOT LIKE '(PROV%' GROUP BY m) x`,
