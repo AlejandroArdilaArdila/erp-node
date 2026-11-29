@@ -54,6 +54,7 @@ export class ConsultasPdoLegado {
    *   procedimiento abre sus transacciones con el aislamiento de la sesión;
    * - un candado con nombre (GET_LOCK) tomado antes del CALL y liberado
    *   después, en la misma conexión. El procedimiento hace sus propios COMMIT.
+   *   El nombre va como SHA-256 de base:nombre (MySQL admite hasta 64 caracteres).
    *
    * Los `boolean` se envían como 1/0, igual que apipos.
    */
@@ -70,10 +71,11 @@ export class ConsultasPdoLegado {
     try {
       await conexion.query("SET SESSION transaction_isolation = 'READ-COMMITTED'");
       const [candados] = await conexion.query(
-        "SELECT GET_LOCK(CONCAT(DATABASE(), ':', ?), ?) AS ok",
+        "SELECT GET_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256), ?) AS ok",
         [candado, esperaSegundos],
       );
-      if ((candados as Array<{ ok: number | null }>)[0]?.ok !== 1) {
+      // GET_LOCK devuelve un BIGINT: según la conversión de tipos llega como número o texto.
+      if (Number((candados as Array<{ ok: number | string | null }>)[0]?.ok) !== 1) {
         throw new ServiceUnavailableException('Operación en curso, intente de nuevo.');
       }
       try {
@@ -91,7 +93,9 @@ export class ConsultasPdoLegado {
         }
         return ultima;
       } finally {
-        await conexion.query("SELECT RELEASE_LOCK(CONCAT(DATABASE(), ':', ?))", [candado]);
+        await conexion.query("SELECT RELEASE_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256))", [
+          candado,
+        ]);
       }
     } finally {
       conexion.release();

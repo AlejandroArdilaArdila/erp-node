@@ -1,9 +1,10 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
-import { exigirAccesoAUsuario, type UsuarioAutenticado } from '@erp/domain/auth';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
 import {
   carbonParse,
   Decimal,
+  exigirAccesoAUsuario,
   fechaDelPosEnHoraLocal,
   formatearFechaHora,
   laravelFilled,

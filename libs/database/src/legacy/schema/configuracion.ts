@@ -1,4 +1,4 @@
-import { double, int, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
+import { double, int, smallint, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /** llx_const: constantes de configuración de Dolibarr (por entidad; 0 = global). */
@@ -65,6 +65,8 @@ export const mediosPago = tablaLegado('c_paiement', {
 export const terminosPago = tablaLegado('c_payment_term', {
   rowid: int('rowid').primaryKey().autoincrement(),
   libelle: varchar('libelle', { length: 255 }),
+  /** Días de plazo. */
+  nbjour: smallint('nbjour'),
 });
 
 /** llx_c_clasificacion_tributaria: clasificaciones tributarias de los terceros. */
@@ -84,4 +86,12 @@ export const exclusionesGrupoCuenta = tablaLegado('integros_exclusiones_grupo_cu
   fkGrupoCuenta: int('fk_grupo_cuenta').notNull(),
   aplicaVenta: tinyint('aplica_venta'),
   active: tinyint('active'),
+});
+
+/** llx_c_departamento: departamentos de Colombia (diccionario de Integros). */
+export const departamentos = tablaLegado('c_departamento', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  departamento: varchar('departamento', { length: 100 }),
+  departamentoCode: varchar('departamento_code', { length: 10 }),
+  active: smallint('active'),
 });

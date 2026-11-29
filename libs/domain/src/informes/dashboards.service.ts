@@ -1,12 +1,19 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import {
   DirectorioUsuariosService,
-  exigirAccesoAUsuario,
   type NombreUsuario,
-  puedeVerUsuario,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { PhpDecimal, type PhpJson, phpEntero, phpJsonDecode, phpTrim, phpVacio } from '@erp/shared';
+import {
+  exigirAccesoAUsuario,
+  PhpDecimal,
+  phpEntero,
+  type PhpJson,
+  phpJsonDecode,
+  phpTrim,
+  phpVacio,
+  puedeVerUsuario,
+} from '@erp/shared';
 import { type Dashboard, DashboardsRepositorio } from './dashboards.repositorio.js';
 
 const COLOR_POR_DEFECTO = '#6d28d9';

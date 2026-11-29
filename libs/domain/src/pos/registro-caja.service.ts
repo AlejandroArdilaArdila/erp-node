@@ -1,9 +1,10 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
-import { exigirAccesoAUsuario, type UsuarioAutenticado } from '@erp/domain/auth';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import {
   Decimal,
+  exigirAccesoAUsuario,
   fechaDelPosEnHoraLocal,
   formatearFechaHora,
   phpEnteroDeEntrada,

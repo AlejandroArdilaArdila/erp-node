@@ -1,4 +1,4 @@
-import { datetime, int, tinyint, varchar } from 'drizzle-orm/mysql-core';
+import { datetime, double, int, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /** llx_product: productos y servicios de Dolibarr. fk_product_type: 0 producto, 1 servicio. */
@@ -7,6 +7,7 @@ export const productos = tablaLegado('product', {
   ref: varchar('ref', { length: 128 }).notNull(),
   label: varchar('label', { length: 255 }).notNull(),
   fkProductType: int('fk_product_type'),
+  price: double('price', { precision: 24, scale: 8 }),
 });
 
 /**
@@ -18,6 +19,11 @@ export const productosExtrafields = tablaLegado('product_extrafields', {
   fkObject: int('fk_object').notNull(),
   consignacion: int('consignacion'),
   retiro: int('retiro'),
+  /** Puntos de fidelización que cuesta redimir el producto. */
+  cantidadPuntos: int('cantidad_puntos'),
+  codigoBarras: varchar('codigo_barras', { length: 400 }),
+  /** JSON con las características del producto. */
+  caracteristicas: text('caracteristicas'),
 });
 
 /**

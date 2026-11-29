@@ -30,6 +30,16 @@ export class DiccionariosService {
     return new Map(filas.map((c) => [c.code ?? '', c]));
   }
 
+  /** Ciudad DIAN con ese código (la primera si se repite), o null. */
+  ciudadPorCodigo(codigo: string): Promise<CiudadDian | null> {
+    return this.diccionarios.ciudadPorCodigo(codigo);
+  }
+
+  /** rowid de llx_c_departamento por su código, o null. */
+  departamentoPorCodigo(codigo: string): Promise<number | null> {
+    return this.diccionarios.departamentoPorCodigo(codigo);
+  }
+
   /** Agrupación CIIU por código (null si la fila no tiene agrupación). */
   async agrupacionesCiiu(codigos: string[]): Promise<Map<string, number | null>> {
     const filas = await this.diccionarios.ciiuPorCodigos(unicos(codigos));
@@ -44,6 +54,12 @@ export class DiccionariosService {
   async terminosPago(ids: number[]): Promise<Map<number, string | null>> {
     const filas = await this.diccionarios.terminosPagoPorIds(unicos(ids));
     return new Map(filas.map((t) => [t.id, t.nombre]));
+  }
+
+  /** Días de plazo (nbjour) de cada condición de pago, por rowid. */
+  async diasTerminosPago(): Promise<Map<number, number | null>> {
+    const filas = await this.diccionarios.diasTerminosPago();
+    return new Map(filas.map((t) => [t.id, t.dias]));
   }
 
   /** Nombre de cada clasificación tributaria por rowid. */

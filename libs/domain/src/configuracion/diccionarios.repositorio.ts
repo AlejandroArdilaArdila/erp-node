@@ -3,6 +3,7 @@ import {
   ciudadesFe,
   clasificacionesTributarias,
   codigosCiiu,
+  departamentos,
   exclusionesGrupoCuenta,
   LEGACY_DB,
   type LegacyDb,
@@ -42,6 +43,35 @@ export class DiccionariosRepositorio {
       .orderBy(asc(ciudadesFe.rowid));
   }
 
+  /** Ciudad con ese código: la primera por rowid (como `->first()` de apipos). */
+  async ciudadPorCodigo(codigo: string): Promise<CiudadDian | null> {
+    const [fila] = await this.db
+      .select({
+        id: ciudadesFe.rowid,
+        zip: ciudadesFe.zip,
+        depto: ciudadesFe.depto,
+        code: ciudadesFe.code,
+        codeDepto: ciudadesFe.codeDepto,
+        ciudad: ciudadesFe.ciudad,
+      })
+      .from(ciudadesFe)
+      .where(eq(ciudadesFe.code, codigo))
+      .orderBy(asc(ciudadesFe.rowid))
+      .limit(1);
+    return fila ?? null;
+  }
+
+  /** rowid del departamento con ese código (el primero, como `->first()`). */
+  async departamentoPorCodigo(codigo: string): Promise<number | null> {
+    const [fila] = await this.db
+      .select({ id: departamentos.rowid })
+      .from(departamentos)
+      .where(eq(departamentos.departamentoCode, codigo))
+      .orderBy(asc(departamentos.rowid))
+      .limit(1);
+    return fila?.id ?? null;
+  }
+
   ciiuPorCodigos(codigos: string[]) {
     if (codigos.length === 0) return Promise.resolve([]);
     return this.db
@@ -65,6 +95,11 @@ export class DiccionariosRepositorio {
       .select({ id: terminosPago.rowid, nombre: terminosPago.libelle })
       .from(terminosPago)
       .where(inArray(terminosPago.rowid, ids));
+  }
+
+  /** Días (nbjour) de todas las condiciones de pago. */
+  diasTerminosPago() {
+    return this.db.select({ id: terminosPago.rowid, dias: terminosPago.nbjour }).from(terminosPago);
   }
 
   clasificacionesTributarias() {

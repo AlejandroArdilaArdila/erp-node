@@ -1,11 +1,10 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import {
   DirectorioUsuariosService,
-  exigirAccesoAUsuario,
   type NombreUsuario,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { esDiaValido, phpEntero, phpString, phpTrim } from '@erp/shared';
+import { esDiaValido, exigirAccesoAUsuario, phpEntero, phpString, phpTrim } from '@erp/shared';
 import { MensajesRepositorio } from './mensajes.repositorio.js';
 
 /** Elemento de POST /api.php/integrosone/mensajes (contrato apipos). */

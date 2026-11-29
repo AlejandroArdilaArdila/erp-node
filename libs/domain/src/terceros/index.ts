@@ -2,3 +2,13 @@
 export { TercerosModule, TercerosService } from './terceros.module.js';
 export type { ProveedorAsignado } from './terceros.repositorio.js';
 export { type ClienteLegado, ClientesService } from './clientes.service.js';
+export {
+  type GuardarClienteLegado,
+  RegistroClientesService,
+  tipoDocumentoDolibarr,
+} from './registro-clientes.service.js';
+export {
+  CarteraClientesService,
+  type FacturasPendientesLegado,
+} from './cartera-clientes.service.js';
+export { PuntosService, type RedencionLegado } from './puntos.service.js';

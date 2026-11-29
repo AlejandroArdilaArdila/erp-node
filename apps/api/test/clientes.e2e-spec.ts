@@ -8,6 +8,10 @@ import { UsuariosRepositorio } from '../../../libs/domain/src/auth/usuarios.repo
 import { ConstantesRepositorio } from '../../../libs/domain/src/configuracion/constantes.repositorio.js';
 import { DiccionariosRepositorio } from '../../../libs/domain/src/configuracion/diccionarios.repositorio.js';
 import { ClientesRepositorio } from '../../../libs/domain/src/terceros/clientes.repositorio.js';
+import { TransaccionesLegado } from '@erp/database';
+import { CarteraRepositorio } from '../../../libs/domain/src/facturacion/cartera.repositorio.js';
+import { ProductosRepositorio } from '../../../libs/domain/src/productos/productos.repositorio.js';
+import { PuntosRepositorio } from '../../../libs/domain/src/terceros/puntos.repositorio.js';
 import { crearAppPrueba } from './crear-app.js';
 
 const RUTA = '/api/api.php/integrospos/customers/clients';
@@ -64,7 +68,33 @@ const clientesFalso = {
   ]),
   puntosDe: vi.fn(async () => new Map()),
   actualizarPuntosVencidos: vi.fn(async () => undefined),
+  estado: vi.fn(async () => ({ nom: 'Juan', status: 1 })),
+  existeDocumento: vi.fn(async (_tx: unknown, doc: string) => doc === '111'),
+  consumidorFinal: vi.fn(async () => null),
+  insertar: vi.fn(async () => 77),
+  actualizar: vi.fn(async () => undefined),
+  actualizarAplicaPuntos: vi.fn(async () => undefined),
+  paraCartera: vi.fn(async () => []),
 };
+const transaccionesFalso = {
+  ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')),
+  ejecutarConBloqueo: vi.fn(async (_n: string, fn: (tx: unknown) => unknown) => fn('TX')),
+};
+const puntosFalso = {
+  actualizar: vi.fn(async () => undefined),
+  redimibles: vi.fn(async () => 100),
+  lotesParaRedimir: vi.fn(async () => [{ id: 1, restante: 100, redimidos: 0 }]),
+  actualizarLote: vi.fn(async () => undefined),
+  registrarRedencion: vi.fn(async () => undefined),
+};
+const productosFalso = {
+  paraPuntos: vi.fn(async (t: string) =>
+    t === 'REF-1'
+      ? { id: 15, etiqueta: 'Producto', precio: 1500.9, cantidadPuntos: 40, caracteristicas: null }
+      : null,
+  ),
+};
+const carteraFalso = { noPagadasDe: vi.fn(async () => []) };
 const constantesFalso = { porNombres: vi.fn(async () => []) };
 const diccionariosFalso = {
   ciudadesPorCodigos: vi.fn(async () => [
@@ -82,6 +112,9 @@ const diccionariosFalso = {
   terminosPagoPorIds: vi.fn(async () => []),
   clasificacionesTributarias: vi.fn(async () => []),
   exclusionesVentaTercero: vi.fn(async () => []),
+  ciudadPorCodigo: vi.fn(async () => null),
+  departamentoPorCodigo: vi.fn(async () => null),
+  diasTerminosPago: vi.fn(async () => []),
 };
 
 describe('contrato apipos: POST /api/api.php/integrospos/customers/clients', () => {
@@ -95,6 +128,10 @@ describe('contrato apipos: POST /api/api.php/integrospos/customers/clients', () 
         [ClientesRepositorio, clientesFalso],
         [ConstantesRepositorio, constantesFalso],
         [DiccionariosRepositorio, diccionariosFalso],
+        [TransaccionesLegado, transaccionesFalso],
+        [PuntosRepositorio, puntosFalso],
+        [ProductosRepositorio, productosFalso],
+        [CarteraRepositorio, carteraFalso],
       ],
     });
   });
@@ -145,5 +182,55 @@ describe('contrato apipos: POST /api/api.php/integrospos/customers/clients', () 
     ]);
     // Los 38 campos de formatearCliente() de apipos.
     expect(Object.keys(res.body[0])).toHaveLength(38);
+  });
+
+  describe('crear, cartera y puntos', () => {
+    const post = (ruta: string, cuerpo: object, apiKey = CON_PERMISO) =>
+      request(app.getHttpServer())
+        .post(`/api/api.php/integrospos/${ruta}`)
+        .set('DOLAPIKEY', apiKey)
+        .send(cuerpo);
+
+    it('createClientPos y updateClientPos', async () => {
+      await post('customers/createClientPos', { nombreCliente: 'Ana', documento: '222' })
+        .expect(200)
+        .expect({ status: 1, msg: 'Cliente creado correctamente', idClient: 77 });
+      const repetido = await post('customers/createClientPos', { documento: '111' }).expect(401);
+      expect(repetido.body.message).toBe('Ya existe un cliente con el número de documento 111');
+      await post('customers/updateClientPos', { idCliente: 4, telefono: '310' })
+        .expect(200)
+        .expect({ status: 1, msg: 'Cliente editado correctamente' });
+      await post('customers/createClientPos', { documento: '333' }, SIN_PERMISO).expect(401);
+    });
+
+    it('pos/client/pendingInvoices: documento sin cliente → 404', async () => {
+      const res = await post('pos/client/pendingInvoices', { documentoId: '999' }).expect(404);
+      expect(res.body.message).toBe('No se encontro un cliente con documento [999]');
+    });
+
+    it('puntosfidelizacion/redimirPuntos', async () => {
+      const res = await post('puntosfidelizacion/redimirPuntos', {
+        puntos: 30,
+        idCliente: 3,
+      }).expect(200);
+      expect(res.body).toEqual({
+        message: '30 puntos redimidos',
+        status: 0,
+        fecha: expect.any(String),
+      });
+    });
+
+    it('puntosfidelizacion/productoPuntos: 200 si existe, 401 si no (como apipos)', async () => {
+      await post('puntosfidelizacion/productoPuntos', { producto: 'REF-1' }).expect(200).expect({
+        existe: true,
+        label: 'Producto',
+        rowid: 15,
+        price_min_ttc: 1500,
+        cantidad_puntos: 40,
+      });
+      await post('puntosfidelizacion/productoPuntos', { producto: 'NADA' })
+        .expect(401)
+        .expect({ existe: false, label: '', rowid: 0, price_min_ttc: 0, cantidad_puntos: 0 });
+    });
   });
 });

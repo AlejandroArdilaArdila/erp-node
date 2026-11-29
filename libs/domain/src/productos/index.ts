@@ -5,4 +5,8 @@ export {
   CodigosOperativosService,
 } from './codigos-operativos.service.js';
 export { ProductosModule } from './productos.module.js';
-export { ProductosService, type ServiciosCorresponsalLegado } from './productos.service.js';
+export {
+  type ProductoPuntosLegado,
+  ProductosService,
+  type ServiciosCorresponsalLegado,
+} from './productos.service.js';

@@ -49,4 +49,21 @@ describe('Decimal (8 decimales exactos)', () => {
   it('resta', () => {
     expect(Decimal.desdeTexto('100').restar(Decimal.desdeTexto('100.01')).toString()).toBe('-0.01');
   });
+
+  it.each([
+    ['1.005', 2, '1.01'],
+    ['-1.005', 2, '-1.01'],
+    ['2.5', 0, '3'],
+    ['-2.5', 0, '-3'],
+    ['1.004999', 2, '1'],
+    ['123.456', 1, '123.5'],
+  ])('redondear(%s, %i) → %s (round de PHP, sobre el decimal exacto)', (v, d, r) => {
+    expect(Decimal.desdeTexto(v).redondear(d).toString()).toBe(r);
+  });
+
+  it('absoluto y mayorQue', () => {
+    expect(Decimal.desdeTexto('-3.5').absoluto().toString()).toBe('3.5');
+    expect(Decimal.desdeTexto('1.01').mayorQue(Decimal.desdeTexto('1'))).toBe(true);
+    expect(Decimal.desdeTexto('1').mayorQue(Decimal.desdeTexto('1'))).toBe(false);
+  });
 });

@@ -11,5 +11,6 @@ export { type RespuestaLegado, SesionPosService } from './sesion-pos.service.js'
 export { TokenAccesoGuard, tokenBearer } from './token-acceso.guard.js';
 export * from './usuario-actual.decorator.js';
 export type { UsuarioAutenticado } from './usuario-autenticado.js';
-export { exigirAccesoAUsuario, MENSAJE_OTRO_USUARIO, puedeVerUsuario } from './acceso-usuario.js';
+// La regla de acceso vive en @erp/shared (sin dependencias, para no crear ciclos); se re-exporta por compatibilidad.
+export { exigirAccesoAUsuario, MENSAJE_OTRO_USUARIO, puedeVerUsuario } from '@erp/shared';
 export { type PermisoRequerido, PermisoGuard, RequierePermiso } from './permiso.guard.js';

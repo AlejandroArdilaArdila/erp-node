@@ -43,7 +43,8 @@ export class TransaccionesLegado {
    * en la que el siguiente no ve la fila recién insertada.)
    *
    * El nombre se prefija con la base de datos porque los candados con nombre
-   * son globales del servidor MySQL. Si no se obtiene en `esperaSegundos`:
+   * son globales del servidor MySQL, y se envía como SHA-256 (MySQL admite
+   * hasta 64 caracteres). Si no se obtiene en `esperaSegundos`:
    * 503 "Operación en curso, intente de nuevo.".
    */
   async ejecutarConBloqueo<T>(
@@ -72,11 +73,13 @@ export class TransaccionesLegado {
         schema: esquemaLegado,
         mode: 'default',
       }) as unknown as LegacyDb;
-      const clave = sql`CONCAT(DATABASE(), ':', ${nombre})`;
-      const [filas] = await db.execute<{ ok: number | null }>(
+      // MySQL admite nombres de hasta 64 caracteres: se usa el SHA-256 (64 hex) de base:nombre.
+      const clave = sql`SHA2(CONCAT(DATABASE(), ':', ${nombre}), 256)`;
+      const [filas] = await db.execute<{ ok: number | string | null }>(
         sql`SELECT GET_LOCK(${clave}, ${esperaSegundos}) AS ok`,
       );
-      if ((filas as unknown as Array<{ ok: number | null }>)[0]?.ok !== 1) {
+      // GET_LOCK devuelve un BIGINT: con bigNumberStrings llega como texto ("1").
+      if (Number((filas as unknown as Array<{ ok: number | string | null }>)[0]?.ok) !== 1) {
         throw new ServiceUnavailableException('Operación en curso, intente de nuevo.');
       }
       try {

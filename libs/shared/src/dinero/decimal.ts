@@ -61,6 +61,26 @@ export class Decimal {
     return Decimal.CERO;
   }
 
+  /** `round($valor, $decimales)` de PHP: la mitad se aleja de cero. */
+  redondear(decimales: number): Decimal {
+    const divisor = 10n ** BigInt(ESCALA - decimales);
+    const abs = this.unidades < 0n ? -this.unidades : this.unidades;
+    let cociente = abs / divisor;
+    if ((abs % divisor) * 2n >= divisor) cociente += 1n;
+    const unidades = cociente * divisor;
+    return new Decimal(this.unidades < 0n ? -unidades : unidades);
+  }
+
+  /** Valor absoluto. */
+  absoluto(): Decimal {
+    return this.unidades < 0n ? new Decimal(-this.unidades) : this;
+  }
+
+  /** true si es mayor que `otro`. */
+  mayorQue(otro: Decimal): boolean {
+    return this.unidades > otro.unidades;
+  }
+
   sumar(otro: Decimal): Decimal {
     return new Decimal(this.unidades + otro.unidades);
   }

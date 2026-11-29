@@ -10,6 +10,13 @@ export const facturas = tablaLegado('facture', {
   rowid: int('rowid').primaryKey().autoincrement(),
   ref: varchar('ref', { length: 30 }).notNull(),
   type: smallint('type').notNull(),
+  fkSoc: int('fk_soc').notNull(),
+  /** 1 = pagada. */
+  paye: smallint('paye').notNull(),
+  /** 'replaced' = cerrada por reemplazo. */
+  closeCode: varchar('close_code', { length: 16 }),
+  dateLimReglement: date('date_lim_reglement', { mode: 'string' }),
+  fkCondReglement: int('fk_cond_reglement').notNull(),
   fkStatut: smallint('fk_statut').notNull(),
   totalTtc: double('total_ttc', { precision: 24, scale: 8 }),
   datef: date('datef', { mode: 'string' }),
@@ -44,4 +51,19 @@ export const cuentasBancarias = tablaLegado('bank_account', {
   ref: varchar('ref', { length: 12 }).notNull(),
   label: varchar('label', { length: 50 }).notNull(),
   clos: smallint('clos').notNull(),
+});
+
+/** llx_paiement_facture: parte de cada pago aplicada a cada factura. */
+export const pagosFactura = tablaLegado('paiement_facture', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkPaiement: int('fk_paiement'),
+  fkFacture: int('fk_facture'),
+  amount: double('amount', { precision: 24, scale: 8 }),
+});
+
+/** llx_societe_remise_except: descuentos (p. ej. notas crédito) aplicados a una factura. */
+export const descuentosExcepcionales = tablaLegado('societe_remise_except', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkFacture: int('fk_facture'),
+  amountTtc: double('amount_ttc', { precision: 24, scale: 8 }).notNull(),
 });

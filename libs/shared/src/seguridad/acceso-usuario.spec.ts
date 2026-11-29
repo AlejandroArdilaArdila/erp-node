@@ -1,8 +1,8 @@
 import { exigirAccesoAUsuario, MENSAJE_OTRO_USUARIO, puedeVerUsuario } from './acceso-usuario.js';
-import type { UsuarioAutenticado } from './usuario-autenticado.js';
+import type { UsuarioConRol } from './acceso-usuario.js';
 
-const cajero: UsuarioAutenticado = { id: 5, login: 'c', nombre: 'C', admin: false, entity: 1 };
-const admin: UsuarioAutenticado = { ...cajero, id: 1, admin: true };
+const cajero: UsuarioConRol = { id: 5, admin: false };
+const admin: UsuarioConRol = { id: 1, admin: true };
 
 describe('acceso a datos de otro usuario (ADR 0008)', () => {
   it('el mismo usuario o un administrador pueden', () => {

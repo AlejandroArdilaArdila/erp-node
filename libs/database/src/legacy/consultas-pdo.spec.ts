@@ -1,13 +1,16 @@
 import type { Pool } from 'mysql2/promise';
 import { ConsultasPdoLegado } from './consultas-pdo.js';
 
-function poolFalso(resultadosCall: unknown[], obtieneCandado = true) {
+function poolFalso(resultadosCall: unknown[], obtieneCandado = true, comoTexto = false) {
   const log: Array<{ sql: string; valores?: unknown }> = [];
   const conexion = {
     query: vi.fn(async (q: string | { sql: string; values?: unknown }, valores?: unknown) => {
       const sql = typeof q === 'string' ? q : q.sql;
       log.push({ sql, valores: typeof q === 'string' ? valores : q.values });
-      if (sql.includes('GET_LOCK')) return [[{ ok: obtieneCandado ? 1 : 0 }], []];
+      if (sql.includes('GET_LOCK')) {
+        const ok = obtieneCandado ? 1 : 0;
+        return [[{ ok: comoTexto ? String(ok) : ok }], []];
+      }
       if (sql.startsWith('CALL')) return [resultadosCall, []];
       return [[], []];
     }),
@@ -32,9 +35,9 @@ describe('ConsultasPdoLegado.llamarProcedimientoConBloqueo', () => {
 
     expect(log.map((l) => l.sql)).toEqual([
       "SET SESSION transaction_isolation = 'READ-COMMITTED'",
-      "SELECT GET_LOCK(CONCAT(DATABASE(), ':', ?), ?) AS ok",
+      "SELECT GET_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256), ?) AS ok",
       'CALL sp_x(?, ?, ?, ?, ?)',
-      "SELECT RELEASE_LOCK(CONCAT(DATABASE(), ':', ?))",
+      "SELECT RELEASE_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256))",
       'release',
     ]);
     // Booleanos como 1/0, igual que apipos (prepareBindings de Laravel).
@@ -57,5 +60,12 @@ describe('ConsultasPdoLegado.llamarProcedimientoConBloqueo', () => {
       new ConsultasPdoLegado(pool).llamarProcedimientoConBloqueo('sp_x; DROP TABLE y', [], 'c'),
     ).rejects.toThrow('Nombre de procedimiento inválido');
     expect(pool.getConnection).not.toHaveBeenCalled();
+  });
+
+  it('GET_LOCK como texto "1" también cuenta como candado obtenido', async () => {
+    const { pool } = poolFalso([[{ reason: 'OK' }]], true, true);
+    await expect(
+      new ConsultasPdoLegado(pool).llamarProcedimientoConBloqueo('sp_x', [], 'c'),
+    ).resolves.toEqual({ reason: 'OK' });
   });
 });

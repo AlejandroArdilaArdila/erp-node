@@ -1,5 +1,32 @@
 import { Injectable } from '@nestjs/common';
+import { ConstantesService } from '@erp/domain/configuracion';
+import { PhpDecimal, phpEntero, phpJsonDecode, phpString, phpTrim } from '@erp/shared';
 import { ProductosRepositorio } from './productos.repositorio.js';
+
+/** Respuesta de puntosfidelizacion/productoPuntos (contrato apipos). */
+export interface ProductoPuntosLegado {
+  existe: boolean;
+  label: string;
+  rowid: number;
+  /** Ojo: el nombre viene de apipos, pero el valor es (int) llx_product.price. */
+  price_min_ttc: number;
+  cantidad_puntos: number;
+  /** Solo si INTEGROS_CARACTERISTICAS_PRODUCTO = 1 y el producto existe. */
+  caracteristicas?: string[];
+}
+
+/** CaracteristicasProducto::lista(): textos no vacíos del JSON (lista u objeto). */
+function listaCaracteristicas(json: string | null): string[] {
+  const datos = phpJsonDecode(json ?? '');
+  if (!(datos instanceof Map)) return [];
+  return [...datos.values()]
+    .map((v) => {
+      if (v instanceof Map || v === null) return ''; // is_scalar(): no
+      if (v instanceof PhpDecimal) return phpTrim(String(v.valor));
+      return phpTrim(phpString(v));
+    })
+    .filter((v) => v !== '');
+}
 
 interface ServicioLegado {
   rowid: number;
@@ -19,7 +46,10 @@ export interface ServiciosCorresponsalLegado {
 /** Datos de productos para otros dominios, que no consultan llx_product directamente. */
 @Injectable()
 export class ProductosService {
-  constructor(private readonly productos: ProductosRepositorio) {}
+  constructor(
+    private readonly productos: ProductosRepositorio,
+    private readonly constantes: ConstantesService,
+  ) {}
 
   /**
    * `label` de cada producto pedido. Los que no existen no aparecen en el mapa.
@@ -51,5 +81,31 @@ export class ProductosService {
       else if (esRetiro) respuesta.retiro.push(item);
     }
     return respuesta;
+  }
+
+  /**
+   * Réplica de ClientesService::buscarProductoPuntos (apipos): producto
+   * redimible por puntos por referencia o código de barras exactos.
+   */
+  async productoPuntos(entrada: Record<string, unknown>): Promise<ProductoPuntosLegado> {
+    const valor = entrada.producto ?? '';
+    if (valor !== null && typeof valor === 'object') throw new Error('Array to string conversion');
+    const producto = await this.productos.paraPuntos(phpTrim(phpString(valor)));
+    if (!producto) {
+      return { existe: false, label: '', rowid: 0, price_min_ttc: 0, cantidad_puntos: 0 };
+    }
+    const activas = (await this.constantes.valores(['INTEGROS_CARACTERISTICAS_PRODUCTO'])).get(
+      'INTEGROS_CARACTERISTICAS_PRODUCTO',
+    );
+    return {
+      existe: true,
+      label: producto.etiqueta,
+      rowid: producto.id,
+      price_min_ttc: phpEntero(producto.precio ?? 0),
+      cantidad_puntos: producto.cantidadPuntos ?? 0,
+      ...(phpEntero(activas ?? 0) === 1
+        ? { caracteristicas: listaCaracteristicas(producto.caracteristicas) }
+        : {}),
+    };
   }
 }

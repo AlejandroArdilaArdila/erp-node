@@ -33,6 +33,17 @@ export const terceros = tablaLegado('societe', {
   condReglement: tinyint('cond_reglement'),
   /** Código CIIU de la actividad económica. */
   ape: varchar('ape', { length: 128 }),
+  // Columnas que se llenan al crear el tercero desde el POS:
+  entity: int('entity').notNull(),
+  statut: tinyint('statut'),
+  fkPays: int('fk_pays'),
+  fkAccount: int('fk_account'),
+  fkStcomm: int('fk_stcomm').notNull(),
+  fkIncoterms: int('fk_incoterms'),
+  datec: datetime('datec', { mode: 'string' }),
+  fkUserCreat: int('fk_user_creat'),
+  fkUserModif: int('fk_user_modif'),
+  fkMulticurrency: int('fk_multicurrency'),
 });
 
 /** llx_societe_commerciaux: vendedores (usuarios) asignados a un tercero. */
@@ -55,6 +66,10 @@ export const tercerosExtrafields = tablaLegado('societe_extrafields', {
   reteica: int('reteica'),
   reteiva: int('reteiva'),
   fkReteiva: int('fk_reteiva'),
+  /** 1 = se creó con datos del "Consumidor final" y hay que completarlo en el ERP. */
+  porActualizar: int('por_actualizar'),
+  /** Cupo de crédito autorizado. */
+  cupoBase: double('cupo_base', { precision: 24, scale: 8 }),
 });
 
 /** llx_pos_puntos_fidelizacion: resumen de puntos de fidelización por cliente. */
@@ -66,4 +81,27 @@ export const puntosFidelizacion = tablaLegado('pos_puntos_fidelizacion', {
   puntosAcomulados: int('puntos_acomulados').notNull(),
   proximosVencer: int('proximos_vencer').notNull(),
   fechaVencimiento: datetime('fecha_vencimiento', { mode: 'string' }),
+});
+
+/**
+ * llx_pos_puntos_fidelizacion_detalle: lotes de puntos ganados por factura.
+ * estado: 1 vigente, 3 redimido del todo, 4 redimido en parte (2 vencido).
+ */
+export const puntosFidelizacionDetalle = tablaLegado('pos_puntos_fidelizacion_detalle', {
+  id: int('id').primaryKey().autoincrement(),
+  fkClient: int('fk_client').notNull(),
+  fechaVencimiento: datetime('fecha_vencimiento', { mode: 'string' }),
+  puntosRestante: int('puntos_restante').notNull(),
+  puntosRedimidos: int('puntos_redimidos').notNull(),
+  estado: int('estado').notNull(),
+});
+
+/** llx_pos_puntos_fidelizacion_redimidos: cada redención de puntos. */
+export const puntosFidelizacionRedimidos = tablaLegado('pos_puntos_fidelizacion_redimidos', {
+  id: int('id').primaryKey().autoincrement(),
+  fkUser: int('fk_user').notNull(),
+  fkClient: int('fk_client').notNull(),
+  fkProduct: int('fk_product').notNull(),
+  fecha: datetime('fecha', { mode: 'string' }),
+  puntos: int('puntos').notNull(),
 });

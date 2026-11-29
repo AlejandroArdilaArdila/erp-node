@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
+import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { CategoriasRepositorio } from './categorias.repositorio.js';
 import { CategoriasService } from './categorias.service.js';
 import { CodigosOperativosRepositorio } from './codigos-operativos.repositorio.js';
@@ -13,7 +14,7 @@ import { ProductosService } from './productos.service.js';
  * de productos para otros dominios.
  */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, ConfiguracionModule],
   providers: [
     CategoriasRepositorio,
     CategoriasService,

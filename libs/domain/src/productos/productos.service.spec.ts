@@ -1,6 +1,7 @@
 import * as schema from '@erp/database';
 import type { LegacyDb } from '@erp/database';
 import { drizzle } from 'drizzle-orm/mysql2';
+import type { ConstantesService } from '@erp/domain/configuracion';
 import { ProductosRepositorio } from './productos.repositorio.js';
 import { ProductosService } from './productos.service.js';
 
@@ -15,7 +16,12 @@ function crear(filas: unknown[][]) {
     schema,
     mode: 'default',
   }) as unknown as LegacyDb;
-  return { servicio: new ProductosService(new ProductosRepositorio(db)), consultas };
+  return {
+    servicio: new ProductosService(new ProductosRepositorio(db), {
+      valores: async () => new Map(),
+    } as unknown as ConstantesService),
+    consultas,
+  };
 }
 
 describe('ProductosService.serviciosCorresponsal (réplica de apipos)', () => {

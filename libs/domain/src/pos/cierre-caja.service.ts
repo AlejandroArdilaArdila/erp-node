@@ -1,13 +1,14 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { exigirAccesoAUsuario, type UsuarioAutenticado } from '@erp/domain/auth';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { type FacturaPos, FacturasPosService } from '@erp/domain/facturacion';
 import {
   Decimal,
+  exigirAccesoAUsuario,
+  PhpDecimal,
   phpEntero,
   phpEnteroDeEntrada,
   type PhpJson,
   phpJsonDecode,
-  PhpDecimal,
 } from '@erp/shared';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
 import { textoRecortado } from './entrada.js';
