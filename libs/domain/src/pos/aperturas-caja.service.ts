@@ -1,7 +1,20 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { AlmacenesService } from '@erp/domain/inventario';
-import { phpEnteroDeEntrada, Reloj } from '@erp/shared';
+import { TercerosService } from '@erp/domain/terceros';
+import {
+  phpEnteroDeEntrada,
+  type PhpJson,
+  phpJsonDecode,
+  phpString,
+  phpTrim,
+  phpVacio,
+  Reloj,
+} from '@erp/shared';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
+import {
+  type FiltroMovimientos,
+  MovimientosCajaRepositorio,
+} from './movimientos-caja.repositorio.js';
 
 /** Elemento de POST /api.php/integrospos/cashcontrol/cajasHoy (contrato apipos). */
 export interface CajaHoyLegado {
@@ -22,15 +35,122 @@ export interface CajaHoyLegado {
  */
 export type DispositivosDeUsuario = (idUsuario: number) => Promise<string[]>;
 
+/**
+ * Nombre (label) de los productos pedidos. Lo entrega el dominio productos,
+ * que depende de auth, y auth de pos: por eso llega como función.
+ */
+export type EtiquetasDeProductos = (ids: number[]) => Promise<Map<number, string>>;
+
+/** Elemento de `movimientos` en POST cashcontrol/movimientos (contrato apipos). */
+export interface MovimientoLegado {
+  id: number;
+  ref: string;
+  monto: number;
+  tipo: number;
+  fecha: string;
+  descripcion: string;
+  ref_local: string;
+  fk_client: number;
+  nombre_cliente: string;
+  fk_product: number | null;
+  label_product: string;
+  fk_caja_local: string;
+  /** JSON guardado, decodificado como PHP (se responde con `responderJsonPhp`). */
+  metodos_pago: PhpJson | never[];
+}
+
+export interface MovimientosLegado {
+  fk_caja_local: string;
+  total: number;
+  movimientos: MovimientoLegado[];
+}
+
 const MS_POR_DIA = 86_400_000;
+
+/**
+ * `trim((string) $valor)`. Con un array, PHP avisa "Array to string conversion"
+ * y Laravel convierte el aviso en excepción: 500, igual que aquí.
+ */
+function textoRecortado(valor: unknown): string {
+  if (valor !== null && typeof valor === 'object') {
+    throw new Error('Array to string conversion');
+  }
+  return phpTrim(phpString(valor));
+}
 
 @Injectable()
 export class AperturasCajaService {
   constructor(
     private readonly aperturas: AperturasRepositorio,
     private readonly almacenes: AlmacenesService,
+    private readonly terceros: TercerosService,
+    private readonly movimientosCaja: MovimientosCajaRepositorio,
     private readonly reloj: Reloj,
   ) {}
+
+  /**
+   * Réplica de AperturaCierreService::movimientos (apipos): entradas y salidas
+   * de efectivo de una caja (`fk_caja_local`, el ref_local de la apertura) y/o
+   * de un usuario (`byUser`). Con `cerrado: true` (booleano JSON) solo las de
+   * aperturas con estado 1, es decir, ABIERTAS (el nombre engaña, igual que en
+   * apipos). No verifica que `byUser` sea el dueño de la DOLAPIKEY (S7).
+   */
+  async movimientos(
+    entrada: Record<string, unknown>,
+    etiquetasDe: EtiquetasDeProductos,
+  ): Promise<MovimientosLegado> {
+    const refCaja = textoRecortado(entrada.fk_caja_local ?? '');
+    const idUsuario = phpEnteroDeEntrada(entrada.byUser ?? 0);
+    const soloAbiertas = entrada.cerrado === true;
+
+    if (refCaja === '' && !idUsuario) {
+      throw new HttpException(
+        { error: 'Se requiere fk_caja_local o byUser' },
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const filtro: FiltroMovimientos = { soloAperturasAbiertas: soloAbiertas };
+    if (refCaja !== '') {
+      const idApertura = await this.aperturas.idPorRefLocal(refCaja);
+      if (idApertura === null) {
+        throw new HttpException(
+          { error: `No se encontró la caja con ref_local: ${refCaja}` },
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      filtro.idApertura = idApertura;
+    }
+    if (idUsuario) filtro.idUsuario = idUsuario;
+
+    const filas = await this.movimientosCaja.buscar(filtro);
+    const ids = (campo: 'idCliente' | 'idProducto') =>
+      filas.flatMap((f) => (f[campo] === null ? [] : [f[campo]]));
+    const [clientes, productos] = await Promise.all([
+      this.terceros.nombresPorIds(ids('idCliente')),
+      etiquetasDe(ids('idProducto')),
+    ]);
+
+    const movimientos = filas.map((f) => ({
+      id: f.id,
+      ref: f.ref ?? '',
+      // (float) de un INT: json_encode lo escribe igual que el entero.
+      monto: f.monto,
+      tipo: f.tipo,
+      fecha: f.fecha,
+      descripcion: f.descripcion,
+      ref_local: f.refLocal ?? '',
+      fk_client: f.idCliente ?? 0,
+      nombre_cliente: (f.idCliente === null ? null : clientes.get(f.idCliente)) ?? '',
+      fk_product: f.idProducto,
+      label_product: (f.idProducto === null ? null : productos.get(f.idProducto)) ?? '',
+      fk_caja_local: f.refLocalApertura ?? '',
+      // !empty($json) ? json_decode($json, true) : []
+      metodos_pago: phpVacio(f.metodosPago) ? [] : phpJsonDecode(f.metodosPago as string),
+    }));
+
+    return { fk_caja_local: refCaja, total: movimientos.length, movimientos };
+  }
 
   /**
    * Réplica de AperturaCierreService::cajasHoy (apipos): aperturas de caja de

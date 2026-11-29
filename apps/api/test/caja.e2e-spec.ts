@@ -8,6 +8,9 @@ import { SesionesDispositivoRepositorio } from '../../../libs/domain/src/auth/se
 import { UsuariosRepositorio } from '../../../libs/domain/src/auth/usuarios.repositorio.js';
 import { AlmacenesRepositorio } from '../../../libs/domain/src/inventario/almacenes.repositorio.js';
 import { AperturasRepositorio } from '../../../libs/domain/src/pos/aperturas.repositorio.js';
+import { MovimientosCajaRepositorio } from '../../../libs/domain/src/pos/movimientos-caja.repositorio.js';
+import { ProductosRepositorio } from '../../../libs/domain/src/productos/productos.repositorio.js';
+import { TercerosRepositorio } from '../../../libs/domain/src/terceros/terceros.repositorio.js';
 import { crearAppPrueba } from './crear-app.js';
 
 const RUTA = '/api/api.php/integrospos/cashcontrol/cajasHoy';
@@ -38,7 +41,27 @@ const aperturasFalso = {
     },
   ]),
   sucursalesDeAlmacen: vi.fn(async () => [3]),
+  idPorRefLocal: vi.fn(async (ref: string) => (ref === 'CAJA-LOCAL-001' ? 10 : null)),
 };
+const movimientosFalso = {
+  buscar: vi.fn(async () => [
+    {
+      id: 1,
+      ref: 'ES1126-0000001',
+      monto: 50000,
+      tipo: 2,
+      fecha: '2026-11-29 10:00:00',
+      descripcion: 'Retiro de caja',
+      refLocal: 'ES-LOCAL-0001',
+      idCliente: 20,
+      idProducto: null,
+      metodosPago: '{"2":{"metodo":"EFECTIVO","valor":50000}}',
+      refLocalApertura: 'CAJA-LOCAL-001',
+    },
+  ]),
+};
+const tercerosFalso = { nombresPorIds: vi.fn(async () => [{ id: 20, nombre: 'Cliente Uno' }]) };
+const productosFalso = { etiquetasPorIds: vi.fn(async () => []) };
 const almacenesFalso = {
   refsPorIds: vi.fn(async (ids: number[]) =>
     ids.map((id) => ({ id, ref: id === 7 ? 'BODEGA-NORTE' : 'SUCURSAL-NORTE' })),
@@ -46,7 +69,7 @@ const almacenesFalso = {
 };
 const sesionesFalso = { dispositivosDeUsuario: vi.fn(async () => ['DEVICE-01']) };
 
-describe('contrato apipos: POST /api/api.php/integrospos/cashcontrol/cajasHoy', () => {
+describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
   let app: NestExpressApplication;
 
   beforeAll(async () => {
@@ -56,6 +79,9 @@ describe('contrato apipos: POST /api/api.php/integrospos/cashcontrol/cajasHoy', 
         [AperturasRepositorio, aperturasFalso],
         [AlmacenesRepositorio, almacenesFalso],
         [SesionesDispositivoRepositorio, sesionesFalso],
+        [MovimientosCajaRepositorio, movimientosFalso],
+        [TercerosRepositorio, tercerosFalso],
+        [ProductosRepositorio, productosFalso],
         [Reloj, { ahora: () => new Date('2026-11-29T15:00:00Z') }],
       ],
     });
@@ -116,5 +142,57 @@ describe('contrato apipos: POST /api/api.php/integrospos/cashcontrol/cajasHoy', 
       '2026-11-30 00:00:00',
     );
     expect(sesionesFalso.dispositivosDeUsuario).toHaveBeenCalledWith(5);
+  });
+
+  describe('POST cashcontrol/movimientos', () => {
+    const MOV = '/api/api.php/integrospos/cashcontrol/movimientos';
+
+    it('sin DOLAPIKEY → 401', async () => {
+      await request(app.getHttpServer()).post(MOV).send({ byUser: 5 }).expect(401);
+    });
+
+    it('sin filtros → 400 { error }', async () => {
+      const res = await request(app.getHttpServer())
+        .post(MOV)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_caja_local: '   ' })
+        .expect(400);
+      expect(res.body).toEqual({
+        error: 'Se requiere fk_caja_local o byUser',
+        requestId: expect.any(String),
+      });
+    });
+
+    it('caja inexistente → 404 { error }', async () => {
+      const res = await request(app.getHttpServer())
+        .post(MOV)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_caja_local: 'NO-EXISTE' })
+        .expect(404);
+      expect(res.body).toEqual({
+        error: 'No se encontró la caja con ref_local: NO-EXISTE',
+        requestId: expect.any(String),
+      });
+    });
+
+    it('200: cuerpo escrito como json_encode de PHP', async () => {
+      const res = await request(app.getHttpServer())
+        .post(MOV)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_caja_local: 'CAJA-LOCAL-001', cerrado: true })
+        .expect(200)
+        .expect('Content-Type', /application\/json/);
+      expect(res.text).toBe(
+        '{"fk_caja_local":"CAJA-LOCAL-001","total":1,"movimientos":[{"id":1,' +
+          '"ref":"ES1126-0000001","monto":50000,"tipo":2,"fecha":"2026-11-29 10:00:00",' +
+          '"descripcion":"Retiro de caja","ref_local":"ES-LOCAL-0001","fk_client":20,' +
+          '"nombre_cliente":"Cliente Uno","fk_product":null,"label_product":"",' +
+          '"fk_caja_local":"CAJA-LOCAL-001","metodos_pago":{"2":{"metodo":"EFECTIVO","valor":50000}}}]}',
+      );
+      expect(movimientosFalso.buscar).toHaveBeenCalledWith({
+        idApertura: 10,
+        soloAperturasAbiertas: true,
+      });
+    });
   });
 });

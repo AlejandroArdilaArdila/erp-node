@@ -54,6 +54,19 @@ export class AperturasRepositorio {
   }
 
   /**
+   * rowid de la apertura con ese ref_local (id de la base local del POS). Sin
+   * ORDER BY, como `->where('ref_local', ...)->first()` de apipos.
+   */
+  async idPorRefLocal(refLocal: string): Promise<number | null> {
+    const [fila] = await this.db
+      .select({ id: aperturasCaja.rowid })
+      .from(aperturasCaja)
+      .where(eq(aperturasCaja.refLocal, refLocal))
+      .limit(1);
+    return fila?.id ?? null;
+  }
+
+  /**
    * Almacén padre (sucursal) de cada bloque de sucursal de terminal que agrupa
    * al almacén, en el orden en que los devuelve MySQL (apipos tampoco ordena).
    */

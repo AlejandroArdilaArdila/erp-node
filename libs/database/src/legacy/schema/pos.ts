@@ -3,6 +3,7 @@ import {
   datetime,
   decimal,
   int,
+  json,
   longtext,
   smallint,
   text,
@@ -93,4 +94,23 @@ export const auditoriaPos = tablaLegado('pos_auditoria', {
   subtotal: decimal('subtotal', { precision: 24, scale: 8 }),
   iva: decimal('iva', { precision: 24, scale: 8 }),
   items: int('items'),
+});
+
+/**
+ * llx_pos_entrada_salidas: entradas y salidas de efectivo de la caja del POS.
+ * tipo 1 = entrada, 2 = salida. `monto` es INT (pesos enteros).
+ */
+export const entradasSalidasPos = tablaLegado('pos_entrada_salidas', {
+  id: int('id').primaryKey().autoincrement(),
+  ref: varchar('ref', { length: 64 }),
+  monto: int('monto').notNull(),
+  tipo: int('tipo').notNull(),
+  fecha: datetime('fecha', { mode: 'string' }).notNull(),
+  fkUsuario: int('fk_usuario').notNull(),
+  descripcion: varchar('descripcion', { length: 255 }).notNull(),
+  fkClient: int('fk_client'),
+  fkProduct: int('fk_product'),
+  fkApertura: int('fk_apertura'),
+  metodosPago: json('metodos_pago'),
+  refLocal: varchar('ref_local', { length: 255 }),
 });

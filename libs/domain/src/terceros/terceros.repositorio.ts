@@ -67,4 +67,13 @@ export class TercerosRepositorio {
 
     return filas.map((f) => ({ id: f.rowid, nombre: f.nom, rif: f.tvaIntra, telefono: f.phone }));
   }
+
+  /** `nom` de los terceros con esos ids. */
+  async nombresPorIds(ids: number[]): Promise<Array<{ id: number; nombre: string | null }>> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({ id: terceros.rowid, nombre: terceros.nom })
+      .from(terceros)
+      .where(inArray(terceros.rowid, ids));
+  }
 }

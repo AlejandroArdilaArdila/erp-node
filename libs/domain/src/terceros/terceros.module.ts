@@ -24,6 +24,15 @@ export class TercerosService {
       limite > 0 ? limite : 100,
     );
   }
+
+  /**
+   * Nombre (`nom`) de cada tercero pedido. Los que no existen no aparecen en el
+   * mapa; los que tienen `nom` NULL aparecen con null. Ids repetidos: una consulta.
+   */
+  async nombresPorIds(ids: number[]): Promise<Map<number, string | null>> {
+    const filas = await this.repositorio.nombresPorIds([...new Set(ids)]);
+    return new Map(filas.map((f) => [f.id, f.nombre]));
+  }
 }
 
 /** Dominio terceros: clientes, proveedores y sus asignaciones. */

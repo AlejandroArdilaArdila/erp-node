@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { PosDominioModule } from '@erp/domain/pos';
+import { ProductosModule } from '@erp/domain/productos';
 import { CajaController } from './caja.controller.js';
 import { PosController } from './pos.controller.js';
 
 @Module({
-  imports: [AuthModule, PosDominioModule],
+  imports: [AuthModule, PosDominioModule, ProductosModule],
   controllers: [PosController, CajaController],
 })
 export class PosModule {}

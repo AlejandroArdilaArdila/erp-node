@@ -1,9 +1,12 @@
 import * as schema from '@erp/database';
 import type { LegacyDb } from '@erp/database';
 import type { AlmacenesService } from '@erp/domain/inventario';
+import type { TercerosService } from '@erp/domain/terceros';
+import { phpJsonEncode } from '@erp/shared';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { AperturasCajaService } from './aperturas-caja.service.js';
 import { type AperturaDelDia, AperturasRepositorio } from './aperturas.repositorio.js';
+import { type MovimientoCaja, MovimientosCajaRepositorio } from './movimientos-caja.repositorio.js';
 
 const APERTURA: AperturaDelDia = {
   id: 10,
@@ -20,6 +23,8 @@ interface OpcionesPrueba {
   sucursales?: Record<number, number[]>;
   refs?: Record<number, string>;
   ahora?: Date;
+  movimientos?: MovimientoCaja[];
+  idApertura?: number | null;
 }
 
 function crear({
@@ -27,9 +32,12 @@ function crear({
   sucursales = { 7: [3] },
   refs = { 7: 'BODEGA-NORTE', 3: 'SUCURSAL-NORTE' },
   ahora = new Date('2026-11-29T15:00:00Z'),
+  movimientos = [],
+  idApertura = 10,
 }: OpcionesPrueba = {}) {
   const repo = {
     deUsuarioEntre: vi.fn().mockResolvedValue(filas),
+    idPorRefLocal: vi.fn().mockResolvedValue(idApertura),
     sucursalesDeAlmacen: vi.fn(async (id: number) => sucursales[id] ?? []),
   };
   const almacenes = {
@@ -38,12 +46,24 @@ function crear({
         new Map(ids.filter((id) => id in refs).map((id) => [id, refs[id]] as const)),
     ),
   };
+  const terceros = {
+    nombresPorIds: vi.fn(
+      async () =>
+        new Map<number, string | null>([
+          [20, 'Cliente Uno'],
+          [21, null],
+        ]),
+    ),
+  };
+  const movimientosRepo = { buscar: vi.fn().mockResolvedValue(movimientos) };
   const servicio = new AperturasCajaService(
     repo as unknown as AperturasRepositorio,
     almacenes as unknown as AlmacenesService,
+    terceros as unknown as TercerosService,
+    movimientosRepo as unknown as MovimientosCajaRepositorio,
     { ahora: () => ahora },
   );
-  return { servicio, repo, almacenes };
+  return { servicio, repo, almacenes, terceros, movimientosRepo };
 }
 
 const sinDispositivos = async () => [];
@@ -144,6 +164,119 @@ describe('AperturasCajaService.cajasHoy (réplica de AperturaCierreService::caja
   });
 });
 
+const MOVIMIENTO: MovimientoCaja = {
+  id: 1,
+  ref: 'ES1126-0000001',
+  monto: 50000,
+  tipo: 2,
+  fecha: '2026-11-29 10:00:00',
+  descripcion: 'Retiro de caja',
+  refLocal: 'ES-LOCAL-0001',
+  idCliente: 20,
+  idProducto: 30,
+  metodosPago: '{"2": {"valor": 50000.5}, "1": {"valor": 10}}',
+  refLocalApertura: 'CAJA-LOCAL-001',
+};
+const etiquetas = vi.fn(async () => new Map([[30, 'Servicio corresponsal']]));
+
+describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::movimientos)', () => {
+  it.each([[{}], [{ fk_caja_local: '' }], [{ byUser: 0 }], [{ byUser: 'x', fk_caja_local: null }]])(
+    'sin fk_caja_local ni byUser (%j) → 400',
+    async (entrada) => {
+      const { servicio } = crear();
+      await expect(servicio.movimientos(entrada, etiquetas)).rejects.toMatchObject({
+        status: 400,
+        response: { error: 'Se requiere fk_caja_local o byUser' },
+      });
+    },
+  );
+
+  it('fk_caja_local como array → error (500 en apipos: "Array to string conversion")', async () => {
+    const { servicio } = crear();
+    await expect(servicio.movimientos({ fk_caja_local: ['x'] }, etiquetas)).rejects.toThrow(
+      'Array to string conversion',
+    );
+  });
+
+  it('caja inexistente → 404 con el ref_local', async () => {
+    const { servicio } = crear({ idApertura: null });
+    await expect(
+      servicio.movimientos({ fk_caja_local: ' CAJA-X ' }, etiquetas),
+    ).rejects.toMatchObject({
+      status: 404,
+      response: { error: 'No se encontró la caja con ref_local: CAJA-X' },
+    });
+  });
+
+  it.each([
+    [{ fk_caja_local: 'CAJA-LOCAL-001' }, { idApertura: 10, soloAperturasAbiertas: false }],
+    [{ byUser: '5' }, { idUsuario: 5, soloAperturasAbiertas: false }],
+    [
+      { fk_caja_local: 'CAJA-LOCAL-001', byUser: 5, cerrado: true },
+      { idApertura: 10, idUsuario: 5, soloAperturasAbiertas: true },
+    ],
+    // Solo el booleano JSON true activa el filtro.
+    [
+      { byUser: 5, cerrado: 'true' },
+      { idUsuario: 5, soloAperturasAbiertas: false },
+    ],
+    [
+      { byUser: 5, cerrado: 1 },
+      { idUsuario: 5, soloAperturasAbiertas: false },
+    ],
+  ])('filtro de %j', async (entrada, filtro) => {
+    const { servicio, movimientosRepo } = crear();
+    await servicio.movimientos(entrada, etiquetas);
+    expect(movimientosRepo.buscar).toHaveBeenCalledWith(filtro);
+  });
+
+  it('arma el contrato; metodos_pago con el orden y los números de PHP', async () => {
+    const { servicio } = crear({ movimientos: [MOVIMIENTO] });
+    const res = await servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, etiquetas);
+    expect(phpJsonEncode(res)).toBe(
+      '{"fk_caja_local":"CAJA-LOCAL-001","total":1,"movimientos":[{"id":1,"ref":"ES1126-0000001",' +
+        '"monto":50000,"tipo":2,"fecha":"2026-11-29 10:00:00","descripcion":"Retiro de caja",' +
+        '"ref_local":"ES-LOCAL-0001","fk_client":20,"nombre_cliente":"Cliente Uno","fk_product":30,' +
+        '"label_product":"Servicio corresponsal","fk_caja_local":"CAJA-LOCAL-001",' +
+        '"metodos_pago":{"2":{"valor":50000.5},"1":{"valor":10}}}]}',
+    );
+  });
+
+  it('valores vacíos: "" / 0 / null / [] como apipos', async () => {
+    const { servicio } = crear({
+      movimientos: [
+        {
+          ...MOVIMIENTO,
+          ref: null,
+          refLocal: null,
+          idCliente: null,
+          idProducto: null,
+          metodosPago: null,
+          refLocalApertura: null,
+        },
+        { ...MOVIMIENTO, id: 2, idCliente: 21, idProducto: 99, metodosPago: '[]' },
+        { ...MOVIMIENTO, id: 3, idCliente: 77, metodosPago: 'no es json' },
+      ],
+    });
+    const { movimientos } = await servicio.movimientos({ byUser: 5 }, etiquetas);
+    expect(movimientos[0]).toMatchObject({
+      ref: '',
+      ref_local: '',
+      fk_client: 0,
+      nombre_cliente: '',
+      fk_product: null,
+      label_product: '',
+      fk_caja_local: '',
+      metodos_pago: [],
+    });
+    // Cliente con nom NULL, producto inexistente.
+    expect(movimientos[1]).toMatchObject({ nombre_cliente: '', label_product: '' });
+    expect(phpJsonEncode(movimientos[1].metodos_pago)).toBe('[]');
+    // Cliente inexistente; JSON inválido → json_decode da null.
+    expect(movimientos[2]).toMatchObject({ nombre_cliente: '', metodos_pago: null });
+  });
+});
+
 describe('AperturasRepositorio (SQL)', () => {
   function dbFalsa(respuesta: unknown[][]) {
     const consultas: Array<{ sql: string; params: unknown }> = [];
@@ -196,3 +329,37 @@ const APERTURA_SQL: AperturaDelDia = {
   idAlmacen: 7,
   turno: 'Mañana',
 };
+
+describe('MovimientosCajaRepositorio.buscar (SQL)', () => {
+  it('LEFT JOIN aperturas, filtros, JSON como texto, por fecha e id', async () => {
+    const consultas: Array<{ sql: string; params: unknown }> = [];
+    const responder = async (q: { sql: string }, params: unknown) => {
+      consultas.push({ sql: q.sql, params });
+      return [[], []];
+    };
+    const db = drizzle({
+      client: { query: responder, execute: responder } as never,
+      schema,
+      mode: 'default',
+    }) as unknown as LegacyDb;
+
+    await new MovimientosCajaRepositorio(db).buscar({
+      idApertura: 10,
+      idUsuario: 5,
+      soloAperturasAbiertas: true,
+    });
+
+    const { sql, params } = consultas[0];
+    expect(sql).toContain('cast(`llx_pos_entrada_salidas`.`metodos_pago` as char)');
+    expect(sql).toContain(
+      'left join `llx_integrospos_terminal_aperturacierre` on `llx_integrospos_terminal_aperturacierre`.`rowid` = `llx_pos_entrada_salidas`.`fk_apertura`',
+    );
+    expect(sql).toContain(
+      'where (`llx_pos_entrada_salidas`.`fk_apertura` = ? and `llx_pos_entrada_salidas`.`fk_usuario` = ? and `llx_integrospos_terminal_aperturacierre`.`estado` = ?)',
+    );
+    expect(sql).toContain(
+      'order by `llx_pos_entrada_salidas`.`fecha` asc, `llx_pos_entrada_salidas`.`id` asc',
+    );
+    expect(params).toEqual([10, 5, 1]);
+  });
+});
