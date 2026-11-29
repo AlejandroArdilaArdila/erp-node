@@ -31,3 +31,6 @@ export {
 } from './detalle-factura.service.js';
 export { NotasCreditoService } from './notas-credito.service.js';
 export { type FuentesListadoFacturas, ListadoFacturasService } from './listado-facturas.service.js';
+export { TransaccionesDianService } from './transacciones-dian.service.js';
+export { type DocumentoDian, DocumentoDianService } from './documento-dian.service.js';
+export { EnvioFacturaService, type RespuestaEnvio } from './envio-factura.service.js';

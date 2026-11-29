@@ -66,6 +66,12 @@ export class ConsultasPdoLegado {
     valores: unknown[],
     candado: string,
     esperaSegundos = 15,
+    /**
+     * 'ultimo' (por defecto): la primera fila del último resultado no vacío.
+     * 'primero': la primera fila del PRIMER resultado (como `DB::select()` de
+     * apipos, `ejecutarProcedimientoConResultado`), o {} si no trae filas.
+     */
+    cual: 'primero' | 'ultimo' = 'ultimo',
   ): Promise<Record<string, unknown>> {
     if (!/^[a-z0-9_]+$/i.test(procedimiento)) {
       throw new Error(`Nombre de procedimiento inválido: ${procedimiento}`);
@@ -88,6 +94,12 @@ export class ConsultasPdoLegado {
           values: valores.map((v) => (typeof v === 'boolean' ? Number(v) : v)),
           typeCast: typeCastComoPdo,
         });
+        if (cual === 'primero') {
+          const primero = (resultados as unknown[])[0];
+          return Array.isArray(primero) && primero.length > 0
+            ? (primero[0] as Record<string, unknown>)
+            : {};
+        }
         let ultima: Record<string, unknown> = {};
         for (const conjunto of resultados as unknown[]) {
           if (Array.isArray(conjunto) && conjunto.length > 0) {

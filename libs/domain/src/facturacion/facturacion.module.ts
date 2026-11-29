@@ -1,4 +1,8 @@
 import { Module } from '@nestjs/common';
+import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { DocumentoDianRepositorio } from './documento-dian.repositorio.js';
+import { DocumentoDianService } from './documento-dian.service.js';
+import { EnvioFacturaService } from './envio-factura.service.js';
 import { CarteraRepositorio } from './cartera.repositorio.js';
 import { CarteraService } from './cartera.service.js';
 import { CotizacionesRepositorio } from './cotizaciones.repositorio.js';
@@ -7,6 +11,8 @@ import { DetalleFacturaRepositorio } from './detalle-factura.repositorio.js';
 import { DetalleFacturaService } from './detalle-factura.service.js';
 import { ListadoFacturasRepositorio } from './listado-facturas.repositorio.js';
 import { ListadoFacturasService } from './listado-facturas.service.js';
+import { TransaccionesDianRepositorio } from './transacciones-dian.repositorio.js';
+import { TransaccionesDianService } from './transacciones-dian.service.js';
 import { NotasCreditoService } from './notas-credito.service.js';
 import { DomiciliosRepositorio } from './domicilios.repositorio.js';
 import { DomiciliosService } from './domicilios.service.js';
@@ -23,6 +29,7 @@ import { VentaPosService } from './venta-pos.service.js';
  * de facturas del POS para el cierre de caja.
  */
 @Module({
+  imports: [ConfiguracionModule],
   providers: [
     FacturasPosRepositorio,
     FacturasPosService,
@@ -41,6 +48,11 @@ import { VentaPosService } from './venta-pos.service.js';
     NotasCreditoService,
     ListadoFacturasRepositorio,
     ListadoFacturasService,
+    TransaccionesDianRepositorio,
+    TransaccionesDianService,
+    DocumentoDianRepositorio,
+    DocumentoDianService,
+    EnvioFacturaService,
   ],
   exports: [
     FacturasPosService,
@@ -52,6 +64,9 @@ import { VentaPosService } from './venta-pos.service.js';
     DetalleFacturaService,
     NotasCreditoService,
     ListadoFacturasService,
+    TransaccionesDianService,
+    DocumentoDianService,
+    EnvioFacturaService,
   ],
 })
 export class FacturacionModule {}
