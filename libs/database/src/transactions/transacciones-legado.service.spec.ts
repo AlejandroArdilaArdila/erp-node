@@ -70,4 +70,20 @@ describe('TransaccionesLegado.ejecutarConBloqueo', () => {
     expect(log.some((l) => l.includes('begin'))).toBe(false);
     expect(log.at(-1)).toBe('release');
   });
+
+  it('conBloqueo: candado sin transacción (para procedimientos con la suya)', async () => {
+    const { log, pool } = conexionFalsa();
+    const transacciones = new TransaccionesLegado({} as LegacyDb, pool);
+
+    await transacciones.conBloqueo('documentos-caja-pos', async (db) => {
+      await db.execute(sql`CALL sp_x()`);
+    });
+
+    expect(log).toEqual([
+      "select get_lock(concat(database(), ':', ?), ?) as ok",
+      'call sp_x()',
+      "select release_lock(concat(database(), ':', ?))",
+      'release',
+    ]);
+  });
 });

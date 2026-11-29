@@ -3,10 +3,11 @@ import { AuthModule } from '@erp/domain/auth';
 import { PosDominioModule } from '@erp/domain/pos';
 import { ProductosModule } from '@erp/domain/productos';
 import { CajaController } from './caja.controller.js';
+import { EntradasSalidasController } from './entradas-salidas.controller.js';
 import { PosController } from './pos.controller.js';
 
 @Module({
   imports: [AuthModule, PosDominioModule, ProductosModule],
-  controllers: [PosController, CajaController],
+  controllers: [PosController, CajaController, EntradasSalidasController],
 })
 export class PosModule {}

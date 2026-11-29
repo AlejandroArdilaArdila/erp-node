@@ -10,6 +10,17 @@ export const productos = tablaLegado('product', {
 });
 
 /**
+ * llx_product_extrafields: campos extra del producto. `consignacion` / `retiro`
+ * marcan los servicios de corresponsal bancario del POS.
+ */
+export const productosExtrafields = tablaLegado('product_extrafields', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkObject: int('fk_object').notNull(),
+  consignacion: int('consignacion'),
+  retiro: int('retiro'),
+});
+
+/**
  * llx_product_codoperativos: códigos operativos del POS (módulo integrospos),
  * cada uno asociado a un producto o servicio.
  */

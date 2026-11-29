@@ -8,6 +8,8 @@ import { AperturasRepositorio } from './aperturas.repositorio.js';
 import { CajaService } from './caja.service.js';
 import { CierreCajaService } from './cierre-caja.service.js';
 import { MovimientosCajaRepositorio } from './movimientos-caja.repositorio.js';
+import { DocumentosCajaRepositorio } from './documentos-caja.repositorio.js';
+import { EntradasSalidasService } from './entradas-salidas.service.js';
 import { InformeCierreService } from './informe-cierre.service.js';
 import { RegistroCajaService } from './registro-caja.service.js';
 import { RegistrosPosRepositorio } from './registros-pos.repositorio.js';
@@ -27,6 +29,8 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     CierreCajaService,
     InformeCierreService,
     RegistroCajaService,
+    DocumentosCajaRepositorio,
+    EntradasSalidasService,
     MovimientosCajaRepositorio,
     RegistrosPosRepositorio,
     RegistrosPosService,
@@ -36,6 +40,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     AperturasCajaService,
     CierreCajaService,
     RegistroCajaService,
+    EntradasSalidasService,
     RegistrosPosService,
   ],
 })

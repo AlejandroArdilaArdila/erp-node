@@ -41,6 +41,22 @@ llegó. ¿Se rechaza o se cierra la anterior? Hay que decidirlo con quien mantie
 el POS. Mientras tanto, el índice único de `sql/2026-11-29_aperturas-ref-local-unico.sql`
 evita los duplicados por reintento.
 
+### Entradas/salidas y recibos de caja: procedimientos almacenados (B10)
+
+`entradasalidas/create` y `crearReciboCajaPOS` siguen llamando a
+`sp_pos_entrada_salida_crear` y `sp_pos_recibo_caja_crear` (~800 líneas con la
+contabilidad de los documentos), igual que apipos; se portan a TypeScript con el
+dominio contabilidad (fase 4). erp-node corrige alrededor de ellos lo que se puede
+sin tocarlos (C5). Quedan dentro de los procedimientos y hay que tenerlos en
+cuenta:
+
+- `sp_pos_entrada_salida_crear_interna` inserta el movimiento **sin transacción** y
+  después genera el documento contable en otra: si el segundo paso falla, el
+  movimiento queda sin documento.
+- La numeración (`ES…`, `RC…`, `CE…`) es `MAX()+1` sobre la tabla; el candado de
+  erp-node la protege mientras erp-node sea el único que crea estos documentos.
+  Si apipos o Dolibarr crean recibos al mismo tiempo, pueden repetirse.
+
 ### Antes de enrutar a erp-node
 
 - **Regla de "datos de otro usuario" (S2, S3, S7):** revisar en los logs de apipos
@@ -67,12 +83,13 @@ evita los duplicados por reintento.
 
 ### Concurrencia (ADR 0004)
 
-| #   | Endpoint                           | En apipos                                                                                                                                                                                          | En erp-node                                                                                                                                                                                                    |
-| --- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C1  | `POST cashcontrol/aperturaCaja`    | "Si no existe, insertar" sin bloqueo ni índice único: dos reintentos simultáneos creaban dos aperturas con el mismo `ref_local`. Revisaba la caja abierta de `idTerminal` pero guardaba `fk_user`. | Candado por usuario (`TransaccionesLegado.ejecutarConBloqueo`) liberado después del commit; revisa la caja de `fk_user`; sin `fk_user` → 400; `fecha` con zona → hora local; `ref_local` vacío se guarda NULL. |
-| C2  | `POST cashcontrol/cajaObservacion` | Leía el JSON, agregaba y guardaba: dos observaciones simultáneas se pisaban.                                                                                                                       | `SELECT … FOR UPDATE` dentro de la transacción. Fecha en hora local.                                                                                                                                           |
-| C4  | `POST cashcontrol/cierreCaja`      | Cerraba por `ref_local` cualquier caja, ya cerrada o de otro usuario, y sobreescribía el cierre anterior; sin `fk_caja_local` cerraba la primera caja con `ref_local` vacío; sin `datos` daba 500. | `FOR UPDATE`; si ya está cerrada responde igual sin reescribir (reintentos del POS); S7; sin `fk_caja_local` → 401; sin `datos` → NULL; montos exactos; fecha con zona → hora local.                           |
-| C3  | Login del POS (`login.php`)        | — (ya portado) El candado por usuario se liberaba antes del commit: dos equipos simultáneos podían quedar con sesión activa.                                                                       | El candado se libera después del commit.                                                                                                                                                                       |
+| #   | Endpoint                                      | En apipos                                                                                                                                                                                                   | En erp-node                                                                                                                                                                                                    |
+| --- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | `POST cashcontrol/aperturaCaja`               | "Si no existe, insertar" sin bloqueo ni índice único: dos reintentos simultáneos creaban dos aperturas con el mismo `ref_local`. Revisaba la caja abierta de `idTerminal` pero guardaba `fk_user`.          | Candado por usuario (`TransaccionesLegado.ejecutarConBloqueo`) liberado después del commit; revisa la caja de `fk_user`; sin `fk_user` → 400; `fecha` con zona → hora local; `ref_local` vacío se guarda NULL. |
+| C2  | `POST cashcontrol/cajaObservacion`            | Leía el JSON, agregaba y guardaba: dos observaciones simultáneas se pisaban.                                                                                                                                | `SELECT … FOR UPDATE` dentro de la transacción. Fecha en hora local.                                                                                                                                           |
+| C4  | `POST cashcontrol/cierreCaja`                 | Cerraba por `ref_local` cualquier caja, ya cerrada o de otro usuario, y sobreescribía el cierre anterior; sin `fk_caja_local` cerraba la primera caja con `ref_local` vacío; sin `datos` daba 500.          | `FOR UPDATE`; si ya está cerrada responde igual sin reescribir (reintentos del POS); S7; sin `fk_caja_local` → 401; sin `datos` → NULL; montos exactos; fecha con zona → hora local.                           |
+| C5  | `entradasalidas/create`, `crearReciboCajaPOS` | Numeración `MAX()+1` sin bloqueo y verificación de duplicados por `refLocal` con carrera: consecutivos repetidos y movimientos duplicados por reintentos simultáneos. El error de MySQL se devolvía al POS. | Los dos procedimientos corren con un candado compartido (`documentos-caja-pos`, `TransaccionesLegado.conBloqueo`). Error interno → 500 genérico, detalle solo en el log. S7 sobre `fk_usuario`/`fk_user`.      |
+| C3  | Login del POS (`login.php`)                   | — (ya portado) El candado por usuario se liberaba antes del commit: dos equipos simultáneos podían quedar con sesión activa.                                                                                | El candado se libera después del commit.                                                                                                                                                                       |
 
 ## Dinero: decimal exacto (ADR 0008)
 

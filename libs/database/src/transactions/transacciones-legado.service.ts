@@ -51,9 +51,27 @@ export class TransaccionesLegado {
     trabajo: (tx: LegacyTx) => Promise<T>,
     esperaSegundos = 5,
   ): Promise<T> {
+    return this.conBloqueo(nombre, (db) => this.transaccion(db, trabajo), esperaSegundos);
+  }
+
+  /**
+   * Igual que `ejecutarConBloqueo`, pero SIN abrir una transacción: para llamar
+   * procedimientos almacenados que manejan la suya (un START TRANSACTION
+   * dentro de otra transacción confirmaría la de afuera). `trabajo` recibe la
+   * conexión que tiene el candado, en autocommit.
+   */
+  async conBloqueo<T>(
+    nombre: string,
+    trabajo: (db: LegacyDb) => Promise<T>,
+    esperaSegundos = 5,
+  ): Promise<T> {
     const conexion = await this.pool.getConnection();
     try {
-      const db = drizzle({ client: conexion, schema: esquemaLegado, mode: 'default' });
+      const db = drizzle({
+        client: conexion,
+        schema: esquemaLegado,
+        mode: 'default',
+      }) as unknown as LegacyDb;
       const clave = sql`CONCAT(DATABASE(), ':', ${nombre})`;
       const [filas] = await db.execute<{ ok: number | null }>(
         sql`SELECT GET_LOCK(${clave}, ${esperaSegundos}) AS ok`,
@@ -62,7 +80,7 @@ export class TransaccionesLegado {
         throw new ServiceUnavailableException('Operación en curso, intente de nuevo.');
       }
       try {
-        return await this.transaccion(db, trabajo);
+        return await trabajo(db);
       } finally {
         await db.execute(sql`SELECT RELEASE_LOCK(${clave})`);
       }

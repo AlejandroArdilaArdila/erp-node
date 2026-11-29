@@ -131,3 +131,23 @@ export const entradasSalidasPos = tablaLegado('pos_entrada_salidas', {
   metodosPago: json('metodos_pago'),
   refLocal: varchar('ref_local', { length: 255 }),
 });
+
+/**
+ * llx_pos_backup_entradas_salidas: copia de cada entrada/salida tal como la
+ * mandó el POS (respaldo paralelo a entradasalidas/create). PK = ref_local.
+ */
+export const respaldoEntradasSalidas = tablaLegado('pos_backup_entradas_salidas', {
+  refLocal: varchar('ref_local', { length: 100 }).primaryKey(),
+  monto: decimal('monto', { precision: 18, scale: 2 }),
+  tipo: tinyint('tipo'),
+  fkUsuario: int('fk_usuario'),
+  fkClient: int('fk_client'),
+  nombreCliente: varchar('nombre_cliente', { length: 255 }),
+  descripcion: varchar('descripcion', { length: 255 }),
+  facturasAfectadasJson: longtext('facturas_afectadas_json'),
+  fecha: datetime('fecha', { mode: 'string' }),
+  idServicio: int('id_servicio'),
+  metodoPagoJson: longtext('metodo_pago_json'),
+  datosServerJson: longtext('datos_server_json'),
+  fechaRecibido: datetime('fecha_recibido', { mode: 'string' }).notNull(),
+});

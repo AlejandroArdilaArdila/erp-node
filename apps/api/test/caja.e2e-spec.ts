@@ -14,6 +14,7 @@ import { TercerosRepositorio } from '../../../libs/domain/src/terceros/terceros.
 import { FacturasPosRepositorio } from '../../../libs/domain/src/facturacion/facturas-pos.repositorio.js';
 import { TerminalesRepositorio } from '../../../libs/domain/src/pos/terminales.repositorio.js';
 import { ConstantesRepositorio } from '../../../libs/domain/src/configuracion/constantes.repositorio.js';
+import { DocumentosCajaRepositorio } from '../../../libs/domain/src/pos/documentos-caja.repositorio.js';
 import { crearAppPrueba } from './crear-app.js';
 
 const RUTA = '/api/api.php/integrospos/cashcontrol/cajasHoy';
@@ -158,8 +159,19 @@ const facturasFalso = {
   todasLasCuentas: vi.fn(async () => [{ id: 1, nombre: 'Efectivo' }]),
 };
 const transaccionesFalso = {
+  conBloqueo: vi.fn(async (_n: string, fn: (db: unknown) => unknown) => fn('DB')),
   ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')),
   ejecutarConBloqueo: vi.fn(async (_n: string, fn: (tx: unknown) => unknown) => fn('TX')),
+};
+const documentosFalso = {
+  crearEntradaSalida: vi.fn(async () => ({
+    id: 9,
+    ref: 'ES1126-0000009',
+    status: 0,
+    message: 'Registro creado correctamente',
+  })),
+  crearReciboCaja: vi.fn(async () => ({ status: 0, message: 'Factura ya pagada' })),
+  respaldarEntradaSalida: vi.fn(async () => undefined),
 };
 const productosFalso = { etiquetasPorIds: vi.fn(async () => []) };
 const almacenesFalso = {
@@ -184,6 +196,7 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         [FacturasPosRepositorio, facturasFalso],
         [TransaccionesLegado, transaccionesFalso],
         [ConstantesRepositorio, constantesFalso],
+        [DocumentosCajaRepositorio, documentosFalso],
         [Reloj, { ahora: () => new Date('2026-11-29T15:00:00Z') }],
       ],
     });
@@ -453,6 +466,55 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         10,
         expect.objectContaining({ montoContadoCajero: '0.3', totalVentas: 0 }),
       );
+    });
+  });
+
+  describe('entradas/salidas y recibos de caja', () => {
+    it('entradasalidas/create → 200 con la fila del procedimiento', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/api.php/integrospos/entradasalidas/create')
+        .set('DOLAPIKEY', API_KEY)
+        .send({ monto: 50000, tipo: 2, fk_usuario: 5, refLocal: 'ES-1' })
+        .expect(200);
+      expect(res.body).toEqual({
+        id: 9,
+        ref: 'ES1126-0000009',
+        status: 0,
+        message: 'Registro creado correctamente',
+      });
+    });
+
+    it('entradasalidas/create con tipo inválido → 401 { message }', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/api.php/integrospos/entradasalidas/create')
+        .set('DOLAPIKEY', API_KEY)
+        .send({ monto: 1, tipo: 9 })
+        .expect(401);
+      expect(res.body.message).toBe("El campo 'tipo' debe ser 1 (entrada) o 2 (salida).");
+    });
+
+    it('crearReciboCajaPOS rechazado por el procedimiento → 400 con su fila', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/api/api.php/integros/contabilidad/crearReciboCajaPOS')
+        .set('DOLAPIKEY', API_KEY)
+        .send({
+          fk_soc: 20,
+          tipo: 2,
+          amount: 1000,
+          metodos_pago: [{ idMetodo: 1, valor: 1000 }],
+          fk_user: 5,
+        })
+        .expect(400);
+      expect(res.body).toMatchObject({ status: 0, message: 'Factura ya pagada' });
+    });
+
+    it('pos/backup/entradaSalida → 200 { ok: true }', async () => {
+      await request(app.getHttpServer())
+        .post('/api/api.php/integrospos/pos/backup/entradaSalida')
+        .set('DOLAPIKEY', API_KEY)
+        .send({ refLocal: 'ES-1', monto: 1000 })
+        .expect(200)
+        .expect({ ok: true });
     });
   });
 });
