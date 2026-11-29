@@ -1,4 +1,12 @@
-import { mbSubstr, phpBooleano, phpEntero, phpString, phpTrim, phpVacio } from './php.js';
+import {
+  mbSubstr,
+  phpBooleano,
+  phpEntero,
+  phpEnteroDeEntrada,
+  phpString,
+  phpTrim,
+  phpVacio,
+} from './php.js';
 
 describe('semántica PHP', () => {
   it('trim solo quita los caracteres de PHP', () => {
@@ -32,6 +40,17 @@ describe('semántica PHP', () => {
     expect(phpEntero('abc')).toBe(0);
     expect(phpEntero(7.9)).toBe(7);
     expect(phpEntero(null)).toBe(0);
+  });
+
+  it('(int) de la entrada de Laravel (vectores de PHP 8.4)', () => {
+    expect(phpEnteroDeEntrada([1])).toBe(1);
+    expect(phpEnteroDeEntrada([])).toBe(0);
+    expect(phpEnteroDeEntrada({ a: 0 })).toBe(1);
+    expect(phpEnteroDeEntrada(true)).toBe(1);
+    expect(phpEnteroDeEntrada(false)).toBe(0);
+    expect(phpEnteroDeEntrada(null)).toBe(0);
+    expect(phpEnteroDeEntrada('7x')).toBe(7);
+    expect(phpEnteroDeEntrada(3.9)).toBe(3);
   });
 
   it('mb_substr corta por caracteres', () => {

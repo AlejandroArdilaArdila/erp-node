@@ -40,4 +40,13 @@ export class AlmacenesService {
         hijos: (hijosPorPadre.get(sucursal.id) ?? []).map((h) => ({ id: h.id, nombre: h.nombre })),
       }));
   }
+
+  /**
+   * ref (nombre) de cada almacén pedido, de cualquier estado. Los que no
+   * existen no aparecen en el mapa. Los ids repetidos se consultan una vez.
+   */
+  async refsPorIds(ids: number[]): Promise<Map<number, string>> {
+    const filas = await this.almacenes.refsPorIds([...new Set(ids)]);
+    return new Map(filas.map((f) => [f.id, f.ref]));
+  }
 }

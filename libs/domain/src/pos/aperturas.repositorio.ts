@@ -1,0 +1,71 @@
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  almacenesSucursalTerminal,
+  aperturasCaja,
+  LEGACY_DB,
+  type LegacyDb,
+  sucursalesTerminal,
+  turnosPos,
+} from '@erp/database';
+import { and, asc, eq, gte, lt } from 'drizzle-orm';
+
+/** Apertura de caja con el nombre de su turno. */
+export interface AperturaDelDia {
+  id: number;
+  refLocal: string | null;
+  fechaApertura: string;
+  fechaCierre: string | null;
+  estado: number;
+  idAlmacen: number | null;
+  turno: string | null;
+}
+
+/** Acceso a las aperturas y cierres de caja y a la configuración de sucursales del POS. */
+@Injectable()
+export class AperturasRepositorio {
+  constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+
+  /**
+   * Aperturas del usuario con `desde <= fecha_apertura < hasta`, por rowid.
+   * Equivale al `whereDate(fecha_apertura, dia)` de apipos (`DATE(col) = ?`),
+   * pero como rango para que use el índice (fk_user, fecha_apertura).
+   */
+  async deUsuarioEntre(idUsuario: number, desde: string, hasta: string): Promise<AperturaDelDia[]> {
+    return this.db
+      .select({
+        id: aperturasCaja.rowid,
+        refLocal: aperturasCaja.refLocal,
+        fechaApertura: aperturasCaja.fechaApertura,
+        fechaCierre: aperturasCaja.fechaCierre,
+        estado: aperturasCaja.estado,
+        idAlmacen: aperturasCaja.fkWarehouse,
+        turno: turnosPos.nombre,
+      })
+      .from(aperturasCaja)
+      .leftJoin(turnosPos, eq(turnosPos.rowid, aperturasCaja.fkTurno))
+      .where(
+        and(
+          eq(aperturasCaja.fkUser, idUsuario),
+          gte(aperturasCaja.fechaApertura, desde),
+          lt(aperturasCaja.fechaApertura, hasta),
+        ),
+      )
+      .orderBy(asc(aperturasCaja.rowid));
+  }
+
+  /**
+   * Almacén padre (sucursal) de cada bloque de sucursal de terminal que agrupa
+   * al almacén, en el orden en que los devuelve MySQL (apipos tampoco ordena).
+   */
+  async sucursalesDeAlmacen(idAlmacen: number): Promise<number[]> {
+    const filas = await this.db
+      .select({ idSucursal: sucursalesTerminal.fkWarehouseSucursal })
+      .from(almacenesSucursalTerminal)
+      .innerJoin(
+        sucursalesTerminal,
+        eq(sucursalesTerminal.rowid, almacenesSucursalTerminal.fkCashSucursal),
+      )
+      .where(eq(almacenesSucursalTerminal.fkWarehouse, idAlmacen));
+    return filas.map((f) => f.idSucursal);
+  }
+}

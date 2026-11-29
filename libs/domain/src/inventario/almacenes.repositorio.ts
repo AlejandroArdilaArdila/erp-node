@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { almacenes, LEGACY_DB, type LegacyDb } from '@erp/database';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 export interface Almacen {
   id: number;
@@ -23,5 +23,14 @@ export class AlmacenesRepositorio {
       .orderBy(almacenes.ref);
     // (int) de PHP: NULL → 0.
     return filas.map((f) => ({ id: f.rowid, nombre: f.ref, idPadre: f.fkParent ?? 0 }));
+  }
+
+  /** ref de los almacenes con esos ids (de cualquier estado y entidad). */
+  async refsPorIds(ids: number[]): Promise<Array<{ id: number; ref: string }>> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({ id: almacenes.rowid, ref: almacenes.ref })
+      .from(almacenes)
+      .where(inArray(almacenes.rowid, ids));
   }
 }

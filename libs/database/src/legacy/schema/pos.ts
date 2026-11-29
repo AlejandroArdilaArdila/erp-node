@@ -28,6 +28,29 @@ export const aperturasCaja = tablaLegado('integrospos_terminal_aperturacierre', 
   fechaApertura: datetime('fecha_apertura', { mode: 'string' }).notNull(),
   fechaCierre: datetime('fecha_cierre', { mode: 'string' }),
   estado: tinyint('estado').notNull(),
+  /** Id de la apertura en la base local (SQLite) del POS. */
+  refLocal: varchar('ref_local', { length: 255 }),
+  fkWarehouse: int('fk_warehouse'),
+  fkTurno: int('fk_turno'),
+});
+
+/** llx_integrospos_turnos: turnos de trabajo de las cajas. */
+export const turnosPos = tablaLegado('integrospos_turnos', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  nombre: varchar('nombre', { length: 60 }).notNull(),
+});
+
+/** llx_pos_cash_sucursal: sucursales (almacén padre en llx_entrepot) de cada terminal. */
+export const sucursalesTerminal = tablaLegado('pos_cash_sucursal', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkWarehouseSucursal: int('fk_warehouse_sucursal').notNull(),
+});
+
+/** llx_pos_cash_sucursal_almacen: almacenes (hijos) de cada sucursal de una terminal. */
+export const almacenesSucursalTerminal = tablaLegado('pos_cash_sucursal_almacen', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkCashSucursal: int('fk_cash_sucursal').notNull(),
+  fkWarehouse: int('fk_warehouse').notNull(),
 });
 
 /**

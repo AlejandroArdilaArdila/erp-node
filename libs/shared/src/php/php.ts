@@ -51,6 +51,17 @@ export function phpEntero(valor: unknown): number {
   return Math.max(-MAXIMO, Math.min(MAXIMO, numero)) || 0;
 }
 
+/**
+ * `(int) $valor` para lo que llega en la entrada de Laravel, donde también hay
+ * arrays (JSON o `campo[]=`): un array vale 1 si tiene elementos y 0 si está
+ * vacío; `true` vale 1 y `null`/`false` 0. Lo demás, como `phpEntero`.
+ */
+export function phpEnteroDeEntrada(valor: unknown): number {
+  if (Array.isArray(valor)) return valor.length > 0 ? 1 : 0;
+  if (valor !== null && typeof valor === 'object') return Object.keys(valor).length > 0 ? 1 : 0;
+  return phpEntero(valor);
+}
+
 /** `mb_substr($texto, 0, $largo)`: corta por caracteres, no por bytes. */
 export function mbSubstr(texto: string, largo: number): string {
   return Array.from(texto).slice(0, largo).join('');

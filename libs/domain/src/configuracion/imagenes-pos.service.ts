@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { phpEntero, phpVacio } from '@erp/shared';
+import { phpEnteroDeEntrada, phpVacio } from '@erp/shared';
 import { ConstantesService } from './constantes.service.js';
 import { DocumentosDolibarr, normalizarRutaFlysystem } from './imagenes-pos.archivos.js';
 
@@ -23,13 +23,10 @@ const error = (status: HttpStatus, message: string) => new HttpException({ messa
 /**
  * `$tipo = $request->query('tipo'); $tipo = $tipo !== null ? (int) $tipo : null;`
  * El valor ya pasó por TrimStrings y ConvertEmptyStringsToNull (`entradaLaravel`).
- * `(int)` de un array es 1 si tiene elementos y 0 si está vacío.
  */
 export function tipoImagenDeQuery(valor: unknown): number | null {
   if (valor === null || valor === undefined) return null;
-  if (Array.isArray(valor)) return valor.length > 0 ? 1 : 0;
-  if (typeof valor === 'object') return Object.keys(valor).length > 0 ? 1 : 0;
-  return phpEntero(valor);
+  return phpEnteroDeEntrada(valor);
 }
 
 @Injectable()

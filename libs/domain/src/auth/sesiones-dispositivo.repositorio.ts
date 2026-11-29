@@ -66,6 +66,19 @@ export class SesionesDispositivoRepositorio {
     return fila ?? null;
   }
 
+  /**
+   * device_id de TODAS las filas del usuario (vigentes o no, revocadas o no),
+   * por id. Una fila por dispositivo en el que inició sesión alguna vez.
+   */
+  async dispositivosDeUsuario(idUsuario: number): Promise<string[]> {
+    const filas = await this.db
+      .select({ deviceId: sesionesDispositivo.deviceId })
+      .from(sesionesDispositivo)
+      .where(eq(sesionesDispositivo.fkUser, idUsuario))
+      .orderBy(sesionesDispositivo.id);
+    return filas.map((f) => f.deviceId);
+  }
+
   /** Última sesión vigente del usuario en un dispositivo concreto. */
   async activaEnDispositivo(
     idUsuario: number,
