@@ -57,6 +57,13 @@ function texto(valor: unknown): string {
   return phpTrim(phpString(valor));
 }
 
+/** Clave de un arreglo de PHP: "5" se guarda como el entero 5 ("05" no). */
+function claveArregloPhp(clave: string): number | string {
+  return /^(0|-?[1-9]\d*)$/.test(clave) && Number.isSafeInteger(Number(clave))
+    ? Number(clave)
+    : clave;
+}
+
 /** `trim(nombre . ' ' . apellido) ?: login`. */
 const nombreOLogin = (u: UsuarioVisible) =>
   phpTrim(`${u.nombre ?? ''} ${u.apellido ?? ''}`) || u.login;
@@ -503,6 +510,106 @@ export class CotizacionesService {
       await this.cotizaciones.guardarEnPedido(tx, idFactura, enPedido);
     });
     return { ok: true, idFactura, en_pedido: enPedido };
+  }
+
+  /**
+   * Portado de FacturacionService::validarPedidosMasivo (apipos): por cada
+   * pedido local dice si su factura existe y si ref / ref_local coinciden.
+   * Responde un objeto indexado por ref_local con { estado, erp }, donde `erp`
+   * es el detalle de la cotización (detalle()).
+   */
+  async validarPedidosMasivo(
+    entrada: Record<string, unknown>,
+    fuentes: FuentesCotizacion,
+  ): Promise<Map<number | string, { estado: string; erp: unknown }>> {
+    const items = entrada.items;
+    const lista =
+      items !== null && typeof items === 'object'
+        ? Object.entries(items as Record<string, unknown>)
+        : [];
+    if (lista.length === 0) {
+      throw abortar(
+        HttpStatus.UNAUTHORIZED,
+        "El campo 'items' es obligatorio y debe ser un arreglo con al menos un elemento.",
+      );
+    }
+    const normalizados = lista.map(([indice, valor]) => {
+      const item =
+        valor !== null && typeof valor === 'object' ? (valor as Record<string, unknown>) : {};
+      const refLocal = phpTrim(phpString(item.ref_local));
+      if (refLocal === '') {
+        throw abortar(HttpStatus.UNAUTHORIZED, `items[${indice}].ref_local es obligatorio.`);
+      }
+      const numeroServidor = phpTrim(phpString(item.numero_servidor));
+      const idFactura = phpEnteroDeEntrada(item.id_factura ?? 0);
+      return {
+        refLocal,
+        numeroServidor: numeroServidor !== '' ? numeroServidor : null,
+        idFactura: idFactura > 0 ? idFactura : null,
+      };
+    });
+
+    const ids = [...new Set(normalizados.flatMap((n) => (n.idFactura ? [n.idFactura] : [])))];
+    let existentes = new Set<number>();
+    let errorConsulta = false;
+    try {
+      existentes = await this.cotizaciones.idsExistentes(ids);
+    } catch (error) {
+      this.logger.error(
+        `validarPedidosMasivo: error consultando facturas (${(error as Error).name})`,
+      );
+      errorConsulta = true;
+    }
+
+    // Detalle por factura: false = desapareció entre las dos consultas, null = error.
+    const detalles = new Map<number, unknown>();
+    const resultado = new Map<number | string, { estado: string; erp: unknown }>();
+    const poner = (refLocal: string, estado: string, erp: unknown = null) =>
+      resultado.set(claveArregloPhp(refLocal), { estado, erp });
+
+    for (const item of normalizados) {
+      const id = item.idFactura;
+      if (id === null) {
+        poner(item.refLocal, 'sin_referencia');
+        continue;
+      }
+      if (errorConsulta) {
+        poner(item.refLocal, 'error_conexion');
+        continue;
+      }
+      if (!existentes.has(id)) {
+        poner(item.refLocal, 'no_existe');
+        continue;
+      }
+      if (!detalles.has(id)) {
+        try {
+          detalles.set(id, await this.detalle({ idFacture: id }, fuentes));
+        } catch (error) {
+          if (error instanceof HttpException) {
+            detalles.set(id, false);
+          } else {
+            this.logger.error(
+              `validarPedidosMasivo: error armando el detalle de la factura ${id} (${(error as Error).name})`,
+            );
+            detalles.set(id, null);
+          }
+        }
+      }
+      const erp = detalles.get(id) as { ref?: unknown; refLocal?: unknown } | false | null;
+      if (erp === false) {
+        poner(item.refLocal, 'no_existe');
+        continue;
+      }
+      if (erp === null) {
+        poner(item.refLocal, 'error_conexion');
+        continue;
+      }
+      const coincide =
+        phpString(erp.refLocal ?? '') === item.refLocal &&
+        (item.numeroServidor === null || phpString(erp.ref) === item.numeroServidor);
+      poner(item.refLocal, coincide ? 'coincide' : 'no_coincide', erp);
+    }
+    return resultado;
   }
 
   refLocalesProvisionales(): Promise<string[]> {

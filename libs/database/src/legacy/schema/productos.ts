@@ -17,6 +17,8 @@ export const productos = tablaLegado('product', {
   label: varchar('label', { length: 255 }).notNull(),
   fkProductType: int('fk_product_type'),
   price: double('price', { precision: 24, scale: 8 }),
+  priceTtc: double('price_ttc', { precision: 24, scale: 8 }),
+  tvaTx: double('tva_tx', { precision: 7, scale: 4 }),
   /** 1 = se maneja por lotes. */
   tobatch: tinyint('tobatch'),
   description: text('description'),

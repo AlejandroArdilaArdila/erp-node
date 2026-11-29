@@ -134,6 +134,11 @@ export class ProductosService {
     return resultado;
   }
 
+  /** Productos por id o ref para un pedido (precio, IVA, tipo, etiqueta y descripción). */
+  paraPedido(ids: number[], refs: string[]) {
+    return this.productos.paraPedido([...new Set(ids)], [...new Set(refs)]);
+  }
+
   /** rowid de los productos cuyo label, descripción, ref o código de barras contienen el texto. */
   idsQueContienen(texto: string): Promise<number[]> {
     return this.productos.idsQueContienen(texto);

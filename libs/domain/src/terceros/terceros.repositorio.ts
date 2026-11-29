@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { LEGACY_DB, type LegacyDb, terceros, tercerosComerciales } from '@erp/database';
-import { and, eq, inArray, like, or } from 'drizzle-orm';
+import { contactos, LEGACY_DB, type LegacyDb, terceros, tercerosComerciales } from '@erp/database';
+import { and, asc, eq, inArray, like, or } from 'drizzle-orm';
 
 export interface ProveedorAsignado {
   id: number;
@@ -86,5 +86,33 @@ export class TercerosRepositorio {
       .select({ id: terceros.rowid, nombre: terceros.nom, documento: terceros.siren })
       .from(terceros)
       .where(inArray(terceros.rowid, ids));
+  }
+
+  /** Tercero para un pedido (por id o por documento): si es cliente, estado y datos de contacto. */
+  async paraPedido(filtro: { id: number } | { siren: string }) {
+    const [fila] = await this.db
+      .select({
+        id: terceros.rowid,
+        nombre: terceros.nom,
+        documento: terceros.siren,
+        cliente: terceros.client,
+        estado: terceros.status,
+      })
+      .from(terceros)
+      .where('id' in filtro ? eq(terceros.rowid, filtro.id) : eq(terceros.siren, filtro.siren))
+      .orderBy(asc(terceros.rowid))
+      .limit(1);
+    return fila ?? null;
+  }
+
+  /** Contacto activo con ese correo (el primero), o null. */
+  async contactoActivoPorEmail(email: string): Promise<number | null> {
+    const [fila] = await this.db
+      .select({ id: contactos.rowid })
+      .from(contactos)
+      .where(and(eq(contactos.email, email), eq(contactos.statut, 1)))
+      .orderBy(asc(contactos.rowid))
+      .limit(1);
+    return fila?.id ?? null;
   }
 }

@@ -14,6 +14,16 @@ import { type ProveedorAsignado, TercerosRepositorio } from './terceros.reposito
 export class TercerosService {
   constructor(private readonly repositorio: TercerosRepositorio) {}
 
+  /** Tercero para un pedido (por id o documento), o null. */
+  paraPedido(filtro: { id: number } | { siren: string }) {
+    return this.repositorio.paraPedido(filtro);
+  }
+
+  /** rowid del contacto activo con ese correo, o null. */
+  contactoActivoPorEmail(email: string): Promise<number | null> {
+    return this.repositorio.contactoActivoPorEmail(email);
+  }
+
   /** Réplica de AuthService::proveedoresAsignados (apipos). */
   proveedoresAsignados(idUsuario: number): Promise<ProveedorAsignado[]> {
     return this.repositorio.proveedoresAsignados(idUsuario);

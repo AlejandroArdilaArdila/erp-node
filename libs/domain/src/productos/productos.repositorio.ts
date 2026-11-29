@@ -195,4 +195,27 @@ export class ProductosRepositorio {
       );
     return filas.map((f) => f.id);
   }
+
+  /** Productos por id o por ref, con lo que necesita un pedido. */
+  async paraPedido(ids: number[], refs: string[]) {
+    const condiciones = [
+      ...(ids.length > 0 ? [inArray(productos.rowid, ids)] : []),
+      ...(refs.length > 0 ? [inArray(productos.ref, refs)] : []),
+    ];
+    if (condiciones.length === 0) return [];
+    return this.db
+      .select({
+        id: productos.rowid,
+        ref: productos.ref,
+        etiqueta: productos.label,
+        descripcion: productos.description,
+        precio: productos.price,
+        precioConIva: productos.priceTtc,
+        iva: productos.tvaTx,
+        tipo: productos.fkProductType,
+      })
+      .from(productos)
+      .where(or(...condiciones))
+      .orderBy(asc(productos.rowid));
+  }
 }

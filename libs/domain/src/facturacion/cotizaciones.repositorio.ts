@@ -9,7 +9,7 @@ import {
   type LegacyEjecutor,
   type LegacyTx,
 } from '@erp/database';
-import { and, asc, desc, eq, like, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, type SQL } from 'drizzle-orm';
 import { candadoDeVenta } from './venta-pos.repositorio.js';
 
 /** Cotización (borrador `(PROV…)`) para el listado. */
@@ -222,6 +222,16 @@ export class CotizacionesRepositorio {
       valores,
       candadoDeVenta(refLocal),
     );
+  }
+
+  /** De esos ids, los de las facturas que existen. */
+  async idsExistentes(ids: number[]): Promise<Set<number>> {
+    if (ids.length === 0) return new Set();
+    const filas = await this.db
+      .select({ id: facturas.rowid })
+      .from(facturas)
+      .where(inArray(facturas.rowid, ids));
+    return new Set(filas.map((f) => f.id));
   }
 
   /** ref_local de las cotizaciones todavía provisionales (ref '(PROV…'). */
