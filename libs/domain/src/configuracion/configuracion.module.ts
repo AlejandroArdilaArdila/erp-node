@@ -8,6 +8,8 @@ import { DiccionariosRepositorio } from './diccionarios.repositorio.js';
 import { DiccionariosService } from './diccionarios.service.js';
 import { DocumentosDolibarr } from './imagenes-pos.archivos.js';
 import { ImagenesPosService } from './imagenes-pos.service.js';
+import { FiscalRepositorio } from './fiscal.repositorio.js';
+import { FiscalService } from './fiscal.service.js';
 
 /**
  * Dominio configuración: constantes de Dolibarr (llx_const), catálogos
@@ -25,7 +27,15 @@ import { ImagenesPosService } from './imagenes-pos.service.js';
     ImagenesPosService,
     DiccionariosRepositorio,
     DiccionariosService,
+    FiscalRepositorio,
+    FiscalService,
   ],
-  exports: [ConstantesService, ConfiguracionPosService, ImagenesPosService, DiccionariosService],
+  exports: [
+    ConstantesService,
+    ConfiguracionPosService,
+    ImagenesPosService,
+    DiccionariosService,
+    FiscalService,
+  ],
 })
 export class ConfiguracionModule {}

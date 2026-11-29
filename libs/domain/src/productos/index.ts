@@ -19,3 +19,4 @@ export {
   type ContabilizarMovimiento,
   RegistroProductosService,
 } from './registro-productos.service.js';
+export { ProductosClienteService } from './productos-cliente.service.js';

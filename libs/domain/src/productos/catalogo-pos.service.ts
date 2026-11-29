@@ -122,7 +122,7 @@ interface ProductoObsequio {
 /** Productos del POS: búsqueda, productos de una promoción y validación (apipos). */
 @Injectable()
 export class CatalogoPosService {
-  private caracteristicasActivas: boolean | undefined;
+  private caracteristicasCache: boolean | undefined;
 
   constructor(
     private readonly repositorio: CatalogoPosRepositorio,
@@ -131,15 +131,25 @@ export class CatalogoPosService {
     private readonly constantes: ConstantesService,
   ) {}
 
+  /** INTEGROS_CARACTERISTICAS_PRODUCTO = 1 (para otros servicios del dominio). */
+  caracteristicasActivas(): Promise<boolean> {
+    return this.conCaracteristicas();
+  }
+
+  /** CaracteristicasProducto::lista de apipos (JSON guardado → textos sin vacíos). */
+  listaCaracteristicas(json: unknown): string[] {
+    return caracteristicas(json);
+  }
+
   /** INTEGROS_CARACTERISTICAS_PRODUCTO = 1 (se lee una vez por proceso, como apipos). */
   private async conCaracteristicas(): Promise<boolean> {
-    this.caracteristicasActivas ??=
+    this.caracteristicasCache ??=
       phpEntero(
         (await this.constantes.valores(['INTEGROS_CARACTERISTICAS_PRODUCTO'])).get(
           'INTEGROS_CARACTERISTICAS_PRODUCTO',
         ) ?? 0,
       ) === 1;
-    return this.caracteristicasActivas;
+    return this.caracteristicasCache;
   }
 
   private async nivelCliente(idCliente: number): Promise<number | null> {

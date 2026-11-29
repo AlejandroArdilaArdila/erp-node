@@ -20,6 +20,8 @@ export const productos = tablaLegado('product', {
   /** 1 = se maneja por lotes. */
   tobatch: tinyint('tobatch'),
   description: text('description'),
+  barcode: varchar('barcode', { length: 180 }),
+  stock: double('stock'),
 });
 
 /** llx_product_barcode: códigos de barras adicionales del producto. */
@@ -91,4 +93,15 @@ export const preciosProducto = tablaLegado('product_price', {
   priceTtc: double('price_ttc', { precision: 24, scale: 8 }),
   tvaTx: double('tva_tx', { precision: 7, scale: 4 }).notNull(),
   fkUserAuthor: int('fk_user_author'),
+});
+
+/** llx_integros_producto_cliente: productos asignados a un cliente (catálogo de la app de pedidos). */
+export const productosCliente = tablaLegado('integros_producto_cliente', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkSoc: int('fk_soc').notNull(),
+  fkProduct: int('fk_product').notNull(),
+  referencia: varchar('referencia', { length: 30 }),
+  nombre: varchar('nombre', { length: 255 }),
+  cantidadTipica: double('cantidad_tipica', { precision: 24, scale: 8 }),
+  fechaCreacion: datetime('fecha_creacion', { mode: 'string' }),
 });

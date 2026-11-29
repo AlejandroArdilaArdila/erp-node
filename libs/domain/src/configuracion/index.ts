@@ -14,3 +14,4 @@ export {
   DiccionariosService,
   type ExclusionRetencion,
 } from './diccionarios.service.js';
+export { FiscalService, type RespuestaLicencias } from './fiscal.service.js';

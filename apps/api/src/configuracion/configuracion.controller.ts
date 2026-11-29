@@ -1,4 +1,5 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Res, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ApiKeyGuard } from '@erp/domain/auth';
 import {
@@ -6,7 +7,9 @@ import {
   type CatalogosProductoLegado,
   ConfiguracionPosService,
   type DepartamentosYCiudadesLegado,
+  FiscalService,
 } from '@erp/domain/configuracion';
+import { responderJsonPhp } from '@erp/shared';
 import { AlmacenesService, type SucursalLegado } from '@erp/domain/inventario';
 
 /**
@@ -21,6 +24,7 @@ export class ConfiguracionController {
   constructor(
     private readonly configuracion: ConfiguracionPosService,
     private readonly almacenes: AlmacenesService,
+    private readonly fiscal: FiscalService,
   ) {}
 
   /** Portado de ConfiguracionController@departamentosYCiudades (apipos). */
@@ -63,5 +67,24 @@ export class ConfiguracionController {
   @ApiResponse({ status: 200, description: 'Listado de sucursales con sus almacenes hijos' })
   almacenesJerarquia(): Promise<SucursalLegado[]> {
     return this.almacenes.jerarquia();
+  }
+
+  /** Portado de ConfiguracionController@actividadesEconomicasIca (apipos). */
+  @Get('pos/actividadesEconomicasIca')
+  @ApiOperation({
+    summary: 'Actividades económicas del ICA con su tarifa y base (en UVT y en pesos)',
+  })
+  async actividadesIca(@Res() res: Response): Promise<void> {
+    responderJsonPhp(res, await this.fiscal.actividadesIca());
+  }
+
+  /** Portado de ConfiguracionController@licencias (apipos). */
+  @Get('pos/licencias')
+  @ApiOperation({ summary: 'Estado de las licencias en la API del facturador electrónico' })
+  @ApiResponse({ status: 422, description: 'Falta configurar la URL o la ApiKey del facturador' })
+  @ApiResponse({ status: 502, description: 'Sin conexión o respuesta no válida del facturador' })
+  async licencias(@Res() res: Response): Promise<void> {
+    const r = await this.fiscal.licencias();
+    responderJsonPhp(res, r.cuerpo, r.status);
   }
 }

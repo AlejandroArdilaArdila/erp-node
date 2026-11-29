@@ -95,3 +95,20 @@ export const departamentos = tablaLegado('c_departamento', {
   departamentoCode: varchar('departamento_code', { length: 10 }),
   active: smallint('active'),
 });
+
+/** llx_c_actividad_economica_ica: actividades económicas para el ICA (tarifa y base en UVT). */
+export const actividadesIca = tablaLegado('c_actividad_economica_ica', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  agrupacion: int('agrupacion').notNull(),
+  tarifa: double('tarifa', { precision: 24, scale: 2 }).notNull(),
+  /** Base imponible en UVT. */
+  baseImponible: double('base_imponible', { precision: 24, scale: 2 }).notNull(),
+  active: smallint('active'),
+});
+
+/** llx_c_uvt: valor de la UVT por año. */
+export const uvt = tablaLegado('c_uvt', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  valor: int('valor').notNull(),
+  anio: int('anio').notNull(),
+});
