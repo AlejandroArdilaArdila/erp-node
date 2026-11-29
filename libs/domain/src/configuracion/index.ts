@@ -8,3 +8,4 @@ export {
 } from './configuracion-pos.service.js';
 export { ConfiguracionModule } from './configuracion.module.js';
 export { ConstantesService } from './constantes.service.js';
+export { type ImagenPos, ImagenesPosService, tipoImagenDeQuery } from './imagenes-pos.service.js';
