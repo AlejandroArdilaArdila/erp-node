@@ -105,6 +105,16 @@ export class TercerosRepositorio {
     return fila ?? null;
   }
 
+  /** Nombre y correo del tercero de la entidad 1, o null. */
+  async paraMensaje(id: number) {
+    const [fila] = await this.db
+      .select({ nombre: terceros.nom, email: terceros.email })
+      .from(terceros)
+      .where(and(eq(terceros.rowid, id), eq(terceros.entity, 1)))
+      .limit(1);
+    return fila ?? null;
+  }
+
   async datosDeDocumento(id: number) {
     const [fila] = await this.db
       .select({

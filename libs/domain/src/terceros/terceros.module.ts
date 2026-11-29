@@ -5,6 +5,9 @@ import { phpEntero, phpString, phpTrim } from '@erp/shared';
 import { AccesosProveedorRepositorio } from './accesos-proveedor.repositorio.js';
 import { AccesosProveedorService } from './accesos-proveedor.service.js';
 import { CarteraClientesService } from './cartera-clientes.service.js';
+import { ClientesCompletosRepositorio } from './clientes-completos.repositorio.js';
+import { ClientesCompletosService } from './clientes-completos.service.js';
+import { MensajePedidoService } from './mensaje-pedido.service.js';
 import { ClientesRepositorio } from './clientes.repositorio.js';
 import { ClientesService } from './clientes.service.js';
 import { PuntosRepositorio } from './puntos.repositorio.js';
@@ -82,9 +85,14 @@ export class TercerosService {
     PuntosService,
     AccesosProveedorRepositorio,
     AccesosProveedorService,
+    ClientesCompletosRepositorio,
+    ClientesCompletosService,
+    MensajePedidoService,
   ],
   exports: [
+    MensajePedidoService,
     AccesosProveedorService,
+    ClientesCompletosService,
     TercerosService,
     ClientesService,
     RegistroClientesService,

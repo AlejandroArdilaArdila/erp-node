@@ -21,5 +21,6 @@ export * from './php/php.js';
 export * from './php/unserialize.js';
 export * from './php/numeros.js';
 export * from './php/texto.js';
+export * from './php/validacion-laravel.js';
 export * from './tiempo/reloj.js';
 export * from './seguridad/acceso-usuario.js';

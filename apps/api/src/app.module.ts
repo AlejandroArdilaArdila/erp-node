@@ -11,6 +11,7 @@ import { MensajesHttpModule } from './mensajes/mensajes-http.module.js';
 import { PagosHttpModule } from './pagos/pagos-http.module.js';
 import { PedidosHttpModule } from './pedidos/pedidos-http.module.js';
 import { ProveedoresHttpModule } from './proveedores/proveedores-http.module.js';
+import { AppMovilHttpModule } from './apk/app-movil-http.module.js';
 import { FacturacionHttpModule } from './facturacion/facturacion-http.module.js';
 import { PosModule } from './pos/pos.module.js';
 import { ProductosHttpModule } from './productos/productos-http.module.js';
@@ -42,6 +43,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     InventarioHttpModule,
     PedidosHttpModule,
     ProveedoresHttpModule,
+    AppMovilHttpModule,
     PagosHttpModule,
   ],
 })

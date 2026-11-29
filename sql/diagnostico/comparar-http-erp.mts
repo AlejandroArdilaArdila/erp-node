@@ -1,8 +1,8 @@
 /**
  * Respuestas de erp-node (HTTP, instancia de prueba apuntando a la copia) para
- * los mismos casos de comparar-proveedores-apipos.php.
+ * los mismos casos de comparar-http-apipos.php.
  *
- *   npx tsx sql/diagnostico/comparar-proveedores-erp.mts http://127.0.0.1:3199 casos.json
+ *   npx tsx sql/diagnostico/comparar-http-erp.mts http://127.0.0.1:3199 casos.json
  */
 import { readFileSync } from 'node:fs';
 

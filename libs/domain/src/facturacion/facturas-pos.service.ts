@@ -13,6 +13,11 @@ export type { CuentaBancaria, FacturaPos, FiltroFacturasPos };
 export class FacturasPosService {
   constructor(private readonly facturas: FacturasPosRepositorio) {}
 
+  /** ref y cliente (fk_soc) de una factura, o null si no existe. */
+  refYCliente(id: number) {
+    return this.facturas.refYCliente(id);
+  }
+
   /** Facturas vendidas en una apertura de caja (opcionalmente por tipo y estado). */
   deApertura(filtro: FiltroFacturasPos): Promise<FacturaPos[]> {
     return this.facturas.deApertura(filtro);

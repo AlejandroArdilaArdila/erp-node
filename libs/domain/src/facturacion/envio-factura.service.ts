@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import nodemailer from 'nodemailer';
-import { ConstantesService } from '@erp/domain/configuracion';
+import { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
 import { descifrarDolibarr } from '@erp/dolibarr';
 import {
   AppConfig,
@@ -44,6 +43,7 @@ export class EnvioFacturaService {
     private readonly documentos: DocumentoDianService,
     private readonly repositorio: DocumentoDianRepositorio,
     private readonly constantes: ConstantesService,
+    private readonly correo: CorreoDolibarrService,
     private readonly config: AppConfig,
     private readonly reloj: Reloj,
   ) {}
@@ -183,19 +183,9 @@ export class EnvioFacturaService {
     }
   }
 
-  /** Transporte con las constantes de Dolibarr: 'mail' (o vacío) usa sendmail; otro valor, SMTP. */
+  /** Transporte con las constantes de Dolibarr (CorreoDolibarrService). */
   private transporte(c: Map<string, string>) {
-    const modo = c.get('MAIN_MAIL_SENDMODE') ?? 'mail';
-    if (modo === 'mail' || modo === '') return nodemailer.createTransport({ sendmail: true });
-    const usuario = c.get('MAIN_MAIL_SMTPS_ID') ?? '';
-    const clave =
-      descifrarDolibarr(c.get('MAIN_MAIL_SMTPS_PW') ?? '', this.config.dolibarrInstanceKey) ?? '';
-    return nodemailer.createTransport({
-      host: c.get('MAIN_MAIL_SMTP_SERVER') ?? '',
-      port: Number(c.get('MAIN_MAIL_SMTP_PORT') ?? '25') || 25,
-      secure: (c.get('MAIN_MAIL_EMAIL_TLS') ?? '0') === '1',
-      ...(usuario !== '' ? { auth: { user: usuario, pass: clave } } : {}),
-    });
+    return this.correo.transporte(c);
   }
 
   private plantillaCorreo(documento: DocumentoDian, empresa: string, url: string | null): string {

@@ -1,9 +1,12 @@
 import { Module } from '@nestjs/common';
 import { CatalogosRepositorio } from './catalogos.repositorio.js';
+import { ConfiguracionApkRepositorio } from './configuracion-apk.repositorio.js';
+import { ConfiguracionApkService } from './configuracion-apk.service.js';
 import { CiudadesRepositorio } from './ciudades.repositorio.js';
 import { ConfiguracionPosService } from './configuracion-pos.service.js';
 import { ConstantesRepositorio } from './constantes.repositorio.js';
 import { ConstantesService } from './constantes.service.js';
+import { CorreoDolibarrService } from './correo-dolibarr.service.js';
 import { DiccionariosRepositorio } from './diccionarios.repositorio.js';
 import { DiccionariosService } from './diccionarios.service.js';
 import { DocumentosDolibarr } from './imagenes-pos.archivos.js';
@@ -29,8 +32,13 @@ import { FiscalService } from './fiscal.service.js';
     DiccionariosService,
     FiscalRepositorio,
     FiscalService,
+    ConfiguracionApkRepositorio,
+    ConfiguracionApkService,
+    CorreoDolibarrService,
   ],
   exports: [
+    ConfiguracionApkService,
+    CorreoDolibarrService,
     ConstantesService,
     ConfiguracionPosService,
     ImagenesPosService,

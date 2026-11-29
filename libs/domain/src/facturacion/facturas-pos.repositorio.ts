@@ -40,6 +40,16 @@ export interface CuentaBancaria {
 export class FacturasPosRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
 
+  /** ref y fk_soc de la factura, o null. */
+  async refYCliente(id: number): Promise<{ ref: string; idCliente: number | null } | null> {
+    const [fila] = await this.db
+      .select({ ref: facturas.ref, idCliente: facturas.fkSoc })
+      .from(facturas)
+      .where(eq(facturas.rowid, id))
+      .limit(1);
+    return fila ?? null;
+  }
+
   /** Facturas de la apertura de caja, por date_valid y rowid. */
   async deApertura(filtro: FiltroFacturasPos): Promise<FacturaPos[]> {
     const condiciones: SQL[] = [eq(facturasExtrafields.fkApertura, filtro.idApertura)];

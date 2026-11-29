@@ -14,6 +14,9 @@ import { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositor
 import { TokenAccesoGuard } from './token-acceso.guard.js';
 import { TokensRepositorio } from './tokens.repositorio.js';
 import { UsuariosRepositorio } from './usuarios.repositorio.js';
+import { ConfiguracionUsuarioRepositorio } from './configuracion-usuario.repositorio.js';
+import { ConfiguracionUsuarioService } from './configuracion-usuario.service.js';
+import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
 
 /**
  * Dominio auth: identidad de usuarios de Dolibarr.
@@ -38,8 +41,13 @@ import { UsuariosRepositorio } from './usuarios.repositorio.js';
     PermisoGuard,
     DirectorioUsuariosService,
     AutorizacionPinService,
+    VendedorOProveedorGuard,
+    ConfiguracionUsuarioRepositorio,
+    ConfiguracionUsuarioService,
   ],
   exports: [
+    ConfiguracionUsuarioService,
+    VendedorOProveedorGuard,
     ApiKeyService,
     ApiKeyGuard,
     SesionPosService,

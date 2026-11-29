@@ -13,3 +13,5 @@ export {
 } from './cartera-clientes.service.js';
 export { type PuntosDeFactura, PuntosService, type RedencionLegado } from './puntos.service.js';
 export { AccesosProveedorService, type RespuestaProveedor } from './accesos-proveedor.service.js';
+export { ClientesCompletosService } from './clientes-completos.service.js';
+export { MensajePedidoService, type RespuestaMensaje } from './mensaje-pedido.service.js';

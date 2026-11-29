@@ -15,3 +15,5 @@ export {
   type ExclusionRetencion,
 } from './diccionarios.service.js';
 export { FiscalService, type RespuestaLicencias } from './fiscal.service.js';
+export { ConfiguracionApkService } from './configuracion-apk.service.js';
+export { CorreoDolibarrService } from './correo-dolibarr.service.js';

@@ -1,12 +1,12 @@
 <?php
 /**
- * Respuestas REALES de apipos para las rutas del portal de proveedores
- * (login, productos, categorías, preórdenes y PDF), pasando por el kernel HTTP
+ * Respuestas REALES de apipos para una lista de peticiones HTTP (portal de
+ * proveedores, rutas de la app, etc.), pasando por el kernel HTTP
  * de Laravel sin middleware (no toca los contadores de throttle). Para
- * compararlas con erp-node (comparar-proveedores-erp.sh). ESCRIBE (preórdenes):
+ * compararlas con erp-node (comparar-http-erp.mts). ESCRIBE (preórdenes):
  * solo contra una copia.
  *
- *   DB_DATABASE=mercaboy_prueba_prov php84 sql/diagnostico/comparar-proveedores-apipos.php \
+ *   DB_DATABASE=mercaboy_prueba_prov php84 sql/diagnostico/comparar-http-apipos.php \
  *     /var/www/erp-mercaboy/apipos casos.json
  *
  * casos.json: [{ "metodo": "GET", "ruta": "/api/...", "clave": "KEY", "cuerpo": {...} }, ...]
