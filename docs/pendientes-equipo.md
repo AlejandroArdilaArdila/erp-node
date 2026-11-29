@@ -30,12 +30,12 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
   procedimientos.
 - La prueba de carga por HTTP: necesita una DOLAPIKEY, y erp-node no la descifra
   por su cuenta. Plantilla lista en `/home/opc/carga/plantilla-carga.json`.
-- En la base quedan 299 facturas de las pruebas de carga del 2026-11-28
-  (`ref_local` `CARGA-…`), con números reales de la resolución MBOY. La base es de
-  preproducción (DIAN en habilitación); hay que limpiarla antes de salir a producción
-  con `sql/2026-11-29_limpiar-facturas-carga.sql` (modo informe por defecto; probado
-  en una copia de la base: 299 facturas y todo lo que dejaron, stock devuelto,
-  sin huérfanos y asientos balanceados). Los números MBOY que usaron quedan como huecos.
+- ✅ Limpiadas (2026-11-29) las 299 facturas de las pruebas de carga del 2026-11-28
+  (`ref_local` `CARGA-…`) con `sql/2026-11-29_limpiar-facturas-carga.sql`: stock
+  devuelto, sin huérfanos, asientos balanceados; quedan las 58 ventas reales.
+  Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-225822-antes-limpieza-carga.sql.gz`.
+  Los números MBOY que usaron quedan como huecos. Una nueva prueba de carga vuelve
+  a crear facturas: limpiar con el mismo script (prefijo `CARGA-HTTP-`).
 
 ## Abierto: necesita decisión del equipo
 
