@@ -149,8 +149,8 @@ describe('CierreCajaService.cierre (réplica corregida de getCierreCaja)', () =>
       totalEntradas: 30000,
       totalSalidas: 15000,
       ventasTotales: [
-        // efectivo: 0.1 + 70000.2 − 200 de cambio
-        { idMetodo: 1, tipo: 'Efectivo', valor: 69800.3 },
+        // B8b: efectivo 0.1 + 70000.2; los 200 de cambio no se descuentan
+        { idMetodo: 1, tipo: 'Efectivo', valor: 70000.3 },
         { idMetodo: 2, tipo: 'Transferencia Bancolombia', valor: 50000 },
       ],
       // Las mismas facturas de la apertura, por tipo de documento.

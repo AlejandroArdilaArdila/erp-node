@@ -116,7 +116,12 @@ export class CotizacionesController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Elimina una cotización en borrador' })
   @ApiResponse({ status: 400, description: 'No se pudo eliminar (fila del procedimiento)' })
-  eliminarFactura(@Query() q: unknown, @Body() c: unknown) {
-    return this.cotizaciones.eliminarFactura(entradaLaravel(q, c));
+  @ApiResponse({ status: 409, description: 'Bloqueada por otro usuario (B16)' })
+  eliminarFactura(
+    @Query() q: unknown,
+    @Body() c: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ) {
+    return this.cotizaciones.eliminarFactura(entradaLaravel(q, c), usuario);
   }
 }

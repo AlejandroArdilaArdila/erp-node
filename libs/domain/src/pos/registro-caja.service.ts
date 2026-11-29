@@ -206,6 +206,9 @@ export class RegistroCajaService {
    * - Sin `fk_caja_local` guarda NULL y no '' (para el índice único propuesto
    *   en sql/2026-11-29_aperturas-ref-local-unico.sql); la respuesta sigue con ''.
    * - `base` se guarda redondeada a pesos (la columna es INT) y se responde así.
+   * - B9: con un `fk_caja_local` nuevo y otra caja del usuario abierta → 403
+   *   (apipos abría una segunda caja). Reintentar la misma caja sigue
+   *   respondiendo "Apertura de caja ya existe".
    */
   async abrir(
     entrada: Record<string, unknown>,
@@ -229,11 +232,15 @@ export class RegistroCajaService {
           exigirAccesoAUsuario(actual, existente.idUsuario);
           return this.respuestaExistente(existente);
         }
-      } else {
-        const abierta = await this.aperturas.fechaDeAbierta(tx, idUsuario);
-        if (abierta !== null) {
-          throw error(HttpStatus.FORBIDDEN, `La caja ya se encuentra abierta [${abierta}]`);
-        }
+      }
+      // B9: un usuario no puede tener dos cajas abiertas (apipos solo lo
+      // revisaba cuando no llegaba fk_caja_local).
+      const abierta = await this.aperturas.fechaDeAbierta(tx, idUsuario);
+      if (abierta !== null) {
+        throw error(
+          HttpStatus.FORBIDDEN,
+          `La caja ya se encuentra abierta [${abierta}]. Debe cerrar la caja actual antes de abrir una nueva.`,
+        );
       }
 
       let id: number;

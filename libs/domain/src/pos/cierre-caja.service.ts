@@ -88,7 +88,8 @@ export class CierreCajaService {
    *   (`fk_apertura`), el mismo criterio del informe de `cierreCaja`. apipos
    *   usaba el día de la apertura (ventas), el día de hoy en cualquier estado
    *   (conteo) y el usuario entre la apertura y ahora (movimientos).
-   * Se conserva (B8b): mEfectivo suma lo recibido sin restar el cambio.
+   * - B8b: el cambio (`regreso`) no se descuenta ni de mEfectivo ni del total
+   *   por método: el valor del pago ya es el efectivo que queda.
    */
   async cierre(
     entrada: Record<string, unknown>,
@@ -163,17 +164,12 @@ export class CierreCajaService {
         const valor = Decimal.desdeValorPhp(pago.get('valor') ?? 0);
         const esEfectivo = mayusculasAscii(metodos.get(idMetodo) ?? '').includes('EFEC');
 
-        let regresado = Decimal.CERO;
-        if (esEfectivo) {
-          efectivo = efectivo.sumar(valor);
-          regresado = Decimal.desdeValorPhp(factura.regreso ?? 0);
-        } else {
-          transferencia = transferencia.sumar(valor);
-        }
-        porMetodo.set(
-          idMetodo,
-          (porMetodo.get(idMetodo) ?? Decimal.CERO).sumar(valor).restar(regresado),
-        );
+        // B8b: el valor del pago ya es el efectivo que queda en caja; `regreso`
+        // (el cambio) solo es informativo y no se descuenta (apipos lo restaba
+        // del total por método, que no cuadraba con mEfectivo).
+        if (esEfectivo) efectivo = efectivo.sumar(valor);
+        else transferencia = transferencia.sumar(valor);
+        porMetodo.set(idMetodo, (porMetodo.get(idMetodo) ?? Decimal.CERO).sumar(valor));
       }
     }
     return { total, efectivo, transferencia, porMetodo };

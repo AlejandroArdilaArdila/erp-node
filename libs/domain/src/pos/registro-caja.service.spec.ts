@@ -116,7 +116,10 @@ describe('RegistroCajaService.abrir (entradaCaja corregida)', () => {
       conAbierta.servicio.abrir({ ...APERTURA, fk_caja_local: '' }, CAJERO),
     ).rejects.toMatchObject({
       status: 403,
-      response: { error: 'La caja ya se encuentra abierta [2026-11-28 08:00:00]' },
+      response: {
+        error:
+          'La caja ya se encuentra abierta [2026-11-28 08:00:00]. Debe cerrar la caja actual antes de abrir una nueva.',
+      },
     });
     expect(conAbierta.repo.fechaDeAbierta).toHaveBeenCalledWith('TX', 5);
 
@@ -124,6 +127,18 @@ describe('RegistroCajaService.abrir (entradaCaja corregida)', () => {
     const res = await libre.servicio.abrir({ ...APERTURA, fk_caja_local: null }, CAJERO);
     expect(res.ref_local).toBe('');
     expect(libre.repo.insertar.mock.calls[0][1]).toMatchObject({ refLocal: null });
+  });
+
+  it('B9: ref_local nuevo con otra caja del usuario abierta → 403 sin insertar', async () => {
+    const { servicio, repo } = crear({ abierta: '2026-11-28 08:00:00' });
+    await expect(servicio.abrir(APERTURA, CAJERO)).rejects.toMatchObject({
+      status: 403,
+      response: {
+        error:
+          'La caja ya se encuentra abierta [2026-11-28 08:00:00]. Debe cerrar la caja actual antes de abrir una nueva.',
+      },
+    });
+    expect(repo.insertar).not.toHaveBeenCalled();
   });
 
   it('sin fk_user → 400; fk_user de otro → 403 (S7)', async () => {

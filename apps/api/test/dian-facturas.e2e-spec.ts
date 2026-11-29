@@ -5,6 +5,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { Reloj } from '@erp/shared';
 import request from 'supertest';
 // Solo en tests se importan archivos internos, para reemplazar el acceso a la base.
+import { PermisosRepositorio } from '../../../libs/domain/src/auth/permisos.repositorio.js';
 import { UsuariosRepositorio } from '../../../libs/domain/src/auth/usuarios.repositorio.js';
 import { ConstantesRepositorio } from '../../../libs/domain/src/configuracion/constantes.repositorio.js';
 import { DocumentoDianRepositorio } from '../../../libs/domain/src/facturacion/documento-dian.repositorio.js';
@@ -130,10 +131,19 @@ describe('contrato apipos: JSON DIAN, PDF DIAN, link público y envío de factur
   let app: NestExpressApplication;
   const conClave = (r: request.Test) => r.set('DOLAPIKEY', API_KEY);
 
+  // S13: el usuario 5 tiene el permiso enviarFactura/write.
+  const permisosFalso = {
+    directos: vi.fn(async (id: number) =>
+      id === 5 ? [{ perms: 'enviarFactura', subperms: 'write' }] : [],
+    ),
+    porGrupos: vi.fn(async () => []),
+  };
+
   beforeAll(async () => {
     app = await crearAppPrueba({
       reemplazos: [
         [UsuariosRepositorio, usuariosFalso],
+        [PermisosRepositorio, permisosFalso],
         [ConstantesRepositorio, constantesFalso],
         [TransaccionesDianRepositorio, dianFalso],
         [DocumentoDianRepositorio, documentoFalso],
@@ -252,6 +262,10 @@ describe('contrato apipos: JSON DIAN, PDF DIAN, link público y envío de factur
       conClave(
         request(app.getHttpServer()).post('/api/api.php/integrospos/facturepos/enviarFactura'),
       ).send(cuerpo);
+    permisosFalso.directos.mockResolvedValueOnce([]);
+    await enviar({ idFactura: 10, canal: 'correo', destino: 'a@b.co' })
+      .expect(403)
+      .expect({ success: false, error: 'No tiene permiso para enviar facturas.' });
     await enviar({ idFactura: 10, canal: 'fax' })
       .expect(422)
       .expect({ success: false, error: 'El canal de envío debe ser correo o WhatsApp.' });

@@ -523,7 +523,7 @@ export class CatalogoPosService {
       cantidadDescuento = promo.buy_quantity;
       const regalo = formatearObsequio(ctx.actual, nivelCliente, host, conCaracteristicas);
       if (regalo) {
-        aplicarObsequioTipo2(regalo, promo);
+        aplicarObsequioTipo2(regalo, promo, ctx.actual.tva_tx);
         obsequio.push(regalo);
       }
     } else if (promo.discount_type === 3) {
@@ -720,8 +720,8 @@ export class CatalogoPosService {
         conCaracteristicas,
       );
       if (regalo) {
-        aplicarObsequioTipo2(regalo, promo);
-        obsequio.push(regalo);
+        aplicarObsequioTipo2(regalo.obsequio, promo, regalo.porcentajeIva);
+        obsequio.push(regalo.obsequio);
       }
     } else if (promo.discount_type === 3) {
       cantidadDescuento = promo.cantidad_compra;
@@ -734,7 +734,7 @@ export class CatalogoPosService {
             host,
             conCaracteristicas,
           );
-          if (regalo) obsequio.push(regaloTipo3(regalo, promo));
+          if (regalo) obsequio.push(regaloTipo3(regalo.obsequio, promo));
         }
       }
     }
@@ -748,7 +748,7 @@ export class CatalogoPosService {
     nivelCliente: number | null,
     host: string,
     conCaracteristicas: boolean,
-  ): Promise<Json | null> {
+  ): Promise<{ obsequio: Json; porcentajeIva: number } | null> {
     if (idProducto <= 0) return null;
     const [p] = await this.repositorio.productosConRelaciones([idProducto], conCaracteristicas);
     if (!p) return null;
@@ -772,7 +772,7 @@ export class CatalogoPosService {
       this.repositorio.lotes([idProducto], idAlmacen),
       this.repositorio.stockEnAlmacen(idProducto, idAlmacen),
     ]);
-    return {
+    const obsequio: Json = {
       rowid: phpEntero(p.rowid),
       ref: p.ref,
       label: p.label,
@@ -804,6 +804,7 @@ export class CatalogoPosService {
       fk_plantilla: phpEntero(p.fk_plantilla_contable ?? 0),
       ...(conCaracteristicas ? { caracteristicas: caracteristicas(p.caracteristicas) } : {}),
     };
+    return { obsequio, porcentajeIva: flotante(p.tva_tx) };
   }
 }
 
@@ -904,7 +905,7 @@ function formatearObsequio(
 }
 
 /** Rama discount_type 2 de resolverCamposPromo: el mismo producto, regalado o con %. */
-function aplicarObsequioTipo2(regalo: Json, promo: Promocion): void {
+function aplicarObsequioTipo2(regalo: Json, promo: Promocion, porcentajeIva: number): void {
   if (promo.discount_type_promotion === 2) {
     regalo.cantidad_descuento = Math.trunc(promo.discount) || 0;
     regalo.cantidad_maxima_regalo = promo.cantidad_maxima_regalo;
@@ -916,13 +917,9 @@ function aplicarObsequioTipo2(regalo: Json, promo: Promocion): void {
     regalo.descuento = pct;
     regalo.cantidad_descuento = 0;
     regalo.precio_total_sin_promo = regalo.precio_total;
-    // Igual que apipos: el obsequio no trae porcentajeIva, así que se usa 0.
-    const pctPos = descuentoParaPos(
-      pct,
-      false,
-      promo.descuentoConIva,
-      flotante(regalo.porcentajeIva ?? 0),
-    );
+    // Corrige apipos (B24): con el IVA del producto (apipos usaba 0 porque el
+    // obsequio no trae porcentajeIva), igual que en el producto principal.
+    const pctPos = descuentoParaPos(pct, false, promo.descuentoConIva, porcentajeIva);
     regalo.descuentoPos = pctPos;
     regalo.descuentoPromocion = pct;
     regalo.descuentoReal = pct;

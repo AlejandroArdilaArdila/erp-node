@@ -59,11 +59,12 @@ export class RegistroProductosRepositorio {
   }
 
   async crear(tx: LegacyTx, d: DatosProducto): Promise<number> {
-    // Igual que apipos: localtax1_tx = IVA (ver docs/pendientes-equipo.md).
+    // Corrige apipos (B24): solo el IVA que eligió el usuario (tva_tx); apipos
+    // copiaba el IVA también en localtax1_tx y la búsqueda lo sumaba otra vez.
     return insertar(
       tx,
       sql`INSERT INTO ${t('product')} (ref, entity, label, description, price, price_ttc, price_base_type, tva_tx, localtax1_tx, tosell, tobuy)
-          VALUES (${d.ref}, 1, ${d.etiqueta}, ${d.descripcion}, ${d.precio}, ${d.precioConIva}, 'HT', ${d.iva}, ${d.iva}, ${d.estadoVenta}, ${d.estadoCompra})`,
+          VALUES (${d.ref}, 1, ${d.etiqueta}, ${d.descripcion}, ${d.precio}, ${d.precioConIva}, 'HT', ${d.iva}, 0, ${d.estadoVenta}, ${d.estadoCompra})`,
     );
   }
 

@@ -113,7 +113,11 @@ export class CajaController {
     status: 200,
     description: 'Apertura registrada, o la existente con ese ref_local',
   })
-  @ApiResponse({ status: 403, description: '{ error: "La caja ya se encuentra abierta [...]" }' })
+  @ApiResponse({
+    status: 403,
+    description:
+      '{ error: "La caja ya se encuentra abierta [...]. Debe cerrar la caja actual..." }',
+  })
   aperturaCaja(
     @Query() query: unknown,
     @Body() cuerpo: unknown,

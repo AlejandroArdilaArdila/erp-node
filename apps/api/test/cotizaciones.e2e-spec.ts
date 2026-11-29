@@ -132,7 +132,25 @@ describe('contrato apipos: cotizaciones del POS', () => {
     expect(res.body.auditoria).toEqual([]);
   });
 
+  it('DELETE pos/factures/item: bloqueada por otro usuario → 409 (corrige B16)', async () => {
+    await request(app.getHttpServer())
+      .delete(`${BASE}/pos/factures/item/3644/15`)
+      .set('DOLAPIKEY', API_KEY)
+      .expect(409)
+      .expect((r) => {
+        expect(r.body.error).toBe(
+          'La cotización está siendo editada por otro usuario; solo quien la bloqueó o un administrador puede eliminarla.',
+        );
+      });
+    expect(cotizacionesFalso.llamarConCandadoDeVenta).not.toHaveBeenCalled();
+  });
+
   it('DELETE pos/factures/item/{factura}/{item}: toma los ids de la URL', async () => {
+    cotizacionesFalso.extras.mockResolvedValueOnce({
+      bloqueoUsuario: 5,
+      enPedido: null,
+      refLocal: '7-COT-1',
+    });
     await request(app.getHttpServer())
       .delete(`${BASE}/pos/factures/item/3644/15`)
       .set('DOLAPIKEY', API_KEY)

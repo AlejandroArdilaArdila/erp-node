@@ -9,9 +9,14 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
+import {
+  ApiKeyGuard,
+  PermisosService,
+  UsuarioActual,
+  type UsuarioAutenticado,
+} from '@erp/domain/auth';
 import {
   DocumentoDianService,
   EnvioFacturaService,
@@ -33,6 +38,7 @@ export class DianController {
     private readonly dian: TransaccionesDianService,
     private readonly documentos: DocumentoDianService,
     private readonly envios: EnvioFacturaService,
+    private readonly permisos: PermisosService,
   ) {}
 
   /** Portado de FacturacionController@actualizarTransaccionDian (apipos). */
@@ -78,16 +84,33 @@ export class DianController {
     responderJsonPhp(res, await this.documentos.generar(entradaLaravel(q, c)));
   }
 
-  /** Portado de FacturacionController@enviarFactura (apipos). */
+  /**
+   * Portado de FacturacionController@enviarFactura (apipos).
+   * Corrige apipos (S13): exige el permiso de Dolibarr "Enviar facturas al
+   * cliente" (integrospos enviarFactura/write, id 4000106) o ser administrador;
+   * en apipos cualquier DOLAPIKEY enviaba correos y WhatsApp a cualquier destino.
+   */
   @Post('enviarFactura')
   @HttpCode(200)
   @ApiOperation({ summary: 'Envía la factura al cliente por correo o WhatsApp Business' })
+  @ApiResponse({ status: 403, description: 'Sin el permiso enviarFactura (S13)' })
   async enviarFactura(
     @Query() q: unknown,
     @Body() c: unknown,
     @UsuarioActual() usuario: UsuarioAutenticado,
     @Res() res: Response,
   ): Promise<void> {
+    if (
+      !usuario.admin &&
+      !(await this.permisos.tieneDerecho(usuario.id, 'enviarFactura', 'write'))
+    ) {
+      responderJsonPhp(
+        res,
+        { success: false, error: 'No tiene permiso para enviar facturas.' },
+        403,
+      );
+      return;
+    }
     const r = await this.envios.enviar(entradaLaravel(q, c), usuario.id);
     responderJsonPhp(res, r.cuerpo, r.status);
   }

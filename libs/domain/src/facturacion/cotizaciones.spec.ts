@@ -352,15 +352,48 @@ describe('CotizacionesService: eliminar', () => {
     const rechazada = crear({
       sp: { status: 0, message: 'Solo se pueden eliminar facturas en borrador' },
     });
-    await expect(rechazada.servicio.eliminarFactura({ fk_facture: 1 })).rejects.toMatchObject({
+    await expect(
+      rechazada.servicio.eliminarFactura({ fk_facture: 1 }, CAJERO),
+    ).rejects.toMatchObject({
       status: 400,
     });
     const falla = crear();
     falla.repo.llamarConCandadoDeVenta.mockRejectedValue(new Error('Lock wait timeout'));
-    await expect(falla.servicio.eliminarFactura({ fk_facture: 1 })).rejects.toMatchObject({
+    await expect(falla.servicio.eliminarFactura({ fk_facture: 1 }, CAJERO)).rejects.toMatchObject({
       status: 500,
       response: { status: 0, message: 'No se pudo completar la operación.' },
     });
+  });
+
+  it('B16: bloqueada por otro → 409 sin llamar al procedimiento; propia o admin → se borra', async () => {
+    const ajena = crear({ extras: { bloqueoUsuario: 9, enPedido: null, refLocal: '7-COT-1' } });
+    const error409 = {
+      status: 409,
+      response: {
+        error:
+          'La cotización está siendo editada por otro usuario; solo quien la bloqueó o un administrador puede eliminarla.',
+      },
+    };
+    await expect(
+      ajena.servicio.eliminarItem({ fk_facture: 3644, fk_product: 15 }, CAJERO),
+    ).rejects.toMatchObject(error409);
+    await expect(
+      ajena.servicio.eliminarFactura({ fk_facture: 3644 }, CAJERO),
+    ).rejects.toMatchObject(error409);
+    expect(ajena.repo.llamarConCandadoDeVenta).not.toHaveBeenCalled();
+
+    const deAdmin = crear({
+      extras: { bloqueoUsuario: 9, enPedido: null, refLocal: '7-COT-1' },
+      sp: { status: 1 },
+    });
+    await deAdmin.servicio.eliminarFactura({ fk_facture: 3644 }, ADMIN);
+    const propia = crear({
+      extras: { bloqueoUsuario: 5, enPedido: null, refLocal: '7-COT-1' },
+      sp: { status: 1 },
+    });
+    await propia.servicio.eliminarItem({ fk_facture: 3644, fk_product: 15 }, CAJERO);
+    expect(deAdmin.repo.llamarConCandadoDeVenta).toHaveBeenCalledTimes(1);
+    expect(propia.repo.llamarConCandadoDeVenta).toHaveBeenCalledTimes(1);
   });
 
   it('el candado de borrado es el mismo de la venta de esa cotización', () => {

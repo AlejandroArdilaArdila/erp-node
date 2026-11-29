@@ -22,6 +22,7 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
 | Índice único de aperturas          | Funcional sobre `NULLIF(ref_local, '')`: no requiere cambiar apipos ni Dolibarr.                                                                                                                                                                                                                                                                                                                |
 | erp-node                           | `tenants/mercaboy.env` apunta a esta base; `erp-node-mercaboy` corriendo en el PM2 de root (no estaba) y guardado con `pm2 save`. Sin sitio en Apache: no recibe tráfico de los POS.                                                                                                                                                                                                            |
 | B3                                 | `POS_ACTUALIZACION_URL_BASE=https://mercaboy-erp.waplicaciones.co/apipos`.                                                                                                                                                                                                                                                                                                                      |
+| Permiso y constantes (S10, S13)    | Permiso 4000106 `enviarFactura` en `llx_rights_def` y en el descriptor del módulo (respaldo `/home/opc/respaldos/modIntegrospos.class.php.antes-enviarFactura`); constantes `INTEGROSPOS_PIN_MAX_INTENTOS` = 5 y `INTEGROSPOS_PIN_MINUTOS_BLOQUEO` = 5.                                                                                                                                         |
 
 **No aplicado:**
 
@@ -51,8 +52,6 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
 | S8  | `custom/integrospos/class/api_cashcontrol.class.php` (Dolibarr, apertura de caja) | Arma el SQL con `$request_data['idTerminal']` y `$request_data['fk_user']` sin escapar: inyección SQL para cualquiera que llegue a esa API.                                                                   | No es código de erp-node. Corregir en Dolibarr (`(int)` o consultas preparadas) o retirar esa ruta cuando la caja pase a erp-node.                   |
 | S6  | `GET /api.php/integrospos/pos/cajas`                                              | Devuelve la clave técnica y el PIN DIAN del software (`FACTURACIONE_MYPARAM3/4`, `POS_PIN`) y calcula `ultimoConsecutivo` recorriendo `llx_facture` con `LIKE`/`REGEXP` (H1 de `docs/analisis-venta-pos.md`). | ¿El POS calcula el CUFE/CUDE localmente sin conexión? Si no, quitar la clave del contrato.                                                           |
 | S9  | `GET /api.php/integrospos/user/getUsersPos`                                       | Igual que S1: devuelve `pass_crypted` y `api_key` de todos los usuarios activos (más el PIN `pin_admin`) a cualquiera con una DOLAPIKEY válida. Es el listado que usa el POS para el login offline.           | Mismo diseño que S1: decidir qué necesita el POS sin conexión (¿un hash propio del PIN?) y un contrato sin credenciales. No se porta hasta entonces. |
-| S10 | `POST /api.php/integrospos/pos/autorizacion` (portado)                            | El PIN (`pin_admin`, hasta 14 caracteres, muchas veces 4 dígitos) se puede probar sin límite de intentos.                                                                                                     | Decidir un límite de intentos por usuario/terminal (p. ej. 5 por minuto) y si se registra cada intento fallido en la auditoría.                      |
-| S13 | `POST facturepos/enviarFactura` (portado)                                         | Cualquier usuario con DOLAPIKEY puede enviar el PDF de cualquier factura (con los datos del cliente) a cualquier correo o celular.                                                                            | Decidir si exige un permiso (p. ej. `facturas`) o si el destino debe ser el correo/celular registrado del cliente.                                   |
 
 ### Configuración y datos
 
@@ -67,22 +66,6 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
 (`(int)` sobre columnas de texto): un teléfono `300 123 4567` sale como `300` y el
 código DIAN `05001` como `5001`. Se conserva porque el POS en Dart lee esos campos
 como enteros; corregirlo (texto) requiere un cambio coordinado con el POS.
-
-### Efectivo del cuadre (B8b)
-
-En `getCierreCaja` y en el informe de `cierreCaja`, `mEfectivo` suma lo recibido
-en efectivo **sin restar el cambio** (`regreso`); `ventasTotales` sí lo resta, y lo
-resta una vez por cada línea de pago en efectivo de la factura. ¿`mEfectivo` debe
-ser neto? Se conserva igual hasta decidirlo.
-
-### Apertura de caja (B9)
-
-`cashcontrol/aperturaCaja` con `fk_caja_local` nuevo **no** revisa si el usuario ya
-tiene otra caja abierta (apipos tampoco): el POS sincroniza aperturas creadas sin
-conexión, y rechazarlas podría trabar su cola si el cierre anterior todavía no
-llegó. ¿Se rechaza o se cierra la anterior? Hay que decidirlo con quien mantiene
-el POS. Mientras tanto, el índice único de `sql/2026-11-29_aperturas-ref-local-unico.sql`
-evita los duplicados por reintento.
 
 ### Entradas/salidas y recibos de caja: procedimientos almacenados (B10)
 
@@ -118,12 +101,6 @@ golden tests (docs/analisis-venta-pos.md §4). Antes de enrutarla:
    `refLocal` de erp-node no protege contra un reenvío que llegue a apipos: el
    índice único en `llx_facture_extrafields.ref_local` (H2) sigue pendiente.
 
-### Cotizaciones: borrar una cotización que otro está editando (B16)
-
-`DELETE pos/factures` y `DELETE pos/factures/item/…` no revisan `bloqueo_usuario`
-(apipos tampoco): un cajero puede borrar la cotización o una línea que otro tiene
-abierta. ¿Se exige que la cotización esté libre o sea propia (salvo administrador)?
-
 ### Deuda técnica: dependencias entre dominios
 
 `auth` importa `pos` (el login usa el estado de caja) y `terceros` (proveedores
@@ -143,13 +120,11 @@ proveedor (tercero), categorías de clientes y cuentas contables de retención
 (`CatalogoPosRepositorio`). Partirla por dominio cambiaría el orden y el costo de
 la consulta; queda como deuda hasta tener un modelo de lectura del catálogo.
 
-### Productos del POS: decisiones pendientes (B24)
+### Productos del POS: configuración (B24)
 
-| Punto                                                                       | Qué pasa hoy (igual que apipos)                                                                                                                 | Qué decidir                                                                     |
-| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `postCreateProduct` al crear                                                | Guarda `localtax1_tx` igual al IVA (19 → 19). En la búsqueda ese valor se suma como "impuestos" al precio total.                                | Si es intencional (impoconsumo) o debe quedar en 0.                             |
-| Obsequio de una promo "lleva N con %" (tipo 2, `discount_type_promotion` 1) | El descuento para el POS del obsequio se calcula con IVA 0 (el obsequio no trae `porcentajeIva`): con "Descuento sin IVA" el % no se convierte. | Si se debe usar el IVA del producto, como en el producto principal.             |
-| `postCreateProduct` con stock                                               | Contabiliza el movimiento llamando por HTTP a la API del ERP (`DOLIBARR_URL`, o el mismo host de la petición) con la DOLAPIKEY del usuario.     | Configurar `DOLIBARR_URL` por cliente si el POS llega a erp-node por otro host. |
+`postCreateProduct` con stock contabiliza el movimiento llamando por HTTP a la API
+del ERP (`DOLIBARR_URL`, o el mismo host de la petición) con la DOLAPIKEY del
+usuario: configurar `DOLIBARR_URL` por cliente si el POS llega a erp-node por otro host.
 
 ### Antes de enrutar a erp-node
 
@@ -160,6 +135,14 @@ la consulta; queda como deuda hasta tener un modelo de lectura del catálogo.
   administradores que usen la app de toma física deben tener los permisos de
   Dolibarr `integros → tomafisica` (generar, inicializar, cerrar, pdf_export,
   ver_otra). En mercaboy todos los que la usan son administradores.
+- **Permiso para enviar facturas (S13):** asignar en cada cliente el permiso
+  "Enviar facturas al cliente" (módulo Integrospos, id 4000106) a los usuarios o
+  grupos que envían facturas por correo/WhatsApp. Requiere el descriptor
+  actualizado del módulo (`modIntegrospos.class.php`) y
+  `sql/2026-11-29_permiso-enviar-factura.sql`. En mercaboy ya está creado; falta asignarlo.
+- **Apertura sin conexión (B9):** si un POS abre caja sin conexión antes de que
+  llegue el cierre de la anterior, la apertura se rechaza (403) hasta cerrar la
+  caja pendiente.
 - **Hora local (B2, B5, B7):** mientras apipos y erp-node escriban en las mismas
   tablas, `llx_pos_logs_errores.created_at` tendrá filas en UTC (apipos) y en
   hora local (erp-node).
@@ -220,6 +203,12 @@ la consulta; queda como deuda hasta tener un modelo de lectura del catálogo.
 | B26 | `pdfDian`, `GET /api/f/{token}`, `enviarFactura`                                                   | —                                                                                                                                                                                                                                                                                                                                                                         | Mismo contrato. Los datos del PDF son idénticos a apipos; el PDF lo dibuja `pdfkit` (con QR de `qrcode`) en vez de dompdf: mismo contenido y orden, no el mismo archivo. El link público usa `POS_ACTUALIZACION_URL_BASE` (el APP_URL de apipos) + `/api/f/<token>`. El envío queda a nombre del usuario de la DOLAPIKEY (S7) y los errores del correo no se devuelven con su texto interno. `/f/{token}` no tiene el límite de 60/min de apipos (el token es aleatorio de 40 caracteres).      |
 | S14 | `POST /bold/webhook`                                                                               | Si alguna sucursal tenía Bold en ambiente de pruebas, apipos aceptaba la firma hecha con la llave vacía para **cualquier** cobro: **probado en una copia**, un webhook falsificado marcó como APROBADO un cobro de producción sin pagar.                                                                                                                                  | La llave vacía solo vale para cobros del ambiente de pruebas (un cobro de producción queda igual y se responde `procesado: false`). Cada notificación se procesa bajo candado por cobro (no avisa dos veces).                                                                                                                                                                                                                                                                                   |
 | B27 | `bold/qr`, `bold/datafono`, `bold/transaccion/{ref}`                                               | Una referencia propuesta ya usada en dos cobros simultáneos terminaba en 500 (índice único); la llave del link de pagos se usaba sin descifrar; los errores de conexión devolvían el texto interno.                                                                                                                                                                       | Candado por referencia; llaves siempre descifradas; mensaje fijo sin detalles. Validaciones (mensajes de Laravel en inglés) y estado idénticos a apipos. `expiraEn` sale en hora local (`-05:00`); apipos lo guardaba y devolvía en UTC (B2): un cobro QR creado por apipos y consultado en erp-node durante la transición vería el vencimiento 5 horas corrido.                                                                                                                                |
+| S10 | `POST pos/autorizacion`                                                                            | El PIN de supervisor se podía probar sin límite de intentos.                                                                                                                                                                                                                                                                                                              | Límite de intentos fallidos por cajero (usuario de la DOLAPIKEY), configurable en `llx_const`: `INTEGROSPOS_PIN_MAX_INTENTOS` (5 por defecto, 0 = sin límite) y `INTEGROSPOS_PIN_MINUTOS_BLOQUEO` (5). Al agotarlos responde 429 `{ message }` sin buscar el PIN; un PIN válido reinicia la cuenta. Contador en memoria del proceso (un proceso PM2 por cliente). Script `sql/2026-11-29_pin-intentos.sql` (opcional).                                                                          |
+| S13 | `POST facturepos/enviarFactura`                                                                    | Cualquier DOLAPIKEY enviaba el PDF de cualquier factura a cualquier correo o celular.                                                                                                                                                                                                                                                                                     | Exige el permiso de Dolibarr **Enviar facturas al cliente** (integrospos `enviarFactura`/`write`, id 4000106), que se asigna por usuario o grupo, o ser administrador. Sin él: 403 `{ success: false, error: 'No tiene permiso para enviar facturas.' }`. Script `sql/2026-11-29_permiso-enviar-factura.sql` + descriptor del módulo integrospos.                                                                                                                                               |
+| B8b | `getCierreCaja` (`ventasTotales`)                                                                  | Restaba el cambio (`regreso`) del total en efectivo por método, una vez por cada línea de pago en efectivo; no cuadraba con `mEfectivo`.                                                                                                                                                                                                                                  | El valor del pago ya es el efectivo que queda en caja; el cambio es informativo y no se descuenta en ningún total (decisión del equipo).                                                                                                                                                                                                                                                                                                                                                        |
+| B9  | `POST cashcontrol/aperturaCaja`                                                                    | Con un `fk_caja_local` nuevo abría una segunda caja aunque el usuario tuviera otra abierta.                                                                                                                                                                                                                                                                               | 403 `La caja ya se encuentra abierta [fecha]. Debe cerrar la caja actual antes de abrir una nueva.` (también sin `fk_caja_local`). Reenviar la misma caja sigue respondiendo "Apertura de caja ya existe". Ojo: una apertura creada sin conexión en el POS se rechaza hasta que llegue el cierre de la anterior.                                                                                                                                                                                |
+| B16 | `DELETE pos/factures`, `DELETE pos/factures/item/…`                                                | Borraban la cotización o una línea aunque otro cajero la tuviera abierta (`bloqueo_usuario`).                                                                                                                                                                                                                                                                             | Solo si está libre o la bloqueó el mismo usuario, salvo administrador; si no, 409 `{ error }`.                                                                                                                                                                                                                                                                                                                                                                                                  |
+| B24 | `searchProducto`, `getProductosByPromo`, `postCreateProduct`                                       | El % del obsequio "lleva N con %" se calculaba con IVA 0; al crear un producto guardaba `localtax1_tx` = IVA y la búsqueda lo sumaba otra vez al precio.                                                                                                                                                                                                                  | El % del obsequio se convierte con el IVA del producto, igual que el producto principal. Al crear, solo se guarda el IVA que eligió el usuario (`tva_tx`); `localtax1_tx` queda en 0.                                                                                                                                                                                                                                                                                                           |
 
 ## Dinero: decimal exacto (ADR 0008)
 

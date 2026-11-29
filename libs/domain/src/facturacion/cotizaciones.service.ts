@@ -430,6 +430,8 @@ export class CotizacionesService {
    *   usuario que registra el evento) y apipos le pasaba 3: fallaba siempre.
    * - Si el cuerpo no trae `fk_facture`/`fk_product`, se usan los de la URL.
    * - Usa el candado de la venta de esa cotización (no se cruza con un ticket/payment).
+   * - B16: si otro usuario tiene la cotización bloqueada (bloqueo_usuario) → 409,
+   *   salvo administrador (apipos borraba la línea igual).
    */
   async eliminarItem(
     entrada: Record<string, unknown>,
@@ -446,6 +448,8 @@ export class CotizacionesService {
     if (phpEsFalso(producto ?? null)) {
       throw abortar(HttpStatus.UNAUTHORIZED, "El campo 'fk_product' es obligatorio.");
     }
+    const idBloqueo = idFactura || (refLocal ? await this.cotizaciones.idPorRefLocal(refLocal) : 0);
+    if (idBloqueo) await this.exigirLibreOPropia(idBloqueo, actual);
     const candado = refLocal ?? (await this.refLocalDe(idFactura));
     return this.llamar('sp_pos_cotizacion_eliminar_item', () =>
       this.cotizaciones.llamarConCandadoDeVenta(
@@ -460,9 +464,15 @@ export class CotizacionesService {
    * DELETE pos/factures: elimina una cotización en borrador
    * (sp_pos_cotizacion_eliminar_factura). status distinto de 1 → 400 con la
    * fila. Corrige apipos: candado de la venta y sin exponer el error de MySQL.
+   * B16: si otro usuario la tiene bloqueada (bloqueo_usuario) → 409, salvo
+   * administrador (apipos la borraba igual).
    */
-  async eliminarFactura(entrada: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async eliminarFactura(
+    entrada: Record<string, unknown>,
+    actual: UsuarioConRol,
+  ): Promise<Record<string, unknown>> {
     const id = phpEnteroDeEntrada(entrada.fk_facture ?? null);
+    await this.exigirLibreOPropia(id, actual);
     const resultado = await this.llamar('sp_pos_cotizacion_eliminar_factura', async () =>
       this.cotizaciones.llamarConCandadoDeVenta(
         'sp_pos_cotizacion_eliminar_factura',
@@ -614,6 +624,18 @@ export class CotizacionesService {
 
   refLocalesProvisionales(): Promise<string[]> {
     return this.cotizaciones.refLocalesProvisionales();
+  }
+
+  /** B16: la cotización está libre o la bloqueó `actual`; un administrador pasa siempre. */
+  private async exigirLibreOPropia(id: number, actual: UsuarioConRol): Promise<void> {
+    if (actual.admin) return;
+    const bloqueadoPor = (await this.cotizaciones.extras(id))?.bloqueoUsuario ?? 0;
+    if (bloqueadoPor > 0 && bloqueadoPor !== actual.id) {
+      throw errorLegado(
+        HttpStatus.CONFLICT,
+        'La cotización está siendo editada por otro usuario; solo quien la bloqueó o un administrador puede eliminarla.',
+      );
+    }
   }
 
   private async refLocalDe(id: number): Promise<string> {

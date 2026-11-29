@@ -7,6 +7,7 @@ import request from 'supertest';
 // Solo en tests se importan archivos internos, para reemplazar el acceso a la base.
 import { PermisosRepositorio } from '../../../libs/domain/src/auth/permisos.repositorio.js';
 import { UsuariosRepositorio } from '../../../libs/domain/src/auth/usuarios.repositorio.js';
+import { ConstantesRepositorio } from '../../../libs/domain/src/configuracion/constantes.repositorio.js';
 import { CotizacionesRepositorio } from '../../../libs/domain/src/facturacion/cotizaciones.repositorio.js';
 import { DomiciliosRepositorio } from '../../../libs/domain/src/facturacion/domicilios.repositorio.js';
 import { TransaccionesDatafonoRepositorio } from '../../../libs/domain/src/facturacion/transacciones-datafono.repositorio.js';
@@ -38,6 +39,13 @@ const usuariosFalso = {
   nombresPorIds: vi.fn(async (ids: number[]) =>
     ids.map((id) => ({ id, login: `u${id}`, nombre: `N${id}`, apellido: `A${id}` })),
   ),
+};
+// S10: 4 intentos fallidos de PIN por cajero, 10 minutos de bloqueo.
+const constantesFalso = {
+  porNombres: vi.fn(async () => [
+    { nombre: 'INTEGROSPOS_PIN_MAX_INTENTOS', entidad: 1, valor: '4' },
+    { nombre: 'INTEGROSPOS_PIN_MINUTOS_BLOQUEO', entidad: 1, valor: '10' },
+  ]),
 };
 const permisosFalso = {
   directos: vi.fn(async (id: number) => (id === 1 ? [{ perms: 'backend', subperms: 'read' }] : [])),
@@ -109,6 +117,7 @@ describe('contrato apipos: domicilios, datáfono, pedidos, autorización y bolet
         [TransaccionesDatafonoRepositorio, datafonoFalso],
         [CotizacionesRepositorio, cotizacionesFalso],
         [BoletosRepositorio, boletosFalso],
+        [ConstantesRepositorio, constantesFalso],
         [Reloj, reloj],
       ],
     });
@@ -148,6 +157,17 @@ describe('contrato apipos: domicilios, datáfono, pedidos, autorización y bolet
 
     it('corrige apipos: un PIN vacío no se busca (no autoriza con un pin_admin en blanco)', async () => {
       await post('pos/autorizacion', { pin: '' }).expect(409);
+      expect(usuariosFalso.activoPorPin).not.toHaveBeenCalled();
+    });
+
+    it('corrige S10: agotados los intentos configurados → 429 sin buscar el PIN', async () => {
+      // Van 3 fallos en los casos anteriores; el 4.º bloquea.
+      await post('pos/autorizacion', { pin: '9999' }).expect(409);
+      usuariosFalso.activoPorPin.mockClear();
+      const res = await post('pos/autorizacion', { pin: '1234', user: 3 }).expect(429);
+      expect(res.body.message).toBe(
+        'Demasiados intentos de PIN fallidos. Intente de nuevo en 10 minutos.',
+      );
       expect(usuariosFalso.activoPorPin).not.toHaveBeenCalled();
     });
   });

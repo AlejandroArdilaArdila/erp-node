@@ -230,6 +230,17 @@ describe('contrato apipos: productos del POS', () => {
     );
   });
 
+  it('B24: obsequio "lleva N con %" sin IVA → el % se convierte con el IVA del producto', async () => {
+    const [promo] = await promocionesFalso.generales();
+    promocionesFalso.generales.mockResolvedValueOnce([
+      Object.assign({}, promo, { discount_type: 2, discount_type_promotion: 1, buy_quantity: 3 }),
+    ]);
+    const res = await post('searchProducto', { byRefODesc: 'cerv' }).expect(200);
+    const [regalo] = res.body[0].obsequio;
+    // 20 % sobre la base → 20 / 1.19 sobre el total (apipos dejaba 20: IVA 0).
+    expect(regalo).toMatchObject({ descuentoReal: 20, descuento: 16.806723 });
+  });
+
   it('searchProducto por código de barras con más de un resultado → []', async () => {
     catalogoFalso.buscar.mockResolvedValueOnce([fila, { ...fila, rowid: 8 }]);
     await post('searchProducto', { byCodigoBarras: '770' }).expect(200).expect([]);

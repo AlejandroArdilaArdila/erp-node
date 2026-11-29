@@ -6,6 +6,8 @@ import {
   PermisoGuard,
   RequierePermiso,
   type RespuestaAutorizacionPin,
+  UsuarioActual,
+  type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import { entradaLaravel } from '@erp/shared';
 
@@ -29,7 +31,12 @@ export class UsuariosPosController {
   @ApiOperation({ summary: 'Valida el PIN de un supervisor para autorizar una acción en el POS' })
   @ApiResponse({ status: 200, description: '{ message, nombre?, status }' })
   @ApiResponse({ status: 409, description: 'Sin permiso backend o PIN no autorizado' })
-  autorizar(@Query() q: unknown, @Body() c: unknown): Promise<RespuestaAutorizacionPin> {
-    return this.autorizacion.autorizar(entradaLaravel(q, c));
+  @ApiResponse({ status: 429, description: 'Demasiados intentos fallidos (S10)' })
+  autorizar(
+    @Query() q: unknown,
+    @Body() c: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<RespuestaAutorizacionPin> {
+    return this.autorizacion.autorizar(entradaLaravel(q, c), usuario.id);
   }
 }
