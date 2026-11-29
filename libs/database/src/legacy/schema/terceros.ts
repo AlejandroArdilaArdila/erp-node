@@ -112,6 +112,7 @@ export const puntosFidelizacionRedimidos = tablaLegado('pos_puntos_fidelizacion_
 /** llx_socpeople: contactos de los terceros. statut 1 = activo. */
 export const contactos = tablaLegado('socpeople', {
   rowid: int('rowid').primaryKey().autoincrement(),
+  fkSoc: int('fk_soc'),
   firstname: varchar('firstname', { length: 50 }),
   lastname: varchar('lastname', { length: 50 }),
   email: varchar('email', { length: 255 }),

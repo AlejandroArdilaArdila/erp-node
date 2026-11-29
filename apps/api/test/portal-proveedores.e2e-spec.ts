@@ -160,6 +160,7 @@ const transaccionesFalso = {
 
 describe('contrato apipos: portal de proveedores (integrosone)', () => {
   let app: NestExpressApplication;
+  let linkPdf: URL;
   const login = (cuerpo: object) =>
     request(app.getHttpServer()).post('/api/custom/integrosone/proveedores/login').send(cuerpo);
   const get = (ruta: string, clave?: string) => {
@@ -290,6 +291,10 @@ describe('contrato apipos: portal de proveedores (integrosone)', () => {
     expect(sinCliente.body.message).toBe("El campo 'customer_id' es obligatorio.");
     const res = await crear(cuerpo).expect(200);
     expect(res.body).toMatchObject({ success: true, id: 12, ref: 'PRE-2026-0012', customer_id: 2 });
+    expect(res.body.pdf_url).toMatch(
+      /\/api\/api\.php\/integrosone\/proveedores\/900\/preordenes\/pdf\?ref=PRE-2026-0012&t=[\w-]{32}$/,
+    );
+    linkPdf = new URL(res.body.pdf_url as string);
     expect(pedidosFalso.crearPreorden.mock.calls[0][1]).toMatchObject({
       idCliente: 2,
       idAutor: null,
@@ -306,14 +311,19 @@ describe('contrato apipos: portal de proveedores (integrosone)', () => {
     });
   });
 
-  it('PDF: sin DOLAPIKEY; solo el proveedor que la creó', async () => {
+  it('PDF: con el token del link o la DOLAPIKEY del proveedor (S15); solo el que la creó', async () => {
+    const t = linkPdf.searchParams.get('t')!;
     await get('900/preordenes/pdf')
       .expect(404)
       .expect({ success: false, message: "El parámetro 'ref' es obligatorio." });
-    await get('901/preordenes/pdf?ref=PRE-2026-0012')
-      .expect(404)
-      .expect({ success: false, message: 'Pre-orden no encontrada.' });
-    const res = await get('900/preordenes/pdf?ref=PRE-2026-0012')
+    const noEncontrada = { success: false, message: 'Pre-orden no encontrada.' };
+    // Sin token ni DOLAPIKEY (apipos la entregaba): 404.
+    await get('900/preordenes/pdf?ref=PRE-2026-0012').expect(404).expect(noEncontrada);
+    await get('900/preordenes/pdf?ref=PRE-2026-0012&t=otro').expect(404).expect(noEncontrada);
+    await get(`900/preordenes/pdf?ref=PRE-2026-0013&t=${t}`).expect(404).expect(noEncontrada);
+    await get('901/preordenes/pdf?ref=PRE-2026-0012', 'KEY-901').expect(404).expect(noEncontrada);
+    await get('900/preordenes/pdf?ref=PRE-2026-0012', 'KEY-900').expect(200);
+    const res = await get(`900/preordenes/pdf?ref=PRE-2026-0012&t=${t}`)
       .expect(200)
       .expect('Content-Type', 'application/pdf')
       .expect('Content-Disposition', 'inline; filename="PRE-2026-0012.pdf"');

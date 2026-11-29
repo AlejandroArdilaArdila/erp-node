@@ -40,9 +40,12 @@ export class MensajePedidoService {
    * - B30: el PDF se busca donde lo guarda Dolibarr (`documents/facture/REF/REF.pdf`);
    *   apipos lo buscaba en `compta/facture/…`, que no existe, y nunca lo adjuntaba;
    * - un error del servidor de correo no se devuelve al cliente (puede traer
-   *   el servidor y el usuario SMTP): queda en el log.
+   *   el servidor y el usuario SMTP): queda en el log;
+   * - S17: con la DOLAPIKEY de un proveedor (`esProveedor`), el destino debe
+   *   ser el correo del cliente o de uno de sus contactos activos (apipos
+   *   dejaba enviar a cualquier dirección desde el remitente de la empresa).
    */
-  async enviar(entrada: Record<string, unknown>): Promise<RespuestaMensaje> {
+  async enviar(entrada: Record<string, unknown>, esProveedor = false): Promise<RespuestaMensaje> {
     const errores = validarComoLaravel(entrada, {
       id_cliente: ['required', 'integer'],
       id_factura: ['nullable', 'integer'],
@@ -78,6 +81,15 @@ export class MensajePedidoService {
     else return falla('El cliente no tiene correo electrónico registrado');
     if (destinatarios.length === 0) {
       return falla('El cliente no tiene correo electrónico registrado');
+    }
+
+    if (esProveedor && email !== '') {
+      const permitidos = new Set(
+        (await this.terceros.correosDeCliente(idCliente)).map((c) => phpTrim(c).toLowerCase()),
+      );
+      if (destinatarios.some((d) => !permitidos.has(d.toLowerCase()))) {
+        return falla('El correo de destino no está registrado para este cliente');
+      }
     }
 
     const de = await this.correo.remitente();

@@ -115,8 +115,13 @@ export class PortalProveedoresController {
   }
 
   /**
-   * Portado de IntegrosoneController@preordenPdf (apipos). Sin DOLAPIKEY, como
-   * en apipos: la preorden debe haber sido creada por ese proveedor.
+   * Portado de IntegrosoneController@preordenPdf (apipos). La preorden debe
+   * haber sido creada por ese proveedor.
+   *
+   * Corrige apipos (S15): la ruta era abierta y el `ref` es consecutivo
+   * (PRE-AAAA-NNNN): cualquiera descargaba los datos del cliente. Ahora exige
+   * el token `t` del link (`pdf_url` al crear la preorden) o la DOLAPIKEY del
+   * proveedor. Sin ninguno, el mismo 404 "Pre-orden no encontrada.".
    */
   @Get('api.php/integrosone/proveedores/:idProveedor/preordenes/pdf')
   @LimiteSolicitudes(30)
@@ -125,6 +130,8 @@ export class PortalProveedoresController {
   async pdf(
     @Param('idProveedor') id: string,
     @Query('ref') refEntrada: unknown,
+    @Query('t') token: unknown,
+    @Headers('dolapikey') apiKey: string | undefined,
     @Res() res: Response,
   ): Promise<void> {
     const idProveedor = idDeRuta(id);
@@ -135,6 +142,12 @@ export class PortalProveedoresController {
         { success: false, message: "El parámetro 'ref' es obligatorio." },
         404,
       );
+    }
+    const autorizado =
+      (typeof token === 'string' && this.pedidos.tokenPdfValido(idProveedor, ref, token)) ||
+      (await this.accesos.apiKeyValida(apiKey, idProveedor));
+    if (!autorizado) {
+      return responderJsonPhp(res, { success: false, message: 'Pre-orden no encontrada.' }, 404);
     }
     const r = await this.pedidos.pdfPreorden(ref, idProveedor);
     if (!r.success) return responderJsonPhp(res, r, 404);

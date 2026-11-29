@@ -76,10 +76,15 @@ export class ClientesCompletosService {
    * `idUsuario` es el vendedor de la DOLAPIKEY (null si es un proveedor).
    * Con APK_CLIENTES_POR_ASESOR = 1, un vendedor solo recibe sus clientes.
    *
-   * Corrige apipos: "hoy" de la cartera vencida en hora local (apipos usaba UTC:
-   * de 7 p. m. a medianoche contaba un día más de mora).
+   * Corrige apipos:
+   * - "hoy" de la cartera vencida en hora local (apipos usaba UTC: de 7 p. m.
+   *   a medianoche contaba un día más de mora);
+   * - S18: con la DOLAPIKEY de un proveedor (`idUsuario` null) los clientes van
+   *   sin contactos, notas privadas, movimientos ni cartera vencida (mismas
+   *   claves, vacías): le basta el cliente para crear preórdenes.
    */
   async listar(idUsuario: number | null) {
+    const esProveedor = idUsuario === null;
     let ids: number[] | null = null;
     if (idUsuario !== null) {
       const porAsesor =
@@ -106,9 +111,9 @@ export class ClientesCompletosService {
         this.repositorio
           .clasificacionesTributarias()
           .then((f) => new Map(f.map((c) => [phpEntero(c.rowid), texto(c.label)]))),
-        this.carteraVencida(idsClientes),
-        this.contactos(idsClientes),
-        this.movimientos(idsClientes),
+        esProveedor ? new Map<number, never[]>() : this.carteraVencida(idsClientes),
+        esProveedor ? new Map<number, never[]>() : this.contactos(idsClientes),
+        esProveedor ? new Map<number, never[]>() : this.movimientos(idsClientes),
       ]);
 
     const lista = clientes.map((c) => {
@@ -139,7 +144,7 @@ export class ClientesCompletosService {
         fk_cond_reglement: phpEntero(c.cond_reglement ?? 0),
         fk_mode_reglement: phpEntero(c.mode_reglement ?? 0),
         tva_assuj: phpEntero(c.tva_assuj ?? 0),
-        note_private: o(c.note_private, ''),
+        note_private: esProveedor ? '' : o(c.note_private, ''),
         note_public: o(c.note_public, ''),
         status: phpEntero(c.status ?? 0),
         clasificacion_tributaria: o(e?.clasificacion_tributaria, ''),

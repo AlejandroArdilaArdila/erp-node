@@ -65,11 +65,12 @@ export class AppMovilController {
   @ApiOperation({ summary: 'Correo al cliente con el PDF de la factura (opcional)' })
   @ApiResponse({ status: 422, description: 'Parámetros inválidos' })
   async enviarMensajePedido(
+    @UsuarioOProveedor() usuario: UsuarioAutenticado | null,
     @Query() q: unknown,
     @Body() c: unknown,
     @Res() res: Response,
   ): Promise<void> {
-    const r = await this.mensajes.enviar(entradaLaravel(q, c));
+    const r = await this.mensajes.enviar(entradaLaravel(q, c), usuario === null);
     responderJsonPhp(res, r.cuerpo, r.status);
   }
 }

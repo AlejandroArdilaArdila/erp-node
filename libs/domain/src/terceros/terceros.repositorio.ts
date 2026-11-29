@@ -115,6 +115,22 @@ export class TercerosRepositorio {
     return fila ?? null;
   }
 
+  /** Correo del tercero y de sus contactos activos (para validar destinos). */
+  async correosDeCliente(id: number): Promise<string[]> {
+    const [tercero, contactosActivos] = await Promise.all([
+      this.db
+        .select({ email: terceros.email })
+        .from(terceros)
+        .where(eq(terceros.rowid, id))
+        .limit(1),
+      this.db
+        .select({ email: contactos.email })
+        .from(contactos)
+        .where(and(eq(contactos.fkSoc, id), eq(contactos.statut, 1))),
+    ]);
+    return [...tercero, ...contactosActivos].flatMap((f) => (f.email ? [f.email] : []));
+  }
+
   async datosDeDocumento(id: number) {
     const [fila] = await this.db
       .select({

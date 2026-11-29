@@ -188,6 +188,7 @@ const tercerosFalso = {
   paraMensaje: vi.fn(async (id: number) =>
     id === 10 ? { nombre: 'Tienda', email: 'tienda@prueba.test' } : null,
   ),
+  correosDeCliente: vi.fn(async () => ['tienda@prueba.test', 'Compras@Prueba.test']),
 };
 const facturasFalso = {
   refYCliente: vi.fn(async (id: number) =>
@@ -244,7 +245,7 @@ describe('contrato apipos: clientesCompletos, configuracionUsuario y enviarMensa
   });
 
   it('clientesCompletos: ciudad (la última con ese código), cartera en hora local y movimientos', async () => {
-    const res = await get('app/clientesCompletos', 'KEY-PROV').expect(200);
+    const res = await get('app/clientesCompletos', 'KEY-ADMIN').expect(200);
     expect(completosFalso.clientes).toHaveBeenCalledWith(null);
     // "hoy" en hora local: 2026-11-29 (en UTC ya sería el 30).
     expect(completosFalso.facturasVencidas).toHaveBeenCalledWith([10], '2026-11-29');
@@ -302,6 +303,31 @@ describe('contrato apipos: clientesCompletos, configuracionUsuario y enviarMensa
       vendedor: 'Ana Ruiz',
     });
     expect(c.movimientos[0]).toMatchObject({ fecha: 'T12:00:00', estado_label: '7', vendedor: '' });
+  });
+
+  it('clientesCompletos con DOLAPIKEY de proveedor: sin contactos, notas, movimientos ni cartera (S18)', async () => {
+    completosFalso.clientes.mockResolvedValueOnce([
+      {
+        rowid: 10,
+        nom: 'Tienda',
+        note_private: 'secreta',
+        zip: null,
+        ape: null,
+        client: 1,
+        status: 1,
+      },
+    ] as never);
+    const res = await get('app/clientesCompletos', 'KEY-PROV').expect(200);
+    expect(res.body.clientes[0]).toMatchObject({
+      rowid: 10,
+      note_private: '',
+      contactos: [],
+      movimientos: [],
+      cartera_vencida: [],
+    });
+    expect(completosFalso.facturasVencidas).not.toHaveBeenCalled();
+    expect(completosFalso.contactos).not.toHaveBeenCalled();
+    expect(completosFalso.propuestas).not.toHaveBeenCalled();
   });
 
   it('clientesCompletos: con APK_CLIENTES_POR_ASESOR = 1 el vendedor ve solo los suyos', async () => {
@@ -436,5 +462,23 @@ describe('contrato apipos: clientesCompletos, configuracionUsuario y enviarMensa
         adjunto_pdf: false,
       });
     expect(correoFalso.archivoDeDocumentos).toHaveBeenCalledTimes(1);
+  });
+
+  it('enviarMensajePedido con DOLAPIKEY de proveedor: solo a correos del cliente (S17)', async () => {
+    await mensaje(
+      { id_cliente: 10, email: 'otro@fuera.test', asunto: 'A', cuerpo: 'C' },
+      'KEY-PROV',
+    )
+      .expect(401)
+      .expect({ ok: false, error: 'El correo de destino no está registrado para este cliente' });
+    expect(correoFalso.enviar).not.toHaveBeenCalled();
+    await mensaje(
+      { id_cliente: 10, email: 'compras@prueba.test', asunto: 'A', cuerpo: 'C' },
+      'KEY-PROV',
+    ).expect(200);
+    // Un vendedor puede escribir a cualquier correo, como en apipos.
+    await mensaje({ id_cliente: 10, email: 'otro@fuera.test', asunto: 'A', cuerpo: 'C' }).expect(
+      200,
+    );
   });
 });

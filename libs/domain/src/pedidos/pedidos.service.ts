@@ -1,10 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { ProductosService } from '@erp/domain/productos';
 import { TercerosService } from '@erp/domain/terceros';
 import {
+  AppConfig,
   esDiaValido,
   exigirAccesoAUsuario,
   formatearFecha,
@@ -58,7 +59,27 @@ export class PedidosService {
     private readonly constantes: ConstantesService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly config: AppConfig,
   ) {}
+
+  /**
+   * Token del link público del PDF de una preorden de proveedor (S15): HMAC de
+   * proveedor y ref con la clave de la instancia. No vence: es el mismo link
+   * que el proveedor comparte con su cliente.
+   */
+  tokenPdfPreorden(idProveedor: number, ref: string): string {
+    return createHmac('sha256', this.config.dolibarrInstanceKey)
+      .update(`preorden-pdf|${idProveedor}|${ref}`)
+      .digest('base64url')
+      .slice(0, 32);
+  }
+
+  /** El token del link del PDF es el de esa preorden y ese proveedor (tiempo constante). */
+  tokenPdfValido(idProveedor: number, ref: string, token: string): boolean {
+    const esperado = Buffer.from(this.tokenPdfPreorden(idProveedor, ref));
+    const recibido = Buffer.from(token);
+    return recibido.length === esperado.length && timingSafeEqual(recibido, esperado);
+  }
 
   /**
    * Portado de OrdenVentaService::crear (apipos): orden comercial de Dolibarr
@@ -222,7 +243,17 @@ export class PedidosService {
       throw abortar("El campo 'customer_id' es obligatorio.");
     }
     const cliente = await this.resolverCliente(entrada);
-    return this.crearPreordenPara(entrada, cliente, null, idProveedor);
+    const creada = await this.crearPreordenPara(entrada, cliente, null, idProveedor);
+    // S15: link del PDF con token (campo nuevo; el resto del contrato no cambia).
+    const base = this.config.urlBaseActualizacionPos.replace(/\/+$/, '');
+    const consulta = new URLSearchParams({
+      ref: creada.ref,
+      t: this.tokenPdfPreorden(idProveedor, creada.ref),
+    });
+    return {
+      ...creada,
+      pdf_url: `${base}/api/api.php/integrosone/proveedores/${idProveedor}/preordenes/pdf?${consulta.toString()}`,
+    };
   }
 
   /**
