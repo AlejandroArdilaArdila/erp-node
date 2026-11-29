@@ -32,7 +32,10 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
   por su cuenta. Plantilla lista en `/home/opc/carga/plantilla-carga.json`.
 - En la base quedan 299 facturas de las pruebas de carga del 2026-11-28
   (`ref_local` `CARGA-…`), con números reales de la resolución MBOY. La base es de
-  preproducción (DIAN en habilitación); hay que limpiarla antes de salir a producción.
+  preproducción (DIAN en habilitación); hay que limpiarla antes de salir a producción
+  con `sql/2026-11-29_limpiar-facturas-carga.sql` (modo informe por defecto; probado
+  en una copia de la base: 299 facturas y todo lo que dejaron, stock devuelto,
+  sin huérfanos y asientos balanceados). Los números MBOY que usaron quedan como huecos.
 
 ## Abierto: necesita decisión del equipo
 
