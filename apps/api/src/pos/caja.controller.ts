@@ -1,6 +1,11 @@
 import { Body, Controller, HttpCode, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
+import {
+  ApiKeyGuard,
+  DirectorioUsuariosService,
+  UsuarioActual,
+  type UsuarioAutenticado,
+} from '@erp/domain/auth';
 import {
   type AperturaLegado,
   AperturasCajaService,
@@ -9,7 +14,7 @@ import {
   RegistroCajaService,
 } from '@erp/domain/pos';
 import { ProductosService } from '@erp/domain/productos';
-import { entradaLaravel, responderJsonPhp } from '@erp/shared';
+import { entradaLaravel, phpTrim, responderJsonPhp } from '@erp/shared';
 import type { Response } from 'express';
 
 /**
@@ -26,6 +31,7 @@ export class CajaController {
     private readonly cierres: CierreCajaService,
     private readonly registro: RegistroCajaService,
     private readonly productos: ProductosService,
+    private readonly directorio: DirectorioUsuariosService,
   ) {}
 
   /** Portado de AperturaCierreController@cajasHoy (apipos). */
@@ -144,5 +150,42 @@ export class CajaController {
       res,
       await this.registro.agregarObservacion(entradaLaravel(query, cuerpo), usuario),
     );
+  }
+
+  /** Portado de AperturaCierreController@cierreCaja (apipos). */
+  @Post('cierreCaja')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cierra la caja y devuelve el informe de cierre (idempotente)' })
+  @ApiBody({
+    schema: {
+      example: {
+        fk_caja_local: 'CAJA-LOCAL-001',
+        fecha: '2026-11-29T20:00:00',
+        deviceid: 'DEVICE-01',
+        cajero: 250000,
+        efectivo_entregado: 150000,
+        datos: '{"billetes": []}',
+        cierreCaja: { totalVentas: 250000, ventasTotales: [{ idMetodo: 1, valor: 150000 }] },
+      },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'Cierre realizado, con el informe en `cierre`' })
+  @ApiResponse({ status: 401, description: '{ error: "No se encontró ninguna caja abierta ..." }' })
+  async cierreCaja(
+    @Query() query: unknown,
+    @Body() cuerpo: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    @Res() res: Response,
+  ): Promise<void> {
+    const resultado = await this.registro.cerrar(
+      entradaLaravel(query, cuerpo),
+      usuario,
+      async (id) => {
+        // trim(firstname . ' ' . lastname), como full_name de DolibarrUser.
+        const u = (await this.directorio.nombresPorIds([id])).get(id);
+        return phpTrim(`${u?.nombre ?? ''} ${u?.apellido ?? ''}`);
+      },
+    );
+    responderJsonPhp(res, resultado);
   }
 }

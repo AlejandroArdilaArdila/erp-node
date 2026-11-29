@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { aperturasCaja, entradasSalidasPos, LEGACY_DB, type LegacyDb } from '@erp/database';
-import { and, asc, between, eq, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 
 /** Entrada o salida de efectivo, con el ref_local de su apertura. */
 export interface MovimientoCaja {
@@ -16,6 +16,16 @@ export interface MovimientoCaja {
   /** Texto de la columna JSON, tal como lo recibe PDO. */
   metodosPago: string | null;
   refLocalApertura: string | null;
+}
+
+/** Movimiento para el informe de cierre. */
+export interface MovimientoDeApertura {
+  tipo: number;
+  monto: number;
+  fecha: string;
+  descripcion: string;
+  /** Texto de la columna JSON. */
+  metodosPago: string | null;
 }
 
 export interface FiltroMovimientos {
@@ -65,28 +75,31 @@ export class MovimientosCajaRepositorio {
       .orderBy(asc(entradasSalidasPos.fecha), asc(entradasSalidasPos.id));
   }
 
-  /**
-   * Suma de `monto` por tipo (1 entrada, 2 salida) de los movimientos del
-   * usuario con `desde <= fecha <= hasta`. La suma llega como texto decimal.
-   */
-  async totalesPorTipo(
-    idUsuario: number,
-    desde: string,
-    hasta: string,
-  ): Promise<Array<{ tipo: number; total: string }>> {
+  /** Suma de `monto` por tipo (1 entrada, 2 salida) de la apertura, como texto decimal. */
+  async totalesPorTipo(idApertura: number): Promise<Array<{ tipo: number; total: string }>> {
     const filas = await this.db
       .select({
         tipo: entradasSalidasPos.tipo,
         total: sql<string | null>`sum(${entradasSalidasPos.monto})`,
       })
       .from(entradasSalidasPos)
-      .where(
-        and(
-          eq(entradasSalidasPos.fkUsuario, idUsuario),
-          between(entradasSalidasPos.fecha, desde, hasta),
-        ),
-      )
+      .where(eq(entradasSalidasPos.fkApertura, idApertura))
       .groupBy(entradasSalidasPos.tipo);
     return filas.map((f) => ({ tipo: f.tipo, total: f.total ?? '0' }));
+  }
+
+  /** Movimientos de la apertura, por fecha e id (para el informe de cierre). */
+  async deApertura(idApertura: number): Promise<MovimientoDeApertura[]> {
+    return this.db
+      .select({
+        tipo: entradasSalidasPos.tipo,
+        monto: entradasSalidasPos.monto,
+        fecha: entradasSalidasPos.fecha,
+        descripcion: entradasSalidasPos.descripcion,
+        metodosPago: sql<string | null>`cast(${entradasSalidasPos.metodosPago} as char)`,
+      })
+      .from(entradasSalidasPos)
+      .where(eq(entradasSalidasPos.fkApertura, idApertura))
+      .orderBy(asc(entradasSalidasPos.fecha), asc(entradasSalidasPos.id));
   }
 }

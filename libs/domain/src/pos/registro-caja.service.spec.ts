@@ -1,9 +1,11 @@
 import * as schema from '@erp/database';
 import type { LegacyDb, LegacyTx, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import type { ConstantesService } from '@erp/domain/configuracion';
 import { phpJsonEncode } from '@erp/shared';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { type AperturaPorRef, AperturasRepositorio } from './aperturas.repositorio.js';
+import type { InformeCierreService } from './informe-cierre.service.js';
 import { RegistroCajaService } from './registro-caja.service.js';
 
 const CAJERO: UsuarioAutenticado = { id: 5, login: 'cajero', nombre: 'C', admin: false, entity: 1 };
@@ -19,6 +21,7 @@ const EXISTENTE: AperturaPorRef = {
   idAlmacen: null,
   idTurno: 2,
   observacion: null,
+  montoContadoCajero: null,
 };
 
 function crear({ porRef = null as AperturaPorRef | null, abierta = null as string | null } = {}) {
@@ -27,6 +30,11 @@ function crear({ porRef = null as AperturaPorRef | null, abierta = null as strin
     fechaDeAbierta: vi.fn().mockResolvedValue(abierta),
     insertar: vi.fn().mockResolvedValue(77),
     guardarObservacion: vi.fn(),
+    cerrar: vi.fn(),
+  };
+  const informes = { informe: vi.fn(async () => ({ rowid: 10 })) };
+  const constantes = {
+    valores: vi.fn(async () => new Map([['MAIN_INFO_SOCIETE_NOM', 'Mercaboy SAS']])),
   };
   const transacciones = {
     ejecutar: vi.fn(async (fn: (tx: LegacyTx) => unknown) => fn('TX' as unknown as LegacyTx)),
@@ -37,9 +45,11 @@ function crear({ porRef = null as AperturaPorRef | null, abierta = null as strin
   const servicio = new RegistroCajaService(
     repo as unknown as AperturasRepositorio,
     transacciones as unknown as TransaccionesLegado,
+    informes as unknown as InformeCierreService,
+    constantes as unknown as ConstantesService,
     { ahora: () => AHORA },
   );
-  return { servicio, repo, transacciones };
+  return { servicio, repo, transacciones, informes };
 }
 
 const APERTURA = {
@@ -203,6 +213,101 @@ describe('RegistroCajaService.agregarObservacion', () => {
       servicio.agregarObservacion({ fk_caja_local: 'X', observacion: 'a' }, CAJERO),
     ).rejects.toMatchObject({ status: 403 });
     expect(repo.guardarObservacion).not.toHaveBeenCalled();
+  });
+});
+
+const CIERRE = {
+  fk_caja_local: 'CAJA-LOCAL-001',
+  fecha: '2026-11-30T01:00:00Z',
+  deviceid: 'PC-2',
+  cajero: '250000.505',
+  efectivo_entregado: 150000,
+  datos: { billetes: [{ valor: 50000, cantidad: 3 }] },
+  cierreCaja: {
+    totalVentas: 250000.4,
+    ventasTotales: [{ idMetodo: 1, tipo: 'Efectivo', valor: 0.1 }],
+  },
+};
+const nombreDe = async () => 'Cajero Uno';
+
+describe('RegistroCajaService.cerrar (cierreCaja corregido)', () => {
+  it('cierra con FOR UPDATE, guarda lo del POS y devuelve el informe', async () => {
+    const { servicio, repo, informes } = crear({ porRef: { ...EXISTENTE, idAlmacen: 7 } });
+    await expect(servicio.cerrar(CIERRE, CAJERO, nombreDe)).resolves.toEqual({
+      status: 0,
+      message: 'Cierre de caja realizado correctamente',
+      error: 'Cierre de caja realizado correctamente',
+      rowid: 10,
+      nombreEmpresa: 'Mercaboy SAS',
+      monto_contado_cajero: 250000.505,
+      id_almacen: 7,
+      id_turno: 2,
+      cierre: { rowid: 10 },
+    });
+    expect(repo.completaPorRefLocal).toHaveBeenCalledWith('TX', 'CAJA-LOCAL-001', true);
+    expect(repo.cerrar).toHaveBeenCalledWith('TX', 10, {
+      // 01:00 UTC del 30 = 8 p. m. del 29 en Bogotá
+      fechaCierre: '2026-11-29 20:00:00',
+      datos: '{"billetes":[{"valor":50000,"cantidad":3}]}',
+      totalVentas: 250000,
+      ventasMedios: '[{"idMetodo":1,"tipo":"Efectivo","valor":0.1}]',
+      dispositivo: 'PC-2',
+      montoContadoCajero: '250000.505',
+      efectivoEntregado: '150000',
+    });
+    expect(informes.informe).toHaveBeenCalledWith(10, nombreDe);
+  });
+
+  it('caja ya cerrada → no reescribe y responde con lo guardado (idempotente)', async () => {
+    const { servicio, repo } = crear({
+      porRef: { ...EXISTENTE, estado: 2, montoContadoCajero: '249000.00' },
+    });
+    const res = await servicio.cerrar(CIERRE, CAJERO, nombreDe);
+    expect(repo.cerrar).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ rowid: 10, monto_contado_cajero: 249000 });
+  });
+
+  it.each([[{}], [{ fk_caja_local: '  ' }]])('sin fk_caja_local (%j) → 401', async (entrada) => {
+    const { servicio, repo } = crear({ porRef: EXISTENTE });
+    await expect(servicio.cerrar(entrada, CAJERO, nombreDe)).rejects.toMatchObject({
+      status: 401,
+      response: { error: 'No se encontró ninguna caja abierta para este usuario' },
+    });
+    expect(repo.completaPorRefLocal).not.toHaveBeenCalled();
+  });
+
+  it('caja inexistente → 401; de otro usuario → 403 sin escribir', async () => {
+    await expect(crear().servicio.cerrar(CIERRE, CAJERO, nombreDe)).rejects.toMatchObject({
+      status: 401,
+    });
+    const ajena = crear({ porRef: { ...EXISTENTE, idUsuario: 6 } });
+    await expect(ajena.servicio.cerrar(CIERRE, CAJERO, nombreDe)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(ajena.repo.cerrar).not.toHaveBeenCalled();
+  });
+
+  it('sin datos, cajero ni cierreCaja → NULL / 0 / [] (apipos: 500 sin datos)', async () => {
+    const { servicio, repo } = crear({ porRef: EXISTENTE });
+    const res = await servicio.cerrar({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO, nombreDe);
+    expect(repo.cerrar.mock.calls[0][2]).toMatchObject({
+      datos: null,
+      totalVentas: 0,
+      ventasMedios: '[]',
+      dispositivo: '',
+      montoContadoCajero: null,
+      efectivoEntregado: null,
+    });
+    expect(res.monto_contado_cajero).toBeNull();
+  });
+
+  it.each([
+    ['{"a": 1}', '{"a": 1}'],
+    ['texto suelto', '"texto suelto"'],
+  ])('datos como texto %j → %s', async (datos, guardado) => {
+    const { servicio, repo } = crear({ porRef: EXISTENTE });
+    await servicio.cerrar({ fk_caja_local: 'CAJA-LOCAL-001', datos }, CAJERO, nombreDe);
+    expect(repo.cerrar.mock.calls[0][2].datos).toBe(guardado);
   });
 });
 

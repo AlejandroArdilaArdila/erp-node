@@ -8,10 +8,12 @@ import { tablaLegado } from './tabla-legado.js';
  */
 export const facturas = tablaLegado('facture', {
   rowid: int('rowid').primaryKey().autoincrement(),
+  ref: varchar('ref', { length: 30 }).notNull(),
   type: smallint('type').notNull(),
   fkStatut: smallint('fk_statut').notNull(),
   totalTtc: double('total_ttc', { precision: 24, scale: 8 }),
   datef: date('datef', { mode: 'string' }),
+  dateValid: date('date_valid', { mode: 'string' }),
   /** Terminal POS (llx_pos_cash.rowid) que generó la factura, como texto. */
   posSource: varchar('pos_source', { length: 32 }),
 });
@@ -26,11 +28,14 @@ export const facturasExtrafields = tablaLegado('facture_extrafields', {
   regreso: int('regreso'),
   /** 1 electrónica, 2 POS, 3 borrador (tipo de resolución). */
   tipoFac: varchar('tipo_fac', { length: 10 }),
+  /** Apertura de caja (llx_integrospos_terminal_aperturacierre.rowid) en la que se vendió. */
+  fkApertura: int('fk_apertura'),
 });
 
 /** llx_bank_account: cuentas bancarias; en el POS son los métodos de pago. clos 0 = abierta. */
 export const cuentasBancarias = tablaLegado('bank_account', {
   rowid: int('rowid').primaryKey().autoincrement(),
+  ref: varchar('ref', { length: 12 }).notNull(),
   label: varchar('label', { length: 50 }).notNull(),
   clos: smallint('clos').notNull(),
 });

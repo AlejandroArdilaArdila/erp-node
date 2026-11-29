@@ -49,6 +49,41 @@ export interface AperturaPorRef {
   idTurno: number | null;
   /** Texto de la columna JSON. */
   observacion: string | null;
+  /** DECIMAL(15,2) como texto; lo que contó el cajero al cerrar. */
+  montoContadoCajero: string | null;
+}
+
+/** Apertura completa para el informe de cierre. Los JSON llegan como texto. */
+export interface AperturaParaInforme {
+  id: number;
+  idUsuario: number;
+  estado: number;
+  fechaApertura: string;
+  fechaCierre: string | null;
+  base: number;
+  totalVentas: number | null;
+  ventasMedios: string | null;
+  montoContadoCajero: string | null;
+  datos: string | null;
+  dispositivoApertura: string | null;
+  dispositivoCierre: string | null;
+  observacion: string | null;
+  idAlmacen: number | null;
+  idTurno: number | null;
+  turno: string | null;
+}
+
+/** Datos que se guardan al cerrar la caja. */
+export interface CierreApertura {
+  fechaCierre: string;
+  /** Texto JSON (o null). */
+  datos: string | null;
+  totalVentas: number;
+  /** Texto JSON. */
+  ventasMedios: string;
+  dispositivo: string;
+  montoContadoCajero: string | null;
+  efectivoEntregado: string | null;
 }
 
 /** Datos de una apertura nueva. */
@@ -180,6 +215,7 @@ export class AperturasRepositorio {
         idAlmacen: aperturasCaja.fkWarehouse,
         idTurno: aperturasCaja.fkTurno,
         observacion: sql<string | null>`cast(${aperturasCaja.observacion} as char)`,
+        montoContadoCajero: aperturasCaja.montoContadoCajero,
       })
       .from(aperturasCaja)
       .where(eq(aperturasCaja.refLocal, refLocal))
@@ -218,6 +254,53 @@ export class AperturasRepositorio {
       fkTurno: a.idTurno,
     });
     return resultado.insertId;
+  }
+
+  /** Marca la apertura como cerrada (estado 2) con los datos del cierre. */
+  async cerrar(tx: LegacyTx, id: number, c: CierreApertura): Promise<void> {
+    await tx
+      .update(aperturasCaja)
+      .set({
+        datos: c.datos === null ? null : sql`${c.datos}`,
+        fechaCierre: c.fechaCierre,
+        cierreEfectivoCaja: 0,
+        totalVentas: c.totalVentas,
+        ventasMedios: sql`${c.ventasMedios}`,
+        estado: 2,
+        deviceCierre: c.dispositivo,
+        montoContadoCajero: c.montoContadoCajero,
+        efectivoEntregado: c.efectivoEntregado,
+      })
+      .where(eq(aperturasCaja.rowid, id));
+  }
+
+  /** Apertura por rowid con todo lo que muestra el informe de cierre. */
+  async paraInforme(id: number): Promise<AperturaParaInforme | null> {
+    const texto = (c: Parameters<typeof sql>[1]) => sql<string | null>`cast(${c} as char)`;
+    const [fila] = await this.db
+      .select({
+        id: aperturasCaja.rowid,
+        idUsuario: aperturasCaja.fkUser,
+        estado: aperturasCaja.estado,
+        fechaApertura: aperturasCaja.fechaApertura,
+        fechaCierre: aperturasCaja.fechaCierre,
+        base: aperturasCaja.base,
+        totalVentas: aperturasCaja.totalVentas,
+        ventasMedios: texto(aperturasCaja.ventasMedios),
+        montoContadoCajero: aperturasCaja.montoContadoCajero,
+        datos: texto(aperturasCaja.datos),
+        dispositivoApertura: aperturasCaja.deviceApe,
+        dispositivoCierre: aperturasCaja.deviceCierre,
+        observacion: texto(aperturasCaja.observacion),
+        idAlmacen: aperturasCaja.fkWarehouse,
+        idTurno: aperturasCaja.fkTurno,
+        turno: turnosPos.nombre,
+      })
+      .from(aperturasCaja)
+      .leftJoin(turnosPos, eq(turnosPos.rowid, aperturasCaja.fkTurno))
+      .where(eq(aperturasCaja.rowid, id))
+      .limit(1);
+    return fila ?? null;
   }
 
   /** Reemplaza el historial de observaciones (texto JSON) de la apertura. */

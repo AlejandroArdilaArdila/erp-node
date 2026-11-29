@@ -6,7 +6,6 @@ import { drizzle } from 'drizzle-orm/mysql2';
 import { type AperturaAbierta, AperturasRepositorio } from './aperturas.repositorio.js';
 import { CierreCajaService } from './cierre-caja.service.js';
 import { MovimientosCajaRepositorio } from './movimientos-caja.repositorio.js';
-import { TerminalesRepositorio } from './terminales.repositorio.js';
 import type { UbicacionesCaja } from './ubicaciones-caja.js';
 
 const CAJERO: UsuarioAutenticado = { id: 5, login: 'cajero', nombre: 'C', admin: false, entity: 1 };
@@ -24,6 +23,8 @@ const APERTURA: AperturaAbierta = {
 
 const factura = (f: Partial<FacturaPos>): FacturaPos => ({
   id: 1,
+  ref: 'F-1',
+  fechaValidacion: '2026-11-29',
   tipo: 0,
   total: '0',
   metodoPago: null,
@@ -35,22 +36,13 @@ const factura = (f: Partial<FacturaPos>): FacturaPos => ({
 interface Opciones {
   aperturas?: Array<AperturaAbierta | null>;
   sesion?: FacturaPos[];
-  hoy?: FacturaPos[];
   totales?: Array<{ tipo: number; total: string }>;
-  ahora?: Date;
 }
 
-function crear({
-  aperturas = [APERTURA],
-  sesion = [],
-  hoy = [],
-  totales = [],
-  ahora = new Date('2026-11-29T20:00:00Z'), // 3 p. m. en Bogotá
-}: Opciones = {}) {
+function crear({ aperturas = [APERTURA], sesion = [], totales = [] }: Opciones = {}) {
   const repo = { abiertaDeUsuario: vi.fn() };
   for (const a of aperturas) repo.abiertaDeUsuario.mockResolvedValueOnce(a);
   repo.abiertaDeUsuario.mockResolvedValue(null);
-  const terminales = { ultimaTerminalDeUsuario: vi.fn().mockResolvedValue(3) };
   const movimientos = { totalesPorTipo: vi.fn().mockResolvedValue(totales) };
   const ubicaciones = {
     describir: vi.fn(async () => () => ({ almacen: 'BODEGA-NORTE', sucursal: 'SUCURSAL-NORTE' })),
@@ -63,17 +55,15 @@ function crear({
           [2, 'Transferencia Bancolombia'],
         ]),
     ),
-    deTerminalEnDia: vi.fn(async (f: FiltroFacturasPos) => (f.tipos ? sesion : hoy)),
+    deApertura: vi.fn(async (_f: FiltroFacturasPos) => sesion),
   };
   const servicio = new CierreCajaService(
     repo as unknown as AperturasRepositorio,
-    terminales as unknown as TerminalesRepositorio,
     movimientos as unknown as MovimientosCajaRepositorio,
     ubicaciones as unknown as UbicacionesCaja,
     facturas as unknown as FacturasPosService,
-    { ahora: () => ahora },
   );
-  return { servicio, repo, terminales, movimientos, facturas };
+  return { servicio, repo, movimientos, facturas };
 }
 
 describe('CierreCajaService.cierre (réplica corregida de getCierreCaja)', () => {
@@ -103,20 +93,16 @@ describe('CierreCajaService.cierre (réplica corregida de getCierreCaja)', () =>
     ]);
   });
 
-  it('consulta las facturas de la sesión y las de hoy (hora local) de la terminal', async () => {
-    const { servicio, facturas, movimientos } = crear({
-      ahora: new Date('2026-11-30T01:00:00Z'), // 8 p. m. del 29 en Bogotá
-    });
+  it('facturas y movimientos de ESTA apertura (fk_apertura, corrige B8)', async () => {
+    const { servicio, facturas, movimientos } = crear();
     await servicio.cierre({ idTerminal: 5 }, CAJERO);
-    expect(facturas.deTerminalEnDia.mock.calls).toEqual([
-      [{ terminal: 3, dia: '2026-11-29', tipos: [0, 2], estados: [1, 2] }],
-      [{ terminal: 3, dia: '2026-11-29' }],
-    ]);
-    expect(movimientos.totalesPorTipo).toHaveBeenCalledWith(
-      5,
-      '2026-11-29 08:00:00',
-      '2026-11-29 20:00:00',
-    );
+    expect(facturas.deApertura).toHaveBeenCalledTimes(1);
+    expect(facturas.deApertura).toHaveBeenCalledWith({
+      idApertura: 10,
+      tipos: [0, 2],
+      estados: [1, 2],
+    });
+    expect(movimientos.totalesPorTipo).toHaveBeenCalledWith(10);
   });
 
   it('sumas exactas por medio de pago (corrige R4) y el contrato completo', async () => {
@@ -137,14 +123,9 @@ describe('CierreCajaService.cierre (réplica corregida de getCierreCaja)', () =>
         }),
         // Sin JSON de pagos: suma al total pero no a los medios.
         factura({ id: 3, total: '5000', metodoPago: 'no es json' }),
-      ],
-      hoy: [
-        factura({ tipo: 0, tipoFac: '2', total: '100.1' }),
-        factura({ tipo: 0, tipoFac: '2', total: '0.2' }),
-        factura({ tipo: 0, tipoFac: '1', total: '80000' }),
-        factura({ tipo: 0, tipoFac: '9', total: '1' }),
-        factura({ tipo: 2, tipoFac: '2', total: '-10000' }),
-        factura({ tipo: 3, total: '7' }),
+        factura({ id: 4, tipoFac: '1', total: '0', metodoPago: '[]' }),
+        factura({ id: 5, tipoFac: '9', total: '0' }),
+        factura({ id: 6, tipo: 2, total: '0' }),
       ],
       totales: [
         { tipo: 1, total: '30000' },
@@ -172,11 +153,12 @@ describe('CierreCajaService.cierre (réplica corregida de getCierreCaja)', () =>
         { idMetodo: 1, tipo: 'Efectivo', valor: 69800.3 },
         { idMetodo: 2, tipo: 'Transferencia Bancolombia', valor: 50000 },
       ],
+      // Las mismas facturas de la apertura, por tipo de documento.
       cantidadFacturas: {
-        POS: { cantidad: 2, valor: 100.3 },
-        ELECTRONICAS: { cantidad: 1, valor: 80000 },
+        POS: { cantidad: 3, valor: 125000.3 },
+        ELECTRONICAS: { cantidad: 1, valor: 0 },
         BORRADOR: { cantidad: 0, valor: 0 },
-        NOTAS_CREDITO: { cantidad: 1, valor: -10000 },
+        NOTAS_CREDITO: { cantidad: 1, valor: 0 },
       },
     });
   });
@@ -224,31 +206,19 @@ describe('repositorios del cierre (SQL)', () => {
     expect(consultas[1].params).toEqual([5, 1, 1]);
   });
 
-  it('ultimaTerminalDeUsuario: rowid descendente', async () => {
-    const { db, consultas } = dbFalsa([[3]]);
-    await expect(new TerminalesRepositorio(db).ultimaTerminalDeUsuario(5)).resolves.toBe(3);
-    expect(consultas[0].sql).toContain('order by `llx_pos_cash`.`rowid` desc limit ?');
-  });
-
-  it('totalesPorTipo: SUM por tipo entre las dos fechas', async () => {
+  it('totalesPorTipo: SUM por tipo de la apertura', async () => {
     const { db, consultas } = dbFalsa([
       [1, '30000'],
       [2, null],
     ]);
-    await expect(
-      new MovimientosCajaRepositorio(db).totalesPorTipo(
-        5,
-        '2026-11-29 08:00:00',
-        '2026-11-29 15:00:00',
-      ),
-    ).resolves.toEqual([
+    await expect(new MovimientosCajaRepositorio(db).totalesPorTipo(10)).resolves.toEqual([
       { tipo: 1, total: '30000' },
       { tipo: 2, total: '0' },
     ]);
     expect(consultas[0].sql).toContain(
       'select `tipo`, sum(`monto`) from `llx_pos_entrada_salidas`',
     );
-    expect(consultas[0].sql).toContain('`llx_pos_entrada_salidas`.`fecha` between ? and ?');
+    expect(consultas[0].sql).toContain('where `llx_pos_entrada_salidas`.`fk_apertura` = ?');
     expect(consultas[0].sql).toContain('group by `llx_pos_entrada_salidas`.`tipo`');
   });
 });

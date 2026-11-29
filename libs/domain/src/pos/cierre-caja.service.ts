@@ -3,19 +3,15 @@ import { exigirAccesoAUsuario, type UsuarioAutenticado } from '@erp/domain/auth'
 import { type FacturaPos, FacturasPosService } from '@erp/domain/facturacion';
 import {
   Decimal,
-  formatearFecha,
-  formatearFechaHora,
   phpEntero,
   phpEnteroDeEntrada,
   type PhpJson,
   phpJsonDecode,
   PhpDecimal,
-  Reloj,
 } from '@erp/shared';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
 import { textoRecortado } from './entrada.js';
 import { MovimientosCajaRepositorio } from './movimientos-caja.repositorio.js';
-import { TerminalesRepositorio } from './terminales.repositorio.js';
 import { UbicacionesCaja } from './ubicaciones-caja.js';
 
 interface CantidadValor {
@@ -72,11 +68,9 @@ const CLAVE_POR_TIPO_FAC: Record<number, 'POS' | 'ELECTRONICAS' | 'BORRADOR'> = 
 export class CierreCajaService {
   constructor(
     private readonly aperturas: AperturasRepositorio,
-    private readonly terminales: TerminalesRepositorio,
     private readonly movimientos: MovimientosCajaRepositorio,
     private readonly ubicaciones: UbicacionesCaja,
     private readonly facturas: FacturasPosService,
-    private readonly reloj: Reloj,
   ) {}
 
   /**
@@ -89,9 +83,11 @@ export class CierreCajaService {
    * - "hoy" y "ahora" en hora local (apipos usaba UTC);
    * - S7: `idTerminal` debe ser el usuario de la DOLAPIKEY o un administrador;
    * - un pago de `metodoPago` que no es un objeto se ignora (apipos: 500).
-   * Lo que se conserva y está anotado como B8 en docs/pendientes-equipo.md:
-   * ventas solo del día de la apertura, mEfectivo sin restar el cambio, conteo
-   * de facturas de hoy en cualquier estado y movimientos por usuario y fecha.
+   * - B8: ventas, conteo de facturas y entradas/salidas de ESTA apertura
+   *   (`fk_apertura`), el mismo criterio del informe de `cierreCaja`. apipos
+   *   usaba el día de la apertura (ventas), el día de hoy en cualquier estado
+   *   (conteo) y el usuario entre la apertura y ahora (movimientos).
+   * Se conserva (B8b): mEfectivo suma lo recibido sin restar el cambio.
    */
   async cierre(
     entrada: Record<string, unknown>,
@@ -112,20 +108,11 @@ export class CierreCajaService {
       );
     }
 
-    const terminal = (await this.terminales.ultimaTerminalDeUsuario(idUsuario)) ?? 0;
-    const ahora = this.reloj.ahora();
-    const diaApertura = apertura.fechaApertura.slice(0, 10);
-
-    const [metodos, facturasSesion, facturasHoy, totales, ubicacion] = await Promise.all([
+    const [metodos, facturasSesion, totales, ubicacion] = await Promise.all([
       this.facturas.metodosPago(),
-      this.facturas.deTerminalEnDia({
-        terminal,
-        dia: diaApertura,
-        tipos: [0, 2],
-        estados: [1, 2],
-      }),
-      this.facturas.deTerminalEnDia({ terminal, dia: formatearFecha(ahora) }),
-      this.movimientos.totalesPorTipo(idUsuario, apertura.fechaApertura, formatearFechaHora(ahora)),
+      // Validadas o pagadas (no borradores ni abandonadas), estándar y notas crédito.
+      this.facturas.deApertura({ idApertura: apertura.id, tipos: [0, 2], estados: [1, 2] }),
+      this.movimientos.totalesPorTipo(apertura.id),
       this.ubicaciones.describir([apertura.idAlmacen]),
     ]);
 
@@ -153,7 +140,7 @@ export class CierreCajaService {
         tipo: metodos.get(idMetodo) ?? 'Sin método',
         valor: valor.aNumero(),
       })),
-      cantidadFacturas: this.cantidadFacturas(facturasHoy),
+      cantidadFacturas: this.cantidadFacturas(facturasSesion),
     };
   }
 
@@ -191,7 +178,7 @@ export class CierreCajaService {
     return { total, efectivo, transferencia, porMetodo };
   }
 
-  /** Cantidad y valor de las facturas de hoy por tipo de documento. */
+  /** Cantidad y valor de las facturas de la apertura por tipo de documento. */
   private cantidadFacturas(facturas: FacturaPos[]): CierreCajaLegado['cantidadFacturas'] {
     const grupos = {
       POS: { cantidad: 0, valor: Decimal.CERO },

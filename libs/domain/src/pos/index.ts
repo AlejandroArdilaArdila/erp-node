@@ -8,8 +8,10 @@ export {
 export { CajaService, type EstadoCaja } from './caja.service.js';
 export { type CierreCajaLegado, CierreCajaService } from './cierre-caja.service.js';
 export { PosDominioModule } from './pos.module.js';
+export { type InformeCierreLegado, type NombreDeUsuario } from './informe-cierre.service.js';
 export {
   type AperturaLegado,
+  type CierreLegado,
   type ObservacionLegado,
   RegistroCajaService,
 } from './registro-caja.service.js';

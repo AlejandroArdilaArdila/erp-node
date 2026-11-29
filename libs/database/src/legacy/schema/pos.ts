@@ -44,6 +44,12 @@ export const aperturasCaja = tablaLegado('integrospos_terminal_aperturacierre', 
   /** JSON de medios de pago con lo recibido en cada uno (NOT NULL; '[]' al abrir). */
   ventasMedios: json('ventas_medios').notNull(),
   fkUserRecibe: int('fk_user_recibe'),
+  /** JSON que manda el POS al cerrar (detalle del cuadre). */
+  datos: json('datos'),
+  /** Equipo (device id) que cerró la caja. */
+  deviceCierre: varchar('device_cierre', { length: 255 }),
+  montoContadoCajero: decimal('monto_contado_cajero', { precision: 15, scale: 2 }),
+  efectivoEntregado: decimal('efectivo_entregado', { precision: 15, scale: 2 }),
 });
 
 /** llx_integrospos_turnos: turnos de trabajo de las cajas. */

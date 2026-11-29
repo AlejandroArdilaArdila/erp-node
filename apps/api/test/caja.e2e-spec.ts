@@ -13,6 +13,7 @@ import { ProductosRepositorio } from '../../../libs/domain/src/productos/product
 import { TercerosRepositorio } from '../../../libs/domain/src/terceros/terceros.repositorio.js';
 import { FacturasPosRepositorio } from '../../../libs/domain/src/facturacion/facturas-pos.repositorio.js';
 import { TerminalesRepositorio } from '../../../libs/domain/src/pos/terminales.repositorio.js';
+import { ConstantesRepositorio } from '../../../libs/domain/src/configuracion/constantes.repositorio.js';
 import { crearAppPrueba } from './crear-app.js';
 
 const RUTA = '/api/api.php/integrospos/cashcontrol/cajasHoy';
@@ -29,6 +30,12 @@ const usuariosFalso = {
   buscarActivoPorApiKey: vi.fn(async ({ apiKeys }: { apiKeys: string[] }) =>
     apiKeys.includes(cifrarApiKeyDolibarr(API_KEY, 'clave-de-prueba')) ? USUARIO : null,
   ),
+  nombresPorIds: vi.fn(async () => [{ id: 5, nombre: 'Cajero', apellido: 'Uno' }]),
+};
+const constantesFalso = {
+  porNombres: vi.fn(async () => [
+    { nombre: 'MAIN_INFO_SOCIETE_NOM', entidad: 1, valor: 'Mercaboy SAS' },
+  ]),
 };
 const aperturasFalso = {
   deUsuarioEntre: vi.fn(async () => [
@@ -76,12 +83,32 @@ const aperturasFalso = {
   fechaDeAbierta: vi.fn(async () => null),
   insertar: vi.fn(async () => 88),
   guardarObservacion: vi.fn(async () => undefined),
+  cerrar: vi.fn(async () => undefined),
+  paraInforme: vi.fn(async () => ({
+    id: 10,
+    idUsuario: 5,
+    estado: 2,
+    fechaApertura: '2026-11-29 08:00:00',
+    fechaCierre: '2026-11-29 20:00:00',
+    base: 100000,
+    totalVentas: 0,
+    ventasMedios: '[]',
+    montoContadoCajero: '0.30',
+    datos: null,
+    dispositivoApertura: 'DEVICE-01',
+    dispositivoCierre: 'DEVICE-01',
+    observacion: null,
+    idAlmacen: 7,
+    idTurno: null,
+    turno: 'Mañana',
+  })),
   porRefLocal: vi.fn(async (ref: string) =>
     ref === 'CAJA-LOCAL-001' ? { id: 10, idUsuario: 5 } : null,
   ),
 };
 const movimientosFalso = {
   totalesPorTipo: vi.fn(async () => []),
+  deApertura: vi.fn(async () => []),
   buscar: vi.fn(async () => [
     {
       id: 1,
@@ -105,29 +132,30 @@ const terminalesFalso = {
   aperturaRelevante: vi.fn(async () => null),
 };
 const facturasFalso = {
-  deTerminalEnDia: vi.fn(async ({ tipos }: { tipos?: number[] }) =>
-    tipos
-      ? [
-          {
-            id: 1,
-            tipo: 0,
-            total: '0.1',
-            metodoPago: '[{"idMetodo":1,"valor":0.1}]',
-            regreso: 0,
-            tipoFac: '2',
-          },
-          {
-            id: 2,
-            tipo: 0,
-            total: '0.2',
-            metodoPago: '[{"idMetodo":1,"valor":0.2}]',
-            regreso: 0,
-            tipoFac: '2',
-          },
-        ]
-      : [],
-  ),
+  deApertura: vi.fn(async () => [
+    {
+      id: 1,
+      ref: 'POS-1',
+      tipo: 0,
+      total: '0.1',
+      fechaValidacion: '2026-11-29',
+      metodoPago: '[{"idMetodo":1,"valor":0.1}]',
+      regreso: 0,
+      tipoFac: '2',
+    },
+    {
+      id: 2,
+      ref: 'POS-2',
+      tipo: 0,
+      total: '0.2',
+      fechaValidacion: '2026-11-29',
+      metodoPago: '[{"idMetodo":1,"valor":0.2}]',
+      regreso: 0,
+      tipoFac: '2',
+    },
+  ]),
   cuentasAbiertas: vi.fn(async () => [{ id: 1, nombre: 'Efectivo' }]),
+  todasLasCuentas: vi.fn(async () => [{ id: 1, nombre: 'Efectivo' }]),
 };
 const transaccionesFalso = {
   ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')),
@@ -155,6 +183,7 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         [TerminalesRepositorio, terminalesFalso],
         [FacturasPosRepositorio, facturasFalso],
         [TransaccionesLegado, transaccionesFalso],
+        [ConstantesRepositorio, constantesFalso],
         [Reloj, { ahora: () => new Date('2026-11-29T15:00:00Z') }],
       ],
     });
@@ -308,7 +337,7 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
           '"sucursal":"SUCURSAL-NORTE","device_ape":"DEVICE-01","observacion":null,"mEfectivo":0.3,' +
           '"mTransferencia":0,"totalEntradas":0,"totalSalidas":0,' +
           '"ventasTotales":[{"idMetodo":1,"tipo":"Efectivo","valor":0.3}],' +
-          '"cantidadFacturas":{"POS":{"cantidad":0,"valor":0},"ELECTRONICAS":{"cantidad":0,"valor":0},' +
+          '"cantidadFacturas":{"POS":{"cantidad":2,"valor":0.3},"ELECTRONICAS":{"cantidad":0,"valor":0},' +
           '"BORRADOR":{"cantidad":0,"valor":0},"NOTAS_CREDITO":{"cantidad":0,"valor":0}}}',
       );
     });
@@ -374,6 +403,56 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         error: 'Se requieren fk_caja_local y observacion',
         requestId: expect.any(String),
       });
+    });
+  });
+
+  describe('POST cashcontrol/cierreCaja', () => {
+    const CIERRE = '/api/api.php/integrospos/cashcontrol/cierreCaja';
+
+    it('sin caja → 401 { error }', async () => {
+      const res = await request(app.getHttpServer())
+        .post(CIERRE)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_caja_local: 'NO-EXISTE' })
+        .expect(401);
+      expect(res.body).toEqual({
+        error: 'No se encontró ninguna caja abierta para este usuario',
+        requestId: expect.any(String),
+      });
+    });
+
+    it('200 con el informe de cierre (sumas exactas)', async () => {
+      const res = await request(app.getHttpServer())
+        .post(CIERRE)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_caja_local: 'CAJA-LOCAL-001', cajero: 0.3, cierreCaja: { totalVentas: 0.3 } })
+        .expect(200);
+      expect(res.body).toMatchObject({
+        status: 0,
+        message: 'Cierre de caja realizado correctamente',
+        error: 'Cierre de caja realizado correctamente',
+        rowid: 10,
+        nombreEmpresa: 'Mercaboy SAS',
+        monto_contado_cajero: 0.3,
+        id_almacen: 7,
+        id_turno: 0,
+        cierre: {
+          usuario: 'Cajero Uno',
+          totalVentasCalculado: 0.3,
+          totalPos: 0.3,
+          mEfectivo: 0.3,
+          metodosPago: { Efectivo: 0.3 },
+          facturasPos: [
+            { ref: 'POS-1', fecha_fmt: '29/11/2026', total_ttc: 0.1, metodo: 'Efectivo' },
+            { ref: 'POS-2', fecha_fmt: '29/11/2026', total_ttc: 0.2, metodo: 'Efectivo' },
+          ],
+        },
+      });
+      expect(aperturasFalso.cerrar).toHaveBeenCalledWith(
+        'TX',
+        10,
+        expect.objectContaining({ montoContadoCajero: '0.3', totalVentas: 0 }),
+      );
     });
   });
 });

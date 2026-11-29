@@ -6,24 +6,33 @@ import {
   LEGACY_DB,
   type LegacyDb,
 } from '@erp/database';
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 
-/** Factura de una terminal POS con sus campos extra. */
+/** Factura del POS con sus campos extra. */
 export interface FacturaPos {
   id: number;
+  ref: string;
   tipo: number;
   /** total_ttc como decimal exacto en texto. */
   total: string;
+  /** date_valid ('Y-m-d') o null. */
+  fechaValidacion: string | null;
   metodoPago: string | null;
   regreso: number | null;
   tipoFac: string | null;
 }
 
 export interface FiltroFacturasPos {
-  terminal: number;
-  dia: string;
+  /** Apertura de caja en la que se vendió (facture_extrafields.fk_apertura). */
+  idApertura: number;
   tipos?: number[];
   estados?: number[];
+}
+
+/** Cuenta bancaria (método de pago del POS). */
+export interface CuentaBancaria {
+  id: number;
+  nombre: string;
 }
 
 /** Lectura de llx_facture (+ extrafields) y llx_bank_account. */
@@ -31,40 +40,44 @@ export interface FiltroFacturasPos {
 export class FacturasPosRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
 
-  /**
-   * Facturas de la terminal con `datef = dia`. `pos_source` se compara como
-   * texto (es VARCHAR): así MySQL puede usar un índice.
-   */
-  async deTerminalEnDia(filtro: FiltroFacturasPos): Promise<FacturaPos[]> {
-    const condiciones: SQL[] = [
-      eq(facturas.posSource, String(filtro.terminal)),
-      eq(facturas.datef, filtro.dia),
-    ];
+  /** Facturas de la apertura de caja, por date_valid y rowid. */
+  async deApertura(filtro: FiltroFacturasPos): Promise<FacturaPos[]> {
+    const condiciones: SQL[] = [eq(facturasExtrafields.fkApertura, filtro.idApertura)];
     if (filtro.tipos) condiciones.push(inArray(facturas.type, filtro.tipos));
     if (filtro.estados) condiciones.push(inArray(facturas.fkStatut, filtro.estados));
 
     const filas = await this.db
       .select({
         id: facturas.rowid,
+        ref: facturas.ref,
         tipo: facturas.type,
         total: sql<string | null>`cast(${facturas.totalTtc} as decimal(24,8))`,
+        fechaValidacion: facturas.dateValid,
         metodoPago: facturasExtrafields.metodoPago,
         regreso: facturasExtrafields.regreso,
         tipoFac: facturasExtrafields.tipoFac,
       })
       .from(facturas)
-      .leftJoin(facturasExtrafields, eq(facturasExtrafields.fkObject, facturas.rowid))
+      .innerJoin(facturasExtrafields, eq(facturasExtrafields.fkObject, facturas.rowid))
       .where(and(...condiciones))
-      .orderBy(facturas.rowid);
+      .orderBy(asc(facturas.dateValid), asc(facturas.rowid));
     // total_ttc NULL cuenta como 0, como (float) null en PHP.
     return filas.map((f) => ({ ...f, total: f.total ?? '0' }));
   }
 
-  /** Cuentas bancarias abiertas (clos = 0): id y nombre. */
-  async cuentasAbiertas(): Promise<Array<{ id: number; nombre: string }>> {
+  /** Cuentas bancarias abiertas (clos = 0). */
+  async cuentasAbiertas(): Promise<CuentaBancaria[]> {
     return this.db
       .select({ id: cuentasBancarias.rowid, nombre: cuentasBancarias.label })
       .from(cuentasBancarias)
       .where(eq(cuentasBancarias.clos, 0));
+  }
+
+  /** Todas las cuentas bancarias: primero la de ref 'LIQ' (caja), luego por ref. */
+  async todasLasCuentas(): Promise<CuentaBancaria[]> {
+    return this.db
+      .select({ id: cuentasBancarias.rowid, nombre: cuentasBancarias.label })
+      .from(cuentasBancarias)
+      .orderBy(desc(sql`(${cuentasBancarias.ref} = 'LIQ')`), asc(cuentasBancarias.ref));
   }
 }

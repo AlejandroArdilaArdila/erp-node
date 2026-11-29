@@ -25,18 +25,12 @@ difiere erp-node de apipos) y lo que sigue abierto porque necesita una decisión
 | B3  | `GET /api.php/integrospos/pos/update/check` | En la copia de apipos revisada, `APP_URL=http://localhost`: el POS recibe `http://localhost/pos.exe`. | Configurar `POS_ACTUALIZACION_URL_BASE` en `tenants/<cliente>.env`.             |
 | B6  | `llx_pos_logs_errores`                      | Dos definiciones distintas de la tabla en el repositorio; solo una funciona con apipos.               | Verificar con `SHOW CREATE TABLE` (lo pide `sql/2026-11-28_registros-pos.sql`). |
 
-### Criterio del cuadre de caja (B8)
+### Efectivo del cuadre (B8b)
 
-`cashcontrol/getCierreCaja` ya está portado con sumas exactas, pero conserva estas
-reglas de apipos porque cambiarlas cambia el cuadre que ve el cajero. Hay que
-confirmar cuál es la intención:
-
-| #   | Regla actual                                                                                                                                                       | Duda                                                                                                        |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| B8a | Las ventas de la sesión son las facturas con `datef` = **día de la apertura**.                                                                                     | Una caja abierta antes de medianoche no cuenta lo vendido después. ¿Usar `facture_extrafields.fk_apertura`? |
-| B8b | `mEfectivo` suma lo recibido en efectivo **sin restar el cambio** (`regreso`); `ventasTotales` sí lo resta, y lo resta una vez por cada línea de pago en efectivo. | ¿`mEfectivo` debe ser neto, como `ventasTotales`?                                                           |
-| B8c | `cantidadFacturas` cuenta las facturas **de hoy** (no de la sesión), en **cualquier estado** (incluye borradores y abandonadas).                                   | ¿Solo validadas/pagadas y de la sesión?                                                                     |
-| B8d | Entradas y salidas: las del **usuario** entre la apertura y ahora.                                                                                                 | ¿Usar `pos_entrada_salidas.fk_apertura`, que ya existe?                                                     |
+En `getCierreCaja` y en el informe de `cierreCaja`, `mEfectivo` suma lo recibido
+en efectivo **sin restar el cambio** (`regreso`); `ventasTotales` sí lo resta, y lo
+resta una vez por cada línea de pago en efectivo de la factura. ¿`mEfectivo` debe
+ser neto? Se conserva igual hasta decidirlo.
 
 ### Apertura de caja (B9)
 
@@ -77,6 +71,7 @@ evita los duplicados por reintento.
 | --- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | C1  | `POST cashcontrol/aperturaCaja`    | "Si no existe, insertar" sin bloqueo ni índice único: dos reintentos simultáneos creaban dos aperturas con el mismo `ref_local`. Revisaba la caja abierta de `idTerminal` pero guardaba `fk_user`. | Candado por usuario (`TransaccionesLegado.ejecutarConBloqueo`) liberado después del commit; revisa la caja de `fk_user`; sin `fk_user` → 400; `fecha` con zona → hora local; `ref_local` vacío se guarda NULL. |
 | C2  | `POST cashcontrol/cajaObservacion` | Leía el JSON, agregaba y guardaba: dos observaciones simultáneas se pisaban.                                                                                                                       | `SELECT … FOR UPDATE` dentro de la transacción. Fecha en hora local.                                                                                                                                           |
+| C4  | `POST cashcontrol/cierreCaja`      | Cerraba por `ref_local` cualquier caja, ya cerrada o de otro usuario, y sobreescribía el cierre anterior; sin `fk_caja_local` cerraba la primera caja con `ref_local` vacío; sin `datos` daba 500. | `FOR UPDATE`; si ya está cerrada responde igual sin reescribir (reintentos del POS); S7; sin `fk_caja_local` → 401; sin `datos` → NULL; montos exactos; fecha con zona → hora local.                           |
 | C3  | Login del POS (`login.php`)        | — (ya portado) El candado por usuario se liberaba antes del commit: dos equipos simultáneos podían quedar con sesión activa.                                                                       | El candado se libera después del commit.                                                                                                                                                                       |
 
 ## Dinero: decimal exacto (ADR 0008)
@@ -85,8 +80,8 @@ R1, R2 y R4 quedan resueltos por la regla del ADR 0008: los montos y cantidades
 se calculan con aritmética decimal exacta y se responden como número JSON. Pueden
 diferir de apipos en los últimos decimales, que en apipos eran error de `float`.
 Aplica al portar `pos/actividadesEconomicasIca` (R1), `productos/clientes` y
-similares (R2) y `cashcontrol/cierreCaja`. `getCierreCaja` (R4) ya lo aplica, con
-`Decimal` de `@erp/shared`.
+similares (R2). `getCierreCaja` (R4) y `cierreCaja` ya lo aplican, con `Decimal`
+de `@erp/shared`.
 
 ## Diferencias generales aceptadas
 
