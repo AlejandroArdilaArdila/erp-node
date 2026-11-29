@@ -7,6 +7,7 @@ import { ConfiguracionHttpModule } from './configuracion/configuracion-http.modu
 import { HealthModule } from './health/health.module.js';
 import { InformesHttpModule } from './informes/informes-http.module.js';
 import { MensajesHttpModule } from './mensajes/mensajes-http.module.js';
+import { FacturacionHttpModule } from './facturacion/facturacion-http.module.js';
 import { PosModule } from './pos/pos.module.js';
 import { ProductosHttpModule } from './productos/productos-http.module.js';
 import { SorteosHttpModule } from './sorteos/sorteos-http.module.js';
@@ -25,6 +26,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     HealthModule,
     AuthHttpModule,
     PosModule,
+    FacturacionHttpModule,
     ProductosHttpModule,
     MensajesHttpModule,
     ConfiguracionHttpModule,

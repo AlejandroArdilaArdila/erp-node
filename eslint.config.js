@@ -17,6 +17,8 @@ export default tseslint.config(
       '.introspeccion-legado/**',
       'eslint.config.js',
       '*.cjs',
+      // Scripts operativos (SQL y diagnósticos), fuera del proyecto TypeScript.
+      'sql/**',
     ],
   },
   eslint.configs.recommended,

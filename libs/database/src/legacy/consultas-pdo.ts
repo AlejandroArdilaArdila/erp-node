@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import type { Pool, TypeCast } from 'mysql2/promise';
 import { LEGACY_DB_POOL } from './legacy-db.js';
 
@@ -44,5 +44,57 @@ export class ConsultasPdoLegado {
   async filas(sql: string, valores: unknown[] = []): Promise<Array<Record<string, unknown>>> {
     const [filas] = await this.pool.query({ sql, values: valores, typeCast: typeCastComoPdo });
     return filas as Array<Record<string, unknown>>;
+  }
+
+  /**
+   * `CALL procedimiento(?, …)` y la primera fila de su ÚLTIMO resultado no
+   * vacío (como `ejecutarProcedimientoUltimoResultado` de apipos), con:
+   *
+   * - una conexión propia en READ COMMITTED (ADR 0004 regla 7): el
+   *   procedimiento abre sus transacciones con el aislamiento de la sesión;
+   * - un candado con nombre (GET_LOCK) tomado antes del CALL y liberado
+   *   después, en la misma conexión. El procedimiento hace sus propios COMMIT.
+   *
+   * Los `boolean` se envían como 1/0, igual que apipos.
+   */
+  async llamarProcedimientoConBloqueo(
+    procedimiento: string,
+    valores: unknown[],
+    candado: string,
+    esperaSegundos = 15,
+  ): Promise<Record<string, unknown>> {
+    if (!/^[a-z0-9_]+$/i.test(procedimiento)) {
+      throw new Error(`Nombre de procedimiento inválido: ${procedimiento}`);
+    }
+    const conexion = await this.pool.getConnection();
+    try {
+      await conexion.query("SET SESSION transaction_isolation = 'READ-COMMITTED'");
+      const [candados] = await conexion.query(
+        "SELECT GET_LOCK(CONCAT(DATABASE(), ':', ?), ?) AS ok",
+        [candado, esperaSegundos],
+      );
+      if ((candados as Array<{ ok: number | null }>)[0]?.ok !== 1) {
+        throw new ServiceUnavailableException('Operación en curso, intente de nuevo.');
+      }
+      try {
+        const marcadores = valores.map(() => '?').join(', ');
+        const [resultados] = await conexion.query({
+          sql: `CALL ${procedimiento}(${marcadores})`,
+          values: valores.map((v) => (typeof v === 'boolean' ? Number(v) : v)),
+          typeCast: typeCastComoPdo,
+        });
+        let ultima: Record<string, unknown> = {};
+        for (const conjunto of resultados as unknown[]) {
+          if (Array.isArray(conjunto) && conjunto.length > 0) {
+            ultima = conjunto[0] as Record<string, unknown>;
+          }
+        }
+        return ultima;
+      } finally {
+        await conexion.query("SELECT RELEASE_LOCK(CONCAT(DATABASE(), ':', ?))", [candado]);
+      }
+    } finally {
+      conexion.release();
+    }
   }
 }

@@ -30,6 +30,12 @@ export const facturasExtrafields = tablaLegado('facture_extrafields', {
   tipoFac: varchar('tipo_fac', { length: 10 }),
   /** Apertura de caja (llx_integrospos_terminal_aperturacierre.rowid) en la que se vendió. */
   fkApertura: int('fk_apertura'),
+  /** Id de la venta en la base local del POS (clave de idempotencia, sin índice único). */
+  refLocal: varchar('ref_local', { length: 50 }),
+  /** Usuario que tiene la cotización abierta (0 = libre). */
+  bloqueoUsuario: int('bloqueo_usuario'),
+  /** 1 = la cotización está en un pedido; NULL = no. */
+  enPedido: int('en_pedido'),
 });
 
 /** llx_bank_account: cuentas bancarias; en el POS son los métodos de pago. clos 0 = abierta. */

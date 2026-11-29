@@ -6,3 +6,4 @@ export {
   FacturasPosService,
   type FiltroFacturasPos,
 } from './facturas-pos.service.js';
+export { type RespuestaVentaPos, VentaPosService } from './venta-pos.service.js';
