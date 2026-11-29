@@ -5,6 +5,7 @@ import { entradaLaravel, type Reloj } from '@erp/shared';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { RegistrosPosRepositorio } from './registros-pos.repositorio.js';
 import { RegistrosPosService } from './registros-pos.service.js';
+import type { CotizacionesService } from '@erp/domain/facturacion';
 
 /** Base falsa: captura los INSERT sin conectarse a nada. */
 function crear(ahora = new Date('2026-11-29T01:30:00Z')) {
@@ -19,7 +20,12 @@ function crear(ahora = new Date('2026-11-29T01:30:00Z')) {
     mode: 'default',
   }) as unknown as LegacyDb;
   const reloj: Reloj = { ahora: () => ahora };
-  return { servicio: new RegistrosPosService(new RegistrosPosRepositorio(db), reloj), consultas };
+  return {
+    servicio: new RegistrosPosService(new RegistrosPosRepositorio(db), reloj, {
+      refLocalesProvisionales: async () => ['7-COT-1'],
+    } as unknown as CotizacionesService),
+    consultas,
+  };
 }
 
 async function rechazo401(promesa: Promise<unknown>, mensaje: string): Promise<void> {
@@ -192,5 +198,22 @@ describe('RegistrosPosService.registrarAuditoria', () => {
       mensaje,
     );
     expect(consultas).toHaveLength(0);
+  });
+});
+
+describe('RegistrosPosService: limpiezas de mantenimiento', () => {
+  it('limpiarEventosWss: DELETE (no TRUNCATE, que exige permiso DROP)', async () => {
+    const { servicio, consultas } = crear();
+    await expect(servicio.limpiarEventosWss()).resolves.toEqual({ ok: true });
+    expect(consultas[0].sql).toBe('delete from `llx_integrospos_wss_events`');
+  });
+
+  it('limpiarAuditoriaAntigua: hace 15 días en hora local, sin las cotizaciones provisionales', async () => {
+    const { servicio, consultas } = crear(new Date('2026-11-29T03:00:00Z')); // 28/11 10 p. m. Bogotá
+    await servicio.limpiarAuditoriaAntigua();
+    expect(consultas[0].sql).toContain(
+      'delete from `llx_pos_auditoria` where (`llx_pos_auditoria`.`fecha_evento` < ? and `llx_pos_auditoria`.`entidad_id` not in (?))',
+    );
+    expect(consultas[0].params).toEqual(['2026-11-13 22:00:00', '7-COT-1']);
   });
 });

@@ -12,6 +12,7 @@ import { DocumentosCajaRepositorio } from './documentos-caja.repositorio.js';
 import { EntradasSalidasService } from './entradas-salidas.service.js';
 import { InformeCierreService } from './informe-cierre.service.js';
 import { RegistroCajaService } from './registro-caja.service.js';
+import { RespaldosPosService } from './respaldos-pos.service.js';
 import { RegistrosPosRepositorio } from './registros-pos.repositorio.js';
 import { RegistrosPosService } from './registros-pos.service.js';
 import { TerminalesRepositorio } from './terminales.repositorio.js';
@@ -21,6 +22,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
 @Module({
   imports: [ConfiguracionModule, FacturacionModule, InventarioModule, TercerosModule],
   providers: [
+    RespaldosPosService,
     TerminalesRepositorio,
     CajaService,
     AperturasRepositorio,
@@ -41,6 +43,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     CierreCajaService,
     RegistroCajaService,
     EntradasSalidasService,
+    RespaldosPosService,
     RegistrosPosService,
   ],
 })

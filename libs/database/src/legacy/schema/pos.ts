@@ -151,3 +151,34 @@ export const respaldoEntradasSalidas = tablaLegado('pos_backup_entradas_salidas'
   datosServerJson: longtext('datos_server_json'),
   fechaRecibido: datetime('fecha_recibido', { mode: 'string' }).notNull(),
 });
+
+/** llx_pos_backup_pedidos: copia de cada pedido tal como lo mandó el POS. PK = ref_local. */
+export const respaldoPedidos = tablaLegado('pos_backup_pedidos', {
+  refLocal: varchar('ref_local', { length: 100 }).primaryKey(),
+  numeroServidor: varchar('numero_servidor', { length: 50 }),
+  fechaConfirmacion: datetime('fecha_confirmacion', { mode: 'string' }),
+  tipoFactura: tinyint('tipo_factura'),
+  cotizacion: tinyint('cotizacion'),
+  sincronizadoErp: tinyint('sincronizado_erp'),
+  datosPedidoJson: longtext('datos_pedido_json'),
+  pedidoRequestJson: longtext('pedido_request_json'),
+  datosServerJson: longtext('datos_server_json'),
+  fechaRecibido: datetime('fecha_recibido', { mode: 'string' }).notNull(),
+});
+
+/** llx_pos_backup_notas_credito: copia de cada nota crédito del POS. PK = ref_local. */
+export const respaldoNotasCredito = tablaLegado('pos_backup_notas_credito', {
+  refLocal: varchar('ref_local', { length: 100 }).primaryKey(),
+  numeroServidor: varchar('numero_servidor', { length: 50 }),
+  fecha: datetime('fecha', { mode: 'string' }),
+  clienteNombre: varchar('cliente_nombre', { length: 255 }),
+  totalConIva: decimal('total_con_iva', { precision: 18, scale: 2 }),
+  payloadJson: longtext('payload_json'),
+  datosServerJson: longtext('datos_server_json'),
+  fechaRecibido: datetime('fecha_recibido', { mode: 'string' }).notNull(),
+});
+
+/** llx_integrospos_wss_events: eventos pendientes del servidor de tiempo real (wss). */
+export const eventosWss = tablaLegado('integrospos_wss_events', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+});

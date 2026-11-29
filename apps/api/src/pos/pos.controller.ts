@@ -61,4 +61,24 @@ export class PosController {
   ): Promise<{ ok: true; id: number | null }> {
     return this.registros.registrarAuditoria(entradaLaravel(query, cuerpo));
   }
+
+  /** Portado de ConfiguracionController@limpiarEventosWss (apipos). */
+  @Post('pos/configuracion/limpiarEventosWss')
+  @HttpCode(200)
+  @UseGuards(ApiKeyGuard)
+  @ApiSecurity('DolApiKey')
+  @ApiOperation({ summary: 'Vacía los eventos pendientes del servidor wss' })
+  limpiarEventosWss(): Promise<{ ok: true }> {
+    return this.registros.limpiarEventosWss();
+  }
+
+  /** Portado de ConfiguracionController@limpiarAuditoriaAntigua (apipos). */
+  @Post('pos/configuracion/limpiarAuditoriaAntigua')
+  @HttpCode(200)
+  @UseGuards(ApiKeyGuard)
+  @ApiSecurity('DolApiKey')
+  @ApiOperation({ summary: 'Borra la auditoría del POS de más de 15 días' })
+  limpiarAuditoriaAntigua(): Promise<{ ok: true; eliminados: number }> {
+    return this.registros.limpiarAuditoriaAntigua();
+  }
 }

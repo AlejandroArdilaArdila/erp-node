@@ -11,6 +11,7 @@ import {
   phpValorEnlazado,
   Reloj,
 } from '@erp/shared';
+import { CotizacionesService } from '@erp/domain/facturacion';
 import { RegistrosPosRepositorio } from './registros-pos.repositorio.js';
 
 /** apipos responde 401 (no 422) en todas las validaciones de estos endpoints. */
@@ -84,7 +85,29 @@ export class RegistrosPosService {
   constructor(
     private readonly registros: RegistrosPosRepositorio,
     private readonly reloj: Reloj,
+    private readonly cotizaciones: CotizacionesService,
   ) {}
+
+  /** POST pos/configuracion/limpiarEventosWss: vacía los eventos pendientes del wss. */
+  async limpiarEventosWss(): Promise<{ ok: true }> {
+    await this.registros.vaciarEventosWss();
+    return { ok: true };
+  }
+
+  /**
+   * POST pos/configuracion/limpiarAuditoriaAntigua: borra la auditoría del POS
+   * de más de 15 días, salvo la de cotizaciones todavía provisionales.
+   * Corrige apipos: "hace 15 días" en hora local (apipos: UTC).
+   */
+  async limpiarAuditoriaAntigua(): Promise<{ ok: true; eliminados: number }> {
+    const hace15 = new Date(this.reloj.ahora());
+    hace15.setDate(hace15.getDate() - 15);
+    const eliminados = await this.registros.eliminarAuditoriaAntesDe(
+      formatearFechaHora(hace15),
+      await this.cotizaciones.refLocalesProvisionales(),
+    );
+    return { ok: true, eliminados };
+  }
 
   /**
    * POST /api.php/integrospos/logs/registrarErrorEndpoint: error de API

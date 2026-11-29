@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { auditoriaPos, LEGACY_DB, type LegacyDb, logsErroresPos } from '@erp/database';
-import { sql } from 'drizzle-orm';
+import { auditoriaPos, eventosWss, LEGACY_DB, type LegacyDb, logsErroresPos } from '@erp/database';
+import { and, lt, notInArray, sql, type SQL } from 'drizzle-orm';
 
 /** Valor tal como lo enlaza Laravel (ver phpValorEnlazado): texto, número o null. */
 export type ValorCliente = string | number | null;
@@ -88,5 +88,23 @@ export class RegistrosPosRepositorio {
       iva: crudo(a.iva),
       items: a.items,
     });
+  }
+
+  /** Vacía la tabla de eventos pendientes del wss. DELETE (TRUNCATE exigiría permiso DROP). */
+  async vaciarEventosWss(): Promise<void> {
+    await this.db.delete(eventosWss);
+  }
+
+  /**
+   * Borra la auditoría con fecha_evento anterior a `antesDe`, salvo la de los
+   * `refLocalesExcluidos` (entidad_id es el ref_local del POS). Devuelve cuántas.
+   */
+  async eliminarAuditoriaAntesDe(antesDe: string, refLocalesExcluidos: string[]): Promise<number> {
+    const condiciones: SQL[] = [lt(auditoriaPos.fechaEvento, antesDe)];
+    if (refLocalesExcluidos.length > 0) {
+      condiciones.push(notInArray(auditoriaPos.entidadId, refLocalesExcluidos));
+    }
+    const [resultado] = await this.db.delete(auditoriaPos).where(and(...condiciones));
+    return resultado.affectedRows;
   }
 }

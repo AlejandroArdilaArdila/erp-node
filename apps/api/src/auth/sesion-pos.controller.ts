@@ -84,6 +84,24 @@ export class SesionPosController {
     );
   }
 
+  /**
+   * Mismo cierre de sesión que custom/integrospos/logout, en la ruta del grupo
+   * con DOLAPIKEY obligatoria de apipos (sin ella, 401 "Unauthenticated.").
+   */
+  @Post('api.php/integrospos/terminales/integrosTokenClose')
+  @UseGuards(ApiKeyGuard)
+  @ApiSecurity('DolApiKey')
+  @ApiOperation({ summary: 'Cierra la sesión del POS (requiere DOLAPIKEY)' })
+  async tokenClose(
+    @Headers('authorization') autorizacion: string | undefined,
+    @Headers('dolapikey') apiKey: string | undefined,
+    @Body() cuerpo: Record<string, unknown> | undefined,
+    @Query() query: Record<string, unknown>,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.logout(autorizacion, apiKey, cuerpo, query, res);
+  }
+
   @Post('api.php/integrospos/terminales/integrosTokenOpen')
   @UseGuards(ApiKeyGuard)
   @ApiSecurity('DolApiKey')

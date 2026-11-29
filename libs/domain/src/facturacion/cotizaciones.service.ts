@@ -469,6 +469,11 @@ export class CotizacionesService {
     return resultado;
   }
 
+  /** ref_local de las cotizaciones provisionales (para no borrar su auditoría). */
+  refLocalesProvisionales(): Promise<string[]> {
+    return this.cotizaciones.refLocalesProvisionales();
+  }
+
   private async refLocalDe(id: number): Promise<string> {
     return (await this.cotizaciones.extras(id))?.refLocal ?? '';
   }

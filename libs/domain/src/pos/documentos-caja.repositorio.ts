@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { LEGACY_DB, type LegacyDb, respaldoEntradasSalidas } from '@erp/database';
+import {
+  LEGACY_DB,
+  type LegacyDb,
+  respaldoEntradasSalidas,
+  respaldoNotasCredito,
+  respaldoPedidos,
+} from '@erp/database';
 import { sql } from 'drizzle-orm';
 
 /** Fila que devuelve el CALL de un procedimiento (sus columnas tal cual). */
@@ -70,6 +76,18 @@ export class DocumentosCajaRepositorio {
           descripcion: texto(cambios.descripcion),
         },
       });
+  }
+
+  /** Respaldo de un pedido (upsert por ref_local). */
+  async respaldarPedido(r: typeof respaldoPedidos.$inferInsert): Promise<void> {
+    const { refLocal: _ref, ...cambios } = r;
+    await this.db.insert(respaldoPedidos).values(r).onDuplicateKeyUpdate({ set: cambios });
+  }
+
+  /** Respaldo de una nota crédito (upsert por ref_local). */
+  async respaldarNotaCredito(r: typeof respaldoNotasCredito.$inferInsert): Promise<void> {
+    const { refLocal: _ref, ...cambios } = r;
+    await this.db.insert(respaldoNotasCredito).values(r).onDuplicateKeyUpdate({ set: cambios });
   }
 }
 

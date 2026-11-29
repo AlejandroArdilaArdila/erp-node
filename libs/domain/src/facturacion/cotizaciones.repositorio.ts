@@ -215,4 +215,14 @@ export class CotizacionesRepositorio {
       candadoDeVenta(refLocal),
     );
   }
+
+  /** ref_local de las cotizaciones todavía provisionales (ref '(PROV…'). */
+  async refLocalesProvisionales(): Promise<string[]> {
+    const filas = await this.db
+      .selectDistinct({ refLocal: facturasExtrafields.refLocal })
+      .from(facturasExtrafields)
+      .innerJoin(facturas, eq(facturas.rowid, facturasExtrafields.fkObject))
+      .where(like(facturas.ref, '(PROV%'));
+    return filas.flatMap((f) => (f.refLocal ? [f.refLocal] : []));
+  }
 }

@@ -18,3 +18,4 @@ export {
 } from './registro-caja.service.js';
 export { RegistrosPosService } from './registros-pos.service.js';
 export type { TerminalPos } from './terminales.repositorio.js';
+export { RespaldosPosService } from './respaldos-pos.service.js';

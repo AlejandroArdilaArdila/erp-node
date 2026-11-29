@@ -2,7 +2,7 @@ import { Body, Controller, HttpCode, Post, Query, Res, UseGuards } from '@nestjs
 import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
-import { EntradasSalidasService } from '@erp/domain/pos';
+import { EntradasSalidasService, RespaldosPosService } from '@erp/domain/pos';
 import { ProductosService, type ServiciosCorresponsalLegado } from '@erp/domain/productos';
 import { entradaLaravel, responderJsonPhp } from '@erp/shared';
 
@@ -18,6 +18,7 @@ export class EntradasSalidasController {
   constructor(
     private readonly movimientos: EntradasSalidasService,
     private readonly productos: ProductosService,
+    private readonly respaldos: RespaldosPosService,
   ) {}
 
   /** Portado de EntradasalidasController@serviciosCorresponsal (apipos). */
@@ -84,5 +85,21 @@ export class EntradasSalidasController {
   @ApiResponse({ status: 200, description: '{ ok: true }' })
   respaldar(@Query() query: unknown, @Body() cuerpo: unknown): Promise<{ ok: true }> {
     return this.movimientos.respaldar(entradaLaravel(query, cuerpo));
+  }
+
+  /** Portado de FacturacionController@backupPedido (apipos). */
+  @Post('integrospos/pos/backup/pedido')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Respaldo de un pedido tal como lo registró el POS' })
+  respaldarPedido(@Query() query: unknown, @Body() cuerpo: unknown): Promise<{ ok: true }> {
+    return this.respaldos.pedido(entradaLaravel(query, cuerpo));
+  }
+
+  /** Portado de NotaCreditoController@backupNotaCredito (apipos). */
+  @Post('integrospos/pos/backup/notaCredito')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Respaldo de una nota crédito tal como la registró el POS' })
+  respaldarNotaCredito(@Query() query: unknown, @Body() cuerpo: unknown): Promise<{ ok: true }> {
+    return this.respaldos.notaCredito(entradaLaravel(query, cuerpo));
   }
 }
