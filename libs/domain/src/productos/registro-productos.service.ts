@@ -2,7 +2,6 @@ import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { type LegacyTx, TransaccionesLegado } from '@erp/database';
 import {
   formatearFechaHora,
-  phpEntero,
   phpEnteroDeEntrada,
   phpEsNumerico,
   phpRound,
@@ -11,6 +10,7 @@ import {
   Reloj,
 } from '@erp/shared';
 import { ConstantesService } from '@erp/domain/configuracion';
+import { MovimientosStockService } from '@erp/domain/inventario';
 import { CatalogoPosRepositorio } from './catalogo-pos.repositorio.js';
 import { CatalogoPosService, listaCodigos } from './catalogo-pos.service.js';
 import { flotante } from './promociones.service.js';
@@ -66,6 +66,7 @@ export class RegistroProductosService {
     private readonly constantes: ConstantesService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly movimientos: MovimientosStockService,
   ) {}
 
   /**
@@ -239,14 +240,12 @@ export class RegistroProductosService {
     costoEnviado: number,
     ahora: string,
   ): Promise<CorreccionStock> {
-    const producto = await this.repositorio.productoParaActualizar(tx, idProducto);
+    const producto = await this.movimientos.bloquearProducto(tx, idProducto);
     if (!producto) throw abortar('Producto no encontrado para corregir el stock.');
-    if (phpEntero(producto.tobatch) > 0) {
+    if (producto.porLotes) {
       throw abortar('El producto maneja lotes: corrija el stock desde el ERP indicando el lote.');
     }
-    const existencias = await this.repositorio.stockParaActualizar(tx, idProducto);
-    const fila = existencias.find((e) => phpEntero(e.fk_entrepot) === idAlmacen);
-    const anterior = flotante(fila?.reel ?? 0);
+    const anterior = await this.movimientos.existencia(tx, idProducto, idAlmacen);
     const diferencia = phpRound(nuevo - anterior, 6);
     const salida: CorreccionStock = {
       almacen: idAlmacen,
@@ -256,34 +255,19 @@ export class RegistroProductosService {
       movimiento: null,
     };
     if (diferencia === 0) return salida;
-
-    const pmp = flotante(producto.pmp);
-    const costo = costoEnviado > 0 ? costoEnviado : pmp > 0 ? pmp : flotante(producto.cost_price);
-    const sentido = diferencia > 0 ? 0 : 1;
-    const movimiento = await this.repositorio.insertarMovimiento(tx, {
-      fecha: ahora,
-      idProducto,
-      idAlmacen,
-      cantidad: diferencia,
-      sentido,
+    // Costo unitario sin IVA: el enviado por el POS; si no, PMP; si no, costo de la ficha.
+    const costo =
+      costoEnviado > 0 ? costoEnviado : producto.pmp > 0 ? producto.pmp : producto.costo;
+    const movimiento = await this.movimientos.registrar(tx, {
       idUsuario,
+      idAlmacen,
+      idProducto,
+      cantidad: diferencia,
+      precio: costo,
       etiqueta: 'Corrección de stock desde el POS',
       codigo: `POS-${ahora.replace(/[- :]/g, '')}`,
-      precio: costo,
+      fecha: ahora,
     });
-    // PMP solo se recalcula en entradas con precio > 0 (igual que Dolibarr).
-    const cantidadAnterior = existencias.reduce((s, e) => s + flotante(e.reel), 0);
-    let nuevoPmp = pmp;
-    if (sentido === 0 && costo > 0) {
-      const base = cantidadAnterior >= 0 ? cantidadAnterior : 0;
-      nuevoPmp =
-        pmp > 0 && base + diferencia !== 0
-          ? (base * pmp + diferencia * costo) / (base + diferencia)
-          : costo;
-    }
-    if (fila) await this.repositorio.sumarStock(tx, phpEntero(fila.rowid), diferencia);
-    else await this.repositorio.crearStock(tx, idProducto, idAlmacen, diferencia);
-    await this.repositorio.cerrarMovimiento(tx, idProducto, idAlmacen, nuevoPmp, movimiento);
     return { ...salida, movimiento };
   }
 

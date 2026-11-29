@@ -49,7 +49,7 @@ export class RegistroProductosRepositorio {
     return f.length > 0;
   }
 
-  /** Producto bloqueado (FOR UPDATE) con lo que necesita la edición y el stock. */
+  /** Producto bloqueado (FOR UPDATE) con su precio (para la edición). */
   async productoParaActualizar(tx: LegacyTx, id: number): Promise<Fila | null> {
     const [f] = await filas(
       tx,
@@ -116,74 +116,6 @@ export class RegistroProductosRepositorio {
     await tx.execute(
       sql`UPDATE ${t('product')} SET price = ${p.precio}, price_ttc = ${p.precioConIva},
           price_min = ${p.precioMinimo}, price_min_ttc = ${p.precioMinimoConIva} WHERE rowid = ${id}`,
-    );
-  }
-
-  /** Existencias del producto en todas las bodegas, bloqueadas, por rowid. */
-  async stockParaActualizar(tx: LegacyTx, idProducto: number): Promise<Fila[]> {
-    return filas(
-      tx,
-      sql`SELECT rowid, fk_entrepot, reel FROM ${t('product_stock')} WHERE fk_product = ${idProducto} ORDER BY rowid FOR UPDATE`,
-    );
-  }
-
-  async insertarMovimiento(
-    tx: LegacyTx,
-    m: {
-      fecha: string;
-      idProducto: number;
-      idAlmacen: number;
-      cantidad: number;
-      sentido: 0 | 1;
-      idUsuario: number;
-      etiqueta: string;
-      codigo: string;
-      precio: number;
-    },
-  ): Promise<number> {
-    return insertar(
-      tx,
-      sql`INSERT INTO ${t('stock_mouvement')} (datem, fk_product, batch, eatby, sellby, fk_entrepot, value, type_mouvement, fk_user_author, label, inventorycode, price, fk_origin, origintype, fk_projet)
-          VALUES (${m.fecha}, ${m.idProducto}, NULL, NULL, NULL, ${m.idAlmacen}, ${m.cantidad}, ${m.sentido}, ${m.idUsuario}, ${m.etiqueta}, ${m.codigo}, ${m.precio}, 0, '', 0)`,
-    );
-  }
-
-  async sumarStock(tx: LegacyTx, idFila: number, cantidad: number): Promise<void> {
-    await tx.execute(
-      sql`UPDATE ${t('product_stock')} SET reel = reel + ${cantidad} WHERE rowid = ${idFila}`,
-    );
-  }
-
-  async crearStock(
-    tx: LegacyTx,
-    idProducto: number,
-    idAlmacen: number,
-    cantidad: number,
-  ): Promise<void> {
-    await tx.execute(
-      sql`INSERT INTO ${t('product_stock')} (reel, fk_entrepot, fk_product) VALUES (${cantidad}, ${idAlmacen}, ${idProducto})`,
-    );
-  }
-
-  /** PMP y product.stock (suma de bodegas); borra la fila de la bodega si quedó en 0. */
-  async cerrarMovimiento(
-    tx: LegacyTx,
-    idProducto: number,
-    idAlmacen: number,
-    pmp: number,
-    idMovimiento: number,
-  ): Promise<void> {
-    await tx.execute(
-      sql`UPDATE ${t('product')} AS p SET pmp = ${pmp},
-          stock = (SELECT SUM(ps.reel) FROM ${t('product_stock')} AS ps WHERE ps.fk_product = p.rowid)
-          WHERE rowid = ${idProducto}`,
-    );
-    await tx.execute(
-      sql`DELETE FROM ${t('product_stock')} WHERE fk_product = ${idProducto} AND fk_entrepot = ${idAlmacen} AND reel = 0`,
-    );
-    await tx.execute(
-      sql`INSERT INTO ${t('stock_mouvement_extrafields')} (fk_object, tipo_causa) VALUES (${idMovimiento}, 'correccion')
-          ON DUPLICATE KEY UPDATE tipo_causa = 'correccion'`,
     );
   }
 }

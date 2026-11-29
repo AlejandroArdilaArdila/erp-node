@@ -6,6 +6,7 @@ import { CarruselHttpModule } from './carrusel/carrusel-http.module.js';
 import { ConfiguracionHttpModule } from './configuracion/configuracion-http.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InformesHttpModule } from './informes/informes-http.module.js';
+import { InventarioHttpModule } from './inventario/inventario-http.module.js';
 import { MensajesHttpModule } from './mensajes/mensajes-http.module.js';
 import { FacturacionHttpModule } from './facturacion/facturacion-http.module.js';
 import { PosModule } from './pos/pos.module.js';
@@ -35,6 +36,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     TercerosHttpModule,
     CarruselHttpModule,
     InformesHttpModule,
+    InventarioHttpModule,
   ],
 })
 export class AppModule {}

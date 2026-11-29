@@ -9,6 +9,7 @@ import { UsuariosRepositorio } from '../../../libs/domain/src/auth/usuarios.repo
 import { ConstantesRepositorio } from '../../../libs/domain/src/configuracion/constantes.repositorio.js';
 import { CatalogoPosRepositorio } from '../../../libs/domain/src/productos/catalogo-pos.repositorio.js';
 import { PromocionesRepositorio } from '../../../libs/domain/src/productos/promociones.repositorio.js';
+import { MovimientosStockRepositorio } from '../../../libs/domain/src/inventario/movimientos-stock.repositorio.js';
 import { RegistroProductosRepositorio } from '../../../libs/domain/src/productos/registro-productos.repositorio.js';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -143,9 +144,13 @@ const registroFalso = {
   crearExtrafields: vi.fn(async () => undefined),
   reemplazarCodigos: vi.fn(async () => undefined),
   registrarPrecio: vi.fn(async () => undefined),
-  stockParaActualizar: vi.fn(async () => []),
+};
+const movimientosFalso = {
+  productoBloqueado: vi.fn(async () => ({ rowid: 50, pmp: 0, cost_price: 0, tobatch: 0 })),
+  existenciasBloqueadas: vi.fn(async () => []),
   insertarMovimiento: vi.fn(async () => 900),
-  crearStock: vi.fn(async () => undefined),
+  sumarExistencia: vi.fn(async () => undefined),
+  crearExistencia: vi.fn(async () => undefined),
   cerrarMovimiento: vi.fn(async () => undefined),
 };
 const transaccionesFalso = {
@@ -167,6 +172,7 @@ describe('contrato apipos: productos del POS', () => {
         [CatalogoPosRepositorio, catalogoFalso],
         [PromocionesRepositorio, promocionesFalso],
         [RegistroProductosRepositorio, registroFalso],
+        [MovimientosStockRepositorio, movimientosFalso],
         [TransaccionesLegado, transaccionesFalso],
         [Reloj, reloj],
       ],
@@ -299,7 +305,7 @@ describe('contrato apipos: productos del POS', () => {
       expect.objectContaining({ precio: 10000, precioConIva: 11901, iva: 19 }),
     );
     expect(registroFalso.crearExtrafields).toHaveBeenCalledWith('TX', 50, 15);
-    expect(registroFalso.insertarMovimiento).toHaveBeenCalledWith(
+    expect(movimientosFalso.insertarMovimiento).toHaveBeenCalledWith(
       'TX',
       expect.objectContaining({
         cantidad: 5,
