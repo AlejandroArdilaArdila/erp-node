@@ -7,16 +7,44 @@ difiere erp-node de apipos) y lo que sigue abierto porque necesita una decisión
 
 Última actualización: 2026-11-29.
 
+## Aplicado en `mercaboy` (preproducción, este servidor) el 2026-11-29
+
+Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sql.gz`.
+
+| Qué                       | Detalle                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Usuario MySQL `erp_node`  | `@localhost` y `@127.0.0.1` (erp-node se conecta por TCP), con SELECT en la base y los permisos mínimos de `sql/2026-11-2*.sql`. Contraseña solo en `tenants/mercaboy.env`.                             |
+| `llx_pos_auditoria`       | No existía (`pos/auditoria` fallaba también en apipos). Creada con `apipos/sql/2026-08-02_pos_auditoria.sql`.                                                                                           |
+| B6                        | Resuelto: `llx_pos_logs_errores` tiene la definición con `id`/`created_at`.                                                                                                                             |
+| Deadlocks de la venta     | `sp_pos_crear_ticket_v1` con bloqueo ordenado de productos (verificado idéntico al fuente antes de reemplazar) y apipos en READ COMMITTED (`config/database.php`, revertible con `DB_ISOLATION_LEVEL`). |
+| Índice único de aperturas | Funcional sobre `NULLIF(ref_local, '')`: no requiere cambiar apipos ni Dolibarr.                                                                                                                        |
+| erp-node                  | `tenants/mercaboy.env` apunta a esta base; `erp-node-mercaboy` corriendo en el PM2 de root (no estaba) y guardado con `pm2 save`. Sin sitio en Apache: no recibe tráfico de los POS.                    |
+| B3                        | `POS_ACTUALIZACION_URL_BASE=https://mercaboy-erp.waplicaciones.co/apipos`.                                                                                                                              |
+
+**No aplicado:**
+
+- Índice único en `llx_facture_extrafields.ref_local` (H2): las notas crédito
+  pueden llevar el mismo `ref_local` que su venta (`sp_pos_nota_credito_crear`
+  deduplica filtrando `f.type = 2`) y varios procedimientos insertan `''`. Hace
+  falta otra clave (p. ej. `ref_local` + tipo de documento) o normalizar antes los
+  procedimientos.
+- La prueba de carga por HTTP: necesita una DOLAPIKEY, y erp-node no la descifra
+  por su cuenta. Plantilla lista en `/home/opc/carga/plantilla-carga.json`.
+- En la base quedan 299 facturas de las pruebas de carga del 2026-11-28
+  (`ref_local` `CARGA-…`), con números reales de la resolución MBOY. La base es de
+  preproducción (DIAN en habilitación); hay que limpiarla antes de salir a producción.
+
 ## Abierto: necesita decisión del equipo
 
 ### Seguridad: endpoints no portados
 
-| #   | Endpoint                                     | Problema                                                                                                                                                                                                      | Qué falta                                                                                                    |
-| --- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| S1  | `GET /api.php/integrosone/user/getUsersOne`  | Devuelve `pass_crypted` (hash de contraseña) y `api_key` de **todos** los usuarios activos a cualquiera con una DOLAPIKEY válida. En producción es una vulnerabilidad.                                        | Decidir qué necesita realmente la app (¿validación offline del PIN?) y diseñar un contrato sin credenciales. |
-| S4  | `GET /api.php/integrospos/pos/configuracion` | Entrega descifradas las claves del datáfono (`password`, `client_secret`), de Wompi y de Bold.                                                                                                                | Igual que S1. Es grande (~700 líneas con reglas tributarias y resoluciones DIAN).                            |
-| S5  | `consultadinamica/*`                         | Arma SQL a partir de lo guardado en la base y lo ejecuta.                                                                                                                                                     | Revisión de seguridad dedicada antes de portar.                                                              |
-| S6  | `GET /api.php/integrospos/pos/cajas`         | Devuelve la clave técnica y el PIN DIAN del software (`FACTURACIONE_MYPARAM3/4`, `POS_PIN`) y calcula `ultimoConsecutivo` recorriendo `llx_facture` con `LIKE`/`REGEXP` (H1 de `docs/analisis-venta-pos.md`). | ¿El POS calcula el CUFE/CUDE localmente sin conexión? Si no, quitar la clave del contrato.                   |
+| #   | Endpoint                                                                          | Problema                                                                                                                                                                                                      | Qué falta                                                                                                                          |
+| --- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | `GET /api.php/integrosone/user/getUsersOne`                                       | Devuelve `pass_crypted` (hash de contraseña) y `api_key` de **todos** los usuarios activos a cualquiera con una DOLAPIKEY válida. En producción es una vulnerabilidad.                                        | Decidir qué necesita realmente la app (¿validación offline del PIN?) y diseñar un contrato sin credenciales.                       |
+| S4  | `GET /api.php/integrospos/pos/configuracion`                                      | Entrega descifradas las claves del datáfono (`password`, `client_secret`), de Wompi y de Bold.                                                                                                                | Igual que S1. Es grande (~700 líneas con reglas tributarias y resoluciones DIAN).                                                  |
+| S5  | `consultadinamica/*`                                                              | Arma SQL a partir de lo guardado en la base y lo ejecuta.                                                                                                                                                     | Revisión de seguridad dedicada antes de portar.                                                                                    |
+| S8  | `custom/integrospos/class/api_cashcontrol.class.php` (Dolibarr, apertura de caja) | Arma el SQL con `$request_data['idTerminal']` y `$request_data['fk_user']` sin escapar: inyección SQL para cualquiera que llegue a esa API.                                                                   | No es código de erp-node. Corregir en Dolibarr (`(int)` o consultas preparadas) o retirar esa ruta cuando la caja pase a erp-node. |
+| S6  | `GET /api.php/integrospos/pos/cajas`                                              | Devuelve la clave técnica y el PIN DIAN del software (`FACTURACIONE_MYPARAM3/4`, `POS_PIN`) y calcula `ultimoConsecutivo` recorriendo `llx_facture` con `LIKE`/`REGEXP` (H1 de `docs/analisis-venta-pos.md`). | ¿El POS calcula el CUFE/CUDE localmente sin conexión? Si no, quitar la clave del contrato.                                         |
 
 ### Configuración y datos
 

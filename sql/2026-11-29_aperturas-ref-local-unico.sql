@@ -33,3 +33,15 @@ HAVING COUNT(*) > 1;
 -- 4. Antes del paso 3, apipos también debe guardar NULL en vez de '' (si no, la
 --    segunda apertura sin ref_local fallará con error de clave duplicada):
 --    en AperturaCierreService::entradaCaja, `$apertura->ref_local = $refLocal !== '' ? $refLocal : null;`
+
+-- =============================================================================
+-- APLICADO en mercaboy (localhost) el 2026-11-29, con otra forma: un índice único
+-- FUNCIONAL que trata '' como NULL, así no hace falta cambiar apipos ni Dolibarr
+-- (custom/integrospos/class/api_cashcontrol.class.php también guarda ''):
+--
+--   ALTER TABLE llx_integrospos_terminal_aperturacierre
+--     ADD UNIQUE INDEX uk_aperturacierre_ref_local ((NULLIF(ref_local, '')));
+--
+-- Requiere MySQL 8.0.13 o superior. Probado: '' y NULL repetidos entran; un
+-- ref_local repetido da 1062 (erp-node responde con la apertura existente).
+-- =============================================================================

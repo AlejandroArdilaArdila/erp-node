@@ -89,6 +89,16 @@ function campo(valor: unknown, clave: string): unknown {
 
 const error = (status: HttpStatus, texto: string) => new HttpException({ error: texto }, status);
 
+/** Error 1062 (clave duplicada) de MySQL, aunque venga envuelto por Drizzle. */
+function esClaveDuplicada(error: unknown): boolean {
+  for (let actual = error, i = 0; actual && typeof actual === 'object' && i < 5; i++) {
+    const { errno, code } = actual as { errno?: number; code?: string };
+    if (errno === 1062 || code === 'ER_DUP_ENTRY') return true;
+    actual = (actual as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** `$log[] = $x` de PHP: la siguiente clave entera (la mayor + 1, o 0). */
 function agregarAlFinal(log: Map<number | string, PhpJson>, valor: PhpJson): void {
   const enteras = [...log.keys()].filter((k): k is number => typeof k === 'number');
@@ -235,15 +245,27 @@ export class RegistroCajaService {
         }
       }
 
-      const id = await this.aperturas.insertar(tx, {
-        idUsuario,
-        fechaApertura: fecha,
-        base,
-        refLocal: refLocal === '' ? null : refLocal,
-        dispositivo,
-        idAlmacen: idAlmacen > 0 ? idAlmacen : null,
-        idTurno: idTurno > 0 ? idTurno : null,
-      });
+      let id: number;
+      try {
+        id = await this.aperturas.insertar(tx, {
+          idUsuario,
+          fechaApertura: fecha,
+          base,
+          refLocal: refLocal === '' ? null : refLocal,
+          dispositivo,
+          idAlmacen: idAlmacen > 0 ? idAlmacen : null,
+          idTurno: idTurno > 0 ? idTurno : null,
+        });
+      } catch (e) {
+        // El índice único de ref_local (uk_aperturacierre_ref_local) rechazó el
+        // INSERT: apipos o Dolibarr crearon la misma apertura al mismo tiempo.
+        const existente = esClaveDuplicada(e)
+          ? await this.aperturas.completaPorRefLocal(tx, refLocal)
+          : null;
+        if (!existente) throw e;
+        exigirAccesoAUsuario(actual, existente.idUsuario);
+        return this.respuestaExistente(existente);
+      }
       return {
         status: 0,
         message: 'Apertura de caja registrada correctamente',

@@ -138,6 +138,24 @@ describe('RegistroCajaService.abrir (entradaCaja corregida)', () => {
     expect(transacciones.ejecutarConBloqueo).not.toHaveBeenCalled();
   });
 
+  it('INSERT rechazado por el índice único (apipos la creó a la vez) → devuelve la existente', async () => {
+    const { servicio, repo } = crear();
+    repo.completaPorRefLocal.mockResolvedValueOnce(null).mockResolvedValueOnce(EXISTENTE);
+    repo.insertar.mockRejectedValueOnce(
+      Object.assign(new Error('Failed query'), { cause: { errno: 1062, code: 'ER_DUP_ENTRY' } }),
+    );
+    await expect(servicio.abrir(APERTURA, CAJERO)).resolves.toMatchObject({
+      message: 'Apertura de caja ya existe',
+      rowid: 10,
+    });
+  });
+
+  it('otro error al insertar → se propaga', async () => {
+    const { servicio, repo } = crear();
+    repo.insertar.mockRejectedValueOnce(new Error('conexión perdida'));
+    await expect(servicio.abrir(APERTURA, CAJERO)).rejects.toThrow('conexión perdida');
+  });
+
   it('ref_local existente de otro usuario → 403', async () => {
     const { servicio } = crear({ porRef: { ...EXISTENTE, idUsuario: 6 } });
     await expect(servicio.abrir(APERTURA, CAJERO)).rejects.toMatchObject({ status: 403 });
