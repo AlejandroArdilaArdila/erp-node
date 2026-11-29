@@ -15,3 +15,11 @@ export const usuarios = tablaLegado('user', {
   lastname: varchar('lastname', { length: 50 }),
   email: varchar('email', { length: 255 }),
 });
+
+/** llx_user_extrafields: campos extra del usuario. `pin_admin` tiene índice único. */
+export const usuariosExtrafields = tablaLegado('user_extrafields', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkObject: int('fk_object').notNull(),
+  /** PIN de autorización del POS. */
+  pinAdmin: varchar('pin_admin', { length: 14 }),
+});

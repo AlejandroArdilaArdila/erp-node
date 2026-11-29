@@ -1,3 +1,4 @@
+import { AutorizacionPinService } from './autorizacion-pin.service.js';
 import { Module } from '@nestjs/common';
 import { PosDominioModule } from '@erp/domain/pos';
 import { TercerosModule } from '@erp/domain/terceros';
@@ -35,6 +36,7 @@ import { UsuariosRepositorio } from './usuarios.repositorio.js';
     PermisosService,
     PermisoGuard,
     DirectorioUsuariosService,
+    AutorizacionPinService,
   ],
   exports: [
     ApiKeyService,
@@ -44,6 +46,7 @@ import { UsuariosRepositorio } from './usuarios.repositorio.js';
     PermisosService,
     PermisoGuard,
     DirectorioUsuariosService,
+    AutorizacionPinService,
   ],
 })
 export class AuthModule {}

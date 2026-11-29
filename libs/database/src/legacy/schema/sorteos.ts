@@ -1,4 +1,4 @@
-import { date, int, longtext, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
+import { date, int, longtext, smallint, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /** llx_pos_sorteo: sorteos del POS (módulo integrospos). estado 1 = activo. */
@@ -20,4 +20,24 @@ export const sorteos = tablaLegado('pos_sorteo', {
   /** 'fijo' = 1 boleto si supera el mínimo; 'proporcional' = floor(compra / valor_participacion). */
   tipoCalculo: varchar('tipo_calculo', { length: 15 }).notNull(),
   observacion: text('observacion'),
+});
+
+/**
+ * llx_pos_sorteo_participacion: boletos de los sorteos. `codigo` y
+ * `codigo_seguridad` tienen índice único. estado: 0 activo, 1 ganador,
+ * 2 anulado, 3 redimido.
+ */
+export const participacionesSorteo = tablaLegado('pos_sorteo_participacion', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkSorteo: int('fk_sorteo').notNull(),
+  fkCliente: int('fk_cliente'),
+  fkFactura: int('fk_factura'),
+  refFactura: varchar('ref_factura', { length: 30 }),
+  fkVendedor: int('fk_vendedor'),
+  valorCompra: int('valor_compra').notNull(),
+  numeroBoleto: smallint('numero_boleto').notNull(),
+  codigo: varchar('codigo', { length: 64 }).notNull(),
+  codigoSeguridad: varchar('codigo_seguridad', { length: 30 }),
+  estado: tinyint('estado').notNull(),
+  fechaRegistro: date('fecha_registro', { mode: 'string' }),
 });

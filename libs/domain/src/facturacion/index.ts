@@ -14,3 +14,12 @@ export {
   type PrecioListaUno,
   type UsuarioVisible,
 } from './cotizaciones.service.js';
+export {
+  type DomicilioPos,
+  DomiciliosService,
+  type NombresDeUsuarios,
+} from './domicilios.service.js';
+export {
+  type RespuestaTransaccionDatafono,
+  TransaccionesDatafonoService,
+} from './transacciones-datafono.service.js';

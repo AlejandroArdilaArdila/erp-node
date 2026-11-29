@@ -14,3 +14,7 @@ export type { UsuarioAutenticado } from './usuario-autenticado.js';
 // La regla de acceso vive en @erp/shared (sin dependencias, para no crear ciclos); se re-exporta por compatibilidad.
 export { exigirAccesoAUsuario, MENSAJE_OTRO_USUARIO, puedeVerUsuario } from '@erp/shared';
 export { type PermisoRequerido, PermisoGuard, RequierePermiso } from './permiso.guard.js';
+export {
+  AutorizacionPinService,
+  type RespuestaAutorizacionPin,
+} from './autorizacion-pin.service.js';

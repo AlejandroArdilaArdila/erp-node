@@ -17,6 +17,8 @@ export interface PermisoRequerido {
   subperms: string;
   /** Texto de `abort(401, …)` en apipos. */
   mensaje: string;
+  /** Status de la respuesta cuando falta el permiso (401 si no se indica). */
+  status?: HttpStatus;
 }
 
 const CLAVE = 'erp:permiso-requerido';
@@ -51,7 +53,10 @@ export class PermisoGuard implements CanActivate {
       throw new InternalServerErrorException('PermisoGuard requiere ApiKeyGuard antes.');
     }
     if (!(await this.permisos.tieneDerecho(usuario.id, permiso.perms, permiso.subperms))) {
-      throw new HttpException({ message: permiso.mensaje }, HttpStatus.UNAUTHORIZED);
+      throw new HttpException(
+        { message: permiso.mensaje },
+        permiso.status ?? HttpStatus.UNAUTHORIZED,
+      );
     }
     return true;
   }

@@ -1,5 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { TransaccionesLegado } from '@erp/database';
+import { esClaveDuplicada, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import {
@@ -89,16 +89,6 @@ function campo(valor: unknown, clave: string): unknown {
 }
 
 const error = (status: HttpStatus, texto: string) => new HttpException({ error: texto }, status);
-
-/** Error 1062 (clave duplicada) de MySQL, aunque venga envuelto por Drizzle. */
-function esClaveDuplicada(error: unknown): boolean {
-  for (let actual = error, i = 0; actual && typeof actual === 'object' && i < 5; i++) {
-    const { errno, code } = actual as { errno?: number; code?: string };
-    if (errno === 1062 || code === 'ER_DUP_ENTRY') return true;
-    actual = (actual as { cause?: unknown }).cause;
-  }
-  return false;
-}
 
 /** `$log[] = $x` de PHP: la siguiente clave entera (la mayor + 1, o 0). */
 function agregarAlFinal(log: Map<number | string, PhpJson>, valor: PhpJson): void {

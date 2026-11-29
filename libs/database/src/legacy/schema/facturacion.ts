@@ -1,11 +1,14 @@
 import {
+  bigint,
   date,
   datetime,
+  decimal,
   double,
   int,
   smallint,
   text,
   timestamp,
+  tinyint,
   varchar,
 } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
@@ -37,6 +40,8 @@ export const facturas = tablaLegado('facture', {
   notePrivate: text('note_private'),
   fkUserAuthor: int('fk_user_author'),
   fkUserModif: int('fk_user_modif'),
+  /** Usuario que validó la factura (el vendedor en el POS). */
+  fkUserValid: int('fk_user_valid'),
 });
 
 /** llx_facturedet: líneas de factura. `fecha_creacion` es propia de Integros. */
@@ -94,4 +99,46 @@ export const descuentosExcepcionales = tablaLegado('societe_remise_except', {
   rowid: int('rowid').primaryKey().autoincrement(),
   fkFacture: int('fk_facture'),
   amountTtc: double('amount_ttc', { precision: 24, scale: 8 }).notNull(),
+});
+
+/**
+ * llx_domicilios: pedidos facturados que se entregan a domicilio (uno por
+ * factura, sin índice único en fk_facture). estado: 0 sin asignar, 1 asignado,
+ * 2 entregado.
+ */
+export const domicilios = tablaLegado('domicilios', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkFacture: int('fk_facture').notNull(),
+  direccionEntrega: varchar('direccion_entrega', { length: 250 }).notNull(),
+  telefonoEntrega: varchar('telefono_entrega', { length: 40 }).notNull(),
+  detalleEntrega: text('detalle_entrega').notNull(),
+  numeroBolsas: int('numero_bolsas').notNull(),
+  fkTipoDomicilio: int('fk_tipo_domicilio'),
+  estado: int('estado').notNull(),
+  fkDomiciliario: int('fk_domiciliario'),
+  fechaAsignacion: datetime('fecha_asignacion', { mode: 'string' }),
+  fechaEntrega: datetime('fecha_entrega', { mode: 'string' }),
+  comentario: varchar('comentario', { length: 150 }),
+  /** Columna JSON: se lee con CAST AS CHAR para devolverla como texto, igual que PDO. */
+  auditoria: text('auditoria'),
+});
+
+/**
+ * llx_facture_transacciones_datafono: transacciones del datáfono que sube el
+ * POS desde su cola local. (ref_local, id_local) identifica un reenvío.
+ */
+export const transaccionesDatafono = tablaLegado('facture_transacciones_datafono', {
+  rowid: bigint('rowid', { mode: 'number' }).primaryKey().autoincrement(),
+  idLocal: int('id_local'),
+  fkFacture: int('fk_facture'),
+  refLocal: varchar('ref_local', { length: 50 }),
+  refFactura: varchar('ref_factura', { length: 30 }),
+  fkSoc: int('fk_soc'),
+  fkCajaLocal: varchar('fk_caja_local', { length: 255 }),
+  /** DECIMAL(24,8): llega como texto. */
+  monto: decimal('monto', { precision: 24, scale: 8 }),
+  mensaje: varchar('mensaje', { length: 200 }),
+  responseDatafono: text('response_datafono'),
+  fechaRegistro: datetime('fecha_registro', { mode: 'string' }),
+  aprobado: tinyint('aprobado'),
 });

@@ -470,6 +470,41 @@ export class CotizacionesService {
   }
 
   /** ref_local de las cotizaciones provisionales (para no borrar su auditoría). */
+  /**
+   * Portado de FacturacionService::actualizarEnPedido (apipos): marca o
+   * desmarca una cotización como incluida en un pedido. `en_pedido` ausente
+   * cuenta como verdadero.
+   *
+   * Corrige apipos (ADR 0008): la cotización se bloquea (FOR UPDATE) mientras
+   * se marca, así no se cruza con su venta o con su borrado, y la fila de
+   * extrafields se crea con un upsert (dos llamadas simultáneas ya no
+   * intentan crear dos).
+   */
+  async marcarEnPedido(
+    entrada: Record<string, unknown>,
+  ): Promise<{ ok: true; idFactura: number; en_pedido: 1 | null }> {
+    const idFactura = phpEnteroDeEntrada(entrada.idFactura ?? 0);
+    if (idFactura <= 0) {
+      throw abortar(HttpStatus.UNAUTHORIZED, "El campo 'idFactura' es obligatorio.");
+    }
+    const enPedido = !('en_pedido' in entrada) || phpBooleano(entrada.en_pedido) ? 1 : null;
+
+    await this.transacciones.ejecutar(async (tx) => {
+      const ref = await this.cotizaciones.ref(idFactura, tx);
+      if (ref === null) {
+        throw abortar(HttpStatus.UNAUTHORIZED, 'No existe una factura con ese ID.');
+      }
+      if (!ref.startsWith('(PROV')) {
+        throw abortar(
+          HttpStatus.UNAUTHORIZED,
+          'Solo se puede marcar en_pedido sobre cotizaciones/borradores (ref "(PROVxxx)").',
+        );
+      }
+      await this.cotizaciones.guardarEnPedido(tx, idFactura, enPedido);
+    });
+    return { ok: true, idFactura, en_pedido: enPedido };
+  }
+
   refLocalesProvisionales(): Promise<string[]> {
     return this.cotizaciones.refLocalesProvisionales();
   }

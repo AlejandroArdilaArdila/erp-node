@@ -191,6 +191,14 @@ export class CotizacionesRepositorio {
       .onDuplicateKeyUpdate({ set: { bloqueoUsuario: idUsuario } });
   }
 
+  /** Guarda en_pedido (crea la fila de extrafields si no existe; fk_object es único). */
+  async guardarEnPedido(tx: LegacyTx, id: number, enPedido: 1 | null): Promise<void> {
+    await tx
+      .insert(facturasExtrafields)
+      .values({ fkObject: id, enPedido })
+      .onDuplicateKeyUpdate({ set: { enPedido } });
+  }
+
   async actualizarEncabezado(
     tx: LegacyTx,
     id: number,

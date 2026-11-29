@@ -31,6 +31,16 @@ export function motivoReintentable(error: unknown): string | null {
   return null;
 }
 
+/** Error 1062 (clave duplicada) de MySQL, aunque venga envuelto por Drizzle. */
+export function esClaveDuplicada(error: unknown): boolean {
+  for (let actual = error, i = 0; actual && typeof actual === 'object' && i < 5; i++) {
+    const { errno, code } = actual as { errno?: number; code?: string };
+    if (errno === 1062 || code === 'ER_DUP_ENTRY') return true;
+    actual = (actual as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 export interface OpcionesReintento {
   /** Intentos totales (incluye el primero). Por defecto 3. */
   intentos?: number;

@@ -5,6 +5,7 @@ import {
   type LegacyDb,
   PREFIJO_LEGADO,
   usuarios,
+  usuariosExtrafields,
 } from '@erp/database';
 import type { CredencialesDolibarr } from '@erp/dolibarr';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -102,6 +103,27 @@ export class UsuariosRepositorio {
    * (como una relación belongsTo de Eloquent). Los ids que no existen no
    * aparecen en el resultado.
    */
+  /**
+   * Usuario activo (statut 1) dueño de ese PIN de autorización
+   * (llx_user_extrafields.pin_admin, con índice único).
+   */
+  async activoPorPin(pin: string): Promise<NombreUsuario | null> {
+    const [fila] = await this.db
+      .select({
+        rowid: usuarios.rowid,
+        login: usuarios.login,
+        firstname: usuarios.firstname,
+        lastname: usuarios.lastname,
+      })
+      .from(usuariosExtrafields)
+      .innerJoin(usuarios, eq(usuarios.rowid, usuariosExtrafields.fkObject))
+      .where(and(eq(usuariosExtrafields.pinAdmin, pin), eq(usuarios.statut, 1)))
+      .limit(1);
+    return fila
+      ? { id: fila.rowid, login: fila.login, nombre: fila.firstname, apellido: fila.lastname }
+      : null;
+  }
+
   async nombresPorIds(ids: number[]): Promise<NombreUsuario[]> {
     if (ids.length === 0) {
       return [];
