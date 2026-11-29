@@ -133,4 +133,60 @@ export class ProductosService {
     }
     return resultado;
   }
+
+  /** rowid de los productos cuyo label, descripción, ref o código de barras contienen el texto. */
+  idsQueContienen(texto: string): Promise<number[]> {
+    return this.productos.idsQueContienen(texto);
+  }
+
+  /**
+   * Productos para el detalle de una factura: label, ref, si va por lotes,
+   * código de barras, impuestos adicionales (en orden de rowid) y existencias
+   * por almacén. Los ids que no existen no aparecen.
+   */
+  async paraFactura(ids: number[]): Promise<Map<number, ProductoDeFactura>> {
+    const unicos = [...new Set(ids)];
+    const [filas, impuestos, stock] = await Promise.all([
+      this.productos.paraFactura(unicos),
+      this.productos.impuestosExtra(unicos),
+      this.productos.stock(unicos),
+    ]);
+    const mapa = new Map<number, ProductoDeFactura>(
+      filas.map((f) => [
+        f.id,
+        {
+          ref: f.ref,
+          etiqueta: f.etiqueta,
+          porLotes: f.porLotes,
+          codigoBarras: f.codigoBarras,
+          impuestosExtra: [],
+          stock: [],
+        },
+      ]),
+    );
+    for (const i of impuestos) {
+      mapa.get(i.idProducto)?.impuestosExtra.push({
+        tipo: i.tipo,
+        activo: i.estado === 1,
+        tarifa: i.tarifa,
+      });
+    }
+    for (const s of stock) {
+      mapa.get(s.idProducto)?.stock.push({ idAlmacen: s.idAlmacen, cantidad: s.cantidad });
+    }
+    return mapa;
+  }
+}
+
+/** Producto tal como lo necesita el detalle de una factura. */
+export interface ProductoDeFactura {
+  ref: string;
+  etiqueta: string;
+  /** llx_product.tobatch (1 = por lotes). */
+  porLotes: number | null;
+  /** product_extrafields.codigo_barras tal cual (lista JSON en los productos nuevos). */
+  codigoBarras: string | null;
+  impuestosExtra: { tipo: number; activo: boolean; tarifa: string | null }[];
+  /** `reel` es DOUBLE. */
+  stock: { idAlmacen: number; cantidad: number | null }[];
 }

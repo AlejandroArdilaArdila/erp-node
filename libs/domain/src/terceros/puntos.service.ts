@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { exigirAccesoAUsuario, formatearFechaHora, phpEnteroDeEntrada, Reloj } from '@erp/shared';
+import {
+  exigirAccesoAUsuario,
+  formatearFecha,
+  formatearFechaHora,
+  phpEnteroDeEntrada,
+  Reloj,
+} from '@erp/shared';
 import { PuntosRepositorio } from './puntos.repositorio.js';
 
 /** Respuesta de puntosfidelizacion/redimirPuntos (contrato apipos): status 0 = redimidos. */
@@ -20,6 +26,16 @@ function fechaCorta(fecha: Date): string {
   return `${d.slice(0, 10)} ${h12}:${d.slice(14, 16)}${hora < 12 ? 'am' : 'pm'}`;
 }
 
+/** Puntos que muestra el detalle de una factura. */
+export interface PuntosDeFactura {
+  acumulados: number;
+  venta: number;
+  redimidos: number;
+  proximosVencer: number;
+  /** 'YYYY-MM-DD'; hoy si el cliente no tiene fecha de vencimiento. */
+  fechaVencimiento: string;
+}
+
 @Injectable()
 export class PuntosService {
   constructor(
@@ -27,6 +43,27 @@ export class PuntosService {
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
   ) {}
+
+  /**
+   * Puntos del cliente y los de una factura, para el detalle de la factura
+   * (datosPuntos de apipos). Antes vence los lotes caducados del cliente con
+   * sp_pos_actualizar_puntos_fidelizacion: un punto vencido no cuenta.
+   */
+  async deFactura(idCliente: number, idFactura: number): Promise<PuntosDeFactura> {
+    if (idCliente > 0) await this.puntos.actualizarFueraDeTransaccion(idCliente);
+    const [resumen, lote] = await Promise.all([
+      this.puntos.resumen(idCliente),
+      this.puntos.loteDeFactura(idFactura),
+    ]);
+    return {
+      acumulados: resumen?.acumulados ?? 0,
+      venta: lote?.cantidad ?? 0,
+      redimidos: lote?.redimidos ?? 0,
+      proximosVencer: resumen?.proximosVencer ?? 0,
+      fechaVencimiento:
+        resumen?.fechaVencimiento?.split(' ')[0] || formatearFecha(this.reloj.ahora()),
+    };
+  }
 
   /**
    * Réplica de ClientesService::redimirPuntos (apipos): descuenta puntos del

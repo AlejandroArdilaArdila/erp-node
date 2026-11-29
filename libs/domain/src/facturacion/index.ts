@@ -23,3 +23,11 @@ export {
   type RespuestaTransaccionDatafono,
   TransaccionesDatafonoService,
 } from './transacciones-datafono.service.js';
+export {
+  DetalleFacturaService,
+  type FuentesDetalleFactura,
+  type ProductoParaDetalle,
+  type PuntosParaDetalle,
+} from './detalle-factura.service.js';
+export { NotasCreditoService } from './notas-credito.service.js';
+export { type FuentesListadoFacturas, ListadoFacturasService } from './listado-facturas.service.js';

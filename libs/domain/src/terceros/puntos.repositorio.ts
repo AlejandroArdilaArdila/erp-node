@@ -27,6 +27,40 @@ export class PuntosRepositorio {
     await ej.execute(sql`CALL sp_pos_actualizar_puntos_fidelizacion(${idCliente})`);
   }
 
+  /** Igual que `actualizar`, con su propia conexión (el procedimiento confirma sus cambios). */
+  async actualizarFueraDeTransaccion(idCliente: number): Promise<void> {
+    await this.actualizar(this.db, idCliente);
+  }
+
+  /** Resumen de puntos del cliente (la primera fila), o null. */
+  async resumen(idCliente: number) {
+    const [fila] = await this.db
+      .select({
+        acumulados: puntosFidelizacion.puntosAcomulados,
+        proximosVencer: puntosFidelizacion.proximosVencer,
+        fechaVencimiento: puntosFidelizacion.fechaVencimiento,
+      })
+      .from(puntosFidelizacion)
+      .where(eq(puntosFidelizacion.fkClient, idCliente))
+      .orderBy(asc(puntosFidelizacion.id))
+      .limit(1);
+    return fila ?? null;
+  }
+
+  /** Lote de puntos que generó la factura (el primero), o null. */
+  async loteDeFactura(idFactura: number) {
+    const [fila] = await this.db
+      .select({
+        cantidad: puntosFidelizacionDetalle.cantidadPuntos,
+        redimidos: puntosFidelizacionDetalle.puntosRedimidos,
+      })
+      .from(puntosFidelizacionDetalle)
+      .where(eq(puntosFidelizacionDetalle.fkFacture, idFactura))
+      .orderBy(asc(puntosFidelizacionDetalle.id))
+      .limit(1);
+    return fila ?? null;
+  }
+
   /** puntos_acomulados del resumen del cliente (la primera fila), o 0. */
   async redimibles(ej: LegacyEjecutor, idCliente: number): Promise<number> {
     const [fila] = await ej

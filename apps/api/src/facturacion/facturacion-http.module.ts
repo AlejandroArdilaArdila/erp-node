@@ -1,14 +1,31 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
+import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { FacturacionModule } from '@erp/domain/facturacion';
+import { PosDominioModule } from '@erp/domain/pos';
 import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
 import { CotizacionesController } from './cotizaciones.controller.js';
+import { FacturasPosController } from './facturas-pos.controller.js';
+import { FuentesFacturacion } from './fuentes-facturacion.js';
 import { PedidosPosController } from './pedidos-pos.controller.js';
 import { VentaPosController } from './venta-pos.controller.js';
 
 @Module({
-  imports: [AuthModule, FacturacionModule, TercerosModule, ProductosModule],
-  controllers: [VentaPosController, CotizacionesController, PedidosPosController],
+  imports: [
+    AuthModule,
+    FacturacionModule,
+    TercerosModule,
+    ProductosModule,
+    ConfiguracionModule,
+    PosDominioModule,
+  ],
+  controllers: [
+    VentaPosController,
+    CotizacionesController,
+    PedidosPosController,
+    FacturasPosController,
+  ],
+  providers: [FuentesFacturacion],
 })
 export class FacturacionHttpModule {}

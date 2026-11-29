@@ -1,4 +1,13 @@
-import { datetime, double, int, smallint, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
+import {
+  datetime,
+  decimal,
+  double,
+  int,
+  smallint,
+  text,
+  tinyint,
+  varchar,
+} from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /** llx_product: productos y servicios de Dolibarr. fk_product_type: 0 producto, 1 servicio. */
@@ -8,6 +17,37 @@ export const productos = tablaLegado('product', {
   label: varchar('label', { length: 255 }).notNull(),
   fkProductType: int('fk_product_type'),
   price: double('price', { precision: 24, scale: 8 }),
+  /** 1 = se maneja por lotes. */
+  tobatch: tinyint('tobatch'),
+  description: text('description'),
+});
+
+/** llx_product_barcode: códigos de barras adicionales del producto. */
+export const codigosBarraProducto = tablaLegado('product_barcode', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkProduct: int('fk_product').notNull(),
+  barcode: varchar('barcode', { length: 20 }).notNull(),
+});
+
+/** llx_product_stock: existencias por producto y almacén (`reel` es DOUBLE). */
+export const stockProductos = tablaLegado('product_stock', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkProduct: int('fk_product').notNull(),
+  fkEntrepot: int('fk_entrepot').notNull(),
+  reel: double('reel'),
+});
+
+/**
+ * llx_integros_product_impuestos_extra: impuestos adicionales del producto.
+ * fk_type: 1 IBUA, 2 ICL, 3 ADV, 4 ICUI, 5 al consumo, 6 otros. estado 1 = activo.
+ */
+export const impuestosExtraProducto = tablaLegado('integros_product_impuestos_extra', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkProduct: int('fk_product').notNull(),
+  fkType: int('fk_type').notNull(),
+  estado: tinyint('estado').notNull(),
+  /** DECIMAL(5,2): llega como texto. */
+  tarifa: decimal('tarifa', { precision: 5, scale: 2 }),
 });
 
 /**

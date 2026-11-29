@@ -16,34 +16,30 @@ const { HttpException } = await import('@nestjs/common');
 const { drizzle } = await import('drizzle-orm/mysql2');
 const { createPool } = await import('mysql2/promise');
 const esquema = await import('../../libs/database/src/legacy/schema/index.js');
-const { TransaccionesLegado } = await import(
-  '../../libs/database/src/transactions/transacciones-legado.service.js'
-);
-const { ConstantesRepositorio } = await import(
-  '../../libs/domain/src/configuracion/constantes.repositorio.js'
-);
-const { ConstantesService } = await import('../../libs/domain/src/configuracion/constantes.service.js');
-const { DiccionariosRepositorio } = await import(
-  '../../libs/domain/src/configuracion/diccionarios.repositorio.js'
-);
-const { DiccionariosService } = await import(
-  '../../libs/domain/src/configuracion/diccionarios.service.js'
-);
-const { CarteraRepositorio } = await import('../../libs/domain/src/facturacion/cartera.repositorio.js');
+const { TransaccionesLegado } =
+  await import('../../libs/database/src/transactions/transacciones-legado.service.js');
+const { ConstantesRepositorio } =
+  await import('../../libs/domain/src/configuracion/constantes.repositorio.js');
+const { ConstantesService } =
+  await import('../../libs/domain/src/configuracion/constantes.service.js');
+const { DiccionariosRepositorio } =
+  await import('../../libs/domain/src/configuracion/diccionarios.repositorio.js');
+const { DiccionariosService } =
+  await import('../../libs/domain/src/configuracion/diccionarios.service.js');
+const { CarteraRepositorio } =
+  await import('../../libs/domain/src/facturacion/cartera.repositorio.js');
 const { CarteraService } = await import('../../libs/domain/src/facturacion/cartera.service.js');
-const { ProductosRepositorio } = await import(
-  '../../libs/domain/src/productos/productos.repositorio.js'
-);
+const { ProductosRepositorio } =
+  await import('../../libs/domain/src/productos/productos.repositorio.js');
 const { ProductosService } = await import('../../libs/domain/src/productos/productos.service.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
-const { ClientesRepositorio } = await import('../../libs/domain/src/terceros/clientes.repositorio.js');
+const { ClientesRepositorio } =
+  await import('../../libs/domain/src/terceros/clientes.repositorio.js');
 const { ClientesService } = await import('../../libs/domain/src/terceros/clientes.service.js');
-const { CarteraClientesService } = await import(
-  '../../libs/domain/src/terceros/cartera-clientes.service.js'
-);
-const { RegistroClientesService } = await import(
-  '../../libs/domain/src/terceros/registro-clientes.service.js'
-);
+const { CarteraClientesService } =
+  await import('../../libs/domain/src/terceros/cartera-clientes.service.js');
+const { RegistroClientesService } =
+  await import('../../libs/domain/src/terceros/registro-clientes.service.js');
 const { PuntosRepositorio } = await import('../../libs/domain/src/terceros/puntos.repositorio.js');
 const { PuntosService } = await import('../../libs/domain/src/terceros/puntos.service.js');
 
@@ -72,25 +68,30 @@ const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 }
 const [metodo = 'listar', json = '{}'] = process.argv.slice(2);
 const entrada = JSON.parse(json) as Record<string, unknown>;
 try {
-  const resultado = await ({
-    listar: () => new ClientesService(clientes, constantes, diccionarios, reloj).listar(entrada),
-    pendientes: () =>
-      new CarteraClientesService(
-        clientes,
-        new CarteraService(new CarteraRepositorio(db)),
-        diccionarios,
-        reloj,
-      ).pendientes(entrada),
-    productoPuntos: () =>
-      new ProductosService(new ProductosRepositorio(db), constantes).productoPuntos(entrada),
-    guardar: () =>
-      new RegistroClientesService(clientes, constantes, diccionarios, transacciones, reloj).guardar(
-        entrada,
-        admin,
-      ),
-    redimir: () =>
-      new PuntosService(new PuntosRepositorio(db), transacciones, reloj).redimir(entrada, admin),
-  } as Record<string, () => Promise<unknown>>)[metodo]();
+  const resultado = await (
+    {
+      listar: () => new ClientesService(clientes, constantes, diccionarios, reloj).listar(entrada),
+      pendientes: () =>
+        new CarteraClientesService(
+          clientes,
+          new CarteraService(new CarteraRepositorio(db)),
+          diccionarios,
+          reloj,
+        ).pendientes(entrada),
+      productoPuntos: () =>
+        new ProductosService(new ProductosRepositorio(db), constantes).productoPuntos(entrada),
+      guardar: () =>
+        new RegistroClientesService(
+          clientes,
+          constantes,
+          diccionarios,
+          transacciones,
+          reloj,
+        ).guardar(entrada, admin),
+      redimir: () =>
+        new PuntosService(new PuntosRepositorio(db), transacciones, reloj).redimir(entrada, admin),
+    } as Record<string, () => Promise<unknown>>
+  )[metodo]();
   process.stdout.write(`${JSON.stringify(resultado)}\n`);
 } catch (error) {
   if (!(error instanceof HttpException)) throw error;

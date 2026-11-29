@@ -1,12 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  codigosBarraProducto,
+  impuestosExtraProducto,
   LEGACY_DB,
   type LegacyDb,
   preciosProducto,
+  stockProductos,
   productos,
   productosExtrafields,
 } from '@erp/database';
-import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, like, or, sql } from 'drizzle-orm';
 
 /** Servicio (producto tipo 1) marcado como consignación y/o retiro de corresponsal. */
 export interface ServicioCorresponsal {
@@ -125,5 +128,71 @@ export class ProductosRepositorio {
       .from(preciosProducto)
       .where(and(inArray(preciosProducto.fkProduct, ids), eq(preciosProducto.priceLevel, 1)))
       .orderBy(desc(preciosProducto.datePrice), desc(preciosProducto.rowid));
+  }
+
+  /** Datos de los productos para el detalle de una factura (label, ref, lotes, código de barras). */
+  async paraFactura(ids: number[]) {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({
+        id: productos.rowid,
+        ref: productos.ref,
+        etiqueta: productos.label,
+        porLotes: productos.tobatch,
+        codigoBarras: productosExtrafields.codigoBarras,
+      })
+      .from(productos)
+      .leftJoin(productosExtrafields, eq(productosExtrafields.fkObject, productos.rowid))
+      .where(inArray(productos.rowid, ids));
+  }
+
+  /** Impuestos adicionales de esos productos (activos o no), por rowid. */
+  async impuestosExtra(ids: number[]) {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({
+        idProducto: impuestosExtraProducto.fkProduct,
+        tipo: impuestosExtraProducto.fkType,
+        estado: impuestosExtraProducto.estado,
+        tarifa: impuestosExtraProducto.tarifa,
+      })
+      .from(impuestosExtraProducto)
+      .where(inArray(impuestosExtraProducto.fkProduct, ids))
+      .orderBy(asc(impuestosExtraProducto.rowid));
+  }
+
+  /** Existencias por almacén de esos productos, por rowid. */
+  async stock(ids: number[]) {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({
+        idProducto: stockProductos.fkProduct,
+        idAlmacen: stockProductos.fkEntrepot,
+        cantidad: stockProductos.reel,
+      })
+      .from(stockProductos)
+      .where(inArray(stockProductos.fkProduct, ids))
+      .orderBy(asc(stockProductos.rowid));
+  }
+
+  /**
+   * rowid de los productos cuyo label, descripción o ref contienen el texto, o
+   * que tienen un código de barras (llx_product_barcode) que lo contiene.
+   */
+  async idsQueContienen(texto: string): Promise<number[]> {
+    const patron = `%${texto}%`;
+    const filas = await this.db
+      .select({ id: productos.rowid })
+      .from(productos)
+      .where(
+        or(
+          like(productos.label, patron),
+          like(productos.description, patron),
+          like(productos.ref, patron),
+          // IN y no EXISTS: Drizzle escribe las columnas sin tabla (ver listado de facturas).
+          sql`${productos.rowid} IN (select ${codigosBarraProducto.fkProduct} from ${codigosBarraProducto} where ${codigosBarraProducto.barcode} like ${patron})`,
+        ),
+      );
+    return filas.map((f) => f.id);
   }
 }

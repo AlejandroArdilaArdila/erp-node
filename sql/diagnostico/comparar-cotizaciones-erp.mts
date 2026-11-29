@@ -16,29 +16,25 @@ const { drizzle } = await import('drizzle-orm/mysql2');
 const { createPool } = await import('mysql2/promise');
 const esquema = await import('../../libs/database/src/legacy/schema/index.js');
 const { ConsultasPdoLegado } = await import('../../libs/database/src/legacy/consultas-pdo.js');
-const { TransaccionesLegado } = await import(
-  '../../libs/database/src/transactions/transacciones-legado.service.js'
-);
+const { TransaccionesLegado } =
+  await import('../../libs/database/src/transactions/transacciones-legado.service.js');
 const { UsuariosRepositorio } = await import('../../libs/domain/src/auth/usuarios.repositorio.js');
-const { DirectorioUsuariosService } = await import(
-  '../../libs/domain/src/auth/directorio-usuarios.service.js'
-);
-const { ConstantesRepositorio } = await import(
-  '../../libs/domain/src/configuracion/constantes.repositorio.js'
-);
-const { ConstantesService } = await import('../../libs/domain/src/configuracion/constantes.service.js');
-const { TercerosRepositorio } = await import('../../libs/domain/src/terceros/terceros.repositorio.js');
+const { DirectorioUsuariosService } =
+  await import('../../libs/domain/src/auth/directorio-usuarios.service.js');
+const { ConstantesRepositorio } =
+  await import('../../libs/domain/src/configuracion/constantes.repositorio.js');
+const { ConstantesService } =
+  await import('../../libs/domain/src/configuracion/constantes.service.js');
+const { TercerosRepositorio } =
+  await import('../../libs/domain/src/terceros/terceros.repositorio.js');
 const { TercerosService } = await import('../../libs/domain/src/terceros/terceros.module.js');
-const { ProductosRepositorio } = await import(
-  '../../libs/domain/src/productos/productos.repositorio.js'
-);
+const { ProductosRepositorio } =
+  await import('../../libs/domain/src/productos/productos.repositorio.js');
 const { ProductosService } = await import('../../libs/domain/src/productos/productos.service.js');
-const { CotizacionesRepositorio } = await import(
-  '../../libs/domain/src/facturacion/cotizaciones.repositorio.js'
-);
-const { CotizacionesService } = await import(
-  '../../libs/domain/src/facturacion/cotizaciones.service.js'
-);
+const { CotizacionesRepositorio } =
+  await import('../../libs/domain/src/facturacion/cotizaciones.repositorio.js');
+const { CotizacionesService } =
+  await import('../../libs/domain/src/facturacion/cotizaciones.service.js');
 
 const env = process.env;
 const pool = createPool({
@@ -76,17 +72,19 @@ const admin = { id: 1, admin: true };
 const [metodo = 'listar', json = '{}'] = process.argv.slice(2);
 const e = JSON.parse(json) as Record<string, unknown>;
 try {
-  const resultado = await ({
-    listar: () => servicio.listar(e, fuentes),
-    detalle: () => servicio.detalle(e, fuentes),
-    refPorRefLocal: () => servicio.refPorRefLocal(e),
-    validarEstado: () => servicio.validarEstado(e, fuentes),
-    auditoria: () => servicio.auditoria(e),
-    bloquear: () => servicio.bloquear(e, admin, fuentes),
-    encabezado: () => servicio.actualizarEncabezado(e, admin, fuentes),
-    eliminarItem: () => servicio.eliminarItem(e, admin),
-    eliminarFactura: () => servicio.eliminarFactura(e),
-  } as Record<string, () => Promise<unknown>>)[metodo]();
+  const resultado = await (
+    {
+      listar: () => servicio.listar(e, fuentes),
+      detalle: () => servicio.detalle(e, fuentes),
+      refPorRefLocal: () => servicio.refPorRefLocal(e),
+      validarEstado: () => servicio.validarEstado(e, fuentes),
+      auditoria: () => servicio.auditoria(e),
+      bloquear: () => servicio.bloquear(e, admin, fuentes),
+      encabezado: () => servicio.actualizarEncabezado(e, admin, fuentes),
+      eliminarItem: () => servicio.eliminarItem(e, admin),
+      eliminarFactura: () => servicio.eliminarFactura(e),
+    } as Record<string, () => Promise<unknown>>
+  )[metodo]();
   process.stdout.write(`${JSON.stringify(resultado)}\n`);
 } catch (error) {
   if (!(error instanceof HttpException)) throw error;

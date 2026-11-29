@@ -3,6 +3,11 @@ import { CarteraRepositorio } from './cartera.repositorio.js';
 import { CarteraService } from './cartera.service.js';
 import { CotizacionesRepositorio } from './cotizaciones.repositorio.js';
 import { CotizacionesService } from './cotizaciones.service.js';
+import { DetalleFacturaRepositorio } from './detalle-factura.repositorio.js';
+import { DetalleFacturaService } from './detalle-factura.service.js';
+import { ListadoFacturasRepositorio } from './listado-facturas.repositorio.js';
+import { ListadoFacturasService } from './listado-facturas.service.js';
+import { NotasCreditoService } from './notas-credito.service.js';
 import { DomiciliosRepositorio } from './domicilios.repositorio.js';
 import { DomiciliosService } from './domicilios.service.js';
 import { TransaccionesDatafonoRepositorio } from './transacciones-datafono.repositorio.js';
@@ -31,6 +36,11 @@ import { VentaPosService } from './venta-pos.service.js';
     DomiciliosService,
     TransaccionesDatafonoRepositorio,
     TransaccionesDatafonoService,
+    DetalleFacturaRepositorio,
+    DetalleFacturaService,
+    NotasCreditoService,
+    ListadoFacturasRepositorio,
+    ListadoFacturasService,
   ],
   exports: [
     FacturasPosService,
@@ -39,6 +49,9 @@ import { VentaPosService } from './venta-pos.service.js';
     CotizacionesService,
     DomiciliosService,
     TransaccionesDatafonoService,
+    DetalleFacturaService,
+    NotasCreditoService,
+    ListadoFacturasService,
   ],
 })
 export class FacturacionModule {}

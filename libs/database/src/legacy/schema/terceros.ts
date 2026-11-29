@@ -90,6 +90,9 @@ export const puntosFidelizacion = tablaLegado('pos_puntos_fidelizacion', {
 export const puntosFidelizacionDetalle = tablaLegado('pos_puntos_fidelizacion_detalle', {
   id: int('id').primaryKey().autoincrement(),
   fkClient: int('fk_client').notNull(),
+  /** Factura que generó el lote. */
+  fkFacture: int('fk_facture').notNull(),
+  cantidadPuntos: int('cantidad_puntos').notNull(),
   fechaVencimiento: datetime('fecha_vencimiento', { mode: 'string' }),
   puntosRestante: int('puntos_restante').notNull(),
   puntosRedimidos: int('puntos_redimidos').notNull(),

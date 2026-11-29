@@ -7,6 +7,7 @@ export {
 export { ProductosModule } from './productos.module.js';
 export {
   type PrecioVigente,
+  type ProductoDeFactura,
   type ProductoPuntosLegado,
   ProductosService,
   type ServiciosCorresponsalLegado,

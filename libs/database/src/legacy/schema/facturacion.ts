@@ -31,6 +31,10 @@ export const facturas = tablaLegado('facture', {
   fkCondReglement: int('fk_cond_reglement').notNull(),
   fkStatut: smallint('fk_statut').notNull(),
   totalTtc: double('total_ttc', { precision: 24, scale: 8 }),
+  totalHt: double('total_ht', { precision: 24, scale: 8 }),
+  totalTva: double('total_tva', { precision: 24, scale: 8 }),
+  /** Factura de origen de una nota crédito. */
+  fkFactureSource: int('fk_facture_source'),
   datef: date('datef', { mode: 'string' }),
   dateValid: date('date_valid', { mode: 'string' }),
   /** Terminal POS (llx_pos_cash.rowid) que generó la factura, como texto. */
@@ -56,6 +60,36 @@ export const facturasDetalle = tablaLegado('facturedet', {
   remisePercent: double('remise_percent'),
   tvaTx: double('tva_tx', { precision: 7, scale: 4 }),
   fechaCreacion: timestamp('fecha_creacion', { mode: 'string' }),
+  price: double('price', { precision: 24, scale: 8 }),
+  totalHt: double('total_ht', { precision: 24, scale: 8 }),
+  totalLocaltax1: double('total_localtax1', { precision: 24, scale: 8 }),
+  localtax1Tx: double('localtax1_tx', { precision: 7, scale: 4 }),
+  batch: varchar('batch', { length: 128 }),
+  label: varchar('label', { length: 255 }),
+  description: text('description'),
+  subpriceTtc: double('subprice_ttc', { precision: 24, scale: 8 }),
+});
+
+/** llx_facturedet_extrafields: campos extra de la línea (uno por línea). Impuestos en DOUBLE. */
+export const facturasDetalleExtrafields = tablaLegado('facturedet_extrafields', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkObject: int('fk_object').notNull(),
+  montoDescuento: double('monto_descuento', { precision: 24, scale: 8 }),
+  ibua: double('ibua', { precision: 24, scale: 8 }),
+  icl: double('icl', { precision: 24, scale: 8 }),
+  adv: double('adv', { precision: 24, scale: 8 }),
+  icui: double('icui', { precision: 24, scale: 8 }),
+  impuestoConsumo: double('impuesto_consumo', { precision: 24, scale: 8 }),
+  otrosImpuestos: double('otros_impuestos', { precision: 24, scale: 8 }),
+  tipoDescuento: varchar('tipo_descuento', { length: 255 }),
+  /** Plantilla contable que reemplaza la del producto en esta línea. */
+  fkPlantillaContable: int('fk_plantilla_contable'),
+});
+
+/** llx_integros_plantillas_contables: plantillas contables (solo rowid y ref). */
+export const plantillasContables = tablaLegado('integros_plantillas_contables', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  ref: varchar('ref', { length: 128 }).notNull(),
 });
 
 /** llx_facture_extrafields: campos extra de la factura (uno por factura). */
@@ -66,6 +100,8 @@ export const facturasExtrafields = tablaLegado('facture_extrafields', {
   metodoPago: varchar('metodoPago', { length: 1000 }),
   /** Cambio devuelto al cliente (pesos). */
   regreso: int('regreso'),
+  /** Efectivo recibido (pesos). */
+  efectivo: int('efectivo'),
   /** 1 electrónica, 2 POS, 3 borrador (tipo de resolución). */
   tipoFac: varchar('tipo_fac', { length: 10 }),
   /** Apertura de caja (llx_integrospos_terminal_aperturacierre.rowid) en la que se vendió. */
@@ -142,3 +178,49 @@ export const transaccionesDatafono = tablaLegado('facture_transacciones_datafono
   fechaRegistro: datetime('fecha_registro', { mode: 'string' }),
   aprobado: tinyint('aprobado'),
 });
+
+/** llx_pos_tipo_domicilio: tipos de domicilio del POS. */
+export const tiposDomicilio = tablaLegado('pos_tipo_domicilio', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  tipo: varchar('tipo', { length: 100 }).notNull(),
+  /** Producto que se factura como cargo de domicilio. */
+  fkProduct: int('fk_product'),
+});
+
+/**
+ * Resoluciones de numeración DIAN, una tabla por tipo de documento (1 factura
+ * electrónica, 2 POS, 3 borrador). estado 1 = activa. Nunca se lee
+ * `clave_tecnica`.
+ */
+const columnasResolucion = () => ({
+  rowid: int('rowid').primaryKey().autoincrement(),
+  prefijo: varchar('prefijo', { length: 10 }).notNull(),
+  /** BIGINT: con bigNumberStrings puede llegar como texto; se usa solo para el texto. */
+  resolucion: bigint('resolucion', { mode: 'bigint' }).notNull(),
+  de: int('de').notNull(),
+  a: int('a').notNull(),
+  fechaDesde: date('fecha_desde', { mode: 'string' }).notNull(),
+  fechaHasta: date('fecha_hasta', { mode: 'string' }).notNull(),
+  estado: tinyint('estado').notNull(),
+});
+export const resolucionesFactura = tablaLegado('facturacione_config_invoice', columnasResolucion());
+export const resolucionesPos = tablaLegado('facturacione_config_invoice_pos', columnasResolucion());
+export const resolucionesBorrador = tablaLegado('facturacione_config_invoice_borrador', {
+  ...columnasResolucion(),
+  infoQr: varchar('info_qr', { length: 255 }),
+});
+
+/** Transacciones DIAN (CUFE) de la factura electrónica (1) y de la POS (2). */
+const columnasTransaccionDian = () => ({
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkFactura: int('fk_factura').notNull(),
+  cufe: varchar('cufe', { length: 300 }),
+});
+export const transaccionesDianFactura = tablaLegado(
+  'facturacione_config_factura_transaccion_dian',
+  columnasTransaccionDian(),
+);
+export const transaccionesDianPos = tablaLegado(
+  'facturacione_config_factura_pos_transaccion_dian',
+  columnasTransaccionDian(),
+);

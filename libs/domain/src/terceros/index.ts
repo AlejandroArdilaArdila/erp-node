@@ -11,4 +11,4 @@ export {
   CarteraClientesService,
   type FacturasPendientesLegado,
 } from './cartera-clientes.service.js';
-export { PuntosService, type RedencionLegado } from './puntos.service.js';
+export { type PuntosDeFactura, PuntosService, type RedencionLegado } from './puntos.service.js';

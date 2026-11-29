@@ -11,32 +11,25 @@ await import('../../libs/shared/src/config/cargar-env.js');
 const { drizzle } = await import('drizzle-orm/mysql2');
 const { createPool } = await import('mysql2/promise');
 const esquema = await import('../../libs/database/src/legacy/schema/index.js');
-const { TransaccionesLegado } = await import(
-  '../../libs/database/src/transactions/transacciones-legado.service.js'
-);
+const { TransaccionesLegado } =
+  await import('../../libs/database/src/transactions/transacciones-legado.service.js');
 const { UsuariosRepositorio } = await import('../../libs/domain/src/auth/usuarios.repositorio.js');
-const { AutorizacionPinService } = await import(
-  '../../libs/domain/src/auth/autorizacion-pin.service.js'
-);
-const { DirectorioUsuariosService } = await import(
-  '../../libs/domain/src/auth/directorio-usuarios.service.js'
-);
-const { DomiciliosRepositorio } = await import(
-  '../../libs/domain/src/facturacion/domicilios.repositorio.js'
-);
-const { DomiciliosService } = await import('../../libs/domain/src/facturacion/domicilios.service.js');
-const { TransaccionesDatafonoRepositorio } = await import(
-  '../../libs/domain/src/facturacion/transacciones-datafono.repositorio.js'
-);
-const { TransaccionesDatafonoService } = await import(
-  '../../libs/domain/src/facturacion/transacciones-datafono.service.js'
-);
-const { CotizacionesRepositorio } = await import(
-  '../../libs/domain/src/facturacion/cotizaciones.repositorio.js'
-);
-const { CotizacionesService } = await import(
-  '../../libs/domain/src/facturacion/cotizaciones.service.js'
-);
+const { AutorizacionPinService } =
+  await import('../../libs/domain/src/auth/autorizacion-pin.service.js');
+const { DirectorioUsuariosService } =
+  await import('../../libs/domain/src/auth/directorio-usuarios.service.js');
+const { DomiciliosRepositorio } =
+  await import('../../libs/domain/src/facturacion/domicilios.repositorio.js');
+const { DomiciliosService } =
+  await import('../../libs/domain/src/facturacion/domicilios.service.js');
+const { TransaccionesDatafonoRepositorio } =
+  await import('../../libs/domain/src/facturacion/transacciones-datafono.repositorio.js');
+const { TransaccionesDatafonoService } =
+  await import('../../libs/domain/src/facturacion/transacciones-datafono.service.js');
+const { CotizacionesRepositorio } =
+  await import('../../libs/domain/src/facturacion/cotizaciones.repositorio.js');
+const { CotizacionesService } =
+  await import('../../libs/domain/src/facturacion/cotizaciones.service.js');
 const { BoletosRepositorio } = await import('../../libs/domain/src/sorteos/boletos.repositorio.js');
 const { BoletosService } = await import('../../libs/domain/src/sorteos/boletos.service.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
@@ -72,7 +65,9 @@ const capturar = async (f: () => Promise<unknown>) => {
     return await f();
   } catch (e) {
     const r = e as { getStatus?: () => number; getResponse?: () => unknown; message?: string };
-    return r.getStatus ? { _status: r.getStatus(), _cuerpo: r.getResponse!() } : { _error: r.message };
+    return r.getStatus
+      ? { _status: r.getStatus(), _cuerpo: r.getResponse!() }
+      : { _error: r.message };
   }
 };
 const ver = (titulo: string, v: unknown) => console.log(titulo, JSON.stringify(v));
@@ -84,12 +79,20 @@ ver('pin vacío', await capturar(() => autorizacion.autorizar({ pin: null, bande
 
 // Domicilios: 5 confirmaciones simultáneas de la misma factura → un solo domicilio.
 const domicilios = new DomiciliosService(new DomiciliosRepositorio(db), tx);
-const datos = { fk_facture: idFactura, domiDireccion: 'Calle 1', domiTelefono: '300', domiBolsas: '2.6' };
+const datos = {
+  fk_facture: idFactura,
+  domiDireccion: 'Calle 1',
+  domiTelefono: '300',
+  domiBolsas: '2.6',
+};
 ver(
   'domicilio x5',
   await Promise.all([1, 2, 3, 4, 5].map(() => capturar(() => domicilios.confirmar(datos)))),
 );
-ver('domicilio factura inexistente', await capturar(() => domicilios.confirmar({ ...datos, fk_facture: 999999 })));
+ver(
+  'domicilio factura inexistente',
+  await capturar(() => domicilios.confirmar({ ...datos, fk_facture: 999999 })),
+);
 ver('listar', await capturar(() => domicilios.listar({ take: 5 }, nombres)));
 ver(
   'listar con filtros',
@@ -109,7 +112,11 @@ ver(
 ver('listar domiciliario', await capturar(() => domicilios.listar({ domiciliario: 'T' }, nombres)));
 
 // Datáfono: 5 reenvíos simultáneos del mismo id_local → una fila.
-const datafono = new TransaccionesDatafonoService(new TransaccionesDatafonoRepositorio(db), tx, reloj);
+const datafono = new TransaccionesDatafonoService(
+  new TransaccionesDatafonoRepositorio(db),
+  tx,
+  reloj,
+);
 const trx = {
   id_local: 77,
   numero_local: 'PRUEBA-LOTE-1',
@@ -118,7 +125,10 @@ const trx = {
   respuesta_json: { a: 'ñ/1' },
   fecha_registro: '2026-09-25T16:20:48Z',
 };
-ver('datafono x5', await Promise.all([1, 2, 3, 4, 5].map(() => capturar(() => datafono.registrar(trx)))));
+ver(
+  'datafono x5',
+  await Promise.all([1, 2, 3, 4, 5].map(() => capturar(() => datafono.registrar(trx)))),
+);
 
 // en_pedido.
 const cotizaciones = new CotizacionesService(new CotizacionesRepositorio(db, null as never), tx);
@@ -127,11 +137,16 @@ ver('en_pedido no prov', await capturar(() => cotizaciones.marcarEnPedido({ idFa
 
 // Boletos: dos lotes simultáneos con el mismo código → uno entra, otro 409.
 const boletos = new BoletosService(new BoletosRepositorio(db), tx, reloj);
-const lote = (c: string) => ({ boletos: [{ fk_sorteo: 1, codigo: c, codigo_seguridad: `S-${c}` }] });
+const lote = (c: string) => ({
+  boletos: [{ fk_sorteo: 1, codigo: c, codigo_seguridad: `S-${c}` }],
+});
 ver('boletos ok', await boletos.insertarDirecto(lote('PRUEBA-B1')));
 ver(
   'boletos carrera',
-  await Promise.all([boletos.insertarDirecto(lote('PRUEBA-B2')), boletos.insertarDirecto(lote('PRUEBA-B2'))]),
+  await Promise.all([
+    boletos.insertarDirecto(lote('PRUEBA-B2')),
+    boletos.insertarDirecto(lote('PRUEBA-B2')),
+  ]),
 );
 
 const [filas] = await pool.query(

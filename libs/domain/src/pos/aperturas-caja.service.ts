@@ -73,6 +73,16 @@ export class AperturasCajaService {
     private readonly reloj: Reloj,
   ) {}
 
+  /** rowid de las aperturas con ese ref_local y/o abiertas (estado 1), para filtrar facturas. */
+  idsAperturas(filtro: { refLocal?: string; abiertas?: boolean }): Promise<number[]> {
+    return this.aperturas.ids(filtro);
+  }
+
+  /** ref_local (fk_caja_local del POS) de esas aperturas. */
+  refLocalesDeAperturas(ids: number[]): Promise<Map<number, string | null>> {
+    return this.aperturas.refLocalesPorIds([...new Set(ids)]);
+  }
+
   /**
    * Réplica de AperturaCierreService::movimientos (apipos): entradas y salidas
    * de efectivo de una caja (`fk_caja_local`, el ref_local de la apertura) y/o

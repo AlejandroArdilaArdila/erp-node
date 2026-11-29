@@ -9,7 +9,7 @@ import {
   sucursalesTerminal,
   turnosPos,
 } from '@erp/database';
-import { and, asc, desc, eq, gte, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, sql, type SQL } from 'drizzle-orm';
 
 /** Apertura de caja con el nombre de su turno. */
 export interface AperturaDelDia {
@@ -101,6 +101,29 @@ export interface NuevaApertura {
 @Injectable()
 export class AperturasRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+
+  /** rowid de las aperturas con ese ref_local y/o abiertas (estado 1). */
+  async ids(filtro: { refLocal?: string; abiertas?: boolean }): Promise<number[]> {
+    const condiciones: SQL[] = [];
+    if (filtro.refLocal !== undefined)
+      condiciones.push(eq(aperturasCaja.refLocal, filtro.refLocal));
+    if (filtro.abiertas) condiciones.push(eq(aperturasCaja.estado, 1));
+    const filas = await this.db
+      .select({ id: aperturasCaja.rowid })
+      .from(aperturasCaja)
+      .where(and(...condiciones));
+    return filas.map((f) => f.id);
+  }
+
+  /** ref_local de esas aperturas. */
+  async refLocalesPorIds(ids: number[]): Promise<Map<number, string | null>> {
+    if (ids.length === 0) return new Map();
+    const filas = await this.db
+      .select({ id: aperturasCaja.rowid, refLocal: aperturasCaja.refLocal })
+      .from(aperturasCaja)
+      .where(inArray(aperturasCaja.rowid, ids));
+    return new Map(filas.map((f) => [f.id, f.refLocal]));
+  }
 
   /**
    * Aperturas del usuario con `desde <= fecha_apertura < hasta`, por rowid.
