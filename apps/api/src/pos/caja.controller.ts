@@ -1,7 +1,7 @@
 import { Body, Controller, HttpCode, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
-import { AperturasCajaService, type CajaHoyLegado } from '@erp/domain/pos';
+import { AperturasCajaService, type CajaHoyLegado, CierreCajaService } from '@erp/domain/pos';
 import { ProductosService } from '@erp/domain/productos';
 import { entradaLaravel, responderJsonPhp } from '@erp/shared';
 import type { Response } from 'express';
@@ -17,6 +17,7 @@ import type { Response } from 'express';
 export class CajaController {
   constructor(
     private readonly aperturas: AperturasCajaService,
+    private readonly cierres: CierreCajaService,
     private readonly productos: ProductosService,
   ) {}
 
@@ -60,5 +61,21 @@ export class CajaController {
     );
     // json_encode de PHP: orden de las claves y números de metodos_pago como en apipos.
     responderJsonPhp(res, resultado);
+  }
+
+  /** Portado de AperturaCierreController@getCierreCaja (apipos), con sumas exactas. */
+  @Post('getCierreCaja')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Datos para el cuadre de la caja abierta del usuario' })
+  @ApiBody({ schema: { example: { idTerminal: 1, device: 'DEVICE-01' } } })
+  @ApiResponse({ status: 200, description: 'Totales de ventas, medios de pago y movimientos' })
+  @ApiResponse({ status: 403, description: '{ error: "NO SE ENCONTRÓ APERTURA DE CAJA ACTIVA" }' })
+  async getCierreCaja(
+    @Query() query: unknown,
+    @Body() cuerpo: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    @Res() res: Response,
+  ): Promise<void> {
+    responderJsonPhp(res, await this.cierres.cierre(entradaLaravel(query, cuerpo), usuario));
   }
 }

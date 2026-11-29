@@ -1,0 +1,36 @@
+import { date, double, int, smallint, varchar } from 'drizzle-orm/mysql-core';
+import { tablaLegado } from './tabla-legado.js';
+
+/**
+ * llx_facture: facturas y notas crédito. type 0 = estándar, 2 = nota crédito.
+ * fk_statut: 0 borrador, 1 validada, 2 pagada, 3 abandonada.
+ * `total_ttc` es DOUBLE(24,8): se lee con CAST a DECIMAL para sumar exacto.
+ */
+export const facturas = tablaLegado('facture', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  type: smallint('type').notNull(),
+  fkStatut: smallint('fk_statut').notNull(),
+  totalTtc: double('total_ttc', { precision: 24, scale: 8 }),
+  datef: date('datef', { mode: 'string' }),
+  /** Terminal POS (llx_pos_cash.rowid) que generó la factura, como texto. */
+  posSource: varchar('pos_source', { length: 32 }),
+});
+
+/** llx_facture_extrafields: campos extra de la factura (uno por factura). */
+export const facturasExtrafields = tablaLegado('facture_extrafields', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkObject: int('fk_object').notNull(),
+  /** JSON con los pagos: [{ idMetodo, valor, ... }]. */
+  metodoPago: varchar('metodoPago', { length: 1000 }),
+  /** Cambio devuelto al cliente (pesos). */
+  regreso: int('regreso'),
+  /** 1 electrónica, 2 POS, 3 borrador (tipo de resolución). */
+  tipoFac: varchar('tipo_fac', { length: 10 }),
+});
+
+/** llx_bank_account: cuentas bancarias; en el POS son los métodos de pago. clos 0 = abierta. */
+export const cuentasBancarias = tablaLegado('bank_account', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  label: varchar('label', { length: 50 }).notNull(),
+  clos: smallint('clos').notNull(),
+});

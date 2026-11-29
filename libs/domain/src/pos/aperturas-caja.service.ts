@@ -1,13 +1,10 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { exigirAccesoAUsuario, type UsuarioAutenticado } from '@erp/domain/auth';
-import { AlmacenesService } from '@erp/domain/inventario';
 import { TercerosService } from '@erp/domain/terceros';
 import {
   phpEnteroDeEntrada,
   type PhpJson,
   phpJsonDecode,
-  phpString,
-  phpTrim,
   phpVacio,
   formatearFecha,
   inicioDelDia,
@@ -15,10 +12,12 @@ import {
   sumarDias,
 } from '@erp/shared';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
+import { textoRecortado } from './entrada.js';
 import {
   type FiltroMovimientos,
   MovimientosCajaRepositorio,
 } from './movimientos-caja.repositorio.js';
+import { UbicacionesCaja } from './ubicaciones-caja.js';
 
 /** Elemento de POST /api.php/integrospos/cashcontrol/cajasHoy (contrato apipos). */
 export interface CajaHoyLegado {
@@ -63,22 +62,11 @@ export interface MovimientosLegado {
   movimientos: MovimientoLegado[];
 }
 
-/**
- * `trim((string) $valor)`. Con un array, PHP avisa "Array to string conversion"
- * y Laravel convierte el aviso en excepción: 500, igual que aquí.
- */
-function textoRecortado(valor: unknown): string {
-  if (valor !== null && typeof valor === 'object') {
-    throw new Error('Array to string conversion');
-  }
-  return phpTrim(phpString(valor));
-}
-
 @Injectable()
 export class AperturasCajaService {
   constructor(
     private readonly aperturas: AperturasRepositorio,
-    private readonly almacenes: AlmacenesService,
+    private readonly ubicaciones: UbicacionesCaja,
     private readonly terceros: TercerosService,
     private readonly movimientosCaja: MovimientosCajaRepositorio,
     private readonly reloj: Reloj,
@@ -187,10 +175,7 @@ export class AperturasCajaService {
     );
     if (filas.length === 0) return [];
 
-    const [refs, sucursales] = await Promise.all([
-      this.almacenes.refsPorIds(filas.flatMap((f) => (f.idAlmacen ? [f.idAlmacen] : []))),
-      this.sucursalesPorAlmacen(filas.map((f) => f.idAlmacen)),
-    ]);
+    const ubicacion = await this.ubicaciones.describir(filas.map((f) => f.idAlmacen));
 
     return filas.map((f) => ({
       ref_local: f.refLocal,
@@ -199,32 +184,9 @@ export class AperturasCajaService {
       fecha_cierre: f.fechaCierre,
       estado: f.estado,
       deviceid: f.dispositivoApertura ?? '',
-      almacen: f.idAlmacen === null ? null : (refs.get(f.idAlmacen) ?? null),
+      almacen: ubicacion(f.idAlmacen).almacen,
       turno: f.turno,
-      sucursal: f.idAlmacen ? (sucursales.get(f.idAlmacen) ?? null) : null,
+      sucursal: ubicacion(f.idAlmacen).sucursal,
     }));
-  }
-
-  /**
-   * nombreSucursal() de apipos: almacén → pos_cash_sucursal_almacen →
-   * pos_cash_sucursal → entrepot.ref, con INNER JOIN y `->value()` (la primera
-   * fila). Un almacén sin sucursal (o 0/NULL) no aparece en el mapa.
-   */
-  private async sucursalesPorAlmacen(ids: Array<number | null>): Promise<Map<number, string>> {
-    const unicos = [...new Set(ids.filter((id): id is number => !!id))];
-    const candidatas = new Map(
-      await Promise.all(
-        unicos.map(async (id) => [id, await this.aperturas.sucursalesDeAlmacen(id)] as const),
-      ),
-    );
-    const refs = await this.almacenes.refsPorIds([...candidatas.values()].flat());
-
-    const resultado = new Map<number, string>();
-    for (const [idAlmacen, idsSucursal] of candidatas) {
-      // El INNER JOIN con entrepot descarta las sucursales que ya no existen.
-      const ref = idsSucursal.map((id) => refs.get(id)).find((r) => r !== undefined);
-      if (ref !== undefined) resultado.set(idAlmacen, ref);
-    }
-    return resultado;
   }
 }

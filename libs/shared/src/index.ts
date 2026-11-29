@@ -5,6 +5,7 @@
 export * from './config/app-config.js';
 export * from './config/config.module.js';
 export * from './config/env.schema.js';
+export * from './dinero/decimal.js';
 export * from './errors/http-exception.filter.js';
 export * from './errors/validation.js';
 export * from './http/basic-auth.middleware.js';

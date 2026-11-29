@@ -1,0 +1,52 @@
+import { PhpDecimal } from '../php/json.js';
+import { Decimal } from './decimal.js';
+
+describe('Decimal (8 decimales exactos)', () => {
+  it('suma sin errores de float', () => {
+    const total = Decimal.desdeTexto('0.1').sumar(Decimal.desdeTexto('0.2'));
+    expect(total.toString()).toBe('0.3');
+    expect(0.1 + 0.2).not.toBe(0.3); // lo que hacía apipos
+    expect(total.aNumero()).toBe(0.3);
+  });
+
+  it.each([
+    ['1234.50000000', '1234.5'],
+    ['-0.00000001', '-0.00000001'],
+    ['0.000000005', '0.00000001'],
+    ['-0.000000005', '-0.00000001'],
+    ['0.000000004', '0'],
+    ['1e3', '1000'],
+    ['1.5E-7', '0.00000015'],
+    ['.5', '0.5'],
+    ['7.', '7'],
+    ['-0', '0'],
+  ])('desdeTexto(%j) → %s', (texto, esperado) => {
+    expect(Decimal.desdeTexto(texto).toString()).toBe(esperado);
+  });
+
+  it.each([[''], ['abc'], ['.'], ['1.2.3']])('desdeTexto(%j) → error', (texto) => {
+    expect(() => Decimal.desdeTexto(texto)).toThrow();
+  });
+
+  it.each([
+    [1500.25, '1500.25'],
+    [1e-7, '0.0000001'],
+    ['12abc', '12'],
+    [' 3.5', '3.5'],
+    ['abc', '0'],
+    [null, '0'],
+    [true, '1'],
+    [false, '0'],
+    [new PhpDecimal(2.75), '2.75'],
+    [10n, '10'],
+    [['x'], '1'],
+    [[], '0'],
+    [new Map([['a', 1]]), '1'],
+  ])('desdeValorPhp(%s) → %s ((float) de PHP)', (valor, esperado) => {
+    expect(Decimal.desdeValorPhp(valor).toString()).toBe(esperado);
+  });
+
+  it('resta', () => {
+    expect(Decimal.desdeTexto('100').restar(Decimal.desdeTexto('100.01')).toString()).toBe('-0.01');
+  });
+});

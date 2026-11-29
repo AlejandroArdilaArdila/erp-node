@@ -27,6 +27,17 @@ export class TerminalesRepositorio {
     return fila ? { id: fila.id, enUso: fila.isUsed === 1 } : null;
   }
 
+  /** id de la ÚLTIMA terminal asignada al usuario (rowid más alto), o null. */
+  async ultimaTerminalDeUsuario(idUsuario: number): Promise<number | null> {
+    const [fila] = await this.db
+      .select({ id: terminalesPos.rowid })
+      .from(terminalesPos)
+      .where(eq(terminalesPos.fkSoc, idUsuario))
+      .orderBy(desc(terminalesPos.rowid))
+      .limit(1);
+    return fila?.id ?? null;
+  }
+
   /** Última apertura abierta, o de hoy, del usuario. */
   async aperturaRelevante(idUsuario: number, hoy: string): Promise<AperturaCaja | null> {
     const [fila] = await this.db

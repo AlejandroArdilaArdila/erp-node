@@ -6,6 +6,7 @@ import type { TercerosService } from '@erp/domain/terceros';
 import { phpJsonEncode } from '@erp/shared';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { AperturasCajaService } from './aperturas-caja.service.js';
+import { UbicacionesCaja } from './ubicaciones-caja.js';
 import { type AperturaDelDia, AperturasRepositorio } from './aperturas.repositorio.js';
 import { type MovimientoCaja, MovimientosCajaRepositorio } from './movimientos-caja.repositorio.js';
 
@@ -63,7 +64,10 @@ function crear({
   const movimientosRepo = { buscar: vi.fn().mockResolvedValue(movimientos) };
   const servicio = new AperturasCajaService(
     repo as unknown as AperturasRepositorio,
-    almacenes as unknown as AlmacenesService,
+    new UbicacionesCaja(
+      repo as unknown as AperturasRepositorio,
+      almacenes as unknown as AlmacenesService,
+    ),
     terceros as unknown as TercerosService,
     movimientosRepo as unknown as MovimientosCajaRepositorio,
     { ahora: () => ahora },

@@ -35,6 +35,10 @@ export const aperturasCaja = tablaLegado('integrospos_terminal_aperturacierre', 
   fkTurno: int('fk_turno'),
   /** Equipo (device id) que abrió la caja. */
   deviceApe: varchar('device_ape', { length: 255 }),
+  /** Efectivo base con el que se abrió la caja (pesos). */
+  base: int('base').notNull(),
+  /** JSON con el historial de observaciones de la caja. */
+  observacion: json('observacion'),
 });
 
 /** llx_integrospos_turnos: turnos de trabajo de las cajas. */

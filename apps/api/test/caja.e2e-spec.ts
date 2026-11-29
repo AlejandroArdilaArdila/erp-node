@@ -10,6 +10,8 @@ import { AperturasRepositorio } from '../../../libs/domain/src/pos/aperturas.rep
 import { MovimientosCajaRepositorio } from '../../../libs/domain/src/pos/movimientos-caja.repositorio.js';
 import { ProductosRepositorio } from '../../../libs/domain/src/productos/productos.repositorio.js';
 import { TercerosRepositorio } from '../../../libs/domain/src/terceros/terceros.repositorio.js';
+import { FacturasPosRepositorio } from '../../../libs/domain/src/facturacion/facturas-pos.repositorio.js';
+import { TerminalesRepositorio } from '../../../libs/domain/src/pos/terminales.repositorio.js';
 import { crearAppPrueba } from './crear-app.js';
 
 const RUTA = '/api/api.php/integrospos/cashcontrol/cajasHoy';
@@ -41,11 +43,26 @@ const aperturasFalso = {
     },
   ]),
   sucursalesDeAlmacen: vi.fn(async () => [3]),
+  abiertaDeUsuario: vi.fn(async (idUsuario: number) =>
+    idUsuario === 5
+      ? {
+          id: 10,
+          refLocal: 'CAJA-LOCAL-001',
+          fechaApertura: '2026-11-29 08:00:00',
+          base: 100000,
+          idAlmacen: 7,
+          turno: 'Mañana',
+          dispositivoApertura: 'DEVICE-01',
+          observacion: null,
+        }
+      : null,
+  ),
   porRefLocal: vi.fn(async (ref: string) =>
     ref === 'CAJA-LOCAL-001' ? { id: 10, idUsuario: 5 } : null,
   ),
 };
 const movimientosFalso = {
+  totalesPorTipo: vi.fn(async () => []),
   buscar: vi.fn(async () => [
     {
       id: 1,
@@ -63,6 +80,36 @@ const movimientosFalso = {
   ]),
 };
 const tercerosFalso = { nombresPorIds: vi.fn(async () => [{ id: 20, nombre: 'Cliente Uno' }]) };
+const terminalesFalso = {
+  ultimaTerminalDeUsuario: vi.fn(async () => 3),
+  terminalDeUsuario: vi.fn(async () => null),
+  aperturaRelevante: vi.fn(async () => null),
+};
+const facturasFalso = {
+  deTerminalEnDia: vi.fn(async ({ tipos }: { tipos?: number[] }) =>
+    tipos
+      ? [
+          {
+            id: 1,
+            tipo: 0,
+            total: '0.1',
+            metodoPago: '[{"idMetodo":1,"valor":0.1}]',
+            regreso: 0,
+            tipoFac: '2',
+          },
+          {
+            id: 2,
+            tipo: 0,
+            total: '0.2',
+            metodoPago: '[{"idMetodo":1,"valor":0.2}]',
+            regreso: 0,
+            tipoFac: '2',
+          },
+        ]
+      : [],
+  ),
+  cuentasAbiertas: vi.fn(async () => [{ id: 1, nombre: 'Efectivo' }]),
+};
 const productosFalso = { etiquetasPorIds: vi.fn(async () => []) };
 const almacenesFalso = {
   refsPorIds: vi.fn(async (ids: number[]) =>
@@ -82,6 +129,8 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         [MovimientosCajaRepositorio, movimientosFalso],
         [TercerosRepositorio, tercerosFalso],
         [ProductosRepositorio, productosFalso],
+        [TerminalesRepositorio, terminalesFalso],
+        [FacturasPosRepositorio, facturasFalso],
         [Reloj, { ahora: () => new Date('2026-11-29T15:00:00Z') }],
       ],
     });
@@ -204,6 +253,40 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         idApertura: 10,
         soloAperturasAbiertas: true,
       });
+    });
+  });
+
+  describe('POST cashcontrol/getCierreCaja', () => {
+    const CIERRE = '/api/api.php/integrospos/cashcontrol/getCierreCaja';
+
+    it('sin apertura → 403 { error }', async () => {
+      terminalesFalso.ultimaTerminalDeUsuario.mockClear();
+      const res = await request(app.getHttpServer())
+        .post(CIERRE)
+        .set('DOLAPIKEY', API_KEY)
+        .send({})
+        .expect(403);
+      expect(res.body).toEqual({
+        error: 'NO SE ENCONTRÓ APERTURA DE CAJA ACTIVA',
+        requestId: expect.any(String),
+      });
+    });
+
+    it('200: 0.1 + 0.2 suma 0.3 exacto (corrige R4)', async () => {
+      const res = await request(app.getHttpServer())
+        .post(CIERRE)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ idTerminal: 5 })
+        .expect(200);
+      expect(res.text).toBe(
+        '{"totalVentas":0.3,"totalAperturaCaja":100000,"fechaApertura":"2026-11-29 08:00:00",' +
+          '"ref_local":"CAJA-LOCAL-001","fk_apertura":10,"almacen":"BODEGA-NORTE","turno":"Mañana",' +
+          '"sucursal":"SUCURSAL-NORTE","device_ape":"DEVICE-01","observacion":null,"mEfectivo":0.3,' +
+          '"mTransferencia":0,"totalEntradas":0,"totalSalidas":0,' +
+          '"ventasTotales":[{"idMetodo":1,"tipo":"Efectivo","valor":0.3}],' +
+          '"cantidadFacturas":{"POS":{"cantidad":0,"valor":0},"ELECTRONICAS":{"cantidad":0,"valor":0},' +
+          '"BORRADOR":{"cantidad":0,"valor":0},"NOTAS_CREDITO":{"cantidad":0,"valor":0}}}',
+      );
     });
   });
 });

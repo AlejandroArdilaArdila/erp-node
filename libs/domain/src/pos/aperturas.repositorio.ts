@@ -7,7 +7,7 @@ import {
   sucursalesTerminal,
   turnosPos,
 } from '@erp/database';
-import { and, asc, eq, gte, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lt, sql } from 'drizzle-orm';
 
 /** Apertura de caja con el nombre de su turno. */
 export interface AperturaDelDia {
@@ -20,6 +20,19 @@ export interface AperturaDelDia {
   turno: string | null;
   /** device_ape: equipo que abrió la caja. */
   dispositivoApertura: string | null;
+}
+
+/** Apertura abierta con lo que necesita el cierre de caja. */
+export interface AperturaAbierta {
+  id: number;
+  refLocal: string | null;
+  fechaApertura: string;
+  base: number;
+  idAlmacen: number | null;
+  turno: string | null;
+  dispositivoApertura: string | null;
+  /** Texto de la columna JSON, tal como lo recibe PDO. */
+  observacion: string | null;
 }
 
 /** Acceso a las aperturas y cierres de caja y a la configuración de sucursales del POS. */
@@ -54,6 +67,39 @@ export class AperturasRepositorio {
         ),
       )
       .orderBy(asc(aperturasCaja.rowid));
+  }
+
+  /**
+   * Última apertura abierta (estado 1) del usuario; con `dispositivo`, solo
+   * entre las abiertas en ese equipo (device_ape).
+   */
+  async abiertaDeUsuario(
+    idUsuario: number,
+    dispositivo: string | null,
+  ): Promise<AperturaAbierta | null> {
+    const [fila] = await this.db
+      .select({
+        id: aperturasCaja.rowid,
+        refLocal: aperturasCaja.refLocal,
+        fechaApertura: aperturasCaja.fechaApertura,
+        base: aperturasCaja.base,
+        idAlmacen: aperturasCaja.fkWarehouse,
+        turno: turnosPos.nombre,
+        dispositivoApertura: aperturasCaja.deviceApe,
+        observacion: sql<string | null>`cast(${aperturasCaja.observacion} as char)`,
+      })
+      .from(aperturasCaja)
+      .leftJoin(turnosPos, eq(turnosPos.rowid, aperturasCaja.fkTurno))
+      .where(
+        and(
+          eq(aperturasCaja.fkUser, idUsuario),
+          eq(aperturasCaja.estado, 1),
+          dispositivo === null ? undefined : eq(aperturasCaja.deviceApe, dispositivo),
+        ),
+      )
+      .orderBy(desc(aperturasCaja.rowid))
+      .limit(1);
+    return fila ?? null;
   }
 
   /**
