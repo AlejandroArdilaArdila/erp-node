@@ -4,6 +4,8 @@ import {
   aperturasCaja,
   LEGACY_DB,
   type LegacyDb,
+  type LegacyEjecutor,
+  type LegacyTx,
   sucursalesTerminal,
   turnosPos,
 } from '@erp/database';
@@ -33,6 +35,31 @@ export interface AperturaAbierta {
   dispositivoApertura: string | null;
   /** Texto de la columna JSON, tal como lo recibe PDO. */
   observacion: string | null;
+}
+
+/** Apertura buscada por su ref_local, con lo que devuelven la apertura y las observaciones. */
+export interface AperturaPorRef {
+  id: number;
+  idUsuario: number;
+  fechaApertura: string;
+  base: number;
+  estado: number;
+  refLocal: string | null;
+  idAlmacen: number | null;
+  idTurno: number | null;
+  /** Texto de la columna JSON. */
+  observacion: string | null;
+}
+
+/** Datos de una apertura nueva. */
+export interface NuevaApertura {
+  idUsuario: number;
+  fechaApertura: string;
+  base: number;
+  refLocal: string | null;
+  dispositivo: string;
+  idAlmacen: number | null;
+  idTurno: number | null;
 }
 
 /** Acceso a las aperturas y cierres de caja y a la configuración de sucursales del POS. */
@@ -129,5 +156,75 @@ export class AperturasRepositorio {
       )
       .where(eq(almacenesSucursalTerminal.fkWarehouse, idAlmacen));
     return filas.map((f) => f.idSucursal);
+  }
+
+  // ---- Escrituras (siempre dentro de una transacción) ----
+
+  /**
+   * Apertura con ese ref_local. Con `paraActualizar`, la fila queda bloqueada
+   * (FOR UPDATE) hasta el fin de la transacción.
+   */
+  async completaPorRefLocal(
+    ej: LegacyEjecutor,
+    refLocal: string,
+    paraActualizar = false,
+  ): Promise<AperturaPorRef | null> {
+    const consulta = ej
+      .select({
+        id: aperturasCaja.rowid,
+        idUsuario: aperturasCaja.fkUser,
+        fechaApertura: aperturasCaja.fechaApertura,
+        base: aperturasCaja.base,
+        estado: aperturasCaja.estado,
+        refLocal: aperturasCaja.refLocal,
+        idAlmacen: aperturasCaja.fkWarehouse,
+        idTurno: aperturasCaja.fkTurno,
+        observacion: sql<string | null>`cast(${aperturasCaja.observacion} as char)`,
+      })
+      .from(aperturasCaja)
+      .where(eq(aperturasCaja.refLocal, refLocal))
+      .orderBy(asc(aperturasCaja.rowid))
+      .limit(1);
+    const [fila] = paraActualizar ? await consulta.for('update') : await consulta;
+    return fila ?? null;
+  }
+
+  /** fecha_apertura de alguna apertura abierta (estado 1) del usuario, o null. */
+  async fechaDeAbierta(ej: LegacyEjecutor, idUsuario: number): Promise<string | null> {
+    const [fila] = await ej
+      .select({ fecha: aperturasCaja.fechaApertura })
+      .from(aperturasCaja)
+      .where(and(eq(aperturasCaja.fkUser, idUsuario), eq(aperturasCaja.estado, 1)))
+      .orderBy(asc(aperturasCaja.rowid))
+      .limit(1);
+    return fila?.fecha ?? null;
+  }
+
+  /** Inserta una apertura abierta (estado 1) y devuelve su rowid. */
+  async insertar(tx: LegacyTx, a: NuevaApertura): Promise<number> {
+    const [resultado] = await tx.insert(aperturasCaja).values({
+      fkUser: a.idUsuario,
+      fechaApertura: a.fechaApertura,
+      base: a.base,
+      fechaCierre: null,
+      cierreEfectivoCaja: null,
+      totalVentas: null,
+      ventasMedios: sql`'[]'`,
+      estado: 1,
+      fkUserRecibe: null,
+      refLocal: a.refLocal,
+      deviceApe: a.dispositivo,
+      fkWarehouse: a.idAlmacen,
+      fkTurno: a.idTurno,
+    });
+    return resultado.insertId;
+  }
+
+  /** Reemplaza el historial de observaciones (texto JSON) de la apertura. */
+  async guardarObservacion(tx: LegacyTx, id: number, json: string): Promise<void> {
+    await tx
+      .update(aperturasCaja)
+      .set({ observacion: sql`${json}` })
+      .where(eq(aperturasCaja.rowid, id));
   }
 }

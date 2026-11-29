@@ -38,6 +38,15 @@ confirmar cuál es la intención:
 | B8c | `cantidadFacturas` cuenta las facturas **de hoy** (no de la sesión), en **cualquier estado** (incluye borradores y abandonadas).                                   | ¿Solo validadas/pagadas y de la sesión?                                                                     |
 | B8d | Entradas y salidas: las del **usuario** entre la apertura y ahora.                                                                                                 | ¿Usar `pos_entrada_salidas.fk_apertura`, que ya existe?                                                     |
 
+### Apertura de caja (B9)
+
+`cashcontrol/aperturaCaja` con `fk_caja_local` nuevo **no** revisa si el usuario ya
+tiene otra caja abierta (apipos tampoco): el POS sincroniza aperturas creadas sin
+conexión, y rechazarlas podría trabar su cola si el cierre anterior todavía no
+llegó. ¿Se rechaza o se cierra la anterior? Hay que decidirlo con quien mantiene
+el POS. Mientras tanto, el índice único de `sql/2026-11-29_aperturas-ref-local-unico.sql`
+evita los duplicados por reintento.
+
 ### Antes de enrutar a erp-node
 
 - **Regla de "datos de otro usuario" (S2, S3, S7):** revisar en los logs de apipos
@@ -61,6 +70,14 @@ confirmar cuál es la intención:
 | B7  | `POST cashcontrol/cajasHoy`                                          | "Hoy" en UTC; cada apertura repetida por cada equipo en el que el usuario inició sesión, con el `deviceid` de ese token. | Hora local; una fila por apertura con `deviceid` = `device_ape` (el equipo que la abrió).                                                           |
 | R4  | `POST cashcontrol/getCierreCaja`                                     | Sumas de `total_ttc` y pagos en `float`; "hoy" en UTC; un pago que no era objeto daba 500.                               | Decimal exacto; hora local; los pagos inválidos se ignoran.                                                                                         |
 | R3  | `POST pos/auditoria` (`total`, `subtotal`, `iva`)                    | PDO guardaba el número con 14 dígitos (`1234567.891234567` → `1234567.8912346`).                                         | Se guarda con todos los dígitos recibidos; MySQL redondea a la escala de la columna.                                                                |
+
+### Concurrencia (ADR 0004)
+
+| #   | Endpoint                           | En apipos                                                                                                                                                                                          | En erp-node                                                                                                                                                                                                    |
+| --- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C1  | `POST cashcontrol/aperturaCaja`    | "Si no existe, insertar" sin bloqueo ni índice único: dos reintentos simultáneos creaban dos aperturas con el mismo `ref_local`. Revisaba la caja abierta de `idTerminal` pero guardaba `fk_user`. | Candado por usuario (`TransaccionesLegado.ejecutarConBloqueo`) liberado después del commit; revisa la caja de `fk_user`; sin `fk_user` → 400; `fecha` con zona → hora local; `ref_local` vacío se guarda NULL. |
+| C2  | `POST cashcontrol/cajaObservacion` | Leía el JSON, agregaba y guardaba: dos observaciones simultáneas se pisaban.                                                                                                                       | `SELECT … FOR UPDATE` dentro de la transacción. Fecha en hora local.                                                                                                                                           |
+| C3  | Login del POS (`login.php`)        | — (ya portado) El candado por usuario se liberaba antes del commit: dos equipos simultáneos podían quedar con sesión activa.                                                                       | El candado se libera después del commit.                                                                                                                                                                       |
 
 ## Dinero: decimal exacto (ADR 0008)
 

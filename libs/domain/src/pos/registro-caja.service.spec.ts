@@ -1,0 +1,248 @@
+import * as schema from '@erp/database';
+import type { LegacyDb, LegacyTx, TransaccionesLegado } from '@erp/database';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { phpJsonEncode } from '@erp/shared';
+import { drizzle } from 'drizzle-orm/mysql2';
+import { type AperturaPorRef, AperturasRepositorio } from './aperturas.repositorio.js';
+import { RegistroCajaService } from './registro-caja.service.js';
+
+const CAJERO: UsuarioAutenticado = { id: 5, login: 'cajero', nombre: 'C', admin: false, entity: 1 };
+const AHORA = new Date('2026-11-29T13:00:00Z'); // 8:00 a. m. en Bogotá
+
+const EXISTENTE: AperturaPorRef = {
+  id: 10,
+  idUsuario: 5,
+  fechaApertura: '2026-11-29 07:55:00',
+  base: 100000,
+  estado: 1,
+  refLocal: 'CAJA-LOCAL-001',
+  idAlmacen: null,
+  idTurno: 2,
+  observacion: null,
+};
+
+function crear({ porRef = null as AperturaPorRef | null, abierta = null as string | null } = {}) {
+  const repo = {
+    completaPorRefLocal: vi.fn().mockResolvedValue(porRef),
+    fechaDeAbierta: vi.fn().mockResolvedValue(abierta),
+    insertar: vi.fn().mockResolvedValue(77),
+    guardarObservacion: vi.fn(),
+  };
+  const transacciones = {
+    ejecutar: vi.fn(async (fn: (tx: LegacyTx) => unknown) => fn('TX' as unknown as LegacyTx)),
+    ejecutarConBloqueo: vi.fn(async (_n: string, fn: (tx: LegacyTx) => unknown) =>
+      fn('TX' as unknown as LegacyTx),
+    ),
+  };
+  const servicio = new RegistroCajaService(
+    repo as unknown as AperturasRepositorio,
+    transacciones as unknown as TransaccionesLegado,
+    { ahora: () => AHORA },
+  );
+  return { servicio, repo, transacciones };
+}
+
+const APERTURA = {
+  fk_user: 5,
+  base: '100000',
+  fecha: '2026-11-29T13:00:00.000Z',
+  fk_caja_local: 'CAJA-LOCAL-002',
+  deviceid: 'PC-1',
+  id_almacen: '7',
+  id_turno: 0,
+};
+
+describe('RegistroCajaService.abrir (entradaCaja corregida)', () => {
+  it('crea la apertura con candado por usuario; fecha con Z en hora local', async () => {
+    const { servicio, repo, transacciones } = crear();
+    await expect(servicio.abrir(APERTURA, CAJERO)).resolves.toEqual({
+      status: 0,
+      message: 'Apertura de caja registrada correctamente',
+      fk_user: 5,
+      fecha_apertura: '2026-11-29 08:00:00',
+      base: 100000,
+      estado: 1,
+      ref_local: 'CAJA-LOCAL-002',
+      id_almacen: 7,
+      id_turno: 0,
+      fk_apertura: 77,
+    });
+    expect(transacciones.ejecutarConBloqueo).toHaveBeenCalledWith(
+      'apertura-caja:5',
+      expect.any(Function),
+    );
+    expect(repo.insertar).toHaveBeenCalledWith('TX', {
+      idUsuario: 5,
+      fechaApertura: '2026-11-29 08:00:00',
+      base: 100000,
+      refLocal: 'CAJA-LOCAL-002',
+      dispositivo: 'PC-1',
+      idAlmacen: 7,
+      idTurno: null,
+    });
+  });
+
+  it('ref_local existente → la devuelve sin insertar (idempotente)', async () => {
+    const { servicio, repo } = crear({ porRef: EXISTENTE });
+    await expect(servicio.abrir(APERTURA, CAJERO)).resolves.toEqual({
+      status: 0,
+      message: 'Apertura de caja ya existe',
+      rowid: 10,
+      fk_user: 5,
+      fecha_apertura: '2026-11-29 07:55:00',
+      base: 100000,
+      estado: 1,
+      ref_local: 'CAJA-LOCAL-001',
+      id_almacen: 0,
+      id_turno: 2,
+    });
+    expect(repo.insertar).not.toHaveBeenCalled();
+    expect(repo.fechaDeAbierta).not.toHaveBeenCalled();
+  });
+
+  it('sin ref_local y con caja abierta → 403; guarda NULL como ref_local si no la hay', async () => {
+    const conAbierta = crear({ abierta: '2026-11-28 08:00:00' });
+    await expect(
+      conAbierta.servicio.abrir({ ...APERTURA, fk_caja_local: '' }, CAJERO),
+    ).rejects.toMatchObject({
+      status: 403,
+      response: { error: 'La caja ya se encuentra abierta [2026-11-28 08:00:00]' },
+    });
+    expect(conAbierta.repo.fechaDeAbierta).toHaveBeenCalledWith('TX', 5);
+
+    const libre = crear();
+    const res = await libre.servicio.abrir({ ...APERTURA, fk_caja_local: null }, CAJERO);
+    expect(res.ref_local).toBe('');
+    expect(libre.repo.insertar.mock.calls[0][1]).toMatchObject({ refLocal: null });
+  });
+
+  it('sin fk_user → 400; fk_user de otro → 403 (S7)', async () => {
+    const { servicio, transacciones } = crear();
+    await expect(servicio.abrir({ base: 1 }, CAJERO)).rejects.toMatchObject({
+      status: 400,
+      response: { error: 'El campo fk_user es requerido' },
+    });
+    await expect(servicio.abrir({ ...APERTURA, fk_user: 6 }, CAJERO)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(transacciones.ejecutarConBloqueo).not.toHaveBeenCalled();
+  });
+
+  it('ref_local existente de otro usuario → 403', async () => {
+    const { servicio } = crear({ porRef: { ...EXISTENTE, idUsuario: 6 } });
+    await expect(servicio.abrir(APERTURA, CAJERO)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('base decimal se redondea a pesos; sin fecha → ahora local; deviceid vacío → ""', async () => {
+    const { servicio, repo } = crear();
+    const res = await servicio.abrir(
+      { fk_user: 5, base: 50000.5, deviceid: '', fk_caja_local: 'X' },
+      CAJERO,
+    );
+    expect(res).toMatchObject({ base: 50001, fecha_apertura: '2026-11-29 08:00:00' });
+    expect(repo.insertar.mock.calls[0][1]).toMatchObject({ dispositivo: '', idAlmacen: null });
+  });
+});
+
+describe('RegistroCajaService.agregarObservacion', () => {
+  it.each([
+    [{}],
+    [{ fk_caja_local: 'X' }],
+    [{ observacion: 'y' }],
+    [{ fk_caja_local: ' ', observacion: 'y' }],
+  ])('faltan datos (%j) → 400', async (entrada) => {
+    const { servicio } = crear();
+    await expect(servicio.agregarObservacion(entrada, CAJERO)).rejects.toMatchObject({
+      status: 400,
+      response: { error: 'Se requieren fk_caja_local y observacion' },
+    });
+  });
+
+  it('caja inexistente → 404', async () => {
+    const { servicio } = crear();
+    await expect(
+      servicio.agregarObservacion({ fk_caja_local: 'NO', observacion: 'x' }, CAJERO),
+    ).rejects.toMatchObject({
+      status: 404,
+      response: { error: 'No se encontró la caja con ref_local: NO' },
+    });
+  });
+
+  it('bloquea la fila (FOR UPDATE) y agrega al historial existente, hora local', async () => {
+    const { servicio, repo } = crear({
+      porRef: {
+        ...EXISTENTE,
+        observacion: '[{"obs": "Primera", "fecha": "2026-11-29 07:00:00", "deviceid": ""}]',
+      },
+    });
+    const res = await servicio.agregarObservacion(
+      { fk_caja_local: 'CAJA-LOCAL-001', observacion: ' Faltan $5.000 ', device: 'PC-1' },
+      CAJERO,
+    );
+    expect(repo.completaPorRefLocal).toHaveBeenCalledWith('TX', 'CAJA-LOCAL-001', true);
+    const esperado =
+      '[{"obs":"Primera","fecha":"2026-11-29 07:00:00","deviceid":""},' +
+      '{"obs":"Faltan $5.000","fecha":"2026-11-29 08:00:00","deviceid":"PC-1"}]';
+    expect(repo.guardarObservacion).toHaveBeenCalledWith('TX', 10, esperado);
+    expect(phpJsonEncode(res)).toBe(
+      `{"status":0,"message":"Observación registrada correctamente","observacion":${esperado}}`,
+    );
+  });
+
+  it('historial inválido o no array → empieza de cero', async () => {
+    const { servicio, repo } = crear({ porRef: { ...EXISTENTE, observacion: '"texto"' } });
+    await servicio.agregarObservacion({ fk_caja_local: 'X', observacion: 'a' }, CAJERO);
+    expect(repo.guardarObservacion.mock.calls[0][2]).toBe(
+      '[{"obs":"a","fecha":"2026-11-29 08:00:00","deviceid":""}]',
+    );
+  });
+
+  it('caja de otro usuario → 403 sin escribir (S7)', async () => {
+    const { servicio, repo } = crear({ porRef: { ...EXISTENTE, idUsuario: 6 } });
+    await expect(
+      servicio.agregarObservacion({ fk_caja_local: 'X', observacion: 'a' }, CAJERO),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(repo.guardarObservacion).not.toHaveBeenCalled();
+  });
+});
+
+describe('AperturasRepositorio: escrituras (SQL)', () => {
+  function dbFalsa(respuesta: unknown = [[], []]) {
+    const consultas: Array<{ sql: string; params: unknown }> = [];
+    const responder = async (q: { sql: string }, params: unknown) => {
+      consultas.push({ sql: q.sql, params });
+      return respuesta;
+    };
+    const db = drizzle({
+      client: { query: responder, execute: responder } as never,
+      schema,
+      mode: 'default',
+    }) as unknown as LegacyDb;
+    return { repo: new AperturasRepositorio(db), db, consultas };
+  }
+
+  it('completaPorRefLocal(…, true) → FOR UPDATE', async () => {
+    const { repo, db, consultas } = dbFalsa();
+    await repo.completaPorRefLocal(db, 'R', true);
+    await repo.completaPorRefLocal(db, 'R');
+    expect(consultas[0].sql).toMatch(/limit \? for update$/);
+    expect(consultas[1].sql).not.toContain('for update');
+  });
+
+  it('insertar: ventas_medios "[]", estado 1 y devuelve el insertId', async () => {
+    const { repo, db, consultas } = dbFalsa([{ insertId: 77 }, []]);
+    await expect(
+      repo.insertar(db as unknown as LegacyTx, {
+        idUsuario: 5,
+        fechaApertura: '2026-11-29 08:00:00',
+        base: 100000,
+        refLocal: null,
+        dispositivo: 'PC-1',
+        idAlmacen: 7,
+        idTurno: null,
+      }),
+    ).resolves.toBe(77);
+    expect(consultas[0].sql).toContain('insert into `llx_integrospos_terminal_aperturacierre`');
+    expect(consultas[0].sql).toContain("'[]'");
+  });
+});

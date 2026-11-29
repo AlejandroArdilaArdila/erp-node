@@ -1,7 +1,13 @@
 import { Body, Controller, HttpCode, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
-import { AperturasCajaService, type CajaHoyLegado, CierreCajaService } from '@erp/domain/pos';
+import {
+  type AperturaLegado,
+  AperturasCajaService,
+  type CajaHoyLegado,
+  CierreCajaService,
+  RegistroCajaService,
+} from '@erp/domain/pos';
 import { ProductosService } from '@erp/domain/productos';
 import { entradaLaravel, responderJsonPhp } from '@erp/shared';
 import type { Response } from 'express';
@@ -18,6 +24,7 @@ export class CajaController {
   constructor(
     private readonly aperturas: AperturasCajaService,
     private readonly cierres: CierreCajaService,
+    private readonly registro: RegistroCajaService,
     private readonly productos: ProductosService,
   ) {}
 
@@ -77,5 +84,65 @@ export class CajaController {
     @Res() res: Response,
   ): Promise<void> {
     responderJsonPhp(res, await this.cierres.cierre(entradaLaravel(query, cuerpo), usuario));
+  }
+
+  /** Portado de AperturaCierreController@entradaCaja (apipos). */
+  @Post('aperturaCaja')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Registra la apertura de caja (idempotente por fk_caja_local)' })
+  @ApiBody({
+    schema: {
+      example: {
+        fk_user: 1,
+        base: 100000,
+        fecha: '2026-11-29T08:00:00',
+        fk_caja_local: 'CAJA-LOCAL-001',
+        deviceid: 'DEVICE-01',
+        id_almacen: 7,
+        id_turno: 1,
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Apertura registrada, o la existente con ese ref_local',
+  })
+  @ApiResponse({ status: 403, description: '{ error: "La caja ya se encuentra abierta [...]" }' })
+  aperturaCaja(
+    @Query() query: unknown,
+    @Body() cuerpo: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<AperturaLegado> {
+    return this.registro.abrir(entradaLaravel(query, cuerpo), usuario);
+  }
+
+  /** Portado de AperturaCierreController@cajaObservacion (apipos). */
+  @Post('cajaObservacion')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Agrega una observación al historial de una caja' })
+  @ApiBody({
+    schema: {
+      example: { fk_caja_local: 'CAJA-LOCAL-001', observacion: 'Faltante', device: 'PC-1' },
+    },
+  })
+  @ApiResponse({ status: 200, description: '{ status, message, observacion: [...] }' })
+  @ApiResponse({
+    status: 400,
+    description: '{ error: "Se requieren fk_caja_local y observacion" }',
+  })
+  @ApiResponse({
+    status: 404,
+    description: '{ error: "No se encontró la caja con ref_local: ..." }',
+  })
+  async cajaObservacion(
+    @Query() query: unknown,
+    @Body() cuerpo: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    @Res() res: Response,
+  ): Promise<void> {
+    responderJsonPhp(
+      res,
+      await this.registro.agregarObservacion(entradaLaravel(query, cuerpo), usuario),
+    );
   }
 }

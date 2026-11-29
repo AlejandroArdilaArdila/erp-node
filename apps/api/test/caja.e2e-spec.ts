@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { cifrarApiKeyDolibarr } from '@erp/dolibarr';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { TransaccionesLegado } from '@erp/database';
 import { Reloj } from '@erp/shared';
 import request from 'supertest';
 // Solo en tests se importan archivos internos, para reemplazar el acceso a la base.
@@ -57,6 +58,24 @@ const aperturasFalso = {
         }
       : null,
   ),
+  completaPorRefLocal: vi.fn(async (_tx: unknown, ref: string) =>
+    ref === 'CAJA-LOCAL-001'
+      ? {
+          id: 10,
+          idUsuario: 5,
+          fechaApertura: '2026-11-29 08:00:00',
+          base: 100000,
+          estado: 1,
+          refLocal: 'CAJA-LOCAL-001',
+          idAlmacen: 7,
+          idTurno: null,
+          observacion: null,
+        }
+      : null,
+  ),
+  fechaDeAbierta: vi.fn(async () => null),
+  insertar: vi.fn(async () => 88),
+  guardarObservacion: vi.fn(async () => undefined),
   porRefLocal: vi.fn(async (ref: string) =>
     ref === 'CAJA-LOCAL-001' ? { id: 10, idUsuario: 5 } : null,
   ),
@@ -110,6 +129,10 @@ const facturasFalso = {
   ),
   cuentasAbiertas: vi.fn(async () => [{ id: 1, nombre: 'Efectivo' }]),
 };
+const transaccionesFalso = {
+  ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')),
+  ejecutarConBloqueo: vi.fn(async (_n: string, fn: (tx: unknown) => unknown) => fn('TX')),
+};
 const productosFalso = { etiquetasPorIds: vi.fn(async () => []) };
 const almacenesFalso = {
   refsPorIds: vi.fn(async (ids: number[]) =>
@@ -131,6 +154,7 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         [ProductosRepositorio, productosFalso],
         [TerminalesRepositorio, terminalesFalso],
         [FacturasPosRepositorio, facturasFalso],
+        [TransaccionesLegado, transaccionesFalso],
         [Reloj, { ahora: () => new Date('2026-11-29T15:00:00Z') }],
       ],
     });
@@ -287,6 +311,69 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
           '"cantidadFacturas":{"POS":{"cantidad":0,"valor":0},"ELECTRONICAS":{"cantidad":0,"valor":0},' +
           '"BORRADOR":{"cantidad":0,"valor":0},"NOTAS_CREDITO":{"cantidad":0,"valor":0}}}',
       );
+    });
+  });
+
+  describe('POST cashcontrol/aperturaCaja y cajaObservacion', () => {
+    const APERTURA = '/api/api.php/integrospos/cashcontrol/aperturaCaja';
+    const OBS = '/api/api.php/integrospos/cashcontrol/cajaObservacion';
+
+    it('apertura nueva → 200 con fk_apertura', async () => {
+      const res = await request(app.getHttpServer())
+        .post(APERTURA)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_user: 5, base: 100000, fecha: '2026-11-29 09:00:00', fk_caja_local: 'NUEVA' })
+        .expect(200);
+      expect(res.body).toEqual({
+        status: 0,
+        message: 'Apertura de caja registrada correctamente',
+        fk_user: 5,
+        fecha_apertura: '2026-11-29 09:00:00',
+        base: 100000,
+        estado: 1,
+        ref_local: 'NUEVA',
+        id_almacen: 0,
+        id_turno: 0,
+        fk_apertura: 88,
+      });
+      expect(transaccionesFalso.ejecutarConBloqueo).toHaveBeenCalledWith(
+        'apertura-caja:5',
+        expect.any(Function),
+      );
+    });
+
+    it('reintento con el mismo fk_caja_local → 200 con la existente', async () => {
+      const res = await request(app.getHttpServer())
+        .post(APERTURA)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_user: 5, base: 100000, fk_caja_local: 'CAJA-LOCAL-001' })
+        .expect(200);
+      expect(res.body).toMatchObject({ message: 'Apertura de caja ya existe', rowid: 10 });
+    });
+
+    it('observación → 200 con el historial', async () => {
+      const res = await request(app.getHttpServer())
+        .post(OBS)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_caja_local: 'CAJA-LOCAL-001', observacion: 'Sobrante', device: 'PC-1' })
+        .expect(200);
+      expect(res.body).toEqual({
+        status: 0,
+        message: 'Observación registrada correctamente',
+        observacion: [{ obs: 'Sobrante', fecha: expect.any(String), deviceid: 'PC-1' }],
+      });
+    });
+
+    it('observación sin datos → 400 { error }', async () => {
+      const res = await request(app.getHttpServer())
+        .post(OBS)
+        .set('DOLAPIKEY', API_KEY)
+        .send({ fk_caja_local: 'CAJA-LOCAL-001' })
+        .expect(400);
+      expect(res.body).toEqual({
+        error: 'Se requieren fk_caja_local y observacion',
+        requestId: expect.any(String),
+      });
     });
   });
 });

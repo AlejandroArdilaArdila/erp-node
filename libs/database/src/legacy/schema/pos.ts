@@ -39,6 +39,11 @@ export const aperturasCaja = tablaLegado('integrospos_terminal_aperturacierre', 
   base: int('base').notNull(),
   /** JSON con el historial de observaciones de la caja. */
   observacion: json('observacion'),
+  cierreEfectivoCaja: int('cierre_efectivo_caja'),
+  totalVentas: bigint('total_ventas', { mode: 'number' }),
+  /** JSON de medios de pago con lo recibido en cada uno (NOT NULL; '[]' al abrir). */
+  ventasMedios: json('ventas_medios').notNull(),
+  fkUserRecibe: int('fk_user_recibe'),
 });
 
 /** llx_integrospos_turnos: turnos de trabajo de las cajas. */

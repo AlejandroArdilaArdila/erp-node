@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BloqueosLegado, TransaccionesLegado } from '@erp/database';
+import type { TransaccionesLegado } from '@erp/database';
 import { cifrarApiKeyDolibarr } from '@erp/dolibarr';
 import type { CajaService, EstadoCaja, TerminalPos } from '@erp/domain/pos';
 import type { TercerosService } from '@erp/domain/terceros';
@@ -188,11 +188,11 @@ function crearMundo(
       { id: 3, nombre: 'Prov', rif: '900', telefono: null },
     ]),
   };
-  const transacciones = { ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')) };
-  const bloqueos = {
-    conBloqueo: vi.fn(async (_tx: unknown, nombre: string, fn: () => unknown) => {
+  const transacciones = {
+    ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')),
+    ejecutarConBloqueo: vi.fn(async (nombre: string, fn: (tx: unknown) => unknown) => {
       db.bloqueos.push(nombre);
-      return fn();
+      return fn('TX');
     }),
   };
   const reloj = { ahora: vi.fn(() => AHORA) };
@@ -205,7 +205,6 @@ function crearMundo(
     caja as unknown as CajaService,
     terceros as unknown as TercerosService,
     transacciones as unknown as TransaccionesLegado,
-    bloqueos as unknown as BloqueosLegado,
     { dolibarrInstanceKey: CLAVE_INSTANCIA } as AppConfig,
     reloj,
   );

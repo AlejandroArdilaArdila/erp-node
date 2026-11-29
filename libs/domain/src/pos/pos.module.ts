@@ -7,6 +7,7 @@ import { AperturasRepositorio } from './aperturas.repositorio.js';
 import { CajaService } from './caja.service.js';
 import { CierreCajaService } from './cierre-caja.service.js';
 import { MovimientosCajaRepositorio } from './movimientos-caja.repositorio.js';
+import { RegistroCajaService } from './registro-caja.service.js';
 import { RegistrosPosRepositorio } from './registros-pos.repositorio.js';
 import { RegistrosPosService } from './registros-pos.service.js';
 import { TerminalesRepositorio } from './terminales.repositorio.js';
@@ -22,10 +23,17 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     AperturasCajaService,
     UbicacionesCaja,
     CierreCajaService,
+    RegistroCajaService,
     MovimientosCajaRepositorio,
     RegistrosPosRepositorio,
     RegistrosPosService,
   ],
-  exports: [CajaService, AperturasCajaService, CierreCajaService, RegistrosPosService],
+  exports: [
+    CajaService,
+    AperturasCajaService,
+    CierreCajaService,
+    RegistroCajaService,
+    RegistrosPosService,
+  ],
 })
 export class PosDominioModule {}

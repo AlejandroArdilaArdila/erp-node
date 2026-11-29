@@ -47,3 +47,43 @@ export function carbonParse(texto: string): FechaPhp | null {
     `${dos(fecha.getUTCHours())}:${dos(fecha.getUTCMinutes())}:${dos(fecha.getUTCSeconds())}`;
   return { fechaHora, conMicrosegundos: `${fechaHora}.${fraccion}` };
 }
+
+/** Zona al final, después de una hora (para no confundir '2026-07-06' con '-06'). */
+const ZONA = /\d:\d{1,2}(?::\d{1,2}(?:\.\d*)?)?\s*([Zz]|([+-])(\d{1,2})(?::?(\d{1,2}))?)\s*$/;
+
+/**
+ * Fecha que manda el POS ('Y-m-d H:i:s' en hora local) para guardar en la base.
+ * Réplica corregida de `normalizarFecha()` de apipos (ADR 0008):
+ * - vacía (`empty()` de PHP) o que no es una fecha → la hora actual local;
+ * - sin zona ("2026-07-06T16:00:07.089", lo que da `DateTime.toString()` en
+ *   Dart) → la hora tal como viene escrita;
+ * - con zona ("…Z", "…-05:00") → convertida a la hora local. apipos guardaba
+ *   la hora escrita sin convertir: con "Z" quedaba 5 horas adelantada.
+ */
+export function fechaDelPosEnHoraLocal(valor: unknown, ahora: Date): string {
+  const texto = typeof valor === 'number' ? String(valor) : typeof valor === 'string' ? valor : '';
+  if (texto === '' || texto === '0') return formatearFechaHoraLocal(ahora);
+  const fecha = carbonParse(texto);
+  if (!fecha) return formatearFechaHoraLocal(ahora);
+
+  const zona = ZONA.exec(texto.trim());
+  if (!zona) return fecha.fechaHora;
+
+  // Instante real: la hora escrita menos el desfase de la zona.
+  const [d, h] = fecha.fechaHora.split(' ');
+  const [anio, mes, dia] = d.split('-').map(Number);
+  const [hora, minuto, segundo] = h.split(':').map(Number);
+  const desfaseMin =
+    zona[1].toUpperCase() === 'Z'
+      ? 0
+      : (zona[2] === '-' ? -1 : 1) * (Number(zona[3]) * 60 + Number(zona[4] ?? 0));
+  const utc = Date.UTC(anio, mes - 1, dia, hora, minuto, segundo) - desfaseMin * 60_000;
+  return formatearFechaHoraLocal(new Date(utc));
+}
+
+function formatearFechaHoraLocal(fecha: Date): string {
+  return (
+    `${fecha.getFullYear()}-${dos(fecha.getMonth() + 1)}-${dos(fecha.getDate())} ` +
+    `${dos(fecha.getHours())}:${dos(fecha.getMinutes())}:${dos(fecha.getSeconds())}`
+  );
+}
