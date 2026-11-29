@@ -8,6 +8,7 @@ import { HealthModule } from './health/health.module.js';
 import { InformesHttpModule } from './informes/informes-http.module.js';
 import { InventarioHttpModule } from './inventario/inventario-http.module.js';
 import { MensajesHttpModule } from './mensajes/mensajes-http.module.js';
+import { PagosHttpModule } from './pagos/pagos-http.module.js';
 import { PedidosHttpModule } from './pedidos/pedidos-http.module.js';
 import { FacturacionHttpModule } from './facturacion/facturacion-http.module.js';
 import { PosModule } from './pos/pos.module.js';
@@ -39,6 +40,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     InformesHttpModule,
     InventarioHttpModule,
     PedidosHttpModule,
+    PagosHttpModule,
   ],
 })
 export class AppModule {}

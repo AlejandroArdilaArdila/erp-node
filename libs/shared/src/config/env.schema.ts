@@ -51,6 +51,9 @@ export const esquemaEnv = z
     // URL base del ERP (Dolibarr) para llamar su API (/api/api.php/...), igual
     // que DOLIBARR_URL de apipos. Vacía = el mismo esquema y host de la petición.
     DOLIBARR_URL: z.string().default(''),
+
+    // Servidor de eventos WSS del POS (WSS_URL de apipos): avisos como "bold_pago".
+    WSS_URL: z.string().default('http://127.0.0.1:3036'),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.
