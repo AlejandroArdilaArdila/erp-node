@@ -20,3 +20,4 @@ export {
   RegistroProductosService,
 } from './registro-productos.service.js';
 export { ProductosClienteService } from './productos-cliente.service.js';
+export { PreciosEventoService } from './precios-evento.service.js';

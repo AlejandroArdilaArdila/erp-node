@@ -162,4 +162,67 @@ export class PedidosRepositorio {
           VALUES (${e.id}, ${e.referencia}, ${e.origen}, ${e.email}, ${e.idContacto}, ${e.idProveedor})`,
     );
   }
+
+  /** Preorden (entity 1) con ese ref, con su fk_proveedor y order_reference, o null. */
+  async preordenPorRef(ref: string): Promise<PreordenParaPdf | null> {
+    const [f] = await this.consultas.filas(
+      `SELECT p.rowid, p.ref, p.fk_soc, p.total_ht, p.total_tva, p.total_ttc,
+              e.fk_proveedor, e.order_reference
+         FROM ${P}integros_precommande p
+         LEFT JOIN ${P}integros_precommande_extrafields e ON e.fk_object = p.rowid
+        WHERE p.ref = ? AND p.entity = 1
+        ORDER BY p.rowid, e.rowid
+        LIMIT 1`,
+      [ref],
+    );
+    if (!f) return null;
+    return {
+      id: Number(f.rowid),
+      ref: String(f.ref),
+      idCliente: f.fk_soc === null ? null : Number(f.fk_soc),
+      totalSinIva: Number(f.total_ht ?? 0),
+      totalIva: Number(f.total_tva ?? 0),
+      total: Number(f.total_ttc ?? 0),
+      idProveedor: f.fk_proveedor === null ? null : Number(f.fk_proveedor),
+      referenciaPedido: (f.order_reference as string | null) ?? null,
+    };
+  }
+
+  /** Líneas de la preorden por rang. */
+  async lineasPreorden(id: number): Promise<LineaPreordenPdf[]> {
+    const filas = await this.consultas.filas(
+      `SELECT fk_product, description, tva_tx, subprice, qty, total_ht
+         FROM ${P}integros_precommandedet WHERE fk_precommande = ? ORDER BY rang, rowid`,
+      [id],
+    );
+    return filas.map((f) => ({
+      idProducto: f.fk_product === null ? null : Number(f.fk_product),
+      descripcion: (f.description as string | null) ?? null,
+      iva: f.tva_tx === null || f.tva_tx === undefined ? '0' : String(f.tva_tx as string | number),
+      precio: Number(f.subprice ?? 0),
+      cantidad: Number(f.qty ?? 0),
+      totalSinIva: Number(f.total_ht ?? 0),
+    }));
+  }
+}
+
+export interface PreordenParaPdf {
+  id: number;
+  ref: string;
+  idCliente: number | null;
+  totalSinIva: number;
+  totalIva: number;
+  total: number;
+  idProveedor: number | null;
+  referenciaPedido: string | null;
+}
+
+export interface LineaPreordenPdf {
+  idProducto: number | null;
+  descripcion: string | null;
+  /** tva_tx tal como viene de la base (DECIMAL): la clave de las tasas distintas. */
+  iva: string;
+  precio: number;
+  cantidad: number;
+  totalSinIva: number;
 }

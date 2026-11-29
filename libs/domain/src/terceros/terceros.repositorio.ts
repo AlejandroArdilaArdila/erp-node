@@ -105,6 +105,21 @@ export class TercerosRepositorio {
     return fila ?? null;
   }
 
+  async datosDeDocumento(id: number) {
+    const [fila] = await this.db
+      .select({
+        nombre: terceros.nom,
+        direccion: terceros.address,
+        codigoPostal: terceros.zip,
+        telefono: terceros.phone,
+        email: terceros.email,
+      })
+      .from(terceros)
+      .where(eq(terceros.rowid, id))
+      .limit(1);
+    return fila ?? null;
+  }
+
   /** Contacto activo con ese correo (el primero), o null. */
   async contactoActivoPorEmail(email: string): Promise<number | null> {
     const [fila] = await this.db

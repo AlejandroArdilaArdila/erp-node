@@ -11,7 +11,9 @@ import {
   formatearFechaHora,
   laravelFilled,
   phpEnteroDeEntrada,
+  phpEsFalso,
   phpEsNumerico,
+  phpNumberFormat,
   phpRound,
   phpString,
   phpTrim,
@@ -19,6 +21,7 @@ import {
   type UsuarioConRol,
 } from '@erp/shared';
 import { PedidosRepositorio } from './pedidos.repositorio.js';
+import { dibujarPdfPreorden } from './preorden-pdf.js';
 
 type Json = Record<string, unknown>;
 
@@ -202,8 +205,115 @@ export class PedidosService {
     const cliente = await this.resolverCliente(entrada);
     const idEmpleadoEnviado = phpEnteroDeEntrada(entrada.employeeId ?? 0);
     if (idEmpleadoEnviado !== 0) exigirAccesoAUsuario(usuario, idEmpleadoEnviado);
-    const idEmpleado = idEmpleadoEnviado || usuario.id;
+    return this.crearPreordenPara(entrada, cliente, idEmpleadoEnviado || usuario.id, null);
+  }
 
+  /**
+   * Portado de PreordenService::crearParaProveedor (apipos): preorden a nombre
+   * de `customer_id`, creada por un proveedor del portal (su DOLAPIKEY la valida
+   * el controlador). `fk_user_author` queda NULL y `fk_proveedor` guarda quién la
+   * creó (para su PDF). Mismas correcciones que `crearPreorden`.
+   */
+  async crearPreordenProveedor(entrada: Json, idProveedor: number) {
+    const proveedor = await this.terceros.paraPedido({ id: idProveedor });
+    if (!proveedor) throw abortar(`El proveedor con id [${idProveedor}] no existe.`);
+    if (Number(proveedor.estado) === 0) throw abortar('El proveedor está inactivo.');
+    if (!laravelFilled(entrada, 'customer_id') && !laravelFilled(entrada, 'customerId')) {
+      throw abortar("El campo 'customer_id' es obligatorio.");
+    }
+    const cliente = await this.resolverCliente(entrada);
+    return this.crearPreordenPara(entrada, cliente, null, idProveedor);
+  }
+
+  /**
+   * Portado de PreordenService::generarPdfPreorden (apipos): PDF de una
+   * preorden creada por ese proveedor. Si no existe o es de otro proveedor, el
+   * mismo "no encontrada" (no se distingue el motivo).
+   */
+  async pdfPreorden(
+    refEntrada: string,
+    idProveedor: number,
+  ): Promise<
+    { success: false; message: string } | { success: true; filename: string; contenido: Buffer }
+  > {
+    const ref = phpTrim(refEntrada);
+    if (ref === '') return { success: false, message: "El campo 'ref' es obligatorio." };
+    const preorden = await this.repositorio.preordenPorRef(ref);
+    if (!preorden || (preorden.idProveedor ?? 0) !== idProveedor) {
+      return { success: false, message: 'Pre-orden no encontrada.' };
+    }
+    const lineas = await this.repositorio.lineasPreorden(preorden.id);
+    const idsProducto = lineas.flatMap((l) => (l.idProducto !== null ? [l.idProducto] : []));
+    const [productos, cliente, empresa] = await Promise.all([
+      this.productos.paraPedido(idsProducto, []),
+      preorden.idCliente !== null ? this.terceros.datosDeDocumento(preorden.idCliente) : null,
+      this.constantes.valores([
+        'MAIN_INFO_SOCIETE_NOM',
+        'MAIN_INFO_SOCIETE_ADDRESS',
+        'MAIN_INFO_SOCIETE_ZIP',
+        'MAIN_INFO_SOCIETE_TOWN',
+        'MAIN_INFO_SOCIETE_TEL',
+        'MAIN_INFO_SOCIETE_MAIL',
+        'MAIN_INFO_SOCIETE_WEB',
+      ]),
+    ]);
+    const porId = new Map(productos.map((p) => [p.id, p]));
+    const tasas = new Set(lineas.map((l) => l.iva));
+    const [unica] = tasas;
+    const v = (k: string) => empresa.get(k) ?? '';
+    const contenido = await dibujarPdfPreorden({
+      ref: preorden.ref,
+      referenciaPedido: phpEsFalso(preorden.referenciaPedido) ? null : preorden.referenciaPedido,
+      empresa: {
+        nombre: v('MAIN_INFO_SOCIETE_NOM'),
+        direccion: phpTrim(
+          `${v('MAIN_INFO_SOCIETE_ADDRESS')} ${v('MAIN_INFO_SOCIETE_ZIP')} ${v('MAIN_INFO_SOCIETE_TOWN')}`,
+        ),
+        telefono: v('MAIN_INFO_SOCIETE_TEL'),
+        correo: v('MAIN_INFO_SOCIETE_MAIL'),
+        web: v('MAIN_INFO_SOCIETE_WEB'),
+      },
+      cliente: {
+        nombre: cliente?.nombre ?? '',
+        direccion: phpTrim(`${cliente?.direccion ?? ''} ${cliente?.codigoPostal ?? ''}`),
+        telefono: cliente?.telefono ?? '',
+        correo: cliente?.email ?? '',
+      },
+      lineas: lineas.map((l) => {
+        const producto = l.idProducto !== null ? porId.get(l.idProducto) : undefined;
+        const descripcion = phpEsFalso(l.descripcion)
+          ? (producto?.etiqueta ?? '')
+          : (l.descripcion as string);
+        return {
+          descripcion: `${producto?.ref ?? ''} - ${descripcion}`,
+          iva: Number(l.iva),
+          precio: l.precio,
+          cantidad: l.cantidad,
+          total: l.totalSinIva,
+        };
+      }),
+      etiquetaIva:
+        tasas.size === 1
+          ? `Total IVA ${phpNumberFormat(Number(unica), 0, ',', '.')}%`
+          : 'Total IVA',
+      totalSinIva: preorden.totalSinIva,
+      totalIva: preorden.totalIva,
+      total: preorden.total,
+    });
+    return {
+      success: true,
+      filename: `${preorden.ref.replace(/[^A-Za-z0-9_-]/g, '_')}.pdf`,
+      contenido,
+    };
+  }
+
+  /** crearInterno de PreordenService (apipos), con candado por order_reference. */
+  private async crearPreordenPara(
+    entrada: Json,
+    cliente: { id: number; documento: string | null },
+    idEmpleado: number | null,
+    idProveedor: number | null,
+  ) {
     const referencia = phpTrim(phpString(entrada.order_reference ?? entrada.refLocal ?? ''));
     if (referencia === '') {
       throw abortar(
@@ -308,7 +418,7 @@ export class PedidosService {
           origen,
           email,
           idContacto,
-          idProveedor: null,
+          idProveedor,
         });
         return {
           success: true,

@@ -2,6 +2,8 @@ import { Injectable, Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { FacturacionModule } from '@erp/domain/facturacion';
 import { phpEntero, phpString, phpTrim } from '@erp/shared';
+import { AccesosProveedorRepositorio } from './accesos-proveedor.repositorio.js';
+import { AccesosProveedorService } from './accesos-proveedor.service.js';
 import { CarteraClientesService } from './cartera-clientes.service.js';
 import { ClientesRepositorio } from './clientes.repositorio.js';
 import { ClientesService } from './clientes.service.js';
@@ -17,6 +19,11 @@ export class TercerosService {
   /** Tercero para un pedido (por id o documento), o null. */
   paraPedido(filtro: { id: number } | { siren: string }) {
     return this.repositorio.paraPedido(filtro);
+  }
+
+  /** Nombre, dirección, código postal, teléfono y correo del tercero (para documentos), o null. */
+  datosDeDocumento(id: number) {
+    return this.repositorio.datosDeDocumento(id);
   }
 
   /** rowid del contacto activo con ese correo, o null. */
@@ -73,8 +80,11 @@ export class TercerosService {
     CarteraClientesService,
     PuntosRepositorio,
     PuntosService,
+    AccesosProveedorRepositorio,
+    AccesosProveedorService,
   ],
   exports: [
+    AccesosProveedorService,
     TercerosService,
     ClientesService,
     RegistroClientesService,

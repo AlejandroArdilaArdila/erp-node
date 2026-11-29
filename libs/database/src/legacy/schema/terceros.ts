@@ -1,4 +1,4 @@
-import { datetime, double, int, tinyint, varchar } from 'drizzle-orm/mysql-core';
+import { datetime, double, int, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /** llx_societe: terceros (clientes y proveedores). */
@@ -112,6 +112,23 @@ export const puntosFidelizacionRedimidos = tablaLegado('pos_puntos_fidelizacion_
 /** llx_socpeople: contactos de los terceros. statut 1 = activo. */
 export const contactos = tablaLegado('socpeople', {
   rowid: int('rowid').primaryKey().autoincrement(),
+  firstname: varchar('firstname', { length: 50 }),
+  lastname: varchar('lastname', { length: 50 }),
   email: varchar('email', { length: 255 }),
   statut: tinyint('statut'),
+});
+
+/**
+ * llx_integros_usuario_proveedor: acceso de un contacto (socpeople) de un
+ * tercero proveedor al portal de proveedores. `pass_crypted` es un hash estilo
+ * Dolibarr y `api_key` va cifrada (dolcrypt).
+ */
+export const accesosProveedor = tablaLegado('integros_usuario_proveedor', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkSocpeople: int('fk_socpeople').notNull(),
+  fkSoc: int('fk_soc').notNull(),
+  passCrypted: varchar('pass_crypted', { length: 255 }),
+  apiKey: text('api_key'),
+  estado: int('estado'),
+  debeCambiarClave: int('debe_cambiar_clave'),
 });

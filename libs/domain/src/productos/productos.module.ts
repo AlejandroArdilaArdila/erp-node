@@ -1,3 +1,5 @@
+import { PreciosEventoRepositorio } from './precios-evento.repositorio.js';
+import { PreciosEventoService } from './precios-evento.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
@@ -40,6 +42,8 @@ import { ProductosService } from './productos.service.js';
     RegistroProductosService,
     ProductosClienteRepositorio,
     ProductosClienteService,
+    PreciosEventoRepositorio,
+    PreciosEventoService,
   ],
   exports: [
     CategoriasService,
@@ -49,6 +53,7 @@ import { ProductosService } from './productos.service.js';
     PromocionesService,
     RegistroProductosService,
     ProductosClienteService,
+    PreciosEventoService,
   ],
 })
 export class ProductosModule {}

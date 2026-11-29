@@ -9,6 +9,7 @@ export * from './dinero/decimal.js';
 export * from './errors/http-exception.filter.js';
 export * from './errors/validation.js';
 export * from './http/basic-auth.middleware.js';
+export * from './http/limite-solicitudes.guard.js';
 export * from './http/quitar-slash-final.middleware.js';
 export * from './http/responder-json-php.js';
 export * from './logging/logging.module.js';
