@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ApiKeyGuard } from '@erp/domain/auth';
+import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import { type MensajeLegado, MensajesService } from '@erp/domain/mensajes';
 
 /** Chat de vendedores de integrosone. Mantiene la URL de apipos. */
@@ -24,8 +24,9 @@ export class MensajesController {
   listar(
     @Body() cuerpo: Record<string, unknown> | undefined,
     @Query() query: Record<string, unknown>,
+    @UsuarioActual() usuario: UsuarioAutenticado,
   ): Promise<MensajeLegado[]> {
     // Como $request->input() de Laravel: query + cuerpo (el cuerpo gana).
-    return this.mensajes.listar({ ...query, ...(cuerpo ?? {}) });
+    return this.mensajes.listar({ ...query, ...(cuerpo ?? {}) }, usuario);
   }
 }

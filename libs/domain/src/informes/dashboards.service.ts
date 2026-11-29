@@ -1,5 +1,11 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { DirectorioUsuariosService, type NombreUsuario } from '@erp/domain/auth';
+import {
+  DirectorioUsuariosService,
+  exigirAccesoAUsuario,
+  type NombreUsuario,
+  puedeVerUsuario,
+  type UsuarioAutenticado,
+} from '@erp/domain/auth';
 import { PhpDecimal, type PhpJson, phpEntero, phpJsonDecode, phpTrim, phpVacio } from '@erp/shared';
 import { type Dashboard, DashboardsRepositorio } from './dashboards.repositorio.js';
 
@@ -81,13 +87,15 @@ export class DashboardsService {
    * Réplica de DashboardService::listarDashboards (apipos): dashboards propios
    * de `idUsuario` y los públicos.
    *
-   * ⚠ Igual que en apipos, `idUsuario` viene del query string (`user_id`) y no
-   * del dueño de la DOLAPIKEY: cualquier usuario autenticado puede listar los
-   * dashboards privados de otro. Pendiente de revisar con el equipo.
+   * Corrige apipos (S3, ADR 0008): `user_id` (si no es 0) debe ser el dueño de
+   * la DOLAPIKEY o la DOLAPIKEY debe ser de un administrador; si no, 403. Con 0
+   * se listan solo los públicos, como antes.
    */
   async listar(
     idUsuario: number,
+    actual: UsuarioAutenticado,
   ): Promise<{ total: number; dashboards: DashboardListadoLegado[] }> {
+    if (idUsuario !== 0) exigirAccesoAUsuario(actual, idUsuario);
     const filas = await this.dashboards.visiblesPara(idUsuario);
     // apipos hace LEFT JOIN con llx_user; aquí los nombres los da el dominio auth.
     const autores =
@@ -119,10 +127,15 @@ export class DashboardsService {
    * Réplica de DashboardService::obtenerDashboard (apipos): metadatos y tabs
    * (de tabs_json, con la cantidad de widgets de cada una, ordenadas por
    * `orden`). No existe → 404 { "error": "Dashboard no encontrado" }.
+   *
+   * Corrige apipos (S3): un dashboard privado de otro usuario responde lo mismo
+   * que uno inexistente (404), salvo para administradores. apipos lo entregaba
+   * a cualquiera que conociera el id.
    */
-  async detalle(id: number): Promise<DashboardDetalleLegado> {
+  async detalle(id: number, actual: UsuarioAutenticado): Promise<DashboardDetalleLegado> {
     const d = await this.dashboards.porId(id);
-    if (!d) {
+    // Mismo criterio de "público" que el listado (es_publico = 1).
+    if (!d || (d.esPublico !== 1 && !puedeVerUsuario(actual, d.idAutor))) {
       throw new HttpException({ error: 'Dashboard no encontrado' }, HttpStatus.NOT_FOUND);
     }
     return {

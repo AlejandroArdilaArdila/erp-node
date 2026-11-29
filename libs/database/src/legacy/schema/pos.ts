@@ -33,6 +33,8 @@ export const aperturasCaja = tablaLegado('integrospos_terminal_aperturacierre', 
   refLocal: varchar('ref_local', { length: 255 }),
   fkWarehouse: int('fk_warehouse'),
   fkTurno: int('fk_turno'),
+  /** Equipo (device id) que abrió la caja. */
+  deviceApe: varchar('device_ape', { length: 255 }),
 });
 
 /** llx_integrospos_turnos: turnos de trabajo de las cajas. */

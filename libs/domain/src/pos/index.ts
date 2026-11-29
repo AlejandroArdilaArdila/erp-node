@@ -2,7 +2,6 @@
 export {
   AperturasCajaService,
   type CajaHoyLegado,
-  type DispositivosDeUsuario,
   type EtiquetasDeProductos,
   type MovimientosLegado,
 } from './aperturas-caja.service.js';

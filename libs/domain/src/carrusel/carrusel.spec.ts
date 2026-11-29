@@ -50,7 +50,7 @@ describe('CarruselArchivos', () => {
 });
 
 describe('CarruselRepositorio.vigentes', () => {
-  it('DATE() entre las fechas, activas, rowid descendente', async () => {
+  it('rango de fechas (B4: sin DATE()), activas, rowid descendente', async () => {
     const consultas: Array<{ sql: string; params: unknown }> = [];
     const responder = async (q: { sql: string }, params: unknown) => {
       consultas.push({ sql: q.sql, params });
@@ -68,10 +68,10 @@ describe('CarruselRepositorio.vigentes', () => {
 
     const { sql, params } = consultas[0];
     expect(sql).toContain(
-      'where (date(`llx_pos_img_cp`.`date_start`) <= ? and date(`llx_pos_img_cp`.`date_end`) >= ? and `llx_pos_img_cp`.`active` = ?)',
+      'where (`llx_pos_img_cp`.`date_start` < ? and `llx_pos_img_cp`.`date_end` >= ? and `llx_pos_img_cp`.`active` = ?)',
     );
     expect(sql).toContain('order by `llx_pos_img_cp`.`rowid` desc');
-    expect(params).toEqual(['2026-11-28', '2026-11-28', 1]);
+    expect(params).toEqual(['2026-11-29 00:00:00', '2026-11-28 00:00:00', 1]);
   });
 });
 
@@ -116,10 +116,10 @@ describe('CarruselService.activas (réplica de obtenerActivas)', () => {
     });
   });
 
-  it('"hoy" es la fecha UTC, como apipos (8 p. m. en Bogotá ya es el día siguiente)', async () => {
-    // 2026-11-28 20:00 en Bogotá = 2026-11-29 01:00 UTC
+  it('"hoy" es la fecha local (corrige B2: apipos usaba UTC)', async () => {
+    // 2026-11-28 20:00 en Bogotá = 2026-11-29 01:00 UTC: apipos ya buscaba el 29.
     const { servicio, repo } = crear(new Date('2026-11-29T01:00:00Z'));
     await servicio.activas();
-    expect(repo.vigentes).toHaveBeenCalledWith('2026-11-29');
+    expect(repo.vigentes).toHaveBeenCalledWith('2026-11-28');
   });
 });

@@ -1,5 +1,4 @@
 import { DirectorioUsuariosService } from './directorio-usuarios.service.js';
-import type { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositorio.js';
 import type { UsuariosRepositorio } from './usuarios.repositorio.js';
 
 describe('DirectorioUsuariosService.nombresPorIds', () => {
@@ -7,10 +6,7 @@ describe('DirectorioUsuariosService.nombresPorIds', () => {
     const repo = {
       nombresPorIds: vi.fn().mockResolvedValue([{ id: 5, nombre: 'Juan', apellido: 'Pérez' }]),
     };
-    const servicio = new DirectorioUsuariosService(
-      repo as unknown as UsuariosRepositorio,
-      {} as SesionesDispositivoRepositorio,
-    );
+    const servicio = new DirectorioUsuariosService(repo as unknown as UsuariosRepositorio);
 
     const nombres = await servicio.nombresPorIds([5, 8, 5, 0, 8]);
 

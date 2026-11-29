@@ -1,4 +1,5 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { exigirAccesoAUsuario, type UsuarioAutenticado } from '@erp/domain/auth';
 import { AlmacenesService } from '@erp/domain/inventario';
 import { TercerosService } from '@erp/domain/terceros';
 import {
@@ -8,7 +9,10 @@ import {
   phpString,
   phpTrim,
   phpVacio,
+  formatearFecha,
+  inicioDelDia,
   Reloj,
+  sumarDias,
 } from '@erp/shared';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
 import {
@@ -28,12 +32,6 @@ export interface CajaHoyLegado {
   turno: string | null;
   sucursal: string | null;
 }
-
-/**
- * Dispositivos en los que el usuario inició sesión (los entrega el dominio auth,
- * que ya depende de pos; por eso llega como función y no como dependencia).
- */
-export type DispositivosDeUsuario = (idUsuario: number) => Promise<string[]>;
 
 /**
  * Nombre (label) de los productos pedidos. Lo entrega el dominio productos,
@@ -65,8 +63,6 @@ export interface MovimientosLegado {
   movimientos: MovimientoLegado[];
 }
 
-const MS_POR_DIA = 86_400_000;
-
 /**
  * `trim((string) $valor)`. Con un array, PHP avisa "Array to string conversion"
  * y Laravel convierte el aviso en excepción: 500, igual que aquí.
@@ -93,10 +89,14 @@ export class AperturasCajaService {
    * de efectivo de una caja (`fk_caja_local`, el ref_local de la apertura) y/o
    * de un usuario (`byUser`). Con `cerrado: true` (booleano JSON) solo las de
    * aperturas con estado 1, es decir, ABIERTAS (el nombre engaña, igual que en
-   * apipos). No verifica que `byUser` sea el dueño de la DOLAPIKEY (S7).
+   * apipos).
+   *
+   * Corrige apipos (S7, ADR 0008): `byUser` y el dueño de la caja deben ser el
+   * usuario de la DOLAPIKEY, salvo que sea administrador; si no, 403.
    */
   async movimientos(
     entrada: Record<string, unknown>,
+    actual: UsuarioAutenticado,
     etiquetasDe: EtiquetasDeProductos,
   ): Promise<MovimientosLegado> {
     const refCaja = textoRecortado(entrada.fk_caja_local ?? '');
@@ -110,16 +110,19 @@ export class AperturasCajaService {
       );
     }
 
+    if (idUsuario) exigirAccesoAUsuario(actual, idUsuario);
+
     const filtro: FiltroMovimientos = { soloAperturasAbiertas: soloAbiertas };
     if (refCaja !== '') {
-      const idApertura = await this.aperturas.idPorRefLocal(refCaja);
-      if (idApertura === null) {
+      const apertura = await this.aperturas.porRefLocal(refCaja);
+      if (apertura === null) {
         throw new HttpException(
           { error: `No se encontró la caja con ref_local: ${refCaja}` },
           HttpStatus.NOT_FOUND,
         );
       }
-      filtro.idApertura = idApertura;
+      exigirAccesoAUsuario(actual, apertura.idUsuario);
+      filtro.idApertura = apertura.id;
     }
     if (idUsuario) filtro.idUsuario = idUsuario;
 
@@ -156,54 +159,50 @@ export class AperturasCajaService {
    * Réplica de AperturaCierreService::cajasHoy (apipos): aperturas de caja de
    * hoy del usuario `fk_user`, con almacén, turno y sucursal.
    *
-   * Se mantiene igual que apipos (ver docs/pendientes-equipo.md, B7 y S7):
-   * - "hoy" es la fecha UTC (app.timezone = 'UTC'): desde las 7 p. m. hora de
-   *   Colombia devuelve las aperturas de mañana, es decir, ninguna;
-   * - el LEFT JOIN con llx_integros_user_token repite cada apertura una vez
-   *   por dispositivo en el que el usuario inició sesión alguna vez, y
-   *   `deviceid` es el de ese token, no el de la apertura (`device_ape`);
-   * - no verifica que `fk_user` sea el dueño de la DOLAPIKEY.
+   * Corrige apipos (ADR 0008):
+   * - B7: "hoy" en hora local; apipos usaba UTC y desde las 7 p. m. de Colombia
+   *   no devolvía las cajas abiertas ese día.
+   * - B7: una fila por apertura, con `deviceid` = `device_ape` (el equipo que la
+   *   abrió). apipos hacía LEFT JOIN con llx_integros_user_token: repetía la
+   *   apertura por cada equipo en el que el usuario había iniciado sesión y
+   *   ponía el device_id de ese token.
+   * - S7: `fk_user` debe ser el usuario de la DOLAPIKEY, salvo administradores.
    */
   async cajasHoy(
     entrada: Record<string, unknown>,
-    dispositivosDe: DispositivosDeUsuario,
+    actual: UsuarioAutenticado,
   ): Promise<CajaHoyLegado[]> {
     // (int) ($request->input('fk_user') ?? 0)
     const idUsuario = phpEnteroDeEntrada(entrada.fk_user ?? 0);
     if (!idUsuario) {
       throw new HttpException({ error: 'El campo fk_user es requerido' }, HttpStatus.BAD_REQUEST);
     }
+    exigirAccesoAUsuario(actual, idUsuario);
 
-    const hoyUtc = this.reloj.ahora().getTime();
-    const dia = (ms: number) => `${new Date(ms).toISOString().slice(0, 10)} 00:00:00`;
+    const hoy = inicioDelDia(this.reloj.ahora());
     const filas = await this.aperturas.deUsuarioEntre(
       idUsuario,
-      dia(hoyUtc),
-      dia(hoyUtc + MS_POR_DIA),
+      `${formatearFecha(hoy)} 00:00:00`,
+      `${formatearFecha(sumarDias(hoy, 1))} 00:00:00`,
     );
     if (filas.length === 0) return [];
 
-    const [dispositivos, refs] = await Promise.all([
-      dispositivosDe(idUsuario),
+    const [refs, sucursales] = await Promise.all([
       this.almacenes.refsPorIds(filas.flatMap((f) => (f.idAlmacen ? [f.idAlmacen] : []))),
+      this.sucursalesPorAlmacen(filas.map((f) => f.idAlmacen)),
     ]);
-    const sucursales = await this.sucursalesPorAlmacen(filas.map((f) => f.idAlmacen));
 
-    // LEFT JOIN: sin tokens queda una fila con deviceid ''.
-    const devices = dispositivos.length > 0 ? dispositivos : [''];
-    return filas.flatMap((f) =>
-      devices.map((deviceid) => ({
-        ref_local: f.refLocal,
-        fk_apertura: f.id,
-        fecha_apertura: f.fechaApertura,
-        fecha_cierre: f.fechaCierre,
-        estado: f.estado,
-        deviceid,
-        almacen: f.idAlmacen === null ? null : (refs.get(f.idAlmacen) ?? null),
-        turno: f.turno,
-        sucursal: f.idAlmacen ? (sucursales.get(f.idAlmacen) ?? null) : null,
-      })),
-    );
+    return filas.map((f) => ({
+      ref_local: f.refLocal,
+      fk_apertura: f.id,
+      fecha_apertura: f.fechaApertura,
+      fecha_cierre: f.fechaCierre,
+      estado: f.estado,
+      deviceid: f.dispositivoApertura ?? '',
+      almacen: f.idAlmacen === null ? null : (refs.get(f.idAlmacen) ?? null),
+      turno: f.turno,
+      sucursal: f.idAlmacen ? (sucursales.get(f.idAlmacen) ?? null) : null,
+    }));
   }
 
   /**

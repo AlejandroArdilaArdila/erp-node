@@ -5,11 +5,12 @@
 
 ## Contexto
 
-Con 5 a 10 pedidos o ventas simultáneos, Dolibarr y luego apipos se bloqueaban. La causa no es el lenguaje sino el diseño de las transacciones: largas, con llamadas externas mientras están abiertas, con bloqueos en distinto orden y con *gap locks* por REPEATABLE READ. Si la lógica se copia igual a NestJS, el resultado será el mismo.
+Con 5 a 10 pedidos o ventas simultáneos, Dolibarr y luego apipos se bloqueaban. La causa no es el lenguaje sino el diseño de las transacciones: largas, con llamadas externas mientras están abiertas, con bloqueos en distinto orden y con _gap locks_ por REPEATABLE READ. Si la lógica se copia igual a NestJS, el resultado será el mismo.
 
 ## Decisión
 
 Toda escritura de varias sentencias pasa por `TransaccionesLegado.ejecutar()` (`libs/database`), que:
+
 - abre la transacción en **READ COMMITTED**;
 - **la reintenta completa** ante deadlock (1213) o lock wait timeout (1205), hasta 3 intentos con espera exponencial aleatoria, y lo deja en el log.
 

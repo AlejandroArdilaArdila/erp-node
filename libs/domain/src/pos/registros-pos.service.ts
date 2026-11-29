@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import {
+  formatearFechaHora,
   carbonParse,
   type FechaPhp,
   laravelFilled,
@@ -58,9 +59,19 @@ function fechaObligatoria(valor: unknown): FechaPhp {
   return fecha;
 }
 
-/** 'Y-m-d H:i:s' de la hora UTC: apipos corre con app.timezone = 'UTC'. */
-function ahoraUtc(fecha: Date): string {
-  return fecha.toISOString().slice(0, 19).replace('T', ' ');
+/**
+ * Monto que manda el POS como número JSON, para una columna DECIMAL.
+ *
+ * Corrige apipos (R3): PDO lo guardaba como `(string) $float` de PHP, con 14
+ * dígitos significativos (`1234567.891234567` → `1234567.8912346`). Aquí se
+ * enlaza el texto más corto que representa exactamente el número recibido y
+ * MySQL lo redondea a la escala de la columna. El resto de tipos, como apipos.
+ */
+function montoEnlazado(valor: unknown): string | number | null {
+  if (typeof valor === 'number' && Number.isFinite(valor) && !Number.isSafeInteger(valor)) {
+    return String(valor);
+  }
+  return phpValorEnlazado(valor);
 }
 
 /**
@@ -79,8 +90,9 @@ export class RegistrosPosService {
    * POST /api.php/integrospos/logs/registrarErrorEndpoint: error de API
    * (status >= 400) interceptado por el LoggingClient del POS.
    *
-   * created_at/updated_at quedan con la hora UTC, igual que los guardaba
-   * Eloquent en apipos (app.timezone = 'UTC').
+   * Corrige apipos (B5, ADR 0008): created_at/updated_at en hora local, como
+   * el resto de Dolibarr. Eloquent los guardaba en UTC (app.timezone = 'UTC'):
+   * mientras apipos siga escribiendo en la tabla habrá filas con ambos criterios.
    */
   async registrarErrorEndpoint(entrada: Record<string, unknown>): Promise<void> {
     const metodo = mayusculasAscii(phpTrim(texto(entrada.metodo ?? '')));
@@ -104,7 +116,7 @@ export class RegistrosPosService {
       requestBody: phpValorEnlazado(entrada.request_body),
       responseBody: phpValorEnlazado(entrada.response_body),
       fechaCliente: fecha.fechaHora,
-      registradoEn: ahoraUtc(this.reloj.ahora()),
+      registradoEn: formatearFechaHora(this.reloj.ahora()),
     });
   }
 
@@ -140,9 +152,9 @@ export class RegistrosPosService {
       datosDespuesJson: phpValorEnlazado(entrada.datos_despues_json),
       descripcion: phpValorEnlazado(entrada.descripcion),
       fkCajaLocal: phpValorEnlazado(entrada.fk_caja_local),
-      total: phpValorEnlazado(entrada.total),
-      subtotal: phpValorEnlazado(entrada.subtotal),
-      iva: phpValorEnlazado(entrada.iva),
+      total: montoEnlazado(entrada.total),
+      subtotal: montoEnlazado(entrada.subtotal),
+      iva: montoEnlazado(entrada.iva),
       items: enteroOpcional(entrada, 'items'),
     });
 

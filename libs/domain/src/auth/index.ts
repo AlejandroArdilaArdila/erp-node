@@ -11,3 +11,4 @@ export { type RespuestaLegado, SesionPosService } from './sesion-pos.service.js'
 export { TokenAccesoGuard, tokenBearer } from './token-acceso.guard.js';
 export * from './usuario-actual.decorator.js';
 export type { UsuarioAutenticado } from './usuario-autenticado.js';
+export { exigirAccesoAUsuario, MENSAJE_OTRO_USUARIO, puedeVerUsuario } from './acceso-usuario.js';

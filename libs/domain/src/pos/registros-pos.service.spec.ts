@@ -42,7 +42,7 @@ const ERROR_VALIDO = {
 };
 
 describe('RegistrosPosService.registrarErrorEndpoint', () => {
-  it('inserta con los valores como apipos (created_at en UTC)', async () => {
+  it('inserta con los valores del POS; created_at en hora local (corrige B5)', async () => {
     const { servicio, consultas } = crear();
 
     await servicio.registrarErrorEndpoint(entradaLaravel({}, ERROR_VALIDO));
@@ -64,9 +64,9 @@ describe('RegistrosPosService.registrarErrorEndpoint', () => {
       null,
       // la hora escrita, sin convertir la zona (Carbon::parse + Eloquent)
       '2026-11-28 20:15:30',
-      // 8:30 p. m. en Bogotá = 01:30 UTC del día siguiente
-      '2026-11-29 01:30:00',
-      '2026-11-29 01:30:00',
+      // 01:30 UTC = 8:30 p. m. del 28 en Bogotá (apipos guardaba la hora UTC)
+      '2026-11-28 20:30:00',
+      '2026-11-28 20:30:00',
     ]);
   });
 
@@ -163,9 +163,11 @@ describe('RegistrosPosService.registrarAuditoria', () => {
       'Anulada por error',
       3,
       // decimales como (string) $float de PHP (lo que guardaba PDO)
-      '1234567.8912346',
+      // Corrige R3: todos los dígitos que mandó el POS (PDO dejaba 14: 1234567.8912346)
+      '1234567.891234567',
       '1000.50',
-      '0.3',
+      // 0.1 + 0.2 en double; MySQL lo redondea a la escala de la columna
+      '0.30000000000000004',
       4,
     ]);
   });

@@ -6,6 +6,21 @@ import type {
   DashboardsRepositorio,
 } from './dashboards.repositorio.js';
 import { DashboardsService, idDeRuta } from './dashboards.service.js';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
+const ADMIN: UsuarioAutenticado = {
+  id: 1,
+  login: 'admin',
+  nombre: 'Admin',
+  admin: true,
+  entity: 1,
+};
+const CAJERO: UsuarioAutenticado = {
+  id: 5,
+  login: 'cajero',
+  nombre: 'Cajero',
+  admin: false,
+  entity: 1,
+};
 
 const BASE: Dashboard = {
   id: 3,
@@ -51,7 +66,7 @@ describe('DashboardsService.listar (réplica de listarDashboards)', () => {
       ],
     });
 
-    await expect(servicio.listar(5)).resolves.toEqual({
+    await expect(servicio.listar(5, ADMIN)).resolves.toEqual({
       total: 2,
       dashboards: [
         {
@@ -75,7 +90,7 @@ describe('DashboardsService.listar (réplica de listarDashboards)', () => {
 
   it('sin dashboards → no consulta usuarios', async () => {
     const { servicio, directorio } = crear();
-    await expect(servicio.listar(0)).resolves.toEqual({ total: 0, dashboards: [] });
+    await expect(servicio.listar(0, ADMIN)).resolves.toEqual({ total: 0, dashboards: [] });
     expect(directorio.nombresPorIds).not.toHaveBeenCalled();
   });
 });
@@ -83,7 +98,7 @@ describe('DashboardsService.listar (réplica de listarDashboards)', () => {
 describe('DashboardsService.detalle (réplica de obtenerDashboard)', () => {
   it('no existe → 404 { error: "Dashboard no encontrado" }', async () => {
     const { servicio } = crear();
-    const error = await servicio.detalle(9).catch((e: unknown) => e);
+    const error = await servicio.detalle(9, ADMIN).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(HttpException);
     expect((error as HttpException).getStatus()).toBe(404);
     expect((error as HttpException).getResponse()).toEqual({ error: 'Dashboard no encontrado' });
@@ -120,7 +135,7 @@ describe('DashboardsService.detalle (réplica de obtenerDashboard)', () => {
         ['5', 9],
       ]),
     });
-    await expect(servicio.detalle(3)).resolves.toMatchObject({
+    await expect(servicio.detalle(3, ADMIN)).resolves.toMatchObject({
       rowid: 3,
       color_tema: '#6d28d9',
       icono: 'fa-chart-line',
@@ -143,5 +158,34 @@ describe('idDeRuta (int $id de Laravel)', () => {
 
   it.each(['abc', '5abc', ''])('%j → error (TypeError en PHP, 500)', (id) => {
     expect(() => idDeRuta(id)).toThrow();
+  });
+});
+
+describe('DashboardsService: acceso (corrige S3, ADR 0008)', () => {
+  it('listar: user_id de otro usuario sin ser administrador → 403', async () => {
+    const { servicio, repo } = crear({ visibles: [] });
+    await expect(servicio.listar(6, CAJERO)).rejects.toMatchObject({ status: 403 });
+    expect(repo.visiblesPara).not.toHaveBeenCalled();
+  });
+
+  it('listar: el propio usuario y user_id 0 (solo públicos) siguen funcionando', async () => {
+    const { servicio } = crear({ visibles: [] });
+    await expect(servicio.listar(5, CAJERO)).resolves.toEqual({ total: 0, dashboards: [] });
+    await expect(servicio.listar(0, CAJERO)).resolves.toEqual({ total: 0, dashboards: [] });
+  });
+
+  it('detalle: privado de otro → 404 "Dashboard no encontrado"; público o propio → 200', async () => {
+    const privadoAjeno = crear({ dashboard: { ...BASE, idAutor: 99, esPublico: 0 } });
+    await expect(privadoAjeno.servicio.detalle(3, CAJERO)).rejects.toMatchObject({
+      status: 404,
+      response: { error: 'Dashboard no encontrado' },
+    });
+    await expect(privadoAjeno.servicio.detalle(3, ADMIN)).resolves.toMatchObject({ rowid: 3 });
+
+    const publicoAjeno = crear({ dashboard: { ...BASE, idAutor: 99, esPublico: 1 } });
+    await expect(publicoAjeno.servicio.detalle(3, CAJERO)).resolves.toMatchObject({ rowid: 3 });
+
+    const propio = crear({ dashboard: { ...BASE, idAutor: 5, esPublico: 0 } });
+    await expect(propio.servicio.detalle(3, CAJERO)).resolves.toMatchObject({ rowid: 3 });
   });
 });

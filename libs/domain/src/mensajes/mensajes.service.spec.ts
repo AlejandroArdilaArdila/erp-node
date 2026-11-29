@@ -2,6 +2,21 @@ import { HttpException } from '@nestjs/common';
 import type { DirectorioUsuariosService, NombreUsuario } from '@erp/domain/auth';
 import type { MensajeChat, MensajesRepositorio } from './mensajes.repositorio.js';
 import { MensajesService } from './mensajes.service.js';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
+const ADMIN: UsuarioAutenticado = {
+  id: 1,
+  login: 'admin',
+  nombre: 'Admin',
+  admin: true,
+  entity: 1,
+};
+const CAJERO: UsuarioAutenticado = {
+  id: 5,
+  login: 'cajero',
+  nombre: 'Cajero',
+  admin: false,
+  entity: 1,
+};
 
 const MENSAJE: MensajeChat = {
   id: 10,
@@ -41,7 +56,7 @@ describe('MensajesService.listar (réplica de MensajeService::getMensajes)', () 
     ['user null', { user: null }],
   ])('%s → 401 { message: "El campo \'user\' es obligatorio." }', async (_caso, entrada) => {
     const { servicio, repo } = crear();
-    const error = await errorDe(servicio.listar(entrada));
+    const error = await errorDe(servicio.listar(entrada, ADMIN));
     expect(error.getStatus()).toBe(401);
     expect(error.getResponse()).toEqual({ message: "El campo 'user' es obligatorio." });
     expect(repo.deUsuario).not.toHaveBeenCalled();
@@ -55,15 +70,15 @@ describe('MensajesService.listar (réplica de MensajeService::getMensajes)', () 
     ['con espacios', ' 5', 5],
   ])('user como %s → %s', async (_caso, user, esperado) => {
     const { servicio, repo } = crear();
-    await servicio.listar({ user });
+    await servicio.listar({ user }, ADMIN);
     expect(repo.deUsuario).toHaveBeenCalledWith(esperado, null);
   });
 
   it('fecha vacía, solo espacios o ausente → todos los mensajes', async () => {
     const { servicio, repo } = crear();
-    await servicio.listar({ user: 5, fecha: '' });
-    await servicio.listar({ user: 5, fecha: '   ' });
-    await servicio.listar({ user: 5, fecha: null });
+    await servicio.listar({ user: 5, fecha: '' }, ADMIN);
+    await servicio.listar({ user: 5, fecha: '   ' }, ADMIN);
+    await servicio.listar({ user: 5, fecha: null }, ADMIN);
     expect(repo.deUsuario.mock.calls).toEqual([
       [5, null],
       [5, null],
@@ -73,13 +88,13 @@ describe('MensajesService.listar (réplica de MensajeService::getMensajes)', () 
 
   it('fecha con espacios → se recorta y filtra por ese día', async () => {
     const { servicio, repo } = crear();
-    await servicio.listar({ user: 5, fecha: ' 2026-07-16 ' });
+    await servicio.listar({ user: 5, fecha: ' 2026-07-16 ' }, ADMIN);
     expect(repo.deUsuario).toHaveBeenCalledWith(5, '2026-07-16');
   });
 
   it('sin mensajes → [] sin consultar usuarios', async () => {
     const { servicio, directorio } = crear();
-    await expect(servicio.listar({ user: 5 })).resolves.toEqual([]);
+    await expect(servicio.listar({ user: 5 }, ADMIN)).resolves.toEqual([]);
     expect(directorio.nombresPorIds).not.toHaveBeenCalled();
   });
 
@@ -92,7 +107,7 @@ describe('MensajesService.listar (réplica de MensajeService::getMensajes)', () 
       ],
     );
 
-    await expect(servicio.listar({ user: 5 })).resolves.toEqual([
+    await expect(servicio.listar({ user: 5 }, ADMIN)).resolves.toEqual([
       {
         rowid: 10,
         fk_user_from: 5,
@@ -120,11 +135,36 @@ describe('MensajesService.listar (réplica de MensajeService::getMensajes)', () 
       ],
     );
 
-    const respuesta = await servicio.listar({ user: 5 });
+    const respuesta = await servicio.listar({ user: 5 }, ADMIN);
 
     expect(respuesta.map((m) => [m.nombre_from, m.nombre_to, m.leido])).toEqual([
       ['Juan', '', true],
       ['Gómez', '', false],
     ]);
   });
+});
+
+describe('MensajesService.listar: acceso (corrige S2, ADR 0008)', () => {
+  it('el dueño de la DOLAPIKEY lee su chat', async () => {
+    const { servicio, repo } = crear();
+    await servicio.listar({ user: 5 }, CAJERO);
+    expect(repo.deUsuario).toHaveBeenCalledWith(5, null);
+  });
+
+  it('otro usuario sin ser administrador → 403 sin consultar', async () => {
+    const { servicio, repo } = crear();
+    await expect(servicio.listar({ user: 6 }, CAJERO)).rejects.toMatchObject({ status: 403 });
+    expect(repo.deUsuario).not.toHaveBeenCalled();
+  });
+});
+
+describe('MensajesService.listar: fecha inválida', () => {
+  it.each([['2026-02-30'], ['ayer'], ['2026-07-16 10:00']])(
+    'fecha %j → [] sin consultar (en apipos DATE(col) = texto no coincidía)',
+    async (fecha) => {
+      const { servicio, repo } = crear();
+      await expect(servicio.listar({ user: 5, fecha }, CAJERO)).resolves.toEqual([]);
+      expect(repo.deUsuario).not.toHaveBeenCalled();
+    },
+  );
 });

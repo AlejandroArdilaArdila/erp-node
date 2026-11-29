@@ -10,13 +10,14 @@ Ejemplo real ya portado: `POST /custom/integrospos/validateApiKey`. Para verlo c
 ## 1. Entender el original
 
 En `apipos/`:
+
 - Ruta y middleware en `routes/api.php` (¿`auth:apikey`? ¿`throttle`?).
 - Controlador y servicio (`app/Http/Controllers/...`, `app/Services/...`).
 - Escribir la lista de **todos** los caminos de respuesta: cada `return`, `abort()` y excepción, con su status y su cuerpo exacto.
 - Anotar qué tablas lee y escribe, y si hay transacciones o bloqueos.
 - Si algo parece un bug, **no lo corrijas en silencio**: anótalo y consúltalo.
 
-> Con Claude Code: *"Lee `apipos/app/Services/X.php` y lista todos los caminos de respuesta del método Y con status y cuerpo exacto"*.
+> Con Claude Code: _"Lee `apipos/app/Services/X.php` y lista todos los caminos de respuesta del método Y con status y cuerpo exacto"_.
 
 ## 2. Capturar el contrato real (en QA)
 

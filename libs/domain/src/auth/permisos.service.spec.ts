@@ -31,12 +31,13 @@ describe('PermisosService.tieneDerecho (réplica de Usuario::tieneDerecho)', () 
     await expect(servicio.tieneDerecho(7, 'lire', '')).resolves.toBe(false);
   });
 
-  it('subperms NULL no es igual a "" (=== de PHP)', async () => {
-    const { servicio } = crear(
-      [{ perms: 'lire', subperms: null }],
-      [{ perms: 'lire', subperms: null }],
-    );
-    await expect(servicio.tieneDerecho(7, 'lire', '')).resolves.toBe(false);
+  it('subperms NULL equivale a "" (corrige B1: apipos negaba el permiso a todos)', async () => {
+    const directo = crear([{ perms: 'lire', subperms: null }], []);
+    await expect(directo.servicio.tieneDerecho(7, 'lire', '')).resolves.toBe(true);
+    const porGrupo = crear([], [{ perms: 'lire', subperms: null }]);
+    await expect(porGrupo.servicio.tieneDerecho(7, 'lire', '')).resolves.toBe(true);
+    // NULL no equivale a un subpermiso concreto.
+    await expect(directo.servicio.tieneDerecho(7, 'lire', 'all')).resolves.toBe(false);
   });
 
   it('distingue mayúsculas, a diferencia de la collation de MySQL', async () => {

@@ -1,6 +1,6 @@
 import { Body, Controller, HttpCode, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { ApiKeyGuard, DirectorioUsuariosService } from '@erp/domain/auth';
+import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import { AperturasCajaService, type CajaHoyLegado } from '@erp/domain/pos';
 import { ProductosService } from '@erp/domain/productos';
 import { entradaLaravel, responderJsonPhp } from '@erp/shared';
@@ -17,7 +17,6 @@ import type { Response } from 'express';
 export class CajaController {
   constructor(
     private readonly aperturas: AperturasCajaService,
-    private readonly directorio: DirectorioUsuariosService,
     private readonly productos: ProductosService,
   ) {}
 
@@ -28,10 +27,13 @@ export class CajaController {
   @ApiBody({ schema: { example: { fk_user: 1 } } })
   @ApiResponse({ status: 200, description: 'Listado de aperturas de hoy' })
   @ApiResponse({ status: 400, description: '{ error: "El campo fk_user es requerido" }' })
-  cajasHoy(@Query() query: unknown, @Body() cuerpo: unknown): Promise<CajaHoyLegado[]> {
-    return this.aperturas.cajasHoy(entradaLaravel(query, cuerpo), (id) =>
-      this.directorio.dispositivosDeUsuario(id),
-    );
+  @ApiResponse({ status: 403, description: 'fk_user no es el usuario de la DOLAPIKEY' })
+  cajasHoy(
+    @Query() query: unknown,
+    @Body() cuerpo: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<CajaHoyLegado[]> {
+    return this.aperturas.cajasHoy(entradaLaravel(query, cuerpo), usuario);
   }
 
   /** Portado de AperturaCierreController@movimientos (apipos). */
@@ -48,10 +50,13 @@ export class CajaController {
   async movimientos(
     @Query() query: unknown,
     @Body() cuerpo: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
     @Res() res: Response,
   ): Promise<void> {
-    const resultado = await this.aperturas.movimientos(entradaLaravel(query, cuerpo), (ids) =>
-      this.productos.etiquetasPorIds(ids),
+    const resultado = await this.aperturas.movimientos(
+      entradaLaravel(query, cuerpo),
+      usuario,
+      (ids) => this.productos.etiquetasPorIds(ids),
     );
     // json_encode de PHP: orden de las claves y números de metodos_pago como en apipos.
     responderJsonPhp(res, resultado);

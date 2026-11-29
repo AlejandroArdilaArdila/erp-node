@@ -18,6 +18,8 @@ export interface AperturaDelDia {
   estado: number;
   idAlmacen: number | null;
   turno: string | null;
+  /** device_ape: equipo que abrió la caja. */
+  dispositivoApertura: string | null;
 }
 
 /** Acceso a las aperturas y cierres de caja y a la configuración de sucursales del POS. */
@@ -40,6 +42,7 @@ export class AperturasRepositorio {
         estado: aperturasCaja.estado,
         idAlmacen: aperturasCaja.fkWarehouse,
         turno: turnosPos.nombre,
+        dispositivoApertura: aperturasCaja.deviceApe,
       })
       .from(aperturasCaja)
       .leftJoin(turnosPos, eq(turnosPos.rowid, aperturasCaja.fkTurno))
@@ -54,16 +57,16 @@ export class AperturasRepositorio {
   }
 
   /**
-   * rowid de la apertura con ese ref_local (id de la base local del POS). Sin
-   * ORDER BY, como `->where('ref_local', ...)->first()` de apipos.
+   * Apertura con ese ref_local (id de la base local del POS): su rowid y su
+   * usuario. Sin ORDER BY, como `->where('ref_local', ...)->first()` de apipos.
    */
-  async idPorRefLocal(refLocal: string): Promise<number | null> {
+  async porRefLocal(refLocal: string): Promise<{ id: number; idUsuario: number } | null> {
     const [fila] = await this.db
-      .select({ id: aperturasCaja.rowid })
+      .select({ id: aperturasCaja.rowid, idUsuario: aperturasCaja.fkUser })
       .from(aperturasCaja)
       .where(eq(aperturasCaja.refLocal, refLocal))
       .limit(1);
-    return fila?.id ?? null;
+    return fila ?? null;
   }
 
   /**

@@ -34,14 +34,16 @@ describe('MensajesRepositorio.deUsuario', () => {
     expect(params).toEqual([5, 5, 0]);
   });
 
-  it('con fecha → DATE(fecha) = ? (como whereDate de Laravel)', async () => {
+  it('con fecha → rango del día (B4: sin DATE(), usa índices)', async () => {
     const { repo, consultas } = crear();
 
     await repo.deUsuario(5, '2026-07-16');
 
     const { sql, params } = consultas[0];
-    expect(sql).toContain('and date(`llx_chat_vendedor`.`fecha`) = ?');
-    expect(params).toEqual([5, 5, 0, '2026-07-16']);
+    expect(sql).toContain(
+      'and (`llx_chat_vendedor`.`fecha` >= ? and `llx_chat_vendedor`.`fecha` < ?)',
+    );
+    expect(params).toEqual([5, 5, 0, '2026-07-16 00:00:00', '2026-07-17 00:00:00']);
   });
 
   it('convierte las filas en mensajes (leido tinyint → boolean)', async () => {

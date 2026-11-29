@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Reloj } from '@erp/shared';
+import { formatearFecha, Reloj } from '@erp/shared';
 import { CarruselArchivos } from './carrusel.archivos.js';
 import { CarruselRepositorio } from './carrusel.repositorio.js';
 
@@ -34,16 +34,12 @@ export class CarruselService {
    * Réplica de CarruselService::obtenerActivas (apipos): imágenes vigentes hoy,
    * activas, en base64. Las filas cuyo archivo no existe se omiten.
    *
-   * ⚠ "Hoy" es la fecha UTC, porque apipos corre con app.timezone = 'UTC' y
-   * `whereDate(..., now())` usa esa fecha. En Colombia (UTC-5), desde las
-   * 7:00 p. m. hora local apipos ya considera que es el día siguiente: oculta
-   * las imágenes que terminan hoy y muestra las que empiezan mañana. Se
-   * mantiene igual al original; pendiente de decidir con el equipo si se
-   * corrige con la fecha local (formatearFecha de @erp/shared).
+   * Corrige apipos (B2, ADR 0008): "hoy" es la fecha local. apipos usaba UTC y
+   * desde las 7:00 p. m. de Colombia ocultaba las imágenes que terminan hoy y
+   * mostraba las que empiezan mañana.
    */
   async activas(): Promise<CarruselLegado> {
-    const hoyUtc = this.reloj.ahora().toISOString().slice(0, 10);
-    const vigentes = await this.imagenes.vigentes(hoyUtc);
+    const vigentes = await this.imagenes.vigentes(formatearFecha(this.reloj.ahora()));
 
     const imagenes: CarruselLegado['imagenes'] = [];
     for (const imagen of vigentes) {

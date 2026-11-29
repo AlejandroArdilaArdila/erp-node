@@ -1,6 +1,11 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
-import { DirectorioUsuariosService, type NombreUsuario } from '@erp/domain/auth';
-import { phpEntero, phpString, phpTrim } from '@erp/shared';
+import {
+  DirectorioUsuariosService,
+  exigirAccesoAUsuario,
+  type NombreUsuario,
+  type UsuarioAutenticado,
+} from '@erp/domain/auth';
+import { esDiaValido, phpEntero, phpString, phpTrim } from '@erp/shared';
 import { MensajesRepositorio } from './mensajes.repositorio.js';
 
 /** Elemento de POST /api.php/integrosone/mensajes (contrato apipos). */
@@ -37,11 +42,14 @@ export class MensajesService {
    *   igual que el original).
    * - `fecha` es opcional ('YYYY-MM-DD'). Vacía o ausente = todos los mensajes.
    *
-   * ⚠ Igual que en apipos, no se verifica que `user` sea el dueño de la
-   * DOLAPIKEY: cualquier usuario autenticado puede leer el chat de otro.
-   * Pendiente de revisar con el equipo.
+   * Corrige apipos (S2, ADR 0008): `user` debe ser el dueño de la DOLAPIKEY o
+   * la DOLAPIKEY debe ser de un administrador; si no, 403. En apipos cualquier
+   * usuario autenticado leía el chat de otro.
    */
-  async listar(entrada: Record<string, unknown>): Promise<MensajeLegado[]> {
+  async listar(
+    entrada: Record<string, unknown>,
+    actual: UsuarioAutenticado,
+  ): Promise<MensajeLegado[]> {
     const idUsuario = phpEntero(entrada.user ?? 0);
     const fecha = phpTrim(phpString(entrada.fecha ?? ''));
 
@@ -51,7 +59,12 @@ export class MensajesService {
         HttpStatus.UNAUTHORIZED,
       );
     }
+    exigirAccesoAUsuario(actual, idUsuario);
 
+    // Una fecha que no es un día válido no tiene mensajes (apipos: DATE(col) = 'texto' no coincide).
+    if (fecha !== '' && !esDiaValido(fecha)) {
+      return [];
+    }
     const mensajes = await this.mensajes.deUsuario(idUsuario, fecha === '' ? null : fecha);
     if (mensajes.length === 0) {
       return [];

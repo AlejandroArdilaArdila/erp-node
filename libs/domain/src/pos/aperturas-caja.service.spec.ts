@@ -1,5 +1,6 @@
 import * as schema from '@erp/database';
 import type { LegacyDb } from '@erp/database';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { AlmacenesService } from '@erp/domain/inventario';
 import type { TercerosService } from '@erp/domain/terceros';
 import { phpJsonEncode } from '@erp/shared';
@@ -16,7 +17,11 @@ const APERTURA: AperturaDelDia = {
   estado: 1,
   idAlmacen: 7,
   turno: 'Mañana',
+  dispositivoApertura: 'DEVICE-01',
 };
+
+const CAJERO: UsuarioAutenticado = { id: 5, login: 'cajero', nombre: 'C', admin: false, entity: 1 };
+const ADMIN: UsuarioAutenticado = { ...CAJERO, id: 1, admin: true };
 
 interface OpcionesPrueba {
   filas?: AperturaDelDia[];
@@ -24,7 +29,7 @@ interface OpcionesPrueba {
   refs?: Record<number, string>;
   ahora?: Date;
   movimientos?: MovimientoCaja[];
-  idApertura?: number | null;
+  apertura?: { id: number; idUsuario: number } | null;
 }
 
 function crear({
@@ -33,11 +38,11 @@ function crear({
   refs = { 7: 'BODEGA-NORTE', 3: 'SUCURSAL-NORTE' },
   ahora = new Date('2026-11-29T15:00:00Z'),
   movimientos = [],
-  idApertura = 10,
+  apertura = { id: 10, idUsuario: 5 },
 }: OpcionesPrueba = {}) {
   const repo = {
     deUsuarioEntre: vi.fn().mockResolvedValue(filas),
-    idPorRefLocal: vi.fn().mockResolvedValue(idApertura),
+    porRefLocal: vi.fn().mockResolvedValue(apertura),
     sucursalesDeAlmacen: vi.fn(async (id: number) => sucursales[id] ?? []),
   };
   const almacenes = {
@@ -66,14 +71,12 @@ function crear({
   return { servicio, repo, almacenes, terceros, movimientosRepo };
 }
 
-const sinDispositivos = async () => [];
-
-describe('AperturasCajaService.cajasHoy (réplica de AperturaCierreService::cajasHoy)', () => {
+describe('AperturasCajaService.cajasHoy (réplica corregida de AperturaCierreService::cajasHoy)', () => {
   it.each([[{}], [{ fk_user: 0 }], [{ fk_user: 'abc' }], [{ fk_user: null }], [{ fk_user: [] }]])(
     'sin fk_user válido (%j) → 400 { error }',
     async (entrada) => {
       const { servicio, repo } = crear();
-      await expect(servicio.cajasHoy(entrada, sinDispositivos)).rejects.toMatchObject({
+      await expect(servicio.cajasHoy(entrada, CAJERO)).rejects.toMatchObject({
         status: 400,
         response: { error: 'El campo fk_user es requerido' },
       });
@@ -81,47 +84,42 @@ describe('AperturasCajaService.cajasHoy (réplica de AperturaCierreService::caja
     },
   );
 
-  it('"hoy" es la fecha UTC, como apipos', async () => {
-    // 20:00 en Bogotá del 29 = 01:00 UTC del 30.
+  it('fk_user de otro usuario sin ser administrador → 403 (corrige S7)', async () => {
+    const { servicio, repo } = crear();
+    await expect(servicio.cajasHoy({ fk_user: 6 }, CAJERO)).rejects.toMatchObject({
+      status: 403,
+    });
+    expect(repo.deUsuarioEntre).not.toHaveBeenCalled();
+    await expect(servicio.cajasHoy({ fk_user: 6 }, ADMIN)).resolves.toHaveLength(1);
+  });
+
+  it('"hoy" en hora local (corrige B7: apipos usaba UTC)', async () => {
+    // 20:00 del 29 en Bogotá = 01:00 UTC del 30: apipos buscaba el 30.
     const { servicio, repo } = crear({ ahora: new Date('2026-11-30T01:00:00Z') });
-    await servicio.cajasHoy({ fk_user: '5' }, sinDispositivos);
+    await servicio.cajasHoy({ fk_user: '5' }, CAJERO);
     expect(repo.deUsuarioEntre).toHaveBeenCalledWith(
       5,
+      '2026-11-29 00:00:00',
       '2026-11-30 00:00:00',
-      '2026-12-01 00:00:00',
     );
   });
 
-  it('arma la fila del contrato; sin tokens, deviceid ""', async () => {
-    const { servicio } = crear();
-    await expect(servicio.cajasHoy({ fk_user: 5 }, sinDispositivos)).resolves.toEqual([
+  it('una fila por apertura, deviceid = device_ape (corrige B7)', async () => {
+    const segunda = { ...APERTURA, id: 11, refLocal: 'CAJA-LOCAL-002', dispositivoApertura: null };
+    const { servicio } = crear({ filas: [APERTURA, segunda] });
+    await expect(servicio.cajasHoy({ fk_user: 5 }, CAJERO)).resolves.toEqual([
       {
         ref_local: 'CAJA-LOCAL-001',
         fk_apertura: 10,
         fecha_apertura: '2026-11-29 08:00:00',
         fecha_cierre: null,
         estado: 1,
-        deviceid: '',
+        deviceid: 'DEVICE-01',
         almacen: 'BODEGA-NORTE',
         turno: 'Mañana',
         sucursal: 'SUCURSAL-NORTE',
       },
-    ]);
-  });
-
-  it('repite cada apertura por dispositivo del usuario (LEFT JOIN de apipos)', async () => {
-    const segunda = { ...APERTURA, id: 11, refLocal: 'CAJA-LOCAL-002' };
-    const { servicio } = crear({ filas: [APERTURA, segunda] });
-    const dispositivos = vi.fn(async () => ['PC-1', 'PC-2']);
-
-    const res = await servicio.cajasHoy({ fk_user: 5 }, dispositivos);
-
-    expect(dispositivos).toHaveBeenCalledWith(5);
-    expect(res.map((r) => [r.fk_apertura, r.deviceid])).toEqual([
-      [10, 'PC-1'],
-      [10, 'PC-2'],
-      [11, 'PC-1'],
-      [11, 'PC-2'],
+      expect.objectContaining({ fk_apertura: 11, deviceid: '' }),
     ]);
   });
 
@@ -132,7 +130,7 @@ describe('AperturasCajaService.cajasHoy (réplica de AperturaCierreService::caja
         { ...APERTURA, id: 11, idAlmacen: 0 },
       ],
     });
-    const res = await servicio.cajasHoy({ fk_user: 5 }, sinDispositivos);
+    const res = await servicio.cajasHoy({ fk_user: 5 }, CAJERO);
     expect(res.map((r) => [r.almacen, r.sucursal])).toEqual([
       [null, null],
       [null, null],
@@ -145,21 +143,19 @@ describe('AperturasCajaService.cajasHoy (réplica de AperturaCierreService::caja
       sucursales: { 7: [99, 3, 4] },
       refs: { 3: 'SUCURSAL-NORTE', 4: 'OTRA' },
     });
-    const [fila] = await servicio.cajasHoy({ fk_user: 5 }, sinDispositivos);
+    const [fila] = await servicio.cajasHoy({ fk_user: 5 }, CAJERO);
     expect(fila).toMatchObject({ almacen: null, sucursal: 'SUCURSAL-NORTE' });
   });
 
   it('almacén sin sucursal → sucursal null', async () => {
     const { servicio } = crear({ sucursales: {} });
-    const [fila] = await servicio.cajasHoy({ fk_user: 5 }, sinDispositivos);
+    const [fila] = await servicio.cajasHoy({ fk_user: 5 }, CAJERO);
     expect(fila.sucursal).toBeNull();
   });
 
   it('sin aperturas → [] sin más consultas', async () => {
     const { servicio, almacenes } = crear({ filas: [] });
-    const dispositivos = vi.fn(async () => ['PC-1']);
-    await expect(servicio.cajasHoy({ fk_user: 5 }, dispositivos)).resolves.toEqual([]);
-    expect(dispositivos).not.toHaveBeenCalled();
+    await expect(servicio.cajasHoy({ fk_user: 5 }, CAJERO)).resolves.toEqual([]);
     expect(almacenes.refsPorIds).not.toHaveBeenCalled();
   });
 });
@@ -184,7 +180,7 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
     'sin fk_caja_local ni byUser (%j) → 400',
     async (entrada) => {
       const { servicio } = crear();
-      await expect(servicio.movimientos(entrada, etiquetas)).rejects.toMatchObject({
+      await expect(servicio.movimientos(entrada, CAJERO, etiquetas)).rejects.toMatchObject({
         status: 400,
         response: { error: 'Se requiere fk_caja_local o byUser' },
       });
@@ -193,15 +189,15 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
 
   it('fk_caja_local como array → error (500 en apipos: "Array to string conversion")', async () => {
     const { servicio } = crear();
-    await expect(servicio.movimientos({ fk_caja_local: ['x'] }, etiquetas)).rejects.toThrow(
+    await expect(servicio.movimientos({ fk_caja_local: ['x'] }, CAJERO, etiquetas)).rejects.toThrow(
       'Array to string conversion',
     );
   });
 
   it('caja inexistente → 404 con el ref_local', async () => {
-    const { servicio } = crear({ idApertura: null });
+    const { servicio } = crear({ apertura: null });
     await expect(
-      servicio.movimientos({ fk_caja_local: ' CAJA-X ' }, etiquetas),
+      servicio.movimientos({ fk_caja_local: ' CAJA-X ' }, CAJERO, etiquetas),
     ).rejects.toMatchObject({
       status: 404,
       response: { error: 'No se encontró la caja con ref_local: CAJA-X' },
@@ -226,13 +222,27 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
     ],
   ])('filtro de %j', async (entrada, filtro) => {
     const { servicio, movimientosRepo } = crear();
-    await servicio.movimientos(entrada, etiquetas);
+    await servicio.movimientos(entrada, CAJERO, etiquetas);
     expect(movimientosRepo.buscar).toHaveBeenCalledWith(filtro);
+  });
+
+  it('byUser o caja de otro usuario sin ser administrador → 403 (corrige S7)', async () => {
+    const { servicio, movimientosRepo } = crear({ apertura: { id: 10, idUsuario: 6 } });
+    await expect(servicio.movimientos({ byUser: 6 }, CAJERO, etiquetas)).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(
+      servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO, etiquetas),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(movimientosRepo.buscar).not.toHaveBeenCalled();
+    await expect(
+      servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, ADMIN, etiquetas),
+    ).resolves.toMatchObject({ total: 0 });
   });
 
   it('arma el contrato; metodos_pago con el orden y los números de PHP', async () => {
     const { servicio } = crear({ movimientos: [MOVIMIENTO] });
-    const res = await servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, etiquetas);
+    const res = await servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO, etiquetas);
     expect(phpJsonEncode(res)).toBe(
       '{"fk_caja_local":"CAJA-LOCAL-001","total":1,"movimientos":[{"id":1,"ref":"ES1126-0000001",' +
         '"monto":50000,"tipo":2,"fecha":"2026-11-29 10:00:00","descripcion":"Retiro de caja",' +
@@ -258,7 +268,7 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
         { ...MOVIMIENTO, id: 3, idCliente: 77, metodosPago: 'no es json' },
       ],
     });
-    const { movimientos } = await servicio.movimientos({ byUser: 5 }, etiquetas);
+    const { movimientos } = await servicio.movimientos({ byUser: 5 }, CAJERO, etiquetas);
     expect(movimientos[0]).toMatchObject({
       ref: '',
       ref_local: '',
@@ -293,7 +303,10 @@ describe('AperturasRepositorio (SQL)', () => {
   }
 
   it('deUsuarioEntre: rango de fecha (usa el índice), LEFT JOIN turnos, por rowid', async () => {
-    const { repo, consultas } = dbFalsa([[10, 'L-1', '2026-11-29 08:00:00', null, 1, 7, 'Mañana']]);
+    const { repo, consultas } = dbFalsa([
+      [10, 'L-1', '2026-11-29 08:00:00', null, 1, 7, 'Mañana', 'PC-1'],
+    ]);
+    // El SELECT incluye device_ape (deviceid de la respuesta).
     await expect(
       repo.deUsuarioEntre(5, '2026-11-29 00:00:00', '2026-11-30 00:00:00'),
     ).resolves.toEqual([APERTURA_SQL]);
@@ -328,6 +341,7 @@ const APERTURA_SQL: AperturaDelDia = {
   estado: 1,
   idAlmacen: 7,
   turno: 'Mañana',
+  dispositivoApertura: 'PC-1',
 };
 
 describe('MovimientosCajaRepositorio.buscar (SQL)', () => {

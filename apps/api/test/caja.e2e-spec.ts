@@ -4,7 +4,6 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { Reloj } from '@erp/shared';
 import request from 'supertest';
 // Solo en tests se importan archivos internos, para reemplazar el acceso a la base.
-import { SesionesDispositivoRepositorio } from '../../../libs/domain/src/auth/sesiones-dispositivo.repositorio.js';
 import { UsuariosRepositorio } from '../../../libs/domain/src/auth/usuarios.repositorio.js';
 import { AlmacenesRepositorio } from '../../../libs/domain/src/inventario/almacenes.repositorio.js';
 import { AperturasRepositorio } from '../../../libs/domain/src/pos/aperturas.repositorio.js';
@@ -38,10 +37,13 @@ const aperturasFalso = {
       estado: 1,
       idAlmacen: 7,
       turno: 'Mañana',
+      dispositivoApertura: 'DEVICE-01',
     },
   ]),
   sucursalesDeAlmacen: vi.fn(async () => [3]),
-  idPorRefLocal: vi.fn(async (ref: string) => (ref === 'CAJA-LOCAL-001' ? 10 : null)),
+  porRefLocal: vi.fn(async (ref: string) =>
+    ref === 'CAJA-LOCAL-001' ? { id: 10, idUsuario: 5 } : null,
+  ),
 };
 const movimientosFalso = {
   buscar: vi.fn(async () => [
@@ -67,7 +69,6 @@ const almacenesFalso = {
     ids.map((id) => ({ id, ref: id === 7 ? 'BODEGA-NORTE' : 'SUCURSAL-NORTE' })),
   ),
 };
-const sesionesFalso = { dispositivosDeUsuario: vi.fn(async () => ['DEVICE-01']) };
 
 describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
   let app: NestExpressApplication;
@@ -78,7 +79,6 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
         [UsuariosRepositorio, usuariosFalso],
         [AperturasRepositorio, aperturasFalso],
         [AlmacenesRepositorio, almacenesFalso],
-        [SesionesDispositivoRepositorio, sesionesFalso],
         [MovimientosCajaRepositorio, movimientosFalso],
         [TercerosRepositorio, tercerosFalso],
         [ProductosRepositorio, productosFalso],
@@ -141,7 +141,18 @@ describe('contrato apipos: cashcontrol (apertura y cierre de caja)', () => {
       '2026-11-29 00:00:00',
       '2026-11-30 00:00:00',
     );
-    expect(sesionesFalso.dispositivosDeUsuario).toHaveBeenCalledWith(5);
+  });
+
+  it('fk_user de otro usuario → 403 (corrige S7, ADR 0008)', async () => {
+    const res = await request(app.getHttpServer())
+      .post(RUTA)
+      .set('DOLAPIKEY', API_KEY)
+      .send({ fk_user: 6 })
+      .expect(403);
+    expect(res.body).toEqual({
+      message: 'No tiene permiso para consultar los datos de otro usuario.',
+      requestId: expect.any(String),
+    });
   });
 
   describe('POST cashcontrol/movimientos', () => {

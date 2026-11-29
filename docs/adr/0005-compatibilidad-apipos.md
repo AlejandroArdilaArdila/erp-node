@@ -1,6 +1,6 @@
 # ADR 0005: Compatibilidad de contratos con apipos
 
-- Estado: aceptado
+- Estado: aceptado (complementado por el ADR 0008: se corrige el comportamiento detrás del contrato)
 - Fecha: 2026-11-26
 
 ## Contexto
@@ -11,15 +11,15 @@ Hay POS en producción que llaman a apipos. Migrar no puede obligar a actualizar
 
 Durante las fases 1 a 5, erp-node responde **exactamente** como apipos en cada endpoint portado:
 
-| Aspecto | Comportamiento |
-|---|---|
-| URL | Misma ruta bajo el prefijo `api` (p. ej. `/api/api.php/integrospos/pos/ping`) |
-| Barra final | Se ignora (`/ruta/` = `/ruta`), como `TrimTrailingSlash` |
-| Autenticación | Header `DOLAPIKEY` (api_key de `llx_user`, en texto plano o cifrada `dolcrypt`), entidades 0 y 1, `statut = 1` |
-| Falla de autenticación | `401 {"message":"Unauthenticated."}` |
-| Errores de negocio | El cuerpo legado tal cual: `throw new HttpException({ error: 'TEXTO' }, status)` |
-| Validación | `422 {"message": "...", "errors": {"campo": ["..."]}}` |
-| Error interno | `500 {"message": "Error interno del servidor."}`; el detalle queda solo en el log |
+| Aspecto                | Comportamiento                                                                                                 |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| URL                    | Misma ruta bajo el prefijo `api` (p. ej. `/api/api.php/integrospos/pos/ping`)                                  |
+| Barra final            | Se ignora (`/ruta/` = `/ruta`), como `TrimTrailingSlash`                                                       |
+| Autenticación          | Header `DOLAPIKEY` (api_key de `llx_user`, en texto plano o cifrada `dolcrypt`), entidades 0 y 1, `statut = 1` |
+| Falla de autenticación | `401 {"message":"Unauthenticated."}`                                                                           |
+| Errores de negocio     | El cuerpo legado tal cual: `throw new HttpException({ error: 'TEXTO' }, status)`                               |
+| Validación             | `422 {"message": "...", "errors": {"campo": ["..."]}}`                                                         |
+| Error interno          | `500 {"message": "Error interno del servidor."}`; el detalle queda solo en el log                              |
 
 **Única diferencia agregada:** las respuestas de error incluyen `requestId`, que también va en el header `X-Request-Id`. Es un campo adicional, así que no rompe a los clientes, y permite cruzar un error que reporta el POS con el log del servidor.
 

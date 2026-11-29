@@ -9,7 +9,7 @@
 - **Secretos solo en `.env`,** que está fuera de git. `.env.example` documenta las variables sin valores.
 - **Logs JSON (pino)** con `requestId` por petición (header `X-Request-Id` entrante o UUID).
 - **Redacción obligatoria en los logs:** headers `DOLAPIKEY`, `Authorization`, `x-api-key`, `Cookie`; query `DOLAPIKEY`/`api_key`/`apiKey`; campos `password`, `api_key`, `APIKEY`, `access_token`, `refresh_token`.
-- **Errores de base de datos saneados:** Drizzle y mysql2 incluyen los *parámetros* de la consulta en el mensaje del error. `serializarErrorSeguro` y `mensajeSeguro` (`libs/shared`) los eliminan de logs y respuestas. Se detectó en la prueba del build: una API key aparecía en el log. Lo cubre un test unitario y uno e2e de regresión.
+- **Errores de base de datos saneados:** Drizzle y mysql2 incluyen los _parámetros_ de la consulta en el mensaje del error. `serializarErrorSeguro` y `mensajeSeguro` (`libs/shared`) los eliminan de logs y respuestas. Se detectó en la prueba del build: una API key aparecía en el log. Lo cubre un test unitario y uno e2e de regresión.
 - **Salud:** `GET /api/health` (proceso vivo, sin tocar la base) y `GET /api/health/ready` (base accesible; 503 si no).
 
 ## Pendiente

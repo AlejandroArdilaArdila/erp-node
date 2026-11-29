@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { imagenesCarrusel, LEGACY_DB, type LegacyDb } from '@erp/database';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lt } from 'drizzle-orm';
+import { diaSiguiente } from '@erp/shared';
 
 export interface ImagenCarrusel {
   id: number;
@@ -18,7 +19,8 @@ export class CarruselRepositorio {
 
   /**
    * Imágenes activas vigentes en `hoy` ('YYYY-MM-DD'), de la más reciente a la
-   * más antigua. Compara con DATE(), como `whereDate()` de Laravel.
+   * más antigua. Equivale a `DATE(date_start) <= hoy AND DATE(date_end) >= hoy`
+   * de apipos, escrito como rangos para que MySQL pueda usar índices (B4).
    */
   async vigentes(hoy: string): Promise<ImagenCarrusel[]> {
     const filas = await this.db
@@ -32,8 +34,8 @@ export class CarruselRepositorio {
       .from(imagenesCarrusel)
       .where(
         and(
-          sql`date(${imagenesCarrusel.dateStart}) <= ${hoy}`,
-          sql`date(${imagenesCarrusel.dateEnd}) >= ${hoy}`,
+          lt(imagenesCarrusel.dateStart, `${diaSiguiente(hoy)} 00:00:00`),
+          gte(imagenesCarrusel.dateEnd, `${hoy} 00:00:00`),
           eq(imagenesCarrusel.active, 1),
         ),
       )
