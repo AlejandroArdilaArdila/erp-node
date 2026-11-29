@@ -47,3 +47,41 @@ export const unidadesMedida = tablaLegado('c_units', {
   shortLabel: varchar('short_label', { length: 5 }),
   unitType: varchar('unit_type', { length: 10 }),
 });
+
+/** llx_c_codigos_ciiu: actividades económicas (CIIU). `codigo` puede repetirse. */
+export const codigosCiiu = tablaLegado('c_codigos_ciiu', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  codigo: varchar('codigo', { length: 8 }).notNull(),
+  agrupacion: int('agrupacion'),
+});
+
+/** llx_c_paiement: medios de pago de Dolibarr. */
+export const mediosPago = tablaLegado('c_paiement', {
+  id: int('id').primaryKey().autoincrement(),
+  libelle: varchar('libelle', { length: 128 }),
+});
+
+/** llx_c_payment_term: condiciones (términos) de pago. */
+export const terminosPago = tablaLegado('c_payment_term', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  libelle: varchar('libelle', { length: 255 }),
+});
+
+/** llx_c_clasificacion_tributaria: clasificaciones tributarias de los terceros. */
+export const clasificacionesTributarias = tablaLegado('c_clasificacion_tributaria', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  label: varchar('label', { length: 300 }).notNull(),
+});
+
+/**
+ * llx_integros_exclusiones_grupo_cuenta: grupos de retención (9 ICA, 10 IVA,
+ * 11 Fuente) que no se aplican a una clasificación tributaria.
+ */
+export const exclusionesGrupoCuenta = tablaLegado('integros_exclusiones_grupo_cuenta', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  ambito: varchar('ambito', { length: 10 }).notNull(),
+  fkClasificacionTributaria: int('fk_clasificacion_tributaria').notNull(),
+  fkGrupoCuenta: int('fk_grupo_cuenta').notNull(),
+  aplicaVenta: tinyint('aplica_venta'),
+  active: tinyint('active'),
+});

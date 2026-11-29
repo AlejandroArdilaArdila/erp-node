@@ -1,5 +1,8 @@
 import { Injectable, Module } from '@nestjs/common';
+import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { phpEntero, phpString, phpTrim } from '@erp/shared';
+import { ClientesRepositorio } from './clientes.repositorio.js';
+import { ClientesService } from './clientes.service.js';
 import { type ProveedorAsignado, TercerosRepositorio } from './terceros.repositorio.js';
 
 @Injectable()
@@ -37,7 +40,8 @@ export class TercerosService {
 
 /** Dominio terceros: clientes, proveedores y sus asignaciones. */
 @Module({
-  providers: [TercerosRepositorio, TercerosService],
-  exports: [TercerosService],
+  imports: [ConfiguracionModule],
+  providers: [TercerosRepositorio, TercerosService, ClientesRepositorio, ClientesService],
+  exports: [TercerosService, ClientesService],
 })
 export class TercerosModule {}

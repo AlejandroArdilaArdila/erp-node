@@ -9,3 +9,8 @@ export {
 export { ConfiguracionModule } from './configuracion.module.js';
 export { ConstantesService } from './constantes.service.js';
 export { type ImagenPos, ImagenesPosService, tipoImagenDeQuery } from './imagenes-pos.service.js';
+export {
+  type CiudadDian,
+  DiccionariosService,
+  type ExclusionRetencion,
+} from './diccionarios.service.js';

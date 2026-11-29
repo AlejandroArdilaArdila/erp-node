@@ -4,6 +4,8 @@ import { CiudadesRepositorio } from './ciudades.repositorio.js';
 import { ConfiguracionPosService } from './configuracion-pos.service.js';
 import { ConstantesRepositorio } from './constantes.repositorio.js';
 import { ConstantesService } from './constantes.service.js';
+import { DiccionariosRepositorio } from './diccionarios.repositorio.js';
+import { DiccionariosService } from './diccionarios.service.js';
 import { DocumentosDolibarr } from './imagenes-pos.archivos.js';
 import { ImagenesPosService } from './imagenes-pos.service.js';
 
@@ -21,7 +23,9 @@ import { ImagenesPosService } from './imagenes-pos.service.js';
     ConfiguracionPosService,
     DocumentosDolibarr,
     ImagenesPosService,
+    DiccionariosRepositorio,
+    DiccionariosService,
   ],
-  exports: [ConstantesService, ConfiguracionPosService, ImagenesPosService],
+  exports: [ConstantesService, ConfiguracionPosService, ImagenesPosService, DiccionariosService],
 })
 export class ConfiguracionModule {}

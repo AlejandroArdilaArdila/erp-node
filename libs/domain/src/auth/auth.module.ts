@@ -5,6 +5,7 @@ import { ApiKeyGuard } from './api-key.guard.js';
 import { ApiKeyService } from './api-key.service.js';
 import { DirectorioUsuariosService } from './directorio-usuarios.service.js';
 import { PermisosRepositorio } from './permisos.repositorio.js';
+import { PermisoGuard } from './permiso.guard.js';
 import { PermisosService } from './permisos.service.js';
 import { SesionPosService } from './sesion-pos.service.js';
 import { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositorio.js';
@@ -32,6 +33,7 @@ import { UsuariosRepositorio } from './usuarios.repositorio.js';
     TokenAccesoGuard,
     PermisosRepositorio,
     PermisosService,
+    PermisoGuard,
     DirectorioUsuariosService,
   ],
   exports: [
@@ -40,6 +42,7 @@ import { UsuariosRepositorio } from './usuarios.repositorio.js';
     SesionPosService,
     TokenAccesoGuard,
     PermisosService,
+    PermisoGuard,
     DirectorioUsuariosService,
   ],
 })
