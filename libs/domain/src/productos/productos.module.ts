@@ -1,6 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { CatalogoPosRepositorio } from './catalogo-pos.repositorio.js';
+import { CatalogoPosService } from './catalogo-pos.service.js';
+import { RegistroProductosRepositorio } from './registro-productos.repositorio.js';
+import { RegistroProductosService } from './registro-productos.service.js';
+import { PromocionesRepositorio } from './promociones.repositorio.js';
+import { PromocionesService } from './promociones.service.js';
 import { CategoriasRepositorio } from './categorias.repositorio.js';
 import { CategoriasService } from './categorias.service.js';
 import { CodigosOperativosRepositorio } from './codigos-operativos.repositorio.js';
@@ -22,7 +28,20 @@ import { ProductosService } from './productos.service.js';
     CodigosOperativosService,
     ProductosRepositorio,
     ProductosService,
+    CatalogoPosRepositorio,
+    CatalogoPosService,
+    PromocionesRepositorio,
+    PromocionesService,
+    RegistroProductosRepositorio,
+    RegistroProductosService,
   ],
-  exports: [CategoriasService, CodigosOperativosService, ProductosService],
+  exports: [
+    CategoriasService,
+    CodigosOperativosService,
+    ProductosService,
+    CatalogoPosService,
+    PromocionesService,
+    RegistroProductosService,
+  ],
 })
 export class ProductosModule {}

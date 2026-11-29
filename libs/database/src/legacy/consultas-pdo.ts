@@ -11,6 +11,9 @@ import { LEGACY_DB_POOL } from './legacy-db.js';
 export const typeCastComoPdo: TypeCast = (campo, siguiente) => {
   switch (campo.type) {
     case 'JSON':
+      // Como bytes UTF-8: campo.string() avisa por consola en cada fila JSON
+      // (mysql2 lo hace aunque se le pase 'utf8').
+      return campo.buffer()?.toString('utf8') ?? null;
     case 'NEWDECIMAL':
     case 'DECIMAL':
     case 'BLOB':

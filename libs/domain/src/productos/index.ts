@@ -12,3 +12,10 @@ export {
   ProductosService,
   type ServiciosCorresponsalLegado,
 } from './productos.service.js';
+export { CatalogoPosService } from './catalogo-pos.service.js';
+export { PromocionesService } from './promociones.service.js';
+export {
+  contabilizadorHttp,
+  type ContabilizarMovimiento,
+  RegistroProductosService,
+} from './registro-productos.service.js';

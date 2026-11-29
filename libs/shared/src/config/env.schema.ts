@@ -47,6 +47,10 @@ export const esquemaEnv = z
     // DOL_DOCUMENTS_ROOT de apipos. Su carpeta padre es la raíz del sitio, donde
     // está htdocs/ (de ahí se leen, p. ej., las imágenes del carrusel del POS).
     DOL_DOCUMENTS_ROOT: z.string().default(''),
+
+    // URL base del ERP (Dolibarr) para llamar su API (/api/api.php/...), igual
+    // que DOLIBARR_URL de apipos. Vacía = el mismo esquema y host de la petición.
+    DOLIBARR_URL: z.string().default(''),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.

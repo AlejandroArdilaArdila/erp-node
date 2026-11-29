@@ -82,4 +82,9 @@ export class AppConfig {
   get dolibarrDocumentsRoot(): string {
     return this.get('DOL_DOCUMENTS_ROOT');
   }
+
+  /** URL base de la API del ERP (DOLIBARR_URL de apipos); '' = el host de la petición. */
+  get dolibarrUrl(): string {
+    return this.get('DOLIBARR_URL');
+  }
 }
