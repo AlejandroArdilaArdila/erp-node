@@ -113,6 +113,23 @@ golden tests (docs/analisis-venta-pos.md §4). Antes de enrutarla:
    `refLocal` de erp-node no protege contra un reenvío que llegue a apipos: el
    índice único en `llx_facture_extrafields.ref_local` (H2) sigue pendiente.
 
+### Cotizaciones: borrar una cotización que otro está editando (B16)
+
+`DELETE pos/factures` y `DELETE pos/factures/item/…` no revisan `bloqueo_usuario`
+(apipos tampoco): un cajero puede borrar la cotización o una línea que otro tiene
+abierta. ¿Se exige que la cotización esté libre o sea propia (salvo administrador)?
+
+### Deuda técnica: dependencias entre dominios
+
+`auth` importa `pos` (el login usa el estado de caja) y `terceros` (proveedores
+asignados); `terceros` importa `facturacion` (cartera). Por eso `pos`, `terceros`
+y `facturacion` no pueden importar `auth` ni `productos`, y en cuatro lugares las
+consultas de otro dominio llegan como funciones desde el controlador
+(`DispositivosDeUsuario`, `EtiquetasDeProductos`, `NombreDeUsuario`,
+`FuentesCotizacion`). Propuesta: pasar el login del POS (`SesionPosService`) de
+`auth` a `pos`, y la cartera de clientes de `terceros` a `facturacion`. Así `auth`
+no depende de nadie y las dependencias quedan en un solo sentido.
+
 ### Antes de enrutar a erp-node
 
 - **Regla de "datos de otro usuario" (S2, S3, S7):** revisar en los logs de apipos
@@ -151,6 +168,9 @@ golden tests (docs/analisis-venta-pos.md §4). Antes de enrutarla:
 | C8  | `POST customers/createClientPos` / `updateClientPos` | Al editar, un campo que no venía se borraba: **probado en una copia**, editar solo el teléfono dejó en NULL nombre, documento, dirección, correo, IVA, tipo de empresa y puntos, y después el cliente ya no se podía editar ("No se encontró"). Documento repetido sin bloqueo; `fk_user_creat` fijo en 1; `tipoDocumento` distinto al crear y al editar; `datec` en UTC. | Un campo ausente se conserva; candado por documento al crear; autor = DOLAPIKEY; `tipoDocumento` normalizado igual en los dos casos (`'2'` → `CC`); hora local. El cliente creado es igual al de apipos columna por columna (salvo `datec`).                 |
 | B14 | `POST puntosfidelizacion/productoPuntos`             | `codigo_barras` es una lista JSON (`["16613","2990000050328"]`) en los 5.030 productos y apipos la comparaba con `=`: un código de barras nunca encontraba el producto.                                                                                                                                                                                                   | El código se busca dentro de la lista. `ProductosService::searchProducto` de apipos tiene el mismo `=`: revisar al portarlo.                                                                                                                                 |
 | C9  | Candados de erp-node (`GET_LOCK`)                    | — (errores de erp-node encontrados al probar contra la base real) `GET_LOCK` devuelve BIGINT y con `bigNumberStrings` llega como `"1"`: se comparaba con `1` y **todos los candados respondían 503** (login del POS, apertura de caja, entradas/salidas, clientes). Además el nombre (base + nombre) podía pasar de 64 caracteres.                                        | Se compara `Number(ok) === 1` y el nombre va como SHA-256 (64 caracteres). Tests con el valor real.                                                                                                                                                          |
+| C10 | `POST facturepos/bloqueoCotizacion`                  | Leía quién la tenía y guardaba en pasos separados. **Probado en una copia**: 6 cajeros a la vez → 2 recibieron "ok" (los dos creen tenerla) y quedó un tercero. `idUsuario` sin verificar.                                                                                                                                                                                | Factura bloqueada (`FOR UPDATE`) durante la lectura y la escritura: la misma prueba da 1 "ok" y 5 "ya está siendo editada". S7: bloquear a nombre de otro exige ser administrador.                                                                           |
+| B15 | `DELETE pos/factures/item/{factura}/{item}`          | El procedimiento instalado recibe 4 parámetros y apipos le pasa 3: **siempre fallaba** ("Incorrect number of arguments", probado). Además ignoraba los ids de la URL.                                                                                                                                                                                                     | Se pasa el usuario de la DOLAPIKEY como cuarto parámetro (queda en el evento de la factura); si el cuerpo no trae `fk_facture`/`fk_product` se usan los de la URL.                                                                                           |
+| C11 | Borrados de cotización y `ticket/payment`            | Un borrado de la cotización podía cruzarse con su venta en curso. El error de MySQL se devolvía al POS.                                                                                                                                                                                                                                                                   | Los borrados usan el mismo candado (por `ref_local`) que la venta de esa cotización; error interno → 500 genérico. `encabezado`: S7 sobre `idUsuario`. Detalle: `ivaActual` con decimal exacto.                                                              |
 | C3  | Login del POS (`login.php`)                          | — (ya portado) El candado por usuario se liberaba antes del commit: dos equipos simultáneos podían quedar con sesión activa.                                                                                                                                                                                                                                              | El candado se libera después del commit.                                                                                                                                                                                                                     |
 
 ## Dinero: decimal exacto (ADR 0008)

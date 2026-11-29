@@ -18,6 +18,14 @@ export interface MarcasCotizacion {
 }
 
 /**
+ * Nombre del candado de una venta (o cotización) por su ref_local. Lo comparten
+ * ticket/payment y los borrados de cotización, para que no se crucen.
+ */
+export function candadoDeVenta(refLocal: string): string {
+  return `venta-pos:${createHash('sha256').update(refLocal).digest('hex').slice(0, 24)}`;
+}
+
+/**
  * La venta POS. Por ahora llama al procedimiento de Dolibarr como apipos
  * (~4.900 líneas en 27 procedimientos); se porta a TypeScript por partes con
  * golden tests (docs/analisis-venta-pos.md §4).
@@ -35,12 +43,10 @@ export class VentaPosRepositorio {
    * detrás del otro (el segundo encuentra la factura ya creada).
    */
   async validar(parametros: unknown[], refLocal: string): Promise<ResultadoVentaPos> {
-    // GET_LOCK admite 64 caracteres: el ref_local va resumido.
-    const huella = createHash('sha256').update(refLocal).digest('hex').slice(0, 24);
     const fila = await this.consultas.llamarProcedimientoConBloqueo(
       'sp_pos_validar_factura_pos',
       parametros,
-      `venta-pos:${huella}`,
+      candadoDeVenta(refLocal),
     );
     return {
       reason: typeof fila.reason === 'string' ? fila.reason : null,

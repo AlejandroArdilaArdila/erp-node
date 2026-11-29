@@ -76,4 +76,15 @@ export class TercerosRepositorio {
       .from(terceros)
       .where(inArray(terceros.rowid, ids));
   }
+
+  /** nom y siren de los terceros con esos ids. */
+  async basicosPorIds(
+    ids: number[],
+  ): Promise<Array<{ id: number; nombre: string | null; documento: string | null }>> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({ id: terceros.rowid, nombre: terceros.nom, documento: terceros.siren })
+      .from(terceros)
+      .where(inArray(terceros.rowid, ids));
+  }
 }

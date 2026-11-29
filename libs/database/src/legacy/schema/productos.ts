@@ -1,4 +1,4 @@
-import { datetime, double, int, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
+import { datetime, double, int, smallint, text, tinyint, varchar } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /** llx_product: productos y servicios de Dolibarr. fk_product_type: 0 producto, 1 servicio. */
@@ -39,4 +39,16 @@ export const codigosOperativos = tablaLegado('product_codoperativos', {
   entity: int('entity').notNull(),
   active: tinyint('active').notNull(),
   dateCreation: datetime('date_creation', { mode: 'string' }).notNull(),
+});
+
+/** llx_product_price: historial de precios por nivel (lista) de precio. */
+export const preciosProducto = tablaLegado('product_price', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkProduct: int('fk_product').notNull(),
+  datePrice: datetime('date_price', { mode: 'string' }).notNull(),
+  priceLevel: smallint('price_level'),
+  price: double('price', { precision: 24, scale: 8 }),
+  priceTtc: double('price_ttc', { precision: 24, scale: 8 }),
+  tvaTx: double('tva_tx', { precision: 7, scale: 4 }).notNull(),
+  fkUserAuthor: int('fk_user_author'),
 });

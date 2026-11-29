@@ -33,6 +33,14 @@ export class TercerosService {
     );
   }
 
+  /** Nombre y documento de cada tercero pedido; los que no existen no aparecen. */
+  async basicosPorIds(
+    ids: number[],
+  ): Promise<Map<number, { nombre: string | null; documento: string | null }>> {
+    const filas = await this.repositorio.basicosPorIds([...new Set(ids)]);
+    return new Map(filas.map((t) => [t.id, { nombre: t.nombre, documento: t.documento }]));
+  }
+
   /**
    * Nombre (`nom`) de cada tercero pedido. Los que no existen no aparecen en el
    * mapa; los que tienen `nom` NULL aparecen con null. Ids repetidos: una consulta.

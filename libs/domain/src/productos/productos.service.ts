@@ -3,6 +3,15 @@ import { ConstantesService } from '@erp/domain/configuracion';
 import { PhpDecimal, phpEntero, phpJsonDecode, phpString, phpTrim } from '@erp/shared';
 import { ProductosRepositorio } from './productos.repositorio.js';
 
+/** Precio vigente de un producto en la lista de precio 1. */
+export interface PrecioVigente {
+  fecha: string;
+  precio: number | null;
+  precioConIva: number | null;
+  porIva: number;
+  idAutor: number | null;
+}
+
 /** Respuesta de puntosfidelizacion/productoPuntos (contrato apipos). */
 export interface ProductoPuntosLegado {
   existe: boolean;
@@ -107,5 +116,21 @@ export class ProductosService {
         ? { caracteristicas: listaCaracteristicas(producto.caracteristicas) }
         : {}),
     };
+  }
+
+  /** ref y label por id. Los que no existen no aparecen en el mapa. */
+  async basicosPorIds(ids: number[]): Promise<Map<number, { ref: string; etiqueta: string }>> {
+    const filas = await this.productos.basicosPorIds([...new Set(ids)]);
+    return new Map(filas.map((p) => [p.id, { ref: p.ref, etiqueta: p.etiqueta }]));
+  }
+
+  /** Último precio (por date_price) de la lista 1 de cada producto. */
+  async preciosVigentes(ids: number[]): Promise<Map<number, PrecioVigente>> {
+    const resultado = new Map<number, PrecioVigente>();
+    for (const { idProducto, ...precio } of await this.productos.preciosLista1([...new Set(ids)])) {
+      // Vienen del más reciente al más viejo: el primero de cada producto gana.
+      if (!resultado.has(idProducto)) resultado.set(idProducto, precio);
+    }
+    return resultado;
   }
 }

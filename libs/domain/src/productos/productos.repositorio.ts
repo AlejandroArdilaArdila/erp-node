@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { LEGACY_DB, type LegacyDb, productos, productosExtrafields } from '@erp/database';
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import {
+  LEGACY_DB,
+  type LegacyDb,
+  preciosProducto,
+  productos,
+  productosExtrafields,
+} from '@erp/database';
+import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
 /** Servicio (producto tipo 1) marcado como consignación y/o retiro de corresponsal. */
 export interface ServicioCorresponsal {
@@ -93,5 +99,31 @@ export class ProductosRepositorio {
       .orderBy(asc(productos.rowid))
       .limit(1);
     return porCodigo ?? null;
+  }
+
+  /** ref y label de los productos con esos ids. */
+  async basicosPorIds(ids: number[]) {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({ id: productos.rowid, ref: productos.ref, etiqueta: productos.label })
+      .from(productos)
+      .where(inArray(productos.rowid, ids));
+  }
+
+  /** Precios de la lista 1 de esos productos, del más reciente al más viejo. */
+  async preciosLista1(ids: number[]) {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({
+        idProducto: preciosProducto.fkProduct,
+        fecha: preciosProducto.datePrice,
+        precio: preciosProducto.price,
+        precioConIva: preciosProducto.priceTtc,
+        porIva: preciosProducto.tvaTx,
+        idAutor: preciosProducto.fkUserAuthor,
+      })
+      .from(preciosProducto)
+      .where(and(inArray(preciosProducto.fkProduct, ids), eq(preciosProducto.priceLevel, 1)))
+      .orderBy(desc(preciosProducto.datePrice), desc(preciosProducto.rowid));
   }
 }

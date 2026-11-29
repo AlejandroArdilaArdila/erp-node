@@ -52,7 +52,7 @@ Reglas (ESLint hace cumplir varias de ellas):
 - Al portar un endpoint se mantiene **idéntico** el contrato: URL, método, nombres de campos, tipos, status HTTP y textos de error. Los POS en producción no cambian.
 - Respuestas de error legado: `throw new HttpException({ error: 'TEXTO' }, status)`; el filtro las devuelve tal cual (+ `requestId`).
 - **Se mantiene el contrato, se corrige el comportamiento** (ADR 0008): los bugs del original (hora UTC, datos de otro usuario sin verificar, `float` para dinero, `DATE(col) = ?`, JOIN que repiten filas) se corrigen, con comentario "Corrige apipos" en el código, test de regresión y fila en `docs/pendientes-equipo.md`. Solo se consulta antes si la corrección puede hacer fallar a un POS que hoy funciona.
-- Hora local (`TZ`) siempre, nunca UTC. Un id de usuario que llega en la petición debe ser el dueño de la DOLAPIKEY o un administrador (`exigirAccesoAUsuario` de `@erp/domain/auth`).
+- Hora local (`TZ`) siempre, nunca UTC. Un id de usuario que llega en la petición debe ser el dueño de la DOLAPIKEY o un administrador (`exigirAccesoAUsuario` de `@erp/shared`; vive ahí para que cualquier dominio la use sin importar `auth`, que importa `pos` y `terceros`).
 - Cada endpoint portado lleva un test e2e "contrato apipos" con los casos reales. Guía paso a paso: `docs/guia-portar-endpoint.md`.
 
 ## Tests

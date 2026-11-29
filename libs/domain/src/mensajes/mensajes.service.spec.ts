@@ -102,8 +102,8 @@ describe('MensajesService.listar (réplica de MensajeService::getMensajes)', () 
     const { servicio, directorio } = crear(
       [MENSAJE],
       [
-        { id: 5, nombre: 'Juan', apellido: 'Pérez' },
-        { id: 8, nombre: 'Ana', apellido: 'Gómez' },
+        { id: 5, login: 'u5', nombre: 'Juan', apellido: 'Pérez' },
+        { id: 8, login: 'u8', nombre: 'Ana', apellido: 'Gómez' },
       ],
     );
 
@@ -130,8 +130,8 @@ describe('MensajesService.listar (réplica de MensajeService::getMensajes)', () 
         { ...MENSAJE, id: 2, idEmisor: 6, idReceptor: 99 },
       ],
       [
-        { id: 5, nombre: 'Juan', apellido: null },
-        { id: 6, nombre: null, apellido: 'Gómez' },
+        { id: 5, login: 'u5', nombre: 'Juan', apellido: null },
+        { id: 6, login: 'u6', nombre: null, apellido: 'Gómez' },
       ],
     );
 

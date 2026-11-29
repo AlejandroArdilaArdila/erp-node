@@ -1,4 +1,13 @@
-import { date, double, int, smallint, varchar } from 'drizzle-orm/mysql-core';
+import {
+  date,
+  datetime,
+  double,
+  int,
+  smallint,
+  text,
+  timestamp,
+  varchar,
+} from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /**
@@ -23,6 +32,25 @@ export const facturas = tablaLegado('facture', {
   dateValid: date('date_valid', { mode: 'string' }),
   /** Terminal POS (llx_pos_cash.rowid) que generó la factura, como texto. */
   posSource: varchar('pos_source', { length: 32 }),
+  datec: datetime('datec', { mode: 'string' }),
+  tms: timestamp('tms', { mode: 'string' }),
+  notePrivate: text('note_private'),
+  fkUserAuthor: int('fk_user_author'),
+  fkUserModif: int('fk_user_modif'),
+});
+
+/** llx_facturedet: líneas de factura. `fecha_creacion` es propia de Integros. */
+export const facturasDetalle = tablaLegado('facturedet', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkFacture: int('fk_facture').notNull(),
+  fkProduct: int('fk_product'),
+  qty: double('qty'),
+  subprice: double('subprice', { precision: 24, scale: 8 }),
+  totalTva: double('total_tva', { precision: 24, scale: 8 }),
+  totalTtc: double('total_ttc', { precision: 24, scale: 8 }),
+  remisePercent: double('remise_percent'),
+  tvaTx: double('tva_tx', { precision: 7, scale: 4 }),
+  fechaCreacion: timestamp('fecha_creacion', { mode: 'string' }),
 });
 
 /** llx_facture_extrafields: campos extra de la factura (uno por factura). */

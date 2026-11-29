@@ -20,6 +20,7 @@ export interface FiltroApiKey {
 /** Nombre y apellido tal como están en llx_user (pueden ser NULL). */
 export interface NombreUsuario {
   id: number;
+  login: string;
   nombre: string | null;
   apellido: string | null;
 }
@@ -106,10 +107,20 @@ export class UsuariosRepositorio {
       return [];
     }
     const filas = await this.db
-      .select({ rowid: usuarios.rowid, firstname: usuarios.firstname, lastname: usuarios.lastname })
+      .select({
+        rowid: usuarios.rowid,
+        login: usuarios.login,
+        firstname: usuarios.firstname,
+        lastname: usuarios.lastname,
+      })
       .from(usuarios)
       .where(inArray(usuarios.rowid, ids));
-    return filas.map((f) => ({ id: f.rowid, nombre: f.firstname, apellido: f.lastname }));
+    return filas.map((f) => ({
+      id: f.rowid,
+      login: f.login,
+      nombre: f.firstname,
+      apellido: f.lastname,
+    }));
   }
 
   /** Usuario por id, sin filtrar estado (como `tokenable` de Sanctum). */

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CarteraRepositorio } from './cartera.repositorio.js';
 import { CarteraService } from './cartera.service.js';
+import { CotizacionesRepositorio } from './cotizaciones.repositorio.js';
+import { CotizacionesService } from './cotizaciones.service.js';
 import { FacturasPosRepositorio } from './facturas-pos.repositorio.js';
 import { FacturasPosService } from './facturas-pos.service.js';
 import { VentaPosRepositorio } from './venta-pos.repositorio.js';
@@ -19,7 +21,9 @@ import { VentaPosService } from './venta-pos.service.js';
     VentaPosService,
     CarteraRepositorio,
     CarteraService,
+    CotizacionesRepositorio,
+    CotizacionesService,
   ],
-  exports: [FacturasPosService, VentaPosService, CarteraService],
+  exports: [FacturasPosService, VentaPosService, CarteraService, CotizacionesService],
 })
 export class FacturacionModule {}

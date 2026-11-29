@@ -6,6 +6,7 @@ export {
 } from './codigos-operativos.service.js';
 export { ProductosModule } from './productos.module.js';
 export {
+  type PrecioVigente,
   type ProductoPuntosLegado,
   ProductosService,
   type ServiciosCorresponsalLegado,
