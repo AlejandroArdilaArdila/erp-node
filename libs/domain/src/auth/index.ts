@@ -29,7 +29,13 @@ export {
   type TerminalParaAuth,
 } from './fuentes-auth.js';
 // Sesión de la aplicación web nueva (apps/web, ADR 0009).
-export { CABECERA_WEB, COOKIE_SESION_WEB, leerCookie, SesionWebGuard } from './sesion-web.guard.js';
+export {
+  CABECERA_WEB,
+  COOKIE_SESION_WEB,
+  leerCookie,
+  PermisoWeb,
+  SesionWebGuard,
+} from './sesion-web.guard.js';
 export {
   HORAS_SESION,
   type ResultadoInicio,

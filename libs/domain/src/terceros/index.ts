@@ -15,3 +15,15 @@ export { type PuntosDeFactura, PuntosService, type RedencionLegado } from './pun
 export { AccesosProveedorService, type RespuestaProveedor } from './accesos-proveedor.service.js';
 export { ClientesCompletosService } from './clientes-completos.service.js';
 export { MensajePedidoService, type RespuestaMensaje } from './mensaje-pedido.service.js';
+// Listado de terceros de la aplicación web (grilla).
+export {
+  CAMPOS_TERCERO,
+  type CampoTercero,
+  type ConsultaTerceros,
+  type FiltroTerceros,
+  NATURALEZAS,
+  OPERADORES,
+  type Operador,
+  type TerceroFila,
+} from './listado-terceros.repositorio.js';
+export { ListadoTercerosService, MAX_FILAS } from './listado-terceros.service.js';

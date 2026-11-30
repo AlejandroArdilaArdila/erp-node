@@ -291,6 +291,20 @@ El enrutamiento ya está preparado y apagado: ver `docs/enrutamiento-pos.md`.
 | R4  | `POST cashcontrol/getCierreCaja`                                     | Sumas de `total_ttc` y pagos en `float`; "hoy" en UTC; un pago que no era objeto daba 500.                               | Decimal exacto; hora local; los pagos inválidos se ignoran.                                                                                         |
 | R3  | `POST pos/auditoria` (`total`, `subtotal`, `iva`)                    | PDO guardaba el número con 14 dígitos (`1234567.891234567` → `1234567.8912346`).                                         | Se guarda con todos los dígitos recibidos; MySQL redondea a la escala de la columna.                                                                |
 
+### Aplicación web: listado de terceros (reemplaza `list_societeAG.php` / `getListTercerosSF`)
+
+`POST /api/web/terceros/consulta` (`listado-terceros.repositorio.ts`). En el original (integros):
+
+- **Inyección SQL:** las fechas, la columna de orden y el campo de los filtros iban pegados al SQL.
+  Ahora las columnas salen de una lista fija y los valores van como parámetros.
+- Los filtros con varios valores ("Bogotá o Cali", filtro tipo Excel) se unían con AND y no
+  devolvían nada. Ahora: valores de un filtro con OR, filtros entre sí con AND.
+- `%` y `_` en el texto buscado eran comodines; ahora son literales.
+- Naturaleza: un tercero cliente y prospecto (`client = 3`) salía como "N/A".
+- Ciudad: en Colombia `s.town` guarda el `rowid` de `llx_c_ciudades_fe` y la grilla mostraba el
+  número ("169"). Ahora muestra y filtra por el nombre ("Bogotá, D.C."); en otros países, el texto.
+- N+1: cargaba el tercero completo por cada fila. Ahora son dos consultas por página (conteo y datos).
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

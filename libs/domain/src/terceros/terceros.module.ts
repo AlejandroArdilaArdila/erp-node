@@ -7,6 +7,8 @@ import { AccesosProveedorService } from './accesos-proveedor.service.js';
 import { CarteraClientesService } from './cartera-clientes.service.js';
 import { ClientesCompletosRepositorio } from './clientes-completos.repositorio.js';
 import { ClientesCompletosService } from './clientes-completos.service.js';
+import { ListadoTercerosRepositorio } from './listado-terceros.repositorio.js';
+import { ListadoTercerosService } from './listado-terceros.service.js';
 import { MensajePedidoService } from './mensaje-pedido.service.js';
 import { ClientesRepositorio } from './clientes.repositorio.js';
 import { ClientesService } from './clientes.service.js';
@@ -75,6 +77,8 @@ export class TercerosService {
 @Module({
   imports: [ConfiguracionModule, FacturacionModule],
   providers: [
+    ListadoTercerosRepositorio,
+    ListadoTercerosService,
     TercerosRepositorio,
     TercerosService,
     ClientesRepositorio,
@@ -90,6 +94,7 @@ export class TercerosService {
     MensajePedidoService,
   ],
   exports: [
+    ListadoTercerosService,
     MensajePedidoService,
     AccesosProveedorService,
     ClientesCompletosService,

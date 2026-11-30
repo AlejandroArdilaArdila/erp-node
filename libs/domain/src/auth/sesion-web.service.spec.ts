@@ -160,6 +160,16 @@ describe('SesionWebService.usuarioDeToken, cerrar y perfil', () => {
       permisos: ['facture.lire', 'integros.contabilidad.ver'],
     });
   });
+
+  it('tienePermiso: exacto o por prefijo de segmento completo; el administrador puede todo', async () => {
+    const { servicio } = crear();
+    expect(await servicio.tienePermiso(USUARIO, 'facture.lire')).toBe(true);
+    expect(await servicio.tienePermiso(USUARIO, 'integros')).toBe(true);
+    expect(await servicio.tienePermiso(USUARIO, 'integros.contabilidad')).toBe(true);
+    expect(await servicio.tienePermiso(USUARIO, 'societe.lire')).toBe(false);
+    expect(await servicio.tienePermiso(USUARIO, 'factur')).toBe(false);
+    expect(await servicio.tienePermiso({ ...USUARIO, admin: true }, 'societe.lire')).toBe(true);
+  });
 });
 
 describe('leerCookie', () => {

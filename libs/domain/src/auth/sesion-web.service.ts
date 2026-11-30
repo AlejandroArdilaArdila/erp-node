@@ -138,6 +138,16 @@ export class SesionWebService {
     return { usuario: aUsuarioWeb(usuario), permisos };
   }
 
+  /**
+   * ¿Tiene el permiso? `modulo.permiso[.subpermiso]` exacto, o cualquiera que empiece así (p. ej.
+   * `integrospos`). El administrador de Dolibarr puede todo. Misma regla que el frontend.
+   */
+  async tienePermiso(usuario: UsuarioAutenticado, permiso: string): Promise<boolean> {
+    if (usuario.admin) return true;
+    const { permisos } = await this.perfil(usuario);
+    return permisos.some((p) => p === permiso || p.startsWith(`${permiso}.`));
+  }
+
   private bloqueadoHasta(clave: string, ahora: number): number | null {
     const f = this.fallos.get(clave);
     if (!f) return null;
