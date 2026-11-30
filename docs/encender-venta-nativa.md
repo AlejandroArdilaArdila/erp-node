@@ -8,9 +8,21 @@ base. Todo se vuelve atrás en segundos (paso 9).
 entradas/salidas, el recibo de caja y el vencimiento de puntos pasan a TypeScript, sin
 procedimientos almacenados. Detalle en `docs/venta-pos-nativa.md` (etapas 1 a 16).
 
+**Estado (2026-11-30, 18:47): pasos 1 a 6 aplicados en mercaboy**, enrutamiento todavía apagado.
+Respaldos en `/home/opc/respaldos/` (`grants-erp_node-2026-11-30-1346*.sql`,
+`mercaboy.env.antes-venta-nativa-*`, `venta-nativa-mercaboy.sql`).
+
 **Qué no hace el flag solo:** el POS sigue hablando con apipos mientras el enrutamiento esté
-apagado (`sudo erp-node-enrutamiento estado`). El flag solo afecta a lo que llega a erp-node. El
+apagado (`sudo /usr/local/sbin/erp-node-enrutamiento estado`). El flag solo afecta a lo que llega a erp-node. El
 paso 7 enruta el POS.
+
+**MySQL:** `sudo mysql` no entra en este servidor (root pide otra clave). Los comandos usan el
+usuario administrador del `.env` de erp-node:
+
+```bash
+cd /var/www/erp-node && set -a && . ./.env && set +a && export MYSQL_PWD="$LEGACY_DB_PASSWORD"
+alias mysqladm='mysql -u"$LEGACY_DB_USER" -h localhost'
+```
 
 ## 1. Comprobar el código que se va a desplegar
 
@@ -24,7 +36,7 @@ npm run build         # dist/ con ese commit: el paso 6 lo despliega al reinicia
 ## 2. Respaldo de los permisos actuales de `erp_node`
 
 ```bash
-sudo mysql -N -e "SHOW GRANTS FOR 'erp_node'@'127.0.0.1'" > /home/opc/respaldos/grants-erp_node-$(date +%F-%H%M).sql
+mysqladm -N -e "SHOW GRANTS FOR 'erp_node'@'127.0.0.1'" > /home/opc/respaldos/grants-erp_node-$(date +%F-%H%M).sql
 ```
 
 ## 3. Armar el SQL para este servidor y revisarlo
@@ -52,14 +64,14 @@ los objetos que nombra existen en `mercaboy`.
 ## 4. Aplicar
 
 ```bash
-sudo mysql mercaboy < /home/opc/respaldos/venta-nativa-mercaboy.sql
-sudo mysql -N -e "SHOW TABLES FROM mercaboy LIKE 'llx_erp%'"   # las 2 tablas
+mysqladm mercaboy < /home/opc/respaldos/venta-nativa-mercaboy.sql
+mysqladm -N -e "SHOW TABLES FROM mercaboy LIKE 'llx_erp%'"   # las 2 tablas
 ```
 
 Opcional, fuera de horas pico (índices para buscar por `refLocal` en caja, B49):
 
 ```bash
-sudo mysql < sql/2026-11-30_indices-ref-local-caja.sql
+mysqladm < sql/2026-11-30_indices-ref-local-caja.sql
 ```
 
 No hace falta el índice único H2 (`ref_local` de facturas): con el flag, la idempotencia de la
@@ -82,12 +94,21 @@ curl -s http://127.0.0.1:$(grep '^PORT=' tenants/mercaboy.env | cut -d= -f2)/api
 sudo pm2 logs erp-node-mercaboy --lines 50 --nostream   # sin errores al arrancar
 ```
 
+Para confirmar que el flag quedó activo: la cola de facturas (solo existe con el flag) consulta
+`llx_erp_tareas_factura` cada 60 s; se ve en `performance_schema` (si
+`Performance_schema_digest_lost` crece, vaciar antes `events_statements_summary_by_digest`):
+
+```bash
+mysqladm -e "SELECT LAST_SEEN, LEFT(DIGEST_TEXT, 80) FROM performance_schema.events_statements_summary_by_digest
+              WHERE SCHEMA_NAME = 'mercaboy' AND DIGEST_TEXT LIKE '%llx_erp_tareas_factura%'"
+```
+
 ## 7. Enrutar el POS a erp-node
 
 Seguir `docs/enrutamiento-pos.md` ("Antes de activar") y luego:
 
 ```bash
-sudo erp-node-enrutamiento activar
+sudo /usr/local/sbin/erp-node-enrutamiento activar
 ```
 
 Probar con un POS real: ingreso, venta de contado y a crédito, nota crédito, entrada/salida,
@@ -100,10 +121,10 @@ recibo de caja (anticipo), cierre de caja, envío de factura.
 sudo pm2 logs erp-node-mercaboy --nostream --lines 500 | grep -iE "error|en la cola|otro usuario"
 
 # Cola de asientos y JSON DIAN: 1 = hecha; si crecen las pendientes con intentos, revisar ultimo_error
-sudo mysql mercaboy -e "SELECT tipo, estado, COUNT(*), MAX(intentos) FROM llx_erp_tareas_factura GROUP BY tipo, estado"
+mysqladm mercaboy -e "SELECT tipo, estado, COUNT(*), MAX(intentos) FROM llx_erp_tareas_factura GROUP BY tipo, estado"
 
 # Contador = último número emitido por prefijo
-sudo mysql mercaboy -e "SELECT * FROM llx_erp_consecutivos"
+mysqladm mercaboy -e "SELECT * FROM llx_erp_consecutivos"
 ```
 
 En mercaboy los asientos fallan hoy por configuración (métodos de pago sin cuenta contable):
@@ -116,7 +137,7 @@ Para diagnosticar la carga: con `LOG_LEVEL=debug`, erp-node registra las esperas
 ## 9. Volver atrás
 
 ```bash
-sudo erp-node-enrutamiento desactivar      # el POS vuelve a apipos (segundos)
+sudo /usr/local/sbin/erp-node-enrutamiento desactivar      # el POS vuelve a apipos (segundos)
 # y/o, en tenants/mercaboy.env: VENTA_POS_NATIVA=false
 sudo pm2 restart erp-node-mercaboy
 ```

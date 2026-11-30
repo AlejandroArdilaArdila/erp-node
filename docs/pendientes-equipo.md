@@ -24,6 +24,8 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
 | B3                                 | `POS_ACTUALIZACION_URL_BASE=https://mercaboy-erp.waplicaciones.co/apipos`.                                                                                                                                                                                                                                                                                                                      |
 | Permiso y constantes (S10, S13)    | Permiso 4000106 `enviarFactura` en `llx_rights_def` y en el descriptor del módulo (respaldo `/home/opc/respaldos/modIntegrospos.class.php.antes-enviarFactura`); constantes `INTEGROSPOS_PIN_MAX_INTENTOS` = 5 y `INTEGROSPOS_PIN_MINUTOS_BLOQUEO` = 5.                                                                                                                                         |
 
+| Venta nativa (2026-11-30) | `VENTA_POS_NATIVA=true` en `tenants/mercaboy.env`; tablas `llx_erp_consecutivos` y `llx_erp_tareas_factura` y 51 permisos de `erp_node` (scripts de `sql/2026-11-30_*`, adaptados: `docs/encender-venta-nativa.md`). Enrutamiento del POS todavía apagado. |
+
 **No aplicado:**
 
 - Índice único en `llx_facture_extrafields.ref_local` (H2): las notas crédito
