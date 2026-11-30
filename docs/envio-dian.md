@@ -35,9 +35,7 @@ retenciones agrupadas por tarifa (ReteICA por mil), total de retenciones y neto 
 el mismo `json_encode` de PHP (orden de claves, `{}` → `[]`, decimales de PHP 8.3).
 
 **Variables de sustitución** (`__METODO_PAGO__`, `__MYCOMPANY_NAME__`…) en la nota pública o en el
-texto libre: dependen de las traducciones y del motor de sustituciones de Dolibarr y todavía no
-están portadas. Un documento así **no se arma**: se marca "no soportado" con la lista de variables
-y no se envía, para que nunca le llegue al cliente una factura con observaciones distintas.
+texto libre: ver "Variables de sustitución" más abajo.
 
 Comparación con Dolibarr (`sql/diagnostico/comparar-json-dian.mts`, que llama a la función PHP real
 con `sql/diagnostico/php/json-dian-envio.php` sobre una copia): **53 de 53 transacciones idénticas**
@@ -151,5 +149,44 @@ intentos; constancias de la corrida guardadas.
    los fallidos (estado 2). Volver atrás: `DIAN_ENVIO_COLA=false` y encender de nuevo la tarea de
    Dolibarr.
 
-Pendiente: las notas con variables de sustitución (etapa 1) quedan "No enviado" y, tras 20 intentos,
-fallidas: hasta portarlas, esos documentos hay que enviarlos desde Dolibarr.
+Las notas con variables que erp-node todavía no arma (ver abajo) quedan "No enviado" y, tras 20
+intentos, fallidas: esos documentos se envían desde Dolibarr.
+
+### Variables de sustitución (`envio-dian-sustituciones.ts`)
+
+Port de `make_substitutions()`, de la parte de `getCommonSubstitutionArray()` que aplica a una factura
+en el lote (consola, sin usuario, idioma `MAIN_LANG_DEFAULT`) y de `integros_pdf_sustituir()` /
+`integros_pdf_variablesDocumento()`. En la nota pública van las variables de Dolibarr y las propias de
+Integros (y la línea con una variable propia vacía se quita); en el texto libre, solo las de Dolibarr
+con `__FROM_NAME__` / `__FROM_EMAIL__` del emisor, como en `pdf_simple::observaciones`.
+
+El orden de las claves (Dolibarr reemplaza en orden y un valor puede traer otra variable), las
+traducciones es_CO que usan (medios y condiciones de pago, meses, separadores, formato de fecha) y los
+símbolos de moneda vienen de una instantánea generada con el PHP real:
+`sustituciones-dolibarr.datos.ts` (`sql/diagnostico/php/instantanea-sustituciones.php`; volver a
+generarla al actualizar Dolibarr). Las traducciones cambiadas desde la configuración
+(`llx_overwrite_trans`, `MAIN_OVERWRITE_TRANS_es_CO`) se leen de la base.
+
+| Portadas                                                                                                                                                           | No portadas (el documento queda "no soportado" y se envía desde Dolibarr)                      |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Propias de Integros: `__METODO_PAGO__`, `__CONDICION_PAGO__`, `__CUENTA_BANCARIA__`, `__PROYECTO__`, `__REF_CLIENTE__` y las que en una factura son siempre vacías | Montos en letras (`__AMOUNT_TEXT__`…) y fechas en texto (`__DATE_YMD_TEXT__`, `__DAY_TEXT__`)  |
+| Documento: `__REF__`, `__ID__`, `__REF_CLIENT__`, notas, fechas (`__DATE_YMD__`, vencimiento, creación, validación)                                                | Teléfonos con valor (`dol_print_phone`), estado y país en texto, dirección completa, capital   |
+| Montos crudos y con formato (`__AMOUNT__`, `__AMOUNT_FORMATTED__`, IVA, base, multimoneda)                                                                         | Saldo (`__AMOUNT_REMAIN__`), anticipos, tabla HTML, URLs de pago y descarga, vCard del usuario |
+| Empresa (nombre, NIT, dirección, país, moneda), tercero (nombre, NIT, correo, dirección, país)                                                                     | Campos extra `__EXTRAFIELD_…__`, traducciones `__(Clave)__`, fecha de modificación             |
+| Fecha actual (día, mes y año, nombres de mes), usuario del lote (vacío), constantes `__[NOMBRE]__`                                                                 | Otro idioma que no sea es_CO                                                                   |
+
+Una variable que Dolibarr no conoce queda tal cual, como en Dolibarr.
+
+**Comparación con el PHP real** (`comparar-json-dian.mts` con `PREPARAR=1`, copia de mercaboy, 2026-11-30):
+los 11 medios de pago (con y sin traducción), condiciones de pago, cuentas con y sin banco, notas en texto
+y HTML con quita de líneas, variables comunes, constantes, fecha actual y texto libre con variables en
+todas las facturas: **52 de 54 idénticas**; las otras dos son las esperadas: `__AMOUNT_TEXT__` (no
+soportada) y la corrección S23.
+
+**S23 (corregido):** `isASecretKey()` de Dolibarr solo reconoce nombres en inglés, así que
+`__[FACTURACIONE_API_CLAVE]__` en una nota o en el texto libre imprime la clave del facturador en la
+factura (comprobado con el PHP real). erp-node oculta también los nombres en español (`…CLAVE`,
+`…CONTRASENA`, `…SECRETO`, `…APIKEY`, `…_PIN`) y cualquier valor cifrado (`dolcrypt:`).
+
+Hallazgo (no se porta): Dolibarr escribe mal los montos en letras en español (`__AMOUNT_TEXT__` de
+307.250 da "Tres cien Siete mil dos cien cincuenta").

@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { descifrarDolibarr } from '@erp/dolibarr';
 import { AppConfig, formatearFechaHora, phpTrim, Reloj } from '@erp/shared';
-import { jsonDianParaEnvio } from './envio-dian-json.js';
+import { type FacturaParaEnvio, jsonDianParaEnvio } from './envio-dian-json.js';
+import { constantesReferidas } from './envio-dian-sustituciones.js';
 import {
   constanciaEnvio,
   interpretarRespuestaDian,
@@ -80,6 +81,35 @@ export type SinCorrida = { modoPrueba: true } | { errorFatal: string };
 
 const MSG_HTTP = (codigo: number) =>
   `Ocurrió un error en la consulta HTTP, código de error: ${codigo}`;
+/** Constantes que usan las variables de sustitución (setMysoc, price(), idioma). */
+const CONSTANTES_SUSTITUCION = [
+  'MAIN_INFO_SOCIETE_NOM',
+  'MAIN_INFO_SOCIETE_MAIL',
+  'MAIN_INFO_SOCIETE_WEB',
+  'MAIN_INFO_SOCIETE_TEL',
+  'MAIN_INFO_SOCIETE_MOBILE',
+  'MAIN_INFO_SOCIETE_FAX',
+  'MAIN_INFO_SIREN',
+  'MAIN_INFO_SIRET',
+  'MAIN_INFO_APE',
+  'MAIN_INFO_RCS',
+  'MAIN_INFO_PROFID5',
+  'MAIN_INFO_PROFID6',
+  'MAIN_INFO_PROFID7',
+  'MAIN_INFO_PROFID8',
+  'MAIN_INFO_PROFID9',
+  'MAIN_INFO_PROFID10',
+  'MAIN_INFO_CAPITAL',
+  'MAIN_INFO_SOCIETE_ADDRESS',
+  'MAIN_INFO_TVAINTRA',
+  'MAIN_INFO_SOCIETE_ZIP',
+  'MAIN_INFO_SOCIETE_TOWN',
+  'MAIN_INFO_SOCIETE_COUNTRY',
+  'MAIN_MONNAIE',
+  'MAIN_MAX_DECIMALS_UNIT',
+  'MAIN_MAX_DECIMALS_TOT',
+  'MAIN_LANG_DEFAULT',
+];
 const MSG_SIN_URL = 'No se ha definido la URL del API para envio de documentos a la DIAN';
 const MSG_NO_VALIDA = 'Respuesta no válida del facturador (no es JSON): queda pendiente.';
 
@@ -208,6 +238,39 @@ export class EnvioDianService {
     }
   }
 
+  /**
+   * Factura para completar el JSON (etapa 1) con los datos de las variables de sustitución si
+   * la nota pública o el texto libre las usan.
+   */
+  async facturaParaEnvio(id: number, textoLibre: string): Promise<FacturaParaEnvio | null> {
+    const factura = await this.repositorio.factura(id, textoLibre);
+    if (!factura) return null;
+    const nota = factura.notePublic ?? '';
+    const libre = factura.type === 2 ? '' : textoLibre;
+    if (!nota.includes('__') && !libre.includes('__')) return factura;
+    const datos = await this.repositorio.datosSustitucion(id);
+    if (!datos) return factura;
+    const nombres = [...CONSTANTES_SUSTITUCION, ...constantesReferidas(`${nota} ${libre}`)];
+    const constantes = await this.constantes.valores(nombres);
+    // Valores por defecto de Conf::setValues de Dolibarr.
+    const defecto = (k: string, v: string, siVacia = false) => {
+      if (!constantes.has(k) || (siVacia && constantes.get(k) === '')) constantes.set(k, v);
+    };
+    defecto('MAIN_MAX_DECIMALS_UNIT', '5');
+    defecto('MAIN_MAX_DECIMALS_TOT', '2');
+    defecto('MAIN_LANG_DEFAULT', 'en_US', true);
+    defecto('MAIN_MONNAIE', 'EUR', true);
+    factura.sustitucion = {
+      ...datos,
+      constantes,
+      traduccionesPropias: await this.constantes.traduccionesPropias(
+        constantes.get('MAIN_LANG_DEFAULT') ?? '',
+      ),
+      ahora: this.reloj.ahora(),
+    };
+    return factura;
+  }
+
   /** getToken(): POST login_check. */
   private async token(cfg: ConfigFacturador): Promise<{ token: string } | { error: string }> {
     if (cfg.usuario === '' || cfg.clave === '') {
@@ -255,7 +318,7 @@ export class EnvioDianService {
     // Mismos datos de la representación gráfica que el PDF del ERP (etapa 1).
     let json = t.jsonDian;
     if (t.tabla !== TABLA_CUENTA_COBRO && t.fkFactura > 0 && json !== '') {
-      const factura = await this.repositorio.factura(t.fkFactura, cfg.textoLibre);
+      const factura = await this.facturaParaEnvio(t.fkFactura, cfg.textoLibre);
       const r = await jsonDianParaEnvio(json, factura, (ref) => this.repositorio.embalaje(ref));
       if (!r.ok) {
         // Variables de sustitución sin portar: nunca sale una factura con observaciones distintas.

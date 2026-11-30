@@ -3,6 +3,7 @@ import { ConsultasPdoLegado, type LegacyTx, TransaccionesLegado } from '@erp/dat
 import { phpJsonEncode } from '@erp/shared';
 import { sql } from 'drizzle-orm';
 import { type FacturaParaEnvio, trimPhp } from './envio-dian-json.js';
+import type { DatosSustitucion } from './envio-dian-sustituciones.js';
 import {
   constanciaEnvio,
   logAAprobar,
@@ -154,6 +155,102 @@ export class EnvioDianRepositorio {
     };
   }
 
+  /**
+   * Datos de las variables de sustitución (lo que cargan Facture::fetch y fetch_thirdparty de
+   * Dolibarr). Modelo de lectura de la representación gráfica: lee tablas de terceros y bancos
+   * en una consulta, como el etapa 1 lee productos y proyectos (ver docs/pendientes-equipo.md,
+   * deuda de dependencias). Solo se llama si la nota o el texto libre usan variables.
+   */
+  async datosSustitucion(
+    id: number,
+  ): Promise<Pick<DatosSustitucion, 'factura' | 'tercero'> | null> {
+    const [f] = await this.consultas.filas(
+      `SELECT f.rowid, f.ref, f.ref_client, f.note_public, f.note_private, f.datef, f.date_lim_reglement,
+              f.datec, f.date_valid, f.tms,
+              -- Montos como texto: Dolibarr los reemplaza tal cual vienen de la base ('19328.00000000').
+              CAST(f.total_ht AS CHAR) AS total_ht, CAST(f.total_tva AS CHAR) AS total_tva,
+              CAST(f.total_ttc AS CHAR) AS total_ttc, CAST(f.localtax1 AS CHAR) AS localtax1,
+              CAST(f.localtax2 AS CHAR) AS localtax2, f.multicurrency_code,
+              CAST(f.multicurrency_total_ttc AS CHAR) AS multicurrency_total_ttc, f.fk_mode_reglement, f.fk_cond_reglement,
+              f.fk_account, f.fk_soc,
+              mp.code AS mp_code, mp.libelle AS mp_libelle,
+              cp.code AS cp_code, cp.libelle AS cp_libelle, cp.libelle_facture AS cp_doc,
+              ba.rowid AS ba_id, ba.label AS ba_label, ba.bank AS ba_bank, ba.number AS ba_number,
+              pr.ref AS pr_ref, pr.title AS pr_title,
+              s.rowid AS s_id, s.nom AS s_nom, s.name_alias AS s_alias, s.code_client AS s_cc,
+              s.code_fournisseur AS s_cf, s.email AS s_email, s.phone AS s_phone, s.fax AS s_fax,
+              s.address AS s_address, s.zip AS s_zip, s.town AS s_town, s.fk_pays AS s_pais,
+              co.code AS s_pais_code, s.siren, s.siret, s.ape, s.idprof4, s.idprof5, s.idprof6,
+              s.tva_intra AS s_tva
+         FROM llx_facture f
+         LEFT JOIN llx_c_paiement mp ON mp.id = f.fk_mode_reglement
+         LEFT JOIN llx_c_payment_term cp ON cp.rowid = f.fk_cond_reglement
+         LEFT JOIN llx_bank_account ba ON ba.rowid = f.fk_account AND f.fk_account > 0
+         LEFT JOIN llx_projet pr ON pr.rowid = f.fk_projet AND f.fk_projet > 0
+         LEFT JOIN llx_societe s ON s.rowid = f.fk_soc
+         LEFT JOIN llx_c_country co ON co.rowid = s.fk_pays
+        WHERE f.rowid = ?`,
+      [id],
+    );
+    if (!f) return null;
+    return {
+      factura: {
+        id,
+        ref: txt(f.ref) ?? '',
+        refClient: txt(f.ref_client),
+        notePublic: txt(f.note_public),
+        notePrivate: txt(f.note_private),
+        datef: txt(f.datef),
+        dateLimReglement: txt(f.date_lim_reglement),
+        datec: txt(f.datec),
+        dateValid: txt(f.date_valid),
+        tms: txt(f.tms),
+        totalHt: txt(f.total_ht),
+        totalTva: txt(f.total_tva),
+        totalTtc: txt(f.total_ttc),
+        localtax1: txt(f.localtax1),
+        localtax2: txt(f.localtax2),
+        multicurrencyCode: txt(f.multicurrency_code),
+        multicurrencyTotalTtc: txt(f.multicurrency_total_ttc),
+        fkModeReglement: txt(f.fk_mode_reglement),
+        modoPagoCodigo: txt(f.mp_code),
+        modoPagoEtiqueta: txt(f.mp_libelle),
+        fkCondReglement: txt(f.fk_cond_reglement),
+        condPagoCodigo: txt(f.cp_code),
+        condPagoEtiqueta: txt(f.cp_libelle),
+        condPagoDoc: txt(f.cp_doc),
+        cuenta:
+          f.ba_id === null || f.ba_id === undefined
+            ? null
+            : { label: txt(f.ba_label), bank: txt(f.ba_bank), number: txt(f.ba_number) },
+        proyecto:
+          f.pr_ref === null || f.pr_ref === undefined
+            ? ''
+            : trimLados(`${txt(f.pr_ref) ?? ''} - ${txt(f.pr_title) ?? ''}`, ' -'),
+      },
+      tercero:
+        f.s_id === null || f.s_id === undefined
+          ? null
+          : {
+              id: Number(f.s_id),
+              nom: txt(f.s_nom),
+              nameAlias: txt(f.s_alias),
+              codeClient: txt(f.s_cc),
+              codeFournisseur: txt(f.s_cf),
+              email: txt(f.s_email),
+              phone: txt(f.s_phone),
+              fax: txt(f.s_fax),
+              address: txt(f.s_address),
+              zip: txt(f.s_zip),
+              town: txt(f.s_town),
+              fkPays: Number(f.s_pais ?? 0),
+              paisCodigo: txt(f.s_pais_code),
+              idprof: [f.siren, f.siret, f.ape, f.idprof4, f.idprof5, f.idprof6].map(txt),
+              tvaIntra: txt(f.s_tva),
+            },
+    };
+  }
+
   /** integrosUmEmbalajeProducto($ref): embalaje del producto por ref (recortado), o null. */
   async embalaje(ref: string): Promise<string | null> {
     if (ref === '') return null;
@@ -290,4 +387,13 @@ async function aprobarProcesadoAnterior(
           cude = IF(COALESCE(cude, '') <> '' AND COALESCE(cufe, '') = '', ${elegido.cufe}, cude)
         WHERE rowid = ${t.rowid}`,
   );
+}
+
+/** trim($s, $caracteres) de PHP. */
+function trimLados(s: string, caracteres: string): string {
+  let i = 0;
+  let j = s.length;
+  while (i < j && caracteres.includes(s[i])) i++;
+  while (j > i && caracteres.includes(s[j - 1])) j--;
+  return s.slice(i, j);
 }

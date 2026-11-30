@@ -9,6 +9,15 @@ export const constantes = tablaLegado('const', {
   value: text('value').notNull(),
 });
 
+/** llx_overwrite_trans: traducciones cambiadas desde la configuración (MAIN_ENABLE_OVERWRITE_TRANSLATION). */
+export const traduccionesPropias = tablaLegado('overwrite_trans', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  entity: int('entity').notNull(),
+  lang: varchar('lang', { length: 5 }),
+  transkey: varchar('transkey', { length: 128 }).notNull(),
+  transvalue: text('transvalue'),
+});
+
 /** llx_c_ciudades_fe: ciudades y departamentos con su código DIAN (módulo integrospos). */
 export const ciudadesFe = tablaLegado('c_ciudades_fe', {
   rowid: int('rowid').primaryKey().autoincrement(),

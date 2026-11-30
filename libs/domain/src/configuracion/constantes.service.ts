@@ -25,4 +25,28 @@ export class ConstantesService {
     const [fila] = await this.constantes.porNombres([nombre], [entidad]);
     return fila?.valor;
   }
+
+  /**
+   * Traducciones cambiadas desde la configuración para el idioma, como Translate de Dolibarr:
+   * con MAIN_ENABLE_OVERWRITE_TRANSLATION, la tabla llx_overwrite_trans (la primera fila de una
+   * clave gana; "\\n" pasa a salto de línea) y, encima, MAIN_OVERWRITE_TRANS_<idioma>
+   * ("clave:valor,clave2:valor2", obsoleta: se aplica al final y gana la última).
+   */
+  async traduccionesPropias(idioma: string): Promise<Map<string, string>> {
+    const nombre = `MAIN_OVERWRITE_TRANS_${idioma}`;
+    const v = await this.valores([nombre, 'MAIN_ENABLE_OVERWRITE_TRANSLATION']);
+    const out = new Map<string, string>();
+    const activa = v.get('MAIN_ENABLE_OVERWRITE_TRANSLATION') ?? '';
+    if (activa !== '' && activa !== '0') {
+      for (const f of await this.constantes.traduccionesPropias(idioma)) {
+        if (!out.get(f.clave))
+          out.set(f.clave, f.valor.replaceAll('\\n', '\n').replaceAll('\\\\s', '\\s'));
+      }
+    }
+    for (const par of (v.get(nombre) ?? '').split(',')) {
+      const [clave = '', valor] = par.split(':');
+      if (valor !== undefined && valor !== '' && valor !== '0') out.set(clave, valor);
+    }
+    return out;
+  }
 }

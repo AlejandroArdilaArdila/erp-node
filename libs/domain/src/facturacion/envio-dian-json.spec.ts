@@ -73,13 +73,13 @@ describe('jsonDianParaEnvio (port de integrosJsonDianParaEnvio de Dolibarr)', ()
     );
   });
 
-  it('una nota con variables de sustitución no se arma: el documento no se envía', async () => {
+  it('una nota con variables sin sus datos cargados no se arma: el documento no se envía', async () => {
     const r = await jsonDianParaEnvio(
       '{"dataFactura":{}}',
       factura({ notePublic: 'Pago: __METODO_PAGO__' }),
       sinEmbalaje,
     );
-    expect(r).toEqual({ ok: false, noSoportado: expect.stringContaining('__METODO_PAGO__') });
+    expect(r).toEqual({ ok: false, noSoportado: expect.stringContaining('nota pública') });
   });
 });
 

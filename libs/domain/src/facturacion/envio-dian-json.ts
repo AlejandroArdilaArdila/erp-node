@@ -8,6 +8,8 @@ import {
   phpRound,
 } from '@erp/shared';
 
+import { type DatosSustitucion, sustituir } from './envio-dian-sustituciones.js';
+
 /**
  * JSON que se manda al facturador electrónico al enviar un documento a la DIAN:
  * port de integrosJsonDianParaEnvio() de Dolibarr (custom/integros/lib/facturacion_dian.lib.php)
@@ -18,11 +20,10 @@ import {
  * (nota de facturación, embalaje, orden de compra, peso, observaciones, retenciones y neto)
  * y lo devuelve como lo escribe json_encode(…, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES).
  *
- * Variables de sustitución: Dolibarr reemplaza en la nota pública y en el texto libre de
- * la factura (INVOICE_FREE_TEXT) variables como __METODO_PAGO__ o __MYCOMPANY_NAME__, con
- * traducciones y el motor de Dolibarr. Mientras no estén portadas, un texto con variables
- * NO se arma: se devuelve `noSoportado` y el documento no se envía (nunca sale una factura
- * con observaciones distintas a las de Dolibarr).
+ * Variables de sustitución en la nota pública y en el texto libre (INVOICE_FREE_TEXT), como
+ * __METODO_PAGO__ o __MYCOMPANY_NAME__: envio-dian-sustituciones.ts. Las que todavía no están
+ * portadas dan `noSoportado` y el documento no se envía (nunca sale una factura con
+ * observaciones distintas a las de Dolibarr).
  */
 
 /** Datos de la factura que usa el completado (lo que cargan fetch(), fetch_optionals() y fetch_lines()). */
@@ -57,6 +58,8 @@ export interface FacturaParaEnvio {
   }>;
   /** INVOICE_FREE_TEXT ('' si no está configurado). */
   textoLibre: string;
+  /** Datos de las variables de sustitución; solo se cargan si la nota o el texto libre las usan. */
+  sustitucion?: DatosSustitucion | null;
 }
 
 /** Embalaje (extrafield unidad_embalaje) por ref de producto, ya recortado; null si no tiene. */
@@ -280,27 +283,38 @@ function observaciones(factura: FacturaParaEnvio): string | { noSoportado: strin
   if (refCliente !== '' && !nota.includes('__REF_CLIENTE__'))
     partes.push(`Referencia cliente: ${refCliente}`);
   if (proyecto !== '' && !nota.includes('__PROYECTO__')) partes.push(`Proyecto: ${proyecto}`);
-  if (nota.includes('__')) return { noSoportado: variablesEn('nota pública', nota) };
-  const notaPublica = htmlATextoPlano(nota);
+  const opciones = { esHtml: dolTextIsHtml };
+  const sNota = sustituirEn(nota, factura, { ...opciones, propias: true }, 'nota pública');
+  if (!sNota.ok) return sNota;
+  const notaPublica = htmlATextoPlano(sNota.texto);
   if (notaPublica !== '') partes.push(notaPublica);
   if (!esNC && factura.textoLibre !== '') {
-    if (factura.textoLibre.includes('__')) {
-      return {
-        noSoportado: variablesEn(
-          'texto libre de las facturas (INVOICE_FREE_TEXT)',
-          factura.textoLibre,
-        ),
-      };
-    }
-    const libre = htmlATextoPlano(factura.textoLibre);
+    const sLibre = sustituirEn(
+      factura.textoLibre,
+      factura,
+      { ...opciones, propias: false },
+      'texto libre de las facturas (INVOICE_FREE_TEXT)',
+    );
+    if (!sLibre.ok) return sLibre;
+    const libre = htmlATextoPlano(sLibre.texto);
     if (libre !== '') partes.push(libre);
   }
   return partes.join('\n');
 }
 
-function variablesEn(donde: string, t: string): string {
-  const vars = [...new Set(t.match(/__[A-Za-z0-9_()]+__/g) ?? ['__'])];
-  return `La ${donde} usa variables de sustitución que el envío de erp-node todavía no arma (${vars.join(', ')}).`;
+/** integros_pdf_sustituir (nota, con las variables propias) o make_substitutions (texto libre). */
+function sustituirEn(
+  texto: string,
+  factura: FacturaParaEnvio,
+  opciones: { propias: boolean; esHtml: (s: string) => boolean },
+  donde: string,
+): { ok: true; texto: string } | { ok: false; noSoportado: string } {
+  if (!texto.includes('__')) return { ok: true, texto };
+  if (!factura.sustitucion) {
+    return { ok: false, noSoportado: `La ${donde} usa variables y no se cargaron sus datos.` };
+  }
+  const r = sustituir(texto, factura.sustitucion, opciones);
+  return r.ok ? r : { ok: false, noSoportado: `La ${donde} usa ${r.noSoportado}.` };
 }
 
 /** trim($s, $caracteres) de PHP. */

@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { constantes, LEGACY_DB, type LegacyDb } from '@erp/database';
-import { and, asc, inArray } from 'drizzle-orm';
+import { constantes, LEGACY_DB, type LegacyDb, traduccionesPropias } from '@erp/database';
+import { and, desc, asc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 /** Una fila de llx_const. */
 export interface Constante {
@@ -28,5 +28,23 @@ export class ConstantesRepositorio {
       .where(and(inArray(constantes.name, nombres), inArray(constantes.entity, entidades)))
       .orderBy(asc(constantes.entity), asc(constantes.rowid));
     return filas.map((f) => ({ nombre: f.name, entidad: f.entity, valor: f.value }));
+  }
+
+  /**
+   * Traducciones cambiadas (llx_overwrite_trans) del idioma o sin idioma, de las entidades 0 y 1,
+   * en el orden de Translate::load (lang DESC: primero las del idioma; la última asignación gana).
+   */
+  async traduccionesPropias(idioma: string): Promise<Array<{ clave: string; valor: string }>> {
+    const filas = await this.db
+      .select({ clave: traduccionesPropias.transkey, valor: traduccionesPropias.transvalue })
+      .from(traduccionesPropias)
+      .where(
+        and(
+          or(eq(traduccionesPropias.lang, idioma), isNull(traduccionesPropias.lang)),
+          inArray(traduccionesPropias.entity, [0, 1]),
+        ),
+      )
+      .orderBy(desc(traduccionesPropias.lang));
+    return filas.map((f) => ({ clave: f.clave, valor: f.valor ?? '' }));
   }
 }
