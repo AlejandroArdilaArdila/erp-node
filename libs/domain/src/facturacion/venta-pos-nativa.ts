@@ -17,6 +17,13 @@ import {
   validarAperturaCaja,
 } from './venta-pos-pasos.js';
 import { crearLineasFactura } from './venta-pos-lineas.js';
+import {
+  candadoTareaFactura,
+  encolarTarea,
+  mensajeErrorSql,
+  procesarAsientos,
+  procesarJsonDian,
+} from './venta-pos-tareas.js';
 import { candadoDeVenta, type ResultadoVentaPos } from './venta-pos.repositorio.js';
 
 /** Nombres de los 50 parámetros de `sp_pos_validar_factura_pos`, en orden. */
@@ -767,17 +774,20 @@ export class VentaPosNativa {
       }
     }
     const tipoFac = txt(p.tipo_fac);
-    if (modoFinal === 'normal' && ['1', '2', '3'].includes(tipoFac)) {
-      const [stA, msgA] = await paso(() =>
-        s.llamar(
-          'sp_pos_generar_asientos_contables',
-          [idFactura, 'Validación de factura de cliente', p.employee_id, 0, 0],
-          2,
-        ),
-      );
-      r.statusAsientos = stA;
-      r.messageAsientos = msgA;
-    }
+    const conAsientos = modoFinal === 'normal' && ['1', '2', '3'].includes(tipoFac);
+    const conJsonDian = tipoFac === '1' || tipoFac === '2';
+    const local = num(loc.local)
+      ? [
+          p.cufe_local,
+          p.qr_local,
+          p.fecha_factura_local,
+          p.num_fac_local,
+          p.consecutivo_local,
+          p.resolucion_local,
+          p.resolucion_numero_local,
+          p.software_id_local,
+        ]
+      : null;
     await paso(() =>
       modoFinal === 'normal'
         ? s.ejecutar(
@@ -789,62 +799,99 @@ export class VentaPosNativa {
             idFactura,
           ]),
     );
+    // H3: la contabilidad y el JSON DIAN quedan encolados con la venta (o todo o nada).
+    if (conAsientos) {
+      await paso(() => encolarTarea(s, idFactura, 'asientos', { usuario: p.employee_id }));
+    }
+    // Un borrador o una cotización (PROV) no va a la DIAN: se arma en línea como en el
+    // procedimiento (responde "referencia provisional"), pero no se reintenta.
+    if (conJsonDian && modoFinal === 'normal') {
+      await paso(() => encolarTarea(s, idFactura, 'json_dian', { tipoFac: p.tipo_fac, local }));
+    }
     await paso(() => s.confirmar());
     for (const prefijo of prefijosPago) await s.soltar(candadoPagos(prefijo));
 
-    // Después del commit (en autocommit, como el procedimiento).
-    if (modoFinal === 'normal') {
-      await paso(() =>
-        registrarEventoFactura(s, {
-          idFactura,
-          socid: p.socid,
-          usuario: p.employee_id,
-          typeCode: 'AC_OTH_AUTO',
-          code: 'AC_BILL_VALIDATE',
-          label: `Factura ${r.ref ?? ''} validada`,
-          note: null,
-        }),
-      );
-      if (r.statusAsientos !== null && num(r.statusAsientos) !== 1) {
-        await paso(() =>
+    // Después del COMMIT: la venta ya está guardada. Ningún error de aquí en adelante
+    // la deshace ni se le devuelve al POS como venta fallida (B35).
+    let enLinea = true;
+    try {
+      await s.bloquear(candadoTareaFactura(idFactura));
+    } catch {
+      // La cola la está procesando (casi imposible: espera 2 minutos); que termine ella.
+      enLinea = false;
+      this.logger.warn({ idFactura }, 'Tareas de la venta ocupadas: quedan en la cola');
+    }
+    try {
+      if (conAsientos && !enLinea) {
+        r.statusAsientos = 2;
+        r.messageAsientos = 'Contabilización pendiente (en cola).';
+      } else if (conAsientos) {
+        // H3: los asientos salen de la transacción de la venta (los candados de stock,
+        // pagos y numeración ya se soltaron) pero se ejecutan antes de responder, para
+        // devolver statusAsientos/messageAsientos como el procedimiento.
+        const a = await procesarAsientos(s, idFactura, p.employee_id);
+        if (a.errorSql !== null) {
+          this.logger.warn({ idFactura, error: a.errorSql }, 'Asientos de la venta en la cola');
+        }
+        r.statusAsientos = a.status;
+        r.messageAsientos = a.mensaje;
+      }
+      if (modoFinal === 'normal') {
+        await this.despuesDelCommit(s, idFactura, () =>
           registrarEventoFactura(s, {
             idFactura,
             socid: p.socid,
             usuario: p.employee_id,
-            typeCode: 'AC_OTH',
-            code: 'AC_OTH',
-            label: `Factura ${r.ref ?? ''} guardada sin contabilizar`,
-            note: r.messageAsientos,
+            typeCode: 'AC_OTH_AUTO',
+            code: 'AC_BILL_VALIDATE',
+            label: `Factura ${r.ref ?? ''} validada`,
+            note: null,
           }),
         );
-      }
-    }
-    r.status = 1;
-    r.message = `OK (modo=${modoFinal}${esCredito ? ',credito' : ''})`;
-    if (tipoFac === '1' || tipoFac === '2') {
-      if (num(loc.local)) {
-        await paso(() =>
-          s.llamar(
-            'sp_pos_dian_sembrar_numeracion_local',
-            [
+        if (r.statusAsientos !== null && num(r.statusAsientos) !== 1) {
+          await this.despuesDelCommit(s, idFactura, () =>
+            registrarEventoFactura(s, {
               idFactura,
-              p.tipo_fac,
-              p.cufe_local,
-              p.qr_local,
-              p.fecha_factura_local,
-              p.num_fac_local,
-              p.consecutivo_local,
-              p.resolucion_local,
-              p.resolucion_numero_local,
-              p.software_id_local,
-            ],
-            4,
-          ),
-        );
+              socid: p.socid,
+              usuario: p.employee_id,
+              typeCode: 'AC_OTH',
+              code: 'AC_OTH',
+              label: `Factura ${r.ref ?? ''} guardada sin contabilizar`,
+              note: r.messageAsientos,
+            }),
+          );
+        }
       }
-      await paso(() => s.llamar('sp_pos_dian_armar_json_factura_interna', [idFactura, 0], 4));
+      r.status = 1;
+      r.message = `OK (modo=${modoFinal}${esCredito ? ',credito' : ''})`;
+      if (conJsonDian && enLinea) {
+        const d = await procesarJsonDian(s, idFactura, p.tipo_fac, local);
+        if (d.errorSql !== null) {
+          this.logger.warn({ idFactura, error: d.errorSql }, 'JSON DIAN de la venta en la cola');
+        }
+      }
+    } finally {
+      await s.soltar(candadoTareaFactura(idFactura));
     }
     return r;
+  }
+
+  /**
+   * Un paso posterior al COMMIT: si falla por SQL se registra y se sigue (la
+   * venta ya está guardada; el procedimiento devolvía error al POS, B35).
+   */
+  private async despuesDelCommit(
+    s: SesionLegado,
+    idFactura: number,
+    trabajo: () => Promise<unknown>,
+  ): Promise<void> {
+    try {
+      await trabajo();
+    } catch (error) {
+      const mensaje = mensajeErrorSql(error);
+      if (mensaje === null) throw error;
+      this.logger.warn({ idFactura, error: mensaje }, 'Paso posterior a la venta falló');
+    }
   }
 
   /** Stock de la venta: mismas sentencias que el procedimiento (con el bloqueo ordenado). */

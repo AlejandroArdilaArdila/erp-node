@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 a 4 listas, APAGADA
+## Estado (2026-11-30): etapas 1 a 5 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -20,6 +20,7 @@ verificada con las **pruebas de referencia** contra el procedimiento.
 | Líneas (`sp_pos_crear_lineas_factura_bulk`, rama de líneas estáticas, la única que usa la venta)                                     | **Etapa 4:** en TypeScript (`venta-pos-lineas.ts`): las tres sentencias del procedimiento copiadas tal cual (insertar líneas, extrafields, corregir IVA no válido). |
 | Asientos, JSON DIAN, `sp_pos_actualizar_puntos_fidelizacion`, liberar número, asignar resolución, facturas vencidas, cupo de crédito | Siguen siendo procedimientos, llamados desde TypeScript dentro de la misma transacción.                                                                             |
 
+**Requisito:** aplicar `sql/2026-11-30_cola-facturas.sql` (tabla de la cola, H3).
 Se enciende con `VENTA_POS_NATIVA=true` en el `.env` del tenant (y `pm2 restart`); se
 apaga con `false`. Apagada, todo sigue como antes (procedimiento).
 
@@ -38,6 +39,17 @@ apaga con `false`. Apagada, todo sigue como antes (procedimiento).
 - **B34:** al dividir un cupón (total negativo), los cupones nuevos quedan a nombre del
   cliente del cupón original (el procedimiento usaba `fk_soc = 0` y la venta fallaba por la
   llave foránea). `INCLUIR_B34=1` agrega esos casos al comparador.
+- **H3 (etapa 5):** los asientos contables salen de la transacción de la venta (los candados
+  de stock, pagos y numeración se sueltan antes) y se ejecutan en una transacción propia
+  justo después del `COMMIT`, antes de responder: `statusAsientos`/`messageAsientos` siguen
+  llegando al POS igual. La venta deja en `llx_erp_tareas_factura`, dentro de su
+  transacción, una tarea `asientos` y otra `json_dian` (solo ventas normales); si fallan o
+  el proceso se cae, `ColaFacturasService` (cada minuto, una sola instancia por candado)
+  las reintenta con espera creciente (5 min … 24 h, 15 intentos; luego estado 2 para
+  revisar). El JSON DIAN **no** se difiere: ahí se calcula el CUFE/QR que el POS imprime
+  enseguida (sin él apipos imprime un CUFE aleatorio).
+- **B35:** un error de SQL después del `COMMIT` (evento, numeración local, JSON DIAN) ya no
+  le devuelve al POS una venta fallida que sí quedó guardada: se registra y queda en la cola.
 - **B32:** el procedimiento corta el ciclo de pagos (y el de revisión de stock) cuando una
   consulta interna no encuentra fila (`SELECT … INTO` dispara el `NOT FOUND` del cursor):
   con una cuenta de pago inexistente, los métodos siguientes no se registran y la factura
@@ -64,7 +76,11 @@ cupón inexistente; y desde la etapa 4: líneas con impuestos extra (ibua, adv, 
 retenciones, plantilla, observaciones, nota, lote, costo y descuento; IVA no válido (7 %,
 se corrige con el del producto); campos mal formados (`DEFAULT … ON ERROR`); producto
 inexistente e `idProduct` vacío (error y se libera el número); cotización provisional con
-extras. Los cupones divididos (B34) son diferencia deliberada.
+extras. Los cupones divididos (B34) son diferencia deliberada. Desde la etapa 5 el
+comparador crea la tabla de la cola en las copias, la excluye de la comparación, muestra
+el estado de las tareas y prueba la cola sobre la copia: reactivar una tarea hecha rehace
+los asientos sin duplicarlos (mismas filas, débitos = créditos) y las pendientes suman un
+intento.
 
 `sql/diagnostico/copias-golden-venta-pos.sh` crea o recrea las dos copias.
 
@@ -82,12 +98,16 @@ Carga con la venta nativa encendida (copia de mercaboy, etapa 3): 86 ventas en t
 10, 25 y 50 simultáneas, **todas bien y sin un solo reintento por bloqueo**; p95 2,1 s con 50
 (1,8 s antes del candado de pagos de B33); 86 pagos con referencias distintas y consecutivas.
 Numeración consecutiva sin huecos, líneas = movimientos de stock, pagos = facturado,
-stock de todos los productos cuadrado.
+stock de todos los productos cuadrado. Con la cola (etapa 5): 86/86 bien, p95 1,9 s con 50
+(los asientos de mercaboy fallan rápido por configuración, así que la mejora real es
+mayor donde la contabilidad sí corre); las 86 con JSON DIAN y sus tareas registradas.
 
 ## Siguientes etapas
 
-1. Encender en preproducción (`VENTA_POS_NATIVA=true`) y vigilar los logs unos días.
-2. Sacar contabilidad, eventos y JSON DIAN de la transacción a una cola (outbox, H3).
+1. Aplicar `sql/2026-11-30_cola-facturas.sql`, encender en preproducción
+   (`VENTA_POS_NATIVA=true`) y vigilar los logs y la cola unos días.
+2. Responder al POS antes de los asientos (contabilidad 100 % en la cola): cambia
+   `statusAsientos` de la respuesta, necesita confirmar que el POS no lo usa.
 3. La rama "actualizar cotización existente".
 4. Numeración con contador por resolución en vez de recorrer `llx_facture` (H1 completo).
 

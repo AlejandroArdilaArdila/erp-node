@@ -20,6 +20,8 @@ const { readFileSync } = await import('node:fs');
 const { createPool } = await import('mysql2/promise');
 const { ConsultasPdoLegado } = await import('../../libs/database/src/legacy/consultas-pdo.js');
 const { VentaPosNativa } = await import('../../libs/domain/src/facturacion/venta-pos-nativa.js');
+const { ColaFacturasService } =
+  await import('../../libs/domain/src/facturacion/cola-facturas.service.js');
 const { candadoDeVenta } =
   await import('../../libs/domain/src/facturacion/venta-pos.repositorio.js');
 const { lineasParaSp, parametrosVentaPos } =
@@ -364,7 +366,10 @@ function casos(fase: string): [string, Record<string, unknown>][] {
         'producto inexistente (error, libera el número)',
         venta(f('l4'), {}, [{ ...a, idProduct: 99999999 }]),
       ],
-      ['línea con idProduct vacío (apipos lo vuelve 0: producto inexistente)', venta(f('l5'), {}, [{ ...a, idProduct: null }, b])],
+      [
+        'línea con idProduct vacío (apipos lo vuelve 0: producto inexistente)',
+        venta(f('l5'), {}, [{ ...a, idProduct: null }, b]),
+      ],
       [
         'cotización provisional con extras',
         venta(f('l6'), { provisional: 1 }, [extras, ivaInvalido]),
@@ -457,6 +462,22 @@ const [pagosRepetidos] = (await poolTs.query(
 console.log(
   `\nB33: ${pagosRepetidos.length === 0 ? 'ninguna referencia de pago repetida' : `${pagosRepetidos.length} referencias repetidas`} entre los pagos nuevos de TypeScript.`,
 );
+// H3: tareas posteriores a la venta (solo las escribe TypeScript; no se compara).
+const TABLA_TAREAS = 'llx_erp_tareas_factura';
+const [tareas] = (await poolTs.query(
+  `SELECT tipo, estado, COUNT(*) AS n FROM ${TABLA_TAREAS} GROUP BY tipo, estado ORDER BY 1, 2`,
+)) as unknown as [Fila[]];
+console.log(
+  `\nCola H3 (TypeScript): ${tareas.map((f) => `${String(f.tipo)} estado ${String(f.estado)}: ${String(f.n)}`).join('; ') || 'sin tareas'}`,
+);
+const [noHechas] = (await poolTs.query(
+  `SELECT fk_facture, tipo, estado, intentos, ultimo_error FROM ${TABLA_TAREAS} WHERE estado <> 1 ORDER BY rowid`,
+)) as unknown as [Fila[]];
+for (const f of noHechas) {
+  console.log(
+    `   pendiente: factura ${String(f.fk_facture)} ${String(f.tipo)} (intentos ${String(f.intentos)}): ${String(f.ultimo_error).slice(0, 160)}`,
+  );
+}
 const [tablas] = (await poolSp.query(
   `SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY 1`,
   [copiaSp],
@@ -464,6 +485,7 @@ const [tablas] = (await poolSp.query(
 let tablasDistintas = 0;
 for (const { t } of tablas) {
   const nombre = String(t);
+  if (nombre === TABLA_TAREAS) continue;
   const [[ca]] = (await poolSp.query(`CHECKSUM TABLE \`${nombre}\``)) as unknown as [Fila[]];
   const [[cb]] = (await poolTs.query(`CHECKSUM TABLE \`${nombre}\``)) as unknown as [Fila[]];
   if (String(ca.Checksum) === String(cb.Checksum)) continue;
@@ -491,6 +513,48 @@ for (const { t } of tablas) {
 }
 console.log(
   `\n${casosCorridos} casos: ${casosCorridos - respuestasDistintas.length} respuestas iguales; ${tablasDistintas} tablas distintas de ${tablas.length}.`,
+);
+
+// ─── Cola H3 en la copia de TypeScript (después de comparar: la modifica) ──
+// Una tarea ya hecha se reactiva (debe rehacer los asientos sin duplicarlos) y
+// las pendientes se adelantan: un reintento cuenta un intento más.
+const asientosDe = async (id: unknown) => {
+  const [[f]] = (await poolTs.query(
+    `SELECT COUNT(*) AS n, IFNULL(SUM(debit), 0) AS d, IFNULL(SUM(credit), 0) AS c
+       FROM llx_integros_accounting_bookkeeping WHERE doc_type = 'customer_invoice' AND piece_num = ?`,
+    [id],
+  )) as unknown as [Fila[]];
+  return `${String(f.n)} filas, débito ${String(f.d)}, crédito ${String(f.c)}`;
+};
+const [[hecha]] = (await poolTs.query(
+  `SELECT fk_facture FROM ${TABLA_TAREAS} WHERE tipo = 'asientos' AND estado = 1 ORDER BY rowid LIMIT 1`,
+)) as unknown as [Fila[]];
+const antes = hecha ? await asientosDe(hecha.fk_facture) : '';
+await poolTs.query(
+  `UPDATE ${TABLA_TAREAS} SET proximo_intento = NOW() - INTERVAL 1 SECOND,
+          estado = IF(fk_facture = ? AND tipo = 'asientos', 0, estado)
+    WHERE estado = 0 OR (fk_facture = ? AND tipo = 'asientos')`,
+  [hecha?.fk_facture ?? 0, hecha?.fk_facture ?? 0],
+);
+const [[porHacer]] = (await poolTs.query(
+  `SELECT COUNT(*) AS n FROM ${TABLA_TAREAS} WHERE estado = 0`,
+)) as unknown as [Fila[]];
+const cola = new ColaFacturasService(new ConsultasPdoLegado(poolTs as never), {
+  ventaPosNativa: true,
+} as never);
+const procesadas = await cola.procesarPendientes();
+const [[despues]] = (await poolTs.query(
+  `SELECT SUM(estado = 0 AND intentos = 2) AS reintentadas, SUM(estado = 0 AND intentos <> 2) AS otras,
+          SUM(fk_facture = ? AND tipo = 'asientos' AND estado = 1) AS rehecha
+     FROM ${TABLA_TAREAS}`,
+  [hecha?.fk_facture ?? 0],
+)) as unknown as [Fila[]];
+const despuesAsientos = hecha ? await asientosDe(hecha.fk_facture) : '';
+console.log(
+  `\nCola: ${String(procesadas)} de ${String(porHacer.n)} tareas procesadas; ${String(despues.reintentadas)} pendientes con 2 intentos, ${String(despues.otras)} con otro número.`,
+);
+console.log(
+  `Cola: tarea hecha reactivada (factura ${String(hecha?.fk_facture)}): ${Number(despues.rehecha) === 1 && antes === despuesAsientos ? 'IGUAL' : 'DISTINTO'} (${antes} → ${despuesAsientos}).`,
 );
 await poolSp.end();
 await poolTs.end();
