@@ -1355,6 +1355,14 @@ export class VentaPosNativa {
     await paso(() => s.confirmar());
     for (const prefijo of prefijosPago) await s.soltar(candadoPagos(prefijo));
 
+    // Diagnóstico (debug): cuánto tarda lo que corre en línea después del COMMIT.
+    const tiempos = { asientosMs: 0, eventosMs: 0, jsonDianMs: 0 };
+    let marca = performance.now();
+    const medir = (fase: keyof typeof tiempos) => {
+      const ahora = performance.now();
+      tiempos[fase] += Math.round(ahora - marca);
+      marca = ahora;
+    };
     let enLinea = true;
     try {
       await s.bloquear(candadoTareaFactura(idFactura));
@@ -1378,6 +1386,7 @@ export class VentaPosNativa {
         r.statusAsientos = a.status;
         r.messageAsientos = a.mensaje;
       }
+      medir('asientosMs');
       if (o.normal) {
         await this.despuesDelCommit(s, idFactura, () =>
           registrarEventoFactura(s, {
@@ -1418,6 +1427,7 @@ export class VentaPosNativa {
           });
         });
       }
+      medir('eventosMs');
       r.status = 1;
       r.message = o.mensajeOk;
       if (o.conJsonDian && enLinea) {
@@ -1426,6 +1436,8 @@ export class VentaPosNativa {
           this.logger.warn({ idFactura, error: d.errorSql }, 'JSON DIAN de la venta en la cola');
         }
       }
+      medir('jsonDianMs');
+      this.logger.debug(tiempos, 'Venta: tiempos después del COMMIT');
     } finally {
       await s.soltar(candadoTareaFactura(idFactura));
     }

@@ -155,10 +155,20 @@ este servidor (2 núcleos compartidos por MySQL, erp-node y el generador de carg
 - Lo más caro por venta: la validación y el armado de los asientos (`llx_cuentas_contables` sin índice en
   `codigo` y unida con `pc.cuenta` INT ↔ VARCHAR como `double`: ~10 recorridos de 3.168 cuentas por
   venta), el JSON DIAN (~300 consultas pequeñas por línea) y los eventos de agenda.
-- Opciones: medir en el hardware de producción; unir las cuentas una sola vez por venta en los asientos
-  (~14 % menos de CPU de MySQL, sin cambiar resultados); responder al POS antes de asientos y JSON DIAN
-  (los dejaría en la cola; el QR y el CUFE del JSON DIAN van en la respuesta, así que requiere decidir
-  con el POS).
+- **Probado y descartado:** unir las cuentas contables una sola vez por venta en los asientos (tabla
+  temporal con las cuentas de las plantillas de la venta). Las respuestas siguen iguales (174/174 en el
+  comparador de asientos, también con los tres motivos de "plantilla incompleta" provocados con
+  `EXTRA_SQL`), pero la base pasó de 76,5 a 82,1 ms por venta: recorrer 3.168 cuentas en memoria es
+  barato y crear y borrar la tabla temporal cuesta más. El costo de la venta es por sentencia (~279 por
+  venta), no por filas recorridas.
+- Lo que corre en línea después del COMMIT (debug `Venta: tiempos después del COMMIT`): una venta sola
+  ~145 ms en total, de los que 27 ms son asientos, 11 ms eventos y 43 ms JSON DIAN (56 %); con 50 a la
+  vez, p50 295 ms de 1,8 s (~16 %), porque el resto es espera de CPU y del pool de 10 conexiones.
+- Opciones que quedan: medir en el hardware de producción (con 8 núcleos la carga actual daría ~0,6 s);
+  responder al POS antes de asientos y JSON DIAN (baja la latencia pero no la CPU total; el QR y el CUFE
+  van en la respuesta, hay que decidirlo con el POS); reducir sentencias por venta (las 5 consultas por
+  línea del JSON DIAN, ~20 lecturas de `llx_const`, 6 sentencias de eventos), con ganancias de 5 a 15 %
+  cada una.
 
 Las respuestas `FACTURAS_VENCIDAS` y `CUPO_EXCEDIDO` hoy no se alcanzan: nadie llama a
 `sp_pos_validar_cupo_credito` en la venta (B44 en `pendientes-equipo.md`). Sus consultas se comparan

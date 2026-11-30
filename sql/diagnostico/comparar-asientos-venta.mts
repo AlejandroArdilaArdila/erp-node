@@ -7,6 +7,7 @@
  * Compara la respuesta, llx_integros_accounting_bookkeeping y llx_facture_extrafields.
  * ESCRIBE: solo copias. Con PREPARAR=1 completa antes la configuración contable para que haya
  * asientos completos (cartera, cuentas de los medios de pago, retenciones, autorretenciones).
+ * EXTRA_SQL='sentencia; sentencia': escenario dirigido, aplicado a las dos copias después.
  *
  *   env -u LEGACY_DB_USER -u LEGACY_DB_PASSWORD -u LEGACY_DB_HOST ENV_FILE=tenants/mercaboy.env \
  *     COPIA_SP=mercaboy_prueba_asp COPIA_TS=mercaboy_prueba_ats PREPARAR=1 \
@@ -121,6 +122,15 @@ if (env.PREPARAR === '1') {
     ]);
   }
   console.log('Configuración contable preparada.');
+}
+// EXTRA_SQL: sentencias (separadas por ';') para armar un escenario dirigido en las dos copias,
+// después de PREPARAR (p. ej. dejar una plantilla sin cuenta de ingreso o de IVA).
+for (const sql of (env.EXTRA_SQL ?? '')
+  .split(';')
+  .map((x) => x.trim())
+  .filter(Boolean)) {
+  for (const p of [poolSp, poolTs]) await q(p, sql);
+  console.log(`Escenario: ${sql}`);
 }
 
 const respuestas: string[] = [];
