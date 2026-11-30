@@ -1093,28 +1093,6 @@ export class VentaPosNativa {
       const [, stC, msgC] = await paso(() => aplicarCupon(s, p.id_coupon, p.total_field, fk));
       if (num(stC) !== 1) return fallar(2, txt(msgC));
     }
-    const prefijosPago = new Set<string>();
-    const pagos = await this.registrarPagos(s, p, paso, {
-      idFactura: fk,
-      metodos,
-      categoriasPagos,
-      totalTtc,
-      prefijosPago,
-    });
-    if (pagos.error !== null) return fallar(2, pagos.error);
-    await paso(() => this.descontarStock(s, p, fk, idApertura, refHeader, true));
-    await paso(() =>
-      upsertExtrafieldsFactura(s, {
-        idFactura: fk,
-        tipoFac: p.tipo_fac,
-        metodoPagoJson: pagos.metodosTexto,
-        efectivo: p.efectivo,
-        regreso: p.regreso,
-        fkApertura: idApertura,
-        refLocal,
-        fecha: p.fecha,
-      }),
-    );
     await paso(() =>
       insertarDomicilio(s, {
         idFactura: fk,
@@ -1150,6 +1128,35 @@ export class VentaPosNativa {
       ),
     );
     if (num(stF) !== 1) return fallar(2, txt(msgF));
+    // Stock también al final (ADR 0004): bloquea las filas de los productos (en orden de id) hasta
+    // el COMMIT, así que las ventas que comparten productos se serializan desde aquí. Ningún paso
+    // anterior lo lee; la numeración corrige después la etiqueta de sus movimientos.
+    await paso(() => this.descontarStock(s, p, fk, idApertura, refHeader, true));
+    // Pagos al final, justo antes del número (ADR 0004, regla 4): su consecutivo PAY… se toma con
+    // un candado global por mes que se suelta después del COMMIT. Antes se tomaba antes del stock
+    // y serializaba entre todas las ventas el cierre, los puntos y el domicilio. Ningún paso
+    // intermedio lee los pagos ni los extrafields.
+    const prefijosPago = new Set<string>();
+    const pagos = await this.registrarPagos(s, p, paso, {
+      idFactura: fk,
+      metodos,
+      categoriasPagos,
+      totalTtc,
+      prefijosPago,
+    });
+    if (pagos.error !== null) return fallar(2, pagos.error);
+    await paso(() =>
+      upsertExtrafieldsFactura(s, {
+        idFactura: fk,
+        tipoFac: p.tipo_fac,
+        metodoPagoJson: pagos.metodosTexto,
+        efectivo: p.efectivo,
+        regreso: p.regreso,
+        fkApertura: idApertura,
+        refLocal,
+        fecha: p.fecha,
+      }),
+    );
     await paso(() =>
       s.ejecutar(
         'UPDATE llx_facture_extrafields SET en_pedido = NULL, bloqueo_usuario = 0 WHERE fk_object = ?',

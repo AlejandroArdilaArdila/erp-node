@@ -1,4 +1,4 @@
-import { Inject, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import type { Pool, TypeCast } from 'mysql2/promise';
 import { LEGACY_DB_POOL } from './legacy-db.js';
 
@@ -55,6 +55,8 @@ export interface SesionLegado {
 
 @Injectable()
 export class ConsultasPdoLegado {
+  private static readonly logger = new Logger('ConsultasPdoLegado');
+
   constructor(@Inject(LEGACY_DB_POOL) private readonly pool: Pool) {}
 
   async filas(sql: string, valores: unknown[] = []): Promise<Array<Record<string, unknown>>> {
@@ -113,12 +115,21 @@ export class ConsultasPdoLegado {
           await conexion.query('ROLLBACK');
         },
         bloquear: async (nombre, esperaSegundos = 15) => {
+          const inicio = performance.now();
           const [r] = await conexion.query(
             "SELECT GET_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256), ?) AS ok",
             [nombre, esperaSegundos],
           );
           if (Number((r as Array<{ ok: unknown }>)[0]?.ok) !== 1) {
             throw new ServiceUnavailableException('Operación en curso, intente de nuevo.');
+          }
+          // Diagnóstico de concurrencia: cuánto esperó cada candado (sin datos de la petición).
+          const esperaMs = Math.round(performance.now() - inicio);
+          if (esperaMs >= 20) {
+            ConsultasPdoLegado.logger.debug(
+              { candado: nombre.split(':')[0], esperaMs },
+              'Espera por candado',
+            );
           }
           candados.add(nombre);
         },
