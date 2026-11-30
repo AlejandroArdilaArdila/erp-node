@@ -559,23 +559,43 @@ export async function aplicarCupon(
 }
 
 /**
- * sp_pos_actualizar_puntos_fidelizacion(p_socid) para un cliente (p_socid > 0, la rama que usa
- * la venta): vence sus lotes de puntos caducados y recalcula su resumen. Sin tablas temporales
- * (el procedimiento creaba dos ENGINE=MEMORY en cada venta); las sumas son de columnas INT, así
- * que no hay redondeo que replicar. Con otro valor de p_socid se sigue llamando al procedimiento.
+ * sp_pos_actualizar_puntos_fidelizacion(p_socid): vence los lotes de puntos caducados y recalcula
+ * el resumen. La venta lo llama con su cliente (p_socid > 0); con 0 el procedimiento toma los
+ * clientes con algo por vencer y con negativo o NULL todos los que tienen resumen (la lista se
+ * toma ANTES de vencer, con la misma fecha). Sin tablas temporales (el procedimiento creaba dos
+ * ENGINE=MEMORY en cada venta); las sumas son de columnas INT, así que no hay redondeo que
+ * replicar. Mismo SQL que PuntosRepositorio.recalcular (terceros, etapa 16).
  */
 export async function actualizarPuntosCliente(s: SesionLegado, socid: unknown): Promise<void> {
-  const [c] = await s.filas('SELECT CAST(? AS SIGNED) AS id', [socid]);
-  const id = num(c?.id);
-  if (!(id > 0)) {
-    await s.llamar('sp_pos_actualizar_puntos_fidelizacion', [socid]);
-    return;
+  const [c] = await s.filas('SELECT CAST(? AS SIGNED) AS id, CAST(CURDATE() AS CHAR) AS hoy', [
+    socid,
+  ]);
+  const hoy = String(c?.hoy);
+  const id = c?.id === null || c?.id === undefined ? null : num(c.id);
+  let clientes: number[];
+  if (id !== null && id > 0) {
+    clientes = [id];
+  } else {
+    const filas =
+      id === 0
+        ? await s.filas(
+            `SELECT DISTINCT fk_client AS id FROM llx_pos_puntos_fidelizacion_detalle
+              WHERE estado IN (1, 4) AND puntos_restante > 0 AND fecha_vencimiento < CAST(? AS DATE)
+             UNION
+             SELECT fk_client FROM llx_pos_puntos_fidelizacion WHERE fecha_vencimiento < CAST(? AS DATE)`,
+            [hoy, hoy],
+          )
+        : await s.filas('SELECT DISTINCT fk_client AS id FROM llx_pos_puntos_fidelizacion');
+    clientes = filas.map((f) => num(f.id));
   }
+  if (clientes.length === 0) return;
+  const lista = clientes.map(() => '?').join(', ');
   await s.ejecutar(
     `UPDATE llx_pos_puntos_fidelizacion_detalle
         SET puntos_vencido = puntos_vencido + puntos_restante, puntos_restante = 0, estado = 2
-      WHERE estado IN (1, 4) AND puntos_restante > 0 AND fecha_vencimiento < CURDATE() AND fk_client = ?`,
-    [id],
+      WHERE estado IN (1, 4) AND puntos_restante > 0 AND fecha_vencimiento < CAST(? AS DATE)
+        AND fk_client IN (${lista})`,
+    [hoy, ...clientes],
   );
   await s.ejecutar(
     `UPDATE llx_pos_puntos_fidelizacion h
@@ -585,7 +605,7 @@ export async function actualizarPuntosCliente(s: SesionLegado, socid: unknown): 
                 IFNULL(SUM(d.puntos_vencido), 0) AS vencidos,
                 MIN(CASE WHEN d.estado IN (1, 4) AND d.puntos_restante > 0 THEN d.fecha_vencimiento END) AS fecha_prox
            FROM llx_pos_puntos_fidelizacion_detalle d
-          WHERE d.fk_client = ?
+          WHERE d.fk_client IN (${lista})
           GROUP BY d.fk_client
        ) a ON a.fk_client = h.fk_client
         SET h.puntos_acomulados = IFNULL(a.disponibles, 0),
@@ -595,8 +615,8 @@ export async function actualizarPuntosCliente(s: SesionLegado, socid: unknown): 
                  WHERE d2.fk_client = h.fk_client AND d2.estado IN (1, 4) AND d2.puntos_restante > 0
                    AND DATE(d2.fecha_vencimiento) = DATE(a.fecha_prox)), 0)),
             h.fecha_vencimiento = a.fecha_prox
-      WHERE h.fk_client = ?`,
-    [id, id],
+      WHERE h.fk_client IN (${lista})`,
+    [...clientes, ...clientes],
   );
 }
 

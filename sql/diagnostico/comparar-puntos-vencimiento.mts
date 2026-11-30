@@ -18,6 +18,9 @@ const { TransaccionesLegado } =
   await import('../../libs/database/src/transactions/transacciones-legado.service.js');
 const { PuntosRepositorio } = await import('../../libs/domain/src/terceros/puntos.repositorio.js');
 const { PuntosService } = await import('../../libs/domain/src/terceros/puntos.service.js');
+const { ConsultasPdoLegado } = await import('../../libs/database/src/legacy/consultas-pdo.js');
+const { actualizarPuntosCliente } =
+  await import('../../libs/domain/src/facturacion/venta-pos-pasos.js');
 
 type Fila = Record<string, unknown>;
 const env = process.env;
@@ -55,22 +58,23 @@ const servicio = new PuntosService(
 );
 
 const T = 1_796_040_000; // 2026-11-30 en Bogotá
-for (const p of [poolSp, poolTs]) {
-  await q(p, 'SET timestamp = ?', [T]);
-  await q(p, 'DELETE FROM llx_pos_puntos_fidelizacion_detalle');
-  await q(p, 'DELETE FROM llx_pos_puntos_fidelizacion');
-  // Resúmenes: 1 a 6; el 6 con dos filas; el 7 solo con lotes; el 8 con fecha pasada y sin lotes.
-  await q(
-    p,
-    `INSERT INTO llx_pos_puntos_fidelizacion (fk_client, historico_puntos, puntos_acomulados, puntos_vencidos, proximos_vencer, fecha_vencimiento) VALUES
+async function sembrar() {
+  for (const p of [poolSp, poolTs]) {
+    await q(p, 'SET timestamp = ?', [T]);
+    await q(p, 'DELETE FROM llx_pos_puntos_fidelizacion_detalle');
+    await q(p, 'DELETE FROM llx_pos_puntos_fidelizacion');
+    // Resúmenes: 1 a 6; el 6 con dos filas; el 7 solo con lotes; el 8 con fecha pasada y sin lotes.
+    await q(
+      p,
+      `INSERT INTO llx_pos_puntos_fidelizacion (fk_client, historico_puntos, puntos_acomulados, puntos_vencidos, proximos_vencer, fecha_vencimiento) VALUES
       (1, 100, 99, 0, 0, '2026-11-01 00:00:00'), (2, 50, 50, 0, 0, '2026-12-31 00:00:00'), (3, 10, 10, 0, 0, NULL),
       (4, 0, 7, 7, 7, '2026-12-05 10:00:00'), (5, 30, 30, 0, 0, '2026-11-29 23:59:59'),
       (6, 20, 20, 0, 0, '2026-11-01 00:00:00'), (6, 20, 1, 0, 0, NULL), (8, 0, 5, 0, 5, '2026-10-01 00:00:00'),
       (9, 40, 40, 0, 0, '2027-01-15 00:00:00')`,
-  );
-  await q(
-    p,
-    `INSERT INTO llx_pos_puntos_fidelizacion_detalle (fk_facture, fk_client, fecha, fecha_vencimiento, cantidad_puntos,
+    );
+    await q(
+      p,
+      `INSERT INTO llx_pos_puntos_fidelizacion_detalle (fk_facture, fk_client, fecha, fecha_vencimiento, cantidad_puntos,
        puntos_restante, total_compra, estado, puntos_redimidos, puntos_vencido) VALUES
       (1, 1, '2026-01-01', '2026-11-29 23:59:59', 40, 40, 4000, 1, 0, 0),
       (2, 1, '2026-02-01', '2026-11-30 00:00:00', 30, 25, 3000, 4, 5, 0),
@@ -86,8 +90,10 @@ for (const p of [poolSp, poolTs]) {
       (12, 7, '2026-01-01', '2026-11-20 00:00:00', 15, 15, 1500, 1, 0, 0),
       (13, 9, '2026-01-01', '2027-01-15 00:00:00', 40, 40, 4000, 1, 0, 0),
       (14, 9, '2026-01-02', '2027-01-15 12:00:00', 5, 5, 500, 5, 0, 0)`,
-  );
+    );
+  }
 }
+await sembrar();
 
 const tablas: Array<[string, string]> = [
   ['llx_pos_puntos_fidelizacion', 'id'],
@@ -134,6 +140,17 @@ await q(poolSp, 'CALL sp_pos_actualizar_puntos_fidelizacion(-1)');
 const hoy = await repo.hoy();
 await repo.recalcular(db, await repo.clientesPorActualizar(-1, hoy), hoy);
 total += await comparar('todos (-1)');
-console.log(total === 0 ? 'IGUALES en las tres ramas.' : `${total} diferencias.`);
+// La venta (facturacion/venta-pos-pasos.ts) con p_socid 0 y NULL, sobre datos sembrados de nuevo.
+await sembrar();
+const venta = (socid: unknown) =>
+  new ConsultasPdoLegado(poolTs as never).sesion((s) => actualizarPuntosCliente(s, socid));
+await q(poolSp, 'CALL sp_pos_actualizar_puntos_fidelizacion(0)');
+await venta(0);
+total += await comparar('venta con p_socid 0');
+for (const p of [poolSp, poolTs]) await q(p, 'SET timestamp = ?', [T + 40 * 86400]);
+await q(poolSp, 'CALL sp_pos_actualizar_puntos_fidelizacion(NULL)');
+await venta(null);
+total += await comparar('venta con p_socid NULL, 40 días después');
+console.log(total === 0 ? 'IGUALES en todas las ramas.' : `${total} diferencias.`);
 await poolSp.end();
 await poolTs.end();
