@@ -4,18 +4,19 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapa 1 lista, APAGADA
+## Estado (2026-11-30): etapas 1 y 2 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
 
-| Procedimiento                                                                                                    | Estado                                                                                                                                  |
-| ---------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `sp_pos_validar_factura_pos`                                                                                     | En TypeScript (validaciones, idempotencia, respuesta, retenciones, post-proceso).                                                       |
-| `sp_pos_crear_ticket_v1` (venta nueva)                                                                           | En TypeScript: transacciones, numeración, pagos, stock, orden de los pasos.                                                             |
-| `sp_pos_crear_ticket_v1` (actualizar cotización existente)                                                       | Sigue en el procedimiento (se delega antes de escribir nada).                                                                           |
-| Stock (`llx_stock_mouvement`, `llx_product_stock`, `llx_product.stock`)                                          | En TypeScript (mismas sentencias, bloqueo ordenado).                                                                                    |
-| Líneas, totales, cupón, pagos, extrafields, domicilio, coordenadas, cierre, puntos, asientos, eventos, JSON DIAN | Siguen siendo procedimientos, llamados desde TypeScript dentro de la misma transacción. Se portan uno por uno en las etapas siguientes. |
+| Procedimiento                                                                                                                                                                               | Estado                                                                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `sp_pos_validar_factura_pos`                                                                                                                                                                | En TypeScript (validaciones, idempotencia, respuesta, retenciones, post-proceso).                                               |
+| `sp_pos_crear_ticket_v1` (venta nueva)                                                                                                                                                      | En TypeScript: transacciones, numeración, pagos, stock, orden de los pasos.                                                     |
+| `sp_pos_crear_ticket_v1` (actualizar cotización existente)                                                                                                                                  | Sigue en el procedimiento (se delega antes de escribir nada).                                                                   |
+| Stock (`llx_stock_mouvement`, `llx_product_stock`, `llx_product.stock`)                                                                                                                     | En TypeScript (mismas sentencias, bloqueo ordenado).                                                                            |
+| Encabezado, apertura de caja, totales, pagos, extrafields, domicilio, coordenadas, cierre (contado y crédito), puntos, eventos                                                              | **Etapa 2:** en TypeScript (`venta-pos-pasos.ts`), sentencia por sentencia, con los mismos `CAST` de los parámetros originales. |
+| Líneas (`sp_pos_crear_lineas_factura_bulk`), numeración (`sp_pos_numerar_factura`), cupón, asientos, JSON DIAN, `sp_pos_actualizar_puntos_fidelizacion`, liberar número, asignar resolución | Siguen siendo procedimientos, llamados desde TypeScript dentro de la misma transacción.                                         |
 
 Se enciende con `VENTA_POS_NATIVA=true` en el `.env` del tenant (y `pm2 restart`); se
 apaga con `false`. Apagada, todo sigue como antes (procedimiento).
@@ -39,13 +40,18 @@ apaga con `false`. Apagada, todo sigue como antes (procedimiento).
 idénticas de la base (procedimiento vs TypeScript), con la hora de la sesión fija en cada
 venta, y comparación de las respuestas y de **todas las tablas** fila por fila.
 
-Resultado (2026-11-30, copias de mercaboy): **21 casos con respuestas idénticas y las 673
-tablas iguales** (facturas, líneas, pagos, banco, stock, extrafields, puntos, asientos,
+Resultado (2026-11-30, copias de mercaboy, etapa 2): **27 casos con respuestas idénticas y
+las 673 tablas iguales** (facturas, líneas, pagos, banco, stock, extrafields, puntos, asientos,
 eventos, JSON DIAN con su CUFE). Casos: efectivo exacto y con cambio, tarjeta, mixto,
 reenvío (idempotencia), domicilio/coordenadas/notas/retenciones, borrador, cotización
 provisional y su validación, numeración local, crédito, crédito + efectivo, stock
 suficiente e insuficiente, y los errores (sin líneas, sin refLocal, apertura inexistente,
-resolución POS inexistente, crédito en cotización).
+resolución POS inexistente, crédito en cotización); y desde la etapa 2: cliente con puntos
+(primera y segunda compra, compra bajo el mínimo), puntos sin `PARIEDAD` (la venta falla y
+se libera el número), cliente sin clasificación tributaria (asientos fallan y se registra el
+evento "guardada sin contabilizar") y domicilio con dirección de solo espacios.
+
+`sql/diagnostico/copias-golden-venta-pos.sh` crea o recrea las dos copias.
 
 ```bash
 # Copias con la MISMA intercalación que la base (si no, los procedimientos fallan):
@@ -65,9 +71,17 @@ stock de todos los productos cuadrado.
 ## Siguientes etapas
 
 1. Encender en preproducción (`VENTA_POS_NATIVA=true`) y vigilar los logs unos días.
-2. Portar los procedimientos de a uno, cada uno con su corrida de referencia en verde:
-   pagos (`sp_pos_registrar_pago`), extrafields/domicilio/coordenadas/cierre, puntos,
-   totales y cupón, líneas (`sp_pos_crear_lineas_factura_bulk`, 789 líneas).
-3. Sacar contabilidad, eventos y JSON DIAN de la transacción a una cola (outbox, H3).
-4. La rama "actualizar cotización existente".
-5. Numeración con contador por resolución en vez de recorrer `llx_facture` (H1 completo).
+2. Portar los que faltan, cada uno con su corrida de referencia en verde: cupón,
+   numeración, líneas (`sp_pos_crear_lineas_factura_bulk`, 789 líneas).
+3. Corregir B33 (consecutivo de pagos) como diferencia deliberada.
+4. Sacar contabilidad, eventos y JSON DIAN de la transacción a una cola (outbox, H3).
+5. La rama "actualizar cotización existente".
+6. Numeración con contador por resolución en vez de recorrer `llx_facture` (H1 completo).
+
+## Hallazgos de configuración en mercaboy
+
+- **Casi ninguna venta se contabiliza:** `llx_facture_extrafields.error_contable` dice
+  "El método de pago id [3] no tiene account_number configurado" (la cuenta de efectivo
+  LIQ no tiene cuenta contable) y "la deuda del cliente no quedó registrada en la cuenta de
+  cartera" (plantilla contable). Por eso solo 4 de las 57 ventas reales tienen asientos.
+  Es configuración contable del ERP, igual con el procedimiento y con la venta nativa.

@@ -268,6 +268,33 @@ function casos(fase: string): [string, Record<string, unknown>][] {
       ],
     ];
   }
+  if (fase === 'puntos_sin_pariedad') {
+    return [
+      [
+        'cliente con puntos y sin PARIEDAD (error, libera el número)',
+        venta(f('p0'), { customerId: 3 }),
+      ],
+    ];
+  }
+  if (fase === 'puntos') {
+    return [
+      ['cliente con puntos: primera compra', venta(f('p1'), { customerId: 3 })],
+      ['cliente con puntos: segunda compra (acumula)', venta(f('p2'), { customerId: 3 })],
+      ['compra bajo el mínimo (sin puntos)', venta(f('p3'), { customerId: 3 }, lineas(1))],
+      [
+        'domicilio con dirección de solo espacios (no se crea)',
+        venta(f('p4'), { direccionEntrega: '   ', telefonoEntrega: '300', numeroBolsas: 1 }),
+      ],
+    ];
+  }
+  if (fase === 'sin_clasificacion') {
+    return [
+      [
+        'cliente sin clasificación tributaria (asientos fallan, evento extra)',
+        venta(f('c1'), { customerId: 3 }),
+      ],
+    ];
+  }
   if (fase === 'stock') {
     return [
       ['stock suficiente', venta(f('s1'), {}, lineas(3))],
@@ -283,6 +310,16 @@ const FASES: Record<string, string[]> = {
     "INSERT INTO llx_categorie (rowid, entity, fk_parent, label, type, visible) VALUES (9901, 1, 224, 'EFECTIVO', 5, 0)",
     'INSERT INTO llx_categorie_account (fk_categorie, fk_account) VALUES (9901, 5)',
     "INSERT INTO llx_categorie_account (fk_categorie, fk_account) SELECT rowid, 6 FROM llx_categorie WHERE label = 'CREDITO' AND type = 5 LIMIT 1",
+  ],
+  puntos_sin_pariedad: [
+    'UPDATE llx_societe_extrafields SET aplica_puntos = 1 WHERE fk_object = 3',
+    "DELETE FROM llx_const WHERE name IN ('PARIEDAD', 'MINIMO_COMPRA')",
+  ],
+  puntos: [
+    "INSERT INTO llx_const (name, entity, value, type, visible) VALUES ('PARIEDAD', 1, '1000', 'chaine', 0), ('MINIMO_COMPRA', 1, '20000', 'chaine', 0)",
+  ],
+  sin_clasificacion: [
+    'UPDATE llx_societe_extrafields SET clasificacion_tributaria = NULL WHERE fk_object = 3',
   ],
   stock: ["DELETE FROM llx_const WHERE name = 'VENTAS_SIN_STOCK'"],
 };

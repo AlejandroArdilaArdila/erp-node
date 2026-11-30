@@ -1,5 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConsultasPdoLegado, type SesionLegado } from '@erp/database';
+import {
+  acumularPuntosFidelizacion,
+  cerrarFactura,
+  cerrarFacturaCredito,
+  crearFacturaHeader,
+  insertarCoordenadas,
+  insertarDomicilio,
+  recalcularTotalesFactura,
+  registrarEventoFactura,
+  registrarPago,
+  upsertExtrafieldsFactura,
+  validarAperturaCaja,
+} from './venta-pos-pasos.js';
 import { candadoDeVenta, type ResultadoVentaPos } from './venta-pos.repositorio.js';
 
 /** Nombres de los 50 parámetros de `sp_pos_validar_factura_pos`, en orden. */
@@ -467,11 +480,7 @@ export class VentaPosNativa {
     }
 
     const [apertura, stApertura, msgApertura] = await paso(() =>
-      s.llamar(
-        'sp_pos_validar_apertura_caja',
-        [p.from_app ?? 0, p.ref_local_apertura, p.cash_id],
-        3,
-      ),
+      validarAperturaCaja(s, p.from_app ?? 0, p.ref_local_apertura, p.cash_id),
     );
     if (num(stApertura) !== 1) return fallar(txt(msgApertura));
     const idApertura = num(apertura);
@@ -480,24 +489,20 @@ export class VentaPosNativa {
     const [statut, paye] = modoFinal === 'normal' ? (esCredito ? [1, 0] : [2, 1]) : [0, 0];
     const condHeader = esCredito ? condReglement : 1;
     const header = (ref: string | null) =>
-      s.llamar(
-        'sp_pos_crear_factura_header',
-        [
-          ref,
-          p.socid,
-          p.pos_source,
-          modoReglement,
-          condHeader,
-          p.note_private,
-          p.employee_id,
-          statut,
-          paye,
-          0,
-          p.note_public ?? '',
-          p.fecha,
-        ],
-        4,
-      );
+      crearFacturaHeader(s, {
+        ref,
+        socid: p.socid,
+        posSource: p.pos_source,
+        modeReglement: modoReglement,
+        condReglement: condHeader,
+        notePrivate: p.note_private,
+        employeeId: p.employee_id,
+        fkStatut: statut,
+        paye,
+        type: 0,
+        notePublic: p.note_public ?? '',
+        fecha: p.fecha,
+      });
     const [loc] = await s.filas('SELECT IFNULL(CAST(? AS SIGNED), 0) = 1 AS local', [
       p.numeracion_local,
     ]);
@@ -608,7 +613,7 @@ export class VentaPosNativa {
       return fallar(txt(msgL));
     }
     const [totalHt, totalTva, totalTtc] = await paso(() =>
-      s.llamar('sp_pos_recalcular_totales_factura', [idFactura, modoFinal === 'normal' ? 1 : 0], 4),
+      recalcularTotalesFactura(s, idFactura, modoFinal === 'normal'),
     );
     r.totalHt = totalHt;
     r.totalTva = totalTva;
@@ -638,11 +643,15 @@ export class VentaPosNativa {
         else if (cat === 'CREDITO') credito = sumar(credito, m.valor);
         else {
           const [, stP, msgP] = await paso(() =>
-            s.llamar(
-              'sp_pos_registrar_pago',
-              [idFactura, m.idMetodo, m.valor, p.employee_id, null, 1, p.fecha],
-              3,
-            ),
+            registrarPago(s, {
+              idFactura,
+              metodo: m.idMetodo,
+              monto: m.valor,
+              empleado: p.employee_id,
+              override: null,
+              statut: 1,
+              fecha: p.fecha,
+            }),
           );
           if (num(stP) !== 1) {
             await s.deshacer();
@@ -658,11 +667,15 @@ export class VentaPosNativa {
           : decimal8(totalTtc) - pagado - credito;
       if (efectivoId !== null && restante !== null && restante > 0n) {
         const [, stP, msgP] = await paso(() =>
-          s.llamar(
-            'sp_pos_registrar_pago',
-            [idFactura, efectivoId, aTexto8(restante), p.employee_id, null, 1, p.fecha],
-            3,
-          ),
+          registrarPago(s, {
+            idFactura,
+            metodo: efectivoId,
+            monto: aTexto8(restante),
+            empleado: p.employee_id,
+            override: null,
+            statut: 1,
+            fecha: p.fecha,
+          }),
         );
         if (num(stP) !== 1) {
           await s.deshacer();
@@ -699,44 +712,50 @@ export class VentaPosNativa {
       metodosTexto = mj?.j ?? null;
     }
     await paso(() =>
-      s.llamar(
-        'sp_pos_upsert_extrafields_factura',
-        [idFactura, p.tipo_fac, metodosTexto, p.efectivo, p.regreso, idApertura, refLocal, p.fecha],
-        1,
-      ),
+      upsertExtrafieldsFactura(s, {
+        idFactura,
+        tipoFac: p.tipo_fac,
+        metodoPagoJson: metodosTexto,
+        efectivo: p.efectivo,
+        regreso: p.regreso,
+        fkApertura: idApertura,
+        refLocal,
+        fecha: p.fecha,
+      }),
     );
     await paso(() =>
-      s.llamar(
-        'sp_pos_insertar_domicilio',
-        [
-          idFactura,
-          p.direccion_entrega,
-          p.telefono_entrega,
-          p.detalle_entrega,
-          p.numero_bolsas,
-          p.fk_tipo_domicilio,
-        ],
-        1,
-      ),
+      insertarDomicilio(s, {
+        idFactura,
+        direccion: p.direccion_entrega,
+        telefono: p.telefono_entrega,
+        detalle: p.detalle_entrega,
+        numeroBolsas: p.numero_bolsas,
+        fkTipoDomicilio: p.fk_tipo_domicilio,
+      }),
     );
     await paso(() =>
-      s.llamar(
-        'sp_pos_insertar_coordenadas',
-        [idFactura, p.employee_id, p.from_app ?? 0, p.lat, p.lng],
-        1,
-      ),
+      insertarCoordenadas(s, {
+        idFactura,
+        employeeId: p.employee_id,
+        fromApp: p.from_app ?? 0,
+        lat: p.lat,
+        lng: p.lng,
+      }),
     );
     if (modoFinal === 'normal' && !esCredito) {
-      await paso(() => s.llamar('sp_pos_cerrar_factura', [idFactura, p.employee_id, p.fecha], 1));
+      await paso(() => cerrarFactura(s, idFactura, p.employee_id, p.fecha));
     } else if (modoFinal === 'normal') {
-      await paso(() => s.llamar('sp_pos_cerrar_factura_credito', [idFactura, p.cash_id], 1));
+      await paso(() => cerrarFacturaCredito(s, idFactura, p.cash_id));
     }
     if (modoFinal === 'normal') {
       const [stF, msgF] = await paso(() =>
-        s.llamar(
-          'sp_pos_acumular_puntos_fidelizacion',
-          [idFactura, p.socid, aTexto8(decimal8(totalHt) + decimal8(totalTva))],
-          2,
+        acumularPuntosFidelizacion(
+          s,
+          idFactura,
+          p.socid,
+          totalHt === null || totalTva === null
+            ? null
+            : aTexto8(decimal8(totalHt) + decimal8(totalTva)),
         ),
       );
       if (num(stF) !== 1) {
@@ -773,27 +792,27 @@ export class VentaPosNativa {
     // Después del commit (en autocommit, como el procedimiento).
     if (modoFinal === 'normal') {
       await paso(() =>
-        s.llamar('sp_pos_registrar_evento_factura', [
+        registrarEventoFactura(s, {
           idFactura,
-          p.socid,
-          p.employee_id,
-          'AC_OTH_AUTO',
-          'AC_BILL_VALIDATE',
-          `Factura ${r.ref ?? ''} validada`,
-          null,
-        ]),
+          socid: p.socid,
+          usuario: p.employee_id,
+          typeCode: 'AC_OTH_AUTO',
+          code: 'AC_BILL_VALIDATE',
+          label: `Factura ${r.ref ?? ''} validada`,
+          note: null,
+        }),
       );
       if (r.statusAsientos !== null && num(r.statusAsientos) !== 1) {
         await paso(() =>
-          s.llamar('sp_pos_registrar_evento_factura', [
+          registrarEventoFactura(s, {
             idFactura,
-            p.socid,
-            p.employee_id,
-            'AC_OTH',
-            'AC_OTH',
-            `Factura ${r.ref ?? ''} guardada sin contabilizar`,
-            r.messageAsientos,
-          ]),
+            socid: p.socid,
+            usuario: p.employee_id,
+            typeCode: 'AC_OTH',
+            code: 'AC_OTH',
+            label: `Factura ${r.ref ?? ''} guardada sin contabilizar`,
+            note: r.messageAsientos,
+          }),
         );
       }
     }
