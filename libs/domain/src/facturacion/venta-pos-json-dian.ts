@@ -97,6 +97,19 @@ export async function conIntercalacionDeLaBase<T>(
 }
 
 /** Constante en la entidad 1 (SELECT value INTO … WHERE name = ? AND entity = 1 LIMIT 1). */
+/**
+ * Varias constantes en una consulta (llx_const tiene clave única name + entity, así que es lo
+ * mismo que leerlas una por una). Devuelve `constante(nombre)`: el valor, o null si no existe.
+ */
+async function constantesEnLote(s: SesionLegado, nombres: string[]) {
+  const filas = await s.filas(
+    `SELECT name, value FROM llx_const WHERE name IN (${nombres.map(() => '?').join(', ')}) AND entity = 1`,
+    nombres,
+  );
+  const valores = new Map(filas.map((f) => [txt(f.name), txt(f.value)]));
+  return (nombre: string): string | null => (valores.has(nombre) ? valores.get(nombre)! : null);
+}
+
 export async function constante(s: SesionLegado, nombre: string, previo: string | null = null) {
   const f = await uno(s, 'SELECT value FROM llx_const WHERE name = ? AND entity = 1 LIMIT 1', [
     nombre,
@@ -166,14 +179,31 @@ async function armar(s: SesionLegado, id: number, regenerar: number): Promise<Re
     ? 'llx_facturacione_resolucion_factura_dian'
     : 'llx_facturacione_resolucion_factura_pos_dian';
 
-  const cert = await constante(s, 'CERTIFICADO_FILE');
-  const passCertCifrada = await constante(s, 'CERTIFICADO_KEY');
+  // Rendimiento: las 15 constantes del documento en una consulta (antes, una por una).
+  const k = await constantesEnLote(s, [
+    'CERTIFICADO_FILE',
+    'CERTIFICADO_KEY',
+    ...(electronica
+      ? ['FACTURACIONE_MYPARAM1', 'FACTURACIONE_MYPARAM4', 'FACTURACIONE_MYPARAM3']
+      : ['POS_IDSOFTWARE', 'POS_PIN']),
+    electronica ? 'FACTURACIONE_MYPARAM5' : 'POS_ENTORNO',
+    electronica ? 'FACTURACIONE_MYPARAM6' : 'POS_IDTEST',
+    'MAIN_INFO_SOCIETE_NOM',
+    'MAIN_INFO_SOCIETE_ZIP',
+    'MAIN_INFO_SOCIETE_ADDRESS',
+    'MAIN_INFO_SOCIETE_MAIL',
+    'MAIN_INFO_SOCIETE_TEL',
+    'MAIN_INFO_SIREN',
+    'MAIN_INFO_CLAS_TRIBUTARIA',
+  ]);
+  const cert = k('CERTIFICADO_FILE');
+  const passCertCifrada = k('CERTIFICADO_KEY');
   const passCert = txt((await uno(s, 'SELECT fn_dolibarr_decrypt(?) AS v', [passCertCifrada]))?.v);
-  const softwareId = await constante(s, electronica ? 'FACTURACIONE_MYPARAM1' : 'POS_IDSOFTWARE');
-  const pin = await constante(s, electronica ? 'FACTURACIONE_MYPARAM4' : 'POS_PIN');
-  let technicalKey = electronica ? await constante(s, 'FACTURACIONE_MYPARAM3') : pin;
-  const profileId = await constante(s, electronica ? 'FACTURACIONE_MYPARAM5' : 'POS_ENTORNO');
-  const testSetId = await constante(s, electronica ? 'FACTURACIONE_MYPARAM6' : 'POS_IDTEST');
+  const softwareId = k(electronica ? 'FACTURACIONE_MYPARAM1' : 'POS_IDSOFTWARE');
+  const pin = k(electronica ? 'FACTURACIONE_MYPARAM4' : 'POS_PIN');
+  let technicalKey = electronica ? k('FACTURACIONE_MYPARAM3') : pin;
+  const profileId = k(electronica ? 'FACTURACIONE_MYPARAM5' : 'POS_ENTORNO');
+  const testSetId = k(electronica ? 'FACTURACIONE_MYPARAM6' : 'POS_IDTEST');
 
   // ── Resolución ──────────────────────────────────────────────────────────
   const res: Resolucion = {
@@ -260,13 +290,13 @@ async function armar(s: SesionLegado, id: number, regenerar: number): Promise<Re
   );
 
   // ── Empresa y cliente ───────────────────────────────────────────────────
-  const mysocName = await constante(s, 'MAIN_INFO_SOCIETE_NOM');
-  const mysocZip = await constante(s, 'MAIN_INFO_SOCIETE_ZIP');
-  await constante(s, 'MAIN_INFO_SOCIETE_TOWN');
-  const mysocAddress = await constante(s, 'MAIN_INFO_SOCIETE_ADDRESS');
-  const mysocEmail = await constante(s, 'MAIN_INFO_SOCIETE_MAIL');
-  const mysocTel = await constante(s, 'MAIN_INFO_SOCIETE_TEL');
-  const companyNit = await constante(s, 'MAIN_INFO_SIREN');
+  const mysocName = k('MAIN_INFO_SOCIETE_NOM');
+  const mysocZip = k('MAIN_INFO_SOCIETE_ZIP');
+  // MAIN_INFO_SOCIETE_TOWN: el procedimiento la leía sin usarla.
+  const mysocAddress = k('MAIN_INFO_SOCIETE_ADDRESS');
+  const mysocEmail = k('MAIN_INFO_SOCIETE_MAIL');
+  const mysocTel = k('MAIN_INFO_SOCIETE_TEL');
+  const companyNit = k('MAIN_INFO_SIREN');
   const companyDv = txt((await uno(s, 'SELECT getDVCompat(?) AS v', [companyNit]))?.v);
   const geo = async (zip: string | null) =>
     uno(
@@ -276,7 +306,7 @@ async function armar(s: SesionLegado, id: number, regenerar: number): Promise<Re
       [zip, zip],
     );
   const geoEmpresa = await geo(mysocZip);
-  const clasifEmpresa = await constante(s, 'MAIN_INFO_CLAS_TRIBUTARIA');
+  const clasifEmpresa = k('MAIN_INFO_CLAS_TRIBUTARIA');
   const cli = await uno(
     s,
     `SELECT siren, nom, email, phone, address, zip, town, siret, clasificacion_tributaria
