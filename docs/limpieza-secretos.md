@@ -30,10 +30,9 @@ devolver un archivo: `mv <cuarentena>/var/www/… /var/www/…`.
 
 ## Pendiente (necesita root o decisión)
 
-1. **Regla de Apache** que niega cualquier respaldo o `.env` en todos los vhosts (evita que
-   vuelva a pasar): `deploy/apache/zz-bloquear-respaldos.conf`, con las instrucciones de
-   instalación en el mismo archivo. No se instaló: la instalación global en Apache requiere
-   autorización explícita.
+1. ~~**Regla de Apache**~~ **Instalada (2026-11-30, autorizada):** `/etc/httpd/conf.d/zz-bloquear-respaldos.conf`
+   (copia en `deploy/apache/`). Verificado con archivos de prueba: `.bak`, `.php.bak_…`, `.old` y `.env`
+   → 403; un `.txt` → 200; Dolibarr, apipos, wss, Socket.IO, erp-node y la app siguen igual.
 2. Cambiar la contraseña del proveedor de facturación electrónica (hallazgo 2).
 3. `erp-node.zip` (hallazgo 4) y los `.zip`/`.csv` que siguen publicados en Dolibarr
    (`custom/precios/vendor.zip`, `custom/integrospresta/vendor.zip`, `custom/nomina/v2.zip`,
