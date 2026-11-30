@@ -160,6 +160,7 @@ describe('contrato apipos: cotizaciones del POS', () => {
       'sp_pos_cotizacion_eliminar_item',
       [3644, null, 15, 5],
       '7-COT-1',
+      false,
     );
   });
 });

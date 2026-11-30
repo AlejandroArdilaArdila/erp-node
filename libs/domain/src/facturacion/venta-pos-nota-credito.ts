@@ -699,7 +699,7 @@ async function resolverApertura(s: SesionLegado, refApertura: unknown, usuario: 
 }
 
 /** sp_pos_cotizacion_recalcular_totales. */
-async function recalcularTotales(s: SesionLegado, id: number): Promise<void> {
+export async function recalcularTotales(s: SesionLegado, id: number): Promise<void> {
   const t = await uno(
     s,
     `SELECT CAST(IFNULL(SUM(total_ht), 0) AS ${DEC}) AS ht, CAST(IFNULL(SUM(total_tva), 0) AS ${DEC}) AS tva,

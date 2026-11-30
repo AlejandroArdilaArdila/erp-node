@@ -1,3 +1,4 @@
+import type { AppConfig } from '@erp/shared';
 import type { LegacyTx, TransaccionesLegado } from '@erp/database';
 import { candadoDeVenta } from './venta-pos.repositorio.js';
 import type {
@@ -94,6 +95,7 @@ function crear({
   const servicio = new CotizacionesService(
     repo as unknown as CotizacionesRepositorio,
     transacciones as unknown as TransaccionesLegado,
+    { ventaPosNativa: false } as AppConfig,
   );
   return { servicio, repo };
 }
@@ -331,6 +333,7 @@ describe('CotizacionesService: eliminar', () => {
       'sp_pos_cotizacion_eliminar_item',
       [3644, null, 15, 5],
       '7-COT-1',
+      false,
     );
   });
 

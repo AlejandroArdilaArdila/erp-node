@@ -188,6 +188,12 @@ crédito borrador no la tiene (error SQL); ahora la vigencia se revisa solo si l
 `erp_node` no los tenía (en mercaboy no tiene, p. ej., INSERT en `llx_facture`). Las pruebas de referencia no
 lo veían porque corren con permisos totales. Ver `sql/2026-11-30_venta-nativa-permisos.sql`.
 
+Etapa 13 (borrado de cotizaciones), 2026-11-30: `venta-pos-cotizacion-borrado.ts`, port de
+`sp_pos_cotizacion_eliminar_factura(_interna)` y `sp_pos_cotizacion_eliminar_item` (`DELETE pos/factures` y
+`pos/factures/item`, con `VENTA_POS_NATIVA=true`). `sql/diagnostico/comparar-cotizacion-borrado.mts` sobre los
+borradores de la copia (ítem por id y por `ref_local`, producto ausente, cotización completa y los errores):
+**23 de 23 respuestas iguales, 0 diferencias en 6.774 filas**.
+
 ## Siguientes etapas
 
 1. Aplicar `sql/2026-11-30_cola-facturas.sql`, `sql/2026-11-30_consecutivos.sql`, `sql/2026-11-30_json-dian-factura.sql`,

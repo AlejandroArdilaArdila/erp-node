@@ -10,6 +10,7 @@ import {
   type LegacyTx,
 } from '@erp/database';
 import { and, asc, desc, eq, inArray, like, type SQL } from 'drizzle-orm';
+import { eliminarCotizacion, eliminarItemCotizacion } from './venta-pos-cotizacion-borrado.js';
 import { candadoDeVenta } from './venta-pos.repositorio.js';
 
 /** Cotización (borrador `(PROV…)`) para el listado. */
@@ -216,7 +217,17 @@ export class CotizacionesRepositorio {
     procedimiento: 'sp_pos_cotizacion_eliminar_item' | 'sp_pos_cotizacion_eliminar_factura',
     valores: unknown[],
     refLocal: string,
+    nativa = false,
   ): Promise<Record<string, unknown>> {
+    if (nativa) {
+      // Etapa 13: en TypeScript, mismo candado y misma fila de respuesta.
+      return this.consultas.sesion(async (s) => {
+        await s.bloquear(candadoDeVenta(refLocal), 15);
+        return procedimiento === 'sp_pos_cotizacion_eliminar_item'
+          ? { ...(await eliminarItemCotizacion(s, valores[0], valores[1], valores[2], valores[3])) }
+          : { ...(await eliminarCotizacion(s, valores[0])) };
+      });
+    }
     return this.consultas.llamarProcedimientoConBloqueo(
       procedimiento,
       valores,

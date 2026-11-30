@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
 import {
+  AppConfig,
   Decimal,
   exigirAccesoAUsuario,
   laravelFilled,
@@ -90,6 +91,7 @@ export class CotizacionesService {
   constructor(
     private readonly cotizaciones: CotizacionesRepositorio,
     private readonly transacciones: TransaccionesLegado,
+    private readonly config: AppConfig,
   ) {}
 
   /**
@@ -456,6 +458,7 @@ export class CotizacionesService {
         'sp_pos_cotizacion_eliminar_item',
         [idFactura, refLocal, phpEnteroDeEntrada(producto), actual.id],
         candado,
+        this.config.ventaPosNativa,
       ),
     );
   }
@@ -478,6 +481,7 @@ export class CotizacionesService {
         'sp_pos_cotizacion_eliminar_factura',
         [id],
         await this.refLocalDe(id),
+        this.config.ventaPosNativa,
       ),
     );
     if (phpEnteroDeEntrada(resultado.status ?? 0) !== 1) {

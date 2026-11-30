@@ -43,6 +43,11 @@ GRANT INSERT, UPDATE ON `mercaboy`.`llx_pos_puntos_fidelizacion` TO 'erp_node'@'
 GRANT INSERT, UPDATE ON `mercaboy`.`llx_pos_puntos_fidelizacion_detalle` TO 'erp_node'@'127.0.0.1';
 GRANT UPDATE ON `mercaboy`.`llx_societe_extrafields` TO 'erp_node'@'127.0.0.1';
 
+-- Borrado de cotizaciones (etapa 13)
+GRANT UPDATE ON `mercaboy`.`llx_integros_remision` TO 'erp_node'@'127.0.0.1';
+GRANT DELETE ON `mercaboy`.`llx_element_element` TO 'erp_node'@'127.0.0.1';
+GRANT UPDATE ON `mercaboy`.`llx_commandedet_extrafields` TO 'erp_node'@'127.0.0.1';
+
 -- Funciones puras que el SQL de la nota crédito sigue llamando
 GRANT EXECUTE ON FUNCTION `mercaboy`.`fn_pos_resolver_bodega` TO 'erp_node'@'127.0.0.1';
 GRANT EXECUTE ON FUNCTION `mercaboy`.`fn_pos_stock_cant` TO 'erp_node'@'127.0.0.1';
