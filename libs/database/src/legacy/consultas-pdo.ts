@@ -50,6 +50,54 @@ export class ConsultasPdoLegado {
   }
 
   /**
+   * Ejecuta `trabajo` en una conexión propia dentro de una transacción
+   * `READ ONLY` (MySQL rechaza cualquier escritura) con un límite de tiempo por
+   * SELECT (`max_execution_time`) y sin ONLY_FULL_GROUP_BY, y la deshace al
+   * final. Para SQL armado con datos guardados (consultas dinámicas): aunque una
+   * validación fallara, no puede modificar la base.
+   */
+  async soloLectura<T>(
+    trabajo: (consulta: {
+      filas: (sql: string) => Promise<Array<Record<string, unknown>>>;
+      columnas: (sql: string) => Promise<string[]>;
+    }) => Promise<T>,
+    limiteMs = 15_000,
+  ): Promise<T> {
+    const conexion = await this.pool.getConnection();
+    try {
+      await conexion.query(
+        `SET SESSION max_execution_time = ${Math.max(1, Math.trunc(limiteMs))}, ` +
+          `SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'ONLY_FULL_GROUP_BY', '')`,
+      );
+      await conexion.query('START TRANSACTION READ ONLY');
+      try {
+        return await trabajo({
+          filas: async (sql) => {
+            const [filas] = await conexion.query({ sql, typeCast: typeCastComoPdo });
+            return filas as Array<Record<string, unknown>>;
+          },
+          columnas: async (sql) => {
+            const [, campos] = await conexion.query({ sql, typeCast: typeCastComoPdo });
+            return (campos ?? []).map((c) => c.name);
+          },
+        });
+      } finally {
+        await conexion.query('ROLLBACK');
+      }
+    } finally {
+      // La conexión vuelve al pool: se restauran los valores de la sesión.
+      try {
+        await conexion.query(
+          'SET SESSION max_execution_time = DEFAULT, SESSION sql_mode = @@GLOBAL.sql_mode',
+        );
+        conexion.release();
+      } catch {
+        conexion.destroy();
+      }
+    }
+  }
+
+  /**
    * `CALL procedimiento(?, …)` y la primera fila de su ÚLTIMO resultado no
    * vacío (como `ejecutarProcedimientoUltimoResultado` de apipos), con:
    *
