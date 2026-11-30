@@ -1,0 +1,196 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ConsultasPdoLegado, SesionLegado } from '@erp/database';
+import type { AppConfig } from '@erp/shared';
+import type { CandidatoDian, ColaDianRepositorio } from './cola-dian.repositorio.js';
+import { ColaDianService, MAX_INTENTOS_DIAN, siguienteIntento } from './cola-dian.service.js';
+import type { CorridaDian, EnvioDianService, ResultadoDocumento } from './envio-dian.service.js';
+
+const POS = 'llx_facturacione_config_factura_pos_transaccion_dian' as const;
+
+describe('siguienteIntento', () => {
+  it('definitivos terminan', () => {
+    for (const r of ['Aceptado', 'Procesado anteriormente', 'Rechazado']) {
+      expect(siguienteIntento(null, 0, r)).toEqual({ estado: 1, intentos: 1, esperaMinutos: 0 });
+    }
+  });
+
+  it('temporales: espera creciente 1, 2, 4… hasta 6 h', () => {
+    expect(siguienteIntento(null, 0, 'Error HTTP 500').esperaMinutos).toBe(1);
+    expect(siguienteIntento(0, 1, 'Error HTTP 500').esperaMinutos).toBe(2);
+    expect(siguienteIntento(0, 3, 'En proceso (se reintenta)').esperaMinutos).toBe(8);
+    expect(siguienteIntento(0, 15, 'Error HTTP 500').esperaMinutos).toBe(360);
+  });
+
+  it('al llegar al tope queda fallido', () => {
+    expect(siguienteIntento(0, MAX_INTENTOS_DIAN - 1, 'Error HTTP 500').estado).toBe(2);
+  });
+
+  it('un terminado que Dolibarr volvió a dejar pendiente empieza de cero', () => {
+    expect(siguienteIntento(1, 7, 'Error HTTP 500')).toEqual({
+      estado: 0,
+      intentos: 1,
+      esperaMinutos: 1,
+    });
+  });
+});
+
+const cand = (o: Partial<CandidatoDian> = {}): CandidatoDian => ({
+  tabla: POS,
+  rowid: 1,
+  typeCode: 'ds',
+  jsonDian: '',
+  idDian: 'D1',
+  fkFactura: 10,
+  controlEstado: null,
+  controlIntentos: 0,
+  ...o,
+});
+const res = (o: Partial<ResultadoDocumento> = {}): ResultadoDocumento => ({
+  rowid: 1,
+  tabla: POS,
+  idDian: 'D1',
+  status: 1,
+  resultado: 'Aceptado',
+  mensaje: 'ok',
+  ...o,
+});
+
+function armar(opciones: {
+  candidatos?: CandidatoDian[];
+  corrida?: CorridaDian | { errorFatal: string } | { modoPrueba: true };
+  resultados?: ResultadoDocumento[];
+  candadosOcupados?: string[];
+  vigentes?: boolean;
+}) {
+  const ocupados = new Set(opciones.candadosOcupados ?? []);
+  const sesion = {
+    bloquear: vi.fn((n: string) =>
+      ocupados.has(n) ? Promise.reject(new Error('ocupado')) : Promise.resolve(),
+    ),
+    soltar: vi.fn(() => Promise.resolve()),
+  } as unknown as SesionLegado;
+  const consultas = {
+    sesion: <T>(f: (s: SesionLegado) => Promise<T>) => f(sesion),
+  } as unknown as ConsultasPdoLegado;
+  const repo = {
+    candidatos: vi.fn(() => Promise.resolve(opciones.candidatos ?? [cand()])),
+    vigente: vi.fn((_s: unknown, tabla: string, rowid: number) =>
+      Promise.resolve(
+        opciones.vigentes === false
+          ? null
+          : { tabla, rowid, typeCode: 'ds', jsonDian: '{}', idDian: 'D', fkFactura: 10 },
+      ),
+    ),
+    registrar: vi.fn(() => Promise.resolve()),
+    constanciaCorrida: vi.fn(() => Promise.resolve()),
+  };
+  const resultados = [...(opciones.resultados ?? [])];
+  const envio = {
+    abrirCorrida: vi.fn(() =>
+      Promise.resolve(opciones.corrida ?? { cfg: {}, sesion: { token: 'T' } }),
+    ),
+    enviarUno: vi.fn(() => Promise.resolve(resultados.shift() ?? res())),
+  };
+  let ahora = new Date(2026, 10, 30, 9, 0, 0).getTime();
+  const reloj = { ahora: () => new Date(ahora) };
+  const servicio = new ColaDianService(
+    consultas,
+    repo as unknown as ColaDianRepositorio,
+    envio as unknown as EnvioDianService,
+    { dianEnvioCola: true, dianEnvioIntervaloSegundos: 60 } as AppConfig,
+    reloj,
+  );
+  return { servicio, repo, envio, sesion, avanzar: (ms: number) => (ahora += ms) };
+}
+
+describe('ColaDianService.procesarPendientes', () => {
+  it('sin candidatos no abre corrida (no pide token)', async () => {
+    const { servicio, envio } = armar({ candidatos: [] });
+    expect(await servicio.procesarPendientes()).toEqual({
+      procesados: 0,
+      enviados: 0,
+      conErrores: 0,
+    });
+    expect(envio.abrirCorrida).not.toHaveBeenCalled();
+  });
+
+  it('otra instancia con el candado de la cola: no hace nada', async () => {
+    const { servicio, repo } = armar({ candadosOcupados: ['cola-dian'] });
+    expect((await servicio.procesarPendientes()).motivo).toBe('otra instancia');
+    expect(repo.candidatos).not.toHaveBeenCalled();
+  });
+
+  it('envía bajo el candado de la factura y registra el resultado', async () => {
+    const { servicio, repo, sesion } = armar({
+      candidatos: [cand(), cand({ rowid: 2, fkFactura: 11 })],
+      resultados: [res(), res({ status: 0, resultado: 'Error HTTP 500', mensaje: 'HTTP 500' })],
+    });
+    const v = await servicio.procesarPendientes();
+    expect(v).toMatchObject({ procesados: 2, enviados: 1, conErrores: 1 });
+    expect(sesion.bloquear).toHaveBeenCalledWith('tarea-factura:10', 0);
+    expect(sesion.soltar).toHaveBeenCalledWith('tarea-factura:10');
+    expect(repo.registrar).toHaveBeenNthCalledWith(
+      1,
+      sesion,
+      expect.objectContaining({ rowid: 1 }),
+      { estado: 1, intentos: 1, esperaMinutos: 0, resultado: 'Aceptado', error: null },
+    );
+    expect(repo.registrar).toHaveBeenNthCalledWith(
+      2,
+      sesion,
+      expect.objectContaining({ rowid: 2 }),
+      { estado: 0, intentos: 1, esperaMinutos: 1, resultado: 'Error HTTP 500', error: 'HTTP 500' },
+    );
+  });
+
+  it('regresión (envío doble): factura tomada por la venta o ya enviada → se salta', async () => {
+    const tomada = armar({ candadosOcupados: ['tarea-factura:10'] });
+    expect((await tomada.servicio.procesarPendientes()).procesados).toBe(0);
+    expect(tomada.envio.enviarUno).not.toHaveBeenCalled();
+
+    const enviada = armar({ vigentes: false });
+    expect((await enviada.servicio.procesarPendientes()).procesados).toBe(0);
+    expect(enviada.envio.enviarUno).not.toHaveBeenCalled();
+    expect(enviada.sesion.soltar).toHaveBeenCalledWith('tarea-factura:10');
+  });
+
+  it('error de autenticación: no cuenta como intento, corta la vuelta y pausa la cola', async () => {
+    const { servicio, repo, envio, avanzar } = armar({
+      candidatos: [cand(), cand({ rowid: 2 })],
+      resultados: [res({ status: 0, resultado: 'Error HTTP 401', errorFatal: 'auth' })],
+    });
+    expect((await servicio.procesarPendientes()).motivo).toBe('auth');
+    expect(envio.enviarUno).toHaveBeenCalledTimes(1);
+    expect(repo.registrar).not.toHaveBeenCalled();
+    avanzar(4 * 60_000);
+    expect((await servicio.procesarPendientes()).motivo).toBe('pausa');
+    avanzar(2 * 60_000);
+    expect((await servicio.procesarPendientes()).motivo).toBeUndefined();
+  });
+
+  it('sin token o en modo prueba: pausa sin tocar los documentos', async () => {
+    const sinToken = armar({ corrida: { errorFatal: 'sin token' } });
+    expect((await sinToken.servicio.procesarPendientes()).motivo).toBe('sin token');
+    expect(sinToken.envio.enviarUno).not.toHaveBeenCalled();
+    const prueba = armar({ corrida: { modoPrueba: true } });
+    expect((await prueba.servicio.procesarPendientes()).motivo).toBe('modo prueba');
+  });
+
+  it('cuentas de cobro no toman el candado de facturas de venta', async () => {
+    const { servicio, sesion } = armar({
+      candidatos: [cand({ tabla: 'llx_facturacione_config_cuenta_cobro_transaccion_dian' })],
+    });
+    await servicio.procesarPendientes();
+    expect(sesion.bloquear).toHaveBeenCalledTimes(1); // solo el de la cola
+  });
+
+  it('constancia de la corrida cuando procesó documentos', async () => {
+    const { servicio, repo } = armar({});
+    await servicio.procesarPendientes();
+    expect(repo.constanciaCorrida).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ procesados: 1, enviados: 1, candidatos: 1 }),
+      '2026-11-30 09:00:00',
+    );
+  });
+});

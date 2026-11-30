@@ -36,6 +36,7 @@ export { type DocumentoDian, DocumentoDianService } from './documento-dian.servi
 export { EnvioFacturaService, type RespuestaEnvio } from './envio-factura.service.js';
 export {
   type ConfigFacturador,
+  type CorridaDian,
   EnvioDianService,
   type ResultadoDocumento,
   type ResumenEnvioDian,

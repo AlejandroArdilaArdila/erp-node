@@ -69,6 +69,15 @@ interface SesionFacturador {
   token: string;
 }
 
+/** Corrida abierta: configuración y token (abrirCorrida), para enviar documentos uno a uno. */
+export interface CorridaDian {
+  cfg: ConfigFacturador;
+  sesion: SesionFacturador;
+}
+
+/** Por qué no se pudo abrir una corrida. */
+export type SinCorrida = { modoPrueba: true } | { errorFatal: string };
+
 const MSG_HTTP = (codigo: number) =>
   `Ocurrió un error en la consulta HTTP, código de error: ${codigo}`;
 const MSG_SIN_URL = 'No se ha definido la URL del API para envio de documentos a la DIAN';
@@ -121,45 +130,23 @@ export class EnvioDianService {
       documentos: [],
     };
     const cfg = await this.configuracion();
-    if (cfg.url === '') {
-      resumen.errorFatal = MSG_SIN_URL;
-      return resumen;
-    }
-    // Modo prueba: no se envía nada a la DIAN (los documentos siguen pendientes).
-    if (cfg.modoPrueba) {
-      resumen.modoPrueba = true;
+    const valida = this.validar(cfg);
+    if (valida) {
+      if ('modoPrueba' in valida) resumen.modoPrueba = true;
+      else resumen.errorFatal = valida.errorFatal;
       return resumen;
     }
     const documentos = await this.repositorio.pendientes(fkFactura);
     resumen.pendientes = documentos.length;
     if (documentos.length === 0) return resumen;
 
-    const token = await this.token(cfg);
-    if ('error' in token) {
-      resumen.errorFatal = token.error;
+    const corrida = await this.abrirCorrida(cfg);
+    if (!('cfg' in corrida)) {
+      if ('errorFatal' in corrida) resumen.errorFatal = corrida.errorFatal;
       return resumen;
     }
-    const sesion: SesionFacturador = { token: token.token };
     for (const t of documentos) {
-      let r: ResultadoDocumento;
-      try {
-        r = await this.enviarDocumento(t, cfg, sesion);
-      } catch (error) {
-        // Error de la base (o inesperado): el documento queda como estaba y sigue el lote. Si la
-        // DIAN ya lo había aceptado, el próximo envío recibe la regla 90 y se corrige solo.
-        this.logger.error(
-          { err: error, rowid: t.rowid, tabla: t.tabla },
-          'Error enviando un documento a la DIAN',
-        );
-        r = {
-          rowid: t.rowid,
-          tabla: t.tabla,
-          idDian: t.idDian,
-          status: 0,
-          resultado: 'No enviado',
-          mensaje: 'Error interno al enviar el documento; queda pendiente.',
-        };
-      }
+      const r = await this.enviarUno(t, corrida);
       resumen.documentos.push(r);
       (r.status === 1 ? resumen.enviados : resumen.conErrores).push(t.idDian ?? String(t.rowid));
       if (r.errorFatal) {
@@ -177,6 +164,48 @@ export class EnvioDianService {
       'Envío de documentos a la DIAN terminado',
     );
     return resumen;
+  }
+
+  /** Sin URL del facturador o en modo prueba no se envía nada. */
+  private validar(cfg: ConfigFacturador): SinCorrida | null {
+    if (cfg.url === '') return { errorFatal: MSG_SIN_URL };
+    // Modo prueba: no se envía nada a la DIAN (los documentos siguen pendientes).
+    if (cfg.modoPrueba) return { modoPrueba: true };
+    return null;
+  }
+
+  /** Configuración y token para una corrida (la cola la abre en cada vuelta con documentos). */
+  async abrirCorrida(cfg?: ConfigFacturador): Promise<CorridaDian | SinCorrida> {
+    const c = cfg ?? (await this.configuracion());
+    const valida = this.validar(c);
+    if (valida) return valida;
+    const token = await this.token(c);
+    if ('error' in token) return { errorFatal: token.error };
+    return { cfg: c, sesion: { token: token.token } };
+  }
+
+  /**
+   * enviarFactura() de un documento dentro de una corrida. Nunca lanza: un error de la base (o
+   * inesperado) deja el documento como estaba ("No enviado"); si la DIAN ya lo había aceptado,
+   * el próximo envío recibe la regla 90 y se corrige solo.
+   */
+  async enviarUno(t: TransaccionDian, corrida: CorridaDian): Promise<ResultadoDocumento> {
+    try {
+      return await this.enviarDocumento(t, corrida.cfg, corrida.sesion);
+    } catch (error) {
+      this.logger.error(
+        { err: error, rowid: t.rowid, tabla: t.tabla },
+        'Error enviando un documento a la DIAN',
+      );
+      return {
+        rowid: t.rowid,
+        tabla: t.tabla,
+        idDian: t.idDian,
+        status: 0,
+        resultado: 'No enviado',
+        mensaje: 'Error interno al enviar el documento; queda pendiente.',
+      };
+    }
   }
 
   /** getToken(): POST login_check. */

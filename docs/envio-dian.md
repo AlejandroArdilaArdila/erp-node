@@ -24,7 +24,7 @@ programada. Las pruebas usan un facturador falso; nunca se envía nada al real.
 | ----- | ---------------------------------------------------------------------------------------------------- | ---------------------- |
 | 1     | JSON de envío (`envio-dian-json.ts`, `envio-dian.repositorio.ts`)                                    | **Lista** (2026-11-30) |
 | 2     | Cliente del facturador (token, tiempo límite, 401) e interpretación de la respuesta, log y auditoría | **Lista** (2026-11-30) |
-| 3     | Cola: reclamar documentos sin duplicar, reintentos con espera y tope, apagada por defecto            | Pendiente              |
+| 3     | Cola: reclamar documentos sin duplicar, reintentos con espera y tope, apagada por defecto            | **Lista** (2026-11-30) |
 
 ### Etapa 1: JSON de envío
 
@@ -61,8 +61,7 @@ del bucle de `scripts/dian/enviarFacturasDian.php`:
 | `envio-dian.repositorio.ts`  | Pendientes, JSON completado, resultado en una transacción, log y constancia                          |
 | `envio-dian.service.ts`      | `EnvioDianService.enviarPendientes(fkFactura?)`: una corrida del lote                                |
 
-**Nada lo llama todavía**: la etapa 3 lo pone en una cola. Hasta entonces el envío sigue en Dolibarr.
-Permisos que necesita `erp_node`: `sql/2026-11-30_envio-dian.sql` (aplicar con la etapa 3).
+Lo llama la cola (etapa 3). Permisos que necesita `erp_node`: `sql/2026-11-30_envio-dian.sql`.
 
 Igual que Dolibarr: modo prueba (`INTEGROS_DIAN_SIMULAR_ENVIO`), un 401 renueva el token y reintenta
 una vez (el segundo 401 detiene el lote), regla 90 → procesado y se aprueba el log del envío anterior
@@ -84,8 +83,7 @@ logs de error (menos los de regla 90), constancia "Resultado · Origen · Docume
 - Sin documentos pendientes no pide token; sin usuario o clave no llama; un 200 sin token es error.
 - Un `type_code` desconocido no se envía (antes iba a la raíz del facturador con tipo 0).
 - Origen de la constancia: "Lote automático (erp-node)", para distinguirlo del lote de Dolibarr.
-- No se guarda la constancia de "script de mantenimiento" de cada corrida (la tendrá la cola, etapa 3);
-  el resumen queda en el log de erp-node.
+- La constancia de cada corrida (módulo Mantenimiento) la guarda la cola (etapa 3).
 
 #### Comparación con Dolibarr
 
@@ -104,3 +102,54 @@ documentos con 200 no JSON (Dolibarr: estado 0 y campos en blanco; erp-node: pen
 Lo que encontró la prueba al armarse: con `execFileSync` el facturador falso no podía responder y el
 curl de Dolibarr, sin tiempo límite, esperó indefinidamente: es el mismo bloqueo que tendría el lote
 real con un facturador colgado.
+
+### Etapa 3: cola (`ColaDianService`)
+
+Reemplaza a la tarea programada de Dolibarr (`scripts/dian/enviarFacturasDian.php`). **Apagada por
+defecto** (`DIAN_ENVIO_COLA=false`). Los documentos por enviar siguen siendo las transacciones de
+Dolibarr con estado < 0; la tabla propia `llx_erp_envio_dian` (`sql/2026-11-30_cola-dian.sql`) solo
+lleva los reintentos. No se modifica ninguna tabla de Dolibarr.
+
+Cada `DIAN_ENVIO_INTERVALO_SEGUNDOS` (60 por defecto):
+
+1. Toma el candado de la cola (`GET_LOCK`): con varias instancias de erp-node, una sola procesa.
+2. Busca hasta 20 pendientes cuyo turno llegó (nunca intentados, con la espera vencida o ya
+   terminados que Dolibarr volvió a dejar pendientes), con 1 minuto de gracia desde su creación.
+   Sin candidatos no pide token.
+3. Por documento: toma el candado de su factura (el mismo de la venta POS y de la cola H3: no se
+   envía mientras se arma el JSON), relee que siga pendiente y lo envía (etapa 2).
+4. Resultado definitivo (aceptado, regla 90, rechazado) → terminado. Temporal (conexión, HTTP,
+   código 98, respuesta no válida, JSON no soportado) → espera de 1, 2, 4… minutos hasta 6 h; a
+   los 20 intentos queda **fallido** (estado 2) y no se reintenta solo.
+5. Si falla la autenticación o falta configuración: no cuenta intentos y la cola se pausa 5, 10…
+   hasta 60 minutos. En modo prueba no envía nada.
+6. Si procesó documentos, constancia de la corrida en la auditoría (módulo Mantenimiento, card
+   `/erp-node/cola-dian`), como el lote de Dolibarr.
+
+Corrige del lote: dos corridas a la vez enviaban el mismo documento (el estado "en proceso" estaba
+comentado) y los errores se reintentaban en cada corrida, sin espera ni tope.
+
+**Prueba** (`sql/diagnostico/probar-cola-dian.mts`, copia de mercaboy y facturador falso, usuario MySQL
+con solo los permisos de los dos scripts), 2026-11-30, **aprobada**: dos instancias a la vez sobre 54
+pendientes → ningún documento enviado dos veces (una cede con "otra instancia"); el de una factura
+con el candado de una venta tomado se saltó y salió en la vuelta siguiente; 31 temporales con espera
+de 1 min que una vuelta inmediata no reenvía y, al vencer, se reintentan una vez (espera 2 min);
+aceptadas en Dolibarr = terminadas en la cola; con la autenticación rechazada, pausa sin envíos ni
+intentos; constancias de la corrida guardadas.
+
+#### Encender la cola en un cliente
+
+1. Aplicar `sql/2026-11-30_envio-dian.sql` y `sql/2026-11-30_cola-dian.sql` (administrador de MySQL).
+2. Comprobar en Dolibarr la URL del facturador, el usuario y la clave (Ajustes software FE) y que el
+   modo prueba esté apagado.
+3. **Apagar la tarea programada de Dolibarr** que corre `enviarFacturasDian.php` para ese cliente
+   (crontab). Si corren las dos pueden enviar el mismo documento (la DIAN responde la regla 90 y se
+   maneja, pero queda un rechazo en el log). Los envíos manuales desde Dolibarr siguen funcionando.
+4. `DIAN_ENVIO_COLA=true` en `tenants/<cliente>.env` y `pm2 reload`. En el log de erp-node: "Cola de
+   envío a la DIAN encendida".
+5. Seguimiento: `SELECT estado, ultimo_resultado, COUNT(*) FROM llx_erp_envio_dian GROUP BY 1, 2;` y
+   los fallidos (estado 2). Volver atrás: `DIAN_ENVIO_COLA=false` y encender de nuevo la tarea de
+   Dolibarr.
+
+Pendiente: las notas con variables de sustitución (etapa 1) quedan "No enviado" y, tras 20 intentos,
+fallidas: hasta portarlas, esos documentos hay que enviarlos desde Dolibarr.

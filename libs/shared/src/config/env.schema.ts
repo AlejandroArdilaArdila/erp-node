@@ -57,6 +57,10 @@ export const esquemaEnv = z
     // Venta POS orquestada en TypeScript (VentaPosNativa) en vez de sp_pos_validar_factura_pos.
     // Apagada hasta aprobar las pruebas de referencia (docs/venta-pos-nativa.md).
     VENTA_POS_NATIVA: z.stringbool().default(false),
+    // Cola de envío a la DIAN (docs/envio-dian.md, etapa 3). Apagada: el envío sigue en el lote de
+    // Dolibarr. Al encenderla hay que APAGAR la tarea programada de Dolibarr del mismo cliente.
+    DIAN_ENVIO_COLA: z.stringbool().default(false),
+    DIAN_ENVIO_INTERVALO_SEGUNDOS: z.coerce.number().int().min(15).max(3600).default(60),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.

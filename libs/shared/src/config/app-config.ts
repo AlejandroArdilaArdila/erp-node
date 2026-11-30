@@ -93,6 +93,16 @@ export class AppConfig {
     return this.get('VENTA_POS_NATIVA');
   }
 
+  /** Cola de envío a la DIAN encendida (DIAN_ENVIO_COLA). */
+  get dianEnvioCola(): boolean {
+    return this.get('DIAN_ENVIO_COLA');
+  }
+
+  /** Cada cuántos segundos revisa la cola de envío a la DIAN. */
+  get dianEnvioIntervaloSegundos(): number {
+    return this.get('DIAN_ENVIO_INTERVALO_SEGUNDOS');
+  }
+
   /** Servidor de eventos WSS del POS (WSS_URL de apipos). */
   get wssUrl(): string {
     return this.get('WSS_URL');

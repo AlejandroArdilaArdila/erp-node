@@ -6,6 +6,8 @@ import { EnvioFacturaService } from './envio-factura.service.js';
 import { EnvioDianRepositorio } from './envio-dian.repositorio.js';
 import { EnvioDianService } from './envio-dian.service.js';
 import { FacturadorDianCliente } from './facturador-dian.cliente.js';
+import { ColaDianRepositorio } from './cola-dian.repositorio.js';
+import { ColaDianService } from './cola-dian.service.js';
 import { CarteraRepositorio } from './cartera.repositorio.js';
 import { CarteraService } from './cartera.service.js';
 import { CotizacionesRepositorio } from './cotizaciones.repositorio.js';
@@ -63,6 +65,8 @@ import { VentaPosService } from './venta-pos.service.js';
     EnvioDianRepositorio,
     FacturadorDianCliente,
     EnvioDianService,
+    ColaDianRepositorio,
+    ColaDianService,
   ],
   exports: [
     FacturasPosService,
