@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 a 14 listas, APAGADA
+## Estado (2026-11-30): etapas 1 a 15 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -206,8 +206,21 @@ column 'v_tipo'…`). `sql/diagnostico/comparar-entradas-salidas.mts` arma en la
 consignación, retiro, ambos, sin plantilla, plantilla sin líneas, plantilla no numérica, plantilla
 descuadrada y naturalezas `'d '`/`'c'`, y corre 41 movimientos (duplicados por `refLocal`, aperturas,
 montos decimales, texto y fuera de rango, tipos, textos largos, JSON inválido): **41 de 41 respuestas
-iguales, 0 diferencias en 6 tablas**, también con el lado TypeScript con permisos mínimos. Falta
-`sp_pos_recibo_caja_crear` (`crearReciboCajaPOS`).
+iguales, 0 diferencias en 6 tablas**, también con el lado TypeScript con permisos mínimos.
+
+Etapa 15 (recibo de caja del POS), 2026-11-30: `libs/domain/src/pos/recibo-caja-nativo.ts`, port de
+`sp_pos_recibo_caja_crear` con `sp_pos_recibo_caja_registrar_pago_factura` y la entrada de caja de la etapa 14
+(`crearReciboCajaPOS`, con `VENTA_POS_NATIVA=true`, mismo candado, JSON y fila de respuesta). Como el
+procedimiento depende mucho de sus variables tipadas y su EXIT HANDLER atrapa también advertencias, notas y
+la condición "No data", el port corre sentencia por sentencia sobre una tabla temporal con las variables
+(mismos nombres y tipos) y materializa los cursores (`procedimiento-emulado.ts`); así los errores, redondeos y
+mensajes salen idénticos. `sql/diagnostico/comparar-recibo-caja.mts`, 37 recibos (anticipo, libre, abono a
+varias facturas con varios métodos, cupo, refLocal repetido, decimales y todos los errores): **37 de 37
+respuestas iguales, 0 diferencias en 12 tablas**, también con permisos mínimos. El abono (tipo 1) siempre
+falla en el procedimiento (B52); para comparar su reparto de pagos se recrea el procedimiento en la copia sin
+`ONLY_FULL_GROUP_BY` (`sql/diagnostico/recibo-caja-sin-full-group-by.sh`, `SIN_FULL_GROUP_BY=1`): **37 de 37
+iguales, 0 diferencias en 188 filas** (pagos, banco, `llx_integros_paiement_rel`, cierre de facturas).
+Con esto, `entradasalidas/create` y `crearReciboCajaPOS` ya no llaman procedimientos con el flag encendido.
 
 ## Siguientes etapas
 

@@ -22,6 +22,7 @@ import {
 } from './documentos-caja.repositorio.js';
 import { textoRecortado } from './entrada.js';
 import { crearEntradaSalida } from './entradas-salidas-nativa.js';
+import { crearReciboCaja } from './recibo-caja-nativo.js';
 
 /**
  * Candado de numeración compartido por las entradas/salidas y los recibos de
@@ -172,10 +173,18 @@ export class EntradasSalidasService {
       fk_client: phpEnteroDeEntrada(entrada.fk_client ?? 0),
     };
 
-    const resultado = await this.llamar('sp_pos_recibo_caja_crear', () =>
-      this.transacciones.conBloqueo(CANDADO_DOCUMENTOS, (db) =>
-        this.documentos.crearReciboCaja(db, phpJsonEncode(datos)),
-      ),
+    const resultado = await this.llamar('sp_pos_recibo_caja_crear', async () =>
+      this.config.ventaPosNativa
+        ? // Etapa 15: en TypeScript (sin procedimientos), mismo candado, JSON y respuesta.
+          {
+            ...(await this.consultas.sesion(async (s) => {
+              await s.bloquear(CANDADO_DOCUMENTOS, 5);
+              return crearReciboCaja(s, phpJsonEncode(datos));
+            })),
+          }
+        : this.transacciones.conBloqueo(CANDADO_DOCUMENTOS, (db) =>
+            this.documentos.crearReciboCaja(db, phpJsonEncode(datos)),
+          ),
     );
     if (phpEnteroDeEntrada(resultado.status ?? 0) !== 1) {
       throw new HttpException(resultado, HttpStatus.BAD_REQUEST);

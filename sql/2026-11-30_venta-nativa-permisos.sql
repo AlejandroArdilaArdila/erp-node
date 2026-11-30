@@ -1,6 +1,6 @@
 -- ===================================================================
 -- Permisos de erp-node para la venta POS nativa y la nota crédito en TypeScript
--- (docs/venta-pos-nativa.md, etapas 1 a 14).
+-- (docs/venta-pos-nativa.md, etapas 1 a 15).
 --
 -- Antes escribían los procedimientos (sp_pos_crear_ticket_v1, sp_pos_nota_credito_crear…)
 -- con los permisos de su creador (SQL SECURITY DEFINER). Ahora erp-node escribe estas tablas
@@ -56,6 +56,15 @@ GRANT INSERT, UPDATE ON `mercaboy`.`llx_integros_recibo_caja` TO 'erp_node'@'127
 GRANT INSERT ON `mercaboy`.`llx_integros_recibo_caja_movimientos` TO 'erp_node'@'127.0.0.1';
 GRANT INSERT, UPDATE ON `mercaboy`.`llx_integros_comprobantes_egresos` TO 'erp_node'@'127.0.0.1';
 GRANT INSERT ON `mercaboy`.`llx_integros_comprobantes_egresos_movimientos` TO 'erp_node'@'127.0.0.1';
+
+-- Recibo de caja del POS (etapa 15): además de lo anterior, sus métodos, facturas abonadas y
+-- los pagos a facturas (llx_paiement.fk_bank se actualiza; llx_facture y llx_societe_extrafields
+-- ya tienen UPDATE arriba).
+GRANT INSERT ON `mercaboy`.`llx_integros_recibo_caja_metodos_pago` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT ON `mercaboy`.`llx_integros_recibo_caja_detail` TO 'erp_node'@'127.0.0.1';
+GRANT UPDATE ON `mercaboy`.`llx_paiement` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT ON `mercaboy`.`llx_bank` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT ON `mercaboy`.`llx_integros_paiement_rel` TO 'erp_node'@'127.0.0.1';
 
 -- Funciones puras que el SQL de la nota crédito sigue llamando
 GRANT EXECUTE ON FUNCTION `mercaboy`.`fn_pos_resolver_bodega` TO 'erp_node'@'127.0.0.1';

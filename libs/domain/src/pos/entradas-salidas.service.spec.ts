@@ -5,8 +5,10 @@ import { drizzle } from 'drizzle-orm/mysql2';
 import { DocumentosCajaRepositorio } from './documentos-caja.repositorio.js';
 import { crearEntradaSalida } from './entradas-salidas-nativa.js';
 import { EntradasSalidasService } from './entradas-salidas.service.js';
+import { crearReciboCaja } from './recibo-caja-nativo.js';
 
 vi.mock('./entradas-salidas-nativa.js', () => ({ crearEntradaSalida: vi.fn() }));
+vi.mock('./recibo-caja-nativo.js', () => ({ crearReciboCaja: vi.fn() }));
 
 const CAJERO: UsuarioAutenticado = { id: 5, login: 'cajero', nombre: 'C', admin: false, entity: 1 };
 const AHORA = new Date('2026-11-29T15:00:00Z'); // 10 a. m. en Bogotá
@@ -197,6 +199,30 @@ describe('EntradasSalidasService.crearReciboCaja', () => {
     await expect(servicio.crearReciboCaja({ ...RECIBO, fk_user: 6 }, CAJERO)).rejects.toMatchObject(
       { status: 403 },
     );
+  });
+});
+
+describe('EntradasSalidasService.crearReciboCaja con VENTA_POS_NATIVA (etapa 15)', () => {
+  it('usa el port en TypeScript con el mismo candado y el mismo JSON, sin el procedimiento', async () => {
+    const fila = { idRecibo: 4, ref: 'RC1126-0000004', status: 1, message: 'ok' };
+    vi.mocked(crearReciboCaja).mockResolvedValueOnce(fila as never);
+    const { servicio, repo, transacciones, sesion } = crear(undefined, true);
+    await expect(servicio.crearReciboCaja(RECIBO, CAJERO)).resolves.toEqual(fila);
+    expect(sesion.bloquear).toHaveBeenCalledWith('documentos-caja-pos', 5);
+    expect(repo.crearReciboCaja).not.toHaveBeenCalled();
+    expect(transacciones.conBloqueo).not.toHaveBeenCalled();
+    const json = vi.mocked(crearReciboCaja).mock.calls[0]?.[1];
+    expect(JSON.parse(json)).toMatchObject({ fk_soc: 20, tipo: 1, amount: 120000 });
+  });
+
+  it('status 2 del port responde 400 con la fila, igual que el procedimiento', async () => {
+    vi.mocked(crearReciboCaja).mockResolvedValueOnce({
+      idRecibo: 0,
+      status: 2,
+      message: 'x',
+    } as never);
+    const { servicio } = crear(undefined, true);
+    await expect(servicio.crearReciboCaja(RECIBO, CAJERO)).rejects.toMatchObject({ status: 400 });
   });
 });
 

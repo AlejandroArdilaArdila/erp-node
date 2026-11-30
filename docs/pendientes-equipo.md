@@ -101,9 +101,9 @@ como enteros; corregirlo (texto) requiere un cambio coordinado con el POS.
 
 ### Entradas/salidas y recibos de caja: procedimientos almacenados (B10)
 
-`entradasalidas/create` ya está en TypeScript con `VENTA_POS_NATIVA=true` (etapa 14 de
-`docs/venta-pos-nativa.md`, mismo comportamiento que el procedimiento, incluido lo de abajo);
-apagado, y `crearReciboCajaPOS` siempre, siguen llamando a `sp_pos_entrada_salida_crear` y
+`entradasalidas/create` y `crearReciboCajaPOS` ya están en TypeScript con `VENTA_POS_NATIVA=true`
+(etapas 14 y 15 de `docs/venta-pos-nativa.md`, mismo comportamiento que los procedimientos,
+incluido lo de abajo); apagado, siguen llamando a `sp_pos_entrada_salida_crear` y
 `sp_pos_recibo_caja_crear`, igual que apipos. erp-node corrige alrededor de ellos lo que se puede
 sin tocarlos (C5). Quedan dentro de los procedimientos y hay que tenerlos en
 cuenta:
@@ -120,6 +120,28 @@ cuenta:
   (script SQL) y es dinero de corresponsal; el port lo conserva.
 - El recibo de caja y el comprobante de egreso del corresponsal se contabilizan en el
   diario `AC – Diario de compras` (como B45 en la venta).
+- **B52 (decisión del equipo, grave):** el abono a facturas (`tipo: 1`) de
+  `crearReciboCajaPOS` **siempre falla**: el cursor `cur_facturas_abono` agrupa por
+  `f.rowid, cc.codigo` y selecciona `rcd.amount`, y el procedimiento se creó con
+  `ONLY_FULL_GROUP_BY` (`Error SQL: Expression #2 of SELECT list is not in GROUP BY…`). En
+  producción solo funcionan el anticipo (2) y el libre (3). Corregirlo (p. ej. `ANY_VALUE` o
+  agrupar también por `rcd.rowid`) activa por primera vez el reparto de pagos a facturas, que
+  nunca ha corrido en producción: verificado igual al procedimiento sin ese modo, pero conviene
+  probarlo con contabilidad antes. Además, un abono con `amount` menor que la suma de las
+  facturas guarda el recibo por la suma y siempre falla la partida doble.
+- **B51 (decisión del equipo):** `tipo_fk_soc: null` o `fk_user: null` hacen fallar el recibo
+  (`JSON_EXTRACT(…) + 0` con un null de JSON: `Invalid JSON value for CAST to DOUBLE`). El
+  servicio (como apipos) manda `tipo_fk_soc: null` cuando el POS no lo trae, así que esos
+  recibos responden error. Corregirlo es mandar la clave solo si viene, o leer con
+  `JSON_VALUE`/`NULLIF`; cambia recibos que hoy fallan en recibos creados.
+- **B49:** el recibo de caja no se deduplica por `refLocal`: si el POS reintenta, se crea otro
+  recibo (con su contabilidad, pagos y cupo) y la entrada de caja responde "Registro ya existe"
+  con la del primero.
+- **B48:** el `metodoId` del POS (una cuenta de `llx_bank_account`) se usa también como forma de
+  pago: `llx_paiement.fk_paiement` y la búsqueda de `llx_c_paiement.code` para `llx_bank`
+  (`fk_type`) usan ese mismo id, que es de otra tabla.
+- El recibo de caja se contabiliza en el diario `AC – Diario de compras` (B45) y suma al cupo
+  del cliente en anticipos y libres, no solo en abonos.
 
 ### Venta POS (`pos/ticket/payment`)
 
