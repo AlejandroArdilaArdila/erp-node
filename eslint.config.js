@@ -19,6 +19,8 @@ export default tseslint.config(
       '*.cjs',
       // Scripts operativos (SQL y diagnósticos), fuera del proyecto TypeScript.
       'sql/**',
+      // Frontend Angular: proyecto aparte con sus propias herramientas (apps/web/package.json).
+      'apps/web/**',
     ],
   },
   eslint.configs.recommended,

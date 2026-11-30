@@ -8,6 +8,6 @@ export default defineConfig({
     env: { TZ: 'America/Bogota' },
     root: './',
     include: ['apps/**/*.spec.ts', 'libs/**/*.spec.ts'],
-    exclude: ['**/node_modules/**', 'dist/**', '**/*.e2e-spec.ts'],
+    exclude: ['**/node_modules/**', 'dist/**', '**/*.e2e-spec.ts', 'apps/web/**'],
   },
 });

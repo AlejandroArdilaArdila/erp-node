@@ -8,6 +8,8 @@ import { PermisosRepositorio } from './permisos.repositorio.js';
 import { PermisoGuard } from './permiso.guard.js';
 import { PermisosService } from './permisos.service.js';
 import { SesionPosService } from './sesion-pos.service.js';
+import { SesionWebGuard } from './sesion-web.guard.js';
+import { SesionWebService } from './sesion-web.service.js';
 import { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositorio.js';
 import { TokenAccesoGuard } from './token-acceso.guard.js';
 import { TokensRepositorio } from './tokens.repositorio.js';
@@ -38,6 +40,8 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     ApiKeyGuard,
     SesionPosService,
     TokenAccesoGuard,
+    SesionWebService,
+    SesionWebGuard,
     PermisosRepositorio,
     PermisosService,
     PermisoGuard,
@@ -50,6 +54,8 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     UsuariosPosService,
   ],
   exports: [
+    SesionWebService,
+    SesionWebGuard,
     UsuariosPosService,
     ConfiguracionUsuarioService,
     VendedorOProveedorGuard,

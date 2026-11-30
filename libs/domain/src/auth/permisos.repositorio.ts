@@ -16,6 +16,11 @@ export interface PermisoDolibarr {
   subperms: string | null;
 }
 
+/** Un permiso con su módulo (llx_rights_def.module). */
+export interface PermisoDeModulo extends PermisoDolibarr {
+  modulo: string | null;
+}
+
 /**
  * Acceso a los permisos de Dolibarr (llx_rights_def, llx_user_rights y los
  * grupos). Solo lectura.
@@ -54,5 +59,36 @@ export class PermisosRepositorio {
       .where(
         and(eq(miembrosGrupo.fkUser, idUsuario), inArray(definicionesPermiso.module, modulos)),
       );
+  }
+
+  /**
+   * Todos los permisos del usuario, de todos los módulos, directos y por grupo (para el menú de
+   * la aplicación web). Sin repetir.
+   */
+  async todos(idUsuario: number): Promise<PermisoDeModulo[]> {
+    const campos = {
+      modulo: definicionesPermiso.module,
+      perms: definicionesPermiso.perms,
+      subperms: definicionesPermiso.subperms,
+    };
+    const [directos, deGrupos] = await Promise.all([
+      this.db
+        .select(campos)
+        .from(permisosUsuario)
+        .innerJoin(definicionesPermiso, eq(definicionesPermiso.id, permisosUsuario.fkId))
+        .where(eq(permisosUsuario.fkUser, idUsuario)),
+      this.db
+        .select(campos)
+        .from(miembrosGrupo)
+        .innerJoin(gruposUsuario, eq(gruposUsuario.rowid, miembrosGrupo.fkUsergroup))
+        .innerJoin(permisosGrupo, eq(permisosGrupo.fkUsergroup, gruposUsuario.rowid))
+        .innerJoin(definicionesPermiso, eq(definicionesPermiso.id, permisosGrupo.fkId))
+        .where(eq(miembrosGrupo.fkUser, idUsuario)),
+    ]);
+    const vistos = new Map<string, PermisoDeModulo>();
+    for (const p of [...directos, ...deGrupos]) {
+      vistos.set(`${p.modulo ?? ''}|${p.perms ?? ''}|${p.subperms ?? ''}`, p);
+    }
+    return [...vistos.values()];
   }
 }
