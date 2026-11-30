@@ -17,8 +17,12 @@ Para desarrollar hace falta la API corriendo en el puerto 3100 (`npm run start:d
 
 ## Versiones
 
-Angular 22.2.6 y PrimeNG 22.1.6 (tema Aura), fijas (sin `^`): todo el equipo instala lo mismo. Se
-actualizan a propósito, en un commit propio.
+Angular y Angular Material 22.2.6, Syncfusion 35.1.42 (grillas, tema Material 3), fijas (sin `^`):
+todo el equipo instala lo mismo. Se actualizan a propósito, en un commit propio.
+
+**Licencia de Syncfusion:** la clave no va al repositorio. `scripts/licencias.mjs` (corre solo antes de
+`start`, `build` y `test`) la toma de la variable `SYNCFUSION_LICENSE` o de `apps/web/.licencias.json`
+(`{ "syncfusion": "…" }`, ignorado por git). Sin clave, las grillas muestran el aviso de prueba.
 
 ## Estructura
 
@@ -37,8 +41,10 @@ src/app/
 
 - **Componentes independientes, `signals` y `OnPush`.** Nombres de negocio en español (como en el
   backend); prefijo de selector `erp-`.
-- **PrimeNG** para tablas, formularios, diálogos y mensajes; no mezclar otras bibliotecas de
-  componentes.
+- **Angular Material** para formularios, botones, diálogos, menús y mensajes; **Syncfusion** solo
+  para grillas (`ejs-grid`). No sumar otras bibliotecas de componentes. Una pantalla con grilla
+  llama `inject(Syncfusion).preparar()` al crearse (registra la licencia y carga `syncfusion.css`).
+- Íconos: `<mat-icon>nombre</mat-icon>` de Material Symbols (alojados en el sitio).
 - **Sesión:** el token vive solo en la cookie httpOnly `erp_sesion`. Nunca guardar tokens ni datos
   sensibles en `localStorage` o `sessionStorage`. `SesionService` expone el usuario y `tiene(permiso)`.
 - **Llamadas a la API:** siempre a rutas relativas `/api/…` con `HttpClient`; el interceptor agrega

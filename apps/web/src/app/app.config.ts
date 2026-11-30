@@ -3,12 +3,14 @@ import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/
 import localeEsCo from '@angular/common/locales/es-CO';
 import {
   type ApplicationConfig,
+  inject,
   LOCALE_ID,
+  provideAppInitializer,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
+import { MAT_FORM_FIELD_DEFAULT_OPTIONS } from '@angular/material/form-field';
+import { MatIconRegistry } from '@angular/material/icon';
 import { provideRouter, withComponentInputBinding } from '@angular/router';
-import Aura from '@primeuix/themes/aura';
-import { providePrimeNG } from 'primeng/config';
 import { routes } from './app.routes';
 import { apiInterceptor } from './nucleo/api.interceptor';
 
@@ -20,18 +22,10 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes, withComponentInputBinding()),
     provideHttpClient(withFetch(), withInterceptors([apiInterceptor])),
     { provide: LOCALE_ID, useValue: 'es-CO' },
-    providePrimeNG({
-      theme: { preset: Aura, options: { darkModeSelector: false } },
-      translation: {
-        accept: 'Sí',
-        reject: 'No',
-        weak: 'Débil',
-        medium: 'Media',
-        strong: 'Fuerte',
-        passwordPrompt: 'Escriba una clave',
-        emptyMessage: 'Sin resultados',
-        emptyFilterMessage: 'Sin resultados',
-      },
+    // Íconos de Material Symbols (alojados en el propio sitio: la CSP no permite fuentes externas).
+    provideAppInitializer(() => {
+      inject(MatIconRegistry).setDefaultFontSetClass('material-symbols-outlined');
     }),
+    { provide: MAT_FORM_FIELD_DEFAULT_OPTIONS, useValue: { appearance: 'outline' } },
   ],
 };

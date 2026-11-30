@@ -1,61 +1,78 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router } from '@angular/router';
-import { ButtonModule } from 'primeng/button';
-import { InputTextModule } from 'primeng/inputtext';
-import { MessageModule } from 'primeng/message';
-import { PasswordModule } from 'primeng/password';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 
 /** Inicio de sesión con el usuario y la clave de siempre (los de Dolibarr). */
 @Component({
   selector: 'erp-login',
-  imports: [ReactiveFormsModule, ButtonModule, InputTextModule, PasswordModule, MessageModule],
+  imports: [
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatProgressSpinnerModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="fondo">
       <section class="tarjeta">
         <header>
-          <span class="marca"><i class="pi pi-box"></i></span>
+          <span class="marca"><mat-icon>inventory_2</mat-icon></span>
           <h1>Integros ERP</h1>
           <p>Ingrese con su usuario y clave.</p>
         </header>
 
         <form [formGroup]="formulario" (ngSubmit)="ingresar()" novalidate>
-          <label for="usuario">Usuario</label>
-          <input
-            pInputText
-            id="usuario"
-            formControlName="usuario"
-            autocomplete="username"
-            autocapitalize="none"
-            spellcheck="false"
-            [attr.aria-invalid]="formulario.controls.usuario.invalid && enviado()"
-          />
+          <mat-form-field appearance="outline">
+            <mat-label>Usuario</mat-label>
+            <input
+              matInput
+              formControlName="usuario"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+            />
+            <mat-icon matPrefix>person</mat-icon>
+          </mat-form-field>
 
-          <label for="clave">Clave</label>
-          <p-password
-            inputId="clave"
-            formControlName="clave"
-            [feedback]="false"
-            [toggleMask]="true"
-            autocomplete="current-password"
-            styleClass="completo"
-            inputStyleClass="completo"
-          />
+          <mat-form-field appearance="outline">
+            <mat-label>Clave</mat-label>
+            <input
+              matInput
+              [type]="verClave() ? 'text' : 'password'"
+              formControlName="clave"
+              autocomplete="current-password"
+            />
+            <mat-icon matPrefix>lock</mat-icon>
+            <button
+              mat-icon-button
+              matSuffix
+              type="button"
+              [attr.aria-label]="verClave() ? 'Ocultar clave' : 'Mostrar clave'"
+              (click)="verClave.set(!verClave())"
+            >
+              <mat-icon>{{ verClave() ? 'visibility_off' : 'visibility' }}</mat-icon>
+            </button>
+          </mat-form-field>
 
           @if (error()) {
-            <p-message severity="error" styleClass="completo">{{ error() }}</p-message>
+            <p class="error" role="alert"><mat-icon>error</mat-icon> {{ error() }}</p>
           }
 
-          <p-button
-            type="submit"
-            label="Ingresar"
-            icon="pi pi-sign-in"
-            [loading]="enviando()"
-            [disabled]="enviando()"
-            styleClass="completo"
-          />
+          <button mat-flat-button type="submit" [disabled]="enviando()">
+            @if (enviando()) {
+              <mat-progress-spinner mode="indeterminate" diameter="18" />
+            } @else {
+              Ingresar
+            }
+          </button>
         </form>
       </section>
     </main>
@@ -66,15 +83,13 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
       display: grid;
       place-items: center;
       padding: 1rem;
-      background: var(--p-surface-100);
     }
     .tarjeta {
       width: min(100%, 24rem);
-      background: var(--p-surface-0);
-      border: 1px solid var(--p-surface-200);
-      border-radius: 1rem;
+      background: var(--mat-sys-surface);
+      border-radius: var(--mat-sys-corner-extra-large);
       padding: 2rem 1.75rem;
-      box-shadow: 0 10px 30px rgb(0 0 0 / 6%);
+      box-shadow: var(--mat-sys-level2);
     }
     header {
       text-align: center;
@@ -85,33 +100,34 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
       place-items: center;
       width: 3rem;
       height: 3rem;
-      border-radius: 0.75rem;
-      background: var(--p-primary-color);
-      color: var(--p-primary-contrast-color);
-      font-size: 1.4rem;
+      border-radius: var(--mat-sys-corner-medium);
+      background: var(--mat-sys-primary);
+      color: var(--mat-sys-on-primary);
     }
     h1 {
       margin: 0.75rem 0 0.25rem;
-      font-size: 1.4rem;
+      font: var(--mat-sys-headline-small);
     }
     header p {
       margin: 0;
-      color: var(--p-text-muted-color);
+      color: var(--mat-sys-on-surface-variant);
     }
     form {
       display: grid;
+      gap: 0.25rem;
+    }
+    .error {
+      display: flex;
       gap: 0.5rem;
+      align-items: center;
+      margin: 0 0 0.75rem;
+      padding: 0.6rem 0.75rem;
+      border-radius: var(--mat-sys-corner-small);
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
     }
-    label {
-      font-weight: 600;
-      font-size: 0.9rem;
-      margin-top: 0.5rem;
-    }
-    p-button {
-      margin-top: 1rem;
-    }
-    :host ::ng-deep .completo {
-      width: 100%;
+    button[type='submit'] {
+      height: 2.75rem;
     }
   `,
 })
@@ -125,12 +141,12 @@ export class Login {
     clave: ['', Validators.required],
   });
   protected readonly enviando = signal(false);
-  protected readonly enviado = signal(false);
+  protected readonly verClave = signal(false);
   protected readonly error = signal<string | null>(null);
 
   protected async ingresar(): Promise<void> {
-    this.enviado.set(true);
     if (this.formulario.invalid) {
+      this.formulario.markAllAsTouched();
       this.error.set('Escriba el usuario y la clave.');
       return;
     }

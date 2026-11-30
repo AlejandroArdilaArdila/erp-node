@@ -1,0 +1,24 @@
+// Estilos de Syncfusion (tema Material 3) solo de lo que usa la grilla. Se compilan aparte
+// (syncfusion.css, inject: false en angular.json) y se cargan al mostrar la primera grilla
+// (nucleo/syncfusion.ts), para no pesar en el login ni en el inicio.
+@import '@syncfusion/ej2-material3-theme/styles/base/base.css';
+@import '@syncfusion/ej2-material3-theme/styles/button/button.css';
+@import '@syncfusion/ej2-material3-theme/styles/check-box/check-box.css';
+@import '@syncfusion/ej2-material3-theme/styles/radio-button/radio-button.css';
+@import '@syncfusion/ej2-material3-theme/styles/calendar/calendar.css';
+@import '@syncfusion/ej2-material3-theme/styles/datepicker/datepicker.css';
+@import '@syncfusion/ej2-material3-theme/styles/drop-down-base/drop-down-base.css';
+@import '@syncfusion/ej2-material3-theme/styles/drop-down-list/drop-down-list.css';
+@import '@syncfusion/ej2-material3-theme/styles/input/input.css';
+@import '@syncfusion/ej2-material3-theme/styles/numerictextbox/numerictextbox.css';
+@import '@syncfusion/ej2-material3-theme/styles/toolbar/toolbar.css';
+@import '@syncfusion/ej2-material3-theme/styles/context-menu/context-menu.css';
+@import '@syncfusion/ej2-material3-theme/styles/popup/popup.css';
+@import '@syncfusion/ej2-material3-theme/styles/dialog/dialog.css';
+@import '@syncfusion/ej2-material3-theme/styles/spinner/spinner.css';
+@import '@syncfusion/ej2-material3-theme/styles/tooltip/tooltip.css';
+@import '@syncfusion/ej2-material3-theme/styles/split-button/split-button.css';
+@import '@syncfusion/ej2-material3-theme/styles/drop-down-button/drop-down-button.css';
+@import '@syncfusion/ej2-material3-theme/styles/pager/pager.css';
+@import '@syncfusion/ej2-material3-theme/styles/excel-filter/excel-filter.css';
+@import '@syncfusion/ej2-material3-theme/styles/grid/grid.css';

@@ -8,6 +8,7 @@ export interface ModuloMenu {
   /** Segmento de la URL: /m/<clave>. */
   clave: string;
   titulo: string;
+  /** Nombre del ícono de Material Symbols. */
   icono: string;
   permiso: string;
   /** Módulo de Dolibarr que reemplaza (clave del inventario). */
@@ -16,6 +17,7 @@ export interface ModuloMenu {
 
 export interface GrupoMenu {
   titulo: string;
+  /** Nombre del ícono de Material Symbols. */
   icono: string;
   modulos: ModuloMenu[];
 }
@@ -23,33 +25,33 @@ export interface GrupoMenu {
 export const MENU: GrupoMenu[] = [
   {
     titulo: 'Ventas',
-    icono: 'pi pi-shopping-cart',
+    icono: 'shopping_cart',
     modulos: [
       {
         clave: 'facturas',
         titulo: 'Facturas de venta',
-        icono: 'pi pi-file',
+        icono: 'receipt',
         permiso: 'facture.lire',
         dolibarr: 'FACTURE',
       },
       {
         clave: 'presupuestos',
         titulo: 'Presupuestos',
-        icono: 'pi pi-file-edit',
+        icono: 'request_quote',
         permiso: 'propale.lire',
         dolibarr: 'PROPALE',
       },
       {
         clave: 'pedidos',
         titulo: 'Pedidos',
-        icono: 'pi pi-inbox',
+        icono: 'inbox',
         permiso: 'commande.lire',
         dolibarr: 'COMMANDE',
       },
       {
         clave: 'pos',
         titulo: 'Punto de venta',
-        icono: 'pi pi-desktop',
+        icono: 'point_of_sale',
         permiso: 'integrospos',
         dolibarr: 'INTEGROSPOS',
       },
@@ -57,12 +59,12 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Terceros',
-    icono: 'pi pi-users',
+    icono: 'groups',
     modulos: [
       {
         clave: 'terceros',
         titulo: 'Clientes y proveedores',
-        icono: 'pi pi-id-card',
+        icono: 'badge',
         permiso: 'societe.lire',
         dolibarr: 'SOCIETE',
       },
@@ -70,40 +72,40 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Productos e inventario',
-    icono: 'pi pi-box',
+    icono: 'inventory_2',
     modulos: [
       {
         clave: 'productos',
         titulo: 'Productos y servicios',
-        icono: 'pi pi-tag',
+        icono: 'sell',
         permiso: 'produit.lire',
         dolibarr: 'PRODUCT',
       },
       {
         clave: 'precios',
         titulo: 'Precios',
-        icono: 'pi pi-dollar',
+        icono: 'attach_money',
         permiso: 'precios',
         dolibarr: 'PRECIOS',
       },
       {
         clave: 'stock',
         titulo: 'Stock y almacenes',
-        icono: 'pi pi-warehouse',
+        icono: 'warehouse',
         permiso: 'stock.lire',
         dolibarr: 'STOCK',
       },
       {
         clave: 'bodega',
         titulo: 'Bodega (EWM)',
-        icono: 'pi pi-truck',
+        icono: 'local_shipping',
         permiso: 'integrosewm',
         dolibarr: 'INTEGROSEWM',
       },
       {
         clave: 'categorias',
         titulo: 'Categorías',
-        icono: 'pi pi-sitemap',
+        icono: 'category',
         permiso: 'categorie.lire',
         dolibarr: 'CATEGORIE',
       },
@@ -111,12 +113,12 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Compras',
-    icono: 'pi pi-briefcase',
+    icono: 'work',
     modulos: [
       {
         clave: 'compras',
         titulo: 'Pedidos y facturas de proveedor',
-        icono: 'pi pi-file-import',
+        icono: 'input',
         permiso: 'fournisseur.lire',
         dolibarr: 'FOURNISSEUR',
       },
@@ -124,26 +126,26 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Finanzas',
-    icono: 'pi pi-wallet',
+    icono: 'account_balance_wallet',
     modulos: [
       {
         clave: 'bancos',
         titulo: 'Bancos y cajas',
-        icono: 'pi pi-building-columns',
+        icono: 'account_balance',
         permiso: 'banque.lire',
         dolibarr: 'BANQUE',
       },
       {
         clave: 'contabilidad',
         titulo: 'Contabilidad',
-        icono: 'pi pi-calculator',
+        icono: 'calculate',
         permiso: 'integros.contabilidad.read',
         dolibarr: 'INTEGROS',
       },
       {
         clave: 'gastos',
         titulo: 'Gastos y viáticos',
-        icono: 'pi pi-receipt',
+        icono: 'receipt_long',
         permiso: 'gastosviaticos',
         dolibarr: 'GASTOSVIATICOS',
       },
@@ -151,26 +153,26 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Personas',
-    icono: 'pi pi-user',
+    icono: 'person',
     modulos: [
       {
         clave: 'nomina',
         titulo: 'Nómina',
-        icono: 'pi pi-money-bill',
+        icono: 'payments',
         permiso: 'nomina',
         dolibarr: 'NOMINA',
       },
       {
         clave: 'tiempo',
         titulo: 'Control de tiempo',
-        icono: 'pi pi-clock',
+        icono: 'schedule',
         permiso: 'integrostime',
         dolibarr: 'INTEGROSTIME',
       },
       {
         clave: 'agenda',
         titulo: 'Agenda',
-        icono: 'pi pi-calendar',
+        icono: 'calendar_month',
         permiso: 'agenda',
         dolibarr: 'AGENDA',
       },
@@ -178,12 +180,12 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Informes',
-    icono: 'pi pi-chart-bar',
+    icono: 'bar_chart',
     modulos: [
       {
         clave: 'informes',
         titulo: 'Informes',
-        icono: 'pi pi-chart-line',
+        icono: 'insert_chart',
         permiso: 'informes',
         dolibarr: 'INFORMES',
       },
@@ -191,19 +193,19 @@ export const MENU: GrupoMenu[] = [
   },
   {
     titulo: 'Administración',
-    icono: 'pi pi-cog',
+    icono: 'settings',
     modulos: [
       {
         clave: 'usuarios',
         titulo: 'Usuarios y grupos',
-        icono: 'pi pi-user-edit',
+        icono: 'manage_accounts',
         permiso: 'user.user.lire',
         dolibarr: 'USER',
       },
       {
         clave: 'configuracion',
         titulo: 'Configuración',
-        icono: 'pi pi-sliders-h',
+        icono: 'tune',
         permiso: 'admin',
         dolibarr: 'GENERAL',
       },

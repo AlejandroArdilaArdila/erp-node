@@ -1,19 +1,41 @@
-@import 'primeicons/primeicons.css';
+@use '@angular/material' as mat;
+@import 'material-symbols/outlined.css';
 
 html {
+  color-scheme: light;
   font-size: 15px;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$blue-palette,
+      ),
+      typography: (
+        plain-family: (
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif,
+        ),
+        brand-family: (
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif,
+        ),
+      ),
+      density: -1,
+    )
+  );
 }
+
 body {
   margin: 0;
-  font-family:
-    Inter,
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-  color: var(--p-text-color);
-  background: var(--p-surface-50);
+  font-family: var(--mat-sys-body-large-font, system-ui, sans-serif);
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface-container-low);
 }
 *,
 *::before,

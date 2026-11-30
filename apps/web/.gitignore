@@ -42,3 +42,7 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Claves de licencia de componentes (scripts/licencias.mjs)
+/.licencias.json
+/src/app/nucleo/licencias.generado.ts

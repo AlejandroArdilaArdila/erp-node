@@ -42,8 +42,15 @@ El equipo se reparte: unos desarrolladores en el frontend y otros en el backend.
   y contraseñas actuales (`llx_user`, con la verificación de contraseñas de Dolibarr ya portada) y
   los permisos de Dolibarr ya portados (`PermisosService`), hasta que la gestión de usuarios y
   permisos se migre también.
-- Biblioteca de componentes: **PrimeNG** (tablas con filtro, orden, paginación y exportación;
-  tema Aura). Versiones fijas: Angular 22.2.6 y PrimeNG 22.1.6.
+- Componentes: **Angular Material** (MIT, del equipo de Angular) para la interfaz general (login,
+  menú, formularios, diálogos) y **Syncfusion** (`@syncfusion/ej2-angular-grids`) para las grillas.
+  Se descartó PrimeNG: desde la versión 22 (27-nov-2026) usa la licencia comercial PrimeUI, que
+  muestra un aviso sin clave y prohíbe quitarlo; su versión gratis exige menos de 5 desarrolladores, y
+  la última versión MIT (17.18.15) solo sirve para Angular 17 y 18. Syncfusion también es comercial:
+  su licencia comunitaria cubre hasta 5 desarrolladores, menos de 10 empleados y menos de USD 1
+  millón de ingresos; sin clave muestra un aviso de prueba. La clave no va al repositorio
+  (`apps/web/scripts/licencias.mjs`). Versiones fijas: Angular y Angular Material 22.2.6, Syncfusion
+  35.1.42.
 - **Un subdominio por cliente** para la aplicación nueva: `/` sirve el frontend, `/api/` la API de
   erp-node y `/docs` la documentación (Swagger). Plantilla: `deploy/apache/erp-web.conf.ejemplo`.
 - Sesión web: `POST/GET/DELETE /api/web/sesion`, cookie httpOnly `erp_sesion` (SameSite=Strict,
