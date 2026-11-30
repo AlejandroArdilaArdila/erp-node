@@ -164,6 +164,10 @@ este servidor (2 núcleos compartidos por MySQL, erp-node y el generador de carg
 - Lo que corre en línea después del COMMIT (debug `Venta: tiempos después del COMMIT`): una venta sola
   ~145 ms en total, de los que 27 ms son asientos, 11 ms eventos y 43 ms JSON DIAN (56 %); con 50 a la
   vez, p50 295 ms de 1,8 s (~16 %), porque el resto es espera de CPU y del pool de 10 conexiones.
+- Hecho: el JSON DIAN de la factura arma todas las líneas en una consulta (antes 5 por línea): 279 → 226
+  sentencias por venta y JSON DIAN en línea de 43 a 29 ms; comparador del JSON 116/116 iguales también
+  con descuentos e impuestos por línea (INC, bolsas, IBUA, ICUI, ICL, ADV, otros; `EXTRA_SQL`), pruebas de
+  referencia 56/56. Con 50 a la vez, p95 de ~2,3 a 2,7 s (antes 2,6 a 2,85 s).
 - Opciones que quedan: medir en el hardware de producción (con 8 núcleos la carga actual daría ~0,6 s);
   responder al POS antes de asientos y JSON DIAN (baja la latencia pero no la CPU total; el QR y el CUFE
   van en la respuesta, hay que decidirlo con el POS); reducir sentencias por venta (las 5 consultas por

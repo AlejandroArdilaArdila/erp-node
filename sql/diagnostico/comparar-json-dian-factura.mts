@@ -5,6 +5,7 @@
  * el CUFE y después reusándolo. Compara la respuesta y las tablas que escribe (transacciones
  * DIAN, resoluciones de factura, extrafields). llx_facturacione_dian_debug_log difiere a
  * propósito (S24: sin secretos). ESCRIBE: solo copias. Con PREPARAR=1 arma casos antes.
+ * EXTRA_SQL='sentencia; sentencia': escenario dirigido, aplicado a las dos copias después.
  *
  *   env -u LEGACY_DB_USER -u LEGACY_DB_PASSWORD -u LEGACY_DB_HOST ENV_FILE=tenants/mercaboy.env \
  *     COPIA_SP=mercaboy_prueba_jsp COPIA_TS=mercaboy_prueba_jts PREPARAR=1 \
@@ -91,6 +92,15 @@ if (env.PREPARAR === '1') {
     ]);
   }
   console.log('Casos preparados en las 5 últimas facturas.');
+}
+// EXTRA_SQL: sentencias (separadas por ';') para armar un escenario dirigido en las dos copias,
+// después de PREPARAR (p. ej. líneas con descuentos o con otros impuestos).
+for (const sql of (env.EXTRA_SQL ?? '')
+  .split(';')
+  .map((x) => x.trim())
+  .filter(Boolean)) {
+  for (const p of [poolSp, poolTs]) await q(p, sql);
+  console.log(`Escenario: ${sql.slice(0, 100)}`);
 }
 
 const facturas = (
