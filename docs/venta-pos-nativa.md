@@ -159,6 +159,14 @@ extrafields); 57 asientos completos (débito = crédito) y todos los errores de 
 Se conserva tal cual (B45, decisión del equipo): los asientos de venta usan como subcuenta el código
 de **proveedor** del cliente (o `-1`) y el diario "AC — Diario de compras".
 
+Etapa 11 (JSON DIAN de nota crédito), 2026-11-30: `venta-pos-json-dian-nc.ts`, port de
+`sp_pos_dian_armar_json_nc_interna`. `sql/diagnostico/comparar-json-dian-nc.mts` sobre 16 notas creadas
+con el procedimiento real en las dos copias (con origen total, parcial, sin origen y con CUDE sembrado
+por numeración local), regenerando y reusando el CUDE: **32 de 32 respuestas iguales, 0 diferencias en
+598 filas**. No quedaron cubiertas las notas POS (la copia no tiene facturas ni resolución POS). El
+endpoint `dian/actualizarTransaccion` ya arma el JSON (factura y nota) en TypeScript, en una
+transacción (antes sus escrituras quedaban sueltas).
+
 ## Siguientes etapas
 
 1. Aplicar `sql/2026-11-30_cola-facturas.sql` y `sql/2026-11-30_consecutivos.sql`, encender en preproducción

@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConsultasPdoLegado, PREFIJO_LEGADO as P } from '@erp/database';
+import { armarJsonNotaCreditoDian } from './venta-pos-json-dian-nc.js';
+import { armarJsonFacturaDian } from './venta-pos-json-dian.js';
 
 type Fila = Record<string, unknown>;
 
@@ -17,15 +19,24 @@ const marcadores = (n: number) => Array.from({ length: n }, () => '?').join(', '
 export class TransaccionesDianRepositorio {
   constructor(private readonly consultas: ConsultasPdoLegado) {}
 
-  /** CALL sp_pos_dian_armar_json_factura / _nc con candado por factura (primer resultado, como apipos). */
+  /**
+   * JSON DIAN de una factura o nota crédito (antes CALL sp_pos_dian_armar_json_factura / _nc),
+   * en TypeScript (venta-pos-json-dian*.ts), con el mismo candado por factura y la misma fila
+   * de respuesta: {status, message, cufe | cude, qr}.
+   *
+   * Corrige el procedimiento: las escrituras (transacción DIAN, resolución, nota de facturación)
+   * van en una transacción; antes quedaban sueltas.
+   */
   armarJson(idFactura: number, notaCredito: boolean, regenerarCufe: boolean): Promise<Fila> {
-    return this.consultas.llamarProcedimientoConBloqueo(
-      notaCredito ? 'sp_pos_dian_armar_json_nc' : 'sp_pos_dian_armar_json_factura',
-      [idFactura, regenerarCufe],
-      `dian-json:${idFactura}`,
-      15,
-      'primero',
-    );
+    return this.consultas.sesion(async (s) => {
+      await s.bloquear(`dian-json:${idFactura}`, 15);
+      await s.iniciar();
+      const [status, message, clave, qr] = notaCredito
+        ? await armarJsonNotaCreditoDian(s, idFactura, regenerarCufe ? 1 : 0)
+        : await armarJsonFacturaDian(s, idFactura, regenerarCufe ? 1 : 0);
+      await s.confirmar();
+      return { status, message, [notaCredito ? 'cude' : 'cufe']: clave, qr };
+    });
   }
 
   async tiposDeFacturas(ids: number[]): Promise<Map<number, number>> {

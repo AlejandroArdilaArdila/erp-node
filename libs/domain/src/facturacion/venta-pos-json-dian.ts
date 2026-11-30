@@ -23,25 +23,30 @@ import { asignarResolucionFactura } from './venta-pos-pasos.js';
 type Fila = Record<string, unknown>;
 type Resultado = [number, string, string | null, string | null];
 
-const DEC = 'DECIMAL(24,8)';
-const dec = `CAST(? AS ${DEC})`;
+export const DEC = 'DECIMAL(24,8)';
+export const dec = `CAST(? AS ${DEC})`;
 const OCULTO = '*****';
 
-const txt = (v: unknown): string | null => {
+export const txt = (v: unknown): string | null => {
   if (v === null || v === undefined) return null;
   if (typeof v === 'string') return v;
   if (Buffer.isBuffer(v)) return v.toString('utf8');
   if (typeof v === 'number' || typeof v === 'bigint') return String(v);
   return null;
 };
-const ent = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+export const ent = (v: unknown): number | null =>
+  v === null || v === undefined ? null : Number(v);
 
-async function uno(s: SesionLegado, sql: string, p: unknown[] = []): Promise<Fila | undefined> {
+export async function uno(
+  s: SesionLegado,
+  sql: string,
+  p: unknown[] = [],
+): Promise<Fila | undefined> {
   return (await s.filas(sql, p))[0];
 }
 
 /** Error SQL como lo deja el EXIT HANDLER del procedimiento. */
-function errorSql(error: unknown): string | null {
+export function errorSql(error: unknown): string | null {
   const e = error as { sqlState?: string; sqlMessage?: string };
   if (e?.sqlState === undefined) return null;
   return `Error SQL [${e.sqlState}]: ${e.sqlMessage ?? ''}`.slice(0, 255);
@@ -92,7 +97,7 @@ export async function conIntercalacionDeLaBase<T>(
 }
 
 /** Constante en la entidad 1 (SELECT value INTO … WHERE name = ? AND entity = 1 LIMIT 1). */
-async function constante(s: SesionLegado, nombre: string, previo: string | null = null) {
+export async function constante(s: SesionLegado, nombre: string, previo: string | null = null) {
   const f = await uno(s, 'SELECT value FROM llx_const WHERE name = ? AND entity = 1 LIMIT 1', [
     nombre,
   ]);
@@ -1091,7 +1096,7 @@ async function jsonLinea(s: SesionLegado, l: Fila): Promise<{ json: string; desc
 }
 
 /** sp_pos_dian_validar_documento: mensaje si el documento no se puede enviar; null si está bien. */
-async function validarDocumento(s: SesionLegado, id: number): Promise<string | null> {
+export async function validarDocumento(s: SesionLegado, id: number): Promise<string | null> {
   const a = await uno(
     s,
     `SELECT LEFT(CONCAT('Producto ', IFNULL(NULLIF(p.ref, ''), CONCAT('línea ', fd.rang)), ': IVA de ',
@@ -1142,7 +1147,7 @@ const IMPUESTOS_DOC: Array<[string, string, string, string]> = [
 ];
 
 /** sp_pos_dian_calc_doc_tax_totals: tax_totals del documento (texto, sin corchetes). */
-async function calcDocTaxTotals(
+export async function calcDocTaxTotals(
   s: SesionLegado,
   id: number,
   totalIva: string | null,
