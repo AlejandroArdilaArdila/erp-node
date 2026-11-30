@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 a 10 listas, APAGADA
+## Estado (2026-11-30): etapas 1 a 12 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -167,9 +167,31 @@ por numeración local), regenerando y reusando el CUDE: **32 de 32 respuestas ig
 endpoint `dian/actualizarTransaccion` ya arma el JSON (factura y nota) en TypeScript, en una
 transacción (antes sus escrituras quedaban sueltas).
 
+Etapa 12 (nota crédito), 2026-11-30: `venta-pos-nota-credito.ts`, port de `sp_pos_nota_credito_crear`
+(con `sp_pos_cotizacion_resolver_apertura` y `sp_pos_cotizacion_recalcular_totales`); ya no llama a ningún
+procedimiento. `NotasCreditoService` (`facturepos/cancelarfactura`) la usa con `VENTA_POS_NATIVA=true`
+(mismo candado por `refLocal` y misma fila de respuesta); apagada, sigue el procedimiento.
+`sql/diagnostico/comparar-nota-credito.mts`: 22 casos (con origen total, parcial, estática con retención,
+por referencia con reembolso en dos métodos, con puntos, con bodega, sin origen dinámica con margen de
+redondeo y estática, borrador, numeración local, idempotencia y todos los errores): **22 de 22 respuestas
+iguales, 0 diferencias en 16.800 filas de 17 tablas**, también con el lado TypeScript corriendo con un
+usuario MySQL que solo tiene los permisos de los scripts `sql/`.
+
+Diferencia a propósito (H1): el número sale del contador por prefijo. Después de una nota con numeración
+local (p. ej. 10700), el procedimiento rellena huecos (la siguiente sería 10009) y el contador no (10701).
+
+Corregido de paso: la numeración H1 consultaba `fecha_hasta` en todas las tablas de resolución y la de notas
+crédito borrador no la tiene (error SQL); ahora la vigencia se revisa solo si la columna existe.
+
+**Permisos:** la venta nativa y la nota crédito escriben `llx_facture`, `llx_facturedet`, `llx_paiement`,
+`llx_actioncomm` y otras tablas que antes escribían los procedimientos con los permisos de su creador;
+`erp_node` no los tenía (en mercaboy no tiene, p. ej., INSERT en `llx_facture`). Las pruebas de referencia no
+lo veían porque corren con permisos totales. Ver `sql/2026-11-30_venta-nativa-permisos.sql`.
+
 ## Siguientes etapas
 
-1. Aplicar `sql/2026-11-30_cola-facturas.sql` y `sql/2026-11-30_consecutivos.sql`, encender en preproducción
+1. Aplicar `sql/2026-11-30_cola-facturas.sql`, `sql/2026-11-30_consecutivos.sql`, `sql/2026-11-30_json-dian-factura.sql`,
+   `sql/2026-11-30_asientos-venta.sql` y `sql/2026-11-30_venta-nativa-permisos.sql`, encender en preproducción
    (`VENTA_POS_NATIVA=true`) y vigilar los logs y la cola unos días.
 2. Responder al POS antes de los asientos (contabilidad 100 % en la cola): cambia
    `statusAsientos` de la respuesta, necesita confirmar que el POS no lo usa.

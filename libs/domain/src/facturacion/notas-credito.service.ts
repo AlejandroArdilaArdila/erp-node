@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConsultasPdoLegado } from '@erp/database';
 import {
+  AppConfig,
   laravelFilled,
   phpBooleano,
   phpEnteroDeEntrada,
@@ -10,6 +11,7 @@ import {
   phpValorEnlazado,
 } from '@erp/shared';
 import { DetalleFacturaService, type FuentesDetalleFactura } from './detalle-factura.service.js';
+import { crearNotaCredito, PARAMETROS_NOTA_CREDITO } from './venta-pos-nota-credito.js';
 
 /** `(float) $valor` de PHP para lo que llega en la entrada. */
 function phpFlotante(valor: unknown): number {
@@ -93,6 +95,7 @@ export class NotasCreditoService {
   constructor(
     private readonly consultas: ConsultasPdoLegado,
     private readonly detalle: DetalleFacturaService,
+    private readonly config: AppConfig,
   ) {}
 
   /**
@@ -144,11 +147,24 @@ export class NotasCreditoService {
     const refLocal = phpString(entrada.refLocal);
     let resultado: Record<string, unknown>;
     try {
-      resultado = await this.consultas.llamarProcedimientoConBloqueo(
-        'sp_pos_nota_credito_crear',
-        parametros,
-        `nota-credito:${refLocal}`,
-      );
+      resultado = this.config.ventaPosNativa
+        ? // Etapa 12: la nota crédito en TypeScript (sin procedimientos), mismo candado y respuesta.
+          {
+            ...(await this.consultas.sesion(async (s) => {
+              await s.bloquear(`nota-credito:${refLocal}`, 15);
+              return crearNotaCredito(
+                s,
+                Object.fromEntries(
+                  PARAMETROS_NOTA_CREDITO.map((nombre, i) => [nombre, parametros[i]]),
+                ) as Parameters<typeof crearNotaCredito>[1],
+              );
+            })),
+          }
+        : await this.consultas.llamarProcedimientoConBloqueo(
+            'sp_pos_nota_credito_crear',
+            parametros,
+            `nota-credito:${refLocal}`,
+          );
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
       throw new HttpException(

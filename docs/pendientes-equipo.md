@@ -147,6 +147,14 @@ Las líneas de pago y cartera sí usan el código de cliente. Parece un error, p
 los informes contables y la conciliación durante la operación en paralelo (fase 4). **Decisión del
 equipo:** ¿se corrige (código de cliente y diario de ventas) y desde cuándo?
 
+### Nota crédito total repetida (B46)
+
+`sp_pos_nota_credito_crear` (y su port, idéntico a propósito) **no revisa lo ya devuelto cuando la nota
+es total** (sin líneas): la misma factura se puede anular dos veces y cada nota devuelve todo el stock y
+genera otro reembolso y asientos (comprobado en `comparar-nota-credito.mts`). Con líneas sí valida las
+cantidades restantes. **Decisión del equipo:** rechazar la segunda nota total (o la nota total de una
+factura ya anulada, `fk_statut = 3`)? Puede hacer fallar un reenvío del POS que hoy "funciona".
+
 ### Deuda técnica: dependencias entre dominios
 
 `auth` importa `pos` (el login usa el estado de caja) y `terceros` (proveedores

@@ -65,6 +65,25 @@ const pool = (database: string) =>
   });
 const poolSp = pool(copiaSp);
 const poolTs = pool(copiaTs);
+// USUARIO_TS / CLAVE_TS: la venta nativa y la cola corren con un usuario de permisos mínimos
+// (los de los scripts sql/); la preparación y la comparación, con el usuario completo.
+const poolNativa =
+  env.USUARIO_TS !== undefined
+    ? createPool({
+        host: env.LEGACY_DB_HOST,
+        port: Number(env.LEGACY_DB_PORT ?? 3306),
+        user: env.USUARIO_TS,
+        password: env.CLAVE_TS,
+        database: copiaTs,
+        connectionLimit: 4,
+        charset: 'utf8mb4',
+        timezone: 'local',
+        dateStrings: true,
+        decimalNumbers: false,
+        supportBigNumbers: true,
+        bigNumberStrings: true,
+      })
+    : poolTs;
 
 /** Hora fija de la sesión para cada venta (segundos UNIX). */
 let horaFija = Math.floor(new Date(2026, 10, 30, 10, 0, 0).getTime() / 1000);
@@ -87,7 +106,7 @@ class ConsultasConHora extends ConsultasPdoLegado {
   }
 }
 const consultasSp = new ConsultasConHora(poolSp as never);
-const nativa = new VentaPosNativa(new ConsultasConHora(poolTs as never));
+const nativa = new VentaPosNativa(new ConsultasConHora(poolNativa as never));
 
 /** Procedimiento original, en su propia sesión con la misma hora fija. */
 async function ventaSp(parametros: unknown[], refLocal: string) {
@@ -670,7 +689,7 @@ await poolTs.query(
 const [[porHacer]] = (await poolTs.query(
   `SELECT COUNT(*) AS n FROM ${TABLA_TAREAS} WHERE estado = 0`,
 )) as unknown as [Fila[]];
-const cola = new ColaFacturasService(new ConsultasPdoLegado(poolTs as never), {
+const cola = new ColaFacturasService(new ConsultasPdoLegado(poolNativa as never), {
   ventaPosNativa: true,
 } as never);
 const procesadas = await cola.procesarPendientes();
@@ -689,3 +708,4 @@ console.log(
 );
 await poolSp.end();
 await poolTs.end();
+if (poolNativa !== poolTs) await poolNativa.end();

@@ -60,10 +60,12 @@ export async function configNumeracion(
   const tablas = TABLA_NUMERACION[num(t.tipo)];
   if (!tablas) return { ok: false, mensaje: 'Tipo de numeracion invalido' };
   const tabla = tablas[num(t.nc) ? 1 : 0];
+  // Algunas tablas de resolución (p. ej. la de notas crédito borrador) no tienen fecha_hasta.
+  const vigencia = (await tieneFechaHasta(s, tabla))
+    ? `fecha_hasta IS NOT NULL AND fecha_hasta < CURDATE() AS vencida, DATE_FORMAT(fecha_hasta, '%Y-%m-%d') AS hasta`
+    : '0 AS vencida, NULL AS hasta';
   const [c] = await s.filas(
-    `SELECT CAST(prefijo AS CHAR(10)) AS prefijo, \`de\`, \`a\`,
-            fecha_hasta IS NOT NULL AND fecha_hasta < CURDATE() AS vencida,
-            DATE_FORMAT(fecha_hasta, '%Y-%m-%d') AS hasta
+    `SELECT CAST(prefijo AS CHAR(10)) AS prefijo, \`de\`, \`a\`, ${vigencia}
        FROM ${tabla} WHERE estado = 1 AND (? OR rowid = ?) LIMIT 1`,
     [num(t.cualquiera), t.id],
   );
@@ -88,6 +90,16 @@ export async function configNumeracion(
     return { ok: false, mensaje: agotada(cfg) };
   }
   return { ok: true, cfg };
+}
+
+/** ¿La tabla de resolución tiene columna fecha_hasta? */
+async function tieneFechaHasta(s: SesionLegado, tabla: string): Promise<boolean> {
+  const [f] = await s.filas(
+    `SELECT COUNT(*) AS n FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'fecha_hasta'`,
+    [tabla],
+  );
+  return num(f?.n) > 0;
 }
 
 /** Mayor número emitido con el prefijo (el mismo filtro de sp_pos_numerar_factura). */
