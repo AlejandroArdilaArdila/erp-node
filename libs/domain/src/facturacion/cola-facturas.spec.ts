@@ -1,8 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ConsultasPdoLegado, SesionLegado } from '@erp/database';
 import type { AppConfig } from '@erp/shared';
 import { ColaFacturasService } from './cola-facturas.service.js';
 import { procesarAsientos, procesarJsonDian } from './venta-pos-tareas.js';
+
+// El JSON DIAN en TypeScript se compara con el procedimiento sobre copias de la base
+// (sql/diagnostico/comparar-json-dian-factura.mts); aquí se reemplaza por la sesión falsa
+// para probar solo la cola.
+vi.mock('./venta-pos-json-dian.js', () => ({
+  sembrarNumeracionLocal: async (s: SesionLegado, id: number, tipo: unknown, local: unknown[]) => {
+    await s.llamar('sp_pos_dian_sembrar_numeracion_local', [id, tipo, ...local], 4);
+  },
+  armarJsonFacturaDian: (s: SesionLegado, id: number, regenerar: number) =>
+    s.llamar('sp_pos_dian_armar_json_factura_interna', [id, regenerar], 4),
+}));
 
 /** Sesión falsa: registra todo y responde los CALL con lo que se le indique. */
 function sesionFalsa(opciones: {

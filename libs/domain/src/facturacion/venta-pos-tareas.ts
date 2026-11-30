@@ -1,4 +1,5 @@
 import type { SesionLegado } from '@erp/database';
+import { armarJsonFacturaDian, sembrarNumeracionLocal } from './venta-pos-json-dian.js';
 
 /**
  * Cola de trabajo posterior a la venta (outbox, H3): contabilidad y JSON DIAN.
@@ -113,10 +114,8 @@ export async function generarJsonDian(
   tipoFac: unknown,
   local: unknown[] | null | undefined,
 ): Promise<unknown[]> {
-  if (local) {
-    await s.llamar('sp_pos_dian_sembrar_numeracion_local', [idFactura, tipoFac, ...local], 4);
-  }
-  return s.llamar('sp_pos_dian_armar_json_factura_interna', [idFactura, 0], 4);
+  if (local) await sembrarNumeracionLocal(s, idFactura, tipoFac, local);
+  return armarJsonFacturaDian(s, idFactura, 0);
 }
 
 /** Texto de un error de SQL como lo devuelven los procedimientos. */
