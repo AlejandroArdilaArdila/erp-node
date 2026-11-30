@@ -63,11 +63,16 @@ HTTP con apipos en una copia: respuestas idénticas.
 | S6  | `GET integrospos/pos/cajas` (y las resoluciones de getUsersPos) | Clave técnica y PIN DIAN del software (necesarios para el CUFE/CUDE local).                              | Mantener solo si el POS factura sin conexión; si no, calcular el CUFE en el servidor.                            |
 | S4  | `GET integrospos/pos/configuracion`                             | Claves descifradas del datáfono (`password`, `client_secret`) y de Wompi (llave privada, secretos).      | Que el POS cobre a través del servidor (como ya hace Bold) y no reciba las llaves.                               |
 
-### apipos con modo depuración en producción (S20)
+### apipos con modo depuración en producción (S20) — resuelto
 
-Los errores de apipos responden con la excepción, las rutas de archivos del servidor
-y la traza completa (`APP_DEBUG=true` en su `.env`). Poner `APP_DEBUG=false` en
-apipos mientras siga atendiendo. erp-node nunca devuelve trazas.
+Los errores de apipos respondían con la excepción, las rutas de archivos y la traza
+completa. **Aplicado 2026-11-30:** `APP_DEBUG=false` en `apipos/.env` (respaldo en
+`/home/opc/respaldos/apipos.env.antes-app-debug`); verificado: un 401 responde solo
+`{"message":"Unauthenticated."}`.
+
+Pendiente relacionado: `apipos/.env` tiene permisos `777` (cualquier usuario del
+servidor puede leer y modificar sus credenciales). Dejarlo en `640` con el grupo
+del usuario de PHP-FPM.
 
 ### Ruta de depuración de apipos (S19)
 
