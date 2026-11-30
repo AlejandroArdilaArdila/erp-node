@@ -14,7 +14,7 @@
  * Sin --aplicar solo muestra lo que haría.
  *
  *   env -u LEGACY_DB_USER -u LEGACY_DB_PASSWORD -u LEGACY_DB_HOST ENV_FILE=tenants/mercaboy.env \
- *     [LEGACY_DB_NAME=…] npx tsx --tsconfig tsconfig.json sql/diagnostico/reparar-totales-b37.mts [--aplicar]
+ *     [LEGACY_DB_NAME=…] [MYSQL_SOCKET=/var/lib/mysql/mysql.sock] npx tsx --tsconfig tsconfig.json sql/diagnostico/reparar-totales-b37.mts [--aplicar]
  */
 await import('../../libs/shared/src/config/cargar-env.js');
 const { createPool } = await import('mysql2/promise');
@@ -22,9 +22,11 @@ const { ConsultasPdoLegado } = await import('../../libs/database/src/legacy/cons
 
 const aplicar = process.argv.includes('--aplicar');
 const env = process.env;
+// MYSQL_SOCKET: conectarse por socket (el administrador de MySQL solo entra así).
 const pool = createPool({
-  host: env.LEGACY_DB_HOST,
-  port: Number(env.LEGACY_DB_PORT ?? 3306),
+  ...(env.MYSQL_SOCKET
+    ? { socketPath: env.MYSQL_SOCKET }
+    : { host: env.LEGACY_DB_HOST, port: Number(env.LEGACY_DB_PORT ?? 3306) }),
   user: env.LEGACY_DB_USER,
   password: env.LEGACY_DB_PASSWORD,
   database: env.LEGACY_DB_NAME,
