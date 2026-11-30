@@ -138,12 +138,15 @@ Medición para el criterio de salida de la fase 1 (p95 < 500 ms con 50 ventas a 
 este servidor (2 núcleos compartidos por MySQL, erp-node y el generador de carga), plantilla de 40 productos y
 5 a 15 líneas (casi todas las ventas comparten productos, el peor caso):
 
-| Ventas a la vez | p50      | p95      |
-| --------------- | -------- | -------- |
-| 1               | ~125 ms  | ~200 ms  |
-| 10              | 650 ms   | 780 ms   |
-| 25              | 910 ms   | 1.340 ms |
-| 50              | 1.660 ms | 2.610 ms |
+| Ventas a la vez | p50 antes | p95 antes | p50 después | p95 después |
+| --------------- | --------- | --------- | ----------- | ----------- |
+| 1               | ~125 ms   | ~200 ms   | ~130 ms     | ~200 ms     |
+| 10              | 650 ms    | 780 ms    | 510 ms      | 665 ms      |
+| 25              | 910 ms    | 1.340 ms  | 957 ms      | 1.404 ms    |
+| 50              | 1.660 ms  | 2.610 ms  | 1.465 ms    | 2.360 ms    |
+
+"Después": con el stock y los pagos al final, el JSON DIAN por factura y las constantes en lote (212
+sentencias por venta en vez de 279).
 
 - Una venta sola: ~275 sentencias, ~73 ms de base de datos. Bajo carga, cada venta consume ~70 ms de CPU
   de MySQL y ~23 ms de erp-node: con 50 ventas la máquina queda al ~85 % de CPU y la latencia crece en
