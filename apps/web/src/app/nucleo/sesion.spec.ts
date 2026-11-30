@@ -1,11 +1,18 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import {
+  type ActivatedRouteSnapshot,
+  provideRouter,
+  Router,
+  type RouterStateSnapshot,
+  UrlTree,
+} from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { apiInterceptor } from './api.interceptor';
 import { MENU } from './menu';
+import { sesionGuard, sinSesionGuard } from './sesion.guard';
 import { SesionService } from './sesion.service';
 
 const PERFIL = {
@@ -90,5 +97,37 @@ describe('apiInterceptor', () => {
     http.expectOne('/api/web/sesion').flush({ error: 'x' }, { status: 401, statusText: 'No' });
     await p;
     expect(navegar).not.toHaveBeenCalled();
+  });
+});
+
+describe('sesionGuard y sinSesionGuard', () => {
+  // Regresión: el Router se pedía con inject() después del `await` (NG0203) y, sin sesión, la
+  // raíz del sitio quedaba en blanco en lugar de ir al login.
+  const ejecutar = (guard: typeof sesionGuard, url = '/m/terceros') =>
+    TestBed.runInInjectionContext(
+      () =>
+        guard({} as ActivatedRouteSnapshot, { url } as RouterStateSnapshot) as Promise<
+          boolean | UrlTree
+        >,
+    );
+
+  it('sin sesión: sesionGuard lleva al login con la ruta de vuelta; sinSesionGuard deja pasar', async () => {
+    const { http, router } = preparar();
+    const p = ejecutar(sesionGuard);
+    http.expectOne('/api/web/sesion').flush({ error: 'x' }, { status: 401, statusText: 'No' });
+    const destino = await p;
+    expect(destino instanceof UrlTree && router.serializeUrl(destino)).toBe(
+      '/login?volver=%2Fm%2Fterceros',
+    );
+    expect(await ejecutar(sinSesionGuard)).toBe(true);
+  });
+
+  it('con sesión: sesionGuard deja pasar; sinSesionGuard lleva al inicio', async () => {
+    const { http, router } = preparar();
+    const p = ejecutar(sesionGuard);
+    http.expectOne('/api/web/sesion').flush(PERFIL);
+    expect(await p).toBe(true);
+    const destino = await ejecutar(sinSesionGuard);
+    expect(destino instanceof UrlTree && router.serializeUrl(destino)).toBe('/');
   });
 });
