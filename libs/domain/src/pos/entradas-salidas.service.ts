@@ -158,9 +158,11 @@ export class EntradasSalidasService {
 
     const datos = {
       fk_soc: phpEnteroDeEntrada(entrada.fk_soc),
-      tipo_fk_soc: laravelFilled(entrada, 'tipo_fk_soc')
-        ? phpEnteroDeEntrada(entrada.tipo_fk_soc)
-        : null,
+      // Corrige B51: la clave va solo si el POS la trae; `null` hacía fallar el procedimiento
+      // ("Invalid JSON value for CAST to DOUBLE") y el recibo respondía error.
+      ...(laravelFilled(entrada, 'tipo_fk_soc')
+        ? { tipo_fk_soc: phpEnteroDeEntrada(entrada.tipo_fk_soc) }
+        : {}),
       tipo,
       amount: decimalPhp(amount),
       observacion: textoRecortado(entrada.observacion ?? ''),

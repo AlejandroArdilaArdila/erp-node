@@ -12,11 +12,11 @@
  *
  * USUARIO_TS/CLAVE_TS: el lado TS con un usuario de permisos mínimos. VERBOSO=1: cada respuesta.
  *
- * SIN_FULL_GROUP_BY=1: el abono (tipo 1) siempre falla en el procedimiento por ONLY_FULL_GROUP_BY
- * (B52), así que su reparto de pagos nunca se ejecuta. Para comparar ese camino, recrear ANTES
- * sp_pos_recibo_caja_crear en COPIA_SP sin ese modo (solo en la copia):
+ * Referencia: el port corrige B52 (el abono fallaba siempre por ONLY_FULL_GROUP_BY) con ANY_VALUE,
+ * que da lo mismo que MySQL sin ese modo. Por eso la copia SP lleva el procedimiento recreado sin
+ * ONLY_FULL_GROUP_BY (solo en la copia), y el lado TS corre con el sql_mode de producción:
  *   sql/diagnostico/recibo-caja-sin-full-group-by.sh mercaboy_prueba_esp
- * y correr con SIN_FULL_GROUP_BY=1 (el lado TS usa el mismo sql_mode).
+ * Las correcciones B51/B52 que cambian la respuesta corren al final y se verifican aparte.
  */
 await import('../../libs/shared/src/config/cargar-env.js');
 const { createPool } = await import('mysql2/promise');
@@ -48,6 +48,15 @@ const poolTs = pool(copiaTs);
 const poolNativa = env.USUARIO_TS ? pool(copiaTs, env.USUARIO_TS, env.CLAVE_TS) : poolTs;
 const q = async (p: typeof poolSp, sql: string, v: unknown[] = []) =>
   ((await p.query(sql, v)) as unknown as [Fila[]])[0];
+const [modo] = await q(
+  poolSp,
+  "SELECT sql_mode FROM information_schema.routines WHERE routine_schema = DATABASE() AND routine_name = 'sp_pos_recibo_caja_crear'",
+);
+if (String(modo?.sql_mode).includes('ONLY_FULL_GROUP_BY')) {
+  throw new Error(
+    `Recrear antes el procedimiento: sql/diagnostico/recibo-caja-sin-full-group-by.sh ${copiaSp}`,
+  );
+}
 
 // ---- Escenario (igual en las dos copias) ----
 const facturas = (
@@ -99,10 +108,6 @@ const casos: Array<[string, string]> = [
     }),
   ],
   [
-    'anticipo con tipo_fk_soc null (como lo manda hoy el servicio)',
-    rc({ tipo_fk_soc: null, amount: 300, metodos_pago: [{ metodoId: 12, valor: 300 }] }),
-  ],
-  [
     'abono a dos facturas con dos métodos',
     rc({
       tipo: 1,
@@ -124,15 +129,6 @@ const casos: Array<[string, string]> = [
       amount: 13000,
       facturas: [{ idFactura: fb, monto: 13000 }],
       metodos_pago: [{ metodoId: 12, valor: 13000 }],
-    }),
-  ],
-  [
-    'abono con monto menor a las facturas',
-    rc({
-      tipo: 1,
-      amount: 1000,
-      facturas: [{ idFactura: fc, monto: 3000 }],
-      metodos_pago: [{ metodoId: 2, valor: 1000 }],
     }),
   ],
   [
@@ -291,8 +287,51 @@ const casos: Array<[string, string]> = [
     'sin tipo_fk_soc',
     rc({ tipo_fk_soc: undefined, amount: 100, metodos_pago: [{ metodoId: 2, valor: 100 }] }),
   ],
-  ['sin usuario', rc({ fk_user: null, amount: 100, metodos_pago: [{ metodoId: 2, valor: 100 }] })],
   ['JSON inválido', '{fk_soc'],
+];
+
+/**
+ * Correcciones a propósito (B51, B52): el procedimiento falla y el port no. Corren AL FINAL,
+ * después de comparar las tablas (crean recibos que el procedimiento no, y correrían los ids).
+ * [nombre, JSON, qué debe responder el port]
+ */
+const corregidos: Array<[string, string, (r: Fila) => boolean]> = [
+  [
+    'B51: tipo_fk_soc null',
+    rc({ tipo_fk_soc: null, amount: 300, metodos_pago: [{ metodoId: 12, valor: 300 }] }),
+    (r) => Number(r.status) === 1,
+  ],
+  [
+    'B51: línea libre con fk_doc y fk_centro_costos null',
+    rc({
+      tipo: 3,
+      amount: 500,
+      metodos_pago: [{ metodoId: 2, valor: 500 }],
+      lineas_libres: [
+        {
+          detalle: 'Varios',
+          cuentaContable: '1105',
+          credito: 500,
+          fk_doc: null,
+          fk_centro_costos: null,
+        },
+      ],
+    }),
+    (r) => Number(r.status) === 1,
+  ],
+  [
+    'B52: abono con monto menor a las facturas',
+    rc({
+      tipo: 1,
+      amount: 1000,
+      facturas: [{ idFactura: fc, monto: 3000 }],
+      metodos_pago: [{ metodoId: 2, valor: 1000 }],
+    }),
+    (r) =>
+      Number(r.status) === 2 &&
+      Number(r.idRecibo) === 0 &&
+      String(r.message).includes('es menor que el monto de las facturas'),
+  ],
 ];
 
 const claves = [
@@ -318,9 +357,10 @@ const norm = (o: Fila) =>
   );
 const respuestas: string[] = [];
 let t = 1_796_040_000; // 2026-11-30 en Bogotá
-for (const [nombre, json] of casos) {
+async function correr(json: string): Promise<{ sp: string; ts: string; fila: Fila }> {
   t += 11;
   let sp: string;
+  let fila: Fila = {};
   const c = await poolSp.getConnection();
   try {
     await c.query('SET timestamp = ?', [t]);
@@ -336,24 +376,23 @@ for (const [nombre, json] of casos) {
   }
   let ts: string;
   try {
-    ts = norm(
-      (await new ConsultasPdoLegado(poolNativa as never).sesion(async (s) => {
-        await s.ejecutar('SET timestamp = ?', [t]);
-        if (env.SIN_FULL_GROUP_BY) {
-          await s.ejecutar(
-            "SET SESSION sql_mode = REPLACE(@@SESSION.sql_mode, 'ONLY_FULL_GROUP_BY', '')",
-          );
-        }
-        try {
-          return (await crearReciboCaja(s, json)) as unknown as Fila;
-        } finally {
-          await s.ejecutar('SET timestamp = DEFAULT');
-        }
-      })) as Fila,
-    );
+    // El lado TS corre con el sql_mode de producción (con ONLY_FULL_GROUP_BY).
+    fila = (await new ConsultasPdoLegado(poolNativa as never).sesion(async (s) => {
+      await s.ejecutar('SET timestamp = ?', [t]);
+      try {
+        return (await crearReciboCaja(s, json)) as unknown as Fila;
+      } finally {
+        await s.ejecutar('SET timestamp = DEFAULT');
+      }
+    })) as Fila;
+    ts = norm(fila);
   } catch (e) {
     ts = `ERROR ${(e as Error).message}`;
   }
+  return { sp, ts, fila };
+}
+for (const [nombre, json] of casos) {
+  const { sp, ts } = await correr(json);
   if (sp !== ts) respuestas.push(`${nombre}:\n   SP: ${sp}\n   TS: ${ts}`);
   else if (env.VERBOSO) console.log(`${nombre}: ${sp}`);
 }
@@ -394,6 +433,16 @@ for (const r of respuestas) console.log(`RESPUESTA DISTINTA ${r}`);
 for (const d of distintas.slice(0, 30)) console.log(`DISTINTO ${d}`);
 console.log(
   `${casos.length} recibos: ${casos.length - respuestas.length} respuestas iguales; ${filas} filas en ${tablas.length} tablas, ${distintas.length} diferencias.`,
+);
+let fallidas = 0;
+for (const [nombre, json, esperado] of corregidos) {
+  const { sp, ts, fila } = await correr(json);
+  const ok = esperado(fila);
+  if (!ok) fallidas++;
+  console.log(`${ok ? 'CORREGIDO' : 'CORRECCIÓN FALLIDA'} ${nombre}:\n   SP: ${sp}\n   TS: ${ts}`);
+}
+console.log(
+  `${corregidos.length} correcciones: ${corregidos.length - fallidas} con la respuesta esperada.`,
 );
 await poolSp.end();
 await poolTs.end();

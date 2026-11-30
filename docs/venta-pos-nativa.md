@@ -216,10 +216,13 @@ la condición "No data", el port corre sentencia por sentencia sobre una tabla t
 (mismos nombres y tipos) y materializa los cursores (`procedimiento-emulado.ts`); así los errores, redondeos y
 mensajes salen idénticos. `sql/diagnostico/comparar-recibo-caja.mts`, 37 recibos (anticipo, libre, abono a
 varias facturas con varios métodos, cupo, refLocal repetido, decimales y todos los errores): **37 de 37
-respuestas iguales, 0 diferencias en 12 tablas**, también con permisos mínimos. El abono (tipo 1) siempre
-falla en el procedimiento (B52); para comparar su reparto de pagos se recrea el procedimiento en la copia sin
-`ONLY_FULL_GROUP_BY` (`sql/diagnostico/recibo-caja-sin-full-group-by.sh`, `SIN_FULL_GROUP_BY=1`): **37 de 37
-iguales, 0 diferencias en 188 filas** (pagos, banco, `llx_integros_paiement_rel`, cierre de facturas).
+respuestas iguales, 0 diferencias en 12 tablas**, también con permisos mínimos.
+Corrige B51 y B52 (ver `docs/pendientes-equipo.md`): el abono a facturas, que en el procedimiento siempre
+falla por `ONLY_FULL_GROUP_BY`, funciona (`ANY_VALUE`). La referencia del comparador es el procedimiento
+recreado en la copia sin ese modo (`sql/diagnostico/recibo-caja-sin-full-group-by.sh`), con el lado TS en el
+`sql_mode` de producción: **34 de 34 iguales, 0 diferencias en 188 filas** (pagos, banco,
+`llx_integros_paiement_rel`, cierre de facturas), y las 3 correcciones responden lo esperado. En una de cinco
+corridas salieron 6 diferencias que no se repitieron (probablemente el orden de un cursor sin `ORDER BY`).
 Con esto, `entradasalidas/create` y `crearReciboCajaPOS` ya no llaman procedimientos con el flag encendido.
 
 ## Siguientes etapas

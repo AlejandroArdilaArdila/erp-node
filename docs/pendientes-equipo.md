@@ -120,20 +120,19 @@ cuenta:
   (script SQL) y es dinero de corresponsal; el port lo conserva.
 - El recibo de caja y el comprobante de egreso del corresponsal se contabilizan en el
   diario `AC – Diario de compras` (como B45 en la venta).
-- **B52 (decisión del equipo, grave):** el abono a facturas (`tipo: 1`) de
-  `crearReciboCajaPOS` **siempre falla**: el cursor `cur_facturas_abono` agrupa por
-  `f.rowid, cc.codigo` y selecciona `rcd.amount`, y el procedimiento se creó con
-  `ONLY_FULL_GROUP_BY` (`Error SQL: Expression #2 of SELECT list is not in GROUP BY…`). En
-  producción solo funcionan el anticipo (2) y el libre (3). Corregirlo (p. ej. `ANY_VALUE` o
-  agrupar también por `rcd.rowid`) activa por primera vez el reparto de pagos a facturas, que
-  nunca ha corrido en producción: verificado igual al procedimiento sin ese modo, pero conviene
-  probarlo con contabilidad antes. Además, un abono con `amount` menor que la suma de las
-  facturas guarda el recibo por la suma y siempre falla la partida doble.
-- **B51 (decisión del equipo):** `tipo_fk_soc: null` o `fk_user: null` hacen fallar el recibo
-  (`JSON_EXTRACT(…) + 0` con un null de JSON: `Invalid JSON value for CAST to DOUBLE`). El
-  servicio (como apipos) manda `tipo_fk_soc: null` cuando el POS no lo trae, así que esos
-  recibos responden error. Corregirlo es mandar la clave solo si viene, o leer con
-  `JSON_VALUE`/`NULLIF`; cambia recibos que hoy fallan en recibos creados.
+- **B52 (corregido con `VENTA_POS_NATIVA=true`):** el abono a facturas (`tipo: 1`) de
+  `crearReciboCajaPOS` **siempre fallaba** en el procedimiento: el cursor `cur_facturas_abono`
+  agrupa por `f.rowid, cc.codigo` y selecciona `rcd.amount`, y se creó con
+  `ONLY_FULL_GROUP_BY`. El port usa `ANY_VALUE` (lo mismo que MySQL sin ese modo; verificado
+  igual al procedimiento recreado sin el modo, 188 filas). Además rechaza antes un abono con
+  `amount` menor que las facturas ("El monto a pagar ($…) es menor que el monto de las
+  facturas ($…)"); el procedimiento guardaba el recibo por la suma y siempre fallaba la partida
+  doble. **Ojo:** el reparto de pagos a facturas nunca había corrido en producción: probar con
+  contabilidad al encender el flag. Con el flag apagado sigue fallando (procedimiento).
+- **B51 (corregido):** `JSON_EXTRACT(…) + 0` con un null de JSON falla (`Invalid JSON value for
+CAST to DOUBLE`). El servicio ya no manda `tipo_fk_soc: null` (también corrige el camino del
+  procedimiento) y el port lee los números del JSON con null seguro (`fk_doc`,
+  `fk_centro_costos`, `metodoId`… de las líneas que manda el POS).
 - **B49:** el recibo de caja no se deduplica por `refLocal`: si el POS reintenta, se crea otro
   recibo (con su contabilidad, pagos y cupo) y la entrada de caja responde "Registro ya existe"
   con la del primero.

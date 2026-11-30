@@ -9,11 +9,14 @@ import { mensajeErrorSql, ProcedimientoEmulado, texto } from './procedimiento-em
  * (ver ProcedimientoEmulado): mismos tipos, mismos errores y la misma regla de su
  * EXIT HANDLER FOR SQLEXCEPTION, SQLWARNING (cualquier advertencia o nota cancela el recibo).
  *
- * Se conserva tal cual (pendientes del equipo, ver docs/pendientes-equipo.md B10, B48, B49 y B51):
+ * Corrige (docs/pendientes-equipo.md): B52 (el abono a facturas siempre fallaba por ONLY_FULL_GROUP_BY;
+ * y un amount menor que las facturas se rechaza antes) y B51 (un null numérico del JSON es NULL, no un
+ * error SQL).
+ *
+ * Se conserva tal cual (pendientes del equipo, ver docs/pendientes-equipo.md B10, B48 y B49):
  *  - numeración RC/PAY con MAX()+1 (la protege el candado de documentos de quien llama);
  *  - el recibo no se deduplica por refLocal (B49);
  *  - el metodoId es a la vez cuenta bancaria y forma de pago de llx_paiement (B48);
- *  - `tipo_fk_soc: null` (lo que manda el servicio si el POS no lo trae) hace fallar el recibo (B51);
  *  - fuera de validar_block, un SELECT … INTO sin filas cancela el recibo con "No data …"
  *    (el EXIT HANDLER FOR SQLWARNING atrapa la condición 02000).
  */
@@ -32,6 +35,13 @@ export interface RespuestaReciboCaja {
 }
 
 const T = 'tmp_rc_variables';
+
+/**
+ * `JSON_EXTRACT(…) + 0` del procedimiento, pero un null de JSON da NULL.
+ * Corrige B51: el procedimiento fallaba con "Invalid JSON value for CAST to DOUBLE" ante
+ * cualquier null numérico (tipo_fk_soc, fk_doc de una línea libre, metodoId…).
+ */
+const numero = (e: string) => `IF(JSON_TYPE(${e}) = 'NULL', NULL, ${e} + 0)`;
 
 /** DECLARE del procedimiento (bloque principal y validar_block). */
 const VARIABLES = `p_data JSON, p_id_recibo INT,
@@ -145,7 +155,7 @@ async function cuerpo(
   ] as const) {
     const ex = `JSON_EXTRACT(p_data, '$.${ruta}')`;
     await sp.asignar(
-      `${v} = ${num === true ? `${ex} + 0` : num === false ? `JSON_UNQUOTE(${ex})` : ex}`,
+      `${v} = ${num === true ? numero(ex) : num === false ? `JSON_UNQUOTE(${ex})` : ex}`,
     );
   }
   await sp.asignar('v_amount_final = v_amount');
@@ -176,8 +186,12 @@ async function cuerpo(
     }
     await sp.asignar('v_i = 0');
     while (await sp.si('v_i < v_n_facturas')) {
-      await sp.asignar(`v_fac_id = JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].idFactura')) + 0`);
-      await sp.asignar(`v_fac_monto = JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].monto')) + 0`);
+      await sp.asignar(
+        `v_fac_id = IF(JSON_TYPE(JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].idFactura'))) = 'NULL', NULL, JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].idFactura')) + 0)`,
+      );
+      await sp.asignar(
+        `v_fac_monto = IF(JSON_TYPE(JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].monto'))) = 'NULL', NULL, JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].monto')) + 0)`,
+      );
       await sp.seleccionarEn(
         `UPDATE ${T} t JOIN llx_facture f ON f.rowid = t.v_fac_id
             SET t.v_fac_fk_soc = f.fk_soc, t.v_fac_paye = f.paye, t.v_fac_fk_statut = f.fk_statut, t.v_fac_ref = f.ref,
@@ -224,6 +238,16 @@ async function cuerpo(
         ),
       );
     }
+    // Corrige B52: con amount menor, el recibo se guardaba por la suma de las facturas, los métodos
+    // no alcanzaban y siempre fallaba la partida doble (después de numerar y revertir).
+    if (await sp.si('v_amount < v_suma_facturas - 0.01')) {
+      return fin(
+        2,
+        await sp.texto(
+          `CONCAT('El monto a pagar ($', v_amount, ') es menor que el monto de las facturas ($', v_suma_facturas, ')')`,
+        ),
+      );
+    }
     await sp.asignar('v_amount_final = v_suma_facturas');
   }
   await sp.asignar('v_n_lineas = IFNULL(JSON_LENGTH(v_lineas_libres), 0)');
@@ -233,10 +257,10 @@ async function cuerpo(
   await sp.asignar('v_i = 0');
   while (await sp.si('v_i < v_n_metodos')) {
     await sp.asignar(
-      `v_metodo_id = JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].metodoId')) + 0`,
+      `v_metodo_id = IF(JSON_TYPE(JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].metodoId'))) = 'NULL', NULL, JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].metodoId')) + 0)`,
     );
     await sp.asignar(
-      `v_metodo_valor = JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].valor')) + 0`,
+      `v_metodo_valor = IF(JSON_TYPE(JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].valor'))) = 'NULL', NULL, JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].valor')) + 0)`,
     );
     await sp.asignar('v_suma_metodos = v_suma_metodos + IFNULL(v_metodo_valor, 0)');
     if (await sp.si('v_metodo_id > 0')) {
@@ -294,10 +318,10 @@ async function cuerpo(
   await sp.asignar('v_i = 0');
   while (await sp.si('v_i < v_n_metodos')) {
     await sp.asignar(
-      `v_metodo_id = JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].metodoId')) + 0`,
+      `v_metodo_id = IF(JSON_TYPE(JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].metodoId'))) = 'NULL', NULL, JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].metodoId')) + 0)`,
     );
     await sp.asignar(
-      `v_metodo_valor = JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].valor')) + 0`,
+      `v_metodo_valor = IF(JSON_TYPE(JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].valor'))) = 'NULL', NULL, JSON_EXTRACT(v_metodos_pago, CONCAT('$[', v_i, '].valor')) + 0)`,
     );
     if (await sp.si('v_metodo_id > 0 AND v_metodo_valor > 0')) {
       await sp.asignar('v_metodo_cuenta = NULL');
@@ -322,12 +346,12 @@ async function cuerpo(
     }
     await sp.asignar(`v_tipo_detalle = JSON_UNQUOTE(${campo('tipo_detalle')})`);
     await sp.asignar(`v_descripcion = JSON_UNQUOTE(${campo('descripcion')})`);
-    await sp.asignar(`v_base_gravable = ${campo('baseGravable')} + 0`);
+    await sp.asignar(`v_base_gravable = ${numero(campo('baseGravable'))}`);
     await sp.asignar(`v_cuenta_contable = JSON_UNQUOTE(${campo('cuentaContable')})`);
-    await sp.asignar(`v_fk_centro_costos = ${campo('fk_centro_costos')} + 0`);
-    await sp.asignar(`v_fk_doc = ${campo('fk_doc')} + 0`);
-    await sp.asignar(`v_debito = IFNULL(${campo('debito')} + 0, 0)`);
-    await sp.asignar(`v_credito = IFNULL(${campo('credito')} + 0, 0)`);
+    await sp.asignar(`v_fk_centro_costos = ${numero(campo('fk_centro_costos'))}`);
+    await sp.asignar(`v_fk_doc = ${numero(campo('fk_doc'))}`);
+    await sp.asignar(`v_debito = IFNULL(${numero(campo('debito'))}, 0)`);
+    await sp.asignar(`v_credito = IFNULL(${numero(campo('credito'))}, 0)`);
     if (
       await sp.si(
         `IFNULL(v_fk_doc,0) > 0 AND v_tipo_detalle IN ('supplier_invoice','customer_invoice')`,
@@ -359,8 +383,12 @@ async function cuerpo(
   if (await sp.si('v_tipo = 1')) {
     await sp.asignar('v_i = 0');
     while (await sp.si('v_i < v_n_facturas')) {
-      await sp.asignar(`v_fac_id = JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].idFactura')) + 0`);
-      await sp.asignar(`v_fac_monto = JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].monto')) + 0`);
+      await sp.asignar(
+        `v_fac_id = IF(JSON_TYPE(JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].idFactura'))) = 'NULL', NULL, JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].idFactura')) + 0)`,
+      );
+      await sp.asignar(
+        `v_fac_monto = IF(JSON_TYPE(JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].monto'))) = 'NULL', NULL, JSON_EXTRACT(v_facturas, CONCAT('$[', v_i, '].monto')) + 0)`,
+      );
       await sp.ejecutar(
         `INSERT INTO llx_integros_recibo_caja_detail (fk_recibo_caja, fk_facture, fk_nota_contable, fk_cuenta_contable,
            fk_ncm_mov, fk_nomina_liquidador, amount, fk_metodo_pago)
@@ -448,8 +476,10 @@ async function cuerpo(
     // cur_facturas_abono (mismo SELECT, mismo GROUP BY).
     const nFacturas = await sp.abrirCursor(
       'tmp_rc_cur_facturas',
-      `SELECT f.rowid AS c1, rcd.amount AS c2, f.type AS c3, f.ref AS c4, cc.codigo AS c5, cc.nombre AS c6,
-              fe.fk_centro_costos AS c7
+      // Corrige B52: con ONLY_FULL_GROUP_BY (modo del procedimiento y de la base) este SELECT fallaba
+      // siempre. ANY_VALUE da lo que MySQL hace sin ese modo (verificado igual al procedimiento).
+      `SELECT f.rowid AS c1, ANY_VALUE(rcd.amount) AS c2, ANY_VALUE(f.type) AS c3, ANY_VALUE(f.ref) AS c4, cc.codigo AS c5,
+              ANY_VALUE(cc.nombre) AS c6, ANY_VALUE(fe.fk_centro_costos) AS c7
          FROM llx_integros_recibo_caja_detail rcd INNER JOIN llx_facture f ON f.rowid = rcd.fk_facture
         INNER JOIN llx_facture_extrafields fe ON f.rowid = fe.fk_object
         INNER JOIN llx_societe_extrafields se ON f.fk_soc = se.fk_object

@@ -165,7 +165,7 @@ describe('EntradasSalidasService.crearReciboCaja', () => {
     );
     expect(repo.crearReciboCaja).toHaveBeenCalledWith(
       'DB',
-      '{"fk_soc":20,"tipo_fk_soc":null,"tipo":1,"amount":120000,"observacion":"",' +
+      '{"fk_soc":20,"tipo":1,"amount":120000,"observacion":"",' +
         '"metodos_pago":[{"idMetodo":1,"valor":120000}],"lineas_libres":null,' +
         '"facturas":[{"id":3,"valor":120000}],"fk_user":5,"refLocal":"RC-LOCAL-1",' +
         '"fk_caja_local":"","fk_client":0}',
@@ -203,6 +203,16 @@ describe('EntradasSalidasService.crearReciboCaja', () => {
 });
 
 describe('EntradasSalidasService.crearReciboCaja con VENTA_POS_NATIVA (etapa 15)', () => {
+  it('regresión B51: tipo_fk_soc va en el JSON solo si el POS lo trae (null hacía fallar el recibo)', async () => {
+    const { servicio, repo } = crear({ idRecibo: 1, status: 1 });
+    await servicio.crearReciboCaja({ ...RECIBO, tipo_fk_soc: '2' }, CAJERO);
+    await servicio.crearReciboCaja({ ...RECIBO, tipo_fk_soc: null }, CAJERO);
+    const json = (n: number) =>
+      JSON.parse(repo.crearReciboCaja.mock.calls[n]?.[1] as string) as object;
+    expect(json(0)).toMatchObject({ tipo_fk_soc: 2 });
+    expect(json(1)).not.toHaveProperty('tipo_fk_soc');
+  });
+
   it('usa el port en TypeScript con el mismo candado y el mismo JSON, sin el procedimiento', async () => {
     const fila = { idRecibo: 4, ref: 'RC1126-0000004', status: 1, message: 'ok' };
     vi.mocked(crearReciboCaja).mockResolvedValueOnce(fila as never);
