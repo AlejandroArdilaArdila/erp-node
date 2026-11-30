@@ -39,7 +39,7 @@ const pool = createPool({
 type Fila = Record<string, unknown>;
 const q = async (sql: string, v: unknown[] = []) =>
   ((await pool.query(sql, v)) as unknown as [Fila[]])[0];
-const repo = new EnvioDianRepositorio(new ConsultasPdoLegado(pool as never));
+const repo = new EnvioDianRepositorio(new ConsultasPdoLegado(pool as never), null as never);
 
 const transacciones = (
   await repo.transacciones(

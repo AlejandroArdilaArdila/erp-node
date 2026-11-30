@@ -3,6 +3,9 @@ import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { DocumentoDianRepositorio } from './documento-dian.repositorio.js';
 import { DocumentoDianService } from './documento-dian.service.js';
 import { EnvioFacturaService } from './envio-factura.service.js';
+import { EnvioDianRepositorio } from './envio-dian.repositorio.js';
+import { EnvioDianService } from './envio-dian.service.js';
+import { FacturadorDianCliente } from './facturador-dian.cliente.js';
 import { CarteraRepositorio } from './cartera.repositorio.js';
 import { CarteraService } from './cartera.service.js';
 import { CotizacionesRepositorio } from './cotizaciones.repositorio.js';
@@ -57,6 +60,9 @@ import { VentaPosService } from './venta-pos.service.js';
     DocumentoDianRepositorio,
     DocumentoDianService,
     EnvioFacturaService,
+    EnvioDianRepositorio,
+    FacturadorDianCliente,
+    EnvioDianService,
   ],
   exports: [
     FacturasPosService,
@@ -71,6 +77,7 @@ import { VentaPosService } from './venta-pos.service.js';
     TransaccionesDianService,
     DocumentoDianService,
     EnvioFacturaService,
+    EnvioDianService,
   ],
 })
 export class FacturacionModule {}

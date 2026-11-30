@@ -34,3 +34,9 @@ export { type FuentesListadoFacturas, ListadoFacturasService } from './listado-f
 export { TransaccionesDianService } from './transacciones-dian.service.js';
 export { type DocumentoDian, DocumentoDianService } from './documento-dian.service.js';
 export { EnvioFacturaService, type RespuestaEnvio } from './envio-factura.service.js';
+export {
+  type ConfigFacturador,
+  EnvioDianService,
+  type ResultadoDocumento,
+  type ResumenEnvioDian,
+} from './envio-dian.service.js';
