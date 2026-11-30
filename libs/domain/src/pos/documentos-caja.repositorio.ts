@@ -63,6 +63,39 @@ export class DocumentosCajaRepositorio {
     return this.llamar(db, 'sp_pos_recibo_caja_crear', json);
   }
 
+  /**
+   * Recibo de caja ya creado con ese refLocal (B49), o null. Cada recibo (del procedimiento o del
+   * port) crea su entrada de caja con el mismo refLocal y la descripción
+   * `Recibo de caja: <ref>[ | Abono facturas: …]`: así se reconocen también los recibos viejos,
+   * sin columna nueva. Solo cuenta si es del mismo tercero y está validado.
+   */
+  async reciboPorRefLocal(
+    refLocal: string,
+    idTercero: number,
+  ): Promise<{
+    idRecibo: number;
+    ref: string;
+    idEntradaCaja: number;
+    refEntradaCaja: string;
+  } | null> {
+    const [filas] = await this.db.execute(sql`
+      SELECT rc.rowid AS idRecibo, rc.ref AS ref, es.id AS idEntradaCaja, es.ref AS refEntradaCaja
+        FROM llx_pos_entrada_salidas es
+        JOIN llx_integros_recibo_caja rc
+          ON rc.ref = SUBSTRING_INDEX(SUBSTRING(es.descripcion, 17), ' | ', 1) AND rc.entity = 1
+       WHERE es.ref_local = ${refLocal} AND es.descripcion LIKE 'Recibo de caja: %'
+         AND rc.fk_soc = ${idTercero} AND rc.estado = 10
+       ORDER BY es.id LIMIT 1`);
+    const f = (filas as unknown as Array<Record<string, unknown>>)[0];
+    if (!f) return null;
+    return {
+      idRecibo: Number(f.idRecibo),
+      ref: String(f.ref),
+      idEntradaCaja: Number(f.idEntradaCaja),
+      refEntradaCaja: String(f.refEntradaCaja),
+    };
+  }
+
   /** Inserta o actualiza el respaldo por ref_local (el POS reintenta en segundo plano). */
   async respaldarEntradaSalida(r: RespaldoEntradaSalida): Promise<void> {
     const { refLocal: _ref, ...cambios } = r;

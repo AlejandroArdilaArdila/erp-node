@@ -31,6 +31,10 @@ import { crearReciboCaja } from './recibo-caja-nativo.js';
  */
 const CANDADO_DOCUMENTOS = 'documentos-caja-pos';
 
+/** Mensaje de éxito de sp_pos_recibo_caja_crear (también la respuesta de un reintento, B49). */
+const MENSAJE_RECIBO_CREADO =
+  'Recibo de caja creado, validado y con entrada de caja registrada correctamente.';
+
 /** `abort(401, $mensaje)` de apipos: { message } con status 401. */
 const rechazo = (mensaje: string) =>
   new HttpException({ message: mensaje }, HttpStatus.UNAUTHORIZED);
@@ -175,23 +179,53 @@ export class EntradasSalidasService {
       fk_client: phpEnteroDeEntrada(entrada.fk_client ?? 0),
     };
 
+    const json = phpJsonEncode(datos);
     const resultado = await this.llamar('sp_pos_recibo_caja_crear', async () =>
       this.config.ventaPosNativa
         ? // Etapa 15: en TypeScript (sin procedimientos), mismo candado, JSON y respuesta.
           {
             ...(await this.consultas.sesion(async (s) => {
               await s.bloquear(CANDADO_DOCUMENTOS, 5);
-              return crearReciboCaja(s, phpJsonEncode(datos));
+              return (await this.reciboRepetido(datos)) ?? crearReciboCaja(s, json);
             })),
           }
-        : this.transacciones.conBloqueo(CANDADO_DOCUMENTOS, (db) =>
-            this.documentos.crearReciboCaja(db, phpJsonEncode(datos)),
+        : this.transacciones.conBloqueo(
+            CANDADO_DOCUMENTOS,
+            async (db) =>
+              (await this.reciboRepetido(datos)) ?? this.documentos.crearReciboCaja(db, json),
           ),
     );
     if (phpEnteroDeEntrada(resultado.status ?? 0) !== 1) {
       throw new HttpException(resultado, HttpStatus.BAD_REQUEST);
     }
     return resultado;
+  }
+
+  /**
+   * Corrige B49: un reintento del POS (mismo refLocal) creaba otro recibo de caja con su
+   * contabilidad, pagos y cupo. Se llama con el candado de documentos tomado (el recibo anterior
+   * ya confirmó) y devuelve el mismo recibo con la misma fila que la primera vez, o null.
+   */
+  private async reciboRepetido(datos: {
+    refLocal: string;
+    fk_soc: number;
+  }): Promise<ResultadoProcedimiento | null> {
+    if (datos.refLocal === '') return null;
+    const previo = await this.documentos.reciboPorRefLocal(datos.refLocal, datos.fk_soc);
+    if (!previo) return null;
+    this.logger.log({ idRecibo: previo.idRecibo }, 'Recibo de caja repetido por refLocal');
+    return {
+      idRecibo: previo.idRecibo,
+      ref: previo.ref,
+      status: 1,
+      message: MENSAJE_RECIBO_CREADO,
+      idEntradaCaja: previo.idEntradaCaja,
+      refEntradaCaja: previo.refEntradaCaja,
+      docContableStatus: null,
+      docContableMessage: null,
+      docContableId: null,
+      tipoDocContable: null,
+    };
   }
 
   /**

@@ -171,6 +171,7 @@ const documentosFalso = {
     message: 'Registro creado correctamente',
   })),
   crearReciboCaja: vi.fn(async () => ({ status: 0, message: 'Factura ya pagada' })),
+  reciboPorRefLocal: vi.fn(async () => null),
   respaldarEntradaSalida: vi.fn(async () => undefined),
 };
 const productosFalso = { etiquetasPorIds: vi.fn(async () => []) };

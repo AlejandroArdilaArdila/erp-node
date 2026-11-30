@@ -133,9 +133,14 @@ cuenta:
 CAST to DOUBLE`). El servicio ya no manda `tipo_fk_soc: null` (también corrige el camino del
   procedimiento) y el port lee los números del JSON con null seguro (`fk_doc`,
   `fk_centro_costos`, `metodoId`… de las líneas que manda el POS).
-- **B49:** el recibo de caja no se deduplica por `refLocal`: si el POS reintenta, se crea otro
-  recibo (con su contabilidad, pagos y cupo) y la entrada de caja responde "Registro ya existe"
-  con la del primero.
+- **B49 (corregido):** el recibo de caja no se deduplicaba por `refLocal`: si el POS
+  reintentaba, se creaba otro recibo (con su contabilidad, pagos y cupo). Ahora, dentro del
+  candado de documentos y con el flag encendido o apagado, si ya hay un recibo validado del mismo
+  tercero cuya entrada de caja tiene ese `refLocal` (cada recibo la crea con la descripción
+  `Recibo de caja: <ref>`), se devuelve el mismo recibo con la misma fila que la primera vez. Sin
+  columna nueva, así que también reconoce los recibos viejos. Índices recomendados en
+  `sql/2026-11-30_indices-ref-local-caja.sql`. Límite: si apipos o Dolibarr crean recibos a la
+  vez que erp-node (sin el candado), un reintento simultáneo todavía podría duplicar.
 - **B48:** el `metodoId` del POS (una cuenta de `llx_bank_account`) se usa también como forma de
   pago: `llx_paiement.fk_paiement` y la búsqueda de `llx_c_paiement.code` para `llx_bank`
   (`fk_type`) usan ese mismo id, que es de otra tabla.

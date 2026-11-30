@@ -9,6 +9,7 @@ import { crearReciboCaja } from './recibo-caja-nativo.js';
 
 vi.mock('./entradas-salidas-nativa.js', () => ({ crearEntradaSalida: vi.fn() }));
 vi.mock('./recibo-caja-nativo.js', () => ({ crearReciboCaja: vi.fn() }));
+beforeEach(() => vi.clearAllMocks());
 
 const CAJERO: UsuarioAutenticado = { id: 5, login: 'cajero', nombre: 'C', admin: false, entity: 1 };
 const AHORA = new Date('2026-11-29T15:00:00Z'); // 10 a. m. en Bogotá
@@ -20,6 +21,7 @@ function crear(
   const repo = {
     crearEntradaSalida: vi.fn().mockResolvedValue(resultado),
     crearReciboCaja: vi.fn().mockResolvedValue(resultado),
+    reciboPorRefLocal: vi.fn().mockResolvedValue(null),
     respaldarEntradaSalida: vi.fn(),
   };
   const transacciones = {
@@ -233,6 +235,48 @@ describe('EntradasSalidasService.crearReciboCaja con VENTA_POS_NATIVA (etapa 15)
     } as never);
     const { servicio } = crear(undefined, true);
     await expect(servicio.crearReciboCaja(RECIBO, CAJERO)).rejects.toMatchObject({ status: 400 });
+  });
+});
+
+describe('EntradasSalidasService.crearReciboCaja: reintento del POS (regresión B49)', () => {
+  const PREVIO = {
+    idRecibo: 7,
+    ref: 'RC1126-0000007',
+    idEntradaCaja: 30,
+    refEntradaCaja: 'ES1126-0000030',
+  };
+  const FILA = {
+    idRecibo: 7,
+    ref: 'RC1126-0000007',
+    status: 1,
+    message: 'Recibo de caja creado, validado y con entrada de caja registrada correctamente.',
+    idEntradaCaja: 30,
+    refEntradaCaja: 'ES1126-0000030',
+    docContableStatus: null,
+    docContableMessage: null,
+    docContableId: null,
+    tipoDocContable: null,
+  };
+
+  it.each([false, true])(
+    'con VENTA_POS_NATIVA=%s devuelve el mismo recibo (misma fila) sin crear otro, dentro del candado',
+    async (nativa) => {
+      const { servicio, repo, transacciones, sesion } = crear(undefined, nativa);
+      repo.reciboPorRefLocal.mockResolvedValueOnce(PREVIO);
+      await expect(servicio.crearReciboCaja(RECIBO, CAJERO)).resolves.toEqual(FILA);
+      expect(repo.reciboPorRefLocal).toHaveBeenCalledWith('RC-LOCAL-1', 20);
+      expect(repo.crearReciboCaja).not.toHaveBeenCalled();
+      expect(crearReciboCaja).not.toHaveBeenCalled();
+      if (nativa) expect(sesion.bloquear).toHaveBeenCalledWith('documentos-caja-pos', 5);
+      else expect(transacciones.conBloqueo).toHaveBeenCalled();
+    },
+  );
+
+  it('sin refLocal no busca y crea el recibo', async () => {
+    const { servicio, repo } = crear({ idRecibo: 8, status: 1 });
+    await servicio.crearReciboCaja({ ...RECIBO, refLocal: '' }, CAJERO);
+    expect(repo.reciboPorRefLocal).not.toHaveBeenCalled();
+    expect(repo.crearReciboCaja).toHaveBeenCalledTimes(1);
   });
 });
 

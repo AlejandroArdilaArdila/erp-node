@@ -224,6 +224,9 @@ recreado en la copia sin ese modo (`sql/diagnostico/recibo-caja-sin-full-group-b
 `llx_integros_paiement_rel`, cierre de facturas), y las 3 correcciones responden lo esperado. En una de cinco
 corridas salieron 6 diferencias que no se repitieron (probablemente el orden de un cursor sin `ORDER BY`).
 Con esto, `entradasalidas/create` y `crearReciboCajaPOS` ya no llaman procedimientos con el flag encendido.
+Corrige también B49 (un reintento del POS ya no duplica el recibo; también con el flag apagado):
+`sql/diagnostico/probar-recibo-repetido.mts` reconoce recibos del procedimiento y del port (anticipo y abono) y
+no confunde una entrada común ni otro tercero.
 
 Etapa 16 (vencimiento de puntos), 2026-11-30: `sp_pos_actualizar_puntos_fidelizacion` en TypeScript
 (`PuntosRepositorio.recalcular` y `PuntosService.vencerTodos`), todas sus ramas: el lote (0) que corre la
