@@ -322,6 +322,55 @@ function casos(fase: string): [string, Record<string, unknown>][] {
       ],
     ];
   }
+  if (fase === 'lineas') {
+    const [a, b, c] = lineas(3);
+    const extras = {
+      ...a,
+      ibua: 120,
+      icl: 0,
+      adv: 30.5,
+      impuestoConsumo: 800,
+      retefuente: 25,
+      reteica: 4.14,
+      ventilation_retefuente: 7,
+      tarifa_retencion_aplicada: 2.5,
+      base_retencion_aplicada: 1000,
+      fk_plantilla: 3,
+      observaciones: 'sin cebolla',
+      note: 'nota de la línea',
+      costoUnitario: 1234.5678,
+      lote: 'L-01',
+      descuentoPorcentaje: 10,
+    };
+    const ivaInvalido = { ...b, tva_tx: 7 };
+    const malFormada = {
+      ...c,
+      tva_tx: 'abc',
+      precioUnitario: 'x',
+      localtax1_tx: 'no',
+      descuentoPorcentaje: 'y',
+    };
+    return [
+      [
+        'líneas con impuestos extra, retenciones, plantilla, notas y lote',
+        venta(f('l1'), {}, [extras, b]),
+      ],
+      [
+        'línea con IVA no válido (se corrige con el del producto)',
+        venta(f('l2'), {}, [ivaInvalido, c]),
+      ],
+      ['línea con campos mal formados (DEFAULT ON ERROR)', venta(f('l3'), {}, [malFormada])],
+      [
+        'producto inexistente (error, libera el número)',
+        venta(f('l4'), {}, [{ ...a, idProduct: 99999999 }]),
+      ],
+      ['línea con idProduct vacío (apipos lo vuelve 0: producto inexistente)', venta(f('l5'), {}, [{ ...a, idProduct: null }, b])],
+      [
+        'cotización provisional con extras',
+        venta(f('l6'), { provisional: 1 }, [extras, ivaInvalido]),
+      ],
+    ];
+  }
   if (fase === 'stock') {
     return [
       ['stock suficiente', venta(f('s1'), {}, lineas(3))],
@@ -357,6 +406,7 @@ const FASES: Record<string, string[]> = {
             (9803, 1, 2, 0, '2026-11-02 08:00:00', 100, 19, 119, 19, '', 1, '', 'COP', 1, 100, 19, 119),
             (9804, 1, 2, 0, '2026-11-03 08:00:00', 100, 0, 100, 0, '', 1, '(CREDIT_NOTE)', 'COP', 1, 100, 0, 100)`,
   ],
+  lineas: [],
   stock: ["DELETE FROM llx_const WHERE name = 'VENTAS_SIN_STOCK'"],
 };
 

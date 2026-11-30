@@ -16,6 +16,7 @@ import {
   upsertExtrafieldsFactura,
   validarAperturaCaja,
 } from './venta-pos-pasos.js';
+import { crearLineasFactura } from './venta-pos-lineas.js';
 import { candadoDeVenta, type ResultadoVentaPos } from './venta-pos.repositorio.js';
 
 /** Nombres de los 50 parámetros de `sp_pos_validar_factura_pos`, en orden. */
@@ -603,13 +604,7 @@ export class VentaPosNativa {
     const idFactura = r.idFactura;
 
     // Cuerpo de la venta (una transacción).
-    const [stL, msgL] = await paso(() =>
-      s.llamar(
-        'sp_pos_crear_lineas_factura_bulk',
-        [idFactura, p.lineas, p.nivel_precio_global, 0, 0, 1],
-        2,
-      ),
-    );
+    const [stL, msgL] = await paso(() => crearLineasFactura(s, idFactura, p.lineas));
     if (num(stL) !== 1) {
       await s.deshacer();
       await liberar();
