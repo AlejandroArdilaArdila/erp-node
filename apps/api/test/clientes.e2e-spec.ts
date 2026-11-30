@@ -67,7 +67,6 @@ const clientesFalso = {
     },
   ]),
   puntosDe: vi.fn(async () => new Map()),
-  actualizarPuntosVencidos: vi.fn(async () => undefined),
   estado: vi.fn(async () => ({ nom: 'Juan', status: 1 })),
   existeDocumento: vi.fn(async (_tx: unknown, doc: string) => doc === '111'),
   consumidorFinal: vi.fn(async () => null),
@@ -82,6 +81,7 @@ const transaccionesFalso = {
 };
 const puntosFalso = {
   actualizar: vi.fn(async () => undefined),
+  actualizarVencidosConProcedimiento: vi.fn(async () => undefined),
   redimibles: vi.fn(async () => 100),
   lotesParaRedimir: vi.fn(async () => [{ id: 1, restante: 100, redimidos: 0 }]),
   actualizarLote: vi.fn(async () => undefined),

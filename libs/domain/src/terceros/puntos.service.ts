@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import {
+  AppConfig,
   exigirAccesoAUsuario,
   formatearFecha,
   formatearFechaHora,
@@ -36,13 +37,36 @@ export interface PuntosDeFactura {
   fechaVencimiento: string;
 }
 
+/** Clientes por transacción en el vencimiento en lote. */
+const GRUPO_PUNTOS = 500;
+
 @Injectable()
 export class PuntosService {
   constructor(
     private readonly puntos: PuntosRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly config: AppConfig,
   ) {}
+
+  /**
+   * Lote de sp_pos_actualizar_puntos_fidelizacion(0): vence los lotes caducados y recalcula los
+   * resúmenes desactualizados. Con VENTA_POS_NATIVA, en TypeScript: la lista de clientes se toma
+   * antes de vencer (como el procedimiento) y se procesa en transacciones cortas de
+   * `GRUPO_PUNTOS` clientes (el procedimiento era una sola sentencia larga sobre todos).
+   */
+  async vencerTodos(): Promise<void> {
+    if (!this.config.ventaPosNativa) {
+      await this.puntos.actualizarVencidosConProcedimiento();
+      return;
+    }
+    const hoy = await this.puntos.hoy();
+    const clientes = await this.puntos.clientesPorActualizar(0, hoy);
+    for (let i = 0; i < clientes.length; i += GRUPO_PUNTOS) {
+      const grupo = clientes.slice(i, i + GRUPO_PUNTOS);
+      await this.transacciones.ejecutar((tx) => this.puntos.recalcular(tx, grupo, hoy));
+    }
+  }
 
   /**
    * Puntos del cliente y los de una factura, para el detalle de la factura

@@ -8,6 +8,7 @@ import {
   type FiltroClientes,
   ORDEN_CLIENTES,
 } from './clientes.repositorio.js';
+import { PuntosService } from './puntos.service.js';
 
 /** Elemento de POST /api.php/integrospos/customers/clients (contrato apipos). */
 export interface ClienteLegado {
@@ -87,6 +88,7 @@ export class ClientesService {
     private readonly constantes: ConstantesService,
     private readonly diccionarios: DiccionariosService,
     private readonly reloj: Reloj,
+    private readonly puntos: PuntosService,
   ) {}
 
   /**
@@ -229,7 +231,7 @@ export class ClientesService {
     if (ahora - this.ultimaActualizacionPuntos < INTERVALO_PUNTOS_MS) return;
     this.ultimaActualizacionPuntos = ahora;
     try {
-      await this.clientes.actualizarPuntosVencidos();
+      await this.puntos.vencerTodos();
     } catch (error) {
       this.logger.warn({ err: error }, 'No se pudieron vencer los puntos de fidelización');
     }

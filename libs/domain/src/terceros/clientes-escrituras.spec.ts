@@ -287,6 +287,7 @@ describe('PuntosService.redimir', () => {
       repo as unknown as PuntosRepositorio,
       transacciones as unknown as TransaccionesLegado,
       { ahora: () => AHORA },
+      { ventaPosNativa: false } as never,
     );
     return { servicio, repo, transacciones };
   }
@@ -355,5 +356,50 @@ describe('PuntosService.redimir', () => {
     });
     await servicio.redimir({ puntos: 1, idCliente: 3 }, CAJERO);
     expect(repo.registrarRedencion.mock.calls[0][1]).toMatchObject({ idUsuario: 5 });
+  });
+});
+
+describe('PuntosService.vencerTodos (lote de sp_pos_actualizar_puntos_fidelizacion(0))', () => {
+  const armar = (ventaPosNativa: boolean, clientes: number[]) => {
+    const repo = {
+      actualizarVencidosConProcedimiento: vi.fn(),
+      hoy: vi.fn().mockResolvedValue('2026-11-30'),
+      clientesPorActualizar: vi.fn().mockResolvedValue(clientes),
+      recalcular: vi.fn(),
+    };
+    const transacciones = { ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')) };
+    const servicio = new PuntosService(
+      repo as unknown as PuntosRepositorio,
+      transacciones as unknown as TransaccionesLegado,
+      { ahora: () => new Date() },
+      { ventaPosNativa } as never,
+    );
+    return { servicio, repo, transacciones };
+  };
+
+  it('apagado: llama al procedimiento', async () => {
+    const { servicio, repo } = armar(false, []);
+    await servicio.vencerTodos();
+    expect(repo.actualizarVencidosConProcedimiento).toHaveBeenCalledTimes(1);
+    expect(repo.recalcular).not.toHaveBeenCalled();
+  });
+
+  it('con VENTA_POS_NATIVA: lista antes de vencer, misma fecha, grupos de 500 en transacciones cortas', async () => {
+    const clientes = Array.from({ length: 1001 }, (_, i) => i + 1);
+    const { servicio, repo, transacciones } = armar(true, clientes);
+    await servicio.vencerTodos();
+    expect(repo.actualizarVencidosConProcedimiento).not.toHaveBeenCalled();
+    expect(repo.clientesPorActualizar).toHaveBeenCalledWith(0, '2026-11-30');
+    expect(transacciones.ejecutar).toHaveBeenCalledTimes(3);
+    expect(repo.recalcular.mock.calls.map((c) => (c[1] as number[]).length)).toEqual([500, 500, 1]);
+    expect(repo.recalcular.mock.calls.every((c) => c[0] === 'TX' && c[2] === '2026-11-30')).toBe(
+      true,
+    );
+  });
+
+  it('sin clientes por vencer no abre transacciones', async () => {
+    const { servicio, transacciones } = armar(true, []);
+    await servicio.vencerTodos();
+    expect(transacciones.ejecutar).not.toHaveBeenCalled();
   });
 });

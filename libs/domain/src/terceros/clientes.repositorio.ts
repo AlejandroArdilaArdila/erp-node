@@ -204,15 +204,6 @@ export class ClientesRepositorio {
   }
 
   /**
-   * `CALL sp_pos_actualizar_puntos_fidelizacion(0)`: vence los lotes de puntos
-   * caducados y recalcula los resúmenes desactualizados (con 0, solo los
-   * clientes que tienen algo por vencer).
-   */
-  async actualizarPuntosVencidos(): Promise<void> {
-    await this.db.execute(sql`CALL sp_pos_actualizar_puntos_fidelizacion(0)`);
-  }
-
-  /**
    * Para la cartera: el tercero con ese documento (siren; el primero, sea
    * cliente o no, como apipos) o todos los que tienen cupo_base > 0, por nombre.
    */

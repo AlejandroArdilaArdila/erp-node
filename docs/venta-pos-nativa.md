@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 a 15 listas, APAGADA
+## Estado (2026-11-30): etapas 1 a 16 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -224,6 +224,17 @@ recreado en la copia sin ese modo (`sql/diagnostico/recibo-caja-sin-full-group-b
 `llx_integros_paiement_rel`, cierre de facturas), y las 3 correcciones responden lo esperado. En una de cinco
 corridas salieron 6 diferencias que no se repitieron (probablemente el orden de un cursor sin `ORDER BY`).
 Con esto, `entradasalidas/create` y `crearReciboCajaPOS` ya no llaman procedimientos con el flag encendido.
+
+Etapa 16 (vencimiento de puntos), 2026-11-30: `sp_pos_actualizar_puntos_fidelizacion` en TypeScript
+(`PuntosRepositorio.recalcular` y `PuntosService.vencerTodos`), todas sus ramas: el lote (0) que corre la
+búsqueda de clientes (como mucho una vez por minuto), un cliente (redención de puntos y detalle de factura) y
+todos (negativo). Diferencia a propósito: el lote toma la lista de clientes antes de vencer (como el
+procedimiento) y la procesa en transacciones cortas de 500 clientes con reintento ante deadlock; el
+procedimiento era una sola sentencia larga sobre todos, en autocommit y sin tablas temporales ahora.
+`sql/diagnostico/comparar-puntos-vencimiento.mts` (lotes vencidos, futuros, del mismo día, estados 1 a 5,
+resumen sin lotes, lotes sin resumen, dos resúmenes del mismo cliente; las tres ramas, también 40 días
+después): **0 diferencias**. Queda `actualizarPuntosCliente` de la venta (etapa 8) con el mismo SQL en
+`facturacion` (usa la sesión de la venta).
 
 ## Siguientes etapas
 

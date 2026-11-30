@@ -49,8 +49,8 @@ function crear({
   const repo = {
     buscar: vi.fn().mockResolvedValue(filas),
     puntosDe: vi.fn().mockResolvedValue(new Map()),
-    actualizarPuntosVencidos: vi.fn().mockResolvedValue(undefined),
   };
+  const puntos = { vencerTodos: vi.fn().mockResolvedValue(undefined) };
   const config = { valores: vi.fn(async () => new Map(Object.entries(constantes))) };
   const diccionarios = {
     ciudadesPorCodigos: vi.fn(
@@ -81,8 +81,14 @@ function crear({
     config as unknown as ConstantesService,
     diccionarios as unknown as DiccionariosService,
     { ahora: () => reloj },
+    puntos as never,
   );
-  return { servicio, repo, avanzar: (ms: number) => (reloj = new Date(reloj.getTime() + ms)) };
+  return {
+    servicio,
+    repo,
+    puntos,
+    avanzar: (ms: number) => (reloj = new Date(reloj.getTime() + ms)),
+  };
 }
 
 describe('ClientesService.listar (réplica de listarClientes)', () => {
@@ -186,18 +192,18 @@ describe('ClientesService.listar (réplica de listarClientes)', () => {
   });
 
   it('vence los puntos como mucho una vez por minuto', async () => {
-    const { servicio, repo, avanzar } = crear();
+    const { servicio, puntos, avanzar } = crear();
     await servicio.listar({});
     await servicio.listar({});
-    expect(repo.actualizarPuntosVencidos).toHaveBeenCalledTimes(1);
+    expect(puntos.vencerTodos).toHaveBeenCalledTimes(1);
     avanzar(60_000);
     await servicio.listar({});
-    expect(repo.actualizarPuntosVencidos).toHaveBeenCalledTimes(2);
+    expect(puntos.vencerTodos).toHaveBeenCalledTimes(2);
   });
 
   it('si vencer los puntos falla, la búsqueda responde igual', async () => {
-    const { servicio, repo } = crear();
-    repo.actualizarPuntosVencidos.mockRejectedValueOnce(new Error('sin permiso'));
+    const { servicio, puntos } = crear();
+    puntos.vencerTodos.mockRejectedValueOnce(new Error('sin permiso'));
     await expect(servicio.listar({})).resolves.toHaveLength(1);
   });
 
