@@ -2,7 +2,8 @@
  * Menú de la aplicación: un grupo por área y una entrada por módulo, con el permiso de Dolibarr
  * que lo habilita (`modulo.permiso[.subpermiso]`, o solo `modulo` = cualquiera de sus permisos).
  * Los módulos sin pantalla propia todavía abren "En migración" con lo que reemplazarán
- * (`dolibarr`, ver docs/inventario-pantallas.md). Al migrar uno, se cambia su `ruta` aquí.
+ * (`dolibarr`, ver docs/inventario-pantallas.md). Al migrar uno, su pantalla se registra en
+ * `PANTALLAS` de app.routes.ts.
  */
 export interface ModuloMenu {
   /** Segmento de la URL: /m/<clave>. */

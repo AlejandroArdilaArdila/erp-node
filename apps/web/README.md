@@ -34,7 +34,12 @@ src/app/
 ```
 
 - `nucleo/menu.ts` define los módulos del menú y el permiso de Dolibarr que los habilita. Los que no
-  tienen pantallas todavía abren "En migración". Al migrar uno, su ruta pasa a sus pantallas.
+  tienen pantallas todavía abren "En migración". Al migrar uno, su pantalla se registra en
+  `PANTALLAS` de `app.routes.ts`.
+- Grillas con muchos registros: **enlace personalizado** (`dataStateChange`), el servidor pagina,
+  filtra y ordena. Ejemplo completo: `paginas/terceros/` (la traducción del estado de la grilla a la
+  consulta de la API está en `consulta-grilla.ts`, con sus tests). Los textos en español de
+  Syncfusion están en `nucleo/syncfusion-es.ts`.
 - El inventario de lo que hay que migrar está en `docs/inventario-pantallas.md`.
 
 ## Reglas

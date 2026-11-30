@@ -1,6 +1,13 @@
+import type { Type } from '@angular/core';
 import type { Routes } from '@angular/router';
 import { MODULOS } from './nucleo/menu';
 import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard';
+
+/** Pantalla de cada módulo ya migrado (clave del menú → componente). Los demás: "En migración". */
+const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
+  terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
+};
+const enMigracion = () => import('./paginas/en-migracion/en-migracion').then((c) => c.EnMigracion);
 
 export const routes: Routes = [
   {
@@ -25,8 +32,7 @@ export const routes: Routes = [
         title: `${m.titulo} · Integros ERP`,
         canActivate: [permisoGuard],
         data: { permiso: m.permiso, clave: m.clave },
-        loadComponent: () =>
-          import('./paginas/en-migracion/en-migracion').then((c) => c.EnMigracion),
+        loadComponent: PANTALLAS[m.clave] ?? enMigracion,
       })),
     ],
   },

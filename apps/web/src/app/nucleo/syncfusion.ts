@@ -1,7 +1,8 @@
 import { DOCUMENT } from '@angular/common';
 import { inject, Injectable } from '@angular/core';
-import { registerLicense } from '@syncfusion/ej2-base';
+import { L10n, registerLicense } from '@syncfusion/ej2-base';
 import { LICENCIA_SYNCFUSION } from './licencias.generado';
+import { TEXTOS_SYNCFUSION_ES } from './syncfusion-es';
 
 /**
  * Prepara Syncfusion una sola vez: registra la clave de licencia (scripts/licencias.mjs) y carga
@@ -17,6 +18,7 @@ export class Syncfusion {
     if (this.cargados) return;
     this.cargados = true;
     if (LICENCIA_SYNCFUSION) registerLicense(LICENCIA_SYNCFUSION);
+    L10n.load(TEXTOS_SYNCFUSION_ES);
     if (this.documento.getElementById('estilos-syncfusion')) return;
     const enlace = this.documento.createElement('link');
     enlace.id = 'estilos-syncfusion';
