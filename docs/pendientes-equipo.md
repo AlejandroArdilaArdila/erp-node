@@ -174,9 +174,17 @@ usuario: configurar `DOLIBARR_URL` por cliente si el POS llega a erp-node por ot
 
 El enrutamiento ya está preparado y apagado: ver `docs/enrutamiento-pos.md`.
 
-- **Regla de "datos de otro usuario" (S2, S3, S7):** revisar en los logs de apipos
-  que ningún POS consulte legítimamente datos de otro usuario sin ser
-  administrador; con erp-node recibiría 403.
+- **Regla de "datos de otro usuario" (S2, S3, S7):** los logs de acceso de apipos
+  no permiten verificarlo (los ids van en el cuerpo de los POST). erp-node registra
+  cada negación (`Acceso a datos de otro usuario denegado`, con usuario y ruta):
+  después de activar, revisar `sudo pm2 logs erp-node-mercaboy | grep "otro usuario"`;
+  si aparece un POS legítimo, desactivar el enrutamiento y decidir.
+- **Tráfico real de apipos (logs al 2026-11-30):** el POS usa sobre todo
+  `pos/auditoria`, `pos/ping`, `detalleFactura`, `searchProducto`, `getUsersPos`,
+  `pos/configuracion` y `ticket/payment`. El 28-nov apipos respondió 500 a las 74.690
+  llamadas de `pos/auditoria` (no existía la tabla) y a casi todas las de
+  `searchProducto`: el POS reintenta sin pausa (~10.000 por hora), así que un error
+  persistente en erp-node se notará igual de rápido en los logs.
 - **Permisos de toma física (S11):** en cada cliente, los usuarios no
   administradores que usen la app de toma física deben tener los permisos de
   Dolibarr `integros → tomafisica` (generar, inicializar, cerrar, pdf_export,
