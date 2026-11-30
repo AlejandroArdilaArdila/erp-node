@@ -1,3 +1,4 @@
+import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ConsultasDinamicasRepositorio } from './consultas-dinamicas.repositorio.js';
 import { ConsultasDinamicasService } from './consultas-dinamicas.service.js';
 import { Module } from '@nestjs/common';
@@ -7,7 +8,7 @@ import { DashboardsService } from './dashboards.service.js';
 
 /** Dominio informes: dashboards dinámicos y consultas. Por ahora, el listado y detalle de dashboards. */
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, ConfiguracionModule],
   providers: [
     DashboardsRepositorio,
     DashboardsService,

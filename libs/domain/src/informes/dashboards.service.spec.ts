@@ -53,6 +53,8 @@ function crear({
   const servicio = new DashboardsService(
     repo as unknown as DashboardsRepositorio,
     directorio as unknown as DirectorioUsuariosService,
+    { ahora: () => new Date(2026, 10, 29, 20, 0, 0) },
+    { valores: async () => new Map() } as never,
   );
   return { servicio, repo, directorio };
 }

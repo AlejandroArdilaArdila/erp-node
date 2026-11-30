@@ -60,6 +60,9 @@ export class ConsultasPdoLegado {
     trabajo: (consulta: {
       filas: (sql: string) => Promise<Array<Record<string, unknown>>>;
       columnas: (sql: string) => Promise<string[]>;
+      filasYColumnas: (
+        sql: string,
+      ) => Promise<{ filas: Array<Record<string, unknown>>; columnas: string[] }>;
     }) => Promise<T>,
     limiteMs = 15_000,
   ): Promise<T> {
@@ -79,6 +82,13 @@ export class ConsultasPdoLegado {
           columnas: async (sql) => {
             const [, campos] = await conexion.query({ sql, typeCast: typeCastComoPdo });
             return (campos ?? []).map((c) => c.name);
+          },
+          filasYColumnas: async (sql) => {
+            const [filas, campos] = await conexion.query({ sql, typeCast: typeCastComoPdo });
+            return {
+              filas: filas as Array<Record<string, unknown>>,
+              columnas: (campos ?? []).map((c) => c.name),
+            };
           },
         });
       } finally {

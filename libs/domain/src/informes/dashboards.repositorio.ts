@@ -1,5 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { dashboards, LEGACY_DB, type LegacyDb, widgetsDashboard } from '@erp/database';
+import {
+  ConsultasPdoLegado,
+  dashboards,
+  LEGACY_DB,
+  type LegacyDb,
+  PREFIJO_LEGADO as P,
+  widgetsDashboard,
+} from '@erp/database';
 import { count, desc, eq, or, sql } from 'drizzle-orm';
 
 export interface Dashboard {
@@ -63,7 +70,10 @@ function aDashboard(f: Fila): Dashboard {
 /** Acceso a los dashboards dinámicos (llx_informes_dashboard*). Solo lectura. */
 @Injectable()
 export class DashboardsRepositorio {
-  constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+  constructor(
+    @Inject(LEGACY_DB) private readonly db: LegacyDb,
+    private readonly consultas: ConsultasPdoLegado,
+  ) {}
 
   /**
    * Dashboards del usuario o públicos, del modificado más reciente al más
@@ -104,5 +114,27 @@ export class DashboardsRepositorio {
       .where(eq(widgetsDashboard.fkDashboard, idDashboard))
       .groupBy(widgetsDashboard.tabNombre);
     return new Map(filas.map((f) => [f.tab, f.total]));
+  }
+
+  /** Widgets del dashboard (opcionalmente solo esos ids), por tab_orden y posicion. */
+  widgets(idDashboard: number, ids: number[]): Promise<Array<Record<string, unknown>>> {
+    const filtro = ids.length > 0 ? ` AND rowid IN (${ids.map(() => '?').join(', ')})` : '';
+    return this.consultas.filas(
+      `SELECT rowid, tab_nombre, tab_orden, posicion, ancho, alto, tipo_grafica, titulo, config_json, sql_generado
+         FROM ${P}informes_dashboard_widget WHERE fk_dashboard = ?${filtro}
+        ORDER BY tab_orden, posicion, rowid`,
+      [idDashboard, ...ids],
+    );
+  }
+
+  /** Ver ConsultasPdoLegado.soloLectura. */
+  soloLectura<T>(
+    trabajo: Parameters<ConsultasPdoLegado['soloLectura']>[0] extends (
+      c: infer C,
+    ) => Promise<unknown>
+      ? (c: C) => Promise<T>
+      : never,
+  ): Promise<T> {
+    return this.consultas.soloLectura(trabajo);
   }
 }

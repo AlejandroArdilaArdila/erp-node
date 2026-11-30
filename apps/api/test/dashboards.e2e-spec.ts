@@ -4,7 +4,9 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import request from 'supertest';
 // Solo en tests se importan archivos internos, para reemplazar el acceso a la base.
 import { UsuariosRepositorio } from '../../../libs/domain/src/auth/usuarios.repositorio.js';
+import { ConstantesRepositorio } from '../../../libs/domain/src/configuracion/constantes.repositorio.js';
 import { DashboardsRepositorio } from '../../../libs/domain/src/informes/dashboards.repositorio.js';
+import { Reloj } from '@erp/shared';
 import { crearAppPrueba } from './crear-app.js';
 
 const BASE = '/api/api.php/informes/dashboarddinamico/dashboards';
@@ -40,6 +42,54 @@ const dashboardsFalso = {
   visiblesPara: vi.fn(async () => [{ ...DASH, totalWidgets: 2 }]),
   porId: vi.fn(async (id: number) => (id === 3 ? DASH : null)),
   widgetsPorTab: vi.fn(async () => new Map([['Ventas', 2]])),
+  widgets: vi.fn(async () => [
+    {
+      rowid: 1,
+      tab_nombre: 'Ventas',
+      tab_orden: 0,
+      posicion: 1,
+      ancho: 6,
+      alto: 4,
+      tipo_grafica: 'kpi',
+      titulo: 'Ventas',
+      config_json: '{}',
+      sql_generado:
+        "SELECT COUNT(*) n FROM llx_facture WHERE datef BETWEEN '{{fecha_desde}}' AND '{{fecha_hasta}}' AND fk_user_author = {{user_id}} AND entity IN (getEntity('facture')) AND x > {{const:MAIN_DELAY_X|7}} AND d > '{{constfecha:FECHA_X|2020-01-01}}' {{si_modulo:ticket}}AND 1=0{{fin_modulo}} LIMIT 50",
+    },
+    {
+      rowid: 2,
+      tab_nombre: 'Ventas',
+      tab_orden: 0,
+      posicion: 2,
+      config_json: '{"a":1}',
+      sql_generado: 'DELETE FROM llx_facture',
+    },
+    {
+      rowid: 3,
+      tab_nombre: 'Ventas',
+      tab_orden: 0,
+      posicion: 3,
+      config_json: '',
+      sql_generado: 'SELECT FALLA',
+    },
+  ]),
+  soloLectura: vi.fn(async (trabajo: (c: object) => Promise<unknown>) =>
+    trabajo({
+      filasYColumnas: async (sql: string) => {
+        sqlWidgets.push(sql);
+        if (sql.includes('FALLA'))
+          throw Object.assign(new Error('Unknown column FALLA'), { code: 'ER_BAD_FIELD_ERROR' });
+        return { filas: [{ n: 4 }], columnas: ['n'] };
+      },
+    }),
+  ),
+};
+const sqlWidgets: string[] = [];
+const constantesFalso = {
+  porNombres: vi.fn(async () => [
+    { nombre: 'MAIN_DELAY_X', entidad: 1, valor: '15.50' },
+    { nombre: 'FECHA_X', entidad: 1, valor: 'no es fecha' },
+  ]),
 };
 
 describe('contrato apipos: /api/api.php/informes/dashboarddinamico/dashboards', () => {
@@ -50,6 +100,8 @@ describe('contrato apipos: /api/api.php/informes/dashboarddinamico/dashboards', 
       reemplazos: [
         [UsuariosRepositorio, usuariosFalso],
         [DashboardsRepositorio, dashboardsFalso],
+        [ConstantesRepositorio, constantesFalso],
+        [Reloj, { ahora: () => new Date(2026, 10, 30, 21, 0, 0) }],
       ],
     });
   });
@@ -118,5 +170,48 @@ describe('contrato apipos: /api/api.php/informes/dashboarddinamico/dashboards', 
 
   it('detalle con id no numérico → 500 (TypeError en apipos)', async () => {
     await request(app.getHttpServer()).get(`${BASE}/abc`).set('DOLAPIKEY', API_KEY).expect(500);
+  });
+
+  it('datos: variables del ERP (B31), fechas locales, LIMIT como tope y errores sin detalle de MySQL', async () => {
+    const res = await request(app.getHttpServer())
+      .post(`${BASE}/datos`)
+      .set('DOLAPIKEY', API_KEY)
+      .send({ id: 3, limit: 10 })
+      .expect(200);
+    expect(res.body).toMatchObject({
+      dashboard: { rowid: 3, nombre: 'Ventas diarias' },
+      fecha_desde: '2026-11-01',
+      fecha_hasta: '2026-11-30',
+      fecha_desde_comp: null,
+    });
+    const [ok, escritura, falla] = res.body.widgets;
+    expect(ok.config).toEqual([]);
+    expect(ok.datos).toMatchObject({ columnas: ['n'], filas: [{ n: 4 }], total: 1 });
+    expect(ok.datos.sql_final).toBe(
+      "SELECT COUNT(*) n FROM llx_facture WHERE datef BETWEEN '2026-11-01' AND '2026-11-30' AND fk_user_author = 5 AND entity IN (1) AND x > 15.5 AND d > '2020-01-01'  LIMIT 10",
+    );
+    expect(escritura.config).toEqual({ a: 1 });
+    expect(escritura.datos).toEqual({
+      error: 'SQL rechazado (solo SELECT).',
+      sql: 'DELETE FROM llx_facture',
+    });
+    expect(falla.datos.error).toBe('Error SQL: no se pudo ejecutar la consulta del widget.');
+    expect(JSON.stringify(falla.datos)).not.toContain('Unknown column');
+    expect(sqlWidgets.at(-1)).toBe('SELECT FALLA LIMIT 10');
+  });
+
+  it('datos: user_id de otro usuario siendo no administrador → 403 (S7); sin id → 400', async () => {
+    usuariosFalso.buscarActivoPorApiKey.mockResolvedValueOnce({ ...USUARIO, admin: false });
+    await request(app.getHttpServer())
+      .post(`${BASE}/datos`)
+      .set('DOLAPIKEY', API_KEY)
+      .send({ id: 3, user_id: 9 })
+      .expect(403);
+    const r = await request(app.getHttpServer())
+      .post(`${BASE}/datos`)
+      .set('DOLAPIKEY', API_KEY)
+      .send({})
+      .expect(400);
+    expect(r.body.error).toBe("El campo 'id' es obligatorio.");
   });
 });

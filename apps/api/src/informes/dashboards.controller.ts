@@ -1,4 +1,15 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiOperation, ApiQuery, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
@@ -7,7 +18,7 @@ import {
   DashboardsService,
   idDeRuta,
 } from '@erp/domain/informes';
-import { phpEntero } from '@erp/shared';
+import { entradaLaravel, phpEntero, responderJsonPhp } from '@erp/shared';
 
 /** Dashboards dinámicos (módulo informes). Mantiene las URLs de apipos. */
 @ApiTags('Dashboards')
@@ -28,6 +39,19 @@ export class DashboardsController {
   ): Promise<{ total: number; dashboards: DashboardListadoLegado[] }> {
     // (int) $request->query('user_id', 0)
     return this.dashboards.listar(phpEntero(idUsuario ?? 0), usuario);
+  }
+
+  /** Portado de DashboardController@datos (apipos). */
+  @Post('datos')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Datos de los widgets de un dashboard (SQL en solo lectura)' })
+  async datos(
+    @Query() q: unknown,
+    @Body() c: unknown,
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    @Res() res: Response,
+  ): Promise<void> {
+    responderJsonPhp(res, await this.dashboards.datos(entradaLaravel(q, c), usuario));
   }
 
   /** Portado de DashboardController@detalle (apipos). */

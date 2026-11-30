@@ -15,7 +15,7 @@ function crear(filas: unknown[][] = []) {
     schema,
     mode: 'default',
   }) as unknown as LegacyDb;
-  return { repo: new DashboardsRepositorio(db), consultas };
+  return { repo: new DashboardsRepositorio(db, {} as never), consultas };
 }
 
 describe('DashboardsRepositorio', () => {
