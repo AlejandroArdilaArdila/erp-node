@@ -153,12 +153,17 @@ export async function recalcularTotalesFactura(
   return [t.ht, t.tva, t.ttc, 1];
 }
 
+/** Candado del consecutivo de pagos de un mes (lo suelta quien confirma la transacción). */
+export const candadoPagos = (prefijo: string) => `pagos-pos:${prefijo}`;
+
 /**
  * sp_pos_registrar_pago → [id_pago, status, message].
  *
- * Igual que el procedimiento (B33, pendiente): el consecutivo PAYaamm-N se toma
- * con `ORDER BY ref DESC` como texto, así que después de PAYaamm-9 se repite
- * PAYaamm-10.
+ * Corrige el procedimiento (B33): el consecutivo PAYaamm-N se toma con orden
+ * numérico (el procedimiento ordenaba el texto: después de PAYaamm-9 repetía
+ * PAYaamm-10 para siempre; en mercaboy, 48 pagos con la misma referencia) y
+ * bajo un candado por mes que se suelta al confirmar la venta, para que dos
+ * ventas simultáneas no tomen el mismo número. Devuelve el prefijo usado.
  */
 export async function registrarPago(
   s: SesionLegado,
@@ -171,7 +176,7 @@ export async function registrarPago(
     statut: unknown;
     fecha: unknown;
   },
-): Promise<[number | null, number, string]> {
+): Promise<[number | null, number, string, string | null]> {
   const [c] = await s.filas(
     `SELECT CAST(? AS DECIMAL(24,8)) AS monto, IFNULL(CAST(? AS DATETIME), NOW()) AS fecha,
             CONCAT('PAY', DATE_FORMAT(IFNULL(CAST(? AS DATETIME), NOW()), '%y%m'), '-') AS prefijo,
@@ -179,12 +184,13 @@ export async function registrarPago(
     [p.monto, p.fecha, p.fecha, p.override, p.metodo],
   );
   if (c.monto === null || Number(c.monto) === 0) {
-    return [null, 2, 'Monto de pago invalido (cero o nulo)'];
+    return [null, 2, 'Monto de pago invalido (cero o nulo)', null];
   }
   const prefijo = txt(c.prefijo);
+  await s.bloquear(candadoPagos(prefijo), 30);
   const [u] = await s.filas(
-    `SELECT CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED) AS ultimo FROM llx_paiement
-      WHERE ref LIKE CONCAT(?, '%') ORDER BY ref DESC LIMIT 1`,
+    `SELECT MAX(CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED)) AS ultimo FROM llx_paiement
+      WHERE ref LIKE CONCAT(?, '%')`,
     [prefijo, prefijo],
   );
   const ultimo = u ? num(u.ultimo) : 0;
@@ -208,7 +214,7 @@ export async function registrarPago(
      VALUES (?, ?, ?, 1, ?)`,
     [r.insertId, p.idFactura, c.monto, c.monto],
   );
-  return [r.insertId, 1, ''];
+  return [r.insertId, 1, '', prefijo];
 }
 
 /** sp_pos_upsert_extrafields_factura → [status]. */
@@ -450,4 +456,170 @@ export async function registrarEventoFactura(
       [r.insertId, c.usuario],
     );
   }
+}
+
+/** Tabla de configuración de numeración por tipo (1 factura, 2 POS, 3 borrador) y si es nota crédito. */
+const TABLA_NUMERACION: Record<number, [string, string]> = {
+  1: ['llx_facturacione_config_invoice', 'llx_facturacione_config_creditnote'],
+  2: ['llx_facturacione_config_invoice_pos', 'llx_facturacione_config_creditnote_pos'],
+  3: ['llx_facturacione_config_invoice_borrador', 'llx_facturacione_config_creditnote_borrador'],
+};
+
+/**
+ * sp_pos_numerar_factura → [ref, status, message]: el siguiente número de la
+ * resolución (rellena huecos del rango como el procedimiento). Quien llama
+ * debe tener el candado de la resolución (ver VentaPosNativa).
+ */
+export async function numerarFactura(
+  s: SesionLegado,
+  tipo: unknown,
+  facturaTipo: unknown,
+  resolucionId: unknown,
+): Promise<[string | null, number, string]> {
+  const [t] = await s.filas(
+    'SELECT CAST(? AS SIGNED) AS tipo, IFNULL(CAST(? AS SIGNED), 0) = 2 AS nc, IFNULL(CAST(? AS SIGNED), 0) <= 0 AS cualquiera, CAST(? AS SIGNED) AS id',
+    [tipo, facturaTipo, resolucionId, resolucionId],
+  );
+  const tablas = TABLA_NUMERACION[num(t.tipo)];
+  if (!tablas) return [null, 2, 'Tipo de numeracion invalido'];
+  const tabla = tablas[num(t.nc) ? 1 : 0];
+  const [cfg] = await s.filas(
+    `SELECT CAST(prefijo AS CHAR(10)) AS prefijo, \`de\` FROM ${tabla}
+      WHERE estado = 1 AND (? OR rowid = ?) LIMIT 1`,
+    [num(t.cualquiera), t.id],
+  );
+  if (!cfg || cfg.prefijo === null) {
+    return [
+      null,
+      2,
+      'No hay configuracion de numeracion activa (estado=1) para el tipo solicitado',
+    ];
+  }
+  const prefijo = txt(cfg.prefijo);
+  const de = num(cfg.de);
+  const filtro = `ref LIKE CONCAT(?, '%') AND ref NOT LIKE '%PROV%' AND SUBSTRING(ref, CHAR_LENGTH(?) + 1, 1) REGEXP '^[0-9]$'`;
+  const [u] = await s.filas(
+    `SELECT CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED) AS ultimo FROM llx_facture
+      WHERE ${filtro} ORDER BY CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED) DESC LIMIT 1`,
+    [prefijo, prefijo, prefijo, prefijo],
+  );
+  let ultimo = u && u.ultimo !== null ? num(u.ultimo) : 0;
+  if (ultimo < de) ultimo = de - 1;
+  const [c] = await s.filas(
+    `SELECT COUNT(*) AS n FROM llx_facture
+      WHERE ${filtro} AND CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED) BETWEEN ? AND ?`,
+    [prefijo, prefijo, prefijo, de, ultimo],
+  );
+  let numero: unknown;
+  if (num(c.n) === ultimo - de + 1) {
+    numero = ultimo + 1;
+  } else {
+    // Hay huecos en el rango: el menor número libre (igual que el procedimiento).
+    const [h] = await s.filas(
+      `SELECT MIN(candidatos.num) AS numero FROM (
+         SELECT ? AS num
+         UNION ALL
+         SELECT CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED) + 1 FROM llx_facture
+          WHERE ${filtro} AND CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED) BETWEEN ? AND ?
+       ) candidatos
+       WHERE candidatos.num NOT IN (
+         SELECT CAST(SUBSTRING(ref, CHAR_LENGTH(?) + 1) AS UNSIGNED) FROM llx_facture WHERE ${filtro})`,
+      [de, prefijo, prefijo, prefijo, prefijo, de, ultimo, prefijo, prefijo, prefijo],
+    );
+    numero = h?.numero ?? null;
+  }
+  // CONCAT con un número NULL es NULL, como en el procedimiento.
+  return [numero === null ? null : `${prefijo}${txt(numero)}`, 1, ''];
+}
+
+/** sp_pos_aplicar_cupon → [id_coupon_final, status, message]. */
+export async function aplicarCupon(
+  s: SesionLegado,
+  idCupon: unknown,
+  totalField: unknown,
+  idFactura: number,
+): Promise<[unknown, number, string]> {
+  const [e] = await s.filas(
+    'SELECT CAST(? AS SIGNED) AS id, CAST(? AS DECIMAL(24,8)) < 0 AS dividir',
+    [idCupon, totalField],
+  );
+  if (e.id === null || num(e.id) === 0) return [e.id, 1, ''];
+  // Cada valor con el tipo de su variable en el procedimiento (DECIMAL(24,8), DECIMAL(7,4)).
+  const [c] = await s.filas(
+    `WITH c AS (
+       SELECT CAST(amount_ttc AS DECIMAL(24,8)) AS ttc, CAST(tva_tx AS DECIMAL(7,4)) AS tva,
+              CAST(multicurrency_amount_ttc AS DECIMAL(24,8)) AS mc_ttc, CAST(multicurrency_tx AS DECIMAL(24,8)) AS mc_tx,
+              vat_src_code, fk_user, discount_type, datec, description, multicurrency_code
+         FROM llx_societe_remise_except WHERE rowid = ?),
+     a AS (SELECT c.*, CAST(ROUND(ABS(ttc), 2) AS DECIMAL(24,8)) AS t1 FROM c),
+     b AS (SELECT a.*, CAST(ROUND(ttc - t1, 2) AS DECIMAL(24,8)) AS t2,
+                  CAST(IF(IFNULL(ttc, 0) <> 0, t1 * (mc_ttc / ttc), 0) AS DECIMAL(24,8)) AS mc1 FROM a),
+     d AS (SELECT b.*, CAST(ROUND(t1 / (1 + tva / 100), 2) AS DECIMAL(24,8)) AS h1,
+                  CAST(ROUND(t2 / (1 + tva / 100), 2) AS DECIMAL(24,8)) AS h2,
+                  CAST(ROUND(mc_ttc - mc1, 2) AS DECIMAL(24,8)) AS mc2 FROM b),
+     f AS (SELECT d.*, CAST(ROUND(mc1 / (1 + tva / 100), 2) AS DECIMAL(24,8)) AS mch1,
+                  CAST(ROUND(mc2 / (1 + tva / 100), 2) AS DECIMAL(24,8)) AS mch2 FROM d)
+     SELECT f.*, CAST(ROUND(t1 - h1, 2) AS DECIMAL(24,8)) AS v1, CAST(ROUND(t2 - h2, 2) AS DECIMAL(24,8)) AS v2,
+            CAST(ROUND(mc1 - mch1, 2) AS DECIMAL(24,8)) AS mcv1, CAST(ROUND(mc2 - mch2, 2) AS DECIMAL(24,8)) AS mcv2,
+            IFNULL(datec, NOW()) AS fecha,
+            description IN ('(CREDIT_NOTE)', '(DEPOSIT)', '(EXCESS RECEIVED)') AS especial
+       FROM f`,
+    [e.id],
+  );
+  if (!c || c.ttc === null) {
+    return [e.id, 2, `Cupon con id [${txt(e.id)}] no existe.`];
+  }
+  let final: unknown = e.id;
+  if (num(e.dividir)) {
+    // CONCAT con NULL es NULL (y `NULL IN (…)` no es verdadero).
+    const sinDesc = c.description === null || c.description === undefined;
+    const desc1 = num(c.especial) ? c.description : sinDesc ? null : `${txt(c.description)} (1)`;
+    const desc2 = num(c.especial)
+      ? '(EXCESS RECEIVED)'
+      : sinDesc
+        ? null
+        : `${txt(c.description)} (2)`;
+    await s.ejecutar('DELETE FROM llx_societe_remise_except WHERE rowid = ?', [e.id]);
+    const insertar = (
+      desc: unknown,
+      ht: unknown,
+      tva: unknown,
+      ttc: unknown,
+      mch: unknown,
+      mcv: unknown,
+      mct: unknown,
+      origen: unknown,
+    ) =>
+      s.ejecutar(
+        `INSERT INTO llx_societe_remise_except (entity, datec, fk_soc, discount_type, fk_user, description, amount_ht, amount_tva,
+           amount_ttc, tva_tx, vat_src_code, multicurrency_amount_ht, multicurrency_amount_tva, multicurrency_amount_ttc,
+           fk_facture_source, multicurrency_code, multicurrency_tx)
+         VALUES (1, ?, 0, IFNULL(?, 0), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          c.fecha,
+          c.discount_type,
+          c.fk_user,
+          desc,
+          ht,
+          tva,
+          ttc,
+          c.tva,
+          c.vat_src_code,
+          mch,
+          mcv,
+          mct,
+          origen,
+          c.multicurrency_code,
+          c.mc_tx,
+        ],
+      );
+    const r1 = await insertar(desc1, c.h1, c.v1, c.t1, c.mch1, c.mcv1, c.mc1, null);
+    await insertar(desc2, c.h2, c.v2, c.t2, c.mch2, c.mcv2, c.mc2, idFactura);
+    final = r1.insertId;
+  }
+  await s.ejecutar('UPDATE llx_societe_remise_except SET fk_facture = ? WHERE rowid = ?', [
+    idFactura,
+    final,
+  ]);
+  return [final, 1, ''];
 }

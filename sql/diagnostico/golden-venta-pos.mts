@@ -295,6 +295,21 @@ function casos(fase: string): [string, Record<string, unknown>][] {
       ],
     ];
   }
+  if (fase === 'cupones') {
+    return [
+      ['cupón aplicado (total positivo)', venta(f('k1'), { id_coupon: 9801, total_field: 50000 })],
+      ['cupón dividido (total negativo)', venta(f('k2'), { id_coupon: 9802, total_field: -1500 })],
+      [
+        'cupón dividido con descripción vacía',
+        venta(f('k3'), { id_coupon: 9803, total_field: -10 }),
+      ],
+      ['cupón dividido de nota crédito', venta(f('k4'), { id_coupon: 9804, total_field: -10 })],
+      [
+        'cupón inexistente (error, libera el número)',
+        venta(f('k5'), { id_coupon: 9899, total_field: 10 }),
+      ],
+    ];
+  }
   if (fase === 'stock') {
     return [
       ['stock suficiente', venta(f('s1'), {}, lineas(3))],
@@ -321,10 +336,22 @@ const FASES: Record<string, string[]> = {
   sin_clasificacion: [
     'UPDATE llx_societe_extrafields SET clasificacion_tributaria = NULL WHERE fk_object = 3',
   ],
+  cupones: [
+    `INSERT INTO llx_societe_remise_except (rowid, entity, fk_soc, discount_type, datec, amount_ht, amount_tva, amount_ttc, tva_tx,
+       vat_src_code, fk_user, description, multicurrency_code, multicurrency_tx, multicurrency_amount_ht, multicurrency_amount_tva,
+       multicurrency_amount_ttc)
+     VALUES (9801, 1, 2, 0, '2026-11-01 08:00:00', 8403.36, 1596.64, 10000, 19, '', 1, 'Bono', 'COP', 1, 8403.36, 1596.64, 10000),
+            (9802, 1, 2, 0, NULL, 4201.68, 798.32, 5000.333, 19, '', 1, 'Bono 2', 'COP', 1.5, 4201.68, 798.32, 7500.5),
+            (9803, 1, 2, 0, '2026-11-02 08:00:00', 100, 19, 119, 19, '', 1, '', 'COP', 1, 100, 19, 119),
+            (9804, 1, 2, 0, '2026-11-03 08:00:00', 100, 0, 100, 0, '', 1, '(CREDIT_NOTE)', 'COP', 1, 100, 0, 100)`,
+  ],
   stock: ["DELETE FROM llx_const WHERE name = 'VENTAS_SIN_STOCK'"],
 };
 
 // ─── Ejecución ────────────────────────────────────────────────────────────
+const [[{ maximo: pagosAntes }]] = (await poolTs.query(
+  'SELECT IFNULL(MAX(rowid), 0) AS maximo FROM llx_paiement',
+)) as unknown as [Fila[]];
 const respuestasDistintas: string[] = [];
 let casosCorridos = 0;
 for (const [fase, preparacion] of Object.entries(FASES)) {
@@ -346,7 +373,10 @@ for (const [fase, preparacion] of Object.entries(FASES)) {
     } catch (e) {
       b = { reason: 'EXCEPCION', responseJson: (e as Error).message };
     }
-    const igual = a.reason === b.reason && a.responseJson === b.responseJson;
+    // Los mensajes de error de MySQL llevan el nombre de la base: se normaliza.
+    const sinBase = (v: unknown) =>
+      String(v).replaceAll(copiaSp, '<base>').replaceAll(copiaTs, '<base>');
+    const igual = a.reason === b.reason && sinBase(a.responseJson) === sinBase(b.responseJson);
     console.log(`${igual ? 'IGUAL   ' : 'DISTINTO'} [${fase}] ${nombre}: ${String(a.reason)}`);
     if (!igual) {
       respuestasDistintas.push(nombre);
@@ -357,6 +387,14 @@ for (const [fase, preparacion] of Object.entries(FASES)) {
 }
 
 // ─── Comparación de tablas ────────────────────────────────────────────────
+const IGNORADAS: Record<string, string[]> = { llx_paiement: ['ref'] };
+const [pagosRepetidos] = (await poolTs.query(
+  `SELECT ref, COUNT(*) AS n FROM llx_paiement WHERE rowid > ? GROUP BY ref HAVING n > 1`,
+  [pagosAntes],
+)) as unknown as [Fila[]];
+console.log(
+  `\nB33: ${pagosRepetidos.length === 0 ? 'ninguna referencia de pago repetida' : `${pagosRepetidos.length} referencias repetidas`} entre los pagos nuevos de TypeScript.`,
+);
 const [tablas] = (await poolSp.query(
   `SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY 1`,
   [copiaSp],
@@ -370,11 +408,19 @@ for (const { t } of tablas) {
   tablasDistintas++;
   const [ra] = (await poolSp.query(`SELECT * FROM \`${nombre}\``)) as unknown as [Fila[]];
   const [rb] = (await poolTs.query(`SELECT * FROM \`${nombre}\``)) as unknown as [Fila[]];
-  const clave = (f: Fila) => JSON.stringify(f);
+  // B33: la venta nativa numera los pagos en orden numérico (diferencia deliberada).
+  const ignoradas = IGNORADAS[nombre] ?? [];
+  const clave = (f: Fila) =>
+    JSON.stringify(Object.fromEntries(Object.entries(f).filter(([k]) => !ignoradas.includes(k))));
   const enA = new Map(ra.map((f) => [clave(f), f]));
   const enB = new Map(rb.map((f) => [clave(f), f]));
   const soloA = [...enA.keys()].filter((k) => !enB.has(k));
   const soloB = [...enB.keys()].filter((k) => !enA.has(k));
+  if (soloA.length === 0 && soloB.length === 0 && ra.length === rb.length) {
+    console.log(`(${nombre}: igual sin las columnas ignoradas ${ignoradas.join(', ')})`);
+    tablasDistintas--;
+    continue;
+  }
   console.log(
     `\nTABLA DISTINTA ${nombre}: ${ra.length} vs ${rb.length} filas; ${soloA.length} solo SP, ${soloB.length} solo TS`,
   );

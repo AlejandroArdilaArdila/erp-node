@@ -2,11 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConsultasPdoLegado, type SesionLegado } from '@erp/database';
 import {
   acumularPuntosFidelizacion,
+  aplicarCupon,
+  candadoPagos,
   cerrarFactura,
   cerrarFacturaCredito,
   crearFacturaHeader,
   insertarCoordenadas,
   insertarDomicilio,
+  numerarFactura,
   recalcularTotalesFactura,
   registrarEventoFactura,
   registrarPago,
@@ -545,7 +548,7 @@ export class VentaPosNativa {
       try {
         for (let intento = 1; ; intento++) {
           const [ref, st, msg] = await paso(() =>
-            s.llamar('sp_pos_numerar_factura', [p.tipo_numeracion ?? 2, 0, idResolucion], 3),
+            numerarFactura(s, p.tipo_numeracion ?? 2, 0, idResolucion),
           );
           if (num(st) !== 1) return fallar(txt(msg));
           r.ref = txt(ref);
@@ -619,7 +622,7 @@ export class VentaPosNativa {
     r.totalTva = totalTva;
     if (modoFinal === 'normal' && num(p.id_coupon) > 0) {
       const [, stC, msgC] = await paso(() =>
-        s.llamar('sp_pos_aplicar_cupon', [p.id_coupon, p.total_field, idFactura], 3),
+        aplicarCupon(s, p.id_coupon, p.total_field, idFactura),
       );
       if (num(stC) !== 1) {
         await s.deshacer();
@@ -630,6 +633,8 @@ export class VentaPosNativa {
 
     /** Texto final de metodoPago para extrafields (null = el JSON de entrada normalizado). */
     let metodosTexto: unknown = null;
+    /** Candados de consecutivo de pagos tomados (B33): se sueltan al confirmar. */
+    const prefijosPago = new Set<string>();
     if (modoFinal === 'normal') {
       let efectivoId: unknown = null;
       // DECIMAL de MySQL: una suma con NULL queda NULL.
@@ -642,7 +647,7 @@ export class VentaPosNativa {
         if (cat === 'EFECTIVO') efectivoId = m.idMetodo;
         else if (cat === 'CREDITO') credito = sumar(credito, m.valor);
         else {
-          const [, stP, msgP] = await paso(() =>
+          const [, stP, msgP, prefijoP] = await paso(() =>
             registrarPago(s, {
               idFactura,
               metodo: m.idMetodo,
@@ -658,6 +663,7 @@ export class VentaPosNativa {
             await liberar();
             return fallar(txt(msgP));
           }
+          if (prefijoP !== null) prefijosPago.add(prefijoP);
           pagado = sumar(pagado, m.valor);
         }
       }
@@ -666,7 +672,7 @@ export class VentaPosNativa {
           ? null
           : decimal8(totalTtc) - pagado - credito;
       if (efectivoId !== null && restante !== null && restante > 0n) {
-        const [, stP, msgP] = await paso(() =>
+        const [, stP, msgP, prefijoP] = await paso(() =>
           registrarPago(s, {
             idFactura,
             metodo: efectivoId,
@@ -682,6 +688,7 @@ export class VentaPosNativa {
           await liberar();
           return fallar(txt(msgP));
         }
+        if (prefijoP !== null) prefijosPago.add(prefijoP);
       }
       // JSON_ARRAYAGG y CAST … AS CHAR en la misma consulta: así los valores
       // conservan su tipo DECIMAL (8350.00000000), como en el procedimiento.
@@ -788,6 +795,7 @@ export class VentaPosNativa {
           ]),
     );
     await paso(() => s.confirmar());
+    for (const prefijo of prefijosPago) await s.soltar(candadoPagos(prefijo));
 
     // Después del commit (en autocommit, como el procedimiento).
     if (modoFinal === 'normal') {

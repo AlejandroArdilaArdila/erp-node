@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 y 2 listas, APAGADA
+## Estado (2026-11-30): etapas 1, 2 y 3 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -29,6 +29,10 @@ apaga con `false`. Apagada, todo sigue como antes (procedimiento).
 - **H7:** el upsert de stock usa `AS dt … reel + dt.delta` en vez de `VALUES(reel)`
   (obsoleto en MySQL 9: ocultaba el error real).
 - **H8:** un deadlock se lanza como excepción y el servicio reintenta la venta completa.
+- **B33:** el consecutivo de pagos `PAYaamm-N` usa orden numérico y un candado por mes
+  hasta el `COMMIT` (el procedimiento ordenaba el texto y repetía `PAYaamm-10`). En las
+  pruebas de referencia se ignora solo `llx_paiement.ref` y se verifica que las referencias
+  nuevas no se repitan.
 - **B32:** el procedimiento corta el ciclo de pagos (y el de revisión de stock) cuando una
   consulta interna no encuentra fila (`SELECT … INTO` dispara el `NOT FOUND` del cursor):
   con una cuenta de pago inexistente, los métodos siguientes no se registran y la factura
@@ -40,8 +44,8 @@ apaga con `false`. Apagada, todo sigue como antes (procedimiento).
 idénticas de la base (procedimiento vs TypeScript), con la hora de la sesión fija en cada
 venta, y comparación de las respuestas y de **todas las tablas** fila por fila.
 
-Resultado (2026-11-30, copias de mercaboy, etapa 2): **27 casos con respuestas idénticas y
-las 673 tablas iguales** (facturas, líneas, pagos, banco, stock, extrafields, puntos, asientos,
+Resultado (2026-11-30, copias de mercaboy, etapa 3): **32 casos con respuestas idénticas y
+las 673 tablas iguales** (salvo `llx_paiement.ref`, B33) (facturas, líneas, pagos, banco, stock, extrafields, puntos, asientos,
 eventos, JSON DIAN con su CUFE). Casos: efectivo exacto y con cambio, tarjeta, mixto,
 reenvío (idempotencia), domicilio/coordenadas/notas/retenciones, borrador, cotización
 provisional y su validación, numeración local, crédito, crédito + efectivo, stock
@@ -49,7 +53,9 @@ suficiente e insuficiente, y los errores (sin líneas, sin refLocal, apertura in
 resolución POS inexistente, crédito en cotización); y desde la etapa 2: cliente con puntos
 (primera y segunda compra, compra bajo el mínimo), puntos sin `PARIEDAD` (la venta falla y
 se libera el número), cliente sin clasificación tributaria (asientos fallan y se registra el
-evento "guardada sin contabilizar") y domicilio con dirección de solo espacios.
+evento "guardada sin contabilizar") y domicilio con dirección de solo espacios; y desde la
+etapa 3: cupón aplicado, cupones divididos (total negativo: fallan igual en los dos, B34) y
+cupón inexistente.
 
 `sql/diagnostico/copias-golden-venta-pos.sh` crea o recrea las dos copias.
 
@@ -63,17 +69,18 @@ env -u LEGACY_DB_USER -u LEGACY_DB_PASSWORD -u LEGACY_DB_HOST ENV_FILE=tenants/m
 # INCLUIR_B32=1 agrega el caso de la diferencia conocida B32.
 ```
 
-Carga con la venta nativa encendida (copia de mercaboy): 86 ventas en tandas de 1, 10, 25
-y 50 simultáneas, **todas bien y sin un solo reintento por bloqueo**; p95 1,8 s con 50.
+Carga con la venta nativa encendida (copia de mercaboy, etapa 3): 86 ventas en tandas de 1,
+10, 25 y 50 simultáneas, **todas bien y sin un solo reintento por bloqueo**; p95 2,1 s con 50
+(1,8 s antes del candado de pagos de B33); 86 pagos con referencias distintas y consecutivas.
 Numeración consecutiva sin huecos, líneas = movimientos de stock, pagos = facturado,
 stock de todos los productos cuadrado.
 
 ## Siguientes etapas
 
 1. Encender en preproducción (`VENTA_POS_NATIVA=true`) y vigilar los logs unos días.
-2. Portar los que faltan, cada uno con su corrida de referencia en verde: cupón,
-   numeración, líneas (`sp_pos_crear_lineas_factura_bulk`, 789 líneas).
-3. Corregir B33 (consecutivo de pagos) como diferencia deliberada.
+2. Portar las líneas (`sp_pos_crear_lineas_factura_bulk`, 789 líneas) con su corrida de
+   referencia en verde.
+3. Decidir B34 (cupones divididos).
 4. Sacar contabilidad, eventos y JSON DIAN de la transacción a una cola (outbox, H3).
 5. La rama "actualizar cotización existente".
 6. Numeración con contador por resolución en vez de recorrer `llx_facture` (H1 completo).
