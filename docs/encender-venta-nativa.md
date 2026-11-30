@@ -116,6 +116,16 @@ recibo de caja (anticipo), cierre de caja, envío de factura.
 
 ## 8. Vigilar (los primeros días)
 
+Verificador de solo lectura de las ventas nativas (numeración, contador, refLocal, totales,
+pagos, stock, partida doble, cola y JSON DIAN); termina con código 1 si hay algo grave:
+
+```bash
+ENV_FILE=tenants/mercaboy.env DESDE='2026-11-30 00:00:00' \
+  npx tsx --tsconfig tsconfig.json sql/diagnostico/verificar-ventas-nativas.mts
+```
+
+Otras consultas útiles:
+
 ```bash
 # Errores y avisos de la venta
 sudo pm2 logs erp-node-mercaboy --nostream --lines 500 | grep -iE "error|en la cola|otro usuario"
