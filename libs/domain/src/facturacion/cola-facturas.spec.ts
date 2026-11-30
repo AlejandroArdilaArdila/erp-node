@@ -7,6 +7,15 @@ import { procesarAsientos, procesarJsonDian } from './venta-pos-tareas.js';
 // El JSON DIAN en TypeScript se compara con el procedimiento sobre copias de la base
 // (sql/diagnostico/comparar-json-dian-factura.mts); aquí se reemplaza por la sesión falsa
 // para probar solo la cola.
+vi.mock('./venta-pos-asientos.js', () => ({
+  generarAsientosContables: (
+    s: SesionLegado,
+    id: number,
+    descripcion: string,
+    usuario: unknown,
+    nc: number,
+  ) => s.llamar('sp_pos_generar_asientos_contables', [id, descripcion, usuario, nc, 0], 2),
+}));
 vi.mock('./venta-pos-json-dian.js', () => ({
   sembrarNumeracionLocal: async (s: SesionLegado, id: number, tipo: unknown, local: unknown[]) => {
     await s.llamar('sp_pos_dian_sembrar_numeracion_local', [id, tipo, ...local], 4);

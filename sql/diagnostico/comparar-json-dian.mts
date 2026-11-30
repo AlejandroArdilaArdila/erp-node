@@ -19,7 +19,8 @@ const { descifrarDolibarr } = await import('../../libs/dolibarr/src/index.js');
 const { EnvioDianRepositorio } =
   await import('../../libs/domain/src/facturacion/envio-dian.repositorio.js');
 const { jsonDianParaEnvio } = await import('../../libs/domain/src/facturacion/envio-dian-json.js');
-const { EnvioDianService } = await import('../../libs/domain/src/facturacion/envio-dian.service.js');
+const { EnvioDianService } =
+  await import('../../libs/domain/src/facturacion/envio-dian.service.js');
 const { ConstantesRepositorio } =
   await import('../../libs/domain/src/configuracion/constantes.repositorio.js');
 const { ConstantesService } =
@@ -173,14 +174,20 @@ if (env.PREPARAR === '1') {
   ];
   for (const [i, nota] of comunes.entries()) {
     const id = otras[pagos.length + i];
-    if (id !== undefined) await q('UPDATE llx_facture SET note_public = ? WHERE rowid = ?', [nota, id]);
+    if (id !== undefined)
+      await q('UPDATE llx_facture SET note_public = ? WHERE rowid = ?', [nota, id]);
   }
   // Control: no soportada (montos en letras) y S23 (clave del facturador: Dolibarr la imprime).
   const noSoportada = otras[pagos.length + comunes.length];
   const s23 = otras[pagos.length + comunes.length + 1];
-  await q("UPDATE llx_facture SET note_public = 'Son: __AMOUNT_TEXT__' WHERE rowid = ?", [noSoportada]);
+  await q("UPDATE llx_facture SET note_public = 'Son: __AMOUNT_TEXT__' WHERE rowid = ?", [
+    noSoportada,
+  ]);
   await q("UPDATE llx_const SET value = 'clave-de-prueba' WHERE name = 'FACTURACIONE_API_CLAVE'");
-  await q("UPDATE llx_facture SET note_public = 'Clave: __[FACTURACIONE_API_CLAVE]__' WHERE rowid = ?", [s23]);
+  await q(
+    "UPDATE llx_facture SET note_public = 'Clave: __[FACTURACIONE_API_CLAVE]__' WHERE rowid = ?",
+    [s23],
+  );
   await q("DELETE FROM llx_const WHERE name = 'INVOICE_FREE_TEXT'");
   await q(
     "INSERT INTO llx_const (name, entity, value, type, visible) VALUES ('INVOICE_FREE_TEXT', 1, '<p>Régimen común. __MYCOMPANY_NAME__ (__FROM_NAME__)</p><p>Consignar en Bancolombia Ahorros No. 123-456 · __REF__ por __AMOUNT_FORMATTED__ · __METODO_PAGO__</p>', 'chaine', 0)",

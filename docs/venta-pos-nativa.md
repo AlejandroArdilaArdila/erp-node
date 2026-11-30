@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 a 9 listas, APAGADA
+## Estado (2026-11-30): etapas 1 a 10 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -20,7 +20,7 @@ verificada con las **pruebas de referencia** contra el procedimiento.
 | Líneas (`sp_pos_crear_lineas_factura_bulk`, rama de líneas estáticas, la única que usa la venta)                                                                                                       | **Etapa 4:** en TypeScript (`venta-pos-lineas.ts`): las tres sentencias del procedimiento copiadas tal cual (insertar líneas, extrafields, corregir IVA no válido).                                                                                                                                                                                            |
 | `sp_pos_actualizar_puntos_fidelizacion` (cliente de la venta), `sp_pos_asignar_idresolucion_factura`, `sp_pos_facturas_vencidas`, `sp_pos_estado_cupo_credito`, `sp_pos_ticket_liberar_numero_interna` | **Etapa 8:** en TypeScript (`venta-pos-pasos.ts`). Los puntos ya no crean dos tablas temporales en cada venta.                                                                                                                                                                                                                                                 |
 | JSON DIAN (`sp_pos_dian_armar_json_factura_interna` con `sp_pos_dian_validar_documento` y `sp_pos_dian_calc_doc_tax_totals`) y `sp_pos_dian_sembrar_numeracion_local`                                  | **Etapa 9:** en TypeScript (`venta-pos-json-dian.ts`), cada cálculo con la misma expresión SQL y los mismos tipos (DECIMAL(24,8)), en la intercalación de la base. Las funciones puras (`getDVCompat`, `fn_dian_*`, `fn_pos_dian_line_ht_from_ttc`, `fn_dolibarr_decrypt`) se siguen llamando dentro del SQL. Requiere `sql/2026-11-30_json-dian-factura.sql`. |
-| Asientos (`sp_pos_generar_asientos_contables`)                                                                                                                                                         | Sigue siendo procedimiento, llamado desde TypeScript (en la cola H3).                                                                                                                                                                                                                                                                                          |
+| Asientos (`sp_pos_generar_asientos_contables` con `sp_pos_asiento_retencion_cliente`)                                                                                                                  | **Etapa 10:** en TypeScript (`venta-pos-asientos.ts`), rama con SAVEPOINT; mismas expresiones y tipos, y las mismas tablas temporales de trabajo. Requiere `sql/2026-11-30_asientos-venta.sql`. **Ya no queda ningún procedimiento en la venta** (solo funciones puras dentro del SQL del JSON DIAN).                                                          |
 
 **Requisito:** aplicar `sql/2026-11-30_cola-facturas.sql` (tabla de la cola, H3) y
 `sql/2026-11-30_consecutivos.sql` (contador de numeración, H1).
@@ -148,6 +148,16 @@ de pagos inválido, IVA no válido → validación previa): **180 de 180 respues
 en 557 filas** (transacciones DIAN con su JSON, CUFE y QR, resoluciones, extrafields). Pruebas de
 referencia de la venta: 56 de 56 iguales; la única tabla distinta es `llx_facturacione_dian_debug_log`
 (S24, a propósito).
+
+Etapa 10 (asientos), 2026-11-30: `sql/diagnostico/comparar-asientos-venta.mts` (procedimiento en una
+copia, TypeScript en otra, misma hora, dentro de una transacción) sobre 90 facturas en tres pasadas
+(factura, factura con `INTEGROS_CONTADO_BANCO_AUTO`, nota crédito), con la configuración contable
+completada en las copias (cartera, cuentas de medios de pago, retenciones de factura y de línea,
+autorretenciones): **270 de 270 respuestas iguales y 0 diferencias en 412 filas** (libro contable y
+extrafields); 57 asientos completos (débito = crédito) y todos los errores de configuración.
+
+Se conserva tal cual (B45, decisión del equipo): los asientos de venta usan como subcuenta el código
+de **proveedor** del cliente (o `-1`) y el diario "AC — Diario de compras".
 
 ## Siguientes etapas
 

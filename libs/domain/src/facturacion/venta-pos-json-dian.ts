@@ -69,7 +69,10 @@ export async function armarJsonFacturaDian(
  * hacen el papel de las variables del procedimiento, que la usan (las cadenas de la conexión
  * tienen otra y MySQL rechaza la mezcla, p. ej. en NULLIF). Al final restaura la de la sesión.
  */
-async function conIntercalacionDeLaBase<T>(s: SesionLegado, trabajo: () => Promise<T>): Promise<T> {
+export async function conIntercalacionDeLaBase<T>(
+  s: SesionLegado,
+  trabajo: () => Promise<T>,
+): Promise<T> {
   const [c] = await s.filas(
     'SELECT @@character_set_connection AS cs, @@collation_connection AS co, @@collation_database AS db',
   );

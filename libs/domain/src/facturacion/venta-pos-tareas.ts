@@ -1,4 +1,5 @@
 import type { SesionLegado } from '@erp/database';
+import { generarAsientosContables } from './venta-pos-asientos.js';
 import { armarJsonFacturaDian, sembrarNumeracionLocal } from './venta-pos-json-dian.js';
 
 /**
@@ -86,8 +87,8 @@ export async function posponerTarea(
 }
 
 /**
- * Asientos de la venta: `sp_pos_generar_asientos_contables` con los mismos
- * argumentos que `sp_pos_crear_ticket_v1`. Se llama dentro de una transacción
+ * Asientos de la venta (etapa 10, en TypeScript: venta-pos-asientos.ts) con los mismos
+ * argumentos con los que `sp_pos_crear_ticket_v1` llamaba a `sp_pos_generar_asientos_contables`. Se llama dentro de una transacción
  * (el procedimiento usa un SAVEPOINT): si falla por configuración deshace solo lo
  * contable y deja `error_contable`. Devuelve [status, mensaje].
  */
@@ -96,11 +97,7 @@ export function generarAsientos(
   idFactura: number,
   usuario: unknown,
 ): Promise<unknown[]> {
-  return s.llamar(
-    'sp_pos_generar_asientos_contables',
-    [idFactura, 'Validación de factura de cliente', usuario, 0, 0],
-    2,
-  );
+  return generarAsientosContables(s, idFactura, 'Validación de factura de cliente', usuario, 0);
 }
 
 /**

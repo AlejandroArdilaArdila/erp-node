@@ -138,6 +138,15 @@ procedimientos (`sql/diagnostico/comparar-cartera-venta.mts`).
 como ya prevé el contrato) puede hacer fallar ventas a crédito que hoy pasan. ¿Se activa? ¿Para
 todos los clientes o con una constante por cliente?
 
+### Asientos de venta: subcuenta y diario (B45)
+
+`sp_pos_generar_asientos_contables` (y su port en TypeScript, idéntico a propósito) registra las
+ventas con `subledger_account` = código de **proveedor** del cliente (o `-1` si no tiene) en las
+líneas de la plantilla, y todas en el diario **"AC — Diario de compras - compras y devoluciones"**.
+Las líneas de pago y cartera sí usan el código de cliente. Parece un error, pero cambiarlo altera
+los informes contables y la conciliación durante la operación en paralelo (fase 4). **Decisión del
+equipo:** ¿se corrige (código de cliente y diario de ventas) y desde cuándo?
+
 ### Deuda técnica: dependencias entre dominios
 
 `auth` importa `pos` (el login usa el estado de caja) y `terceros` (proveedores
