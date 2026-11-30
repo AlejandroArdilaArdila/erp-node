@@ -450,6 +450,13 @@ describe('SesionPosService.usuarioDeToken (/me)', () => {
     await expect(servicio.usuarioDeToken(`${db.tokens[0].id}|otro`)).resolves.toBeNull();
   });
 
+  it('un token de la aplicación web (erp-web-…, misma tabla) no sirve como sesión del POS', async () => {
+    const { servicio, db } = crearMundo();
+    const login = await servicio.login(cuerpoLogin(), null);
+    db.tokens[0].nombre = 'erp-web-0a1b2c3d4e5f';
+    await expect(servicio.usuarioDeToken(login.cuerpo.access_token as string)).resolves.toBeNull();
+  });
+
   it('vencido o desconocido → null', async () => {
     const { servicio, mocks } = crearMundo();
     const login = await servicio.login(cuerpoLogin(), null);

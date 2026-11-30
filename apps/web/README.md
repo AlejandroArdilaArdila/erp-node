@@ -1,0 +1,56 @@
+# apps/web — Aplicación nueva del ERP (Angular)
+
+Reemplaza las pantallas de Dolibarr módulo por módulo (ADR 0009). Proyecto Angular aparte dentro
+del monorepo, con su propio `package.json`; la API está en `apps/api` (NestJS).
+
+## Comandos
+
+```bash
+npm run web:install   # desde la raíz: instala apps/web (npm ci)
+npm run web:start     # ng serve en http://localhost:4200, con /api → http://127.0.0.1:3100 (proxy.conf.json)
+npm run web:build     # compilación de producción → dist/apps/web/browser
+npm run web:test      # tests (Vitest)
+```
+
+Para desarrollar hace falta la API corriendo en el puerto 3100 (`npm run start:dev` en la raíz) con
+`NODE_ENV=development`: en producción la cookie de sesión es `Secure` y no viaja por `http`.
+
+## Versiones
+
+Angular 22.2.6 y PrimeNG 22.1.6 (tema Aura), fijas (sin `^`): todo el equipo instala lo mismo. Se
+actualizan a propósito, en un commit propio.
+
+## Estructura
+
+```
+src/app/
+  nucleo/        sesión, guards, interceptor, menú (lo común a toda la aplicación)
+  estructura/    barra superior y menú lateral
+  paginas/       una carpeta por pantalla o por módulo
+```
+
+- `nucleo/menu.ts` define los módulos del menú y el permiso de Dolibarr que los habilita. Los que no
+  tienen pantallas todavía abren "En migración". Al migrar uno, su ruta pasa a sus pantallas.
+- El inventario de lo que hay que migrar está en `docs/inventario-pantallas.md`.
+
+## Reglas
+
+- **Componentes independientes, `signals` y `OnPush`.** Nombres de negocio en español (como en el
+  backend); prefijo de selector `erp-`.
+- **PrimeNG** para tablas, formularios, diálogos y mensajes; no mezclar otras bibliotecas de
+  componentes.
+- **Sesión:** el token vive solo en la cookie httpOnly `erp_sesion`. Nunca guardar tokens ni datos
+  sensibles en `localStorage` o `sessionStorage`. `SesionService` expone el usuario y `tiene(permiso)`.
+- **Llamadas a la API:** siempre a rutas relativas `/api/…` con `HttpClient`; el interceptor agrega
+  `x-erp-web: 1` (obligatoria en lo que cambia datos) y lleva al login si la sesión vence.
+- **Permisos:** cada ruta de módulo lleva `data.permiso` y `permisoGuard`; ocultar un botón no basta,
+  la API también debe validar el permiso.
+- **Errores:** la API responde `{ error: "texto para el usuario" }`; `mensajeDeError()` lo extrae.
+- **Contrato con el backend:** cada pantalla nueva tiene su API en `apps/api` bajo `/api/web/…`,
+  documentada en Swagger (`/api/docs`). El equipo de backend publica el contrato antes de que el de
+  frontend la consuma.
+
+## Despliegue
+
+Un subdominio por cliente: `/` sirve `dist/apps/web/browser`, `/api/` va a erp-node y `/docs`
+redirige a la documentación. Plantilla de Apache: `deploy/apache/erp-web.conf.ejemplo`.

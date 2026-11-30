@@ -239,6 +239,10 @@ export class SesionPosService {
     if (!token || (token.expiresAt && leerFechaHora(token.expiresAt) < ahora)) {
       return null;
     }
+    // Los tokens de la aplicación web (cookie, misma tabla) no sirven como sesión del POS.
+    if (token.nombre.startsWith('erp-web-')) {
+      return null;
+    }
     const usuario = await this.usuarios.buscarPorId(token.idUsuario);
     if (!usuario) {
       return null;
