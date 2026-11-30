@@ -295,6 +295,30 @@ function casos(fase: string): [string, Record<string, unknown>][] {
       ],
     ];
   }
+  if (fase === 'cupo') {
+    return [
+      [
+        'crédito por encima del cupo (hoy no se valida: se vende)',
+        venta(f('k1'), { customerId: 3, metodoPago: [{ idMetodo: 6, valor: t }] }, ls),
+      ],
+    ];
+  }
+  if (fase === 'vencidas') {
+    return [
+      [
+        'crédito con facturas vencidas (hoy no se valida: se vende)',
+        venta(f('k2'), { customerId: 3, metodoPago: [{ idMetodo: 6, valor: t }] }, ls),
+      ],
+      [
+        'crédito con facturas vencidas y autorización',
+        venta(
+          f('k3'),
+          { customerId: 3, autorizacion: 1, metodoPago: [{ idMetodo: 6, valor: t }] },
+          ls,
+        ),
+      ],
+    ];
+  }
   if (fase === 'sin_clasificacion') {
     return [
       [
@@ -477,6 +501,17 @@ const FASES: Record<string, string[]> = {
   ],
   puntos: [
     "INSERT INTO llx_const (name, entity, value, type, visible) VALUES ('PARIEDAD', 1, '1000', 'chaine', 0), ('MINIMO_COMPRA', 1, '20000', 'chaine', 0)",
+  ],
+  // Cartera del cliente 3: cupo mínimo; después, una de sus facturas vencida y sin pagar.
+  cupo: [
+    'UPDATE llx_societe_extrafields SET cupo_actual = 1, vender_con_facturas_vencidas = 0 WHERE fk_object = 3',
+  ],
+  vencidas: [
+    `UPDATE llx_facture f JOIN (SELECT rowid FROM llx_facture WHERE fk_soc = 3 AND fk_statut IN (1, 2) AND type = 0
+       ORDER BY rowid LIMIT 2) x ON x.rowid = f.rowid
+       SET f.paye = 0, f.fk_statut = 1, f.close_code = NULL, f.date_lim_reglement = '2026-01-15'`,
+    `DELETE pf FROM llx_paiement_facture pf JOIN llx_facture f ON f.rowid = pf.fk_facture
+      WHERE f.fk_soc = 3 AND f.date_lim_reglement = '2026-01-15'`,
   ],
   sin_clasificacion: [
     'UPDATE llx_societe_extrafields SET clasificacion_tributaria = NULL WHERE fk_object = 3',

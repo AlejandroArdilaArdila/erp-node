@@ -124,6 +124,20 @@ Orquestación ya portada a TypeScript (`VentaPosNativa`), **apagada** hasta ence
 Mientras siga encendida la ruta del procedimiento, sigue aplicando: bloqueo ordenado de
 productos en `sp_pos_crear_ticket_v1` (aplicado en mercaboy) y el índice H2 pendiente.
 
+### Venta POS a crédito sin validar cupo ni facturas vencidas (B44)
+
+`pos/ticket/payment` (procedimiento y venta nativa) **no valida** el cupo de crédito ni las facturas
+vencidas del cliente: `sp_pos_validar_cupo_credito` existe pero ninguna parte de la venta la llama
+(sí la API propia de Dolibarr, `api_pos.class.php`). Las respuestas `FACTURAS_VENCIDAS` y
+`CUPO_EXCEDIDO` que arma `sp_pos_validar_factura_pos` hoy no se alcanzan: una venta a crédito pasa
+aunque el cliente esté en mora o sin cupo (comprobado en las pruebas de referencia, fases `cupo` y
+`vencidas`). Las consultas de esas respuestas ya están en TypeScript y comparadas con los
+procedimientos (`sql/diagnostico/comparar-cartera-venta.mts`).
+
+**Decisión del equipo:** activar la validación en la venta (con `autorizacion` del POS para saltarla,
+como ya prevé el contrato) puede hacer fallar ventas a crédito que hoy pasan. ¿Se activa? ¿Para
+todos los clientes o con una constante por cliente?
+
 ### Deuda técnica: dependencias entre dominios
 
 `auth` importa `pos` (el login usa el estado de caja) y `terceros` (proveedores

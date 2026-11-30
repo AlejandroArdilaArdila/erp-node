@@ -3,12 +3,16 @@ import { ConsultasPdoLegado, type SesionLegado } from '@erp/database';
 import {
   acumularPuntosFidelizacion,
   aplicarCupon,
+  asignarResolucionFactura,
   candadoPagos,
   cerrarFactura,
   cerrarFacturaCredito,
   crearFacturaHeader,
+  estadoCupoCreditoJson,
+  facturasVencidasJson,
   insertarCoordenadas,
   insertarDomicilio,
+  liberarNumero,
   recalcularTotalesFactura,
   registrarEventoFactura,
   registrarPago,
@@ -332,7 +336,7 @@ export class VentaPosNativa {
         p.autorizacion,
       ]);
       if (num(aut.sin) && mensaje.includes('Facturas vencidas')) {
-        const [json] = await s.llamar('sp_pos_facturas_vencidas', [p.socid], 1);
+        const json = await facturasVencidasJson(s, p.socid);
         return responder(
           'FACTURAS_VENCIDAS',
           "JSON_OBJECT('error', 'El cliente tiene facturas vencidas, no se puede confirmar el pedido.', 'facturas_vencidas', CAST(IFNULL(?, JSON_ARRAY()) AS JSON))",
@@ -340,7 +344,7 @@ export class VentaPosNativa {
         );
       }
       if (num(aut.sin) && mensaje.includes('supera el cupo disponible')) {
-        const [json] = await s.llamar('sp_pos_estado_cupo_credito', [p.socid], 1);
+        const json = await estadoCupoCreditoJson(s, p.socid);
         return responder(
           'CUPO_EXCEDIDO',
           "JSON_MERGE_PATCH(JSON_OBJECT('error', ?), CAST(IFNULL(?, JSON_OBJECT()) AS JSON))",
@@ -355,8 +359,7 @@ export class VentaPosNativa {
       return responder(r.status === 0 ? 'REJECTED' : 'AUTH_ERROR', cuerpo, args);
     }
 
-    if (modo !== 'provisional')
-      await s.llamar('sp_pos_asignar_idresolucion_factura', [r.idFactura]);
+    if (modo !== 'provisional') await asignarResolucionFactura(s, r.idFactura);
     const [ret] = await s.filas(
       `SELECT IFNULL(CAST(? AS SIGNED), 0) = 1 AS desbloquear, NULLIF(TRIM(?), '') IS NOT NULL AS nota`,
       [p.desbloquear, p.nota_facturacion],
@@ -426,7 +429,7 @@ export class VentaPosNativa {
     let headerSeparado = false;
     const liberar = async () => {
       if (headerSeparado && r.idFactura !== null) {
-        await s.llamar('sp_pos_ticket_liberar_numero_interna', [r.idFactura], 2);
+        await liberarNumero(s, r.idFactura);
       }
     };
     /** Corre un paso del cuerpo; un error de SQL hace lo del EXIT HANDLER del procedimiento. */

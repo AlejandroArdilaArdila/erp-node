@@ -400,7 +400,7 @@ export async function acumularPuntosFidelizacion(
       [sumar(h.historico_puntos), sumar(h.puntos_acomulados), proximos ?? null, h.id],
     );
   }
-  await s.llamar('sp_pos_actualizar_puntos_fidelizacion', [c.socid]);
+  await actualizarPuntosCliente(s, c.socid);
   return [1, ''];
 }
 
@@ -556,4 +556,161 @@ export async function aplicarCupon(
     final,
   ]);
   return [final, 1, ''];
+}
+
+/**
+ * sp_pos_actualizar_puntos_fidelizacion(p_socid) para un cliente (p_socid > 0, la rama que usa
+ * la venta): vence sus lotes de puntos caducados y recalcula su resumen. Sin tablas temporales
+ * (el procedimiento creaba dos ENGINE=MEMORY en cada venta); las sumas son de columnas INT, así
+ * que no hay redondeo que replicar. Con otro valor de p_socid se sigue llamando al procedimiento.
+ */
+export async function actualizarPuntosCliente(s: SesionLegado, socid: unknown): Promise<void> {
+  const [c] = await s.filas('SELECT CAST(? AS SIGNED) AS id', [socid]);
+  const id = num(c?.id);
+  if (!(id > 0)) {
+    await s.llamar('sp_pos_actualizar_puntos_fidelizacion', [socid]);
+    return;
+  }
+  await s.ejecutar(
+    `UPDATE llx_pos_puntos_fidelizacion_detalle
+        SET puntos_vencido = puntos_vencido + puntos_restante, puntos_restante = 0, estado = 2
+      WHERE estado IN (1, 4) AND puntos_restante > 0 AND fecha_vencimiento < CURDATE() AND fk_client = ?`,
+    [id],
+  );
+  await s.ejecutar(
+    `UPDATE llx_pos_puntos_fidelizacion h
+       LEFT JOIN (
+         SELECT d.fk_client,
+                IFNULL(SUM(CASE WHEN d.estado IN (1, 4) THEN d.puntos_restante ELSE 0 END), 0) AS disponibles,
+                IFNULL(SUM(d.puntos_vencido), 0) AS vencidos,
+                MIN(CASE WHEN d.estado IN (1, 4) AND d.puntos_restante > 0 THEN d.fecha_vencimiento END) AS fecha_prox
+           FROM llx_pos_puntos_fidelizacion_detalle d
+          WHERE d.fk_client = ?
+          GROUP BY d.fk_client
+       ) a ON a.fk_client = h.fk_client
+        SET h.puntos_acomulados = IFNULL(a.disponibles, 0),
+            h.puntos_vencidos = IFNULL(a.vencidos, 0),
+            h.proximos_vencer = IF(a.fecha_prox IS NULL, 0, IFNULL((
+                SELECT SUM(d2.puntos_restante) FROM llx_pos_puntos_fidelizacion_detalle d2
+                 WHERE d2.fk_client = h.fk_client AND d2.estado IN (1, 4) AND d2.puntos_restante > 0
+                   AND DATE(d2.fecha_vencimiento) = DATE(a.fecha_prox)), 0)),
+            h.fecha_vencimiento = a.fecha_prox
+      WHERE h.fk_client = ?`,
+    [id, id],
+  );
+}
+
+/** Tabla de resoluciones según el tipo de documento y tipo_fac (sp_pos_asignar_idresolucion_factura). */
+const TABLAS_RESOLUCION = {
+  '0-1': 'llx_facturacione_config_invoice',
+  '0-2': 'llx_facturacione_config_invoice_pos',
+  '2-1': 'llx_facturacione_config_creditnote',
+  '2-2': 'llx_facturacione_config_creditnote_pos',
+} as const;
+
+/**
+ * sp_pos_asignar_idresolucion_factura: la resolución activa cuyo prefijo (el más largo) coincide
+ * con la referencia, o la primera activa; se guarda en extrafields.idresolucion (aunque sea NULL).
+ */
+export async function asignarResolucionFactura(s: SesionLegado, idFactura: unknown): Promise<void> {
+  const [f] = await s.filas(
+    `SELECT f.ref IS NOT NULL AS hay_ref, f.type = 0 AS t0, f.type = 2 AS t2,
+            e.tipo_fac = '1' AS e1, e.tipo_fac = '2' AS e2, e.fk_object IS NOT NULL AS hay_extra
+       FROM llx_facture f LEFT JOIN llx_facture_extrafields e ON e.fk_object = f.rowid
+      WHERE f.rowid = ?`,
+    [idFactura],
+  );
+  if (!f || !num(f.hay_ref)) return;
+  const clave = `${num(f.t0) ? '0' : num(f.t2) ? '2' : 'x'}-${num(f.e1) ? '1' : num(f.e2) ? '2' : 'x'}`;
+  const tabla = (TABLAS_RESOLUCION as Record<string, string>)[clave];
+  if (!tabla) return;
+  // El LIKE corre contra la columna ref (no contra un parámetro): misma intercalación que el procedimiento.
+  const [porPrefijo] = await s.filas(
+    `SELECT c.rowid FROM ${tabla} c JOIN llx_facture f ON f.rowid = ?
+      WHERE c.estado = 1 AND f.ref LIKE CONCAT(c.prefijo, '%')
+      ORDER BY CHAR_LENGTH(c.prefijo) DESC LIMIT 1`,
+    [idFactura],
+  );
+  const [primera] = porPrefijo
+    ? [porPrefijo]
+    : await s.filas(`SELECT rowid FROM ${tabla} WHERE estado = 1 ORDER BY rowid LIMIT 1`);
+  if (!num(f.hay_extra)) return;
+  await s.ejecutar('UPDATE llx_facture_extrafields SET idresolucion = ? WHERE fk_object = ?', [
+    primera?.rowid ?? null,
+    idFactura,
+  ]);
+}
+
+/** Saldo de las facturas abiertas del cliente (base de sp_pos_facturas_vencidas y del cupo). */
+const SALDOS_CLIENTE = `
+  SELECT f.rowid, f.ref, f.total_ttc, f.date_lim_reglement,
+         f.total_ttc - (IFNULL(pg.total_pagos, 0) + IFNULL(dc.total_notas_credito, 0)) AS saldo_pendiente
+    FROM llx_facture f
+    LEFT JOIN (SELECT fk_facture, SUM(amount) AS total_pagos FROM llx_paiement_facture GROUP BY fk_facture) pg
+      ON pg.fk_facture = f.rowid
+    LEFT JOIN (SELECT fk_facture, SUM(amount_ttc) AS total_notas_credito FROM llx_societe_remise_except GROUP BY fk_facture) dc
+      ON dc.fk_facture = f.rowid
+   WHERE f.fk_soc = ? AND f.paye = 0 AND f.fk_statut NOT IN (0, 3)
+     AND NOT (f.fk_statut = 2 AND f.close_code = 'replaced')`;
+
+/** sp_pos_facturas_vencidas: JSON de las facturas vencidas con saldo (texto JSON). */
+export async function facturasVencidasJson(s: SesionLegado, socid: unknown): Promise<string> {
+  const [r] = await s.filas(
+    `SELECT IF(IFNULL(CAST(? AS SIGNED), 0) <= 0, JSON_ARRAY(), IFNULL((
+       SELECT JSON_ARRAYAGG(JSON_OBJECT(
+                'ref', ref,
+                'total_factura', CAST(total_ttc AS DOUBLE),
+                'saldo_pendiente', ROUND(saldo_pendiente, 2),
+                'fecha_vencimiento', DATE_FORMAT(date_lim_reglement, '%Y-%m-%d')))
+         FROM (${SALDOS_CLIENTE} AND f.date_lim_reglement IS NOT NULL AND f.date_lim_reglement < CURDATE()) x
+        WHERE saldo_pendiente > 1), JSON_ARRAY())) AS j`,
+    [socid, socid],
+  );
+  return jsonTexto(r?.j);
+}
+
+/** sp_pos_estado_cupo_credito: cupo autorizado, utilizado y disponible (texto JSON). */
+export async function estadoCupoCreditoJson(s: SesionLegado, socid: unknown): Promise<string> {
+  // Las variables DECIMAL(24,8) del procedimiento: el cupo y la suma pasan por ese tipo.
+  const [r] = await s.filas(
+    `SELECT JSON_OBJECT(
+              'cupo_autorizado', ROUND(a, 2),
+              'cupo_utilizado', ROUND(u, 2),
+              'cupo_disponible', ROUND(GREATEST(a - u, 0), 2)) AS j
+       FROM (SELECT
+               CAST(IF(c > 0, IFNULL((SELECT IFNULL(cupo_actual, 0) FROM llx_societe_extrafields
+                                      WHERE fk_object = c LIMIT 1), 0), 0) AS DECIMAL(24,8)) AS a,
+               CAST(IF(c > 0, (SELECT IFNULL(SUM(GREATEST(saldo_pendiente, 0)), 0)
+                                 FROM (${SALDOS_CLIENTE}) x WHERE saldo_pendiente > 1), 0) AS DECIMAL(24,8)) AS u
+             FROM (SELECT IFNULL(CAST(? AS SIGNED), 0) AS c) p) v`,
+    [socid, socid],
+  );
+  return jsonTexto(r?.j);
+}
+
+function jsonTexto(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (Buffer.isBuffer(v)) return v.toString('utf8');
+  return JSON.stringify(v ?? null);
+}
+
+/**
+ * sp_pos_ticket_liberar_numero_interna: si la venta falló después de confirmar su encabezado
+ * (numeración local), borra el encabezado sin líneas y libera el número. Corre en su propia
+ * transacción (la de la venta ya se deshizo) y, como el procedimiento, nunca lanza.
+ */
+export async function liberarNumero(s: SesionLegado, idFactura: unknown): Promise<void> {
+  try {
+    const [n] = await s.filas(
+      'SELECT IFNULL(CAST(? AS SIGNED), 0) <= 0 AS invalido, (SELECT COUNT(*) FROM llx_facturedet WHERE fk_facture = ?) AS lineas',
+      [idFactura, idFactura],
+    );
+    if (num(n?.invalido) || num(n?.lineas) > 0) return;
+    await s.iniciar();
+    await s.ejecutar('DELETE FROM llx_facture_extrafields WHERE fk_object = ?', [idFactura]);
+    await s.ejecutar('DELETE FROM llx_facture WHERE rowid = ?', [idFactura]);
+    await s.confirmar();
+  } catch {
+    await s.deshacer().catch(() => undefined);
+  }
 }
