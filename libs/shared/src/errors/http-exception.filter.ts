@@ -54,7 +54,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
       // Regla de "datos de otro usuario" (S2, S3, S7): se registra cada negación para
       // detectar un POS que lo necesite legítimamente (usuario y ruta, sin datos).
       if (
-        status === HttpStatus.FORBIDDEN &&
+        status === (HttpStatus.FORBIDDEN as number) &&
         typeof cuerpo === 'object' &&
         (cuerpo as { message?: unknown }).message === MENSAJE_OTRO_USUARIO
       ) {
