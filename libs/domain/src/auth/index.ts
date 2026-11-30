@@ -20,3 +20,4 @@ export {
 } from './autorizacion-pin.service.js';
 export { UsuarioOProveedor, VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
 export { ConfiguracionUsuarioService } from './configuracion-usuario.service.js';
+export { UsuariosPosService } from './usuarios-pos.service.js';

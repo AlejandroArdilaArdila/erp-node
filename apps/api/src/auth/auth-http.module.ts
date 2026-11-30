@@ -1,11 +1,20 @@
+import { LimiteSolicitudesGuard } from '@erp/shared';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
+import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { AuthController } from './auth.controller.js';
 import { SesionPosController } from './sesion-pos.controller.js';
 import { UsuariosPosController } from './usuarios-pos.controller.js';
+import { ListadoUsuariosController } from './listado-usuarios.controller.js';
 
 @Module({
-  imports: [AuthModule],
-  controllers: [AuthController, SesionPosController, UsuariosPosController],
+  providers: [LimiteSolicitudesGuard],
+  imports: [AuthModule, ConfiguracionModule],
+  controllers: [
+    AuthController,
+    SesionPosController,
+    UsuariosPosController,
+    ListadoUsuariosController,
+  ],
 })
 export class AuthHttpModule {}

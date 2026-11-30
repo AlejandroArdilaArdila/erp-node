@@ -89,12 +89,13 @@ export class ConfiguracionUsuarioService {
     admin: boolean,
     catalogo: Record<string, unknown>[],
     otorgados: Record<string, unknown>[],
-  ): Record<string, boolean> {
+  ): Record<string, boolean> | [] {
     const permisos: Record<string, boolean> = {};
     const clave = (p: Record<string, unknown>) => `${texto(p.perms)}|${texto(p.subperms)}`;
     const tiene = new Set(otorgados.map(clave));
     for (const p of catalogo) permisos[texto(p.perms)] = admin || tiene.has(clave(p));
-    return permisos;
+    // Un arreglo vacío de PHP se codifica como [] (no {}).
+    return Object.keys(permisos).length > 0 ? permisos : [];
   }
 
   private async emitirWss(apiKey: string, result: unknown): Promise<void> {

@@ -14,6 +14,8 @@ import { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositor
 import { TokenAccesoGuard } from './token-acceso.guard.js';
 import { TokensRepositorio } from './tokens.repositorio.js';
 import { UsuariosRepositorio } from './usuarios.repositorio.js';
+import { UsuariosPosRepositorio } from './usuarios-pos.repositorio.js';
+import { UsuariosPosService } from './usuarios-pos.service.js';
 import { ConfiguracionUsuarioRepositorio } from './configuracion-usuario.repositorio.js';
 import { ConfiguracionUsuarioService } from './configuracion-usuario.service.js';
 import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
@@ -44,8 +46,11 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     VendedorOProveedorGuard,
     ConfiguracionUsuarioRepositorio,
     ConfiguracionUsuarioService,
+    UsuariosPosRepositorio,
+    UsuariosPosService,
   ],
   exports: [
+    UsuariosPosService,
     ConfiguracionUsuarioService,
     VendedorOProveedorGuard,
     ApiKeyService,
