@@ -88,6 +88,11 @@ export class AppConfig {
     return this.get('DOLIBARR_URL');
   }
 
+  /** Venta POS orquestada en TypeScript (VENTA_POS_NATIVA). */
+  get ventaPosNativa(): boolean {
+    return this.get('VENTA_POS_NATIVA');
+  }
+
   /** Servidor de eventos WSS del POS (WSS_URL de apipos). */
   get wssUrl(): string {
     return this.get('WSS_URL');

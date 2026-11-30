@@ -40,6 +40,19 @@ export const typeCastComoPdo: TypeCast = (campo, siguiente) => {
  * Consultas SQL crudas con tipos compatibles con PDO. Usar SOLO cuando el
  * contrato legado devuelve filas completas; lo normal es Drizzle.
  */
+/** Sesión de ConsultasPdoLegado.sesion (una conexión, transacción manual). */
+export interface SesionLegado {
+  filas(sql: string, valores?: unknown[]): Promise<Array<Record<string, unknown>>>;
+  ejecutar(sql: string, valores?: unknown[]): Promise<{ insertId: number; filasAfectadas: number }>;
+  /** CALL con `entradas` y `salidas` parámetros OUT; devuelve los OUT en orden. */
+  llamar(procedimiento: string, entradas: unknown[], salidas?: number): Promise<unknown[]>;
+  iniciar(): Promise<void>;
+  confirmar(): Promise<void>;
+  deshacer(): Promise<void>;
+  bloquear(nombre: string, esperaSegundos?: number): Promise<void>;
+  soltar(nombre: string): Promise<void>;
+}
+
 @Injectable()
 export class ConsultasPdoLegado {
   constructor(@Inject(LEGACY_DB_POOL) private readonly pool: Pool) {}
@@ -47,6 +60,96 @@ export class ConsultasPdoLegado {
   async filas(sql: string, valores: unknown[] = []): Promise<Array<Record<string, unknown>>> {
     const [filas] = await this.pool.query({ sql, values: valores, typeCast: typeCastComoPdo });
     return filas as Array<Record<string, unknown>>;
+  }
+
+  /**
+   * Una conexión propia en READ COMMITTED para orquestar procedimientos desde
+   * TypeScript (venta POS): transacción manual, candados con nombre y CALL con
+   * parámetros OUT. Al terminar se deshace lo que haya quedado abierto, se
+   * sueltan los candados y se limpian las variables de usuario usadas.
+   */
+  async sesion<T>(trabajo: (s: SesionLegado) => Promise<T>): Promise<T> {
+    const conexion = await this.pool.getConnection();
+    const candados = new Set<string>();
+    let sana = true;
+    try {
+      await conexion.query("SET SESSION transaction_isolation = 'READ-COMMITTED'");
+      const sesion: SesionLegado = {
+        filas: async (sql, valores = []) => {
+          const [filas] = await conexion.query({ sql, values: valores, typeCast: typeCastComoPdo });
+          return filas as Array<Record<string, unknown>>;
+        },
+        ejecutar: async (sql, valores = []) => {
+          const [r] = await conexion.query({ sql, values: valores });
+          const res = r as { insertId?: number; affectedRows?: number };
+          return { insertId: res.insertId ?? 0, filasAfectadas: res.affectedRows ?? 0 };
+        },
+        llamar: async (procedimiento, entradas, salidas = 0) => {
+          if (!/^[a-z0-9_]+$/i.test(procedimiento)) {
+            throw new Error(`Nombre de procedimiento inválido: ${procedimiento}`);
+          }
+          const vars = Array.from({ length: salidas }, (_, i) => `@__erp_o${i}`);
+          const lista = [...entradas.map(() => '?'), ...vars].join(', ');
+          if (salidas > 0) await conexion.query(`SET ${vars.map((v) => `${v} = NULL`).join(', ')}`);
+          await conexion.query({
+            sql: `CALL ${procedimiento}(${lista})`,
+            values: entradas.map((v) => (typeof v === 'boolean' ? Number(v) : v)),
+          });
+          if (salidas === 0) return [];
+          const [filas] = await conexion.query({
+            sql: `SELECT ${vars.map((v, i) => `${v} AS o${i}`).join(', ')}`,
+            typeCast: typeCastComoPdo,
+          });
+          const fila = (filas as Array<Record<string, unknown>>)[0] ?? {};
+          return vars.map((_, i) => fila[`o${i}`] ?? null);
+        },
+        iniciar: async () => {
+          await conexion.query('START TRANSACTION');
+        },
+        confirmar: async () => {
+          await conexion.query('COMMIT');
+        },
+        deshacer: async () => {
+          await conexion.query('ROLLBACK');
+        },
+        bloquear: async (nombre, esperaSegundos = 15) => {
+          const [r] = await conexion.query(
+            "SELECT GET_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256), ?) AS ok",
+            [nombre, esperaSegundos],
+          );
+          if (Number((r as Array<{ ok: unknown }>)[0]?.ok) !== 1) {
+            throw new ServiceUnavailableException('Operación en curso, intente de nuevo.');
+          }
+          candados.add(nombre);
+        },
+        soltar: async (nombre) => {
+          if (!candados.delete(nombre)) return;
+          await conexion.query("SELECT RELEASE_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256))", [
+            nombre,
+          ]);
+        },
+      };
+      return await trabajo(sesion);
+    } catch (error) {
+      try {
+        await conexion.query('ROLLBACK');
+      } catch {
+        sana = false;
+      }
+      throw error;
+    } finally {
+      try {
+        for (const nombre of candados) {
+          await conexion.query("SELECT RELEASE_LOCK(SHA2(CONCAT(DATABASE(), ':', ?), 256))", [
+            nombre,
+          ]);
+        }
+      } catch {
+        sana = false;
+      }
+      if (sana) conexion.release();
+      else conexion.destroy();
+    }
   }
 
   /**

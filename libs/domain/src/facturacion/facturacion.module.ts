@@ -20,6 +20,7 @@ import { TransaccionesDatafonoRepositorio } from './transacciones-datafono.repos
 import { TransaccionesDatafonoService } from './transacciones-datafono.service.js';
 import { FacturasPosRepositorio } from './facturas-pos.repositorio.js';
 import { FacturasPosService } from './facturas-pos.service.js';
+import { VentaPosNativa } from './venta-pos-nativa.js';
 import { VentaPosRepositorio } from './venta-pos.repositorio.js';
 import { VentaPosService } from './venta-pos.service.js';
 
@@ -34,6 +35,7 @@ import { VentaPosService } from './venta-pos.service.js';
     FacturasPosRepositorio,
     FacturasPosService,
     VentaPosRepositorio,
+    VentaPosNativa,
     VentaPosService,
     CarteraRepositorio,
     CarteraService,

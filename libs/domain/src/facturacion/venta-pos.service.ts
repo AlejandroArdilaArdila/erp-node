@@ -6,8 +6,10 @@ import {
   phpJsonDecode,
   phpString,
   phpTrim,
+  AppConfig,
   Reloj,
 } from '@erp/shared';
+import { VentaPosNativa } from './venta-pos-nativa.js';
 import { lineasParaSp, parametrosVentaPos } from './venta-pos.parametros.js';
 import { type MarcasCotizacion, VentaPosRepositorio } from './venta-pos.repositorio.js';
 
@@ -38,6 +40,8 @@ export class VentaPosService {
   constructor(
     private readonly ventas: VentaPosRepositorio,
     private readonly reloj: Reloj,
+    private readonly nativa: VentaPosNativa,
+    private readonly config: AppConfig,
   ) {}
 
   /**
@@ -75,7 +79,25 @@ export class VentaPosService {
     await this.marcarCotizacion(entrada, refLocal);
 
     for (let intento = 1; ; intento++) {
-      const { reason, responseJson } = await this.ventas.validar(parametros, refLocal);
+      let resultado;
+      try {
+        resultado = this.config.ventaPosNativa
+          ? await this.nativa.validar(parametros, refLocal)
+          : await this.ventas.validar(parametros, refLocal);
+      } catch (error) {
+        // H8 (venta nativa): un deadlock lanza la excepción; se reintenta la venta completa.
+        const codigo = (error as { code?: string }).code;
+        if (
+          (codigo === 'ER_LOCK_DEADLOCK' || codigo === 'ER_LOCK_WAIT_TIMEOUT') &&
+          intento < INTENTOS
+        ) {
+          this.logger.warn({ intento, refLocal }, 'Venta reintentada por bloqueo de la base');
+          await esperar(50 * 2 ** intento + Math.random() * 50);
+          continue;
+        }
+        throw error;
+      }
+      const { reason, responseJson } = resultado;
       // json_decode(...) ?? []
       const cuerpo = phpJsonDecode(responseJson ?? '{}') ?? [];
       if (reason === 'OK') return { status: 200, cuerpo };

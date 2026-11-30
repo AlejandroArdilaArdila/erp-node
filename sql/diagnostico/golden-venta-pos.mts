@@ -1,0 +1,351 @@
+/**
+ * Pruebas de referencia de la venta POS: la misma secuencia de ventas en dos copias
+ * idénticas de la base, una con `sp_pos_validar_factura_pos` (COPIA_SP) y otra con
+ * el orquestador en TypeScript (COPIA_TS), y comparación de las respuestas y de
+ * todas las tablas fila por fila. ESCRIBE: solo contra copias (nombre con "prueba").
+ *
+ * Cada venta corre con la hora de la sesión fija (SET timestamp), la misma en las
+ * dos copias: NOW(), las columnas tms y el CUFE salen iguales.
+ *
+ *   COPIA_SP=mercaboy_prueba_gsp COPIA_TS=mercaboy_prueba_gts \
+ *     npx tsx --tsconfig tsconfig.json sql/diagnostico/golden-venta-pos.mts /home/opc/carga/plantilla-carga.json
+ *
+ * Fases (se aplican igual a las dos copias antes de sus casos):
+ *   base       — configuración de la copia tal cual;
+ *   categorias — cuentas de prueba en las categorías EFECTIVO y CREDITO;
+ *   stock      — sin VENTAS_SIN_STOCK (se revisa el stock disponible).
+ */
+await import('../../libs/shared/src/config/cargar-env.js');
+const { readFileSync } = await import('node:fs');
+const { createPool } = await import('mysql2/promise');
+const { ConsultasPdoLegado } = await import('../../libs/database/src/legacy/consultas-pdo.js');
+const { VentaPosNativa } = await import('../../libs/domain/src/facturacion/venta-pos-nativa.js');
+const { candadoDeVenta } =
+  await import('../../libs/domain/src/facturacion/venta-pos.repositorio.js');
+const { lineasParaSp, parametrosVentaPos } =
+  await import('../../libs/domain/src/facturacion/venta-pos.parametros.js');
+
+type Fila = Record<string, unknown>;
+const env = process.env;
+const [copiaSp, copiaTs] = [env.COPIA_SP ?? '', env.COPIA_TS ?? ''];
+if (!copiaSp.includes('prueba') || !copiaTs.includes('prueba') || copiaSp === copiaTs) {
+  throw new Error(
+    'COPIA_SP y COPIA_TS deben ser dos copias distintas (con "prueba" en el nombre).',
+  );
+}
+const plantilla = JSON.parse(readFileSync(process.argv[2], 'utf8')) as {
+  customerId: number;
+  employeeId: number;
+  cashId: number;
+  fk_caja_local: string;
+  cargaProductos: {
+    idProduct: number;
+    precioSinIva: number;
+    precioConIva: number;
+    tva_tx: number;
+  }[];
+};
+
+const pool = (database: string) =>
+  createPool({
+    host: env.LEGACY_DB_HOST,
+    port: Number(env.LEGACY_DB_PORT ?? 3306),
+    user: env.LEGACY_DB_USER,
+    password: env.LEGACY_DB_PASSWORD,
+    database,
+    connectionLimit: 4,
+    charset: 'utf8mb4',
+    timezone: 'local',
+    dateStrings: true,
+    decimalNumbers: false,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
+  });
+const poolSp = pool(copiaSp);
+const poolTs = pool(copiaTs);
+
+/** Hora fija de la sesión para cada venta (segundos UNIX). */
+let horaFija = Math.floor(new Date(2026, 10, 30, 10, 0, 0).getTime() / 1000);
+
+/** ConsultasPdoLegado que fija la hora de cada sesión antes de trabajar. */
+class ConsultasConHora extends ConsultasPdoLegado {
+  override sesion<T>(
+    trabajo: Parameters<ConsultasPdoLegado['sesion']>[0] extends (s: infer S) => Promise<unknown>
+      ? (s: S) => Promise<T>
+      : never,
+  ): Promise<T> {
+    return super.sesion(async (s) => {
+      await s.ejecutar('SET timestamp = ?', [horaFija]);
+      try {
+        return await trabajo(s);
+      } finally {
+        await s.ejecutar('SET timestamp = DEFAULT');
+      }
+    });
+  }
+}
+const consultasSp = new ConsultasConHora(poolSp as never);
+const nativa = new VentaPosNativa(new ConsultasConHora(poolTs as never));
+
+/** Procedimiento original, en su propia sesión con la misma hora fija. */
+async function ventaSp(parametros: unknown[], refLocal: string) {
+  return consultasSp.sesion(async (s) => {
+    await s.bloquear(candadoDeVenta(refLocal));
+    const conjuntos = (await s.filas(
+      `CALL sp_pos_validar_factura_pos(${parametros.map(() => '?').join(', ')})`,
+      parametros.map((v) => (typeof v === 'boolean' ? Number(v) : v)),
+    )) as unknown[];
+    const fila = conjuntos
+      .flat()
+      .find((x): x is Fila => x !== null && typeof x === 'object' && 'reason' in x);
+    return { reason: fila?.reason ?? null, responseJson: fila?.response_json ?? null };
+  });
+}
+
+// ─── Casos ────────────────────────────────────────────────────────────────
+let semilla = 7;
+const azar = () => (semilla = (semilla * 1103515245 + 12345) % 2147483648) / 2147483648;
+const redondear = (x: number) => Math.round(x * 100) / 100;
+
+function lineas(cuantas: number, cantidadExtra = 0) {
+  const productos = [...plantilla.cargaProductos].sort(() => azar() - 0.5).slice(0, cuantas);
+  return productos.map((p, i) => {
+    const cant = 1 + Math.floor(azar() * 3) + (i === 0 ? cantidadExtra : 0);
+    const totalSinIva = redondear(p.precioSinIva * cant);
+    const totalConIva = redondear(p.precioConIva * cant);
+    return {
+      idProduct: p.idProduct,
+      cant,
+      precio: p.precioConIva,
+      tva_tx: p.tva_tx,
+      lote: null,
+      precioUnitario: p.precioSinIva,
+      precioUnitarioConIva: p.precioConIva,
+      totalSinIva,
+      totalIva: redondear(totalConIva - totalSinIva),
+      totalConIva,
+    };
+  });
+}
+const total = (ls: { totalConIva: number }[]) =>
+  redondear(ls.reduce((s, l) => s + l.totalConIva, 0));
+
+function venta(ref: string, extra: Record<string, unknown> = {}, ls = lineas(4)) {
+  const t = total(ls);
+  return {
+    customerId: plantilla.customerId,
+    employeeId: plantilla.employeeId,
+    cashId: plantilla.cashId,
+    fk_caja_local: plantilla.fk_caja_local,
+    tipo_fac: 1,
+    refLocal: ref,
+    lines: ls,
+    lineasCalculadas: 1,
+    metodoPago: [{ idMetodo: 3, valor: t }],
+    efectivo: t,
+    regreso: 0,
+    ...extra,
+  };
+}
+
+function casos(fase: string): [string, Record<string, unknown>][] {
+  const f = (n: string) => `GOLDEN-${fase}-${n}`;
+  const ls = lineas(5);
+  const t = total(ls);
+  const base: [string, Record<string, unknown>][] = [
+    ['efectivo exacto', venta(f('1'), {}, ls)],
+    ['reenvío de la misma venta (idempotencia)', venta(f('1'), {}, ls)],
+    ['efectivo con cambio', venta(f('2'), { efectivo: 999999, regreso: 1 })],
+    [
+      'tarjeta + efectivo',
+      (() => {
+        const l = lineas(3);
+        const tt = total(l);
+        return venta(
+          f('3'),
+          {
+            metodoPago: [
+              { idMetodo: 9, valor: redondear(tt / 2) },
+              { idMetodo: 3, valor: tt },
+            ],
+          },
+          l,
+        );
+      })(),
+    ],
+    ['solo tarjeta', venta(f('4'), { metodoPago: [{ idMetodo: 7, valor: t }] }, ls)],
+    // B32 (diferencia conocida): el procedimiento corta el ciclo de pagos en la cuenta
+    // inexistente y no registra los métodos siguientes; TypeScript los registra.
+    ...(env.INCLUIR_B32 === '1'
+      ? ([
+          [
+            'método de pago inexistente primero (B32)',
+            venta(
+              f('5'),
+              {
+                metodoPago: [
+                  { idMetodo: 999, valor: 10 },
+                  { idMetodo: 3, valor: t },
+                ],
+              },
+              ls,
+            ),
+          ],
+        ] as [string, Record<string, unknown>][])
+      : []),
+    [
+      'domicilio, coordenadas y notas',
+      venta(f('6'), {
+        direccionEntrega: 'Calle 1 # 2-3',
+        telefonoEntrega: '3001234567',
+        detalleEntrega: 'Torre B',
+        numeroBolsas: 2,
+        tipoEntrega: 1,
+        lat: 4.61,
+        lng: -74.08,
+        notaPrivada: 'privada',
+        notaPublica: 'gracias',
+        notaFacturacion: 'VISA 1234',
+        retefuente: 1000,
+        desbloquear: 1,
+      }),
+    ],
+    ['tipo POS sin resolución (error)', venta(f('7'), { tipo_fac: 2 })],
+    ['borrador', venta(f('8'), { tipo_fac: 3 })],
+    ['cotización provisional', venta(f('9'), { provisional: 1 })],
+    ['valida la cotización provisional (rama del procedimiento)', venta(f('9'), { fk_facture: 0 })],
+    ['apertura inexistente (error)', venta(f('10'), { fk_caja_local: 'NO-EXISTE' })],
+    ['sin líneas (error)', venta(f('11'), { lines: [] })],
+    [
+      'numeración local',
+      venta(f('12'), {
+        numeracionLocal: 1,
+        numFacLocal: `MBOY${190000 + fase.length}`,
+        consecutivoLocal: 190000 + fase.length,
+        cufeLocal: 'cufe-local',
+        qrLocal: 'qr-local',
+        fechaFacturaLocal: '2026-11-30',
+      }),
+    ],
+    ['sin refLocal (error)', venta('', {})],
+  ];
+  if (fase === 'categorias') {
+    return [
+      [
+        'efectivo (categoría EFECTIVO) con cambio',
+        venta(f('e1'), { metodoPago: [{ idMetodo: 5, valor: t + 5000 }] }, ls),
+      ],
+      ['crédito', venta(f('e2'), { metodoPago: [{ idMetodo: 6, valor: t }] }, ls)],
+      [
+        'crédito + efectivo',
+        venta(
+          f('e3'),
+          {
+            metodoPago: [
+              { idMetodo: 6, valor: redondear(t / 3) },
+              { idMetodo: 5, valor: t },
+            ],
+          },
+          ls,
+        ),
+      ],
+      [
+        'crédito en cotización provisional (error)',
+        venta(f('e4'), { provisional: 1, metodoPago: [{ idMetodo: 6, valor: t }] }, ls),
+      ],
+      [
+        'tarjeta + efectivo (EFECTIVO)',
+        venta(
+          f('e5'),
+          {
+            metodoPago: [
+              { idMetodo: 9, valor: 1000 },
+              { idMetodo: 5, valor: t },
+            ],
+          },
+          ls,
+        ),
+      ],
+    ];
+  }
+  if (fase === 'stock') {
+    return [
+      ['stock suficiente', venta(f('s1'), {}, lineas(3))],
+      ['stock insuficiente (error)', venta(f('s2'), {}, lineas(3, 100000))],
+    ];
+  }
+  return base;
+}
+
+const FASES: Record<string, string[]> = {
+  base: [],
+  categorias: [
+    "INSERT INTO llx_categorie (rowid, entity, fk_parent, label, type, visible) VALUES (9901, 1, 224, 'EFECTIVO', 5, 0)",
+    'INSERT INTO llx_categorie_account (fk_categorie, fk_account) VALUES (9901, 5)',
+    "INSERT INTO llx_categorie_account (fk_categorie, fk_account) SELECT rowid, 6 FROM llx_categorie WHERE label = 'CREDITO' AND type = 5 LIMIT 1",
+  ],
+  stock: ["DELETE FROM llx_const WHERE name = 'VENTAS_SIN_STOCK'"],
+};
+
+// ─── Ejecución ────────────────────────────────────────────────────────────
+const respuestasDistintas: string[] = [];
+let casosCorridos = 0;
+for (const [fase, preparacion] of Object.entries(FASES)) {
+  for (const sql of preparacion) {
+    await poolSp.query(sql);
+    await poolTs.query(sql);
+  }
+  for (const [nombre, entrada] of casos(fase)) {
+    horaFija += 7;
+    casosCorridos++;
+    const lineasSp = lineasParaSp(entrada.lines);
+    const ahora = new Date(horaFija * 1000);
+    const parametros = parametrosVentaPos(entrada, lineasSp, ahora);
+    const ref = String(entrada.refLocal ?? '');
+    const a = await ventaSp(parametros, ref);
+    let b: { reason: unknown; responseJson: unknown };
+    try {
+      b = await nativa.validar(parametros, ref);
+    } catch (e) {
+      b = { reason: 'EXCEPCION', responseJson: (e as Error).message };
+    }
+    const igual = a.reason === b.reason && a.responseJson === b.responseJson;
+    console.log(`${igual ? 'IGUAL   ' : 'DISTINTO'} [${fase}] ${nombre}: ${String(a.reason)}`);
+    if (!igual) {
+      respuestasDistintas.push(nombre);
+      console.log(`   SP: ${String(a.reason)} ${String(a.responseJson)}`);
+      console.log(`   TS: ${String(b.reason)} ${String(b.responseJson)}`);
+    }
+  }
+}
+
+// ─── Comparación de tablas ────────────────────────────────────────────────
+const [tablas] = (await poolSp.query(
+  `SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE' ORDER BY 1`,
+  [copiaSp],
+)) as unknown as [Fila[]];
+let tablasDistintas = 0;
+for (const { t } of tablas) {
+  const nombre = String(t);
+  const [[ca]] = (await poolSp.query(`CHECKSUM TABLE \`${nombre}\``)) as unknown as [Fila[]];
+  const [[cb]] = (await poolTs.query(`CHECKSUM TABLE \`${nombre}\``)) as unknown as [Fila[]];
+  if (String(ca.Checksum) === String(cb.Checksum)) continue;
+  tablasDistintas++;
+  const [ra] = (await poolSp.query(`SELECT * FROM \`${nombre}\``)) as unknown as [Fila[]];
+  const [rb] = (await poolTs.query(`SELECT * FROM \`${nombre}\``)) as unknown as [Fila[]];
+  const clave = (f: Fila) => JSON.stringify(f);
+  const enA = new Map(ra.map((f) => [clave(f), f]));
+  const enB = new Map(rb.map((f) => [clave(f), f]));
+  const soloA = [...enA.keys()].filter((k) => !enB.has(k));
+  const soloB = [...enB.keys()].filter((k) => !enA.has(k));
+  console.log(
+    `\nTABLA DISTINTA ${nombre}: ${ra.length} vs ${rb.length} filas; ${soloA.length} solo SP, ${soloB.length} solo TS`,
+  );
+  for (const k of soloA.slice(0, 3)) console.log(`   SP: ${k.slice(0, 400)}`);
+  for (const k of soloB.slice(0, 3)) console.log(`   TS: ${k.slice(0, 400)}`);
+}
+console.log(
+  `\n${casosCorridos} casos: ${casosCorridos - respuestasDistintas.length} respuestas iguales; ${tablasDistintas} tablas distintas de ${tablas.length}.`,
+);
+await poolSp.end();
+await poolTs.end();

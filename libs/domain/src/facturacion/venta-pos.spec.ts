@@ -52,9 +52,12 @@ describe('VentaPosService.validar', () => {
       marcarCotizacion: vi.fn(),
     };
     for (const r of respuestas) repo.validar.mockResolvedValueOnce(r);
-    const servicio = new VentaPosService(repo as unknown as VentaPosRepositorio, {
-      ahora: () => AHORA,
-    });
+    const servicio = new VentaPosService(
+      repo as unknown as VentaPosRepositorio,
+      { ahora: () => AHORA },
+      {} as never,
+      { ventaPosNativa: false } as never,
+    );
     return { servicio, repo };
   }
   const entrada = VECTORES.venta_completa.entrada;
@@ -149,5 +152,31 @@ describe('VentaPosRepositorio', () => {
     expect(procedimiento).toBe('sp_pos_validar_factura_pos');
     expect(valores).toEqual([1, 2]);
     expect(candado).toMatch(/^venta-pos:[0-9a-f]{24}$/);
+  });
+});
+
+describe('VentaPosService con VENTA_POS_NATIVA', () => {
+  const entrada = VECTORES.venta_completa.entrada;
+
+  it('usa el orquestador en TypeScript y reintenta un deadlock lanzado como excepción', async () => {
+    const repo = { validar: vi.fn(), marcarCotizacion: vi.fn() };
+    const nativa = {
+      validar: vi
+        .fn()
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Deadlock found'), { code: 'ER_LOCK_DEADLOCK' }),
+        )
+        .mockResolvedValueOnce({ reason: 'OK', responseJson: '{"error": 1, "idFactura": 7}' }),
+    };
+    const servicio = new VentaPosService(
+      repo as unknown as VentaPosRepositorio,
+      { ahora: () => AHORA },
+      nativa as never,
+      { ventaPosNativa: true } as never,
+    );
+    const r = await servicio.validar(entrada);
+    expect(r.status).toBe(200);
+    expect(nativa.validar).toHaveBeenCalledTimes(2);
+    expect(repo.validar).not.toHaveBeenCalled();
   });
 });

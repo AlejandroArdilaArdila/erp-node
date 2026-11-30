@@ -54,6 +54,9 @@ export const esquemaEnv = z
 
     // Servidor de eventos WSS del POS (WSS_URL de apipos): avisos como "bold_pago".
     WSS_URL: z.string().default('http://127.0.0.1:3036'),
+    // Venta POS orquestada en TypeScript (VentaPosNativa) en vez de sp_pos_validar_factura_pos.
+    // Apagada hasta aprobar las pruebas de referencia (docs/venta-pos-nativa.md).
+    VENTA_POS_NATIVA: z.stringbool().default(false),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.

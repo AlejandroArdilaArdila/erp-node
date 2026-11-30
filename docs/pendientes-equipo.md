@@ -117,21 +117,12 @@ cuenta:
 
 ### Venta POS (`pos/ticket/payment`)
 
-Sigue llamando a `sp_pos_validar_factura_pos` (27 procedimientos, ~4.900 líneas);
-se porta a TypeScript por partes cuando haya una base de QA para grabar los
-golden tests (docs/analisis-venta-pos.md §4). Antes de enrutarla:
-
-1. Aplicar `sql/2026-11-29_venta-pos.sql` (permisos).
-2. Aplicar en la base del cliente el bloqueo ordenado de productos de
-   `sp_pos_crear_ticket_v1` (sql/propuestas-apipos/, rama `docs/analisis-venta-pos`):
-   erp-node pone READ COMMITTED y reintenta los deadlocks, pero sin ese cambio
-   siguen ocurriendo.
-3. Correr `sql/diagnostico/carga-venta-http.mjs` contra erp-node en la base de
-   pruebas con una venta real como plantilla (criterio de salida de la fase 1:
-   50 ventas simultáneas sin fallas).
-4. Mientras apipos y erp-node vendan a la vez en la misma base, el candado por
-   `refLocal` de erp-node no protege contra un reenvío que llegue a apipos: el
-   índice único en `llx_facture_extrafields.ref_local` (H2) sigue pendiente.
+Orquestación ya portada a TypeScript (`VentaPosNativa`), **apagada** hasta encender
+`VENTA_POS_NATIVA=true`: pruebas de referencia idénticas al procedimiento en 21 casos y
+673 tablas, y 50 ventas simultáneas sin fallas ni reintentos. Ver
+`docs/venta-pos-nativa.md` (diferencias a propósito: H1, H7, H8, B32; etapas siguientes).
+Mientras siga encendida la ruta del procedimiento, sigue aplicando: bloqueo ordenado de
+productos en `sp_pos_crear_ticket_v1` (aplicado en mercaboy) y el índice H2 pendiente.
 
 ### Deuda técnica: dependencias entre dominios
 
@@ -279,6 +270,7 @@ El enrutamiento ya está preparado y apagado: ver `docs/enrutamiento-pos.md`.
 | S18 | `GET integrosone/app/clientesCompletos`                                                                        | Con la DOLAPIKEY de un proveedor devolvía todos los clientes con contactos, notas privadas, movimientos y cartera.                                                                                                                                                                                                                                                        | Para un proveedor, mismas claves pero `contactos`, `movimientos` y `cartera_vencida` vacíos y `note_private` ''. Los vendedores, igual que apipos.                                                                                                                                                                                                                                                                                                                                                          |
 | S5  | `consultadinamica/*` (4 rutas)                                                                                 | Arma SQL con las consultas guardadas en `llx_informes_cd_consulta` y lo ejecuta en la conexión normal (con permisos de escritura); un error devolvía el SQL y el mensaje de MySQL.                                                                                                                                                                                        | Mismas validaciones que apipos y, además, todo el SQL del módulo corre en una transacción `READ ONLY` con límite de 15 s por SELECT (verificado: una escritura es rechazada y una consulta pesada se corta). Un error responde 500 `Error al ejecutar la consulta.` sin SQL ni detalle; una consulta de opciones inválida deja la lista vacía (apipos tumbaba el listado). 37 de 42 casos idénticos a apipos (las 10 consultas reales de mercaboy y 6 de prueba); los 5 restantes son esos 500 sin detalle. |
 | B31 | `POST informes/dashboarddinamico/dashboards/datos`                                                             | Solo conocía las variables de fecha: `{{const:…}}`, `{{constfecha:…}}`, `{{si_modulo:…}}`, `{{user_id}}`, `{{entity}}` y `{{anio_anterior}}` quedaban en el SQL; en mercaboy fallaban 54 de los 57 widgets. `user_id` del cuerpo daba acceso a un dashboard privado ajeno; el SQL corría con permisos de escritura y un error devolvía el mensaje de MySQL.               | Variables iguales a las del ERP (`dashboardInterpolarVariables`): en mercaboy funcionan 55 de 57 (los 2 restantes fallan también en el ERP: módulo de tickets apagado y un SQL que el guard rechaza). S7: `user_id` debe ser el de la DOLAPIKEY o un administrador. SQL en transacción READ ONLY con límite de tiempo; error sin detalle de MySQL. Fechas y variables en hora local.                                                                                                                        |
+| B32 | Venta POS (`sp_pos_crear_ticket_v1`)                                                                           | Una cuenta de pago inexistente (o un producto sin fila de stock) dispara el `NOT FOUND` del cursor dentro de un `SELECT … INTO`: el ciclo de pagos (o la revisión de stock) se corta y los métodos siguientes no se registran; la factura queda pagada sin sus pagos.                                                                                                     | La venta nativa (`VENTA_POS_NATIVA`, docs/venta-pos-nativa.md) procesa todos los métodos y todas las líneas. Con el procedimiento sigue igual hasta encenderla.                                                                                                                                                                                                                                                                                                                                             |
 
 ## Dinero: decimal exacto (ADR 0008)
 
