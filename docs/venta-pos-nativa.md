@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 a 12 listas, APAGADA
+## Estado (2026-11-30): etapas 1 a 14 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -193,6 +193,21 @@ Etapa 13 (borrado de cotizaciones), 2026-11-30: `venta-pos-cotizacion-borrado.ts
 `pos/factures/item`, con `VENTA_POS_NATIVA=true`). `sql/diagnostico/comparar-cotizacion-borrado.mts` sobre los
 borradores de la copia (ítem por id y por `ref_local`, producto ausente, cotización completa y los errores):
 **23 de 23 respuestas iguales, 0 diferencias en 6.774 filas**.
+
+Etapa 14 (entradas/salidas de caja), 2026-11-30: `libs/domain/src/pos/entradas-salidas-nativa.ts`, port de
+`sp_pos_entrada_salida_crear(_interna)` y `sp_pos_generar_documento_contable_entrada_salida` (recibo de caja
+RC de una consignación o comprobante de egreso CE de un retiro de corresponsal). `entradasalidas/create` lo
+usa con `VENTA_POS_NATIVA=true`, con el mismo candado `documentos-caja-pos`, el mismo JSON y la misma fila de
+respuesta. Se conserva lo del procedimiento: movimiento en autocommit y documento en su propia transacción
+(B10), el documento se cancela también ante una **advertencia** de MySQL (su EXIT HANDLER incluye
+SQLWARNING), y los parámetros pasan por una tabla temporal con los mismos nombres y tipos que las variables
+del procedimiento, para que un valor fuera de rango o muy largo dé el mismo error (`Out of range value for
+column 'v_tipo'…`). `sql/diagnostico/comparar-entradas-salidas.mts` arma en las dos copias productos de
+consignación, retiro, ambos, sin plantilla, plantilla sin líneas, plantilla no numérica, plantilla
+descuadrada y naturalezas `'d '`/`'c'`, y corre 41 movimientos (duplicados por `refLocal`, aperturas,
+montos decimales, texto y fuera de rango, tipos, textos largos, JSON inválido): **41 de 41 respuestas
+iguales, 0 diferencias en 6 tablas**, también con el lado TypeScript con permisos mínimos. Falta
+`sp_pos_recibo_caja_crear` (`crearReciboCajaPOS`).
 
 ## Siguientes etapas
 

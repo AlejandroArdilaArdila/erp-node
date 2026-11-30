@@ -1,6 +1,6 @@
 -- ===================================================================
 -- Permisos de erp-node para la venta POS nativa y la nota crédito en TypeScript
--- (docs/venta-pos-nativa.md, etapas 1 a 12).
+-- (docs/venta-pos-nativa.md, etapas 1 a 14).
 --
 -- Antes escribían los procedimientos (sp_pos_crear_ticket_v1, sp_pos_nota_credito_crear…)
 -- con los permisos de su creador (SQL SECURITY DEFINER). Ahora erp-node escribe estas tablas
@@ -47,6 +47,15 @@ GRANT UPDATE ON `mercaboy`.`llx_societe_extrafields` TO 'erp_node'@'127.0.0.1';
 GRANT UPDATE ON `mercaboy`.`llx_integros_remision` TO 'erp_node'@'127.0.0.1';
 GRANT DELETE ON `mercaboy`.`llx_element_element` TO 'erp_node'@'127.0.0.1';
 GRANT UPDATE ON `mercaboy`.`llx_commandedet_extrafields` TO 'erp_node'@'127.0.0.1';
+
+-- Entradas/salidas de caja y su recibo de caja / comprobante de egreso (etapa 14).
+-- llx_integros_accounting_bookkeeping (INSERT, DELETE) y CREATE TEMPORARY TABLES vienen en
+-- sql/2026-11-30_asientos-venta.sql.
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_pos_entrada_salidas` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, UPDATE ON `mercaboy`.`llx_integros_recibo_caja` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT ON `mercaboy`.`llx_integros_recibo_caja_movimientos` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, UPDATE ON `mercaboy`.`llx_integros_comprobantes_egresos` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT ON `mercaboy`.`llx_integros_comprobantes_egresos_movimientos` TO 'erp_node'@'127.0.0.1';
 
 -- Funciones puras que el SQL de la nota crédito sigue llamando
 GRANT EXECUTE ON FUNCTION `mercaboy`.`fn_pos_resolver_bodega` TO 'erp_node'@'127.0.0.1';

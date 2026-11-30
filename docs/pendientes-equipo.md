@@ -101,10 +101,10 @@ como enteros; corregirlo (texto) requiere un cambio coordinado con el POS.
 
 ### Entradas/salidas y recibos de caja: procedimientos almacenados (B10)
 
-`entradasalidas/create` y `crearReciboCajaPOS` siguen llamando a
-`sp_pos_entrada_salida_crear` y `sp_pos_recibo_caja_crear` (~800 líneas con la
-contabilidad de los documentos), igual que apipos; se portan a TypeScript con el
-dominio contabilidad (fase 4). erp-node corrige alrededor de ellos lo que se puede
+`entradasalidas/create` ya está en TypeScript con `VENTA_POS_NATIVA=true` (etapa 14 de
+`docs/venta-pos-nativa.md`, mismo comportamiento que el procedimiento, incluido lo de abajo);
+apagado, y `crearReciboCajaPOS` siempre, siguen llamando a `sp_pos_entrada_salida_crear` y
+`sp_pos_recibo_caja_crear`, igual que apipos. erp-node corrige alrededor de ellos lo que se puede
 sin tocarlos (C5). Quedan dentro de los procedimientos y hay que tenerlos en
 cuenta:
 
@@ -114,6 +114,12 @@ cuenta:
 - La numeración (`ES…`, `RC…`, `CE…`) es `MAX()+1` sobre la tabla; el candado de
   erp-node la protege mientras erp-node sea el único que crea estos documentos.
   Si apipos o Dolibarr crean recibos al mismo tiempo, pueden repetirse.
+- **B47 (decisión del equipo):** `monto` es INT en el procedimiento y en
+  `llx_pos_entrada_salidas.monto`: los centavos se redondean (10.5 → 11) y el recibo o
+  egreso se contabiliza por el valor redondeado. Corregirlo requiere cambiar la columna
+  (script SQL) y es dinero de corresponsal; el port lo conserva.
+- El recibo de caja y el comprobante de egreso del corresponsal se contabilizan en el
+  diario `AC – Diario de compras` (como B45 en la venta).
 
 ### Venta POS (`pos/ticket/payment`)
 

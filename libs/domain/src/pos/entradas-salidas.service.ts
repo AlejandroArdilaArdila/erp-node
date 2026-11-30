@@ -1,7 +1,8 @@
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { TransaccionesLegado } from '@erp/database';
+import { ConsultasPdoLegado, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import {
+  AppConfig,
   carbonParse,
   Decimal,
   exigirAccesoAUsuario,
@@ -20,6 +21,7 @@ import {
   type ResultadoProcedimiento,
 } from './documentos-caja.repositorio.js';
 import { textoRecortado } from './entrada.js';
+import { crearEntradaSalida } from './entradas-salidas-nativa.js';
 
 /**
  * Candado de numeración compartido por las entradas/salidas y los recibos de
@@ -51,6 +53,8 @@ export class EntradasSalidasService {
     private readonly documentos: DocumentosCajaRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly consultas: ConsultasPdoLegado,
+    private readonly config: AppConfig,
   ) {}
 
   /**
@@ -92,10 +96,18 @@ export class EntradasSalidasService {
       metodos_pago: entrada.metodos_pago ?? null,
     };
 
-    const resultado = await this.llamar('sp_pos_entrada_salida_crear', () =>
-      this.transacciones.conBloqueo(CANDADO_DOCUMENTOS, (db) =>
-        this.documentos.crearEntradaSalida(db, phpJsonEncode(datos)),
-      ),
+    const resultado = await this.llamar('sp_pos_entrada_salida_crear', async () =>
+      this.config.ventaPosNativa
+        ? // Etapa 14: en TypeScript (sin procedimientos), mismo candado, JSON y respuesta.
+          {
+            ...(await this.consultas.sesion(async (s) => {
+              await s.bloquear(CANDADO_DOCUMENTOS, 5);
+              return crearEntradaSalida(s, phpJsonEncode(datos));
+            })),
+          }
+        : this.transacciones.conBloqueo(CANDADO_DOCUMENTOS, (db) =>
+            this.documentos.crearEntradaSalida(db, phpJsonEncode(datos)),
+          ),
     );
     if (
       phpEnteroDeEntrada(resultado.id ?? 0) <= 0 ||

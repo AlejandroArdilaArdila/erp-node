@@ -3,12 +3,18 @@ import type { LegacyDb, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { DocumentosCajaRepositorio } from './documentos-caja.repositorio.js';
+import { crearEntradaSalida } from './entradas-salidas-nativa.js';
 import { EntradasSalidasService } from './entradas-salidas.service.js';
+
+vi.mock('./entradas-salidas-nativa.js', () => ({ crearEntradaSalida: vi.fn() }));
 
 const CAJERO: UsuarioAutenticado = { id: 5, login: 'cajero', nombre: 'C', admin: false, entity: 1 };
 const AHORA = new Date('2026-11-29T15:00:00Z'); // 10 a. m. en Bogotá
 
-function crear(resultado: Record<string, unknown> = { id: 9, ref: 'ES1126-0000009', status: 0 }) {
+function crear(
+  resultado: Record<string, unknown> = { id: 9, ref: 'ES1126-0000009', status: 0 },
+  ventaPosNativa = false,
+) {
   const repo = {
     crearEntradaSalida: vi.fn().mockResolvedValue(resultado),
     crearReciboCaja: vi.fn().mockResolvedValue(resultado),
@@ -17,12 +23,16 @@ function crear(resultado: Record<string, unknown> = { id: 9, ref: 'ES1126-000000
   const transacciones = {
     conBloqueo: vi.fn(async (_n: string, fn: (db: unknown) => unknown) => fn('DB')),
   };
+  const sesion = { bloquear: vi.fn() };
+  const consultas = { sesion: vi.fn(async (fn: (s: unknown) => unknown) => fn(sesion)) };
   const servicio = new EntradasSalidasService(
     repo as unknown as DocumentosCajaRepositorio,
     transacciones as unknown as TransaccionesLegado,
     { ahora: () => AHORA },
+    consultas as never,
+    { ventaPosNativa } as never,
   );
-  return { servicio, repo, transacciones };
+  return { servicio, repo, transacciones, consultas, sesion };
 }
 
 const MOVIMIENTO = {
@@ -35,6 +45,40 @@ const MOVIMIENTO = {
   fk_product: 11,
   metodos_pago: [{ idMetodo: 1, valor: 50000.5 }],
 };
+
+describe('EntradasSalidasService.crear con VENTA_POS_NATIVA (etapa 14)', () => {
+  it('usa el port en TypeScript con el mismo candado y el mismo JSON, sin el procedimiento', async () => {
+    const fila = {
+      id: 9,
+      ref: 'ES1126-0000009',
+      status: 0,
+      message: 'Registro creado correctamente',
+    };
+    vi.mocked(crearEntradaSalida).mockResolvedValueOnce(fila as never);
+    const { servicio, repo, transacciones, sesion } = crear(undefined, true);
+    await expect(servicio.crear(MOVIMIENTO, CAJERO)).resolves.toEqual(fila);
+    expect(sesion.bloquear).toHaveBeenCalledWith('documentos-caja-pos', 5);
+    expect(repo.crearEntradaSalida).not.toHaveBeenCalled();
+    expect(transacciones.conBloqueo).not.toHaveBeenCalled();
+    const json = vi.mocked(crearEntradaSalida).mock.calls[0]?.[1];
+    expect(JSON.parse(json)).toMatchObject({
+      monto: 50000,
+      tipo: 2,
+      refLocal: 'ES-LOCAL-1',
+    });
+  });
+
+  it('un error de validación del port responde 400 con la fila, igual que el procedimiento', async () => {
+    vi.mocked(crearEntradaSalida).mockResolvedValueOnce({
+      id: 0,
+      ref: null,
+      status: 1,
+      message: 'El monto debe ser mayor a cero',
+    } as never);
+    const { servicio } = crear(undefined, true);
+    await expect(servicio.crear(MOVIMIENTO, CAJERO)).rejects.toMatchObject({ status: 400 });
+  });
+});
 
 describe('EntradasSalidasService.crear (createApp corregido)', () => {
   it('llama al procedimiento con el JSON de apipos, con el candado de numeración', async () => {
