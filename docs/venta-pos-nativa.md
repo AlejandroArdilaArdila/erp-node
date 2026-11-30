@@ -134,6 +134,32 @@ mayor donde la contabilidad sí corre); las 86 con JSON DIAN y sus tareas regist
 el contador (etapa 7): 86/86 bien, p95 1,85 s con 50, números MBOY100392 a MBOY100477 sin
 huecos ni repetidos, contador = último número, etiquetas de stock con la referencia final.
 
+Medición para el criterio de salida de la fase 1 (p95 < 500 ms con 50 ventas a la vez), 2026-11-30, en
+este servidor (2 núcleos compartidos por MySQL, erp-node y el generador de carga), plantilla de 40 productos y
+5 a 15 líneas (casi todas las ventas comparten productos, el peor caso):
+
+| Ventas a la vez | p50      | p95      |
+| --------------- | -------- | -------- |
+| 1               | ~125 ms  | ~200 ms  |
+| 10              | 650 ms   | 780 ms   |
+| 25              | 910 ms   | 1.340 ms |
+| 50              | 1.660 ms | 2.610 ms |
+
+- Una venta sola: ~275 sentencias, ~73 ms de base de datos. Bajo carga, cada venta consume ~70 ms de CPU
+  de MySQL y ~23 ms de erp-node: con 50 ventas la máquina queda al ~85 % de CPU y la latencia crece en
+  línea recta con la concurrencia. **El límite es la CPU, no los candados**: para p95 < 500 ms con 50 a
+  la vez en 2 núcleos cada venta debería costar ~20 ms de CPU en total.
+- Hecho (commit 562b553): el stock y los pagos pasan al final de la transacción (ADR 0004, reglas 3 y 4).
+  La espera del candado de pagos `PAY…` bajó a un máximo de ~440 ms; las pruebas de referencia siguen
+  56/56 iguales. `SesionLegado.bloquear` registra en debug cada espera de 20 ms o más.
+- Lo más caro por venta: la validación y el armado de los asientos (`llx_cuentas_contables` sin índice en
+  `codigo` y unida con `pc.cuenta` INT ↔ VARCHAR como `double`: ~10 recorridos de 3.168 cuentas por
+  venta), el JSON DIAN (~300 consultas pequeñas por línea) y los eventos de agenda.
+- Opciones: medir en el hardware de producción; unir las cuentas una sola vez por venta en los asientos
+  (~14 % menos de CPU de MySQL, sin cambiar resultados); responder al POS antes de asientos y JSON DIAN
+  (los dejaría en la cola; el QR y el CUFE del JSON DIAN van en la respuesta, así que requiere decidir
+  con el POS).
+
 Las respuestas `FACTURAS_VENCIDAS` y `CUPO_EXCEDIDO` hoy no se alcanzan: nadie llama a
 `sp_pos_validar_cupo_credito` en la venta (B44 en `pendientes-equipo.md`). Sus consultas se comparan
 directo con los procedimientos: `sql/diagnostico/comparar-cartera-venta.mts` (iguales).
