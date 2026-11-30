@@ -26,6 +26,8 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
 
 | Venta nativa (2026-11-30) | `VENTA_POS_NATIVA=true` en `tenants/mercaboy.env`; tablas `llx_erp_consecutivos` y `llx_erp_tareas_factura` y 51 permisos de `erp_node` (scripts de `sql/2026-11-30_*`, adaptados: `docs/encender-venta-nativa.md`). Enrutamiento del POS todavía apagado. |
 
+| Aplicación web (2026-11-30) | `https://erp-node.waplicaciones.co/` sirve el frontend nuevo (`apps/web`); `/api/` sigue yendo a erp-node y `/docs` a Swagger. Vhost `/etc/httpd/sites-available/erp-node.waplicaciones.co.conf` (respaldo en `/home/opc/respaldos/erp-node.waplicaciones.co.conf.antes-frontend-*`); erp-node reiniciado con la sesión web. |
+
 **No aplicado:**
 
 - Índice único en `llx_facture_extrafields.ref_local` (H2): las notas crédito
