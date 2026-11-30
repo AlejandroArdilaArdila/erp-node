@@ -3,11 +3,9 @@
  * catálogo completo (páginas PHP de cada módulo activo, estándar y propio, y menús de llx_menu)
  * cruzado con el uso real de los logs de acceso de Apache. SOLO LECTURA.
  *
- * 1) Conteo de uso por página, sin parámetros ni IPs (necesita sudo para leer los logs):
+ * 1) Conteo de uso por página, sin parámetros ni IPs (en el servidor de Dolibarr; ver el script):
  *
- *   sudo sh -c 'zcat -f /var/log/httpd/mercaboy-erp_access.log*' \
- *     | awk '$9 ~ /^[23]/ {print $7}' | sed -E 's/[?].+$//; s#//+#/#g; s#([.]php)/.+$#\1#' \
- *     | grep -E '\.php$' | grep -v '^/apipos' | sort | uniq -c > /tmp/usos-dolibarr.txt
+ *   sudo bash sql/diagnostico/usos-dolibarr.sh '/var/log/httpd/<vhost>_access.log*' > /tmp/usos-dolibarr.txt
  *
  * 2) Inventario (Markdown por la salida estándar):
  *

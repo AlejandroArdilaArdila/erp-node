@@ -23,7 +23,11 @@
     "test:cov": "vitest run --coverage",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run test:e2e",
-    "db:introspect:legacy": "drizzle-kit pull --config drizzle.legacy.config.ts"
+    "db:introspect:legacy": "drizzle-kit pull --config drizzle.legacy.config.ts",
+    "web:install": "npm --prefix apps/web ci",
+    "web:start": "npm --prefix apps/web start",
+    "web:build": "npm --prefix apps/web run build",
+    "web:test": "npm --prefix apps/web test -- --watch=false"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

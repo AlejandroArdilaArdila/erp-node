@@ -42,5 +42,10 @@ El equipo se reparte: unos desarrolladores en el frontend y otros en el backend.
   y contraseñas actuales (`llx_user`, con la verificación de contraseñas de Dolibarr ya portada) y
   los permisos de Dolibarr ya portados (`PermisosService`), hasta que la gestión de usuarios y
   permisos se migre también.
-- Hace falta definir antes de la primera pantalla: biblioteca de componentes (p. ej. Angular
-  Material o PrimeNG), cómo se generan los tipos desde OpenAPI y la dirección de la aplicación.
+- Biblioteca de componentes: **PrimeNG** (tablas con filtro, orden, paginación y exportación;
+  tema Aura). Versiones fijas: Angular 22.2.6 y PrimeNG 22.1.6.
+- **Un subdominio por cliente** para la aplicación nueva: `/` sirve el frontend, `/api/` la API de
+  erp-node y `/docs` la documentación (Swagger). Plantilla: `deploy/apache/erp-web.conf.ejemplo`.
+- Sesión web: `POST/GET/DELETE /api/web/sesion`, cookie httpOnly `erp_sesion` (SameSite=Strict,
+  Secure en producción), cabecera `x-erp-web` en lo que cambia datos, límite de intentos. Guía del
+  equipo de frontend: `apps/web/README.md`.
