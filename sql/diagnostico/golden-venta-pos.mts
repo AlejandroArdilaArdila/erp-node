@@ -298,12 +298,24 @@ function casos(fase: string): [string, Record<string, unknown>][] {
   if (fase === 'cupones') {
     return [
       ['cupón aplicado (total positivo)', venta(f('k1'), { id_coupon: 9801, total_field: 50000 })],
-      ['cupón dividido (total negativo)', venta(f('k2'), { id_coupon: 9802, total_field: -1500 })],
-      [
-        'cupón dividido con descripción vacía',
-        venta(f('k3'), { id_coupon: 9803, total_field: -10 }),
-      ],
-      ['cupón dividido de nota crédito', venta(f('k4'), { id_coupon: 9804, total_field: -10 })],
+      // B34 (diferencia deliberada): el procedimiento falla al dividir el cupón
+      // (fk_soc = 0 viola la llave foránea); TypeScript lo divide a nombre del cliente.
+      ...(env.INCLUIR_B34 === '1'
+        ? ([
+            [
+              'cupón dividido (total negativo, B34)',
+              venta(f('k2'), { id_coupon: 9802, total_field: -1500 }),
+            ],
+            [
+              'cupón dividido con descripción vacía (B34)',
+              venta(f('k3'), { id_coupon: 9803, total_field: -10 }),
+            ],
+            [
+              'cupón dividido de nota crédito (B34)',
+              venta(f('k4'), { id_coupon: 9804, total_field: -10 }),
+            ],
+          ] as [string, Record<string, unknown>][])
+        : []),
       [
         'cupón inexistente (error, libera el número)',
         venta(f('k5'), { id_coupon: 9899, total_field: 10 }),

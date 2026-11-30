@@ -532,7 +532,14 @@ export async function numerarFactura(
   return [numero === null ? null : `${prefijo}${txt(numero)}`, 1, ''];
 }
 
-/** sp_pos_aplicar_cupon → [id_coupon_final, status, message]. */
+/**
+ * sp_pos_aplicar_cupon → [id_coupon_final, status, message].
+ *
+ * Corrige el procedimiento (B34): al dividir el cupón (total negativo), los dos
+ * cupones nuevos quedan a nombre del cliente del cupón original. El
+ * procedimiento los insertaba con `fk_soc = 0`, que viola la llave foránea
+ * hacia llx_societe: esa venta siempre fallaba.
+ */
 export async function aplicarCupon(
   s: SesionLegado,
   idCupon: unknown,
@@ -549,7 +556,7 @@ export async function aplicarCupon(
     `WITH c AS (
        SELECT CAST(amount_ttc AS DECIMAL(24,8)) AS ttc, CAST(tva_tx AS DECIMAL(7,4)) AS tva,
               CAST(multicurrency_amount_ttc AS DECIMAL(24,8)) AS mc_ttc, CAST(multicurrency_tx AS DECIMAL(24,8)) AS mc_tx,
-              vat_src_code, fk_user, discount_type, datec, description, multicurrency_code
+              vat_src_code, fk_user, fk_soc, discount_type, datec, description, multicurrency_code
          FROM llx_societe_remise_except WHERE rowid = ?),
      a AS (SELECT c.*, CAST(ROUND(ABS(ttc), 2) AS DECIMAL(24,8)) AS t1 FROM c),
      b AS (SELECT a.*, CAST(ROUND(ttc - t1, 2) AS DECIMAL(24,8)) AS t2,
@@ -594,9 +601,10 @@ export async function aplicarCupon(
         `INSERT INTO llx_societe_remise_except (entity, datec, fk_soc, discount_type, fk_user, description, amount_ht, amount_tva,
            amount_ttc, tva_tx, vat_src_code, multicurrency_amount_ht, multicurrency_amount_tva, multicurrency_amount_ttc,
            fk_facture_source, multicurrency_code, multicurrency_tx)
-         VALUES (1, ?, 0, IFNULL(?, 0), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (1, ?, ?, IFNULL(?, 0), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           c.fecha,
+          c.fk_soc,
           c.discount_type,
           c.fk_user,
           desc,

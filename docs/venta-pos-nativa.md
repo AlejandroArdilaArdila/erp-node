@@ -33,6 +33,9 @@ apaga con `false`. Apagada, todo sigue como antes (procedimiento).
   hasta el `COMMIT` (el procedimiento ordenaba el texto y repetía `PAYaamm-10`). En las
   pruebas de referencia se ignora solo `llx_paiement.ref` y se verifica que las referencias
   nuevas no se repitan.
+- **B34:** al dividir un cupón (total negativo), los cupones nuevos quedan a nombre del
+  cliente del cupón original (el procedimiento usaba `fk_soc = 0` y la venta fallaba por la
+  llave foránea). `INCLUIR_B34=1` agrega esos casos al comparador.
 - **B32:** el procedimiento corta el ciclo de pagos (y el de revisión de stock) cuando una
   consulta interna no encuentra fila (`SELECT … INTO` dispara el `NOT FOUND` del cursor):
   con una cuenta de pago inexistente, los métodos siguientes no se registran y la factura
@@ -55,7 +58,7 @@ resolución POS inexistente, crédito en cotización); y desde la etapa 2: clien
 se libera el número), cliente sin clasificación tributaria (asientos fallan y se registra el
 evento "guardada sin contabilizar") y domicilio con dirección de solo espacios; y desde la
 etapa 3: cupón aplicado, cupones divididos (total negativo: fallan igual en los dos, B34) y
-cupón inexistente.
+cupón inexistente. Los cupones divididos (B34) son diferencia deliberada.
 
 `sql/diagnostico/copias-golden-venta-pos.sh` crea o recrea las dos copias.
 
@@ -80,10 +83,9 @@ stock de todos los productos cuadrado.
 1. Encender en preproducción (`VENTA_POS_NATIVA=true`) y vigilar los logs unos días.
 2. Portar las líneas (`sp_pos_crear_lineas_factura_bulk`, 789 líneas) con su corrida de
    referencia en verde.
-3. Decidir B34 (cupones divididos).
-4. Sacar contabilidad, eventos y JSON DIAN de la transacción a una cola (outbox, H3).
-5. La rama "actualizar cotización existente".
-6. Numeración con contador por resolución en vez de recorrer `llx_facture` (H1 completo).
+3. Sacar contabilidad, eventos y JSON DIAN de la transacción a una cola (outbox, H3).
+4. La rama "actualizar cotización existente".
+5. Numeración con contador por resolución en vez de recorrer `llx_facture` (H1 completo).
 
 ## Hallazgos de configuración en mercaboy
 
