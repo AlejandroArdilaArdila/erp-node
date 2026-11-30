@@ -95,6 +95,57 @@ interface ResultadoTicket {
   messageAsientos: unknown;
 }
 
+/** Candado de una cotización existente mientras se actualiza o factura (B36). */
+const candadoCotizacion = (idFactura: number) => `cotizacion-pos:${idFactura}`;
+
+/**
+ * Líneas a guardar al actualizar una cotización (las que no traen accion
+ * "eliminar"), con las mismas columnas y tipos que sp_pos_crear_ticket_v1.
+ */
+const LINEAS_A_GUARDAR = `SELECT CAST(IFNULL((
+  SELECT JSON_ARRAYAGG(JSON_OBJECT(
+      'idProduct', idProduct, 'cant', cant, 'precio', precio, 'tva_tx', tva_tx,
+      'nivelPrecio', nivelPrecio, 'descuento', descuento, 'discount', discount,
+      'lote', lote, 'fk_plantilla', fk_plantilla, 'observaciones', observaciones, 'note', note,
+      'localtax1_tx', localtax1_tx, 'localtax1_type', localtax1_type,
+      'localtax2_tx', localtax2_tx, 'localtax2_type', localtax2_type,
+      'descuentoPorcentaje', descuentoPorcentaje, 'precioUnitario', precioUnitario,
+      'precioUnitarioConIva', precioUnitarioConIva, 'totalSinIva', totalSinIva,
+      'totalIva', totalIva, 'totalConIva', totalConIva,
+      'totalImpuestoLocal1', totalImpuestoLocal1, 'totalImpuestoLocal2', totalImpuestoLocal2,
+      'costoUnitario', costoUnitario, 'ibua', ibua, 'icl', icl, 'adv', adv, 'icui', icui,
+      'impuestoConsumo', impuestoConsumo, 'otrosImpuestos', otrosImpuestos,
+      'retefuente', retefuente, 'reteica', reteica, 'reteiva', reteiva,
+      'ventilation_retefuente', ventilation_retefuente, 'ventilation_reteica', ventilation_reteica, 'ventilation_reteiva', ventilation_reteiva,
+      'tarifa_retencion_aplicada', tarifa_retencion_aplicada, 'base_retencion_aplicada', base_retencion_aplicada
+  ))
+  FROM JSON_TABLE(?, '$[*]' COLUMNS (
+      idProduct INT PATH '$.idProduct', cant DECIMAL(24,8) PATH '$.cant', precio DECIMAL(24,8) PATH '$.precio',
+      tva_tx DECIMAL(7,4) PATH '$.tva_tx', nivelPrecio INT PATH '$.nivelPrecio', descuento DECIMAL(24,8) PATH '$.descuento',
+      discount DOUBLE PATH '$.discount', lote VARCHAR(128) PATH '$.lote', fk_plantilla INT PATH '$.fk_plantilla',
+      observaciones VARCHAR(255) PATH '$.observaciones', note VARCHAR(255) PATH '$.note', accion VARCHAR(20) PATH '$.accion',
+      localtax1_tx DECIMAL(7,4) PATH '$.localtax1_tx', localtax1_type VARCHAR(10) PATH '$.localtax1_type',
+      localtax2_tx DECIMAL(7,4) PATH '$.localtax2_tx', localtax2_type VARCHAR(10) PATH '$.localtax2_type',
+      descuentoPorcentaje DOUBLE PATH '$.descuentoPorcentaje', precioUnitario DECIMAL(24,8) PATH '$.precioUnitario',
+      precioUnitarioConIva DECIMAL(24,8) PATH '$.precioUnitarioConIva', totalSinIva DECIMAL(24,8) PATH '$.totalSinIva',
+      totalIva DECIMAL(24,8) PATH '$.totalIva', totalConIva DECIMAL(24,8) PATH '$.totalConIva',
+      totalImpuestoLocal1 DECIMAL(24,8) PATH '$.totalImpuestoLocal1', totalImpuestoLocal2 DECIMAL(24,8) PATH '$.totalImpuestoLocal2',
+      costoUnitario DECIMAL(24,8) PATH '$.costoUnitario', ibua DECIMAL(24,8) PATH '$.ibua', icl DECIMAL(24,8) PATH '$.icl',
+      adv DECIMAL(24,8) PATH '$.adv', icui DECIMAL(24,8) PATH '$.icui',
+      impuestoConsumo DECIMAL(24,8) PATH '$.impuestoConsumo', otrosImpuestos DECIMAL(24,8) PATH '$.otrosImpuestos',
+      retefuente DECIMAL(24,8) PATH '$.retefuente', reteica DECIMAL(24,8) PATH '$.reteica', reteiva DECIMAL(24,8) PATH '$.reteiva',
+      ventilation_retefuente INT PATH '$.ventilation_retefuente', ventilation_reteica INT PATH '$.ventilation_reteica', ventilation_reteiva INT PATH '$.ventilation_reteiva',
+      tarifa_retencion_aplicada DECIMAL(24,8) PATH '$.tarifa_retencion_aplicada', base_retencion_aplicada DECIMAL(24,8) PATH '$.base_retencion_aplicada'
+  )) jtg
+  WHERE LOWER(IFNULL(accion, 'guardar')) <> 'eliminar'
+), JSON_ARRAY()) AS CHAR) AS j`;
+
+/** eliminarItems: borra las líneas de productos que ya no vienen (sentencias del procedimiento). */
+const ELIMINAR_ITEMS = [
+  `DELETE FROM llx_facturedet_extrafields WHERE fk_object IN ( SELECT rowid FROM llx_facturedet WHERE fk_facture = ? AND fk_product > 0 AND fk_product NOT IN ( SELECT IFNULL(idProduct,0) FROM JSON_TABLE(?, '$[*]' COLUMNS ( idProduct INT PATH '$.idProduct' DEFAULT '0' ON EMPTY DEFAULT '0' ON ERROR )) jtx ) )`,
+  `DELETE FROM llx_facturedet WHERE fk_facture = ? AND fk_product > 0 AND fk_product NOT IN ( SELECT IFNULL(idProduct,0) FROM JSON_TABLE(?, '$[*]' COLUMNS ( idProduct INT PATH '$.idProduct' DEFAULT '0' ON EMPTY DEFAULT '0' ON ERROR )) jtx )`,
+];
+
 /** Error de SQL dentro del cuerpo: el EXIT HANDLER de sp_pos_crear_ticket_v1. */
 class ErrorSqlVenta extends Error {}
 
@@ -105,11 +156,9 @@ const txt = (v: unknown): string =>
 
 /**
  * Venta POS orquestada desde TypeScript: port de `sp_pos_validar_factura_pos`
- * y de la rama "venta nueva" de `sp_pos_crear_ticket_v1`, que sigue llamando a
- * los mismos subprocedimientos (líneas, totales, cupón, pagos, extrafields,
- * domicilio, cierre, puntos, asientos, eventos y JSON DIAN) y ejecuta las mismas
- * sentencias de stock. La actualización de una cotización existente
- * (`p_fk_facture` > 0) sigue en el procedimiento.
+ * y de `sp_pos_crear_ticket_v1` (venta nueva y actualización de una cotización
+ * existente), con las mismas sentencias de sus subprocedimientos (ver
+ * docs/venta-pos-nativa.md: qué sigue siendo procedimiento).
  *
  * Diferencias con el procedimiento (docs/analisis-venta-pos.md):
  * - H1: el número se toma con un candado por resolución (GET_LOCK) alrededor del
@@ -133,7 +182,7 @@ export class VentaPosNativa {
     return this.consultas.sesion(async (s) => {
       await s.bloquear(candadoDeVenta(refLocal));
       try {
-        return await this.validarFacturaPos(s, p, valores);
+        return await this.validarFacturaPos(s, p);
       } finally {
         await s.soltar(candadoDeVenta(refLocal));
       }
@@ -141,11 +190,7 @@ export class VentaPosNativa {
   }
 
   /** Port de sp_pos_validar_factura_pos. */
-  private async validarFacturaPos(
-    s: SesionLegado,
-    p: Parametros,
-    valores: unknown[],
-  ): Promise<ResultadoVentaPos> {
+  private async validarFacturaPos(s: SesionLegado, p: Parametros): Promise<ResultadoVentaPos> {
     const responder = async (reason: string, json: string, args: unknown[]) => {
       const [f] = await s.filas(`SELECT ${json} AS j`, args);
       return { reason, responseJson: txt(f?.j) };
@@ -175,12 +220,19 @@ export class VentaPosNativa {
     const modo = txt(chk.modo);
     let fkFacture: number | null = p.fk_facture === null ? null : fkOriginal;
 
+    /** ref_local y en_pedido de la factura existente (v_extra_* del procedimiento). */
+    let extraRefLocal: unknown = null;
+    let extraEnPedido: unknown = null;
+    let extraPorRefLocal = false;
     if (refLocal !== '') {
       const [e] = await s.filas(
-        'SELECT fk_object FROM llx_facture_extrafields WHERE ref_local = ? LIMIT 1',
+        'SELECT fk_object, ref_local, en_pedido FROM llx_facture_extrafields WHERE ref_local = ? LIMIT 1',
         [refLocal],
       );
       if (e) {
+        extraPorRefLocal = true;
+        extraRefLocal = e.ref_local;
+        extraEnPedido = e.en_pedido;
         const extraFk = num(e.fk_object);
         if (fkOriginal <= 0 && modo !== 'provisional') {
           const [f] = await s.filas('SELECT ref FROM llx_facture WHERE rowid = ?', [extraFk]);
@@ -196,36 +248,57 @@ export class VentaPosNativa {
         fkFacture = extraFk;
       }
     }
-
-    // Actualizar una cotización existente: sigue en el procedimiento (todavía
-    // no se escribió nada en esta sesión, así que se le pasa la venta tal cual).
-    if (fkFacture !== null && fkFacture > 0) {
-      const marcadores = valores.map(() => '?').join(', ');
-      const resultados = await s.filas(`CALL sp_pos_validar_factura_pos(${marcadores})`, valores);
-      const fila = (resultados as unknown[])
-        .flat()
-        .find(
-          (x): x is Record<string, unknown> => x !== null && typeof x === 'object' && 'reason' in x,
-        );
-      return {
-        reason: typeof fila?.reason === 'string' ? fila.reason : null,
-        responseJson: typeof fila?.response_json === 'string' ? fila.response_json : null,
-      };
+    const existente = fkFacture !== null && fkFacture > 0;
+    if (existente && !extraPorRefLocal) {
+      const [e] = await s.filas(
+        'SELECT ref_local, en_pedido FROM llx_facture_extrafields WHERE fk_object = ? LIMIT 1',
+        [fkFacture],
+      );
+      if (e) {
+        extraRefLocal = e.ref_local;
+        extraEnPedido = e.en_pedido;
+      }
+    }
+    if (!existente) {
+      extraRefLocal = null;
+      extraEnPedido = null;
     }
 
     if (refLocal === '' && modo === 'provisional') {
       const [g] = await s.filas(
-        "SELECT CONCAT(?, '-COT-', DATE_FORMAT(NOW(3), '%Y%m%d%H%i%s%f'), '-ERP') AS r",
-        [p.employee_id],
+        "SELECT IFNULL(NULLIF(?, ''), CONCAT(?, '-COT-', DATE_FORMAT(NOW(3), '%Y%m%d%H%i%s%f'), '-ERP')) AS r",
+        [extraRefLocal, p.employee_id],
       );
       refLocal = txt(g.r);
     }
+    if (modo === 'provisional' && existente) {
+      // Comparación con la intercalación de la base, como el procedimiento.
+      const [d] = await s.filas(
+        "SELECT CONVERT(IFNULL(?, '') USING utf8mb4) COLLATE utf8mb4_general_ci <> CONVERT(? USING utf8mb4) COLLATE utf8mb4_general_ci AS distinto",
+        [extraRefLocal, refLocal],
+      );
+      if (num(d.distinto)) {
+        await s.ejecutar(
+          `INSERT INTO llx_facture_extrafields (fk_object, ref_local) VALUES (?, ?)
+           ON DUPLICATE KEY UPDATE ref_local = VALUES(ref_local)`,
+          [fkFacture, refLocal],
+        );
+      }
+    }
     if (refLocal === '') return requerido("El campo 'refLocal' es obligatorio.");
+    if (modo !== 'provisional' && existente && extraEnPedido !== null) {
+      await s.ejecutar('UPDATE llx_facture_extrafields SET en_pedido = NULL WHERE fk_object = ?', [
+        fkFacture,
+      ]);
+    }
 
     await s.ejecutar("SET @pos_nota_facturacion = NULLIF(TRIM(?), '')", [p.nota_facturacion]);
     let r: ResultadoTicket;
     try {
-      r = await this.crearTicket(s, p, refLocal);
+      r =
+        existente && fkFacture !== null
+          ? await this.actualizarCotizacion(s, p, refLocal, fkFacture)
+          : await this.crearTicket(s, p, refLocal);
     } finally {
       await s.ejecutar('SET @pos_nota_facturacion = NULL');
     }
@@ -235,9 +308,13 @@ export class VentaPosNativa {
       [p.socid],
     );
     if (r.status !== 1 || r.idFactura === null) {
-      // p_fk_facture es NULL/0 en una venta nueva: no se marca en_pedido.
+      // La cotización que no se pudo facturar queda "en pedido" (como el procedimiento).
+      if (existente && !num(p.es_cotizacion)) {
+        await s.ejecutar('UPDATE llx_facture_extrafields SET en_pedido = 1 WHERE fk_object = ?', [
+          fkFacture,
+        ]);
+      }
       const mensaje = r.message;
-      void modo;
       const [aut] = await s.filas('SELECT IFNULL(CAST(? AS SIGNED), 0) = 0 AS sin', [
         p.autorizacion,
       ]);
@@ -407,33 +484,7 @@ export class VentaPosNativa {
       );
     }
 
-    // Métodos de pago y categoría de cada cuenta (UPPER(label) de la primera
-    // categoría). Como en el procedimiento, si la cuenta no existe la categoría
-    // queda con el valor anterior (SELECT … INTO sin filas no cambia la variable).
-    const metodos = await paso(() =>
-      s.filas(
-        `SELECT jt.idMetodo, jt.valor, jt.metodo_json,
-                (SELECT UPPER(IFNULL(c.label, '')) FROM llx_bank_account ba
-                   LEFT JOIN llx_categorie_account ca ON ca.fk_account = ba.rowid
-                   LEFT JOIN llx_categorie c ON c.rowid = ca.fk_categorie
-                  WHERE ba.rowid = jt.idMetodo LIMIT 1) AS categoria,
-                EXISTS (SELECT 1 FROM llx_bank_account ba WHERE ba.rowid = jt.idMetodo) AS existe
-           FROM JSON_TABLE(?, '$[*]' COLUMNS (idMetodo INT PATH '$.idMetodo', valor DECIMAL(24,8) PATH '$.valor',
-                metodo_json JSON PATH '$')) jt`,
-        [p.metodos_pago],
-      ),
-    );
-    let categoria: string | null = null;
-    const categorias = metodos.map((m) => {
-      if (num(m.existe)) categoria = txt(m.categoria);
-      return categoria;
-    });
-    const esCredito = categorias.includes('CREDITO');
-    // El ciclo de pagos reutiliza la misma variable: arranca con la última categoría.
-    const categoriasPagos = metodos.map((m) => {
-      if (num(m.existe)) categoria = txt(m.categoria);
-      return categoria;
-    });
+    const { metodos, esCredito, categoriasPagos } = await paso(() => this.metodosDePago(s, p));
     if (esCredito && modoFinal !== 'normal') {
       return fallar('Venta a credito solo soportada en modo normal');
     }
@@ -638,77 +689,19 @@ export class VentaPosNativa {
     /** Candados de consecutivo de pagos tomados (B33): se sueltan al confirmar. */
     const prefijosPago = new Set<string>();
     if (modoFinal === 'normal') {
-      let efectivoId: unknown = null;
-      // DECIMAL de MySQL: una suma con NULL queda NULL.
-      let pagado: bigint | null = 0n;
-      let credito: bigint | null = 0n;
-      const sumar = (a: bigint | null, v: unknown) =>
-        a === null || v === null || v === undefined ? null : a + decimal8(v);
-      for (const [i, m] of metodos.entries()) {
-        const cat = categoriasPagos[i];
-        if (cat === 'EFECTIVO') efectivoId = m.idMetodo;
-        else if (cat === 'CREDITO') credito = sumar(credito, m.valor);
-        else {
-          const [, stP, msgP, prefijoP] = await paso(() =>
-            registrarPago(s, {
-              idFactura,
-              metodo: m.idMetodo,
-              monto: m.valor,
-              empleado: p.employee_id,
-              override: null,
-              statut: 1,
-              fecha: p.fecha,
-            }),
-          );
-          if (num(stP) !== 1) {
-            await s.deshacer();
-            await liberar();
-            return fallar(txt(msgP));
-          }
-          if (prefijoP !== null) prefijosPago.add(prefijoP);
-          pagado = sumar(pagado, m.valor);
-        }
+      const pagos = await this.registrarPagos(s, p, paso, {
+        idFactura,
+        metodos,
+        categoriasPagos,
+        totalTtc,
+        prefijosPago,
+      });
+      if (pagos.error !== null) {
+        await s.deshacer();
+        await liberar();
+        return fallar(pagos.error);
       }
-      const restante =
-        totalTtc === null || pagado === null || credito === null
-          ? null
-          : decimal8(totalTtc) - pagado - credito;
-      if (efectivoId !== null && restante !== null && restante > 0n) {
-        const [, stP, msgP, prefijoP] = await paso(() =>
-          registrarPago(s, {
-            idFactura,
-            metodo: efectivoId,
-            monto: aTexto8(restante),
-            empleado: p.employee_id,
-            override: null,
-            statut: 1,
-            fecha: p.fecha,
-          }),
-        );
-        if (num(stP) !== 1) {
-          await s.deshacer();
-          await liberar();
-          return fallar(txt(msgP));
-        }
-        if (prefijoP !== null) prefijosPago.add(prefijoP);
-      }
-      // JSON_ARRAYAGG y CAST … AS CHAR en la misma consulta: así los valores
-      // conservan su tipo DECIMAL (8350.00000000), como en el procedimiento.
-      const [mf] = await paso(() =>
-        s.filas(
-          `SELECT CAST(IFNULL((SELECT JSON_ARRAYAGG(JSON_SET(metodo_json, '$.valor', IF(idMetodo = 3, CAST(? AS DECIMAL(24,8)), valor)))
-                                 FROM JSON_TABLE(?, '$[*]' COLUMNS (metodo_json JSON PATH '$', idMetodo INT PATH '$.idMetodo',
-                                      valor DECIMAL(24,8) PATH '$.valor')) jt
-                                WHERE NOT (idMetodo = 3 AND CAST(? AS DECIMAL(24,8)) <= 0)), CAST(? AS JSON)) AS CHAR) AS j`,
-          [
-            restante === null ? null : aTexto8(restante),
-            p.metodos_pago,
-            restante === null ? null : aTexto8(restante),
-            p.metodos_pago,
-          ],
-        ),
-      );
-      metodosTexto = mf?.j ?? null;
+      metodosTexto = pagos.metodosTexto;
 
       await paso(() => this.descontarStock(s, p, idFactura, idApertura, refHeader));
     }
@@ -799,20 +792,536 @@ export class VentaPosNativa {
             idFactura,
           ]),
     );
-    // H3: la contabilidad y el JSON DIAN quedan encolados con la venta (o todo o nada).
-    if (conAsientos) {
-      await paso(() => encolarTarea(s, idFactura, 'asientos', { usuario: p.employee_id }));
+    await this.confirmarYTerminar(s, r, paso, prefijosPago, {
+      idFactura,
+      socid: p.socid,
+      usuario: p.employee_id,
+      tipoFac: p.tipo_fac,
+      local,
+      normal: modoFinal === 'normal',
+      conAsientos,
+      conJsonDian,
+      mensajeOk: `OK (modo=${modoFinal}${esCredito ? ',credito' : ''})`,
+    });
+    return r;
+  }
+
+  /**
+   * Port de la rama "actualizar cotización existente" (p_fk_facture > 0) de
+   * sp_pos_crear_ticket_v1: reemplaza las líneas y, en modo normal, factura la
+   * cotización (número, pagos, stock, cierre, puntos, asientos y JSON DIAN).
+   *
+   * Corrige el procedimiento:
+   * - B36: la cotización se bloquea (candado por factura) antes de leer su estado:
+   *   dos cajas validando la misma cotización ya no la facturan dos veces;
+   * - H1: el número se toma con el candado de numeración de la resolución, que se
+   *   mantiene hasta el COMMIT (el procedimiento numeraba sin candado y podía
+   *   chocar con una venta nueva);
+   * - H3/B35, H7, H8 y B32, como la venta nueva.
+   */
+  private async actualizarCotizacion(
+    s: SesionLegado,
+    p: Parametros,
+    refLocal: string,
+    fk: number,
+  ): Promise<ResultadoTicket> {
+    const r: ResultadoTicket = {
+      idFactura: fk,
+      ref: null,
+      totalHt: null,
+      totalTva: null,
+      status: 1,
+      message: '',
+      statusAsientos: null,
+      messageAsientos: null,
+    };
+    /** EXIT HANDLER de la rama: ROLLBACK y "Error SQL" (sin tocar idFactura). */
+    const paso = async <T>(trabajo: () => Promise<T>): Promise<T> => {
+      try {
+        return await trabajo();
+      } catch (error) {
+        const e = error as { code?: string; sqlState?: string; sqlMessage?: string };
+        if (e.sqlState === undefined) throw error;
+        await s.deshacer();
+        if (e.code === 'ER_LOCK_DEADLOCK' || e.code === 'ER_LOCK_WAIT_TIMEOUT') throw error;
+        throw new ErrorSqlVenta(`Error SQL [${e.sqlState}]: ${e.sqlMessage ?? ''}`);
+      }
+    };
+    const candados: string[] = [];
+    await s.bloquear(candadoCotizacion(fk));
+    try {
+      return await this.cuerpoCotizacion(s, p, refLocal, fk, r, paso, candados);
+    } catch (error) {
+      if (!(error instanceof ErrorSqlVenta)) throw error;
+      r.status = 2;
+      r.message = error.message;
+      return r;
+    } finally {
+      for (const c of candados) await s.soltar(c);
+      await s.soltar(candadoCotizacion(fk));
+    }
+  }
+
+  private async cuerpoCotizacion(
+    s: SesionLegado,
+    p: Parametros,
+    refLocal: string,
+    fk: number,
+    r: ResultadoTicket,
+    paso: <T>(t: () => Promise<T>) => Promise<T>,
+    candados: string[],
+  ): Promise<ResultadoTicket> {
+    /** Error de la rama: ROLLBACK, status y (casi siempre) idFactura NULL. */
+    const fallar = async (status: number, mensaje: string, conId = false) => {
+      await s.deshacer();
+      r.status = status;
+      r.message = mensaje;
+      if (!conId) r.idFactura = null;
+      return r;
+    };
+
+    const [fac] = await paso(() =>
+      s.filas('SELECT fk_statut, ref FROM llx_facture WHERE rowid = ?', [fk]),
+    );
+    if (!fac || fac.fk_statut === null) return fallar(2, 'Factura no encontrada');
+    r.ref = fac.ref === null ? null : txt(fac.ref);
+    if (num(fac.fk_statut) !== 0) {
+      return fallar(0, 'La factura ya está validada. No se puede modificar.', true);
+    }
+    const [ex] = await paso(() =>
+      s.filas(
+        'SELECT IFNULL(en_pedido, 0) AS en_pedido FROM llx_facture_extrafields WHERE fk_object = ?',
+        [fk],
+      ),
+    );
+    if (ex && num(ex.en_pedido) === 1) {
+      return fallar(0, 'No se puede editar una cotización que está en proceso de pedido');
+    }
+
+    await s.iniciar();
+    if (p.fecha !== null) {
+      await paso(() =>
+        s.ejecutar('UPDATE llx_facture SET datef = DATE(?) WHERE rowid = ?', [p.fecha, fk]),
+      );
+    }
+    if (num(p.socid) > 0) {
+      await paso(() =>
+        s.ejecutar('UPDATE llx_facture SET fk_soc = ? WHERE rowid = ?', [p.socid, fk]),
+      );
+    }
+    await paso(() =>
+      s.ejecutar(
+        `UPDATE llx_facture SET note_private = IFNULL(NULLIF(TRIM(?), ''), ''), note_public = IFNULL(NULLIF(TRIM(?), ''), ''),
+                fk_user_modif = ? WHERE rowid = ?`,
+        [p.note_private, p.note_public, p.employee_id, fk],
+      ),
+    );
+    let idApertura = 0;
+    const [ap] = await s.filas("SELECT IFNULL(?, '') <> '' AS con", [p.ref_local_apertura]);
+    if (num(ap.con)) {
+      const [apertura, st] = await paso(() =>
+        validarAperturaCaja(s, p.from_app ?? 0, p.ref_local_apertura, p.cash_id),
+      );
+      idApertura = apertura;
+      if (st === 1 && apertura > 0) {
+        await paso(() =>
+          s.ejecutar('UPDATE llx_facture_extrafields SET fk_apertura = ? WHERE fk_object = ?', [
+            apertura,
+            fk,
+          ]),
+        );
+      }
+    }
+    // Líneas: se borran las de los productos que llegan y se insertan las que no
+    // vienen con accion "eliminar" (mismas sentencias que el procedimiento).
+    await paso(() =>
+      s.ejecutar(
+        `DELETE fde FROM llx_facturedet_extrafields fde
+           JOIN llx_facturedet fd ON fd.rowid = fde.fk_object
+          WHERE fd.fk_facture = ?
+            AND fd.fk_product IN (SELECT idProduct FROM JSON_TABLE(?, '$[*]' COLUMNS ( idProduct INT PATH '$.idProduct' )) jtd)`,
+        [fk, p.lineas],
+      ),
+    );
+    await paso(() =>
+      s.ejecutar(
+        `DELETE FROM llx_facturedet
+          WHERE fk_facture = ?
+            AND fk_product IN (SELECT idProduct FROM JSON_TABLE(?, '$[*]' COLUMNS ( idProduct INT PATH '$.idProduct' )) jtd)`,
+        [fk, p.lineas],
+      ),
+    );
+    const [lg] = await paso(() => s.filas(LINEAS_A_GUARDAR, [p.lineas]));
+    const [stL, msgL] = await paso(() => crearLineasFactura(s, fk, lg?.j ?? '[]'));
+    if (num(stL) !== 1) return fallar(2, txt(msgL), true);
+    if (num(p.eliminar_item) === 1) {
+      for (const sql of ELIMINAR_ITEMS) await paso(() => s.ejecutar(sql, [fk, p.lineas]));
+    }
+    const [mt] = await s.filas("SELECT LOWER(IFNULL(?, 'normal')) AS m, ? AS crudo", [
+      p.modo,
+      p.modo,
+    ]);
+    const modo = txt(mt.m);
+    if (!['normal', 'borrador', 'provisional'].includes(modo)) {
+      return fallar(
+        2,
+        `p_modo invalido [${txt(mt.crudo)}]. Valores validos: normal, borrador, provisional`,
+        true,
+      );
+    }
+
+    if (modo !== 'normal') {
+      await paso(() => recalcularTotalesFactura(s, fk, false));
+      await paso(() =>
+        s.ejecutar('UPDATE llx_facture_extrafields SET bloqueo_usuario = ? WHERE fk_object = ?', [
+          p.employee_id,
+          fk,
+        ]),
+      );
+      await this.confirmarYTerminar(s, r, paso, new Set(), {
+        idFactura: fk,
+        socid: null,
+        usuario: p.employee_id,
+        tipoFac: p.tipo_fac,
+        local: null,
+        normal: false,
+        conAsientos: false,
+        conJsonDian: false,
+        mensajeOk: 'OK (actualizacion)',
+        eventoActualizacion: async () => {
+          const [e] = await s.filas(
+            'SELECT (SELECT fk_soc FROM llx_facture WHERE rowid = ?) AS socid, JSON_LENGTH(?) AS n',
+            [fk, p.lineas],
+          );
+          return {
+            socid: e?.socid ?? null,
+            label: `Se actualizaron ${txt(e?.n)} línea(s) en factura ${r.ref ?? ''}`,
+          };
+        },
+      });
+      return r;
+    }
+
+    // Modo normal: facturar la cotización.
+    const [soc] = await paso(() => s.filas('SELECT fk_soc FROM llx_facture WHERE rowid = ?', [fk]));
+    const socid = soc?.fk_soc ?? null;
+    const { metodos, esCredito, categoriasPagos } = await paso(() => this.metodosDePago(s, p));
+    let condReglement = 0;
+    if (esCredito) {
+      const [c] = await paso(() =>
+        s.filas(
+          `SELECT IFNULL(NULLIF(IFNULL((SELECT IFNULL(cond_reglement, 0) FROM llx_societe WHERE rowid = ?), 0), 0),
+                         (SELECT CAST(value AS UNSIGNED) FROM llx_const WHERE name = 'POS_TERMINOS_PAGO_DEFAULT' AND entity = 1 LIMIT 1)) AS c`,
+          [socid],
+        ),
+      );
+      condReglement = num(c.c);
+      if (condReglement === 0) {
+        return fallar(
+          2,
+          'Venta a credito requiere terminos de pago. Configure los terminos en la ficha del cliente o en la configuracion del modulo POS.',
+        );
+      }
+    }
+    const [cnt] = await paso(() =>
+      s.filas('SELECT COUNT(*) AS n FROM llx_facturedet WHERE fk_facture = ?', [fk]),
+    );
+    if (num(cnt.n) === 0) return fallar(2, 'No se puede facturar: la factura no tiene líneas');
+
+    const [loc] = await s.filas('SELECT IFNULL(CAST(? AS SIGNED), 0) = 1 AS local', [
+      p.numeracion_local,
+    ]);
+    if (num(loc.local)) {
+      // El servidor local ya entregó este consecutivo al cliente: se usa tal cual.
+      r.ref = p.num_fac_local === null ? null : txt(p.num_fac_local);
+    } else {
+      const [res] = await paso(() =>
+        s.filas(
+          `SELECT CASE IFNULL(?, 2) WHEN 1 THEN fk_resolucion_factura WHEN 3 THEN fk_resolucion_borrador
+                  ELSE fk_resolucion_pos END AS id FROM llx_pos_cash WHERE rowid = ?`,
+          [p.tipo_numeracion, p.cash_id],
+        ),
+      );
+      const idResolucion = res?.id ?? null;
+      // H1: mismo candado que la venta nueva, hasta el COMMIT (el número se ve al confirmar).
+      const candado = `numeracion-pos:${txt(p.tipo_numeracion ?? 2)}:${txt(idResolucion)}`;
+      await s.bloquear(candado, 30);
+      candados.push(candado);
+      const [ref, st, msg] = await paso(() =>
+        numerarFactura(s, p.tipo_numeracion ?? 2, 0, idResolucion),
+      );
+      r.ref = ref; // parámetro OUT: NULL si la numeración falla
+      if (num(st) !== 1) return fallar(2, txt(msg));
+      await paso(async () => {
+        const [e] = await s.filas(
+          'SELECT EXISTS (SELECT 1 FROM llx_facture_extrafields WHERE fk_object = ?) AS hay',
+          [fk],
+        );
+        await (num(e.hay)
+          ? s.ejecutar('UPDATE llx_facture_extrafields SET idresolucion = ? WHERE fk_object = ?', [
+              idResolucion,
+              fk,
+            ])
+          : s.ejecutar(
+              'INSERT INTO llx_facture_extrafields (fk_object, idresolucion) VALUES (?, ?)',
+              [fk, idResolucion],
+            ));
+      });
+    }
+    const refHeader = r.ref;
+    const [statut, paye] = esCredito ? [1, 0] : [2, 1];
+    const [mr] = await paso(() =>
+      s.filas(
+        "SELECT (SELECT idMetodo FROM JSON_TABLE(?, '$[0]' COLUMNS (idMetodo INT PATH '$.idMetodo')) jt) AS id",
+        [p.metodos_pago],
+      ),
+    );
+    await paso(() =>
+      s.ejecutar(
+        'UPDATE llx_facture SET ref = ?, fk_statut = ?, paye = ?, fk_mode_reglement = ?, fk_cond_reglement = ? WHERE rowid = ?',
+        [refHeader, statut, paye, mr?.id ?? null, esCredito ? condReglement : 1, fk],
+      ),
+    );
+    const [totalHt, totalTva, totalTtc] = await paso(() => recalcularTotalesFactura(s, fk, true));
+    r.totalHt = totalHt;
+    r.totalTva = totalTva;
+    if (num(p.id_coupon) > 0) {
+      const [, stC, msgC] = await paso(() => aplicarCupon(s, p.id_coupon, p.total_field, fk));
+      if (num(stC) !== 1) return fallar(2, txt(msgC));
+    }
+    const prefijosPago = new Set<string>();
+    const pagos = await this.registrarPagos(s, p, paso, {
+      idFactura: fk,
+      metodos,
+      categoriasPagos,
+      totalTtc,
+      prefijosPago,
+    });
+    if (pagos.error !== null) return fallar(2, pagos.error);
+    await paso(() => this.descontarStock(s, p, fk, idApertura, refHeader, true));
+    await paso(() =>
+      upsertExtrafieldsFactura(s, {
+        idFactura: fk,
+        tipoFac: p.tipo_fac,
+        metodoPagoJson: pagos.metodosTexto,
+        efectivo: p.efectivo,
+        regreso: p.regreso,
+        fkApertura: idApertura,
+        refLocal,
+        fecha: p.fecha,
+      }),
+    );
+    await paso(() =>
+      insertarDomicilio(s, {
+        idFactura: fk,
+        direccion: p.direccion_entrega,
+        telefono: p.telefono_entrega,
+        detalle: p.detalle_entrega,
+        numeroBolsas: p.numero_bolsas,
+        fkTipoDomicilio: p.fk_tipo_domicilio,
+      }),
+    );
+    await paso(() =>
+      insertarCoordenadas(s, {
+        idFactura: fk,
+        employeeId: p.employee_id,
+        fromApp: p.from_app ?? 0,
+        lat: p.lat,
+        lng: p.lng,
+      }),
+    );
+    await paso(() =>
+      esCredito
+        ? cerrarFacturaCredito(s, fk, p.cash_id)
+        : cerrarFactura(s, fk, p.employee_id, p.fecha),
+    );
+    const [stF, msgF] = await paso(() =>
+      acumularPuntosFidelizacion(
+        s,
+        fk,
+        socid,
+        totalHt === null || totalTva === null
+          ? null
+          : aTexto8(decimal8(totalHt) + decimal8(totalTva)),
+      ),
+    );
+    if (num(stF) !== 1) return fallar(2, txt(msgF));
+    await paso(() =>
+      s.ejecutar(
+        'UPDATE llx_facture_extrafields SET en_pedido = NULL, bloqueo_usuario = 0 WHERE fk_object = ?',
+        [fk],
+      ),
+    );
+    const tipoFac = txt(p.tipo_fac);
+    await this.confirmarYTerminar(s, r, paso, prefijosPago, {
+      idFactura: fk,
+      socid,
+      usuario: p.employee_id,
+      tipoFac: p.tipo_fac,
+      local: num(loc.local)
+        ? [
+            p.cufe_local,
+            p.qr_local,
+            p.fecha_factura_local,
+            p.num_fac_local,
+            p.consecutivo_local,
+            p.resolucion_local,
+            p.resolucion_numero_local,
+            p.software_id_local,
+          ]
+        : null,
+      normal: true,
+      conAsientos: ['1', '2', '3'].includes(tipoFac),
+      conJsonDian: tipoFac === '1' || tipoFac === '2',
+      mensajeOk: `OK (actualizacion, facturada${esCredito ? ',credito' : ''})`,
+    });
+    return r;
+  }
+
+  /**
+   * Métodos de pago con la categoría de su cuenta (UPPER(label) de la primera
+   * categoría). Como en el procedimiento, si la cuenta no existe la categoría
+   * queda con el valor anterior (SELECT … INTO sin filas no cambia la variable);
+   * el ciclo de pagos reutiliza la misma variable y arranca con la última.
+   */
+  private async metodosDePago(s: SesionLegado, p: Parametros) {
+    const metodos = await s.filas(
+      `SELECT jt.idMetodo, jt.valor, jt.metodo_json,
+              (SELECT UPPER(IFNULL(c.label, '')) FROM llx_bank_account ba
+                 LEFT JOIN llx_categorie_account ca ON ca.fk_account = ba.rowid
+                 LEFT JOIN llx_categorie c ON c.rowid = ca.fk_categorie
+                WHERE ba.rowid = jt.idMetodo LIMIT 1) AS categoria,
+              EXISTS (SELECT 1 FROM llx_bank_account ba WHERE ba.rowid = jt.idMetodo) AS existe
+         FROM JSON_TABLE(?, '$[*]' COLUMNS (idMetodo INT PATH '$.idMetodo', valor DECIMAL(24,8) PATH '$.valor',
+              metodo_json JSON PATH '$')) jt`,
+      [p.metodos_pago],
+    );
+    let categoria: string | null = null;
+    const categorias = metodos.map((m) => {
+      if (num(m.existe)) categoria = txt(m.categoria);
+      return categoria;
+    });
+    const categoriasPagos = metodos.map((m) => {
+      if (num(m.existe)) categoria = txt(m.categoria);
+      return categoria;
+    });
+    return { metodos, esCredito: categorias.includes('CREDITO'), categoriasPagos };
+  }
+
+  /**
+   * Pagos de la venta (los que no son efectivo ni crédito, y el efectivo por lo
+   * que falte) y el JSON final de métodos para extrafields. B32: se procesan
+   * todos los métodos. Devuelve el error del primer pago que falle.
+   */
+  private async registrarPagos(
+    s: SesionLegado,
+    p: Parametros,
+    paso: <T>(t: () => Promise<T>) => Promise<T>,
+    o: {
+      idFactura: number;
+      metodos: Array<Record<string, unknown>>;
+      categoriasPagos: Array<string | null>;
+      totalTtc: unknown;
+      prefijosPago: Set<string>;
+    },
+  ): Promise<{ error: string | null; metodosTexto: unknown }> {
+    let efectivoId: unknown = null;
+    // DECIMAL de MySQL: una suma con NULL queda NULL.
+    let pagado: bigint | null = 0n;
+    let credito: bigint | null = 0n;
+    const sumar = (a: bigint | null, v: unknown) =>
+      a === null || v === null || v === undefined ? null : a + decimal8(v);
+    const pagar = async (metodo: unknown, monto: unknown) => {
+      const [, stP, msgP, prefijoP] = await paso(() =>
+        registrarPago(s, {
+          idFactura: o.idFactura,
+          metodo,
+          monto,
+          empleado: p.employee_id,
+          override: null,
+          statut: 1,
+          fecha: p.fecha,
+        }),
+      );
+      if (prefijoP !== null) o.prefijosPago.add(prefijoP);
+      return num(stP) === 1 ? null : txt(msgP);
+    };
+    for (const [i, m] of o.metodos.entries()) {
+      const cat = o.categoriasPagos[i];
+      if (cat === 'EFECTIVO') efectivoId = m.idMetodo;
+      else if (cat === 'CREDITO') credito = sumar(credito, m.valor);
+      else {
+        const error = await pagar(m.idMetodo, m.valor);
+        if (error !== null) return { error, metodosTexto: null };
+        pagado = sumar(pagado, m.valor);
+      }
+    }
+    const restante =
+      o.totalTtc === null || pagado === null || credito === null
+        ? null
+        : decimal8(o.totalTtc) - pagado - credito;
+    if (efectivoId !== null && restante !== null && restante > 0n) {
+      const error = await pagar(efectivoId, aTexto8(restante));
+      if (error !== null) return { error, metodosTexto: null };
+    }
+    // JSON_ARRAYAGG y CAST … AS CHAR en la misma consulta: así los valores
+    // conservan su tipo DECIMAL (8350.00000000), como en el procedimiento.
+    const [mf] = await paso(() =>
+      s.filas(
+        `SELECT CAST(IFNULL((SELECT JSON_ARRAYAGG(JSON_SET(metodo_json, '$.valor', IF(idMetodo = 3, CAST(? AS DECIMAL(24,8)), valor)))
+                               FROM JSON_TABLE(?, '$[*]' COLUMNS (metodo_json JSON PATH '$', idMetodo INT PATH '$.idMetodo',
+                                    valor DECIMAL(24,8) PATH '$.valor')) jt
+                              WHERE NOT (idMetodo = 3 AND CAST(? AS DECIMAL(24,8)) <= 0)), CAST(? AS JSON)) AS CHAR) AS j`,
+        [
+          restante === null ? null : aTexto8(restante),
+          p.metodos_pago,
+          restante === null ? null : aTexto8(restante),
+          p.metodos_pago,
+        ],
+      ),
+    );
+    return { error: null, metodosTexto: mf?.j ?? null };
+  }
+
+  /**
+   * Final común de las dos ramas: encola contabilidad y JSON DIAN dentro de la
+   * transacción (H3), confirma y, después del COMMIT, ejecuta asientos, eventos y
+   * JSON DIAN. Ningún error posterior al COMMIT deshace la venta ni se le
+   * devuelve al POS como venta fallida (B35).
+   */
+  private async confirmarYTerminar(
+    s: SesionLegado,
+    r: ResultadoTicket,
+    paso: <T>(t: () => Promise<T>) => Promise<T>,
+    prefijosPago: Set<string>,
+    o: {
+      idFactura: number;
+      socid: unknown;
+      usuario: unknown;
+      tipoFac: unknown;
+      local: unknown[] | null;
+      normal: boolean;
+      conAsientos: boolean;
+      conJsonDian: boolean;
+      mensajeOk: string;
+      /** Evento de la agenda fuera del modo normal (actualizar cotización). */
+      eventoActualizacion?: () => Promise<{ socid: unknown; label: string }>;
+    },
+  ): Promise<void> {
+    const { idFactura } = o;
+    if (o.conAsientos) {
+      await paso(() => encolarTarea(s, idFactura, 'asientos', { usuario: o.usuario }));
     }
     // Un borrador o una cotización (PROV) no va a la DIAN: se arma en línea como en el
     // procedimiento (responde "referencia provisional"), pero no se reintenta.
-    if (conJsonDian && modoFinal === 'normal') {
-      await paso(() => encolarTarea(s, idFactura, 'json_dian', { tipoFac: p.tipo_fac, local }));
+    if (o.conJsonDian && o.normal) {
+      await paso(() =>
+        encolarTarea(s, idFactura, 'json_dian', { tipoFac: o.tipoFac, local: o.local }),
+      );
     }
     await paso(() => s.confirmar());
     for (const prefijo of prefijosPago) await s.soltar(candadoPagos(prefijo));
 
-    // Después del COMMIT: la venta ya está guardada. Ningún error de aquí en adelante
-    // la deshace ni se le devuelve al POS como venta fallida (B35).
     let enLinea = true;
     try {
       await s.bloquear(candadoTareaFactura(idFactura));
@@ -822,26 +1331,26 @@ export class VentaPosNativa {
       this.logger.warn({ idFactura }, 'Tareas de la venta ocupadas: quedan en la cola');
     }
     try {
-      if (conAsientos && !enLinea) {
+      if (o.conAsientos && !enLinea) {
         r.statusAsientos = 2;
         r.messageAsientos = 'Contabilización pendiente (en cola).';
-      } else if (conAsientos) {
+      } else if (o.conAsientos) {
         // H3: los asientos salen de la transacción de la venta (los candados de stock,
         // pagos y numeración ya se soltaron) pero se ejecutan antes de responder, para
         // devolver statusAsientos/messageAsientos como el procedimiento.
-        const a = await procesarAsientos(s, idFactura, p.employee_id);
+        const a = await procesarAsientos(s, idFactura, o.usuario);
         if (a.errorSql !== null) {
           this.logger.warn({ idFactura, error: a.errorSql }, 'Asientos de la venta en la cola');
         }
         r.statusAsientos = a.status;
         r.messageAsientos = a.mensaje;
       }
-      if (modoFinal === 'normal') {
+      if (o.normal) {
         await this.despuesDelCommit(s, idFactura, () =>
           registrarEventoFactura(s, {
             idFactura,
-            socid: p.socid,
-            usuario: p.employee_id,
+            socid: o.socid,
+            usuario: o.usuario,
             typeCode: 'AC_OTH_AUTO',
             code: 'AC_BILL_VALIDATE',
             label: `Factura ${r.ref ?? ''} validada`,
@@ -852,8 +1361,8 @@ export class VentaPosNativa {
           await this.despuesDelCommit(s, idFactura, () =>
             registrarEventoFactura(s, {
               idFactura,
-              socid: p.socid,
-              usuario: p.employee_id,
+              socid: o.socid,
+              usuario: o.usuario,
               typeCode: 'AC_OTH',
               code: 'AC_OTH',
               label: `Factura ${r.ref ?? ''} guardada sin contabilizar`,
@@ -861,11 +1370,25 @@ export class VentaPosNativa {
             }),
           );
         }
+      } else if (o.eventoActualizacion) {
+        const evento = o.eventoActualizacion;
+        await this.despuesDelCommit(s, idFactura, async () => {
+          const { socid, label } = await evento();
+          await registrarEventoFactura(s, {
+            idFactura,
+            socid,
+            usuario: o.usuario,
+            typeCode: 'AC_OTH',
+            code: 'AC_OTH',
+            label,
+            note: null,
+          });
+        });
       }
       r.status = 1;
-      r.message = `OK (modo=${modoFinal}${esCredito ? ',credito' : ''})`;
-      if (conJsonDian && enLinea) {
-        const d = await procesarJsonDian(s, idFactura, p.tipo_fac, local);
+      r.message = o.mensajeOk;
+      if (o.conJsonDian && enLinea) {
+        const d = await procesarJsonDian(s, idFactura, o.tipoFac, o.local);
         if (d.errorSql !== null) {
           this.logger.warn({ idFactura, error: d.errorSql }, 'JSON DIAN de la venta en la cola');
         }
@@ -873,7 +1396,6 @@ export class VentaPosNativa {
     } finally {
       await s.soltar(candadoTareaFactura(idFactura));
     }
-    return r;
   }
 
   /**
@@ -901,6 +1423,7 @@ export class VentaPosNativa {
     idFactura: number,
     idApertura: number,
     ref: string | null,
+    desdeFactura = false,
   ): Promise<void> {
     let almacen = 0;
     if (idApertura > 0) {
@@ -919,12 +1442,21 @@ export class VentaPosNativa {
     if (almacen <= 0) return;
     await s.ejecutar('DROP TEMPORARY TABLE IF EXISTS tmp_stock_lineas');
     await s.ejecutar('CREATE TEMPORARY TABLE tmp_stock_lineas (idProduct INT, cant DECIMAL(24,8))');
-    await s.ejecutar(
-      `INSERT INTO tmp_stock_lineas SELECT jt.idProduct, fn_pos_stock_cant(jt.cant)
-         FROM JSON_TABLE(?, '$[*]' COLUMNS (idProduct INT PATH '$.idProduct', cant DECIMAL(24,8) PATH '$.cant')) jt
-        WHERE jt.idProduct IS NOT NULL AND jt.cant > 0`,
-      [p.lineas],
-    );
+    if (desdeFactura) {
+      // Actualizar cotización: las líneas guardadas de la factura.
+      await s.ejecutar(
+        `INSERT INTO tmp_stock_lineas SELECT fd.fk_product, fn_pos_stock_cant(fd.qty)
+           FROM llx_facturedet fd WHERE fd.fk_facture = ? AND fd.qty > 0`,
+        [idFactura],
+      );
+    } else {
+      await s.ejecutar(
+        `INSERT INTO tmp_stock_lineas SELECT jt.idProduct, fn_pos_stock_cant(jt.cant)
+           FROM JSON_TABLE(?, '$[*]' COLUMNS (idProduct INT PATH '$.idProduct', cant DECIMAL(24,8) PATH '$.cant')) jt
+          WHERE jt.idProduct IS NOT NULL AND jt.cant > 0`,
+        [p.lineas],
+      );
+    }
     await s.ejecutar(
       `INSERT INTO llx_stock_mouvement (datem, fk_product, fk_entrepot, value, type_mouvement, fk_user_author, label, price, fk_origin, origintype, fk_projet)
        SELECT NOW(), idProduct, ?, -cant, 2, ?, CONCAT('Factura POS ', ?), 0, ?, 'facture', 0 FROM tmp_stock_lineas`,

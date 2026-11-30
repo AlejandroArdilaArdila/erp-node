@@ -215,7 +215,7 @@ function casos(fase: string): [string, Record<string, unknown>][] {
     ['tipo POS sin resolución (error)', venta(f('7'), { tipo_fac: 2 })],
     ['borrador', venta(f('8'), { tipo_fac: 3 })],
     ['cotización provisional', venta(f('9'), { provisional: 1 })],
-    ['valida la cotización provisional (rama del procedimiento)', venta(f('9'), { fk_facture: 0 })],
+    ['valida la cotización provisional', venta(f('9'), { fk_facture: 0 })],
     ['apertura inexistente (error)', venta(f('10'), { fk_caja_local: 'NO-EXISTE' })],
     ['sin líneas (error)', venta(f('11'), { lines: [] })],
     [
@@ -376,6 +376,79 @@ function casos(fase: string): [string, Record<string, unknown>][] {
       ],
     ];
   }
+  if (fase === 'cotizaciones') {
+    const [a, b, c, d] = lineas(4);
+    const credito = (ls: { totalConIva: number }[]) => [{ idMetodo: 6, valor: total(ls) }];
+    const mixto = (ls: { totalConIva: number }[]) => [
+      { idMetodo: 9, valor: redondear(total(ls) / 2) },
+      { idMetodo: 3, valor: total(ls) },
+    ];
+    return [
+      ['cotización provisional', venta(f('c1'), { provisional: 1 }, [a, b])],
+      [
+        'edita la cotización (cambia cantidades y agrega)',
+        venta(f('c1'), { provisional: 1 }, [{ ...a, cant: 3 }, c]),
+      ],
+      [
+        'edita con accion eliminar y eliminarItems',
+        venta(f('c1'), { provisional: 1, eliminarItems: 1 }, [{ ...c, accion: 'eliminar' }, a, d]),
+      ],
+      [
+        'valida la cotización (tarjeta + efectivo)',
+        venta(f('c1'), { fk_facture: 0, metodoPago: mixto([a, d]) }, [a, d]),
+      ],
+      [
+        'vuelve a validar la cotización ya facturada (rechazo)',
+        venta(f('c1'), { fk_facture: 1 }, [a]),
+      ],
+      ['cotización inexistente (error)', venta(f('c6'), { fk_facture: 99999999 }, [a])],
+      ['cotización a crédito: provisional', venta(f('c7'), { provisional: 1 }, [b, c])],
+      [
+        'cotización a crédito: validación',
+        venta(f('c7'), { fk_facture: 0, metodoPago: credito([b, c]) }, [b, c]),
+      ],
+      ['cotización con cupón inexistente: provisional', venta(f('c8'), { provisional: 1 }, [a, b])],
+      [
+        'valida con cupón inexistente (error: queda en pedido)',
+        venta(f('c8'), { fk_facture: 0, id_coupon: 99999999, total_field: 1000 }, [a, b]),
+      ],
+      ['edita la cotización en pedido (rechazo)', venta(f('c8'), { provisional: 1 }, [a])],
+      [
+        'valida la cotización en pedido (se libera y factura)',
+        venta(f('c8'), { fk_facture: 0 }, [a, b]),
+      ],
+      ['cotización con numeración local: provisional', venta(f('c11'), { provisional: 1 }, [c])],
+      [
+        'valida con numeración local',
+        venta(
+          f('c11'),
+          {
+            fk_facture: 0,
+            numeracionLocal: 1,
+            numFacLocal: 'MBOY199901',
+            consecutivoLocal: 199901,
+            cufeLocal: 'cufe-cot',
+            qrLocal: 'qr-cot',
+            fechaFacturaLocal: '2026-11-30',
+          },
+          [c],
+        ),
+      ],
+      ['cotización que se queda sin líneas: provisional', venta(f('c12'), { provisional: 1 }, [d])],
+      [
+        'valida eliminando todas las líneas (error: sin líneas)',
+        venta(f('c12'), { fk_facture: 0, eliminarItems: 1 }, [{ ...d, accion: 'eliminar' }]),
+      ],
+      [
+        'cotización POS (tipo 2): provisional',
+        venta(f('c13'), { provisional: 1, tipo_fac: 2 }, [a]),
+      ],
+      [
+        'valida la cotización POS sin resolución (error)',
+        venta(f('c13'), { fk_facture: 0, tipo_fac: 2 }, [a]),
+      ],
+    ];
+  }
   if (fase === 'stock') {
     return [
       ['stock suficiente', venta(f('s1'), {}, lineas(3))],
@@ -412,6 +485,7 @@ const FASES: Record<string, string[]> = {
             (9804, 1, 2, 0, '2026-11-03 08:00:00', 100, 0, 100, 0, '', 1, '(CREDIT_NOTE)', 'COP', 1, 100, 0, 100)`,
   ],
   lineas: [],
+  cotizaciones: [],
   stock: ["DELETE FROM llx_const WHERE name = 'VENTAS_SIN_STOCK'"],
 };
 
