@@ -7,6 +7,7 @@
  * Con PREPARAR=1 crea antes, igual en las dos copias y con el procedimiento real
  * (sp_pos_nota_credito_crear), notas con origen total, con origen parcial, sin origen y con
  * numeración local (CUDE sembrado), y amplía el rango de la resolución de notas crédito.
+ * EXTRA_SQL='sentencia; sentencia': escenario dirigido, aplicado a las dos copias después.
  *
  *   env -u LEGACY_DB_USER -u LEGACY_DB_PASSWORD -u LEGACY_DB_HOST ENV_FILE=tenants/mercaboy.env \
  *     COPIA_SP=mercaboy_prueba_nsp COPIA_TS=mercaboy_prueba_nts PREPARAR=1 \
@@ -113,6 +114,15 @@ if (env.PREPARAR === '1') {
     }
   }
   console.log(`${llamadas.length} notas crédito creadas con el procedimiento en las dos copias.`);
+}
+// EXTRA_SQL: sentencias (separadas por ';') para armar un escenario dirigido en las dos copias,
+// después de PREPARAR (p. ej. notas con otros impuestos por línea).
+for (const sql of (env.EXTRA_SQL ?? '')
+  .split(';')
+  .map((x) => x.trim())
+  .filter(Boolean)) {
+  for (const p of [poolSp, poolTs]) await q(p, sql);
+  console.log(`Escenario: ${sql.slice(0, 100)}`);
 }
 
 const notas = (await q(poolSp, 'SELECT rowid FROM llx_facture WHERE type = 2 ORDER BY rowid')).map(

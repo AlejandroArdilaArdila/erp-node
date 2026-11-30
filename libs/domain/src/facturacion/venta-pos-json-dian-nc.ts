@@ -334,10 +334,37 @@ async function armar(s: SesionLegado, id: number, regenerar: number): Promise<Re
   }
 
   // ── Líneas ──────────────────────────────────────────────────────────────
+  // Rendimiento (2026-11-30): las tres consultas encadenadas de cada línea van en UNA consulta para
+  // toda la nota, con las mismas expresiones y los mismos tipos (incluidos los CAST … AS CHAR que
+  // antes ponía el parámetro), así que cada línea da el mismo JSON (o NULL).
   const lineas = await s.filas(
-    `SELECT IFNULL(p.ref, '') AS ref,
+    `SELECT CONCAT('{"unit_code":"94","ref":', JSON_QUOTE(ref),
+       ',"qty":', JSON_QUOTE(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(qty AS CHAR)))),
+       ',"qty_base":', JSON_QUOTE(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(qty AS CHAR)))),
+       ',"line_extension_amount":', (CAST(a_ht AS CHAR) + 0), ',"price_amount":', (CAST(price AS CHAR) + 0),
+       ',"discount_percent":"0.00","discount_amount":0,"description":', JSON_QUOTE(descr),
+       ',"tax_totals":[', taxes, ']',
+       ',"barCode":', JSON_QUOTE(IFNULL((SELECT pb.barcode FROM llx_product_barcode pb
+                                         LEFT JOIN llx_product p ON p.rowid = pb.fk_product WHERE p.ref = ref0 LIMIT 1), '')),
+       ',"um":', IF(um IS NULL OR um = '', 'null', JSON_QUOTE(um)), '}') AS json
+       FROM (SELECT CAST(l2.ref_l AS CHAR(128)) AS ref, CAST(l2.ref_l AS CHAR(128)) AS ref0, l2.qty, l2.a_ht, l2.price,
+                    CAST(l2.descr_l AS CHAR) AS descr, CAST(l2.um_l AS CHAR(255)) AS um, l2.rang, l2.rowid,
+                    CAST(CONCAT_WS(',',
+                      IF(tva_tx >= 0, fn_dian_tax_simple('01', 'IVA', REPLACE(FORMAT(ABS(tva_tx), 2), ',', ''), tva2, a_ht), NULL),
+                      IF(inc > 0, fn_dian_tax_simple('04', 'INC', '8.00', inc, a_ht), NULL),
+                      IF(lt2 > 0, fn_dian_tax_simple('22', 'INC Bolsas', REPLACE(FORMAT(ABS(lt2_tx), 2), ',', ''), lt2, a_ht), NULL),
+                      IF(ibua > 0, fn_dian_tax_complex('34', 'IBUA', '20.00', ibua, a_ht), NULL),
+                      IF(icui > 0, fn_dian_tax_simple('35', 'ICUI', '20.00', icui, a_ht), NULL),
+                      IF(icl > 0, fn_dian_tax_complex('32', 'ICL', '1.00', icl, a_ht), NULL),
+                      IF(adv > 0, fn_dian_tax_simple('36', 'ADV', '25.00', adv, a_ht), NULL),
+                      IF(otros > 0, fn_dian_tax_simple('ZZ', 'OTROS', '1.00', otros, a_ht), NULL)) AS CHAR) AS taxes
+               FROM (SELECT l1.*, CAST(IF(tva_tx >= 0, ROUND(ttc - a_ht, 2), ROUND(tva, 2)) AS ${DEC}) AS tva2,
+                            CAST(IF(qty > 0, ROUND(a_ht / qty, 6), 0) AS ${DEC}) AS price
+                       FROM (SELECT l.*,
+                                    CAST(IF(tva_tx >= 0, fn_pos_dian_line_ht_from_ttc(ttc, tva_tx), ROUND(ht, 2)) AS ${DEC}) AS a_ht
+                               FROM (SELECT IFNULL(p.ref, '') AS ref_l,
             COALESCE(NULLIF(fn_dian_detalle_linea(fd.description, fd.label, p.label,
-              (SELECT f_ent.entity FROM llx_facture f_ent WHERE f_ent.rowid = fd.fk_facture)), ''), IFNULL(p.ref, '')) AS descr,
+              (SELECT f_ent.entity FROM llx_facture f_ent WHERE f_ent.rowid = fd.fk_facture)), ''), IFNULL(p.ref, '')) AS descr_l,
             CAST(fd.qty AS ${DEC}) AS qty, CAST(ABS(fd.subprice) AS ${DEC}) AS subprice,
             CAST(ABS(fd.total_ht) AS ${DEC}) AS ht, CAST(ABS(fd.total_tva) AS ${DEC}) AS tva,
             CAST(ABS(fd.total_ttc) AS ${DEC}) AS ttc, CAST(fd.tva_tx AS DECIMAL(7,4)) AS tva_tx,
@@ -345,17 +372,16 @@ async function armar(s: SesionLegado, id: number, regenerar: number): Promise<Re
             CAST(IFNULL(fee.ibua, 0) AS ${DEC}) AS ibua, CAST(IFNULL(fee.icl, 0) AS ${DEC}) AS icl,
             CAST(IFNULL(fee.adv, 0) AS ${DEC}) AS adv, CAST(IFNULL(fee.icui, 0) AS ${DEC}) AS icui,
             CAST(IFNULL(fee.impuesto_consumo, 0) AS ${DEC}) AS inc, CAST(IFNULL(fee.otros_impuestos, 0) AS ${DEC}) AS otros,
-            CAST(pex.unidad_embalaje AS CHAR(255)) AS um
+            CAST(pex.unidad_embalaje AS CHAR(255)) AS um_l, fd.rang, fd.rowid
        FROM llx_facturedet fd
        LEFT JOIN llx_product p ON p.rowid = fd.fk_product
        LEFT JOIN llx_facturedet_extrafields fee ON fee.fk_object = fd.rowid
        LEFT JOIN llx_product_extrafields pex ON pex.fk_object = fd.fk_product
-      WHERE fd.fk_facture = ? AND ROUND(fd.total_ttc, 2) <> 0
-      ORDER BY fd.rang, fd.rowid`,
+      WHERE fd.fk_facture = ? AND ROUND(fd.total_ttc, 2) <> 0) l) l1) l2) c
+      ORDER BY rang, rowid`,
     [id],
   );
-  const partes: Array<string | null> = [];
-  for (const l of lineas) partes.push(await jsonLinea(s, l));
+  const partes: Array<string | null> = lineas.map((l) => txt(l.json));
   // IF(v_all_lines_txt = '', …): una línea NULL deja NULL toda la lista.
   const allLines = partes.some((p) => p === null) ? null : partes.join(',');
   const cantLines = partes.length;
@@ -659,49 +685,4 @@ async function armar(s: SesionLegado, id: number, regenerar: number): Promise<Re
     );
   }
   return [1, 'Datos DIAN (nota credito) armados correctamente', cude, qr];
-}
-
-/** Una línea de la nota: valores recalculados (mismas expresiones y tipos) y su JSON. */
-async function jsonLinea(s: SesionLegado, l: Record<string, unknown>): Promise<string | null> {
-  const a = await uno(
-    s,
-    `SELECT ht, tva2, CAST(IF(qty > 0, ROUND(ht / qty, 6), 0) AS ${DEC}) AS price
-       FROM (SELECT ht, qty, CAST(IF(tx >= 0, ROUND(ttc - ht, 2), ROUND(tva, 2)) AS ${DEC}) AS tva2
-               FROM (SELECT CAST(IF(tx >= 0, fn_pos_dian_line_ht_from_ttc(ttc, tx), ROUND(ht0, 2)) AS ${DEC}) AS ht,
-                            tx, ttc, tva, qty
-                       FROM (SELECT ${dec} AS ht0, ${dec} AS tva, ${dec} AS ttc, CAST(? AS DECIMAL(7,4)) AS tx, ${dec} AS qty) v) w) x`,
-    [l.ht, l.tva, l.ttc, l.tva_tx, l.qty],
-  );
-  const t = await uno(
-    s,
-    `SELECT CONCAT_WS(',',
-       IF(tx >= 0, fn_dian_tax_simple('01', 'IVA', REPLACE(FORMAT(ABS(tx), 2), ',', ''), tva2, ht), NULL),
-       IF(inc > 0, fn_dian_tax_simple('04', 'INC', '8.00', inc, ht), NULL),
-       IF(lt2 > 0, fn_dian_tax_simple('22', 'INC Bolsas', REPLACE(FORMAT(ABS(lt2tx), 2), ',', ''), lt2, ht), NULL),
-       IF(ibua > 0, fn_dian_tax_complex('34', 'IBUA', '20.00', ibua, ht), NULL),
-       IF(icui > 0, fn_dian_tax_simple('35', 'ICUI', '20.00', icui, ht), NULL),
-       IF(icl > 0, fn_dian_tax_complex('32', 'ICL', '1.00', icl, ht), NULL),
-       IF(adv > 0, fn_dian_tax_simple('36', 'ADV', '25.00', adv, ht), NULL),
-       IF(otros > 0, fn_dian_tax_simple('ZZ', 'OTROS', '1.00', otros, ht), NULL)) AS t
-       FROM (SELECT CAST(? AS DECIMAL(7,4)) AS tx, ${dec} AS tva2, ${dec} AS ht, ${dec} AS inc, ${dec} AS lt2,
-                    CAST(? AS DECIMAL(7,4)) AS lt2tx, ${dec} AS ibua, ${dec} AS icui, ${dec} AS icl, ${dec} AS adv,
-                    ${dec} AS otros) v`,
-    [l.tva_tx, a?.tva2, a?.ht, l.inc, l.lt2, l.lt2_tx, l.ibua, l.icui, l.icl, l.adv, l.otros],
-  );
-  const j = await uno(
-    s,
-    `SELECT CONCAT('{"unit_code":"94","ref":', JSON_QUOTE(ref),
-       ',"qty":', JSON_QUOTE(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(qty AS CHAR)))),
-       ',"qty_base":', JSON_QUOTE(TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM CAST(qty AS CHAR)))),
-       ',"line_extension_amount":', (CAST(ht AS CHAR) + 0), ',"price_amount":', (CAST(price AS CHAR) + 0),
-       ',"discount_percent":"0.00","discount_amount":0,"description":', JSON_QUOTE(descr),
-       ',"tax_totals":[', taxes, ']',
-       ',"barCode":', JSON_QUOTE(IFNULL((SELECT pb.barcode FROM llx_product_barcode pb
-                                         LEFT JOIN llx_product p ON p.rowid = pb.fk_product WHERE p.ref = ref0 LIMIT 1), '')),
-       ',"um":', IF(um IS NULL OR um = '', 'null', JSON_QUOTE(um)), '}') AS v
-       FROM (SELECT CAST(? AS CHAR(128)) AS ref, CAST(? AS CHAR(128)) AS ref0, ${dec} AS qty, ${dec} AS ht, ${dec} AS price, CAST(? AS CHAR) AS descr,
-                    CAST(? AS CHAR) AS taxes, CAST(? AS CHAR(255)) AS um) v`,
-    [l.ref, l.ref, l.qty, a?.ht, a?.price, txt(l.descr), txt(t?.t) ?? '', txt(l.um)],
-  );
-  return txt(j?.v);
 }

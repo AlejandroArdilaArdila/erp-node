@@ -172,7 +172,9 @@ sentencias por venta en vez de 279).
   con descuentos e impuestos por línea (INC, bolsas, IBUA, ICUI, ICL, ADV, otros; `EXTRA_SQL`), pruebas de
   referencia 56/56. Con 50 a la vez, p95 de ~2,3 a 2,7 s (antes 2,6 a 2,85 s). Además, las 15
   constantes del JSON DIAN se leen en una consulta (`llx_const` tiene clave única `name, entity`):
-  14 sentencias menos por venta, comparador del JSON 116/116.
+  14 sentencias menos por venta, comparador del JSON 116/116. La nota crédito también arma sus líneas en
+  una consulta (antes 3 por línea): comparador del JSON de notas 32/32 iguales, con impuestos por línea y
+  unidad de embalaje (`EXTRA_SQL`).
 - Opciones que quedan: medir en el hardware de producción (con 8 núcleos la carga actual daría ~0,6 s);
   responder al POS antes de asientos y JSON DIAN (baja la latencia pero no la CPU total; el QR y el CUFE
   van en la respuesta, hay que decidirlo con el POS); reducir sentencias por venta (las 5 consultas por
