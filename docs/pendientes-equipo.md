@@ -31,8 +31,13 @@ Respaldo previo: `/home/opc/respaldos/mercaboy-20261128-221744-antes-erp-node.sq
   deduplica filtrando `f.type = 2`) y varios procedimientos insertan `''`. Hace
   falta otra clave (p. ej. `ref_local` + tipo de documento) o normalizar antes los
   procedimientos.
-- La prueba de carga por HTTP: necesita una DOLAPIKEY, y erp-node no la descifra
-  por su cuenta. Plantilla lista en `/home/opc/carga/plantilla-carga.json`.
+- ✅ Prueba de carga por HTTP (2026-11-30), en una copia de mercaboy con un usuario
+  de clave de prueba: **86 ventas (1, 10, 25 y 50 a la vez) sin una falla**; con 50
+  simultáneas p50 0,9 s y p95 1,6 s. Numeración consecutiva sin huecos ni repetidas
+  (MBOY100020–100105), 851 líneas = 851 movimientos de stock (1.675 unidades), pagos =
+  total facturado. Se cumple el criterio de salida de la fase 1. Ojo al copiar la base
+  para pruebas: crearla con la misma intercalación (`utf8mb4_general_ci`); si no, los
+  procedimientos fallan con "Illegal mix of collations".
 - ✅ Limpiadas (2026-11-29) las 299 facturas de las pruebas de carga del 2026-11-28
   (`ref_local` `CARGA-…`) con `sql/2026-11-29_limpiar-facturas-carga.sql`: stock
   devuelto, sin huérfanos, asientos balanceados; quedan las 58 ventas reales.
