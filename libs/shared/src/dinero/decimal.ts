@@ -89,6 +89,17 @@ export class Decimal {
     return new Decimal(this.unidades - otro.unidades);
   }
 
+  /** Producto exacto, redondeado a 8 decimales (la mitad se aleja de cero). */
+  multiplicar(otro: Decimal): Decimal {
+    return new Decimal(dividirRedondeando(this.unidades * otro.unidades, FACTOR));
+  }
+
+  /** Cociente redondeado a 8 decimales (la mitad se aleja de cero). Error si `otro` es cero. */
+  dividir(otro: Decimal): Decimal {
+    if (otro.unidades === 0n) throw new Error('Decimal: división por cero');
+    return new Decimal(dividirRedondeando(this.unidades * FACTOR, otro.unidades));
+  }
+
   /** Texto sin ceros de sobra: '1234.5', '-3', '0'. */
   toString(): string {
     const negativo = this.unidades < 0n;
@@ -106,4 +117,14 @@ export class Decimal {
   aNumero(): number {
     return Number(this.toString());
   }
+}
+
+/** a / b en enteros, con la mitad alejándose de cero. */
+function dividirRedondeando(a: bigint, b: bigint): bigint {
+  const negativo = a < 0n !== b < 0n;
+  const absA = a < 0n ? -a : a;
+  const absB = b < 0n ? -b : b;
+  let cociente = absA / absB;
+  if ((absA % absB) * 2n >= absB) cociente += 1n;
+  return negativo ? -cociente : cociente;
 }

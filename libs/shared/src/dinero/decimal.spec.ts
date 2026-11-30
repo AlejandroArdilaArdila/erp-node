@@ -66,4 +66,16 @@ describe('Decimal (8 decimales exactos)', () => {
     expect(Decimal.desdeTexto('1.01').mayorQue(Decimal.desdeTexto('1'))).toBe(true);
     expect(Decimal.desdeTexto('1').mayorQue(Decimal.desdeTexto('1'))).toBe(false);
   });
+
+  it('multiplica y divide exacto, redondeando a 8 decimales (la mitad se aleja de cero)', () => {
+    const d = (t: string) => Decimal.desdeTexto(t);
+    expect(d('8319.32773').multiplicar(d('1.19')).toString()).toBe('9899.9999987');
+    expect(d('0.1').multiplicar(d('0.2')).toString()).toBe('0.02');
+    expect(d('-1.5').multiplicar(d('3')).toString()).toBe('-4.5');
+    expect(d('61000').dividir(d('1.19')).toString()).toBe('51260.50420168');
+    expect(d('1').dividir(d('3')).toString()).toBe('0.33333333');
+    expect(d('2').dividir(d('3')).toString()).toBe('0.66666667');
+    expect(d('-2').dividir(d('3')).toString()).toBe('-0.66666667');
+    expect(() => d('1').dividir(Decimal.CERO)).toThrow('división por cero');
+  });
 });

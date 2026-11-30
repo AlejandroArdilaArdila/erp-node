@@ -10,7 +10,7 @@ import {
   Reloj,
 } from '@erp/shared';
 import { VentaPosNativa } from './venta-pos-nativa.js';
-import { lineasParaSp, parametrosVentaPos } from './venta-pos.parametros.js';
+import { lineasParaSp, lineasSinTotales, parametrosVentaPos } from './venta-pos.parametros.js';
 import { type MarcasCotizacion, VentaPosRepositorio } from './venta-pos.repositorio.js';
 
 /** Respuesta para el POS: status HTTP y cuerpo (JSON del procedimiento). */
@@ -62,16 +62,14 @@ export class VentaPosService {
    */
   async validar(entrada: Record<string, unknown>): Promise<RespuestaVentaPos> {
     const lineas = lineasParaSp(entrada.lines);
-    const sinCalcular = lineas.filter(
-      (l) =>
-        l.precioUnitario === null &&
-        l.totalSinIva === null &&
-        l.totalIva === null &&
-        l.totalConIva === null,
-    ).length;
-    if (sinCalcular > 0) {
-      // apipos guardaba el cuerpo completo; aquí solo lo necesario para ubicar al POS.
-      this.logger.warn({ lineasSinCalcular: sinCalcular }, 'Venta con líneas sin campos estáticos');
+    const sinTotales = lineasSinTotales(entrada.lines);
+    if (sinTotales > 0) {
+      // B37: se calculan aquí (lineasParaSp). apipos guardaba el cuerpo completo; aquí solo
+      // lo necesario para ubicar al POS que todavía no manda los totales.
+      this.logger.warn(
+        { lineasSinTotales: sinTotales, usuario: entrada.employeeId },
+        'Venta con líneas sin totales: se calcularon en el servidor',
+      );
     }
 
     const refLocal = phpTrim(phpString(entrada.refLocal ?? ''));

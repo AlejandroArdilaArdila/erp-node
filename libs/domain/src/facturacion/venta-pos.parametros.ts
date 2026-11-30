@@ -118,7 +118,54 @@ export function lineasParaSp(lines: unknown): LineaParaSp[] {
   const lista = Array.isArray(lines) ? lines : esObjeto(lines) ? Object.values(lines) : [];
   // Una línea que no es objeto era un 500 en apipos; aquí se ignora y el
   // procedimiento valida que quede al menos una.
-  return lista.filter(esObjeto).map(lineaParaSp);
+  return lista.filter(esObjeto).map(lineaParaSp).map(completarTotales);
+}
+
+/** Líneas que llegaron sin ningún total (B37): para identificar qué POS las manda. */
+export function lineasSinTotales(lines: unknown): number {
+  const lista = Array.isArray(lines) ? lines : esObjeto(lines) ? Object.values(lines) : [];
+  return lista
+    .filter(esObjeto)
+    .map(lineaParaSp)
+    .filter((l) => l.totalSinIva === null && l.totalIva === null && l.totalConIva === null).length;
+}
+
+const CIEN = Decimal.desdeTexto('100');
+const UNO = Decimal.desdeTexto('1');
+
+/**
+ * Corrige apipos (B37): una línea que llega con precio pero SIN totales
+ * (totalSinIva, totalIva y totalConIva) quedaba en llx_facturedet con totales
+ * NULL y la factura en 0 aunque se cobrara (41 de 57 ventas de mercaboy). Se
+ * calculan con la misma regla del POS, verificada contra las 128 líneas que sí
+ * traen totales y contra lo cobrado en esas 41 facturas: base con IVA y pesos
+ * enteros (calcul_price_total de Dolibarr con price_base_type 'TTC'):
+ *   total con IVA = round(precio con IVA × cantidad × (1 − descuento %))
+ *   total sin IVA = round(total con IVA ÷ (1 + IVA %));  IVA = la diferencia.
+ * Si no viene el precio con IVA, se toma el precio sin IVA × (1 + IVA %).
+ * Una línea que trae algún total se deja tal cual.
+ */
+export function completarTotales(l: LineaParaSp): LineaParaSp {
+  if (l.totalSinIva !== null || l.totalIva !== null || l.totalConIva !== null) return l;
+  if (l.precioUnitarioConIva === null && l.precioUnitario === null) return l;
+  const iva = UNO.sumar(Decimal.desdeValorPhp(l.tva_tx).dividir(CIEN));
+  if (!iva.mayorQue(Decimal.CERO)) return l;
+  const unitarioConIva =
+    l.precioUnitarioConIva !== null
+      ? Decimal.desdeValorPhp(l.precioUnitarioConIva)
+      : Decimal.desdeValorPhp(l.precioUnitario).multiplicar(iva);
+  const descuento = UNO.restar(Decimal.desdeValorPhp(l.descuentoPorcentaje ?? 0).dividir(CIEN));
+  const conIva = unitarioConIva
+    .multiplicar(Decimal.desdeValorPhp(l.cant))
+    .multiplicar(descuento)
+    .redondear(0);
+  const sinIva = conIva.dividir(iva).redondear(0);
+  return {
+    ...l,
+    totalSinIva: sinIva.aNumero(),
+    totalIva: conIva.restar(sinIva).aNumero(),
+    totalConIva: conIva.aNumero(),
+  };
 }
 
 /** 'provisional' si el POS lo marca (resolverModoTicket de apipos); si no, 'normal'. */

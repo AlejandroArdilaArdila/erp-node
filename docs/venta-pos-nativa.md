@@ -138,7 +138,7 @@ huecos ni repetidos, contador = último número, etiquetas de stock con la refer
    (`VENTA_POS_NATIVA=true`) y vigilar los logs y la cola unos días.
 2. Responder al POS antes de los asientos (contabilidad 100 % en la cola): cambia
    `statusAsientos` de la respuesta, necesita confirmar que el POS no lo usa.
-3. B37 (líneas sin totales): decidir si se rechazan o se calculan en el servidor.
+3. B37: aplicar en producción la reparación de las 41 facturas (`sql/diagnostico/reparar-totales-b37.mts --aplicar`).
 
 ## Hallazgos de configuración en mercaboy
 
