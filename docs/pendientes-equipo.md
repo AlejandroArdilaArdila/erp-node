@@ -63,6 +63,12 @@ HTTP con apipos en una copia: respuestas idénticas.
 | S6  | `GET integrospos/pos/cajas` (y las resoluciones de getUsersPos) | Clave técnica y PIN DIAN del software (necesarios para el CUFE/CUDE local).                              | Mantener solo si el POS factura sin conexión; si no, calcular el CUFE en el servidor.                            |
 | S4  | `GET integrospos/pos/configuracion`                             | Claves descifradas del datáfono (`password`, `client_secret`) y de Wompi (llave privada, secretos).      | Que el POS cobre a través del servidor (como ya hace Bold) y no reciba las llaves.                               |
 
+### apipos con modo depuración en producción (S20)
+
+Los errores de apipos responden con la excepción, las rutas de archivos del servidor
+y la traza completa (`APP_DEBUG=true` en su `.env`). Poner `APP_DEBUG=false` en
+apipos mientras siga atendiendo. erp-node nunca devuelve trazas.
+
 ### Ruta de depuración de apipos (S19)
 
 `GET /api/test-dolibarr` devuelve 10 usuarios de `llx_user` con todas sus
@@ -155,6 +161,8 @@ del ERP (`DOLIBARR_URL`, o el mismo host de la petición) con la DOLAPIKEY del
 usuario: configurar `DOLIBARR_URL` por cliente si el POS llega a erp-node por otro host.
 
 ### Antes de enrutar a erp-node
+
+El enrutamiento ya está preparado y apagado: ver `docs/enrutamiento-pos.md`.
 
 - **Regla de "datos de otro usuario" (S2, S3, S7):** revisar en los logs de apipos
   que ningún POS consulte legítimamente datos de otro usuario sin ser
