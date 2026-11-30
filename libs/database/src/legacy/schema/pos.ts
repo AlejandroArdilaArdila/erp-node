@@ -181,4 +181,24 @@ export const respaldoNotasCredito = tablaLegado('pos_backup_notas_credito', {
 /** llx_integrospos_wss_events: eventos pendientes del servidor de tiempo real (wss). */
 export const eventosWss = tablaLegado('integrospos_wss_events', {
   rowid: int('rowid').primaryKey().autoincrement(),
+  evento: varchar('evento', { length: 100 }).notNull(),
+  type: varchar('type', { length: 20 }).notNull(),
+  payload: longtext('payload').notNull(),
+  idusuario: int('idusuario').notNull(),
+});
+
+/** llx_integrospos_terminal_error: errores de sincronización que reporta el servidor local del POS. */
+export const erroresTerminal = tablaLegado('integrospos_terminal_error', {
+  rowid: bigint('rowid', { mode: 'number', unsigned: true }).primaryKey().autoincrement(),
+  deviceid: varchar('deviceid', { length: 128 }).notNull(),
+  userId: int('user_id').notNull(),
+  idLocal: varchar('id_local', { length: 30 }).notNull(),
+  tipo: varchar('tipo', { length: 20 }).notNull(),
+  data: json('data').notNull(),
+  dataHistorial: json('data_historial'),
+  errorErp: varchar('error_erp', { length: 200 }).notNull(),
+  fecha: datetime('fecha', { mode: 'string' }).notNull(),
+  estado: tinyint('estado', { unsigned: true }).notNull(),
+  fkCajaLocal: varchar('fk_caja_local', { length: 30 }).notNull(),
+  tirillaData: longtext('tirilla_data'),
 });

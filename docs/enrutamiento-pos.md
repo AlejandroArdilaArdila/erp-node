@@ -20,8 +20,9 @@ a apipos solo. `desactivar` quita el enlace y recarga: **la vuelta atrás tarda
 segundos** y no toca la base. Cada cambio queda en el journal (`logger -t erp-node-enrutamiento`).
 
 Qué cambia al activar: todo `/apipos/api/*` va a erp-node; `/apipos/api/test-dolibarr`
-queda bloqueada (S19). El resto de `/apipos` (público de Laravel) y el WSS
-(`/wss/`, `/socket.io/`) siguen igual.
+queda bloqueada (S19). El resto de `/apipos` (público de Laravel) sigue igual. El WSS
+(`/wss/`, `/socket.io/`) tiene su propio interruptor: `sudo erp-node-enrutamiento wss …`
+(ver `docs/tiempo-real.md`).
 
 Validado (2026-11-30) en un vhost local de prueba con el mismo `Alias` de apipos:
 health 200, rutas protegidas 401 de erp-node, `login.php` y `/f/{token}` responden

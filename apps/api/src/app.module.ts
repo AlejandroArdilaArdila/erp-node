@@ -8,6 +8,7 @@ import { HealthModule } from './health/health.module.js';
 import { InformesHttpModule } from './informes/informes-http.module.js';
 import { InventarioHttpModule } from './inventario/inventario-http.module.js';
 import { MensajesHttpModule } from './mensajes/mensajes-http.module.js';
+import { TiempoRealHttpModule } from './tiempo-real/tiempo-real-http.module.js';
 import { PagosHttpModule } from './pagos/pagos-http.module.js';
 import { PedidosHttpModule } from './pedidos/pedidos-http.module.js';
 import { ProveedoresHttpModule } from './proveedores/proveedores-http.module.js';
@@ -34,6 +35,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     FacturacionHttpModule,
     ProductosHttpModule,
     MensajesHttpModule,
+    TiempoRealHttpModule,
     ConfiguracionHttpModule,
     SorteosHttpModule,
     TirillasHttpModule,
