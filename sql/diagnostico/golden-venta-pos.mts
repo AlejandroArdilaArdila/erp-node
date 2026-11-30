@@ -150,6 +150,12 @@ function venta(ref: string, extra: Record<string, unknown> = {}, ls = lineas(4))
   };
 }
 
+/**
+ * Numeración local: el servidor local numera a continuación del último número emitido
+ * (ultimoConsecutivo). Se resuelve justo antes de correr el caso.
+ */
+const SIGUIENTE = '<siguiente>';
+
 function casos(fase: string): [string, Record<string, unknown>][] {
   const f = (n: string) => `GOLDEN-${fase}-${n}`;
   const ls = lineas(5);
@@ -222,8 +228,8 @@ function casos(fase: string): [string, Record<string, unknown>][] {
       'numeración local',
       venta(f('12'), {
         numeracionLocal: 1,
-        numFacLocal: `MBOY${190000 + fase.length}`,
-        consecutivoLocal: 190000 + fase.length,
+        numFacLocal: SIGUIENTE,
+        consecutivoLocal: SIGUIENTE,
         cufeLocal: 'cufe-local',
         qrLocal: 'qr-local',
         fechaFacturaLocal: '2026-11-30',
@@ -425,8 +431,8 @@ function casos(fase: string): [string, Record<string, unknown>][] {
           {
             fk_facture: 0,
             numeracionLocal: 1,
-            numFacLocal: 'MBOY199901',
-            consecutivoLocal: 199901,
+            numFacLocal: SIGUIENTE,
+            consecutivoLocal: SIGUIENTE,
             cufeLocal: 'cufe-cot',
             qrLocal: 'qr-cot',
             fechaFacturaLocal: '2026-11-30',
@@ -503,6 +509,14 @@ for (const [fase, preparacion] of Object.entries(FASES)) {
   for (const [nombre, entrada] of casos(fase)) {
     horaFija += 7;
     casosCorridos++;
+    if (entrada.numFacLocal === SIGUIENTE) {
+      const [[m]] = (await poolSp.query(
+        `SELECT MAX(CAST(SUBSTRING(ref, 5) AS UNSIGNED)) AS n FROM llx_facture
+          WHERE ref LIKE 'MBOY%' AND ref NOT LIKE '%PROV%' AND SUBSTRING(ref, 5, 1) REGEXP '^[0-9]$'`,
+      )) as unknown as [Fila[]];
+      entrada.consecutivoLocal = Number(m.n) + 1;
+      entrada.numFacLocal = `MBOY${Number(m.n) + 1}`;
+    }
     const lineasSp = lineasParaSp(entrada.lines);
     const ahora = new Date(horaFija * 1000);
     const parametros = parametrosVentaPos(entrada, lineasSp, ahora);
@@ -517,7 +531,15 @@ for (const [fase, preparacion] of Object.entries(FASES)) {
     // Los mensajes de error de MySQL llevan el nombre de la base: se normaliza.
     const sinBase = (v: unknown) =>
       String(v).replaceAll(copiaSp, '<base>').replaceAll(copiaTs, '<base>');
-    const igual = a.reason === b.reason && sinBase(a.responseJson) === sinBase(b.responseJson);
+    // H1 (decisión del equipo): en una venta que falla, el procedimiento devuelve el número
+    // que liberó; con el contador al final no se consumió ninguno y la referencia es null.
+    const h1 = (sp: string, ts: string) =>
+      a.reason !== 'OK' && /"ref": null/.test(ts)
+        ? sp.replace(/"ref": "[^"]*"/, '"ref": null')
+        : sp;
+    const igual =
+      a.reason === b.reason &&
+      h1(sinBase(a.responseJson), sinBase(b.responseJson)) === sinBase(b.responseJson);
     console.log(`${igual ? 'IGUAL   ' : 'DISTINTO'} [${fase}] ${nombre}: ${String(a.reason)}`);
     if (!igual) {
       respuestasDistintas.push(nombre);
@@ -559,7 +581,7 @@ const [tablas] = (await poolSp.query(
 let tablasDistintas = 0;
 for (const { t } of tablas) {
   const nombre = String(t);
-  if (nombre === TABLA_TAREAS) continue;
+  if (nombre === TABLA_TAREAS || nombre === 'llx_erp_consecutivos') continue;
   const [[ca]] = (await poolSp.query(`CHECKSUM TABLE \`${nombre}\``)) as unknown as [Fila[]];
   const [[cb]] = (await poolTs.query(`CHECKSUM TABLE \`${nombre}\``)) as unknown as [Fila[]];
   if (String(ca.Checksum) === String(cb.Checksum)) continue;

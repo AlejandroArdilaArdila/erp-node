@@ -9,7 +9,6 @@ import {
   crearFacturaHeader,
   insertarCoordenadas,
   insertarDomicilio,
-  numerarFactura,
   recalcularTotalesFactura,
   registrarEventoFactura,
   registrarPago,
@@ -17,6 +16,12 @@ import {
   validarAperturaCaja,
 } from './venta-pos-pasos.js';
 import { crearLineasFactura } from './venta-pos-lineas.js';
+import {
+  avanzarConNumeroLocal,
+  type ConfigNumeracion,
+  configNumeracion,
+  tomarConsecutivo,
+} from './venta-pos-numeracion.js';
 import {
   candadoTareaFactura,
   encolarTarea,
@@ -93,6 +98,14 @@ interface ResultadoTicket {
   message: string;
   statusAsientos: unknown;
   messageAsientos: unknown;
+  /** H1: el número se toma al final; si la venta falla no se consumió ninguno (ref null). */
+  numeroAlFinal?: boolean;
+}
+
+/** Venta fallida con numeración al final: no hay número que devolver (el procedimiento devolvía el liberado). */
+function sinNumeroSiFallo(r: ResultadoTicket): ResultadoTicket {
+  if (r.status !== 1 && r.numeroAlFinal) r.ref = null;
+  return r;
 }
 
 /** Candado de una cotización existente mientras se actualiza o factura (B36). */
@@ -436,11 +449,13 @@ export class VentaPosNativa {
     };
 
     try {
-      return await this.cuerpoTicket(s, p, refLocal, r, fallar, liberar, paso, (v) => {
-        headerSeparado = v;
-      });
+      return sinNumeroSiFallo(
+        await this.cuerpoTicket(s, p, refLocal, r, fallar, liberar, paso, (v) => {
+          headerSeparado = v;
+        }),
+      );
     } catch (error) {
-      if (error instanceof ErrorSqlVenta) return fallar(error.message);
+      if (error instanceof ErrorSqlVenta) return sinNumeroSiFallo(fallar(error.message));
       throw error;
     }
   }
@@ -570,6 +585,8 @@ export class VentaPosNativa {
     ]);
 
     let refHeader: string | null = null;
+    /** Resolución con la que se numera al final (venta normal sin numeración local). */
+    let numeracion: ConfigNumeracion | null = null;
     if (modoFinal === 'provisional') {
       await s.iniciar();
       const [id, ref, st, msg] = await paso(() => header(null));
@@ -589,11 +606,13 @@ export class VentaPosNativa {
       }
       r.idFactura = num(id);
       r.ref = txt(ref);
+      await paso(() => avanzarConNumeroLocal(s, r.ref));
       await s.confirmar();
       marcarHeaderSeparado(true);
       await s.iniciar();
     } else {
-      // H1: candado por resolución alrededor del cálculo del número y el encabezado.
+      // H1: la resolución se revisa aquí (donde el procedimiento numeraba, para fallar
+      // en el mismo punto) y el número se toma al final de la transacción.
       const [res] = await paso(() =>
         s.filas(
           `SELECT CASE IFNULL(?, 2) WHEN 1 THEN fk_resolucion_factura WHEN 3 THEN fk_resolucion_borrador
@@ -602,62 +621,34 @@ export class VentaPosNativa {
         ),
       );
       const idResolucion = res?.id ?? null;
-      const candado = `numeracion-pos:${txt(p.tipo_numeracion ?? 2)}:${txt(idResolucion)}`;
-      await s.bloquear(candado, 30);
-      try {
-        for (let intento = 1; ; intento++) {
-          const [ref, st, msg] = await paso(() =>
-            numerarFactura(s, p.tipo_numeracion ?? 2, 0, idResolucion),
-          );
-          if (num(st) !== 1) return fallar(txt(msg));
-          r.ref = txt(ref);
-          refHeader = r.ref;
-          await s.iniciar();
-          try {
-            const [id, refFinal, stH, msgH] = await header(refHeader);
-            if (num(stH) !== 1) {
-              await s.deshacer();
-              return fallar(txt(msgH));
-            }
-            r.idFactura = num(id);
-            r.ref = txt(refFinal);
-            await s.confirmar();
-            break;
-          } catch (error) {
-            // Choque con un número tomado fuera de este candado (apipos numerando a la vez).
-            if ((error as { errno?: number }).errno !== 1062) {
-              return await paso(() => Promise.reject(error as Error));
-            }
-            await s.deshacer();
-            if (intento >= 30) {
-              return fallar(
-                'No se pudo asignar un número de factura tras varios intentos (alta concurrencia) - intente de nuevo',
-              );
-            }
-          }
-        }
-      } finally {
-        await s.soltar(candado);
+      const config = await paso(() => configNumeracion(s, p.tipo_numeracion ?? 2, 0, idResolucion));
+      if (!config.ok) return fallar(config.mensaje);
+      numeracion = config.cfg;
+      r.numeroAlFinal = true;
+      // El encabezado entra con referencia provisional en la misma transacción que el cuerpo.
+      await s.iniciar();
+      const [id, ref, st, msg] = await paso(() => header(null));
+      if (num(st) !== 1) {
+        await s.deshacer();
+        return fallar(txt(msg));
       }
+      r.idFactura = num(id);
+      r.ref = txt(ref);
       await paso(async () => {
         const [ex] = await s.filas(
           'SELECT EXISTS (SELECT 1 FROM llx_facture_extrafields WHERE fk_object = ?) AS hay',
           [r.idFactura],
         );
-        if (num(ex.hay)) {
-          await s.ejecutar(
-            'UPDATE llx_facture_extrafields SET idresolucion = ? WHERE fk_object = ?',
-            [idResolucion, r.idFactura],
-          );
-        } else {
-          await s.ejecutar(
-            'INSERT INTO llx_facture_extrafields (fk_object, idresolucion) VALUES (?, ?)',
-            [r.idFactura, idResolucion],
-          );
-        }
+        await (num(ex.hay)
+          ? s.ejecutar('UPDATE llx_facture_extrafields SET idresolucion = ? WHERE fk_object = ?', [
+              idResolucion,
+              r.idFactura,
+            ])
+          : s.ejecutar(
+              'INSERT INTO llx_facture_extrafields (fk_object, idresolucion) VALUES (?, ?)',
+              [r.idFactura, idResolucion],
+            ));
       });
-      marcarHeaderSeparado(true);
-      await s.iniciar();
     }
     const idFactura = r.idFactura;
 
@@ -703,7 +694,10 @@ export class VentaPosNativa {
       }
       metodosTexto = pagos.metodosTexto;
 
-      await paso(() => this.descontarStock(s, p, idFactura, idApertura, refHeader));
+      // Con numeración al final, la etiqueta lleva la referencia provisional y se corrige al numerar.
+      await paso(() =>
+        this.descontarStock(s, p, idFactura, idApertura, numeracion ? r.ref : refHeader),
+      );
     }
 
     // CAST(IFNULL(final, p_metodos_pago) AS CHAR): fuera del modo normal, el JSON de entrada normalizado.
@@ -792,6 +786,14 @@ export class VentaPosNativa {
             idFactura,
           ]),
     );
+    if (numeracion) {
+      const n = await paso(() => this.numerarAlFinal(s, numeracion, idFactura));
+      if (!n.ok) {
+        await s.deshacer();
+        return fallar(n.mensaje);
+      }
+      r.ref = n.ref;
+    }
     await this.confirmarYTerminar(s, r, paso, prefijosPago, {
       idFactura,
       socid: p.socid,
@@ -847,17 +849,15 @@ export class VentaPosNativa {
         throw new ErrorSqlVenta(`Error SQL [${e.sqlState}]: ${e.sqlMessage ?? ''}`);
       }
     };
-    const candados: string[] = [];
     await s.bloquear(candadoCotizacion(fk));
     try {
-      return await this.cuerpoCotizacion(s, p, refLocal, fk, r, paso, candados);
+      return sinNumeroSiFallo(await this.cuerpoCotizacion(s, p, refLocal, fk, r, paso));
     } catch (error) {
       if (!(error instanceof ErrorSqlVenta)) throw error;
       r.status = 2;
       r.message = error.message;
-      return r;
+      return sinNumeroSiFallo(r);
     } finally {
-      for (const c of candados) await s.soltar(c);
       await s.soltar(candadoCotizacion(fk));
     }
   }
@@ -869,7 +869,6 @@ export class VentaPosNativa {
     fk: number,
     r: ResultadoTicket,
     paso: <T>(t: () => Promise<T>) => Promise<T>,
-    candados: string[],
   ): Promise<ResultadoTicket> {
     /** Error de la rama: ROLLBACK, status y (casi siempre) idFactura NULL. */
     const fallar = async (status: number, mensaje: string, conId = false) => {
@@ -1031,9 +1030,11 @@ export class VentaPosNativa {
     const [loc] = await s.filas('SELECT IFNULL(CAST(? AS SIGNED), 0) = 1 AS local', [
       p.numeracion_local,
     ]);
+    let numeracion: ConfigNumeracion | null = null;
     if (num(loc.local)) {
       // El servidor local ya entregó este consecutivo al cliente: se usa tal cual.
       r.ref = p.num_fac_local === null ? null : txt(p.num_fac_local);
+      await paso(() => avanzarConNumeroLocal(s, r.ref));
     } else {
       const [res] = await paso(() =>
         s.filas(
@@ -1043,15 +1044,15 @@ export class VentaPosNativa {
         ),
       );
       const idResolucion = res?.id ?? null;
-      // H1: mismo candado que la venta nueva, hasta el COMMIT (el número se ve al confirmar).
-      const candado = `numeracion-pos:${txt(p.tipo_numeracion ?? 2)}:${txt(idResolucion)}`;
-      await s.bloquear(candado, 30);
-      candados.push(candado);
-      const [ref, st, msg] = await paso(() =>
-        numerarFactura(s, p.tipo_numeracion ?? 2, 0, idResolucion),
-      );
-      r.ref = ref; // parámetro OUT: NULL si la numeración falla
-      if (num(st) !== 1) return fallar(2, txt(msg));
+      // H1: aquí solo se revisa la resolución (mismo punto de falla que el procedimiento);
+      // el número se toma al final de la transacción, con el contador del prefijo.
+      const config = await paso(() => configNumeracion(s, p.tipo_numeracion ?? 2, 0, idResolucion));
+      if (!config.ok) {
+        r.ref = null; // parámetro OUT del procedimiento: NULL si la numeración falla
+        return fallar(2, config.mensaje);
+      }
+      numeracion = config.cfg;
+      r.numeroAlFinal = true;
       await paso(async () => {
         const [e] = await s.filas(
           'SELECT EXISTS (SELECT 1 FROM llx_facture_extrafields WHERE fk_object = ?) AS hay',
@@ -1152,6 +1153,11 @@ export class VentaPosNativa {
         [fk],
       ),
     );
+    if (numeracion) {
+      const n = await paso(() => this.numerarAlFinal(s, numeracion, fk));
+      if (!n.ok) return fallar(2, n.mensaje);
+      r.ref = n.ref;
+    }
     const tipoFac = txt(p.tipo_fac);
     await this.confirmarYTerminar(s, r, paso, prefijosPago, {
       idFactura: fk,
@@ -1176,6 +1182,23 @@ export class VentaPosNativa {
       mensajeOk: `OK (actualizacion, facturada${esCredito ? ',credito' : ''})`,
     });
     return r;
+  }
+
+  /**
+   * H1: toma el consecutivo al final de la transacción (contador por prefijo) y
+   * corrige la etiqueta de los movimientos de stock, que se escribieron con la
+   * referencia provisional ("Factura POS <ref>", como el procedimiento).
+   */
+  private async numerarAlFinal(s: SesionLegado, cfg: ConfigNumeracion, idFactura: number) {
+    const n = await tomarConsecutivo(s, cfg, idFactura);
+    if (n.ok) {
+      await s.ejecutar(
+        `UPDATE llx_stock_mouvement SET label = CONCAT('Factura POS ', ?)
+          WHERE fk_origin = ? AND origintype = 'facture'`,
+        [n.ref, idFactura],
+      );
+    }
+    return n;
   }
 
   /**

@@ -4,7 +4,7 @@
 (27 procedimientos, ~4.900 líneas). La migración a TypeScript va por partes, cada una
 verificada con las **pruebas de referencia** contra el procedimiento.
 
-## Estado (2026-11-30): etapas 1 a 6 listas, APAGADA
+## Estado (2026-11-30): etapas 1 a 7 listas, APAGADA
 
 `libs/domain/src/facturacion/venta-pos-nativa.ts` reemplaza a los dos procedimientos que
 **orquestan** la venta:
@@ -20,15 +20,30 @@ verificada con las **pruebas de referencia** contra el procedimiento.
 | Líneas (`sp_pos_crear_lineas_factura_bulk`, rama de líneas estáticas, la única que usa la venta)                                     | **Etapa 4:** en TypeScript (`venta-pos-lineas.ts`): las tres sentencias del procedimiento copiadas tal cual (insertar líneas, extrafields, corregir IVA no válido).                         |
 | Asientos, JSON DIAN, `sp_pos_actualizar_puntos_fidelizacion`, liberar número, asignar resolución, facturas vencidas, cupo de crédito | Siguen siendo procedimientos, llamados desde TypeScript dentro de la misma transacción.                                                                                                     |
 
-**Requisito:** aplicar `sql/2026-11-30_cola-facturas.sql` (tabla de la cola, H3).
+**Requisito:** aplicar `sql/2026-11-30_cola-facturas.sql` (tabla de la cola, H3) y
+`sql/2026-11-30_consecutivos.sql` (contador de numeración, H1).
 Se enciende con `VENTA_POS_NATIVA=true` en el `.env` del tenant (y `pm2 restart`); se
 apaga con `false`. Apagada, todo sigue como antes (procedimiento).
 
 ### Diferencias con el procedimiento (a propósito)
 
-- **H1:** el número de factura se calcula y el encabezado se crea bajo un candado por
-  resolución (`GET_LOCK`): sin choques 1062 ni la cascada de hasta 30 reintentos con `SLEEP`.
-  (Se conserva un reintento por si apipos numera al mismo tiempo.)
+- **H1 (etapa 7, decisiones del equipo del 2026-11-30):** el número sale de un **contador por
+  prefijo** (`llx_erp_consecutivos`, `SELECT … FOR UPDATE`) y se toma **al final de la
+  transacción** de la venta: el encabezado entra con referencia provisional y recibe su número
+  justo antes del `COMMIT`. Consecuencias:
+  - el número **siempre crece**: no se rellenan huecos (el procedimiento le daba a una venta de
+    hoy un número menor que uno ya emitido; en mercaboy la siguiente venta por apipos sería
+    MBOY100020 aunque ya existe MBOY100366);
+  - una venta que falla no consume ni libera números (responde `ref: null`; el procedimiento
+    devolvía el número que liberaba);
+  - ya no se recorre `llx_facture` en cada venta ni hay choques 1062 en cascada;
+  - se **rechaza** la venta si el número pasa el tope (`a`) de la resolución o si está vencida
+    (`fecha_hasta`): "Se agotó el rango de numeración de la resolución MBOY (hasta 200000)." /
+    "La resolución de numeración MBOY venció el …";
+  - convive con quien numera por fuera (apipos, notas crédito, Dolibarr): si el siguiente ya
+    existe, alcanza el mayor emitido; una venta con numeración local adelanta el contador.
+  - En la rama de cotización el número también se toma al final (antes: a mitad de la
+    transacción y sin candado).
 - **H7:** el upsert de stock usa `AS dt … reel + dt.delta` en vez de `VALUES(reel)`
   (obsoleto en MySQL 9: ocultaba el error real).
 - **H8:** un deadlock se lanza como excepción y el servicio reintenta la venta completa.
@@ -66,7 +81,7 @@ apaga con `false`. Apagada, todo sigue como antes (procedimiento).
 idénticas de la base (procedimiento vs TypeScript), con la hora de la sesión fija en cada
 venta, y comparación de las respuestas y de **todas las tablas** fila por fila.
 
-Resultado (2026-11-30, copias de mercaboy, etapa 6): **53 casos con respuestas idénticas y
+Resultado (2026-11-30, copias de mercaboy, etapa 7): **53 casos con respuestas idénticas y
 las 673 tablas iguales** (salvo `llx_paiement.ref`, B33) (facturas, líneas, pagos, banco, stock, extrafields, puntos, asientos,
 eventos, JSON DIAN con su CUFE). Casos: efectivo exacto y con cambio, tarjeta, mixto,
 reenvío (idempotencia), domicilio/coordenadas/notas/retenciones, borrador, cotización
@@ -90,7 +105,10 @@ tipo POS sin resolución. Desde la etapa 5 el
 comparador crea la tabla de la cola en las copias, la excluye de la comparación, muestra
 el estado de las tareas y prueba la cola sobre la copia: reactivar una tarea hecha rehace
 los asientos sin duplicarlos (mismas filas, débitos = créditos) y las pendientes suman un
-intento.
+intento. Desde la etapa 7 las copias arrancan cada resolución después del mayor número emitido
+(el procedimiento rellenaría los huecos viejos hacia atrás), los casos de numeración local
+usan el siguiente número real (como `ultimoConsecutivo`) y en las ventas que fallan se acepta
+`ref: null` frente al número liberado del procedimiento (diferencias decididas de H1).
 
 `sql/diagnostico/copias-golden-venta-pos.sh` crea o recrea las dos copias.
 
@@ -110,16 +128,17 @@ Carga con la venta nativa encendida (copia de mercaboy, etapa 3): 86 ventas en t
 Numeración consecutiva sin huecos, líneas = movimientos de stock, pagos = facturado,
 stock de todos los productos cuadrado. Con la cola (etapa 5): 86/86 bien, p95 1,9 s con 50
 (los asientos de mercaboy fallan rápido por configuración, así que la mejora real es
-mayor donde la contabilidad sí corre); las 86 con JSON DIAN y sus tareas registradas.
+mayor donde la contabilidad sí corre); las 86 con JSON DIAN y sus tareas registradas. Con
+el contador (etapa 7): 86/86 bien, p95 1,85 s con 50, números MBOY100392 a MBOY100477 sin
+huecos ni repetidos, contador = último número, etiquetas de stock con la referencia final.
 
 ## Siguientes etapas
 
-1. Aplicar `sql/2026-11-30_cola-facturas.sql`, encender en preproducción
+1. Aplicar `sql/2026-11-30_cola-facturas.sql` y `sql/2026-11-30_consecutivos.sql`, encender en preproducción
    (`VENTA_POS_NATIVA=true`) y vigilar los logs y la cola unos días.
 2. Responder al POS antes de los asientos (contabilidad 100 % en la cola): cambia
    `statusAsientos` de la respuesta, necesita confirmar que el POS no lo usa.
-3. Numeración con contador por resolución en vez de recorrer `llx_facture` (H1 completo).
-4. B37 (líneas sin totales): decidir si se rechazan o se calculan en el servidor.
+3. B37 (líneas sin totales): decidir si se rechazan o se calculan en el servidor.
 
 ## Hallazgos de configuración en mercaboy
 
