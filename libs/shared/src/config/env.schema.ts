@@ -61,6 +61,18 @@ export const esquemaEnv = z
     // Dolibarr. Al encenderla hay que APAGAR la tarea programada de Dolibarr del mismo cliente.
     DIAN_ENVIO_COLA: z.stringbool().default(false),
     DIAN_ENVIO_INTERVALO_SEGUNDOS: z.coerce.number().int().min(15).max(3600).default(60),
+    // Solo envía documentos creados desde esta fecha (hora local): para encender la cola sin
+    // mandar los pendientes viejos (p. ej. en habilitación). Vacía o ausente: todos.
+    DIAN_ENVIO_DESDE: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z
+        .string()
+        .regex(
+          /^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}(:\d{2})?)?$/,
+          'DIAN_ENVIO_DESDE: AAAA-MM-DD o AAAA-MM-DD HH:MM[:SS]',
+        )
+        .optional(),
+    ),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.

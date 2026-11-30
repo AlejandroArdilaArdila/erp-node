@@ -103,6 +103,11 @@ export class AppConfig {
     return this.get('DIAN_ENVIO_INTERVALO_SEGUNDOS');
   }
 
+  /** Fecha desde la que la cola DIAN envía documentos (DIAN_ENVIO_DESDE), o null: todos. */
+  get dianEnvioDesde(): string | null {
+    return this.get('DIAN_ENVIO_DESDE') ?? null;
+  }
+
   /** Servidor de eventos WSS del POS (WSS_URL de apipos). */
   get wssUrl(): string {
     return this.get('WSS_URL');

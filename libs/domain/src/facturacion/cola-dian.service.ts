@@ -97,7 +97,10 @@ export class ColaDianService implements OnApplicationBootstrap, OnApplicationShu
   onApplicationBootstrap(): void {
     if (!this.config.dianEnvioCola) return;
     this.logger.log(
-      `Cola de envío a la DIAN encendida (cada ${this.config.dianEnvioIntervaloSegundos} s)`,
+      `Cola de envío a la DIAN encendida (cada ${this.config.dianEnvioIntervaloSegundos} s` +
+        (this.config.dianEnvioDesde
+          ? `, solo documentos desde ${this.config.dianEnvioDesde})`
+          : ')'),
     );
     this.temporizador = setInterval(
       () => void this.vuelta(),
@@ -135,7 +138,11 @@ export class ColaDianService implements OnApplicationBootstrap, OnApplicationShu
       } catch {
         return { ...vuelta, motivo: 'otra instancia' };
       }
-      const candidatos = await this.repositorio.candidatos(s, LOTE_DIAN);
+      const candidatos = await this.repositorio.candidatos(
+        s,
+        LOTE_DIAN,
+        this.config.dianEnvioDesde,
+      );
       if (candidatos.length === 0) return vuelta;
 
       const corrida = await this.envio.abrirCorrida();

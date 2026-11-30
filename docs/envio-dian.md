@@ -143,9 +143,13 @@ intentos; constancias de la corrida guardadas.
 3. **Apagar la tarea programada de Dolibarr** que corre `enviarFacturasDian.php` para ese cliente
    (crontab). Si corren las dos pueden enviar el mismo documento (la DIAN responde la regla 90 y se
    maneja, pero queda un rechazo en el log). Los envíos manuales desde Dolibarr siguen funcionando.
-4. `DIAN_ENVIO_COLA=true` en `tenants/<cliente>.env` y `pm2 reload`. En el log de erp-node: "Cola de
-   envío a la DIAN encendida".
-5. Seguimiento: `SELECT estado, ultimo_resultado, COUNT(*) FROM llx_erp_envio_dian GROUP BY 1, 2;` y
+4. Si hay pendientes viejos que NO se deben enviar (p. ej. en habilitación, donde la DIAN los cuenta
+   contra el set de pruebas), `DIAN_ENVIO_DESDE=AAAA-MM-DD HH:MM` en `tenants/<cliente>.env`: la cola
+   solo toma transacciones con `date_creation` desde esa fecha (hora local). Los anteriores quedan
+   como están (se pueden enviar a mano desde Dolibarr). Vacía: todos.
+5. `DIAN_ENVIO_COLA=true` en `tenants/<cliente>.env` y `pm2 reload`. En el log de erp-node: "Cola de
+   envío a la DIAN encendida" (con la fecha, si se puso `DIAN_ENVIO_DESDE`).
+6. Seguimiento: `SELECT estado, ultimo_resultado, COUNT(*) FROM llx_erp_envio_dian GROUP BY 1, 2;` y
    los fallidos (estado 2). Volver atrás: `DIAN_ENVIO_COLA=false` y encender de nuevo la tarea de
    Dolibarr.
 

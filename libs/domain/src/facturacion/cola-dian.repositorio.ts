@@ -39,8 +39,13 @@ export class ColaDianRepositorio {
    * Pendientes (estado < 0) cuyo turno llegó: nunca intentados, ya terminados que Dolibarr
    * volvió a dejar pendientes (reenvío manual) o con el próximo intento vencido. Los fallidos
    * (estado 2) esperan revisión. En el orden de Dolibarr (date_creation), hasta `limite`.
+   * Con `desde` (DIAN_ENVIO_DESDE), solo los creados desde esa fecha.
    */
-  async candidatos(s: SesionLegado, limite: number): Promise<CandidatoDian[]> {
+  async candidatos(
+    s: SesionLegado,
+    limite: number,
+    desde: string | null = null,
+  ): Promise<CandidatoDian[]> {
     const out: CandidatoDian[] = [];
     for (const tabla of TABLAS_TRANSACCION_DIAN) {
       if (out.length >= limite) break;
@@ -49,10 +54,11 @@ export class ColaDianRepositorio {
            FROM ${tabla} t
            LEFT JOIN llx_erp_envio_dian c ON c.tabla = ? AND c.fk_transaccion = t.rowid
           WHERE t.estado < 0 AND t.date_creation <= NOW() - INTERVAL ${GRACIA_MINUTOS} MINUTE
+            ${desde === null ? '' : 'AND t.date_creation >= CAST(? AS DATETIME)'}
             AND (c.rowid IS NULL OR c.estado = 1 OR (c.estado = 0 AND c.proximo_intento <= NOW()))
           ORDER BY t.date_creation, t.rowid
           LIMIT ${Math.max(1, Math.trunc(limite - out.length))}`,
-        [tabla],
+        desde === null ? [tabla] : [tabla, desde],
       );
       for (const f of filas) {
         out.push({

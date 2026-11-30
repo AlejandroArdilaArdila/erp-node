@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ConsultasPdoLegado, SesionLegado } from '@erp/database';
 import type { AppConfig } from '@erp/shared';
-import type { CandidatoDian, ColaDianRepositorio } from './cola-dian.repositorio.js';
+import { type CandidatoDian, ColaDianRepositorio } from './cola-dian.repositorio.js';
 import { ColaDianService, MAX_INTENTOS_DIAN, siguienteIntento } from './cola-dian.service.js';
 import type { CorridaDian, EnvioDianService, ResultadoDocumento } from './envio-dian.service.js';
 
@@ -61,6 +61,7 @@ function armar(opciones: {
   resultados?: ResultadoDocumento[];
   candadosOcupados?: string[];
   vigentes?: boolean;
+  desde?: string | null;
 }) {
   const ocupados = new Set(opciones.candadosOcupados ?? []);
   const sesion = {
@@ -97,7 +98,11 @@ function armar(opciones: {
     consultas,
     repo as unknown as ColaDianRepositorio,
     envio as unknown as EnvioDianService,
-    { dianEnvioCola: true, dianEnvioIntervaloSegundos: 60 } as AppConfig,
+    {
+      dianEnvioCola: true,
+      dianEnvioIntervaloSegundos: 60,
+      dianEnvioDesde: opciones.desde ?? null,
+    } as AppConfig,
     reloj,
   );
   return { servicio, repo, envio, sesion, avanzar: (ms: number) => (ahora += ms) };
@@ -192,5 +197,43 @@ describe('ColaDianService.procesarPendientes', () => {
       expect.objectContaining({ procesados: 1, enviados: 1, candidatos: 1 }),
       '2026-11-30 09:00:00',
     );
+  });
+});
+
+describe('DIAN_ENVIO_DESDE: solo documentos nuevos', () => {
+  it('la cola pasa la fecha al repositorio (o null si no hay)', async () => {
+    const con = armar({ candidatos: [], desde: '2026-12-01 08:00:00' });
+    await con.servicio.procesarPendientes();
+    expect(con.repo.candidatos).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.any(Number),
+      '2026-12-01 08:00:00',
+    );
+    const sin = armar({ candidatos: [] });
+    await sin.servicio.procesarPendientes();
+    expect(sin.repo.candidatos).toHaveBeenCalledWith(expect.anything(), expect.any(Number), null);
+  });
+
+  it('el repositorio filtra por date_creation solo con fecha, con la fecha como parámetro', async () => {
+    const llamadas: Array<{ sql: string; valores: unknown[] }> = [];
+    const s = {
+      filas: vi.fn((sql: string, valores: unknown[] = []) => {
+        llamadas.push({ sql, valores });
+        return Promise.resolve([]);
+      }),
+    } as unknown as SesionLegado;
+    const repo = new ColaDianRepositorio();
+    await repo.candidatos(s, 20, '2026-12-01');
+    expect(llamadas.length).toBeGreaterThan(0);
+    for (const l of llamadas) {
+      expect(l.sql).toContain('t.date_creation >= CAST(? AS DATETIME)');
+      expect(l.valores.at(-1)).toBe('2026-12-01');
+    }
+    llamadas.length = 0;
+    await repo.candidatos(s, 20);
+    for (const l of llamadas) {
+      expect(l.sql).not.toContain('CAST(? AS DATETIME)');
+      expect(l.valores).toHaveLength(1);
+    }
   });
 });
