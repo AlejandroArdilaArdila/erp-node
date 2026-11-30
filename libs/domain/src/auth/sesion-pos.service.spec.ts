@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { TransaccionesLegado } from '@erp/database';
 import { cifrarApiKeyDolibarr } from '@erp/dolibarr';
-import type { CajaService, EstadoCaja, TerminalPos } from '@erp/domain/pos';
-import type { TercerosService } from '@erp/domain/terceros';
 import type { AppConfig } from '@erp/shared';
 import type { ApiKeyService } from './api-key.service.js';
+import type { EstadoCajaParaAuth, ProveedoresParaAuth, TerminalParaAuth } from './fuentes-auth.js';
 import { SesionPosService } from './sesion-pos.service.js';
 import type { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositorio.js';
 import type { TokensRepositorio } from './tokens.repositorio.js';
@@ -55,8 +54,8 @@ interface FilaSesion {
 function crearMundo(
   opciones: {
     usuario?: UsuarioParaLogin | null;
-    terminal?: TerminalPos | null;
-    caja?: EstadoCaja;
+    terminal?: TerminalParaAuth | null;
+    caja?: EstadoCajaParaAuth;
   } = {},
 ) {
   const usuario = opciones.usuario === undefined ? USUARIO : opciones.usuario;
@@ -202,8 +201,8 @@ function crearMundo(
     tokens as unknown as TokensRepositorio,
     sesiones as unknown as SesionesDispositivoRepositorio,
     apiKeys as unknown as ApiKeyService,
-    caja as unknown as CajaService,
-    terceros as unknown as TercerosService,
+    caja,
+    terceros as unknown as ProveedoresParaAuth,
     transacciones as unknown as TransaccionesLegado,
     { dolibarrInstanceKey: CLAVE_INSTANCIA } as AppConfig,
     reloj,

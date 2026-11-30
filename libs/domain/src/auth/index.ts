@@ -21,3 +21,10 @@ export {
 export { UsuarioOProveedor, VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
 export { ConfiguracionUsuarioService } from './configuracion-usuario.service.js';
 export { UsuariosPosService } from './usuarios-pos.service.js';
+// Lo que auth necesita de pos y terceros; lo implementa la aplicación (FuentesAuthModule).
+export {
+  CajaParaAuth,
+  type EstadoCajaParaAuth,
+  ProveedoresParaAuth,
+  type TerminalParaAuth,
+} from './fuentes-auth.js';

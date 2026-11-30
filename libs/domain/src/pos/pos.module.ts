@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { FacturacionModule } from '@erp/domain/facturacion';
 import { InventarioModule } from '@erp/domain/inventario';
+import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
 import { AperturasCajaService } from './aperturas-caja.service.js';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
@@ -20,7 +22,14 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
 
 /** Dominio POS: terminales, apertura y cierre de caja, y los registros que sube el POS. */
 @Module({
-  imports: [ConfiguracionModule, FacturacionModule, InventarioModule, TercerosModule],
+  imports: [
+    AuthModule,
+    ConfiguracionModule,
+    FacturacionModule,
+    InventarioModule,
+    ProductosModule,
+    TercerosModule,
+  ],
   providers: [
     RespaldosPosService,
     TerminalesRepositorio,

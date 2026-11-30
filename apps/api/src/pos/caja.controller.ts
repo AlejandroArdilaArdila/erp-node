@@ -1,11 +1,6 @@
 import { Body, Controller, HttpCode, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import {
-  ApiKeyGuard,
-  DirectorioUsuariosService,
-  UsuarioActual,
-  type UsuarioAutenticado,
-} from '@erp/domain/auth';
+import { ApiKeyGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   type AperturaLegado,
   AperturasCajaService,
@@ -13,8 +8,7 @@ import {
   CierreCajaService,
   RegistroCajaService,
 } from '@erp/domain/pos';
-import { ProductosService } from '@erp/domain/productos';
-import { entradaLaravel, phpTrim, responderJsonPhp } from '@erp/shared';
+import { entradaLaravel, responderJsonPhp } from '@erp/shared';
 import type { Response } from 'express';
 
 /**
@@ -30,8 +24,6 @@ export class CajaController {
     private readonly aperturas: AperturasCajaService,
     private readonly cierres: CierreCajaService,
     private readonly registro: RegistroCajaService,
-    private readonly productos: ProductosService,
-    private readonly directorio: DirectorioUsuariosService,
   ) {}
 
   /** Portado de AperturaCierreController@cajasHoy (apipos). */
@@ -67,11 +59,7 @@ export class CajaController {
     @UsuarioActual() usuario: UsuarioAutenticado,
     @Res() res: Response,
   ): Promise<void> {
-    const resultado = await this.aperturas.movimientos(
-      entradaLaravel(query, cuerpo),
-      usuario,
-      (ids) => this.productos.etiquetasPorIds(ids),
-    );
+    const resultado = await this.aperturas.movimientos(entradaLaravel(query, cuerpo), usuario);
     // json_encode de PHP: orden de las claves y números de metodos_pago como en apipos.
     responderJsonPhp(res, resultado);
   }
@@ -181,15 +169,7 @@ export class CajaController {
     @UsuarioActual() usuario: UsuarioAutenticado,
     @Res() res: Response,
   ): Promise<void> {
-    const resultado = await this.registro.cerrar(
-      entradaLaravel(query, cuerpo),
-      usuario,
-      async (id) => {
-        // trim(firstname . ' ' . lastname), como full_name de DolibarrUser.
-        const u = (await this.directorio.nombresPorIds([id])).get(id);
-        return phpTrim(`${u?.nombre ?? ''} ${u?.apellido ?? ''}`);
-      },
-    );
+    const resultado = await this.registro.cerrar(entradaLaravel(query, cuerpo), usuario);
     responderJsonPhp(res, resultado);
   }
 }

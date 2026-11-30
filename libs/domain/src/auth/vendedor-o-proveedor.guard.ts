@@ -5,10 +5,10 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { AccesosProveedorService } from '@erp/domain/terceros';
 import { HEADER_DOLAPIKEY, type RequestAutenticado } from './api-key.guard.js';
 import { ApiKeyService } from './api-key.service.js';
 import type { UsuarioAutenticado } from './usuario-autenticado.js';
+import { ProveedoresParaAuth } from './fuentes-auth.js';
 
 type RequestPortal = RequestAutenticado & { esProveedor?: boolean };
 
@@ -23,7 +23,7 @@ type RequestPortal = RequestAutenticado & { esProveedor?: boolean };
 export class VendedorOProveedorGuard implements CanActivate {
   constructor(
     private readonly apiKeys: ApiKeyService,
-    private readonly proveedores: AccesosProveedorService,
+    private readonly proveedores: ProveedoresParaAuth,
   ) {}
 
   async canActivate(contexto: ExecutionContext): Promise<boolean> {

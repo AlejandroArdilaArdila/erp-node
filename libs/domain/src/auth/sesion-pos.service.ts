@@ -2,8 +2,6 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { type LegacyEjecutor, TransaccionesLegado } from '@erp/database';
 import { descifrarDolibarr, verificarPasswordDolibarr } from '@erp/dolibarr';
-import { CajaService } from '@erp/domain/pos';
-import { TercerosService } from '@erp/domain/terceros';
 import {
   AppConfig,
   formatearFechaHora,
@@ -19,6 +17,7 @@ import {
   sumarDias,
 } from '@erp/shared';
 import { ApiKeyService } from './api-key.service.js';
+import { CajaParaAuth, ProveedoresParaAuth } from './fuentes-auth.js';
 import { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositorio.js';
 import { TokensRepositorio } from './tokens.repositorio.js';
 import type { UsuarioAutenticado } from './usuario-autenticado.js';
@@ -74,8 +73,8 @@ export class SesionPosService {
     private readonly tokens: TokensRepositorio,
     private readonly sesiones: SesionesDispositivoRepositorio,
     private readonly apiKeys: ApiKeyService,
-    private readonly caja: CajaService,
-    private readonly terceros: TercerosService,
+    private readonly caja: CajaParaAuth,
+    private readonly proveedores: ProveedoresParaAuth,
     private readonly transacciones: TransaccionesLegado,
     private readonly config: AppConfig,
     private readonly reloj: Reloj,
@@ -374,7 +373,7 @@ export class SesionPosService {
   ): Promise<Record<string, unknown>> {
     const [caja, proveedoresAsignados] = await Promise.all([
       this.caja.estadoCaja(usuario.id),
-      this.terceros.proveedoresAsignados(usuario.id),
+      this.proveedores.proveedoresAsignados(usuario.id),
     ]);
     return {
       access_token: emitido.accessPlano,

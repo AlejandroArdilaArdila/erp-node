@@ -5,6 +5,7 @@ import type { AlmacenesService } from '@erp/domain/inventario';
 import type { TercerosService } from '@erp/domain/terceros';
 import { phpJsonEncode } from '@erp/shared';
 import { drizzle } from 'drizzle-orm/mysql2';
+import type { ProductosService } from '@erp/domain/productos';
 import { AperturasCajaService } from './aperturas-caja.service.js';
 import { UbicacionesCaja } from './ubicaciones-caja.js';
 import { type AperturaDelDia, AperturasRepositorio } from './aperturas.repositorio.js';
@@ -71,6 +72,7 @@ function crear({
     terceros as unknown as TercerosService,
     movimientosRepo as unknown as MovimientosCajaRepositorio,
     { ahora: () => ahora },
+    { etiquetasPorIds: etiquetas } as unknown as ProductosService,
   );
   return { servicio, repo, almacenes, terceros, movimientosRepo };
 }
@@ -184,7 +186,7 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
     'sin fk_caja_local ni byUser (%j) → 400',
     async (entrada) => {
       const { servicio } = crear();
-      await expect(servicio.movimientos(entrada, CAJERO, etiquetas)).rejects.toMatchObject({
+      await expect(servicio.movimientos(entrada, CAJERO)).rejects.toMatchObject({
         status: 400,
         response: { error: 'Se requiere fk_caja_local o byUser' },
       });
@@ -193,19 +195,19 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
 
   it('fk_caja_local como array → error (500 en apipos: "Array to string conversion")', async () => {
     const { servicio } = crear();
-    await expect(servicio.movimientos({ fk_caja_local: ['x'] }, CAJERO, etiquetas)).rejects.toThrow(
+    await expect(servicio.movimientos({ fk_caja_local: ['x'] }, CAJERO)).rejects.toThrow(
       'Array to string conversion',
     );
   });
 
   it('caja inexistente → 404 con el ref_local', async () => {
     const { servicio } = crear({ apertura: null });
-    await expect(
-      servicio.movimientos({ fk_caja_local: ' CAJA-X ' }, CAJERO, etiquetas),
-    ).rejects.toMatchObject({
-      status: 404,
-      response: { error: 'No se encontró la caja con ref_local: CAJA-X' },
-    });
+    await expect(servicio.movimientos({ fk_caja_local: ' CAJA-X ' }, CAJERO)).rejects.toMatchObject(
+      {
+        status: 404,
+        response: { error: 'No se encontró la caja con ref_local: CAJA-X' },
+      },
+    );
   });
 
   it.each([
@@ -226,27 +228,27 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
     ],
   ])('filtro de %j', async (entrada, filtro) => {
     const { servicio, movimientosRepo } = crear();
-    await servicio.movimientos(entrada, CAJERO, etiquetas);
+    await servicio.movimientos(entrada, CAJERO);
     expect(movimientosRepo.buscar).toHaveBeenCalledWith(filtro);
   });
 
   it('byUser o caja de otro usuario sin ser administrador → 403 (corrige S7)', async () => {
     const { servicio, movimientosRepo } = crear({ apertura: { id: 10, idUsuario: 6 } });
-    await expect(servicio.movimientos({ byUser: 6 }, CAJERO, etiquetas)).rejects.toMatchObject({
+    await expect(servicio.movimientos({ byUser: 6 }, CAJERO)).rejects.toMatchObject({
       status: 403,
     });
     await expect(
-      servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO, etiquetas),
+      servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO),
     ).rejects.toMatchObject({ status: 403 });
     expect(movimientosRepo.buscar).not.toHaveBeenCalled();
     await expect(
-      servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, ADMIN, etiquetas),
+      servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, ADMIN),
     ).resolves.toMatchObject({ total: 0 });
   });
 
   it('arma el contrato; metodos_pago con el orden y los números de PHP', async () => {
     const { servicio } = crear({ movimientos: [MOVIMIENTO] });
-    const res = await servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO, etiquetas);
+    const res = await servicio.movimientos({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO);
     expect(phpJsonEncode(res)).toBe(
       '{"fk_caja_local":"CAJA-LOCAL-001","total":1,"movimientos":[{"id":1,"ref":"ES1126-0000001",' +
         '"monto":50000,"tipo":2,"fecha":"2026-11-29 10:00:00","descripcion":"Retiro de caja",' +
@@ -272,7 +274,7 @@ describe('AperturasCajaService.movimientos (réplica de AperturaCierreService::m
         { ...MOVIMIENTO, id: 3, idCliente: 77, metodosPago: 'no es json' },
       ],
     });
-    const { movimientos } = await servicio.movimientos({ byUser: 5 }, CAJERO, etiquetas);
+    const { movimientos } = await servicio.movimientos({ byUser: 5 }, CAJERO);
     expect(movimientos[0]).toMatchObject({
       ref: '',
       ref_local: '',

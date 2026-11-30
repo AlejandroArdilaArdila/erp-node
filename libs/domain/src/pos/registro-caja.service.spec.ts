@@ -261,12 +261,11 @@ const CIERRE = {
     ventasTotales: [{ idMetodo: 1, tipo: 'Efectivo', valor: 0.1 }],
   },
 };
-const nombreDe = async () => 'Cajero Uno';
 
 describe('RegistroCajaService.cerrar (cierreCaja corregido)', () => {
   it('cierra con FOR UPDATE, guarda lo del POS y devuelve el informe', async () => {
     const { servicio, repo, informes } = crear({ porRef: { ...EXISTENTE, idAlmacen: 7 } });
-    await expect(servicio.cerrar(CIERRE, CAJERO, nombreDe)).resolves.toEqual({
+    await expect(servicio.cerrar(CIERRE, CAJERO)).resolves.toEqual({
       status: 0,
       message: 'Cierre de caja realizado correctamente',
       error: 'Cierre de caja realizado correctamente',
@@ -288,21 +287,21 @@ describe('RegistroCajaService.cerrar (cierreCaja corregido)', () => {
       montoContadoCajero: '250000.505',
       efectivoEntregado: '150000',
     });
-    expect(informes.informe).toHaveBeenCalledWith(10, nombreDe);
+    expect(informes.informe).toHaveBeenCalledWith(10);
   });
 
   it('caja ya cerrada → no reescribe y responde con lo guardado (idempotente)', async () => {
     const { servicio, repo } = crear({
       porRef: { ...EXISTENTE, estado: 2, montoContadoCajero: '249000.00' },
     });
-    const res = await servicio.cerrar(CIERRE, CAJERO, nombreDe);
+    const res = await servicio.cerrar(CIERRE, CAJERO);
     expect(repo.cerrar).not.toHaveBeenCalled();
     expect(res).toMatchObject({ rowid: 10, monto_contado_cajero: 249000 });
   });
 
   it.each([[{}], [{ fk_caja_local: '  ' }]])('sin fk_caja_local (%j) → 401', async (entrada) => {
     const { servicio, repo } = crear({ porRef: EXISTENTE });
-    await expect(servicio.cerrar(entrada, CAJERO, nombreDe)).rejects.toMatchObject({
+    await expect(servicio.cerrar(entrada, CAJERO)).rejects.toMatchObject({
       status: 401,
       response: { error: 'No se encontró ninguna caja abierta para este usuario' },
     });
@@ -310,11 +309,11 @@ describe('RegistroCajaService.cerrar (cierreCaja corregido)', () => {
   });
 
   it('caja inexistente → 401; de otro usuario → 403 sin escribir', async () => {
-    await expect(crear().servicio.cerrar(CIERRE, CAJERO, nombreDe)).rejects.toMatchObject({
+    await expect(crear().servicio.cerrar(CIERRE, CAJERO)).rejects.toMatchObject({
       status: 401,
     });
     const ajena = crear({ porRef: { ...EXISTENTE, idUsuario: 6 } });
-    await expect(ajena.servicio.cerrar(CIERRE, CAJERO, nombreDe)).rejects.toMatchObject({
+    await expect(ajena.servicio.cerrar(CIERRE, CAJERO)).rejects.toMatchObject({
       status: 403,
     });
     expect(ajena.repo.cerrar).not.toHaveBeenCalled();
@@ -322,7 +321,7 @@ describe('RegistroCajaService.cerrar (cierreCaja corregido)', () => {
 
   it('sin datos, cajero ni cierreCaja → NULL / 0 / [] (apipos: 500 sin datos)', async () => {
     const { servicio, repo } = crear({ porRef: EXISTENTE });
-    const res = await servicio.cerrar({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO, nombreDe);
+    const res = await servicio.cerrar({ fk_caja_local: 'CAJA-LOCAL-001' }, CAJERO);
     expect(repo.cerrar.mock.calls[0][2]).toMatchObject({
       datos: null,
       totalVentas: 0,
@@ -339,7 +338,7 @@ describe('RegistroCajaService.cerrar (cierreCaja corregido)', () => {
     ['texto suelto', '"texto suelto"'],
   ])('datos como texto %j → %s', async (datos, guardado) => {
     const { servicio, repo } = crear({ porRef: EXISTENTE });
-    await servicio.cerrar({ fk_caja_local: 'CAJA-LOCAL-001', datos }, CAJERO, nombreDe);
+    await servicio.cerrar({ fk_caja_local: 'CAJA-LOCAL-001', datos }, CAJERO);
     expect(repo.cerrar.mock.calls[0][2].datos).toBe(guardado);
   });
 });

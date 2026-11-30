@@ -4,6 +4,7 @@ import type { FacturaPos, FacturasPosService } from '@erp/domain/facturacion';
 import { phpJsonEncode } from '@erp/shared';
 import { drizzle } from 'drizzle-orm/mysql2';
 import { type AperturaParaInforme, AperturasRepositorio } from './aperturas.repositorio.js';
+import type { DirectorioUsuariosService } from '@erp/domain/auth';
 import { InformeCierreService } from './informe-cierre.service.js';
 import {
   type MovimientoDeApertura,
@@ -66,15 +67,17 @@ function crear({ apertura = APERTURA, facturas = [], movimientos = [] }: Opcione
     movs as unknown as MovimientosCajaRepositorio,
     ubicaciones as unknown as UbicacionesCaja,
     fact as unknown as FacturasPosService,
+    {
+      nombresPorIds: async (ids: number[]) =>
+        new Map(ids.map((id) => [id, { id, nombre: 'Cajero', apellido: 'Uno ' }])),
+    } as unknown as DirectorioUsuariosService,
   );
   return { servicio, fact, movs };
 }
 
-const nombreDe = async () => 'Cajero Uno';
-
 describe('InformeCierreService.informe (obtenerDatosCierreApertura corregido)', () => {
   it('apertura inexistente → null', async () => {
-    await expect(crear({ apertura: null }).servicio.informe(10, nombreDe)).resolves.toBeNull();
+    await expect(crear({ apertura: null }).servicio.informe(10)).resolves.toBeNull();
   });
 
   it('facturas por tipo, devoluciones, medios y movimientos de la apertura, con sumas exactas', async () => {
@@ -127,7 +130,7 @@ describe('InformeCierreService.informe (obtenerDatosCierreApertura corregido)', 
       ],
     });
 
-    const informe = await servicio.informe(10, nombreDe);
+    const informe = await servicio.informe(10);
 
     expect(fact.deApertura).toHaveBeenCalledWith({ idApertura: 10, estados: [1, 2] });
     expect(movs.deApertura).toHaveBeenCalledWith(10);
@@ -212,7 +215,7 @@ describe('InformeCierreService.informe (obtenerDatosCierreApertura corregido)', 
         dispositivoCierre: 'PC-2',
       },
     });
-    const informe = await servicio.informe(10, nombreDe);
+    const informe = await servicio.informe(10);
     expect(informe).toMatchObject({
       totalVentas: 250000,
       totalVentasCalculado: 0,

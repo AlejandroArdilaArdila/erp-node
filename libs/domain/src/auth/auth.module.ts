@@ -1,8 +1,6 @@
 import { AutorizacionPinService } from './autorizacion-pin.service.js';
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
-import { PosDominioModule } from '@erp/domain/pos';
-import { TercerosModule } from '@erp/domain/terceros';
 import { ApiKeyGuard } from './api-key.guard.js';
 import { ApiKeyService } from './api-key.service.js';
 import { DirectorioUsuariosService } from './directorio-usuarios.service.js';
@@ -29,7 +27,9 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
  * El login web del ERP (sesión con cookie) llega con apps/web (fase 2).
  */
 @Module({
-  imports: [PosDominioModule, TercerosModule, ConfiguracionModule],
+  // Sin pos ni terceros: lo que necesita de ellos llega por CajaParaAuth y ProveedoresParaAuth
+  // (fuentes-auth.ts), que provee la aplicación.
+  imports: [ConfiguracionModule],
   providers: [
     UsuariosRepositorio,
     TokensRepositorio,

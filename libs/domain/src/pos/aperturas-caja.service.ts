@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { ProductosService } from '@erp/domain/productos';
 import { TercerosService } from '@erp/domain/terceros';
 import {
   exigirAccesoAUsuario,
@@ -33,12 +34,6 @@ export interface CajaHoyLegado {
   sucursal: string | null;
 }
 
-/**
- * Nombre (label) de los productos pedidos. Lo entrega el dominio productos,
- * que depende de auth, y auth de pos: por eso llega como función.
- */
-export type EtiquetasDeProductos = (ids: number[]) => Promise<Map<number, string>>;
-
 /** Elemento de `movimientos` en POST cashcontrol/movimientos (contrato apipos). */
 export interface MovimientoLegado {
   id: number;
@@ -71,6 +66,7 @@ export class AperturasCajaService {
     private readonly terceros: TercerosService,
     private readonly movimientosCaja: MovimientosCajaRepositorio,
     private readonly reloj: Reloj,
+    private readonly productos: ProductosService,
   ) {}
 
   /** rowid de las aperturas con ese ref_local y/o abiertas (estado 1), para filtrar facturas. */
@@ -96,7 +92,6 @@ export class AperturasCajaService {
   async movimientos(
     entrada: Record<string, unknown>,
     actual: UsuarioAutenticado,
-    etiquetasDe: EtiquetasDeProductos,
   ): Promise<MovimientosLegado> {
     const refCaja = textoRecortado(entrada.fk_caja_local ?? '');
     const idUsuario = phpEnteroDeEntrada(entrada.byUser ?? 0);
@@ -130,7 +125,7 @@ export class AperturasCajaService {
       filas.flatMap((f) => (f[campo] === null ? [] : [f[campo]]));
     const [clientes, productos] = await Promise.all([
       this.terceros.nombresPorIds(ids('idCliente')),
-      etiquetasDe(ids('idProducto')),
+      this.productos.etiquetasPorIds(ids('idProducto')),
     ]);
 
     const movimientos = filas.map((f) => ({

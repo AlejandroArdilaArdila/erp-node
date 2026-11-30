@@ -16,11 +16,7 @@ import {
 } from '@erp/shared';
 import { type AperturaPorRef, AperturasRepositorio } from './aperturas.repositorio.js';
 import { textoRecortado } from './entrada.js';
-import {
-  type InformeCierreLegado,
-  InformeCierreService,
-  type NombreDeUsuario,
-} from './informe-cierre.service.js';
+import { type InformeCierreLegado, InformeCierreService } from './informe-cierre.service.js';
 
 /** Respuesta de POST cashcontrol/aperturaCaja (contrato apipos). */
 export type AperturaLegado =
@@ -128,7 +124,6 @@ export class RegistroCajaService {
   async cerrar(
     entrada: Record<string, unknown>,
     actual: UsuarioAutenticado,
-    nombreDe: NombreDeUsuario,
   ): Promise<CierreLegado> {
     const refLocal = textoRecortado(entrada.fk_caja_local ?? '');
     const noEncontrada = () =>
@@ -172,7 +167,7 @@ export class RegistroCajaService {
     // Después del commit: nada de lecturas largas con la fila bloqueada.
     const [empresa, informe] = await Promise.all([
       this.constantes.valores(['MAIN_INFO_SOCIETE_NOM']),
-      this.informes.informe(cerrada.apertura.id, nombreDe),
+      this.informes.informe(cerrada.apertura.id),
     ]);
     return {
       status: 0,

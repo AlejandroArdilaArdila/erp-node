@@ -191,14 +191,19 @@ factura ya anulada, `fk_statut = 3`)? Puede hacer fallar un reenvío del POS que
 
 ### Deuda técnica: dependencias entre dominios
 
-`auth` importa `pos` (el login usa el estado de caja) y `terceros` (proveedores
-asignados); `terceros` importa `facturacion` (cartera). Por eso `pos`, `terceros`
-y `facturacion` no pueden importar `auth` ni `productos`, y en cuatro lugares las
-consultas de otro dominio llegan como funciones desde el controlador
-(`DispositivosDeUsuario`, `EtiquetasDeProductos`, `NombreDeUsuario`,
-`FuentesCotizacion`). Propuesta: pasar el login del POS (`SesionPosService`) de
-`auth` a `pos`, y la cartera de clientes de `terceros` a `facturacion`. Así `auth`
-no depende de nadie y las dependencias quedan en un solo sentido.
+**Hecho (2026-11-30): `auth` ya no depende de ningún dominio de negocio** (solo `configuracion`).
+Lo que el login y los guards necesitan de `pos` (terminal y estado de caja) y de `terceros`
+(proveedores asignados, clave del portal de proveedores) son contratos propios de auth
+(`fuentes-auth.ts`: `CajaParaAuth`, `ProveedoresParaAuth`) que implementa la aplicación
+(`apps/api/src/auth/fuentes-auth.module.ts`, módulo global). En vez de mover el login a `pos` (la
+propuesta anterior), que habría hecho depender a `pos` de las tablas internas de auth. Con eso
+`pos` importa `auth` y `productos` directamente y desaparecen dos rodeos que llegaban como
+funciones desde el controlador (`NombreDeUsuario`, `EtiquetasDeProductos`); `DispositivosDeUsuario`
+ya no existía. Sin cambio de comportamiento: 911 tests unitarios y 249 e2e.
+
+Queda: `terceros` importa `facturacion` (cartera, mensaje de pedido), así que facturación no
+puede importar terceros y recibe esos datos como funciones (`FuentesCotizacion`,
+`FuentesFacturacion`). Propuesta: pasar la cartera de clientes de `terceros` a `facturacion`.
 
 Facturación también recibe así los datos de terceros, productos, configuración y
 pos (`FuentesFacturacion`). La búsqueda de productos del POS (`searchProducto`,

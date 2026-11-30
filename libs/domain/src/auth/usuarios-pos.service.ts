@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConstantesService } from '@erp/domain/configuracion';
-import { TercerosService } from '@erp/domain/terceros';
 import { formatearFecha, phpEntero, phpEsFalso, phpTrim, Reloj } from '@erp/shared';
 import { UsuariosPosRepositorio } from './usuarios-pos.repositorio.js';
 import type { UsuarioAutenticado } from './usuario-autenticado.js';
+import { ProveedoresParaAuth } from './fuentes-auth.js';
 
 type Fila = Record<string, unknown>;
 const texto = (v: unknown): string =>
@@ -96,7 +96,7 @@ export class UsuariosPosService {
   constructor(
     private readonly repositorio: UsuariosPosRepositorio,
     private readonly constantes: ConstantesService,
-    private readonly terceros: TercerosService,
+    private readonly proveedores: ProveedoresParaAuth,
     private readonly reloj: Reloj,
   ) {}
 
@@ -261,7 +261,7 @@ export class UsuariosPosService {
         fullname: nombre(u),
         // Un arreglo vacío de PHP se codifica como [] (no {}).
         permisosApk: Object.keys(permisosApk).length > 0 ? permisosApk : [],
-        proveedoresAsignados: await this.terceros.proveedoresAsignados(id),
+        proveedoresAsignados: await this.proveedores.proveedoresAsignados(id),
       });
     }
     this.logger.log(

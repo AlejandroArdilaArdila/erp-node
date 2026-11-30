@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DirectorioUsuariosService } from '@erp/domain/auth';
 import { type CuentaBancaria, type FacturaPos, FacturasPosService } from '@erp/domain/facturacion';
 import {
   Decimal,
@@ -7,6 +8,7 @@ import {
   phpJsonDecode,
   phpJsonFalso,
   PhpDecimal,
+  phpTrim,
   phpVacio,
 } from '@erp/shared';
 import { type AperturaParaInforme, AperturasRepositorio } from './aperturas.repositorio.js';
@@ -15,9 +17,6 @@ import {
   MovimientosCajaRepositorio,
 } from './movimientos-caja.repositorio.js';
 import { UbicacionesCaja } from './ubicaciones-caja.js';
-
-/** Nombre completo del usuario (lo entrega auth; llega como función por el ciclo auth → pos). */
-export type NombreDeUsuario = (idUsuario: number) => Promise<string>;
 
 interface FacturaInforme {
   ref: string;
@@ -113,7 +112,14 @@ export class InformeCierreService {
     private readonly movimientos: MovimientosCajaRepositorio,
     private readonly ubicaciones: UbicacionesCaja,
     private readonly facturas: FacturasPosService,
+    private readonly directorio: DirectorioUsuariosService,
   ) {}
+
+  /** trim(firstname . ' ' . lastname), como full_name de DolibarrUser. */
+  private async nombreDe(idUsuario: number): Promise<string> {
+    const u = (await this.directorio.nombresPorIds([idUsuario])).get(idUsuario);
+    return phpTrim(`${u?.nombre ?? ''} ${u?.apellido ?? ''}`);
+  }
 
   /**
    * Réplica de `obtenerDatosCierreApertura()` de apipos (CierresApi): facturas
@@ -125,15 +131,12 @@ export class InformeCierreService {
    * `ventas_medios` "si estado == 0" no se ejecutaba nunca (los estados son 1, 2
    * y 3) y no se porta: los medios salen siempre de las facturas.
    */
-  async informe(
-    idApertura: number,
-    nombreDe: NombreDeUsuario,
-  ): Promise<InformeCierreLegado | null> {
+  async informe(idApertura: number): Promise<InformeCierreLegado | null> {
     const apertura = await this.aperturas.paraInforme(idApertura);
     if (!apertura) return null;
 
     const [usuario, cuentas, facturas, movimientos, ubicacion] = await Promise.all([
-      nombreDe(apertura.idUsuario),
+      this.nombreDe(apertura.idUsuario),
       this.facturas.todasLasCuentas(),
       this.facturas.deApertura({ idApertura, estados: [1, 2] }),
       this.movimientos.deApertura(idApertura),
