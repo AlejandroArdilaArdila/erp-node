@@ -80,6 +80,16 @@ const licencia = /define\("CODLICENCE",\s*(\d+)\)/.exec(
 )?.[1];
 if (!licencia) throw new Error('No se encontró CODLICENCE');
 await db.query("UPDATE llx_const SET value = ? WHERE name = 'MAIN_INFO_SIREN'", [licencia]);
+// Venta a crédito: el asiento de la factura deja la cuenta por cobrar abierta. Las ventas del POS
+// son de contado (su asiento la cancela contra caja): en la COPIA se quita esa cancelación. Así el
+// recibo de caja la toma del asiento (getCuentasFacturaAsiento). La consulta de respaldo por
+// plantilla contable falla en este servidor con ONLY_FULL_GROUP_BY (error de integros).
+await db.query(
+  `DELETE b FROM llx_integros_accounting_bookkeeping b
+    WHERE b.fk_doc = ? AND b.doc_type = 'customer_invoice'
+      AND ((b.numero_compte LIKE '13%' AND b.credit > 0) OR (b.numero_compte LIKE '11%' AND b.debit > 0))`,
+  [idFactura],
+);
 await db.query(
   'UPDATE llx_facture SET paye = 0, fk_statut = 1, close_code = NULL WHERE rowid = ?',
   [idFactura],
