@@ -191,6 +191,22 @@ genera otro reembolso y asientos (comprobado en `comparar-nota-credito.mts`). Co
 cantidades restantes. **Decisión del equipo:** rechazar la segunda nota total (o la nota total de una
 factura ya anulada, `fk_statut = 3`)? Puede hacer fallar un reenvío del POS que hoy "funciona".
 
+### Tablero de inicio: saldos de bancos y cajas (T1)
+
+El widget `box_comptes` de Dolibarr suma `llx_bank` por cuenta, pero **la venta POS no registra sus
+pagos en bancos** (`llx_paiement.fk_bank = 0`; en mercaboy hay 57 pagos y 6 movimientos bancarios), así
+que el saldo saldría incompleto. Además el POS guarda en `llx_paiement.fk_paiement` el id de la cuenta
+(`llx_bank_account`: "Efectivo", "CREDIBANCO"…) y no el de `llx_c_paiement` (el 3 aparece como "Direct
+Debit"). El tablero nuevo no migra ese widget: lo reemplaza el recaudo por medio de pago (widget
+"Movimiento de hoy"), que interpreta `fk_paiement` como cuenta en las facturas del POS.
+**Decisión del equipo:** ¿la venta POS debe generar el movimiento en `llx_bank` (como Dolibarr) para
+tener saldos y conciliación, o los saldos se calculan desde los pagos y los cierres de caja?
+
+### Tablero de inicio: cajas sin cerrar
+
+El widget "Cajas del POS" marca las cajas abiertas desde un día anterior. En mercaboy hay 3 abiertas
+desde el 28-nov (usuarios 1, 3 y 5) con ventas: ¿se cierran a mano o el POS debe exigir el cierre?
+
 ### Deuda técnica: dependencias entre dominios
 
 **Hecho (2026-11-30): `auth` ya no depende de ningún dominio de negocio** (solo `configuracion`).
@@ -304,6 +320,29 @@ El enrutamiento ya está preparado y apagado: ver `docs/enrutamiento-pos.md`.
 - Ciudad: en Colombia `s.town` guarda el `rowid` de `llx_c_ciudades_fe` y la grilla mostraba el
   número ("169"). Ahora muestra y filtra por el nombre ("Bogotá, D.C."); en otros países, el texto.
 - N+1: cargaba el tercero completo por cada fila. Ahora son dos consultas por página (conteo y datos).
+
+### Aplicación web: tablero de inicio (reemplaza los widgets de `index.php`, `core/boxes/box_*.php`)
+
+`GET /api/web/tablero` y `GET /api/web/tablero/:clave` (`informes/tablero/`). 13 widgets reemplazan 29
+de los 33 activos en mercaboy (lista en `WIDGETS[*].reemplaza`; los otros 4, con el motivo, en
+`NO_MIGRADOS`). Diferencias con Dolibarr:
+
+- **Ventas:** un solo criterio en todos los widgets (validadas o pagadas, estándar, reemplazo y nota
+  crédito; la nota crédito resta). En Dolibarr cada gráfica contaba distinto.
+- **Comparaciones justas:** hoy contra el mismo día de la semana pasada _hasta la misma hora_; el mes
+  contra el mes anterior hasta el mismo día; 12 meses contra los 12 anteriores.
+- **Saldo pendiente** real (total − pagos − créditos aplicados) y días de mora; Dolibarr listaba
+  facturas sin pagar sin ordenar por vencimiento.
+- **Mejores clientes** sin el consumidor final (se llevaba el 100 % del ranking); su venta va aparte.
+- **Stock:** suma real de `llx_product_stock` (no la caché `llx_product.stock`) y además los productos
+  con stock negativo (51 en mercaboy).
+- **DIAN** (`box_integros_dian`): mostraba solo los rechazados (`estado = 0`) y no los que nunca se
+  enviaron (`-1`, 54 en mercaboy); ahora cuenta aceptados, rechazados y sin enviar, y lista ambos.
+- **Permisos:** cada widget exige el permiso de lectura de su módulo, validado en la API; la sección
+  de cada tipo de documento de "Presupuestos y pedidos" se oculta sin
+  su permiso. Fechas por rango (`col >= ? AND col < ?`), hora local y montos DECIMAL exactos.
+- Nuevos: movimiento de hoy por hora y recaudo por medio de pago, cajas del POS abiertas y actividad
+  del sistema (quién hizo qué). Diagnóstico: `sql/diagnostico/tablero-erp.mts`.
 
 ### Concurrencia (ADR 0004)
 

@@ -7,3 +7,12 @@ export {
 } from './dashboards.service.js';
 export { InformesModule } from './informes.module.js';
 export { ConsultasDinamicasService } from './consultas-dinamicas.service.js';
+export {
+  CLAVES_WIDGET,
+  type ClaveWidget,
+  NO_MIGRADOS,
+  TableroService,
+  type WidgetCatalogo,
+  WIDGETS,
+} from './tablero/tablero.service.js';
+export { PERIODOS, type Periodo } from './tablero/periodos.js';
