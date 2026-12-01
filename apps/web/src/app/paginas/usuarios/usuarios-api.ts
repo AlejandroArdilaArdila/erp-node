@@ -116,24 +116,6 @@ export interface VistaPermisos {
 }
 export type CriterioPermisos = { idPermiso: number } | { modulo: string };
 
-export interface Notas {
-  publica: string | null;
-  privada: string | null;
-  editable: boolean;
-}
-export interface EventoUsuario {
-  id: number;
-  fecha: string;
-  fin: string | null;
-  codigo: string | null;
-  tipo: string | null;
-  titulo: string;
-  nota: string | null;
-  porcentaje: number;
-  autor: string | null;
-  asignado: string | null;
-  tercero: string | null;
-}
 export interface TokenApi {
   id: number;
   servicio: string | null;
@@ -144,12 +126,6 @@ export interface TokenApi {
   usosMes: number;
   usosTotales: number;
   ipsPermitidas: string | null;
-}
-export interface Documento {
-  nombre: string;
-  tamano: number;
-  fecha: string;
-  autor: string | null;
 }
 
 /** Ruta de permisos de un usuario o un grupo según el criterio. */
@@ -195,27 +171,6 @@ export class PestanasUsuarioApi {
     return firstValueFrom(this.http.delete<void>(`${this.base(id)}/grupos/${idGrupo}`));
   }
 
-  notas(id: number): Promise<Notas> {
-    return firstValueFrom(this.http.get<Notas>(`${this.base(id)}/notas`));
-  }
-
-  guardarNotas(id: number, publica: string | null, privada: string | null): Promise<Notas> {
-    return firstValueFrom(this.http.put<Notas>(`${this.base(id)}/notas`, { publica, privada }));
-  }
-
-  eventos(
-    id: number,
-    filtro: 'asignados' | 'sobre',
-    desde: number,
-    cantidad: number,
-  ): Promise<{ eventos: EventoUsuario[]; total: number }> {
-    return firstValueFrom(
-      this.http.get<{ eventos: EventoUsuario[]; total: number }>(`${this.base(id)}/eventos`, {
-        params: { filtro, desde, cantidad },
-      }),
-    );
-  }
-
   tokens(id: number): Promise<{ tokens: TokenApi[]; tieneClaveApi: boolean; editable: boolean }> {
     return firstValueFrom(
       this.http.get<{ tokens: TokenApi[]; tieneClaveApi: boolean; editable: boolean }>(
@@ -228,40 +183,6 @@ export class PestanasUsuarioApi {
     return firstValueFrom(
       this.http.delete<{ tokens: TokenApi[]; tieneClaveApi: boolean; editable: boolean }>(
         `${this.base(id)}/tokens/${idToken}`,
-      ),
-    );
-  }
-
-  documentos(
-    id: number,
-  ): Promise<{ documentos: Documento[]; editable: boolean; maximoBytes: number }> {
-    return firstValueFrom(
-      this.http.get<{ documentos: Documento[]; editable: boolean; maximoBytes: number }>(
-        `${this.base(id)}/documentos`,
-      ),
-    );
-  }
-
-  subirDocumento(id: number, archivo: File) {
-    const datos = new FormData();
-    datos.append('archivo', archivo, archivo.name);
-    return firstValueFrom(
-      this.http.post<{ documentos: Documento[]; editable: boolean; maximoBytes: number }>(
-        `${this.base(id)}/documentos`,
-        datos,
-      ),
-    );
-  }
-
-  /** URL de descarga (la cookie de sesión viaja sola: misma página). */
-  urlDocumento(id: number, nombre: string): string {
-    return `${this.base(id)}/documentos/${encodeURIComponent(nombre)}`;
-  }
-
-  eliminarDocumento(id: number, nombre: string) {
-    return firstValueFrom(
-      this.http.delete<{ documentos: Documento[]; editable: boolean; maximoBytes: number }>(
-        `${this.base(id)}/documentos/${encodeURIComponent(nombre)}`,
       ),
     );
   }

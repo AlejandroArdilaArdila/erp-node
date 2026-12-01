@@ -183,7 +183,7 @@ const PERIODOS_SELECTOR: Periodo[] = ['hoy', 'semana', 'mes', 'anio'];
       display: flex;
       flex-direction: column;
       min-width: 0;
-      border-radius: var(--mat-sys-corner-large);
+      border-radius: 0;
       background: var(--mat-sys-surface);
       border: 1px solid var(--mat-sys-outline-variant);
       border-top: 4px solid var(--color-area);
@@ -212,7 +212,7 @@ const PERIODOS_SELECTOR: Periodo[] = ['hoy', 'semana', 'mes', 'anio'];
       place-items: center;
       width: 2rem;
       height: 2rem;
-      border-radius: 50%;
+      border-radius: 0;
       background: var(--color-area);
       color: #fff;
       flex: none;
@@ -267,7 +267,7 @@ const PERIODOS_SELECTOR: Periodo[] = ['hoy', 'semana', 'mes', 'anio'];
     }
     .esqueleto div {
       height: 1rem;
-      border-radius: 4px;
+      border-radius: 0;
       background: var(--mat-sys-surface-container-high);
       animation: pulso 1.2s ease-in-out infinite alternate;
     }

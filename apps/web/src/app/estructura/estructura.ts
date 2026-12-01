@@ -42,6 +42,11 @@ function leerContraido(): boolean {
     MatToolbarModule,
     MatTooltipModule,
   ],
+  host: {
+    // Ancho que ocupa el menú (0 en pantallas angostas, donde se superpone): el panel lateral
+    // maximizado empieza donde termina el menú y no queda tapado por él.
+    '[style.--ancho-menu]': "angosta() ? '0px' : riel() ? '4.25rem' : '16.5rem'",
+  },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <mat-toolbar class="barra">
@@ -193,7 +198,7 @@ function leerContraido(): boolean {
       place-items: center;
       width: 2rem;
       height: 2rem;
-      border-radius: 50%;
+      border-radius: 0;
       background: var(--mat-sys-primary-container);
       color: var(--mat-sys-on-primary-container);
       font: var(--mat-sys-label-large);
@@ -227,7 +232,7 @@ function leerContraido(): boolean {
       min-height: 2.6rem;
       padding: 0 0.75rem;
       border: 0;
-      border-radius: 0.6rem;
+      border-radius: 0;
       background: none;
       color: var(--mat-sys-on-surface-variant);
       font: var(--mat-sys-label-large);
@@ -308,16 +313,16 @@ function leerContraido(): boolean {
       top: 0.45rem;
       bottom: 0.45rem;
       width: 3px;
-      border-radius: 3px;
+      border-radius: 0;
       background: var(--mat-sys-primary);
     }
     .contenido {
-      padding: 1.5rem;
+      padding: 0.75rem;
       background: var(--mat-sys-surface-container-low);
     }
     @media (max-width: 900px) {
       .contenido {
-        padding: 1rem;
+        padding: 0.5rem;
       }
     }
     @media (prefers-reduced-motion: reduce) {

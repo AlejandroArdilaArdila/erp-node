@@ -20,7 +20,6 @@ import {
   AdministracionUsuariosService,
   type Eliminable,
   GruposPermisosService,
-  MAX_BYTES_SUBIDA,
   PermisoWeb,
   PestanasUsuarioService,
   SesionWebGuard,
@@ -32,6 +31,7 @@ import {
   type UsuarioFila,
   type VistaPermisos,
 } from '@erp/domain/auth';
+import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 
 /**
  * Administración de usuarios de la aplicación web (apps/web, ADR 0009). API nueva, no el contrato

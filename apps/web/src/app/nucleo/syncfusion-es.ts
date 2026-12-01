@@ -74,5 +74,18 @@ export const TEXTOS_SYNCFUSION_ES = {
       placeholder: 'Elegir fecha',
       today: 'Hoy',
     },
+    daterangepicker: {
+      placeholder: 'Selecciona rango',
+      startLabel: 'Fecha inicio',
+      endLabel: 'Fecha fin',
+      customRange: 'Rango personalizado',
+      applyText: 'Aplicar',
+      cancelText: 'Cancelar',
+      selectedDays: 'Días seleccionados',
+      days: 'días',
+    },
+    calendar: {
+      today: 'Hoy',
+    },
   },
 };

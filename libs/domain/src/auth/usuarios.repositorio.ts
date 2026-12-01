@@ -8,7 +8,7 @@ import {
   usuariosExtrafields,
 } from '@erp/database';
 import type { CredencialesDolibarr } from '@erp/dolibarr';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { nombreVisible, type UsuarioAutenticado } from './usuario-autenticado.js';
 
 export interface FiltroApiKey {
@@ -65,8 +65,17 @@ function aUsuario(fila: FilaUsuario): UsuarioAutenticado {
     login: fila.login,
     nombre: nombreVisible(fila.firstname, fila.lastname, fila.login),
     admin: fila.admin === 1,
-    entity: fila.entity,
+    entity: entidadDeTrabajo(fila.entity),
   };
+}
+
+/**
+ * Entidad en la que trabaja el usuario. El superadministrador de Dolibarr tiene entity = 0 ("todas
+ * las entidades") y trabaja en la entidad 1 ($conf->entity). Usar el 0 como filtro dejaba fuera
+ * los datos de la entidad 1 (p. ej. "El tercero no existe" para todos los terceros).
+ */
+export function entidadDeTrabajo(entity: number): number {
+  return entity > 0 ? entity : 1;
 }
 
 /**
@@ -137,6 +146,26 @@ export class UsuariosRepositorio {
       })
       .from(usuarios)
       .where(inArray(usuarios.rowid, ids));
+    return filas.map((f) => ({
+      id: f.rowid,
+      login: f.login,
+      nombre: f.firstname,
+      apellido: f.lastname,
+    }));
+  }
+
+  /** Usuarios activos de la entidad (y los de todas las entidades), por nombre. */
+  async activos(entity: number): Promise<NombreUsuario[]> {
+    const filas = await this.db
+      .select({
+        rowid: usuarios.rowid,
+        login: usuarios.login,
+        firstname: usuarios.firstname,
+        lastname: usuarios.lastname,
+      })
+      .from(usuarios)
+      .where(and(eq(usuarios.statut, 1), inArray(usuarios.entity, [0, entity])))
+      .orderBy(asc(usuarios.firstname), asc(usuarios.lastname), asc(usuarios.login));
     return filas.map((f) => ({
       id: f.rowid,
       login: f.login,

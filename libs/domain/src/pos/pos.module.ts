@@ -5,6 +5,7 @@ import { FacturacionModule } from '@erp/domain/facturacion';
 import { InventarioModule } from '@erp/domain/inventario';
 import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
+import { TiempoRealModule } from '@erp/domain/tiempo-real';
 import { AperturasCajaService } from './aperturas-caja.service.js';
 import { TerminalUsuarioRepositorio } from './terminal-usuario.repositorio.js';
 import { TerminalUsuarioService } from './terminal-usuario.service.js';
@@ -31,6 +32,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     InventarioModule,
     ProductosModule,
     TercerosModule,
+    TiempoRealModule,
   ],
   providers: [
     TerminalUsuarioRepositorio,

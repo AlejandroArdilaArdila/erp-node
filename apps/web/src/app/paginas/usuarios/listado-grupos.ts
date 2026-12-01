@@ -123,7 +123,7 @@ import { type FichaGrupo, type GrupoFila, GruposApi } from './grupos-api';
       font: inherit;
       color: var(--mat-sys-on-surface);
       cursor: pointer;
-      border-radius: var(--mat-sys-corner-large);
+      border-radius: 0;
       border: 1px solid var(--mat-sys-outline-variant);
       background: var(--mat-sys-surface);
     }

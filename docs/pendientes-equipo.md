@@ -387,6 +387,215 @@ agrega el "leer" del que depende; quitar un "leer" quita lo que depende de él).
   generado de los idiomas de Dolibarr con `sql/diagnostico/generar-catalogo-permisos.mjs`.
 - Requiere `sql/2026-12-01_usuarios-web-permisos.sql` y `sql/2026-12-01_grupos-permisos-web.sql`.
 
+### Aplicación web: ficha de terceros (reemplaza custom/integros/societe/card.php)
+
+`/api/web/terceros/:id` (terceros). En esta instalación la ficha de Dolibarr no se usa: el hook de
+integros la cambia por `custom/integros/societe/card.php`, que es la que se migró. Permisos: ver
+`societe.lire`, crear/editar/recalcular cupo `societe.creer`, eliminar `societe.supprimer`. Tiene
+los mismos efectos que Societe::create/update/delete y sus triggers: evento AC_COMPANY_*, detalle
+en `llx_integros_auditoria_cambios` (módulo "terceros"), cola de `llx_integrosecommerce_customer` y
+aviso `TerceroCambiado` a los POS (mismo formato de `searchTercero`). **Corregido:**
+
+- **Código cliente/proveedor:** se asigna al guardar, con un candado. Antes se proponía al abrir el
+  formulario, y dos usuarios recibían el mismo código. Formato igual al de mod_codeclient_monkey
+  (`CUyymm-00001`, consecutivo global).
+- **Departamento:** sale de la ciudad. El POS dejaba `fk_departement = 30` ("Mascara", de Argelia)
+  porque buscaba el departamento por nombre sin filtrar por país. Al guardar desde la web queda el
+  de la ciudad. En Colombia, el código postal es el DANE de la ciudad (lo usa la DIAN).
+- **Documento:** se guarda sin puntos ni espacios. El NIT va sin DV (se muestra calculado) y no se
+  deja repetir un documento que ya tiene otro tercero (Dolibarr no lo revisaba). Los duplicados
+  que ya existen no impiden editar otros datos.
+- **Campos adicionales:** guardar la ficha ya no apaga "Sincronizar a e-commerce" (el checkbox
+  estaba comentado y lo ponía en 0) ni reescribe los que no se editan aquí (autorización de crédito,
+  departamento POS, prospecto rápido).
+- **CIIU:** se guardan bien. La ficha de integros guardaba `[0081]` (`GETPOST 'alpha'` le quitaba
+  las comillas al JSON); al mostrarlos se limpian. Se validan contra `llx_c_codigos_ciiu`.
+- **Correo y web inválidos** no se guardan (Dolibarr avisaba y guardaba igual).
+- **Recalcular cupo** deja auditoría (antes era un UPDATE directo). Usa la misma regla de saldo
+  que `sp_pos_validar_cupo_credito`, en decimal exacto.
+- **Eliminar** solo si no tiene ningún registro (se revisan todas las columnas que apuntan a
+  terceros; `llx_pos_cash.fk_soc` es un usuario y no cuenta). Explica por qué no se puede y ofrece
+  cerrarlo. Antes fallaba en silencio, o con un error crudo de la base si tenía tickets o
+  remisiones.
+- **Inyección SQL y permisos:** no se portan `setRetencionIvaTercero` ni `update_extras` (concatenaban
+  valores y el segundo no revisaba permisos).
+- **Avisos a los POS** con la api_key de INTEGROSPOS_WSS_API_KEY, no con la de quien edita
+  (`AvisosPosService`, compartido con la terminal). Con INTEGROSPOS_WSS_EXTERNO no se avisa, igual
+  que integrospos; la terminal tampoco lo respetaba antes.
+
+**Pestaña Contactos** (`/api/web/terceros/:id/contactos`; societe/contact.php y
+custom/integros/contact/card.php). Permisos societe.contact.lire / creer / supprimer. Roles
+("contacto por defecto para", `llx_societe_contacts`) de cotizaciones, pedidos, facturas y
+compras. Mismos efectos: AC_CONTACT_*, auditoría (pestaña contactos) y cola de e-commerce
+(element 'contact'). **Corregido:**
+
+- **Eliminar** solo si no es contacto de ningún documento (`llx_element_contact`), ni del campo
+  "contacto" de facturas, ni de eventos ajenos, ni de un usuario. Dolibarr lo sacaba en silencio de
+  los documentos y dejaba referencias huérfanas. Sus propios eventos AC_CONTACT_* se conservan sin
+  la referencia. Si se usa, se ofrece desactivarlo.
+- El evento de modificación lleva el nombre (en Dolibarr salía "Contacto modificado"), y
+  actualizar se procesaba dos veces (`update_extras` duplicado).
+- Sin el código muerto de PrestaShop: el alias ya no es obligatorio, no hay avisos falsos de
+  sincronización y no se copian dni/address2 (address2 varchar(128) hacía fallar el guardado en
+  silencio). "Enviar a la tienda en línea" se puede marcar al crear.
+- Límites iguales a los de la base (la ficha dejaba escribir 80 caracteres en columnas de 50/30).
+- Un administrador ve los contactos privados de otros (Dolibarr le negaba el acceso).
+- Las categorías elegidas al crear se perdían: aquí no se manejan categorías de contactos todavía.
+
+Pendiente de contactos: foto, categorías, crear usuario externo desde el contacto, y sincronizar
+los datos del usuario vinculado al editar (ningún contacto de mercaboy tiene usuario).
+
+**Pestaña Cliente** (`/api/web/terceros/:id/cliente`; custom/integros/comm/card.php y
+comm/remise.php). Edita condiciones y forma de pago, cuenta bancaria, código contable, límite de
+crédito, nivel y estado de prospección (solo clientes potenciales) y el descuento relativo con
+motivo e historial (`llx_societe_remise`). Muestra saldo pendiente y vencido, descuentos
+disponibles y los últimos 3 documentos (`ResumenClienteService`, facturación). **Corregido:**
+
+- El descuento relativo exigía solo "ver terceros"; ahora societe.creer, de 0 a 100 %.
+- Un solo aviso a los POS por cambio (setmode/setbankaccount avisaban dos veces). Cambiar las
+  condiciones de pago también deja evento y avisa a la tienda (no disparaba COMPANY_MODIFY).
+- Cotizaciones: suma solo las abiertas (Dolibarr sumaba borradores y rechazadas). Los bloques usan
+  LIMIT en la base (traían todo y cortaban en PHP).
+- Un tercero que no es cliente recibe un mensaje claro (antes, "acceso prohibido").
+
+Pendiente de Cliente: descuentos absolutos (crear, dividir, quitar: `comm/remx.php`), nivel de
+precios y almacén (apagados en mercaboy). **Deuda:** el resumen lee `llx_commande` desde
+facturación (pedidos importa terceros), como `clientesCompletos`.
+
+**Pestañas Notas, Documentos y Eventos** (`/api/web/terceros/:id/notas|documentos|eventos`;
+societe/note.php, document.php y agenda.php). Mismos componentes que la ficha de usuario
+(`nucleo/pestanas-ficha.ts`) y el nuevo dominio `documentos` (carpeta documents/<módulo>/<id> e
+índice `llx_ecm_files`), que también usa usuarios. Notas y documentos se editan con societe.creer.
+Los eventos exigen agenda.myactions.read y, sin agenda.allactions.read, muestran solo los del usuario.
+**Corregido:** cambiar las notas deja detalle en la auditoría (pestaña notas). **Deuda:** los
+nombres de autores de documentos y eventos se leen de `llx_user` en el repositorio (solo para
+mostrarlos), porque `documentos` no puede importar `auth`, que lo usa.
+
+**Pestaña Proveedor** (`/api/web/terceros/:id/proveedor`; fourn/card.php y comm/remise.php
+con discount_type=1). Ver exige fournisseur.lire y societe.lire; cambiar, societe.creer. Edita
+condiciones y forma de pago de compras, cuenta bancaria (la misma columna `fk_account` que la
+pestaña Cliente), código contable proveedor, ID tributario extranjero (`tva_intra`) y el descuento
+de proveedor con motivo e historial (`llx_societe_remise_supplier`). Muestra lo que se le debe
+(vencido o no), descuentos disponibles y los últimos pedidos y facturas (`ResumenProveedorService`).
+**Corregido:**
+
+- Cambiar condiciones o forma de pago deja evento y auditoría y avisa a la tienda y al POS. En
+  Dolibarr no disparaba nada o disparaba BILL_SUPPLIER_MODIFY con el tercero, y la auditoría de
+  la pestaña nunca se registraba (el objeto aún no estaba cargado en el hook).
+- No sobrescribe el anticipo (`deposit_percent`) del cliente.
+- El descuento es de proveedor; el enlace de Dolibarr abría el de cliente.
+
+Pendiente: productos del proveedor y crear pedidos o facturas desde la pestaña (con Compras).
+
+**Pestaña Métodos de pago** (`/api/web/terceros/:id/cuentas`; societe/paymentmodes.php y la
+grilla de integros `api_pagosBancarios`). Cuentas bancarias con banco ACH (`fk_banco_pago`) y tipo
+(`tipo_cuenta`), que usan los lotes de pago a proveedores (toman la cuenta con `default_rib = 1`).
+Ver con societe.lire; cambiar con societe.thirdparty_paymentinformation.write. **Corregido:**
+
+- **Los lotes ACH salían sin cuenta:** la grilla de integros nunca marcaba una cuenta como
+  principal. Ahora la primera queda principal, se puede elegir otra, y al eliminar la principal
+  pasa a la más antigua.
+- **Permisos:** la API de integros solo pedía DOLAPIKEY y borraba cualquier cuenta de cualquier
+  tercero (y mostraba la api_key en el HTML). Ahora exige el permiso y que la cuenta sea del tercero.
+- Etiqueta y número se validan en el servidor; el número se guarda sin espacios ni guiones; todo
+  en una transacción; la auditoría guarda el número enmascarado (****1234).
+- No elimina una cuenta usada en facturas recurrentes u órdenes de débito.
+
+**Requiere** `sql/2026-12-01_terceros-proveedor-cuentas.sql`.
+
+Pendiente (sigue en Dolibarr):
+casa matriz, categorías, logo, forma jurídica (sin valores para Colombia) y fusionar terceros.
+**Requiere** `sql/2026-12-01_ficha-terceros-web.sql`. Prueba sobre una copia, con solo esos
+permisos: `sql/diagnostico/probar-ficha-terceros.mts` (41 comprobaciones).
+
+**Ojo:** en mercaboy tampoco se ha aplicado `sql/2026-12-01_terminal-pos-web.sql`: la pestaña
+Terminal POS de la ficha de usuario falla al guardar hasta que se aplique.
+
+### Aplicación web: grillas configurables y filtros por columna
+
+Todas las grillas de Syncfusion usan `nucleo/grilla/` (hoy: terceros, usuarios y productos):
+
+- **Vista por usuario** (`erpVistaGrilla="<clave>"`): orden, ancho, columnas visibles, columnas
+  fijas a la izquierda o la derecha y tamaño de página. Se guarda sola en `llx_user_param`
+  (`ERP_WEB_GRILLA_<CLAVE>`); "Restablecer mi vista" la borra.
+- **Vista predeterminada** (solo administradores, botón de columnas → "Usar esta vista para
+  todos"): `llx_user_param` con `fk_user = 0` (`ERP_WEB_GRILLA_DEF_<CLAVE>`), registro global de
+  la aplicación web (no hay clave foránea a llx_user y Dolibarr no lee claves ERP_WEB_). Quien no
+  tiene vista propia ve la predeterminada; si no hay, la del código. API `/api/web/grillas/:clave`.
+- **Clic derecho en un encabezado:** fijar a la izquierda o la derecha, quitar fijación, ajustar
+  ancho y ocultar.
+- **Barra dentro de la grilla** (`nucleo/grilla/barra-grilla.ts`): exportar a Excel y CSV (todas
+  las filas filtradas, con el permiso de exportar del módulo), recargar conservando filtros, quitar
+  filtros, Columnas y **Vista**: ventana con cada columna (visible, fijar a la izquierda/derecha,
+  orden arrastrando); "Aplicar para mí" y, para administradores, "Predeterminada para todos".
+- Estilo común: bordes verticales, encabezado y pie con fondo, filas alternas
+  (`apps/web/src/syncfusion.scss`); números con formato de Colombia (1.234,56) y calendario en
+  español con los datos regionales propios (`nucleo/syncfusion-cldr-es.ts`).
+- **Filtro por columna** según el tipo: texto (contiene, empieza con, termina con, igual,
+  distinto), números (igual, distinto, mayor, menor, ≥, ≤, entre), fechas (rango con calendario,
+  "Desde" y "Hasta" en dos líneas) y listas (uno o varios). Cada filtro activo tiene su "x" y
+  arriba "Quitar filtros (n)". En terceros reemplazan los botones de naturaleza y estado.
+- **Corregido:** el superadministrador de Dolibarr (entity 0) recibía "El tercero no existe" en
+  todas las fichas: erp-node usaba el 0 como entidad de trabajo; ahora trabaja en la entidad 1,
+  como `$conf->entity` (`entidadDeTrabajo`).
+
+### Aplicación web: productos (reemplaza product/list.php, list_productos.php y product/card.php)
+
+`/api/web/productos` (productos). Permisos: ver `produit.lire`, crear/editar y notas/documentos
+`produit.creer`, eliminar `produit.supprimer`, pestaña Stock `stock.lire`. Requiere
+`sql/2026-12-01_ficha-productos-web.sql` (GRANT de escritura). Tiene los efectos de
+Product::create/update/delete y sus triggers: evento AC_PRODUCT_*, auditoría en
+`llx_integros_auditoria_cambios` (módulo "productos"), cola de `llx_integrosecommerce_product`
+(datos, precio e imagen) y aviso `ProductoCambiado` a los POS. Pestañas: Producto, Stock por
+bodega (solo lectura), Notas, Documentos (carpeta `documents/produit/<ref>`, la misma de Dolibarr)
+y Eventos. **Corregido:**
+
+- **IVA desde la plantilla contable, en el servidor:** antes lo ponía el navegador según la
+  plantilla elegida; ahora el cliente no puede mandar otro IVA.
+- **Cambio de plantilla con otro IVA:** se conserva el precio con IVA, se recalcula el precio sin
+  IVA (decimal exacto, 8 decimales como Dolibarr) y queda en el historial (`llx_product_price` e
+  `llx_integros_productos_precios`). Antes cambiaba `tva_tx` sin tocar los precios ni dejar
+  historial, y el precio cobrado cambiaba sin rastro.
+- **Códigos de barras validados en el servidor:** formato, máximo 20 y sin repetir con otro
+  producto ni con un empaque (`llx_product_packs.ref`). Antes solo lo revisaba el formulario.
+- **Campos adicionales:** guardar la ficha solo escribe los que edita; ya no borra los demás
+  (unidad de medida y otros que usan el POS y la tienda).
+- **Eliminar:** solo si no se usa en documentos, movimientos ni existencias; explica por qué no
+  se puede y ofrece dejar de venderlo. El historial de precios, los precios por cliente y los de
+  proveedor ya no impiden eliminar: se borran con el producto.
+- **Fotos:** subir o borrar una imagen marca la imagen pendiente en la tienda en línea y avisa a
+  los POS (antes solo lo hacía el trigger de ecm_files desde Dolibarr).
+
+**Pestaña Precios** (reemplaza `custom/precios/product/price.php`, precio único):
+`GET /:id/precios` y `PUT /:id/precio` (`produit.creer`). Mismo redondeo del precio con IVA
+(al peso, o dentro de `PRECIOS_REDONDEO_TTC_MARGEN`), mínimo vacío = el precio, historial en
+`llx_product_price` y en la lista de precios de integros (precio anterior, margen, `price_level`
+0), auditoría con la pantalla de integros, tienda en línea (precio pendiente) y aviso "precio" al
+POS con el mismo texto de integrospos. Con multiprecios o precio por almacén la web no cambia el
+precio (lo dice y remite a Dolibarr). **Corregido:**
+
+- Un **precio mínimo mayor** que el de venta y un **margen por encima de
+  `PRECIOS_MARGEN_MAXIMO`** se rechazan con su motivo. integros los recortaba en silencio y
+  guardaba otro valor del que se escribió.
+- El nombre del producto en los avisos al POS va escapado (integrospos lo concatenaba en HTML sin
+  escapar). Los textos de los avisos de producto e imagen ahora son los de integrospos
+  ("Precio actualizado: <b>REF</b> nombre — $10.950").
+
+### Aplicación web: apariencia (colores de la empresa)
+
+Administración › Apariencia (solo administradores). Toma el logo de Configuración › Empresa de
+Dolibarr (`MAIN_INFO_SOCIETE_LOGO`, `documents/mycompany/logos`), saca sus colores dominantes en el
+navegador y sugiere la paleta: principal, secundario y terciario (los dos últimos pueden quedar en
+automático). Cada color se puede cambiar; la vista previa se ve en vivo en toda la aplicación y
+"Guardar para todos" la deja en `llx_user_param` (fk_user 0, `ERP_WEB_APARIENCIA`). El esquema
+completo de Material 3 y los colores de las grillas de Syncfusion se calculan del color elegido
+(tonos con contraste AA; los tonos claros se suavizan). Los colores y el logo se leen sin sesión
+(`GET /api/web/apariencia`, `/logo`) porque la pantalla de ingreso también los usa.
+
+- **Configuración:** `DOL_DOCUMENTS_ROOT` faltaba en el `.env` de producción. Las pestañas
+  Documentos (terceros, usuarios, productos) respondían "No está configurada la carpeta de
+  documentos". Quedó en `/var/www/erp-mercaboy/erp/documents` (2026-12-01).
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

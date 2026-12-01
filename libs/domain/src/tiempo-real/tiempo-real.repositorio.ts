@@ -68,6 +68,20 @@ export class TiempoRealRepositorio {
       .for('update');
   }
 
+  /** Evento pendiente para un usuario que no estaba conectado (encolarEvento.php de integrospos). */
+  async encolarEvento(e: {
+    evento: string;
+    tipo: string;
+    entidad: string;
+    payload: string;
+    idUsuario: number;
+    vence: string;
+  }): Promise<void> {
+    await this.db.execute(sql`
+      INSERT INTO ${eventosWss} (evento, type, entity, payload, idusuario, expires_at)
+      VALUES (${e.evento}, ${e.tipo}, ${e.entidad}, ${e.payload}, ${e.idUsuario}, ${e.vence})`);
+  }
+
   async borrarEventos(ej: LegacyEjecutor, ids: number[]): Promise<void> {
     if (ids.length > 0) await ej.delete(eventosWss).where(inArray(eventosWss.rowid, ids));
   }

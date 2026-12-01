@@ -1,18 +1,13 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
-  PayloadTooLargeException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import { createReadStream, type ReadStream } from 'node:fs';
-import { chmod, chown, mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
-import { basename, join, resolve, sep } from 'node:path';
+import type { ReadStream } from 'node:fs';
 import { TransaccionesLegado } from '@erp/database';
-import { ConstantesService } from '@erp/domain/configuracion';
-import { AppConfig, formatearFechaHora, Reloj } from '@erp/shared';
+import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
+import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { AdministracionUsuariosRepositorio } from './administracion-usuarios.repositorio.js';
 import {
@@ -25,42 +20,6 @@ import type { UsuarioAutenticado } from './usuario-autenticado.js';
 
 /** Quien consulta: permiso de Dolibarr `modulo.permiso[.subpermiso]` (o el administrador). */
 export type TienePermiso = (permiso: string) => boolean;
-
-export interface Documento {
-  nombre: string;
-  tamano: number;
-  fecha: string;
-  autor: string | null;
-}
-
-/**
- * Extensiones que no se aceptan: ejecutables o que el navegador interpreta (la carpeta documents
- * de Dolibarr está dentro del sitio). Dolibarr las renombra a .noexe; aquí se rechazan.
- */
-const EXTENSIONES_PROHIBIDAS =
-  /\.(php\d?|phtml|phar|pht|cgi|pl|py|rb|sh|bash|exe|com|bat|cmd|msi|dll|jsp|asp|aspx|js|mjs|htm|html|xhtml|shtml|svg|htaccess|noexe)$/i;
-/** Tope duro de subida aunque MAIN_UPLOAD_DOC diga más (la API lo recibe en memoria). */
-export const MAX_BYTES_SUBIDA = 50 * 1024 * 1024;
-
-/**
- * Como dol_sanitizeFileName de Dolibarr: sin rutas ni caracteres problemáticos, sin puntos al
- * inicio, espacios a los lados fuera. null si no queda un nombre válido.
- */
-export function nombreArchivoSeguro(original: string): string | null {
-  const solo = original.split(/[\\/]/).pop() ?? '';
-  const limpio = solo
-    .normalize('NFC')
-    // Caracteres de control (código < 32) y los que Dolibarr no acepta en nombres de archivo.
-    .replace(/[<>:"|?*;`$]/g, '_')
-    .split('')
-    .map((c) => (c.charCodeAt(0) < 32 ? '_' : c))
-    .join('')
-    .replace(/^\.+/, '')
-    .trim()
-    .slice(0, 200);
-  if (!limpio || limpio === '.' || limpio === '..') return null;
-  return limpio;
-}
 
 const esquemaNotas = z
   .object({
@@ -87,8 +46,7 @@ export class PestanasUsuarioService {
     private readonly repositorio: PestanasUsuarioRepositorio,
     private readonly usuarios: AdministracionUsuariosRepositorio,
     private readonly transacciones: TransaccionesLegado,
-    private readonly constantes: ConstantesService,
-    private readonly config: AppConfig,
+    private readonly archivos: DocumentosService,
     private readonly reloj: Reloj,
   ) {}
 
@@ -204,60 +162,14 @@ export class PestanasUsuarioService {
   // ── Documentos ───────────────────────────────────────────────────────────────────────────
 
   /** documents/users/<id> (como $conf->user->dir_output de Dolibarr). */
-  private carpeta(id: number): { absoluta: string; relativa: string } {
-    const raiz = this.config.dolibarrDocumentsRoot;
-    if (!raiz) {
-      throw new ServiceUnavailableException({
-        error: 'No está configurada la carpeta de documentos.',
-      });
-    }
-    return { absoluta: resolve(raiz, 'users', String(id)), relativa: `users/${id}` };
-  }
-
-  /** Ruta del archivo dentro de la carpeta del usuario; nunca fuera de ella. */
-  private ruta(id: number, nombre: string): string {
-    const { absoluta } = this.carpeta(id);
-    const limpio = basename(nombre);
-    const ruta = resolve(absoluta, limpio);
-    if (limpio !== nombre || !ruta.startsWith(absoluta + sep)) {
-      throw new BadRequestException({ error: 'Nombre de archivo inválido.' });
-    }
-    return ruta;
+  private carpeta(id: number): CarpetaDocumentos {
+    return { modulo: 'users', id, tipoObjeto: 'user' };
   }
 
   async documentos(actor: UsuarioAutenticado, id: number, tiene: TienePermiso) {
     await this.exigirUsuario(actor, id);
-    const { absoluta, relativa } = this.carpeta(id);
-    const indice = new Map(
-      (await this.repositorio.archivosIndexados(relativa, actor.entity)).map((a) => [a.nombre, a]),
-    );
-    // Sin carpeta todavía: sin documentos.
-    const nombres: string[] = await readdir(absoluta).catch(() => []);
-    const documentos: Documento[] = [];
-    for (const nombre of nombres) {
-      if (nombre.startsWith('.')) continue;
-      const info = await stat(join(absoluta, nombre)).catch(() => null);
-      if (!info?.isFile()) continue;
-      documentos.push({
-        nombre,
-        tamano: info.size,
-        fecha: formatearFechaHora(info.mtime),
-        autor: indice.get(nombre)?.autor ?? null,
-      });
-    }
-    documentos.sort((a, b) => b.fecha.localeCompare(a.fecha));
-    return {
-      documentos,
-      editable: this.puedeEditar(actor, id, tiene),
-      maximoBytes: await this.maximoBytes(),
-    };
-  }
-
-  /** MAIN_UPLOAD_DOC (KB) de Dolibarr, con el tope duro de la API. */
-  private async maximoBytes(): Promise<number> {
-    const kb = Number((await this.constantes.valores(['MAIN_UPLOAD_DOC'])).get('MAIN_UPLOAD_DOC'));
-    const bytes = Number.isFinite(kb) && kb > 0 ? kb * 1024 : 2048 * 1024;
-    return Math.min(bytes, MAX_BYTES_SUBIDA);
+    const r = await this.archivos.listar(this.carpeta(id), actor.entity);
+    return { ...r, editable: this.puedeEditar(actor, id, tiene) };
   }
 
   async subirDocumento(
@@ -270,55 +182,7 @@ export class PestanasUsuarioService {
       throw new ForbiddenException({ error: 'No tiene permiso para esta acción.' });
     }
     await this.exigirUsuario(actor, id);
-    if (!archivo || archivo.size === 0)
-      throw new BadRequestException({ error: 'Falta el archivo.' });
-    const maximo = await this.maximoBytes();
-    if (archivo.size > maximo) {
-      throw new PayloadTooLargeException({
-        error: `El archivo supera el máximo permitido (${Math.round(maximo / 1024)} KB).`,
-      });
-    }
-    // multer entrega el nombre en latin1: se recupera el UTF-8 original (tildes, ñ).
-    const original = Buffer.from(archivo.originalname, 'latin1').toString('utf8');
-    const nombre = nombreArchivoSeguro(original);
-    if (!nombre) throw new BadRequestException({ error: 'Nombre de archivo inválido.' });
-    if (EXTENSIONES_PROHIBIDAS.test(nombre)) {
-      throw new BadRequestException({ error: 'Ese tipo de archivo no está permitido.' });
-    }
-    const { absoluta, relativa } = this.carpeta(id);
-    const ruta = this.ruta(id, nombre);
-    await this.crearCarpeta(absoluta);
-    try {
-      // 'wx': falla si ya existe (no se reemplaza un documento sin querer).
-      await writeFile(ruta, archivo.buffer, { flag: 'wx', mode: 0o664 });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'EEXIST') {
-        throw new ConflictException({
-          error: `Ya existe un documento "${nombre}". Elimínelo o cambie el nombre.`,
-        });
-      }
-      throw e;
-    }
-    await this.igualarDueno(ruta, absoluta);
-    const ahora = formatearFechaHora(this.reloj.ahora());
-    try {
-      await this.transacciones.ejecutar((tx) =>
-        this.repositorio.indexarArchivo(tx, {
-          carpeta: relativa,
-          nombre,
-          nombreOriginal: original,
-          idUsuario: id,
-          idAutor: actor.id,
-          entity: actor.entity,
-          ahora,
-          etiqueta: nombre.slice(0, 128),
-        }),
-      );
-    } catch (e) {
-      // Sin índice el archivo quedaría huérfano para Dolibarr: se deshace la subida.
-      await unlink(ruta).catch(() => undefined);
-      throw e;
-    }
+    await this.archivos.subir(this.carpeta(id), archivo, actor.id, actor.entity);
     return this.documentos(actor, id, tiene);
   }
 
@@ -328,10 +192,7 @@ export class PestanasUsuarioService {
     nombre: string,
   ): Promise<{ flujo: ReadStream; nombre: string; tamano: number }> {
     await this.exigirUsuario(actor, id);
-    const ruta = this.ruta(id, nombre);
-    const info = await stat(ruta).catch(() => null);
-    if (!info?.isFile()) throw new NotFoundException({ error: 'El documento no existe.' });
-    return { flujo: createReadStream(ruta), nombre, tamano: info.size };
+    return this.archivos.abrir(this.carpeta(id), nombre);
   }
 
   async eliminarDocumento(
@@ -344,32 +205,7 @@ export class PestanasUsuarioService {
       throw new ForbiddenException({ error: 'No tiene permiso para esta acción.' });
     }
     await this.exigirUsuario(actor, id);
-    const ruta = this.ruta(id, nombre);
-    try {
-      await unlink(ruta);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-        throw new NotFoundException({ error: 'El documento no existe.' });
-      }
-      throw e;
-    }
-    await this.repositorio.quitarIndice(this.carpeta(id).relativa, nombre, actor.entity);
+    await this.archivos.eliminar(this.carpeta(id), nombre, actor.entity);
     return this.documentos(actor, id, tiene);
-  }
-
-  /** Crea documents/users/<id> con el mismo dueño que documents/users (el de Apache). */
-  private async crearCarpeta(absoluta: string): Promise<void> {
-    await mkdir(absoluta, { recursive: true, mode: 0o775 });
-    await chmod(absoluta, 0o775).catch(() => undefined);
-    await this.igualarDueno(absoluta, absoluta);
-  }
-
-  /**
-   * erp-node corre como otro usuario del sistema que Apache: el archivo nuevo queda con el dueño
-   * de la carpeta padre para que Dolibarr lo pueda leer y borrar.
-   */
-  private async igualarDueno(ruta: string, carpeta: string): Promise<void> {
-    const padre = await stat(resolve(carpeta, '..')).catch(() => null);
-    if (padre) await chown(ruta, padre.uid, padre.gid).catch(() => undefined);
   }
 }

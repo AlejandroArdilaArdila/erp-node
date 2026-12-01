@@ -87,7 +87,7 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
     .tarjeta {
       width: min(100%, 24rem);
       background: var(--mat-sys-surface);
-      border-radius: var(--mat-sys-corner-extra-large);
+      border-radius: 0;
       padding: 2rem 1.75rem;
       box-shadow: var(--mat-sys-level2);
     }
@@ -100,7 +100,7 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
       place-items: center;
       width: 3rem;
       height: 3rem;
-      border-radius: var(--mat-sys-corner-medium);
+      border-radius: 0;
       background: var(--mat-sys-primary);
       color: var(--mat-sys-on-primary);
     }
@@ -122,7 +122,7 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
       align-items: center;
       margin: 0 0 0.75rem;
       padding: 0.6rem 0.75rem;
-      border-radius: var(--mat-sys-corner-small);
+      border-radius: 0;
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }

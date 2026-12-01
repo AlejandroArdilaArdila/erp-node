@@ -2,17 +2,13 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
-import {
-  ApiKeyService,
-  DirectorioUsuariosService,
-  type UsuarioAutenticado,
-} from '@erp/domain/auth';
+import { DirectorioUsuariosService, type UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
-import { AppConfig, formatearFechaHora, Reloj } from '@erp/shared';
+import { type AvisoPos, AvisosPosService, escaparHtml } from '@erp/domain/tiempo-real';
+import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import {
   type DatosTerminal,
@@ -83,9 +79,6 @@ const esquema = z
   })
   .strict();
 
-const escapar = (s: string) =>
-  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
 /**
  * Pestaña Terminal POS de la ficha de usuario (integrospos/backend/terminal/fiche.php): la terminal
  * del usuario en llx_pos_cash. Crear (con el id y el nombre del usuario y el código siguiente),
@@ -98,15 +91,12 @@ const escapar = (s: string) =>
  */
 @Injectable()
 export class TerminalUsuarioService {
-  private readonly logger = new Logger(TerminalUsuarioService.name);
-
   constructor(
     private readonly repositorio: TerminalUsuarioRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly directorio: DirectorioUsuariosService,
-    private readonly apiKeys: ApiKeyService,
     private readonly constantes: ConstantesService,
-    private readonly config: AppConfig,
+    private readonly avisos: AvisosPosService,
     private readonly reloj: Reloj,
   ) {}
 
@@ -289,70 +279,32 @@ export class TerminalUsuarioService {
     nombre: string,
     idUsuario: number,
   ): void {
-    void this.emitirEvento(tipo, id, codigo, nombre, idUsuario).catch((e: unknown) =>
-      this.logger.warn(
-        `No se pudo avisar TerminalCambiada (${tipo}, id=${id}): ${(e as Error).message}`,
-      ),
-    );
+    this.avisos.avisar(() => this.aviso(tipo, id, codigo, nombre, idUsuario));
   }
 
-  /** integrospos_wss_emit_terminal + encolarEvento.php. */
-  async emitirEvento(
+  /** Datos de integrospos_wss_emit_terminal. */
+  private async aviso(
     tipo: TipoEvento,
     id: number,
     codigo: string,
     nombre: string,
     idUsuario: number,
-  ): Promise<void> {
-    const apiKey = (
-      (await this.constantes.valores(['INTEGROSPOS_WSS_API_KEY'])).get('INTEGROSPOS_WSS_API_KEY') ??
-      ''
-    ).trim();
-    const destino = apiKey ? await this.apiKeys.usuarioPorApiKey(apiKey) : null;
-    if (!destino) {
-      this.logger.warn(
-        'TerminalCambiada sin destinatario: configure INTEGROSPOS_WSS_API_KEY con un usuario activo.',
-      );
-      return;
-    }
+  ): Promise<AvisoPos> {
     const cajero = await this.nombreUsuario(idUsuario).catch(() => '');
     const mensaje =
-      `${ETIQUETA_EVENTO[tipo]}: <b>${escapar(nombre)}</b> — <i>${escapar(codigo)}</i>` +
-      (cajero ? ` — Cajero: ${escapar(cajero)}` : '');
+      `${ETIQUETA_EVENTO[tipo]}: <b>${escaparHtml(nombre)}</b> — <i>${escaparHtml(codigo)}</i>` +
+      (cajero ? ` — Cajero: ${escaparHtml(cajero)}` : '');
     const terminal = tipo === 'delete' ? null : await this.repositorio.paraPos(id);
-    const datos = {
-      type: tipo,
-      mensaje,
-      idusuario: idUsuario,
-      terminal: terminal ?? { rowid: id, code: codigo },
+    return {
+      evento: 'TerminalCambiada',
+      tipo,
+      entidad: 'terminal',
+      datos: {
+        type: tipo,
+        mensaje,
+        idusuario: idUsuario,
+        terminal: terminal ?? { rowid: id, code: codigo },
+      },
     };
-    let enviados: string[] = [];
-    try {
-      const r = await fetch(`${this.config.wssUrl.replace(/\/+$/, '')}/wss/emitir-evento`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
-        body: JSON.stringify({ usuarios: [destino.id], evento: 'TerminalCambiada', datos }),
-        signal: AbortSignal.timeout(3_000),
-      });
-      const cuerpo = (await r.json().catch(() => ({}))) as {
-        ok?: boolean;
-        resultados?: { enviados?: unknown[] };
-      };
-      if (!cuerpo.ok) this.logger.warn(`El WSS no aceptó TerminalCambiada (${tipo}, id=${id}).`);
-      enviados = (cuerpo.resultados?.enviados ?? []).map((x) => String(x));
-    } catch (e) {
-      this.logger.warn(`WSS no disponible para TerminalCambiada (${(e as Error).name}).`);
-    }
-    // Si el destinatario no lo recibió en tiempo real, queda en cola 48 h (como encolarEvento.php).
-    if (!enviados.includes(String(destino.id))) {
-      const vence = formatearFechaHora(new Date(this.reloj.ahora().getTime() + 48 * 3_600_000));
-      await this.repositorio.encolarEvento({
-        evento: 'TerminalCambiada',
-        tipo,
-        payload: JSON.stringify(datos),
-        idUsuario: destino.id,
-        vence,
-      });
-    }
   }
 }

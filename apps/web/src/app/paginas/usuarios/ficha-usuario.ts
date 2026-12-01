@@ -313,7 +313,7 @@ export function generarClave(): string {
       place-items: center;
       width: 3.25rem;
       height: 3.25rem;
-      border-radius: 50%;
+      border-radius: 0;
       background: var(--mat-sys-primary-container);
       color: var(--mat-sys-on-primary-container);
       font: var(--mat-sys-title-medium);
@@ -344,7 +344,7 @@ export function generarClave(): string {
       align-items: center;
       gap: 0.25rem;
       padding: 0.1rem 0.55rem;
-      border-radius: 1rem;
+      border-radius: 0;
       font-size: 0.78rem;
       font-weight: 600;
       color: var(--mat-sys-on-surface-variant);
@@ -379,7 +379,7 @@ export function generarClave(): string {
       gap: 0.5rem;
       padding: 0.75rem 1rem 0.25rem;
       margin-bottom: 1rem;
-      border-radius: var(--mat-sys-corner-medium);
+      border-radius: 0;
       background: var(--mat-sys-surface-container-low);
     }
     .clave mat-form-field {

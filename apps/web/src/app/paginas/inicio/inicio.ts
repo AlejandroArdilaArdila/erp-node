@@ -279,7 +279,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
       gap: 0.5rem;
       margin: 0 0 1rem;
       padding: 0.6rem 0.9rem;
-      border-radius: var(--mat-sys-corner-medium);
+      border-radius: 0;
       background: var(--mat-sys-secondary-container);
       color: var(--mat-sys-on-secondary-container);
     }
@@ -320,7 +320,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
       gap: 0.6rem;
       min-height: 5rem;
       padding: 0.75rem;
-      border-radius: var(--mat-sys-corner-large);
+      border-radius: 0;
       background: var(--mat-sys-surface);
       border: 1px dashed var(--mat-sys-outline);
       border-left: 5px solid var(--color-area, var(--mat-sys-primary));
@@ -350,7 +350,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
     }
     .ficha-placeholder {
       min-height: 5rem;
-      border-radius: var(--mat-sys-corner-large);
+      border-radius: 0;
       background: color-mix(in srgb, var(--mat-sys-primary) 10%, transparent);
       border: 2px dashed var(--mat-sys-primary);
     }
@@ -395,7 +395,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
       width: 1.4rem;
       height: 1.4rem;
       padding: 0;
-      border-radius: 50%;
+      border-radius: 0;
       border: 2px solid var(--mat-sys-surface);
       box-shadow: 0 0 0 1px var(--mat-sys-outline-variant);
       color: #fff;

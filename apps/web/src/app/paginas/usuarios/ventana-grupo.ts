@@ -33,8 +33,6 @@ import { FichaGrupoComponente } from './ficha-grupo';
       font: var(--mat-sys-title-medium);
     }
     main {
-      max-width: 52rem;
-      margin: 0 auto;
       padding: 1.5rem;
     }
   `,

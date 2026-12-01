@@ -1,12 +1,26 @@
 import { Injectable, Module } from '@nestjs/common';
+import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { DocumentosModule } from '@erp/domain/documentos';
 import { FacturacionModule } from '@erp/domain/facturacion';
+import { TiempoRealModule } from '@erp/domain/tiempo-real';
 import { phpEntero, phpString, phpTrim } from '@erp/shared';
 import { AccesosProveedorRepositorio } from './accesos-proveedor.repositorio.js';
 import { AccesosProveedorService } from './accesos-proveedor.service.js';
 import { CarteraClientesService } from './cartera-clientes.service.js';
 import { ClientesCompletosRepositorio } from './clientes-completos.repositorio.js';
 import { ClientesCompletosService } from './clientes-completos.service.js';
+import { ClienteTerceroRepositorio } from './cliente-tercero.repositorio.js';
+import { ClienteTerceroService } from './cliente-tercero.service.js';
+import { ContactosTerceroRepositorio } from './contactos-tercero.repositorio.js';
+import { ContactosTerceroService } from './contactos-tercero.service.js';
+import { FichaTerceroRepositorio } from './ficha-tercero.repositorio.js';
+import { FichaTerceroService } from './ficha-tercero.service.js';
+import { PestanasTerceroService } from './pestanas-tercero.service.js';
+import { ProveedorTerceroRepositorio } from './proveedor-tercero.repositorio.js';
+import { ProveedorTerceroService } from './proveedor-tercero.service.js';
+import { CuentasTerceroRepositorio } from './cuentas-tercero.repositorio.js';
+import { CuentasTerceroService } from './cuentas-tercero.service.js';
 import { ListadoTercerosRepositorio } from './listado-terceros.repositorio.js';
 import { ListadoTercerosService } from './listado-terceros.service.js';
 import { MensajePedidoService } from './mensaje-pedido.service.js';
@@ -75,8 +89,19 @@ export class TercerosService {
 
 /** Dominio terceros: clientes, proveedores y sus asignaciones. */
 @Module({
-  imports: [ConfiguracionModule, FacturacionModule],
+  imports: [AuthModule, ConfiguracionModule, DocumentosModule, FacturacionModule, TiempoRealModule],
   providers: [
+    ClienteTerceroRepositorio,
+    ClienteTerceroService,
+    ContactosTerceroRepositorio,
+    ContactosTerceroService,
+    FichaTerceroRepositorio,
+    FichaTerceroService,
+    PestanasTerceroService,
+    ProveedorTerceroRepositorio,
+    ProveedorTerceroService,
+    CuentasTerceroRepositorio,
+    CuentasTerceroService,
     ListadoTercerosRepositorio,
     ListadoTercerosService,
     TercerosRepositorio,
@@ -94,6 +119,12 @@ export class TercerosService {
     MensajePedidoService,
   ],
   exports: [
+    PestanasTerceroService,
+    ProveedorTerceroService,
+    CuentasTerceroService,
+    ClienteTerceroService,
+    ContactosTerceroService,
+    FichaTerceroService,
     ListadoTercerosService,
     MensajePedidoService,
     AccesosProveedorService,

@@ -31,6 +31,26 @@ html {
   );
 }
 
+/* Sin esquinas redondeadas en todo el aplicativo (decisión de diseño 2026-12-01): los componentes
+   de Material (diálogos, menús, botones, campos, chips, paneles, pestañas) toman su forma de estos
+   tokens. Los círculos (avatares, radios) son forma, no esquina, y se conservan. */
+html {
+  --mat-sys-corner-none: 0px;
+  --mat-sys-corner-extra-small: 0px;
+  --mat-sys-corner-extra-small-top: 0px;
+  --mat-sys-corner-small: 0px;
+  --mat-sys-corner-medium: 0px;
+  --mat-sys-corner-large: 0px;
+  --mat-sys-corner-large-end: 0px;
+  --mat-sys-corner-large-start: 0px;
+  --mat-sys-corner-large-top: 0px;
+  --mat-sys-corner-extra-large: 0px;
+  --mat-sys-corner-extra-large-top: 0px;
+  --mat-sys-corner-full: 0px;
+  --mat-sidenav-container-shape: 0px;
+  --mat-dialog-container-shape: 0px;
+}
+
 body {
   margin: 0;
   font-family: var(--mat-sys-body-large-font, system-ui, sans-serif);

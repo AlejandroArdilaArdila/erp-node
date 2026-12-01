@@ -1,3 +1,10 @@
+import { DocumentosModule } from '@erp/domain/documentos';
+import { TiempoRealModule } from '@erp/domain/tiempo-real';
+import { PestanasProductoService } from './pestanas-producto.service.js';
+import { FichaProductoRepositorio } from './ficha-producto.repositorio.js';
+import { FichaProductoService } from './ficha-producto.service.js';
+import { ListadoProductosRepositorio } from './listado-productos.repositorio.js';
+import { ListadoProductosService } from './listado-productos.service.js';
 import { PreciosEventoRepositorio } from './precios-evento.repositorio.js';
 import { PreciosEventoService } from './precios-evento.service.js';
 import { Module } from '@nestjs/common';
@@ -26,8 +33,20 @@ import { ProductosService } from './productos.service.js';
  * de productos para otros dominios.
  */
 @Module({
-  imports: [AuthModule, ConfiguracionModule, TercerosModule, InventarioModule],
+  imports: [
+    AuthModule,
+    ConfiguracionModule,
+    DocumentosModule,
+    TercerosModule,
+    InventarioModule,
+    TiempoRealModule,
+  ],
   providers: [
+    FichaProductoRepositorio,
+    FichaProductoService,
+    PestanasProductoService,
+    ListadoProductosRepositorio,
+    ListadoProductosService,
     CategoriasRepositorio,
     CategoriasService,
     CodigosOperativosRepositorio,
@@ -46,6 +65,9 @@ import { ProductosService } from './productos.service.js';
     PreciosEventoService,
   ],
   exports: [
+    FichaProductoService,
+    PestanasProductoService,
+    ListadoProductosService,
     CategoriasService,
     CodigosOperativosService,
     ProductosService,

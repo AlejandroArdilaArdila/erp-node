@@ -185,7 +185,7 @@ export function filtrarModulos(
     }
     .aviso {
       padding: 0.6rem 0.9rem;
-      border-radius: var(--mat-sys-corner-medium);
+      border-radius: 0;
       background: var(--mat-sys-secondary-container);
       color: var(--mat-sys-on-secondary-container);
     }
@@ -206,7 +206,7 @@ export function filtrarModulos(
     .cuenta {
       font-variant-numeric: tabular-nums;
       padding: 0 0.5rem;
-      border-radius: 1rem;
+      border-radius: 0;
       background: var(--mat-sys-surface-container-high);
     }
     .cuenta.alguno {

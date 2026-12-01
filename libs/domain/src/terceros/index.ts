@@ -27,3 +27,29 @@ export {
   type TerceroFila,
 } from './listado-terceros.repositorio.js';
 export { ListadoTercerosService, MAX_FILAS } from './listado-terceros.service.js';
+// Ficha de terceros de la aplicación web.
+export type { DatosTercero, OpcionTercero, TerceroFicha } from './ficha-tercero.repositorio.js';
+export {
+  type CatalogosTercero,
+  type EliminableTercero,
+  FichaTerceroService,
+  type TerceroVista,
+} from './ficha-tercero.service.js';
+export type { ContactoFicha, DatosContacto } from './contactos-tercero.repositorio.js';
+export {
+  type CatalogosContacto,
+  ContactosTerceroService,
+  type EliminableContacto,
+} from './contactos-tercero.service.js';
+export type { ClienteDatos, DatosCliente } from './cliente-tercero.repositorio.js';
+export {
+  type CatalogosCliente,
+  ClienteTerceroService,
+  type VistaCliente,
+} from './cliente-tercero.service.js';
+export type { EventoTercero } from './ficha-tercero.repositorio.js';
+export { PestanasTerceroService, type TienePermisoTercero } from './pestanas-tercero.service.js';
+export type { DatosProveedor, ProveedorDatos } from './proveedor-tercero.repositorio.js';
+export { ProveedorTerceroService, type VistaProveedor } from './proveedor-tercero.service.js';
+export type { CuentaTercero, DatosCuenta } from './cuentas-tercero.repositorio.js';
+export { CuentasTerceroService } from './cuentas-tercero.service.js';

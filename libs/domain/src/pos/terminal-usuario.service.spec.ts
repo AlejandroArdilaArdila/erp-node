@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { siguienteCodigo, type TerminalUsuario } from './terminal-usuario.repositorio.js';
+import { AvisosPosService } from '@erp/domain/tiempo-real';
 import { TerminalUsuarioService } from './terminal-usuario.service.js';
 
 const AHORA = new Date(2026, 11, 1, 11, 0, 0);
@@ -46,6 +47,18 @@ function crear(o: { terminal?: TerminalUsuario | null; consts?: Record<string, s
     paraPos: vi.fn(async () => ({ rowid: 7, code: 'T10' })),
     encolarEvento: vi.fn(),
   };
+  const constantes = {
+    valores: async (n: string[]) =>
+      new Map(n.map((k) => [k, consts[k as keyof typeof consts] ?? ''])),
+  };
+  const reloj = { ahora: () => AHORA };
+  const avisos = new AvisosPosService(
+    repo as never,
+    { usuarioPorApiKey: async (k: string) => (k === 'clave-wss' ? { id: 9 } : null) } as never,
+    constantes as never,
+    { wssUrl: 'http://wss.local' } as never,
+    reloj,
+  );
   const consts = { MAIN_MODULE_STOCK: '1', INTEGROSPOS_WSS_API_KEY: 'clave-wss', ...o.consts };
   const tx = { ejecutar: async (fn: (t: unknown) => unknown) => fn('TX') };
   const servicio = new TerminalUsuarioService(
@@ -62,13 +75,9 @@ function crear(o: { terminal?: TerminalUsuario | null; consts?: Record<string, s
             .map((i) => [i, { id: i, login: `u${i}`, nombre: 'Ana', apellido: 'Gómez' }]),
         ),
     } as never,
-    { usuarioPorApiKey: async (k: string) => (k === 'clave-wss' ? { id: 9 } : null) } as never,
-    {
-      valores: async (n: string[]) =>
-        new Map(n.map((k) => [k, consts[k as keyof typeof consts] ?? ''])),
-    } as never,
-    { wssUrl: 'http://wss.local' } as never,
-    { ahora: () => AHORA },
+    constantes as never,
+    avisos,
+    reloj,
   );
   return { servicio, repo };
 }

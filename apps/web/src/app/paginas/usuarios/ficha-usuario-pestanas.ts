@@ -13,14 +13,9 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { SesionService } from '../../nucleo/sesion.service';
 import { EditorPermisos, type FuentePermisos } from './editor-permisos';
 import { FichaUsuario } from './ficha-usuario';
-import {
-  DocumentosUsuario,
-  EventosUsuario,
-  GruposUsuario,
-  NotasUsuario,
-  PestanaEnMigracion,
-  TokensUsuario,
-} from './pestanas-usuario';
+import { GruposUsuario, TokensUsuario } from './pestanas-usuario';
+import { DocumentosFicha, EventosFicha, NotasFicha } from '../../nucleo/pestanas-ficha';
+import { PestanaEnMigracion } from '../../nucleo/pestana-en-migracion';
 import { TerminalUsuarioComponente } from './terminal-usuario';
 import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
 
@@ -39,10 +34,10 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
     FichaUsuario,
     EditorPermisos,
     GruposUsuario,
-    NotasUsuario,
-    DocumentosUsuario,
-    EventosUsuario,
     TokensUsuario,
+    NotasFicha,
+    DocumentosFicha,
+    EventosFicha,
     PestanaEnMigracion,
     TerminalUsuarioComponente,
   ],
@@ -75,14 +70,22 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
           <ng-template matTabContent><erp-grupos-usuario [idUsuario]="n" /></ng-template>
         </mat-tab>
         <mat-tab label="Notas">
-          <ng-template matTabContent><erp-notas-usuario [idUsuario]="n" /></ng-template>
+          <ng-template matTabContent
+            ><erp-notas-ficha
+              [base]="'/api/web/usuarios/' + n"
+              ayudaPrivada="Solo para quienes administran usuarios."
+          /></ng-template>
         </mat-tab>
         <mat-tab label="Documentos">
-          <ng-template matTabContent><erp-documentos-usuario [idUsuario]="n" /></ng-template>
+          <ng-template matTabContent
+            ><erp-documentos-ficha [base]="'/api/web/usuarios/' + n"
+          /></ng-template>
         </mat-tab>
         @if (veEventos()) {
           <mat-tab label="Eventos">
-            <ng-template matTabContent><erp-eventos-usuario [idUsuario]="n" /></ng-template>
+            <ng-template matTabContent
+              ><erp-eventos-ficha [base]="'/api/web/usuarios/' + n" [filtros]="filtrosEventos"
+            /></ng-template>
           </mat-tab>
         }
         @if (veTokens()) {
@@ -136,6 +139,10 @@ export class FichaUsuarioPestanas {
   readonly eliminado = output<number>();
 
   protected readonly pestana = signal(0);
+  protected readonly filtrosEventos = [
+    { valor: 'asignados', texto: 'Asignados al usuario' },
+    { valor: 'sobre', texto: 'Cambios en el usuario' },
+  ];
   private readonly ficha = viewChild(FichaUsuario);
 
   protected readonly idNumero = computed(() => {

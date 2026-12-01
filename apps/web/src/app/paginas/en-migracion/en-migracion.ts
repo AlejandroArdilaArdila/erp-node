@@ -33,7 +33,7 @@ import { MODULOS } from '../../nucleo/menu';
       gap: 0.5rem;
       align-items: center;
       padding: 0.75rem 1rem;
-      border-radius: var(--mat-sys-corner-medium);
+      border-radius: 0;
       background: var(--mat-sys-secondary-container);
       color: var(--mat-sys-on-secondary-container);
     }

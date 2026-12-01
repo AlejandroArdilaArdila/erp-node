@@ -273,19 +273,6 @@ export class TerminalUsuarioRepositorio {
       datafono_numero_caja: texto(f.datafono_numero_caja) ?? '',
     };
   }
-
-  /** Evento pendiente para un POS que no estaba conectado (encolarEvento.php de integrospos, 48 h). */
-  async encolarEvento(e: {
-    evento: string;
-    tipo: string;
-    payload: string;
-    idUsuario: number;
-    vence: string;
-  }) {
-    await this.db.execute(sql`
-      INSERT INTO ${t('integrospos_wss_events')} (evento, type, entity, payload, idusuario, expires_at)
-      VALUES (${e.evento}, ${e.tipo}, 'terminal', ${e.payload}, ${e.idUsuario}, ${e.vence})`);
-  }
 }
 
 /** Siguiente código a partir de los existentes (T09 → T10; sin códigos: T01). */

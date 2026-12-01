@@ -1,0 +1,301 @@
+import { DestroyRef, Directive, inject, input, type OnInit, signal } from '@angular/core';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import type { ContextMenuClickEventArgs, ContextMenuOpenEventArgs } from '@syncfusion/ej2-grids';
+import {
+  type Column,
+  ColumnChooserService,
+  ContextMenuService,
+  ExcelExportService,
+  FreezeService,
+  GridComponent,
+  ReorderService,
+  ResizeService,
+} from '@syncfusion/ej2-angular-grids';
+import { mensajeDeError } from '../sesion.service';
+import { type ColumnaGuardada, type ConfigGrilla, GrillasApi } from './grillas-api';
+
+/** Opciones del clic derecho en el encabezado (ids propios). */
+const MENU = [
+  { text: 'Fijar a la izquierda', id: 'erp_fijar_izq', iconCss: 'erp-ico erp-ico-izq' },
+  { text: 'Fijar a la derecha', id: 'erp_fijar_der', iconCss: 'erp-ico erp-ico-der' },
+  { text: 'Quitar fijación', id: 'erp_desfijar', iconCss: 'erp-ico erp-ico-desfijar' },
+  { text: 'Ajustar ancho al contenido', id: 'erp_ajustar', iconCss: 'erp-ico erp-ico-ajustar' },
+  { text: 'Ocultar columna', id: 'erp_ocultar', iconCss: 'erp-ico erp-ico-ocultar' },
+].map((i) => ({ ...i, target: '.e-gridheader' }));
+
+/** Espera tras el último cambio antes de guardar la vista del usuario. */
+const ESPERA_GUARDAR_MS = 800;
+
+const aFreeze = (f: 'izquierda' | 'derecha' | null) =>
+  f === 'izquierda' ? 'Left' : f === 'derecha' ? 'Right' : 'None';
+const deFreeze = (f: string | undefined): 'izquierda' | 'derecha' | null =>
+  f === 'Left' ? 'izquierda' : f === 'Right' ? 'derecha' : null;
+const ancho = (w: unknown): number | null => {
+  const n = Number.parseInt(String(w ?? ''), 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/**
+ * Vista configurable de una grilla de Syncfusion: columnas (orden, ancho, visibles), columnas fijas
+ * a la izquierda o la derecha y tamaño de página.
+ *  - Al crearse aplica la vista del usuario o, si no tiene, la predeterminada (la define un
+ *    administrador); si no hay ninguna, la del código.
+ *  - Cada cambio (mover, cambiar ancho, ocultar, fijar, tamaño de página) se guarda solo para ese
+ *    usuario.
+ *  - Clic derecho en el encabezado: fijar a la izquierda/derecha, quitar fijación, ajustar ancho y
+ *    ocultar.
+ *
+ *   <ejs-grid erpVistaGrilla="terceros" #vista="vistaGrilla" [allowReordering]="true" …>
+ *   <ng-template #toolbarTemplate><erp-barra-grilla [vista]="vista" … /></ng-template>
+ */
+@Directive({
+  selector: 'ejs-grid[erpVistaGrilla]',
+  exportAs: 'vistaGrilla',
+  providers: [
+    ContextMenuService,
+    FreezeService,
+    ResizeService,
+    ReorderService,
+    ColumnChooserService,
+  ],
+})
+export class VistaGrilla implements OnInit {
+  private readonly grid = inject(GridComponent);
+  private readonly api = inject(GrillasApi);
+  private readonly aviso = inject(MatSnackBar);
+  private readonly destruir = inject(DestroyRef);
+
+  /** Clave de la grilla (`terceros`, `usuarios`…): una vista por clave y usuario. */
+  readonly clave = input.required<string>({ alias: 'erpVistaGrilla' });
+
+  /** La vista del código (antes de aplicar nada), para volver a ella. */
+  private original: ConfigGrilla | null = null;
+  private espera: ReturnType<typeof setTimeout> | undefined;
+  private aplicando = false;
+  private lista = false;
+
+  readonly puedeAdministrar = signal(false);
+  readonly tienePredeterminada = signal(false);
+  readonly tienePropia = signal(false);
+
+  ngOnInit(): void {
+    this.grid.contextMenuItems = MENU;
+    const subs = [
+      this.grid.created.subscribe(() => void this.iniciar()),
+      this.grid.actionComplete.subscribe((e: { requestType?: string }) => {
+        if (['reorder', 'columnstate', 'paging'].includes(e.requestType ?? '')) this.cambio();
+      }),
+      this.grid.resizeStop.subscribe(() => this.cambio()),
+      this.grid.contextMenuOpen.subscribe((e: ContextMenuOpenEventArgs) => this.alAbrirMenu(e)),
+      this.grid.contextMenuClick.subscribe((e: ContextMenuClickEventArgs) => this.alElegir(e)),
+    ];
+    this.destruir.onDestroy(() => {
+      clearTimeout(this.espera);
+      subs.forEach((s) => s.unsubscribe());
+    });
+  }
+
+  /**
+   * Exporta a Excel o CSV las columnas visibles, en el orden de la vista, con las filas dadas
+   * (todas las que cumplen los filtros, no solo la página).
+   */
+  async exportar(formato: 'excel' | 'csv', filas: object[], nombre = this.clave()): Promise<void> {
+    const dos = (n: number) => String(n).padStart(2, '0');
+    const d = new Date();
+    const archivo = `${nombre}-${d.getFullYear()}${dos(d.getMonth() + 1)}${dos(d.getDate())}`;
+    const propiedades = {
+      dataSource: filas,
+      fileName: `${archivo}.${formato === 'excel' ? 'xlsx' : 'csv'}`,
+    };
+    if (formato === 'excel') await this.grid.excelExport(propiedades);
+    else await this.grid.csvExport(propiedades);
+  }
+
+  /** Columnas de la vista actual con su título (para la ventana de configurar vista). */
+  columnasConTitulo(): Array<ColumnaGuardada & { titulo: string }> {
+    const titulos = new Map(
+      (this.grid.getColumns() as Column[]).map((c) => [c.field, c.headerText || c.field]),
+    );
+    return this.leer().columnas.map((c) => ({ ...c, titulo: titulos.get(c.campo) ?? c.campo }));
+  }
+
+  /** Aplica una configuración elegida en la ventana y la guarda (para el usuario o para todos). */
+  async aplicarConfiguracion(config: ConfigGrilla, paraTodos: boolean): Promise<void> {
+    this.aplicar(config);
+    try {
+      if (paraTodos) {
+        await this.api.guardarPredeterminada(this.clave(), config);
+        this.tienePredeterminada.set(true);
+        this.aviso.open('Vista guardada como predeterminada para todos.', 'Cerrar', {
+          duration: 3000,
+        });
+      } else {
+        await this.api.guardarUsuario(this.clave(), config);
+        this.tienePropia.set(true);
+        this.aviso.open('Vista guardada.', 'Cerrar', { duration: 3000 });
+      }
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 5000 });
+    }
+  }
+
+  /** Abre el selector de columnas de Syncfusion junto al botón que lo pidió. */
+  abrirSelectorColumnas(boton: HTMLElement): void {
+    const r = boton.getBoundingClientRect();
+    const g = this.grid.element.getBoundingClientRect();
+    this.grid.columnChooserModule?.openColumnChooser(r.left - g.left - 180, r.bottom - g.top);
+  }
+
+  /** Vuelve a la predeterminada (o a la del código) y borra la propia. */
+  async restablecer(): Promise<void> {
+    try {
+      const v = await this.api.borrarUsuario(this.clave());
+      this.tienePropia.set(false);
+      this.aplicar(v.predeterminada ?? this.original);
+      this.aviso.open('Vista restablecida.', 'Cerrar', { duration: 3000 });
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 5000 });
+    }
+  }
+
+  /** Administradores: la vista actual pasa a ser la predeterminada de todos. */
+  async guardarComoPredeterminada(): Promise<void> {
+    try {
+      await this.api.guardarPredeterminada(this.clave(), this.leer());
+      this.tienePredeterminada.set(true);
+      this.aviso.open('Vista guardada como predeterminada para todos.', 'Cerrar', {
+        duration: 3000,
+      });
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 5000 });
+    }
+  }
+
+  /** Administradores: quita la predeterminada (todos vuelven a la del código). */
+  async quitarPredeterminada(): Promise<void> {
+    try {
+      await this.api.borrarPredeterminada(this.clave());
+      this.tienePredeterminada.set(false);
+      this.aviso.open('Vista predeterminada quitada.', 'Cerrar', { duration: 3000 });
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 5000 });
+    }
+  }
+
+  private async iniciar(): Promise<void> {
+    this.original = this.leer();
+    try {
+      const v = await this.api.leer(this.clave());
+      this.puedeAdministrar.set(v.puedeAdministrar);
+      this.tienePredeterminada.set(v.predeterminada !== null);
+      this.tienePropia.set(v.usuario !== null);
+      const config = v.usuario ?? v.predeterminada;
+      if (config) this.aplicar(config);
+    } catch {
+      // Sin la vista guardada, la grilla funciona con la del código.
+    } finally {
+      this.lista = true;
+    }
+  }
+
+  /** Columnas del grid en su orden actual → configuración. */
+  leer(): ConfigGrilla {
+    const columnas = (this.grid.getColumns() as Column[])
+      .filter((c) => !!c.field)
+      .map((c) => ({
+        campo: c.field,
+        visible: c.visible !== false,
+        ancho: ancho(c.width),
+        fijar: deFreeze(c.freeze),
+      }));
+    return { columnas, tamanoPagina: this.grid.pageSettings?.pageSize ?? null };
+  }
+
+  /** Configuración → columnas (las que no están en ella conservan su lugar al final). */
+  private aplicar(config: ConfigGrilla | null): void {
+    if (!config) return;
+    this.aplicando = true;
+    try {
+      const actuales = this.grid.columns as Column[];
+      const porCampo = new Map(actuales.filter((c) => c.field).map((c) => [c.field, c]));
+      const ordenadas: Column[] = [];
+      for (const g of config.columnas) {
+        const c = porCampo.get(g.campo);
+        if (!c) continue;
+        c.visible = g.visible;
+        if (g.ancho) c.width = g.ancho;
+        c.freeze = aFreeze(g.fijar);
+        ordenadas.push(c);
+        porCampo.delete(g.campo);
+      }
+      const resto = actuales.filter((c) => !c.field || porCampo.has(c.field));
+      this.grid.columns = [...ordenadas, ...resto];
+      if (config.tamanoPagina && this.grid.pageSettings) {
+        this.grid.pageSettings.pageSize = config.tamanoPagina;
+      }
+      this.grid.refreshColumns();
+    } finally {
+      // refreshColumns dispara actionComplete: no cuenta como cambio del usuario.
+      setTimeout(() => (this.aplicando = false));
+    }
+  }
+
+  private cambio(): void {
+    if (!this.lista || this.aplicando) return;
+    clearTimeout(this.espera);
+    this.espera = setTimeout(() => void this.guardar(), ESPERA_GUARDAR_MS);
+  }
+
+  private async guardar(): Promise<void> {
+    try {
+      await this.api.guardarUsuario(this.clave(), this.leer());
+      this.tienePropia.set(true);
+    } catch {
+      // Guardar la vista es una comodidad: si falla, se intenta con el próximo cambio.
+    }
+  }
+
+  private alAbrirMenu(e: ContextMenuOpenEventArgs): void {
+    const col = e.column as Column | undefined;
+    const menu = this.grid.contextMenuModule?.contextMenu;
+    if (!col?.field || !menu) {
+      e.cancel = true;
+      return;
+    }
+    const fija = deFreeze(col.freeze);
+    const visibles = (this.grid.getColumns() as Column[]).filter((c) => c.visible !== false);
+    menu.showItems(['Fijar a la izquierda', 'Fijar a la derecha', 'Quitar fijación'], false);
+    if (fija === 'izquierda') menu.hideItems(['Fijar a la izquierda'], false);
+    if (fija === 'derecha') menu.hideItems(['Fijar a la derecha'], false);
+    if (!fija) menu.hideItems(['Quitar fijación'], false);
+    // La última columna visible no se puede ocultar.
+    menu.enableItems(['Ocultar columna'], visibles.length > 1, false);
+  }
+
+  private alElegir(e: ContextMenuClickEventArgs): void {
+    const col = e.column as Column | undefined;
+    if (!col?.field) return;
+    switch (e.item.id) {
+      case 'erp_fijar_izq':
+        col.freeze = 'Left';
+        break;
+      case 'erp_fijar_der':
+        col.freeze = 'Right';
+        break;
+      case 'erp_desfijar':
+        col.freeze = 'None';
+        break;
+      case 'erp_ajustar':
+        this.grid.autoFitColumns([col.field]);
+        this.cambio();
+        return;
+      case 'erp_ocultar':
+        this.grid.hideColumns([col.field], 'field');
+        return; // columnstate → cambio()
+      default:
+        return;
+    }
+    this.grid.refreshColumns();
+    this.cambio();
+  }
+}

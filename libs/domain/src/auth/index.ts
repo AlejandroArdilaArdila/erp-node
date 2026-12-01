@@ -55,10 +55,12 @@ export {
   type VistaPermisos,
 } from './grupos-permisos.service.js';
 export type { GrupoFila, MiembroGrupo } from './grupos-permisos.repositorio.js';
-export {
-  type Documento,
-  MAX_BYTES_SUBIDA,
-  PestanasUsuarioService,
-  type TienePermiso,
-} from './pestanas-usuario.service.js';
+export { PestanasUsuarioService, type TienePermiso } from './pestanas-usuario.service.js';
 export type { EventoUsuario, TokenApi } from './pestanas-usuario.repositorio.js';
+export {
+  type ColumnaGrilla,
+  type ConfigGrilla,
+  ConfigGrillasService,
+  type VistaConfigGrilla,
+} from './config-grillas.service.js';
+export { type Apariencia, AparienciaService, type PaletaInterfaz } from './apariencia.service.js';

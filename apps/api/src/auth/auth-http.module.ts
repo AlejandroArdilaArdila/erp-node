@@ -1,3 +1,5 @@
+import { AparienciaWebController } from './apariencia-web.controller.js';
+import { GrillasWebController } from './grillas-web.controller.js';
 import { LimiteSolicitudesGuard } from '@erp/shared';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
@@ -14,6 +16,7 @@ import { GruposWebController } from './grupos-web.controller.js';
   providers: [LimiteSolicitudesGuard],
   imports: [AuthModule, ConfiguracionModule],
   controllers: [
+    AparienciaWebController,
     AuthController,
     SesionPosController,
     SesionWebController,
@@ -21,6 +24,7 @@ import { GruposWebController } from './grupos-web.controller.js';
     ListadoUsuariosController,
     UsuariosWebController,
     GruposWebController,
+    GrillasWebController,
   ],
 })
 export class AuthHttpModule {}

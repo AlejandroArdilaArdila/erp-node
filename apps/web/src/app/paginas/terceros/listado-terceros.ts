@@ -1,33 +1,46 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
+  effect,
   inject,
   type OnInit,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
-import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { ActivatedRoute, Router } from '@angular/router';
 import {
-  ColumnChooserService,
   FilterService,
   type GridComponent,
   GridModule,
   PageService,
-  ReorderService,
-  ResizeService,
+  type RecordClickEventArgs,
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { map } from 'rxjs';
+import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { aConsulta, type EstadoGrilla, FiltroNoSoportado } from './consulta-grilla';
-import { type FiltroTerceros, TercerosApi, type TerceroFila } from './terceros-api';
-
-type Naturaleza = '' | 'cliente' | 'prospecto' | 'proveedor';
-type Estado = '' | '1' | '0';
+import { FichaTerceroPestanas } from './ficha-tercero-pestanas';
+import {
+  type FiltroTerceros,
+  TercerosApi,
+  type TerceroFicha,
+  type TerceroFila,
+} from './terceros-api';
 
 /**
  * Listado de terceros (reemplaza societe/list.php y list_societeAG.php de integros). Grilla de
@@ -36,53 +49,30 @@ type Estado = '' | '1' | '0';
  */
 @Component({
   selector: 'erp-listado-terceros',
-  imports: [GridModule, MatButtonModule, MatButtonToggleModule, MatIconModule, MatTooltipModule],
-  providers: [
-    PageService,
-    SortService,
-    FilterService,
-    ResizeService,
-    ReorderService,
-    ToolbarService,
-    ColumnChooserService,
+  imports: [
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+    PanelLateral,
+    FichaTerceroPestanas,
+    FiltroColumnaComponente,
+    BarraGrilla,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
       <h1><mat-icon>badge</mat-icon> Clientes y proveedores</h1>
       <span class="total">{{ datos().count }} terceros</span>
-    </header>
-
-    <div class="controles">
-      <mat-button-toggle-group
-        [value]="naturaleza()"
-        (change)="cambiarNaturaleza($event.value)"
-        aria-label="Naturaleza"
-        hideSingleSelectionIndicator
-      >
-        <mat-button-toggle value="">Todos</mat-button-toggle>
-        <mat-button-toggle value="cliente">Clientes</mat-button-toggle>
-        <mat-button-toggle value="prospecto">Prospectos</mat-button-toggle>
-        <mat-button-toggle value="proveedor">Proveedores</mat-button-toggle>
-      </mat-button-toggle-group>
-      <mat-button-toggle-group
-        [value]="estado()"
-        (change)="cambiarEstado($event.value)"
-        aria-label="Estado"
-        hideSingleSelectionIndicator
-      >
-        <mat-button-toggle value="">Todos</mat-button-toggle>
-        <mat-button-toggle value="1">Activos</mat-button-toggle>
-        <mat-button-toggle value="0">Inactivos</mat-button-toggle>
-      </mat-button-toggle-group>
       <span class="espacio"></span>
-      <button mat-icon-button (click)="quitarFiltros()" matTooltip="Quitar filtros de columnas">
-        <mat-icon>filter_alt_off</mat-icon>
-      </button>
-      <button mat-icon-button (click)="cargar(ultimoEstado)" matTooltip="Recargar">
-        <mat-icon>refresh</mat-icon>
-      </button>
-    </div>
+      @if (puedeCrear()) {
+        <button mat-flat-button (click)="abrir('nuevo')">
+          <mat-icon>add_business</mat-icon> Nuevo tercero
+        </button>
+      }
+    </header>
 
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -91,6 +81,8 @@ type Estado = '' | '1' | '0';
     <div class="contenedor-grilla" [class.cargando]="cargando()">
       <ejs-grid
         #grilla
+        erpVistaGrilla="terceros"
+        #vista="vistaGrilla"
         [dataSource]="datos()"
         locale="es"
         height="100%"
@@ -99,56 +91,131 @@ type Estado = '' | '1' | '0';
         [allowSorting]="true"
         [allowMultiSorting]="false"
         [allowFiltering]="true"
-        [filterSettings]="{ type: 'Menu' }"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
         [allowResizing]="true"
         [allowReordering]="true"
         [showColumnChooser]="true"
-        [toolbar]="['ColumnChooser']"
+        gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="cargar($event)"
+        (recordClick)="seleccionar($event)"
       >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="puedeExportar()"
+            [ocupado]="exportando()"
+            (excel)="exportar('excel')"
+            (csv)="exportar('csv')"
+            (recargar)="cargar(ultimoEstado)"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
         <e-columns>
           <e-column
             field="id"
             headerText="ID"
-            type="number"
-            width="80"
-            textAlign="Right"
+            width="90"
             [visible]="false"
-          />
-          <e-column field="documento" headerText="NIT / Documento" width="140" />
-          <e-column field="nombre" headerText="Razón social" width="250" />
-          <e-column field="alias" headerText="Alias" width="140" />
-          <e-column field="correo" headerText="Correo" width="180" />
-          <e-column field="direccion" headerText="Dirección" width="180" />
-          <e-column field="telefono" headerText="Teléfono" width="130" />
-          <e-column field="ciudad" headerText="Ciudad" width="150" />
-          <e-column field="departamento" headerText="Departamento" width="150" [visible]="false" />
-          <e-column field="region" headerText="Región" width="120" [visible]="false" />
-          <e-column field="pais" headerText="País" width="80" />
+            type="number"
+            textAlign="Right"
+          >
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="id" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="documento" headerText="NIT / Documento" width="150">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="documento" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="nombre" headerText="Razón social" width="250">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="alias" headerText="Alias" width="150">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="alias" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="correo" headerText="Correo" width="190">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="correo" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="direccion" headerText="Dirección" width="190">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="direccion" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="telefono" headerText="Teléfono" width="140">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="telefono" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="ciudad" headerText="Ciudad" width="150">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="ciudad" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="departamento" headerText="Departamento" width="150" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="departamento" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="region" headerText="Región" width="130" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="region" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="pais" headerText="País" width="90">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="pais" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
           <e-column
             field="fechaCreacion"
             headerText="Creado"
             type="dateonly"
             [format]="{ type: 'date', format: 'dd/MM/yyyy' }"
-            width="120"
+            width="175"
             textAlign="Right"
-          />
-          <e-column field="codigoCliente" headerText="Código cliente" width="140" />
-          <e-column field="codigoProveedor" headerText="Código proveedor" width="150" />
-          <e-column
-            field="tipoTercero"
-            headerText="Tipo de tercero"
-            width="150"
-            [visible]="false"
-          />
-          <e-column field="url" headerText="Sitio web" width="150" [visible]="false" />
+          >
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="fechaCreacion" tipo="fecha" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="codigoCliente" headerText="Código cliente" width="150">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="codigoCliente" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="codigoProveedor" headerText="Código proveedor" width="160">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="codigoProveedor" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="tipoTercero" headerText="Tipo de tercero" width="150" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="tipoTercero" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="url" headerText="Sitio web" width="150" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="url" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
           <e-column
             field="naturaleza"
             headerText="Naturaleza"
-            width="140"
+            width="150"
             textAlign="Center"
-            [allowFiltering]="false"
             [allowSorting]="false"
           >
             <ng-template #template let-fila>
@@ -156,35 +223,61 @@ type Estado = '' | '1' | '0';
                 <span class="etiqueta" [class]="n.clase" [matTooltip]="n.texto">{{ n.letra }}</span>
               }
             </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna
+                campo="naturaleza"
+                tipo="lista"
+                [filtros]="filtros"
+                [opciones]="opcionesNaturaleza"
+              />
+            </ng-template>
           </e-column>
-          <e-column
-            field="estado"
-            headerText="Estado"
-            width="110"
-            textAlign="Center"
-            [allowFiltering]="false"
-          >
+          <e-column field="estado" headerText="Estado" width="130" textAlign="Center">
             <ng-template #template let-fila>
               <span class="estado" [class.activo]="fila.estado === 1">
                 {{ fila.estado === 1 ? 'Activo' : 'Inactivo' }}
               </span>
             </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna
+                campo="estado"
+                tipo="lista"
+                [filtros]="filtros"
+                [opciones]="opcionesEstado"
+              />
+            </ng-template>
           </e-column>
         </e-columns>
       </ejs-grid>
     </div>
+
+    @if (ficha(); as f) {
+      <erp-panel-lateral
+        [titulo]="tituloFicha()"
+        subtitulo="Tercero"
+        [urlVentana]="f === 'nuevo' ? null : '/v/terceros/' + f"
+        (cerrar)="cerrar()"
+      >
+        <erp-ficha-tercero-pestanas
+          [id]="f"
+          (cambiado)="refrescar($event)"
+          (creado)="creado($event)"
+          (eliminado)="eliminado()"
+        />
+      </erp-panel-lateral>
+    }
   `,
   styles: `
     :host {
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
-      height: calc(100dvh - 7rem);
+      height: calc(100dvh - var(--alto-barra, 56px) - 1.5rem);
       min-height: 26rem;
     }
     .cabecera {
       display: flex;
-      align-items: baseline;
+      align-items: center;
       gap: 1rem;
       flex-wrap: wrap;
     }
@@ -215,7 +308,7 @@ type Estado = '' | '1' | '0';
       align-items: center;
       gap: 0.5rem;
       padding: 0.75rem 1rem;
-      border-radius: 0.5rem;
+      border-radius: 0;
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
@@ -227,12 +320,15 @@ type Estado = '' | '1' | '0';
     .contenedor-grilla.cargando {
       opacity: 0.6;
     }
+    .contenedor-grilla ::ng-deep .e-row {
+      cursor: pointer;
+    }
     .etiqueta {
       display: inline-block;
       min-width: 1.5rem;
       margin: 0 0.15rem;
       padding: 0.05rem 0.4rem;
-      border-radius: 0.75rem;
+      border-radius: 0;
       font-weight: 600;
       font-size: 0.8rem;
     }
@@ -250,7 +346,7 @@ type Estado = '' | '1' | '0';
     }
     .estado {
       padding: 0.1rem 0.6rem;
-      border-radius: 0.75rem;
+      border-radius: 0;
       font-size: 0.8rem;
       background: var(--mat-sys-surface-variant);
       color: var(--mat-sys-on-surface-variant);
@@ -263,7 +359,37 @@ type Estado = '' | '1' | '0';
 })
 export class ListadoTerceros implements OnInit {
   private readonly api = inject(TercerosApi);
+  private readonly sesion = inject(SesionService);
+  private readonly router = inject(Router);
+  private readonly ruta = inject(ActivatedRoute);
+  private readonly dialogo = inject(MatDialog);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly fichaComp = viewChild(FichaTerceroPestanas);
+
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('societe.creer'));
+  protected readonly puedeExportar = computed(() => this.sesion.tiene('societe.export'));
+  protected readonly exportando = signal(false);
+  private readonly vistaGrilla = viewChild(VistaGrilla);
+
+  /** Ficha abierta: id, 'nuevo' o null (de ?ficha=). */
+  protected readonly ficha = toSignal(
+    this.ruta.queryParamMap.pipe(
+      map((p): number | 'nuevo' | null => {
+        const v = p.get('ficha');
+        if (v === 'nuevo') return 'nuevo';
+        const n = Number(v);
+        return v && Number.isInteger(n) && n > 0 ? n : null;
+      }),
+    ),
+    { initialValue: null },
+  );
+  /** Nombre del tercero abierto (de la grilla o, si no está en la página, de la ficha). */
+  private readonly nombreAbierto = signal<string | null>(null);
+  protected readonly tituloFicha = computed(() => {
+    const f = this.ficha();
+    if (f === 'nuevo') return 'Nuevo tercero';
+    return this.datos().result.find((x) => x.id === f)?.nombre ?? this.nombreAbierto() ?? 'Tercero';
+  });
 
   protected readonly paginacion = { pageSize: 50, pageSizes: [50, 100, 200, 500] };
   protected readonly datos = signal<{ result: TerceroFila[]; count: number }>({
@@ -272,8 +398,17 @@ export class ListadoTerceros implements OnInit {
   });
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly naturaleza = signal<Naturaleza>('');
-  protected readonly estado = signal<Estado>('');
+  /** Filtros de las columnas (fila de filtros de la grilla). */
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly opcionesNaturaleza = [
+    { valor: 'cliente', texto: 'Cliente' },
+    { valor: 'prospecto', texto: 'Prospecto' },
+    { valor: 'proveedor', texto: 'Proveedor' },
+  ];
+  protected readonly opcionesEstado = [
+    { valor: '1', texto: 'Activo' },
+    { valor: '0', texto: 'Inactivo' },
+  ];
 
   /** Último estado de la grilla (página, orden, filtros), para recargar y para los filtros fijos. */
   protected ultimoEstado: EstadoGrilla = { skip: 0, take: 50 };
@@ -282,6 +417,16 @@ export class ListadoTerceros implements OnInit {
 
   constructor() {
     inject(Syncfusion).preparar();
+    // Cambia un filtro de columna: se vuelve a pedir desde la primera página.
+    let primera = true;
+    effect(() => {
+      this.filtros.filtros();
+      if (primera) {
+        primera = false;
+        return;
+      }
+      untracked(() => this.volverAPrimeraPagina());
+    });
   }
 
   ngOnInit(): void {
@@ -298,7 +443,9 @@ export class ListadoTerceros implements OnInit {
     const numero = ++this.peticion;
     this.cargando.set(true);
     try {
-      const r = await this.api.consultar(aConsulta(estado, this.filtrosFijos()));
+      const r = await this.api.consultar(
+        aConsulta(estado, this.filtros.aApi() as FiltroTerceros[]),
+      );
       if (numero !== this.peticion) return;
       this.error.set(null);
       this.datos.set({
@@ -317,19 +464,78 @@ export class ListadoTerceros implements OnInit {
     }
   }
 
-  protected cambiarNaturaleza(valor: Naturaleza): void {
-    this.naturaleza.set(valor);
-    this.volverAPrimeraPagina();
+  /** Exporta todas las filas que cumplen los filtros (por páginas de 500), con el orden actual. */
+  protected async exportar(formato: 'excel' | 'csv'): Promise<void> {
+    const vista = this.vistaGrilla();
+    if (!vista) return;
+    this.exportando.set(true);
+    this.error.set(null);
+    try {
+      const filas: TerceroFila[] = [];
+      for (let desde = 0; ; desde += 500) {
+        const r = await this.api.consultar(
+          aConsulta(
+            { ...this.ultimoEstado, skip: desde, take: 500 },
+            this.filtros.aApi() as FiltroTerceros[],
+          ),
+        );
+        filas.push(...r.filas);
+        if (filas.length >= r.total || r.filas.length === 0 || filas.length >= 50_000) break;
+      }
+      await vista.exportar(
+        formato,
+        filas.map((f) => ({ ...f, estado: f.estado === 1 ? 'Activo' : 'Inactivo' })),
+        'terceros',
+      );
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.exportando.set(false);
+    }
   }
 
-  protected cambiarEstado(valor: Estado): void {
-    this.estado.set(valor);
-    this.volverAPrimeraPagina();
+  protected seleccionar(e: RecordClickEventArgs): void {
+    const fila = e.rowData as TerceroFila | undefined;
+    if (fila) this.abrir(fila.id);
   }
 
-  protected quitarFiltros(): void {
-    // Dispara dataStateChange sin filtros (si había alguno).
-    this.grilla()?.clearFiltering();
+  protected abrir(id: number | 'nuevo'): void {
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: id } });
+  }
+
+  protected async cerrar(): Promise<void> {
+    if (this.fichaComp()?.sucio()) {
+      const ok = await confirmar(this.dialogo, {
+        titulo: 'Cambios sin guardar',
+        mensaje: 'Si cierra la ficha se perderán los cambios.',
+        aceptar: 'Cerrar sin guardar',
+        cancelar: 'Seguir editando',
+      });
+      if (!ok) return;
+    }
+    this.nombreAbierto.set(null);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
+  }
+
+  /** Se guardó: la grilla vuelve a pedir la página actual (la fila puede cambiar de lugar). */
+  protected refrescar(t: TerceroFicha): void {
+    this.nombreAbierto.set(t.nombre);
+    void this.cargar(this.ultimoEstado);
+  }
+
+  protected creado(t: TerceroFicha): void {
+    this.refrescar(t);
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: { ficha: t.id },
+      replaceUrl: true,
+    });
+  }
+
+  protected eliminado(): void {
+    this.nombreAbierto.set(null);
+    void this.cargar(this.ultimoEstado);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
   }
 
   protected etiquetas(naturaleza: string): Array<{ letra: string; texto: string; clase: string }> {
@@ -342,16 +548,6 @@ export class ListadoTerceros implements OnInit {
       r.push({ letra: 'P', texto: 'Proveedor', clase: 'proveedor' });
     }
     return r;
-  }
-
-  /** Filtros de los botones de arriba (no son de la grilla). */
-  private filtrosFijos(): FiltroTerceros[] {
-    const f: FiltroTerceros[] = [];
-    const n = this.naturaleza();
-    if (n) f.push({ campo: 'naturaleza', operador: 'igual', valores: [n] });
-    const e = this.estado();
-    if (e) f.push({ campo: 'estado', operador: 'igual', valores: [Number(e)] });
-    return f;
   }
 
   private volverAPrimeraPagina(): void {

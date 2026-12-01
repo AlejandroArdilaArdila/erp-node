@@ -261,7 +261,7 @@ function tramos(valores: Array<number | null>): number[][] {
     }
     .area:focus-visible {
       box-shadow: 0 0 0 2px var(--mat-sys-primary);
-      border-radius: 4px;
+      border-radius: 0;
     }
     svg {
       position: absolute;
@@ -314,7 +314,7 @@ function tramos(valores: Array<number | null>): number[][] {
       width: 10px;
       height: 10px;
       margin: 0 0 -5px -5px;
-      border-radius: 50%;
+      border-radius: 0;
       border: 2px solid var(--mat-sys-surface);
       background: var(--serie-principal);
       pointer-events: none;
@@ -332,7 +332,7 @@ function tramos(valores: Array<number | null>): number[][] {
       margin-left: 0.6rem;
       padding: 0.5rem 0.65rem;
       min-width: 11rem;
-      border-radius: var(--mat-sys-corner-small);
+      border-radius: 0;
       background: var(--mat-sys-inverse-surface);
       color: var(--mat-sys-inverse-on-surface);
       font-size: 0.78rem;

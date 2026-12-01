@@ -19,12 +19,18 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   GridModule,
+  FilterService,
   PageService,
   type RecordClickEventArgs,
   SortService,
+  ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
@@ -36,6 +42,8 @@ type FiltroEstado = 'activos' | 'inactivos' | 'todos';
 /** Fila de la grilla con el texto que se busca y se muestra. */
 interface FilaGrilla extends UsuarioFila {
   nombreCompleto: string;
+  /** Administrador, Empleado o Externo (para filtrar y ordenar). */
+  rol: string;
 }
 
 /**
@@ -56,8 +64,11 @@ interface FilaGrilla extends UsuarioFila {
     MatTooltipModule,
     PanelLateral,
     FichaUsuarioPestanas,
+    FiltroColumnaComponente,
+    BarraGrilla,
+    VistaGrilla,
   ],
-  providers: [PageService, SortService],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -93,9 +104,6 @@ interface FilaGrilla extends UsuarioFila {
         <mat-button-toggle value="todos">Todos</mat-button-toggle>
       </mat-button-toggle-group>
       <span class="espacio"></span>
-      <button mat-icon-button (click)="cargar()" matTooltip="Recargar" aria-label="Recargar">
-        <mat-icon>refresh</mat-icon>
-      </button>
     </div>
 
     @if (error(); as e) {
@@ -104,32 +112,86 @@ interface FilaGrilla extends UsuarioFila {
 
     <div class="contenedor-grilla">
       <ejs-grid
+        erpVistaGrilla="usuarios"
+        #vista="vistaGrilla"
         [dataSource]="filtrados()"
         locale="es"
         height="100%"
         [allowPaging]="true"
         [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100] }"
         [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
         [enableHover]="true"
         (recordClick)="seleccionar($event)"
       >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="sesion.tiene('user.user.export')"
+            [ocupado]="false"
+            (excel)="exportar('excel')"
+            (csv)="exportar('csv')"
+            (recargar)="cargar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
         <e-columns>
-          <e-column field="login" headerText="Usuario" width="150" />
-          <e-column field="nombreCompleto" headerText="Nombre" width="220" />
-          <e-column field="correo" headerText="Correo" width="220" />
-          <e-column field="cargo" headerText="Cargo" width="160" />
-          <e-column field="admin" headerText="Rol" width="140" textAlign="Center">
+          <e-column field="login" headerText="Usuario" width="150">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="login" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="nombreCompleto" headerText="Nombre" width="220">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="nombreCompleto" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="correo" headerText="Correo" width="220">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="correo" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="cargo" headerText="Cargo" width="160">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="cargo" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="rol" headerText="Rol" width="150" textAlign="Center">
             <ng-template #template let-fila>
               @if (fila.admin) {
                 <span class="etiqueta admin"
                   ><mat-icon>admin_panel_settings</mat-icon> Administrador</span
                 >
               } @else {
-                <span class="etiqueta">{{ fila.empleado ? 'Empleado' : 'Externo' }}</span>
+                <span class="etiqueta">{{ fila.rol }}</span>
               }
             </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna
+                campo="rol"
+                tipo="lista"
+                [filtros]="filtros"
+                [opciones]="opcionesRol"
+              />
+            </ng-template>
           </e-column>
-          <e-column field="activo" headerText="Estado" width="120" textAlign="Center">
+          <e-column
+            field="activo"
+            headerText="Estado"
+            width="130"
+            textAlign="Center"
+            [allowFiltering]="false"
+          >
             <ng-template #template let-fila>
               <span class="etiqueta" [class.activo]="fila.activo">
                 <mat-icon>{{ fila.activo ? 'check_circle' : 'block' }}</mat-icon>
@@ -137,8 +199,11 @@ interface FilaGrilla extends UsuarioFila {
               </span>
             </ng-template>
           </e-column>
-          <e-column field="ultimoIngreso" headerText="Último ingreso" width="160" textAlign="Right">
+          <e-column field="ultimoIngreso" headerText="Último ingreso" width="175" textAlign="Right">
             <ng-template #template let-fila>{{ fecha(fila.ultimoIngreso) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="ultimoIngreso" tipo="fecha" [filtros]="filtros" />
+            </ng-template>
           </e-column>
         </e-columns>
       </ejs-grid>
@@ -165,7 +230,7 @@ interface FilaGrilla extends UsuarioFila {
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
-      height: calc(100dvh - 7rem);
+      height: calc(100dvh - var(--alto-barra, 56px) - 1.5rem);
       min-height: 26rem;
     }
     .cabecera,
@@ -212,7 +277,7 @@ interface FilaGrilla extends UsuarioFila {
       align-items: center;
       gap: 0.25rem;
       padding: 0.1rem 0.55rem;
-      border-radius: 1rem;
+      border-radius: 0;
       font-size: 0.78rem;
       font-weight: 600;
       color: var(--mat-sys-on-surface-variant);
@@ -235,7 +300,7 @@ interface FilaGrilla extends UsuarioFila {
 })
 export class ListadoUsuarios implements OnInit {
   private readonly api = inject(UsuariosApi);
-  private readonly sesion = inject(SesionService);
+  protected readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
   private readonly dialogo = inject(MatDialog);
@@ -243,6 +308,13 @@ export class ListadoUsuarios implements OnInit {
   protected readonly usuarios = signal<FilaGrilla[]>([]);
   protected readonly busqueda = signal('');
   protected readonly estado = signal<FiltroEstado>('activos');
+  /** Filtros de las columnas (se aplican en el navegador). */
+  protected readonly filtros = new FiltrosGrilla();
+  private readonly vistaGrilla = viewChild(VistaGrilla);
+  protected readonly opcionesRol = ['Administrador', 'Empleado', 'Externo'].map((r) => ({
+    valor: r,
+    texto: r,
+  }));
   protected readonly error = signal<string | null>(null);
   protected readonly puedeCrear = computed(() => this.sesion.tiene('user.user.creer'));
   private readonly fichaComp = viewChild(FichaUsuarioPestanas);
@@ -269,7 +341,8 @@ export class ListadoUsuarios implements OnInit {
         (!q ||
           [u.login, u.nombreCompleto, u.correo, u.cargo].some((x) =>
             (x ?? '').toLowerCase().includes(q),
-          )),
+          )) &&
+        this.filtros.cumple(u as unknown as Record<string, unknown>),
     );
   });
 
@@ -302,6 +375,15 @@ export class ListadoUsuarios implements OnInit {
     const [d, h] = t.split(' ');
     const [a, m, dia] = (d ?? '').split('-');
     return `${dia}/${m}/${a} ${h?.slice(0, 5) ?? ''}`;
+  }
+
+  /** Exporta las filas filtradas (búsqueda, estado y filtros de columnas). */
+  protected exportar(formato: 'excel' | 'csv'): void {
+    void this.vistaGrilla()?.exportar(
+      formato,
+      this.filtrados().map((u) => ({ ...u, activo: u.activo ? 'Activo' : 'Inactivo' })),
+      'usuarios',
+    );
   }
 
   protected seleccionar(e: RecordClickEventArgs): void {
@@ -346,5 +428,9 @@ export class ListadoUsuarios implements OnInit {
 }
 
 function aFila(u: UsuarioFila): FilaGrilla {
-  return { ...u, nombreCompleto: nombreUsuario(u) };
+  return {
+    ...u,
+    nombreCompleto: nombreUsuario(u),
+    rol: u.admin ? 'Administrador' : u.empleado ? 'Empleado' : 'Externo',
+  };
 }

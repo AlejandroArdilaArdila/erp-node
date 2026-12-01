@@ -8,6 +8,7 @@ import { PestanasUsuarioRepositorio } from './pestanas-usuario.repositorio.js';
 import { PestanasUsuarioService } from './pestanas-usuario.service.js';
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { DocumentosModule } from '@erp/domain/documentos';
 import { ApiKeyGuard } from './api-key.guard.js';
 import { ApiKeyService } from './api-key.service.js';
 import { DirectorioUsuariosService } from './directorio-usuarios.service.js';
@@ -16,6 +17,8 @@ import { PermisoGuard } from './permiso.guard.js';
 import { PermisosService } from './permisos.service.js';
 import { PreferenciasUsuarioRepositorio } from './preferencias-usuario.repositorio.js';
 import { PreferenciasUsuarioService } from './preferencias-usuario.service.js';
+import { AparienciaService } from './apariencia.service.js';
+import { ConfigGrillasService } from './config-grillas.service.js';
 import { SesionPosService } from './sesion-pos.service.js';
 import { SesionWebGuard } from './sesion-web.guard.js';
 import { SesionWebService } from './sesion-web.service.js';
@@ -40,7 +43,7 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
 @Module({
   // Sin pos ni terceros: lo que necesita de ellos llega por CajaParaAuth y ProveedoresParaAuth
   // (fuentes-auth.ts), que provee la aplicación.
-  imports: [ConfiguracionModule],
+  imports: [ConfiguracionModule, DocumentosModule],
   providers: [
     UsuariosRepositorio,
     TokensRepositorio,
@@ -63,6 +66,8 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     UsuariosPosService,
     PreferenciasUsuarioRepositorio,
     PreferenciasUsuarioService,
+    ConfigGrillasService,
+    AparienciaService,
     AdministracionUsuariosRepositorio,
     ReferenciasUsuarioRepositorio,
     AdministracionUsuariosService,
@@ -72,6 +77,8 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     PestanasUsuarioService,
   ],
   exports: [
+    ConfigGrillasService,
+    AparienciaService,
     AdministracionUsuariosService,
     GruposPermisosService,
     PestanasUsuarioService,

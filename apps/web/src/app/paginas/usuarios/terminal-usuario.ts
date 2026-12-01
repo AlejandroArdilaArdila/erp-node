@@ -209,7 +209,7 @@ import { type DatosTerminal, TerminalApi, type VistaTerminal } from './usuarios-
       gap: 0.5rem;
       align-items: center;
       padding: 0.6rem 0.9rem;
-      border-radius: var(--mat-sys-corner-medium);
+      border-radius: 0;
       background: var(--mat-sys-secondary-container);
       color: var(--mat-sys-on-secondary-container);
     }
@@ -224,7 +224,7 @@ import { type DatosTerminal, TerminalApi, type VistaTerminal } from './usuarios-
       font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
       font-weight: 700;
       padding: 0.25rem 0.6rem;
-      border-radius: 6px;
+      border-radius: 0;
       border: 1px solid var(--mat-sys-outline-variant);
       background: var(--mat-sys-surface-container-low);
     }
@@ -233,7 +233,7 @@ import { type DatosTerminal, TerminalApi, type VistaTerminal } from './usuarios-
       align-items: center;
       gap: 0.25rem;
       padding: 0.1rem 0.55rem;
-      border-radius: 1rem;
+      border-radius: 0;
       font-size: 0.8rem;
       font-weight: 600;
       color: #1b7f3b;

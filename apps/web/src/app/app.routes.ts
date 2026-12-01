@@ -6,8 +6,10 @@ import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard
 /** Pantalla de cada módulo ya migrado (clave del menú → componente). Los demás: "En migración". */
 const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
+  productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
   grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
+  apariencia: () => import('./paginas/apariencia/apariencia').then((m) => m.AparienciaPagina),
 };
 const enMigracion = () => import('./paginas/en-migracion/en-migracion').then((c) => c.EnMigracion);
 
@@ -31,6 +33,22 @@ export const routes: Routes = [
         data: { permiso: 'user.user.lire' },
         loadComponent: () =>
           import('./paginas/usuarios/ventana-usuario').then((m) => m.VentanaUsuario),
+      },
+      {
+        path: 'terceros/:id',
+        title: 'Tercero · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'societe.lire' },
+        loadComponent: () =>
+          import('./paginas/terceros/ventana-tercero').then((m) => m.VentanaTercero),
+      },
+      {
+        path: 'productos/:id',
+        title: 'Producto · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'produit.lire' },
+        loadComponent: () =>
+          import('./paginas/productos/ventana-producto').then((m) => m.VentanaProducto),
       },
       {
         path: 'grupos/:id',

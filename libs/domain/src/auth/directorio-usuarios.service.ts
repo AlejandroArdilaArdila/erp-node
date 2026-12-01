@@ -17,4 +17,9 @@ export class DirectorioUsuariosService {
     const encontrados = await this.usuarios.nombresPorIds(unicos);
     return new Map(encontrados.map((u) => [u.id, u]));
   }
+
+  /** Usuarios activos de la entidad (para elegir comerciales, responsables…). */
+  activos(entity: number): Promise<NombreUsuario[]> {
+    return this.usuarios.activos(entity);
+  }
 }

@@ -9,6 +9,10 @@ import { FacturadorDianCliente } from './facturador-dian.cliente.js';
 import { ColaDianRepositorio } from './cola-dian.repositorio.js';
 import { ColaDianService } from './cola-dian.service.js';
 import { CarteraRepositorio } from './cartera.repositorio.js';
+import { DocumentosClienteRepositorio } from './documentos-cliente.repositorio.js';
+import { ResumenClienteService } from './resumen-cliente.service.js';
+import { DocumentosProveedorRepositorio } from './documentos-proveedor.repositorio.js';
+import { ResumenProveedorService } from './resumen-proveedor.service.js';
 import { CarteraService } from './cartera.service.js';
 import { CotizacionesRepositorio } from './cotizaciones.repositorio.js';
 import { CotizacionesService } from './cotizaciones.service.js';
@@ -46,6 +50,10 @@ import { VentaPosService } from './venta-pos.service.js';
     VentaPosService,
     CarteraRepositorio,
     CarteraService,
+    DocumentosClienteRepositorio,
+    ResumenClienteService,
+    DocumentosProveedorRepositorio,
+    ResumenProveedorService,
     CotizacionesRepositorio,
     CotizacionesService,
     DomiciliosRepositorio,
@@ -69,6 +77,8 @@ import { VentaPosService } from './venta-pos.service.js';
     ColaDianService,
   ],
   exports: [
+    ResumenClienteService,
+    ResumenProveedorService,
     FacturasPosService,
     VentaPosService,
     CarteraService,

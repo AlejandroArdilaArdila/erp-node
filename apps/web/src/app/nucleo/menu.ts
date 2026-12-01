@@ -211,6 +211,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'USER',
       },
       {
+        clave: 'apariencia',
+        titulo: 'Apariencia',
+        icono: 'palette',
+        permiso: 'admin',
+        dolibarr: 'GENERAL',
+      },
+      {
         clave: 'configuracion',
         titulo: 'Configuración',
         icono: 'tune',

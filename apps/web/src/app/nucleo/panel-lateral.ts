@@ -150,9 +150,11 @@ export class PreferenciasPanel {
   styles: `
     :host {
       /* Al menos 800 px; en pantallas grandes, la mitad; en angostas, todo el ancho. */
-      --ancho-panel: min(max(800px, 50vw), 100vw);
+      --ancho-panel: min(max(800px, 50vw), 100%);
       position: fixed;
-      inset: var(--alto-barra, 64px) 0 0 0;
+      /* Debajo de la barra y a la derecha del menú (el menú queda encima del contenido): maximizado
+         o a la izquierda, el panel no queda tapado. */
+      inset: var(--alto-barra, 64px) 0 0 var(--ancho-menu, 0px);
       z-index: 20;
       pointer-events: none;
     }
@@ -224,7 +226,7 @@ export class PreferenciasPanel {
       padding: 1rem 1.25rem 1.5rem;
     }
     :host(.maximizado) .contenido {
-      padding-inline: max(1.25rem, calc((100% - 64rem) / 2));
+      padding-inline: 1.25rem;
     }
     @keyframes entrar-derecha {
       from {

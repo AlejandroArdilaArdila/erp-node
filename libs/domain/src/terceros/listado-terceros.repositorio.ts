@@ -1,5 +1,15 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { LEGACY_DB, type LegacyDb } from '@erp/database';
+import {
+  type CampoGrilla,
+  condicionesGrilla,
+  type ConsultaGrilla,
+  type FiltroGrilla,
+  LEGACY_DB,
+  type LegacyDb,
+  OPERADORES_GRILLA,
+  type OperadorGrilla,
+  ordenGrilla,
+} from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 
 /**
@@ -18,8 +28,6 @@ import { type SQL, sql } from 'drizzle-orm';
  *    En otros países `s.town` es la ciudad escrita a mano y se usa tal cual;
  *  - sin N+1: el original cargaba el tercero completo por cada fila para sus campos extra.
  */
-
-export type TipoCampo = 'texto' | 'numero' | 'fecha' | 'naturaleza';
 
 /** Columnas que se pueden mostrar, filtrar y ordenar (nombre en la API → expresión SQL fija). */
 export const CAMPOS_TERCERO = {
@@ -40,39 +48,28 @@ export const CAMPOS_TERCERO = {
   codigoProveedor: { sql: 's.code_fournisseur', tipo: 'texto' },
   fechaCreacion: { sql: 's.datec', tipo: 'fecha' },
   estado: { sql: 's.status', tipo: 'numero' },
-  naturaleza: { sql: '', tipo: 'naturaleza' },
-} as const satisfies Record<string, { sql: string; tipo: TipoCampo }>;
+  naturaleza: {
+    sql: '',
+    tipo: 'lista',
+    valores: ['cliente', 'prospecto', 'proveedor'],
+    ordenable: false,
+    condicion: (v: string) =>
+      v === 'cliente'
+        ? sql`s.client IN (1, 3)`
+        : v === 'prospecto'
+          ? sql`s.client IN (2, 3)`
+          : sql`s.fournisseur = 1`,
+  },
+} satisfies Record<string, CampoGrilla>;
 
 export type CampoTercero = keyof typeof CAMPOS_TERCERO;
-export const OPERADORES = [
-  'contiene',
-  'empiezaCon',
-  'terminaCon',
-  'igual',
-  'distinto',
-  'mayor',
-  'mayorIgual',
-  'menor',
-  'menorIgual',
-] as const;
-export type Operador = (typeof OPERADORES)[number];
+export const OPERADORES = OPERADORES_GRILLA;
+export type Operador = OperadorGrilla;
 /** Valores del filtro de naturaleza. */
 export const NATURALEZAS = ['cliente', 'prospecto', 'proveedor'] as const;
 
-export interface FiltroTerceros {
-  campo: CampoTercero;
-  operador: Operador;
-  /** Uno o más valores: se cumple si alguno cumple (OR). */
-  valores: Array<string | number>;
-}
-
-export interface ConsultaTerceros {
-  desde: number;
-  cantidad: number;
-  orden: { campo: Exclude<CampoTercero, 'naturaleza'>; descendente: boolean } | null;
-  /** Se cumplen todos (AND). */
-  filtros: FiltroTerceros[];
-}
+export type FiltroTerceros = FiltroGrilla<CampoTercero>;
+export type ConsultaTerceros = ConsultaGrilla<CampoTercero>;
 
 export interface TerceroFila {
   id: number;
@@ -110,96 +107,9 @@ const DESDE_TABLAS = sql`
   LEFT JOIN llx_c_departements state ON state.rowid = s.fk_departement
   LEFT JOIN llx_c_regions region ON region.code_region = state.fk_region`;
 
-/** Texto para LIKE: `%`, `_` y `\` del usuario son literales. */
-const literalLike = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
-
-/** Una condición sobre un valor; null si el operador no aplica al tipo. */
-function condicion(campo: CampoTercero, operador: Operador, valor: string | number): SQL | null {
-  const def = CAMPOS_TERCERO[campo];
-  if (def.tipo === 'naturaleza') {
-    if (operador !== 'igual') return null;
-    if (valor === 'cliente') return sql`s.client IN (1, 3)`;
-    if (valor === 'prospecto') return sql`s.client IN (2, 3)`;
-    if (valor === 'proveedor') return sql`s.fournisseur = 1`;
-    return null;
-  }
-  const col = sql.raw(def.sql);
-  if (def.tipo === 'fecha') {
-    // Rango sobre la columna (usa índice): "igual a 2026-11-30" = todo ese día, en hora local.
-    const dia = String(valor);
-    const siguiente = sql`DATE_ADD(CAST(${dia} AS DATE), INTERVAL 1 DAY)`;
-    const inicio = sql`CAST(${dia} AS DATE)`;
-    switch (operador) {
-      case 'igual':
-        return sql`(${col} >= ${inicio} AND ${col} < ${siguiente})`;
-      case 'distinto':
-        return sql`(${col} < ${inicio} OR ${col} >= ${siguiente})`;
-      case 'mayor':
-        return sql`${col} >= ${siguiente}`;
-      case 'mayorIgual':
-        return sql`${col} >= ${inicio}`;
-      case 'menor':
-        return sql`${col} < ${inicio}`;
-      case 'menorIgual':
-        return sql`${col} < ${siguiente}`;
-      default:
-        return null;
-    }
-  }
-  if (def.tipo === 'numero') {
-    const n = Number(valor);
-    switch (operador) {
-      case 'igual':
-        return sql`${col} = ${n}`;
-      case 'distinto':
-        return sql`${col} <> ${n}`;
-      case 'mayor':
-        return sql`${col} > ${n}`;
-      case 'mayorIgual':
-        return sql`${col} >= ${n}`;
-      case 'menor':
-        return sql`${col} < ${n}`;
-      case 'menorIgual':
-        return sql`${col} <= ${n}`;
-      default:
-        return null;
-    }
-  }
-  const t = String(valor);
-  switch (operador) {
-    case 'contiene':
-      return sql`${col} LIKE ${`%${literalLike(t)}%`}`;
-    case 'empiezaCon':
-      return sql`${col} LIKE ${`${literalLike(t)}%`}`;
-    case 'terminaCon':
-      return sql`${col} LIKE ${`%${literalLike(t)}`}`;
-    case 'igual':
-      return sql`${col} = ${t}`;
-    case 'distinto':
-      return sql`(${col} <> ${t} OR ${col} IS NULL)`;
-    case 'mayor':
-      return sql`${col} > ${t}`;
-    case 'mayorIgual':
-      return sql`${col} >= ${t}`;
-    case 'menor':
-      return sql`${col} < ${t}`;
-    case 'menorIgual':
-      return sql`${col} <= ${t}`;
-    default:
-      return null;
-  }
-}
-
 /** WHERE de los filtros: valores de un filtro con OR, filtros entre sí con AND. */
 export function condicionesTerceros(filtros: FiltroTerceros[]): SQL {
-  const partes: SQL[] = [];
-  for (const f of filtros) {
-    const opciones = f.valores
-      .map((v) => condicion(f.campo, f.operador, v))
-      .filter((c): c is SQL => c !== null);
-    if (opciones.length > 0) partes.push(sql`(${sql.join(opciones, sql` OR `)})`);
-  }
-  return partes.length === 0 ? sql`1 = 1` : sql.join(partes, sql` AND `);
+  return condicionesGrilla(CAMPOS_TERCERO, filtros);
 }
 
 @Injectable()
@@ -208,9 +118,12 @@ export class ListadoTercerosRepositorio {
 
   async consultar(c: ConsultaTerceros): Promise<{ filas: TerceroFila[]; total: number }> {
     const where = condicionesTerceros(c.filtros);
-    const orden = c.orden
-      ? sql`${sql.raw(CAMPOS_TERCERO[c.orden.campo].sql)} ${sql.raw(c.orden.descendente ? 'DESC' : 'ASC')}, s.rowid DESC`
-      : sql`s.tms DESC, s.rowid DESC`;
+    const orden = ordenGrilla(
+      CAMPOS_TERCERO,
+      c.orden,
+      sql`s.tms DESC, s.rowid DESC`,
+      's.rowid DESC',
+    );
     const [conteo, datos] = await Promise.all([
       this.db.execute(sql`SELECT COUNT(*) AS total ${DESDE_TABLAS} WHERE ${where}`),
       this.db.execute(sql`

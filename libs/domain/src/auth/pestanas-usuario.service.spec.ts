@@ -8,7 +8,8 @@ import {
   NotFoundException,
   PayloadTooLargeException,
 } from '@nestjs/common';
-import { nombreArchivoSeguro, PestanasUsuarioService } from './pestanas-usuario.service.js';
+import { DocumentosService, nombreArchivoSeguro } from '@erp/domain/documentos';
+import { PestanasUsuarioService } from './pestanas-usuario.service.js';
 
 const AHORA = new Date(2026, 11, 1, 10, 0, 0);
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
@@ -29,9 +30,9 @@ function crear(maxKb = '2048') {
     tokens: vi.fn(async () => []),
     tieneClaveApi: vi.fn(async () => true),
     revocarToken: vi.fn(async () => 1),
-    archivosIndexados: vi.fn(async () => []),
-    indexarArchivo: vi.fn(),
-    quitarIndice: vi.fn(),
+    indexados: vi.fn(async () => []),
+    indexar: vi.fn(),
+    quitar: vi.fn(),
   };
   const usuarios = {
     ejecutorLectura: vi.fn(() => 'DB'),
@@ -39,12 +40,19 @@ function crear(maxKb = '2048') {
     bloquear: vi.fn(),
     registrarEvento: vi.fn(),
   };
+  const transacciones = { ejecutar: async (fn: (tx: unknown) => unknown) => fn('TX') };
+  const documentos = new DocumentosService(
+    repo as never,
+    transacciones as never,
+    { valores: async () => new Map([['MAIN_UPLOAD_DOC', maxKb]]) } as never,
+    { dolibarrDocumentsRoot: raiz } as never,
+    { ahora: () => AHORA },
+  );
   const servicio = new PestanasUsuarioService(
     repo as never,
     usuarios as never,
-    { ejecutar: async (fn: (tx: unknown) => unknown) => fn('TX') } as never,
-    { valores: async () => new Map([['MAIN_UPLOAD_DOC', maxKb]]) } as never,
-    { dolibarrDocumentsRoot: raiz } as never,
+    transacciones as never,
+    documentos,
     { ahora: () => AHORA },
   );
   return { servicio, repo, usuarios };
@@ -83,10 +91,11 @@ describe('PestanasUsuarioService: documentos', () => {
     const lista = await servicio.subirDocumento(admin, 5, archivo('cédula.pdf'), nada);
     expect(lista.documentos.map((d) => d.nombre)).toEqual(['cédula.pdf']);
     expect(await readFile(join(raiz, 'users', '5', 'cédula.pdf'), 'utf8')).toBe('hola');
-    expect(repo.indexarArchivo.mock.calls[0][1]).toMatchObject({
+    expect(repo.indexar.mock.calls[0][1]).toMatchObject({
       carpeta: 'users/5',
       nombre: 'cédula.pdf',
-      idUsuario: 5,
+      tipoObjeto: 'user',
+      idObjeto: 5,
       idAutor: 1,
     });
     const d = await servicio.abrirDocumento(admin, 5, 'cédula.pdf');
@@ -96,7 +105,7 @@ describe('PestanasUsuarioService: documentos', () => {
     expect(Buffer.concat(partes).toString()).toBe('hola');
     const despues = await servicio.eliminarDocumento(admin, 5, 'cédula.pdf', nada);
     expect(despues.documentos).toEqual([]);
-    expect(repo.quitarIndice).toHaveBeenCalledWith('users/5', 'cédula.pdf', 1);
+    expect(repo.quitar).toHaveBeenCalledWith('users/5', 'cédula.pdf', 1);
   });
 
   it('rechaza tipos peligrosos, archivos grandes y nombres repetidos', async () => {

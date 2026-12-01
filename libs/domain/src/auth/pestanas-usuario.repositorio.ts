@@ -47,13 +47,6 @@ export interface TokenApi {
   ipsPermitidas: string | null;
 }
 
-export interface ArchivoIndexado {
-  id: number;
-  nombre: string;
-  fecha: string | null;
-  autor: string | null;
-}
-
 const NOMBRE = (alias: string) =>
   sql.raw(
     `COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ${alias}.firstname, ${alias}.lastname)), ''), ${alias}.login)`,
@@ -174,50 +167,5 @@ export class PestanasUsuarioRepositorio {
     const [r] = await ej.execute(sql`
       DELETE FROM ${t('oauth_token')} WHERE rowid = ${idToken} AND fk_user = ${idUsuario}`);
     return (r as unknown as { affectedRows: number }).affectedRows;
-  }
-
-  // ── Índice de documentos (llx_ecm_files), como addFileIntoDatabaseIndex de Dolibarr ─────
-
-  async archivosIndexados(carpeta: string, entity: number): Promise<ArchivoIndexado[]> {
-    const filas = await this.filas(
-      this.db,
-      sql`SELECT e.rowid, e.filename, DATE_FORMAT(e.date_c, '%Y-%m-%d %H:%i:%s') AS fecha,
-                 ${NOMBRE('u')} AS autor
-          FROM ${t('ecm_files')} e LEFT JOIN ${t('user')} u ON u.rowid = e.fk_user_c
-          WHERE e.filepath = ${carpeta} AND e.entity = ${entity}`,
-    );
-    return filas.map((f) => ({
-      id: n(f.rowid),
-      nombre: texto(f.filename) ?? '',
-      fecha: texto(f.fecha),
-      autor: texto(f.autor),
-    }));
-  }
-
-  async indexarArchivo(
-    ej: LegacyEjecutor,
-    a: {
-      carpeta: string;
-      nombre: string;
-      nombreOriginal: string;
-      idUsuario: number;
-      idAutor: number;
-      entity: number;
-      ahora: string;
-      etiqueta: string;
-    },
-  ): Promise<void> {
-    await ej.execute(sql`
-      DELETE FROM ${t('ecm_files')} WHERE filepath = ${a.carpeta} AND filename = ${a.nombre} AND entity = ${a.entity}`);
-    await ej.execute(sql`
-      INSERT INTO ${t('ecm_files')} (label, entity, filepath, filename, src_object_type, src_object_id,
-        fullpath_orig, gen_or_uploaded, date_c, fk_user_c, position)
-      VALUES (${a.etiqueta}, ${a.entity}, ${a.carpeta}, ${a.nombre}, 'user', ${a.idUsuario},
-        ${a.nombreOriginal}, 'uploaded', ${a.ahora}, ${a.idAutor}, 0)`);
-  }
-
-  async quitarIndice(carpeta: string, nombre: string, entity: number): Promise<void> {
-    await this.db.execute(sql`
-      DELETE FROM ${t('ecm_files')} WHERE filepath = ${carpeta} AND filename = ${nombre} AND entity = ${entity}`);
   }
 }

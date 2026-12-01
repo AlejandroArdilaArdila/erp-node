@@ -213,7 +213,14 @@ export class PromocionesService {
         todosLosPrecios: phpEntero(p.all_price_levels ?? 0) === 1,
         // Niveles de precio con los que aplica ("1,2,3" -> [1,2,3]; vacío -> [1]), igual que apipos
         nivelesPrecio: (() => {
-          const v = [...new Set(String(p.price_levels ?? '').split(',').map((n) => parseInt(n, 10)).filter((n) => n > 0))].sort((a, b) => a - b);
+          const v = [
+            ...new Set(
+              phpString(p.price_levels ?? '')
+                .split(',')
+                .map((n) => parseInt(n, 10))
+                .filter((n) => n > 0),
+            ),
+          ].sort((a, b) => a - b);
           return v.length ? v : [1];
         })(),
         descuentoNoSumaMinimo: phpEntero(p.discount_not_in_min ?? 0) === 1,
@@ -244,7 +251,10 @@ export class PromocionesService {
             descuentoPos: pos,
             cantidadMaxima: r.cantidad_maxima !== null ? flotante(r.cantidad_maxima) : null,
             // Igual que apipos: cantidad mínima de compra (null = sin mínimo) y si aplica en pack
-            cantidadMinima: r.cantidad_minima !== null && r.cantidad_minima !== undefined ? flotante(r.cantidad_minima) : null,
+            cantidadMinima:
+              r.cantidad_minima !== null && r.cantidad_minima !== undefined
+                ? flotante(r.cantidad_minima)
+                : null,
             aplicaPack: phpEntero(r.aplica_pack ?? 0) === 1,
           };
         }),

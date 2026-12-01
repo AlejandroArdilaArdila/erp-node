@@ -9,6 +9,12 @@ export {
 export { type RespuestaVentaPos, VentaPosService } from './venta-pos.service.js';
 export { CarteraService, type FacturaCartera } from './cartera.service.js';
 export {
+  type DocumentoCliente,
+  type ResumenCliente,
+  ResumenClienteService,
+} from './resumen-cliente.service.js';
+export { type ResumenProveedor, ResumenProveedorService } from './resumen-proveedor.service.js';
+export {
   CotizacionesService,
   type FuentesCotizacion,
   type PrecioListaUno,
