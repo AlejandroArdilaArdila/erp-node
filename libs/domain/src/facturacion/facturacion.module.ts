@@ -1,3 +1,5 @@
+import { PagosFacturasRepositorio } from './pagos-facturas.repositorio.js';
+import { PagosFacturasService } from './pagos-facturas.service.js';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { FacturasWebRepositorio } from './facturas-web.repositorio.js';
 import { FacturasWebService } from './facturas-web.service.js';
@@ -74,6 +76,8 @@ import { VentaPosService } from './venta-pos.service.js';
     DocumentoDianService,
     FacturasWebRepositorio,
     FacturasWebService,
+    PagosFacturasRepositorio,
+    PagosFacturasService,
     EnvioFacturaService,
     EnvioDianRepositorio,
     FacturadorDianCliente,
@@ -83,6 +87,7 @@ import { VentaPosService } from './venta-pos.service.js';
   ],
   exports: [
     FacturasWebService,
+    PagosFacturasService,
     ResumenClienteService,
     ResumenProveedorService,
     FacturasPosService,

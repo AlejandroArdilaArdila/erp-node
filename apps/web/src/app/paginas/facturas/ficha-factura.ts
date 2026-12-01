@@ -13,6 +13,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { DocumentosFicha, EventosFicha } from '../../nucleo/pestanas-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
@@ -24,6 +25,7 @@ import {
   TIPOS_FACTURA,
   TIPOS_FACTURACION,
 } from './facturas-api';
+import { RegistrarPago } from './registrar-pago';
 
 /**
  * Ficha de una factura de venta en consulta (la ficha de integros, compta/facture/card.php, en
@@ -40,6 +42,7 @@ import {
     MatTooltipModule,
     DocumentosFicha,
     EventosFicha,
+    RegistrarPago,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -155,6 +158,19 @@ import {
           </div>
 
           <h3>Pagos</h3>
+          @if (puedePagar(f) && !pagando()) {
+            <button mat-stroked-button (click)="pagando.set(true)">
+              <mat-icon>payments</mat-icon> Registrar pago
+            </button>
+          }
+          @if (pagando()) {
+            <erp-registrar-pago
+              [idTercero]="f.idTercero"
+              [idFactura]="f.id"
+              (registrado)="pagado($event)"
+              (cancelar)="pagando.set(false)"
+            />
+          }
           @if (f.pagos.length === 0 && f.creditos.length === 0) {
             <p class="vacio">Sin pagos registrados.</p>
           } @else {
@@ -513,6 +529,10 @@ export class FichaFacturaComponente {
   protected readonly dian = ESTADOS_DIAN;
   protected readonly pesos = formatoPesos;
   protected readonly f = signal<FichaFactura | null>(null);
+  protected readonly pagando = signal(false);
+  private readonly aviso = inject(MatSnackBar);
+  /** Se registró un pago (para refrescar el listado). */
+  readonly pago = output<void>();
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -535,6 +555,29 @@ export class FichaFacturaComponente {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  protected puedePagar(f: FichaFactura): boolean {
+    return (
+      (f.estado === 'pendiente' || f.estado === 'parcial') &&
+      (f.tipo === 0 || f.tipo === 1) &&
+      this.sesion.tiene('facture.paiement')
+    );
+  }
+
+  protected async pagado(r: {
+    refPago: string;
+    refRecibo: string;
+    avisos: string[];
+  }): Promise<void> {
+    this.pagando.set(false);
+    this.aviso.open(
+      [`Pago ${r.refPago} registrado (recibo ${r.refRecibo}).`, ...r.avisos].join(' '),
+      'Cerrar',
+      { duration: 8000 },
+    );
+    await this.cargar(this.id());
+    this.pago.emit();
   }
 
   /** Retenciones e impuestos especiales con valor (los demás no se muestran). */

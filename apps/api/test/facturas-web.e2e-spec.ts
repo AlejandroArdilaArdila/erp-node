@@ -1,20 +1,27 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { FacturasWebService } from '@erp/domain/facturacion';
+import { FacturasWebService, PagosFacturasService } from '@erp/domain/facturacion';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
 const LECTOR = 'l'.repeat(64);
 const SIN = 's'.repeat(64);
 const usuario = (id: number) => ({ id, login: `u${id}`, nombre: 'U', admin: false, entity: 1 });
-const PERMISOS: Record<number, string[]> = { 5: ['facture.lire'], 6: ['societe.lire'] };
+const PERMISOS: Record<number, string[]> = {
+  5: ['facture.lire'],
+  6: ['societe.lire'],
+  7: ['facture.lire', 'facture.paiement'],
+};
+const PAGADOR = 'p'.repeat(64);
 const sesiones = {
   usuarioDeToken: vi.fn(async (t: string) =>
     t === LECTOR
       ? { usuario: usuario(5), idToken: 1 }
       : t === SIN
         ? { usuario: usuario(6), idToken: 2 }
-        : null,
+        : t === PAGADOR
+          ? { usuario: usuario(7), idToken: 3 }
+          : null,
   ),
   tienePermiso: vi.fn(async (u: { id: number }, p: string) => PERMISOS[u.id]?.includes(p) ?? false),
   perfil: vi.fn(async (u: { id: number }) => ({ permisos: PERMISOS[u.id] ?? [] })),
@@ -28,6 +35,11 @@ const facturas = {
   eventos: vi.fn(async () => ({ total: 0, eventos: [] })),
 };
 
+const pagos = {
+  opciones: vi.fn(async () => ({ facturas: [] })),
+  registrar: vi.fn(async () => ({ idPago: 1, refPago: 'PAY2612-0011' })),
+};
+
 describe('Facturas de venta web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -35,6 +47,7 @@ describe('Facturas de venta web (e2e)', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [FacturasWebService, facturas],
+        [PagosFacturasService, pagos],
       ],
     });
   });
@@ -62,5 +75,14 @@ describe('Facturas de venta web (e2e)', () => {
       { desde: '0' },
       expect.any(Function),
     );
+  });
+
+  it('pagos: el servicio recibe si la sesión tiene facture.paiement', async () => {
+    await con(http().get('/api/web/facturas/pagos/opciones?tercero=2'), LECTOR).expect(200);
+    expect(pagos.opciones).toHaveBeenCalledWith(expect.anything(), 2);
+    await con(http().post('/api/web/facturas/pagos'), LECTOR).send({ a: 1 }).expect(201);
+    expect(pagos.registrar).toHaveBeenLastCalledWith(expect.anything(), { a: 1 }, false);
+    await con(http().post('/api/web/facturas/pagos'), PAGADOR).send({ a: 2 }).expect(201);
+    expect(pagos.registrar).toHaveBeenLastCalledWith(expect.anything(), { a: 2 }, true);
   });
 });

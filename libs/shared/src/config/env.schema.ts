@@ -48,6 +48,12 @@ export const esquemaEnv = z
     // está htdocs/ (de ahí se leen, p. ej., las imágenes del carrusel del POS).
     DOL_DOCUMENTS_ROOT: z.string().default(''),
 
+    // NIT de la licencia contable de integros (CODLICENCE de
+    // custom/integros/core/modules/conf/autorization.php). El motor contable de integros solo corre
+    // si el NIT de la empresa (MAIN_INFO_SIREN) es este; si no, no se registran pagos con recibo de
+    // caja y asientos (como integros). Vacío = contabilidad desactivada.
+    INTEGROS_LICENCIA_NIT: z.string().default(''),
+
     // URL base del ERP (Dolibarr) para llamar su API (/api/api.php/...), igual
     // que DOLIBARR_URL de apipos. Vacía = el mismo esquema y host de la petición.
     DOLIBARR_URL: z.string().default(''),

@@ -1,0 +1,143 @@
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  armarConsecutivo,
+  dineroAuditoria,
+  ordenarComoIntegros,
+  PagosFacturasService,
+  repartirAbono,
+} from './pagos-facturas.service.js';
+import type { LineaAsiento } from './pagos-facturas.repositorio.js';
+
+const actor = { id: 1, login: 'ana', nombre: 'Ana', admin: false, entity: 1 };
+
+describe('funciones del pago', () => {
+  it('dinero como la auditoría de integros', () => {
+    expect(dineroAuditoria('10450')).toBe('$ 10.450');
+    expect(dineroAuditoria('1234567.5')).toBe('$ 1.234.567,50');
+    expect(dineroAuditoria('0')).toBe('$ 0');
+  });
+
+  it('reparte el abono por el saldo de cada cuenta; la última toma el residuo', () => {
+    const c = (codigo: string, neto: string) => ({ codigo, nombre: null, grupo: 12, neto });
+    expect(repartirAbono('100', [c('A', '1')])).toEqual([[c('A', '1'), '100']]);
+    const r = repartirAbono('100', [c('A', '2'), c('B', '1')]);
+    expect(r.map(([, v]) => v)).toEqual(['66.67', '33.33']);
+  });
+
+  it('consecutivo con máscara: texto, fecha y contador global', () => {
+    expect(
+      armarConsecutivo('RC{yy}{mm}-{0000}', '2026-12-01', ['RC2611-0007', 'RC2612-0002']),
+    ).toEqual({
+      like: 'RC____-%',
+      ref: 'RC2612-0008',
+    });
+    expect(armarConsecutivo('RC-{000}', '2026-12-01', [])?.ref).toBe('RC-001');
+    expect(armarConsecutivo('RC{0000@1}', '2026-12-01', [])).toBeNull();
+    expect(armarConsecutivo('SIN-CONTADOR', '2026-12-01', [])).toBeNull();
+  });
+
+  it('ordena el asiento por grupo y cuenta en el orden en que aparecen (como integros)', () => {
+    const l = (grupo: number, cuenta: string): LineaAsiento => ({
+      grupo,
+      cuenta,
+      nombre: null,
+      valor: '1',
+      naturaleza: 'C',
+      fkDoc: 1,
+      amarreRef: null,
+      amarreTipo: null,
+      tipoTercero: 1,
+      codigoTercero: null,
+      base: '0',
+    });
+    expect(
+      ordenarComoIntegros([l(5, '11'), l(12, '13A'), l(12, '13B'), l(12, '13A')]).map(
+        (x) => x.cuenta,
+      ),
+    ).toEqual(['11', '13A', '13A', '13B']);
+  });
+});
+
+describe('PagosFacturasService: reglas', () => {
+  function crear(o: { licencia?: string; contable?: boolean; pendiente?: string } = {}) {
+    const repo = {
+      facturas: vi.fn(async () => [
+        {
+          id: 9,
+          ref: 'F9',
+          tipo: 0,
+          estado: 1,
+          pagada: false,
+          idTercero: 2,
+          total: o.pendiente ?? '1000',
+          subtotal: '840',
+          pagado: '0',
+          monedaCodigo: 'COP',
+          monedaTasa: '1',
+        },
+      ]),
+      tercero: vi.fn(async () => ({ id: 2, nombre: 'C', codigoCliente: 'CU1', clasificacion: 3 })),
+      cuentaBancaria: vi.fn(async () => ({
+        id: 12,
+        nombre: 'Caja',
+        cerrada: false,
+        numeroCuenta: '11050501',
+        contable: o.contable === false ? null : { codigo: '11050501', nombre: 'CAJA', grupo: 5 },
+      })),
+      modoPago: vi.fn(async () => ({ id: 4, codigo: 'LIQ' })),
+      crearPago: vi.fn(),
+    };
+    const servicio = new PagosFacturasService(
+      repo as never,
+      { ejecutarConBloqueo: async (_n: string, fn: (t: unknown) => unknown) => fn('TX') } as never,
+      {
+        valores: async () =>
+          new Map([
+            ['MAIN_INFO_SIREN', '900'],
+            ['INTEGROS_RECIBOCAJA_MASCARA', ''],
+          ]),
+      } as never,
+      { licenciaContableNit: o.licencia ?? '900' } as never,
+      { ahora: () => new Date(2026, 11, 1, 12, 0, 0) },
+    );
+    return { servicio, repo };
+  }
+  const entrada = (valor = '1000') => ({
+    facturas: [{ id: 9, valor }],
+    idCuenta: 12,
+    modo: 'LIQ',
+    fecha: '2026-12-01',
+  });
+  const error = async (p: Promise<unknown>) => p.then(() => null).catch((e: unknown) => e);
+
+  it('sin permiso facture.paiement → 403', async () => {
+    const { servicio } = crear();
+    expect(await error(servicio.registrar(actor, entrada(), false))).toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+
+  it('sin la licencia contable de la empresa → 409, como integros', async () => {
+    const { servicio, repo } = crear({ licencia: '123' });
+    expect(await error(servicio.registrar(actor, entrada(), true))).toBeInstanceOf(
+      ConflictException,
+    );
+    expect(repo.facturas).not.toHaveBeenCalled();
+  });
+
+  it('pagar más de lo pendiente → 409 sin escribir (integros solo avisaba)', async () => {
+    const { servicio, repo } = crear();
+    expect(await error(servicio.registrar(actor, entrada('1000.01'), true))).toBeInstanceOf(
+      ConflictException,
+    );
+    expect(repo.crearPago).not.toHaveBeenCalled();
+  });
+
+  it('cuenta del dinero sin cuenta contable → 409 (integros dejaba el asiento descuadrado)', async () => {
+    const { servicio, repo } = crear({ contable: false });
+    const e = (await error(servicio.registrar(actor, entrada(), true))) as ConflictException;
+    expect(e).toBeInstanceOf(ConflictException);
+    expect(JSON.stringify(e.getResponse())).toContain('no tiene cuenta contable');
+    expect(repo.crearPago).not.toHaveBeenCalled();
+  });
+});

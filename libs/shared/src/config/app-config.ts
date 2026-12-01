@@ -83,6 +83,11 @@ export class AppConfig {
     return this.get('DOL_DOCUMENTS_ROOT');
   }
 
+  /** NIT de la licencia contable de integros (CODLICENCE); '' = contabilidad desactivada. */
+  get licenciaContableNit(): string {
+    return this.get('INTEGROS_LICENCIA_NIT').trim();
+  }
+
   /** URL base de la API del ERP (DOLIBARR_URL de apipos); '' = el host de la petición. */
   get dolibarrUrl(): string {
     return this.get('DOLIBARR_URL');

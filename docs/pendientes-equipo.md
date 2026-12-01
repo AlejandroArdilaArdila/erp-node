@@ -760,7 +760,37 @@ contra la base: `sql/diagnostico/probar-facturas-web.mts` (11 comprobaciones).
 - **Deuda:** el repositorio lee el nombre del tercero, el usuario y el modo de pago para mostrarlos,
   como el listado de facturas del POS.
 
-Pendiente (sigue en Dolibarr): crear, editar, validar, registrar pagos, notas crédito, anular,
+### Aplicación web: registrar pago de facturas (reemplaza custom/integros/facture/paiement.php, pago normal)
+
+Botón "Registrar pago" en la ficha de la factura (permiso `facture.paiement`, factura estándar o de
+reemplazo pendiente o parcial): facturas pendientes del cliente con el valor de cada una, cuenta
+bancaria, modo, fecha, número y nota. `GET /api/web/facturas/pagos/opciones?tercero=` y
+`POST /api/web/facturas/pagos`. Deja lo mismo que integros (pago, líneas, banco, factura pagada,
+evento, recibo de caja validado con su detalle y método, asiento, auditoría): comparado contra el
+PHP real en dos copias con 4 escenarios (total, parcial, resto del parcial, dos facturas), **cero
+diferencias** (`sql/diagnostico/comparar-pago-factura.mts`, detalle en `docs/pagos-facturas.md`).
+Script de permisos: `sql/2026-12-01_pagos-facturas-web.sql`. Variable nueva:
+`INTEGROS_LICENCIA_NIT` (vacía = pagos desactivados, como integros sin licencia).
+
+- **Licencia (igual que integros):** sin `INTEGROS_LICENCIA_NIT` igual al NIT de la empresa
+  (`MAIN_INFO_SIREN`) no se registra el pago (409 con el motivo, la pantalla lo muestra). En
+  mercaboy hoy no coincide: los pagos web siguen desactivados hasta configurar licencia y contabilidad.
+- **Corrige integros: cuenta por cobrar de la plantilla.** La consulta de integros usa un `GROUP BY`
+  inválido con `ONLY_FULL_GROUP_BY` y falla con "no tiene cuenta por cobrar configurada"; en
+  erp-node es válida y, si la plantilla da más de una cuenta, rechaza en vez de tomar una al azar.
+- **Corrige integros: sobrepago y concurrencia.** El valor de cada factura no puede pasar su
+  pendiente (integros solo avisa en pantalla); las facturas se bloquean `FOR UPDATE` y la ref del
+  pago se toma con candado: dos pagos a la vez de la misma factura → uno pasa, el otro se rechaza
+  (integros dejaba los dos).
+- **Consecutivo del recibo:** con `INTEGROS_RECIBOCAJA_MASCARA` se numera bajo candado; sin ella
+  queda `(PROVn)` como integros y la respuesta trae un aviso (mercaboy no tiene máscara).
+- **Igual que integros por ahora (decisión 2026-12-01), revisar con contabilidad:** el asiento queda
+  en el diario `AC` "Diario de compras" y con el tercero inconsistente entre líneas (caja con
+  `tipo_tercero` 2 y código del cliente, cartera con 1 y `N/A`).
+- **No se regenera el PDF de la factura** al pagarla (decisión 2026-12-01; integros lo regeneraba).
+- Pendiente: descuento al pagar (etapa 3) y reembolso de notas crédito (etapa 4).
+
+Pendiente (sigue en Dolibarr): crear, editar, validar, descuento al pagar, notas crédito, anular,
 enviar a la DIAN o por correo, subir documentos y facturas recurrentes. Es la fase de mayor riesgo
 del plan (DIAN y contabilidad): se hará por partes.
 

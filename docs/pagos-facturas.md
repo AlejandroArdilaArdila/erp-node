@@ -44,9 +44,27 @@ contable 11050501), modo LIQ. Todo en una transacción. Cambian 13 tablas:
 6. **Descuento al pagar** (no medido aún): agrega una línea negativa a una factura ya validada y
    enviada a la DIAN y le cambia los totales.
 
+## Etapa 2: resultado (2026-12-01)
+
+Hecha. `PagosFacturasService` (`libs/domain/src/facturacion/`) y la pantalla en la ficha de la
+factura. `sql/diagnostico/comparar-pago-factura.mts` prepara dos copias desde un mismo volcado,
+corre cada escenario en PHP (una copia) y en erp-node con el usuario MySQL limitado del script de
+permisos (la otra), y compara 11 tablas más el estado de las facturas ignorando columnas de reloj:
+
+| Escenario                     | Resultado        |
+| ----------------------------- | ---------------- |
+| Una factura, pago total       | cero diferencias |
+| Una factura, pago parcial     | cero diferencias |
+| Resto del parcial             | cero diferencias |
+| Dos facturas en un mismo pago | cero diferencias |
+
+Correcciones comprobadas en la misma corrida: sobrepago → 409; dos pagos a la vez de la misma
+factura → uno pasa; cuenta por cobrar desde la plantilla (13050501) sin el error de `GROUP BY`.
+Diferencias a propósito: PDF no regenerado (no se compara `ecm_files`), recibo numerado bajo
+candado cuando hay máscara. Hallazgos 4 y 5 se mantienen iguales (decisión del usuario).
+
 ## Etapas siguientes
 
-2. Pago normal (una o varias facturas, parcial o total) con recibo de caja y asientos en erp-node,
-   comparado contra este banco hasta cero diferencias (salvo lo corregido, documentado).
+2. ~~Pago normal~~ (hecha, arriba).
 3. Descuento al pagar.
 4. Reembolso de notas crédito (comprobante de egreso).

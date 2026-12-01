@@ -304,7 +304,7 @@ const opciones = (m: Record<string | number, string>) =>
         [urlVentana]="'/v/facturas/' + f"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-factura [id]="f" (cargada)="nombreAbierto.set($event)" />
+        <erp-ficha-factura [id]="f" (cargada)="nombreAbierto.set($event)" (pago)="c.cargar()" />
       </erp-panel-lateral>
     }
   `,

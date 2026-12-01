@@ -152,6 +152,34 @@ export const ESTADOS_DIAN: Record<EstadoDian, string> = {
   sin: 'No aplica',
 };
 
+export interface OpcionesPago {
+  facturas: Array<{
+    id: number;
+    ref: string;
+    fecha: string | null;
+    vence: string | null;
+    total: string;
+    pendiente: string;
+  }>;
+  cuentas: Array<{
+    id: number;
+    nombre: string;
+    cuentaContable: string | null;
+    conCuentaContable: boolean;
+  }>;
+  modos: Array<{ id: number; codigo: string; nombre: string }>;
+  contabilidadActiva: boolean;
+  motivo: string | null;
+}
+
+export interface PagoRegistrado {
+  idPago: number;
+  refPago: string;
+  idRecibo: number;
+  refRecibo: string;
+  avisos: string[];
+}
+
 const BASE = '/api/web/facturas';
 
 @Injectable({ providedIn: 'root' })
@@ -166,5 +194,22 @@ export class FacturasApi {
 
   ficha(id: number): Promise<FichaFactura> {
     return firstValueFrom(this.http.get<FichaFactura>(`${BASE}/${id}`));
+  }
+
+  opcionesPago(idTercero: number): Promise<OpcionesPago> {
+    return firstValueFrom(
+      this.http.get<OpcionesPago>(`${BASE}/pagos/opciones`, { params: { tercero: idTercero } }),
+    );
+  }
+
+  registrarPago(p: {
+    facturas: Array<{ id: number; valor: string }>;
+    idCuenta: number;
+    modo: string;
+    fecha: string;
+    numero: string;
+    nota: string;
+  }): Promise<PagoRegistrado> {
+    return firstValueFrom(this.http.post<PagoRegistrado>(`${BASE}/pagos`, p));
   }
 }

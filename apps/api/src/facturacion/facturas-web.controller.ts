@@ -21,6 +21,8 @@ import {
 import {
   type FacturaFila,
   FacturasWebService,
+  type PagoRegistrado,
+  PagosFacturasService,
   type FichaFacturaWeb,
   type TienePermisoFactura,
 } from '@erp/domain/facturacion';
@@ -33,6 +35,7 @@ import {
 export class FacturasWebController {
   constructor(
     private readonly facturas: FacturasWebService,
+    private readonly pagos: PagosFacturasService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -61,6 +64,43 @@ export class FacturasWebController {
     @Body() cuerpo: unknown,
   ): Promise<{ filas: FacturaFila[]; total: number }> {
     return this.facturas.consultar(actor.entity, cuerpo);
+  }
+
+  @Get('pagos/opciones')
+  @ApiOperation({
+    summary: 'Para registrar un pago: facturas pendientes del cliente, cuentas y modos de pago',
+  })
+  opcionesPago(@UsuarioActual() actor: UsuarioAutenticado, @Query('tercero') tercero?: string) {
+    return this.pagos.opciones(actor, Number(tercero) || 0);
+  }
+
+  @Post('pagos')
+  @ApiOperation({
+    summary:
+      'Registrar el pago de facturas con su recibo de caja y asiento (facture.paiement; como integros)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        facturas: [{ id: 3641, valor: '10450' }],
+        idCuenta: 12,
+        modo: 'LIQ',
+        fecha: '2026-12-01',
+        numero: '',
+        nota: 'Abono',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 409,
+    description: '{ error } contabilidad no habilitada, valor mayor que lo pendiente…',
+  })
+  async registrarPago(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<PagoRegistrado> {
+    const tiene = await this.tiene(actor);
+    return this.pagos.registrar(actor, cuerpo, tiene('facture.paiement'));
   }
 
   @Get(':id')
