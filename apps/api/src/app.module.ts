@@ -4,6 +4,7 @@ import { ConfigModule, LoggingModule } from '@erp/shared';
 import { FuentesAuthModule } from './auth/fuentes-auth.module.js';
 import { AuthHttpModule } from './auth/auth-http.module.js';
 import { CarruselHttpModule } from './carrusel/carrusel-http.module.js';
+import { CategoriasHttpModule } from './categorias/categorias-http.module.js';
 import { ConfiguracionHttpModule } from './configuracion/configuracion-http.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InformesHttpModule } from './informes/informes-http.module.js';
@@ -36,6 +37,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     PosModule,
     FacturacionHttpModule,
     ProductosHttpModule,
+    CategoriasHttpModule,
     MensajesHttpModule,
     TiempoRealHttpModule,
     ConfiguracionHttpModule,

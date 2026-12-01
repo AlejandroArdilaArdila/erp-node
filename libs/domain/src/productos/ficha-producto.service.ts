@@ -654,6 +654,14 @@ export class FichaProductoService {
     return this.ficha(actor, id);
   }
 
+  /**
+   * Para otros dominios (categorías): sus datos cambiaron en la tienda en línea, dentro de la
+   * transacción de quien llama. Solo los que van a la tienda o ya están en ella.
+   */
+  async marcarDatosTienda(tx: LegacyEjecutor, ids: number[]): Promise<void> {
+    await this.repositorio.marcarDatosEcommerce(tx, [...new Set(ids)]);
+  }
+
   // ── Reglas ───────────────────────────────────────────────────────────────────────────────
 
   /** Plantilla, categorías y bodega existen; devuelve el IVA de la plantilla. */

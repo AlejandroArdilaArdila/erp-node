@@ -596,6 +596,48 @@ completo de Material 3 y los colores de las grillas de Syncfusion se calculan de
   Documentos (terceros, usuarios, productos) respondían "No está configurada la carpeta de
   documentos". Quedó en `/var/www/erp-mercaboy/erp/documents` (2026-12-01).
 
+### Aplicación web: categorías (reemplaza categories/index.php, categorie_list.php, card.php, edit.php y viewcat.php)
+
+`/api/web/categorias` (nuevo dominio `categorias`, dueño de `llx_categorie` y sus tablas de
+vínculo). Un árbol por tipo, solo los de módulos encendidos: productos, proveedores, clientes,
+contactos, cuentas bancarias, usuarios y bodegas. Permisos: ver `categorie.lire`, crear, editar y
+mover `categorie.creer`, eliminar `categorie.supprimer`. La pestaña Elementos exige además el
+permiso del módulo de los elementos (p. ej. `produit.lire` para ver y `produit.creer` para agregar o
+quitar). Mismos datos que Categorie::create/update/delete/add_type/del_type, y auditoría de integros
+(módulo "categorias", `elementtype` 'category'; sin evento de agenda, igual que en Dolibarr). Agregar
+o quitar productos los marca en la cola de la tienda en línea (como CATEGORY_LINK/UNLINK de
+integrosecommerce). **Requiere** `sql/2026-12-01_categorias-web.sql`; prueba sobre una copia con
+solo esos permisos: `sql/diagnostico/probar-categorias.mts` (21 comprobaciones; consultas de los 7 tipos).
+**Corregido:**
+
+- **Eliminar:** antes quitaba los elementos sin avisar (una categoría de 769 productos los dejaba
+  sin categoría) y fallaba con un error crudo de la base si la usaba una promoción
+  (`llx_integros_promociones_categories`). Ahora solo se elimina vacía y explica qué la usa. Las
+  subcategorías siguen pasando al padre, como en Dolibarr, y la confirmación las nombra.
+- **Nombre repetido en el mismo nivel:** se revisa dentro de un candado (antes se revisaba fuera
+  de la transacción y dos altas a la vez lo repetían). El padre tiene que ser del mismo tipo; no se
+  puede mover una categoría dentro de una de sus subcategorías.
+- **Tienda en línea:** renombrar o mover una categoría de productos (o eliminar una con
+  subcategorías) reenvía los productos de su subárbol, porque la tienda recibe la categoría y la
+  subcategoría con cada producto. Dolibarr no lo hacía (no hay trigger de CATEGORY_MODIFY). Solo se
+  marcan los productos que van a la tienda o ya están en ella; integrosecommerce marcaba todos.
+- **Reintentos de la tienda:** un cambio nuevo vuelve `attempts` a 0, como
+  `integrosecommerce_mark_product`. La ficha de productos de erp-node no lo hacía y un producto que
+  había agotado sus intentos no se volvía a enviar.
+- **Auditoría de elementos:** un renglón por elemento agregado o quitado, en vez de la foto
+  completa de la categoría antes y después (con cientos de elementos eran dos consultas grandes en
+  cada cambio).
+- **Color:** se valida como hexadecimal (`#rrggbb`) y se guarda sin '#' en minúscula, como el
+  selector de Dolibarr.
+
+Pendiente (sigue en Dolibarr): fotos de la categoría, traducciones (`MAIN_MULTILANGS` está apagado
+en mercaboy), campos adicionales (no hay ninguno) y los tipos sin uso en mercaboy (miembros,
+proyectos, eventos, tickets, documentos). Sin soporte de `CATEGORIE_RECURSIV_ADD` (agregar un
+elemento también a las categorías padre; está en 0 en mercaboy) ni de
+`CATEGORY_ASSIGNED_TO_A_CUSTOMER`. **Deuda:** para mostrar los elementos, el repositorio lee su
+nombre de la tabla de cada módulo (llx_product, llx_societe…); es solo lectura, igual que en
+`documentos`.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

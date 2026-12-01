@@ -475,8 +475,35 @@ export class FichaProductoRepositorio {
             date_price = IF(${p} = 1, UTC_TIMESTAMP(), date_price),
             image_pending = GREATEST(image_pending, ${i}),
             date_image = IF(${i} = 1, UTC_TIMESTAMP(), date_image),
-            error_type = NULL`,
+            error_type = NULL, attempts = 0`,
     );
+  }
+
+  /**
+   * Datos pendientes en la tienda para los productos que van a ella (extrafield ecommerce = 1) o
+   * que ya se enviaron (los demás no se tocan). Por lotes de 500.
+   */
+  async marcarDatosEcommerce(tx: LegacyEjecutor, ids: number[]): Promise<void> {
+    for (let i = 0; i < ids.length; i += 500) {
+      const lote = sql.join(
+        ids.slice(i, i + 500).map((x) => sql`${x}`),
+        sql`, `,
+      );
+      await tx.execute(
+        sql`INSERT INTO ${t('integrosecommerce_product')} (fk_product, ref, data_pending, date_data,
+              price_pending, image_pending, stock_pending, attempts, no_sync)
+            SELECT p.rowid, p.ref, 1, UTC_TIMESTAMP(), 0, 0, 0, 0, 0
+              FROM ${t('product')} p
+              LEFT JOIN ${t('product_extrafields')} pe ON pe.fk_object = p.rowid
+             WHERE p.rowid IN (${lote})
+               AND (pe.ecommerce = 1 OR EXISTS (
+                     SELECT 1 FROM ${t('integrosecommerce_product')} ip
+                      WHERE ip.fk_product = p.rowid AND ip.external_id IS NOT NULL
+                        AND ip.external_id <> ''))
+            ON DUPLICATE KEY UPDATE ref = VALUES(ref), data_pending = 1,
+              date_data = UTC_TIMESTAMP(), error_type = NULL, attempts = 0`,
+      );
+    }
   }
 
   async enEcommerce(ej: LegacyEjecutor, id: number): Promise<boolean> {
