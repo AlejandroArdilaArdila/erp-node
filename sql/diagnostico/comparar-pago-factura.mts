@@ -3,7 +3,9 @@
  * erp-node (PagosFacturasService) sobre dos COPIAS idénticas de mercaboy, con los mismos escenarios
  * en el mismo orden. Compara fila por fila lo que cada uno deja en las tablas del pago, sin las
  * columnas de reloj. Diferencias aceptadas (docs/pagos-facturas.md): el PDF de la factura (ecm_files)
- * no se regenera en erp-node.
+ * no se regenera en erp-node. Los escenarios con descuento usan el descuento financiero de erp-node
+ * armado con las piezas reales de integros (ver el banco PHP), con la cuenta del descuento
+ * configurada solo en las copias.
  *
  * Preparación igual en ambas copias: NIT de la licencia contable (el motor de integros solo corre
  * con él) y facturas de venta del POS vueltas a pendientes y "a crédito" (sin su pago ni la
@@ -100,6 +102,10 @@ const [conAsiento] = (await php.query(
 const idsFacturas = conAsiento.map((x) => Number(x.id));
 for (const db of [php, erp]) {
   await db.query("UPDATE llx_const SET value = ? WHERE name = 'MAIN_INFO_SIREN'", [licencia]);
+  await db.query("DELETE FROM llx_const WHERE name = 'INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE'");
+  await db.query(
+    "INSERT INTO llx_const (name, entity, value, type, visible) VALUES ('INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE', 1, '53053501', 'chaine', 0)",
+  );
   await db.query('DELETE FROM llx_paiement_facture WHERE fk_facture IN (?)', [idsFacturas]);
   await db.query(
     'UPDATE llx_facture SET paye = 0, fk_statut = 1, close_code = NULL WHERE rowid IN (?)',
@@ -142,23 +148,46 @@ const escenarios = [
     numero: 'TRX-55',
   },
   {
-    nombre: 'resto del parcial',
-    facturas: [{ id: f2!, valor: (Number(totales.get(f2!)) - Number(mitad(f2!))).toString() }],
+    nombre: 'resto del parcial con descuento',
+    facturas: [
+      {
+        id: f2!,
+        valor: (Number(totales.get(f2!)) - Number(mitad(f2!)) - 1500).toString(),
+        descuento: '1500',
+      },
+    ],
     cuenta: 2,
     modo: 'DAV',
     nota: '',
   },
   {
-    nombre: 'dos facturas en un pago',
+    nombre: 'dos facturas en un pago, una con descuento',
     facturas: [
       { id: f3!, valor: totales.get(f3!)! },
-      ...(idsFacturas[3] ? [{ id: idsFacturas[3], valor: totales.get(idsFacturas[3])! }] : []),
+      ...(idsFacturas[3]
+        ? [
+            {
+              id: idsFacturas[3],
+              valor: (Number(totales.get(idsFacturas[3])) - 2350.5).toFixed(2),
+              descuento: '2350.50',
+            },
+          ]
+        : []),
     ],
     cuenta: 12,
     modo: 'LIQ',
     nota: 'Pago de varias facturas',
+    conceptoDescuento: 'Pronto pago 2%',
   },
-];
+] as Array<{
+  nombre: string;
+  facturas: Array<{ id: number; valor: string; descuento?: string }>;
+  cuenta: number;
+  modo: string;
+  nota: string;
+  numero?: string;
+  conceptoDescuento?: string;
+}>;
 
 const TABLAS = [
   'paiement',
@@ -170,6 +199,8 @@ const TABLAS = [
   'integros_recibo_caja',
   'integros_recibo_caja_detail',
   'integros_recibo_caja_metodos_pago',
+  'integros_recibo_caja_movimientos',
+  'integros_paiement_rel',
   'integros_accounting_bookkeeping',
   'integros_auditoria_cambios',
 ];
@@ -268,6 +299,10 @@ for (const esc of escenarios) {
     usuario: 1,
     tercero: Number(fa[0]?.fk_soc),
     facturas: Object.fromEntries(esc.facturas.map((f) => [f.id, f.valor])),
+    descuentos: Object.fromEntries(
+      esc.facturas.filter((f) => f.descuento).map((f) => [f.id, f.descuento]),
+    ),
+    conceptoDescuento: esc.conceptoDescuento ?? '',
     cuenta: esc.cuenta,
     modo: esc.modo,
     fecha: '2026-12-01',
@@ -290,6 +325,7 @@ for (const esc of escenarios) {
         fecha: '2026-12-01',
         numero: esc.numero ?? '',
         nota: esc.nota,
+        conceptoDescuento: esc.conceptoDescuento ?? '',
       },
       true,
     );
@@ -310,7 +346,7 @@ for (const esc of escenarios) {
     }
   }
   const sql =
-    'SELECT rowid, paye, fk_statut, close_code, fk_user_closing FROM llx_facture WHERE rowid IN (?) ORDER BY rowid';
+    'SELECT rowid, paye, fk_statut, close_code, close_note, fk_user_closing, total_ht, total_ttc FROM llx_facture WHERE rowid IN (?) ORDER BY rowid';
   const ids = esc.facturas.map((f) => f.id);
   const [ea] = (await php.query(sql, [ids])) as unknown as [unknown[]];
   const [eb] = (await erp.query(sql, [ids])) as unknown as [unknown[]];

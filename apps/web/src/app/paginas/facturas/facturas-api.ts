@@ -169,6 +169,7 @@ export interface OpcionesPago {
   }>;
   modos: Array<{ id: number; codigo: string; nombre: string }>;
   contabilidadActiva: boolean;
+  descuentoDisponible: boolean;
   motivo: string | null;
 }
 
@@ -203,12 +204,13 @@ export class FacturasApi {
   }
 
   registrarPago(p: {
-    facturas: Array<{ id: number; valor: string }>;
+    facturas: Array<{ id: number; valor: string; descuento?: string }>;
     idCuenta: number;
     modo: string;
     fecha: string;
     numero: string;
     nota: string;
+    conceptoDescuento?: string;
   }): Promise<PagoRegistrado> {
     return firstValueFrom(this.http.post<PagoRegistrado>(`${BASE}/pagos`, p));
   }

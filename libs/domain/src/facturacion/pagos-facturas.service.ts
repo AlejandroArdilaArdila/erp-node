@@ -34,6 +34,17 @@ const esquema = z
                 (v) => VALOR.test(v) && Number(v) > 0,
                 'Cada valor a pagar debe ser mayor que cero',
               ),
+            /** Descuento por pronto pago: con él, valor + descuento cierra la factura. */
+            descuento: z
+              .union([z.string(), z.number()])
+              .nullish()
+              .transform((v) =>
+                v === null || v === undefined ? '' : String(v).trim().replace(',', '.'),
+              )
+              .refine(
+                (v) => v === '' || (VALOR.test(v) && Number(v) > 0),
+                'El descuento debe ser un valor mayor que cero',
+              ),
           })
           .strict(),
       )
@@ -58,8 +69,28 @@ const esquema = z
       .max(2000)
       .nullish()
       .transform((v) => v ?? ''),
+    /** Concepto del descuento (descripción de su línea contable). */
+    conceptoDescuento: z
+      .string()
+      .trim()
+      .max(100)
+      .nullish()
+      .transform((v) => v ?? ''),
   })
   .strict();
+
+/** trim() de PHP: solo espacio, tabulación, saltos, NUL y \v (no el espacio duro U+00A0). */
+export function trimPhp(v: string): string {
+  const fuera = ' \t\n\r\0\v';
+  let a = 0;
+  let b = v.length;
+  while (a < b && fuera.includes(v.charAt(a))) a++;
+  while (b > a && fuera.includes(v.charAt(b - 1))) b--;
+  return v.slice(a, b);
+}
+
+/** Grupos de cuenta de impuestos (la base del asiento solo va en ellos). */
+const GRUPOS_IMPUESTO = [4, 6, 7, 8, 9, 10, 11];
 
 /** Dinero como la auditoría de integros (integrosPagosTabsDinero): $ 1.234.567,5 */
 export function dineroAuditoria(valor: string): string {
@@ -150,8 +181,8 @@ export interface PagoRegistrado {
 }
 
 /**
- * Registrar el pago de facturas de cliente con su recibo de caja (custom/integros/facture/paiement.php,
- * pago normal: sin descuento ni reembolso de notas crédito). Mismos datos que integros: pago de
+ * Registrar el pago de facturas de cliente con su recibo de caja (custom/integros/facture/paiement.php:
+ * pago normal y descuento por pronto pago; el reembolso de notas crédito sigue en Dolibarr). Mismos datos que integros: pago de
  * Dolibarr (PAYaamm-nnnn), factura pagada con su evento, línea de banco, recibo de caja validado con
  * su detalle y método, asiento contable (motor de integros, diario y terceros igual que integros por
  * ahora: decisión 2026-12-01) y auditoría. Todo en una transacción. Permiso facture.paiement. Ver
@@ -167,6 +198,16 @@ export interface PagoRegistrado {
  *  - el consecutivo del recibo se toma bajo el candado de pagos (integros: MAX+1 sin candado); sin
  *    máscara queda (PROVn) como integros, con aviso;
  *  - no se regenera el PDF de la factura (se genera al abrirlo, siempre actualizado).
+ *
+ * Descuento por pronto pago (decisión 2026-12-01, distinto de integros a propósito): integros le
+ * agregaba una línea negativa a la factura ya enviada a la DIAN, le bajaba los totales, recalculaba
+ * sus retenciones y reversaba IVA sin nota crédito (y calculaba el asiento sobre la primera factura
+ * del pago aunque el descuento fuera de otra). Aquí la factura no se toca: el descuento es
+ * financiero. El recibo lleva dos líneas libres (débito a INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE,
+ * crédito a la cartera amarrado a la factura) y el cruce de esa línea se le registra a la factura
+ * como pago sin banco (CRUCE-LINEAS-LIBRES), la convención de integros para las líneas libres que
+ * cruzan facturas (procesarCrucesLineasComprobante). Pago + descuento = lo pendiente: la factura
+ * queda pagada.
  */
 @Injectable()
 export class PagosFacturasService {
@@ -188,19 +229,23 @@ export class PagosFacturasService {
 
   /** Datos para la pantalla de pago: facturas pendientes del tercero, cuentas y modos. */
   async opciones(actor: UsuarioAutenticado, idTercero: number) {
-    const [facturas, cuentas, modos, activa] = await Promise.all([
+    const [facturas, cuentas, modos, activa, constantes] = await Promise.all([
       idTercero > 0
         ? this.repositorio.pendientesDeTercero(idTercero, actor.entity)
         : Promise.resolve([]),
       this.repositorio.cuentasBancarias(actor.entity),
       this.repositorio.modosPago(),
       this.contabilidadActiva(),
+      this.constantes.valores(['INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE']),
     ]);
     return {
       facturas,
       cuentas,
       modos,
       contabilidadActiva: activa,
+      /** Hay cuenta para el descuento por pronto pago (si no, la pantalla no lo ofrece). */
+      descuentoDisponible:
+        (constantes.get('INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE') ?? '').trim() !== '',
       motivo: activa
         ? null
         : 'La contabilidad de integros no está habilitada para el NIT de la empresa: los pagos con recibo de caja no se pueden registrar.',
@@ -271,6 +316,38 @@ export class PagosFacturasService {
             error: `A la factura ${f.ref} le faltan ${dineroAuditoria(pendiente.toString())}: no se puede pagar ${dineroAuditoria(p.valor)}.`,
           });
         }
+        if (
+          p.descuento &&
+          Decimal.desdeTexto(p.valor)
+            .sumar(Decimal.desdeTexto(p.descuento))
+            .redondear(2)
+            .toString() !== pendiente.toString()
+        ) {
+          throw new ConflictException({
+            error: `Con descuento, el pago más el descuento debe ser lo que le falta a la factura ${f.ref} (${dineroAuditoria(pendiente.toString())}).`,
+          });
+        }
+      }
+      const conDescuento = e.facturas.filter((p) => p.descuento);
+      let cuentaDescuento: CuentaContable | null = null;
+      if (conDescuento.length > 0) {
+        const codigo = (
+          (await this.constantes.valores(['INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE'])).get(
+            'INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE',
+          ) ?? ''
+        ).trim();
+        if (codigo === '') {
+          throw new ConflictException({
+            error:
+              'Falta configurar la cuenta del descuento concedido a clientes en Integros › Configuración › Contabilidad.',
+          });
+        }
+        cuentaDescuento = await this.repositorio.cuentaContable(tx, codigo);
+        if (!cuentaDescuento) {
+          throw new ConflictException({
+            error: `La cuenta del descuento concedido a clientes (${codigo}) no existe en el plan de cuentas.`,
+          });
+        }
       }
       const tercero = await this.repositorio.tercero(tx, idTercero);
       if (!tercero) throw new BadRequestException({ error: 'El cliente de la factura no existe.' });
@@ -317,6 +394,22 @@ export class PagosFacturasService {
           });
         }
         cxc.set(f.id, cuentas);
+        if (p.descuento) {
+          // El cruce del descuento va a la cuenta principal de la factura (la única que le registra
+          // pago, integrosDocEsCuentaPrincipal); con varias cuentas por cobrar no hay una sola.
+          const unica = cuentas.length === 1 ? cuentas[0] : undefined;
+          const principal = await this.repositorio.cuentaPrincipal(tx, f.id);
+          const ok =
+            unica &&
+            (principal
+              ? principal === unica.codigo
+              : await this.repositorio.esCuentaPorCobrar(tx, unica.codigo));
+          if (!ok) {
+            throw new ConflictException({
+              error: `No se puede aplicar el descuento a la factura ${f.ref}: su cuenta por cobrar no es una sola o no es la principal de su asiento.`,
+            });
+          }
+        }
       }
 
       // 1. Pago de Dolibarr (Paiement::create) y facturas pagadas.
@@ -383,6 +476,51 @@ export class PagosFacturasService {
       });
       for (const p of e.facturas)
         await this.repositorio.detalleRecibo(tx, idRecibo, p.id, p.valor, ahora);
+      // Líneas libres del descuento: débito a la cuenta del descuento, crédito a la cartera
+      // amarrado a la factura (así su saldo contable queda en cero).
+      const libres: Array<{
+        cuenta: CuentaContable;
+        detalle: string;
+        descripcion: string;
+        valor: string;
+        naturaleza: 'D' | 'C';
+        factura: FacturaPorPagar | null;
+      }> = [];
+      for (const p of conDescuento) {
+        const f = porId.get(p.id) as FacturaPorPagar;
+        const cartera = (cxc.get(f.id) ?? [])[0];
+        const concepto = e.conceptoDescuento || `Descuento sobre la factura ${f.ref}`;
+        libres.push(
+          {
+            cuenta: cuentaDescuento as CuentaContable,
+            detalle: `Descuento ${f.ref}`,
+            descripcion: concepto.slice(0, 128),
+            valor: p.descuento,
+            naturaleza: 'D',
+            factura: null,
+          },
+          {
+            cuenta: cartera,
+            detalle: f.ref,
+            descripcion: `Cruce del descuento con la factura ${f.ref}`.slice(0, 128),
+            valor: p.descuento,
+            naturaleza: 'C',
+            factura: f,
+          },
+        );
+      }
+      for (const l of libres) {
+        await this.repositorio.movimientoRecibo(tx, {
+          idRecibo,
+          cuenta: l.cuenta.codigo,
+          detalle: l.detalle,
+          tipoDetalle: l.factura ? 'customer_invoice' : null,
+          fkDoc: l.factura?.id ?? null,
+          descripcion: l.descripcion,
+          debito: l.naturaleza === 'D' ? l.valor : '0',
+          credito: l.naturaleza === 'C' ? l.valor : '0',
+        });
+      }
       await this.repositorio.metodoRecibo(tx, {
         idRecibo,
         total,
@@ -440,9 +578,27 @@ export class PagosFacturasService {
             amarreTipo: 'customer_invoice',
             tipoTercero: 1,
             codigoTercero: null,
-            base: [4, 6, 7, 8, 9, 10, 11].includes(Number(grupo)) ? f.subtotal : '0',
+            base: GRUPOS_IMPUESTO.includes(Number(grupo)) ? f.subtotal : '0',
           });
         }
+      }
+      // Líneas libres (getMovimientoLibre): tercero del recibo, etiqueta = su descripción.
+      for (const l of libres) {
+        lineas.push({
+          grupo: l.cuenta.grupo ?? '',
+          cuenta: l.cuenta.codigo,
+          nombre: l.cuenta.nombre ?? 'Sin nombre',
+          valor: l.valor,
+          naturaleza: l.naturaleza,
+          fkDoc: l.factura?.id ?? idRecibo,
+          amarreRef: l.factura ? l.detalle : null,
+          amarreTipo: l.factura ? 'customer_invoice' : null,
+          tipoTercero: 2,
+          codigoTercero: tercero.codigoCliente,
+          base: '0',
+          etiqueta: l.descripcion,
+          detalle: l.detalle,
+        });
       }
       const ordenadas = ordenarComoIntegros(lineas).filter((l) =>
         Decimal.desdeTexto(l.valor).mayorQue(Decimal.CERO),
@@ -471,7 +627,62 @@ export class PagosFacturasService {
         throw err;
       }
 
-      // 4. Banco (Paiement::addPaymentToBank).
+      // 4. Cruce del descuento (procesarCrucesLineasComprobante): pago sin banco por el descuento,
+      //    que cierra la factura, y su relación con el recibo.
+      const cruces: Array<{
+        idPago: number;
+        ref: string;
+        factura: FacturaPorPagar;
+        valor: string;
+      }> = [];
+      for (const p of conDescuento) {
+        const f = porId.get(p.id) as FacturaPorPagar;
+        const ref = await this.repositorio.siguienteRefPago(tx, aamm, actor.entity);
+        const idCruce = await this.repositorio.crearPago(tx, {
+          ref,
+          entity: actor.entity,
+          ahora,
+          fechaPago,
+          total: p.descuento,
+          idModo: modo.id,
+          numero: refRecibo,
+          nota: 'CRUCE-LINEAS-LIBRES',
+          idUsuario: actor.id,
+        });
+        await this.repositorio.lineaPago(tx, {
+          idPago: idCruce,
+          idFactura: f.id,
+          valor: p.descuento,
+          monedaCodigo: f.monedaCodigo,
+          monedaTasa: f.monedaTasa,
+        });
+        await this.repositorio.marcarPagada(tx, f.id, actor.id, ahora);
+        if (eventoPagada) {
+          const titulo = `La factura ${f.ref} cambió a pagada`;
+          await this.repositorio.evento(tx, {
+            codigo: 'AC_BILL_PAYED',
+            titulo,
+            nota: `${titulo}\nInvoice set to paid by the payment->create() of payment ${ref} because the remain to pay is 0`,
+            idTercero: f.idTercero,
+            idElemento: f.id,
+            tipoElemento: 'invoice',
+            idUsuario: actor.id,
+            ahora,
+            entity: actor.entity,
+          });
+        }
+        await this.repositorio.relacionPago(tx, {
+          idRecibo,
+          idPago: idCruce,
+          idFactura: f.id,
+          monto: p.descuento,
+          idUsuario: actor.id,
+          ahora,
+        });
+        cruces.push({ idPago: idCruce, ref, factura: f, valor: p.descuento });
+      }
+
+      // 5. Banco (Paiement::addPaymentToBank).
       await this.repositorio.lineaBanco(tx, {
         idPago,
         idCuenta: cuenta.id,
@@ -485,7 +696,7 @@ export class PagosFacturasService {
         ahora,
       });
 
-      // 5. Auditoría del recibo (foto de integrosPagosTabsFoto como "después").
+      // 6. Auditoría del recibo (foto de integrosPagosTabsFoto como "después").
       const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> =
         [];
       const poner = (campo: string, etiqueta: string, valor: string) => {
@@ -508,6 +719,30 @@ export class PagosFacturasService {
         );
       }
       poner(`metodo_${cuenta.id}`, `Método de pago: ${cuenta.nombre}`, dineroAuditoria(total));
+      const orden = new Map<string, number>();
+      for (const l of libres) {
+        const cta = trimPhp(l.cuenta.codigo);
+        const k = (orden.get(cta) ?? 0) + 1;
+        orden.set(cta, k);
+        const partes = [
+          `${l.naturaleza === 'D' ? 'Débito' : 'Crédito'} ${dineroAuditoria(l.valor)}`,
+          `Detalle: ${trimPhp(l.detalle)}`,
+          `Descripción: ${trimPhp(l.descripcion)}`,
+          ...(l.factura ? [`Documento: ${l.factura.ref}`] : []),
+        ];
+        poner(
+          `mov_${cta}_${k}`,
+          `Línea contable ${trimPhp(`${cta} ${l.cuenta.nombre ?? ''}`)}${k > 1 ? ` (${k})` : ''}`,
+          partes.join(' · '),
+        );
+      }
+      for (const c of cruces) {
+        poner(
+          `pago_${c.idPago}_${c.factura.id}_cruce_mixto`,
+          `Pago registrado ${c.ref} - factura ${c.factura.ref} (cruce_mixto)`,
+          dineroAuditoria(c.valor),
+        );
+      }
       await this.repositorio.auditoriaRecibo(tx, { idRecibo, idUsuario: actor.id, ahora, cambios });
 
       return { idPago, refPago, idRecibo, refRecibo, avisos };

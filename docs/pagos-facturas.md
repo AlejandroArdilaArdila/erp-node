@@ -41,8 +41,8 @@ contable 11050501), modo LIQ. Todo en una transacción. Cambian 13 tablas:
    como B45 en las ventas.
 5. **Tercero inconsistente en el asiento:** la línea de caja va con `tipo_tercero` 2 y subcuenta
    `CU2611-00001`; la de cartera con `tipo_tercero` 1 y `N/A`.
-6. **Descuento al pagar** (no medido aún): agrega una línea negativa a una factura ya validada y
-   enviada a la DIAN y le cambia los totales.
+6. **Descuento al pagar:** agrega una línea negativa a una factura ya validada y enviada a la DIAN
+   y le cambia los totales (ver etapa 3).
 
 ## Etapa 2: resultado (2026-12-01)
 
@@ -63,8 +63,53 @@ factura → uno pasa; cuenta por cobrar desde la plantilla (13050501) sin el err
 Diferencias a propósito: PDF no regenerado (no se compara `ecm_files`), recibo numerado bajo
 candado cuando hay máscara. Hallazgos 4 y 5 se mantienen iguales (decisión del usuario).
 
+## Etapa 3: descuento al pagar (2026-12-01)
+
+**Decisión del usuario: descuento financiero (pronto pago), distinto de integros a propósito.**
+La pantalla de integros (`paiement.php`, "Aplicar descuento") le agrega a la factura **ya enviada y
+aceptada por la DIAN** una línea `Remisse` negativa, le baja `total_ht`/`total_ttc`, guarda el
+descuento en `facture_extrafields`, recalcula todas sus retenciones y en el asiento del recibo
+reversa IVA y retenciones en proporción (`lib/descuento_pago.lib.php`). Problemas:
+
+- la factura de la base deja de ser la que tiene la DIAN (mismo CUFE) y se baja IVA sin nota crédito;
+- la línea va a la factura marcada en pantalla, pero el asiento se calcula sobre la **primera**
+  factura del pago (`array_key_first`), aunque sean distintas;
+- la línea de cartera del ajuste no queda amarrada a la factura: su saldo contable no cierra.
+
+En mercaboy nunca se usó (0 líneas `Remisse`) y la cuenta del descuento no está configurada.
+
+En erp-node la factura **no se toca**. Por cada factura con descuento (valor + descuento = lo
+pendiente):
+
+| Dónde                              | Qué queda                                                                                                                                                         |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `integros_recibo_caja_movimientos` | débito a `INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE` ("Descuento REF", concepto) y crédito a la cuenta principal de la factura, amarrado a ella (`customer_invoice`) |
+| `integros_accounting_bookkeeping`  | esas dos líneas por el motor de integros (`getMovimientoLibre`): tercero del recibo, etiqueta = descripción                                                       |
+| `paiement` + `paiement_facture`    | pago de cruce sin banco por el descuento (`CRUCE-LINEAS-LIBRES`, `num_paiement` = ref del recibo), que deja la factura pagada                                     |
+| `integros_paiement_rel`            | relación del cruce con el recibo (`cruce_mixto`)                                                                                                                  |
+| `actioncomm`, auditoría            | "La factura cambió a pagada" del cruce; la foto del recibo con sus líneas contables y el pago registrado                                                          |
+
+Es la convención de integros para las líneas libres que cruzan facturas
+(`ContabilidadPagos::procesarCrucesLineasComprobante`): el banco PHP la llama directamente y el
+script `scripts/registrar_pagos_cruces_lineas.php` encuentra el cruce ya registrado.
+
+Comparado con `sql/diagnostico/comparar-pago-factura.mts` (cuenta 53053501 solo en las copias):
+
+| Escenario                                  | Resultado        |
+| ------------------------------------------ | ---------------- |
+| Resto de un parcial con descuento          | cero diferencias |
+| Dos facturas, una con descuento y concepto | cero diferencias |
+
+Reglas: sin la cuenta configurada (o si no existe en el PUC) → 409; pago + descuento distinto de lo
+pendiente → 409; factura con varias cuentas por cobrar o cuya cartera no es la principal → 409.
+
+## Etapa 4: reembolso de notas crédito — aplazada
+
+Decisión 2026-12-01: se hace junto con la creación de notas crédito. En mercaboy no hay ninguna nota
+crédito, ni comprobantes de egreso, ni máscara de su consecutivo: no hay con qué compararlo.
+
 ## Etapas siguientes
 
 2. ~~Pago normal~~ (hecha, arriba).
-3. Descuento al pagar.
-4. Reembolso de notas crédito (comprobante de egreso).
+3. ~~Descuento al pagar~~ (hecha, arriba).
+4. Reembolso de notas crédito (comprobante de egreso): con las notas crédito.

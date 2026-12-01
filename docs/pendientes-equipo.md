@@ -788,9 +788,17 @@ Script de permisos: `sql/2026-12-01_pagos-facturas-web.sql`. Variable nueva:
   en el diario `AC` "Diario de compras" y con el tercero inconsistente entre líneas (caja con
   `tipo_tercero` 2 y código del cliente, cartera con 1 y `N/A`).
 - **No se regenera el PDF de la factura** al pagarla (decisión 2026-12-01; integros lo regeneraba).
-- Pendiente: descuento al pagar (etapa 3) y reembolso de notas crédito (etapa 4).
+- **Corrige integros: descuento al pagar (decisión 2026-12-01).** Integros modifica la factura ya
+  aceptada por la DIAN (línea negativa, totales, retenciones) y reversa IVA sin nota crédito, y
+  calcula el asiento sobre la primera factura del pago aunque el descuento sea de otra. erp-node no
+  toca la factura: descuento financiero con dos líneas libres en el recibo (débito a
+  `INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE`, crédito a la cartera amarrado a la factura) y el pago de
+  cruce sin banco que integros usa para esas líneas. Comparado contra el PHP: cero diferencias.
+  **Revisar con contabilidad** la cuenta a configurar (en mercaboy no hay ninguna: la pantalla no
+  ofrece el descuento hasta configurarla).
+- Pendiente: reembolso de notas crédito (etapa 4), junto con la creación de notas crédito.
 
-Pendiente (sigue en Dolibarr): crear, editar, validar, descuento al pagar, notas crédito, anular,
+Pendiente (sigue en Dolibarr): crear, editar, validar, reembolso y creación de notas crédito, anular,
 enviar a la DIAN o por correo, subir documentos y facturas recurrentes. Es la fase de mayor riesgo
 del plan (DIAN y contabilidad): se hará por partes.
 

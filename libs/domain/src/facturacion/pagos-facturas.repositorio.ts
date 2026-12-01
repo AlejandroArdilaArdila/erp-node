@@ -51,6 +51,10 @@ export interface LineaAsiento {
   tipoTercero: number;
   codigoTercero: string | null;
   base: string;
+  /** label_operation propio (líneas libres: su descripción); sin él, la observación del recibo. */
+  etiqueta?: string | null;
+  /** Detalle de la línea libre (columna detalle; "texto(n)" separa la cantidad, como integros). */
+  detalle?: string | null;
 }
 
 /** Acceso para registrar pagos de facturas de cliente con su recibo de caja (aplicación web). */
@@ -534,15 +538,17 @@ export class PagosFacturasRepositorio {
       lineas: LineaAsiento[];
     },
   ): Promise<void> {
-    const valores = a.lineas.map(
-      (
-        l,
-      ) => sql`(1, ${a.idRecibo}, ${a.fecha}, 'recibo_caja', ${a.ref}, ${l.fkDoc}, ${l.amarreRef}, ${l.amarreTipo},
-        0, NULL, NULL, ${l.tipoTercero}, ${a.idTercero}, '0', ${l.codigoTercero ?? 'N/A'}, NULL, ${l.cuenta},
-        ${l.nombre ?? 'SIN CUENTA'}, ${a.observacion}, ${l.base}, ${l.naturaleza === 'D' ? l.valor : '0'},
+    const valores = a.lineas.map((l) => {
+      // setAsientosContables: "texto(n)" en el detalle separa la cantidad.
+      const m = l.detalle ? /^(.*)\((\d+)\)$/s.exec(l.detalle) : null;
+      const detalle = m ? (m[1] ?? '').trim() : (l.detalle ?? null);
+      const cantidad = m ? Number(m[2]) : null;
+      return sql`(1, ${a.idRecibo}, ${a.fecha}, 'recibo_caja', ${a.ref}, ${l.fkDoc}, ${l.amarreRef}, ${l.amarreTipo},
+        0, ${detalle || null}, ${cantidad}, ${l.tipoTercero}, ${a.idTercero}, '0', ${l.codigoTercero ?? 'N/A'}, NULL, ${l.cuenta},
+        ${l.nombre ?? 'SIN CUENTA'}, ${l.etiqueta || a.observacion}, ${l.base}, ${l.naturaleza === 'D' ? l.valor : '0'},
         ${l.naturaleza === 'C' ? l.valor : '0'}, NULL, ${l.naturaleza}, ${a.ahora}, ${a.idUsuario}, ${a.ahora},
-        ${a.ahora}, ${a.idUsuario}, 'AC', 'Diario de compras - compras y devoluciones', NULL, ${a.fecha})`,
-    );
+        ${a.ahora}, ${a.idUsuario}, 'AC', 'Diario de compras - compras y devoluciones', NULL, ${a.fecha})`;
+    });
     await tx.execute(
       sql`INSERT INTO ${t('integros_accounting_bookkeeping')} (entity, piece_num, doc_date, doc_type, doc_ref,
             fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet, detalle, cantidad, tipo_tercero, fk_tercero,
@@ -550,6 +556,88 @@ export class PagosFacturasRepositorio {
             base, debit, credit, montant, sens, date_lim_reglement, fk_user_author, date_creation, tms, fk_user,
             code_journal, journal_label, fk_centro_costos, fecha_documento)
           VALUES ${sql.join(valores, sql`, `)}`,
+    );
+  }
+
+  /** Cuenta del PUC (para la cuenta del descuento). */
+  async cuentaContable(ej: LegacyEjecutor, codigo: string): Promise<CuentaContable | null> {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT codigo, nombre, fk_grupo_cuenta AS grupo FROM ${t('cuentas_contables')}
+          WHERE codigo = ${codigo} LIMIT 1`,
+    );
+    return f
+      ? { codigo: texto(f.codigo) ?? codigo, nombre: texto(f.nombre), grupo: n(f.grupo) || null }
+      : null;
+  }
+
+  /**
+   * Cuenta principal de la factura (integrosDocCuentaPrincipal): la por cobrar (tipo 13 o 14) de
+   * mayor valor en su propio asiento. Solo una línea en esta cuenta le registra pago.
+   */
+  async cuentaPrincipal(ej: LegacyEjecutor, idFactura: number): Promise<string | null> {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT i.numero_compte AS cuenta, SUM(ABS(COALESCE(i.debit, 0)) + ABS(COALESCE(i.credit, 0))) AS valor
+          FROM ${t('integros_accounting_bookkeeping')} i
+          JOIN ${t('cuentas_contables')} c
+            ON c.codigo COLLATE utf8mb4_unicode_ci = i.numero_compte COLLATE utf8mb4_unicode_ci
+           AND c.fk_tipo_cuenta IN (13, 14)
+          WHERE i.fk_doc = ${idFactura} AND i.doc_type IN ('customer_invoice', 'credit_note_customer')
+          GROUP BY i.numero_compte ORDER BY valor DESC LIMIT 1`,
+    );
+    return f ? (texto(f.cuenta)?.trim() ?? null) : null;
+  }
+
+  /** ¿La cuenta es por cobrar o por pagar (tipo 13 o 14)? (factura sin asiento aún). */
+  async esCuentaPorCobrar(ej: LegacyEjecutor, codigo: string): Promise<boolean> {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT 1 AS si FROM ${t('cuentas_contables')} WHERE codigo = ${codigo} AND fk_tipo_cuenta IN (13, 14) LIMIT 1`,
+    );
+    return Boolean(f);
+  }
+
+  /** Línea libre del recibo (ContabilidadPagos::insertarLineaLibrePago). */
+  async movimientoRecibo(
+    tx: LegacyEjecutor,
+    a: {
+      idRecibo: number;
+      cuenta: string;
+      detalle: string;
+      tipoDetalle: string | null;
+      fkDoc: number | null;
+      descripcion: string;
+      debito: string;
+      credito: string;
+    },
+  ): Promise<void> {
+    await tx.execute(
+      sql`INSERT INTO ${t('integros_recibo_caja_movimientos')} (fk_recibo_caja, fk_cuenta_contable, detalle, base,
+            tipo_detalle, fk_doc, descripcion, debito, credito, fk_centro_costos)
+          VALUES (${a.idRecibo}, ${a.cuenta}, ${a.detalle}, NULL, ${a.tipoDetalle}, ${a.fkDoc}, ${a.descripcion},
+            ${a.debito}, ${a.credito}, NULL)`,
+    );
+  }
+
+  /** Pago registrado por un comprobante (ContabilidadPagos::registrarRelacionPago). */
+  async relacionPago(
+    tx: LegacyEjecutor,
+    a: {
+      idRecibo: number;
+      idPago: number;
+      idFactura: number;
+      monto: string;
+      idUsuario: number;
+      ahora: string;
+    },
+  ): Promise<void> {
+    await tx.execute(
+      sql`INSERT INTO ${t('integros_paiement_rel')} (fk_documento, tipo_documento, fk_paiement, tipo_paiement,
+            fk_factura, tipo_factura, monto, naturaleza, fk_documento_cruzado, tipo_documento_cruzado,
+            fk_user_creation, date_creation)
+          VALUES (${a.idRecibo}, 0, ${a.idPago}, 'customer', ${a.idFactura}, 'customer_invoice', ${a.monto},
+            'cruce_mixto', NULL, NULL, ${a.idUsuario}, ${a.ahora})`,
     );
   }
 

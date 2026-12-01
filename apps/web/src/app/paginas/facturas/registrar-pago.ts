@@ -27,12 +27,16 @@ interface Linea {
   pendiente: string;
   marcada: boolean;
   valor: string;
+  descuento: string;
 }
+
+const num = (v: string) => Number(v.trim().replace(',', '.'));
 
 /**
  * Registrar un pago (custom/integros/facture/paiement.php, pago normal): facturas pendientes del
  * cliente con lo que se paga de cada una, cuenta donde entra el dinero, modo, fecha, número y nota.
- * Deja el pago, su recibo de caja y su asiento como integros.
+ * Deja el pago, su recibo de caja y su asiento como integros. Descuento por pronto pago por factura
+ * (si está configurada su cuenta): el valor a pagar se ajusta a lo pendiente menos el descuento.
  */
 @Component({
   selector: 'erp-registrar-pago',
@@ -63,6 +67,9 @@ interface Linea {
                 <th>Factura</th>
                 <th class="num">Pendiente</th>
                 <th class="num">Valor a pagar</th>
+                @if (o.descuentoDisponible) {
+                  <th class="num">Descuento</th>
+                }
               </tr>
             </thead>
             <tbody>
@@ -88,6 +95,20 @@ interface Linea {
                       [attr.aria-label]="'Valor a pagar de ' + l.ref"
                     />
                   </td>
+                  @if (o.descuentoDisponible) {
+                    <td class="num">
+                      <input
+                        class="valor"
+                        [class.mal]="l.marcada && !descuentoValido(l)"
+                        inputmode="decimal"
+                        placeholder="0"
+                        [disabled]="!l.marcada"
+                        [ngModel]="l.descuento"
+                        (ngModelChange)="cambiarDescuento(i, $event)"
+                        [attr.aria-label]="'Descuento de ' + l.ref"
+                      />
+                    </td>
+                  }
                 </tr>
               }
             </tbody>
@@ -95,6 +116,9 @@ interface Linea {
               <tr>
                 <td colspan="3">Total</td>
                 <td class="num">{{ pesos(total()) }}</td>
+                @if (o.descuentoDisponible) {
+                  <td class="num">{{ pesos(totalDescuento()) }}</td>
+                }
               </tr>
             </tfoot>
           </table>
@@ -131,6 +155,22 @@ interface Linea {
               />
             </mat-form-field>
           </div>
+          @if (totalDescuento() !== '0.00') {
+            <p class="aviso">
+              <mat-icon>info</mat-icon> Con descuento, el pago más el descuento debe cubrir todo lo
+              pendiente de la factura: queda pagada y el descuento va a la cuenta de descuentos.
+            </p>
+            <mat-form-field class="ancho">
+              <mat-label>Concepto del descuento</mat-label>
+              <input
+                matInput
+                [ngModel]="concepto()"
+                (ngModelChange)="concepto.set($event)"
+                maxlength="100"
+                placeholder="Descuento sobre la factura"
+              />
+            </mat-form-field>
+          }
           <mat-form-field class="ancho">
             <mat-label>Nota</mat-label>
             <input
@@ -239,12 +279,19 @@ export class RegistrarPago implements OnInit {
   protected readonly fecha = signal(new Date().toLocaleDateString('sv-SE'));
   protected readonly numero = signal('');
   protected readonly nota = signal('');
+  protected readonly concepto = signal('');
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly total = computed(() =>
     this.lineas()
       .filter((l) => l.marcada && this.valida(l))
-      .reduce((s, l) => s + Number(l.valor.replace(',', '.')), 0)
+      .reduce((s, l) => s + num(l.valor), 0)
+      .toFixed(2),
+  );
+  protected readonly totalDescuento = computed(() =>
+    this.lineas()
+      .filter((l) => l.marcada && l.descuento.trim() !== '' && this.descuentoValido(l))
+      .reduce((s, l) => s + num(l.descuento), 0)
       .toFixed(2),
   );
   protected readonly listo = computed(
@@ -253,7 +300,7 @@ export class RegistrarPago implements OnInit {
       this.modo() !== null &&
       /^\d{4}-\d{2}-\d{2}$/.test(this.fecha()) &&
       this.lineas().some((l) => l.marcada) &&
-      this.lineas().every((l) => !l.marcada || this.valida(l)),
+      this.lineas().every((l) => !l.marcada || (this.valida(l) && this.descuentoValido(l))),
   );
 
   async ngOnInit(): Promise<void> {
@@ -267,6 +314,7 @@ export class RegistrarPago implements OnInit {
           pendiente: f.pendiente,
           marcada: f.id === this.idFactura(),
           valor: f.id === this.idFactura() ? f.pendiente : '',
+          descuento: '',
         })),
       );
     } catch (e) {
@@ -276,10 +324,32 @@ export class RegistrarPago implements OnInit {
 
   protected valida(l: Linea): boolean {
     const v = l.valor.trim();
+    return VALOR.test(v) && num(v) > 0 && num(v) <= Number(l.pendiente);
+  }
+
+  /** Sin descuento, o uno que con el valor a pagar cubre exactamente lo pendiente. */
+  protected descuentoValido(l: Linea): boolean {
+    const d = l.descuento.trim();
+    if (d === '') return true;
     return (
-      VALOR.test(v) &&
-      Number(v.replace(',', '.')) > 0 &&
-      Number(v.replace(',', '.')) <= Number(l.pendiente)
+      VALOR.test(d) && num(d) > 0 && Math.abs(num(l.valor) + num(d) - Number(l.pendiente)) < 0.005
+    );
+  }
+
+  /** Al escribir el descuento, el valor a pagar pasa a ser lo pendiente menos el descuento. */
+  protected cambiarDescuento(i: number, descuento: string): void {
+    this.lineas.update((ls) =>
+      ls.map((l, j) => {
+        if (j !== i) return l;
+        const d = descuento.trim();
+        const valor =
+          VALOR.test(d) && num(d) > 0 && num(d) < Number(l.pendiente)
+            ? (Number(l.pendiente) - num(d)).toFixed(2).replace(/\.00$/, '')
+            : d === ''
+              ? l.pendiente
+              : l.valor;
+        return { ...l, descuento, valor };
+      }),
     );
   }
 
@@ -305,12 +375,17 @@ export class RegistrarPago implements OnInit {
       const r = await this.api.registrarPago({
         facturas: this.lineas()
           .filter((l) => l.marcada)
-          .map((l) => ({ id: l.id, valor: l.valor.trim().replace(',', '.') })),
+          .map((l) => ({
+            id: l.id,
+            valor: l.valor.trim().replace(',', '.'),
+            ...(l.descuento.trim() ? { descuento: l.descuento.trim().replace(',', '.') } : {}),
+          })),
         idCuenta: cuenta,
         modo,
         fecha: this.fecha(),
         numero: this.numero().trim(),
         nota: this.nota().trim(),
+        conceptoDescuento: this.concepto().trim(),
       });
       this.registrado.emit(r);
     } catch (e) {

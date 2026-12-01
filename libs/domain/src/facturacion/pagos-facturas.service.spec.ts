@@ -5,6 +5,7 @@ import {
   ordenarComoIntegros,
   PagosFacturasService,
   repartirAbono,
+  trimPhp,
 } from './pagos-facturas.service.js';
 import type { LineaAsiento } from './pagos-facturas.repositorio.js';
 
@@ -15,6 +16,11 @@ describe('funciones del pago', () => {
     expect(dineroAuditoria('10450')).toBe('$ 10.450');
     expect(dineroAuditoria('1234567.5')).toBe('$ 1.234.567,50');
     expect(dineroAuditoria('0')).toBe('$ 0');
+  });
+
+  it('trim como PHP: no quita el espacio duro (nombres de cuentas del PUC)', () => {
+    expect(trimPhp('  DESCUENTOS\u00a0 ')).toBe('DESCUENTOS\u00a0');
+    expect(trimPhp('\tX\n')).toBe('X');
   });
 
   it('reparte el abono por el saldo de cada cuenta; la última toma el residuo', () => {
@@ -59,7 +65,9 @@ describe('funciones del pago', () => {
 });
 
 describe('PagosFacturasService: reglas', () => {
-  function crear(o: { licencia?: string; contable?: boolean; pendiente?: string } = {}) {
+  function crear(
+    o: { licencia?: string; contable?: boolean; pendiente?: string; cuentaDescuento?: string } = {},
+  ) {
     const repo = {
       facturas: vi.fn(async () => [
         {
@@ -86,6 +94,9 @@ describe('PagosFacturasService: reglas', () => {
       })),
       modoPago: vi.fn(async () => ({ id: 4, codigo: 'LIQ' })),
       crearPago: vi.fn(),
+      cuentaContable: vi.fn(async (_t: unknown, codigo: string) =>
+        codigo === '53053501' ? { codigo, nombre: 'DESCUENTOS', grupo: 5 } : null,
+      ),
     };
     const servicio = new PagosFacturasService(
       repo as never,
@@ -95,6 +106,7 @@ describe('PagosFacturasService: reglas', () => {
           new Map([
             ['MAIN_INFO_SIREN', '900'],
             ['INTEGROS_RECIBOCAJA_MASCARA', ''],
+            ['INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE', o.cuentaDescuento ?? ''],
           ]),
       } as never,
       { licenciaContableNit: o.licencia ?? '900' } as never,
@@ -139,5 +151,29 @@ describe('PagosFacturasService: reglas', () => {
     expect(e).toBeInstanceOf(ConflictException);
     expect(JSON.stringify(e.getResponse())).toContain('no tiene cuenta contable');
     expect(repo.crearPago).not.toHaveBeenCalled();
+  });
+
+  it('descuento: pago + descuento debe ser lo pendiente; sin cuenta configurada → 409', async () => {
+    const con = (valor: string, descuento: string) => ({
+      ...entrada(valor),
+      facturas: [{ id: 9, valor, descuento }],
+    });
+    const a = crear({ cuentaDescuento: '53053501' });
+    const e1 = (await error(
+      a.servicio.registrar(actor, con('900', '50'), true),
+    )) as ConflictException;
+    expect(JSON.stringify(e1.getResponse())).toContain('el pago más el descuento');
+    const b = crear();
+    const e2 = (await error(
+      b.servicio.registrar(actor, con('900', '100'), true),
+    )) as ConflictException;
+    expect(JSON.stringify(e2.getResponse())).toContain('Falta configurar la cuenta del descuento');
+    const c = crear({ cuentaDescuento: '999' });
+    const e3 = (await error(
+      c.servicio.registrar(actor, con('900', '100'), true),
+    )) as ConflictException;
+    expect(JSON.stringify(e3.getResponse())).toContain('no existe en el plan de cuentas');
+    for (const x of [a, b, c]) expect(x.repo.crearPago).not.toHaveBeenCalled();
+    expect(await error(a.servicio.registrar(actor, con('900', '-5'), true))).toBeInstanceOf(Error);
   });
 });

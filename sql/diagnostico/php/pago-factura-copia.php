@@ -2,11 +2,18 @@
 /**
  * Banco de pruebas (solo para copias): registra el pago de facturas de cliente con la misma secuencia
  * que la pantalla de pago de integros (custom/integros/facture/paiement.php, action=confirm_paiement)
- * en un pago normal, sin descuento ni reembolso de nota crédito:
+ * en un pago normal, sin reembolso de nota crédito:
  *   Paiement::create → ContabilidadPagos::guardarPago (recibo de caja) → método de pago del recibo →
  *   consecutivo y validación del recibo (estado 10) → asientos (AsientosContablesServices
  *   'recibo_caja') → Paiement::addPaymentToBank, todo en una transacción.
  * Las líneas se copian de la pantalla; si cambia, este banco debe cambiar con ella.
+ *
+ * Descuento ("descuentos": {"<facid>": "valor"}, "conceptoDescuento"): NO es el de la pantalla, que
+ * modifica la factura ya enviada a la DIAN. Es el descuento financiero que adoptó erp-node
+ * (decisión 2026-12-01) armado con las piezas reales de integros: dos líneas libres en el recibo
+ * (débito a INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE, crédito a la cuenta principal de la factura
+ * amarrado a ella) y, tras los asientos, procesarCrucesLineasComprobante, que le registra el cruce
+ * a la factura como pago sin banco.
  *
  *   COPIA=mercaboy_prueba_pagos_php DOCUMENTOS=/tmp/.../documentos-prueba ENTRADA='{"usuario":1,"tercero":2,"facturas":{"55":"463900"},
  *     "cuenta":3,"modo":"LIQ","fecha":"2026-12-01","numero":"","nota":"Pago de prueba","cerrar":true}'
@@ -42,6 +49,7 @@ require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
 require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/services/contabilidad_pagos.services.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/services/asientos_contables.services.php';
+require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/nota_contable_cruces.lib.php';
 
 $user = new User($db);
 $user->fetch((int) $e['usuario']);
@@ -97,8 +105,20 @@ if (!$error) {
 	foreach ($facturas as $facturaId => $monto) {
 		$metodosPagoFacturas[] = array('facturaId' => $facturaId, 'metodos' => array(array('facturaId' => $facturaId, 'metodoId' => $accountId, 'valor' => $monto)));
 	}
+	$entradasLibres = array();
+	foreach ((array) ($e['descuentos'] ?? array()) as $facDesc => $valorDesc) {
+		$fd = new Facture($db);
+		$fd->fetch((int) $facDesc);
+		$valorDesc = price2num($valorDesc);
+		$concepto = (string) ($e['conceptoDescuento'] ?? '') !== '' ? (string) $e['conceptoDescuento'] : 'Descuento sobre la factura '.$fd->ref;
+		$entradasLibres[] = array('cuentaContable' => getDolGlobalString('INTEGROS_CUENTA_DESCUENTO_PAGO_CLIENTE'),
+			'detalle' => 'Descuento '.$fd->ref, 'descripcion' => $concepto, 'debito' => $valorDesc, 'credito' => 0);
+		$entradasLibres[] = array('cuentaContable' => integrosDocCuentaPrincipal($db, (int) $facDesc, false),
+			'detalle' => $fd->ref, 'tipo_detalle' => 'customer_invoice', 'fk_doc' => (int) $facDesc,
+			'descripcion' => 'Cruce del descuento con la factura '.$fd->ref, 'debito' => 0, 'credito' => $valorDesc);
+	}
 	$tipo = 1; // Pago de facturas (como la pantalla)
-	$resultGuardar = $servicioPagos->guardarPago(0, $socid, $tipo, $totalAmount, $observacion, $fechaRecibido, null, 0, false, $paiementid, array(), $facturas, array(), 1, $metodosPagoFacturas);
+	$resultGuardar = $servicioPagos->guardarPago(0, $socid, $tipo, $totalAmount, $observacion, $fechaRecibido, null, 0, false, $paiementid, array(), $facturas, $entradasLibres, 1, $metodosPagoFacturas);
 	if ($resultGuardar['status'] != 0) { $error++; $salida['error'] = 'guardarPago: '.$resultGuardar['msg'].' '.($resultGuardar['error'] ?? ''); }
 	if (!$error) {
 		$idRecibo = $resultGuardar['idRegistro'];
@@ -125,6 +145,10 @@ if (!$error) {
 				$asientosService = new AsientosContablesServices('recibo_caja', null, $clasifTribCliente, $observacion);
 				$r = $asientosService->createAsientosContables2($idRecibo);
 				if ($r['status'] != 1) { $error++; $salida['error'] = 'asientos: '.$r['msg']; }
+				if (!$error && !empty($entradasLibres)) {
+					$rc = $servicioPagos->procesarCrucesLineasComprobante(0, (int) $idRecibo, (string) $ref, (string) $fechaRecibido, $paiement->paiementid);
+					if ($rc['status'] != 1) { $error++; $salida['error'] = 'cruces: '.$rc['msg']; }
+				}
 			} else { $error++; $salida['error'] = 'validar recibo: '.$db->lasterror(); }
 		}
 	}
