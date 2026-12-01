@@ -21,12 +21,13 @@ import {
   PestanaEnMigracion,
   TokensUsuario,
 } from './pestanas-usuario';
+import { TerminalUsuarioComponente } from './terminal-usuario';
 import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
 
 /**
  * Ficha de usuario con las pestañas de Dolibarr (user/card.php y su cabecera user_prepare_head):
- * Usuario, Permisos, Grupos, Notas, Documentos, Eventos y Tokens API; Terminal POS, Perfil de
- * Nómina y RRHH y Banco se ven como "en migración" (se migran con sus módulos). Configuración de
+ * Usuario, Permisos, Grupos, Notas, Documentos, Eventos, Tokens API y Terminal POS; Perfil de
+ * Nómina y RRHH y Banco se ven como "en migración" (se migran con Nómina). Configuración de
  * interfaz y Sitios de agenda externos solo afectan a Dolibarr: se omiten (decisión del equipo).
  * Cada pestaña carga sus datos al abrirla.
  */
@@ -43,6 +44,7 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
     EventosUsuario,
     TokensUsuario,
     PestanaEnMigracion,
+    TerminalUsuarioComponente,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -90,9 +92,7 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
         }
         @if (sesion.tiene('integrospos.terminal.write')) {
           <mat-tab label="Terminal POS">
-            <ng-template matTabContent>
-              <erp-pestana-en-migracion titulo="Terminal POS" modulo="Punto de venta" />
-            </ng-template>
+            <ng-template matTabContent><erp-terminal-usuario [idUsuario]="n" /></ng-template>
           </mat-tab>
         }
         @if (sesion.tiene('nomina.liquidador.write')) {

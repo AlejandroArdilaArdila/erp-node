@@ -374,9 +374,15 @@ agrega el "leer" del que depende; quitar un "leer" quita lo que depende de él).
   límite `MAIN_UPLOAD_DOC`; se rechazan los tipos ejecutables o que el navegador interpreta (php,
   html, svg, js…), que Dolibarr renombraba a `.noexe`.
 - **Notas:** se editan como texto; si tenían formato del editor de Dolibarr se avisa que se pierde.
-- **Pestañas pendientes:** Terminal POS (con el módulo POS) y Perfil de Nómina y RRHH y Banco (con
-  Nómina) se muestran como "en migración". Configuración de interfaz y Sitios de agenda externos
-  solo afectan a Dolibarr y no se migran (decisión del equipo, 2026-12-01).
+- **Pestañas pendientes:** Perfil de Nómina y RRHH y Banco (con Nómina) se muestran como "en
+  migración". Configuración de interfaz y Sitios de agenda externos solo afectan a Dolibarr y no se
+  migran (decisión del equipo, 2026-12-01).
+- **Terminal POS** (`/api/web/usuarios/:id/terminal`, dominio pos): igual que
+  integrospos/backend/terminal/fiche.php en el modo simple (sin SUCURSALES ni SELECCIONAR_CAJA; con
+  ellos se sigue usando Dolibarr): la terminal se crea con el id del usuario y el código siguiente,
+  y cada cambio emite `TerminalCambiada` al WSS y la encola si el destinatario no está conectado.
+  **Corregido:** integrospos emitía con la api_key de quien editaba y no avisaba si no tenía; aquí se
+  usa INTEGROSPOS_WSS_API_KEY. Requiere `sql/2026-12-01_terminal-pos-web.sql`.
 - Nombres de permisos y módulos en español: `libs/dolibarr/src/permisos/catalogo-permisos.datos.ts`,
   generado de los idiomas de Dolibarr con `sql/diagnostico/generar-catalogo-permisos.mjs`.
 - Requiere `sql/2026-12-01_usuarios-web-permisos.sql` y `sql/2026-12-01_grupos-permisos-web.sql`.

@@ -62,6 +62,7 @@ const NOMBRES_CONFIG = [
   'LEER_CODIGO_BARRA_COMPLETO',
   'DETALLAR_PRODUCTOS_IMPRESION_FACTURA',
   'MOSTRAR_DESCUENTO_CONFIRMACION',
+  'IMPRIMIR_DESCUENTO_SEPARADO',
   'IMPRIMIR_TIRILLA_PACK_SEPARADO',
   'PRECIOS_REDONDEO_REGLAS_ACTIVO',
   'PRECIOS_REDONDEO_CIFRAS',
@@ -202,6 +203,8 @@ export class ConfiguracionAppPosService {
       leerCodigoBarraCompleto: esUno(v.get('LEER_CODIGO_BARRA_COMPLETO')),
       detallarProductosImpresionFactura: esUno(v.get('DETALLAR_PRODUCTOS_IMPRESION_FACTURA')),
       mostrarDescuentoConfirmacion: esUno(v.get('MOSTRAR_DESCUENTO_CONFIRMACION')),
+      // Imprimir descuento separado (por defecto false), igual que apipos
+      imprimirDescuentoSeparado: esUno(v.get('IMPRIMIR_DESCUENTO_SEPARADO')),
       imprimirTirillaPackSeparado: esUno(v.get('IMPRIMIR_TIRILLA_PACK_SEPARADO')),
       resolucionErp: await this.resolucionErp(),
       reglaRedondeo: await this.reglaRedondeo(v),

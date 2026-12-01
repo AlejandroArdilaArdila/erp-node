@@ -1,3 +1,4 @@
+import { TerminalUsuarioWebController } from './terminal-usuario-web.controller.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { PosDominioModule } from '@erp/domain/pos';
@@ -8,6 +9,11 @@ import { PosController } from './pos.controller.js';
 
 @Module({
   imports: [AuthModule, PosDominioModule, ProductosModule],
-  controllers: [PosController, CajaController, EntradasSalidasController],
+  controllers: [
+    PosController,
+    CajaController,
+    EntradasSalidasController,
+    TerminalUsuarioWebController,
+  ],
 })
 export class PosModule {}

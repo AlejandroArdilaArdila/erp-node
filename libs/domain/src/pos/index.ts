@@ -18,3 +18,9 @@ export {
 export { RegistrosPosService } from './registros-pos.service.js';
 export type { TerminalPos } from './terminales.repositorio.js';
 export { RespaldosPosService } from './respaldos-pos.service.js';
+export {
+  type ModoTerminal,
+  TerminalUsuarioService,
+  type VistaTerminal,
+} from './terminal-usuario.service.js';
+export type { TerminalUsuario } from './terminal-usuario.repositorio.js';

@@ -149,7 +149,8 @@ export class PreferenciasPanel {
   `,
   styles: `
     :host {
-      --ancho-panel: min(38rem, 100vw);
+      /* Al menos 800 px; en pantallas grandes, la mitad; en angostas, todo el ancho. */
+      --ancho-panel: min(max(800px, 50vw), 100vw);
       position: fixed;
       inset: var(--alto-barra, 64px) 0 0 0;
       z-index: 20;

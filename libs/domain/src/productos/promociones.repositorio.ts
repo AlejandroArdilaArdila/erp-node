@@ -71,7 +71,8 @@ export class PromocionesRepositorio {
     return this.consultas.filas(
       `SELECT lip.rowid, lip.code, lip.description, lip.priority, lip.status, lip.applies_to,
               lip.date_start, lip.date_end, lip.min_purchase_value, lip.min_product_qty, lip.max_product_qty,
-              lip.only_promotion, lip.discount_with_tax, lip.receipt_message
+              lip.only_promotion, lip.all_price_levels, lip.price_levels, lip.discount_not_in_min,
+              lip.discount_with_tax, lip.receipt_message
        FROM ${P}integros_promociones lip
        WHERE lip.discount_type = 4 AND ${
          idPromo !== null
@@ -95,7 +96,7 @@ export class PromocionesRepositorio {
 
   productosDescuento(ids: number[]): Promise<Fila[]> {
     return this.consultas.filas(
-      `SELECT pd.fk_prom, p.rowid, p.ref, p.label, p.tva_tx, pd.tipo_descuento, pd.descuento, pd.cantidad_maxima
+      `SELECT pd.fk_prom, p.rowid, p.ref, p.label, p.tva_tx, pd.tipo_descuento, pd.descuento, pd.cantidad_maxima, pd.cantidad_minima, pd.aplica_pack
        FROM ${P}integros_promociones_products_descuento pd
        INNER JOIN ${P}product p ON p.rowid = pd.fk_product
        WHERE pd.fk_prom IN (${marcadores(ids.length)}) AND pd.descuento > 0 ORDER BY p.ref`,

@@ -6,6 +6,8 @@ import { InventarioModule } from '@erp/domain/inventario';
 import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
 import { AperturasCajaService } from './aperturas-caja.service.js';
+import { TerminalUsuarioRepositorio } from './terminal-usuario.repositorio.js';
+import { TerminalUsuarioService } from './terminal-usuario.service.js';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
 import { CajaService } from './caja.service.js';
 import { CierreCajaService } from './cierre-caja.service.js';
@@ -31,6 +33,8 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     TercerosModule,
   ],
   providers: [
+    TerminalUsuarioRepositorio,
+    TerminalUsuarioService,
     RespaldosPosService,
     TerminalesRepositorio,
     CajaService,
@@ -47,6 +51,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     RegistrosPosService,
   ],
   exports: [
+    TerminalUsuarioService,
     CajaService,
     AperturasCajaService,
     CierreCajaService,

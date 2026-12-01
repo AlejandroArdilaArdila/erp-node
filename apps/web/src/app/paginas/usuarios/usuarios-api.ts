@@ -266,3 +266,72 @@ export class PestanasUsuarioApi {
     );
   }
 }
+
+// ── Terminal POS (/api/web/usuarios/:id/terminal) ─────────────────────────────────────────────
+
+export interface OpcionCatalogo {
+  id: number;
+  texto: string;
+}
+export interface TerminalUsuario {
+  id: number;
+  codigo: string;
+  nombre: string;
+  idBodega: number | null;
+  datafonoCodigoTerminal: string | null;
+  datafonoIdCajero: string | null;
+  datafonoNumeroCaja: string | null;
+  idResolucionFactura: number | null;
+  idResolucionPos: number | null;
+  idResolucionBorrador: number | null;
+  enUso: boolean;
+  cerrada: boolean;
+  creada: string | null;
+  modificada: string | null;
+}
+export type DatosTerminal = Pick<
+  TerminalUsuario,
+  | 'nombre'
+  | 'idBodega'
+  | 'datafonoCodigoTerminal'
+  | 'datafonoIdCajero'
+  | 'datafonoNumeroCaja'
+  | 'idResolucionFactura'
+  | 'idResolucionPos'
+  | 'idResolucionBorrador'
+>;
+export interface VistaTerminal {
+  modo: 'simple' | 'sucursales' | 'seleccionarCaja';
+  terminal: TerminalUsuario | null;
+  codigoSugerido: string;
+  nombreSugerido: string;
+  bodegaObligatoria: boolean;
+  catalogo: {
+    bodegas: OpcionCatalogo[];
+    resolucionesFactura: OpcionCatalogo[];
+    resolucionesPos: OpcionCatalogo[];
+    resolucionesBorrador: OpcionCatalogo[];
+  };
+}
+
+@Injectable({ providedIn: 'root' })
+export class TerminalApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = (id: number) => `/api/web/usuarios/${id}/terminal`;
+
+  consultar(id: number): Promise<VistaTerminal> {
+    return firstValueFrom(this.http.get<VistaTerminal>(this.base(id)));
+  }
+
+  guardar(id: number, datos: DatosTerminal): Promise<VistaTerminal> {
+    return firstValueFrom(this.http.put<VistaTerminal>(this.base(id), datos));
+  }
+
+  cambiarUso(id: number, enUso: boolean): Promise<VistaTerminal> {
+    return firstValueFrom(this.http.put<VistaTerminal>(`${this.base(id)}/uso`, { enUso }));
+  }
+
+  eliminar(id: number): Promise<VistaTerminal> {
+    return firstValueFrom(this.http.delete<VistaTerminal>(this.base(id)));
+  }
+}
