@@ -57,6 +57,14 @@ src/app/
 - **Permisos:** cada ruta de módulo lleva `data.permiso` y `permisoGuard`; ocultar un botón no basta,
   la API también debe validar el permiso.
 - **Errores:** la API responde `{ error: "texto para el usuario" }`; `mensajeDeError()` lo extrae.
+- **Fichas (ver, crear, editar):** siempre en el panel lateral `nucleo/panel-lateral.ts` sobre el
+  listado, nunca en una página aparte. La ficha abierta va en la dirección (`?ficha=5` o
+  `?ficha=nuevo`) para volver atrás, recargar o compartir, y tiene su ruta sola sin menú
+  (`/v/<modulo>/:id`, ruta hija de `v` en `app.routes.ts`) para "Abrir en una ventana nueva". El
+  panel se pasa de lado y se maximiza (se recuerda en el navegador). Antes de cerrar con cambios sin
+  guardar, preguntar. Ejemplo completo: `paginas/usuarios/`.
+- **Confirmaciones y avisos:** `confirmar()` de `nucleo/confirmacion.ts` (con `peligro: true` en
+  acciones destructivas) y `MatSnackBar` para "Guardado".
 - **Contrato con el backend:** cada pantalla nueva tiene su API en `apps/api` bajo `/api/web/…`,
   documentada en Swagger (`/api/docs`). El equipo de backend publica el contrato antes de que el de
   frontend la consuma.

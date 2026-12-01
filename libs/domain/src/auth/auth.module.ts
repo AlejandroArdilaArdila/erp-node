@@ -1,4 +1,7 @@
+import { AdministracionUsuariosRepositorio } from './administracion-usuarios.repositorio.js';
+import { AdministracionUsuariosService } from './administracion-usuarios.service.js';
 import { AutorizacionPinService } from './autorizacion-pin.service.js';
+import { ReferenciasUsuarioRepositorio } from './referencias-usuario.repositorio.js';
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ApiKeyGuard } from './api-key.guard.js';
@@ -56,8 +59,12 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     UsuariosPosService,
     PreferenciasUsuarioRepositorio,
     PreferenciasUsuarioService,
+    AdministracionUsuariosRepositorio,
+    ReferenciasUsuarioRepositorio,
+    AdministracionUsuariosService,
   ],
   exports: [
+    AdministracionUsuariosService,
     PreferenciasUsuarioService,
     SesionWebService,
     SesionWebGuard,

@@ -1,0 +1,59 @@
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import { FichaUsuario } from './ficha-usuario';
+
+/**
+ * Ficha de usuario sola, sin menú (/v/usuarios/:id): la que abre "Abrir en una ventana nueva" del
+ * panel lateral. Exige sesión y el permiso de ver usuarios, igual que el listado.
+ */
+@Component({
+  selector: 'erp-ventana-usuario',
+  imports: [MatIconModule, FichaUsuario],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header>
+      <mat-icon>manage_accounts</mat-icon>
+      <span>Usuario</span>
+    </header>
+    <main>
+      @if (idNumero(); as n) {
+        <erp-ficha-usuario [id]="n" (eliminado)="cerrarVentana()" />
+      } @else {
+        <p>Usuario no válido.</p>
+      }
+    </main>
+  `,
+  styles: `
+    :host {
+      display: block;
+      min-height: 100dvh;
+      background: var(--mat-sys-surface);
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.5rem;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+      color: var(--mat-sys-primary);
+      font: var(--mat-sys-title-medium);
+    }
+    main {
+      max-width: 52rem;
+      margin: 0 auto;
+      padding: 1.5rem;
+    }
+  `,
+})
+export class VentanaUsuario {
+  /** :id de la ruta (withComponentInputBinding). */
+  readonly id = input.required<string>();
+  protected readonly idNumero = computed(() => {
+    const n = Number(this.id());
+    return Number.isInteger(n) && n > 0 ? n : null;
+  });
+
+  protected cerrarVentana(): void {
+    window.close();
+  }
+}

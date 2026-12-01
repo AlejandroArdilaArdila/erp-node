@@ -43,3 +43,8 @@ export {
   type UsuarioWeb,
 } from './sesion-web.service.js';
 export { PREFIJO_PREFERENCIA, PreferenciasUsuarioService } from './preferencias-usuario.service.js';
+export {
+  AdministracionUsuariosService,
+  type Eliminable,
+} from './administracion-usuarios.service.js';
+export type { UsuarioFicha, UsuarioFila } from './administracion-usuarios.repositorio.js';

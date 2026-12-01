@@ -6,6 +6,7 @@ import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard
 /** Pantalla de cada módulo ya migrado (clave del menú → componente). Los demás: "En migración". */
 const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
+  usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
 };
 const enMigracion = () => import('./paginas/en-migracion/en-migracion').then((c) => c.EnMigracion);
 
@@ -15,6 +16,22 @@ export const routes: Routes = [
     title: 'Ingresar · Integros ERP',
     canActivate: [sinSesionGuard],
     loadComponent: () => import('./paginas/login/login').then((m) => m.Login),
+  },
+  // Fichas solas, sin menú: "Abrir en una ventana nueva" del panel lateral.
+  // La sesión se carga en el padre antes de que los hijos revisen el permiso.
+  {
+    path: 'v',
+    canActivate: [sesionGuard],
+    children: [
+      {
+        path: 'usuarios/:id',
+        title: 'Usuario · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'user.user.lire' },
+        loadComponent: () =>
+          import('./paginas/usuarios/ventana-usuario').then((m) => m.VentanaUsuario),
+      },
+    ],
   },
   {
     path: '',
