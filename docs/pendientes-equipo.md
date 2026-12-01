@@ -638,6 +638,30 @@ elemento también a las categorías padre; está en 0 en mercaboy) ni de
 nombre de la tabla de cada módulo (llx_product, llx_societe…); es solo lectura, igual que en
 `documentos`.
 
+### Aplicación web: stock y almacenes, consulta (reemplaza product/stock/list.php, movement_list.php y las grillas de almacenes y movimientos de integros)
+
+`/api/web/stock` (inventario). Resumen (bodegas, productos con existencias, existencias negativas y
+valor al costo) y tres grillas con filtros por columna, vistas y exportación: **Bodegas** (existencias
+y valor de cada una; clic → sus existencias), **Existencias** por producto y bodega (estado frente al
+stock de alerta: negativo, bajo el mínimo, normal) y **Movimientos** (tipo, cantidad, causa de
+integros, documento de origen, contabilizado y nota contable). Clic en un producto → su ficha en el
+panel lateral. Permisos: `stock.lire`; movimientos, `stock.mouvement.lire` (como Dolibarr). Solo
+lectura: no requiere script SQL. Prueba contra la base: `sql/diagnostico/probar-consulta-stock.mts`.
+
+- **Valorización:** costo promedio ponderado (`pmp`) o, si el producto no lo tiene (908 en
+  mercaboy), su costo de la ficha. Antes esos productos quedaban valorizados en cero.
+- **Orden de los movimientos:** por id, del más reciente al más antiguo (llave primaria), no por
+  fecha: `llx_stock_mouvement` no tiene índice de fecha y el `FORCE INDEX` de integros apuntaba a un
+  índice que no existe en mercaboy. Filtrar por rango de fechas recorre la tabla; con muchos
+  movimientos conviene aplicar `custom/integros/sql/indices_movimientos.sql` (propuesta de integros,
+  no aplicada).
+- **Clave API:** las grillas de integros ponían la api_key del usuario en el HTML; aquí van con la
+  sesión.
+
+Pendiente (sigue en Dolibarr): crear y editar bodegas, kárdex por producto (entradas, salidas y saldo
+con costo promedio), traslado interno, toma física web, contabilizar movimientos (nota contable) y
+corrección manual de stock.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
