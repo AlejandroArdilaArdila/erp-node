@@ -8,6 +8,7 @@ import { SesionWebController } from './sesion-web.controller.js';
 import { UsuariosPosController } from './usuarios-pos.controller.js';
 import { ListadoUsuariosController } from './listado-usuarios.controller.js';
 import { UsuariosWebController } from './usuarios-web.controller.js';
+import { GruposWebController } from './grupos-web.controller.js';
 
 @Module({
   providers: [LimiteSolicitudesGuard],
@@ -19,6 +20,7 @@ import { UsuariosWebController } from './usuarios-web.controller.js';
     UsuariosPosController,
     ListadoUsuariosController,
     UsuariosWebController,
+    GruposWebController,
   ],
 })
 export class AuthHttpModule {}

@@ -353,6 +353,34 @@ de los 33 activos en mercaboy (lista en `WIDGETS[*].reemplaza`; los otros 4, con
   `sql/2026-12-01_preferencias-usuario-permisos.sql` (INSERT/UPDATE/DELETE sobre `llx_user_param`
   para erp_node); sin él el tablero funciona en el orden por defecto y solo falla guardar.
 
+### Aplicación web: usuarios, grupos y permisos (reemplaza user/card.php, perms.php y group/*)
+
+`/api/web/usuarios`, `/api/web/grupos` (auth). Mismas reglas que Dolibarr sin
+`MAIN_USE_ADVANCED_PERMS` (ver con user.user.lire, cambiar con user.user.creer, eliminar con
+user.user.supprimer) y las mismas dependencias de permisos que `addrights`/`delrights` (conceder
+agrega el "leer" del que depende; quitar un "leer" quita lo que depende de él). Diferencias:
+
+- **Escalada de privilegios (corregido):** en Dolibarr, quien tiene "crear usuarios" puede darse a sí
+  mismo cualquier permiso o meterse en cualquier grupo. Aquí un usuario que no es administrador no
+  cambia sus propios permisos ni sus grupos, ni los permisos o la existencia de un grupo al que
+  pertenece. Tampoco edita administradores ni da ese rol, nadie se desactiva o elimina a sí mismo y
+  siempre queda un administrador activo.
+- **Eliminar usuario** solo si no tiene ningún registro en el ERP (se revisan todas las columnas que
+  apuntan a usuarios, `information_schema`); Dolibarr lo borraba aunque tuviera facturas, cajas o
+  nómina a su nombre. La alternativa es desactivarlo.
+- **Auditoría:** cada cambio (datos, estado, clave, permisos, grupos, notas, tokens) deja su evento
+  AC_USER_* / AC_USERGROUP_* con el detalle, como el módulo de auditoría de integros.
+- **Documentos:** misma carpeta (`documents/users/<id>`) e índice (`llx_ecm_files`) que Dolibarr y su
+  límite `MAIN_UPLOAD_DOC`; se rechazan los tipos ejecutables o que el navegador interpreta (php,
+  html, svg, js…), que Dolibarr renombraba a `.noexe`.
+- **Notas:** se editan como texto; si tenían formato del editor de Dolibarr se avisa que se pierde.
+- **Pestañas pendientes:** Terminal POS (con el módulo POS) y Perfil de Nómina y RRHH y Banco (con
+  Nómina) se muestran como "en migración". Configuración de interfaz y Sitios de agenda externos
+  solo afectan a Dolibarr y no se migran (decisión del equipo, 2026-12-01).
+- Nombres de permisos y módulos en español: `libs/dolibarr/src/permisos/catalogo-permisos.datos.ts`,
+  generado de los idiomas de Dolibarr con `sql/diagnostico/generar-catalogo-permisos.mjs`.
+- Requiere `sql/2026-12-01_usuarios-web-permisos.sql` y `sql/2026-12-01_grupos-permisos-web.sql`.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

@@ -28,7 +28,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { FichaUsuario } from './ficha-usuario';
+import { FichaUsuarioPestanas } from './ficha-usuario-pestanas';
 import { nombreUsuario, type UsuarioFicha, type UsuarioFila, UsuariosApi } from './usuarios-api';
 
 type FiltroEstado = 'activos' | 'inactivos' | 'todos';
@@ -55,7 +55,7 @@ interface FilaGrilla extends UsuarioFila {
     MatInputModule,
     MatTooltipModule,
     PanelLateral,
-    FichaUsuario,
+    FichaUsuarioPestanas,
   ],
   providers: [PageService, SortService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -151,7 +151,7 @@ interface FilaGrilla extends UsuarioFila {
         [urlVentana]="f === 'nuevo' ? null : '/v/usuarios/' + f"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-usuario
+        <erp-ficha-usuario-pestanas
           [id]="f"
           (cambiado)="actualizarFila($event)"
           (creado)="creado($event)"
@@ -245,7 +245,7 @@ export class ListadoUsuarios implements OnInit {
   protected readonly estado = signal<FiltroEstado>('activos');
   protected readonly error = signal<string | null>(null);
   protected readonly puedeCrear = computed(() => this.sesion.tiene('user.user.creer'));
-  private readonly fichaComp = viewChild(FichaUsuario);
+  private readonly fichaComp = viewChild(FichaUsuarioPestanas);
 
   /** Ficha abierta: id, 'nuevo' o null (de ?ficha=). */
   protected readonly ficha = toSignal(

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { FichaUsuario } from './ficha-usuario';
+import { FichaUsuarioPestanas } from './ficha-usuario-pestanas';
 
 /**
  * Ficha de usuario sola, sin menú (/v/usuarios/:id): la que abre "Abrir en una ventana nueva" del
@@ -8,7 +8,7 @@ import { FichaUsuario } from './ficha-usuario';
  */
 @Component({
   selector: 'erp-ventana-usuario',
-  imports: [MatIconModule, FichaUsuario],
+  imports: [MatIconModule, FichaUsuarioPestanas],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header>
@@ -17,7 +17,7 @@ import { FichaUsuario } from './ficha-usuario';
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-usuario [id]="n" (eliminado)="cerrarVentana()" />
+        <erp-ficha-usuario-pestanas [id]="n" (eliminado)="cerrarVentana()" />
       } @else {
         <p>Usuario no válido.</p>
       }

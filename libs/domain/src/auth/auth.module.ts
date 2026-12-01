@@ -2,6 +2,10 @@ import { AdministracionUsuariosRepositorio } from './administracion-usuarios.rep
 import { AdministracionUsuariosService } from './administracion-usuarios.service.js';
 import { AutorizacionPinService } from './autorizacion-pin.service.js';
 import { ReferenciasUsuarioRepositorio } from './referencias-usuario.repositorio.js';
+import { GruposPermisosRepositorio } from './grupos-permisos.repositorio.js';
+import { GruposPermisosService } from './grupos-permisos.service.js';
+import { PestanasUsuarioRepositorio } from './pestanas-usuario.repositorio.js';
+import { PestanasUsuarioService } from './pestanas-usuario.service.js';
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ApiKeyGuard } from './api-key.guard.js';
@@ -62,9 +66,15 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     AdministracionUsuariosRepositorio,
     ReferenciasUsuarioRepositorio,
     AdministracionUsuariosService,
+    GruposPermisosRepositorio,
+    GruposPermisosService,
+    PestanasUsuarioRepositorio,
+    PestanasUsuarioService,
   ],
   exports: [
     AdministracionUsuariosService,
+    GruposPermisosService,
+    PestanasUsuarioService,
     PreferenciasUsuarioService,
     SesionWebService,
     SesionWebGuard,

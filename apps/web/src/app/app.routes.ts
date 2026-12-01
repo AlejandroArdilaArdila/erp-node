@@ -7,6 +7,7 @@ import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard
 const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
+  grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
 };
 const enMigracion = () => import('./paginas/en-migracion/en-migracion').then((c) => c.EnMigracion);
 
@@ -30,6 +31,13 @@ export const routes: Routes = [
         data: { permiso: 'user.user.lire' },
         loadComponent: () =>
           import('./paginas/usuarios/ventana-usuario').then((m) => m.VentanaUsuario),
+      },
+      {
+        path: 'grupos/:id',
+        title: 'Grupo · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'user.user.lire' },
+        loadComponent: () => import('./paginas/usuarios/ventana-grupo').then((m) => m.VentanaGrupo),
       },
     ],
   },

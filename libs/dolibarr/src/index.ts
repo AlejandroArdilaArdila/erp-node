@@ -6,3 +6,4 @@
 export * from './crypt/dolibarr-crypt.js';
 export * from './password/verificar-password.js';
 export * from './password/hash-password.js';
+export * from './permisos/nombres-permisos.js';

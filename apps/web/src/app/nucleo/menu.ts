@@ -198,8 +198,15 @@ export const MENU: GrupoMenu[] = [
     modulos: [
       {
         clave: 'usuarios',
-        titulo: 'Usuarios y grupos',
+        titulo: 'Usuarios',
         icono: 'manage_accounts',
+        permiso: 'user.user.lire',
+        dolibarr: 'USER',
+      },
+      {
+        clave: 'grupos',
+        titulo: 'Grupos de usuarios',
+        icono: 'groups',
         permiso: 'user.user.lire',
         dolibarr: 'USER',
       },

@@ -48,3 +48,17 @@ export {
   type Eliminable,
 } from './administracion-usuarios.service.js';
 export type { UsuarioFicha, UsuarioFila } from './administracion-usuarios.repositorio.js';
+export {
+  type FichaGrupo,
+  GruposPermisosService,
+  type ModuloPermisos,
+  type VistaPermisos,
+} from './grupos-permisos.service.js';
+export type { GrupoFila, MiembroGrupo } from './grupos-permisos.repositorio.js';
+export {
+  type Documento,
+  MAX_BYTES_SUBIDA,
+  PestanasUsuarioService,
+  type TienePermiso,
+} from './pestanas-usuario.service.js';
+export type { EventoUsuario, TokenApi } from './pestanas-usuario.repositorio.js';
