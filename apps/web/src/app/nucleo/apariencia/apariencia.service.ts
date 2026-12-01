@@ -14,9 +14,12 @@ import {
 export interface Apariencia {
   paleta: PaletaInterfaz | null;
   hayLogo: boolean;
+  hayLogoCuadrado: boolean;
 }
 
 export const URL_LOGO = '/api/web/apariencia/logo';
+/** Logotipo cuadrado de la empresa ("Logotipo (cuadriculado)" en Dolibarr). */
+export const URL_LOGO_CUADRADO = '/api/web/apariencia/logo-cuadrado';
 
 /**
  * Paleta de colores de la interfaz: se lee al arrancar (también en la pantalla de ingreso) y se
@@ -37,6 +40,7 @@ export class AparienciaService {
       const a = await firstValueFrom(this.http.get<Apariencia>('/api/web/apariencia'));
       this.guardada.set(a);
       this.aplicar(a.paleta);
+      if (a.hayLogoCuadrado) this.ponerFavicon(`${URL_LOGO_CUADRADO}?tamano=mini`);
     } catch {
       // Sin respuesta: se queda la paleta de fábrica.
       this.aplicar(null);
@@ -53,6 +57,16 @@ export class AparienciaService {
     const a = await firstValueFrom(this.http.delete<Apariencia>('/api/web/apariencia'));
     this.guardada.set(a);
     this.aplicar(a.paleta);
+  }
+
+  /** Favicon de la empresa (como Dolibarr, la miniatura del logotipo cuadrado). */
+  private ponerFavicon(url: string): void {
+    const enlace =
+      this.doc.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? this.doc.createElement('link');
+    enlace.rel = 'icon';
+    enlace.type = 'image/png';
+    enlace.href = url;
+    if (!enlace.parentNode) this.doc.head.appendChild(enlace);
   }
 
   /** Aplica una paleta (vista previa o la guardada); null = la de fábrica. */
@@ -99,7 +113,10 @@ export class AparienciaService {
     img.src = `${URL_LOGO}?t=${Date.now()}`;
     await img.decode();
     const lado = 160;
-    const escala = Math.min(1, lado / Math.max(img.naturalWidth || lado, img.naturalHeight || lado));
+    const escala = Math.min(
+      1,
+      lado / Math.max(img.naturalWidth || lado, img.naturalHeight || lado),
+    );
     const ancho = Math.max(1, Math.round((img.naturalWidth || lado) * escala));
     const alto = Math.max(1, Math.round((img.naturalHeight || lado) * escala));
     const canvas = this.doc.createElement('canvas');

@@ -9,6 +9,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
+import { AparienciaService, URL_LOGO_CUADRADO } from '../nucleo/apariencia/apariencia.service';
 import { type GrupoMenu, MENU } from '../nucleo/menu';
 import { SesionService } from '../nucleo/sesion.service';
 
@@ -60,7 +61,14 @@ function leerContraido(): boolean {
       >
         <mat-icon>{{ angosta() ? 'menu' : contraido() ? 'menu_open' : 'menu' }}</mat-icon>
       </button>
-      <a routerLink="/" class="marca"><mat-icon>inventory_2</mat-icon> Integros ERP</a>
+      <a routerLink="/" class="marca">
+        @if (logo()) {
+          <img [src]="logoUrl" alt="" class="logo" />
+        } @else {
+          <mat-icon>inventory_2</mat-icon>
+        }
+        Integros ERP
+      </a>
       <span class="espacio"></span>
       @if (sesion.usuario(); as u) {
         <span class="avatar" [matTooltip]="u.login">{{ iniciales() }}</span>
@@ -181,6 +189,12 @@ function leerContraido(): boolean {
       border-bottom: 1px solid var(--mat-sys-outline-variant);
       position: relative;
       z-index: 2;
+    }
+    .logo {
+      height: 2rem;
+      width: auto;
+      max-width: 3rem;
+      object-fit: contain;
     }
     .marca {
       display: flex;
@@ -348,6 +362,9 @@ function leerContraido(): boolean {
 export class Estructura {
   protected readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
+  private readonly apariencia = inject(AparienciaService);
+  protected readonly logo = computed(() => this.apariencia.guardada()?.hayLogoCuadrado ?? false);
+  protected readonly logoUrl = `${URL_LOGO_CUADRADO}?tamano=pequeno`;
   protected readonly menuAbierto = signal(false);
   protected readonly contraido = signal(leerContraido());
   protected readonly angosta = toSignal(

@@ -1,10 +1,6 @@
 import { signal } from '@angular/core';
 import type { GridComponent } from '@syncfusion/ej2-angular-grids';
-import {
-  aConsultaServidor,
-  type ConsultaServidor,
-  type EstadoPagina,
-} from './consulta-servidor';
+import { aConsultaServidor, type ConsultaServidor, type EstadoPagina } from './consulta-servidor';
 import { FiltrosGrilla } from './filtros';
 import type { VistaGrilla } from './vista-grilla';
 import { mensajeDeError } from '../sesion.service';

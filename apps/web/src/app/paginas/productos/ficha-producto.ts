@@ -151,7 +151,9 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
           <h3>Producto</h3>
           <div class="fila">
             <mat-button-toggle-group formControlName="tipo" aria-label="Tipo" class="tipo">
-              <mat-button-toggle [value]="0"><mat-icon>inventory_2</mat-icon> Producto</mat-button-toggle>
+              <mat-button-toggle [value]="0"
+                ><mat-icon>inventory_2</mat-icon> Producto</mat-button-toggle
+              >
               <mat-button-toggle [value]="1"
                 ><mat-icon>design_services</mat-icon> Servicio</mat-button-toggle
               >
@@ -187,7 +189,9 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
               <mat-label>Plantilla contable</mat-label>
               <mat-select formControlName="idPlantilla" required>
                 @for (pl of cat.plantillas; track pl.id) {
-                  <mat-option [value]="pl.id">{{ pl.texto }} · IVA {{ numero(pl.iva) }} %</mat-option>
+                  <mat-option [value]="pl.id"
+                    >{{ pl.texto }} · IVA {{ numero(pl.iva) }} %</mat-option
+                  >
                 }
               </mat-select>
               <mat-hint>Define el IVA y las cuentas contables</mat-hint>

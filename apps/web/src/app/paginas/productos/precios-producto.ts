@@ -413,7 +413,9 @@ export class PreciosProducto {
     });
     const max = num(d?.margenMaximo);
     this.form.controls.margen.setValidators(
-      max === null ? [Validators.pattern(DECIMAL)] : [Validators.pattern(DECIMAL), Validators.max(max)],
+      max === null
+        ? [Validators.pattern(DECIMAL)]
+        : [Validators.pattern(DECIMAL), Validators.max(max)],
     );
     this.form.controls.margen.updateValueAndValidity({ emitEvent: false });
   }

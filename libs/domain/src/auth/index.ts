@@ -63,4 +63,9 @@ export {
   ConfigGrillasService,
   type VistaConfigGrilla,
 } from './config-grillas.service.js';
-export { type Apariencia, AparienciaService, type PaletaInterfaz } from './apariencia.service.js';
+export {
+  type Apariencia,
+  AparienciaService,
+  type PaletaInterfaz,
+  type TamanoLogoCuadrado,
+} from './apariencia.service.js';

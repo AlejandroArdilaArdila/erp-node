@@ -27,6 +27,25 @@ export interface Apariencia {
   paleta: PaletaInterfaz | null;
   /** Hay logo de la empresa cargado en Dolibarr (Configuración > Empresa). */
   hayLogo: boolean;
+  /** Hay logotipo cuadrado (Configuración > Empresa, "Logotipo (cuadriculado)"): favicon y encabezado. */
+  hayLogoCuadrado: boolean;
+}
+
+/**
+ * Tamaños del logotipo cuadrado, como los guarda Dolibarr: el original y sus miniaturas en
+ * logos/thumbs (MAIN_INFO_SOCIETE_LOGO_SQUARRED, _SMALL y _MINI). Dolibarr usa la mini de favicon.
+ */
+export type TamanoLogoCuadrado = 'grande' | 'pequeno' | 'mini';
+const CONSTANTE_CUADRADO: Record<TamanoLogoCuadrado, { nombre: string; enMiniaturas: boolean }> = {
+  grande: { nombre: 'MAIN_INFO_SOCIETE_LOGO_SQUARRED', enMiniaturas: false },
+  pequeno: { nombre: 'MAIN_INFO_SOCIETE_LOGO_SQUARRED_SMALL', enMiniaturas: true },
+  mini: { nombre: 'MAIN_INFO_SOCIETE_LOGO_SQUARRED_MINI', enMiniaturas: true },
+};
+
+interface ImagenLogo {
+  flujo: ReadStream;
+  tipo: string;
+  tamano: number;
 }
 
 /** Registro global de la aplicación web (fk_user 0, como la vista predeterminada de las grillas). */
@@ -56,11 +75,12 @@ export class AparienciaService {
   ) {}
 
   async leer(entity: number): Promise<Apariencia> {
-    const [valor, logo] = await Promise.all([
+    const [valor, logo, cuadrado] = await Promise.all([
       this.preferencias.leer(0, entity, PARAM),
-      this.rutaLogo(entity),
+      this.rutaLogo(entity, 'MAIN_INFO_SOCIETE_LOGO', false),
+      this.rutaLogoCuadrado(entity, 'grande'),
     ]);
-    return { paleta: aPaleta(valor), hayLogo: logo !== null };
+    return { paleta: aPaleta(valor), hayLogo: logo !== null, hayLogoCuadrado: cuadrado !== null };
   }
 
   async guardar(actor: UsuarioAutenticado, entrada: unknown): Promise<Apariencia> {
@@ -81,19 +101,32 @@ export class AparienciaService {
   }
 
   /** El logo de la empresa (documents/mycompany/logos/<MAIN_INFO_SOCIETE_LOGO>) o null. */
-  async logo(entity: number): Promise<{ flujo: ReadStream; tipo: string; tamano: number } | null> {
-    const ruta = await this.rutaLogo(entity);
-    if (!ruta) return null;
-    return {
-      flujo: createReadStream(ruta.absoluta),
-      tipo: TIPOS[extname(ruta.absoluta).toLowerCase()] ?? 'application/octet-stream',
-      tamano: ruta.tamano,
-    };
+  async logo(entity: number): Promise<ImagenLogo | null> {
+    return abrir(await this.rutaLogo(entity, 'MAIN_INFO_SOCIETE_LOGO', false));
   }
 
-  private async rutaLogo(entity: number): Promise<{ absoluta: string; tamano: number } | null> {
+  /** El logotipo cuadrado en el tamaño pedido (si falta la miniatura, el original) o null. */
+  async logoCuadrado(entity: number, tamano: TamanoLogoCuadrado): Promise<ImagenLogo | null> {
+    return abrir(await this.rutaLogoCuadrado(entity, tamano));
+  }
+
+  private async rutaLogoCuadrado(
+    entity: number,
+    tamano: TamanoLogoCuadrado,
+  ): Promise<{ absoluta: string; tamano: number } | null> {
+    const c = CONSTANTE_CUADRADO[tamano];
+    const ruta = await this.rutaLogo(entity, c.nombre, c.enMiniaturas);
+    if (ruta || tamano === 'grande') return ruta;
+    return this.rutaLogo(entity, CONSTANTE_CUADRADO.grande.nombre, false);
+  }
+
+  private async rutaLogo(
+    entity: number,
+    constante: string,
+    enMiniaturas: boolean,
+  ): Promise<{ absoluta: string; tamano: number } | null> {
     const raiz = this.config.dolibarrDocumentsRoot;
-    const nombre = await this.constantes.valorDeEntidad('MAIN_INFO_SOCIETE_LOGO', entity);
+    const nombre = await this.constantes.valorDeEntidad(constante, entity);
     if (!raiz || !nombre) return null;
     // Solo un nombre de imagen, nunca una ruta (la constante la escribe Dolibarr, pero se valida).
     const archivo = basename(nombre);
@@ -101,7 +134,9 @@ export class AparienciaService {
     // $conf->mycompany->dir_output: documents/mycompany o documents/<entity>/mycompany.
     const carpeta =
       entity > 1 ? resolve(raiz, String(entity), 'mycompany') : resolve(raiz, 'mycompany');
-    const absoluta = resolve(carpeta, 'logos', archivo);
+    const absoluta = enMiniaturas
+      ? resolve(carpeta, 'logos', 'thumbs', archivo)
+      : resolve(carpeta, 'logos', archivo);
     try {
       const s = await stat(absoluta);
       return s.isFile() ? { absoluta, tamano: s.size } : null;
@@ -109,6 +144,15 @@ export class AparienciaService {
       return null;
     }
   }
+}
+
+function abrir(ruta: { absoluta: string; tamano: number } | null): ImagenLogo | null {
+  if (!ruta) return null;
+  return {
+    flujo: createReadStream(ruta.absoluta),
+    tipo: TIPOS[extname(ruta.absoluta).toLowerCase()] ?? 'application/octet-stream',
+    tamano: ruta.tamano,
+  };
 }
 
 function exigirAdmin(actor: UsuarioAutenticado): void {

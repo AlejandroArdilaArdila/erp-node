@@ -25,6 +25,7 @@ const sesiones = {
 const apariencia = {
   leer: vi.fn(async () => ({ paleta: null, hayLogo: false })),
   logo: vi.fn(async () => null),
+  logoCuadrado: vi.fn(async () => null),
   guardar: vi.fn(async () => ({ paleta: { primario: '#c8102e' }, hayLogo: false })),
   restablecer: vi.fn(async () => ({ paleta: null, hayLogo: false })),
 };
@@ -49,6 +50,10 @@ describe('Apariencia web (e2e)', () => {
   it('leer y el logo son públicos (la pantalla de ingreso también los usa)', async () => {
     await http().get('/api/web/apariencia').expect(200, { paleta: null, hayLogo: false });
     await http().get('/api/web/apariencia/logo').expect(404);
+    await http().get('/api/web/apariencia/logo-cuadrado?tamano=mini').expect(404);
+    expect(apariencia.logoCuadrado).toHaveBeenLastCalledWith(1, 'mini');
+    await http().get('/api/web/apariencia/logo-cuadrado?tamano=../x').expect(404);
+    expect(apariencia.logoCuadrado).toHaveBeenLastCalledWith(1, 'pequeno');
   });
 
   it('cambiarla exige sesión; el servicio decide quién administra', async () => {

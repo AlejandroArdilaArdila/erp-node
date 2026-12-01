@@ -91,8 +91,9 @@ import type { ProductoFicha } from './productos-api';
                   </table>
                   @if (p.stockAlerta !== null && +p.stock <= +p.stockAlerta) {
                     <p class="alerta">
-                      <mat-icon>warning</mat-icon> Por debajo del stock de alerta
-                      ({{ numero(p.stockAlerta) }}).
+                      <mat-icon>warning</mat-icon> Por debajo del stock de alerta ({{
+                        numero(p.stockAlerta)
+                      }}).
                     </p>
                   }
                 }

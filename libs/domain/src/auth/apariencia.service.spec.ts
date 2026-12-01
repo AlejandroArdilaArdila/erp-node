@@ -7,10 +7,13 @@ import { AparienciaService } from './apariencia.service.js';
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const ana = { id: 4, login: 'ana', nombre: 'Ana', admin: false, entity: 1 };
 
-async function crear(logo: string | null = 'logo.png') {
+async function crear(logo: string | null = 'logo.png', otras: Record<string, string> = {}) {
   const raiz = await mkdtemp(join(tmpdir(), 'apariencia-'));
   await mkdir(join(raiz, 'mycompany', 'logos'), { recursive: true });
   await writeFile(join(raiz, 'mycompany', 'logos', 'logo.png'), 'PNG');
+  await mkdir(join(raiz, 'mycompany', 'logos', 'thumbs'), { recursive: true });
+  await writeFile(join(raiz, 'mycompany', 'logos', 'icono.png'), 'GRANDE');
+  await writeFile(join(raiz, 'mycompany', 'logos', 'thumbs', 'icono_mini.png'), 'MINI');
   await writeFile(join(raiz, 'secreto.png'), 'NO');
   const guardado = new Map<string, string>();
   const preferencias = {
@@ -24,7 +27,10 @@ async function crear(logo: string | null = 'logo.png') {
   };
   const servicio = new AparienciaService(
     preferencias as never,
-    { valorDeEntidad: async () => logo ?? undefined } as never,
+    {
+      valorDeEntidad: async (c: string) =>
+        c === 'MAIN_INFO_SOCIETE_LOGO' ? (logo ?? undefined) : otras[c],
+    } as never,
     { dolibarrDocumentsRoot: raiz } as never,
   );
   return { servicio, guardado, raiz };
@@ -33,7 +39,11 @@ async function crear(logo: string | null = 'logo.png') {
 describe('AparienciaService', () => {
   it('un administrador guarda la paleta global (fk_user 0) y la restablece', async () => {
     const { servicio, guardado, raiz } = await crear();
-    expect(await servicio.leer(1)).toEqual({ paleta: null, hayLogo: true });
+    expect(await servicio.leer(1)).toEqual({
+      paleta: null,
+      hayLogo: true,
+      hayLogoCuadrado: false,
+    });
     const r = await servicio.guardar(admin, { primario: '#C8102E', secundario: '#1f3a93' });
     expect(r.paleta).toEqual({ primario: '#c8102e', secundario: '#1f3a93', terciario: null });
     expect(guardado.has('0|ERP_WEB_APARIENCIA')).toBe(true);
@@ -68,5 +78,28 @@ describe('AparienciaService', () => {
       expect((await servicio.leer(1)).hayLogo).toBe(false);
       await rm(raiz, { recursive: true, force: true });
     }
+  });
+
+  it('logo cuadrado: la miniatura de thumbs; sin ella, el original; sin constante, null', async () => {
+    const leerTodo = async (f: NodeJS.ReadableStream) => {
+      let t = '';
+      for await (const c of f) t += String(c);
+      return t;
+    };
+    const { servicio, raiz } = await crear('logo.png', {
+      MAIN_INFO_SOCIETE_LOGO_SQUARRED: 'icono.png',
+      MAIN_INFO_SOCIETE_LOGO_SQUARRED_MINI: 'icono_mini.png',
+      MAIN_INFO_SOCIETE_LOGO_SQUARRED_SMALL: 'no_existe.png',
+    });
+    expect((await servicio.leer(1)).hayLogoCuadrado).toBe(true);
+    const mini = await servicio.logoCuadrado(1, 'mini');
+    expect(await leerTodo(mini!.flujo)).toBe('MINI');
+    const pequeno = await servicio.logoCuadrado(1, 'pequeno');
+    expect(await leerTodo(pequeno!.flujo)).toBe('GRANDE');
+    await rm(raiz, { recursive: true, force: true });
+    const sin = await crear('logo.png', { MAIN_INFO_SOCIETE_LOGO_SQUARRED_MINI: '../logo.png' });
+    expect(await sin.servicio.logoCuadrado(1, 'mini')).toBeNull();
+    expect((await sin.servicio.leer(1)).hayLogoCuadrado).toBe(false);
+    await rm(sin.raiz, { recursive: true, force: true });
   });
 });

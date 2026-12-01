@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -6,6 +6,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router } from '@angular/router';
+import { AparienciaService, URL_LOGO_CUADRADO } from '../../nucleo/apariencia/apariencia.service';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 
 /** Inicio de sesión con el usuario y la clave de siempre (los de Dolibarr). */
@@ -24,7 +25,11 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
     <main class="fondo">
       <section class="tarjeta">
         <header>
-          <span class="marca"><mat-icon>inventory_2</mat-icon></span>
+          @if (logo()) {
+            <img [src]="logoUrl" alt="" class="logo" />
+          } @else {
+            <span class="marca"><mat-icon>inventory_2</mat-icon></span>
+          }
           <h1>Integros ERP</h1>
           <p>Ingrese con su usuario y clave.</p>
         </header>
@@ -95,6 +100,11 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
       text-align: center;
       margin-bottom: 1.5rem;
     }
+    .logo {
+      height: 4rem;
+      width: auto;
+      object-fit: contain;
+    }
     .marca {
       display: inline-grid;
       place-items: center;
@@ -134,6 +144,9 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 export class Login {
   private readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
+  private readonly apariencia = inject(AparienciaService);
+  protected readonly logo = computed(() => this.apariencia.guardada()?.hayLogoCuadrado ?? false);
+  protected readonly logoUrl = `${URL_LOGO_CUADRADO}?tamano=pequeno`;
   private readonly ruta = inject(ActivatedRoute);
 
   protected readonly formulario = inject(FormBuilder).nonNullable.group({

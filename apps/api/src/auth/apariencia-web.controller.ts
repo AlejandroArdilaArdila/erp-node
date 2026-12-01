@@ -5,6 +5,7 @@ import {
   Get,
   NotFoundException,
   Put,
+  Query,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
@@ -14,6 +15,7 @@ import {
   AparienciaService,
   SesionWebGuard,
   UsuarioActual,
+  type TamanoLogoCuadrado,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 
@@ -47,6 +49,19 @@ export class AparienciaWebController {
       length: l.tamano,
       disposition: 'inline',
     });
+  }
+
+  @Get('logo-cuadrado')
+  @ApiOperation({
+    summary:
+      'Logotipo cuadrado de la empresa (favicon y encabezado); tamano: mini, pequeno o grande',
+  })
+  @ApiResponse({ status: 404, description: '{ error: "No hay logotipo cuadrado de la empresa." }' })
+  async logoCuadrado(@Query('tamano') tamano?: string): Promise<StreamableFile> {
+    const t: TamanoLogoCuadrado = tamano === 'mini' || tamano === 'grande' ? tamano : 'pequeno';
+    const l = await this.apariencia.logoCuadrado(ENTIDAD_PUBLICA, t);
+    if (!l) throw new NotFoundException({ error: 'No hay logotipo cuadrado de la empresa.' });
+    return new StreamableFile(l.flujo, { type: l.tipo, length: l.tamano, disposition: 'inline' });
   }
 
   @Put()

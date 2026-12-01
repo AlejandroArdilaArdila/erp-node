@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, type OnDestroy, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  type OnDestroy,
+  signal,
+} from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -9,11 +16,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { confirmar } from '../../nucleo/confirmacion';
-import {
-  AparienciaService,
-  hexValido,
-  URL_LOGO,
-} from '../../nucleo/apariencia/apariencia.service';
+import { AparienciaService, hexValido, URL_LOGO } from '../../nucleo/apariencia/apariencia.service';
 import { esquemaMaterial, type PaletaInterfaz, sugerirPaleta } from '../../nucleo/apariencia/color';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 
@@ -28,7 +31,8 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
   {
     rol: 'secundario',
     titulo: 'Secundario',
-    ayuda: 'Fondos de selección, chips y elementos de apoyo. Automático: un tono suave del principal.',
+    ayuda:
+      'Fondos de selección, chips y elementos de apoyo. Automático: un tono suave del principal.',
   },
   {
     rol: 'terciario',
@@ -518,7 +522,9 @@ export class AparienciaPagina implements OnDestroy {
   /** Color que se usa cuando el rol está en automático (o el principal de fábrica). */
   protected colorAuto(rol: Rol): string {
     const e = this.esquema();
-    const rolMaterial = { primario: 'primary', secundario: 'secondary', terciario: 'tertiary' }[rol];
+    const rolMaterial = { primario: 'primary', secundario: 'secondary', terciario: 'tertiary' }[
+      rol
+    ];
     return e?.[rolMaterial] ?? this.resueltoDeFabrica(rolMaterial);
   }
 
@@ -554,7 +560,10 @@ export class AparienciaPagina implements OnDestroy {
       secundario: null,
       terciario: null,
     };
-    const nuevo: PaletaInterfaz = { ...actual, [rol]: rol === 'primario' ? (hex ?? actual.primario) : hex };
+    const nuevo: PaletaInterfaz = {
+      ...actual,
+      [rol]: rol === 'primario' ? (hex ?? actual.primario) : hex,
+    };
     this.borrador.set(nuevo);
     this.apariencia.aplicar(nuevo);
   }
