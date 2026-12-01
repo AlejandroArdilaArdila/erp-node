@@ -380,4 +380,65 @@ export class ConsultaStockRepositorio {
       valorCosto: texto(f?.valorCosto) ?? '0.00',
     };
   }
+
+  // ── Kárdex ──────────────────────────────────────────────────────────────────────────────
+
+  async producto(id: number, entity: number) {
+    const [f] = await this.filas(
+      sql`SELECT rowid, ref, label, CAST(COALESCE(pmp, 0) AS DECIMAL(24,8)) AS pmp
+          FROM ${sql.raw(`${P}product`)} WHERE rowid = ${id} AND entity IN (0, ${entity})`,
+    );
+    return f
+      ? {
+          id: n(f.rowid),
+          ref: texto(f.ref) ?? '',
+          nombre: texto(f.label),
+          pmp: texto(f.pmp) ?? '0',
+        }
+      : null;
+  }
+
+  /** Toda la historia del producto (o de una bodega) hasta `hasta`, en orden cronológico. */
+  async historiaProducto(id: number, bodega: number | null, hasta: string | null) {
+    const filas = await this.filas(
+      sql`SELECT m.rowid AS id, DATE_FORMAT(m.datem, '%Y-%m-%d %H:%i:%s') AS fecha,
+                 CAST(m.value AS DECIMAL(24,8)) AS cantidad,
+                 CAST(COALESCE(m.price, 0) AS DECIMAL(24,8)) AS precio,
+                 m.type_mouvement AS tipo, COALESCE(${sql.raw(ORIGEN)}, m.inventorycode) AS documento,
+                 m.origintype AS tipoOrigen, ${sql.raw(CAUSA)} AS causa, m.label AS etiqueta,
+                 e.ref AS bodega, u.login AS usuario
+          FROM ${DESDE_MOVIMIENTO}
+          WHERE m.fk_product = ${id}
+            ${bodega ? sql`AND m.fk_entrepot = ${bodega}` : sql``}
+            ${hasta ? sql`AND m.datem <= ${`${hasta} 23:59:59`}` : sql``}
+          ORDER BY m.datem, m.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.id),
+      fecha: texto(f.fecha) ?? '',
+      cantidad: texto(f.cantidad) ?? '0',
+      precio: texto(f.precio) ?? '0',
+      tipo: n(f.tipo),
+      documento: texto(f.documento),
+      tipoOrigen: texto(f.tipoOrigen),
+      causa: texto(f.causa) ?? 'correccion',
+      etiqueta: texto(f.etiqueta),
+      bodega: texto(f.bodega),
+      usuario: texto(f.usuario),
+    }));
+  }
+
+  /** Productos por ref, nombre o código de barras (para elegir el del kárdex). */
+  async buscarProductos(buscar: string, entity: number) {
+    const patron = `%${buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const filas = await this.filas(
+      sql`SELECT p.rowid, p.ref, p.label FROM ${sql.raw(`${P}product`)} p
+          WHERE p.entity IN (0, ${entity}) AND p.fk_product_type = 0
+            AND (p.ref LIKE ${patron} OR p.label LIKE ${patron} OR EXISTS (
+                 SELECT 1 FROM ${sql.raw(`${P}product_barcode`)} b
+                 WHERE b.fk_product = p.rowid AND b.barcode = ${buscar}))
+          ORDER BY (p.ref = ${buscar}) DESC, p.label LIMIT 30`,
+    );
+    return filas.map((f) => ({ id: n(f.rowid), ref: texto(f.ref) ?? '', nombre: texto(f.label) }));
+  }
 }

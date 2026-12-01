@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
 import {
   type BodegaFila,
@@ -9,6 +9,13 @@ import {
   type ExistenciaFila,
   type MovimientoFila,
 } from './consulta-stock.repositorio.js';
+import { calcularKardex, type Kardex } from './kardex.js';
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+export interface KardexProducto extends Kardex {
+  producto: { id: number; ref: string; nombre: string | null };
+}
 
 export interface ResumenStock {
   bodegas: number;
@@ -53,5 +60,36 @@ export class ConsultaStockService {
     entrada: unknown,
   ): Promise<{ filas: ExistenciaFila[]; total: number }> {
     return this.repositorio.existencias(validarConsulta(CAMPOS_EXISTENCIA, entrada), entity);
+  }
+
+  /**
+   * Kárdex de un producto (opcionalmente de una bodega) entre dos fechas, valorizado por promedio
+   * ponderado recorriendo toda su historia (calcularKardex).
+   */
+  async kardex(
+    entity: number,
+    c: { producto?: string; bodega?: string; desde?: string; hasta?: string },
+  ): Promise<KardexProducto> {
+    const id = Number(c.producto);
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new BadRequestException({ error: 'Elija un producto para ver el kárdex.' });
+    }
+    const bodega = Number(c.bodega);
+    const desde = c.desde && FECHA.test(c.desde) ? c.desde : null;
+    const hasta = c.hasta && FECHA.test(c.hasta) ? c.hasta : null;
+    const producto = await this.repositorio.producto(id, entity);
+    if (!producto) throw new NotFoundException({ error: 'El producto no existe.' });
+    const historia = await this.repositorio.historiaProducto(
+      id,
+      Number.isInteger(bodega) && bodega > 0 ? bodega : null,
+      hasta,
+    );
+    const { pmp, ...datos } = producto;
+    return { producto: datos, ...calcularKardex(historia, desde, pmp) };
+  }
+
+  buscarProductos(entity: number, buscar: string | undefined) {
+    const q = (buscar ?? '').trim().slice(0, 100);
+    return q ? this.repositorio.buscarProductos(q, entity) : Promise.resolve([]);
   }
 }

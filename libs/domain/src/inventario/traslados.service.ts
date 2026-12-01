@@ -267,4 +267,82 @@ export class TrasladosService {
       return { id: idTraslado, ref, productos: lineas.length, unidades: unidades.toString() };
     });
   }
+
+  /**
+   * Anula un traslado (anularTraslado de integros): devuelve cada producto del destino al origen al
+   * mismo costo con que se trasladó y lo marca anulado. No se anula si tiene correcciones (TRASC-)
+   * vigentes. Corrige integros: las existencias del destino se revisan dentro de la transacción,
+   * con los productos bloqueados por id (antes se revisaban antes de empezar).
+   */
+  async anular(actor: UsuarioAutenticado, id: number): Promise<{ ref: string; productos: number }> {
+    const v = await this.constantes.valores(['STOCK_DISALLOW_NEGATIVE_TRANSFER']);
+    const sinNegativos = !['', '0'].includes(
+      (v.get('STOCK_DISALLOW_NEGATIVE_TRANSFER') ?? '').trim(),
+    );
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutarConBloqueo(CANDADO, async (tx) => {
+      const e = await this.repositorio.encabezado(tx, id);
+      const bodegas = await this.bodegas.todas(tx, actor.entity);
+      if (!e || !bodegas.some((b) => b.id === e.idOrigen)) {
+        throw new NotFoundException({ error: 'El traslado no existe.' });
+      }
+      if ((await this.repositorio.bloquearEncabezado(tx, id)) === 'anulado') {
+        throw new ConflictException({ error: `El traslado ${e.ref} ya está anulado.` });
+      }
+      const correcciones = await this.repositorio.correccionesVigentes(tx, id, e.ref);
+      if (correcciones.length > 0) {
+        throw new ConflictException({
+          error: `El traslado ${e.ref} tiene correcciones (${correcciones.join(', ')}): anúlelas primero en Dolibarr.`,
+        });
+      }
+      const lineas = [...(await this.repositorio.lineas(tx, id))].sort(
+        (a, b) => a.idProducto - b.idProducto,
+      );
+      const errores: string[] = [];
+      for (const l of lineas) {
+        await this.movimientos.bloquearProducto(tx, l.idProducto);
+        const enDestino = exacto(await this.movimientos.existencia(tx, l.idProducto, e.idDestino));
+        if (sinNegativos && Decimal.desdeTexto(l.cantidad).mayorQue(enDestino)) {
+          errores.push(
+            `${l.ref ?? `#${l.idProducto}`}: ${e.destino ?? 'el destino'} ya no tiene ${Decimal.desdeTexto(l.cantidad).toString()} para devolver (tiene ${enDestino.toString()}).`,
+          );
+        }
+      }
+      if (errores.length > 0) {
+        throw new ConflictException({
+          error: `No se puede anular: ${errores.slice(0, 30).join(' ')}`,
+          errores: errores.slice(0, 30),
+        });
+      }
+      const etiqueta = `Anulación traslado interno ${e.ref}`;
+      for (const l of lineas) {
+        const comun = {
+          idUsuario: actor.id,
+          idProducto: l.idProducto,
+          precio: Number(l.pmp),
+          etiqueta,
+          codigo: e.ref,
+          fecha: ahora,
+          origen: { tipo: 'trasladointerno', id },
+          causa: null,
+        };
+        const q = Decimal.desdeTexto(l.cantidad).aNumero();
+        await this.movimientos.registrar(tx, { ...comun, idAlmacen: e.idDestino, cantidad: -q });
+        await this.movimientos.registrar(tx, { ...comun, idAlmacen: e.idOrigen, cantidad: q });
+      }
+      await this.repositorio.marcarAnulado(tx, id, actor.id, ahora);
+      await this.repositorio.registrarCambios(tx, {
+        idTraslado: id,
+        idAutor: actor.id,
+        ahora,
+        card: '/custom/integros/src/almacenes/trasladoInternoHistorial.php',
+        cambios: [
+          { campo: 'estado', etiqueta: 'Estado', antes: 'Realizado', despues: 'Anulado' },
+          { campo: 'fk_user_anula', etiqueta: 'Anulado por', antes: '', despues: actor.login },
+          { campo: 'date_anula', etiqueta: 'Fecha de anulación', antes: '', despues: ahora },
+        ],
+      });
+      return { ref: e.ref, productos: lineas.length };
+    });
+  }
 }

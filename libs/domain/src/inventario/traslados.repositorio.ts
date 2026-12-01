@@ -142,7 +142,7 @@ export class TrasladosRepositorio {
       ej,
       sql`SELECT d.fk_product, p.ref, p.label, CAST(d.cantidad AS DECIMAL(24,4)) AS cantidad,
                  CAST(d.stock_origen AS DECIMAL(24,4)) AS so, CAST(d.stock_destino AS DECIMAL(24,4)) AS sd,
-                 CAST(d.pmp AS DECIMAL(24,2)) AS pmp
+                 CAST(d.pmp AS DECIMAL(24,8)) AS pmp
           FROM ${t('integros_traslado_det')} d
           LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
           WHERE d.fk_traslado = ${id} ORDER BY d.rowid`,
@@ -263,12 +263,44 @@ export class TrasladosRepositorio {
       idAutor: number;
       ahora: string;
       cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }>;
+      /** Pantalla de integros a la que corresponde (historial: anular). */
+      card?: string;
     },
   ): Promise<void> {
     await tx.execute(sql`
       INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
         fk_actioncomm, fk_user, datec, cambios)
-      VALUES ('traslados', '/custom/integros/src/almacenes/trasladoInterno.php', 'integros_traslado',
-        ${a.idTraslado}, NULL, ${a.idAutor}, ${a.ahora}, ${JSON.stringify(a.cambios)})`);
+      VALUES ('traslados', ${a.card ?? '/custom/integros/src/almacenes/trasladoInterno.php'},
+        'integros_traslado', ${a.idTraslado}, NULL, ${a.idAutor}, ${a.ahora}, ${JSON.stringify(a.cambios)})`);
+  }
+
+  /** Estado del traslado, con su fila bloqueada (dos anulaciones a la vez no devuelven dos veces). */
+  async bloquearEncabezado(tx: LegacyEjecutor, id: number): Promise<string | null> {
+    const [f] = await this.filas(
+      tx,
+      sql`SELECT estado FROM ${t('integros_traslado')} WHERE rowid = ${id} FOR UPDATE`,
+    );
+    return f ? (texto(f.estado) ?? 'realizado') : null;
+  }
+
+  /** Correcciones (TRASC-) vigentes de un traslado: su nota empieza por "Corrección de <ref>". */
+  async correccionesVigentes(tx: LegacyEjecutor, id: number, ref: string): Promise<string[]> {
+    const prefijo = `Corrección de ${ref}`;
+    const filas = await this.filas(
+      tx,
+      sql`SELECT ref FROM ${t('integros_traslado')}
+          WHERE rowid > ${id} AND COALESCE(estado, 'realizado') <> 'anulado'
+            AND (nota = ${prefijo} OR nota LIKE ${`${prefijo} - %`})
+          ORDER BY rowid`,
+    );
+    return filas.map((f) => texto(f.ref) ?? '');
+  }
+
+  async marcarAnulado(tx: LegacyEjecutor, id: number, idUsuario: number, ahora: string) {
+    await tx.execute(
+      sql`UPDATE ${t('integros_traslado')} SET estado = 'anulado', fk_user_anula = ${idUsuario},
+            date_anula = ${ahora}
+          WHERE rowid = ${id} AND estado <> 'anulado'`,
+    );
   }
 }

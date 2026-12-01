@@ -24,10 +24,11 @@ import { GrillaBodegas } from './grilla-bodegas';
 import { GrillaExistencias } from './grilla-existencias';
 import { GrillaMovimientos } from './grilla-movimientos';
 import { GrillaTraslados } from './grilla-traslados';
+import { KardexComponente } from './kardex';
 import { NuevoTraslado } from './nuevo-traslado';
 import { type ResumenStock, StockApi } from './stock-api';
 
-type Vista = 'bodegas' | 'existencias' | 'movimientos' | 'traslados';
+type Vista = 'bodegas' | 'existencias' | 'movimientos' | 'kardex' | 'traslados';
 /** Panel lateral abierto (?panel=): ficha de bodega, traslado nuevo o un traslado. */
 type Panel =
   { tipo: 'bodega'; id: number | 'nueva' } | { tipo: 'traslado'; id: number | 'nuevo' } | null;
@@ -47,6 +48,7 @@ type Panel =
     DetalleTrasladoComponente,
     FichaBodegaComponente,
     GrillaTraslados,
+    KardexComponente,
     NuevoTraslado,
     MatIconModule,
     PanelLateral,
@@ -121,6 +123,9 @@ type Panel =
             (producto)="abrirProducto($event)"
           />
         }
+        @case ('kardex') {
+          <erp-kardex [idProducto]="kardexProducto()" (producto)="fijarKardex($event)" />
+        }
         @case ('traslados') {
           <erp-grilla-traslados (traslado)="abrirPanel('traslado', $event.id, $event.ref)" />
         }
@@ -148,7 +153,7 @@ type Panel =
         } @else if (pa.id === 'nuevo') {
           <erp-nuevo-traslado (hecho)="trasladoHecho($event)" />
         } @else {
-          <erp-detalle-traslado [id]="pa.id" />
+          <erp-detalle-traslado [id]="pa.id" (anulado)="trasladoAnulado()" />
         }
       </erp-panel-lateral>
     }
@@ -280,6 +285,7 @@ export class StockPagina implements OnInit {
     const v = this.parametros().get('vista');
     if (v === 'movimientos' && this.verMovimientos()) return 'movimientos';
     if (v === 'traslados' && this.verTraslados()) return 'traslados';
+    if (v === 'kardex' && this.verMovimientos()) return 'kardex';
     return v === 'existencias' ? 'existencias' : 'bodegas';
   });
   protected readonly bodega = computed(() => this.parametros().get('bodega'));
@@ -288,6 +294,11 @@ export class StockPagina implements OnInit {
   );
   protected readonly producto = computed(() => {
     const n = Number(this.parametros().get('producto'));
+    return Number.isInteger(n) && n > 0 ? n : null;
+  });
+
+  protected readonly kardexProducto = computed(() => {
+    const n = Number(this.parametros().get('kproducto'));
     return Number.isInteger(n) && n > 0 ? n : null;
   });
 
@@ -409,5 +420,20 @@ export class StockPagina implements OnInit {
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
+  }
+
+  /** Producto del kárdex en la URL (para compartirlo o volver con Atrás). */
+  protected fijarKardex(id: number | null): void {
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: { kproducto: id },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  protected trasladoAnulado(): void {
+    this.grillaTraslados()?.recargar();
+    void this.cargarResumen();
   }
 }

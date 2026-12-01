@@ -674,8 +674,8 @@ integros): encabezado TRAS-0000001 con sus líneas y, por producto, una salida e
 entrada en el destino al costo promedio, con el traslado como documento (fk_origin /
 origintype 'trasladointerno'). Historial y detalle. Permisos `integros.traslados.generar` e
 `integros.traslados.historial`. **Requiere** `sql/2026-12-01_stock-bodegas-traslados.sql`; prueba
-sobre una copia: `sql/diagnostico/probar-bodegas-traslados.mts` (15 comprobaciones, con dos
-traslados simultáneos). **Corregido:**
+sobre una copia: `sql/diagnostico/probar-bodegas-traslados.mts` (21 comprobaciones, con traslados
+y anulaciones simultáneos). **Corregido:**
 
 - **Existencias revisadas dentro de la transacción:** integros las revisaba antes de empezar; dos
   traslados a la vez dejaban el origen en negativo aunque `STOCK_DISALLOW_NEGATIVE_TRANSFER` (1 en
@@ -687,10 +687,22 @@ traslados simultáneos). **Corregido:**
 - Cantidades en decimal exacto (antes `float`); las bodegas "solo movimientos internos" se pueden
   usar (integros solo aceptaba abiertas, y ese estado existe justo para traslados).
 
-Pendiente (sigue en Dolibarr): anular y corregir traslados (TRASC-), importar y exportar
-traslados, borradores guardados, kárdex por producto (entradas, salidas y saldo con costo promedio),
-toma física web, contabilizar movimientos (nota contable) y corrección manual de stock. En
-mercaboy hay una sola bodega: para trasladar hay que crear otra.
+**Anular traslado** (`POST /api/web/stock/traslados/:id/anular`, `integros.traslados.anular`):
+devuelve cada producto del destino al origen al mismo costo con que se trasladó y lo marca
+anulado; no se anula con correcciones (TRASC-) vigentes. **Corregido:** las existencias del destino
+se revisan dentro de la transacción con los productos bloqueados por id (integros las revisaba
+antes de empezar); el costo de la devolución es el PMP exacto del detalle.
+
+**Kárdex** (`GET /api/web/stock/kardex`, `stock.mouvement.lire`; la vista por producto de
+listMovimientos de integros): entradas, salidas y saldo por promedio ponderado recorriendo toda la
+historia del producto, con saldo inicial, totales y saldo final; filtro por bodega y fechas.
+**Corregido:** en decimal exacto (integros usaba `float`: 0,1 × 0,3 daba 0,030000000000000002) y
+sin dividir por un saldo en cero o negativo. Comparado con la base de mercaboy: en 300 productos al
+azar el saldo final es igual al stock del producto.
+
+Pendiente (sigue en Dolibarr): corregir traslados (TRASC-), importar y exportar traslados,
+borradores guardados, toma física web, contabilizar movimientos (nota contable) y corrección manual
+de stock. En mercaboy hay una sola bodega: para trasladar hay que crear otra.
 
 ### Concurrencia (ADR 0004)
 

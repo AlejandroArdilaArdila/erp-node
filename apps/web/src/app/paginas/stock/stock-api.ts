@@ -188,6 +188,46 @@ export interface ProductoTraslado {
   existencia: string;
 }
 
+export interface Saldo {
+  cantidad: string;
+  costo: string;
+  valor: string;
+}
+
+/** `GET /api/web/stock/kardex`: textos decimales; null en la columna que no aplica. */
+export interface KardexProducto {
+  producto: { id: number; ref: string; nombre: string | null };
+  saldoInicial: Saldo;
+  saldoFinal: Saldo;
+  totales: {
+    entradaCantidad: string;
+    entradaTotal: string;
+    salidaCantidad: string;
+    salidaTotal: string;
+  };
+  renglones: Array<{
+    id: number;
+    fecha: string;
+    tipo: number;
+    documento: string | null;
+    tipoOrigen: string | null;
+    causa: string;
+    etiqueta: string | null;
+    bodega: string | null;
+    usuario: string | null;
+    entradaCantidad: string | null;
+    entradaCosto: string | null;
+    entradaTotal: string | null;
+    salidaCantidad: string | null;
+    salidaCosto: string | null;
+    salidaTotal: string | null;
+    saldoCantidad: string;
+    saldoCosto: string;
+    saldoValor: string;
+    costoEstimado: boolean;
+  }>;
+}
+
 export const ORDENABLES_TRASLADO = [
   'id',
   'ref',
@@ -264,6 +304,36 @@ export class StockApi {
       this.http.get<ProductoTraslado[]>(`${BASE}/traslados/productos`, {
         params: { origen, buscar },
       }),
+    );
+  }
+
+  anularTraslado(id: number): Promise<{ ref: string; productos: number }> {
+    return firstValueFrom(
+      this.http.post<{ ref: string; productos: number }>(`${BASE}/traslados/${id}/anular`, {}),
+    );
+  }
+
+  kardex(c: {
+    producto: number;
+    bodega: number | null;
+    desde: string | null;
+    hasta: string | null;
+  }): Promise<KardexProducto> {
+    const params: Record<string, string> = { producto: String(c.producto) };
+    if (c.bodega) params['bodega'] = String(c.bodega);
+    if (c.desde) params['desde'] = c.desde;
+    if (c.hasta) params['hasta'] = c.hasta;
+    return firstValueFrom(this.http.get<KardexProducto>(`${BASE}/kardex`, { params }));
+  }
+
+  productosKardex(
+    buscar: string,
+  ): Promise<Array<{ id: number; ref: string; nombre: string | null }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ id: number; ref: string; nombre: string | null }>>(
+        `${BASE}/kardex/productos`,
+        { params: { buscar } },
+      ),
     );
   }
 

@@ -15,6 +15,7 @@ const PERMISOS: Record<number, string[]> = {
     'stock.creer',
     'integros.traslados.generar',
     'integros.traslados.historial',
+    'integros.traslados.anular',
   ],
 };
 const sesiones = {
@@ -33,6 +34,8 @@ const stock = {
   bodegas: vi.fn(async () => ({ filas: [], total: 0 })),
   movimientos: vi.fn(async () => ({ filas: [], total: 0 })),
   existencias: vi.fn(async () => ({ filas: [], total: 0 })),
+  kardex: vi.fn(async () => ({ renglones: [] })),
+  buscarProductos: vi.fn(async () => []),
 };
 
 const fichas = {
@@ -46,6 +49,7 @@ const traslados = {
   detalle: vi.fn(async () => ({ id: 1, lineas: [] })),
   productos: vi.fn(async () => []),
   trasladar: vi.fn(async () => ({ id: 1, ref: 'TRAS-0000001' })),
+  anular: vi.fn(async () => ({ ref: 'TRAS-0000001', productos: 1 })),
 };
 
 describe('Stock web (e2e)', () => {
@@ -108,5 +112,15 @@ describe('Stock web (e2e)', () => {
     expect(traslados.productos).toHaveBeenCalledWith(expect.anything(), 2, 'a');
     await con(http().get('/api/web/stock/traslados/1'), COMPLETO).expect(200);
     await con(http().post('/api/web/stock/traslados/consulta'), COMPLETO).send({}).expect(200);
+  });
+
+  it('anular con integros.traslados.anular; kárdex con stock.mouvement.lire', async () => {
+    await con(http().post('/api/web/stock/traslados/1/anular'), BODEGA).expect(403);
+    await con(http().post('/api/web/stock/traslados/1/anular'), COMPLETO).expect(200);
+    expect(traslados.anular).toHaveBeenCalledWith(expect.anything(), 1);
+    await con(http().get('/api/web/stock/kardex?producto=9'), BODEGA).expect(403);
+    await con(http().get('/api/web/stock/kardex?producto=9&bodega=2'), COMPLETO).expect(200);
+    expect(stock.kardex).toHaveBeenCalledWith(1, { producto: '9', bodega: '2' });
+    await con(http().get('/api/web/stock/kardex/productos?buscar=ac'), COMPLETO).expect(200);
   });
 });

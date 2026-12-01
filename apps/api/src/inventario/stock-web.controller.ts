@@ -23,6 +23,7 @@ import {
   BodegasService,
   ConsultaStockService,
   type FichaBodega,
+  type KardexProducto,
   type LineaTraslado,
   type TrasladoFila,
   type TrasladoHecho,
@@ -174,6 +175,43 @@ export class StockWebController {
     @Param('id', ParseIntPipe) id: number,
   ): Promise<TrasladoFila & { lineas: LineaTraslado[] }> {
     return this.traslados.detalle(actor, id);
+  }
+
+  @Post('traslados/:id/anular')
+  @HttpCode(200)
+  @PermisoWeb('integros.traslados.anular')
+  @ApiOperation({ summary: 'Anular traslado: devuelve la mercancía del destino al origen' })
+  @ApiResponse({
+    status: 409,
+    description: '{ error } ya anulado, con correcciones o sin existencias',
+  })
+  anular(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<{ ref: string; productos: number }> {
+    return this.traslados.anular(actor, id);
+  }
+
+  // ── Kárdex ──────────────────────────────────────────────────────────────────────────────
+
+  @Get('kardex/productos')
+  @PermisoWeb('stock.mouvement.lire')
+  @ApiOperation({ summary: 'Buscar productos para el kárdex (ref, nombre o código de barras)' })
+  productosKardex(@UsuarioActual() actor: UsuarioAutenticado, @Query('buscar') buscar?: string) {
+    return this.stock.buscarProductos(actor.entity, buscar);
+  }
+
+  @Get('kardex')
+  @PermisoWeb('stock.mouvement.lire')
+  @ApiOperation({
+    summary:
+      'Kárdex de un producto valorizado por promedio ponderado (?producto=&bodega=&desde=&hasta=)',
+  })
+  kardex(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query() consulta: { producto?: string; bodega?: string; desde?: string; hasta?: string },
+  ): Promise<KardexProducto> {
+    return this.stock.kardex(actor.entity, consulta);
   }
 
   @Post('traslados')

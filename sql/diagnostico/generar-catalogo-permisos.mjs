@@ -24,7 +24,8 @@ const IDIOMAS = ['es_CO', 'es_ES', 'en_US'];
 const raices = [join(htdocs, 'langs')];
 const custom = join(htdocs, 'custom');
 if (existsSync(custom)) {
-  for (const m of readdirSync(custom)) if (existsSync(join(custom, m, 'langs'))) raices.push(join(custom, m, 'langs'));
+  for (const m of readdirSync(custom))
+    if (existsSync(join(custom, m, 'langs'))) raices.push(join(custom, m, 'langs'));
 }
 
 /** clave → texto, el primer idioma que la tenga gana. */
@@ -46,10 +47,12 @@ for (const idioma of [...IDIOMAS].reverse()) {
 const descriptores = [];
 const buscar = (dir) => {
   if (!existsSync(dir)) return;
-  for (const f of readdirSync(dir)) if (/^mod.+\.class\.php$/.test(f)) descriptores.push(join(dir, f));
+  for (const f of readdirSync(dir))
+    if (/^mod.+\.class\.php$/.test(f)) descriptores.push(join(dir, f));
 };
 buscar(join(htdocs, 'core/modules'));
-if (existsSync(custom)) for (const m of readdirSync(custom)) buscar(join(custom, m, 'core/modules'));
+if (existsSync(custom))
+  for (const m of readdirSync(custom)) buscar(join(custom, m, 'core/modules'));
 
 const modulos = {};
 for (const archivo of descriptores) {
@@ -67,15 +70,28 @@ for (const archivo of descriptores) {
 }
 
 const permisos = {};
-for (const [k, v] of textos) if (k.startsWith('Permission')) permisos[k.slice('Permission'.length)] = v;
+for (const [k, v] of textos)
+  if (k.startsWith('Permission')) permisos[k.slice('Permission'.length)] = v;
 
-const salida = join(dirname(fileURLToPath(import.meta.url)), '../../libs/dolibarr/src/permisos/catalogo-permisos.datos.ts');
-const ordenado = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })));
-const cuerpo = JSON.stringify({ modulos: ordenado(modulos), permisos: ordenado(permisos) }, null, 2);
+const salida = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../libs/dolibarr/src/permisos/catalogo-permisos.datos.ts',
+);
+const ordenado = (o) =>
+  Object.fromEntries(
+    Object.entries(o).sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })),
+  );
+const cuerpo = JSON.stringify(
+  { modulos: ordenado(modulos), permisos: ordenado(permisos) },
+  null,
+  2,
+);
 writeFileSync(
   salida,
   `// Generado por sql/diagnostico/generar-catalogo-permisos.mjs a partir de los archivos de idioma y\n` +
     `// los descriptores de módulos de Dolibarr. No editar a mano: volver a generar.\n` +
     `export const CATALOGO_PERMISOS: {\n  modulos: Record<string, { nombre: string; numero: number }>;\n  permisos: Record<string, string>;\n} = ${cuerpo};\n`,
 );
-console.log(`modulos: ${Object.keys(modulos).length}, permisos: ${Object.keys(permisos).length} → ${salida}`);
+console.log(
+  `modulos: ${Object.keys(modulos).length}, permisos: ${Object.keys(permisos).length} → ${salida}`,
+);

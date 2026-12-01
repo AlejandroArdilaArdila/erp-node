@@ -1,29 +1,47 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { confirmar } from '../../nucleo/confirmacion';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { type DetalleTraslado, StockApi } from './stock-api';
 
 /** Traslado interno con sus líneas (existencias de origen y destino antes del traslado y PMP). */
 @Component({
   selector: 'erp-detalle-traslado',
-  imports: [MatIconModule, MatProgressBarModule],
+  imports: [MatButtonModule, MatIconModule, MatProgressBarModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
       <mat-progress-bar mode="indeterminate" />
     }
     @if (error(); as e) {
-      <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+      <div class="error" role="alert">
+        <mat-icon>error</mat-icon>
+        <div>
+          {{ e }}
+          @if (errores().length > 0) {
+            <ul>
+              @for (x of errores(); track $index) {
+                <li>{{ x }}</li>
+              }
+            </ul>
+          }
+        </div>
+      </div>
     }
     @if (t(); as t) {
       <div class="encabezado">
@@ -34,6 +52,12 @@ import { type DetalleTraslado, StockApi } from './stock-api';
           <strong>{{ t.origen }}</strong> <mat-icon>arrow_forward</mat-icon>
           <strong>{{ t.destino }}</strong>
         </span>
+        <span class="espacio"></span>
+        @if (puedeAnular() && t.estado !== 'anulado') {
+          <button mat-stroked-button class="peligro" (click)="anular()" [disabled]="ocupado()">
+            <mat-icon>undo</mat-icon> Anular
+          </button>
+        }
       </div>
       <dl class="info">
         <dt>Fecha</dt>
@@ -85,7 +109,19 @@ import { type DetalleTraslado, StockApi } from './stock-api';
     .error {
       display: flex;
       gap: 0.5rem;
-      align-items: center;
+      padding: 0.6rem 0.9rem;
+      margin-bottom: 0.75rem;
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+    .error ul {
+      margin: 0.25rem 0 0;
+      padding-left: 1.1rem;
+    }
+    .espacio {
+      flex: 1;
+    }
+    button.peligro {
       color: var(--mat-sys-error);
     }
     .encabezado {
@@ -147,7 +183,15 @@ import { type DetalleTraslado, StockApi } from './stock-api';
 })
 export class DetalleTrasladoComponente {
   private readonly api = inject(StockApi);
+  private readonly sesion = inject(SesionService);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   readonly id = input.required<number>();
+  /** Se anuló: la grilla y el resumen se refrescan. */
+  readonly anulado = output<void>();
+  protected readonly puedeAnular = computed(() => this.sesion.tiene('integros.traslados.anular'));
+  protected readonly ocupado = signal(false);
+  protected readonly errores = signal<string[]>([]);
   protected readonly t = signal<DetalleTraslado | null>(null);
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -169,6 +213,37 @@ export class DetalleTrasladoComponente {
       this.error.set(mensajeDeError(e));
     } finally {
       this.cargando.set(false);
+    }
+  }
+
+  protected async anular(): Promise<void> {
+    const t = this.t();
+    if (!t) return;
+    const ok = await confirmar(this.dialogo, {
+      titulo: `Anular ${t.ref}`,
+      mensaje: `Se devuelven ${t.productos} productos (${this.numero(t.unidades)} unidades) de ${t.destino} a ${t.origen}, al mismo costo con que se trasladaron.`,
+      aceptar: 'Anular traslado',
+      icono: 'undo',
+      peligro: true,
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    this.errores.set([]);
+    try {
+      const r = await this.api.anularTraslado(t.id);
+      this.aviso.open(`Traslado ${r.ref} anulado.`, 'Cerrar', { duration: 4000 });
+      await this.cargar(t.id);
+      this.anulado.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      const detalle = (e as { error?: { errores?: unknown } }).error?.errores;
+      if (Array.isArray(detalle)) {
+        this.errores.set(detalle.map(String));
+        this.error.set('No se puede anular:');
+      }
+    } finally {
+      this.ocupado.set(false);
     }
   }
 

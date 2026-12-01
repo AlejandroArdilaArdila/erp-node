@@ -12,6 +12,9 @@
  *  5. Concurrencia: dos traslados a la vez que juntos superan las existencias → pasa uno solo y
  *     el origen nunca queda negativo; consecutivos correlativos.
  *  6. Historial y detalle.
+ *  7. Anular: sin existencias en el destino → 409; en cadena devuelve todo al origen; dos
+ *     anulaciones a la vez del mismo traslado → una sola devuelve.
+ *  8. Kárdex: saldo final igual a las existencias de la bodega y al total del producto.
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/probar-bodegas-traslados.mts
  *
@@ -42,6 +45,10 @@ const { MovimientosStockRepositorio } =
   await import('../../libs/domain/src/inventario/movimientos-stock.repositorio.js');
 const { MovimientosStockService } =
   await import('../../libs/domain/src/inventario/movimientos-stock.service.js');
+const { ConsultaStockRepositorio } =
+  await import('../../libs/domain/src/inventario/consulta-stock.repositorio.js');
+const { ConsultaStockService } =
+  await import('../../libs/domain/src/inventario/consulta-stock.service.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
 
 const env = process.env;
@@ -337,6 +344,60 @@ const cerrada = await error(
   }),
 );
 revisar('a una bodega cerrada → 400', cerrada?.status === 400, cerrada);
+
+// ---------------------------------------------------------------- 7. anular
+const ganador = (bien[0] as PromiseFulfilledResult<{ id: number; ref: string }>).value;
+const sinStock = await error(traslados.anular(actor, hecho.id));
+revisar(
+  `anular ${hecho.ref} con solo 1 en Bodega Norte → 409`,
+  sinStock?.status === 409 && Boolean(sinStock.error.includes('ya no tiene 3')),
+  sinStock,
+);
+const dobles = await Promise.allSettled([
+  traslados.anular(actor, ganador.id),
+  traslados.anular(actor, ganador.id),
+]);
+revisar(
+  'dos anulaciones a la vez del mismo traslado: una sola devuelve',
+  dobles.filter((x) => x.status === 'fulfilled').length === 1 &&
+    (await stock(prod.id, norte.id)) === 3,
+  { d: dobles.map((x) => x.status), norte: await stock(prod.id, norte.id) },
+);
+await traslados.anular(actor, hecho.id);
+const devueltos = await uno<{ estado: string; fk_user_anula: number }>(
+  'SELECT estado, fk_user_anula FROM llx_integros_traslado WHERE rowid = ?',
+  [hecho.id],
+);
+revisar(
+  'anulado en cadena: el origen vuelve a lo de antes y el destino queda en cero',
+  devueltos.estado === 'anulado' &&
+    Number(devueltos.fk_user_anula) === 1 &&
+    (await stock(prod.id, 2)) === antes2 &&
+    (await stock(prod.id, norte.id)) === 0,
+  { devueltos, origen: await stock(prod.id, 2), antes2 },
+);
+const yaAnulado = await error(traslados.anular(actor, hecho.id));
+revisar('anular de nuevo → 409', yaAnulado?.status === 409, yaAnulado);
+
+// ---------------------------------------------------------------- 8. kárdex
+const consulta = new ConsultaStockService(new ConsultaStockRepositorio(db));
+const k = await consulta.kardex(1, { producto: String(prod.id), bodega: '2' });
+const kTodo = await consulta.kardex(1, { producto: String(prod.id) });
+const total = await uno<{ stock: string }>('SELECT stock FROM llx_product WHERE rowid = ?', [
+  prod.id,
+]);
+revisar(
+  `kárdex: saldo de Bodega Principal ${k.saldoFinal.cantidad} = existencias; total ${kTodo.saldoFinal.cantidad} = stock del producto`,
+  Number(k.saldoFinal.cantidad) === (await stock(prod.id, 2)) &&
+    Number(kTodo.saldoFinal.cantidad) === Number(total.stock),
+  { k: k.saldoFinal, kTodo: kTodo.saldoFinal, total },
+);
+const kPeriodo = await consulta.kardex(1, { producto: String(prod.id), desde: '2099-01-01' });
+revisar(
+  'kárdex desde una fecha futura: todo queda en el saldo inicial',
+  kPeriodo.renglones.length === 0 && kPeriodo.saldoInicial.cantidad === kTodo.saldoFinal.cantidad,
+  kPeriodo.saldoInicial,
+);
 
 await pool.end();
 await admin.end();

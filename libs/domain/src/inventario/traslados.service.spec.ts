@@ -148,3 +148,60 @@ describe('TrasladosService.trasladar', () => {
     }
   });
 });
+
+describe('TrasladosService.anular', () => {
+  function conTraslado(o: { estado?: string; correcciones?: string[]; enDestino?: number } = {}) {
+    const base = crear({ existencias: { '9@3': o.enDestino ?? 10, '5@3': o.enDestino ?? 10 } });
+    Object.assign(base.repo, {
+      encabezado: vi.fn(async () => ({
+        id: 70,
+        ref: 'TRAS-0000007',
+        idOrigen: 2,
+        idDestino: 3,
+        destino: 'Norte',
+      })),
+      bloquearEncabezado: vi.fn(async () => o.estado ?? 'realizado'),
+      correccionesVigentes: vi.fn(async () => o.correcciones ?? []),
+      lineas: vi.fn(async () => [
+        { idProducto: 9, ref: 'R9', cantidad: '2', pmp: '150.12345678' },
+        { idProducto: 5, ref: 'R5', cantidad: '1', pmp: '80' },
+      ]),
+      marcarAnulado: vi.fn(),
+    });
+    return base;
+  }
+
+  it('devuelve del destino al origen al mismo costo, en orden de id, y lo marca anulado', async () => {
+    const { servicio, movimientos, orden, repo } = conTraslado();
+    expect(await servicio.anular(actor, 70)).toEqual({ ref: 'TRAS-0000007', productos: 2 });
+    expect(orden).toEqual(['p5', 'p9']);
+    expect(movimientos.registrar).toHaveBeenNthCalledWith(
+      3,
+      'TX',
+      expect.objectContaining({ idProducto: 9, idAlmacen: 3, cantidad: -2, precio: 150.12345678 }),
+    );
+    expect(movimientos.registrar).toHaveBeenNthCalledWith(
+      4,
+      'TX',
+      expect.objectContaining({ idAlmacen: 2, cantidad: 2 }),
+    );
+    expect((repo as unknown as { marcarAnulado: unknown }).marcarAnulado).toHaveBeenCalledWith(
+      'TX',
+      70,
+      4,
+      '2026-12-01 12:00:00',
+    );
+  });
+
+  it('ya anulado, con correcciones o sin existencias en el destino → 409 sin mover nada', async () => {
+    for (const o of [
+      { estado: 'anulado' },
+      { correcciones: ['TRASC-0000001'] },
+      { enDestino: 1 },
+    ]) {
+      const { servicio, movimientos } = conTraslado(o);
+      expect(await errorDe(servicio.anular(actor, 70))).toBeInstanceOf(ConflictException);
+      expect(movimientos.registrar).not.toHaveBeenCalled();
+    }
+  });
+});
