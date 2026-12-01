@@ -1,9 +1,12 @@
+import { DragDropModule } from '@angular/cdk/drag-drop';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   input,
+  output,
   signal,
   untracked,
 } from '@angular/core';
@@ -13,6 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { mensajeDeError } from '../../nucleo/sesion.service';
+import { COLOR_WIDGET } from './colores';
 import { ETIQUETA_PERIODO } from './formato';
 import { type Periodo, TableroApi, type WidgetCatalogo } from './tablero-api';
 import {
@@ -36,6 +40,7 @@ const PERIODOS_SELECTOR: Periodo[] = ['hoy', 'semana', 'mes', 'anio'];
 @Component({
   selector: 'erp-tarjeta-widget',
   imports: [
+    DragDropModule,
     MatButtonModule,
     MatButtonToggleModule,
     MatIconModule,
@@ -56,13 +61,27 @@ const PERIODOS_SELECTOR: Periodo[] = ['hoy', 'semana', 'mes', 'anio'];
     WActividad,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '[style.--color-area]': 'color()',
+    '[class.contraido]': 'widget().contraido',
+  },
   template: `
     @let w = widget();
     <header>
-      <h2 [matTooltip]="w.descripcion" matTooltipPosition="above">
-        <mat-icon>{{ w.icono }}</mat-icon> {{ w.titulo }}
-      </h2>
-      @if (w.periodo) {
+      @if (movible()) {
+        <mat-icon
+          class="asa"
+          cdkDragHandle
+          matTooltip="Arrastrar para mover"
+          [attr.aria-label]="'Mover ' + w.titulo"
+          >drag_indicator</mat-icon
+        >
+      }
+      <span class="icono-area" aria-hidden="true"
+        ><mat-icon>{{ w.icono }}</mat-icon></span
+      >
+      <h2 [matTooltip]="w.descripcion" matTooltipPosition="above">{{ w.titulo }}</h2>
+      @if (w.periodo && !w.contraido) {
         <mat-button-toggle-group
           class="periodo"
           hideSingleSelectionIndicator
@@ -75,96 +94,151 @@ const PERIODOS_SELECTOR: Periodo[] = ['hoy', 'semana', 'mes', 'anio'];
           }
         </mat-button-toggle-group>
       }
+      <div class="botones">
+        <button
+          mat-icon-button
+          (click)="contraer.emit()"
+          [attr.aria-expanded]="!w.contraido"
+          [attr.aria-label]="(w.contraido ? 'Abrir ' : 'Contraer ') + w.titulo"
+          [matTooltip]="w.contraido ? 'Abrir' : 'Contraer'"
+        >
+          <mat-icon>{{ w.contraido ? 'expand_more' : 'expand_less' }}</mat-icon>
+        </button>
+        <button
+          mat-icon-button
+          (click)="ocultar.emit()"
+          [attr.aria-label]="'Ocultar ' + w.titulo"
+          matTooltip="Ocultar (se vuelve a mostrar en Personalizar)"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
     </header>
-    @if (cargando()) {
+    @if (cargando() && !w.contraido) {
       <mat-progress-bar mode="indeterminate" class="progreso" />
     }
-    <div class="cuerpo">
-      @if (error(); as e) {
-        <div class="error" role="alert">
-          <mat-icon>error</mat-icon>
-          <span>{{ e }}</span>
-          <button mat-button (click)="cargar()">Reintentar</button>
-        </div>
-      } @else if (datos(); as d) {
-        @switch (w.clave) {
-          @case ('indicadores') {
-            <erp-w-indicadores [datos]="$any(d)" />
+    @if (!w.contraido) {
+      <div class="cuerpo">
+        @if (error(); as e) {
+          <div class="error" role="alert">
+            <mat-icon>error</mat-icon>
+            <span>{{ e }}</span>
+            <button mat-button (click)="cargar()">Reintentar</button>
+          </div>
+        } @else if (datos(); as d) {
+          @switch (w.clave) {
+            @case ('indicadores') {
+              <erp-w-indicadores [datos]="$any(d)" />
+            }
+            @case ('movimiento-hoy') {
+              <erp-w-movimiento-hoy [datos]="$any(d)" />
+            }
+            @case ('cajas-pos') {
+              <erp-w-cajas-pos [datos]="$any(d)" />
+            }
+            @case ('ventas-mensuales') {
+              <erp-w-ventas-mensuales [datos]="$any(d)" />
+            }
+            @case ('dian') {
+              <erp-w-dian [datos]="$any(d)" />
+            }
+            @case ('facturas-clientes') {
+              <erp-w-facturas-clientes [datos]="$any(d)" />
+            }
+            @case ('mejores-clientes') {
+              <erp-w-mejores-clientes [datos]="$any(d)" />
+            }
+            @case ('productos-vendidos') {
+              <erp-w-productos-vendidos [datos]="$any(d)" />
+            }
+            @case ('stock') {
+              <erp-w-stock [datos]="$any(d)" />
+            }
+            @case ('pedidos') {
+              <erp-w-pedidos [datos]="$any(d)" />
+            }
+            @case ('facturas-proveedores') {
+              <erp-w-facturas-proveedores [datos]="$any(d)" />
+            }
+            @case ('agenda') {
+              <erp-w-agenda [datos]="$any(d)" />
+            }
+            @case ('actividad') {
+              <erp-w-actividad [datos]="$any(d)" />
+            }
           }
-          @case ('movimiento-hoy') {
-            <erp-w-movimiento-hoy [datos]="$any(d)" />
-          }
-          @case ('cajas-pos') {
-            <erp-w-cajas-pos [datos]="$any(d)" />
-          }
-          @case ('ventas-mensuales') {
-            <erp-w-ventas-mensuales [datos]="$any(d)" />
-          }
-          @case ('dian') {
-            <erp-w-dian [datos]="$any(d)" />
-          }
-          @case ('facturas-clientes') {
-            <erp-w-facturas-clientes [datos]="$any(d)" />
-          }
-          @case ('mejores-clientes') {
-            <erp-w-mejores-clientes [datos]="$any(d)" />
-          }
-          @case ('productos-vendidos') {
-            <erp-w-productos-vendidos [datos]="$any(d)" />
-          }
-          @case ('stock') {
-            <erp-w-stock [datos]="$any(d)" />
-          }
-          @case ('pedidos') {
-            <erp-w-pedidos [datos]="$any(d)" />
-          }
-          @case ('facturas-proveedores') {
-            <erp-w-facturas-proveedores [datos]="$any(d)" />
-          }
-          @case ('agenda') {
-            <erp-w-agenda [datos]="$any(d)" />
-          }
-          @case ('actividad') {
-            <erp-w-actividad [datos]="$any(d)" />
-          }
+        } @else {
+          <div class="esqueleto" aria-hidden="true">
+            <div></div>
+            <div></div>
+            <div></div>
+          </div>
         }
-      } @else {
-        <div class="esqueleto" aria-hidden="true">
-          <div></div>
-          <div></div>
-          <div></div>
-        </div>
-      }
-    </div>
+      </div>
+    }
   `,
   styles: `
     :host {
+      --color-area: var(--mat-sys-primary);
       display: flex;
       flex-direction: column;
       min-width: 0;
       border-radius: var(--mat-sys-corner-large);
       background: var(--mat-sys-surface);
       border: 1px solid var(--mat-sys-outline-variant);
+      border-top: 4px solid var(--color-area);
       overflow: hidden;
+      box-shadow: var(--mat-sys-level1);
     }
     header {
       display: flex;
       align-items: center;
-      justify-content: space-between;
       flex-wrap: wrap;
       gap: 0.5rem;
-      padding: 0.75rem 1rem 0.5rem;
+      padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+      background: color-mix(in srgb, var(--color-area) 7%, var(--mat-sys-surface));
+      border-bottom: 1px solid color-mix(in srgb, var(--color-area) 18%, transparent);
+    }
+    :host(.contraido) header {
+      border-bottom: 0;
+    }
+    .asa {
+      cursor: grab;
+      color: var(--mat-sys-on-surface-variant);
+      margin-right: -0.25rem;
+    }
+    .icono-area {
+      display: grid;
+      place-items: center;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 50%;
+      background: var(--color-area);
+      color: #fff;
+      flex: none;
+    }
+    .icono-area mat-icon {
+      font-size: 1.15rem;
+      width: 1.15rem;
+      height: 1.15rem;
     }
     h2 {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
+      flex: 1;
+      min-width: 8rem;
       margin: 0;
       font-size: 1rem;
       font-weight: 600;
+      color: var(--mat-sys-on-surface);
     }
-    h2 mat-icon {
-      color: var(--mat-sys-primary);
+    .botones {
+      display: flex;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .botones button {
+      --mat-icon-button-state-layer-size: 32px;
+      width: 32px;
+      height: 32px;
+      padding: 4px;
     }
     .periodo {
       --mat-button-toggle-height: 28px;
@@ -173,6 +247,7 @@ const PERIODOS_SELECTOR: Periodo[] = ['hoy', 'semana', 'mes', 'anio'];
     .progreso {
       height: 2px;
       margin-bottom: -2px;
+      --mat-progress-bar-active-indicator-color: var(--color-area);
     }
     .cuerpo {
       padding: 0.5rem 1rem 1rem;
@@ -215,6 +290,14 @@ export class TarjetaWidget {
   readonly widget = input.required<WidgetCatalogo>();
   /** Cambia para pedir una recarga. */
   readonly version = input(0);
+  /** Muestra el asa para arrastrar (el tablero la conecta a su lista de cdkDrag). */
+  readonly movible = input(false);
+  readonly contraer = output<void>();
+  readonly ocultar = output<void>();
+
+  protected readonly color = computed(() => COLOR_WIDGET[this.widget().clave]);
+  private readonly clave = computed(() => this.widget().clave);
+  private readonly contraido = computed(() => this.widget().contraido);
 
   protected readonly datos = signal<unknown>(null);
   protected readonly cargando = signal(false);
@@ -226,11 +309,14 @@ export class TarjetaWidget {
   private solicitud = 0;
 
   constructor() {
+    // Carga al aparecer, al pedir una recarga y al abrirlo. Contraído no pide datos; reordenar o
+    // cambiar el ancho (otro objeto `widget`, misma clave) no recarga.
     effect(() => {
       this.version();
-      const w = this.widget();
+      this.clave();
+      if (this.contraido()) return;
       untracked(() => {
-        if (this.periodo() === undefined) this.periodo.set(w.periodo);
+        if (this.periodo() === undefined) this.periodo.set(this.widget().periodo);
         void this.cargar();
       });
     });

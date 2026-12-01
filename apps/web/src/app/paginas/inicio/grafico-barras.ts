@@ -94,7 +94,7 @@ export interface SerieBarras {
   styles: `
     :host {
       display: block;
-      --serie-principal: #257de0;
+      --serie-principal: var(--color-area, #257de0);
       --serie-comparacion: color-mix(in srgb, var(--mat-sys-on-surface) 22%, transparent);
     }
     .leyenda {

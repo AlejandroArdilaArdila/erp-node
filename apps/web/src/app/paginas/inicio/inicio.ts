@@ -9,12 +9,22 @@ import {
   signal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 import { MODULOS } from '../../nucleo/menu';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
-import { aPreferencias, mostrar, moverVisible, ocultar } from './orden-tablero';
+import { COLOR_WIDGET } from './colores';
+import {
+  alternarContraido,
+  aPreferencias,
+  cambiarAncho,
+  contraerTodos,
+  mostrar,
+  moverVisible,
+  ocultar,
+} from './orden-tablero';
 import { type ClaveWidget, TableroApi, type WidgetCatalogo } from './tablero-api';
 import { TarjetaWidget } from './tarjeta-widget';
 
@@ -28,8 +38,9 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
 /**
  * Inicio: tablero con la versión nueva de los widgets de la página de inicio de Dolibarr (cada
  * uno según los permisos del usuario, ver GET /api/web/tablero) y accesos a los módulos.
- * "Personalizar": arrastrar (o subir/bajar con botones) para ordenar y ocultar/mostrar widgets;
- * se guarda por usuario en el servidor (PUT /api/web/tablero/preferencias).
+ * Cada panel se arrastra desde su asa, se contrae o se oculta desde su cabecera; "Personalizar"
+ * reúne el orden con flechas (teclado), el ancho, los ocultos y restablecer. Todo se guarda por
+ * usuario en el servidor (PUT /api/web/tablero/preferencias).
  */
 @Component({
   selector: 'erp-inicio',
@@ -37,6 +48,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
     RouterLink,
     DragDropModule,
     MatButtonModule,
+    MatButtonToggleModule,
     MatIconModule,
     MatTooltipModule,
     TarjetaWidget,
@@ -49,18 +61,30 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
         <p class="sub">{{ hoy }} · actualizado {{ actualizado() }}</p>
       </div>
       <div class="acciones">
+        <span class="guardado" aria-live="polite">{{ textoGuardado() }}</span>
         @if (editando()) {
-          <span class="guardado" aria-live="polite">{{ textoGuardado() }}</span>
           <button mat-button (click)="restablecer()" matTooltip="Orden original, todo visible">
             <mat-icon>restart_alt</mat-icon> Restablecer
           </button>
           <button mat-flat-button (click)="terminar()"><mat-icon>check</mat-icon> Listo</button>
         } @else {
+          @if (visibles().length > 0) {
+            <button
+              mat-button
+              (click)="cambiar(contraerTodosW(!todosContraidos()))"
+              [matTooltip]="
+                todosContraidos() ? 'Abrir todos los paneles' : 'Dejar solo los títulos'
+              "
+            >
+              <mat-icon>{{ todosContraidos() ? 'unfold_more' : 'unfold_less' }}</mat-icon>
+              {{ todosContraidos() ? 'Abrir todo' : 'Contraer todo' }}
+            </button>
+          }
           <button
             mat-stroked-button
             (click)="editando.set(true)"
             [disabled]="widgets().length === 0"
-            matTooltip="Ordenar y ocultar widgets"
+            matTooltip="Orden, tamaño y paneles ocultos"
           >
             <mat-icon>dashboard_customize</mat-icon> Personalizar
           </button>
@@ -81,8 +105,8 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
 
     @if (editando()) {
       <p class="ayuda">
-        <mat-icon>drag_indicator</mat-icon> Arrastre los widgets para cambiar su orden, o use las
-        flechas. Los cambios se guardan solos y se aplican solo a su usuario.
+        <mat-icon>drag_indicator</mat-icon> Arrastre los paneles (o use las flechas) para ordenarlos
+        y elija su tamaño. Los cambios se guardan solos y se aplican solo a su usuario.
       </p>
       <section
         class="tablero"
@@ -92,7 +116,12 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
         (cdkDropListDropped)="soltar($event)"
       >
         @for (w of visibles(); track w.clave; let i = $index, ultimo = $last) {
-          <div class="ficha" cdkDrag [class]="'ancho-' + w.ancho">
+          <div
+            class="ficha"
+            cdkDrag
+            [class]="'ancho-' + w.ancho"
+            [style.--color-area]="color(w.clave)"
+          >
             <div class="ficha-placeholder" *cdkDragPlaceholder [class]="'ancho-' + w.ancho"></div>
             <mat-icon class="asa" cdkDragHandle aria-hidden="true">drag_indicator</mat-icon>
             <div class="ficha-texto">
@@ -102,6 +131,17 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
               <span>{{ w.descripcion }}</span>
             </div>
             <div class="ficha-botones">
+              <mat-button-toggle-group
+                class="tamano"
+                hideSingleSelectionIndicator
+                [value]="w.ancho"
+                (change)="cambiar(anchoW(w.clave, $event.value))"
+                [attr.aria-label]="'Tamaño de ' + w.titulo"
+              >
+                <mat-button-toggle [value]="1" matTooltip="Un tercio">S</mat-button-toggle>
+                <mat-button-toggle [value]="2" matTooltip="Dos tercios">M</mat-button-toggle>
+                <mat-button-toggle [value]="3" matTooltip="Todo el ancho">L</mat-button-toggle>
+              </mat-button-toggle-group>
               <button
                 mat-icon-button
                 [disabled]="i === 0"
@@ -145,11 +185,28 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
         </div>
       }
     } @else {
-      <section class="tablero" aria-label="Tablero">
+      <section
+        class="tablero"
+        aria-label="Tablero"
+        cdkDropList
+        cdkDropListOrientation="mixed"
+        (cdkDropListDropped)="soltar($event)"
+      >
         @for (w of visibles(); track w.clave) {
-          <erp-tarjeta-widget [widget]="w" [version]="version()" [class]="'ancho-' + w.ancho" />
+          <erp-tarjeta-widget
+            cdkDrag
+            [widget]="w"
+            [version]="version()"
+            [movible]="true"
+            [class]="'ancho-' + w.ancho"
+            (contraer)="cambiar(contraerW(w.clave))"
+            (ocultar)="cambiar(ocultarW(w.clave))"
+          >
+            <div class="ficha-placeholder" *cdkDragPlaceholder [class]="'ancho-' + w.ancho"></div>
+          </erp-tarjeta-widget>
         }
       </section>
+
       @if (ocultos().length > 0) {
         <p class="sub ocultos-nota">
           {{ ocultos().length }} {{ ocultos().length === 1 ? 'widget oculto' : 'widgets ocultos' }}
@@ -261,7 +318,22 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
       border-radius: var(--mat-sys-corner-large);
       background: var(--mat-sys-surface);
       border: 1px dashed var(--mat-sys-outline);
+      border-left: 5px solid var(--color-area, var(--mat-sys-primary));
       min-width: 0;
+    }
+    erp-tarjeta-widget.cdk-drag-preview {
+      box-shadow: var(--mat-sys-level4);
+      opacity: 0.95;
+    }
+    erp-tarjeta-widget.cdk-drag-animating,
+    .tablero.cdk-drop-list-dragging erp-tarjeta-widget:not(.cdk-drag-placeholder) {
+      transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+    }
+    .tamano {
+      --mat-button-toggle-height: 28px;
+      font-size: 0.75rem;
+      margin-right: 0.25rem;
+      align-self: center;
     }
     .ficha.cdk-drag-preview {
       box-shadow: var(--mat-sys-level3);
@@ -295,7 +367,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
       gap: 0.4rem;
     }
     .ficha-texto strong mat-icon {
-      color: var(--mat-sys-primary);
+      color: var(--color-area, var(--mat-sys-primary));
     }
     .ficha-texto span {
       font-size: 0.8rem;
@@ -308,6 +380,8 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
     }
     .ficha-botones {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
       flex: none;
     }
     .ocultos {
@@ -412,6 +486,14 @@ export class Inicio implements OnInit {
 
   protected readonly ocultarW = (clave: ClaveWidget) => ocultar(this.widgets(), clave);
   protected readonly mostrarW = (clave: ClaveWidget) => mostrar(this.widgets(), clave);
+  protected readonly contraerW = (clave: ClaveWidget) => alternarContraido(this.widgets(), clave);
+  protected readonly contraerTodosW = (c: boolean) => contraerTodos(this.widgets(), c);
+  protected readonly anchoW = (clave: ClaveWidget, ancho: 1 | 2 | 3) =>
+    cambiarAncho(this.widgets(), clave, ancho);
+  protected readonly color = (clave: ClaveWidget) => COLOR_WIDGET[clave];
+  protected readonly todosContraidos = computed(
+    () => this.visibles().length > 0 && this.visibles().every((w) => w.contraido),
+  );
 
   /** Aplica el cambio en pantalla de una vez y lo guarda poco después. */
   protected cambiar(widgets: WidgetCatalogo[]): void {
@@ -425,12 +507,11 @@ export class Inicio implements OnInit {
   private async guardar(): Promise<void> {
     if (this.temporizadorGuardar) clearTimeout(this.temporizadorGuardar);
     this.temporizadorGuardar = null;
-    const { orden, ocultos } = aPreferencias(this.widgets());
     this.guardado.set('guardando');
     try {
-      await this.api.guardarPreferencias(orden, ocultos);
+      await this.api.guardarPreferencias(aPreferencias(this.widgets()));
       // Si hubo otro cambio mientras se guardaba, su propio guardado actualiza el estado.
-      if (!this.temporizadorGuardar) this.guardado.set('guardado');
+      if (!this.temporizadorGuardar) this.marcarGuardado();
     } catch (e) {
       this.guardado.set('error');
       this.error.set(`No se pudo guardar el orden del tablero: ${mensajeDeError(e)}`);
@@ -443,12 +524,20 @@ export class Inicio implements OnInit {
     this.guardado.set('guardando');
     try {
       this.widgets.set(await this.api.restablecerPreferencias());
-      this.guardado.set('guardado');
+      this.marcarGuardado();
       this.error.set(null);
     } catch (e) {
       this.guardado.set('error');
       this.error.set(`No se pudo restablecer el tablero: ${mensajeDeError(e)}`);
     }
+  }
+
+  /** "Guardado" se ve un momento y se va solo. */
+  private marcarGuardado(): void {
+    this.guardado.set('guardado');
+    setTimeout(() => {
+      if (this.guardado() === 'guardado') this.guardado.set('listo');
+    }, 2500);
   }
 
   protected async terminar(): Promise<void> {

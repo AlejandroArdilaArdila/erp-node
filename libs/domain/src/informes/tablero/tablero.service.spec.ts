@@ -171,11 +171,34 @@ describe('TableroService: orden y ocultos del usuario', () => {
       v: 1,
       orden: ['stock', 'dian'],
       ocultos: ['agenda', 'dian'],
+      contraidos: [],
+      anchos: {},
     });
     // El catálogo lo vuelve a leer igual.
     expect((await servicio.catalogo(usuario())).map((w) => w.clave)).toEqual(
       widgets.map((w) => w.clave),
     );
+  });
+
+  it('contraídos y ancho elegido: el catálogo los devuelve y lo demás sigue igual', async () => {
+    const { servicio } = crear([]);
+    const widgets = await servicio.guardarPreferencias(usuario(true), {
+      orden: [],
+      ocultos: [],
+      contraidos: ['stock'],
+      anchos: { dian: 3 },
+    });
+    const porClave = new Map(widgets.map((w) => [w.clave, w]));
+    expect(porClave.get('stock')).toMatchObject({ contraido: true, ancho: 2 });
+    expect(porClave.get('dian')).toMatchObject({ contraido: false, ancho: 3 });
+    expect(porClave.get('agenda')).toMatchObject({ contraido: false, ancho: 1 });
+  });
+
+  it('400 con un ancho fuera de 1 a 3', async () => {
+    const { servicio } = crear([]);
+    await expect(
+      servicio.guardarPreferencias(usuario(true), { orden: [], ocultos: [], anchos: { dian: 4 } }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('400 con una clave que no existe o campos de más, sin guardar', async () => {

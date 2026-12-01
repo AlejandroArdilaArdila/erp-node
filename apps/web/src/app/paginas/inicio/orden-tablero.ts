@@ -1,8 +1,9 @@
-import type { ClaveWidget, WidgetCatalogo } from './tablero-api';
+import type { ClaveWidget, PreferenciasTablero, WidgetCatalogo } from './tablero-api';
 
 /**
- * Cambios de orden y visibilidad del tablero. La lista siempre trae todos los widgets permitidos:
- * primero los visibles en su orden y después los ocultos.
+ * Cambios de orden, visibilidad, contraído y ancho del tablero. La lista siempre trae todos los
+ * widgets permitidos: primero los visibles en su orden y después los ocultos. Cada función
+ * devuelve una lista nueva (o la misma si no cambió nada).
  */
 const visibles = (w: WidgetCatalogo[]) => w.filter((x) => !x.oculto);
 const ocultos = (w: WidgetCatalogo[]) => w.filter((x) => x.oculto);
@@ -27,21 +28,44 @@ export function ocultar(widgets: WidgetCatalogo[], clave: ClaveWidget): WidgetCa
   return [...visibles(lista), ...ocultos(lista)];
 }
 
-/** Vuelve a mostrar un widget oculto, al final de los visibles. */
+/** Vuelve a mostrar un widget oculto, al final de los visibles (abierto). */
 export function mostrar(widgets: WidgetCatalogo[], clave: ClaveWidget): WidgetCatalogo[] {
   const w = widgets.find((x) => x.clave === clave);
   if (!w?.oculto) return widgets;
   const resto = widgets.filter((x) => x.clave !== clave);
-  return [...visibles(resto), { ...w, oculto: false }, ...ocultos(resto)];
+  return [...visibles(resto), { ...w, oculto: false, contraido: false }, ...ocultos(resto)];
 }
 
-/** Lo que se guarda en la API. */
-export function aPreferencias(widgets: WidgetCatalogo[]): {
-  orden: ClaveWidget[];
-  ocultos: ClaveWidget[];
-} {
+/** Contrae o abre un widget. */
+export function alternarContraido(widgets: WidgetCatalogo[], clave: ClaveWidget): WidgetCatalogo[] {
+  return widgets.map((w) => (w.clave === clave ? { ...w, contraido: !w.contraido } : w));
+}
+
+/** Contrae o abre todos los visibles. */
+export function contraerTodos(widgets: WidgetCatalogo[], contraido: boolean): WidgetCatalogo[] {
+  if (visibles(widgets).every((w) => w.contraido === contraido)) return widgets;
+  return widgets.map((w) => (w.oculto ? w : { ...w, contraido }));
+}
+
+/** Cambia el ancho de un widget (1 = un tercio, 2 = dos tercios, 3 = todo). */
+export function cambiarAncho(
+  widgets: WidgetCatalogo[],
+  clave: ClaveWidget,
+  ancho: 1 | 2 | 3,
+): WidgetCatalogo[] {
+  const w = widgets.find((x) => x.clave === clave);
+  if (!w || w.ancho === ancho) return widgets;
+  return widgets.map((x) => (x.clave === clave ? { ...x, ancho } : x));
+}
+
+/** Lo que se guarda en la API (solo los anchos distintos del de fábrica). */
+export function aPreferencias(widgets: WidgetCatalogo[]): PreferenciasTablero {
+  const anchos: PreferenciasTablero['anchos'] = {};
+  for (const w of widgets) if (w.ancho !== w.anchoPorDefecto) anchos[w.clave] = w.ancho;
   return {
     orden: widgets.map((w) => w.clave),
     ocultos: widgets.filter((w) => w.oculto).map((w) => w.clave),
+    contraidos: widgets.filter((w) => w.contraido).map((w) => w.clave),
+    anchos,
   };
 }

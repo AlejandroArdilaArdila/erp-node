@@ -196,18 +196,32 @@ export interface WidgetCatalogo extends DefinicionWidget {
   clave: ClaveWidget;
   /** El usuario lo ocultó: el tablero no lo muestra ni pide sus datos. */
   oculto: boolean;
+  /** El usuario lo contrajo: solo se ve el título y no se piden sus datos. */
+  contraido: boolean;
+  /** Ancho del widget sin la preferencia del usuario (`ancho` ya la trae aplicada). */
+  anchoPorDefecto: 1 | 2 | 3;
 }
 
 const LIMITE = 8;
 
 const claveWidget = z.enum(CLAVES_WIDGET as [ClaveWidget, ...ClaveWidget[]]);
+const lista = z.array(claveWidget).max(CLAVES_WIDGET.length * 2);
 const esquemaPreferencias = z
   .object({
-    orden: z.array(claveWidget).max(CLAVES_WIDGET.length * 2),
-    ocultos: z.array(claveWidget).max(CLAVES_WIDGET.length * 2),
+    orden: lista,
+    ocultos: lista,
+    contraidos: lista.default([]),
+    anchos: z
+      .partialRecord(claveWidget, z.union([z.literal(1), z.literal(2), z.literal(3)]))
+      .default({}),
   })
   .strict()
-  .transform((p) => ({ orden: [...new Set(p.orden)], ocultos: [...new Set(p.ocultos)] }));
+  .transform((p) => ({
+    orden: [...new Set(p.orden)],
+    ocultos: [...new Set(p.ocultos)],
+    contraidos: [...new Set(p.contraidos)],
+    anchos: p.anchos,
+  }));
 
 @Injectable()
 export class TableroService {
@@ -226,8 +240,8 @@ export class TableroService {
   }
 
   /**
-   * Widgets que el usuario puede ver, en su orden guardado y con los que ocultó marcados
-   * (`oculto`); sin preferencias, en el orden por defecto.
+   * Widgets que el usuario puede ver, en su orden guardado, con su ancho y con los que ocultó o
+   * contrajo marcados; sin preferencias, en el orden y ancho por defecto.
    */
   async catalogo(usuario: UsuarioAutenticado): Promise<WidgetCatalogo[]> {
     const [tiene, guardado] = await Promise.all([
@@ -235,15 +249,23 @@ export class TableroService {
       this.preferencias.leer(usuario, CLAVE_PREFERENCIAS_TABLERO),
     ]);
     const permitidos = CLAVES_WIDGET.filter((c) => WIDGETS[c].permisos.some(tiene));
-    return aplicarPreferencias(permitidos, leerPreferencias(guardado)).map(({ clave, oculto }) => ({
-      clave,
-      ...(WIDGETS[clave] as DefinicionWidget),
-      oculto,
-    }));
+    return aplicarPreferencias(permitidos, leerPreferencias(guardado)).map(
+      ({ clave, oculto, contraido, ancho }) => {
+        const def: DefinicionWidget = WIDGETS[clave];
+        return {
+          clave,
+          ...def,
+          ancho: ancho ?? def.ancho,
+          anchoPorDefecto: def.ancho,
+          oculto,
+          contraido,
+        };
+      },
+    );
   }
 
   /**
-   * Guarda el orden y los ocultos del usuario y devuelve su catálogo ya aplicado. Solo claves de
+   * Guarda el orden, ocultos, contraídos y anchos del usuario y devuelve su catálogo ya aplicado. Solo claves de
    * widgets existentes (400 con otra); se guardan aunque hoy no tenga el permiso, para que el orden
    * se conserve si se lo dan.
    */
