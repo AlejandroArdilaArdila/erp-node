@@ -25,7 +25,7 @@ import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { aNumero, CargadorGrilla } from './cargador-grilla';
+import { aNumero, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ESTILOS_GRILLA } from './estilos-grilla';
 import { type ExistenciaFila, ORDENABLES_EXISTENCIA, StockApi } from './stock-api';
 

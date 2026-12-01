@@ -36,7 +36,7 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import { rutas } from '../categorias/arbol';
 import { CategoriasApi } from '../categorias/categorias-api';
 import { formatoPesos } from '../terceros/formato-tercero';
-import { CargadorGrilla } from './cargador-grilla';
+import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ESTILOS_GRILLA } from './estilos-grilla';
 import {
   type CatalogosToma,

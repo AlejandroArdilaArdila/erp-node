@@ -742,6 +742,28 @@ Pendiente (sigue en Dolibarr): corregir traslados (TRASC-), importar y exportar 
 configuración del precio y de los conceptos, contabilizar movimientos (nota contable) y corrección
 manual de stock. En mercaboy hay una sola bodega: para trasladar hay que crear otra.
 
+### Aplicación web: facturas de venta, consulta (reemplaza compta/facture/list.php y la ficha de integros en lectura)
+
+`/api/web/facturas` (facturación), permiso `facture.lire`. Listado con filtros por columna, vistas y
+exportación (`facture.facture_export`): tipo (factura, nota crédito, anticipo…), facturación
+(electrónica, POS, cuenta de cobro), fechas, tercero, totales, pagado, pendiente, estado
+(borrador, pendiente, pagada parcialmente, pagada, abandonada) y estado DIAN (aceptada, rechazada,
+pendiente o no aplica, de la última transacción de `facturacione_config_factura_transaccion_dian` o
+la del POS). Ficha: líneas, totales con retenciones e impuestos especiales, pagos y créditos
+aplicados, notas crédito y facturas relacionadas, estado DIAN (CUFE, mensaje, enlace de consulta),
+PDF (el mismo de la factura del POS y del link público), documentos (solo lectura) y eventos. La
+nota privada solo se ve con `facture.creer`, como en Dolibarr. No requiere script SQL. Prueba
+contra la base: `sql/diagnostico/probar-facturas-web.mts` (11 comprobaciones).
+
+- **Pendiente de pago:** como Dolibarr, resta los pagos y también las notas crédito y anticipos
+  aplicados (`llx_societe_remise_except`); el listado de integros solo restaba los pagos.
+- **Deuda:** el repositorio lee el nombre del tercero, el usuario y el modo de pago para mostrarlos,
+  como el listado de facturas del POS.
+
+Pendiente (sigue en Dolibarr): crear, editar, validar, registrar pagos, notas crédito, anular,
+enviar a la DIAN o por correo, subir documentos y facturas recurrentes. Es la fase de mayor riesgo
+del plan (DIAN y contabilidad): se hará por partes.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

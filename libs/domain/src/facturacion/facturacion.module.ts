@@ -1,3 +1,6 @@
+import { DocumentosModule } from '@erp/domain/documentos';
+import { FacturasWebRepositorio } from './facturas-web.repositorio.js';
+import { FacturasWebService } from './facturas-web.service.js';
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { DocumentoDianRepositorio } from './documento-dian.repositorio.js';
@@ -40,7 +43,7 @@ import { VentaPosService } from './venta-pos.service.js';
  * de facturas del POS para el cierre de caja.
  */
 @Module({
-  imports: [ConfiguracionModule],
+  imports: [ConfiguracionModule, DocumentosModule],
   providers: [
     FacturasPosRepositorio,
     FacturasPosService,
@@ -69,6 +72,8 @@ import { VentaPosService } from './venta-pos.service.js';
     TransaccionesDianService,
     DocumentoDianRepositorio,
     DocumentoDianService,
+    FacturasWebRepositorio,
+    FacturasWebService,
     EnvioFacturaService,
     EnvioDianRepositorio,
     FacturadorDianCliente,
@@ -77,6 +82,7 @@ import { VentaPosService } from './venta-pos.service.js';
     ColaDianService,
   ],
   exports: [
+    FacturasWebService,
     ResumenClienteService,
     ResumenProveedorService,
     FacturasPosService,

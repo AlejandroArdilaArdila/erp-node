@@ -1,0 +1,415 @@
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  type CampoGrilla,
+  condicionesGrilla,
+  type ConsultaGrilla,
+  LEGACY_DB,
+  type LegacyDb,
+  ordenGrilla,
+  PREFIJO_LEGADO,
+} from '@erp/database';
+import { type SQL, sql } from 'drizzle-orm';
+
+const P = PREFIJO_LEGADO;
+const t = (nombre: string) => sql.raw(`${P}${nombre}`);
+type Fila = Record<string, unknown>;
+const texto = (v: unknown): string | null =>
+  v === null || v === undefined || v === '' ? null : typeof v === 'string' ? v : `${v as number}`;
+const n = (v: unknown) => Number(v ?? 0);
+
+/** Pagos, notas crédito y anticipos aplicados a la factura (lo que Dolibarr resta de lo pendiente). */
+const PAGADO = `(COALESCE((SELECT SUM(pf.amount) FROM ${P}paiement_facture pf WHERE pf.fk_facture = f.rowid), 0)
+  + COALESCE((SELECT SUM(re.amount_ttc) FROM ${P}societe_remise_except re WHERE re.fk_facture = f.rowid), 0))`;
+
+/**
+ * Estado como lo muestra Dolibarr (Facture::getLibStatut): borrador, pendiente de pago, pagada
+ * parcialmente, pagada, abandonada.
+ */
+const ESTADO = `(CASE
+  WHEN f.fk_statut = 0 THEN 'borrador'
+  WHEN f.fk_statut = 3 THEN 'abandonada'
+  WHEN f.fk_statut = 2 OR f.paye = 1 THEN 'pagada'
+  WHEN ${PAGADO} <> 0 THEN 'parcial'
+  ELSE 'pendiente' END)`;
+
+/** Última transacción DIAN (la de factura electrónica o la del POS, según la factura). */
+const TRANSACCION = (columna: string) => `COALESCE(
+  (SELECT d.${columna} FROM ${P}facturacione_config_factura_transaccion_dian d WHERE d.fk_factura = f.rowid ORDER BY d.rowid DESC LIMIT 1),
+  (SELECT d.${columna} FROM ${P}facturacione_config_factura_pos_transaccion_dian d WHERE d.fk_factura = f.rowid ORDER BY d.rowid DESC LIMIT 1))`;
+/** 1 aceptada, 0 rechazada, -1 pendiente o en proceso; sin transacción: no se envía. */
+const ESTADO_DIAN = `(CASE ${TRANSACCION('estado')}
+  WHEN '1' THEN 'aceptada' WHEN '0' THEN 'rechazada'
+  WHEN '-1' THEN 'pendiente' ELSE IF(${TRANSACCION('estado')} IS NULL, 'sin', 'pendiente') END)`;
+
+/** Columnas del listado (expresiones fijas: el usuario elige campo, operador y valores). */
+export const CAMPOS_FACTURA = {
+  id: { sql: 'f.rowid', tipo: 'numero' },
+  ref: { sql: 'f.ref', tipo: 'texto' },
+  refCliente: { sql: 'f.ref_client', tipo: 'texto' },
+  // 0 estándar, 1 reemplazo, 2 nota crédito, 3 anticipo, 5 situación (Facture::TYPE_*).
+  tipo: { sql: 'f.type', tipo: 'lista', valores: ['0', '1', '2', '3', '5'] },
+  // tipo_fac de integros: 1 electrónica, 2 POS, 3 cuenta de cobro / borrador.
+  tipoFacturacion: {
+    sql: "COALESCE(ef.tipo_fac, '')",
+    tipo: 'lista',
+    valores: ['1', '2', '3', ''],
+  },
+  fecha: { sql: 'f.datef', tipo: 'fecha' },
+  vencimiento: { sql: 'f.date_lim_reglement', tipo: 'fecha' },
+  tercero: { sql: 's.nom', tipo: 'texto' },
+  documento: { sql: 's.siren', tipo: 'texto' },
+  subtotal: { sql: 'f.total_ht', tipo: 'numero' },
+  iva: { sql: 'f.total_tva', tipo: 'numero' },
+  total: { sql: 'f.total_ttc', tipo: 'numero' },
+  pagado: { sql: PAGADO, tipo: 'numero' },
+  pendiente: {
+    sql: `(CASE WHEN f.fk_statut IN (1) AND f.paye = 0 THEN f.total_ttc - ${PAGADO} ELSE 0 END)`,
+    tipo: 'numero',
+  },
+  estado: {
+    sql: ESTADO,
+    tipo: 'lista',
+    valores: ['borrador', 'pendiente', 'parcial', 'pagada', 'abandonada'],
+  },
+  estadoDian: {
+    sql: ESTADO_DIAN,
+    tipo: 'lista',
+    valores: ['aceptada', 'rechazada', 'pendiente', 'sin'],
+  },
+  modoPago: { sql: 'cp.libelle', tipo: 'texto' },
+  usuario: { sql: 'u.login', tipo: 'texto' },
+  creada: { sql: 'f.datec', tipo: 'fecha' },
+} satisfies Record<string, CampoGrilla>;
+export type CampoFactura = keyof typeof CAMPOS_FACTURA;
+
+const DESDE = sql.raw(`${P}facture f
+  LEFT JOIN ${P}facture_extrafields ef ON ef.fk_object = f.rowid
+  LEFT JOIN ${P}societe s ON s.rowid = f.fk_soc
+  LEFT JOIN ${P}c_paiement cp ON cp.id = f.fk_mode_reglement
+  LEFT JOIN ${P}user u ON u.rowid = f.fk_user_author`);
+
+export interface FacturaFila {
+  id: number;
+  ref: string;
+  refCliente: string | null;
+  tipo: number;
+  tipoFacturacion: string | null;
+  /** 'Y-m-d'. */
+  fecha: string | null;
+  vencimiento: string | null;
+  idTercero: number;
+  tercero: string | null;
+  documento: string | null;
+  /** Textos decimales (2 decimales). */
+  subtotal: string;
+  iva: string;
+  total: string;
+  pagado: string;
+  pendiente: string;
+  estado: 'borrador' | 'pendiente' | 'parcial' | 'pagada' | 'abandonada';
+  estadoDian: 'aceptada' | 'rechazada' | 'pendiente' | 'sin';
+  modoPago: string | null;
+  usuario: string | null;
+  creada: string | null;
+}
+
+export interface FichaFactura extends FacturaFila {
+  condicionPago: string | null;
+  notaPublica: string | null;
+  notaPrivada: string | null;
+  idFacturaOrigen: number | null;
+  facturaOrigen: string | null;
+  validada: string | null;
+  validadaPor: string | null;
+  /** Campos adicionales de integros que se muestran (texto o número en texto). */
+  extras: {
+    retefuente: string | null;
+    reteiva: string | null;
+    reteica: string | null;
+    autorretencion: string | null;
+    impuestoConsumo: string | null;
+    icui: string | null;
+    ibua: string | null;
+    icl: string | null;
+    adv: string | null;
+    otrosImpuestos: string | null;
+    ordenCompra: string | null;
+    notaFacturacion: string | null;
+    metodoPago: string | null;
+    errorContable: string | null;
+    comprobanteValidado: string | null;
+  };
+}
+
+const COLUMNAS = `f.rowid AS id, f.ref, f.ref_client, f.type, ef.tipo_fac,
+  DATE_FORMAT(f.datef, '%Y-%m-%d') AS fecha, DATE_FORMAT(f.date_lim_reglement, '%Y-%m-%d') AS vencimiento,
+  f.fk_soc, s.nom AS tercero, s.siren AS documento,
+  CAST(f.total_ht AS DECIMAL(24,2)) AS subtotal, CAST(f.total_tva AS DECIMAL(24,2)) AS iva,
+  CAST(f.total_ttc AS DECIMAL(24,2)) AS total, CAST(${PAGADO} AS DECIMAL(24,2)) AS pagado,
+  CAST(${CAMPOS_FACTURA.pendiente.sql} AS DECIMAL(24,2)) AS pendiente,
+  ${ESTADO} AS estado, ${ESTADO_DIAN} AS estado_dian, cp.libelle AS modo_pago, u.login AS usuario,
+  DATE_FORMAT(f.datec, '%Y-%m-%d %H:%i:%s') AS creada`;
+
+function aFila(f: Fila): FacturaFila {
+  return {
+    id: n(f.id),
+    ref: texto(f.ref) ?? '',
+    refCliente: texto(f.ref_client),
+    tipo: n(f.type),
+    tipoFacturacion: texto(f.tipo_fac),
+    fecha: texto(f.fecha),
+    vencimiento: texto(f.vencimiento),
+    idTercero: n(f.fk_soc),
+    tercero: texto(f.tercero),
+    documento: texto(f.documento),
+    subtotal: texto(f.subtotal) ?? '0.00',
+    iva: texto(f.iva) ?? '0.00',
+    total: texto(f.total) ?? '0.00',
+    pagado: texto(f.pagado) ?? '0.00',
+    pendiente: texto(f.pendiente) ?? '0.00',
+    estado: (texto(f.estado) ?? 'pendiente') as FacturaFila['estado'],
+    estadoDian: (texto(f.estado_dian) ?? 'sin') as FacturaFila['estadoDian'],
+    modoPago: texto(f.modo_pago),
+    usuario: texto(f.usuario),
+    creada: texto(f.creada),
+  };
+}
+
+/**
+ * Facturas de venta de la aplicación web (consulta). Lee también el nombre del tercero, el usuario
+ * y el modo de pago (solo para mostrarlos), como el listado de facturas del POS.
+ */
+@Injectable()
+export class FacturasWebRepositorio {
+  constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+
+  private async filas(consulta: SQL): Promise<Fila[]> {
+    const [r] = await this.db.execute(consulta);
+    return r as unknown as Fila[];
+  }
+
+  async consultar(
+    c: ConsultaGrilla<CampoFactura>,
+    entity: number,
+  ): Promise<{ filas: FacturaFila[]; total: number }> {
+    const where = sql`f.entity IN (0, ${entity}) AND ${condicionesGrilla(CAMPOS_FACTURA, c.filtros)}`;
+    const [conteo, filas] = await Promise.all([
+      this.filas(sql`SELECT COUNT(*) AS total FROM ${DESDE} WHERE ${where}`),
+      this.filas(
+        sql`SELECT ${sql.raw(COLUMNAS)} FROM ${DESDE} WHERE ${where}
+            ORDER BY ${ordenGrilla(CAMPOS_FACTURA, c.orden, sql`f.datef DESC, f.rowid DESC`, 'f.rowid DESC')}
+            LIMIT ${c.cantidad} OFFSET ${c.desde}`,
+      ),
+    ]);
+    return { total: n(conteo[0]?.total), filas: filas.map(aFila) };
+  }
+
+  async ficha(id: number, entity: number): Promise<FichaFactura | null> {
+    const [f] = await this.filas(
+      sql`SELECT ${sql.raw(COLUMNAS)}, cpt.libelle_facture AS condicion, f.note_public, f.note_private,
+                 f.fk_facture_source, fo.ref AS origen,
+                 DATE_FORMAT(f.date_valid, '%Y-%m-%d %H:%i:%s') AS validada, uv.login AS validada_por,
+                 CAST(ef.retefuente AS DECIMAL(24,2)) AS retefuente, CAST(ef.reteiva AS DECIMAL(24,2)) AS reteiva,
+                 CAST(ef.reteica AS DECIMAL(24,2)) AS reteica, CAST(ef.autorretencion AS DECIMAL(24,2)) AS autorretencion,
+                 CAST(ef.impuesto_consumo AS DECIMAL(24,2)) AS impuesto_consumo, CAST(ef.icui AS DECIMAL(24,2)) AS icui,
+                 CAST(ef.ibua AS DECIMAL(24,2)) AS ibua, CAST(ef.icl AS DECIMAL(24,2)) AS icl,
+                 CAST(ef.adv AS DECIMAL(24,2)) AS adv, CAST(ef.otros_impuestos AS DECIMAL(24,2)) AS otros_impuestos,
+                 ef.orden_compra, ef.nota_facturacion, ef.metodoPago, ef.error_contable,
+                 DATE_FORMAT(ef.comprobante_validado, '%Y-%m-%d %H:%i:%s') AS comprobante_validado
+          FROM ${DESDE}
+          LEFT JOIN ${t('c_payment_term')} cpt ON cpt.rowid = f.fk_cond_reglement
+          LEFT JOIN ${t('facture')} fo ON fo.rowid = f.fk_facture_source
+          LEFT JOIN ${t('user')} uv ON uv.rowid = f.fk_user_valid
+          WHERE f.rowid = ${id} AND f.entity IN (0, ${entity})`,
+    );
+    if (!f) return null;
+    const cero = (v: unknown) => {
+      const x = texto(v);
+      return x === null || Number(x) === 0 ? null : x;
+    };
+    return {
+      ...aFila(f),
+      condicionPago: texto(f.condicion),
+      notaPublica: texto(f.note_public),
+      notaPrivada: texto(f.note_private),
+      idFacturaOrigen: n(f.fk_facture_source) || null,
+      facturaOrigen: texto(f.origen),
+      validada: texto(f.validada),
+      validadaPor: texto(f.validada_por),
+      extras: {
+        retefuente: cero(f.retefuente),
+        reteiva: cero(f.reteiva),
+        reteica: cero(f.reteica),
+        autorretencion: cero(f.autorretencion),
+        impuestoConsumo: cero(f.impuesto_consumo),
+        icui: cero(f.icui),
+        ibua: cero(f.ibua),
+        icl: cero(f.icl),
+        adv: cero(f.adv),
+        otrosImpuestos: cero(f.otros_impuestos),
+        ordenCompra: texto(f.orden_compra),
+        notaFacturacion: texto(f.nota_facturacion),
+        metodoPago: texto(f.metodoPago),
+        errorContable: texto(f.error_contable),
+        comprobanteValidado: texto(f.comprobante_validado),
+      },
+    };
+  }
+
+  async lineas(id: number) {
+    const filas = await this.filas(
+      sql`SELECT d.rowid, d.fk_product, p.ref, COALESCE(NULLIF(d.label, ''), p.label) AS nombre,
+                 d.description, CAST(d.qty AS DECIMAL(24,4)) AS qty, CAST(d.subprice AS DECIMAL(24,2)) AS pu,
+                 CAST(d.remise_percent AS DECIMAL(7,2)) AS descuento, CAST(d.tva_tx AS DECIMAL(7,2)) AS iva,
+                 CAST(d.total_ht AS DECIMAL(24,2)) AS subtotal, CAST(d.total_tva AS DECIMAL(24,2)) AS total_iva,
+                 CAST(d.total_ttc AS DECIMAL(24,2)) AS total, d.product_type
+          FROM ${t('facturedet')} d LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
+          WHERE d.fk_facture = ${id} ORDER BY d.rang, d.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      idProducto: n(f.fk_product) || null,
+      ref: texto(f.ref),
+      nombre: texto(f.nombre),
+      descripcion: texto(f.description),
+      cantidad: texto(f.qty) ?? '0',
+      precio: texto(f.pu) ?? '0.00',
+      descuento: texto(f.descuento) ?? '0.00',
+      iva: texto(f.iva) ?? '0.00',
+      subtotal: texto(f.subtotal) ?? '0.00',
+      totalIva: texto(f.total_iva) ?? '0.00',
+      total: texto(f.total) ?? '0.00',
+      servicio: n(f.product_type) === 1,
+    }));
+  }
+
+  async pagos(id: number) {
+    const filas = await this.filas(
+      sql`SELECT pa.rowid, pa.ref, DATE_FORMAT(pa.datep, '%Y-%m-%d %H:%i:%s') AS fecha,
+                 cp.libelle AS modo, pa.num_paiement AS numero, CAST(pf.amount AS DECIMAL(24,2)) AS valor,
+                 ba.label AS cuenta
+          FROM ${t('paiement_facture')} pf
+          JOIN ${t('paiement')} pa ON pa.rowid = pf.fk_paiement
+          LEFT JOIN ${t('c_paiement')} cp ON cp.id = pa.fk_paiement
+          LEFT JOIN ${t('bank')} b ON b.rowid = pa.fk_bank
+          LEFT JOIN ${t('bank_account')} ba ON ba.rowid = b.fk_account
+          WHERE pf.fk_facture = ${id} ORDER BY pa.datep, pa.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref),
+      fecha: texto(f.fecha),
+      modo: texto(f.modo),
+      numero: texto(f.numero),
+      valor: texto(f.valor) ?? '0.00',
+      cuenta: texto(f.cuenta),
+    }));
+  }
+
+  /** Notas crédito y anticipos aplicados como descuento (llx_societe_remise_except). */
+  async creditosAplicados(id: number) {
+    const filas = await this.filas(
+      sql`SELECT re.rowid, re.description, CAST(re.amount_ttc AS DECIMAL(24,2)) AS valor, fo.ref AS origen
+          FROM ${t('societe_remise_except')} re
+          LEFT JOIN ${t('facture')} fo ON fo.rowid = re.fk_facture_source
+          WHERE re.fk_facture = ${id} ORDER BY re.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      descripcion: texto(f.description),
+      valor: texto(f.valor) ?? '0.00',
+      origen: texto(f.origen),
+    }));
+  }
+
+  /** Notas crédito y facturas de reemplazo hechas sobre esta factura. */
+  async relacionadas(id: number) {
+    const filas = await this.filas(
+      sql`SELECT r.rowid, r.ref, r.type, DATE_FORMAT(r.datef, '%Y-%m-%d') AS fecha,
+                 CAST(r.total_ttc AS DECIMAL(24,2)) AS total, r.fk_statut
+          FROM ${t('facture')} r WHERE r.fk_facture_source = ${id} ORDER BY r.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      tipo: n(f.type),
+      fecha: texto(f.fecha),
+      total: texto(f.total) ?? '0.00',
+      estado: n(f.fk_statut),
+    }));
+  }
+
+  /** Última transacción DIAN de la factura (electrónica o POS). */
+  async dian(id: number) {
+    for (const tabla of [
+      'facturacione_config_factura_transaccion_dian',
+      'facturacione_config_factura_pos_transaccion_dian',
+    ]) {
+      const [f] = await this.filas(
+        sql`SELECT estado, cufe, cude, qr, estado_descripcion, estado_mensaje, file_name, type_code,
+                   DATE_FORMAT(date_creation, '%Y-%m-%d %H:%i:%s') AS fecha
+            FROM ${t(tabla)} WHERE fk_factura = ${id} ORDER BY rowid DESC LIMIT 1`,
+      );
+      if (f) {
+        const e = texto(f.estado);
+        return {
+          estado: e === '1' ? 'aceptada' : e === '0' ? 'rechazada' : 'pendiente',
+          cufe: texto(f.cufe) ?? texto(f.cude),
+          qr: texto(f.qr),
+          descripcion: texto(f.estado_descripcion),
+          mensaje: texto(f.estado_mensaje),
+          archivo: texto(f.file_name),
+          fecha: texto(f.fecha),
+          pos: tabla.includes('_pos_'),
+        } as const;
+      }
+    }
+    return null;
+  }
+
+  /** Eventos de la agenda de la factura; `soloDe`: solo los del usuario (sin ver toda la agenda). */
+  async eventos(id: number, soloDe: number | null, desde: number, cantidad: number) {
+    const propio =
+      soloDe === null
+        ? sql``
+        : sql`AND (a.fk_user_author = ${soloDe} OR a.fk_user_action = ${soloDe} OR EXISTS (
+              SELECT 1 FROM ${t('actioncomm_resources')} r
+              WHERE r.fk_actioncomm = a.id AND r.element_type = 'user' AND r.fk_element = ${soloDe}))`;
+    const donde = sql`a.fk_element = ${id} AND a.elementtype = 'invoice' ${propio}`;
+    const nombre = (alias: string) =>
+      sql.raw(
+        `COALESCE(NULLIF(TRIM(CONCAT_WS(' ', ${alias}.firstname, ${alias}.lastname)), ''), ${alias}.login)`,
+      );
+    const [conteo, filas] = await Promise.all([
+      this.filas(sql`SELECT COUNT(*) AS total FROM ${t('actioncomm')} a WHERE ${donde}`),
+      this.filas(
+        sql`SELECT a.id, DATE_FORMAT(a.datep, '%Y-%m-%d %H:%i:%s') AS fecha,
+                   DATE_FORMAT(a.datep2, '%Y-%m-%d %H:%i:%s') AS fin, a.code AS codigo, c.libelle AS tipo,
+                   a.label AS titulo, a.note AS nota, a.percent AS porcentaje,
+                   ${nombre('ua')} AS autor, ${nombre('ub')} AS asignado, s.nom AS tercero
+            FROM ${t('actioncomm')} a
+            LEFT JOIN ${t('c_actioncomm')} c ON c.id = a.fk_action
+            LEFT JOIN ${t('user')} ua ON ua.rowid = a.fk_user_author
+            LEFT JOIN ${t('user')} ub ON ub.rowid = a.fk_user_action
+            LEFT JOIN ${t('societe')} s ON s.rowid = a.fk_soc
+            WHERE ${donde} ORDER BY a.datep DESC, a.id DESC LIMIT ${cantidad} OFFSET ${desde}`,
+      ),
+    ]);
+    return {
+      total: n(conteo[0]?.total),
+      eventos: filas.map((f) => ({
+        id: n(f.id),
+        fecha: texto(f.fecha) ?? '',
+        fin: texto(f.fin),
+        codigo: texto(f.codigo),
+        tipo: texto(f.tipo),
+        titulo: texto(f.titulo) ?? '',
+        nota: texto(f.nota),
+        porcentaje: n(f.porcentaje),
+        autor: texto(f.autor),
+        asignado: texto(f.asignado),
+        tercero: texto(f.tercero),
+      })),
+    };
+  }
+}

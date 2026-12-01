@@ -4,10 +4,10 @@ import {
   aConsultaServidor,
   type ConsultaServidor,
   type EstadoPagina,
-} from '../../nucleo/grilla/consulta-servidor';
-import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
-import type { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+} from './consulta-servidor';
+import { FiltrosGrilla } from './filtros';
+import type { VistaGrilla } from './vista-grilla';
+import { mensajeDeError } from '../sesion.service';
 
 /**
  * Lo común de una grilla con datos del servidor (enlace personalizado de Syncfusion): pide solo la

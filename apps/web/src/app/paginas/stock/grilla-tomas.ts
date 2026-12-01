@@ -24,7 +24,7 @@ import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { aFecha, CargadorGrilla } from './cargador-grilla';
+import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ESTILOS_GRILLA } from './estilos-grilla';
 import { ORDENABLES_TOMA, StockApi, type TomaFila } from './stock-api';
 

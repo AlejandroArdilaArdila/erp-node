@@ -7,6 +7,7 @@ import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard
 const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
   productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
+  facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
   stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),
   categorias: () => import('./paginas/categorias/categorias').then((m) => m.CategoriasPagina),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
@@ -51,6 +52,14 @@ export const routes: Routes = [
         data: { permiso: 'produit.lire' },
         loadComponent: () =>
           import('./paginas/productos/ventana-producto').then((m) => m.VentanaProducto),
+      },
+      {
+        path: 'facturas/:id',
+        title: 'Factura · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'facture.lire' },
+        loadComponent: () =>
+          import('./paginas/facturas/ventana-factura').then((m) => m.VentanaFactura),
       },
       {
         path: 'categorias/:id',
