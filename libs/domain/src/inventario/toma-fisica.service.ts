@@ -319,6 +319,9 @@ export class TomaFisicaService {
               etiqueta,
               codigo: ref,
               fecha: formatearFechaHora(this.reloj.ahora()),
+              // Corrige apipos: la toma queda como documento del movimiento (como integros), y
+              // el kárdex y la grilla de movimientos la muestran como origen.
+              origen: { tipo: 'tomafisica', id: idToma },
             });
           });
           movimientos++;

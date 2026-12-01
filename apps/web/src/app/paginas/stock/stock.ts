@@ -25,13 +25,19 @@ import { GrillaExistencias } from './grilla-existencias';
 import { GrillaMovimientos } from './grilla-movimientos';
 import { GrillaTraslados } from './grilla-traslados';
 import { KardexComponente } from './kardex';
+import { DetalleTomaComponente } from './detalle-toma';
+import { GrillaTomas } from './grilla-tomas';
+import { TomaFisicaComponente } from './toma-fisica';
 import { NuevoTraslado } from './nuevo-traslado';
 import { type ResumenStock, StockApi } from './stock-api';
 
-type Vista = 'bodegas' | 'existencias' | 'movimientos' | 'kardex' | 'traslados';
+type Vista = 'bodegas' | 'existencias' | 'movimientos' | 'kardex' | 'traslados' | 'toma' | 'tomas';
 /** Panel lateral abierto (?panel=): ficha de bodega, traslado nuevo o un traslado. */
 type Panel =
-  { tipo: 'bodega'; id: number | 'nueva' } | { tipo: 'traslado'; id: number | 'nuevo' } | null;
+  | { tipo: 'bodega'; id: number | 'nueva' }
+  | { tipo: 'traslado'; id: number | 'nuevo' }
+  | { tipo: 'toma'; id: number }
+  | null;
 
 /**
  * Stock y almacenes (reemplaza product/stock/list.php, movement_list.php y las grillas de
@@ -49,6 +55,9 @@ type Panel =
     FichaBodegaComponente,
     GrillaTraslados,
     KardexComponente,
+    DetalleTomaComponente,
+    GrillaTomas,
+    TomaFisicaComponente,
     NuevoTraslado,
     MatIconModule,
     PanelLateral,
@@ -126,6 +135,12 @@ type Panel =
         @case ('kardex') {
           <erp-kardex [idProducto]="kardexProducto()" (producto)="fijarKardex($event)" />
         }
+        @case ('toma') {
+          <erp-toma-fisica (cerrada)="tomaCerrada($event)" />
+        }
+        @case ('tomas') {
+          <erp-grilla-tomas (toma)="abrirPanel('toma', $event.id, $event.ref)" />
+        }
         @case ('traslados') {
           <erp-grilla-traslados (traslado)="abrirPanel('traslado', $event.id, $event.ref)" />
         }
@@ -141,10 +156,14 @@ type Panel =
     @if (panel(); as pa) {
       <erp-panel-lateral
         [titulo]="tituloPanel()"
-        [subtitulo]="pa.tipo === 'bodega' ? 'Bodega' : 'Traslado interno'"
+        [subtitulo]="
+          pa.tipo === 'bodega' ? 'Bodega' : pa.tipo === 'toma' ? 'Toma física' : 'Traslado interno'
+        "
         (cerrar)="cerrarPanel()"
       >
-        @if (pa.tipo === 'bodega') {
+        @if (pa.tipo === 'toma') {
+          <erp-detalle-toma [id]="pa.id" (anulada)="tomaAnulada()" />
+        } @else if (pa.tipo === 'bodega') {
           <erp-ficha-bodega
             [id]="pa.id"
             (guardada)="bodegaGuardada($event)"
@@ -274,6 +293,9 @@ export class StockPagina implements OnInit {
   protected readonly puedeTrasladar = computed(() =>
     this.sesion.tiene('integros.traslados.generar'),
   );
+  protected readonly verToma = computed(() => this.sesion.tiene('integros.tomafisica.generar'));
+  protected readonly verTomas = computed(() => this.sesion.tiene('integros.tomafisica.historial'));
+  private readonly grillaTomas = viewChild(GrillaTomas);
   protected readonly puedeCrearBodega = computed(() => this.sesion.tiene('stock.creer'));
   private readonly nombrePanel = signal<string | null>(null);
   protected readonly pesos = formatoPesos;
@@ -286,6 +308,8 @@ export class StockPagina implements OnInit {
     if (v === 'movimientos' && this.verMovimientos()) return 'movimientos';
     if (v === 'traslados' && this.verTraslados()) return 'traslados';
     if (v === 'kardex' && this.verMovimientos()) return 'kardex';
+    if (v === 'toma' && this.verToma()) return 'toma';
+    if (v === 'tomas' && this.verTomas()) return 'tomas';
     return v === 'existencias' ? 'existencias' : 'bodegas';
   });
   protected readonly bodega = computed(() => this.parametros().get('bodega'));
@@ -316,7 +340,10 @@ export class StockPagina implements OnInit {
     const p = this.panel();
     if (p?.id === 'nueva') return 'Nueva bodega';
     if (p?.id === 'nuevo') return 'Nuevo traslado';
-    return this.nombrePanel() ?? (p?.tipo === 'bodega' ? 'Bodega' : 'Traslado');
+    return (
+      this.nombrePanel() ??
+      (p?.tipo === 'bodega' ? 'Bodega' : p?.tipo === 'toma' ? 'Toma' : 'Traslado')
+    );
   });
 
   ngOnInit(): void {
@@ -368,7 +395,11 @@ export class StockPagina implements OnInit {
     });
   }
 
-  protected abrirPanel(tipo: 'bodega' | 'traslado', id: number | string, nombre?: string): void {
+  protected abrirPanel(
+    tipo: 'bodega' | 'traslado' | 'toma',
+    id: number | string,
+    nombre?: string,
+  ): void {
     this.nombrePanel.set(nombre ?? null);
     void this.router.navigate([], {
       relativeTo: this.ruta,
@@ -434,6 +465,16 @@ export class StockPagina implements OnInit {
 
   protected trasladoAnulado(): void {
     this.grillaTraslados()?.recargar();
+    void this.cargarResumen();
+  }
+
+  /** Se cerró una toma: resumen al día. */
+  protected tomaCerrada(_id: number): void {
+    void this.cargarResumen();
+  }
+
+  protected tomaAnulada(): void {
+    this.grillaTomas()?.recargar();
     void this.cargarResumen();
   }
 }

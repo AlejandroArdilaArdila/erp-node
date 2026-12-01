@@ -228,6 +228,92 @@ export interface KardexProducto {
   }>;
 }
 
+/** Toma en curso: almacén + número (1 o 2) + concepto. */
+export interface ClaveToma {
+  idAlmacen: number;
+  numeroToma: 1 | 2;
+  idConcepto: number;
+}
+
+export interface CatalogosToma {
+  bodegas: BodegaCorta[];
+  conceptos: Array<{ id: number; nombre: string; cuenta: string | null }>;
+  fuentePrecio: string;
+  precioConIva: boolean;
+  cerrarEnWeb: boolean;
+}
+
+/** Producto de la toma (textos decimales; precio y otra toma null sin permiso). */
+export interface LineaToma {
+  idProducto: number;
+  ref: string;
+  producto: string | null;
+  codigoBarras: string | null;
+  categorias: string | null;
+  existencia: string;
+  conteo: string | null;
+  diferencia: string | null;
+  otraToma: string | null;
+  precio: string | null;
+  usuario: string | null;
+  fecha: string | null;
+}
+
+export interface TotalesToma {
+  productos: number;
+  contados: number;
+  diferencia: string;
+  perdida: string | null;
+  faltante: string | null;
+  sobrante: string | null;
+}
+
+export interface TomaFila {
+  id: number;
+  ref: string;
+  fecha: string | null;
+  idAlmacen: number;
+  almacen: string | null;
+  numeroToma: number;
+  idConcepto: number | null;
+  concepto: string | null;
+  categorias: string | null;
+  usuario: string | null;
+  productos: number;
+  totalToma: string;
+  costoTotal: string;
+  perdida: string;
+  observacion: string | null;
+  estado: 'cerrado' | 'anulado';
+}
+
+export const ORDENABLES_CONTEO = [
+  'ref',
+  'producto',
+  'codigoBarras',
+  'categorias',
+  'existencia',
+  'conteo',
+  'diferencia',
+  'usuario',
+] as const;
+export const ORDENABLES_TOMA = [
+  'id',
+  'ref',
+  'fecha',
+  'almacen',
+  'numeroToma',
+  'concepto',
+  'categorias',
+  'usuario',
+  'productos',
+  'totalToma',
+  'costoTotal',
+  'perdida',
+  'observacion',
+  'estado',
+] as const;
+
 export const ORDENABLES_TRASLADO = [
   'id',
   'ref',
@@ -348,6 +434,121 @@ export class StockApi {
         `${BASE}/traslados`,
         t,
       ),
+    );
+  }
+
+  // ── Toma física web ─────────────────────────────────────────────────────────────────────
+
+  tomaCatalogos(): Promise<CatalogosToma> {
+    return firstValueFrom(this.http.get<CatalogosToma>(`${BASE}/toma/catalogos`));
+  }
+
+  tomaPendientes(
+    almacen: number,
+  ): Promise<Array<{ numeroToma: number; idConcepto: number; concepto: string; lineas: number }>> {
+    return firstValueFrom(
+      this.http.get<
+        Array<{ numeroToma: number; idConcepto: number; concepto: string; lineas: number }>
+      >(`${BASE}/toma/pendientes`, { params: { almacen } }),
+    );
+  }
+
+  tomaProductos(c: {
+    clave: ClaveToma;
+    grilla: ConsultaServidor;
+    categorias: number[];
+    existencia: string | null;
+    conteo: string | null;
+  }): Promise<{ filas: LineaToma[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: LineaToma[]; total: number }>(`${BASE}/toma/productos`, c),
+    );
+  }
+
+  tomaTotales(clave: ClaveToma, categorias: number[]): Promise<TotalesToma> {
+    return firstValueFrom(
+      this.http.post<TotalesToma>(`${BASE}/toma/totales`, { clave, categorias }),
+    );
+  }
+
+  tomaLinea(
+    clave: ClaveToma,
+    idProducto: number,
+    cantidad: string | null,
+  ): Promise<{ borrado: boolean; diferencia?: string; usuario?: string; otraToma: string | null }> {
+    return firstValueFrom(
+      this.http.post<{
+        borrado: boolean;
+        diferencia?: string;
+        usuario?: string;
+        otraToma: string | null;
+      }>(`${BASE}/toma/linea`, { ...clave, idProducto, cantidad }),
+    );
+  }
+
+  tomaInicializar(
+    clave: ClaveToma,
+    enCero: boolean,
+    categorias: number[],
+  ): Promise<{ lineas: number; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ lineas: number; mensaje: string }>(`${BASE}/toma/inicializar`, {
+        ...clave,
+        enCero,
+        categorias,
+      }),
+    );
+  }
+
+  tomaResumen(clave: ClaveToma): Promise<{
+    totales: {
+      contados: number;
+      totalToma: string;
+      diferencia: string;
+      costoTotal: string;
+      perdida: string;
+      faltante: string;
+      sobrante: string;
+    };
+    mayores: Array<{
+      ref: string;
+      producto: string | null;
+      conteo: string;
+      existencia: string;
+      diferencia: string;
+      valor: string;
+    }>;
+  }> {
+    return firstValueFrom(this.http.post<never>(`${BASE}/toma/resumen`, clave));
+  }
+
+  tomaCerrar(
+    clave: ClaveToma,
+    categorias: number[],
+    observacion: string | null,
+  ): Promise<{ id: number; ref: string; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string; mensaje: string }>(`${BASE}/toma/cerrar`, {
+        ...clave,
+        categorias,
+        observacion,
+      }),
+    );
+  }
+
+  tomas(c: ConsultaServidor): Promise<{ filas: TomaFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: TomaFila[]; total: number }>(`${BASE}/toma/historial`, c),
+    );
+  }
+
+  toma(id: number): Promise<TomaFila & { lineas: LineaToma[] }> {
+    return firstValueFrom(this.http.get<TomaFila & { lineas: LineaToma[] }>(`${BASE}/toma/${id}`));
+  }
+
+  anularToma(id: number): Promise<{ ref: string; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ ref: string; mensaje: string }>(`${BASE}/toma/${id}/anular`, {}),
     );
   }
 }

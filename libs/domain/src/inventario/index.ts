@@ -16,3 +16,6 @@ export type { BodegaGuardada, DatosBodega } from './bodegas.repositorio.js';
 export { BodegasService, type FichaBodega } from './bodegas.service.js';
 export type { LineaTraslado, TrasladoFila } from './traslados.repositorio.js';
 export { type TrasladoHecho, TrasladosService } from './traslados.service.js';
+// Toma física con concepto de la aplicación web.
+export type { LineaToma, TomaFila } from './toma-web.repositorio.js';
+export { type TienePermisoToma, TomaWebService } from './toma-web.service.js';

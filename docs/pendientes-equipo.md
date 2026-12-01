@@ -700,9 +700,47 @@ historia del producto, con saldo inicial, totales y saldo final; filtro por bode
 sin dividir por un saldo en cero o negativo. Comparado con la base de mercaboy: en 300 productos al
 azar el saldo final es igual al stock del producto.
 
-Pendiente (sigue en Dolibarr): corregir traslados (TRASC-), importar y exportar traslados,
-borradores guardados, toma física web, contabilizar movimientos (nota contable) y corrección manual
-de stock. En mercaboy hay una sola bodega: para trasladar hay que crear otra.
+**Toma física con concepto** (`/api/web/stock/toma`; tomaFisica.php, tomaFisicaHistorial.php y
+api_tomafisica de integros): la toma en curso tiene la llave almacén + número (1 o 2) + concepto
+por usuario; conteo por producto (Enter pasa al siguiente), totales sobre todos los productos del
+filtro (lo no contado cuenta como cero físico), inicializar vacía o en cero por categorías,
+resumen y cierre TOMA-0000001 con observación y corrección de stock, historial con detalle, PDF y
+anular. Precio según `INTEGROS_TOMAFISICA_PRECIO` (automático, PMP, costo, último o mejor proveedor,
+última factura; con impuestos especiales) y `_CON_IVA`. Auditoría igual a integros: el conteo se
+agrupa por usuario y almacén cada 15 minutos; la toma cerrada y la anulación, con su resumen.
+Permisos `integros.tomafisica.*` (generar, inicializar, cerrar, ver_otra, costo, historial,
+anular, pdf_export, excel_export). **Requiere** `sql/2026-12-01_toma-fisica-web.sql`; prueba sobre
+una copia: `sql/diagnostico/probar-toma-web.mts` (18 comprobaciones, con cierres y anulaciones
+simultáneos).
+
+- **Decisión (2026-12-01): la toma del POS y la web siguen separadas.** El POS (apipos y su
+  contrato en erp-node) guarda los conteos sin concepto (`fk_concepto = 0`) y valoriza con
+  `precio_compra`; la web exige concepto y valoriza con `precio_valor`. Como el índice único
+  incluye el concepto, son dos tomas distintas: un producto contado en el POS no aparece en la web.
+- **Contabilización automática:** con `INTEGROS_STOCK_CONTABILIZAR_AUTO` la web no cierra (lo hace
+  Dolibarr, que genera el asiento), y una toma ya contabilizada se anula en Dolibarr.
+
+**Corregido:**
+
+- Guardar, inicializar y cerrar van bajo un candado por toma (almacén, número y concepto): dos
+  usuarios no cuentan el mismo producto a la vez y un doble clic no cierra dos veces.
+- **Causa de los movimientos:** integros buscaba el movimiento recién creado con `MAX(rowid)` del
+  producto y, con una venta en paralelo, le ponía la causa "corrección" a un movimiento ajeno.
+  Ahora cada corrección marca el suyo.
+- El encabezado y la asociación de líneas van en una transacción; cada corrección de stock en la
+  suya, corta y con el producto bloqueado, para que una toma de miles de productos no frene las
+  ventas.
+- **Anular** bloquea la toma y hace todo en una transacción: dos anulaciones a la vez revertían el
+  stock dos veces.
+- **Toma del POS:** al cerrar, sus movimientos ahora llevan la toma como documento
+  (`origintype = 'tomafisica'`), como los de integros; antes quedaban sin documento y el kárdex y
+  la grilla de movimientos no mostraban su TOMA.
+- Cantidades y valores en decimal exacto.
+
+Pendiente (sigue en Dolibarr): corregir traslados (TRASC-), importar y exportar traslados y tomas
+(Excel y PDF), borradores de traslados, códigos no encontrados y lector de códigos de la toma,
+configuración del precio y de los conceptos, contabilizar movimientos (nota contable) y corrección
+manual de stock. En mercaboy hay una sola bodega: para trasladar hay que crear otra.
 
 ### Concurrencia (ADR 0004)
 
