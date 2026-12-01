@@ -1,4 +1,5 @@
-import type { ClaveWidget, PreferenciasTablero, WidgetCatalogo } from './tablero-api';
+import { COLOR_POR_DEFECTO } from './colores';
+import type { ClaveWidget, ColorTablero, PreferenciasTablero, WidgetCatalogo } from './tablero-api';
 
 /**
  * Cambios de orden, visibilidad, contraído y ancho del tablero. La lista siempre trae todos los
@@ -58,14 +59,31 @@ export function cambiarAncho(
   return widgets.map((x) => (x.clave === clave ? { ...x, ancho } : x));
 }
 
-/** Lo que se guarda en la API (solo los anchos distintos del de fábrica). */
+/** Cambia el color del panel; elegir el de su área lo vuelve a "sin elección". */
+export function cambiarColor(
+  widgets: WidgetCatalogo[],
+  clave: ClaveWidget,
+  color: ColorTablero,
+): WidgetCatalogo[] {
+  const nuevo = color === COLOR_POR_DEFECTO[clave] ? null : color;
+  const w = widgets.find((x) => x.clave === clave);
+  if (!w || w.color === nuevo) return widgets;
+  return widgets.map((x) => (x.clave === clave ? { ...x, color: nuevo } : x));
+}
+
+/** Lo que se guarda en la API (solo anchos y colores distintos de los de fábrica). */
 export function aPreferencias(widgets: WidgetCatalogo[]): PreferenciasTablero {
   const anchos: PreferenciasTablero['anchos'] = {};
-  for (const w of widgets) if (w.ancho !== w.anchoPorDefecto) anchos[w.clave] = w.ancho;
+  const colores: PreferenciasTablero['colores'] = {};
+  for (const w of widgets) {
+    if (w.ancho !== w.anchoPorDefecto) anchos[w.clave] = w.ancho;
+    if (w.color) colores[w.clave] = w.color;
+  }
   return {
     orden: widgets.map((w) => w.clave),
     ocultos: widgets.filter((w) => w.oculto).map((w) => w.clave),
     contraidos: widgets.filter((w) => w.contraido).map((w) => w.clave),
     anchos,
+    colores,
   };
 }

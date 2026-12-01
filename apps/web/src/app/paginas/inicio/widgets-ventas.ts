@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { fechaCorta, hace, nombreMes, numero, pesos, pesosCortos, porcentaje } from './formato';
-import { GraficoBarras, type SerieBarras } from './grafico-barras';
+import { GraficoLineas, type SerieLineas } from './grafico-lineas';
 import type {
   DatosCajasPos,
   DatosDian,
@@ -93,7 +93,7 @@ export class WIndicadores {
 /** Nuevo: cómo va el día, hora a hora, y por dónde entra el dinero. */
 @Component({
   selector: 'erp-w-movimiento-hoy',
-  imports: [GraficoBarras],
+  imports: [GraficoLineas],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './widgets.scss',
   template: `
@@ -101,7 +101,7 @@ export class WIndicadores {
     <div class="secciones">
       <div>
         <h3>Ventas por hora</h3>
-        <erp-grafico-barras
+        <erp-grafico-lineas
           titulo="Ventas por hora de hoy y del mismo día de la semana pasada"
           [etiquetas]="horas()"
           [etiquetasLargas]="horasLargas()"
@@ -148,13 +148,13 @@ export class WMovimientoHoy {
   protected readonly horasLargas = computed(() =>
     this.datos().horas.map((h) => `${h.clave}:00 – ${h.clave}:59`),
   );
-  protected readonly series = computed<SerieBarras[]>(() => [
+  protected readonly series = computed<SerieLineas[]>(() => [
     {
       nombre: 'Hoy',
       tipo: 'principal',
-      // Las horas que no han llegado no se dibujan en cero (no son "cero ventas").
+      // Las horas que no han llegado no se dibujan (no son "cero ventas"): la línea termina ahora.
       valores: this.datos().horas.map((h, i) =>
-        i <= this.datos().horaActual ? Number(h.total) : 0,
+        i <= this.datos().horaActual ? Number(h.total) : null,
       ),
     },
     {
@@ -174,7 +174,7 @@ export class WMovimientoHoy {
 /** Reemplaza box_graph_invoices_permonth y box_graph_invoices_peryear. */
 @Component({
   selector: 'erp-w-ventas-mensuales',
-  imports: [GraficoBarras, Variacion],
+  imports: [GraficoLineas, Variacion],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './widgets.scss',
   template: `
@@ -188,7 +188,7 @@ export class WMovimientoHoy {
       >
       <erp-variacion [valor]="d.variacion" />
     </div>
-    <erp-grafico-barras
+    <erp-grafico-lineas
       titulo="Ventas por mes de los últimos 12 meses y del año anterior"
       [etiquetas]="meses()"
       [etiquetasLargas]="mesesLargos()"
@@ -211,7 +211,7 @@ export class WVentasMensuales {
         `${nombreMes(m.clave, true)} (año anterior: ${nombreMes(this.datos().mesesAnioAnterior[i]?.clave ?? '', true)})`,
     ),
   );
-  protected readonly series = computed<SerieBarras[]>(() => [
+  protected readonly series = computed<SerieLineas[]>(() => [
     {
       nombre: 'Este año',
       tipo: 'principal',

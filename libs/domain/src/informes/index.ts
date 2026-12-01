@@ -16,3 +16,4 @@ export {
   WIDGETS,
 } from './tablero/tablero.service.js';
 export { PERIODOS, type Periodo } from './tablero/periodos.js';
+export { COLORES_TABLERO, type ColorTablero } from './tablero/preferencias.js';

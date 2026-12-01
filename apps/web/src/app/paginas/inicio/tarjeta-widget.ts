@@ -16,7 +16,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import { COLOR_WIDGET } from './colores';
+import { hexDe } from './colores';
 import { ETIQUETA_PERIODO } from './formato';
 import { type Periodo, TableroApi, type WidgetCatalogo } from './tablero-api';
 import {
@@ -295,7 +295,7 @@ export class TarjetaWidget {
   readonly contraer = output<void>();
   readonly ocultar = output<void>();
 
-  protected readonly color = computed(() => COLOR_WIDGET[this.widget().clave]);
+  protected readonly color = computed(() => hexDe(this.widget()));
   private readonly clave = computed(() => this.widget().clave);
   private readonly contraido = computed(() => this.widget().contraido);
 

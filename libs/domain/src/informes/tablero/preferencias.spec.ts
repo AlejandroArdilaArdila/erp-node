@@ -11,10 +11,14 @@ const pref = (p: Partial<PreferenciasTablero>): PreferenciasTablero => ({
   ocultos: [],
   contraidos: [],
   anchos: {},
+  colores: {},
   ...p,
 });
 const resumen = (r: ReturnType<typeof aplicarPreferencias>) =>
-  r.map((w) => `${w.clave}${w.oculto ? '*' : ''}${w.contraido ? '^' : ''}${w.ancho ?? ''}`);
+  r.map(
+    (w) =>
+      `${w.clave}${w.oculto ? '*' : ''}${w.contraido ? '^' : ''}${w.ancho ?? ''}${w.color ? `:${w.color}` : ''}`,
+  );
 
 describe('preferencias del tablero', () => {
   it('sin preferencias: orden y ancho por defecto, todo visible y abierto', () => {
@@ -31,6 +35,19 @@ describe('preferencias del tablero', () => {
     expect(resumen(r)).toEqual(['a', 'b^', 'c3', 'd']);
   });
 
+  it('aplica el color elegido; uno que ya no está en la paleta se descarta al leer', () => {
+    expect(resumen(aplicarPreferencias(PERMITIDOS, pref({ colores: { a: 'verde' } })))).toEqual([
+      'a:verde',
+      'b',
+      'c',
+      'd',
+    ]);
+    const leido = leerPreferencias(
+      '{"v":1,"orden":[],"ocultos":[],"colores":{"a":"magenta","b":"#ff0000"}}',
+    );
+    expect(leido?.colores).toEqual({ a: 'magenta' });
+  });
+
   it('ignora repetidos y widgets que ya no puede ver (permiso quitado)', () => {
     const r = aplicarPreferencias(
       ['a', 'b'],
@@ -40,7 +57,13 @@ describe('preferencias del tablero', () => {
   });
 
   it('lee lo que escribe; lo dañado o de otra versión = sin preferencias', () => {
-    const p = pref({ orden: ['b'], ocultos: ['a'], contraidos: ['b'], anchos: { b: 1 } });
+    const p = pref({
+      orden: ['b'],
+      ocultos: ['a'],
+      contraidos: ['b'],
+      anchos: { b: 1 },
+      colores: { b: 'ocre' },
+    });
     expect(leerPreferencias(escribirPreferencias(p))).toEqual(p);
     expect(leerPreferencias(null)).toBeNull();
     expect(leerPreferencias('{no es json')).toBeNull();

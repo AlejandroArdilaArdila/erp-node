@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, signal } from '@an
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatIconModule } from '@angular/material/icon';
 import { fechaCorta, nombreMes, numero, pesos, pesosCortos } from './formato';
-import { GraficoBarras, type SerieBarras } from './grafico-barras';
+import { GraficoLineas, type SerieLineas } from './grafico-lineas';
 import type {
   DatosFacturasClientes,
   DatosFacturasProveedores,
@@ -146,7 +146,7 @@ export class WFacturasClientes {
 /** Reemplaza box_factures_fourn, box_factures_fourn_imp y box_graph_invoices_supplier_permonth. */
 @Component({
   selector: 'erp-w-facturas-proveedores',
-  imports: [GraficoBarras, ListaFacturas],
+  imports: [GraficoLineas, ListaFacturas],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './widgets.scss',
   template: `
@@ -173,7 +173,7 @@ export class WFacturasClientes {
       </div>
       <div>
         <h3>Compras por mes</h3>
-        <erp-grafico-barras
+        <erp-grafico-lineas
           titulo="Compras a proveedores por mes, últimos 12 meses"
           [etiquetas]="meses()"
           [series]="series()"
@@ -191,7 +191,7 @@ export class WFacturasProveedores {
   protected readonly pesos = pesos;
   protected readonly pesosCortos = pesosCortos;
   protected readonly meses = computed(() => this.datos().compras.map((m) => nombreMes(m.clave)));
-  protected readonly series = computed<SerieBarras[]>(() => [
+  protected readonly series = computed<SerieLineas[]>(() => [
     {
       nombre: 'Compras',
       tipo: 'principal',

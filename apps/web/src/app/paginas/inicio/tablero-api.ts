@@ -23,6 +23,10 @@ export type ClaveWidget =
   | 'agenda'
   | 'actividad';
 
+/** Colores que se pueden elegir para un panel (COLORES_TABLERO en la API). */
+export type ColorTablero =
+  'azul' | 'violeta' | 'turquesa' | 'verde' | 'naranja' | 'magenta' | 'ocre' | 'petroleo' | 'gris';
+
 export interface WidgetCatalogo {
   clave: ClaveWidget;
   titulo: string;
@@ -39,6 +43,8 @@ export interface WidgetCatalogo {
   contraido: boolean;
   /** Ancho sin la preferencia del usuario (`ancho` ya la trae aplicada). */
   anchoPorDefecto: 1 | 2 | 3;
+  /** Color elegido por el usuario; null = el de su área. */
+  color: ColorTablero | null;
 }
 
 /** Lo que se guarda del tablero de cada usuario (PUT /api/web/tablero/preferencias). */
@@ -48,6 +54,8 @@ export interface PreferenciasTablero {
   contraidos: ClaveWidget[];
   /** Solo los anchos que el usuario cambió. */
   anchos: Partial<Record<ClaveWidget, 1 | 2 | 3>>;
+  /** Solo los colores que el usuario eligió. */
+  colores: Partial<Record<ClaveWidget, ColorTablero>>;
 }
 
 export interface TotalVentas {

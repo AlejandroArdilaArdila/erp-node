@@ -12,20 +12,24 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { RouterLink } from '@angular/router';
-import { MODULOS } from '../../nucleo/menu';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
-import { COLOR_WIDGET } from './colores';
+import { COLORES, colorDe, hexDe, PALETA } from './colores';
 import {
   alternarContraido,
   aPreferencias,
   cambiarAncho,
+  cambiarColor,
   contraerTodos,
   mostrar,
   moverVisible,
   ocultar,
 } from './orden-tablero';
-import { type ClaveWidget, TableroApi, type WidgetCatalogo } from './tablero-api';
+import {
+  type ClaveWidget,
+  type ColorTablero,
+  TableroApi,
+  type WidgetCatalogo,
+} from './tablero-api';
 import { TarjetaWidget } from './tarjeta-widget';
 
 /** Cada cuánto se actualizan solos los widgets (solo con la pestaña visible). */
@@ -37,7 +41,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
 
 /**
  * Inicio: tablero con la versión nueva de los widgets de la página de inicio de Dolibarr (cada
- * uno según los permisos del usuario, ver GET /api/web/tablero) y accesos a los módulos.
+ * uno según los permisos del usuario, ver GET /api/web/tablero). Los módulos están en el menú.
  * Cada panel se arrastra desde su asa, se contrae o se oculta desde su cabecera; "Personalizar"
  * reúne el orden con flechas (teclado), el ancho, los ocultos y restablecer. Todo se guarda por
  * usuario en el servidor (PUT /api/web/tablero/preferencias).
@@ -45,7 +49,6 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
 @Component({
   selector: 'erp-inicio',
   imports: [
-    RouterLink,
     DragDropModule,
     MatButtonModule,
     MatButtonToggleModule,
@@ -116,12 +119,7 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
         (cdkDropListDropped)="soltar($event)"
       >
         @for (w of visibles(); track w.clave; let i = $index, ultimo = $last) {
-          <div
-            class="ficha"
-            cdkDrag
-            [class]="'ancho-' + w.ancho"
-            [style.--color-area]="color(w.clave)"
-          >
+          <div class="ficha" cdkDrag [class]="'ancho-' + w.ancho" [style.--color-area]="hexDe(w)">
             <div class="ficha-placeholder" *cdkDragPlaceholder [class]="'ancho-' + w.ancho"></div>
             <mat-icon class="asa" cdkDragHandle aria-hidden="true">drag_indicator</mat-icon>
             <div class="ficha-texto">
@@ -129,6 +127,25 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
                 ><mat-icon>{{ w.icono }}</mat-icon> {{ w.titulo }}</strong
               >
               <span>{{ w.descripcion }}</span>
+              <div class="muestras" role="radiogroup" [attr.aria-label]="'Color de ' + w.titulo">
+                @for (c of colores; track c) {
+                  <button
+                    type="button"
+                    class="muestra"
+                    role="radio"
+                    [attr.aria-checked]="colorDe(w) === c"
+                    [class.elegida]="colorDe(w) === c"
+                    [style.background]="paleta[c].hex"
+                    [attr.aria-label]="paleta[c].nombre"
+                    [matTooltip]="paleta[c].nombre"
+                    (click)="cambiar(colorW(w.clave, c))"
+                  >
+                    @if (colorDe(w) === c) {
+                      <mat-icon>check</mat-icon>
+                    }
+                  </button>
+                }
+              </div>
             </div>
             <div class="ficha-botones">
               <mat-button-toggle-group
@@ -217,18 +234,6 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
       @if (cargado() && widgets().length === 0 && !error()) {
         <p class="sub">Su usuario no tiene permisos sobre los indicadores del tablero.</p>
       }
-    }
-
-    @if (modulos().length > 0) {
-      <h2>Módulos</h2>
-      <section class="accesos">
-        @for (m of modulos(); track m.clave) {
-          <a class="acceso" [routerLink]="['/m', m.clave]">
-            <mat-icon>{{ m.icono }}</mat-icon>
-            <span>{{ m.titulo }}</span>
-          </a>
-        }
-      </section>
     }
   `,
   styles: `
@@ -378,6 +383,36 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
     }
+    .muestras {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem;
+      margin-top: 0.35rem;
+    }
+    .muestra {
+      display: grid;
+      place-items: center;
+      width: 1.4rem;
+      height: 1.4rem;
+      padding: 0;
+      border-radius: 50%;
+      border: 2px solid var(--mat-sys-surface);
+      box-shadow: 0 0 0 1px var(--mat-sys-outline-variant);
+      color: #fff;
+      cursor: pointer;
+    }
+    .muestra.elegida {
+      box-shadow: 0 0 0 2px var(--mat-sys-on-surface);
+    }
+    .muestra:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: 2px;
+    }
+    .muestra mat-icon {
+      font-size: 0.9rem;
+      width: 0.9rem;
+      height: 0.9rem;
+    }
     .ficha-botones {
       display: flex;
       flex-wrap: wrap;
@@ -392,28 +427,6 @@ type EstadoGuardado = 'listo' | 'pendiente' | 'guardando' | 'guardado' | 'error'
     .ocultos-nota {
       margin-top: 1rem;
     }
-    .accesos {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
-      gap: 0.75rem;
-    }
-    .acceso {
-      display: flex;
-      align-items: center;
-      gap: 0.6rem;
-      padding: 0.75rem 1rem;
-      border-radius: 0.75rem;
-      background: var(--mat-sys-surface);
-      border: 1px solid var(--mat-sys-outline-variant);
-      color: var(--mat-sys-on-surface);
-      text-decoration: none;
-    }
-    .acceso:hover {
-      border-color: var(--mat-sys-primary);
-    }
-    .acceso mat-icon {
-      color: var(--mat-sys-primary);
-    }
   `,
 })
 export class Inicio implements OnInit {
@@ -421,7 +434,6 @@ export class Inicio implements OnInit {
   private readonly api = inject(TableroApi);
   private readonly destroyRef = inject(DestroyRef);
 
-  protected readonly modulos = computed(() => MODULOS.filter((m) => this.sesion.tiene(m.permiso)));
   /** Todos los widgets permitidos: visibles en su orden y después los ocultos. */
   protected readonly widgets = signal<WidgetCatalogo[]>([]);
   protected readonly visibles = computed(() => this.widgets().filter((w) => !w.oculto));
@@ -490,7 +502,12 @@ export class Inicio implements OnInit {
   protected readonly contraerTodosW = (c: boolean) => contraerTodos(this.widgets(), c);
   protected readonly anchoW = (clave: ClaveWidget, ancho: 1 | 2 | 3) =>
     cambiarAncho(this.widgets(), clave, ancho);
-  protected readonly color = (clave: ClaveWidget) => COLOR_WIDGET[clave];
+  protected readonly colorW = (clave: ClaveWidget, color: ColorTablero) =>
+    cambiarColor(this.widgets(), clave, color);
+  protected readonly colores = COLORES;
+  protected readonly paleta = PALETA;
+  protected readonly colorDe = colorDe;
+  protected readonly hexDe = hexDe;
   protected readonly todosContraidos = computed(
     () => this.visibles().length > 0 && this.visibles().every((w) => w.contraido),
   );

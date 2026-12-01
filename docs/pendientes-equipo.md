@@ -341,10 +341,14 @@ de los 33 activos en mercaboy (lista en `WIDGETS[*].reemplaza`; los otros 4, con
 - **Permisos:** cada widget exige el permiso de lectura de su módulo, validado en la API; la sección
   de cada tipo de documento de "Presupuestos y pedidos" se oculta sin
   su permiso. Fechas por rango (`col >= ? AND col < ?`), hora local y montos DECIMAL exactos.
+- Gráficas de **líneas**: periodo actual contra el mismo periodo anterior (hoy contra el mismo día
+  de la semana pasada, 12 meses contra los 12 anteriores), con curva monótona (no inventa picos ni
+  baja de cero) y detalle al pasar el mouse o con las flechas del teclado.
 - Nuevos: movimiento de hoy por hora y recaudo por medio de pago, cajas del POS abiertas y actividad
   del sistema (quién hizo qué). Diagnóstico: `sql/diagnostico/tablero-erp.mts`.
-- **Personalizable por usuario** (como mover y cerrar cajas en Dolibarr): orden y widgets ocultos
-  con `PUT`/`DELETE /api/web/tablero/preferencias`, guardados en `llx_user_param` (clave
+- **Personalizable por usuario** (como mover y cerrar cajas en Dolibarr): orden, ocultos,
+  contraídos, tamaño y color (de una paleta validada en contraste) con
+  `PUT`/`DELETE /api/web/tablero/preferencias`, guardados en `llx_user_param` (clave
   `ERP_WEB_TABLERO`, sin cambio de esquema). **Requiere**
   `sql/2026-12-01_preferencias-usuario-permisos.sql` (INSERT/UPDATE/DELETE sobre `llx_user_param`
   para erp_node); sin él el tablero funciona en el orden por defecto y solo falla guardar.

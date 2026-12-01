@@ -2,6 +2,7 @@ import {
   alternarContraido,
   aPreferencias,
   cambiarAncho,
+  cambiarColor,
   contraerTodos,
   mostrar,
   moverVisible,
@@ -16,6 +17,7 @@ const w = (clave: string, oculto = false, contraido = false) =>
     contraido,
     ancho: 1,
     anchoPorDefecto: 1,
+    color: null,
   }) as WidgetCatalogo;
 const claves = (l: WidgetCatalogo[]) =>
   l.map((x) => `${x.clave}${x.oculto ? '*' : ''}${x.contraido ? '^' : ''}`);
@@ -59,6 +61,17 @@ describe('orden del tablero', () => {
       ocultos: ['d'],
       contraidos: ['b'],
       anchos: { c: 2 },
+      colores: {},
     });
+  });
+
+  it('cambiarColor: guarda el elegido; el de su área vuelve a "sin elección"', () => {
+    const stock = [{ ...w('stock'), color: null }];
+    const verde = cambiarColor(stock, c('stock'), 'verde');
+    expect(verde[0]!.color).toBe('verde');
+    expect(aPreferencias(verde).colores).toEqual({ stock: 'verde' });
+    // 'ocre' es el color de fábrica de stock.
+    expect(cambiarColor(verde, c('stock'), 'ocre')[0]!.color).toBeNull();
+    expect(cambiarColor(stock, c('stock'), 'ocre')).toBe(stock);
   });
 });

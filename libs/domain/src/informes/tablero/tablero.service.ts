@@ -22,6 +22,8 @@ import {
 import {
   aplicarPreferencias,
   CLAVE_PREFERENCIAS_TABLERO,
+  COLORES_TABLERO,
+  type ColorTablero,
   escribirPreferencias,
   leerPreferencias,
 } from './preferencias.js';
@@ -200,6 +202,8 @@ export interface WidgetCatalogo extends DefinicionWidget {
   contraido: boolean;
   /** Ancho del widget sin la preferencia del usuario (`ancho` ya la trae aplicada). */
   anchoPorDefecto: 1 | 2 | 3;
+  /** Color elegido por el usuario (de COLORES_TABLERO); null = el de su área. */
+  color: ColorTablero | null;
 }
 
 const LIMITE = 8;
@@ -214,6 +218,7 @@ const esquemaPreferencias = z
     anchos: z
       .partialRecord(claveWidget, z.union([z.literal(1), z.literal(2), z.literal(3)]))
       .default({}),
+    colores: z.partialRecord(claveWidget, z.enum(COLORES_TABLERO)).default({}),
   })
   .strict()
   .transform((p) => ({
@@ -221,6 +226,7 @@ const esquemaPreferencias = z
     ocultos: [...new Set(p.ocultos)],
     contraidos: [...new Set(p.contraidos)],
     anchos: p.anchos,
+    colores: p.colores,
   }));
 
 @Injectable()
@@ -250,13 +256,14 @@ export class TableroService {
     ]);
     const permitidos = CLAVES_WIDGET.filter((c) => WIDGETS[c].permisos.some(tiene));
     return aplicarPreferencias(permitidos, leerPreferencias(guardado)).map(
-      ({ clave, oculto, contraido, ancho }) => {
+      ({ clave, oculto, contraido, ancho, color }) => {
         const def: DefinicionWidget = WIDGETS[clave];
         return {
           clave,
           ...def,
           ancho: ancho ?? def.ancho,
           anchoPorDefecto: def.ancho,
+          color,
           oculto,
           contraido,
         };

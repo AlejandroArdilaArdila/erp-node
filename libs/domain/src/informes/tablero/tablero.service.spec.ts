@@ -173,6 +173,7 @@ describe('TableroService: orden y ocultos del usuario', () => {
       ocultos: ['agenda', 'dian'],
       contraidos: [],
       anchos: {},
+      colores: {},
     });
     // El catálogo lo vuelve a leer igual.
     expect((await servicio.catalogo(usuario())).map((w) => w.clave)).toEqual(
@@ -192,6 +193,24 @@ describe('TableroService: orden y ocultos del usuario', () => {
     expect(porClave.get('stock')).toMatchObject({ contraido: true, ancho: 2 });
     expect(porClave.get('dian')).toMatchObject({ contraido: false, ancho: 3 });
     expect(porClave.get('agenda')).toMatchObject({ contraido: false, ancho: 1 });
+  });
+
+  it('color elegido de la paleta; 400 con un color fuera de ella', async () => {
+    const { servicio } = crear([]);
+    const widgets = await servicio.guardarPreferencias(usuario(true), {
+      orden: [],
+      ocultos: [],
+      colores: { stock: 'violeta' },
+    });
+    expect(widgets.find((w) => w.clave === 'stock')?.color).toBe('violeta');
+    expect(widgets.find((w) => w.clave === 'dian')?.color).toBeNull();
+    await expect(
+      servicio.guardarPreferencias(usuario(true), {
+        orden: [],
+        ocultos: [],
+        colores: { stock: '#ff0000' },
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('400 con un ancho fuera de 1 a 3', async () => {
