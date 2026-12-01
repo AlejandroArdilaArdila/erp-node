@@ -42,11 +42,12 @@ export class MovimientosStockRepositorio {
       etiqueta: string;
       codigo: string;
       precio: number;
+      origen: { tipo: string; id: number };
     },
   ): Promise<number> {
     const [resultado] = await tx.execute(
       sql`INSERT INTO ${t('stock_mouvement')} (datem, fk_product, batch, eatby, sellby, fk_entrepot, value, type_mouvement, fk_user_author, label, inventorycode, price, fk_origin, origintype, fk_projet)
-          VALUES (${m.fecha}, ${m.idProducto}, NULL, NULL, NULL, ${m.idAlmacen}, ${m.cantidad}, ${m.sentido}, ${m.idUsuario}, ${m.etiqueta}, ${m.codigo}, ${m.precio}, 0, '', 0)`,
+          VALUES (${m.fecha}, ${m.idProducto}, NULL, NULL, NULL, ${m.idAlmacen}, ${m.cantidad}, ${m.sentido}, ${m.idUsuario}, ${m.etiqueta}, ${m.codigo}, ${m.precio}, ${m.origen.id}, ${m.origen.tipo}, 0)`,
     );
     return (resultado as unknown as { insertId: number }).insertId;
   }
@@ -63,13 +64,14 @@ export class MovimientosStockRepositorio {
     );
   }
 
-  /** PMP y product.stock (suma de bodegas); borra la fila de la bodega si quedó en 0; causa 'correccion'. */
+  /** PMP y product.stock (suma de bodegas); borra la fila de la bodega si quedó en 0; causa (si hay). */
   async cerrarMovimiento(
     tx: LegacyTx,
     idProducto: number,
     idAlmacen: number,
     pmp: number,
     idMovimiento: number,
+    causa: string | null,
   ) {
     await tx.execute(
       sql`UPDATE ${t('product')} AS p SET pmp = ${pmp},
@@ -79,9 +81,10 @@ export class MovimientosStockRepositorio {
     await tx.execute(
       sql`DELETE FROM ${t('product_stock')} WHERE fk_product = ${idProducto} AND fk_entrepot = ${idAlmacen} AND reel = 0`,
     );
+    if (causa === null) return;
     await tx.execute(
-      sql`INSERT INTO ${t('stock_mouvement_extrafields')} (fk_object, tipo_causa) VALUES (${idMovimiento}, 'correccion')
-          ON DUPLICATE KEY UPDATE tipo_causa = 'correccion'`,
+      sql`INSERT INTO ${t('stock_mouvement_extrafields')} (fk_object, tipo_causa) VALUES (${idMovimiento}, ${causa})
+          ON DUPLICATE KEY UPDATE tipo_causa = ${causa}`,
     );
   }
 }

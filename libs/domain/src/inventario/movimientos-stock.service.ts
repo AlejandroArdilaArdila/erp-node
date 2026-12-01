@@ -18,6 +18,13 @@ export interface MovimientoStock {
   codigo: string;
   /** 'YYYY-MM-DD HH:mm:ss' local. */
   fecha: string;
+  /** Documento que lo origina (fk_origin / origintype). Sin él: 0 y ''. */
+  origen?: { tipo: string; id: number };
+  /**
+   * Causa de integros (extrafield tipo_causa). Por defecto 'correccion' (toma física); null: no se
+   * escribe, el movimiento toma la causa de su documento.
+   */
+  causa?: string | null;
 }
 
 /**
@@ -61,6 +68,7 @@ export class MovimientosStockService {
       etiqueta: m.etiqueta,
       codigo: m.codigo,
       precio: m.precio,
+      origen: m.origen ?? { tipo: '', id: 0 },
     });
     // load_stock('novirtual') de Dolibarr: la cantidad es la suma real de las bodegas.
     const cantidadAnterior = existencias.reduce((s, e) => s + numero(e.reel), 0);
@@ -76,7 +84,14 @@ export class MovimientosStockService {
     const fila = existencias.find((e) => entero(e.fk_entrepot) === m.idAlmacen);
     if (fila) await this.repositorio.sumarExistencia(tx, entero(fila.rowid), m.cantidad);
     else await this.repositorio.crearExistencia(tx, m.idProducto, m.idAlmacen, m.cantidad);
-    await this.repositorio.cerrarMovimiento(tx, m.idProducto, m.idAlmacen, nuevoPmp, id);
+    await this.repositorio.cerrarMovimiento(
+      tx,
+      m.idProducto,
+      m.idAlmacen,
+      nuevoPmp,
+      id,
+      m.causa === undefined ? 'correccion' : m.causa,
+    );
     return id;
   }
 }

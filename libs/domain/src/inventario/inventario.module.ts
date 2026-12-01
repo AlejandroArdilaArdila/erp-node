@@ -1,4 +1,9 @@
 import { Module } from '@nestjs/common';
+import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { BodegasRepositorio } from './bodegas.repositorio.js';
+import { BodegasService } from './bodegas.service.js';
+import { TrasladosRepositorio } from './traslados.repositorio.js';
+import { TrasladosService } from './traslados.service.js';
 import { AlmacenesRepositorio } from './almacenes.repositorio.js';
 import { AlmacenesService } from './almacenes.service.js';
 import { ConsultaStockRepositorio } from './consulta-stock.repositorio.js';
@@ -10,7 +15,12 @@ import { TomaFisicaService } from './toma-fisica.service.js';
 
 /** Dominio inventario: almacenes, movimientos de stock, toma física y consultas de stock (web). */
 @Module({
+  imports: [ConfiguracionModule],
   providers: [
+    BodegasRepositorio,
+    BodegasService,
+    TrasladosRepositorio,
+    TrasladosService,
     AlmacenesRepositorio,
     AlmacenesService,
     ConsultaStockRepositorio,
@@ -20,6 +30,13 @@ import { TomaFisicaService } from './toma-fisica.service.js';
     TomaFisicaRepositorio,
     TomaFisicaService,
   ],
-  exports: [AlmacenesService, ConsultaStockService, MovimientosStockService, TomaFisicaService],
+  exports: [
+    AlmacenesService,
+    BodegasService,
+    TrasladosService,
+    ConsultaStockService,
+    MovimientosStockService,
+    TomaFisicaService,
+  ],
 })
 export class InventarioModule {}

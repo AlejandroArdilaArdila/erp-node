@@ -1,4 +1,15 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
@@ -8,7 +19,14 @@ import {
 } from '@erp/domain/auth';
 import {
   type BodegaFila,
+  type BodegaGuardada,
+  BodegasService,
   ConsultaStockService,
+  type FichaBodega,
+  type LineaTraslado,
+  type TrasladoFila,
+  type TrasladoHecho,
+  TrasladosService,
   type ExistenciaFila,
   type MovimientoFila,
   type ResumenStock,
@@ -31,7 +49,11 @@ const EJEMPLO = {
 @UseGuards(SesionWebGuard)
 @PermisoWeb('stock.lire')
 export class StockWebController {
-  constructor(private readonly stock: ConsultaStockService) {}
+  constructor(
+    private readonly stock: ConsultaStockService,
+    private readonly bodegasFicha: BodegasService,
+    private readonly traslados: TrasladosService,
+  ) {}
 
   @Get('resumen')
   @ApiOperation({
@@ -74,5 +96,104 @@ export class StockWebController {
     @Body() cuerpo: unknown,
   ): Promise<{ filas: ExistenciaFila[]; total: number }> {
     return this.stock.existencias(actor.entity, cuerpo);
+  }
+
+  // ── Ficha de bodega ─────────────────────────────────────────────────────────────────────
+
+  @Get('bodegas/lista')
+  @ApiOperation({ summary: 'Todas las bodegas (id, ref, padre, estado) para elegir' })
+  lista(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.bodegasFicha.lista(actor);
+  }
+
+  @Get('bodegas/:id')
+  @ApiOperation({ summary: 'Ficha de la bodega' })
+  @ApiResponse({ status: 404, description: '{ error: "La bodega no existe." }' })
+  bodega(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<BodegaGuardada> {
+    return this.bodegasFicha.ficha(actor, id);
+  }
+
+  @Post('bodegas')
+  @PermisoWeb('stock.creer')
+  @ApiOperation({ summary: 'Crear bodega (con su centro de costos si MAIN_INFO_COSTCENTER)' })
+  @ApiBody({
+    schema: { example: { ref: 'Bodega Norte', lugar: 'Norte', estado: 1, idPadre: null } },
+  })
+  @ApiResponse({ status: 409, description: '{ error } referencia repetida' })
+  crearBodega(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<FichaBodega> {
+    return this.bodegasFicha.crear(actor, cuerpo);
+  }
+
+  @Put('bodegas/:id')
+  @PermisoWeb('stock.creer')
+  @ApiOperation({ summary: 'Editar bodega (cerrarla: estado 0)' })
+  actualizarBodega(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<FichaBodega> {
+    return this.bodegasFicha.actualizar(actor, id, cuerpo);
+  }
+
+  // ── Traslados internos ──────────────────────────────────────────────────────────────────
+
+  @Post('traslados/consulta')
+  @HttpCode(200)
+  @PermisoWeb('integros.traslados.historial')
+  @ApiOperation({ summary: 'Historial de traslados internos (grilla)' })
+  @ApiBody(EJEMPLO)
+  historial(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<{ filas: TrasladoFila[]; total: number }> {
+    return this.traslados.historial(actor.entity, cuerpo);
+  }
+
+  @Get('traslados/productos')
+  @PermisoWeb('integros.traslados.generar')
+  @ApiOperation({ summary: 'Productos con existencias en la bodega de origen (búsqueda)' })
+  productosTraslado(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('origen') origen: string | undefined,
+    @Query('buscar') buscar: string | undefined,
+  ) {
+    return this.traslados.productos(actor, Number(origen), buscar);
+  }
+
+  @Get('traslados/:id')
+  @PermisoWeb('integros.traslados.historial')
+  @ApiOperation({ summary: 'Traslado con sus líneas' })
+  detalleTraslado(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<TrasladoFila & { lineas: LineaTraslado[] }> {
+    return this.traslados.detalle(actor, id);
+  }
+
+  @Post('traslados')
+  @PermisoWeb('integros.traslados.generar')
+  @ApiOperation({ summary: 'Trasladar mercancía entre bodegas (TRAS-xxxxxxx)' })
+  @ApiBody({
+    schema: {
+      example: {
+        origen: 2,
+        destino: 3,
+        nota: 'Surtido',
+        lineas: [{ idProducto: 120, cantidad: '6' }],
+      },
+    },
+  })
+  @ApiResponse({ status: 409, description: '{ error, errores } existencias insuficientes…' })
+  trasladar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<TrasladoHecho> {
+    return this.traslados.trasladar(actor, cuerpo);
   }
 }

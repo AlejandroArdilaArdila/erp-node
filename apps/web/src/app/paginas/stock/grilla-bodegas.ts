@@ -203,8 +203,8 @@ export class GrillaBodegas implements OnInit {
   private readonly sesion = inject(SesionService);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
-  /** Clic en una bodega: ver sus existencias. */
-  readonly bodega = output<string>();
+  /** Clic en una bodega: su ficha. */
+  readonly bodega = output<{ id: number; ref: string }>();
 
   protected readonly estados = ESTADOS_BODEGA;
   protected readonly opcionesEstado = [1, 2, 0].map((v) => ({
@@ -241,9 +241,14 @@ export class GrillaBodegas implements OnInit {
     void this.c.cargar();
   }
 
+  /** Se guardó una bodega: la grilla vuelve a pedir la página. */
+  recargar(): void {
+    void this.c.cargar();
+  }
+
   protected seleccionar(e: RecordClickEventArgs): void {
     const fila = e.rowData as Fila | undefined;
-    if (fila) this.bodega.emit(fila.ref);
+    if (fila) this.bodega.emit({ id: fila.id, ref: fila.ref });
   }
 
   protected exportar(formato: 'excel' | 'csv'): Promise<void> {

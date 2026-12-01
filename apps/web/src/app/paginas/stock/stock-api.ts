@@ -123,6 +123,84 @@ export const TIPOS_MOVIMIENTO: Record<number, string> = {
   3: 'Entrada',
 };
 
+/** Campos de la ficha de bodega (contrato de `PUT /api/web/stock/bodegas/:id`). */
+export interface DatosBodega {
+  ref: string;
+  lugar: string | null;
+  descripcion: string | null;
+  idPadre: number | null;
+  estado: 0 | 1 | 2;
+  direccion: string | null;
+  codigoPostal: string | null;
+  ciudad: string | null;
+  telefono: string | null;
+}
+
+export interface FichaBodega extends DatosBodega {
+  id: number;
+  padre: string | null;
+  idCentroCostos: number | null;
+  centroCostos: string | null;
+  creada: string | null;
+  modificada: string | null;
+  /** Solo al guardar: aviso (p. ej. centro de costos sin vincular). */
+  aviso?: string | null;
+}
+
+export interface BodegaCorta {
+  id: number;
+  ref: string;
+  idPadre: number | null;
+  estado: number;
+}
+
+export interface TrasladoFila {
+  id: number;
+  ref: string;
+  fecha: string | null;
+  idOrigen: number;
+  origen: string | null;
+  idDestino: number;
+  destino: string | null;
+  productos: number;
+  unidades: string;
+  nota: string | null;
+  usuario: string | null;
+  estado: string;
+}
+
+export interface DetalleTraslado extends TrasladoFila {
+  lineas: Array<{
+    idProducto: number;
+    ref: string | null;
+    producto: string | null;
+    cantidad: string;
+    stockOrigen: string;
+    stockDestino: string;
+    pmp: string;
+  }>;
+}
+
+export interface ProductoTraslado {
+  id: number;
+  ref: string;
+  nombre: string | null;
+  existencia: string;
+}
+
+export const ORDENABLES_TRASLADO = [
+  'id',
+  'ref',
+  'fecha',
+  'origen',
+  'destino',
+  'productos',
+  'unidades',
+  'nota',
+  'usuario',
+  'estado',
+] as const;
+
 const BASE = '/api/web/stock';
 
 @Injectable({ providedIn: 'root' })
@@ -148,6 +226,58 @@ export class StockApi {
   existencias(c: ConsultaServidor): Promise<{ filas: ExistenciaFila[]; total: number }> {
     return firstValueFrom(
       this.http.post<{ filas: ExistenciaFila[]; total: number }>(`${BASE}/existencias/consulta`, c),
+    );
+  }
+
+  // ── Ficha de bodega ─────────────────────────────────────────────────────────────────────
+
+  listaBodegas(): Promise<BodegaCorta[]> {
+    return firstValueFrom(this.http.get<BodegaCorta[]>(`${BASE}/bodegas/lista`));
+  }
+
+  bodega(id: number): Promise<FichaBodega> {
+    return firstValueFrom(this.http.get<FichaBodega>(`${BASE}/bodegas/${id}`));
+  }
+
+  crearBodega(d: DatosBodega): Promise<FichaBodega> {
+    return firstValueFrom(this.http.post<FichaBodega>(`${BASE}/bodegas`, d));
+  }
+
+  actualizarBodega(id: number, d: DatosBodega): Promise<FichaBodega> {
+    return firstValueFrom(this.http.put<FichaBodega>(`${BASE}/bodegas/${id}`, d));
+  }
+
+  // ── Traslados ───────────────────────────────────────────────────────────────────────────
+
+  traslados(c: ConsultaServidor): Promise<{ filas: TrasladoFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: TrasladoFila[]; total: number }>(`${BASE}/traslados/consulta`, c),
+    );
+  }
+
+  traslado(id: number): Promise<DetalleTraslado> {
+    return firstValueFrom(this.http.get<DetalleTraslado>(`${BASE}/traslados/${id}`));
+  }
+
+  productosTraslado(origen: number, buscar: string): Promise<ProductoTraslado[]> {
+    return firstValueFrom(
+      this.http.get<ProductoTraslado[]>(`${BASE}/traslados/productos`, {
+        params: { origen, buscar },
+      }),
+    );
+  }
+
+  trasladar(t: {
+    origen: number;
+    destino: number;
+    nota: string | null;
+    lineas: Array<{ idProducto: number; cantidad: string }>;
+  }): Promise<{ id: number; ref: string; productos: number; unidades: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string; productos: number; unidades: string }>(
+        `${BASE}/traslados`,
+        t,
+      ),
     );
   }
 }

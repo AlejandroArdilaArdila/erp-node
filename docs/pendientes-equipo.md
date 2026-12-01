@@ -658,9 +658,39 @@ lectura: no requiere script SQL. Prueba contra la base: `sql/diagnostico/probar-
 - **Clave API:** las grillas de integros ponían la api_key del usuario en el HTML; aquí van con la
   sesión.
 
-Pendiente (sigue en Dolibarr): crear y editar bodegas, kárdex por producto (entradas, salidas y saldo
-con costo promedio), traslado interno, toma física web, contabilizar movimientos (nota contable) y
-corrección manual de stock.
+**Ficha de bodega** (`/api/web/stock/bodegas/:id`; product/stock/card.php y almacen_card.php de
+integros): crear y editar con `stock.creer`. Mismos efectos que Entrepot::create/update y el
+trigger WAREHOUSE_* de integros: auditoría (módulo almacenes) y, con `MAIN_INFO_COSTCENTER`, el
+centro de costos de la bodega (se crea solo si no existe ninguno; si ya hay, se avisa para
+vincularlo a mano, igual que integros). **Corregido:**
+
+- **No se eliminan bodegas:** Entrepot::delete borraba sus movimientos y existencias (se perdía el
+  historial). Se cierran (estado Cerrado).
+- La referencia repetida se rechaza con su motivo dentro de un candado (antes, un error crudo del
+  índice), y el padre no puede ser la bodega ni una de sus hijas también al crear.
+
+**Traslados internos** (`/api/web/stock/traslados`; trasladoInterno.php y api_traslados de
+integros): encabezado TRAS-0000001 con sus líneas y, por producto, una salida en el origen y una
+entrada en el destino al costo promedio, con el traslado como documento (fk_origin /
+origintype 'trasladointerno'). Historial y detalle. Permisos `integros.traslados.generar` e
+`integros.traslados.historial`. **Requiere** `sql/2026-12-01_stock-bodegas-traslados.sql`; prueba
+sobre una copia: `sql/diagnostico/probar-bodegas-traslados.mts` (15 comprobaciones, con dos
+traslados simultáneos). **Corregido:**
+
+- **Existencias revisadas dentro de la transacción:** integros las revisaba antes de empezar; dos
+  traslados a la vez dejaban el origen en negativo aunque `STOCK_DISALLOW_NEGATIVE_TRANSFER` (1 en
+  mercaboy) lo prohíbe. Ahora se revisan con los productos bloqueados: de dos traslados que juntos
+  superan lo que hay pasa uno solo.
+- **Sin bloqueos cruzados:** los productos se bloquean ordenados por id (antes en el orden de la
+  pantalla: dos traslados con los mismos productos en otro orden podían bloquearse entre sí).
+- **Consecutivo:** se toma con el candado de traslados (antes MAX+1 con reintentos al chocar).
+- Cantidades en decimal exacto (antes `float`); las bodegas "solo movimientos internos" se pueden
+  usar (integros solo aceptaba abiertas, y ese estado existe justo para traslados).
+
+Pendiente (sigue en Dolibarr): anular y corregir traslados (TRASC-), importar y exportar
+traslados, borradores guardados, kárdex por producto (entradas, salidas y saldo con costo promedio),
+toma física web, contabilizar movimientos (nota contable) y corrección manual de stock. En
+mercaboy hay una sola bodega: para trasladar hay que crear otra.
 
 ### Concurrencia (ADR 0004)
 

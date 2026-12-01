@@ -8,6 +8,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -17,23 +18,36 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { FichaProductoPestanas } from '../productos/ficha-producto-pestanas';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { DetalleTrasladoComponente } from './detalle-traslado';
+import { FichaBodegaComponente } from './ficha-bodega';
 import { GrillaBodegas } from './grilla-bodegas';
 import { GrillaExistencias } from './grilla-existencias';
 import { GrillaMovimientos } from './grilla-movimientos';
+import { GrillaTraslados } from './grilla-traslados';
+import { NuevoTraslado } from './nuevo-traslado';
 import { type ResumenStock, StockApi } from './stock-api';
 
-type Vista = 'bodegas' | 'existencias' | 'movimientos';
+type Vista = 'bodegas' | 'existencias' | 'movimientos' | 'traslados';
+/** Panel lateral abierto (?panel=): ficha de bodega, traslado nuevo o un traslado. */
+type Panel =
+  { tipo: 'bodega'; id: number | 'nueva' } | { tipo: 'traslado'; id: number | 'nuevo' } | null;
 
 /**
  * Stock y almacenes (reemplaza product/stock/list.php, movement_list.php y las grillas de
  * almacenes y movimientos de integros): resumen, bodegas, existencias por bodega y movimientos.
  * La URL guarda la vista (?vista=), la bodega elegida (?bodega=) y el producto abierto
- * (?producto=). Solo consulta; los traslados y la toma física siguen en Dolibarr por ahora.
+ * (?producto=), y el panel abierto (?panel=bodega:5, traslado:nuevo…): ficha de bodega y traslados
+ * internos. La toma física sigue en Dolibarr por ahora.
  */
 @Component({
   selector: 'erp-stock',
   imports: [
+    MatButtonModule,
     MatButtonToggleModule,
+    DetalleTrasladoComponente,
+    FichaBodegaComponente,
+    GrillaTraslados,
+    NuevoTraslado,
     MatIconModule,
     PanelLateral,
     FichaProductoPestanas,
@@ -45,6 +59,17 @@ type Vista = 'bodegas' | 'existencias' | 'movimientos';
   template: `
     <header class="cabecera">
       <h1><mat-icon>warehouse</mat-icon> Stock y almacenes</h1>
+      <span class="espacio"></span>
+      @if (puedeCrearBodega()) {
+        <button mat-stroked-button (click)="abrirPanel('bodega', 'nueva')">
+          <mat-icon>add</mat-icon> Nueva bodega
+        </button>
+      }
+      @if (puedeTrasladar()) {
+        <button mat-flat-button (click)="abrirPanel('traslado', 'nuevo')">
+          <mat-icon>local_shipping</mat-icon> Nuevo traslado
+        </button>
+      }
     </header>
 
     @if (error(); as e) {
@@ -87,7 +112,7 @@ type Vista = 'bodegas' | 'existencias' | 'movimientos';
     <div class="vista">
       @switch (vista()) {
         @case ('bodegas') {
-          <erp-grilla-bodegas (bodega)="ir('existencias', $event)" />
+          <erp-grilla-bodegas (bodega)="abrirPanel('bodega', $event.id, $event.ref)" />
         }
         @case ('existencias') {
           <erp-grilla-existencias
@@ -95,6 +120,9 @@ type Vista = 'bodegas' | 'existencias' | 'movimientos';
             [estado]="estado()"
             (producto)="abrirProducto($event)"
           />
+        }
+        @case ('traslados') {
+          <erp-grilla-traslados (traslado)="abrirPanel('traslado', $event.id, $event.ref)" />
         }
         @case ('movimientos') {
           <erp-grilla-movimientos
@@ -104,6 +132,26 @@ type Vista = 'bodegas' | 'existencias' | 'movimientos';
         }
       }
     </div>
+
+    @if (panel(); as pa) {
+      <erp-panel-lateral
+        [titulo]="tituloPanel()"
+        [subtitulo]="pa.tipo === 'bodega' ? 'Bodega' : 'Traslado interno'"
+        (cerrar)="cerrarPanel()"
+      >
+        @if (pa.tipo === 'bodega') {
+          <erp-ficha-bodega
+            [id]="pa.id"
+            (guardada)="bodegaGuardada($event)"
+            (verExistencias)="ir('existencias', $event)"
+          />
+        } @else if (pa.id === 'nuevo') {
+          <erp-nuevo-traslado (hecho)="trasladoHecho($event)" />
+        } @else {
+          <erp-detalle-traslado [id]="pa.id" />
+        }
+      </erp-panel-lateral>
+    }
 
     @if (producto(); as p) {
       <erp-panel-lateral
@@ -123,6 +171,15 @@ type Vista = 'bodegas' | 'existencias' | 'movimientos';
       gap: 0.75rem;
       height: calc(100dvh - var(--alto-barra, 56px) - 1.5rem);
       min-height: 32rem;
+    }
+    .cabecera {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .espacio {
+      flex: 1;
     }
     .cabecera h1 {
       display: flex;
@@ -197,11 +254,23 @@ export class StockPagina implements OnInit {
   private readonly router = inject(Router);
   private readonly dialogo = inject(MatDialog);
   private readonly ficha = viewChild(FichaProductoPestanas);
+  private readonly fichaBodega = viewChild(FichaBodegaComponente);
+  private readonly nuevoTraslado = viewChild(NuevoTraslado);
+  private readonly grillaBodegas = viewChild(GrillaBodegas);
+  private readonly grillaTraslados = viewChild(GrillaTraslados);
 
   protected readonly resumen = signal<ResumenStock | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly tituloProducto = signal<string | null>(null);
   protected readonly verMovimientos = computed(() => this.sesion.tiene('stock.mouvement.lire'));
+  protected readonly verTraslados = computed(() =>
+    this.sesion.tiene('integros.traslados.historial'),
+  );
+  protected readonly puedeTrasladar = computed(() =>
+    this.sesion.tiene('integros.traslados.generar'),
+  );
+  protected readonly puedeCrearBodega = computed(() => this.sesion.tiene('stock.creer'));
+  private readonly nombrePanel = signal<string | null>(null);
   protected readonly pesos = formatoPesos;
 
   private readonly parametros = toSignal(this.ruta.queryParamMap, {
@@ -210,6 +279,7 @@ export class StockPagina implements OnInit {
   protected readonly vista = computed((): Vista => {
     const v = this.parametros().get('vista');
     if (v === 'movimientos' && this.verMovimientos()) return 'movimientos';
+    if (v === 'traslados' && this.verTraslados()) return 'traslados';
     return v === 'existencias' ? 'existencias' : 'bodegas';
   });
   protected readonly bodega = computed(() => this.parametros().get('bodega'));
@@ -219,6 +289,23 @@ export class StockPagina implements OnInit {
   protected readonly producto = computed(() => {
     const n = Number(this.parametros().get('producto'));
     return Number.isInteger(n) && n > 0 ? n : null;
+  });
+
+  protected readonly panel = computed((): Panel => {
+    const [tipo, valor] = (this.parametros().get('panel') ?? '').split(':');
+    const n = Number(valor);
+    const id = Number.isInteger(n) && n > 0 ? n : null;
+    if (tipo === 'bodega')
+      return valor === 'nueva' ? { tipo, id: 'nueva' } : id ? { tipo, id } : null;
+    if (tipo === 'traslado')
+      return valor === 'nuevo' ? { tipo, id: 'nuevo' } : id ? { tipo, id } : null;
+    return null;
+  });
+  protected readonly tituloPanel = computed(() => {
+    const p = this.panel();
+    if (p?.id === 'nueva') return 'Nueva bodega';
+    if (p?.id === 'nuevo') return 'Nuevo traslado';
+    return this.nombrePanel() ?? (p?.tipo === 'bodega' ? 'Bodega' : 'Traslado');
   });
 
   ngOnInit(): void {
@@ -240,7 +327,7 @@ export class StockPagina implements OnInit {
   protected ir(vista: Vista, bodega: string | null = null, estado: string | null = null): void {
     void this.router.navigate([], {
       relativeTo: this.ruta,
-      queryParams: { vista, bodega, estado, producto: null },
+      queryParams: { vista, bodega, estado, producto: null, panel: null },
     });
   }
 
@@ -267,6 +354,60 @@ export class StockPagina implements OnInit {
       relativeTo: this.ruta,
       queryParams: { producto: null },
       queryParamsHandling: 'merge',
+    });
+  }
+
+  protected abrirPanel(tipo: 'bodega' | 'traslado', id: number | string, nombre?: string): void {
+    this.nombrePanel.set(nombre ?? null);
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: { panel: `${tipo}:${id}`, producto: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  protected async cerrarPanel(): Promise<void> {
+    if (this.fichaBodega()?.sucio() || this.nuevoTraslado()?.sucio()) {
+      const ok = await confirmar(this.dialogo, {
+        titulo: 'Cambios sin guardar',
+        mensaje: 'Si cierra el panel se perderá lo que escribió.',
+        aceptar: 'Cerrar sin guardar',
+        cancelar: 'Seguir editando',
+      });
+      if (!ok) return;
+    }
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: { panel: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  protected bodegaGuardada(b: { id: number; ref: string }): void {
+    this.nombrePanel.set(b.ref);
+    this.grillaBodegas()?.recargar();
+    void this.cargarResumen();
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: { panel: `bodega:${b.id}` },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+  }
+
+  /** Traslado hecho: se muestra su detalle en el historial. */
+  protected trasladoHecho(id: number): void {
+    this.nombrePanel.set(null);
+    this.grillaTraslados()?.recargar();
+    void this.cargarResumen();
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: {
+        panel: `traslado:${id}`,
+        vista: this.verTraslados() ? 'traslados' : this.vista(),
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
     });
   }
 }

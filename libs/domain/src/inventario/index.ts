@@ -6,3 +6,8 @@ export { type PermisoToma, TomaFisicaService, type UsuarioToma } from './toma-fi
 // Stock y almacenes de la aplicación web (grillas).
 export type { BodegaFila, ExistenciaFila, MovimientoFila } from './consulta-stock.repositorio.js';
 export { ConsultaStockService, type ResumenStock } from './consulta-stock.service.js';
+// Ficha de bodega y traslados internos de la aplicación web.
+export type { BodegaGuardada, DatosBodega } from './bodegas.repositorio.js';
+export { BodegasService, type FichaBodega } from './bodegas.service.js';
+export type { LineaTraslado, TrasladoFila } from './traslados.repositorio.js';
+export { type TrasladoHecho, TrasladosService } from './traslados.service.js';
