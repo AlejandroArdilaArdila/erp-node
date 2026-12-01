@@ -33,6 +33,8 @@ export interface WidgetCatalogo {
   /** 1 = un tercio, 2 = dos tercios, 3 = todo el ancho. */
   ancho: 1 | 2 | 3;
   periodo?: Periodo;
+  /** El usuario lo ocultó: no se muestra ni se piden sus datos. */
+  oculto: boolean;
 }
 
 export interface TotalVentas {
@@ -235,6 +237,23 @@ export class TableroApi {
         '/api/web/tablero',
       ),
     );
+  }
+
+  /** Guarda el orden y los ocultos del usuario; devuelve el catálogo ya aplicado. */
+  guardarPreferencias(orden: ClaveWidget[], ocultos: ClaveWidget[]): Promise<WidgetCatalogo[]> {
+    return firstValueFrom(
+      this.http.put<{ widgets: WidgetCatalogo[] }>('/api/web/tablero/preferencias', {
+        orden,
+        ocultos,
+      }),
+    ).then((r) => r.widgets);
+  }
+
+  /** Vuelve al orden por defecto con todo visible. */
+  restablecerPreferencias(): Promise<WidgetCatalogo[]> {
+    return firstValueFrom(
+      this.http.delete<{ widgets: WidgetCatalogo[] }>('/api/web/tablero/preferencias'),
+    ).then((r) => r.widgets);
   }
 
   datos<T>(clave: ClaveWidget, periodo?: Periodo): Promise<T> {

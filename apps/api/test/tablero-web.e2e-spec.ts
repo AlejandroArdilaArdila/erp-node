@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import { TableroRepositorio } from '../../../libs/domain/src/informes/tablero/tablero.repositorio.js';
+import { PreferenciasUsuarioRepositorio } from '../../../libs/domain/src/auth/preferencias-usuario.repositorio.js';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -34,6 +35,19 @@ const repo = {
   ventas: vi.fn(async () => ({ total: '0.00', cantidad: 0 })),
 };
 
+const guardadas = new Map<string, string>();
+const preferencias = {
+  leer: vi.fn(
+    async (id: number, _e: number, param: string) => guardadas.get(`${id}:${param}`) ?? null,
+  ),
+  guardar: vi.fn(async (id: number, _e: number, param: string, valor: string) => {
+    guardadas.set(`${id}:${param}`, valor);
+  }),
+  borrar: vi.fn(async (id: number, _e: number, param: string) => {
+    guardadas.delete(`${id}:${param}`);
+  }),
+};
+
 describe('Tablero web (e2e): /api/web/tablero', () => {
   let app: NestExpressApplication;
 
@@ -42,6 +56,7 @@ describe('Tablero web (e2e): /api/web/tablero', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [TableroRepositorio, repo],
+        [PreferenciasUsuarioRepositorio, preferencias],
       ],
     });
   });
@@ -90,5 +105,50 @@ describe('Tablero web (e2e): /api/web/tablero', () => {
     expect(r404.body.error).toBe('El widget no existe.');
     const r400 = await get('/productos-vendidos?periodo=x', VENDEDOR).expect(400);
     expect(r400.body.error).toMatch(/^Periodo inválido/);
+  });
+
+  describe('preferencias (orden y ocultos)', () => {
+    const PERMISOS_VENDEDOR = ['facture.lire', 'stock.lire'];
+    beforeAll(() => {
+      PERMISOS[5] = PERMISOS_VENDEDOR;
+    });
+
+    const put = (cuerpo: object, conCabecera = true) => {
+      const r = request(app.getHttpServer())
+        .put('/api/web/tablero/preferencias')
+        .set('Cookie', `erp_sesion=${VENDEDOR}`);
+      return (conCabecera ? r.set('x-erp-web', '1') : r).send(cuerpo);
+    };
+
+    it('403 sin la cabecera x-erp-web (CSRF), sin guardar', async () => {
+      await put({ orden: ['stock'], ocultos: [] }, false).expect(403);
+      expect(preferencias.guardar).not.toHaveBeenCalled();
+    });
+
+    it('guarda y el catálogo vuelve en el orden del usuario con los ocultos marcados', async () => {
+      const res = await put({ orden: ['stock', 'dian'], ocultos: ['dian'] }).expect(200);
+      const claves = (res.body.widgets as Array<{ clave: string; oculto: boolean }>).map(
+        (w) => `${w.clave}${w.oculto ? '*' : ''}`,
+      );
+      expect(claves.slice(0, 3)).toEqual(['stock', 'dian*', 'indicadores']);
+      const cat = await get('', VENDEDOR).expect(200);
+      expect(cat.body.widgets[0].clave).toBe('stock');
+      expect(guardadas.get('5:ERP_WEB_TABLERO')).toContain('"ocultos":["dian"]');
+    });
+
+    it('400 con una clave desconocida', async () => {
+      const res = await put({ orden: ['otro'], ocultos: [] }).expect(400);
+      expect(res.body.error).toMatch(/^Preferencias inválidas/);
+    });
+
+    it('DELETE restablece el orden por defecto', async () => {
+      const res = await request(app.getHttpServer())
+        .delete('/api/web/tablero/preferencias')
+        .set('Cookie', `erp_sesion=${VENDEDOR}`)
+        .set('x-erp-web', '1')
+        .expect(200);
+      expect(res.body.widgets[0]).toMatchObject({ clave: 'indicadores', oculto: false });
+      expect(guardadas.size).toBe(0);
+    });
   });
 });

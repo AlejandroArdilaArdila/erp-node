@@ -42,3 +42,4 @@ export {
   SesionWebService,
   type UsuarioWeb,
 } from './sesion-web.service.js';
+export { PREFIJO_PREFERENCIA, PreferenciasUsuarioService } from './preferencias-usuario.service.js';

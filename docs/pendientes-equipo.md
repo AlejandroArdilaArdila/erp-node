@@ -343,6 +343,11 @@ de los 33 activos en mercaboy (lista en `WIDGETS[*].reemplaza`; los otros 4, con
   su permiso. Fechas por rango (`col >= ? AND col < ?`), hora local y montos DECIMAL exactos.
 - Nuevos: movimiento de hoy por hora y recaudo por medio de pago, cajas del POS abiertas y actividad
   del sistema (quién hizo qué). Diagnóstico: `sql/diagnostico/tablero-erp.mts`.
+- **Personalizable por usuario** (como mover y cerrar cajas en Dolibarr): orden y widgets ocultos
+  con `PUT`/`DELETE /api/web/tablero/preferencias`, guardados en `llx_user_param` (clave
+  `ERP_WEB_TABLERO`, sin cambio de esquema). **Requiere**
+  `sql/2026-12-01_preferencias-usuario-permisos.sql` (INSERT/UPDATE/DELETE sobre `llx_user_param`
+  para erp_node); sin él el tablero funciona en el orden por defecto y solo falla guardar.
 
 ### Concurrencia (ADR 0004)
 

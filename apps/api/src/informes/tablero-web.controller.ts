@@ -1,5 +1,5 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, Param, Put, Query, UseGuards } from '@nestjs/common';
+import { ApiBody, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   CLAVES_WIDGET,
@@ -21,16 +21,41 @@ export class TableroWebController {
   constructor(private readonly tablero: TableroService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Widgets del tablero que el usuario puede ver, en orden' })
+  @ApiOperation({
+    summary: 'Widgets del tablero que el usuario puede ver, en su orden y con los ocultos marcados',
+  })
   @ApiResponse({
     status: 200,
     description:
-      '{ widgets: [{ clave, titulo, descripcion, icono, ancho, periodo?, permisos, reemplaza }], noMigrados }',
+      '{ widgets: [{ clave, titulo, descripcion, icono, ancho, periodo?, permisos, reemplaza, oculto }], noMigrados } en el orden del usuario',
   })
   async catalogo(
     @UsuarioActual() usuario: UsuarioAutenticado,
   ): Promise<{ widgets: WidgetCatalogo[]; noMigrados: Record<string, string> }> {
     return { widgets: await this.tablero.catalogo(usuario), noMigrados: NO_MIGRADOS };
+  }
+
+  @Put('preferencias')
+  @ApiOperation({ summary: 'Guardar el orden de los widgets y cuáles oculta el usuario' })
+  @ApiBody({
+    schema: { example: { orden: ['ventas-mensuales', 'indicadores'], ocultos: ['agenda'] } },
+  })
+  @ApiResponse({ status: 200, description: '{ widgets } con las preferencias aplicadas' })
+  @ApiResponse({ status: 400, description: '{ error: "Preferencias inválidas (…)." }' })
+  async guardarPreferencias(
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<{ widgets: WidgetCatalogo[] }> {
+    return { widgets: await this.tablero.guardarPreferencias(usuario, cuerpo) };
+  }
+
+  @Delete('preferencias')
+  @ApiOperation({ summary: 'Volver al orden por defecto con todos los widgets visibles' })
+  @ApiResponse({ status: 200, description: '{ widgets } en el orden por defecto' })
+  async restablecerPreferencias(
+    @UsuarioActual() usuario: UsuarioAutenticado,
+  ): Promise<{ widgets: WidgetCatalogo[] }> {
+    return { widgets: await this.tablero.restablecerPreferencias(usuario) };
   }
 
   @Get(':clave')

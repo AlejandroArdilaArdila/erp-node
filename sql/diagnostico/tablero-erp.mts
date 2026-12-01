@@ -33,7 +33,9 @@ const pool = createPool({
   bigNumberStrings: true,
 });
 const db = drizzle({ client: pool, schema: esquema, mode: 'default' }) as never;
-const servicio = new TableroService(new TableroRepositorio(db), {} as never, new Reloj());
+const servicio = new TableroService(new TableroRepositorio(db), {} as never, new Reloj(), {
+  leer: async () => null,
+} as never);
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 
 const [clave, periodo] = process.argv.slice(2);

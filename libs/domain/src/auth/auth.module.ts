@@ -7,6 +7,8 @@ import { DirectorioUsuariosService } from './directorio-usuarios.service.js';
 import { PermisosRepositorio } from './permisos.repositorio.js';
 import { PermisoGuard } from './permiso.guard.js';
 import { PermisosService } from './permisos.service.js';
+import { PreferenciasUsuarioRepositorio } from './preferencias-usuario.repositorio.js';
+import { PreferenciasUsuarioService } from './preferencias-usuario.service.js';
 import { SesionPosService } from './sesion-pos.service.js';
 import { SesionWebGuard } from './sesion-web.guard.js';
 import { SesionWebService } from './sesion-web.service.js';
@@ -52,8 +54,11 @@ import { VendedorOProveedorGuard } from './vendedor-o-proveedor.guard.js';
     ConfiguracionUsuarioService,
     UsuariosPosRepositorio,
     UsuariosPosService,
+    PreferenciasUsuarioRepositorio,
+    PreferenciasUsuarioService,
   ],
   exports: [
+    PreferenciasUsuarioService,
     SesionWebService,
     SesionWebGuard,
     UsuariosPosService,

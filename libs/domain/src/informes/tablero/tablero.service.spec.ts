@@ -76,10 +76,25 @@ function crear(permisos: string[]) {
     eventosSistema: vi.fn(async () => []),
   };
   const sesiones = { perfil: vi.fn(async () => ({ usuario: {}, permisos })) };
-  const servicio = new TableroService(repo as unknown as TableroRepositorio, sesiones as never, {
-    ahora: () => AHORA,
-  });
-  return { servicio, repo, sesiones };
+  const guardadas = new Map<string, string>();
+  const preferencias = {
+    leer: vi.fn(
+      async (u: { id: number }, clave: string) => guardadas.get(`${u.id}:${clave}`) ?? null,
+    ),
+    guardar: vi.fn(async (u: { id: number }, clave: string, valor: string) => {
+      guardadas.set(`${u.id}:${clave}`, valor);
+    }),
+    borrar: vi.fn(async (u: { id: number }, clave: string) => {
+      guardadas.delete(`${u.id}:${clave}`);
+    }),
+  };
+  const servicio = new TableroService(
+    repo as unknown as TableroRepositorio,
+    sesiones as never,
+    { ahora: () => AHORA },
+    preferencias as never,
+  );
+  return { servicio, repo, sesiones, preferencias, guardadas };
 }
 
 describe('TableroService: catálogo y permisos', () => {
@@ -136,6 +151,51 @@ describe('TableroService: catálogo y permisos', () => {
     const todos = crear(['agenda.allactions.read']);
     await todos.servicio.datos(usuario(), 'agenda');
     expect(todos.repo.eventos.mock.calls[0][0]).toBeNull();
+  });
+});
+
+describe('TableroService: orden y ocultos del usuario', () => {
+  it('guarda orden y ocultos (sin repetidos) y devuelve el catálogo ya aplicado', async () => {
+    const { servicio, guardadas } = crear(['stock.lire', 'facture.lire']);
+    const widgets = await servicio.guardarPreferencias(usuario(), {
+      orden: ['stock', 'dian', 'stock'],
+      ocultos: ['agenda', 'dian'],
+    });
+    expect(widgets.slice(0, 2).map((w) => [w.clave, w.oculto])).toEqual([
+      ['stock', false],
+      ['dian', true],
+    ]);
+    // Los demás permitidos siguen, en el orden por defecto y visibles.
+    expect(widgets[2]).toMatchObject({ clave: 'indicadores', oculto: false });
+    expect(JSON.parse(guardadas.get('9:ERP_WEB_TABLERO')!)).toEqual({
+      v: 1,
+      orden: ['stock', 'dian'],
+      ocultos: ['agenda', 'dian'],
+    });
+    // El catálogo lo vuelve a leer igual.
+    expect((await servicio.catalogo(usuario())).map((w) => w.clave)).toEqual(
+      widgets.map((w) => w.clave),
+    );
+  });
+
+  it('400 con una clave que no existe o campos de más, sin guardar', async () => {
+    const { servicio, preferencias } = crear([]);
+    await expect(
+      servicio.guardarPreferencias(usuario(true), { orden: ['nada'], ocultos: [] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      servicio.guardarPreferencias(usuario(true), { orden: [], ocultos: [], x: 1 }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(preferencias.guardar).not.toHaveBeenCalled();
+  });
+
+  it('restablecer borra lo guardado y vuelve al orden por defecto', async () => {
+    const { servicio, guardadas } = crear([]);
+    await servicio.guardarPreferencias(usuario(true), { orden: ['actividad'], ocultos: ['dian'] });
+    const widgets = await servicio.restablecerPreferencias(usuario(true));
+    expect(guardadas.size).toBe(0);
+    expect(widgets.map((w) => w.clave)).toEqual(CLAVES_WIDGET);
+    expect(widgets.every((w) => !w.oculto)).toBe(true);
   });
 });
 

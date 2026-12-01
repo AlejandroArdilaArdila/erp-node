@@ -4,7 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { SesionWebService, type UsuarioAutenticado } from '@erp/domain/auth';
+import {
+  PreferenciasUsuarioService,
+  SesionWebService,
+  type UsuarioAutenticado,
+} from '@erp/domain/auth';
+import { z } from 'zod';
 import { formatearFecha, formatearFechaHora, inicioDelDia, Reloj, sumarDias } from '@erp/shared';
 import {
   PERIODOS,
@@ -14,6 +19,12 @@ import {
   ultimosDoceMeses,
   variacion,
 } from './periodos.js';
+import {
+  aplicarPreferencias,
+  CLAVE_PREFERENCIAS_TABLERO,
+  escribirPreferencias,
+  leerPreferencias,
+} from './preferencias.js';
 import { type PuntoSerie, TableroRepositorio } from './tablero.repositorio.js';
 
 /**
@@ -183,9 +194,20 @@ export const NO_MIGRADOS: Record<string, string> = {
 
 export interface WidgetCatalogo extends DefinicionWidget {
   clave: ClaveWidget;
+  /** El usuario lo ocultó: el tablero no lo muestra ni pide sus datos. */
+  oculto: boolean;
 }
 
 const LIMITE = 8;
+
+const claveWidget = z.enum(CLAVES_WIDGET as [ClaveWidget, ...ClaveWidget[]]);
+const esquemaPreferencias = z
+  .object({
+    orden: z.array(claveWidget).max(CLAVES_WIDGET.length * 2),
+    ocultos: z.array(claveWidget).max(CLAVES_WIDGET.length * 2),
+  })
+  .strict()
+  .transform((p) => ({ orden: [...new Set(p.orden)], ocultos: [...new Set(p.ocultos)] }));
 
 @Injectable()
 export class TableroService {
@@ -193,6 +215,7 @@ export class TableroService {
     private readonly repositorio: TableroRepositorio,
     private readonly sesiones: SesionWebService,
     private readonly reloj: Reloj,
+    private readonly preferencias: PreferenciasUsuarioService,
   ) {}
 
   /** Permisos del usuario como predicado (una sola consulta para todo el catálogo). */
@@ -202,13 +225,51 @@ export class TableroService {
     return (permiso) => permisos.some((p) => p === permiso || p.startsWith(`${permiso}.`));
   }
 
-  /** Widgets que el usuario puede ver, en el orden del tablero. */
+  /**
+   * Widgets que el usuario puede ver, en su orden guardado y con los que ocultó marcados
+   * (`oculto`); sin preferencias, en el orden por defecto.
+   */
   async catalogo(usuario: UsuarioAutenticado): Promise<WidgetCatalogo[]> {
-    const tiene = await this.permisosDe(usuario);
-    return CLAVES_WIDGET.filter((c) => WIDGETS[c].permisos.some(tiene)).map((clave) => ({
+    const [tiene, guardado] = await Promise.all([
+      this.permisosDe(usuario),
+      this.preferencias.leer(usuario, CLAVE_PREFERENCIAS_TABLERO),
+    ]);
+    const permitidos = CLAVES_WIDGET.filter((c) => WIDGETS[c].permisos.some(tiene));
+    return aplicarPreferencias(permitidos, leerPreferencias(guardado)).map(({ clave, oculto }) => ({
       clave,
       ...(WIDGETS[clave] as DefinicionWidget),
+      oculto,
     }));
+  }
+
+  /**
+   * Guarda el orden y los ocultos del usuario y devuelve su catálogo ya aplicado. Solo claves de
+   * widgets existentes (400 con otra); se guardan aunque hoy no tenga el permiso, para que el orden
+   * se conserve si se lo dan.
+   */
+  async guardarPreferencias(
+    usuario: UsuarioAutenticado,
+    entrada: unknown,
+  ): Promise<WidgetCatalogo[]> {
+    const r = esquemaPreferencias.safeParse(entrada ?? {});
+    if (!r.success) {
+      const p = r.error.issues[0];
+      throw new BadRequestException({
+        error: `Preferencias inválidas${p ? ` (${p.path.join('.') || 'cuerpo'}: ${p.message})` : ''}.`,
+      });
+    }
+    await this.preferencias.guardar(
+      usuario,
+      CLAVE_PREFERENCIAS_TABLERO,
+      escribirPreferencias(r.data),
+    );
+    return this.catalogo(usuario);
+  }
+
+  /** Vuelve al orden por defecto con todos los widgets visibles. */
+  async restablecerPreferencias(usuario: UsuarioAutenticado): Promise<WidgetCatalogo[]> {
+    await this.preferencias.borrar(usuario, CLAVE_PREFERENCIAS_TABLERO);
+    return this.catalogo(usuario);
   }
 
   /** Datos de un widget; 404 si no existe, 403 sin permiso, 400 con un periodo inválido. */
