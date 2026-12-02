@@ -24,6 +24,7 @@ import {
   type FormularioConfiguracionPos,
   type ParametroPos,
 } from './configuracion-pos-api';
+import { ComisionesMetodoPos } from './comisiones-metodo-pos';
 import { DatafonoPos } from './datafono-pos';
 import { ImagenesPos } from './imagenes-pos';
 
@@ -48,6 +49,7 @@ import { ImagenesPos } from './imagenes-pos';
     MatTooltipModule,
     ImagenesPos,
     DatafonoPos,
+    ComisionesMetodoPos,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -216,6 +218,9 @@ import { ImagenesPos } from './imagenes-pos';
       </mat-tab>
       <mat-tab label="Datáfono">
         <ng-template matTabContent><erp-datafono-pos /></ng-template>
+      </mat-tab>
+      <mat-tab label="Comisión por método">
+        <ng-template matTabContent><erp-comisiones-metodo-pos /></ng-template>
       </mat-tab>
     </mat-tab-group>
   `,

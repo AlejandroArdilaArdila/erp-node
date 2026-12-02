@@ -944,6 +944,28 @@ Pestañas de Configuración del POS, solo administradores. Comparador contra el 
   contraseña, el secreto y la URL del token, que dolibarr_set_const cifra por terminar en
   _TOKEN) aunque nada cambiara.
 
+### Aplicación web: Comisión por método de pago (reemplaza integrospos/admin/comisionMetodo.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/comisiones-metodo`).
+Por cada método de pago con la etiqueta POS: el servicio que se agrega a la venta, porcentaje, monto
+fijo, agregar automáticamente y pedir PIN. Auditoría config_pos (pestaña comision_metodo) y aviso
+`ConfiguracionPOSCambiada` con `config.comisionesMetodo` (mismo contenido que
+integrospos_wss_emit_comision_metodo). Comparador contra el bloque AJAX real:
+`sql/diagnostico/comparar-comision-metodo.mts` (cero diferencias fuera de las esperadas).
+
+Corrige integrospos:
+
+- Porcentaje y monto se calculaban en float; ahora decimal exacto. Un texto que no es número valía 0
+  (y se rechazaba con "Indique un porcentaje…"); ahora dice que no es un número.
+- Editar, cambiar o eliminar una comisión que ya no existe respondía "actualizada" / "eliminada" y
+  avisaba a las cajas: ahora 404, sin aviso.
+- Los interruptores invertían el valor guardado (`1 - valor`): dos clics a la vez se anulaban. Ahora
+  se guarda el valor pedido; si ya estaba así no se escribe ni se avisa.
+- La auditoría no incluía "Pedir PIN": cambiarlo no dejaba rastro. erp-node lo agrega al texto
+  (`… · pedir PIN: Sí · activa`). **Pendiente en integros**: agregarlo a `integrosConfigPosTabsFoto`.
+- El chequeo de método repetido no estaba en una transacción; ahora se bloquea la fila y la clave
+  única (entity, fk_account) responde con el mismo mensaje.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:

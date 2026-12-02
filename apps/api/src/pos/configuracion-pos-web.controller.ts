@@ -2,8 +2,10 @@ import { createReadStream } from 'node:fs';
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
+  ParseIntPipe,
   Post,
   Put,
   Query,
@@ -16,6 +18,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
+  ComisionesMetodoWebService,
   ConfiguracionPosWebService,
   ImagenesPosWebService,
   MAX_BYTES_IMAGEN_POS,
@@ -34,6 +37,7 @@ export class ConfiguracionPosWebController {
   constructor(
     private readonly configuracion: ConfiguracionPosWebService,
     private readonly imagenes: ImagenesPosWebService,
+    private readonly comisiones: ComisionesMetodoWebService,
   ) {}
 
   @Get()
@@ -132,5 +136,67 @@ export class ConfiguracionPosWebController {
     @Body() cuerpo: unknown,
   ): Promise<ResultadoConfiguracionPos> {
     return this.configuracion.guardarDatafono(actor, cuerpo);
+  }
+
+  // ── Comisión por método de pago ──
+
+  @Get('comisiones-metodo')
+  @ApiOperation({ summary: 'Comisiones por método de pago, métodos con etiqueta POS y servicios' })
+  comisionesMetodo(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.comisiones.pantalla(actor);
+  }
+
+  @Post('comisiones-metodo')
+  @ApiOperation({ summary: 'Agregar una comisión (audita y avisa a las cajas)' })
+  @ApiBody({
+    schema: {
+      example: {
+        fkAccount: 9,
+        fkProduct: 120,
+        porcentaje: '2.5',
+        montoFijo: '0',
+        agregarAutomatico: true,
+        pedirPin: false,
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error, campo } dato inválido o método repetido' })
+  crearComision(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.comisiones.guardar(actor, null, cuerpo);
+  }
+
+  @Put('comisiones-metodo/:id')
+  @ApiOperation({ summary: 'Editar una comisión' })
+  @ApiResponse({ status: 404, description: '{ error } la comisión ya no existe' })
+  editarComision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.comisiones.guardar(actor, id, cuerpo);
+  }
+
+  @Put('comisiones-metodo/:id/:campo')
+  @ApiOperation({
+    summary:
+      'Activar, agregar automáticamente o pedir PIN (campo: activo | agregarAutomatico | pedirPin)',
+  })
+  @ApiBody({ schema: { example: { valor: true } } })
+  siNoComision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('campo') campo: string,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.comisiones.cambiarSiNo(actor, id, campo, cuerpo);
+  }
+
+  @Delete('comisiones-metodo/:id')
+  @ApiOperation({ summary: 'Eliminar una comisión' })
+  eliminarComision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.comisiones.eliminar(actor, id);
   }
 }

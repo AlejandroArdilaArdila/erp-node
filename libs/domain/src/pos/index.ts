@@ -38,3 +38,8 @@ export {
   ImagenesPosWebService,
   MAX_BYTES_IMAGEN_POS,
 } from './imagenes-pos-web.service.js';
+export {
+  type ComisionMetodoWeb,
+  ComisionesMetodoWebService,
+  type PantallaComisionesMetodo,
+} from './comisiones-metodo-web.service.js';
