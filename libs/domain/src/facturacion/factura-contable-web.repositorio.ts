@@ -21,6 +21,10 @@ export interface MovimientoContable {
 /** Un costo vinculado a la factura (llx_integros_factura_costo). */
 export interface CostoFactura {
   id: number;
+  idTipo: number;
+  idLinea: number | null;
+  idEmpleado: number | null;
+  idCentro: number | null;
   tipo: string;
   manoObra: boolean;
   fecha: string | null;
@@ -112,7 +116,8 @@ export class FacturaContableWebRepositorio {
   /** Costos vinculados (la consulta de api_costosfactura /list), por fecha. */
   async costos(id: number): Promise<CostoFactura[]> {
     const f = await this.filas(sql`
-      SELECT c.rowid AS id, t.label AS tipo, t.es_mano_obra AS manoObra, c.fecha, c.descripcion,
+      SELECT c.rowid AS id, c.fk_tipo_costo AS idTipo, c.fk_user_empleado AS idEmpleado,
+             c.fk_centro_costos AS idCentro, t.label AS tipo, t.es_mano_obra AS manoObra, c.fecha, c.descripcion,
              TRIM(CONCAT(COALESCE(ue.firstname, ''), ' ', COALESCE(ue.lastname, ''))) AS empleado,
              c.tipo_hora AS tipoHora, c.porcentaje_recargo AS recargo, c.cantidad,
              c.valor_unitario AS valorUnitario, c.total, cc.titulo AS centroCostos,
@@ -131,6 +136,10 @@ export class FacturaContableWebRepositorio {
       const nombreLinea = (texto(x.lineaNombre) ?? '').replace(/<[^>]*>/g, '').slice(0, 60);
       return {
         id: Number(x.id),
+        idTipo: Number(x.idTipo),
+        idLinea: Number(x.idLinea) > 0 ? Number(x.idLinea) : null,
+        idEmpleado: Number(x.idEmpleado) > 0 ? Number(x.idEmpleado) : null,
+        idCentro: Number(x.idCentro) > 0 ? Number(x.idCentro) : null,
         tipo: texto(x.tipo) ?? '',
         manoObra: Number(x.manoObra) === 1,
         fecha: texto(x.fecha),

@@ -214,6 +214,11 @@ export interface CostosUtilidadFactura {
   };
   costos: Array<{
     id: number;
+    idTipo: number;
+    idLinea: number | null;
+    idEmpleado: number | null;
+    idCentro: number | null;
+    tipoHora: string | null;
     tipo: string;
     manoObra: boolean;
     fecha: string | null;
@@ -228,6 +233,46 @@ export interface CostosUtilidadFactura {
     linea: string | null;
     creadoPor: string | null;
   }>;
+}
+
+/** Catálogos para registrar costos (api_costosfactura /catalogos). */
+export interface CatalogosCostos {
+  tipos: Array<{ id: number; nombre: string; porHoras: boolean; activo: boolean }>;
+  empleados: Array<{ id: number; nombre: string }>;
+  centros: Array<{ id: number; nombre: string }>;
+  lineas: Array<{ id: number; texto: string }>;
+  tiposHora: Array<{ codigo: string; texto: string }>;
+  permisos: { escribir: boolean; verSalario: boolean };
+}
+
+export interface DatosCosto {
+  idTipo: number | null;
+  idLinea: number | null;
+  idEmpleado: number | null;
+  idCentro: number | null;
+  tipoHora: string | null;
+  fecha: string;
+  descripcion: string;
+  cantidad: string;
+  valorUnitario: string;
+  valorTotal: string;
+}
+
+export interface TipoCosto {
+  id: number;
+  codigo: string;
+  nombre: string;
+  porHoras: boolean;
+  posicion: number;
+  activo: boolean;
+  usos: number;
+}
+
+export interface PermisosTiposCosto {
+  crear: boolean;
+  editar: boolean;
+  estado: boolean;
+  eliminar: boolean;
 }
 
 const BASE = '/api/web/facturas';
@@ -252,6 +297,70 @@ export class FacturasApi {
 
   costos(id: number): Promise<CostosUtilidadFactura> {
     return firstValueFrom(this.http.get<CostosUtilidadFactura>(`${BASE}/${id}/costos`));
+  }
+
+  catalogosCostos(id: number): Promise<CatalogosCostos> {
+    return firstValueFrom(this.http.get<CatalogosCostos>(`${BASE}/${id}/costos/catalogos`));
+  }
+
+  calcularHoras(
+    id: number,
+    c: { idCosto: number | null; idEmpleado: number; tipoHora: string; horas: string },
+  ): Promise<{
+    total: string;
+    recargo: string;
+    salario?: string;
+    horasMes?: string;
+    valorHora?: string;
+  }> {
+    return firstValueFrom(
+      this.http.post<{
+        total: string;
+        recargo: string;
+        salario?: string;
+        horasMes?: string;
+        valorHora?: string;
+      }>(`${BASE}/${id}/costos/calcular-horas`, c),
+    );
+  }
+
+  guardarCosto(id: number, idCosto: number | null, d: DatosCosto): Promise<{ id: number }> {
+    return firstValueFrom(
+      idCosto
+        ? this.http.put<{ id: number }>(`${BASE}/${id}/costos/${idCosto}`, d)
+        : this.http.post<{ id: number }>(`${BASE}/${id}/costos`, d),
+    );
+  }
+
+  eliminarCosto(id: number, idCosto: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${BASE}/${id}/costos/${idCosto}`));
+  }
+
+  tiposCosto(): Promise<{ tipos: TipoCosto[]; permisos: PermisosTiposCosto }> {
+    return firstValueFrom(
+      this.http.get<{ tipos: TipoCosto[]; permisos: PermisosTiposCosto }>(`${BASE}/costos/tipos`),
+    );
+  }
+
+  guardarTipoCosto(
+    id: number | null,
+    t: { nombre: string; porHoras: boolean; posicion: number },
+  ): Promise<{ id: number }> {
+    return firstValueFrom(
+      id
+        ? this.http.put<{ id: number }>(`${BASE}/costos/tipos/${id}`, t)
+        : this.http.post<{ id: number }>(`${BASE}/costos/tipos`, t),
+    );
+  }
+
+  estadoTipoCosto(id: number, activo: boolean): Promise<unknown> {
+    return firstValueFrom(
+      this.http.post(`${BASE}/costos/tipos/${id}/${activo ? 'activar' : 'desactivar'}`, {}),
+    );
+  }
+
+  eliminarTipoCosto(id: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${BASE}/costos/tipos/${id}`));
   }
 
   opcionesPago(idTercero: number): Promise<OpcionesPago> {

@@ -4,6 +4,8 @@ import { PagosFacturasRepositorio } from './pagos-facturas.repositorio.js';
 import { PagosFacturasService } from './pagos-facturas.service.js';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { FacturaContableWebRepositorio } from './factura-contable-web.repositorio.js';
+import { CostosFacturaWebRepositorio } from './costos-factura-web.repositorio.js';
+import { CostosFacturaWebService } from './costos-factura-web.service.js';
 import { ResolucionesWebRepositorio } from './resoluciones-web.repositorio.js';
 import { ResolucionesWebService } from './resoluciones-web.service.js';
 import { FacturaContableWebService } from './factura-contable-web.service.js';
@@ -87,6 +89,8 @@ import { VentaPosService } from './venta-pos.service.js';
     FacturaContableWebService,
     ResolucionesWebRepositorio,
     ResolucionesWebService,
+    CostosFacturaWebRepositorio,
+    CostosFacturaWebService,
     PagosFacturasRepositorio,
     PagosFacturasService,
     VentasProductosRepositorio,
@@ -102,6 +106,7 @@ import { VentaPosService } from './venta-pos.service.js';
     FacturasWebService,
     FacturaContableWebService,
     ResolucionesWebService,
+    CostosFacturaWebService,
     PagosFacturasService,
     VentasProductosService,
     ResumenClienteService,

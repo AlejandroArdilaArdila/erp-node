@@ -74,3 +74,10 @@ export {
 } from './factura-contable-web.service.js';
 // Resoluciones de facturación (custom/integros/admin/setupFacturacion.php).
 export { type GrupoResoluciones, ResolucionesWebService } from './resoluciones-web.service.js';
+// Edición de costos de factura y sus tipos (custom/integros/class/api_costosfactura.class.php).
+export type { TipoCosto } from './costos-factura-web.repositorio.js';
+export {
+  type CalculoHoras,
+  type CatalogosCostos,
+  CostosFacturaWebService,
+} from './costos-factura-web.service.js';

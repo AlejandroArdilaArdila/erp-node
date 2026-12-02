@@ -2,6 +2,7 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatSidenavModule } from '@angular/material/sidenav';
@@ -10,6 +11,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import { AparienciaService, URL_LOGO_CUADRADO } from '../nucleo/apariencia/apariencia.service';
+import { confirmar } from '../nucleo/confirmacion';
 import { type GrupoMenu, MENU } from '../nucleo/menu';
 import { SesionService } from '../nucleo/sesion.service';
 
@@ -362,6 +364,7 @@ function leerContraido(): boolean {
 export class Estructura {
   protected readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
+  private readonly dialogo = inject(MatDialog);
   private readonly apariencia = inject(AparienciaService);
   protected readonly logo = computed(() => this.apariencia.guardada()?.hayLogoCuadrado ?? false);
   protected readonly logoUrl = `${URL_LOGO_CUADRADO}?tamano=pequeno`;
@@ -437,7 +440,15 @@ export class Estructura {
     }
   }
 
+  /** Cerrar sesión siempre pide confirmación (un clic por error saca al usuario de lo que hacía). */
   protected async salir(): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Cerrar sesión',
+      mensaje: '¿Desea cerrar la sesión? Lo que no haya guardado se pierde.',
+      aceptar: 'Cerrar sesión',
+      icono: 'logout',
+    });
+    if (!si) return;
     await this.sesion.cerrar();
     await this.router.navigate(['/login']);
   }

@@ -772,7 +772,12 @@ contra la base: `sql/diagnostico/probar-facturas-web.mts` (11 comprobaciones).
   `custom/integros/facture/costos.php` en consulta): resumen de utilidad (venta sin IVA, costo de
   productos, costos vinculados, utilidad, margen) con decimal exacto y la lista de costos. El valor
   hora de las horas calculadas se oculta sin `integros.costosfactura.ver_salario`, como integros.
-  Agregar, editar y eliminar costos y sus tipos sigue en integros.
+  Con `integros.costosfactura.write` se agregan, editan y eliminan costos (`/:id/costos`), con la
+  vista previa de horas (`/:id/costos/calcular-horas`); los tipos de costo (`/costos/tipos`) con
+  `tipos_crear`, `tipos_editar`, `tipos_estado` y `tipos_eliminar`. Auditoría como integros:
+  `costos_factura` con el evento AC_BILL_MODIFY de la factura y `costos_tipos`. Comparador contra la
+  API real: `sql/diagnostico/comparar-costos-factura.mts` (cero diferencias, eventos incluidos).
+  Corrige integros: montos y valor hora con decimal exacto (integros usaba float).
 
 ### Aplicación web: registrar pago de facturas (reemplaza custom/integros/facture/paiement.php, pago normal)
 

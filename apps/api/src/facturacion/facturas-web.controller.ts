@@ -7,6 +7,8 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Delete,
+  Put,
   Query,
   StreamableFile,
   UseGuards,
@@ -20,6 +22,8 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  type CatalogosCostos,
+  CostosFacturaWebService,
   type CostosUtilidadFactura,
   FacturaContableWebService,
   type FacturaFila,
@@ -41,6 +45,7 @@ export class FacturasWebController {
     private readonly facturas: FacturasWebService,
     private readonly pagos: PagosFacturasService,
     private readonly contable: FacturaContableWebService,
+    private readonly costosEdicion: CostosFacturaWebService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -106,6 +111,110 @@ export class FacturasWebController {
   ): Promise<PagoRegistrado> {
     const tiene = await this.tiene(actor);
     return this.pagos.registrar(actor, cuerpo, tiene('facture.paiement'));
+  }
+
+  // ── Tipos de costo (antes de ':id' para que "costos" no se lea como id) ──
+
+  @Get('costos/tipos')
+  @ApiOperation({ summary: 'Tipos de costo y permisos (integros.costosfactura.tipos_*)' })
+  async tiposCosto(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.costosEdicion.tipos(actor, await this.tiene(actor));
+  }
+
+  @Post('costos/tipos')
+  @ApiOperation({ summary: 'Crear tipo de costo' })
+  @ApiBody({ schema: { example: { nombre: 'Envío', porHoras: false, posicion: 10 } } })
+  async crearTipoCosto(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.costosEdicion.crearTipo(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Put('costos/tipos/:idTipo')
+  @ApiOperation({ summary: 'Editar tipo de costo' })
+  async editarTipoCosto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idTipo', ParseIntPipe) idTipo: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.costosEdicion.editarTipo(actor, idTipo, cuerpo, await this.tiene(actor));
+  }
+
+  @Post('costos/tipos/:idTipo/:accion')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Activar o desactivar tipo de costo (accion: activar | desactivar)' })
+  async estadoTipoCosto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idTipo', ParseIntPipe) idTipo: number,
+    @Param('accion') accion: string,
+  ) {
+    return this.costosEdicion.estadoTipo(
+      actor,
+      idTipo,
+      accion === 'activar',
+      await this.tiene(actor),
+    );
+  }
+
+  @Delete('costos/tipos/:idTipo')
+  @ApiOperation({ summary: 'Eliminar tipo de costo (409 si ya se usó)' })
+  async eliminarTipoCosto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idTipo', ParseIntPipe) idTipo: number,
+  ) {
+    return this.costosEdicion.eliminarTipo(actor, idTipo, await this.tiene(actor));
+  }
+
+  // ── Costos de la factura ──
+
+  @Get(':id/costos/catalogos')
+  @ApiOperation({ summary: 'Catálogos para registrar costos: tipos, empleados, centros, líneas' })
+  async catalogosCostos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<CatalogosCostos> {
+    return this.costosEdicion.catalogos(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/costos/calcular-horas')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Vista previa del costo de horas (salario / HORAS_MES × recargo)' })
+  async calcularHoras(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.costosEdicion.calcularHoras(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/costos')
+  @ApiOperation({ summary: 'Agregar un costo vinculado (integros.costosfactura.write)' })
+  async crearCosto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.costosEdicion.guardar(actor, id, null, cuerpo, await this.tiene(actor));
+  }
+
+  @Put(':id/costos/:idCosto')
+  @ApiOperation({ summary: 'Editar un costo vinculado' })
+  async editarCosto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idCosto', ParseIntPipe) idCosto: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.costosEdicion.guardar(actor, id, idCosto, cuerpo, await this.tiene(actor));
+  }
+
+  @Delete(':id/costos/:idCosto')
+  @ApiOperation({ summary: 'Eliminar un costo vinculado' })
+  async eliminarCosto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idCosto', ParseIntPipe) idCosto: number,
+  ) {
+    await this.costosEdicion.eliminar(actor, id, idCosto, await this.tiene(actor));
+    return { ok: true };
   }
 
   @Get(':id')
