@@ -66,3 +66,8 @@ export {
   type PantallaWompi,
   WompiWebService,
 } from './wompi-web.service.js';
+export {
+  BoldWebService,
+  type ConfiguracionBoldWeb,
+  type PantallaBold,
+} from './bold-web.service.js';

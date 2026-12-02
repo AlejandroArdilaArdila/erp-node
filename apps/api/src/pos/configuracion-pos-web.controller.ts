@@ -19,6 +19,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
+  BoldWebService,
   CajasWebService,
   WompiWebService,
   TarifasPasarelasWebService,
@@ -49,6 +50,7 @@ export class ConfiguracionPosWebController {
     private readonly turnos: TurnosPosWebService,
     private readonly tarifas: TarifasPasarelasWebService,
     private readonly wompi: WompiWebService,
+    private readonly bold: BoldWebService,
   ) {}
 
   @Get()
@@ -407,5 +409,33 @@ export class ConfiguracionPosWebController {
       cuerpo = null;
     }
     return this.wompi.guardar(actor, cuerpo, qrImagen);
+  }
+
+  // ── Bold ──
+
+  @Get('bold')
+  @ApiOperation({
+    summary: 'Bold de la sucursal (?sucursal=): sin llaves secretas, solo si están guardadas',
+  })
+  boldPantalla(@UsuarioActual() actor: UsuarioAutenticado, @Query('sucursal') sucursal?: string) {
+    return this.bold.pantalla(actor, sucursal ? Number(sucursal) : undefined);
+  }
+
+  @Put('bold')
+  @ApiOperation({ summary: 'Guardar Bold (llave cifrada vacía = se conserva; quitar* las borra)' })
+  @ApiResponse({ status: 400, description: '{ error, errores } validación' })
+  boldGuardar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.bold.guardar(actor, cuerpo);
+  }
+
+  @Post('bold/datafonos')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Datáfonos vinculados y métodos de pago de la cuenta Bold (con la llave escrita o la guardada)',
+  })
+  @ApiBody({ schema: { example: { sucursal: 0, llave: '' } } })
+  boldDatafonos(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.bold.datafonos(actor, cuerpo);
   }
 }

@@ -135,8 +135,11 @@ export class WompiWebRepositorio {
     }));
   }
 
-  /** Cuentas bancarias de los métodos Wompi, con sus categorías y el medio de pago DIAN. */
-  async metodosRegistrados(entidad: number, refs: string[]) {
+  /**
+   * Cuentas bancarias de los métodos de una pasarela (ref PREFIJO_… o las refs dadas), con sus
+   * categorías y el medio de pago DIAN.
+   */
+  async metodosRegistrados(entidad: number, refs: string[], prefijo: 'WOMPI' | 'BOLD' = 'WOMPI') {
     const f = await this.filas(
       this.db,
       sql`SELECT b.rowid, b.ref, b.label, b.account_number, b.clos, e.medio_pago_dian,
@@ -145,7 +148,7 @@ export class WompiWebRepositorio {
                    WHERE ca.fk_account = b.rowid) AS categorias
             FROM ${t('bank_account')} b
             LEFT JOIN ${t('bank_account_extrafields')} e ON e.fk_object = b.rowid
-           WHERE (b.ref LIKE 'WOMPI\\_%' OR b.ref IN (${sql.join(
+           WHERE (b.ref LIKE ${`${prefijo}\\_%`} OR b.ref IN (${sql.join(
              refs.map((r) => sql`${r}`),
              sql`, `,
            )})) AND b.entity = ${entidad}

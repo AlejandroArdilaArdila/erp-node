@@ -1089,6 +1089,22 @@ Corrige integrospos:
 WOMPI_TARJ y sus categorías con las clases de Dolibarr) sigue en el ERP actual; al activar Wompi sin
 ellos, erp-node avisa en lugar de crearlos. En mercaboy ya están registrados.
 
+### Aplicación web: Bold (reemplaza integrospos/admin/bold.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/bold`): llaves del
+API Datáfono, del Botón / Link de pagos y del API Pagos en línea (cifradas con dolEncrypt salvo la
+identidad del botón, como integros; nunca se devuelven; vacías = se conservan; "quitar" las borra),
+ambiente, correo del usuario Bold, modelo y serial del datáfono ("Consultar datáfonos" llama a la API
+de Bold con la llave escrita o la guardada, fuera de cualquier transacción), método de pago
+predeterminado e impresión de la tirilla del QR con vista previa, global o por sucursal. Mismas
+validaciones que integros. Auditoría config_pos (pestaña bold). Comparador contra el código real:
+`sql/diagnostico/comparar-bold.mts` (cero diferencias).
+
+Corrige integrospos: una llave cifrada que no se cambia ya no se vuelve a cifrar en cada guardado.
+
+**Pendiente**: "Registrar métodos de pago Bold" (cuentas BOLD_QR y BOLD_TARJETA con sus categorías)
+sigue en el ERP actual, como en Wompi; erp-node avisa si faltan. En mercaboy ya están.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:
