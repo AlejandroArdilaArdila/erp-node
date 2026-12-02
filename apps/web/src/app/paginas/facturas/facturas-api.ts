@@ -7,6 +7,14 @@ export type EstadoFactura = 'borrador' | 'pendiente' | 'parcial' | 'pagada' | 'a
 export type EstadoDian = 'aceptada' | 'rechazada' | 'pendiente' | 'sin';
 
 /** Fila de `POST /api/web/facturas/consulta`. Montos: texto decimal. */
+export interface ResumenPago {
+  principal: string | null;
+  venta: Array<{ metodo: string; valor: string }>;
+  pagos: Array<{ metodo: string; valor: string; fecha: string | null }>;
+  efectivo: { recibido: string; cambio: string } | null;
+  credito: { solicitado: string; pagado: string; pendiente: string } | null;
+}
+
 export interface FacturaFila {
   id: number;
   ref: string;
@@ -30,6 +38,8 @@ export interface FacturaFila {
   modoPago: string | null;
   usuario: string | null;
   creada: string | null;
+  /** Métodos de la venta, pagos aplicados, efectivo / cambio y crédito. */
+  resumenPago?: ResumenPago;
 }
 
 export interface FichaFactura extends FacturaFila {

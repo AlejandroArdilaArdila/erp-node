@@ -102,7 +102,7 @@ const aFila = (f: TomaFila): Fila => ({
             field="fecha"
             headerText="Fecha"
             type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy HH:mm' }"
+            [format]="{ type: 'date', format: 'dd/MM/yyyy hh:mm a' }"
             width="170"
             textAlign="Right"
           >

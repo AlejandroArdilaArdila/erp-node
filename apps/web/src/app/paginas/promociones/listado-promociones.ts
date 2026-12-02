@@ -154,7 +154,7 @@ const opciones = (m: Record<string | number, string>) =>
             field="inicio"
             headerText="Inicio"
             type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy HH:mm' }"
+            [format]="{ type: 'date', format: 'dd/MM/yyyy hh:mm a' }"
             width="160"
             textAlign="Right"
           >
@@ -166,7 +166,7 @@ const opciones = (m: Record<string | number, string>) =>
             field="fin"
             headerText="Fin"
             type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy HH:mm' }"
+            [format]="{ type: 'date', format: 'dd/MM/yyyy hh:mm a' }"
             width="160"
             textAlign="Right"
           >

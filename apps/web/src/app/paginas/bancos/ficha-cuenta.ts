@@ -18,7 +18,7 @@ import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { confirmar } from '../../nucleo/confirmacion';
-import { DocumentosFicha } from '../../nucleo/pestanas-ficha';
+import { DocumentosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { FormularioCuenta } from './formulario-cuenta';
@@ -574,6 +574,6 @@ export class FichaCuentaComponente {
     if (!t) return '—';
     const [d, h] = t.split(' ');
     const [a, m, dia] = (d ?? '').split('-');
-    return `${dia}/${m}/${a}${h ? ` ${h.slice(0, 5)}` : ''}`;
+    return `${dia}/${m}/${a}${h ? ` ${horaAmPm(h)}` : ''}`;
   }
 }

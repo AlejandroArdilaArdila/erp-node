@@ -1,3 +1,4 @@
+import { horaAmPm } from '../../nucleo/pestanas-ficha';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -41,6 +42,7 @@ import {
   TIPOS_FACTURACION,
 } from './facturas-api';
 import { FichaFacturaComponente } from './ficha-factura';
+import { MetodosPagoCelda } from './metodos-pago-celda';
 
 type Fila = Omit<
   FacturaFila,
@@ -85,6 +87,7 @@ const opciones = (m: Record<string | number, string>) =>
     VistaGrilla,
     PanelLateral,
     FichaFacturaComponente,
+    MetodosPagoCelda,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -309,7 +312,11 @@ const opciones = (m: Record<string | number, string>) =>
               [allowSorting]="ordenable(col.campo)"
             >
               <ng-template #template let-fila>
-                <span [class.moneda]="col.tipo === 'numero'">{{ valor(col, fila[col.campo]) }}</span>
+                @if (col.campo === 'ex_metodoPago') {
+                  <erp-metodos-pago-celda [resumen]="fila.resumenPago" />
+                } @else {
+                  <span [class.moneda]="col.tipo === 'numero'">{{ valor(col, fila[col.campo]) }}</span>
+                }
               </ng-template>
               <ng-template #filterTemplate>
                 <erp-filtro-columna
@@ -488,7 +495,7 @@ export class ListadoFacturas implements OnInit {
     if (col.tipo === 'fecha') {
       const [d, h] = t.split(' ');
       const [a, m, dia] = d.split('-');
-      const hora = h && h !== '00:00:00' ? ` ${h.slice(0, 5)}` : '';
+      const hora = h && h !== '00:00:00' ? ` ${horaAmPm(h)}` : '';
       return a && m && dia ? `${dia}/${m}/${a}${hora}` : t;
     }
     if (col.tipo === 'numero') {

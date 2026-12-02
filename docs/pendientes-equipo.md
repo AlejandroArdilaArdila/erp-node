@@ -798,6 +798,18 @@ $user->hasRight, comparaciones y && / ||; una condición con algo más no se mue
 - Columnas de margen, retención en garantía, impuestos locales y "disputa" no se incluyen (módulos
   o funciones no usados en las instalaciones actuales).
 
+### Aplicación web: método de pago del listado de facturas, filtros y hora AM/PM
+
+- **Método de pago** (como `listFacturas` de integros): en lugar del JSON de `metodoPago`, cómo empezó
+  la venta y una tarjeta con los métodos de la venta, el efectivo recibido y el cambio (campo
+  `regreso`), los pagos aplicados y, si una parte fue a CRÉDITO (cuenta con ref CREDITO), lo
+  solicitado, pagado y pendiente (ícono de alerta si falta). Un pago sin cuenta bancaria (común en el
+  POS) toma el método de la venta si fue uno solo; si no, el tipo de pago traducido. Corrige integros:
+  mostraba primero la ref de la cuenta (p. ej. "LIQ") y no su nombre; "CHQ" se traducía "Verificar".
+- **Filtros de las grillas**: iconos más pequeños; el rango de fechas muestra "De" (verde) y "A"
+  (naranja) para ahorrar espacio.
+- **Hora**: todas las fechas con hora se muestran en 12 h con AM / PM, como Dolibarr en es_CO.
+
 ### Aplicación web: registrar pago de facturas (reemplaza custom/integros/facture/paiement.php, pago normal)
 
 Botón "Registrar pago" en la ficha de la factura (permiso `facture.paiement`, factura estándar o de

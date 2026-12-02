@@ -93,9 +93,10 @@ export function cargarCldrEspanol(): void {
   g['days'] = { format: dias, 'stand-alone': dias };
   g['dayPeriods'] = {
     format: {
-      abbreviated: { am: 'a. m.', pm: 'p. m.' },
-      narrow: { am: 'a. m.', pm: 'p. m.' },
-      wide: { am: 'a. m.', pm: 'p. m.' },
+      // AM / PM, como Dolibarr en es_CO ("02/12/2026 07:27 PM").
+      abbreviated: { am: 'AM', pm: 'PM' },
+      narrow: { am: 'AM', pm: 'PM' },
+      wide: { am: 'AM', pm: 'PM' },
     },
   };
   g['dateFormats'] = {

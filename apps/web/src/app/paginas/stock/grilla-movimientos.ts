@@ -104,7 +104,7 @@ type Fila = Omit<MovimientoFila, 'fecha' | 'cantidad' | 'costo'> & {
             field="fecha"
             headerText="Fecha"
             type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy HH:mm' }"
+            [format]="{ type: 'date', format: 'dd/MM/yyyy hh:mm a' }"
             width="175"
             textAlign="Right"
           >

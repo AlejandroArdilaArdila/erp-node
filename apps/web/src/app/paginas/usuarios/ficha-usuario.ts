@@ -1,3 +1,4 @@
+import { horaAmPm } from '../../nucleo/pestanas-ficha';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -536,7 +537,7 @@ export class FichaUsuario {
     if (!t) return '—';
     const [d, h] = t.split(' ');
     const [a, m, dia] = (d ?? '').split('-');
-    return `${dia}/${m}/${a}${h ? ` ${h.slice(0, 5)}` : ''}`;
+    return `${dia}/${m}/${a}${h ? ` ${horaAmPm(h)}` : ''}`;
   }
 
   protected puedeClave(u: UsuarioFicha): boolean {

@@ -18,7 +18,8 @@ describe('formato del tablero', () => {
     expect(nombreMes('2026-11')).toBe('nov');
     expect(nombreMes('2025-01', true)).toBe('ene 25');
     expect(fechaCorta('2026-11-28')).toBe('28 nov');
-    expect(fechaCorta('2026-11-28 06:05:00')).toBe('28 nov 06:05');
+    expect(fechaCorta('2026-11-28 06:05:00')).toBe('28 nov 6:05 AM');
+    expect(fechaCorta('2026-11-28 18:40:00')).toBe('28 nov 6:40 PM');
   });
 
   it('hace: minutos, horas, ayer, días y fecha si pasó una semana', () => {
@@ -27,6 +28,6 @@ describe('formato del tablero', () => {
     expect(hace('2026-12-15 09:00:00', ahora)).toBe('hace 3 h');
     expect(hace('2026-12-14 09:00:00', ahora)).toBe('ayer');
     expect(hace('2026-12-12 09:00:00', ahora)).toBe('hace 3 días');
-    expect(hace('2026-11-28 09:00:00', ahora)).toBe('28 nov 09:00');
+    expect(hace('2026-11-28 09:00:00', ahora)).toBe('28 nov 9:00 AM');
   });
 });

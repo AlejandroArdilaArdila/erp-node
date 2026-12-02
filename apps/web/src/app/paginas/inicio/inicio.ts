@@ -455,7 +455,7 @@ export class Inicio implements OnInit {
   );
   private readonly ultimaActualizacion = signal(new Date());
   protected readonly actualizado = computed(() =>
-    this.ultimaActualizacion().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }),
+    this.ultimaActualizacion().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit', hour12: true }),
   );
   protected readonly hoy = new Date().toLocaleDateString('es-CO', {
     weekday: 'long',

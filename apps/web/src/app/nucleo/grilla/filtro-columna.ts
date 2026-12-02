@@ -75,8 +75,8 @@ const corta = (s: string | null) =>
           <input #rango [attr.aria-label]="'Filtrar ' + campo() + ' por fechas'" />
           @if (filtroFecha(); as f) {
             <span class="lineas" aria-hidden="true" (click)="abrirCalendario()">
-              <span><b>Desde</b> {{ f.desde ? corta(f.desde) : '—' }}</span>
-              <span><b>Hasta</b> {{ f.hasta ? corta(f.hasta) : '—' }}</span>
+              <span><b>De</b> <em class="desde">{{ f.desde ? corta(f.desde) : '—' }}</em></span>
+              <span><b>A</b> <em class="hasta">{{ f.hasta ? corta(f.hasta) : '—' }}</em></span>
             </span>
           }
         </div>
@@ -221,24 +221,33 @@ const corta = (s: string | null) =>
       flex: none;
       display: grid;
       place-items: center;
-      width: 26px;
-      height: 26px;
+      width: 18px;
+      height: 22px;
       border-radius: 0;
       color: var(--mat-sys-on-surface-variant);
+      opacity: 0.75;
+    }
+    .icono:hover {
+      opacity: 1;
     }
     .icono:hover {
       background: var(--mat-sys-surface-container-high);
     }
     .icono mat-icon {
-      font-size: 18px;
-      width: 18px;
-      height: 18px;
+      font-size: 15px;
+      width: 15px;
+      height: 15px;
+    }
+    .quitar mat-icon {
+      font-size: 14px;
+      width: 14px;
+      height: 14px;
     }
     :host(.activo) .operador {
       color: var(--mat-sys-primary);
     }
     .simbolo {
-      font-size: 1.05rem;
+      font-size: 0.9rem;
       font-weight: 600;
       line-height: 1;
     }
@@ -270,7 +279,7 @@ const corta = (s: string | null) =>
     }
     .lineas {
       position: absolute;
-      inset: 1px 30px 3px 0;
+      inset: 1px 20px 3px 0;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -283,9 +292,37 @@ const corta = (s: string | null) =>
     }
     .lineas b {
       display: inline-block;
-      min-width: 2.5rem;
-      font-weight: 600;
+      min-width: 1.4rem;
+      font-weight: 500;
       color: var(--mat-sys-on-surface-variant);
+    }
+    .lineas em {
+      font-style: normal;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .lineas .desde {
+      color: #2e7d32;
+    }
+    .lineas .hasta {
+      color: #e65100;
+    }
+    /* Calendario de Syncfusion: icono pequeño y discreto, como los demás filtros. */
+    .fecha ::ng-deep .e-input-group-icon.e-range-icon {
+      min-width: 18px !important;
+      width: 18px;
+      font-size: 13px !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      color: var(--mat-sys-on-surface-variant);
+      opacity: 0.75;
+    }
+    .fecha ::ng-deep .e-input-group-icon.e-range-icon:hover {
+      opacity: 1;
+    }
+    .fecha ::ng-deep .e-input-group .e-input {
+      font-size: 0.75rem;
+      padding-left: 0 !important;
     }
     /* Menús (en la capa superpuesta: fuera del componente). */
     ::ng-deep .menu-filtro.mat-mdc-menu-panel {

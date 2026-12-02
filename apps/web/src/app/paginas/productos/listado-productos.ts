@@ -235,7 +235,7 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
             field="modificado"
             headerText="Última modificación"
             type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy HH:mm' }"
+            [format]="{ type: 'date', format: 'dd/MM/yyyy hh:mm a' }"
             width="185"
             textAlign="Right"
             [visible]="false"

@@ -14,7 +14,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { DocumentosFicha, EventosFicha } from '../../nucleo/pestanas-ficha';
+import { DocumentosFicha, EventosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
@@ -720,7 +720,7 @@ export class FichaFacturaComponente {
     if (!t) return '—';
     const [d, h] = t.split(' ');
     const [a, m, dia] = (d ?? '').split('-');
-    return `${dia}/${m}/${a}${h ? ` ${h.slice(0, 5)}` : ''}`;
+    return `${dia}/${m}/${a}${h ? ` ${horaAmPm(h)}` : ''}`;
   }
 
   protected sinHtml(t: string): string {

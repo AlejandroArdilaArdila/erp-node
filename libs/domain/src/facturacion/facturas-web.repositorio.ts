@@ -10,6 +10,12 @@ import {
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 import type { DefinicionExtrafield } from './campos-extra.js';
+import {
+  type CuentaBancaria,
+  type PagoRegistrado,
+  type ResumenPagoFactura,
+  resumenPagoFactura,
+} from './resumen-pago-factura.js';
 
 const P = PREFIJO_LEGADO;
 const t = (nombre: string) => sql.raw(`${P}${nombre}`);
@@ -152,6 +158,8 @@ export interface FacturaFila {
   modoPago: string | null;
   usuario: string | null;
   creada: string | null;
+  /** Métodos de la venta, pagos aplicados, efectivo / cambio y crédito (como el listado de integros). */
+  resumenPago: ResumenPagoFactura;
 }
 
 export interface FichaFactura extends FacturaFila {
@@ -189,7 +197,18 @@ const COLUMNAS = `f.rowid AS id, f.ref, f.ref_client, f.type, ef.tipo_fac,
   CAST(f.total_ttc AS DECIMAL(24,2)) AS total, CAST(${PAGADO} AS DECIMAL(24,2)) AS pagado,
   CAST(${CAMPOS_FACTURA.pendiente.sql} AS DECIMAL(24,2)) AS pendiente,
   ${ESTADO} AS estado, ${ESTADO_DIAN} AS estado_dian, cp.libelle AS modo_pago, u.login AS usuario,
-  DATE_FORMAT(f.datec, '%Y-%m-%d %H:%i:%s') AS creada`;
+  DATE_FORMAT(f.datec, '%Y-%m-%d %H:%i:%s') AS creada,
+  ef.metodoPago AS metodo_pago_venta, ef.efectivo AS ef_efectivo, ef.regreso AS ef_regreso,
+  cp.code AS modo_pago_codigo,
+  (SELECT JSON_ARRAYAGG(JSON_OBJECT('valor', CAST(pf.amount AS CHAR),
+            'fecha', DATE_FORMAT(pa.datep, '%Y-%m-%d %H:%i:%s'), 'codigo', pcp.code,
+            'libelle', pcp.libelle, 'cuentaRef', pba.ref, 'cuentaLabel', pba.label))
+     FROM ${P}paiement_facture pf
+     JOIN ${P}paiement pa ON pa.rowid = pf.fk_paiement
+     LEFT JOIN ${P}c_paiement pcp ON pcp.id = pa.fk_paiement
+     LEFT JOIN ${P}bank pb ON pb.rowid = pa.fk_bank
+     LEFT JOIN ${P}bank_account pba ON pba.rowid = pb.fk_account
+    WHERE pf.fk_facture = f.rowid) AS pagos_aplicados`;
 
 /**
  * Columnas del listado que no están en FacturaFila (las demás de Dolibarr): campo → expresión del
@@ -227,7 +246,7 @@ export const SELECCION_ADICIONAL: Record<string, string> = {
 };
 
 /** Fila del listado: la de siempre más las columnas adicionales y los campos extra (`ex_*`). */
-export type FilaListadoFactura = FacturaFila & Record<string, string | number | null>;
+export type FilaListadoFactura = FacturaFila & Record<string, unknown>;
 
 /** Columnas que se suman al listado: campos de consulta y expresión del SELECT por campo. */
 export interface ColumnasListadoFactura {
@@ -235,7 +254,7 @@ export interface ColumnasListadoFactura {
   seleccion: Record<string, string>;
 }
 
-function aFila(f: Fila): FacturaFila {
+function aFila(f: Fila, cuentas: Map<number, CuentaBancaria> = new Map()): FacturaFila {
   return {
     id: n(f.id),
     ref: texto(f.ref) ?? '',
@@ -257,7 +276,39 @@ function aFila(f: Fila): FacturaFila {
     modoPago: texto(f.modo_pago),
     usuario: texto(f.usuario),
     creada: texto(f.creada),
+    resumenPago: resumenPagoFactura({
+      metodoPagoJson: texto(f.metodo_pago_venta),
+      pagos: pagos(f.pagos_aplicados),
+      cuentas,
+      modoPagoCodigo: texto(f.modo_pago_codigo),
+      modoPagoLibelle: texto(f.modo_pago),
+      efectivo: f.ef_efectivo,
+      regreso: f.ef_regreso,
+    }),
   };
+}
+
+/** JSON_ARRAYAGG de los pagos (mysql2 lo entrega como texto u objeto según la versión). */
+function pagos(v: unknown): PagoRegistrado[] {
+  let lista: unknown = v;
+  if (typeof v === 'string') {
+    try {
+      lista = JSON.parse(v);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(lista)) return [];
+  return lista
+    .map((x: Record<string, unknown>) => ({
+      valor: texto(x.valor) ?? '0',
+      fecha: texto(x.fecha),
+      codigo: texto(x.codigo),
+      libelle: texto(x.libelle),
+      cuentaRef: texto(x.cuentaRef),
+      cuentaLabel: texto(x.cuentaLabel),
+    }))
+    .sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? ''));
 }
 
 /**
@@ -271,6 +322,14 @@ export class FacturasWebRepositorio {
   private async filas(consulta: SQL): Promise<Fila[]> {
     const [r] = await this.db.execute(consulta);
     return r as unknown as Fila[];
+  }
+
+  /** Cuentas bancarias (los métodos de pago del POS guardan su rowid en idMetodo). */
+  async cuentasBancarias(): Promise<Map<number, CuentaBancaria>> {
+    const f = await this.filas(sql`SELECT rowid, label, ref FROM ${t('bank_account')}`);
+    return new Map(
+      f.map((o) => [n(o.rowid), { label: texto(o.label) ?? '', ref: texto(o.ref) ?? '' }]),
+    );
   }
 
   /** Definición de los campos extra de un objeto (llx_extrafields), por posición. */
@@ -303,19 +362,20 @@ export class FacturasWebRepositorio {
       .filter(([campo]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(campo))
       .map(([campo, expresion]) => `, ${expresion} AS \`${campo}\``)
       .join('');
-    const [conteo, filas] = await Promise.all([
+    const [conteo, filas, cuentas] = await Promise.all([
       this.filas(sql`SELECT COUNT(*) AS total FROM ${DESDE} WHERE ${where}`),
       this.filas(
         sql`SELECT ${sql.raw(COLUMNAS + extra)} FROM ${DESDE} WHERE ${where}
             ORDER BY ${ordenGrilla(campos, c.orden, sql`f.datef DESC, f.rowid DESC`, 'f.rowid DESC')}
             LIMIT ${c.cantidad} OFFSET ${c.desde}`,
       ),
+      this.cuentasBancarias(),
     ]);
     const claves = Object.keys(adicionales.seleccion);
     return {
       total: n(conteo[0]?.total),
       filas: filas.map((f) => {
-        const fila: FilaListadoFactura = { ...aFila(f) };
+        const fila: FilaListadoFactura = { ...aFila(f, cuentas) };
         for (const k of claves) fila[k] = texto(f[k]);
         return fila;
       }),
@@ -345,7 +405,7 @@ export class FacturasWebRepositorio {
       return x === null || Number(x) === 0 ? null : x;
     };
     return {
-      ...aFila(f),
+      ...aFila(f, await this.cuentasBancarias()),
       condicionPago: texto(f.condicion),
       notaPublica: texto(f.note_public),
       notaPrivada: texto(f.note_private),

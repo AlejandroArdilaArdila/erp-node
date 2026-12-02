@@ -90,7 +90,7 @@ type Fila = Omit<TrasladoFila, 'fecha' | 'unidades'> & { fecha: Date | null; uni
             field="fecha"
             headerText="Fecha"
             type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy HH:mm' }"
+            [format]="{ type: 'date', format: 'dd/MM/yyyy hh:mm a' }"
             width="175"
             textAlign="Right"
           >

@@ -91,12 +91,20 @@ export class AdjuntosApi {
   }
 }
 
-/** dd/mm/aaaa hh:mm de 'YYYY-MM-DD HH:mm:ss'. */
+/** 'HH:mm[:ss]' → 'hh:mm AM' / 'hh:mm PM' (como Dolibarr en es_CO). */
+export function horaAmPm(h: string): string {
+  const [hh, mm] = h.split(':');
+  const n = Number(hh);
+  if (!Number.isFinite(n) || mm === undefined) return h;
+  return `${String(n % 12 === 0 ? 12 : n % 12).padStart(2, '0')}:${mm.slice(0, 2)} ${n < 12 ? 'AM' : 'PM'}`;
+}
+
+/** dd/mm/aaaa hh:mm AM/PM de 'YYYY-MM-DD HH:mm:ss'. */
 export function fechaHora(t: string | null): string {
   if (!t) return '—';
   const [d, h] = t.split(' ');
   const [a, m, dia] = (d ?? '').split('-');
-  return `${dia}/${m}/${a}${h ? ` ${h.slice(0, 5)}` : ''}`;
+  return `${dia}/${m}/${a}${h ? ` ${horaAmPm(h)}` : ''}`;
 }
 
 /** "1,2 MB", "340 KB". */

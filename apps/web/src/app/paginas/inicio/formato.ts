@@ -51,13 +51,14 @@ export function leerFecha(texto: string): Date {
   return new Date(a ?? 0, (m ?? 1) - 1, dia ?? 1, hh ?? 0, mm ?? 0, ss ?? 0);
 }
 
-/** "28 nov" o "28 nov 16:17" (con hora si el texto la trae). */
+/** "28 nov" o "28 nov 4:17 PM" (con hora si el texto la trae). */
 export function fechaCorta(texto: string | null): string {
   if (!texto) return '';
   const f = leerFecha(texto);
   const base = `${f.getDate()} ${MESES[f.getMonth()]}`;
   if (!texto.includes(' ')) return base;
-  const hora = `${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}`;
+  const h = f.getHours();
+  const hora = `${h % 12 === 0 ? 12 : h % 12}:${String(f.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
   return `${base} ${hora}`;
 }
 
