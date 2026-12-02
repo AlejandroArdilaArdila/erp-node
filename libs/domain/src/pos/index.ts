@@ -55,3 +55,9 @@ export {
   type TipoDomicilioWeb,
 } from './domicilios-pos-web.service.js';
 export { type TurnoWeb, TurnosPosWebService } from './turnos-pos-web.service.js';
+export {
+  type MedioPasarela,
+  tarifasDeReferencia,
+  type TarifasPasarelas,
+  TarifasPasarelasWebService,
+} from './tarifas-pasarelas-web.service.js';

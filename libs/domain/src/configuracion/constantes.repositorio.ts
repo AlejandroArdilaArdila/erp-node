@@ -73,14 +73,14 @@ export class ConstantesRepositorio {
    */
   async guardar(
     tx: LegacyEjecutor,
-    c: { nombre: string; valor: string; entidad: number },
+    c: { nombre: string; valor: string; entidad: number; nota?: string },
   ): Promise<void> {
     const tabla = sql.raw(`${PREFIJO_LEGADO}const`);
     await tx.execute(sql`DELETE FROM ${tabla} WHERE name = ${c.nombre} AND entity = ${c.entidad}`);
     if (c.valor !== '') {
       await tx.execute(sql`
         INSERT INTO ${tabla} (name, value, type, visible, note, entity)
-        VALUES (${c.nombre}, ${c.valor}, 'chaine', 0, '', ${c.entidad})`);
+        VALUES (${c.nombre}, ${c.valor}, 'chaine', 0, ${c.nota ?? ''}, ${c.entidad})`);
     }
   }
 }

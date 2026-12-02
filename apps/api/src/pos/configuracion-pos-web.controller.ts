@@ -4,6 +4,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Post,
@@ -19,6 +20,7 @@ import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestj
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   CajasWebService,
+  TarifasPasarelasWebService,
   TurnosPosWebService,
   DomiciliosPosWebService,
   ComisionesMetodoWebService,
@@ -44,6 +46,7 @@ export class ConfiguracionPosWebController {
     private readonly cajas: CajasWebService,
     private readonly domicilios: DomiciliosPosWebService,
     private readonly turnos: TurnosPosWebService,
+    private readonly tarifas: TarifasPasarelasWebService,
   ) {}
 
   @Get()
@@ -345,5 +348,27 @@ export class ConfiguracionPosWebController {
   @ApiResponse({ status: 409, description: '{ error } el turno está en aperturas de caja' })
   eliminarTurno(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.turnos.eliminar(actor, id);
+  }
+
+  // ── Comisiones Wompi / Bold ──
+
+  @Get('tarifas-pasarelas')
+  @ApiOperation({ summary: 'Tarifas Wompi / Bold y parámetros de impuestos (o las de referencia)' })
+  tarifasPasarelas(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.tarifas.obtener(actor);
+  }
+
+  @Put('tarifas-pasarelas')
+  @ApiOperation({ summary: 'Guardar las tarifas (INTEGROSPOS_TARIFAS_PASARELAS); audita' })
+  @ApiResponse({ status: 400, description: '{ error } dato inválido o sin medios de pago' })
+  guardarTarifas(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.tarifas.guardar(actor, cuerpo);
+  }
+
+  @Post('tarifas-pasarelas/restaurar')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Volver a las tarifas de referencia (borra la constante)' })
+  restaurarTarifas(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.tarifas.restaurar(actor);
   }
 }

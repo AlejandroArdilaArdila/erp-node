@@ -1055,6 +1055,19 @@ Corrige integrospos:
 - Un nombre de más de 60 caracteres era un error de base de datos; el chequeo de horas repetidas
   ahora va en la transacción.
 
+### Aplicación web: Comisiones Wompi / Bold (reemplaza integrospos/admin/comisiones.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/tarifas-pasarelas`):
+calculadora de lo que cobra la plataforma y lo que llega al comercio (comisión, IVA de la comisión,
+retenciones y 4x1000; también "cuánto cobrar para recibir X"), comparativa de todos los medios,
+ejemplos por monto y las tarifas editables en INTEGROSPOS_TARIFAS_PASARELAS (restaurar = borrar la
+constante). El JSON se escribe igual que PHP (la barra como `\/`) y la nota de la constante
+también. Comparador: `sql/diagnostico/comparar-tarifas-pasarelas.mts` (cero diferencias fuera de las
+esperadas). El cálculo es de la pantalla (`calculadora-pasarelas.ts`, con prueba).
+
+Corrige integrospos: un porcentaje o valor que no es número se guardaba como 0; ahora es error.
+Guardar sin cambios no reescribe la constante.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:

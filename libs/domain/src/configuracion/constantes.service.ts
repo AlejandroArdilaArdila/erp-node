@@ -18,12 +18,18 @@ export class ConstantesService {
    * dolibarr_set_const: guarda (o borra, con '') la constante en la entidad, cifrando las
    * sensibles (_KEY, _PASS, _SECRET…) igual que Dolibarr. Va dentro de la transacción del llamador.
    */
-  async guardar(tx: LegacyEjecutor, nombre: string, valor: string, entidad: number): Promise<void> {
+  async guardar(
+    tx: LegacyEjecutor,
+    nombre: string,
+    valor: string,
+    entidad: number,
+    nota = '',
+  ): Promise<void> {
     const guardado =
       valor !== '' && constanteSensibleDolibarr(nombre)
         ? cifrarDolibarr(valor, this.config.dolibarrInstanceKey)
         : valor;
-    await this.constantes.guardar(tx, { nombre: nombre.trim(), valor: guardado, entidad });
+    await this.constantes.guardar(tx, { nombre: nombre.trim(), valor: guardado, entidad, nota });
   }
 
   /** Valor descifrado (getDolGlobalString): las sensibles se guardan con dolcrypt. */
