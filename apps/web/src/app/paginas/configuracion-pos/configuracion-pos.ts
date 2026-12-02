@@ -33,6 +33,7 @@ import { TarifasPasarelasPos } from './tarifas-pasarelas-pos';
 import { WompiPos } from './wompi-pos';
 import { BoldPos } from './bold-pos';
 import { ActualizacionPos } from './actualizacion-pos';
+import { CarruselPos } from './carrusel-pos';
 import { ImagenesPos } from './imagenes-pos';
 
 /**
@@ -64,6 +65,7 @@ import { ImagenesPos } from './imagenes-pos';
     WompiPos,
     BoldPos,
     ActualizacionPos,
+    CarruselPos,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -229,6 +231,9 @@ import { ImagenesPos } from './imagenes-pos';
       </mat-tab>
       <mat-tab label="Imágenes">
         <ng-template matTabContent><erp-imagenes-pos /></ng-template>
+      </mat-tab>
+      <mat-tab label="Carrusel">
+        <ng-template matTabContent><erp-carrusel-pos /></ng-template>
       </mat-tab>
       <mat-tab label="Datáfono">
         <ng-template matTabContent><erp-datafono-pos /></ng-template>

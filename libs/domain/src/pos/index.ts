@@ -79,3 +79,9 @@ export {
   InstaladoresPosWebService,
   TAMANO_PARTE_INSTALADOR,
 } from './instaladores-pos-web.service.js';
+export {
+  CarruselPosWebService,
+  type ImagenCarruselWeb,
+  MAX_BYTES_IMAGEN_CARRUSEL,
+  MAX_IMAGENES_CARRUSEL,
+} from './carrusel-pos-web.service.js';

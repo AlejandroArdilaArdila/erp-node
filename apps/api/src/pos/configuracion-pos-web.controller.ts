@@ -12,14 +12,18 @@ import {
   Query,
   StreamableFile,
   UploadedFile,
+  UploadedFiles,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   ActualizacionPosWebService,
+  CarruselPosWebService,
+  MAX_BYTES_IMAGEN_CARRUSEL,
+  MAX_IMAGENES_CARRUSEL,
   InstaladoresPosWebService,
   TAMANO_PARTE_INSTALADOR,
   BoldWebService,
@@ -56,6 +60,7 @@ export class ConfiguracionPosWebController {
     private readonly bold: BoldWebService,
     private readonly actualizacion: ActualizacionPosWebService,
     private readonly instaladores: InstaladoresPosWebService,
+    private readonly carrusel: CarruselPosWebService,
   ) {}
 
   @Get()
@@ -522,5 +527,76 @@ export class ConfiguracionPosWebController {
   })
   instaladorTerminar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id') id: string) {
     return this.instaladores.terminar(actor, id);
+  }
+
+  // ── Carrusel del Price Checker ──
+
+  @Get('carrusel')
+  @ApiOperation({
+    summary: 'Imágenes del carrusel con su vigencia y estado (también las del disco sin registro)',
+  })
+  carruselListar(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.carrusel.listar(actor);
+  }
+
+  @Get('carrusel/imagenes/:archivo')
+  @ApiOperation({ summary: 'Una imagen del carrusel, para verla' })
+  async carruselImagen(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('archivo') archivo: string,
+  ) {
+    const r = await this.carrusel.ruta(actor, archivo);
+    return new StreamableFile(createReadStream(r.ruta), { type: r.mime, disposition: 'inline' });
+  }
+
+  @Post('carrusel')
+  @HttpCode(200)
+  @UseInterceptors(
+    FilesInterceptor('imagenes', MAX_IMAGENES_CARRUSEL, {
+      limits: { fileSize: MAX_BYTES_IMAGEN_CARRUSEL },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Subir imágenes ("imagenes") con label, desde y hasta (YYYY-MM-DD): se escalan a 600×600 WebP; mínimo 400×400',
+  })
+  carruselSubir(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+    @UploadedFiles()
+    imagenes: Array<{ originalname: string; buffer: Buffer; size: number }> | undefined,
+  ) {
+    return this.carrusel.subir(actor, cuerpo, imagenes ?? []);
+  }
+
+  @Put('carrusel/:id/fechas')
+  @ApiOperation({ summary: 'Cambiar etiqueta y vigencia de una imagen' })
+  @ApiBody({ schema: { example: { label: 'Promo', desde: '2026-12-01', hasta: '2026-12-31' } } })
+  carruselFechas(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.carrusel.guardarFechas(actor, id, null, cuerpo);
+  }
+
+  @Post('carrusel/huerfanas/:archivo')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Registrar con su vigencia una imagen que está en el disco sin registro',
+  })
+  carruselHuerfana(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('archivo') archivo: string,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.carrusel.guardarFechas(actor, null, archivo, cuerpo);
+  }
+
+  @Delete('carrusel/:archivo')
+  @ApiOperation({ summary: 'Eliminar una imagen del carrusel (archivo y registro)' })
+  carruselEliminar(@UsuarioActual() actor: UsuarioAutenticado, @Param('archivo') archivo: string) {
+    return this.carrusel.eliminar(actor, archivo);
   }
 }

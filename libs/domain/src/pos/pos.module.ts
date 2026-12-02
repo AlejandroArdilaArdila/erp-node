@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
+import { CarruselModule } from '@erp/domain/carrusel';
 import { CategoriasModule } from '@erp/domain/categorias';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { FacturacionModule } from '@erp/domain/facturacion';
@@ -17,6 +18,8 @@ import { CajasWebRepositorio } from './cajas-web.repositorio.js';
 import { CajasWebService } from './cajas-web.service.js';
 import { ActualizacionPosWebRepositorio } from './actualizacion-pos-web.repositorio.js';
 import { ActualizacionPosWebService } from './actualizacion-pos-web.service.js';
+import { CarruselPosWebRepositorio } from './carrusel-pos-web.repositorio.js';
+import { CarruselPosWebService } from './carrusel-pos-web.service.js';
 import { InstaladoresPosWebService } from './instaladores-pos-web.service.js';
 import { BoldWebRepositorio } from './bold-web.repositorio.js';
 import { BoldWebService } from './bold-web.service.js';
@@ -47,6 +50,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
 @Module({
   imports: [
     AuthModule,
+    CarruselModule,
     CategoriasModule,
     ConfiguracionModule,
     FacturacionModule,
@@ -91,6 +95,8 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     ActualizacionPosWebRepositorio,
     ActualizacionPosWebService,
     InstaladoresPosWebService,
+    CarruselPosWebRepositorio,
+    CarruselPosWebService,
   ],
   exports: [
     TerminalUsuarioService,
@@ -112,6 +118,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     BoldWebService,
     ActualizacionPosWebService,
     InstaladoresPosWebService,
+    CarruselPosWebService,
   ],
 })
 export class PosDominioModule {}

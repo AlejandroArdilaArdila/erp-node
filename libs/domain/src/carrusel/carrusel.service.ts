@@ -38,6 +38,11 @@ export class CarruselService {
    * desde las 7:00 p. m. de Colombia ocultaba las imágenes que terminan hoy y
    * mostraba las que empiezan mañana.
    */
+  /** Carpeta de las imágenes en el disco de Dolibarr (htdocs/custom/integrospos/frontend/img/…). */
+  carpeta(): string {
+    return this.archivos.carpeta();
+  }
+
   async activas(): Promise<CarruselLegado> {
     const vigentes = await this.imagenes.vigentes(formatearFecha(this.reloj.ahora()));
 

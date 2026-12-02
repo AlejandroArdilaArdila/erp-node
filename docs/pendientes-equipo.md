@@ -1135,6 +1135,27 @@ Corrige integrospos:
   subida exige el tamaño exacto declarado (un `.exe` al que le falte solo el contenido anexado al
   final no se puede detectar por su formato: lo cubre esa verificación de tamaño).
 
+### Aplicación web: Carrusel del Price Checker (reemplaza integrospos/admin/carruselPos.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/carrusel`): galería
+con estado (vigente, próxima, vencida, sin archivo, sin vigencia), subir imágenes con etiqueta y
+vigencia, editar vigencia, registrar las que están en el disco sin registro y eliminar. Al subir, cada
+imagen se escala a 600×600 sin deformar sobre fondo blanco y se guarda en WebP (como
+`carousel_resize_and_save`, con la librería `sharp` en lugar de GD); mínimo 400×400. Se escribe en
+`htdocs/custom/integrospos/frontend/img/carrouselPriceChecker` (la carpeta que lee el Price Checker),
+con el dueño de la carpeta. La pantalla manda una imagen por petición (Apache: 20 MB). Auditoría
+config_pos (pestaña carrusel) y aviso `CarruselCambiado`. Comparador: `sql/diagnostico/comparar-carrusel.mts`
+(editar, huérfanas y eliminar; la subida no se compara porque GD y sharp no dan los mismos bytes: la
+cubre la prueba unitaria con imágenes reales).
+
+Corrige integrospos:
+
+- Registrar una imagen que está en el disco sin registro nunca funcionó (validaba `!$rowid` antes de
+  esa rama y respondía "Datos inválidos").
+- Editar o eliminar una imagen que no existe respondía "success" y avisaba a las cajas: ahora 404.
+- Sin límite de cantidad ni de tamaño: ahora 20 imágenes de hasta 10 MB.
+- Una fecha imposible (2026-02-31) pasaba por strtotime.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:
