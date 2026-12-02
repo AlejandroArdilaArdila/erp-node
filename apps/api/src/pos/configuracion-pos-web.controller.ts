@@ -19,6 +19,7 @@ import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestj
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   CajasWebService,
+  TurnosPosWebService,
   DomiciliosPosWebService,
   ComisionesMetodoWebService,
   ConfiguracionPosWebService,
@@ -42,6 +43,7 @@ export class ConfiguracionPosWebController {
     private readonly comisiones: ComisionesMetodoWebService,
     private readonly cajas: CajasWebService,
     private readonly domicilios: DomiciliosPosWebService,
+    private readonly turnos: TurnosPosWebService,
   ) {}
 
   @Get()
@@ -298,5 +300,50 @@ export class ConfiguracionPosWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.domicilios.eliminar(actor, id);
+  }
+
+  // ── Turnos ──
+
+  @Get('turnos')
+  @ApiOperation({ summary: 'Turnos del POS (por hora de inicio)' })
+  listarTurnos(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.turnos.listar(actor);
+  }
+
+  @Post('turnos')
+  @ApiOperation({ summary: 'Crear un turno (audita y avisa TurnoCambiado)' })
+  @ApiBody({
+    schema: { example: { nombre: 'Mañana', horaInicio: '06:00', horaFin: '14:00', activo: true } },
+  })
+  crearTurno(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.turnos.guardar(actor, null, cuerpo);
+  }
+
+  @Put('turnos/:id')
+  @ApiOperation({ summary: 'Editar un turno' })
+  editarTurno(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.turnos.guardar(actor, id, cuerpo);
+  }
+
+  @Put('turnos/:id/activo')
+  @ApiOperation({ summary: 'Activar o desactivar un turno' })
+  @ApiBody({ schema: { example: { activo: false } } })
+  activarTurno(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.turnos.activar(actor, id, cuerpo);
+  }
+
+  @Delete('turnos/:id')
+  @ApiOperation({ summary: 'Eliminar un turno sin aperturas de caja' })
+  @ApiResponse({ status: 409, description: '{ error } el turno está en aperturas de caja' })
+  eliminarTurno(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.turnos.eliminar(actor, id);
   }
 }

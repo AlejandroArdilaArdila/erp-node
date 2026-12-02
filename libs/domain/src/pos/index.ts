@@ -54,3 +54,4 @@ export {
   type PantallaDomicilios,
   type TipoDomicilioWeb,
 } from './domicilios-pos-web.service.js';
+export { type TurnoWeb, TurnosPosWebService } from './turnos-pos-web.service.js';

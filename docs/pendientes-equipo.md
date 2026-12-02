@@ -1026,6 +1026,23 @@ Corrige integrospos:
 - Un tipo de más de 100 caracteres era un error de base de datos.
 - El aviso repetía un tipo si su servicio tenía varias filas de extrafields (LEFT JOIN).
 
+### Aplicación web: Turnos del POS (reemplaza integrospos/admin/turnosPos.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/turnos`): nombre y
+horario (puede cruzar la medianoche). Auditoría config_pos (pestaña turnos) y aviso `TurnoCambiado`
+(entidad turno) con el mensaje de integros (nombre con `dol_escape_htmltag`, horas en 12 h). El nombre
+se limpia como `GETPOST('alphanohtml')`. Comparador contra las funciones y el bloque AJAX reales:
+`sql/diagnostico/comparar-turnos.mts` (cero diferencias fuera de las esperadas).
+
+Corrige integrospos:
+
+- Editar, activar o eliminar un turno que no existe respondía "correctamente": ahora 404.
+- Eliminar un turno usado en aperturas de caja (`fk_turno`) las dejaba apuntando a nada: ahora se
+  pide desactivarlo.
+- Activar / desactivar invertía el valor: ahora se guarda el valor pedido.
+- Un nombre de más de 60 caracteres era un error de base de datos; el chequeo de horas repetidas
+  ahora va en la transacción.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:
