@@ -56,6 +56,13 @@ export const MENU: GrupoMenu[] = [
         permiso: 'integrospos',
         dolibarr: 'INTEGROSPOS',
       },
+      {
+        clave: 'promociones',
+        titulo: 'Promociones',
+        icono: 'local_offer',
+        permiso: 'integros.promociones.read',
+        dolibarr: 'INTEGROS',
+      },
     ],
   },
   {

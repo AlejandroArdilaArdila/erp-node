@@ -802,6 +802,21 @@ Pendiente (sigue en Dolibarr): crear, editar, validar, reembolso y creación de 
 enviar a la DIAN o por correo, subir documentos y facturas recurrentes. Es la fase de mayor riesgo
 del plan (DIAN y contabilidad): se hará por partes.
 
+### Aplicación web: promociones, consulta (reemplaza custom/integros/src/promociones/list_promociones.php)
+
+`/api/web/promociones` (productos), permiso `integros.promociones.read`. Listado con filtros por
+columna y exportación, ficha (parámetros, clientes/proveedores/categorías/almacenes elegidos,
+productos de los pasos 4 y 5 con ventas y utilidad en la vigencia, compras, auditoría). No requiere
+script SQL. Comparado contra el PHP: cero diferencias (`sql/diagnostico/comparar-promociones-web.mts`,
+detalle en `docs/promociones.md`).
+
+- **Corrige integros:** "Expirada" calculada por fecha (nunca se guardaba: las vencidas seguían
+  activas); ventas dentro de la vigencia con hora (integros: solo el día); mismas facturas en todas las
+  vistas (el listado contaba notas crédito y abandonadas como compradores); clientes que compraron en
+  las de tipo 4 (integros daba 0); costo neto del descuento del proveedor en todas las vistas.
+
+Pendiente (sigue en Dolibarr): crear, editar, lanzar, suspender, eliminar, duplicar e importar.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

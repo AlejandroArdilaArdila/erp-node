@@ -1,0 +1,214 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
+
+export type EstadoPromocion = 'edicion' | 'activa' | 'suspendida' | 'expirada';
+
+/** Fila de `POST /api/web/promociones/consulta`. */
+export interface PromocionFila {
+  id: number;
+  codigo: string | null;
+  descripcion: string | null;
+  tipo: number;
+  prioridad: number;
+  /** 'Y-m-d H:i'. */
+  inicio: string | null;
+  fin: string | null;
+  clientes: number;
+  proveedores: number;
+  productos: number;
+  productosDescuento: number;
+  estado: EstadoPromocion;
+  compradores: number;
+}
+
+export interface VentasEnPromocion {
+  unidades: string;
+  totalSinImpuestos: string;
+  facturas: number;
+  regaladas: string;
+  precioPromedio: string;
+  utilidad: string;
+}
+
+export interface ElementoPromocion {
+  id: number;
+  nombre: string | null;
+  documento?: string | null;
+}
+
+export interface FichaPromocion extends PromocionFila {
+  tipoDescuento: number | null;
+  descuento: string | null;
+  cantidadCompra: number | null;
+  almacenes: number;
+  valorMinimoCompra: string | null;
+  cantidadMinimaProductos: number | null;
+  cantidadMaximaProductos: number | null;
+  soloPromocion: boolean;
+  todosLosPrecios: boolean;
+  nivelesPrecio: number[];
+  descuentoNoSumaMinimo: boolean;
+  validarCosto: boolean;
+  descuentoConIva: boolean;
+  mensajeTirilla: string | null;
+  almacenesElegidos: ElementoPromocion[];
+  clientesElegidos: ElementoPromocion[];
+  categoriasClientes: ElementoPromocion[];
+  proveedoresElegidos: ElementoPromocion[];
+  categoriasProveedores: ElementoPromocion[];
+  lineas: Array<{
+    idProducto: number;
+    ref: string | null;
+    nombre: string | null;
+    precio: string;
+    iva: string;
+    costo: string;
+    cantidadCompra: number | null;
+    cantidadRegalo: number | null;
+    descuento: string | null;
+    regalos: Array<{
+      idProducto: number;
+      ref: string | null;
+      nombre: string | null;
+      cantidad: number;
+      regaladas: string;
+    }>;
+    ventas: VentasEnPromocion;
+  }>;
+  lineasDescuento: Array<{
+    idProducto: number;
+    ref: string | null;
+    nombre: string | null;
+    precio: string;
+    costo: string;
+    tipoDescuento: number | null;
+    descuento: string | null;
+    cantidadMinima: string | null;
+    cantidadMaxima: string | null;
+    aplicaPack: boolean;
+    ventas: VentasEnPromocion;
+  }>;
+}
+
+export interface CompraPromocion {
+  idFactura: number;
+  factura: string;
+  fecha: string | null;
+  idTercero: number;
+  tercero: string | null;
+  documento: string | null;
+  idProducto: number;
+  ref: string | null;
+  producto: string | null;
+  cantidad: string;
+  totalSinImpuestos: string;
+  total: string;
+}
+
+export interface AuditoriaPromocion {
+  promocion: Array<{
+    grupo: number;
+    fecha: string;
+    usuario: string;
+    accion: string;
+    campo: string;
+    antes: string;
+    despues: string;
+  }>;
+  terceros: Array<{
+    id: number;
+    fecha: string | null;
+    usuario: string | null;
+    tipo: string;
+    nombre: string | null;
+    documento: string | null;
+    accion: string;
+    detalle: string | null;
+  }>;
+  productos: Array<{
+    id: number;
+    fecha: string | null;
+    usuario: string | null;
+    ref: string | null;
+    producto: string | null;
+    accion: string;
+    campo: string | null;
+    antes: string | null;
+    despues: string | null;
+  }>;
+}
+
+/** Textos de integros (list.js y la auditoría de la promoción). */
+export const TIPOS_PROMOCION: Record<number, string> = {
+  1: 'Comercial',
+  2: 'Siguiente unidad',
+  3: 'Compra X lleva Y',
+  4: 'Compra X lleva Y con descuento',
+};
+export const CLIENTES_PROMOCION: Record<number, string> = {
+  1: 'Todos los clientes',
+  2: 'Categorías de clientes',
+  3: 'Clientes elegidos',
+  4: 'Clientes con fidelización',
+};
+export const PROVEEDORES_PROMOCION: Record<number, string> = {
+  1: 'Todos los proveedores',
+  2: 'Categorías de proveedores',
+  3: 'Proveedores elegidos',
+};
+export const TIPOS_DESCUENTO: Record<number, string> = {
+  1: 'Porcentaje',
+  2: 'En especie',
+  3: 'Monto fijo',
+  4: 'Monto variable (por producto)',
+};
+export const ESTADOS_PROMOCION: Record<EstadoPromocion, string> = {
+  edicion: 'En edición',
+  activa: 'Activa',
+  suspendida: 'Suspendida',
+  expirada: 'Expirada',
+};
+
+/** Campos que la grilla puede ordenar (los del servidor). */
+export const ORDENABLES_PROMOCION = [
+  'id',
+  'codigo',
+  'descripcion',
+  'tipo',
+  'prioridad',
+  'inicio',
+  'fin',
+  'clientes',
+  'proveedores',
+  'productos',
+  'estado',
+];
+
+const BASE = '/api/web/promociones';
+
+@Injectable({ providedIn: 'root' })
+export class PromocionesApi {
+  private readonly http = inject(HttpClient);
+
+  consultar(c: ConsultaServidor): Promise<{ filas: PromocionFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: PromocionFila[]; total: number }>(`${BASE}/consulta`, c),
+    );
+  }
+
+  ficha(id: number): Promise<FichaPromocion> {
+    return firstValueFrom(this.http.get<FichaPromocion>(`${BASE}/${id}`));
+  }
+
+  compras(id: number): Promise<{ compras: CompraPromocion[]; completo: boolean }> {
+    return firstValueFrom(
+      this.http.get<{ compras: CompraPromocion[]; completo: boolean }>(`${BASE}/${id}/compras`),
+    );
+  }
+
+  auditoria(id: number): Promise<AuditoriaPromocion> {
+    return firstValueFrom(this.http.get<AuditoriaPromocion>(`${BASE}/${id}/auditoria`));
+  }
+}

@@ -15,6 +15,12 @@ export {
 export { CatalogoPosService } from './catalogo-pos.service.js';
 export { PromocionesService } from './promociones.service.js';
 export {
+  CAMPOS_PROMOCION,
+  type EstadoPromocion,
+  type PromocionFila,
+} from './promociones-web.repositorio.js';
+export { type FichaPromocionWeb, PromocionesWebService } from './promociones-web.service.js';
+export {
   contabilizadorHttp,
   type ContabilizarMovimiento,
   RegistroProductosService,

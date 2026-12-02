@@ -8,6 +8,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
   productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
   facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
+  promociones: () =>
+    import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
   stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),
   categorias: () => import('./paginas/categorias/categorias').then((m) => m.CategoriasPagina),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
@@ -60,6 +62,14 @@ export const routes: Routes = [
         data: { permiso: 'facture.lire' },
         loadComponent: () =>
           import('./paginas/facturas/ventana-factura').then((m) => m.VentanaFactura),
+      },
+      {
+        path: 'promociones/:id',
+        title: 'Promoción · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'integros.promociones.read' },
+        loadComponent: () =>
+          import('./paginas/promociones/ventana-promocion').then((m) => m.VentanaPromocion),
       },
       {
         path: 'categorias/:id',
