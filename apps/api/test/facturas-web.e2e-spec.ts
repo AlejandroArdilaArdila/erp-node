@@ -62,7 +62,12 @@ describe('Facturas de venta web (e2e)', () => {
     await con(http().post('/api/web/facturas/consulta'), SIN).send({}).expect(403);
     await con(http().get('/api/web/facturas/9'), SIN).expect(403);
     await con(http().post('/api/web/facturas/consulta'), LECTOR).send({ cantidad: 5 }).expect(200);
-    expect(facturas.consultar).toHaveBeenCalledWith(1, { cantidad: 5 });
+    // Las columnas del listado dependen de los permisos: el servicio recibe al usuario y su verificador.
+    expect(facturas.consultar).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5, entity: 1 }),
+      { cantidad: 5 },
+      expect.any(Function),
+    );
     await con(http().get('/api/web/facturas/9'), LECTOR).expect(200, { id: 9, ref: 'MBOY1' });
     await con(http().get('/api/web/facturas/abc'), LECTOR).expect(400);
     const pdf = await con(http().get('/api/web/facturas/9/pdf'), LECTOR).expect(200);

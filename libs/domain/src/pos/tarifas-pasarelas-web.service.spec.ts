@@ -17,7 +17,7 @@ function crear(guardado = '') {
   let valor = guardado;
   const constantes = {
     valores: vi.fn(async () => new Map([['INTEGROSPOS_TARIFAS_PASARELAS', valor]])),
-    guardar: vi.fn(async (_tx: unknown, _n: string, v: string) => {
+    guardar: vi.fn(async (_tx: unknown, _n: string, v: string, _e?: number, _nota?: string) => {
       valor = v;
     }),
   };
