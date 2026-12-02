@@ -164,7 +164,12 @@ const enteroONull = (v: string | number | null | undefined) => {
           <div class="fila">
             <mat-form-field>
               <mat-label>Valor mínimo de compra ($)</mat-label>
-              <input matInput formControlName="valorMinimoCompra" inputmode="decimal" />
+              <input
+                class="moneda"
+                matInput
+                formControlName="valorMinimoCompra"
+                inputmode="decimal"
+              />
             </mat-form-field>
             <mat-form-field>
               <mat-label>Cantidad mínima de productos</mat-label>

@@ -246,7 +246,7 @@ import {
                   }
                   @if (p.valorMinimoCompra && +p.valorMinimoCompra > 0) {
                     <dt>Valor mínimo de compra</dt>
-                    <dd>{{ pesos(p.valorMinimoCompra) }}</dd>
+                    <dd class="moneda">{{ pesos(p.valorMinimoCompra) }}</dd>
                   }
                   @if (p.cantidadMinimaProductos) {
                     <dt>Cantidad mínima de productos</dt>

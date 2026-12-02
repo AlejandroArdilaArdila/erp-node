@@ -67,18 +67,18 @@ const ESTADOS: Record<'cotizacion' | 'pedido' | 'factura', Record<number, string
       <section class="tarjetas" aria-label="Resumen">
         <div class="tarjeta">
           <span class="etiqueta">Saldo pendiente</span>
-          <strong>{{ pesos(v.resumen.saldoPendiente) }}</strong>
+          <strong class="moneda">{{ pesos(v.resumen.saldoPendiente) }}</strong>
           @if (superaLimite()) {
             <span class="alerta"><mat-icon>warning</mat-icon> Supera el límite de crédito</span>
           }
         </div>
         <div class="tarjeta" [class.mala]="v.resumen.saldoVencido !== '0.00'">
           <span class="etiqueta">Vencido</span>
-          <strong>{{ pesos(v.resumen.saldoVencido) }}</strong>
+          <strong class="moneda">{{ pesos(v.resumen.saldoVencido) }}</strong>
         </div>
         <div class="tarjeta">
           <span class="etiqueta">Descuentos disponibles</span>
-          <strong>{{ pesos(v.resumen.descuentosDisponibles) }}</strong>
+          <strong class="moneda">{{ pesos(v.resumen.descuentosDisponibles) }}</strong>
         </div>
         <div class="tarjeta">
           <span class="etiqueta">Descuento relativo</span>

@@ -90,3 +90,28 @@ body {
   overflow: auto;
   padding-bottom: 1rem;
 }
+
+// ── Valores en moneda ─────────────────────────────────────────────────────────────────────────
+// Regla general (apps/web/README.md): todo valor en moneda se alinea a la derecha, con cifras
+// tabulares para que los montos queden en columna. Las grillas lo hacen con textAlign="Right";
+// las tablas de las fichas con la clase `num`; tarjetas de cifras, totales y casillas con `moneda`.
+// Un monto dentro de una frase ("Por cobrar: $ 1.200") es texto y no se alinea.
+.moneda {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+strong.moneda,
+span.moneda,
+div.moneda {
+  display: block;
+  align-self: stretch;
+}
+// En las listas de datos (dt / dd) el monto ocupa una columna de ancho fijo alineada a la derecha.
+dd.moneda {
+  justify-self: start;
+  min-width: 10rem;
+}
+input.moneda {
+  text-align: right;
+}

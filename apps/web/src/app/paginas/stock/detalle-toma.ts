@@ -67,9 +67,9 @@ import { type LineaToma, StockApi, type TomaFila } from './stock-api';
         <dd>{{ t.productos }} ({{ numero(t.totalToma) }} unidades)</dd>
         @if (+t.costoTotal !== 0 || +t.perdida !== 0) {
           <dt>Costo total</dt>
-          <dd>{{ pesos(t.costoTotal) }}</dd>
+          <dd class="moneda">{{ pesos(t.costoTotal) }}</dd>
           <dt>Pérdida</dt>
-          <dd>{{ pesos(t.perdida) }}</dd>
+          <dd class="moneda">{{ pesos(t.perdida) }}</dd>
         }
         @if (t.observacion) {
           <dt>Observación</dt>

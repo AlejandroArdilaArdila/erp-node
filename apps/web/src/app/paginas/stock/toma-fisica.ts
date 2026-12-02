@@ -144,13 +144,15 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
           @if (t.perdida !== null) {
             <div>
               <span>Pérdida valorizada</span
-              ><strong [class.negativo]="+t.perdida > 0">{{ pesos(t.perdida) }}</strong>
+              ><strong class="moneda" [class.negativo]="+t.perdida > 0">{{
+                pesos(t.perdida)
+              }}</strong>
             </div>
             <div>
-              <span>Faltante</span><strong>{{ pesos(t.faltante ?? '0') }}</strong>
+              <span>Faltante</span><strong class="moneda">{{ pesos(t.faltante ?? '0') }}</strong>
             </div>
             <div>
-              <span>Sobrante</span><strong>{{ pesos(t.sobrante ?? '0') }}</strong>
+              <span>Sobrante</span><strong class="moneda">{{ pesos(t.sobrante ?? '0') }}</strong>
             </div>
           }
           <span class="espacio"></span>

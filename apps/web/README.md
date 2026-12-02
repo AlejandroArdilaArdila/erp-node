@@ -75,6 +75,11 @@ src/app/
 - **Documentos:** vista previa con `nucleo/vista-previa.ts` (imágenes, PDF y texto; lo demás se
   descarga). La API entrega en línea con `?ver=1` solo esos tipos (`apps/api/src/comun/archivo-documento.ts`):
   SVG y HTML nunca, porque son archivos de usuarios.
+- **Valores en moneda: siempre a la derecha**, con cifras tabulares, para que los montos queden en
+  columna. Grillas: `textAlign="Right"` en la columna. Tablas de las fichas: clase `num` en la celda.
+  Tarjetas de cifras, totales, listas `dt`/`dd` y casillas donde se escribe un monto: clase global
+  `moneda` (`styles.scss`). Un monto dentro de una frase ("Por cobrar: $ 1.200") es texto y no se
+  alinea.
 - **Confirmaciones y avisos:** `confirmar()` de `nucleo/confirmacion.ts` (con `peligro: true` en
   acciones destructivas) y `MatSnackBar` para "Guardado".
 - **Contrato con el backend:** cada pantalla nueva tiene su API en `apps/api` bajo `/api/web/…`,

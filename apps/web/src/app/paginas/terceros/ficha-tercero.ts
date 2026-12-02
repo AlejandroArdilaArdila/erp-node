@@ -361,7 +361,13 @@ const MAX_SUGERENCIAS = 40;
             <mat-form-field>
               <mat-label>Cupo base</mat-label>
               <span matTextPrefix>$&nbsp;</span>
-              <input matInput formControlName="cupoBase" inputmode="decimal" autocomplete="off" />
+              <input
+                class="moneda"
+                matInput
+                formControlName="cupoBase"
+                inputmode="decimal"
+                autocomplete="off"
+              />
               @if (form.controls.cupoBase.hasError('pattern')) {
                 <mat-error>Valor inválido</mat-error>
               }
@@ -375,7 +381,7 @@ const MAX_SUGERENCIAS = 40;
             <div class="cupo">
               <div>
                 <span class="tenue">Cupo actual</span>
-                <strong [class.negativo]="t.cupoActual.startsWith('-')">{{
+                <strong class="moneda" [class.negativo]="t.cupoActual.startsWith('-')">{{
                   pesos(t.cupoActual)
                 }}</strong>
               </div>

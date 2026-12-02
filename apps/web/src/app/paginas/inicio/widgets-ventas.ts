@@ -45,7 +45,7 @@ export class Variacion {
     <div class="kpis">
       <div class="kpi">
         <span class="etiqueta">Ventas de hoy</span>
-        <span class="valor">{{ pesos(d.hoy.total) }}</span>
+        <span class="valor moneda">{{ pesos(d.hoy.total) }}</span>
         <span class="nota">
           <erp-variacion [valor]="d.hoy.variacion" />
           {{ d.hoy.cantidad }} facturas · semana pasada a esta hora
@@ -54,7 +54,7 @@ export class Variacion {
       </div>
       <div class="kpi">
         <span class="etiqueta">Ventas del mes</span>
-        <span class="valor">{{ pesos(d.mes.total) }}</span>
+        <span class="valor moneda">{{ pesos(d.mes.total) }}</span>
         <span class="nota">
           <erp-variacion [valor]="d.mes.variacion" />
           mes anterior al mismo día {{ pesos(d.mes.anterior.total) }}
@@ -62,17 +62,17 @@ export class Variacion {
       </div>
       <div class="kpi">
         <span class="etiqueta">Ticket promedio del mes</span>
-        <span class="valor">{{ pesos(d.mes.ticketPromedio) }}</span>
+        <span class="valor moneda">{{ pesos(d.mes.ticketPromedio) }}</span>
         <span class="nota">{{ numero(d.mes.cantidad) }} facturas en el mes</span>
       </div>
       <div class="kpi">
         <span class="etiqueta">Cartera por cobrar</span>
-        <span class="valor">{{ pesos(d.cartera.total) }}</span>
+        <span class="valor moneda">{{ pesos(d.cartera.total) }}</span>
         <span class="nota">{{ d.cartera.cantidad }} facturas pendientes</span>
       </div>
       <div class="kpi" [class.alerta]="d.cartera.cantidadVencidas > 0">
         <span class="etiqueta">Cartera vencida</span>
-        <span class="valor">{{ pesos(d.cartera.vencido) }}</span>
+        <span class="valor moneda">{{ pesos(d.cartera.vencido) }}</span>
         <span class="nota">
           @if (d.cartera.cantidadVencidas > 0) {
             {{ d.cartera.cantidadVencidas }} facturas vencidas

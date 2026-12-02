@@ -67,21 +67,25 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
     @if (datos(); as d) {
       <div class="cifras">
         <div>
-          <span>Precio con IVA</span><strong>{{ pesos(d.precioVenta) }}</strong>
+          <span>Precio con IVA</span><strong class="moneda">{{ pesos(d.precioVenta) }}</strong>
         </div>
         <div>
-          <span>Sin IVA</span><strong>{{ pesos(d.precioSinIva) }}</strong>
+          <span>Sin IVA</span><strong class="moneda">{{ pesos(d.precioSinIva) }}</strong>
         </div>
         <div>
           <span>Mínimo con IVA</span
-          ><strong>{{ d.precioMinimo !== null ? pesos(d.precioMinimo) : '—' }}</strong>
+          ><strong class="moneda">{{
+            d.precioMinimo !== null ? pesos(d.precioMinimo) : '—'
+          }}</strong>
         </div>
         <div>
           <span>IVA</span><strong>{{ +d.iva }} %</strong>
         </div>
         <div>
           <span>{{ d.compraDeProveedor ? 'Último precio de proveedor' : 'Costo' }}</span>
-          <strong>{{ d.precioCompra !== null ? pesos(d.precioCompra) : '—' }}</strong>
+          <strong class="moneda">{{
+            d.precioCompra !== null ? pesos(d.precioCompra) : '—'
+          }}</strong>
         </div>
         @if (margenActual(); as m) {
           <div>
@@ -120,6 +124,7 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
               <mat-label>Precio de venta con IVA</mat-label>
               <span matTextPrefix>$&nbsp;</span>
               <input
+                class="moneda"
                 matInput
                 formControlName="precioVenta"
                 inputmode="decimal"
@@ -133,7 +138,7 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
             <mat-form-field>
               <mat-label>Precio mínimo con IVA</mat-label>
               <span matTextPrefix>$&nbsp;</span>
-              <input matInput formControlName="precioMinimo" inputmode="decimal" />
+              <input class="moneda" matInput formControlName="precioMinimo" inputmode="decimal" />
               <mat-hint>Vacío: el mismo precio de venta</mat-hint>
             </mat-form-field>
           </div>

@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, input, type OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  input,
+  type OnInit,
+  signal,
+} from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { mensajeDeError } from '../../nucleo/sesion.service';
@@ -24,19 +31,21 @@ import { type CostosUtilidadFactura, FacturasApi } from './facturas-api';
     @if (c(); as c) {
       <div class="resumen">
         <div>
-          <span>Venta (sin IVA)</span><strong>{{ pesos(c.resumen.venta) }}</strong>
+          <span>Venta (sin IVA)</span><strong class="moneda">{{ pesos(c.resumen.venta) }}</strong>
         </div>
         <div>
-          <span>Costo de productos</span><strong>{{ pesos(c.resumen.costoProductos) }}</strong>
+          <span>Costo de productos</span
+          ><strong class="moneda">{{ pesos(c.resumen.costoProductos) }}</strong>
         </div>
         <div>
-          <span>Costos vinculados</span><strong>{{ pesos(c.resumen.costosVinculados) }}</strong>
+          <span>Costos vinculados</span
+          ><strong class="moneda">{{ pesos(c.resumen.costosVinculados) }}</strong>
         </div>
         <div>
-          <span>Costo total</span><strong>{{ pesos(c.resumen.costoTotal) }}</strong>
+          <span>Costo total</span><strong class="moneda">{{ pesos(c.resumen.costoTotal) }}</strong>
         </div>
         <div class="destacado" [class.negativo]="+c.resumen.utilidad < 0">
-          <span>Utilidad</span><strong>{{ pesos(c.resumen.utilidad) }}</strong>
+          <span>Utilidad</span><strong class="moneda">{{ pesos(c.resumen.utilidad) }}</strong>
         </div>
         <div class="destacado" [class.negativo]="+c.resumen.utilidad < 0">
           <span>Margen</span><strong>{{ porcentaje(c.resumen.margen) }}</strong>

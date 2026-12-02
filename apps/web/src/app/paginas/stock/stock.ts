@@ -103,7 +103,7 @@ type Panel =
           <span>Existencias negativas</span><strong>{{ numero(r.negativos) }}</strong>
         </button>
         <div class="tarjeta">
-          <span>Valor al costo</span><strong>{{ pesos(r.valorCosto) }}</strong>
+          <span>Valor al costo</span><strong class="moneda">{{ pesos(r.valorCosto) }}</strong>
         </div>
       </div>
     }

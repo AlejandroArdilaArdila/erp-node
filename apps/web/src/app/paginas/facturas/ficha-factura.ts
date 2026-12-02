@@ -144,14 +144,16 @@ import { RegistrarPago } from './registrar-pago';
         </dl>
         <div class="importes">
           <div class="total">
-            <span>Total</span><strong>{{ pesos(f.total) }}</strong>
+            <span>Total</span><strong class="moneda">{{ pesos(f.total) }}</strong>
           </div>
           <div class="fila-importe">
-            <span>Pagado</span><strong>{{ pesos(f.pagado) }}</strong>
+            <span>Pagado</span><strong class="moneda">{{ pesos(f.pagado) }}</strong>
           </div>
           <div class="fila-importe">
             <span>Pendiente</span
-            ><strong [class.negativo]="+f.pendiente > 0">{{ pesos(f.pendiente) }}</strong>
+            ><strong class="moneda" [class.negativo]="+f.pendiente > 0">{{
+              pesos(f.pendiente)
+            }}</strong>
           </div>
           <div
             class="barra"
@@ -207,15 +209,15 @@ import { RegistrarPago } from './registrar-pago';
           <div class="totales">
             <dl>
               <dt>Subtotal</dt>
-              <dd>{{ pesos(f.subtotal) }}</dd>
+              <dd class="moneda">{{ pesos(f.subtotal) }}</dd>
               <dt>IVA</dt>
-              <dd>{{ pesos(f.iva) }}</dd>
+              <dd class="moneda">{{ pesos(f.iva) }}</dd>
               @for (x of extrasValor(f); track x.etiqueta) {
                 <dt>{{ x.etiqueta }}</dt>
-                <dd>{{ pesos(x.valor) }}</dd>
+                <dd class="moneda">{{ pesos(x.valor) }}</dd>
               }
               <dt class="fuerte">Total</dt>
-              <dd class="fuerte">{{ pesos(f.total) }}</dd>
+              <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
             </dl>
           </div>
 

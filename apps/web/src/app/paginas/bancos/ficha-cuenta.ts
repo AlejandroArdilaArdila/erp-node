@@ -98,7 +98,7 @@ import {
           }
           <div class="saldo">
             <span>Saldo</span>
-            <strong [class.negativo]="+c.saldo < 0">{{ pesos(c.saldo) }}</strong>
+            <strong class="moneda" [class.negativo]="+c.saldo < 0">{{ pesos(c.saldo) }}</strong>
           </div>
         </ng-container>
       </erp-resumen-ficha>
@@ -151,11 +151,11 @@ import {
               <dd>{{ c.conciliable ? 'Sí' : 'No' }}</dd>
               @if (c.minimoPermitido) {
                 <dt>Saldo mínimo permitido</dt>
-                <dd>{{ pesos(c.minimoPermitido) }}</dd>
+                <dd class="moneda">{{ pesos(c.minimoPermitido) }}</dd>
               }
               @if (c.minimoDeseado) {
                 <dt>Saldo mínimo deseado</dt>
-                <dd>{{ pesos(c.minimoDeseado) }}</dd>
+                <dd class="moneda">{{ pesos(c.minimoDeseado) }}</dd>
               }
             </dl>
             @if (c.tipo !== 2) {

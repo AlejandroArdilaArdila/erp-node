@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, inject, input, type OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  inject,
+  input,
+  type OnInit,
+  signal,
+} from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { mensajeDeError } from '../../nucleo/sesion.service';
@@ -35,8 +42,8 @@ function pesosContables(v: string): string {
           <p class="aviso info">
             <mat-icon>visibility</mat-icon>
             <span
-              ><strong>Factura sin contabilizar.</strong> Vista previa del asiento que se generaría con
-              la configuración contable actual.</span
+              ><strong>Factura sin contabilizar.</strong> Vista previa del asiento que se generaría
+              con la configuración contable actual.</span
             >
           </p>
         }

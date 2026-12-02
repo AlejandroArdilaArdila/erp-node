@@ -151,7 +151,13 @@ const VACIA = (): DatosCuenta => ({
           <div class="fila">
             <mat-form-field>
               <mat-label>Saldo inicial</mat-label>
-              <input matInput name="saldo" [(ngModel)]="d.saldoInicial" inputmode="decimal" />
+              <input
+                class="moneda"
+                matInput
+                name="saldo"
+                [(ngModel)]="d.saldoInicial"
+                inputmode="decimal"
+              />
             </mat-form-field>
             <mat-form-field>
               <mat-label>Fecha del saldo inicial</mat-label>
@@ -261,6 +267,7 @@ const VACIA = (): DatosCuenta => ({
           <mat-form-field>
             <mat-label>Saldo mínimo permitido</mat-label>
             <input
+              class="moneda"
               matInput
               type="number"
               name="minimoPermitido"
@@ -271,6 +278,7 @@ const VACIA = (): DatosCuenta => ({
           <mat-form-field>
             <mat-label>Saldo mínimo deseado</mat-label>
             <input
+              class="moneda"
               matInput
               type="number"
               name="minimoDeseado"
