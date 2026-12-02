@@ -69,6 +69,7 @@ const corta = (s: string | null) =>
     '[class.es-fecha]': "tipo() === 'fecha'",
   },
   template: `
+    <div class="contenido">
     @switch (tipo()) {
       @case ('fecha') {
         <div class="fecha">
@@ -123,68 +124,95 @@ const corta = (s: string | null) =>
         }
       }
     }
-    @if (activo()) {
-      <button
-        type="button"
-        class="icono quitar"
-        (click)="quitar()"
-        matTooltip="Quitar filtro"
-        [attr.aria-label]="'Quitar filtro de ' + campo()"
-      >
-        <mat-icon>close</mat-icon>
-      </button>
-    }
-    @if (tipo() === 'texto' || tipo() === 'numero') {
-      <button
-        type="button"
-        class="icono operador"
-        [matMenuTriggerFor]="menuOperador"
-        [matTooltip]="operadorActual().texto"
-        [attr.aria-label]="'Condición: ' + operadorActual().texto"
-      >
-        @if (operadorActual().icono; as i) {
-          <mat-icon>{{ i }}</mat-icon>
-        } @else {
-          <span class="simbolo">{{ operadorActual().simbolo }}</span>
-        }
-      </button>
-      <mat-menu #menuOperador="matMenu" class="menu-filtro menu-operador">
-        @for (o of operadores(); track o.id) {
-          <button
-            mat-menu-item
-            type="button"
-            [class.elegido]="o.id === operador()"
-            [attr.aria-current]="o.id === operador()"
-            (click)="elegirOperador(o.id)"
-          >
-            @if (o.icono) {
-              <mat-icon>{{ o.icono }}</mat-icon>
-            } @else {
-              <span class="simbolo-menu">{{ o.simbolo }}</span>
-            }
-            <span>{{ o.texto }}</span>
-          </button>
-        }
-      </mat-menu>
-    }
+    </div>
+    <div class="iconos">
+      @if (tipo() === 'texto' || tipo() === 'numero') {
+        <button
+          type="button"
+          class="icono operador"
+          [matMenuTriggerFor]="menuOperador"
+          [matTooltip]="operadorActual().texto"
+          [attr.aria-label]="'Condición: ' + operadorActual().texto"
+        >
+          @if (operadorActual().icono; as i) {
+            <mat-icon>{{ i }}</mat-icon>
+          } @else {
+            <span class="simbolo">{{ operadorActual().simbolo }}</span>
+          }
+        </button>
+        <mat-menu #menuOperador="matMenu" class="menu-filtro menu-operador">
+          @for (o of operadores(); track o.id) {
+            <button
+              mat-menu-item
+              type="button"
+              [class.elegido]="o.id === operador()"
+              [attr.aria-current]="o.id === operador()"
+              (click)="elegirOperador(o.id)"
+            >
+              @if (o.icono) {
+                <mat-icon>{{ o.icono }}</mat-icon>
+              } @else {
+                <span class="simbolo-menu">{{ o.simbolo }}</span>
+              }
+              <span>{{ o.texto }}</span>
+            </button>
+          }
+        </mat-menu>
+      } @else if (tipo() === 'fecha') {
+        <button
+          type="button"
+          class="icono"
+          matTooltip="Elegir fechas"
+          [attr.aria-label]="'Elegir fechas de ' + campo()"
+          (click)="abrirCalendario()"
+        >
+          <mat-icon>calendar_month</mat-icon>
+        </button>
+      }
+      @if (activo()) {
+        <button
+          type="button"
+          class="icono quitar"
+          (click)="quitar()"
+          matTooltip="Quitar filtro"
+          [attr.aria-label]="'Quitar filtro de ' + campo()"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </div>
   `,
   styles: `
+    /* Contenido subrayado a la izquierda; a la derecha, en columna, el icono de la condición o el
+       calendario y debajo la X para quitar el filtro (igual en todas las grillas). */
     :host {
       display: flex;
       align-items: center;
-      gap: 2px;
+      gap: 4px;
       width: 100%;
-      min-height: 32px;
-      border-bottom: 1px solid var(--mat-sys-outline);
+      min-height: 38px;
       box-sizing: border-box;
     }
-    :host(:focus-within),
-    :host(.activo) {
-      border-bottom: 2px solid var(--mat-sys-primary);
+    .contenido {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      align-self: stretch;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
     }
-    /* La fecha usa el subrayado del propio selector de Syncfusion. */
-    :host(.es-fecha) {
-      border-bottom: 0;
+    :host(:focus-within) .contenido,
+    :host(.activo) .contenido {
+      border-bottom: 1px solid var(--mat-sys-primary);
+    }
+    .iconos {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      width: 18px;
     }
     button {
       border: 0;
@@ -222,10 +250,10 @@ const corta = (s: string | null) =>
       display: grid;
       place-items: center;
       width: 18px;
-      height: 22px;
+      height: 18px;
       border-radius: 0;
       color: var(--mat-sys-on-surface-variant);
-      opacity: 0.75;
+      opacity: 0.7;
     }
     .icono:hover {
       opacity: 1;
@@ -234,14 +262,14 @@ const corta = (s: string | null) =>
       background: var(--mat-sys-surface-container-high);
     }
     .icono mat-icon {
+      font-size: 17px;
+      width: 17px;
+      height: 17px;
+    }
+    .quitar mat-icon {
       font-size: 15px;
       width: 15px;
       height: 15px;
-    }
-    .quitar mat-icon {
-      font-size: 14px;
-      width: 14px;
-      height: 14px;
     }
     :host(.activo) .operador {
       color: var(--mat-sys-primary);
@@ -279,7 +307,7 @@ const corta = (s: string | null) =>
     }
     .lineas {
       position: absolute;
-      inset: 1px 20px 3px 0;
+      inset: 1px 0 2px 0;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -307,18 +335,18 @@ const corta = (s: string | null) =>
     .lineas .hasta {
       color: #e65100;
     }
-    /* Calendario de Syncfusion: icono pequeño y discreto, como los demás filtros. */
+    /* El calendario de Syncfusion se abre con el icono propio de la columna de iconos. */
     .fecha ::ng-deep .e-input-group-icon.e-range-icon {
-      min-width: 18px !important;
-      width: 18px;
-      font-size: 13px !important;
-      margin: 0 !important;
-      padding: 0 !important;
-      color: var(--mat-sys-on-surface-variant);
-      opacity: 0.75;
+      display: none !important;
     }
-    .fecha ::ng-deep .e-input-group-icon.e-range-icon:hover {
-      opacity: 1;
+    .fecha ::ng-deep .e-input-group,
+    .fecha ::ng-deep .e-input-group.e-control-wrapper {
+      border: 0 !important;
+      margin: 0 !important;
+    }
+    .fecha ::ng-deep .e-input-group::before,
+    .fecha ::ng-deep .e-input-group::after {
+      display: none !important;
     }
     .fecha ::ng-deep .e-input-group .e-input {
       font-size: 0.75rem;
