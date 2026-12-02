@@ -8,6 +8,7 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
   productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
   facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
+  bancos: () => import('./paginas/bancos/listado-bancos').then((m) => m.ListadoBancos),
   promociones: () =>
     import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
   stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),
@@ -62,6 +63,13 @@ export const routes: Routes = [
         data: { permiso: 'facture.lire' },
         loadComponent: () =>
           import('./paginas/facturas/ventana-factura').then((m) => m.VentanaFactura),
+      },
+      {
+        path: 'bancos/:id',
+        title: 'Banco o caja · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'banque.lire' },
+        loadComponent: () => import('./paginas/bancos/ventana-cuenta').then((m) => m.VentanaCuenta),
       },
       {
         path: 'promociones/:id',

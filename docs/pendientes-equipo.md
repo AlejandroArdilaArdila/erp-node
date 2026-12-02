@@ -843,6 +843,23 @@ de regalos, y truncaba el descuento a entero) y el Excel de una promoción (una 
 con sus ventas) también en la web. La importación de productos desde Excel no se porta (decisión
 2026-12-02).
 
+### Aplicación web: bancos y cajas, consulta (reemplaza compta/bank/list.php y custom/integros/bank/card.php en lectura)
+
+`/api/web/bancos` (dominio nuevo `bancos`), permiso `banque.lire`. Listado con saldo, tipo
+(ahorros, corriente, caja), uso de integros (ingreso, egreso, ambos), cuenta contable y estado; ficha
+con datos de la cuenta, movimientos (los más recientes primero, con el saldo después de cada uno,
+filtro de fechas y la descripción de Dolibarr traducida: "(CustomerInvoicePayment)" → "Pago de
+cliente") y documentos (documents/bank/<ref>, solo lectura). No requiere script SQL. Comparado con
+Dolibarr (`sql/diagnostico/comparar-bancos-web.mts`, copia con movimientos sembrados): el saldo de
+las 12 cuentas igual a `Account::solde()` y el saldo acumulado del último movimiento igual al de la
+cuenta. Una cuenta sin cuenta contable se avisa en la ficha (no puede recibir pagos con recibo de
+caja).
+
+- **Deuda:** el repositorio lee nombres de terceros, usuarios y pagos para mostrarlos.
+
+Pendiente (sigue en Dolibarr): crear, editar, cerrar y eliminar cuentas (etapa 2, con la auditoría
+de integros), movimientos manuales, traslados entre cuentas y conciliación.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
