@@ -966,6 +966,30 @@ Corrige integrospos:
 - El chequeo de método repetido no estaba en una transacción; ahora se bloquea la fila y la clave
   única (entity, fk_account) responde con el mismo mensaje.
 
+### Aplicación web: Cajas del POS (reemplaza integrospos/admin/cajas.php y class/api_cajas.class.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/cajas`): crear,
+editar, activar y eliminar cajas con su sucursal y almacenes, datáfono y resoluciones; el código sale
+de MASK_CODIGO. Auditoría config_pos (pestaña cajas) y aviso `CajaCambiada` (entidad caja) como los
+triggers CAJA_*. Comparador contra CajasApi real: `sql/diagnostico/comparar-cajas.mts` (cero
+diferencias fuera de las esperadas).
+
+Corrige integrospos:
+
+- Abrir la pantalla (formCatalogo) creaba "<sucursal> - Almacén Principal" en cada sucursal sin
+  almacenes hijos: ahora solo se crea al guardar una caja de esa sucursal.
+- No validaba que los almacenes existieran ni que fueran de la sucursal elegida, ni las resoluciones
+  (se guardaba cualquier id); sin sucursales aceptaba varios almacenes aunque la caja usa uno.
+- Los textos del datáfono no se recortaban y uno largo era un error 500.
+- Activar / desactivar invertía el valor (dos clics a la vez se anulaban): ahora se guarda el pedido.
+- La caja y sus almacenes se guardaban en transacciones separadas (podía quedar sin almacenes); el
+  código se calculaba sin candado. Ahora todo va en una transacción con candado.
+- Con la máscara llena (T{00} después de T99) generaba T100, que la búsqueda de la máscara no vuelve
+  a ver, y la siguiente caja repetía el código: ahora es un error que pide ampliar los dígitos. Con la
+  máscara vacía guardaba el código "ErrorBadMask": ahora usa T{00}.
+- Pendiente: máscaras con fechas u otros códigos ({yy}, {mm}…) aún no se manejan en la web (error
+  claro; la caja se crea en el ERP actual).
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:

@@ -43,3 +43,9 @@ export {
   ComisionesMetodoWebService,
   type PantallaComisionesMetodo,
 } from './comisiones-metodo-web.service.js';
+export {
+  type CajaWeb,
+  CajasWebService,
+  mascaraCodigo,
+  type PantallaCajas,
+} from './cajas-web.service.js';

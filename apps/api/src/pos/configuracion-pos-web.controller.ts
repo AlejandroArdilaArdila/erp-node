@@ -18,6 +18,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
+  CajasWebService,
   ComisionesMetodoWebService,
   ConfiguracionPosWebService,
   ImagenesPosWebService,
@@ -38,6 +39,7 @@ export class ConfiguracionPosWebController {
     private readonly configuracion: ConfiguracionPosWebService,
     private readonly imagenes: ImagenesPosWebService,
     private readonly comisiones: ComisionesMetodoWebService,
+    private readonly cajas: CajasWebService,
   ) {}
 
   @Get()
@@ -198,5 +200,53 @@ export class ConfiguracionPosWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.comisiones.eliminar(actor, id);
+  }
+
+  // ── Cajas ──
+
+  @Get('cajas')
+  @ApiOperation({ summary: 'Cajas, catálogo (sucursales, almacenes, resoluciones) y modo' })
+  listarCajas(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.cajas.pantalla(actor);
+  }
+
+  @Post('cajas')
+  @ApiOperation({ summary: 'Crear una caja (código con MASK_CODIGO); audita y avisa CajaCambiada' })
+  @ApiBody({
+    schema: {
+      example: { name: 'Caja 1', activo: true, almacenes: [1], resolucionPos: 2 },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error } dato inválido o nombre repetido' })
+  crearCaja(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.cajas.guardar(actor, null, cuerpo);
+  }
+
+  @Put('cajas/:id')
+  @ApiOperation({ summary: 'Editar una caja' })
+  @ApiResponse({ status: 404, description: '{ error } Caja no encontrada' })
+  editarCaja(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.cajas.guardar(actor, id, cuerpo);
+  }
+
+  @Put('cajas/:id/activo')
+  @ApiOperation({ summary: 'Activar o desactivar una caja' })
+  @ApiBody({ schema: { example: { activo: false } } })
+  activarCaja(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.cajas.activar(actor, id, cuerpo);
+  }
+
+  @Delete('cajas/:id')
+  @ApiOperation({ summary: 'Eliminar una caja y sus almacenes habilitados' })
+  eliminarCaja(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.cajas.eliminar(actor, id);
   }
 }
