@@ -26,7 +26,6 @@ import {
   CostosFacturaWebService,
   type CostosUtilidadFactura,
   FacturaContableWebService,
-  type FacturaFila,
   FacturasWebService,
   type MovimientosFactura,
   type PagoRegistrado,
@@ -69,11 +68,17 @@ export class FacturasWebController {
     },
   })
   @ApiResponse({ status: 400, description: '{ error: "Consulta inválida (…)." }' })
-  consulta(
-    @UsuarioActual() actor: UsuarioAutenticado,
-    @Body() cuerpo: unknown,
-  ): Promise<{ filas: FacturaFila[]; total: number }> {
-    return this.facturas.consultar(actor.entity, cuerpo);
+  async consulta(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.facturas.consultar(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Get('columnas')
+  @ApiOperation({
+    summary:
+      'Columnas del listado además de las de siempre: las demás de Dolibarr y los campos extra de la factura',
+  })
+  async columnas(@UsuarioActual() actor: UsuarioAutenticado) {
+    return (await this.facturas.columnas(actor, await this.tiene(actor))).columnas;
   }
 
   @Get('pagos/opciones')

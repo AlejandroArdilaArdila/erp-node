@@ -31,6 +31,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
+  type ColumnaListadoFactura,
   ESTADOS_DIAN,
   ESTADOS_FACTURA,
   type FacturaFila,
@@ -96,6 +97,7 @@ const opciones = (m: Record<string | number, string>) =>
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
+      @if (columnasListas()) {
       <ejs-grid
         #grilla
         erpVistaGrilla="facturas"
@@ -296,8 +298,32 @@ const opciones = (m: Record<string | number, string>) =>
               <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
+          <!-- Las demás columnas de Dolibarr y los campos extra de la factura (del servidor). -->
+          @for (col of columnas(); track col.campo) {
+            <e-column
+              [field]="col.campo"
+              [headerText]="col.etiqueta"
+              [visible]="col.visible"
+              [width]="col.tipo === 'texto' ? 180 : 150"
+              [textAlign]="col.tipo === 'numero' || col.tipo === 'fecha' ? 'Right' : 'Left'"
+              [allowSorting]="ordenable(col.campo)"
+            >
+              <ng-template #template let-fila>
+                <span [class.moneda]="col.tipo === 'numero'">{{ valor(col, fila[col.campo]) }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  [campo]="col.campo"
+                  [tipo]="col.tipo"
+                  [filtros]="c.filtros"
+                  [opciones]="col.opciones ?? []"
+                />
+              </ng-template>
+            </e-column>
+          }
         </e-columns>
       </ejs-grid>
+      }
     </div>
 
     @if (ficha(); as f) {
@@ -396,11 +422,16 @@ export class ListadoFacturas implements OnInit {
   protected readonly opcionesEstado = opciones(ESTADOS_FACTURA);
   protected readonly opcionesDian = opciones(ESTADOS_DIAN);
   protected readonly puedeExportar = computed(() => this.sesion.tiene('facture.facture_export'));
+  /** Ordenables: los de siempre más los que lleguen del servidor (se agregan al cargar columnas). */
+  private readonly ordenables: string[] = [...ORDENABLES_FACTURA];
   protected readonly c = new CargadorGrilla<FacturaFila, Fila>(
     (q) => this.api.consultar(q),
     aFila,
-    ORDENABLES_FACTURA,
+    this.ordenables,
   );
+  /** Columnas además de las de siempre: las demás de Dolibarr y los campos extra de la factura. */
+  protected readonly columnas = signal<ColumnaListadoFactura[]>([]);
+  protected readonly columnasListas = signal(false);
 
   protected readonly ficha = toSignal(
     this.ruta.queryParamMap.pipe(
@@ -431,8 +462,46 @@ export class ListadoFacturas implements OnInit {
     });
   }
 
-  ngOnInit(): void {
+  async ngOnInit(): Promise<void> {
+    try {
+      const columnas = await this.api.columnas();
+      // Ni la nota pública/privada ni los comerciales se ordenan (textos largos / calculados).
+      const sinOrden = new Set(['notaPublica', 'notaPrivada', 'vendedores']);
+      this.ordenables.push(...columnas.map((x) => x.campo).filter((x) => !sinOrden.has(x)));
+      this.columnas.set(columnas);
+    } catch {
+      // Sin las columnas adicionales el listado sigue con las de siempre.
+    }
+    this.columnasListas.set(true);
     void this.c.cargar();
+  }
+
+  protected ordenable(campo: string): boolean {
+    return this.ordenables.includes(campo);
+  }
+
+  /** Valor de una columna adicional como lo muestra Dolibarr (opción, fecha local, número). */
+  protected valor(col: ColumnaListadoFactura, v: unknown): string {
+    if (v === null || v === undefined || v === '') return '';
+    const t = typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+    if (col.tipo === 'lista') return col.opciones?.find((o) => o.valor === t)?.texto ?? t;
+    if (col.tipo === 'fecha') {
+      const [d, h] = t.split(' ');
+      const [a, m, dia] = d.split('-');
+      const hora = h && h !== '00:00:00' ? ` ${h.slice(0, 5)}` : '';
+      return a && m && dia ? `${dia}/${m}/${a}${hora}` : t;
+    }
+    if (col.tipo === 'numero') {
+      const n = Number(t);
+      if (!Number.isFinite(n)) return t;
+      const decimales =
+        col.moneda || ['double', 'price', 'pricecy'].includes(col.tipoDolibarr ?? '') ? 2 : 0;
+      return n.toLocaleString('es-CO', {
+        minimumFractionDigits: decimales,
+        maximumFractionDigits: col.tipoDolibarr === 'double' ? 8 : decimales,
+      });
+    }
+    return t;
   }
 
   protected nombreEstado(e: FacturaFila['estado']): string {

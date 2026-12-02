@@ -103,6 +103,18 @@ export interface FichaFactura extends FacturaFila {
   } | null;
 }
 
+/** Columna del listado además de las de siempre (otra de Dolibarr o un campo extra `ex_*`). */
+export interface ColumnaListadoFactura {
+  campo: string;
+  etiqueta: string;
+  tipo: 'texto' | 'numero' | 'fecha' | 'lista';
+  visible: boolean;
+  moneda?: boolean;
+  /** Tipo del campo extra en Dolibarr (double, price, select…). */
+  tipoDolibarr?: string;
+  opciones?: Array<{ valor: string; texto: string }>;
+}
+
 export const ORDENABLES_FACTURA = [
   'id',
   'ref',
@@ -280,6 +292,10 @@ const BASE = '/api/web/facturas';
 @Injectable({ providedIn: 'root' })
 export class FacturasApi {
   private readonly http = inject(HttpClient);
+
+  columnas(): Promise<ColumnaListadoFactura[]> {
+    return firstValueFrom(this.http.get<ColumnaListadoFactura[]>(`${BASE}/columnas`));
+  }
 
   consultar(c: ConsultaServidor): Promise<{ filas: FacturaFila[]; total: number }> {
     return firstValueFrom(

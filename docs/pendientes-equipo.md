@@ -779,6 +779,25 @@ contra la base: `sql/diagnostico/probar-facturas-web.mts` (11 comprobaciones).
   API real: `sql/diagnostico/comparar-costos-factura.mts` (cero diferencias, eventos incluidos).
   Corrige integros: montos y valor hora con decimal exacto (integros usaba float).
 
+### Aplicación web: facturas de venta, todas las columnas y campos extra (como compta/facture/list.php)
+
+El listado ofrece, además de las columnas de siempre, las demás de `$arrayfields` de Dolibarr que
+aplican según los módulos activos (proyecto, banco, POS de Dolibarr, multimoneda; notas públicas y
+privadas salvo MAIN_LIST_HIDE_*), y los **campos extra de la factura** con la regla de Dolibarr
+(`extrafields_list_array_fields.tpl.php`): `list` distinto de 0 y de ±3, `enabled` y `perms` que se
+cumplen; `list` negativo = oculta por defecto (se elige en el selector de columnas). Todas filtran y
+ordenan en el servidor. Las condiciones (`dol_eval`) se evalúan con un intérprete acotado
+(`campos-extra.ts`): números, textos, isModEnabled, getDolGlobalInt/String, $conf->global,
+$user->hasRight, comparaciones y && / ||; una condición con algo más no se muestra (no se adivina).
+
+- select / radio: filtro de lista con sus opciones; sellist: se muestra la etiqueta del registro
+  (`tabla:etiqueta:clave`, solo identificadores; si no, el valor guardado).
+- La nota privada solo con permiso de editar facturas (como en la ficha).
+- Pendiente: Dolibarr traduce la condición de pago y el tipo de tercero por su código (p. ej. "Due
+  upon receipt" → "A la recepción"); aquí se muestra el texto del diccionario.
+- Columnas de margen, retención en garantía, impuestos locales y "disputa" no se incluyen (módulos
+  o funciones no usados en las instalaciones actuales).
+
 ### Aplicación web: registrar pago de facturas (reemplaza custom/integros/facture/paiement.php, pago normal)
 
 Botón "Registrar pago" en la ficha de la factura (permiso `facture.paiement`, factura estándar o de

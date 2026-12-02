@@ -9,6 +9,7 @@ import {
   PREFIJO_LEGADO,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
+import type { DefinicionExtrafield } from './campos-extra.js';
 
 const P = PREFIJO_LEGADO;
 const t = (nombre: string) => sql.raw(`${P}${nombre}`);
@@ -79,6 +80,38 @@ export const CAMPOS_FACTURA = {
   modoPago: { sql: 'cp.libelle', tipo: 'texto' },
   usuario: { sql: 'u.login', tipo: 'texto' },
   creada: { sql: 'f.datec', tipo: 'fecha' },
+  // Resto de columnas del listado de Dolibarr (compta/facture/list.php, $arrayfields).
+  validada: { sql: 'f.date_valid', tipo: 'fecha' },
+  cierre: { sql: 'f.date_closing', tipo: 'fecha' },
+  modificada: { sql: 'f.tms', tipo: 'fecha' },
+  proyectoRef: { sql: 'pj.ref', tipo: 'texto' },
+  proyecto: { sql: 'pj.title', tipo: 'texto' },
+  alias: { sql: 's.name_alias', tipo: 'texto' },
+  codigoCliente: { sql: 's.code_client', tipo: 'texto' },
+  ciudad: { sql: 's.town', tipo: 'texto' },
+  codigoPostal: { sql: 's.zip', tipo: 'texto' },
+  departamento: { sql: 'dep.nom', tipo: 'texto' },
+  pais: { sql: 'co.code_iso', tipo: 'texto' },
+  tipoTercero: { sql: 'te.libelle', tipo: 'texto' },
+  condicionPago: { sql: 'cpt.libelle_facture', tipo: 'texto' },
+  cuentaBancaria: { sql: 'ba.label', tipo: 'texto' },
+  origen: { sql: 'cir.label', tipo: 'texto' },
+  moduloPos: { sql: 'f.module_source', tipo: 'texto' },
+  terminalPos: { sql: 'f.pos_source', tipo: 'texto' },
+  moneda: { sql: 'f.multicurrency_code', tipo: 'texto' },
+  tasaMoneda: { sql: 'f.multicurrency_tx', tipo: 'numero' },
+  subtotalMoneda: { sql: 'f.multicurrency_total_ht', tipo: 'numero' },
+  ivaMoneda: { sql: 'f.multicurrency_total_tva', tipo: 'numero' },
+  totalMoneda: { sql: 'f.multicurrency_total_ttc', tipo: 'numero' },
+  vendedores: {
+    sql: `(SELECT GROUP_CONCAT(uc.login ORDER BY uc.login SEPARATOR ', ') FROM ${P}societe_commerciaux sc
+      JOIN ${P}user uc ON uc.rowid = sc.fk_user WHERE sc.fk_soc = f.fk_soc)`,
+    tipo: 'texto',
+    ordenable: false,
+  },
+  notaPublica: { sql: 'f.note_public', tipo: 'texto', ordenable: false },
+  notaPrivada: { sql: 'f.note_private', tipo: 'texto', ordenable: false },
+  plantilla: { sql: 'fr.titre', tipo: 'texto' },
 } satisfies Record<string, CampoGrilla>;
 export type CampoFactura = keyof typeof CAMPOS_FACTURA;
 
@@ -86,7 +119,15 @@ const DESDE = sql.raw(`${P}facture f
   LEFT JOIN ${P}facture_extrafields ef ON ef.fk_object = f.rowid
   LEFT JOIN ${P}societe s ON s.rowid = f.fk_soc
   LEFT JOIN ${P}c_paiement cp ON cp.id = f.fk_mode_reglement
-  LEFT JOIN ${P}user u ON u.rowid = f.fk_user_author`);
+  LEFT JOIN ${P}user u ON u.rowid = f.fk_user_author
+  LEFT JOIN ${P}projet pj ON pj.rowid = f.fk_projet
+  LEFT JOIN ${P}c_departements dep ON dep.rowid = s.fk_departement
+  LEFT JOIN ${P}c_country co ON co.rowid = s.fk_pays
+  LEFT JOIN ${P}c_typent te ON te.id = s.fk_typent
+  LEFT JOIN ${P}c_payment_term cpt ON cpt.rowid = f.fk_cond_reglement
+  LEFT JOIN ${P}bank_account ba ON ba.rowid = f.fk_account
+  LEFT JOIN ${P}c_input_reason cir ON cir.rowid = f.fk_input_reason
+  LEFT JOIN ${P}facture_rec fr ON fr.rowid = f.fk_fac_rec_source`);
 
 export interface FacturaFila {
   id: number;
@@ -150,6 +191,50 @@ const COLUMNAS = `f.rowid AS id, f.ref, f.ref_client, f.type, ef.tipo_fac,
   ${ESTADO} AS estado, ${ESTADO_DIAN} AS estado_dian, cp.libelle AS modo_pago, u.login AS usuario,
   DATE_FORMAT(f.datec, '%Y-%m-%d %H:%i:%s') AS creada`;
 
+/**
+ * Columnas del listado que no están en FacturaFila (las demás de Dolibarr): campo → expresión del
+ * SELECT. Fechas en texto ISO; montos con 2 decimales.
+ */
+const FECHA_HORA = (e: string) => `DATE_FORMAT(${e}, '%Y-%m-%d %H:%i:%s')`;
+const MONTO = (e: string) => `CAST(${e} AS DECIMAL(24,2))`;
+export const SELECCION_ADICIONAL: Record<string, string> = {
+  validada: FECHA_HORA('f.date_valid'),
+  cierre: FECHA_HORA('f.date_closing'),
+  modificada: FECHA_HORA('f.tms'),
+  proyectoRef: 'pj.ref',
+  proyecto: 'pj.title',
+  alias: 's.name_alias',
+  codigoCliente: 's.code_client',
+  ciudad: 's.town',
+  codigoPostal: 's.zip',
+  departamento: 'dep.nom',
+  pais: 'co.code_iso',
+  tipoTercero: 'te.libelle',
+  condicionPago: 'cpt.libelle_facture',
+  cuentaBancaria: 'ba.label',
+  origen: 'cir.label',
+  moduloPos: 'f.module_source',
+  terminalPos: 'f.pos_source',
+  moneda: 'f.multicurrency_code',
+  tasaMoneda: 'f.multicurrency_tx',
+  subtotalMoneda: MONTO('f.multicurrency_total_ht'),
+  ivaMoneda: MONTO('f.multicurrency_total_tva'),
+  totalMoneda: MONTO('f.multicurrency_total_ttc'),
+  vendedores: CAMPOS_FACTURA.vendedores.sql,
+  notaPublica: 'f.note_public',
+  notaPrivada: 'f.note_private',
+  plantilla: 'fr.titre',
+};
+
+/** Fila del listado: la de siempre más las columnas adicionales y los campos extra (`ex_*`). */
+export type FilaListadoFactura = FacturaFila & Record<string, string | number | null>;
+
+/** Columnas que se suman al listado: campos de consulta y expresión del SELECT por campo. */
+export interface ColumnasListadoFactura {
+  campos: Record<string, CampoGrilla>;
+  seleccion: Record<string, string>;
+}
+
 function aFila(f: Fila): FacturaFila {
   return {
     id: n(f.id),
@@ -188,20 +273,53 @@ export class FacturasWebRepositorio {
     return r as unknown as Fila[];
   }
 
+  /** Definición de los campos extra de un objeto (llx_extrafields), por posición. */
+  async extrafields(elemento: string, entity: number): Promise<DefinicionExtrafield[]> {
+    const f = await this.filas(
+      sql`SELECT name, label, type, param, list, enabled, perms, pos FROM ${t('extrafields')}
+           WHERE elementtype = ${elemento} AND entity IN (0, ${entity}) ORDER BY pos, rowid`,
+    );
+    return f.map((o) => ({
+      name: texto(o.name) ?? '',
+      label: texto(o.label) ?? '',
+      type: texto(o.type) ?? '',
+      param: texto(o.param),
+      list: texto(o.list),
+      enabled: texto(o.enabled),
+      perms: texto(o.perms),
+      pos: n(o.pos),
+    }));
+  }
+
   async consultar(
-    c: ConsultaGrilla<CampoFactura>,
+    c: ConsultaGrilla,
     entity: number,
-  ): Promise<{ filas: FacturaFila[]; total: number }> {
-    const where = sql`f.entity IN (0, ${entity}) AND ${condicionesGrilla(CAMPOS_FACTURA, c.filtros)}`;
+    adicionales: ColumnasListadoFactura,
+  ): Promise<{ filas: FilaListadoFactura[]; total: number }> {
+    const campos = { ...CAMPOS_FACTURA, ...adicionales.campos };
+    const where = sql`f.entity IN (0, ${entity}) AND ${condicionesGrilla(campos, c.filtros)}`;
+    // Los alias son nombres de campo validados (letras, números y _), nunca texto del usuario.
+    const extra = Object.entries(adicionales.seleccion)
+      .filter(([campo]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(campo))
+      .map(([campo, expresion]) => `, ${expresion} AS \`${campo}\``)
+      .join('');
     const [conteo, filas] = await Promise.all([
       this.filas(sql`SELECT COUNT(*) AS total FROM ${DESDE} WHERE ${where}`),
       this.filas(
-        sql`SELECT ${sql.raw(COLUMNAS)} FROM ${DESDE} WHERE ${where}
-            ORDER BY ${ordenGrilla(CAMPOS_FACTURA, c.orden, sql`f.datef DESC, f.rowid DESC`, 'f.rowid DESC')}
+        sql`SELECT ${sql.raw(COLUMNAS + extra)} FROM ${DESDE} WHERE ${where}
+            ORDER BY ${ordenGrilla(campos, c.orden, sql`f.datef DESC, f.rowid DESC`, 'f.rowid DESC')}
             LIMIT ${c.cantidad} OFFSET ${c.desde}`,
       ),
     ]);
-    return { total: n(conteo[0]?.total), filas: filas.map(aFila) };
+    const claves = Object.keys(adicionales.seleccion);
+    return {
+      total: n(conteo[0]?.total),
+      filas: filas.map((f) => {
+        const fila: FilaListadoFactura = { ...aFila(f) };
+        for (const k of claves) fila[k] = texto(f[k]);
+        return fila;
+      }),
+    };
   }
 
   async ficha(id: number, entity: number): Promise<FichaFactura | null> {
@@ -217,7 +335,6 @@ export class FacturasWebRepositorio {
                  ef.orden_compra, ef.nota_facturacion, ef.metodoPago, ef.error_contable,
                  DATE_FORMAT(ef.comprobante_validado, '%Y-%m-%d %H:%i:%s') AS comprobante_validado
           FROM ${DESDE}
-          LEFT JOIN ${t('c_payment_term')} cpt ON cpt.rowid = f.fk_cond_reglement
           LEFT JOIN ${t('facture')} fo ON fo.rowid = f.fk_facture_source
           LEFT JOIN ${t('user')} uv ON uv.rowid = f.fk_user_valid
           WHERE f.rowid = ${id} AND f.entity IN (0, ${entity})`,
