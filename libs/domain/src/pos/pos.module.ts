@@ -15,6 +15,8 @@ import { CajaService } from './caja.service.js';
 import { CierreCajaService } from './cierre-caja.service.js';
 import { CajasWebRepositorio } from './cajas-web.repositorio.js';
 import { CajasWebService } from './cajas-web.service.js';
+import { ActualizacionPosWebRepositorio } from './actualizacion-pos-web.repositorio.js';
+import { ActualizacionPosWebService } from './actualizacion-pos-web.service.js';
 import { BoldWebRepositorio } from './bold-web.repositorio.js';
 import { BoldWebService } from './bold-web.service.js';
 import { WompiWebRepositorio } from './wompi-web.repositorio.js';
@@ -85,6 +87,8 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     WompiWebService,
     BoldWebRepositorio,
     BoldWebService,
+    ActualizacionPosWebRepositorio,
+    ActualizacionPosWebService,
   ],
   exports: [
     TerminalUsuarioService,
@@ -104,6 +108,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     TarifasPasarelasWebService,
     WompiWebService,
     BoldWebService,
+    ActualizacionPosWebService,
   ],
 })
 export class PosDominioModule {}

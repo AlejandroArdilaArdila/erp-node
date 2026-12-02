@@ -71,3 +71,7 @@ export {
   type ConfiguracionBoldWeb,
   type PantallaBold,
 } from './bold-web.service.js';
+export {
+  ActualizacionPosWebService,
+  type PantallaActualizacionPos,
+} from './actualizacion-pos-web.service.js';

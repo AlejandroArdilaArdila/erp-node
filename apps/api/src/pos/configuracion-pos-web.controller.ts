@@ -19,6 +19,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
+  ActualizacionPosWebService,
   BoldWebService,
   CajasWebService,
   WompiWebService,
@@ -51,6 +52,7 @@ export class ConfiguracionPosWebController {
     private readonly tarifas: TarifasPasarelasWebService,
     private readonly wompi: WompiWebService,
     private readonly bold: BoldWebService,
+    private readonly actualizacion: ActualizacionPosWebService,
   ) {}
 
   @Get()
@@ -437,5 +439,37 @@ export class ConfiguracionPosWebController {
   @ApiBody({ schema: { example: { sucursal: 0, llave: '' } } })
   boldDatafonos(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.bold.datafonos(actor, cuerpo);
+  }
+
+  // ── Actualización del POS ──
+
+  @Get('actualizacion')
+  @ApiOperation({ summary: 'Versión vigente del POS de escritorio e historial (?pagina=)' })
+  actualizacionPantalla(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('pagina') pagina?: string,
+  ) {
+    return this.actualizacion.pantalla(actor, pagina ? Number(pagina) : 1);
+  }
+
+  @Put('actualizacion')
+  @ApiOperation({
+    summary:
+      'Publicar versión (POS_UPDATE_*), registrar en el historial y avisar ActualizacionPosCambiada',
+  })
+  @ApiBody({
+    schema: { example: { version: '2.4.0', build: 240, changelog: 'Mejoras', forzar: false } },
+  })
+  actualizacionGuardar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.actualizacion.guardar(actor, cuerpo);
+  }
+
+  @Post('actualizacion/notificar')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Avisar a las cajas ActualizacionPOSDisponible y marcar la publicación notificada',
+  })
+  actualizacionNotificar(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.actualizacion.notificar(actor);
   }
 }

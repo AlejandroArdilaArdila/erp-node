@@ -1105,6 +1105,28 @@ Corrige integrospos: una llave cifrada que no se cambia ya no se vuelve a cifrar
 **Pendiente**: "Registrar métodos de pago Bold" (cuentas BOLD_QR y BOLD_TARJETA con sus categorías)
 sigue en el ERP actual, como en Wompi; erp-node avisa si faltan. En mercaboy ya están.
 
+### Aplicación web: Actualización del POS (reemplaza integrospos/admin/actualizacionPos.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/actualizacion`):
+versión vigente (POS_UPDATE_VERSION, _BUILD, _CHANGELOG, _FORZAR) con su historial
+(llx_integrospos_actualizaciones_historial, 10 por página, con lo que cambió frente a la anterior).
+Guardar avisa `ActualizacionPosCambiada` (las cajas actualizan su base local); "Notificar" avisa
+`ActualizacionPOSDisponible` y marca la última publicación como notificada. Auditoría config_pos
+(pestaña actualizacion). Comparador: `sql/diagnostico/comparar-actualizacion-pos.mts` (cero
+diferencias).
+
+Corrige integrospos: sin API key en el usuario que guardaba no se avisaba a las cajas; ahora sale con
+el receptor configurado, como todos los avisos de erp-node.
+
+**Pendiente (decisión)**: subir los instaladores (.exe / .deb, ~40 MB) sigue en el ERP actual. Dos
+cosas a resolver antes de portarlo:
+
+- Integros los escribe en la raíz de `htdocs`, pero el POS los descarga de
+  `POS_ACTUALIZACION_URL_BASE` (en mercaboy, `apipos/public/pos.exe` y `pos.deb`): hay que definir
+  la carpeta única.
+- Apache limita el cuerpo de las peticiones a la API de erp-node a 20 MB (`LimitRequestBody`); hace
+  falta subir el límite para esa ruta o subir por partes.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:
