@@ -1,3 +1,4 @@
+import { ClicDoble } from '../../nucleo/clic-doble';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -42,6 +43,7 @@ import { FichaCategoriaPestanas } from './ficha-categoria-pestanas';
 @Component({
   selector: 'erp-categorias',
   imports: [
+    ClicDoble,
     FormsModule,
     MatButtonModule,
     MatButtonToggleModule,
@@ -139,7 +141,11 @@ import { FichaCategoriaPestanas } from './ficha-categoria-pestanas';
             } @else {
               <span class="plegar"></span>
             }
-            <button class="nodo" (click)="abrir(r.nodo.id)">
+            <button
+              class="nodo"
+              [urlDobleClic]="'/v/categorias/' + r.nodo.id"
+              (clicSimple)="abrir(r.nodo.id)"
+            >
               <span
                 class="color"
                 [style.background]="r.nodo.color ? '#' + r.nodo.color : null"

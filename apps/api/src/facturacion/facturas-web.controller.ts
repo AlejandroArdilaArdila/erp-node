@@ -1,3 +1,4 @@
+import { archivoDocumento } from '../comun/archivo-documento.js';
 import {
   Body,
   Controller,
@@ -137,18 +138,16 @@ export class FacturasWebController {
   }
 
   @Get(':id/documentos/:nombre')
-  @ApiOperation({ summary: 'Descargar un documento' })
+  @ApiOperation({
+    summary: 'Descargar un documento (?ver=1: vista previa de imágenes, PDF y texto)',
+  })
   async descargarDocumento(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
     @Param('nombre') nombre: string,
+    @Query('ver') ver?: string,
   ): Promise<StreamableFile> {
-    const d = await this.facturas.abrirDocumento(actor, id, nombre);
-    return new StreamableFile(d.flujo, {
-      type: 'application/octet-stream',
-      length: d.tamano,
-      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(d.nombre)}`,
-    });
+    return archivoDocumento(await this.facturas.abrirDocumento(actor, id, nombre), ver);
   }
 
   @Get(':id/eventos')

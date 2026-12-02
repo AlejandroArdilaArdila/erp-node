@@ -23,6 +23,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import { confirmar } from './confirmacion';
 import { mensajeDeError } from './sesion.service';
+import { abrirVistaPrevia, tipoVistaPrevia, urlVistaPrevia } from './vista-previa';
 
 /** Documento adjunto de una ficha (carpeta de Dolibarr). */
 export interface Documento {
@@ -312,9 +313,17 @@ export class NotasFicha {
     <ul class="lista">
       @for (d of documentos(); track d.nombre) {
         <li>
-          <mat-icon class="icono">{{ icono(d.nombre) }}</mat-icon>
+          @if (esImagen(d.nombre)) {
+            <button class="mini" (click)="ver($index)" [attr.aria-label]="'Ver ' + d.nombre">
+              <img [src]="vista(d.nombre)" alt="" loading="lazy" />
+            </button>
+          } @else {
+            <mat-icon class="icono">{{ icono(d.nombre) }}</mat-icon>
+          }
           <div class="texto">
-            <a [href]="url(d.nombre)" download>{{ d.nombre }}</a>
+            <button class="enlace" (click)="ver($index)" [matTooltip]="ayudaVer(d.nombre)">
+              {{ d.nombre }}
+            </button>
             <span class="secundario"
               >{{ tamano(d.tamano) }} · {{ fecha(d.fecha)
               }}{{ d.autor ? ' · ' + d.autor : '' }}</span
@@ -370,6 +379,34 @@ export class NotasFicha {
     a {
       color: var(--mat-sys-primary);
     }
+    .enlace {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--mat-sys-primary);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      word-break: break-word;
+    }
+    .enlace:hover {
+      text-decoration: underline;
+    }
+    .mini {
+      flex: none;
+      width: 3rem;
+      height: 3rem;
+      padding: 0;
+      border: 1px solid var(--mat-sys-outline-variant);
+      background: var(--mat-sys-surface-container-low);
+      cursor: zoom-in;
+    }
+    .mini img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
   `,
 })
 export class DocumentosFicha {
@@ -398,6 +435,26 @@ export class DocumentosFicha {
 
   protected url(nombre: string): string {
     return this.api.urlDocumento(this.base(), nombre);
+  }
+
+  protected esImagen(nombre: string): boolean {
+    return tipoVistaPrevia(nombre) === 'imagen';
+  }
+
+  protected vista(nombre: string): string {
+    return urlVistaPrevia(this.url(nombre));
+  }
+
+  protected ayudaVer(nombre: string): string {
+    return tipoVistaPrevia(nombre) ? 'Vista previa' : 'Sin vista previa: se puede descargar';
+  }
+
+  /** Vista previa (con flechas para recorrer todos los documentos de la ficha). */
+  protected ver(indice: number): void {
+    abrirVistaPrevia(this.dialogo, {
+      documentos: this.documentos().map((d) => ({ nombre: d.nombre, url: this.url(d.nombre) })),
+      indice,
+    });
   }
 
   protected icono(nombre: string): string {

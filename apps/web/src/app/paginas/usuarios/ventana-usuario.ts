@@ -25,8 +25,9 @@ import { FichaUsuarioPestanas } from './ficha-usuario-pestanas';
   `,
   styles: `
     :host {
-      display: block;
-      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
       background: var(--mat-sys-surface);
     }
     header {
@@ -38,7 +39,11 @@ import { FichaUsuarioPestanas } from './ficha-usuario-pestanas';
       color: var(--mat-sys-primary);
       font: var(--mat-sys-title-medium);
     }
+    /* Alto fijo: las fichas con pestañas dejan el resumen arriba y desplazan solo la pestaña. */
     main {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
       padding: 1.5rem;
     }
   `,

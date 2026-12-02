@@ -23,6 +23,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
@@ -57,6 +58,7 @@ const opciones = (m: Record<string | number, string>) =>
   selector: 'erp-listado-promociones',
   imports: [
     GridModule,
+    ClicFila,
     MatButtonModule,
     MatIconModule,
     FormularioPromocionComponente,
@@ -73,9 +75,7 @@ const opciones = (m: Record<string | number, string>) =>
       <h1><mat-icon>local_offer</mat-icon> Promociones</h1>
       <span class="total">{{ c.datos().count }} promociones</span>
       @if (puedeCrear()) {
-        <button mat-flat-button (click)="nueva()">
-          <mat-icon>add</mat-icon> Nueva promoción
-        </button>
+        <button mat-flat-button (click)="nueva()"><mat-icon>add</mat-icon> Nueva promoción</button>
       }
     </header>
     @if (c.error(); as e) {
@@ -105,7 +105,8 @@ const opciones = (m: Record<string | number, string>) =>
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="c.cargar($event)"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -401,6 +402,9 @@ export class ListadoPromociones implements OnInit {
   protected nombreEstado(e: PromocionFila['estado']): string {
     return ESTADOS_PROMOCION[e] ?? e;
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: Fila): string | null => '/v/promociones/' + f.id;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;

@@ -1,3 +1,4 @@
+import { ClicDoble } from '../../nucleo/clic-doble';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -26,7 +27,14 @@ import { type FichaGrupo, type GrupoFila, GruposApi } from './grupos-api';
  */
 @Component({
   selector: 'erp-listado-grupos',
-  imports: [MatButtonModule, MatIconModule, MatTooltipModule, PanelLateral, FichaGrupoComponente],
+  imports: [
+    ClicDoble,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+    PanelLateral,
+    FichaGrupoComponente,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -48,7 +56,7 @@ import { type FichaGrupo, type GrupoFila, GruposApi } from './grupos-api';
     }
     <section class="tarjetas">
       @for (g of grupos(); track g.id) {
-        <button class="tarjeta" (click)="abrir(g.id)">
+        <button class="tarjeta" [urlDobleClic]="'/v/grupos/' + g.id" (clicSimple)="abrir(g.id)">
           <mat-icon class="icono">groups</mat-icon>
           <span class="nombre">{{ g.nombre }}</span>
           <span class="datos">

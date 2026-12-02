@@ -63,6 +63,18 @@ src/app/
   (`/v/<modulo>/:id`, ruta hija de `v` en `app.routes.ts`) para "Abrir en una ventana nueva". El
   panel se pasa de lado y se maximiza (se recuerda en el navegador). Antes de cerrar con cambios sin
   guardar, preguntar. Ejemplo completo: `paginas/usuarios/`.
+- **Clic en listados:** un clic abre el elemento en el panel lateral; doble clic, en una pestaña
+  independiente (`/v/<modulo>/:id`). En grillas, `[urlFila]` + `(clicFila)` de
+  `nucleo/grilla/clic-fila.ts`; en tarjetas o árboles, `[urlDobleClic]` + `(clicSimple)` de
+  `nucleo/clic-doble.ts`.
+- **Resumen de la ficha:** fijo arriba y las pestañas debajo (solo se desplaza la pestaña): clase
+  `ficha-fija` en el componente de la ficha (`host: { class: 'ficha-fija' }`, estilos en
+  `styles.scss`) y `nucleo/resumen-ficha.ts`, que muestra como miniatura la primera imagen de los
+  documentos del elemento (p. ej. la foto del producto). El contenedor da el alto (panel lateral y
+  ventanas `/v/…` ya lo hacen).
+- **Documentos:** vista previa con `nucleo/vista-previa.ts` (imágenes, PDF y texto; lo demás se
+  descarga). La API entrega en línea con `?ver=1` solo esos tipos (`apps/api/src/comun/archivo-documento.ts`):
+  SVG y HTML nunca, porque son archivos de usuarios.
 - **Confirmaciones y avisos:** `confirmar()` de `nucleo/confirmacion.ts` (con `peligro: true` en
   acciones destructivas) y `MatSnackBar` para "Guardado".
 - **Contrato con el backend:** cada pantalla nueva tiene su API en `apps/api` bajo `/api/web/…`,

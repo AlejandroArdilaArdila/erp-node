@@ -159,6 +159,7 @@ type Panel =
         [subtitulo]="
           pa.tipo === 'bodega' ? 'Bodega' : pa.tipo === 'toma' ? 'Toma física' : 'Traslado interno'
         "
+        [urlVentana]="urlPanel(pa)"
         (cerrar)="cerrarPanel()"
       >
         @if (pa.tipo === 'toma') {
@@ -393,6 +394,13 @@ export class StockPagina implements OnInit {
       queryParams: { producto: null },
       queryParamsHandling: 'merge',
     });
+  }
+
+  /** "Abrir en una ventana nueva" del panel (nada para lo que se está creando). */
+  protected urlPanel(pa: { tipo: string; id: number | string }): string | null {
+    if (typeof pa.id !== 'number') return null;
+    const ruta = { bodega: 'bodegas', toma: 'tomas', traslado: 'traslados' }[pa.tipo];
+    return ruta ? `/v/${ruta}/${pa.id}` : null;
   }
 
   protected abrirPanel(

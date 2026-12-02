@@ -69,24 +69,6 @@ export function generarClave(): string {
 
     @if (esNuevo() || usuario()) {
       @if (usuario(); as u) {
-        <div class="resumen">
-          <span class="avatar" [class.inactivo]="!u.activo">{{ iniciales(u) }}</span>
-          <div class="resumen-texto">
-            <strong>{{ nombre(u) }}</strong>
-            <span>{{ u.login }}{{ u.cargo ? ' · ' + u.cargo : '' }}</span>
-            <span class="chips">
-              <span class="chip" [class.activo]="u.activo">
-                <mat-icon>{{ u.activo ? 'check_circle' : 'block' }}</mat-icon>
-                {{ u.activo ? 'Activo' : 'Inactivo' }}
-              </span>
-              @if (u.admin) {
-                <span class="chip admin"
-                  ><mat-icon>admin_panel_settings</mat-icon> Administrador</span
-                >
-              }
-            </span>
-          </div>
-        </div>
         <div class="acciones">
           @if (puedeEditar()) {
             <button mat-stroked-button (click)="alternarEstado(u)" [disabled]="ocupado()">
@@ -459,6 +441,8 @@ export class FichaUsuario {
   readonly id = input.required<number | 'nuevo'>();
   /** Se guardó o cambió de estado (para refrescar el listado). */
   readonly cambiado = output<UsuarioFicha>();
+  /** El usuario cada vez que se carga o cambia (resumen de la ficha con pestañas). */
+  readonly cargado = output<UsuarioFicha>();
   readonly creado = output<UsuarioFicha>();
   readonly eliminado = output<number>();
 
@@ -519,6 +503,10 @@ export class FichaUsuario {
   protected readonly nombre = nombreUsuario;
 
   constructor() {
+    effect(() => {
+      const u = this.usuario();
+      if (u) untracked(() => this.cargado.emit(u));
+    });
     effect(() => {
       const id = this.id();
       untracked(() => void this.cargar(id));

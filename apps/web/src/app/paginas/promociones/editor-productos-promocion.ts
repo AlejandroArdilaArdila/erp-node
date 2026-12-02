@@ -80,7 +80,11 @@ const limpio = (v: string | number | null | undefined) => {
     @if (q().length >= 2 && !buscando()) {
       <div class="resultados">
         <div class="resultados-cabecera">
-          <span>{{ resultados().length }} resultado(s){{ resultados().length === 30 ? ' (los primeros 30)' : '' }}</span>
+          <span
+            >{{ resultados().length }} resultado(s){{
+              resultados().length === 30 ? ' (los primeros 30)' : ''
+            }}</span
+          >
           @if (agregables().length > 1) {
             <button mat-button (click)="agregar(agregables())" [disabled]="ocupado()">
               <mat-icon>playlist_add</mat-icon> Agregar los {{ agregables().length }}
@@ -96,7 +100,14 @@ const limpio = (v: string | number | null | undefined) => {
             @if (yaEsta(r)) {
               <span class="marca">Ya está</span>
             } @else if (enElOtro(r)) {
-              <span class="marca aviso" [matTooltip]="paso() === 5 ? 'Está en los productos que se compran (paso 4)' : 'Está en los productos con descuento (paso 5)'">
+              <span
+                class="marca aviso"
+                [matTooltip]="
+                  paso() === 5
+                    ? 'Está en los productos que se compran (paso 4)'
+                    : 'Está en los productos con descuento (paso 5)'
+                "
+              >
                 {{ paso() === 5 ? 'En paso 4' : 'En paso 5' }}
               </span>
             } @else {
@@ -106,7 +117,9 @@ const limpio = (v: string | number | null | undefined) => {
             }
           </div>
         } @empty {
-          <p class="vacio">Ningún producto coincide (con la regla de proveedores de la promoción).</p>
+          <p class="vacio">
+            Ningún producto coincide (con la regla de proveedores de la promoción).
+          </p>
         }
       </div>
     }
@@ -124,10 +137,18 @@ const limpio = (v: string | number | null | undefined) => {
           >Descuento {{ unidad5() }}<input #d5 inputmode="decimal" placeholder="Sin cambio"
         /></label>
         <label class="campo"
-          >Cant. mín.<input #mn5 inputmode="decimal" placeholder="Sin cambio" title="0 = sin mínimo"
+          >Cant. mín.<input
+            #mn5
+            inputmode="decimal"
+            placeholder="Sin cambio"
+            title="0 = sin mínimo"
         /></label>
         <label class="campo"
-          >Cant. máx.<input #mx5 inputmode="decimal" placeholder="Sin cambio" title="0 = sin límite"
+          >Cant. máx.<input
+            #mx5
+            inputmode="decimal"
+            placeholder="Sin cambio"
+            title="0 = sin límite"
         /></label>
         <label class="campo"
           >Pack
@@ -247,10 +268,14 @@ const limpio = (v: string | number | null | undefined) => {
                           class="celda corta"
                           inputmode="numeric"
                           [value]="r.cantidad"
-                          (change)="cantidadRegalo(l, r.idProducto, r.cantidad, $any($event.target))"
+                          (change)="
+                            cantidadRegalo(l, r.idProducto, r.cantidad, $any($event.target))
+                          "
                           [attr.aria-label]="'Cantidad de ' + r.ref"
                         />
-                        <span>× <strong>{{ r.ref }}</strong> {{ r.nombre }}</span>
+                        <span
+                          >× <strong>{{ r.ref }}</strong> {{ r.nombre }}</span
+                        >
                         <button
                           mat-icon-button
                           class="mini"
@@ -275,7 +300,11 @@ const limpio = (v: string | number | null | undefined) => {
                           aria-label="Buscar regalo"
                         />
                         @for (r of regalos(); track r.idProducto) {
-                          <button class="opcion" (click)="agregarRegalo(l, r)" [disabled]="ocupado()">
+                          <button
+                            class="opcion"
+                            (click)="agregarRegalo(l, r)"
+                            [disabled]="ocupado()"
+                          >
                             <strong>{{ r.ref }}</strong> {{ r.nombre }}
                           </button>
                         }
@@ -336,7 +365,14 @@ const limpio = (v: string | number | null | undefined) => {
                     inputmode="decimal"
                     placeholder="—"
                     [value]="limpio(l.cantidadMinima)"
-                    (change)="fila5(l, { cantidadMinima: $any($event.target).value || '0' }, $any($event.target), limpio(l.cantidadMinima))"
+                    (change)="
+                      fila5(
+                        l,
+                        { cantidadMinima: $any($event.target).value || '0' },
+                        $any($event.target),
+                        limpio(l.cantidadMinima)
+                      )
+                    "
                   />
                 </td>
                 <td class="num">
@@ -345,7 +381,14 @@ const limpio = (v: string | number | null | undefined) => {
                     inputmode="decimal"
                     placeholder="—"
                     [value]="limpio(l.cantidadMaxima)"
-                    (change)="fila5(l, { cantidadMaxima: $any($event.target).value || '0' }, $any($event.target), limpio(l.cantidadMaxima))"
+                    (change)="
+                      fila5(
+                        l,
+                        { cantidadMaxima: $any($event.target).value || '0' },
+                        $any($event.target),
+                        limpio(l.cantidadMaxima)
+                      )
+                    "
                   />
                 </td>
                 <td>
@@ -828,7 +871,12 @@ export class EditorProductosPromocionComponente {
     );
   }
 
-  protected aplicarSeleccion(descuento: string, minima: string, maxima: string, pack: string): void {
+  protected aplicarSeleccion(
+    descuento: string,
+    minima: string,
+    maxima: string,
+    pack: string,
+  ): void {
     void this.ejecutar(
       () =>
         this.api.paso5(this.promocion().id, {

@@ -85,31 +85,6 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
 
     @if (catalogos(); as cat) {
       @if (producto(); as p) {
-        <div class="resumen">
-          <span class="avatar" [class.inactivo]="!p.enVenta">
-            <mat-icon>{{ p.tipo === 1 ? 'design_services' : 'inventory_2' }}</mat-icon>
-          </span>
-          <div class="resumen-texto">
-            <strong>{{ p.nombre }}</strong>
-            <span>Ref. {{ p.ref }}{{ p.plantilla ? ' · ' + p.plantilla : '' }}</span>
-            <span class="chips">
-              <span class="chip" [class.activo]="p.enVenta">
-                <mat-icon>{{ p.enVenta ? 'check_circle' : 'block' }}</mat-icon>
-                {{ p.enVenta ? 'En venta' : 'No se vende' }}
-              </span>
-              @if (p.enCompra) {
-                <span class="chip">En compra</span>
-              }
-              @if (p.publicado) {
-                <span class="chip pos" matTooltip="Visible en los POS">POS</span>
-              }
-              @if (p.ecommerce) {
-                <span class="chip tienda">Tienda en línea</span>
-              }
-            </span>
-          </div>
-        </div>
-
         <div class="cifras">
           <div>
             <span class="tenue">Precio con IVA</span>

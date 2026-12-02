@@ -20,6 +20,7 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -64,7 +65,7 @@ const aFila = (f: ExistenciaFila): Fila => ({
  */
 @Component({
   selector: 'erp-grilla-existencias',
-  imports: [GridModule, MatIconModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
+  imports: [GridModule, ClicFila, MatIconModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -95,7 +96,8 @@ const aFila = (f: ExistenciaFila): Fila => ({
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="c.cargar($event)"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -301,6 +303,9 @@ export class GrillaExistencias implements OnInit {
   protected numero(n: number): string {
     return n.toLocaleString('es-CO', { maximumFractionDigits: 4 });
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: Fila): string | null => '/v/productos/' + f.idProducto;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;

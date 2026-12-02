@@ -72,6 +72,27 @@ export const routes: Routes = [
           import('./paginas/promociones/ventana-promocion').then((m) => m.VentanaPromocion),
       },
       {
+        path: 'bodegas/:id',
+        title: 'Bodega · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'stock.lire', tipo: 'bodega' },
+        loadComponent: () => import('./paginas/stock/ventana-stock').then((m) => m.VentanaStock),
+      },
+      {
+        path: 'tomas/:id',
+        title: 'Toma física · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'stock.lire', tipo: 'toma' },
+        loadComponent: () => import('./paginas/stock/ventana-stock').then((m) => m.VentanaStock),
+      },
+      {
+        path: 'traslados/:id',
+        title: 'Traslado · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'stock.lire', tipo: 'traslado' },
+        loadComponent: () => import('./paginas/stock/ventana-stock').then((m) => m.VentanaStock),
+      },
+      {
         path: 'categorias/:id',
         title: 'Categoría · Integros ERP',
         canActivate: [permisoGuard],

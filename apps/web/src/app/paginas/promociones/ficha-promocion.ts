@@ -49,6 +49,7 @@ import {
     EditorProductosPromocionComponente,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'ficha-fija' },
   template: `
     @if (cargando()) {
       <mat-progress-bar mode="indeterminate" />
@@ -158,11 +159,7 @@ import {
               }})</ng-template
             >
             <p class="ayuda">{{ ayudaPaso4(p) }}</p>
-            <erp-editor-productos-promocion
-              [promocion]="p"
-              [paso]="4"
-              (cambiada)="refrescar()"
-            />
+            <erp-editor-productos-promocion [promocion]="p" [paso]="4" (cambiada)="refrescar()" />
           </mat-tab>
           @if (p.tipo === 4) {
             <mat-tab>
@@ -172,432 +169,427 @@ import {
                 }})</ng-template
               >
               <p class="ayuda">
-                Productos que llevan el descuento cuando se cumple la condición de compra.
-                Descuento en {{ p.tipoDescuento === 3 ? 'pesos por unidad' : 'porcentaje' }} (según
-                los parámetros). Cant. mín.: unidades mínimas de ese producto; cant. máx.: unidades
-                con descuento por venta (vacío = sin límite).
+                Productos que llevan el descuento cuando se cumple la condición de compra. Descuento
+                en {{ p.tipoDescuento === 3 ? 'pesos por unidad' : 'porcentaje' }} (según los
+                parámetros). Cant. mín.: unidades mínimas de ese producto; cant. máx.: unidades con
+                descuento por venta (vacío = sin límite).
               </p>
-              <erp-editor-productos-promocion
-                [promocion]="p"
-                [paso]="5"
-                (cambiada)="refrescar()"
-              />
+              <erp-editor-productos-promocion [promocion]="p" [paso]="5" (cambiada)="refrescar()" />
             </mat-tab>
           }
         </mat-tab-group>
       } @else {
-      <mat-tab-group
-        mat-stretch-tabs="false"
-        animationDuration="150ms"
-        class="pestanas"
-        (selectedTabChange)="pestana($event)"
-      >
-        <mat-tab label="Promoción">
-          <div class="tarjetas">
-            <section class="tarjeta">
-              <h3><mat-icon>percent</mat-icon> Descuento</h3>
-              <dl class="info">
-                @if (p.tipoDescuento) {
-                  <dt>Tipo de descuento</dt>
-                  <dd>{{ tiposDescuento[p.tipoDescuento] ?? p.tipoDescuento }}</dd>
-                }
-                @if (p.tipo === 1 || p.tipo === 2) {
-                  @if (p.tipoDescuento !== 4) {
-                    <dt>{{ p.tipoDescuento === 2 ? 'Unidades de regalo' : 'Descuento' }}</dt>
-                    <dd>{{ valorDescuento(p) }}</dd>
+        <mat-tab-group
+          mat-stretch-tabs="false"
+          animationDuration="150ms"
+          class="pestanas"
+          (selectedTabChange)="pestana($event)"
+        >
+          <mat-tab label="Promoción">
+            <div class="tarjetas">
+              <section class="tarjeta">
+                <h3><mat-icon>percent</mat-icon> Descuento</h3>
+                <dl class="info">
+                  @if (p.tipoDescuento) {
+                    <dt>Tipo de descuento</dt>
+                    <dd>{{ tiposDescuento[p.tipoDescuento] ?? p.tipoDescuento }}</dd>
                   }
-                }
-                @if (p.cantidadCompra) {
-                  <dt>Cantidad a comprar</dt>
-                  <dd>{{ p.cantidadCompra }}</dd>
-                }
-                @if (p.valorMinimoCompra && +p.valorMinimoCompra > 0) {
-                  <dt>Valor mínimo de compra</dt>
-                  <dd>{{ pesos(p.valorMinimoCompra) }}</dd>
-                }
-                @if (p.cantidadMinimaProductos) {
-                  <dt>Cantidad mínima de productos</dt>
-                  <dd>{{ p.cantidadMinimaProductos }}</dd>
-                }
-                @if (p.cantidadMaximaProductos) {
-                  <dt>Cantidad máxima de productos</dt>
-                  <dd>{{ p.cantidadMaximaProductos }}</dd>
-                }
-                <dt>IVA</dt>
-                <dd>{{ p.descuentoConIva ? 'Sobre el precio con IVA' : 'Sobre el precio sin IVA' }}</dd>
-              </dl>
-            </section>
-
-            <section class="tarjeta">
-              <h3><mat-icon>groups</mat-icon> A quién aplica</h3>
-              <dl class="info">
-                <dt>Clientes</dt>
-                <dd>
-                  {{ clientes[p.clientes] ?? p.clientes }}
-                  @if (p.clientes === 2) {
-                    <div class="tenue">{{ nombres(p.categoriasClientes) }}</div>
-                  }
-                </dd>
-                <dt>Proveedores</dt>
-                <dd>
-                  {{ proveedores[p.proveedores] ?? p.proveedores }}
-                  @if (p.proveedores === 2) {
-                    <div class="tenue">{{ nombres(p.categoriasProveedores) }}</div>
-                  }
-                </dd>
-                <dt>Almacenes</dt>
-                <dd>
-                  @if (p.almacenes === 2) {
-                    {{ nombres(p.almacenesElegidos) }}
-                  } @else {
-                    Todos los almacenes
-                  }
-                </dd>
-              </dl>
-              @if (p.clientes === 3) {
-                <h4>Clientes elegidos ({{ p.clientesElegidos.length }})</h4>
-                <ul class="lista">
-                  @for (c of p.clientesElegidos; track c.id) {
-                    <li>
-                      <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
-                        c.nombre
-                      }}</a>
-                      {{ c.documento ? '· ' + c.documento : '' }}
-                    </li>
-                  } @empty {
-                    <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
-                  }
-                </ul>
-              }
-              @if (p.proveedores === 3) {
-                <h4>Proveedores elegidos ({{ p.proveedoresElegidos.length }})</h4>
-                <ul class="lista">
-                  @for (c of p.proveedoresElegidos; track c.id) {
-                    <li>
-                      <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
-                        c.nombre
-                      }}</a>
-                      {{ c.documento ? '· ' + c.documento : '' }}
-                    </li>
-                  } @empty {
-                    <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
-                  }
-                </ul>
-              }
-            </section>
-
-            <section class="tarjeta">
-              <h3><mat-icon>tune</mat-icon> Precios y opciones</h3>
-              <dl class="info">
-                <dt>Precios</dt>
-                <dd>{{ precios(p) }}</dd>
-                <dt>Validar costo</dt>
-                <dd>{{ p.validarCosto ? 'Sí: no vende por debajo del costo' : 'No' }}</dd>
-                @if (p.tipo === 4) {
-                  <dt>Solo promoción</dt>
-                  <dd>{{ p.soloPromocion ? 'Sí' : 'No' }}</dd>
-                  <dt>Descuento suma al mínimo</dt>
-                  <dd>{{ p.descuentoNoSumaMinimo ? 'No' : 'Sí' }}</dd>
-                }
-              </dl>
-              @if (p.mensajeTirilla) {
-                <h4>Mensaje en la tirilla</h4>
-                <p class="nota">{{ p.mensajeTirilla }}</p>
-              }
-            </section>
-          </div>
-        </mat-tab>
-
-        <mat-tab [label]="'Productos (' + (p.productos + p.productosDescuento) + ')'">
-          <p class="ayuda">
-            Ventas en la vigencia de la promoción (facturas validadas o pagadas creadas entre el
-            inicio y el fin; las notas crédito restan). Utilidad con el último costo de compra.
-          </p>
-          @if (p.lineas.length > 0 || p.lineasDescuento.length === 0) {
-            <h3>{{ p.tipo === 4 ? 'Productos que se compran (paso 4)' : 'Productos' }}</h3>
-            <div class="desliza">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Producto</th>
-                    <th class="num">Precio</th>
-                    @if (p.tipo === 3) {
-                      <th class="num">Compra</th>
-                      <th>Regalo</th>
+                  @if (p.tipo === 1 || p.tipo === 2) {
+                    @if (p.tipoDescuento !== 4) {
+                      <dt>{{ p.tipoDescuento === 2 ? 'Unidades de regalo' : 'Descuento' }}</dt>
+                      <dd>{{ valorDescuento(p) }}</dd>
                     }
-                    @if (p.tipoDescuento === 4) {
-                      <th class="num">Descuento</th>
+                  }
+                  @if (p.cantidadCompra) {
+                    <dt>Cantidad a comprar</dt>
+                    <dd>{{ p.cantidadCompra }}</dd>
+                  }
+                  @if (p.valorMinimoCompra && +p.valorMinimoCompra > 0) {
+                    <dt>Valor mínimo de compra</dt>
+                    <dd>{{ pesos(p.valorMinimoCompra) }}</dd>
+                  }
+                  @if (p.cantidadMinimaProductos) {
+                    <dt>Cantidad mínima de productos</dt>
+                    <dd>{{ p.cantidadMinimaProductos }}</dd>
+                  }
+                  @if (p.cantidadMaximaProductos) {
+                    <dt>Cantidad máxima de productos</dt>
+                    <dd>{{ p.cantidadMaximaProductos }}</dd>
+                  }
+                  <dt>IVA</dt>
+                  <dd>
+                    {{ p.descuentoConIva ? 'Sobre el precio con IVA' : 'Sobre el precio sin IVA' }}
+                  </dd>
+                </dl>
+              </section>
+
+              <section class="tarjeta">
+                <h3><mat-icon>groups</mat-icon> A quién aplica</h3>
+                <dl class="info">
+                  <dt>Clientes</dt>
+                  <dd>
+                    {{ clientes[p.clientes] ?? p.clientes }}
+                    @if (p.clientes === 2) {
+                      <div class="tenue">{{ nombres(p.categoriasClientes) }}</div>
                     }
-                    <th class="num">Costo</th>
-                    <th class="num">Unidades</th>
-                    <th class="num">Vendido</th>
-                    <th class="num">Facturas</th>
-                    <th class="num">Utilidad</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (l of p.lineas; track l.idProducto) {
+                  </dd>
+                  <dt>Proveedores</dt>
+                  <dd>
+                    {{ proveedores[p.proveedores] ?? p.proveedores }}
+                    @if (p.proveedores === 2) {
+                      <div class="tenue">{{ nombres(p.categoriasProveedores) }}</div>
+                    }
+                  </dd>
+                  <dt>Almacenes</dt>
+                  <dd>
+                    @if (p.almacenes === 2) {
+                      {{ nombres(p.almacenesElegidos) }}
+                    } @else {
+                      Todos los almacenes
+                    }
+                  </dd>
+                </dl>
+                @if (p.clientes === 3) {
+                  <h4>Clientes elegidos ({{ p.clientesElegidos.length }})</h4>
+                  <ul class="lista">
+                    @for (c of p.clientesElegidos; track c.id) {
+                      <li>
+                        <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
+                          c.nombre
+                        }}</a>
+                        {{ c.documento ? '· ' + c.documento : '' }}
+                      </li>
+                    } @empty {
+                      <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
+                    }
+                  </ul>
+                }
+                @if (p.proveedores === 3) {
+                  <h4>Proveedores elegidos ({{ p.proveedoresElegidos.length }})</h4>
+                  <ul class="lista">
+                    @for (c of p.proveedoresElegidos; track c.id) {
+                      <li>
+                        <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
+                          c.nombre
+                        }}</a>
+                        {{ c.documento ? '· ' + c.documento : '' }}
+                      </li>
+                    } @empty {
+                      <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
+                    }
+                  </ul>
+                }
+              </section>
+
+              <section class="tarjeta">
+                <h3><mat-icon>tune</mat-icon> Precios y opciones</h3>
+                <dl class="info">
+                  <dt>Precios</dt>
+                  <dd>{{ precios(p) }}</dd>
+                  <dt>Validar costo</dt>
+                  <dd>{{ p.validarCosto ? 'Sí: no vende por debajo del costo' : 'No' }}</dd>
+                  @if (p.tipo === 4) {
+                    <dt>Solo promoción</dt>
+                    <dd>{{ p.soloPromocion ? 'Sí' : 'No' }}</dd>
+                    <dt>Descuento suma al mínimo</dt>
+                    <dd>{{ p.descuentoNoSumaMinimo ? 'No' : 'Sí' }}</dd>
+                  }
+                </dl>
+                @if (p.mensajeTirilla) {
+                  <h4>Mensaje en la tirilla</h4>
+                  <p class="nota">{{ p.mensajeTirilla }}</p>
+                }
+              </section>
+            </div>
+          </mat-tab>
+
+          <mat-tab [label]="'Productos (' + (p.productos + p.productosDescuento) + ')'">
+            <p class="ayuda">
+              Ventas en la vigencia de la promoción (facturas validadas o pagadas creadas entre el
+              inicio y el fin; las notas crédito restan). Utilidad con el último costo de compra.
+            </p>
+            @if (p.lineas.length > 0 || p.lineasDescuento.length === 0) {
+              <h3>{{ p.tipo === 4 ? 'Productos que se compran (paso 4)' : 'Productos' }}</h3>
+              <div class="desliza">
+                <table class="tabla">
+                  <thead>
                     <tr>
-                      <td>
-                        <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                          ><strong>{{ l.ref }}</strong></a
-                        >
-                        {{ l.nombre }}
-                      </td>
-                      <td class="num">{{ pesos(l.precio) }}</td>
+                      <th>Producto</th>
+                      <th class="num">Precio</th>
                       @if (p.tipo === 3) {
-                        <td class="num">{{ l.cantidadCompra ?? '—' }}</td>
-                        <td>
-                          @for (r of l.regalos; track r.idProducto) {
-                            <div>
-                              {{ r.cantidad }} × {{ r.nombre }}
-                              <span class="tenue">({{ numero(r.regaladas) }} regaladas)</span>
-                            </div>
-                          } @empty {
-                            <span class="negativo">Sin regalo</span>
-                          }
-                        </td>
+                        <th class="num">Compra</th>
+                        <th>Regalo</th>
                       }
                       @if (p.tipoDescuento === 4) {
-                        <td class="num">{{ l.descuento ? pesos(l.descuento) : '—' }}</td>
+                        <th class="num">Descuento</th>
                       }
-                      <td class="num">{{ pesos(l.costo) }}</td>
-                      <td class="num">{{ numero(l.ventas.unidades) }}</td>
-                      <td class="num">{{ pesos(l.ventas.totalSinImpuestos) }}</td>
-                      <td class="num">{{ l.ventas.facturas }}</td>
-                      <td class="num" [class.negativo]="+l.ventas.utilidad < 0">
-                        {{ pesos(l.ventas.utilidad) }}
-                      </td>
+                      <th class="num">Costo</th>
+                      <th class="num">Unidades</th>
+                      <th class="num">Vendido</th>
+                      <th class="num">Facturas</th>
+                      <th class="num">Utilidad</th>
                     </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="9" class="vacio">Sin productos.</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-          @if (p.lineasDescuento.length > 0) {
-            <h3>Productos con descuento (paso 5)</h3>
-            <div class="desliza">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Producto</th>
-                    <th class="num">Precio</th>
-                    <th class="num">Descuento</th>
-                    <th class="num">Cant. mín.</th>
-                    <th class="num">Cant. máx.</th>
-                    <th>Pack</th>
-                    <th class="num">Costo</th>
-                    <th class="num">Unidades</th>
-                    <th class="num">Vendido</th>
-                    <th class="num">Utilidad</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (l of p.lineasDescuento; track l.idProducto) {
-                    <tr>
-                      <td>
-                        <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                          ><strong>{{ l.ref }}</strong></a
-                        >
-                        {{ l.nombre }}
-                      </td>
-                      <td class="num">{{ pesos(l.precio) }}</td>
-                      <td class="num" [class.negativo]="!l.descuento">
-                        {{
-                          l.descuento
-                            ? l.tipoDescuento === 2
-                              ? pesos(l.descuento)
-                              : numero(l.descuento) + ' %'
-                            : 'Sin descuento'
-                        }}
-                      </td>
-                      <td class="num">{{ l.cantidadMinima ? numero(l.cantidadMinima) : '—' }}</td>
-                      <td class="num">{{ l.cantidadMaxima ? numero(l.cantidadMaxima) : '—' }}</td>
-                      <td>{{ l.aplicaPack ? 'Sí' : 'No' }}</td>
-                      <td class="num">{{ pesos(l.costo) }}</td>
-                      <td class="num">{{ numero(l.ventas.unidades) }}</td>
-                      <td class="num">{{ pesos(l.ventas.totalSinImpuestos) }}</td>
-                      <td class="num" [class.negativo]="+l.ventas.utilidad < 0">
-                        {{ pesos(l.ventas.utilidad) }}
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-        </mat-tab>
-
-        <mat-tab [label]="'Compras (' + p.compradores + ' clientes)'">
-          @if (compras(); as c) {
-            @if (!c.completo) {
-              <p class="ayuda">Se muestran las 1.000 compras más recientes.</p>
+                  </thead>
+                  <tbody>
+                    @for (l of p.lineas; track l.idProducto) {
+                      <tr>
+                        <td>
+                          <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
+                            ><strong>{{ l.ref }}</strong></a
+                          >
+                          {{ l.nombre }}
+                        </td>
+                        <td class="num">{{ pesos(l.precio) }}</td>
+                        @if (p.tipo === 3) {
+                          <td class="num">{{ l.cantidadCompra ?? '—' }}</td>
+                          <td>
+                            @for (r of l.regalos; track r.idProducto) {
+                              <div>
+                                {{ r.cantidad }} × {{ r.nombre }}
+                                <span class="tenue">({{ numero(r.regaladas) }} regaladas)</span>
+                              </div>
+                            } @empty {
+                              <span class="negativo">Sin regalo</span>
+                            }
+                          </td>
+                        }
+                        @if (p.tipoDescuento === 4) {
+                          <td class="num">{{ l.descuento ? pesos(l.descuento) : '—' }}</td>
+                        }
+                        <td class="num">{{ pesos(l.costo) }}</td>
+                        <td class="num">{{ numero(l.ventas.unidades) }}</td>
+                        <td class="num">{{ pesos(l.ventas.totalSinImpuestos) }}</td>
+                        <td class="num">{{ l.ventas.facturas }}</td>
+                        <td class="num" [class.negativo]="+l.ventas.utilidad < 0">
+                          {{ pesos(l.ventas.utilidad) }}
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td colspan="9" class="vacio">Sin productos.</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
             }
-            <div class="desliza">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Factura</th>
-                    <th>Cliente</th>
-                    <th>Producto</th>
-                    <th class="num">Cant.</th>
-                    <th class="num">Sin impuestos</th>
-                    <th class="num">Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (x of c.compras; track $index) {
+            @if (p.lineasDescuento.length > 0) {
+              <h3>Productos con descuento (paso 5)</h3>
+              <div class="desliza">
+                <table class="tabla">
+                  <thead>
                     <tr>
-                      <td>{{ fecha(x.fecha) }}</td>
-                      <td>
-                        <a [href]="'/v/facturas/' + x.idFactura" target="_blank" rel="noopener">{{
-                          x.factura
-                        }}</a>
-                      </td>
-                      <td>
-                        <a [href]="'/v/terceros/' + x.idTercero" target="_blank" rel="noopener">{{
-                          x.tercero
-                        }}</a>
-                        {{ x.documento ? '· ' + x.documento : '' }}
-                      </td>
-                      <td>
-                        <strong>{{ x.ref }}</strong> {{ x.producto }}
-                      </td>
-                      <td class="num">{{ numero(x.cantidad) }}</td>
-                      <td class="num">{{ pesos(x.totalSinImpuestos) }}</td>
-                      <td class="num">{{ pesos(x.total) }}</td>
+                      <th>Producto</th>
+                      <th class="num">Precio</th>
+                      <th class="num">Descuento</th>
+                      <th class="num">Cant. mín.</th>
+                      <th class="num">Cant. máx.</th>
+                      <th>Pack</th>
+                      <th class="num">Costo</th>
+                      <th class="num">Unidades</th>
+                      <th class="num">Vendido</th>
+                      <th class="num">Utilidad</th>
                     </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="7" class="vacio">
-                        Nadie ha comprado estos productos en la vigencia.
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          } @else {
-            <mat-progress-bar mode="indeterminate" />
-          }
-        </mat-tab>
+                  </thead>
+                  <tbody>
+                    @for (l of p.lineasDescuento; track l.idProducto) {
+                      <tr>
+                        <td>
+                          <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
+                            ><strong>{{ l.ref }}</strong></a
+                          >
+                          {{ l.nombre }}
+                        </td>
+                        <td class="num">{{ pesos(l.precio) }}</td>
+                        <td class="num" [class.negativo]="!l.descuento">
+                          {{
+                            l.descuento
+                              ? l.tipoDescuento === 2
+                                ? pesos(l.descuento)
+                                : numero(l.descuento) + ' %'
+                              : 'Sin descuento'
+                          }}
+                        </td>
+                        <td class="num">{{ l.cantidadMinima ? numero(l.cantidadMinima) : '—' }}</td>
+                        <td class="num">{{ l.cantidadMaxima ? numero(l.cantidadMaxima) : '—' }}</td>
+                        <td>{{ l.aplicaPack ? 'Sí' : 'No' }}</td>
+                        <td class="num">{{ pesos(l.costo) }}</td>
+                        <td class="num">{{ numero(l.ventas.unidades) }}</td>
+                        <td class="num">{{ pesos(l.ventas.totalSinImpuestos) }}</td>
+                        <td class="num" [class.negativo]="+l.ventas.utilidad < 0">
+                          {{ pesos(l.ventas.utilidad) }}
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </mat-tab>
 
-        <mat-tab label="Auditoría">
-          @if (auditoria(); as a) {
-            <h3>Promoción</h3>
-            <div class="desliza">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Usuario</th>
-                    <th>Acción</th>
-                    <th>Campo</th>
-                    <th>Antes</th>
-                    <th>Después</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (x of a.promocion; track $index) {
+          <mat-tab [label]="'Compras (' + p.compradores + ' clientes)'">
+            @if (compras(); as c) {
+              @if (!c.completo) {
+                <p class="ayuda">Se muestran las 1.000 compras más recientes.</p>
+              }
+              <div class="desliza">
+                <table class="tabla">
+                  <thead>
                     <tr>
-                      <td>{{ x.fecha }}</td>
-                      <td>{{ x.usuario }}</td>
-                      <td>{{ x.accion }}</td>
-                      <td>{{ x.campo }}</td>
-                      <td>{{ x.antes }}</td>
-                      <td>{{ x.despues }}</td>
+                      <th>Fecha</th>
+                      <th>Factura</th>
+                      <th>Cliente</th>
+                      <th>Producto</th>
+                      <th class="num">Cant.</th>
+                      <th class="num">Sin impuestos</th>
+                      <th class="num">Total</th>
                     </tr>
-                  } @empty {
+                  </thead>
+                  <tbody>
+                    @for (x of c.compras; track $index) {
+                      <tr>
+                        <td>{{ fecha(x.fecha) }}</td>
+                        <td>
+                          <a [href]="'/v/facturas/' + x.idFactura" target="_blank" rel="noopener">{{
+                            x.factura
+                          }}</a>
+                        </td>
+                        <td>
+                          <a [href]="'/v/terceros/' + x.idTercero" target="_blank" rel="noopener">{{
+                            x.tercero
+                          }}</a>
+                          {{ x.documento ? '· ' + x.documento : '' }}
+                        </td>
+                        <td>
+                          <strong>{{ x.ref }}</strong> {{ x.producto }}
+                        </td>
+                        <td class="num">{{ numero(x.cantidad) }}</td>
+                        <td class="num">{{ pesos(x.totalSinImpuestos) }}</td>
+                        <td class="num">{{ pesos(x.total) }}</td>
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td colspan="7" class="vacio">
+                          Nadie ha comprado estos productos en la vigencia.
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <mat-progress-bar mode="indeterminate" />
+            }
+          </mat-tab>
+
+          <mat-tab label="Auditoría">
+            @if (auditoria(); as a) {
+              <h3>Promoción</h3>
+              <div class="desliza">
+                <table class="tabla">
+                  <thead>
                     <tr>
-                      <td colspan="6" class="vacio">Sin cambios registrados.</td>
+                      <th>Fecha</th>
+                      <th>Usuario</th>
+                      <th>Acción</th>
+                      <th>Campo</th>
+                      <th>Antes</th>
+                      <th>Después</th>
                     </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <h3>Clientes, proveedores, categorías y almacenes</h3>
-            <div class="desliza">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Usuario</th>
-                    <th>Tipo</th>
-                    <th>Nombre</th>
-                    <th>Acción</th>
-                    <th>Detalle</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (x of a.terceros; track x.id) {
+                  </thead>
+                  <tbody>
+                    @for (x of a.promocion; track $index) {
+                      <tr>
+                        <td>{{ x.fecha }}</td>
+                        <td>{{ x.usuario }}</td>
+                        <td>{{ x.accion }}</td>
+                        <td>{{ x.campo }}</td>
+                        <td>{{ x.antes }}</td>
+                        <td>{{ x.despues }}</td>
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td colspan="6" class="vacio">Sin cambios registrados.</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <h3>Clientes, proveedores, categorías y almacenes</h3>
+              <div class="desliza">
+                <table class="tabla">
+                  <thead>
                     <tr>
-                      <td>{{ x.fecha }}</td>
-                      <td>{{ x.usuario }}</td>
-                      <td>{{ x.tipo }}</td>
-                      <td>{{ x.nombre }} {{ x.documento ? '· ' + x.documento : '' }}</td>
-                      <td>{{ x.accion }}</td>
-                      <td>{{ x.detalle }}</td>
+                      <th>Fecha</th>
+                      <th>Usuario</th>
+                      <th>Tipo</th>
+                      <th>Nombre</th>
+                      <th>Acción</th>
+                      <th>Detalle</th>
                     </tr>
-                  } @empty {
+                  </thead>
+                  <tbody>
+                    @for (x of a.terceros; track x.id) {
+                      <tr>
+                        <td>{{ x.fecha }}</td>
+                        <td>{{ x.usuario }}</td>
+                        <td>{{ x.tipo }}</td>
+                        <td>{{ x.nombre }} {{ x.documento ? '· ' + x.documento : '' }}</td>
+                        <td>{{ x.accion }}</td>
+                        <td>{{ x.detalle }}</td>
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td colspan="6" class="vacio">Sin cambios registrados.</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <h3>Productos</h3>
+              <div class="desliza">
+                <table class="tabla">
+                  <thead>
                     <tr>
-                      <td colspan="6" class="vacio">Sin cambios registrados.</td>
+                      <th>Fecha</th>
+                      <th>Usuario</th>
+                      <th>Producto</th>
+                      <th>Acción</th>
+                      <th>Campo</th>
+                      <th>Antes</th>
+                      <th>Después</th>
                     </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <h3>Productos</h3>
-            <div class="desliza">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Usuario</th>
-                    <th>Producto</th>
-                    <th>Acción</th>
-                    <th>Campo</th>
-                    <th>Antes</th>
-                    <th>Después</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (x of a.productos; track x.id) {
-                    <tr>
-                      <td>{{ x.fecha }}</td>
-                      <td>{{ x.usuario }}</td>
-                      <td>
-                        <strong>{{ x.ref }}</strong> {{ x.producto }}
-                      </td>
-                      <td>{{ x.accion }}</td>
-                      <td>{{ x.campo }}</td>
-                      <td>{{ x.antes }}</td>
-                      <td>{{ x.despues }}</td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="7" class="vacio">Sin cambios registrados.</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          } @else {
-            <mat-progress-bar mode="indeterminate" />
-          }
-        </mat-tab>
-      </mat-tab-group>
+                  </thead>
+                  <tbody>
+                    @for (x of a.productos; track x.id) {
+                      <tr>
+                        <td>{{ x.fecha }}</td>
+                        <td>{{ x.usuario }}</td>
+                        <td>
+                          <strong>{{ x.ref }}</strong> {{ x.producto }}
+                        </td>
+                        <td>{{ x.accion }}</td>
+                        <td>{{ x.campo }}</td>
+                        <td>{{ x.antes }}</td>
+                        <td>{{ x.despues }}</td>
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td colspan="7" class="vacio">Sin cambios registrados.</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <mat-progress-bar mode="indeterminate" />
+            }
+          </mat-tab>
+        </mat-tab-group>
       }
     }
   `,
   styles: `
-    :host {
-      display: block;
-    }
     .error {
       display: flex;
       gap: 0.5rem;
@@ -743,7 +735,6 @@ import {
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
-      overflow: visible;
     }
     h3 {
       margin: 1.25rem 0 0.5rem;
@@ -1035,7 +1026,8 @@ export class FichaPromocionComponente {
   /** Resumen del beneficio para la cifra de arriba. */
   protected resumenDescuento(p: FichaPromocion): string {
     if (p.tipo === 3) return 'Producto de regalo';
-    if (p.tipo === 4) return p.tipoDescuento === 3 ? 'Monto por producto' : 'Porcentaje por producto';
+    if (p.tipo === 4)
+      return p.tipoDescuento === 3 ? 'Monto por producto' : 'Porcentaje por producto';
     if (p.tipoDescuento === 4) return 'Monto por producto';
     if (p.tipo === 2) return `${this.numero(p.descuento ?? '1')} unidad(es) de regalo`;
     if (!p.descuento) return '—';
@@ -1064,7 +1056,8 @@ export class FichaPromocionComponente {
     const ahora = Date.now();
     const dias = (ms: number) => Math.max(1, Math.ceil(ms / 86_400_000));
     if (fin && fin.getTime() < ahora) return 'Terminó';
-    if (inicio && inicio.getTime() > ahora) return `Empieza en ${dias(inicio.getTime() - ahora)} día(s)`;
+    if (inicio && inicio.getTime() > ahora)
+      return `Empieza en ${dias(inicio.getTime() - ahora)} día(s)`;
     if (fin) return `Termina en ${dias(fin.getTime() - ahora)} día(s)`;
     return 'Sin fecha de fin';
   }

@@ -11,7 +11,9 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { DocumentosFicha, EventosFicha, NotasFicha } from '../../nucleo/pestanas-ficha';
+import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { SesionService } from '../../nucleo/sesion.service';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { FichaProducto } from './ficha-producto';
 import { PreciosProducto } from './precios-producto';
 import type { ProductoFicha } from './productos-api';
@@ -26,6 +28,8 @@ import type { ProductoFicha } from './productos-api';
   imports: [
     MatIconModule,
     MatTabsModule,
+    MatTooltipModule,
+    ResumenFicha,
     FichaProducto,
     PreciosProducto,
     NotasFicha,
@@ -33,11 +37,35 @@ import type { ProductoFicha } from './productos-api';
     EventosFicha,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'ficha-fija' },
   template: `
     @let n = idNumero();
     @if (n === null) {
       <erp-ficha-producto [id]="'nuevo'" (creado)="creado.emit($event)" />
     } @else {
+      @if (producto(); as p) {
+        <erp-resumen-ficha
+          [titulo]="p.nombre"
+          [detalle]="'Ref. ' + p.ref + (p.plantilla ? ' · ' + p.plantilla : '')"
+          [icono]="p.tipo === 1 ? 'design_services' : 'inventory_2'"
+          [inactivo]="!p.enVenta"
+          [documentos]="'/api/web/productos/' + n"
+        >
+          <span class="chip" [class.activo]="p.enVenta">
+            <mat-icon>{{ p.enVenta ? 'check_circle' : 'block' }}</mat-icon>
+            {{ p.enVenta ? 'En venta' : 'No se vende' }}
+          </span>
+          @if (p.enCompra) {
+            <span class="chip">En compra</span>
+          }
+          @if (p.publicado) {
+            <span class="chip pos" matTooltip="Visible en los POS">POS</span>
+          }
+          @if (p.ecommerce) {
+            <span class="chip tienda">Tienda en línea</span>
+          }
+        </erp-resumen-ficha>
+      }
       <mat-tab-group
         [selectedIndex]="pestana()"
         (selectedIndexChange)="pestana.set($event)"
@@ -129,15 +157,11 @@ import type { ProductoFicha } from './productos-api';
     }
   `,
   styles: `
-    :host {
-      display: block;
-    }
     .pestanas {
       margin-top: -0.5rem;
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
-      overflow: visible;
     }
     .ayuda {
       margin: 0 0 0.75rem;

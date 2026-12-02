@@ -22,6 +22,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
@@ -76,6 +77,7 @@ const opciones = (m: Record<string | number, string>) =>
   selector: 'erp-listado-facturas',
   imports: [
     GridModule,
+    ClicFila,
     MatIconModule,
     BarraGrilla,
     FiltroColumnaComponente,
@@ -117,7 +119,8 @@ const opciones = (m: Record<string | number, string>) =>
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="c.cargar($event)"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -439,6 +442,9 @@ export class ListadoFacturas implements OnInit {
   protected nombreDian(e: FacturaFila['estadoDian']): string {
     return ESTADOS_DIAN[e] ?? e;
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: Fila): string | null => '/v/facturas/' + f.id;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;

@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
+import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { SesionService } from '../../nucleo/sesion.service';
 import { EditorPermisos, type FuentePermisos } from './editor-permisos';
 import { FichaUsuario } from './ficha-usuario';
@@ -17,7 +18,7 @@ import { GruposUsuario, TokensUsuario } from './pestanas-usuario';
 import { DocumentosFicha, EventosFicha, NotasFicha } from '../../nucleo/pestanas-ficha';
 import { PestanaEnMigracion } from '../../nucleo/pestana-en-migracion';
 import { TerminalUsuarioComponente } from './terminal-usuario';
-import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
+import { nombreUsuario, PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
 
 /**
  * Ficha de usuario con las pestañas de Dolibarr (user/card.php y su cabecera user_prepare_head):
@@ -31,6 +32,7 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
   imports: [
     MatIconModule,
     MatTabsModule,
+    ResumenFicha,
     FichaUsuario,
     EditorPermisos,
     GruposUsuario,
@@ -42,11 +44,29 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
     TerminalUsuarioComponente,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'ficha-fija' },
   template: `
     @let n = idNumero();
     @if (n === null) {
       <erp-ficha-usuario [id]="'nuevo'" (creado)="creado.emit($event)" />
     } @else {
+      @if (usuario(); as u) {
+        <erp-resumen-ficha
+          [titulo]="nombre(u)"
+          [detalle]="u.login + (u.cargo ? ' · ' + u.cargo : '')"
+          [iniciales]="iniciales(u)"
+          [inactivo]="!u.activo"
+          [documentos]="'/api/web/usuarios/' + n"
+        >
+          <span class="chip" [class.activo]="u.activo">
+            <mat-icon>{{ u.activo ? 'check_circle' : 'block' }}</mat-icon>
+            {{ u.activo ? 'Activo' : 'Inactivo' }}
+          </span>
+          @if (u.admin) {
+            <span class="chip admin"><mat-icon>admin_panel_settings</mat-icon> Administrador</span>
+          }
+        </erp-resumen-ficha>
+      }
       <mat-tab-group
         [selectedIndex]="pestana()"
         (selectedIndexChange)="pestana.set($event)"
@@ -57,6 +77,7 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
         <mat-tab label="Usuario">
           <erp-ficha-usuario
             [id]="n"
+            (cargado)="usuario.set($event)"
             (cambiado)="cambiado.emit($event)"
             (eliminado)="eliminado.emit($event)"
           />
@@ -116,15 +137,11 @@ import { PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
     }
   `,
   styles: `
-    :host {
-      display: block;
-    }
     .pestanas {
       margin-top: -0.5rem;
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
-      overflow: visible;
     }
   `,
 })
@@ -137,6 +154,16 @@ export class FichaUsuarioPestanas {
   readonly cambiado = output<UsuarioFicha>();
   readonly creado = output<UsuarioFicha>();
   readonly eliminado = output<number>();
+  protected readonly usuario = signal<UsuarioFicha | null>(null);
+  protected readonly nombre = nombreUsuario;
+
+  protected iniciales(u: UsuarioFicha): string {
+    return nombreUsuario(u)
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p.charAt(0).toUpperCase())
+      .join('');
+  }
 
   protected readonly pestana = signal(0);
   protected readonly filtrosEventos = [

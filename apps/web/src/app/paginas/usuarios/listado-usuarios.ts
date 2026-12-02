@@ -27,6 +27,7 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
@@ -56,6 +57,7 @@ interface FilaGrilla extends UsuarioFila {
   imports: [
     FormsModule,
     GridModule,
+    ClicFila,
     MatButtonModule,
     MatButtonToggleModule,
     MatFormFieldModule,
@@ -131,7 +133,8 @@ interface FilaGrilla extends UsuarioFila {
         [showColumnChooser]="true"
         gridLines="Both"
         [enableHover]="true"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -385,6 +388,9 @@ export class ListadoUsuarios implements OnInit {
       'usuarios',
     );
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: FilaGrilla): string | null => '/v/usuarios/' + f.id;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const fila = e.rowData as FilaGrilla | undefined;

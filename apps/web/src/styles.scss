@@ -62,3 +62,31 @@ body {
 *::after {
   box-sizing: border-box;
 }
+
+/*
+ * Fichas con pestañas (clase en el componente): el resumen queda fijo arriba, las pestañas debajo
+ * y solo se desplaza el contenido de la pestaña. El contenedor (panel lateral, ventana /v/…) le da
+ * el alto; la ficha ocupa el 100 %.
+ */
+.ficha-fija {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.ficha-fija > .mat-mdc-tab-group {
+  flex: 1;
+  min-height: 0;
+}
+.ficha-fija > .mat-mdc-tab-group > .mat-mdc-tab-body-wrapper {
+  flex: 1;
+  min-height: 0;
+}
+.ficha-fija
+  > .mat-mdc-tab-group
+  > .mat-mdc-tab-body-wrapper
+  > .mat-mdc-tab-body
+  > .mat-mdc-tab-body-content {
+  overflow: auto;
+  padding-bottom: 1rem;
+}

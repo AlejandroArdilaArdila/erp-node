@@ -19,6 +19,7 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -45,7 +46,7 @@ const aFila = (f: TomaFila): Fila => ({
 /** Historial de tomas físicas cerradas (reemplaza tomaFisicaHistorial.php de integros). */
 @Component({
   selector: 'erp-grilla-tomas',
-  imports: [GridModule, MatIconModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
+  imports: [GridModule, ClicFila, MatIconModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -76,7 +77,8 @@ const aFila = (f: TomaFila): Fila => ({
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="c.cargar($event)"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -244,6 +246,9 @@ export class GrillaTomas implements OnInit {
   recargar(): void {
     void this.c.cargar();
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: Fila): string | null => '/v/tomas/' + f.id;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;

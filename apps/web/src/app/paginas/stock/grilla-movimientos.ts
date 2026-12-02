@@ -20,6 +20,7 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -47,7 +48,7 @@ type Fila = Omit<MovimientoFila, 'fecha' | 'cantidad' | 'costo'> & {
  */
 @Component({
   selector: 'erp-grilla-movimientos',
-  imports: [GridModule, MatIconModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
+  imports: [GridModule, ClicFila, MatIconModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -78,7 +79,8 @@ type Fila = Omit<MovimientoFila, 'fecha' | 'cantidad' | 'costo'> & {
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="c.cargar($event)"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -283,6 +285,10 @@ export class GrillaMovimientos implements OnInit {
   protected numero(n: number): string {
     return n.toLocaleString('es-CO', { maximumFractionDigits: 4 });
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: Fila): string | null =>
+    f.idProducto ? '/v/productos/' + f.idProducto : null;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;

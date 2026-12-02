@@ -76,38 +76,6 @@ const MAX_SUGERENCIAS = 40;
 
     @if (catalogos(); as cat) {
       @if (tercero(); as t) {
-        <div class="resumen">
-          <span class="avatar" [class.inactivo]="!t.activo">{{ iniciales(t.nombre) }}</span>
-          <div class="resumen-texto">
-            <strong>{{ t.nombre }}</strong>
-            <span
-              >{{ t.tipoDocumento ?? 'Doc.' }} {{ t.documento ?? 'sin número'
-              }}{{ t.dv !== null ? '-' + t.dv : '' }}{{ t.ciudad ? ' · ' + t.ciudad : '' }}</span
-            >
-            <span class="chips">
-              <span class="chip" [class.activo]="t.activo">
-                <mat-icon>{{ t.activo ? 'check_circle' : 'block' }}</mat-icon>
-                {{ t.activo ? 'Abierto' : 'Cerrado' }}
-              </span>
-              @if (t.cliente === 1 || t.cliente === 3) {
-                <span class="chip cliente">Cliente {{ t.codigoCliente }}</span>
-              }
-              @if (t.cliente === 2 || t.cliente === 3) {
-                <span class="chip prospecto">Potencial</span>
-              }
-              @if (t.proveedor) {
-                <span class="chip proveedor">Proveedor {{ t.codigoProveedor }}</span>
-              }
-              @if (t.porActualizar) {
-                <span
-                  class="chip aviso"
-                  matTooltip="Creado en el POS con datos del consumidor final: revise ciudad y clasificación tributaria"
-                  ><mat-icon>warning</mat-icon> Por actualizar</span
-                >
-              }
-            </span>
-          </div>
-        </div>
         @if (puedeEliminar()) {
           <div class="acciones">
             <button mat-stroked-button class="peligro" (click)="eliminar(t)" [disabled]="ocupado()">

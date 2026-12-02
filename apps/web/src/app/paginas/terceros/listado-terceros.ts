@@ -26,6 +26,7 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
@@ -51,6 +52,7 @@ import {
   selector: 'erp-listado-terceros',
   imports: [
     GridModule,
+    ClicFila,
     MatButtonModule,
     MatIconModule,
     MatTooltipModule,
@@ -102,7 +104,8 @@ import {
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="cargar($event)"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -493,6 +496,9 @@ export class ListadoTerceros implements OnInit {
       this.exportando.set(false);
     }
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: TerceroFila): string | null => '/v/terceros/' + f.id;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const fila = e.rowData as TerceroFila | undefined;

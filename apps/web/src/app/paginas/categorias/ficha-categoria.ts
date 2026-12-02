@@ -61,34 +61,6 @@ const COLOR = /^#?[0-9a-fA-F]{6}$/;
     }
 
     @if (categoria(); as c) {
-      <div class="resumen">
-        <span
-          class="muestra"
-          [style.background]="c.color ? '#' + c.color : null"
-          [class.sin-color]="!c.color"
-        >
-          <mat-icon>{{ c.subcategorias > 0 ? 'folder' : 'label' }}</mat-icon>
-        </span>
-        <div class="resumen-texto">
-          <strong>{{ c.nombre }}</strong>
-          <span>
-            @if (c.ruta.length > 0) {
-              {{ rutaTexto(c) }}
-            } @else {
-              Categoría raíz
-            }
-          </span>
-          <span class="chips">
-            <span class="chip">{{ c.total }} {{ c.total === 1 ? 'elemento' : 'elementos' }}</span>
-            @if (c.subcategorias > 0) {
-              <span class="chip">{{ c.subcategorias }} subcategorías</span>
-            }
-            @if (!c.visible) {
-              <span class="chip oculta"><mat-icon>visibility_off</mat-icon> Oculta</span>
-            }
-          </span>
-        </div>
-      </div>
       @if (puedeEliminar()) {
         <div class="acciones">
           <button mat-stroked-button class="peligro" (click)="eliminar(c)" [disabled]="ocupado()">
@@ -494,6 +466,7 @@ export class FichaCategoriaComponente {
       } else {
         const c = await this.api.actualizar(id, this.datos());
         this.categoria.set(c);
+        this.cargado.emit(c);
         this.hermanas.set(await this.api.arbol(c.tipo));
         this.llenar(c);
         this.aviso.open('Cambios guardados.', 'Cerrar', { duration: 3000 });

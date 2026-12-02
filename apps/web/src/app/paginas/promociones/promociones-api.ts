@@ -249,10 +249,7 @@ export interface ResultadoProductos {
 }
 
 export type CampoProductoPromocion =
-  | 'cantidadCompra'
-  | 'cantidadRegalo'
-  | 'cantidadMaximaRegalo'
-  | 'descuento';
+  'cantidadCompra' | 'cantidadRegalo' | 'cantidadMaximaRegalo' | 'descuento';
 
 /** Cuerpo de `POST :id/descuentos` (paso 5). Texto vacío o null = no cambia. */
 export interface CambioPaso5 {

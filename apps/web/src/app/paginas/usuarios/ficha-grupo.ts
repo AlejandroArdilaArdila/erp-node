@@ -52,6 +52,7 @@ import { nombreUsuario, type UsuarioFila, UsuariosApi } from './usuarios-api';
     EditorPermisos,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'ficha-fija' },
   template: `
     @if (ocupado()) {
       <mat-progress-bar mode="indeterminate" />
@@ -153,9 +154,6 @@ import { nombreUsuario, type UsuarioFila, UsuariosApi } from './usuarios-api';
     </mat-tab-group>
   `,
   styles: `
-    :host {
-      display: block;
-    }
     .error {
       display: flex;
       gap: 0.5rem;

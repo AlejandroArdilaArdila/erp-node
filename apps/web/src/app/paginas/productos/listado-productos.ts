@@ -26,6 +26,7 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aConsultaServidor, type EstadoPagina } from '../../nucleo/grilla/consulta-servidor';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
@@ -76,6 +77,7 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
   selector: 'erp-listado-productos',
   imports: [
     GridModule,
+    ClicFila,
     MatButtonModule,
     MatIconModule,
     MatTooltipModule,
@@ -127,7 +129,8 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="cargar($event)"
-        (recordClick)="seleccionar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="seleccionar($event)"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -509,6 +512,9 @@ export class ListadoProductos implements OnInit {
       this.exportando.set(false);
     }
   }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: FilaGrilla): string | null => '/v/productos/' + f.id;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const fila = e.rowData as FilaGrilla | undefined;

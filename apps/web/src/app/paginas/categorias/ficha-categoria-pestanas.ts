@@ -7,7 +7,9 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
+import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import type { ClaveTipoCategoria, FichaCategoria } from './categorias-api';
 import { ElementosCategoria } from './elementos-categoria';
 import { FichaCategoriaComponente } from './ficha-categoria';
@@ -29,8 +31,15 @@ export const TITULO_ELEMENTOS: Record<ClaveTipoCategoria, string> = {
  */
 @Component({
   selector: 'erp-ficha-categoria-pestanas',
-  imports: [MatTabsModule, FichaCategoriaComponente, ElementosCategoria],
+  imports: [
+    MatIconModule,
+    MatTabsModule,
+    ResumenFicha,
+    FichaCategoriaComponente,
+    ElementosCategoria,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'ficha-fija' },
   template: `
     @let n = idNumero();
     @if (n === null) {
@@ -41,6 +50,22 @@ export const TITULO_ELEMENTOS: Record<ClaveTipoCategoria, string> = {
         (creado)="creado.emit($event)"
       />
     } @else {
+      @if (categoria(); as c) {
+        <erp-resumen-ficha
+          [titulo]="c.nombre"
+          [detalle]="c.ruta.length > 0 ? rutaTexto(c) : 'Categoría raíz'"
+          [icono]="c.subcategorias > 0 ? 'folder' : 'label'"
+          [color]="c.color ? '#' + c.color : null"
+        >
+          <span class="chip">{{ c.total }} {{ c.total === 1 ? 'elemento' : 'elementos' }}</span>
+          @if (c.subcategorias > 0) {
+            <span class="chip">{{ c.subcategorias }} subcategorías</span>
+          }
+          @if (!c.visible) {
+            <span class="chip"><mat-icon>visibility_off</mat-icon> Oculta</span>
+          }
+        </erp-resumen-ficha>
+      }
       <mat-tab-group
         [selectedIndex]="pestana()"
         (selectedIndexChange)="pestana.set($event)"
@@ -75,15 +100,11 @@ export const TITULO_ELEMENTOS: Record<ClaveTipoCategoria, string> = {
     }
   `,
   styles: `
-    :host {
-      display: block;
-    }
     .pestanas {
       margin-top: -0.5rem;
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
-      overflow: visible;
     }
   `,
 })
@@ -102,6 +123,10 @@ export class FichaCategoriaPestanas {
   protected readonly pestana = signal(0);
   protected readonly categoria = signal<FichaCategoria | null>(null);
   private readonly ficha = viewChild(FichaCategoriaComponente);
+
+  protected rutaTexto(c: FichaCategoria): string {
+    return c.ruta.map((r) => r.nombre).join(' › ');
+  }
 
   protected readonly idNumero = computed(() => {
     const id = this.id();

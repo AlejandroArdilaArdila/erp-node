@@ -197,7 +197,12 @@ const enteroONull = (v: string | number | null | undefined) => {
           <div class="fila">
             <mat-form-field class="ancho">
               <mat-label>Mensaje para la tirilla</mat-label>
-              <textarea matInput rows="2" maxlength="300" formControlName="mensajeTirilla"></textarea>
+              <textarea
+                matInput
+                rows="2"
+                maxlength="300"
+                formControlName="mensajeTirilla"
+              ></textarea>
               <mat-hint>Variables: $_descuento, $_n_productos, $_promocion</mat-hint>
             </mat-form-field>
           </div>

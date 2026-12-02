@@ -45,6 +45,7 @@ import { RegistrarPago } from './registrar-pago';
     RegistrarPago,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'ficha-fija' },
   template: `
     @if (cargando()) {
       <mat-progress-bar mode="indeterminate" />
@@ -331,9 +332,6 @@ import { RegistrarPago } from './registrar-pago';
     }
   `,
   styles: `
-    :host {
-      display: block;
-    }
     .error {
       display: flex;
       gap: 0.5rem;
@@ -409,7 +407,6 @@ import { RegistrarPago } from './registrar-pago';
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
-      overflow: visible;
     }
     h3 {
       margin: 1.25rem 0 0.5rem;

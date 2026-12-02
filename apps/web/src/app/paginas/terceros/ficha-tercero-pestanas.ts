@@ -10,6 +10,9 @@ import {
 } from '@angular/core';
 import { MatTabsModule } from '@angular/material/tabs';
 import { DocumentosFicha, EventosFicha, NotasFicha } from '../../nucleo/pestanas-ficha';
+import { ResumenFicha } from '../../nucleo/resumen-ficha';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { SesionService } from '../../nucleo/sesion.service';
 import { ClienteTercero } from './cliente-tercero';
 import { ContactosTercero } from './contactos-tercero';
@@ -26,7 +29,10 @@ import type { TerceroFicha } from './terceros-api';
 @Component({
   selector: 'erp-ficha-tercero-pestanas',
   imports: [
+    MatIconModule,
     MatTabsModule,
+    MatTooltipModule,
+    ResumenFicha,
     FichaTercero,
     ContactosTercero,
     ClienteTercero,
@@ -37,11 +43,43 @@ import type { TerceroFicha } from './terceros-api';
     EventosFicha,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'ficha-fija' },
   template: `
     @let n = idNumero();
     @if (n === null) {
       <erp-ficha-tercero [id]="'nuevo'" (creado)="creado.emit($event)" />
     } @else {
+      @if (tercero(); as t) {
+        <erp-resumen-ficha
+          [titulo]="t.nombre"
+          [detalle]="detalle(t)"
+          [iniciales]="iniciales(t.nombre)"
+          [inactivo]="!t.activo"
+          tono="terciario"
+          [documentos]="'/api/web/terceros/' + n"
+        >
+          <span class="chip" [class.activo]="t.activo">
+            <mat-icon>{{ t.activo ? 'check_circle' : 'block' }}</mat-icon>
+            {{ t.activo ? 'Abierto' : 'Cerrado' }}
+          </span>
+          @if (t.cliente === 1 || t.cliente === 3) {
+            <span class="chip cliente">Cliente {{ t.codigoCliente }}</span>
+          }
+          @if (t.cliente === 2 || t.cliente === 3) {
+            <span class="chip prospecto">Potencial</span>
+          }
+          @if (t.proveedor) {
+            <span class="chip proveedor">Proveedor {{ t.codigoProveedor }}</span>
+          }
+          @if (t.porActualizar) {
+            <span
+              class="chip aviso"
+              matTooltip="Creado en el POS con datos del consumidor final: revise ciudad y clasificación tributaria"
+              ><mat-icon>warning</mat-icon> Por actualizar</span
+            >
+          }
+        </erp-resumen-ficha>
+      }
       <mat-tab-group
         [selectedIndex]="pestana()"
         (selectedIndexChange)="pestana.set($event)"
@@ -107,15 +145,11 @@ import type { TerceroFicha } from './terceros-api';
     }
   `,
   styles: `
-    :host {
-      display: block;
-    }
     .pestanas {
       margin-top: -0.5rem;
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
-      overflow: visible;
     }
   `,
 })
@@ -157,6 +191,16 @@ export class FichaTerceroPestanas {
   protected readonly esProveedor = computed(
     () => !!this.tercero()?.proveedor && this.sesion.tiene('fournisseur.lire'),
   );
+
+  protected iniciales(nombre: string): string {
+    const partes = nombre.trim().split(/\s+/).filter(Boolean);
+    return ((partes[0]?.[0] ?? '?') + (partes[1]?.[0] ?? '')).toUpperCase();
+  }
+
+  protected detalle(t: TerceroFicha): string {
+    const dv = t.dv !== null ? `-${t.dv}` : '';
+    return `${t.tipoDocumento ?? 'Doc.'} ${t.documento ?? 'sin número'}${dv}${t.ciudad ? ` · ${t.ciudad}` : ''}`;
+  }
 
   /** Hay cambios sin guardar en alguna pestaña. */
   sucio(): boolean {
