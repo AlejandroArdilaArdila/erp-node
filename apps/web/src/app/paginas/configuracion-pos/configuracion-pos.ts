@@ -30,6 +30,7 @@ import { DatafonoPos } from './datafono-pos';
 import { DomiciliosPos } from './domicilios-pos';
 import { TurnosPos } from './turnos-pos';
 import { TarifasPasarelasPos } from './tarifas-pasarelas-pos';
+import { WompiPos } from './wompi-pos';
 import { ImagenesPos } from './imagenes-pos';
 
 /**
@@ -58,6 +59,7 @@ import { ImagenesPos } from './imagenes-pos';
     DomiciliosPos,
     TurnosPos,
     TarifasPasarelasPos,
+    WompiPos,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -232,6 +234,9 @@ import { ImagenesPos } from './imagenes-pos';
       </mat-tab>
       <mat-tab label="Comisiones Wompi / Bold">
         <ng-template matTabContent><erp-tarifas-pasarelas-pos /></ng-template>
+      </mat-tab>
+      <mat-tab label="Wompi / NEQUI">
+        <ng-template matTabContent><erp-wompi-pos /></ng-template>
       </mat-tab>
       <mat-tab label="Cajas">
         <ng-template matTabContent><erp-cajas-pos /></ng-template>

@@ -74,6 +74,11 @@ const FIRMAS: Array<{ ext: string[]; prueba: (b: Buffer) => boolean; mime: strin
   },
 ];
 export const MAX_BYTES_IMAGEN_POS = 10 * 1024 * 1024;
+
+/** Tipo MIME de una imagen PNG, JPG, GIF o WebP por su contenido (firma); null si no es ninguna. */
+export function mimeImagen(contenido: Buffer): string | null {
+  return FIRMAS.find((f) => f.prueba(contenido))?.mime ?? null;
+}
 const CARPETA = 'integrospos/images';
 
 /** dol_print_size($s, 1, 1) en es_CO: menos de 10 KB en bytes ("7701 b."), si no en Kb. */

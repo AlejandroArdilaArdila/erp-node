@@ -1068,6 +1068,27 @@ esperadas). El cálculo es de la pantalla (`calculadora-pasarelas.ts`, con prueb
 Corrige integrospos: un porcentaje o valor que no es número se guardaba como 0; ahora es error.
 Guardar sin cambios no reescribe la constante.
 
+### Aplicación web: Wompi / NEQUI (reemplaza integrospos/admin/wompi.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/wompi`): ambiente,
+llaves y secretos (cifrados con dolEncrypt; nunca se devuelven; vacío = se conservan), activo, modo del
+QR (dinámico o fijo, con imagen o texto del QR estático), tolerancia e impresión de la tirilla, global
+o por sucursal (SUCURSALES con stock), con vista previa de la tirilla y la lista de métodos de pago
+Wompi registrados. Valida los prefijos de las llaves por ambiente como integros. Auditoría config_pos
+(pestaña wompi). Comparador contra el código real: `sql/diagnostico/comparar-wompi.mts` (cero
+diferencias; la imagen del QR la cubre la prueba unitaria porque PHP en consola no deja simular una
+subida).
+
+Corrige integrospos:
+
+- La imagen del QR fijo se aceptaba por el tipo que declaraba el archivo: ahora se verifica su
+  contenido (PNG, JPG, GIF o WebP).
+- Un secreto que no se cambia ya no se vuelve a cifrar en cada guardado.
+
+**Pendiente**: "Registrar métodos de pago Wompi" (crea las cuentas bancarias WOMPI_QR, WOMPI_NEQUI y
+WOMPI_TARJ y sus categorías con las clases de Dolibarr) sigue en el ERP actual; al activar Wompi sin
+ellos, erp-node avisa en lugar de crearlos. En mercaboy ya están registrados.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:

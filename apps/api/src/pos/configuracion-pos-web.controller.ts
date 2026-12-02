@@ -20,6 +20,7 @@ import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestj
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   CajasWebService,
+  WompiWebService,
   TarifasPasarelasWebService,
   TurnosPosWebService,
   DomiciliosPosWebService,
@@ -47,6 +48,7 @@ export class ConfiguracionPosWebController {
     private readonly domicilios: DomiciliosPosWebService,
     private readonly turnos: TurnosPosWebService,
     private readonly tarifas: TarifasPasarelasWebService,
+    private readonly wompi: WompiWebService,
   ) {}
 
   @Get()
@@ -370,5 +372,40 @@ export class ConfiguracionPosWebController {
   @ApiOperation({ summary: 'Volver a las tarifas de referencia (borra la constante)' })
   restaurarTarifas(@UsuarioActual() actor: UsuarioAutenticado) {
     return this.tarifas.restaurar(actor);
+  }
+
+  // ── Wompi / NEQUI ──
+
+  @Get('wompi')
+  @ApiOperation({
+    summary: 'Wompi de la sucursal (?sucursal=; 0 = global): sin secretos, solo si están guardados',
+  })
+  wompiPantalla(@UsuarioActual() actor: UsuarioAutenticado, @Query('sucursal') sucursal?: string) {
+    return this.wompi.pantalla(actor, sucursal ? Number(sucursal) : undefined);
+  }
+
+  @Post('wompi')
+  @UseInterceptors(FileInterceptor('qrImagen', { limits: { fileSize: 2 * 1024 * 1024, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Guardar Wompi (campo "datos" en JSON; "qrImagen" opcional, PNG/JPG/GIF/WebP hasta 1 MB). Secreto vacío = se conserva',
+  })
+  @ApiResponse({
+    status: 400,
+    description: '{ error, errores } validación (prefijos por ambiente…)',
+  })
+  wompiGuardar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body('datos') datos: string | undefined,
+    @UploadedFile() qrImagen: { buffer: Buffer; size: number } | undefined,
+  ) {
+    let cuerpo: unknown;
+    try {
+      cuerpo = JSON.parse(datos ?? 'null');
+    } catch {
+      cuerpo = null;
+    }
+    return this.wompi.guardar(actor, cuerpo, qrImagen);
   }
 }

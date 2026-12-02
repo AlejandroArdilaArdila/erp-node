@@ -61,3 +61,8 @@ export {
   type TarifasPasarelas,
   TarifasPasarelasWebService,
 } from './tarifas-pasarelas-web.service.js';
+export {
+  type ConfiguracionWompiWeb,
+  type PantallaWompi,
+  WompiWebService,
+} from './wompi-web.service.js';
