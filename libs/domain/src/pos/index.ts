@@ -75,3 +75,7 @@ export {
   ActualizacionPosWebService,
   type PantallaActualizacionPos,
 } from './actualizacion-pos-web.service.js';
+export {
+  InstaladoresPosWebService,
+  TAMANO_PARTE_INSTALADOR,
+} from './instaladores-pos-web.service.js';

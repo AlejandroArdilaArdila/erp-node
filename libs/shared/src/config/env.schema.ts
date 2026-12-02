@@ -43,6 +43,11 @@ export const esquemaEnv = z
     // Mismo valor por defecto que APP_URL en Laravel.
     POS_ACTUALIZACION_URL_BASE: z.string().default('http://localhost'),
 
+    // Carpeta del disco que publica POS_ACTUALIZACION_URL_BASE: ahí se escriben pos.exe y pos.deb al
+    // subirlos desde Configuración del POS → Actualización (p. ej. /var/www/<cliente>/apipos/public).
+    // Vacía = la subida de instaladores no está disponible.
+    POS_INSTALADORES_DIR: z.string().default(''),
+
     // Carpeta "documents" de Dolibarr ($dolibarr_main_data_root), igual que
     // DOL_DOCUMENTS_ROOT de apipos. Su carpeta padre es la raíz del sitio, donde
     // está htdocs/ (de ahí se leen, p. ej., las imágenes del carrusel del POS).

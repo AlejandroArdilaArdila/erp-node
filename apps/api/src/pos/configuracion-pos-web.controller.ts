@@ -20,6 +20,8 @@ import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestj
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   ActualizacionPosWebService,
+  InstaladoresPosWebService,
+  TAMANO_PARTE_INSTALADOR,
   BoldWebService,
   CajasWebService,
   WompiWebService,
@@ -53,6 +55,7 @@ export class ConfiguracionPosWebController {
     private readonly wompi: WompiWebService,
     private readonly bold: BoldWebService,
     private readonly actualizacion: ActualizacionPosWebService,
+    private readonly instaladores: InstaladoresPosWebService,
   ) {}
 
   @Get()
@@ -471,5 +474,53 @@ export class ConfiguracionPosWebController {
   })
   actualizacionNotificar(@UsuarioActual() actor: UsuarioAutenticado) {
     return this.actualizacion.notificar(actor);
+  }
+
+  // ── Instaladores del POS (subida por partes) ──
+
+  @Get('actualizacion/instaladores')
+  @ApiOperation({
+    summary: 'Instaladores publicados (pos.exe / pos.deb) y tamaño de parte para subirlos',
+  })
+  instaladoresEstado(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.instaladores.estado(actor);
+  }
+
+  @Post('actualizacion/instaladores/:tipo')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Iniciar la subida de un instalador (tipo: exe | deb) con su nombre y tamaño',
+  })
+  @ApiBody({ schema: { example: { nombre: 'pos.exe', tamano: 37081774 } } })
+  instaladorIniciar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo') tipo: string,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.instaladores.iniciar(actor, tipo, cuerpo);
+  }
+
+  @Put('actualizacion/instaladores/subidas/:id/partes/:indice')
+  @UseInterceptors(
+    FileInterceptor('parte', { limits: { fileSize: TAMANO_PARTE_INSTALADOR + 1024, files: 1 } }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Una parte (campo "parte", 8 MB salvo la última) en su posición' })
+  instaladorParte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id') id: string,
+    @Param('indice', ParseIntPipe) indice: number,
+    @UploadedFile() parte: { buffer: Buffer; size: number } | undefined,
+  ) {
+    return this.instaladores.parte(actor, id, indice, parte);
+  }
+
+  @Post('actualizacion/instaladores/subidas/:id/terminar')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Validar el instalador completo y reemplazar el publicado (historial y auditoría)',
+  })
+  instaladorTerminar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id') id: string) {
+    return this.instaladores.terminar(actor, id);
   }
 }

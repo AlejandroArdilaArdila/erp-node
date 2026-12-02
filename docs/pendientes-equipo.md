@@ -1118,14 +1118,22 @@ diferencias).
 Corrige integrospos: sin API key en el usuario que guardaba no se avisaba a las cajas; ahora sale con
 el receptor configurado, como todos los avisos de erp-node.
 
-**Pendiente (decisión)**: subir los instaladores (.exe / .deb, ~40 MB) sigue en el ERP actual. Dos
-cosas a resolver antes de portarlo:
+**Instaladores (.exe / .deb)**: se suben **por partes** de 8 MB (Apache limita las peticiones a
+la API a 20 MB) a `POS_INSTALADORES_DIR`, la carpeta que publica `POS_ACTUALIZACION_URL_BASE` (en
+mercaboy, `apipos/public`). El estado de cada subida vive en disco (sobrevive a un reinicio; las
+partes se pueden reintentar); al terminar se valida el archivo completo y solo entonces reemplaza al
+publicado con un cambio de nombre atómico (temporal `.tmp`, que Apache no sirve), dueño de la carpeta
+y permisos 755; queda en el historial y en la auditoría. Prueba de punta a punta en una copia:
+`sql/diagnostico/probar-instaladores-pos.mts`.
 
-- Integros los escribe en la raíz de `htdocs`, pero el POS los descarga de
-  `POS_ACTUALIZACION_URL_BASE` (en mercaboy, `apipos/public/pos.exe` y `pos.deb`): hay que definir
-  la carpeta única.
-- Apache limita el cuerpo de las peticiones a la API de erp-node a 20 MB (`LimitRequestBody`); hace
-  falta subir el límite para esa ruta o subir por partes.
+Corrige integrospos:
+
+- Escribía los instaladores en la raíz de `htdocs`, pero el POS los descarga de
+  `POS_ACTUALIZACION_URL_BASE` (`apipos/public`): lo subido no llegaba a las cajas.
+- La validación solo miraba las cabeceras: un `.deb` cortado o un `.exe` con secciones incompletas
+  pasaba. Ahora cada miembro del `.deb` y cada sección del `.exe` deben caber en el archivo, y la
+  subida exige el tamaño exacto declarado (un `.exe` al que le falte solo el contenido anexado al
+  final no se puede detectar por su formato: lo cubre esa verificación de tamaño).
 
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 

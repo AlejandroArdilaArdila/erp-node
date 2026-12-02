@@ -103,11 +103,13 @@ export class ActualizacionPosWebRepositorio {
       forzar: boolean;
       idUsuario: number;
       ahora: string;
+      /** Instaladores reemplazados (solo al subirlos). */
+      archivos?: string;
     },
   ): Promise<number> {
     const [r] = await tx.execute(sql`
-      INSERT INTO ${t('integrospos_actualizaciones_historial')} (version, build, changelog, forzar, fk_user, date_creation, entity)
-      VALUES (${a.version}, ${a.build}, ${a.changelog}, ${a.forzar ? 1 : 0}, ${a.idUsuario}, ${a.ahora}, ${a.entidad})`);
+      INSERT INTO ${t('integrospos_actualizaciones_historial')} (version, build, changelog, forzar, archivos, fk_user, date_creation, entity)
+      VALUES (${a.version}, ${a.build}, ${a.changelog}, ${a.forzar ? 1 : 0}, ${a.archivos ?? null}, ${a.idUsuario}, ${a.ahora}, ${a.entidad})`);
     return (r as unknown as { insertId: number }).insertId;
   }
 

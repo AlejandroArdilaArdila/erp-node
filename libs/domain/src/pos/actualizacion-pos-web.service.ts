@@ -75,7 +75,7 @@ function fechaDolibarr(t: string): string {
  *
  * Corrige integrospos: sin API key del usuario no se avisaba a las cajas; ahora el aviso sale con el
  * receptor configurado (INTEGROSPOS_WSS_API_KEY), como todos los avisos de erp-node.
- * Pendiente: subir los instaladores (.exe / .deb) sigue en el ERP actual (ver docs/pendientes-equipo.md).
+ * Los instaladores (.exe / .deb) se suben por partes con InstaladoresPosWebService.
  */
 @Injectable()
 export class ActualizacionPosWebService {

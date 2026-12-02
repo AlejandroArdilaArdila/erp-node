@@ -78,6 +78,11 @@ export class AppConfig {
     return this.get('POS_ACTUALIZACION_URL_BASE');
   }
 
+  /** Carpeta donde se escriben pos.exe y pos.deb (la que publica la URL base); '' = no configurada. */
+  get carpetaInstaladoresPos(): string {
+    return this.get('POS_INSTALADORES_DIR');
+  }
+
   /** Carpeta "documents" de Dolibarr (DOL_DOCUMENTS_ROOT de apipos). */
   get dolibarrDocumentsRoot(): string {
     return this.get('DOL_DOCUMENTS_ROOT');

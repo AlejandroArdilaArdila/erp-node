@@ -37,11 +37,23 @@ interface Pantalla {
 }
 
 const BASE = '/api/web/configuracion-pos/actualizacion';
+interface Instaladores {
+  disponible: boolean;
+  tamanoParte: number;
+  instaladores: Array<{
+    tipo: string;
+    etiqueta: string;
+    archivo: string;
+    tamano: number | null;
+    modificado: string | null;
+  }>;
+}
 
 /**
  * Actualización del POS de escritorio (reemplaza integrospos/admin/actualizacionPos.php): versión
  * vigente (al guardar, las cajas actualizan su base local), "Notificar" para avisarles que hay
- * actualización e historial de publicaciones con lo que cambió frente a la anterior.
+ * actualización, los instaladores (.exe / .deb, subidos por partes) e historial de publicaciones con
+ * lo que cambió frente a la anterior.
  */
 @Component({
   selector: 'erp-actualizacion-pos',
@@ -97,7 +109,7 @@ const BASE = '/api/web/configuracion-pos/actualizacion';
 
         <section class="tarjeta">
           <h3><mat-icon>download</mat-icon> Instaladores</h3>
-          <p>El POS de escritorio descarga su instalador de:</p>
+          <p class="nota">El POS de escritorio los descarga de:</p>
           <ul class="enlaces">
             <li>
               <mat-icon>desktop_windows</mat-icon>
@@ -108,9 +120,38 @@ const BASE = '/api/web/configuracion-pos/actualizacion';
               <a [href]="p.instaladores.linux" target="_blank" rel="noopener">{{ p.instaladores.linux }}</a>
             </li>
           </ul>
-          <p class="nota">
-            Para reemplazar los instaladores (.exe / .deb) use, por ahora, la pantalla del ERP actual.
-          </p>
+          @if (inst(); as inst) {
+            @if (!inst.disponible) {
+              <p class="nota">La subida de instaladores no está configurada en este servidor.</p>
+            } @else {
+              @for (x of inst.instaladores; track x.tipo) {
+                <div class="instalador">
+                  <div>
+                    <strong>{{ x.etiqueta }}</strong>
+                    <span class="nota">
+                      @if (x.tamano) {
+                        {{ megas(x.tamano) }} MB · actualizado {{ fecha(x.modificado) }}
+                      } @else {
+                        No hay archivo publicado.
+                      }
+                    </span>
+                  </div>
+                  <input #archivo type="file" [accept]="'.' + x.tipo" hidden (change)="subir(x.tipo, archivo)" />
+                  <button mat-stroked-button type="button" [disabled]="subiendo() !== null" (click)="archivo.click()">
+                    <mat-icon>upload</mat-icon> Reemplazar
+                  </button>
+                </div>
+                @if (subiendo()?.tipo === x.tipo) {
+                  <mat-progress-bar mode="determinate" [value]="subiendo()!.avance" />
+                  <span class="nota">{{ subiendo()!.estado }}</span>
+                }
+              }
+              <p class="nota">
+                El archivo se valida completo antes de reemplazar el publicado: uno dañado nunca pisa el
+                que funciona.
+              </p>
+            }
+          }
         </section>
       </div>
 
@@ -240,6 +281,18 @@ const BASE = '/api/web/configuracion-pos/actualizacion';
       padding: 0;
       margin: 0 0 0.5rem;
     }
+    .instalador {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.5rem 0;
+      border-top: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+    }
+    .instalador > div {
+      display: flex;
+      flex-direction: column;
+    }
     .enlaces li {
       display: flex;
       gap: 0.4rem;
@@ -322,13 +375,78 @@ export class ActualizacionPos implements OnInit {
   protected readonly p = signal<Pantalla | null>(null);
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly inst = signal<Instaladores | null>(null);
+  protected readonly subiendo = signal<{ tipo: string; avance: number; estado: string } | null>(null);
   protected version = '';
   protected build = '';
   protected changelog = '';
   protected forzar = true;
 
   async ngOnInit(): Promise<void> {
-    await this.cargar(1);
+    await Promise.all([this.cargar(1), this.cargarInstaladores()]);
+  }
+
+  protected megas(n: number): string {
+    return (n / 1_048_576).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  private async cargarInstaladores(): Promise<void> {
+    try {
+      this.inst.set(await firstValueFrom(this.http.get<Instaladores>(`${BASE}/instaladores`)));
+    } catch {
+      this.inst.set(null);
+    }
+  }
+
+  /** Sube el instalador por partes (Apache admite 20 MB por petición) y lo publica al terminar. */
+  protected async subir(tipo: string, entrada: HTMLInputElement): Promise<void> {
+    const archivo = entrada.files?.[0];
+    entrada.value = '';
+    if (!archivo) return;
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Reemplazar instalador',
+      mensaje: `¿Reemplazar el instalador publicado por "${archivo.name}" (${this.megas(archivo.size)} MB)? Las cajas descargarán este archivo.`,
+      aceptar: 'Reemplazar',
+    });
+    if (!si) return;
+    this.error.set(null);
+    this.subiendo.set({ tipo, avance: 0, estado: 'Iniciando…' });
+    try {
+      const s = await firstValueFrom(
+        this.http.post<{ id: string; partes: number; tamanoParte: number }>(`${BASE}/instaladores/${tipo}`, {
+          nombre: archivo.name,
+          tamano: archivo.size,
+        }),
+      );
+      for (let i = 0; i < s.partes; i++) {
+        const datos = new FormData();
+        datos.append('parte', archivo.slice(i * s.tamanoParte, (i + 1) * s.tamanoParte), `parte-${i}`);
+        // Un corte de red no obliga a empezar de nuevo: se reintenta la misma parte.
+        for (let intento = 1; ; intento++) {
+          try {
+            await firstValueFrom(this.http.put(`${BASE}/instaladores/subidas/${s.id}/partes/${i}`, datos));
+            break;
+          } catch (e) {
+            if (intento >= 3) throw e;
+          }
+        }
+        this.subiendo.set({
+          tipo,
+          avance: Math.round(((i + 1) / s.partes) * 95),
+          estado: `Subiendo parte ${i + 1} de ${s.partes}…`,
+        });
+      }
+      this.subiendo.set({ tipo, avance: 97, estado: 'Validando el archivo…' });
+      const r = await firstValueFrom(
+        this.http.post<{ mensaje: string }>(`${BASE}/instaladores/subidas/${s.id}/terminar`, {}),
+      );
+      this.aviso.open(r.mensaje, 'Cerrar', { duration: 6000 });
+      await Promise.all([this.cargarInstaladores(), this.cargar(1)]);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.subiendo.set(null);
+    }
   }
 
   private poner(p: Pantalla): void {
