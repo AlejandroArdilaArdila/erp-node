@@ -14,7 +14,35 @@ el asistente en JavaScript (~4.700 líneas). Lo que el POS lee de las promocione
 4. **Pasos 2 y 3: clientes, proveedores y sus categorías (hecha, 2026-12-02):** ver abajo. Los
    almacenes se eligen en los parámetros (etapa 3).
 5. **Pasos 4 y 5: productos, regalos y descuentos por producto (hecha, 2026-12-02):** ver abajo.
-   Falta la importación de Excel y duplicar.
+   Duplicar y el Excel de una promoción: hechos (ver abajo). La importación de Excel no se porta
+   (decisión 2026-12-02).
+
+## Duplicar y Excel de una promoción
+
+**Duplicar** (`POST /api/web/promociones/:id/duplicar {inicio, fin}`, permiso
+`integros.promociones.write`, en `PromocionesParametrosService`): como `duplicarPromocion` de
+integros, una promoción nueva en edición con otro código (máscara, bajo candado), las mismas
+condiciones y contenido y otras fechas; historial "Creación (copia de la promoción #id)", auditoría
+global de una promoción nueva y aviso a los POS. En la web, botón "Duplicar" en la ficha (pide las
+fechas; propone desde mañana con la misma duración) que abre la copia.
+
+Comparado con `sql/diagnostico/comparar-promociones-duplicar.mts`: una promoción sin nada de lo que
+integros copia mal sale **igual** (columnas, código, historial, terceros, productos y auditoría
+global). Correcciones, que el banco muestra como esperadas:
+
+- integros no copiaba los **almacenes** (la copia quedaba para todos), la **cantidad mínima** y el
+  **pack** del paso 5, el **tope de regalo** de los productos ni la **cantidad de cada regalo**
+  (quedaba 1);
+- truncaba el **descuento** a entero (12,5 % → 12 %);
+- no validaba las fechas (aquí, como al crear: no anteriores a hoy y la final posterior a la de
+  inicio) ni el permiso; duplica cualquier promoción, no solo las vencidas.
+
+**Excel de una promoción** (web, `paginas/promociones/excel-promocion.ts`): un libro con una
+pestaña por parte: Promoción (parámetros), A quién aplica, Productos y Productos con descuento (con
+sus ventas en la vigencia y utilidad), Ventas (cada línea vendida), Historial, Auditoría de terceros
+y Auditoría de productos. Se arma en el navegador con lo que ya entrega la API (ficha, compras y
+auditoría). Está en la ficha ("Excel") y en el listado, donde el botón de Excel exporta **solo la
+promoción seleccionada** (la abierta o la fila marcada). En este módulo no hay CSV.
 
 ## Etapa 4: clientes, proveedores y categorías (pasos 2 y 3)
 

@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { Router } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { FichaPromocionComponente } from './ficha-promocion';
 
@@ -17,7 +18,7 @@ import { FichaPromocionComponente } from './ficha-promocion';
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-promocion [id]="n" [conTitulo]="true" />
+        <erp-ficha-promocion [id]="n" [conTitulo]="true" (duplicada)="abrir($event)" />
       } @else {
         <p>Promoción no válida.</p>
       }
@@ -51,6 +52,12 @@ import { FichaPromocionComponente } from './ficha-promocion';
 export class VentanaPromocion {
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
+  private readonly router = inject(Router);
+
+  /** Tras duplicar, la ventana pasa a la copia. */
+  protected abrir(id: number): void {
+    void this.router.navigate(['/v/promociones', id]);
+  }
   protected readonly idNumero = computed(() => {
     const n = Number(this.id());
     return Number.isInteger(n) && n > 0 ? n : null;

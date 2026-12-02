@@ -2,7 +2,7 @@
 /**
  * Banco de pruebas de la etapa 3 de promociones: ejecuta en una COPIA de mercaboy UNA operación con
  * el código real de integros (class/api_promociones.class.php) como si fuera una petición a la API:
- * savePromotion (crear / editar), updateStatus o delete-prom. Se fija PATH_INFO para que se active la
+ * savePromotion (crear / editar), updateStatus, delete-prom o duplicarPromocion. Se fija PATH_INFO para que se active la
  * auditoría global por pasos (integrosPromocionTabsDesdeApi), que se escribe al terminar el proceso:
  * por eso va una operación por proceso. Lo llama comparar-promociones-parametros.mts.
  *
@@ -44,10 +44,12 @@ DolibarrApiAccess::$user = $user;
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/class/api_promociones.class.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integrospos/services/wss_broadcast.services.php';
 
-$rutas = ['guardar' => 'savePromotion', 'lanzar' => 'updateStatus', 'suspender' => 'updateStatus', 'eliminar' => 'delete-prom'];
+$rutas = ['guardar' => 'savePromotion', 'lanzar' => 'updateStatus', 'suspender' => 'updateStatus', 'eliminar' => 'delete-prom', 'duplicar' => 'duplicarPromocion'];
 $_SERVER['PATH_INFO'] = '/integros/promociones/'.$rutas[$o['op']];
 if ($o['op'] === 'guardar') {
 	$_REQUEST = ['action' => $o['action'], 'formulario' => $o['formulario']];
+} elseif ($o['op'] === 'duplicar') {
+	$_POST = $_REQUEST = ['idPromo' => (int) $o['id'], 'fecha_inicio' => $o['inicio'], 'fecha_final' => $o['fin']];
 } else {
 	$_REQUEST = ['id' => (int) $o['id']];
 	if ($o['op'] !== 'eliminar') $_REQUEST['status'] = $o['op'] === 'lanzar' ? 2 : 3;
@@ -57,6 +59,7 @@ $api = new PromocionesApi();
 try {
 	if ($o['op'] === 'guardar') $r = $api->savePromotion();
 	elseif ($o['op'] === 'eliminar') $r = $api->deletePromotion();
+	elseif ($o['op'] === 'duplicar') $r = $api->duplicarPromocion();
 	else $r = $api->updateStatus();
 	$r = is_string($r) ? json_decode($r, true) : $r;
 } catch (Throwable $e) {

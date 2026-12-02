@@ -28,6 +28,8 @@ import type { VistaGrilla } from './vista-grilla';
     <erp-botones-grilla
       [filtrosActivos]="filtrosActivos()"
       [exportable]="exportable()"
+      [conCsv]="conCsv()"
+      [ayudaExcel]="ayudaExcel()"
       [ocupado]="ocupado()"
       (excel)="excel.emit()"
       (csv)="csv.emit()"
@@ -77,6 +79,9 @@ export class BarraGrilla {
   readonly vista = input.required<VistaGrilla>();
   readonly filtrosActivos = input(0);
   readonly exportable = input(true);
+  /** Sin botón CSV (ver BotonesGrilla). */
+  readonly conCsv = input(true);
+  readonly ayudaExcel = input('Exportar a Excel (con los filtros aplicados)');
   readonly ocupado = input(false);
   readonly excel = output();
   readonly csv = output();

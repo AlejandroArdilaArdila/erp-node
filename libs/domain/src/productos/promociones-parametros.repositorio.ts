@@ -144,6 +144,45 @@ export class PromocionesParametrosRepositorio {
     }
   }
 
+  /**
+   * Duplicar: copia a la promoción nueva sus clientes, proveedores, categorías, almacenes y
+   * productos (pasos 4 y 5) con todas sus columnas, y los regalos de cada producto con su cantidad.
+   * Corrige integros, que no copiaba almacenes, cantidad mínima ni pack del paso 5, tope de regalo,
+   * regalo activo ni la cantidad de cada regalo.
+   */
+  async copiarContenido(tx: LegacyEjecutor, origen: number, nueva: number): Promise<void> {
+    for (const [tabla, columna] of [
+      ['integros_promociones_customers', 'fk_soc'],
+      ['integros_promociones_suppliers', 'fk_soc'],
+      ['integros_promociones_categories', 'fk_category'],
+      ['integros_promociones_categories_suppliers', 'fk_category'],
+      ['integros_promociones_almacenes', 'fk_entrepot'],
+    ] as const) {
+      await tx.execute(sql`
+        INSERT INTO ${t(tabla)} (fk_prom, ${sql.raw(columna)})
+        SELECT ${nueva}, ${sql.raw(columna)} FROM ${t(tabla)} WHERE fk_prom = ${origen} ORDER BY rowid`);
+    }
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_promociones_products')} (fk_prom, fk_product, fk_producto_regalo,
+        cantidad_compra, cantidad_regalo, cantidad_maxima_regalo, regalo_activo, descuento)
+      SELECT ${nueva}, fk_product, fk_producto_regalo, cantidad_compra, cantidad_regalo,
+        cantidad_maxima_regalo, regalo_activo, descuento
+      FROM ${t('integros_promociones_products')} WHERE fk_prom = ${origen} ORDER BY rowid`);
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_promociones_products_regalos')} (fk_pp, fk_product, cantidad_regalo)
+      SELECT nuevo.rowid, r.fk_product, r.cantidad_regalo
+      FROM ${t('integros_promociones_products_regalos')} r
+      JOIN ${t('integros_promociones_products')} viejo ON viejo.rowid = r.fk_pp AND viejo.fk_prom = ${origen}
+      JOIN ${t('integros_promociones_products')} nuevo
+        ON nuevo.fk_prom = ${nueva} AND nuevo.fk_product = viejo.fk_product
+      ORDER BY r.rowid`);
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_promociones_products_descuento')} (fk_prom, fk_product,
+        tipo_descuento, descuento, cantidad_maxima, cantidad_minima, aplica_pack)
+      SELECT ${nueva}, fk_product, tipo_descuento, descuento, cantidad_maxima, cantidad_minima, aplica_pack
+      FROM ${t('integros_promociones_products_descuento')} WHERE fk_prom = ${origen} ORDER BY rowid`);
+  }
+
   /** Tipo 4 sin tipo de descuento guardado: monto (3) si algún producto del paso 5 está en monto. */
   async paso5EnMonto(tx: LegacyEjecutor, id: number): Promise<boolean> {
     const filas = await this.filas(

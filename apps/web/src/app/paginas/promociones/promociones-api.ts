@@ -380,6 +380,19 @@ export class PromocionesApi {
     return firstValueFrom(this.http.post<ResultadoProductos>(`${BASE}/${id}/descuentos`, cambio));
   }
 
+  /** Copia con otras fechas ('Y-m-d H:i'): nueva promoción en edición. */
+  duplicar(
+    id: number,
+    fechas: { inicio: string; fin: string },
+  ): Promise<{ id: number; cambios: number; codigo: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; cambios: number; codigo: string }>(
+        `${BASE}/${id}/duplicar`,
+        fechas,
+      ),
+    );
+  }
+
   /** Pasos 2 y 3: terceros que coinciden con la búsqueda (los elegidos primero). */
   buscarTerceros(
     id: number,

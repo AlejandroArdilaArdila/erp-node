@@ -13,6 +13,10 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
+import { type DatosDuplicar, DialogoDuplicar } from './dialogo-duplicar';
+import { descargarExcelPromocion } from './excel-promocion';
 import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
 import { EditorTercerosPromocion } from './editor-terceros-promocion';
 import { confirmar } from '../../nucleo/confirmacion';
@@ -46,6 +50,7 @@ import {
     MatIconModule,
     MatProgressBarModule,
     MatTabsModule,
+    MatTooltipModule,
     FormularioPromocionComponente,
     EditorProductosPromocionComponente,
     EditorTercerosPromocion,
@@ -98,6 +103,19 @@ import {
                   <mat-icon>delete</mat-icon> Eliminar
                 </button>
               }
+              @if (a.duplicar) {
+                <button mat-stroked-button (click)="duplicar(p)" [disabled]="ocupado()">
+                  <mat-icon>content_copy</mat-icon> Duplicar
+                </button>
+              }
+              <button
+                mat-stroked-button
+                (click)="exportar(p)"
+                [disabled]="ocupado()"
+                matTooltip="Excel con todo: parámetros, a quién aplica, productos, ventas y auditoría (una pestaña cada uno)"
+              >
+                <mat-icon>table_view</mat-icon> Excel
+              </button>
             }
           </div>
         }
@@ -847,6 +865,8 @@ export class FichaPromocionComponente {
   /** Se lanzó o suspendió (para refrescar el listado). */
   readonly cambiada = output<number>();
   readonly eliminada = output<number>();
+  /** Se creó una copia (su id), para abrirla. */
+  readonly duplicada = output<number>();
   protected readonly ocupado = signal(false);
   protected readonly editando = signal(false);
   protected readonly pestanaEdicion = signal(0);
@@ -935,7 +955,45 @@ export class FichaPromocionComponente {
       eliminar: this.sesion.tiene('integros.promociones.delete') && inactiva && p.compradores === 0,
       // integros no edita una activa (hay que suspenderla primero).
       editar: this.sesion.tiene('integros.promociones.write') && p.estado !== 'activa',
+      duplicar: this.sesion.tiene('integros.promociones.write'),
     };
+  }
+
+  /** Libro de Excel de esta promoción (una pestaña por parte). */
+  protected async exportar(p: FichaPromocion): Promise<void> {
+    this.ocupado.set(true);
+    try {
+      await descargarExcelPromocion(this.api, p.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** Copia con otras fechas (queda en edición); abre la copia. */
+  protected async duplicar(p: FichaPromocion): Promise<void> {
+    const fechas = await firstValueFrom(
+      this.dialogo
+        .open<DialogoDuplicar, DatosDuplicar, { inicio: string; fin: string }>(DialogoDuplicar, {
+          data: { codigo: p.codigo ?? '', inicio: p.inicio, fin: p.fin },
+          autoFocus: false,
+        })
+        .afterClosed(),
+    );
+    if (!fechas) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.api.duplicar(p.id, fechas);
+      this.aviso.open(`Promoción ${r.codigo} creada como copia, en edición.`, 'Cerrar', {
+        duration: 5000,
+      });
+      this.duplicada.emit(r.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   protected async lanzar(p: FichaPromocion): Promise<void> {

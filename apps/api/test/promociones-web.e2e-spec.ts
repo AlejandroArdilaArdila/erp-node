@@ -65,6 +65,7 @@ const parametros = {
   opciones: vi.fn(async () => ({ nivelesPrecio: [1] })),
   crear: vi.fn(async () => ({ id: 12, cambios: 15 })),
   editar: vi.fn(async () => ({ id: 3, cambios: 2 })),
+  duplicar: vi.fn(async () => ({ id: 13, cambios: 15, codigo: 'PM1226-0000002' })),
 };
 
 const resultado = { cambios: 1, avisos: [] };
@@ -239,5 +240,15 @@ describe('Promociones web (e2e)', () => {
       accion: 'agregar',
       ids: [5],
     });
+  });
+
+  it('duplicar exige integros.promociones.write', async () => {
+    const fechas = { inicio: '2027-01-01 00:00', fin: '2027-01-31 23:59' };
+    await con(http().post('/api/web/promociones/3/duplicar'), LECTOR).send(fechas).expect(403);
+    expect(parametros.duplicar).not.toHaveBeenCalled();
+    await con(http().post('/api/web/promociones/3/duplicar'), EDITOR)
+      .send(fechas)
+      .expect(200, { id: 13, cambios: 15, codigo: 'PM1226-0000002' });
+    expect(parametros.duplicar).toHaveBeenCalledWith(expect.objectContaining({ id: 8 }), 3, fechas);
   });
 });

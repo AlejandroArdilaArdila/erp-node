@@ -29,7 +29,9 @@ import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
-import { SesionService } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { descargarExcelPromocion } from './excel-promocion';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { FichaPromocionComponente } from './ficha-promocion';
 import { FormularioPromocionComponente } from './formulario-promocion';
@@ -113,9 +115,10 @@ const opciones = (m: Record<string | number, string>) =>
             [vista]="vista"
             [filtrosActivos]="c.filtros.filtros().size"
             [exportable]="true"
-            [ocupado]="c.exportando()"
-            (excel)="exportar('excel')"
-            (csv)="exportar('csv')"
+            [conCsv]="false"
+            ayudaExcel="Exportar a Excel la promoción seleccionada (todos sus datos y ventas)"
+            [ocupado]="exportando()"
+            (excel)="exportarSeleccionada()"
             (recargar)="c.cargar()"
             (quitarFiltros)="c.filtros.limpiar()"
           />
@@ -248,6 +251,7 @@ const opciones = (m: Record<string | number, string>) =>
           (cargada)="nombreAbierto.set($event)"
           (cambiada)="c.cargar()"
           (eliminada)="eliminada()"
+          (duplicada)="duplicada($event)"
         />
       </erp-panel-lateral>
     }
@@ -323,6 +327,7 @@ export class ListadoPromociones implements OnInit {
   private readonly ruta = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly aviso = inject(MatSnackBar);
   private readonly vista = viewChild(VistaGrilla);
 
   protected readonly tipos = TIPOS_PROMOCION;
@@ -416,14 +421,36 @@ export class ListadoPromociones implements OnInit {
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
   }
 
-  protected exportar(formato: 'excel' | 'csv'): Promise<void> {
-    return this.c.exportar(this.vista(), formato, 'promociones', (f) => ({
-      ...aFila(f),
-      tipo: TIPOS_PROMOCION[f.tipo] ?? f.tipo,
-      clientes: CLIENTES_PROMOCION[f.clientes] ?? f.clientes,
-      proveedores: PROVEEDORES_PROMOCION[f.proveedores] ?? f.proveedores,
-      productos: f.productos + f.productosDescuento,
-      estado: ESTADOS_PROMOCION[f.estado],
-    }));
+  protected readonly exportando = signal(false);
+
+  /**
+   * Excel de la promoción seleccionada (la abierta o la fila marcada), con todos sus datos y sus
+   * ventas, una pestaña por parte. No se exporta la grilla entera.
+   */
+  protected async exportarSeleccionada(): Promise<void> {
+    const fila = this.grilla()?.getSelectedRecords()[0] as Fila | undefined;
+    const abierta = this.ficha();
+    const id = typeof abierta === 'number' ? abierta : fila?.id;
+    if (!id) {
+      this.aviso.open('Seleccione una promoción (clic en su fila) para exportarla.', 'Cerrar', {
+        duration: 4000,
+      });
+      return;
+    }
+    this.exportando.set(true);
+    try {
+      await descargarExcelPromocion(this.api, id);
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    } finally {
+      this.exportando.set(false);
+    }
+  }
+
+  /** Tras duplicar: se recarga el listado y se abre la copia. */
+  protected duplicada(id: number): void {
+    void this.c.cargar();
+    this.nombreAbierto.set(null);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: id } });
   }
 }

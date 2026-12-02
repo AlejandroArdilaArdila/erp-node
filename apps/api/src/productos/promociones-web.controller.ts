@@ -117,6 +117,23 @@ export class PromocionesWebController {
     );
   }
 
+  @Post(':id/duplicar')
+  @HttpCode(200)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({
+    summary:
+      'Duplicar con otras fechas: nueva promoción en edición con las mismas condiciones, terceros, almacenes y productos',
+  })
+  @ApiBody({ schema: { example: { inicio: '2027-01-01 00:00', fin: '2027-01-31 23:59' } } })
+  @ApiResponse({ status: 400, description: '{ error } fechas inválidas o anteriores a hoy' })
+  duplicar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.parametros.duplicar(actor, id, cuerpo);
+  }
+
   @Get(':id/terceros/:cual')
   @ApiOperation({
     summary:

@@ -104,6 +104,10 @@ const esquema = z
   .strict();
 export type DatosPromocion = z.input<typeof esquema>;
 
+const esquemaDuplicar = z
+  .object({ inicio: z.string().regex(FECHA), fin: z.string().regex(FECHA) })
+  .strict();
+
 function validar(entrada: unknown): z.output<typeof esquema> {
   const r = esquema.safeParse(entrada ?? {});
   if (r.success) return r.data;
@@ -568,6 +572,87 @@ export class PromocionesParametrosService {
       if (idsAlmacenes.length) await this.repositorio.reemplazarAlmacenes(tx, id, idsAlmacenes);
       await this.auditoriaGlobal.registrar(tx, fotos, actor.id, ahora, id);
       return { id, cambios: cambios.length };
+    });
+    await this.estado.avisarGuardada(r.id, 'create');
+    return r;
+  }
+
+  /**
+   * Duplicar (duplicarPromocion de integros): una promoción nueva en edición con las mismas
+   * condiciones y contenido y otras fechas; historial "Creación (copia de la promoción #id)".
+   * Corrige integros: copia también almacenes, cantidad mínima y pack del paso 5, tope de regalo,
+   * regalo activo y la cantidad de cada regalo; no trunca un descuento decimal (12,5 → 12); valida
+   * las fechas como al crear y toma el código bajo candado.
+   */
+  async duplicar(
+    actor: UsuarioAutenticado,
+    id: number,
+    entrada: unknown,
+  ): Promise<PromocionGuardadaWeb & { codigo: string }> {
+    const r0 = esquemaDuplicar.safeParse(entrada ?? {});
+    if (!r0.success) throw malo('Indique las fechas de inicio y final (AAAA-MM-DD HH:MM).');
+    const { inicio, fin } = r0.data;
+    const mascara = await this.mascara();
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const hoy = ahora.slice(0, 10);
+    const prueba = armarConsecutivo(mascara, hoy, []);
+    if (!prueba) {
+      throw new ConflictException({
+        error: `La máscara del código de promociones no es válida. Revísala en Integros › Configuración (INTEGROS_PROMOCIONES_MASCARA), por ejemplo ${MASCARA_PROMOCIONES}.`,
+      });
+    }
+    const r = await this.transacciones.ejecutarConBloqueo('erp_promociones_codigo', async (tx) => {
+      const o = await this.repositorio.promocion(tx, id);
+      if (!o) throw new NotFoundException({ error: 'La promoción no existe.' });
+      const entero = (v: string | null) => (v === null ? null : Number.parseInt(v, 10));
+      const columnas: ColumnasPromocion = {
+        description: o.description ?? '',
+        discount_type: entero(o.discount_type) ?? 1,
+        priority: entero(o.priority) ?? 1,
+        date_start: inicio,
+        date_end: fin,
+        applies_to: entero(o.applies_to) ?? 1,
+        selected_suppliers: entero(o.selected_suppliers) ?? 1,
+        buy_quantity: entero(o.buy_quantity),
+        discount_type_promotion: entero(o.discount_type_promotion),
+        discount: o.discount ?? '0',
+        min_purchase_value: o.min_purchase_value,
+        min_product_qty: entero(o.min_product_qty),
+        max_product_qty: entero(o.max_product_qty),
+        only_promotion: entero(o.only_promotion) ?? 0,
+        all_price_levels: entero(o.all_price_levels) ?? 0,
+        price_levels: o.price_levels ?? '',
+        discount_not_in_min: entero(o.discount_not_in_min) ?? 0,
+        validate_cost: entero(o.validate_cost) ?? 1,
+        discount_with_tax: entero(o.discount_with_tax) ?? 1,
+        receipt_message: o.receipt_message,
+        applies_to_almacenes: entero(o.applies_to_almacenes) ?? 1,
+      };
+      this.validarFechas(columnas, hoy, ['date_start', 'date_end']);
+      const codigo =
+        armarConsecutivo(mascara, hoy, await this.repositorio.codigos(tx, prueba.like))?.ref ??
+        prueba.ref;
+      const cambios = cambiosCreacion(columnas, codigo);
+      const historial = agregarAuditoria(
+        null,
+        {
+          fecha: ahora,
+          fkUser: actor.id,
+          usuario: this.usuarioHistorial(actor),
+          accion: `Creación (copia de la promoción #${id})`,
+        },
+        cambios,
+      );
+      const fotos = await this.auditoriaGlobal.antes(
+        tx,
+        0,
+        ['parametros', 'clientes', 'proveedores', 'productos'],
+        true,
+      );
+      const nueva = await this.repositorio.crear(tx, columnas, codigo, actor.entity, historial);
+      await this.repositorio.copiarContenido(tx, id, nueva);
+      await this.auditoriaGlobal.registrar(tx, fotos, actor.id, ahora, nueva);
+      return { id: nueva, cambios: cambios.length, codigo };
     });
     await this.estado.avisarGuardada(r.id, 'create');
     return r;

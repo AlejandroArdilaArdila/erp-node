@@ -838,7 +838,10 @@ aplica a elegidos o a categorías; los clientes que también son potenciales (cl
 elegir; un error respondía como éxito. **Revisar en producción** si algún usuario quitó proveedores
 de una promoción: pudo dejar otras promociones sin productos.
 
-Pendiente (sigue en Dolibarr): duplicar e importar de Excel.
+Duplicar (copia completa: integros no copiaba almacenes, mínimo y pack del paso 5, tope ni cantidad
+de regalos, y truncaba el descuento a entero) y el Excel de una promoción (una pestaña por parte,
+con sus ventas) también en la web. La importación de productos desde Excel no se porta (decisión
+2026-12-02).
 
 ### Concurrencia (ADR 0004)
 

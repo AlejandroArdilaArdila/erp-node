@@ -20,7 +20,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
         class="b excel"
         (click)="excel.emit()"
         [disabled]="ocupado()"
-        matTooltip="Exportar a Excel (con los filtros aplicados)"
+        [matTooltip]="ayudaExcel()"
         aria-label="Exportar a Excel"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -29,20 +29,22 @@ import { MatTooltipModule } from '@angular/material/tooltip';
           <text x="11.5" y="18" text-anchor="middle">X</text>
         </svg>
       </button>
-      <button
-        type="button"
-        class="b csv"
-        (click)="csv.emit()"
-        [disabled]="ocupado()"
-        matTooltip="Exportar a CSV (con los filtros aplicados)"
-        aria-label="Exportar a CSV"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" />
-          <path class="hoja" d="M14 2v5h5" />
-          <text x="11.5" y="17.5" text-anchor="middle" class="chico">CSV</text>
-        </svg>
-      </button>
+      @if (conCsv()) {
+        <button
+          type="button"
+          class="b csv"
+          (click)="csv.emit()"
+          [disabled]="ocupado()"
+          matTooltip="Exportar a CSV (con los filtros aplicados)"
+          aria-label="Exportar a CSV"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" />
+            <path class="hoja" d="M14 2v5h5" />
+            <text x="11.5" y="17.5" text-anchor="middle" class="chico">CSV</text>
+          </svg>
+        </button>
+      }
     }
     <button
       type="button"
@@ -150,6 +152,9 @@ export class BotonesGrilla {
   readonly filtrosActivos = input(0);
   /** Muestra los botones de exportar (requieren el permiso de exportar del módulo). */
   readonly exportable = input(true);
+  /** Sin botón CSV (módulos que exportan un libro de Excel propio). */
+  readonly conCsv = input(true);
+  readonly ayudaExcel = input('Exportar a Excel (con los filtros aplicados)');
   readonly ocupado = input(false);
   readonly excel = output();
   readonly csv = output();
