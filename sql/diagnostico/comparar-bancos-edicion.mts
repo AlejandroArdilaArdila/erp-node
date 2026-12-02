@@ -217,7 +217,9 @@ const dbErp = drizzle({ client: dbErpPool, schema: esquema, mode: 'default' }) a
 const servicio = new BancosEdicionService(
   new BancosEdicionRepositorio(dbErp),
   new TransaccionesLegado(dbErp, dbErpPool as never),
-  new ConstantesService(new ConstantesRepositorio(dbErp)),
+  new ConstantesService(new ConstantesRepositorio(dbErp), {
+    dolibarrInstanceKey: env.DOLIBARR_INSTANCE_KEY ?? '',
+  } as never),
   { listar: async () => ({ documentos: [] }) } as never,
   new Reloj(),
 );

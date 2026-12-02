@@ -892,6 +892,35 @@ Script `sql/2026-12-02_bancos-edicion-web.sql`.
 
 Pendiente (sigue en Dolibarr): movimientos manuales, traslados entre cuentas y conciliación.
 
+### Aplicación web: Configuración del POS (reemplaza custom/integrospos/admin/pos.php y backend/setPosConfig.php)
+
+`/api/web/configuracion-pos` (pos), solo administradores como en integros. Los 52 parámetros de
+`$arrayofparameters` en el mismo orden, agrupados en pantalla (venta, facturación, tirilla,
+fidelización, pantalla, cierre de caja, numeración, tiempo real), con un solo "Guardar" que envía lo
+que cambió. Guarda como `dolibarr_set_const` (cifra la API key), registra la auditoría global
+(`config_pos`, página `/custom/integrospos/admin/pos.php`), reasigna la cola del socket si cambia el
+usuario receptor y avisa a las cajas (`ConfiguracionPOSCambiada`, `type: update`, con las mismas
+claves que `integrospos_build_pos_config_data`). No requiere script SQL. Comparador contra el PHP
+real: `sql/diagnostico/comparar-configuracion-pos.mts` (cero diferencias fuera de las esperadas).
+Las máscaras de numeración, los modelos de numeración y la acción `set` (constantes POS_* viejas) de
+pos.php no tienen pantalla en integros: no se portan.
+
+- **Solo se escribe lo que cambió:** integros reescribía todas las constantes en cada guardado
+  (borraba sus notas y volvía a cifrar la API key con otro IV) y la auditoría registraba siempre un
+  cambio de la API key que no existía.
+- **Huella de la API key en la auditoría:** sobre el valor descifrado (integros la sacaba del texto
+  cifrado, que cambia en cada guardado).
+- **Todos los sí/no avisan a las cajas:** los interruptores de pos.php fuera de la lista de
+  `setPosConfig.php` (CORREGIR_PRECIO_POS, CIERRE_CAJA_ERP, FACTURA_*, APLICAR_RETENCIONES…) se
+  guardaban sin avisar.
+- **IMPRIMIR_DESCUENTO_SEPARADO y APLICAR_RETENCIONES** se auditan como Sí/No (integros: 0/1).
+  Pendiente en integros: sumarlas a `integrosConfigPosTabsSiNo()`.
+- **Validación:** un número inválido era vacío y borraba la constante; ahora es error. Una API key
+  que no es de un usuario activo se guardaba con una advertencia y las cajas dejaban de recibir
+  avisos; ahora se rechaza. El tipo de factura predeterminado debe estar habilitado.
+- **Fidelización:** sus parámetros aparecen al encender el interruptor (integros exigía guardar y
+  volver a abrir).
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

@@ -4,6 +4,7 @@ import { AuthModule } from '@erp/domain/auth';
 import { PosDominioModule } from '@erp/domain/pos';
 import { ProductosModule } from '@erp/domain/productos';
 import { CajaController } from './caja.controller.js';
+import { ConfiguracionPosWebController } from './configuracion-pos-web.controller.js';
 import { EntradasSalidasController } from './entradas-salidas.controller.js';
 import { PosController } from './pos.controller.js';
 
@@ -14,6 +15,7 @@ import { PosController } from './pos.controller.js';
     CajaController,
     EntradasSalidasController,
     TerminalUsuarioWebController,
+    ConfiguracionPosWebController,
   ],
 })
 export class PosModule {}

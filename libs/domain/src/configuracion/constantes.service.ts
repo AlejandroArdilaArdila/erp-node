@@ -43,6 +43,15 @@ export class ConstantesService {
     return new Map(filas.map((f) => [f.nombre, f.valor]));
   }
 
+  /** Constantes de esa entidad exacta (sin caer a la 0), ordenadas por nombre en la base. */
+  async deEntidad(
+    nombres: string[],
+    entidad: number,
+  ): Promise<Array<{ nombre: string; valor: string }>> {
+    const filas = await this.constantes.deEntidadPorNombre(nombres, entidad);
+    return filas.map((f) => ({ nombre: f.nombre, valor: f.valor }));
+  }
+
   /** Valor de la constante en esa entidad exacta (sin caer a la entidad 0), o undefined. */
   async valorDeEntidad(nombre: string, entidad: number): Promise<string | undefined> {
     const [fila] = await this.constantes.porNombres([nombre], [entidad]);

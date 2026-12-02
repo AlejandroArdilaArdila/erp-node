@@ -24,3 +24,11 @@ export {
   type VistaTerminal,
 } from './terminal-usuario.service.js';
 export type { TerminalUsuario } from './terminal-usuario.repositorio.js';
+// Configuración del POS de la aplicación web (custom/integrospos/admin/pos.php).
+export type { TipoParametroPos } from './configuracion-pos-parametros.js';
+export {
+  ConfiguracionPosWebService,
+  type FormularioConfiguracionPos,
+  type ParametroPosWeb,
+  type ResultadoConfiguracionPos,
+} from './configuracion-pos-web.service.js';

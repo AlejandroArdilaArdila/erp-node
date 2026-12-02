@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
+import { CategoriasModule } from '@erp/domain/categorias';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { FacturacionModule } from '@erp/domain/facturacion';
 import { InventarioModule } from '@erp/domain/inventario';
@@ -12,6 +13,8 @@ import { TerminalUsuarioService } from './terminal-usuario.service.js';
 import { AperturasRepositorio } from './aperturas.repositorio.js';
 import { CajaService } from './caja.service.js';
 import { CierreCajaService } from './cierre-caja.service.js';
+import { ConfiguracionPosWebRepositorio } from './configuracion-pos-web.repositorio.js';
+import { ConfiguracionPosWebService } from './configuracion-pos-web.service.js';
 import { MovimientosCajaRepositorio } from './movimientos-caja.repositorio.js';
 import { DocumentosCajaRepositorio } from './documentos-caja.repositorio.js';
 import { EntradasSalidasService } from './entradas-salidas.service.js';
@@ -27,6 +30,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
 @Module({
   imports: [
     AuthModule,
+    CategoriasModule,
     ConfiguracionModule,
     FacturacionModule,
     InventarioModule,
@@ -51,6 +55,8 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     MovimientosCajaRepositorio,
     RegistrosPosRepositorio,
     RegistrosPosService,
+    ConfiguracionPosWebRepositorio,
+    ConfiguracionPosWebService,
   ],
   exports: [
     TerminalUsuarioService,
@@ -61,6 +67,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     EntradasSalidasService,
     RespaldosPosService,
     RegistrosPosService,
+    ConfiguracionPosWebService,
   ],
 })
 export class PosDominioModule {}

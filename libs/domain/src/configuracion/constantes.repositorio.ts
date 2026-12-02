@@ -55,6 +55,17 @@ export class ConstantesRepositorio {
     return filas.map((f) => ({ clave: f.clave, valor: f.valor ?? '' }));
   }
 
+  /** Constantes de una sola entidad, ordenadas por nombre (como la foto de la auditoría de integros). */
+  async deEntidadPorNombre(nombres: string[], entidad: number): Promise<Constante[]> {
+    if (nombres.length === 0) return [];
+    const filas = await this.db
+      .select({ name: constantes.name, entity: constantes.entity, value: constantes.value })
+      .from(constantes)
+      .where(and(inArray(constantes.name, nombres), eq(constantes.entity, entidad)))
+      .orderBy(asc(constantes.name));
+    return filas.map((f) => ({ nombre: f.name, entidad: f.entity, valor: f.value }));
+  }
+
   /**
    * dolibarr_set_const (admin.lib.php): borra la constante de esa entidad y, si el valor no es
    * vacío, la vuelve a crear (type 'chaine', visible 0, sin nota). El valor ya llega cifrado si
