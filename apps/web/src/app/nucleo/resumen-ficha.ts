@@ -142,8 +142,8 @@ import { abrirVistaPrevia, tipoVistaPrevia, urlVistaPrevia } from './vista-previ
       height: 1rem;
     }
     :host ::ng-deep .chip.activo {
-      color: #1b7f3b;
-      background: color-mix(in srgb, #1b7f3b 12%, transparent);
+      color: var(--erp-exito);
+      background: var(--erp-exito-fondo);
     }
     :host ::ng-deep .chip.primario,
     :host ::ng-deep .chip.cliente,

@@ -402,8 +402,8 @@ const VACIA = (): DatosResolucion => ({
       background: var(--mat-sys-surface-container-high);
     }
     .chip.activa {
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .vacio {
       color: var(--mat-sys-on-surface-variant);

@@ -282,8 +282,8 @@ const opciones = (m: Record<string | number, string>) =>
     .estado {
       padding: 0.1rem 0.6rem;
       font-size: 0.8rem;
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .estado[data-estado='cerrada'] {
       background: var(--mat-sys-surface-variant);

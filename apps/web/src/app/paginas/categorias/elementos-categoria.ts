@@ -316,8 +316,8 @@ const POR_PAGINA = 50;
       color: var(--mat-sys-on-surface-variant);
     }
     .insignia.activo {
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .oculto {
       position: absolute;

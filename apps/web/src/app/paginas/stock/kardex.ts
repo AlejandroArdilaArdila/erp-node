@@ -286,7 +286,7 @@ type Producto = { id: number; ref: string; nombre: string | null };
       white-space: nowrap;
     }
     .entrada {
-      color: #1b7f3b;
+      color: var(--erp-exito);
     }
     .salida,
     .negativo {

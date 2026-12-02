@@ -292,8 +292,8 @@ interface FilaGrilla extends UsuarioFila {
       height: 1rem;
     }
     .etiqueta.activo {
-      color: #1b7f3b;
-      background: color-mix(in srgb, #1b7f3b 12%, transparent);
+      color: var(--erp-exito);
+      background: var(--erp-exito-fondo);
     }
     .etiqueta.admin {
       color: #6a4ce2;

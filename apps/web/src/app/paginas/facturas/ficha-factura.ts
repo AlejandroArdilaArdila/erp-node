@@ -416,8 +416,8 @@ import { RegistrarPago } from './registrar-pago';
     }
     .chip[data-estado='pagada'],
     .chip[data-dian='aceptada'] {
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .chip[data-estado='pendiente'],
     .chip[data-estado='parcial'],
@@ -606,8 +606,8 @@ import { RegistrarPago } from './registrar-pago';
       flex-direction: column;
     }
     .dian[data-dian='aceptada'] {
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .dian[data-dian='rechazada'] {
       background: var(--mat-sys-error-container);

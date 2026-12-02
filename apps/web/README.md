@@ -85,6 +85,11 @@ src/app/
 - **Contrato con el backend:** cada pantalla nueva tiene su API en `apps/api` bajo `/api/web/…`,
   documentada en Swagger (`/api/docs`). El equipo de backend publica el contrato antes de que el de
   frontend la consuma.
+- **Estados "bien" en verde, información en azul, nunca con el color principal**: el color
+  corporativo puede ser rojo (el del logo) y se lee como alerta. "Pagada", "activa", "aceptada",
+  "asiento registrado"… usan `--erp-exito` / `--erp-exito-fondo`; los avisos informativos,
+  `--erp-info` / `--erp-info-fondo` (`styles.scss`). El rojo / error queda para lo que de verdad
+  requiere atención.
 
 ## Despliegue
 

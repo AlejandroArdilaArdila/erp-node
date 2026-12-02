@@ -236,8 +236,8 @@ import { type DatosTerminal, TerminalApi, type VistaTerminal } from './usuarios-
       border-radius: 0;
       font-size: 0.8rem;
       font-weight: 600;
-      color: #1b7f3b;
-      background: color-mix(in srgb, #1b7f3b 12%, transparent);
+      color: var(--erp-exito);
+      background: var(--erp-exito-fondo);
     }
     .estado.en-uso {
       color: #9a6200;

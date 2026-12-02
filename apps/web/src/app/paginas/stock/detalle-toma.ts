@@ -133,8 +133,8 @@ import { type LineaToma, StockApi, type TomaFila } from './stock-api';
     .estado {
       padding: 0.1rem 0.6rem;
       font-size: 0.8rem;
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .estado.anulado {
       background: var(--mat-sys-error-container);

@@ -115,11 +115,12 @@ function pesosContables(v: string): string {
       background: var(--mat-sys-surface-container-high);
     }
     .aviso.info {
-      background: color-mix(in srgb, var(--mat-sys-tertiary) 10%, var(--mat-sys-surface));
+      background: var(--erp-info-fondo);
+      color: var(--erp-info);
     }
     .aviso.ok {
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .aviso.alerta {
       color: #7a4a00;

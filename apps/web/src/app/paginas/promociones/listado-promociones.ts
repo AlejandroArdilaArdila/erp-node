@@ -309,8 +309,8 @@ const opciones = (m: Record<string | number, string>) =>
       color: var(--mat-sys-on-surface-variant);
     }
     .estado[data-estado='activa'] {
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .estado[data-estado='suspendida'] {
       color: #7a4a00;

@@ -411,8 +411,8 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
       height: 1rem;
     }
     .chip.activo {
-      color: #1b7f3b;
-      background: color-mix(in srgb, #1b7f3b 12%, transparent);
+      color: var(--erp-exito);
+      background: var(--erp-exito-fondo);
     }
     .chip.pos {
       background: var(--mat-sys-primary-container);

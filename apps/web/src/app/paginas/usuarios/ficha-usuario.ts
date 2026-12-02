@@ -339,8 +339,8 @@ export function generarClave(): string {
       height: 1rem;
     }
     .chip.activo {
-      color: #1b7f3b;
-      background: color-mix(in srgb, #1b7f3b 12%, transparent);
+      color: var(--erp-exito);
+      background: var(--erp-exito-fondo);
     }
     .chip.admin {
       color: #6a4ce2;

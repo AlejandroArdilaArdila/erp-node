@@ -685,8 +685,8 @@ import {
       vertical-align: 0.05rem;
     }
     .chip[data-estado='activa'] {
-      background: var(--mat-sys-primary-container);
-      color: var(--mat-sys-on-primary-container);
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
     }
     .chip[data-estado='suspendida'] {
       color: #7a4a00;

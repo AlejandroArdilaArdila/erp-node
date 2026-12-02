@@ -34,8 +34,8 @@ export const ESTILOS_GRILLA = `
     color: var(--mat-sys-on-surface-variant);
   }
   .estado.activo {
-    background: var(--mat-sys-primary-container);
-    color: var(--mat-sys-on-primary-container);
+    background: var(--erp-exito-fondo);
+    color: var(--erp-exito);
   }
   .estado.alerta {
     color: #9a5b00;
@@ -50,7 +50,7 @@ export const ESTILOS_GRILLA = `
     font-weight: 600;
   }
   .entrada {
-    color: #1b7f3b;
+    color: var(--erp-exito);
     font-weight: 600;
   }
 `;

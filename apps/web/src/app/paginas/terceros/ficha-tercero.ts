@@ -526,8 +526,8 @@ const MAX_SUGERENCIAS = 40;
       height: 1rem;
     }
     .chip.activo {
-      color: #1b7f3b;
-      background: color-mix(in srgb, #1b7f3b 12%, transparent);
+      color: var(--erp-exito);
+      background: var(--erp-exito-fondo);
     }
     .chip.cliente {
       background: var(--mat-sys-primary-container);
