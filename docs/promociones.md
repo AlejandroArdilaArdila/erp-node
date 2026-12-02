@@ -12,7 +12,56 @@ el asistente en JavaScript (~4.700 líneas). Lo que el POS lee de las promocione
 2. **Lanzar, suspender y eliminar (hecha, 2026-12-02):** ver abajo.
 3. **Paso 1 del asistente: crear y editar los parámetros (hecha, 2026-12-02):** ver abajo.
 4. Pasos 2 y 3: clientes, categorías, proveedores y almacenes.
-5. Pasos 4 y 5: productos, regalos, descuentos por producto e importación de Excel; duplicar.
+5. **Pasos 4 y 5: productos, regalos y descuentos por producto (hecha, 2026-12-02):** ver abajo.
+   Falta la importación de Excel y duplicar.
+
+## Etapa 5: productos (pasos 4 y 5)
+
+En `PromocionesProductosService` (productos), permiso `integros.promociones.write`:
+
+| Ruta (`/api/web/promociones/…`)          | integros                                                |
+| ---------------------------------------- | ------------------------------------------------------- |
+| `GET :id/productos/buscar?q=`            | grilla del paso 4 (búsqueda)                            |
+| `POST :id/productos {ids}`               | `procesarProductosPromo` add                            |
+| `POST :id/productos/quitar {ids}`        | `procesarProductosPromo` remove                         |
+| `PATCH :id/productos/:idProducto`        | `actualizarProductosPromo` (un campo)                   |
+| `POST :id/productos/:idProducto/regalos` | `procesarRegalosProducto` add / remove / updateCantidad |
+| `POST :id/descuentos`                    | `guardarDescuentoProductosPromo` (paso 5)               |
+
+Responden `{ cambios, avisos }`: lo que no se hizo va en `avisos` con los textos de integros (cruce
+con otra promoción activa, monto mayor o igual al precio, ya está en el paso 4). Mismas reglas y
+mensajes: cantidades enteras, "Qty máxima a regalar" 0 = sin límite, descuento propio (monto
+variable) menor al precio, regalo con cantidad mínima 1, y en el paso 5 el tipo del descuento sale de
+los parámetros (porcentaje hasta 100 o monto), cantidad mínima / máxima (0 = sin mínimo / sin límite)
+y pack. Auditoría de productos (`llx_integros_promociones_products_audit`) con los mismos textos;
+auditoría global (paso "productos") en los cambios del paso 4, no en los del paso 5 (como integros).
+En las de tipo 4 se avisa a los POS (`PromocionEspecialCambiada` "modify"). Requiere
+`sql/2026-12-02_promociones-productos-web.sql`.
+
+En la web, "Editar" abre la configuración de la promoción con pestañas Parámetros, Productos y (tipo 4) Productos con descuento: buscador para agregar, selección para quitar o aplicar en bloque y cada
+celda se guarda al salir de ella.
+
+Comparado con `sql/diagnostico/comparar-promociones-productos.mts` (32 operaciones contra el PHP real,
+una por proceso: agregar con y sin cruce, cantidades, tope de regalo, regalos, descuento propio, paso
+5 en monto y porcentaje con todas sus validaciones, limpiar y quitar): **cero diferencias** en
+respuestas, avisos, filas de los pasos 4 y 5, auditoría de productos y auditoría global; las
+correcciones de abajo salen como esperadas.
+
+### Correcciones (difieren de integros a propósito)
+
+- **Promoción activa:** no se cambian sus productos (hay que suspenderla, como los parámetros).
+  integros lo permitía y, salvo en las de tipo 4, los POS no se enteraban.
+- **Regalos huérfanos:** quitar un producto quita también sus regalos (integros dejaba las filas de
+  `…_products_regalos` sin su producto).
+- **Agregar varios:** el cruce con otra promoción activa se revisa para cada uno (integros solo al
+  agregar de a uno) y un producto del paso 5 no se agrega al paso 4 (integros solo lo detectaba al
+  lanzar). Agregar uno que ya está no lo duplica en la auditoría.
+- **Auditoría que se perdía:** `campo` es varchar(60) y el servidor está en modo estricto: un
+  "Cantidad regalo: REF - nombre" largo hacía fallar el INSERT y el cambio quedaba sin auditoría.
+  Aquí se recorta al ancho de la columna.
+- **Descuento que no es número** en el paso 5: error "El descuento debe ser mayor a cero." (integros
+  lo tomaba como "sin descuento" y aplicaba lo demás).
+- Todo en una transacción con la promoción bloqueada.
 
 ## Etapa 3: crear y editar los parámetros (paso 1)
 

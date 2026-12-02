@@ -821,8 +821,13 @@ están en la web, con la auditoría global por pasos de integros; scripts
 **Corrige integros (etapa 3):** la descripción con comilla rompía el guardado (inyección SQL); las
 validaciones del formulario y las fechas al crear las hace la API; código bajo candado.
 
-Pendiente (sigue en Dolibarr): pasos 2 a 5 (clientes, proveedores, almacenes, productos, regalos,
-descuentos), duplicar e importar.
+Productos de los pasos 4 y 5 (agregar, quitar, cantidades, regalos, descuento propio y productos
+con descuento de la tipo 4) también en la web; script `sql/2026-12-02_promociones-productos-web.sql`.
+**Corrige integros (productos):** no se cambian los productos de una activa (los POS no se
+enteraban); quitar un producto quita sus regalos (quedaban huérfanos); la auditoría de un regalo con
+nombre largo ya no se pierde (varchar(60) en modo estricto).
+
+Pendiente (sigue en Dolibarr): pasos 2 y 3 (clientes, proveedores, almacenes), duplicar e importar.
 
 ### Concurrencia (ADR 0004)
 

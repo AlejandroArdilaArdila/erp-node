@@ -3,6 +3,7 @@ import { SesionWebService } from '@erp/domain/auth';
 import {
   PromocionesEstadoService,
   PromocionesParametrosService,
+  PromocionesProductosService,
   PromocionesWebService,
 } from '@erp/domain/productos';
 import { PromocionNoLanzable } from '../../../libs/domain/src/productos/promociones-estado.service.js';
@@ -65,6 +66,16 @@ const parametros = {
   editar: vi.fn(async () => ({ id: 3, cambios: 2 })),
 };
 
+const resultado = { cambios: 1, avisos: [] };
+const productosPromo = {
+  buscar: vi.fn(async () => [{ idProducto: 4, ref: 'A1' }]),
+  agregar: vi.fn(async () => resultado),
+  quitar: vi.fn(async () => resultado),
+  actualizar: vi.fn(async () => resultado),
+  regalo: vi.fn(async () => resultado),
+  paso5: vi.fn(async () => resultado),
+};
+
 describe('Promociones web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -74,6 +85,7 @@ describe('Promociones web (e2e)', () => {
         [PromocionesWebService, promociones],
         [PromocionesEstadoService, estado],
         [PromocionesParametrosService, parametros],
+        [PromocionesProductosService, productosPromo],
       ],
     });
   });
@@ -142,5 +154,46 @@ describe('Promociones web (e2e)', () => {
       nivelesPrecio: [1],
     });
     expect(promociones.ficha).not.toHaveBeenCalledWith(1, Number.NaN);
+  });
+
+  it('productos (pasos 4 y 5) exigen integros.promociones.write', async () => {
+    await con(http().get('/api/web/promociones/3/productos/buscar?q=ar'), LECTOR).expect(403);
+    await con(http().post('/api/web/promociones/3/productos'), LECTOR)
+      .send({ ids: [4] })
+      .expect(403);
+    await con(http().post('/api/web/promociones/3/descuentos'), LECTOR).send({}).expect(403);
+    expect(productosPromo.agregar).not.toHaveBeenCalled();
+
+    await con(http().get('/api/web/promociones/3/productos/buscar?q=ar'), EDITOR).expect(200, [
+      { idProducto: 4, ref: 'A1' },
+    ]);
+    expect(productosPromo.buscar).toHaveBeenCalledWith(3, 'ar');
+    const editor = expect.objectContaining({ id: 8 });
+    await con(http().post('/api/web/promociones/3/productos'), EDITOR)
+      .send({ ids: [4] })
+      .expect(200, resultado);
+    expect(productosPromo.agregar).toHaveBeenCalledWith(editor, 3, { ids: [4] });
+    await con(http().post('/api/web/promociones/3/productos/quitar'), EDITOR)
+      .send({ ids: [4] })
+      .expect(200);
+    expect(productosPromo.quitar).toHaveBeenCalledWith(editor, 3, { ids: [4] });
+    await con(http().patch('/api/web/promociones/3/productos/4'), EDITOR)
+      .send({ campo: 'cantidadCompra', valor: 2 })
+      .expect(200);
+    expect(productosPromo.actualizar).toHaveBeenCalledWith(editor, 3, 4, {
+      campo: 'cantidadCompra',
+      valor: 2,
+    });
+    await con(http().post('/api/web/promociones/3/productos/4/regalos'), EDITOR)
+      .send({ accion: 'agregar', idRegalo: 5 })
+      .expect(200);
+    expect(productosPromo.regalo).toHaveBeenCalledWith(editor, 3, 4, {
+      accion: 'agregar',
+      idRegalo: 5,
+    });
+    await con(http().post('/api/web/promociones/3/descuentos'), EDITOR)
+      .send({ accion: 'quitar', ids: [4] })
+      .expect(200);
+    expect(productosPromo.paso5).toHaveBeenCalledWith(editor, 3, { accion: 'quitar', ids: [4] });
   });
 });

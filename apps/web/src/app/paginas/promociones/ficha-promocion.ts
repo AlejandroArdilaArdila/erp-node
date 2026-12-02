@@ -17,6 +17,7 @@ import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
 import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { EditorProductosPromocionComponente } from './editor-productos-promocion';
 import { FormularioPromocionComponente } from './formulario-promocion';
 import {
   type AuditoriaPromocion,
@@ -33,8 +34,9 @@ import {
 
 /**
  * Ficha de una promoción (los pasos del asistente de integros en lectura y sus ventanas de
- * productos, clientes que compraron y auditoría) con lanzar, suspender y eliminar (etapa 2) y
- * editar los parámetros (etapa 3). Los pasos 2 a 5 siguen en Dolibarr.
+ * productos, clientes que compraron y auditoría) con lanzar, suspender y eliminar (etapa 2) y la
+ * configuración de una que no está activa: parámetros (etapa 3) y productos (pasos 4 y 5). Clientes,
+ * proveedores y almacenes elegidos (pasos 2 y 3) siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-ficha-promocion',
@@ -44,6 +46,7 @@ import {
     MatProgressBarModule,
     MatTabsModule,
     FormularioPromocionComponente,
+    EditorProductosPromocionComponente,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -54,63 +57,135 @@ import {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (p(); as p) {
-      <div class="resumen">
-        <strong>{{ p.codigo }} · {{ p.descripcion }}</strong>
-        <span class="chips">
-          <span class="chip" [attr.data-estado]="p.estado">{{ estados[p.estado] }}</span>
-          <span class="chip">{{ tipos[p.tipo] ?? 'Tipo ' + p.tipo }}</span>
-          <span class="chip">Prioridad {{ p.prioridad }}</span>
-        </span>
-      </div>
-      @if (acciones(p); as a) {
-        @if ((a.lanzar || a.suspender || a.eliminar || a.editar) && !editando()) {
+      <div class="cabecera">
+        <div class="identidad">
+          @if (conTitulo()) {
+            <h2>{{ p.codigo }} · {{ p.descripcion }}</h2>
+          }
+          <span class="chips">
+            <span class="chip estado" [attr.data-estado]="p.estado">{{ estados[p.estado] }}</span>
+            <span class="chip">{{ tipos[p.tipo] ?? 'Tipo ' + p.tipo }}</span>
+            <span class="chip">Prioridad {{ p.prioridad }}</span>
+          </span>
+        </div>
+        @if (acciones(p); as a) {
           <div class="acciones">
-            @if (a.editar) {
-              <button mat-stroked-button (click)="editando.set(true)" [disabled]="ocupado()">
-                <mat-icon>edit</mat-icon> Editar
+            @if (editando()) {
+              <button mat-flat-button (click)="terminar()" [disabled]="ocupado()">
+                <mat-icon>check</mat-icon> Terminar edición
               </button>
-            }
-            @if (a.lanzar) {
-              <button mat-flat-button (click)="lanzar(p)" [disabled]="ocupado()">
-                <mat-icon>rocket_launch</mat-icon> Lanzar
-              </button>
-            }
-            @if (a.suspender) {
-              <button mat-stroked-button (click)="suspender(p)" [disabled]="ocupado()">
-                <mat-icon>pause_circle</mat-icon> Suspender
-              </button>
-            }
-            @if (a.eliminar) {
-              <button mat-button class="peligro" (click)="eliminar(p)" [disabled]="ocupado()">
-                <mat-icon>delete</mat-icon> Eliminar
-              </button>
+            } @else {
+              @if (a.editar) {
+                <button mat-stroked-button (click)="editando.set(true)" [disabled]="ocupado()">
+                  <mat-icon>tune</mat-icon> Editar
+                </button>
+              }
+              @if (a.lanzar) {
+                <button mat-flat-button (click)="lanzar(p)" [disabled]="ocupado()">
+                  <mat-icon>rocket_launch</mat-icon> Lanzar
+                </button>
+              }
+              @if (a.suspender) {
+                <button mat-stroked-button (click)="suspender(p)" [disabled]="ocupado()">
+                  <mat-icon>pause_circle</mat-icon> Suspender
+                </button>
+              }
+              @if (a.eliminar) {
+                <button mat-button class="peligro" (click)="eliminar(p)" [disabled]="ocupado()">
+                  <mat-icon>delete</mat-icon> Eliminar
+                </button>
+              }
             }
           </div>
         }
+      </div>
+      @if (p.estado === 'activa' && sesion.tiene('integros.promociones.write')) {
+        <p class="nota-estado">
+          <mat-icon>info</mat-icon> Para cambiar los parámetros o los productos, suspenda primero la
+          promoción.
+        </p>
       }
 
-      @if (editando()) {
-        <erp-formulario-promocion
-          [promocion]="p"
-          (guardada)="editada()"
-          (cancelar)="editando.set(false)"
-        />
-      } @else {
       <div class="cifras">
-        <div>
-          <span>Inicio</span><strong>{{ fecha(p.inicio) }}</strong>
+        <div class="cifra" [attr.data-estado]="p.estado">
+          <span class="etiqueta">Vigencia</span>
+          <strong>{{ fecha(p.inicio) }} → {{ fecha(p.fin) }}</strong>
+          <span class="detalle">{{ vigencia(p) }}</span>
         </div>
-        <div>
-          <span>Fin</span><strong>{{ fecha(p.fin) }}</strong>
+        <div class="cifra">
+          <span class="etiqueta">Descuento</span>
+          <strong>{{ resumenDescuento(p) }}</strong>
+          <span class="detalle">{{ condicion(p) }}</span>
         </div>
-        <div>
-          <span>Productos</span><strong>{{ p.productos + p.productosDescuento }}</strong>
+        <div class="cifra">
+          <span class="etiqueta">Productos</span>
+          <strong>{{ p.productos + p.productosDescuento }}</strong>
+          <span class="detalle">
+            @if (p.tipo === 4) {
+              {{ p.productos }} que se compran · {{ p.productosDescuento }} con descuento
+            } @else {
+              {{ precios(p) }}
+            }
+          </span>
         </div>
-        <div>
-          <span>Clientes que compraron</span><strong>{{ p.compradores }}</strong>
+        <div class="cifra">
+          <span class="etiqueta">Clientes que compraron</span>
+          <strong>{{ p.compradores }}</strong>
+          <span class="detalle">{{ clientes[p.clientes] ?? p.clientes }}</span>
         </div>
       </div>
 
+      @if (editando()) {
+        <mat-tab-group
+          mat-stretch-tabs="false"
+          animationDuration="150ms"
+          class="pestanas configuracion"
+          [(selectedIndex)]="pestanaEdicion"
+        >
+          <mat-tab>
+            <ng-template mat-tab-label><mat-icon>tune</mat-icon> Parámetros</ng-template>
+            <erp-formulario-promocion
+              [promocion]="p"
+              (guardada)="parametrosGuardados()"
+              (cancelar)="terminar()"
+            />
+          </mat-tab>
+          <mat-tab>
+            <ng-template mat-tab-label
+              ><mat-icon>inventory_2</mat-icon>
+              {{ p.tipo === 4 ? 'Productos que se compran' : 'Productos' }} ({{
+                p.productos
+              }})</ng-template
+            >
+            <p class="ayuda">{{ ayudaPaso4(p) }}</p>
+            <erp-editor-productos-promocion
+              [promocion]="p"
+              [paso]="4"
+              (cambiada)="refrescar()"
+            />
+          </mat-tab>
+          @if (p.tipo === 4) {
+            <mat-tab>
+              <ng-template mat-tab-label
+                ><mat-icon>sell</mat-icon> Productos con descuento ({{
+                  p.productosDescuento
+                }})</ng-template
+              >
+              <p class="ayuda">
+                Productos que llevan el descuento cuando se cumple la condición de compra.
+                Descuento en {{ p.tipoDescuento === 3 ? 'pesos por unidad' : 'porcentaje' }} (según
+                los parámetros). Cant. mín.: unidades mínimas de ese producto; cant. máx.: unidades
+                con descuento por venta (vacío = sin límite).
+              </p>
+              <erp-editor-productos-promocion
+                [promocion]="p"
+                [paso]="5"
+                (cambiada)="refrescar()"
+              />
+            </mat-tab>
+          }
+        </mat-tab-group>
+      } @else {
       <mat-tab-group
         mat-stretch-tabs="false"
         animationDuration="150ms"
@@ -118,99 +193,119 @@ import {
         (selectedTabChange)="pestana($event)"
       >
         <mat-tab label="Promoción">
-          <h3>Descuento</h3>
-          <dl class="info">
-            @if (p.tipoDescuento) {
-              <dt>Tipo de descuento</dt>
-              <dd>{{ tiposDescuento[p.tipoDescuento] ?? p.tipoDescuento }}</dd>
-            }
-            @if (p.tipo === 1 || p.tipo === 2) {
-              @if (p.tipoDescuento !== 4) {
-                <dt>{{ p.tipoDescuento === 2 ? 'Unidades de regalo' : 'Descuento' }}</dt>
-                <dd>{{ valorDescuento(p) }}</dd>
-              }
-            }
-            @if (p.cantidadCompra) {
-              <dt>Cantidad a comprar</dt>
-              <dd>{{ p.cantidadCompra }}</dd>
-            }
-            @if (p.valorMinimoCompra && +p.valorMinimoCompra > 0) {
-              <dt>Valor mínimo de compra</dt>
-              <dd>{{ pesos(p.valorMinimoCompra) }}</dd>
-            }
-            @if (p.cantidadMinimaProductos) {
-              <dt>Cantidad mínima de productos</dt>
-              <dd>{{ p.cantidadMinimaProductos }}</dd>
-            }
-            @if (p.cantidadMaximaProductos) {
-              <dt>Cantidad máxima de productos</dt>
-              <dd>{{ p.cantidadMaximaProductos }}</dd>
-            }
-            <dt>Precios</dt>
-            <dd>{{ precios(p) }}</dd>
-            <dt>Opciones</dt>
-            <dd>{{ opciones(p) }}</dd>
-            @if (p.mensajeTirilla) {
-              <dt>Mensaje en la tirilla</dt>
-              <dd class="nota">{{ p.mensajeTirilla }}</dd>
-            }
-          </dl>
+          <div class="tarjetas">
+            <section class="tarjeta">
+              <h3><mat-icon>percent</mat-icon> Descuento</h3>
+              <dl class="info">
+                @if (p.tipoDescuento) {
+                  <dt>Tipo de descuento</dt>
+                  <dd>{{ tiposDescuento[p.tipoDescuento] ?? p.tipoDescuento }}</dd>
+                }
+                @if (p.tipo === 1 || p.tipo === 2) {
+                  @if (p.tipoDescuento !== 4) {
+                    <dt>{{ p.tipoDescuento === 2 ? 'Unidades de regalo' : 'Descuento' }}</dt>
+                    <dd>{{ valorDescuento(p) }}</dd>
+                  }
+                }
+                @if (p.cantidadCompra) {
+                  <dt>Cantidad a comprar</dt>
+                  <dd>{{ p.cantidadCompra }}</dd>
+                }
+                @if (p.valorMinimoCompra && +p.valorMinimoCompra > 0) {
+                  <dt>Valor mínimo de compra</dt>
+                  <dd>{{ pesos(p.valorMinimoCompra) }}</dd>
+                }
+                @if (p.cantidadMinimaProductos) {
+                  <dt>Cantidad mínima de productos</dt>
+                  <dd>{{ p.cantidadMinimaProductos }}</dd>
+                }
+                @if (p.cantidadMaximaProductos) {
+                  <dt>Cantidad máxima de productos</dt>
+                  <dd>{{ p.cantidadMaximaProductos }}</dd>
+                }
+                <dt>IVA</dt>
+                <dd>{{ p.descuentoConIva ? 'Sobre el precio con IVA' : 'Sobre el precio sin IVA' }}</dd>
+              </dl>
+            </section>
 
-          <h3>A quién aplica</h3>
-          <dl class="info">
-            <dt>Clientes</dt>
-            <dd>
-              {{ clientes[p.clientes] ?? p.clientes }}
-              @if (p.clientes === 2) {
-                : {{ nombres(p.categoriasClientes) }}
+            <section class="tarjeta">
+              <h3><mat-icon>groups</mat-icon> A quién aplica</h3>
+              <dl class="info">
+                <dt>Clientes</dt>
+                <dd>
+                  {{ clientes[p.clientes] ?? p.clientes }}
+                  @if (p.clientes === 2) {
+                    <div class="tenue">{{ nombres(p.categoriasClientes) }}</div>
+                  }
+                </dd>
+                <dt>Proveedores</dt>
+                <dd>
+                  {{ proveedores[p.proveedores] ?? p.proveedores }}
+                  @if (p.proveedores === 2) {
+                    <div class="tenue">{{ nombres(p.categoriasProveedores) }}</div>
+                  }
+                </dd>
+                <dt>Almacenes</dt>
+                <dd>
+                  @if (p.almacenes === 2) {
+                    {{ nombres(p.almacenesElegidos) }}
+                  } @else {
+                    Todos los almacenes
+                  }
+                </dd>
+              </dl>
+              @if (p.clientes === 3) {
+                <h4>Clientes elegidos ({{ p.clientesElegidos.length }})</h4>
+                <ul class="lista">
+                  @for (c of p.clientesElegidos; track c.id) {
+                    <li>
+                      <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
+                        c.nombre
+                      }}</a>
+                      {{ c.documento ? '· ' + c.documento : '' }}
+                    </li>
+                  } @empty {
+                    <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
+                  }
+                </ul>
               }
-            </dd>
-            <dt>Proveedores</dt>
-            <dd>
-              {{ proveedores[p.proveedores] ?? p.proveedores }}
-              @if (p.proveedores === 2) {
-                : {{ nombres(p.categoriasProveedores) }}
+              @if (p.proveedores === 3) {
+                <h4>Proveedores elegidos ({{ p.proveedoresElegidos.length }})</h4>
+                <ul class="lista">
+                  @for (c of p.proveedoresElegidos; track c.id) {
+                    <li>
+                      <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
+                        c.nombre
+                      }}</a>
+                      {{ c.documento ? '· ' + c.documento : '' }}
+                    </li>
+                  } @empty {
+                    <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
+                  }
+                </ul>
               }
-            </dd>
-            <dt>Almacenes</dt>
-            <dd>
-              @if (p.almacenes === 2) {
-                {{ nombres(p.almacenesElegidos) }}
-              } @else {
-                Todos los almacenes
+            </section>
+
+            <section class="tarjeta">
+              <h3><mat-icon>tune</mat-icon> Precios y opciones</h3>
+              <dl class="info">
+                <dt>Precios</dt>
+                <dd>{{ precios(p) }}</dd>
+                <dt>Validar costo</dt>
+                <dd>{{ p.validarCosto ? 'Sí: no vende por debajo del costo' : 'No' }}</dd>
+                @if (p.tipo === 4) {
+                  <dt>Solo promoción</dt>
+                  <dd>{{ p.soloPromocion ? 'Sí' : 'No' }}</dd>
+                  <dt>Descuento suma al mínimo</dt>
+                  <dd>{{ p.descuentoNoSumaMinimo ? 'No' : 'Sí' }}</dd>
+                }
+              </dl>
+              @if (p.mensajeTirilla) {
+                <h4>Mensaje en la tirilla</h4>
+                <p class="nota">{{ p.mensajeTirilla }}</p>
               }
-            </dd>
-          </dl>
-          @if (p.clientes === 3) {
-            <h4>Clientes elegidos ({{ p.clientesElegidos.length }})</h4>
-            <ul class="lista">
-              @for (c of p.clientesElegidos; track c.id) {
-                <li>
-                  <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
-                    c.nombre
-                  }}</a>
-                  {{ c.documento ? '· ' + c.documento : '' }}
-                </li>
-              } @empty {
-                <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
-              }
-            </ul>
-          }
-          @if (p.proveedores === 3) {
-            <h4>Proveedores elegidos ({{ p.proveedoresElegidos.length }})</h4>
-            <ul class="lista">
-              @for (c of p.proveedoresElegidos; track c.id) {
-                <li>
-                  <a [href]="'/v/terceros/' + c.id" target="_blank" rel="noopener">{{
-                    c.nombre
-                  }}</a>
-                  {{ c.documento ? '· ' + c.documento : '' }}
-                </li>
-              } @empty {
-                <li class="vacio">Ninguno: la promoción no se puede lanzar así.</li>
-              }
-            </ul>
-          }
+            </section>
+          </div>
         </mat-tab>
 
         <mat-tab [label]="'Productos (' + (p.productos + p.productosDescuento) + ')'">
@@ -509,17 +604,27 @@ import {
       align-items: center;
       color: var(--mat-sys-error);
     }
-    .resumen {
+    .cabecera {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem 1.5rem;
+      margin-bottom: 1rem;
+    }
+    .identidad {
       display: flex;
       flex-direction: column;
-      gap: 0.2rem;
-      margin-bottom: 0.75rem;
+      gap: 0.4rem;
+    }
+    .identidad h2 {
+      margin: 0;
+      font: var(--mat-sys-title-large);
     }
     .acciones {
       display: flex;
       flex-wrap: wrap;
       gap: 0.5rem;
-      margin: 0.25rem 0 1rem;
     }
     .peligro {
       color: var(--mat-sys-error);
@@ -530,11 +635,21 @@ import {
       gap: 0.4rem;
     }
     .chip {
-      padding: 0.1rem 0.55rem;
+      padding: 0.15rem 0.6rem;
       font-size: 0.78rem;
       font-weight: 600;
       color: var(--mat-sys-on-surface-variant);
       background: var(--mat-sys-surface-container-high);
+    }
+    .chip.estado::before {
+      content: '';
+      display: inline-block;
+      width: 0.5rem;
+      height: 0.5rem;
+      margin-right: 0.35rem;
+      border-radius: 50%;
+      background: currentColor;
+      vertical-align: 0.05rem;
     }
     .chip[data-estado='activa'] {
       background: var(--mat-sys-primary-container);
@@ -548,25 +663,83 @@ import {
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
-    .cifras {
+    .nota-estado {
       display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 1.75rem;
-      padding: 0.6rem 1rem;
-      margin-bottom: 0.5rem;
-      background: var(--mat-sys-surface-container-low);
+      align-items: center;
+      gap: 0.5rem;
+      margin: -0.25rem 0 1rem;
+      font-size: 0.85rem;
+      color: var(--mat-sys-on-surface-variant);
     }
-    .cifras > div {
+    .nota-estado mat-icon {
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
+    }
+    .cifras {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+      gap: 1px;
+      margin-bottom: 1rem;
+      background: var(--mat-sys-outline-variant);
+      border: 1px solid var(--mat-sys-outline-variant);
+    }
+    .cifra {
       display: flex;
       flex-direction: column;
+      gap: 0.15rem;
+      padding: 0.75rem 1rem;
+      background: var(--mat-sys-surface-container-lowest);
+      border-top: 3px solid var(--mat-sys-outline-variant);
     }
-    .cifras span {
+    .cifra[data-estado='activa'] {
+      border-top-color: var(--mat-sys-primary);
+    }
+    .cifra[data-estado='suspendida'] {
+      border-top-color: #9a5b00;
+    }
+    .cifra[data-estado='expirada'] {
+      border-top-color: var(--mat-sys-error);
+    }
+    .cifra .etiqueta {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .cifra strong {
+      font: var(--mat-sys-title-medium);
+      font-variant-numeric: tabular-nums;
+    }
+    .cifra .detalle {
       font-size: 0.8rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .cifras strong {
-      font: var(--mat-sys-title-medium);
-      font-variant-numeric: tabular-nums;
+    .tarjetas {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+      gap: 1rem;
+    }
+    .tarjeta {
+      padding: 0.9rem 1rem 1rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      background: var(--mat-sys-surface-container-lowest);
+    }
+    .tarjeta h3 {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin: 0 0 0.75rem;
+    }
+    .tarjeta h3 mat-icon {
+      font-size: 18px;
+      width: 18px;
+      height: 18px;
+      color: var(--mat-sys-primary);
+    }
+    .configuracion ::ng-deep .mdc-tab__text-label {
+      gap: 0.4rem;
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
@@ -650,10 +823,12 @@ import {
 })
 export class FichaPromocionComponente {
   private readonly api = inject(PromocionesApi);
-  private readonly sesion = inject(SesionService);
+  protected readonly sesion = inject(SesionService);
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
   readonly id = input.required<number>();
+  /** Mostrar "código · descripción" (la ventana sola; el panel lateral ya lo tiene de título). */
+  readonly conTitulo = input(false);
   /** Título para el panel ("código · descripción"). */
   readonly cargada = output<string>();
   /** Se lanzó o suspendió (para refrescar el listado). */
@@ -661,6 +836,9 @@ export class FichaPromocionComponente {
   readonly eliminada = output<number>();
   protected readonly ocupado = signal(false);
   protected readonly editando = signal(false);
+  protected readonly pestanaEdicion = signal(0);
+  /** Hubo cambios en la edición (para avisar al listado al terminar). */
+  private editada = false;
 
   protected readonly tipos = TIPOS_PROMOCION;
   protected readonly tiposDescuento = TIPOS_DESCUENTO;
@@ -684,15 +862,38 @@ export class FichaPromocionComponente {
     });
   }
 
-  /** Parámetros guardados: se vuelve a la ficha con los datos nuevos y se avisa al listado. */
-  protected editada(): void {
+  /** Parámetros guardados: se queda en la configuración, con los datos nuevos. */
+  protected parametrosGuardados(): void {
+    this.aviso.open('Parámetros guardados.', 'Cerrar', { duration: 2500 });
+    void this.refrescar();
+  }
+
+  /** Vuelve a la ficha; si algo cambió, el listado se refresca. */
+  protected terminar(): void {
     this.editando.set(false);
-    void this.cargar(this.id());
-    this.cambiada.emit(this.id());
+    this.pestanaEdicion.set(0);
+    if (this.editada) {
+      this.editada = false;
+      this.cambiada.emit(this.id());
+    }
+  }
+
+  /** La ficha de nuevo sin salir de la edición (después de cada cambio de productos). */
+  protected async refrescar(): Promise<void> {
+    this.editada = true;
+    try {
+      this.p.set(await this.api.ficha(this.id()));
+      this.compras.set(null);
+      this.auditoria.set(null);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
   }
 
   private async cargar(id: number): Promise<void> {
     this.editando.set(false);
+    this.pestanaEdicion.set(0);
+    this.editada = false;
     this.cargando.set(true);
     this.error.set(null);
     this.compras.set(null);
@@ -831,18 +1032,59 @@ export class FichaPromocionComponente {
     return `${this.numero(p.descuento)} % ${p.descuentoConIva ? 'sobre el precio con IVA' : 'sobre el precio sin IVA'}`;
   }
 
+  /** Resumen del beneficio para la cifra de arriba. */
+  protected resumenDescuento(p: FichaPromocion): string {
+    if (p.tipo === 3) return 'Producto de regalo';
+    if (p.tipo === 4) return p.tipoDescuento === 3 ? 'Monto por producto' : 'Porcentaje por producto';
+    if (p.tipoDescuento === 4) return 'Monto por producto';
+    if (p.tipo === 2) return `${this.numero(p.descuento ?? '1')} unidad(es) de regalo`;
+    if (!p.descuento) return '—';
+    return p.tipoDescuento === 3 ? this.pesos(p.descuento) : `${this.numero(p.descuento)} %`;
+  }
+
+  /** La condición para que aplique. */
+  protected condicion(p: FichaPromocion): string {
+    if (p.tipo === 2) return `Al comprar ${p.cantidadCompra ?? '?'} unidades`;
+    if (p.tipo === 3) return 'Según la cantidad de cada producto';
+    if (p.tipo === 4) {
+      if (p.valorMinimoCompra && +p.valorMinimoCompra > 0) {
+        return `Compra mínima de ${this.pesos(p.valorMinimoCompra)}`;
+      }
+      if (p.cantidadMinimaProductos) return `Mínimo ${p.cantidadMinimaProductos} productos`;
+      return 'Sin condición mínima';
+    }
+    return p.descuentoConIva ? 'Sobre el precio con IVA' : 'Sobre el precio sin IVA';
+  }
+
+  /** Cuánto falta para empezar o terminar. */
+  protected vigencia(p: FichaPromocion): string {
+    const aFecha = (t: string | null) => (t ? new Date(t.replace(' ', 'T')) : null);
+    const inicio = aFecha(p.inicio);
+    const fin = aFecha(p.fin);
+    const ahora = Date.now();
+    const dias = (ms: number) => Math.max(1, Math.ceil(ms / 86_400_000));
+    if (fin && fin.getTime() < ahora) return 'Terminó';
+    if (inicio && inicio.getTime() > ahora) return `Empieza en ${dias(inicio.getTime() - ahora)} día(s)`;
+    if (fin) return `Termina en ${dias(fin.getTime() - ahora)} día(s)`;
+    return 'Sin fecha de fin';
+  }
+
+  protected ayudaPaso4(p: FichaPromocion): string {
+    if (p.tipo === 3) {
+      return 'Por cada producto: unidades que se deben comprar, unidades de regalo, el tope de unidades a regalar y qué productos se regalan. Los cambios se guardan al salir de cada campo.';
+    }
+    if (p.tipo === 4) {
+      return 'Productos que cuentan para la condición de compra. Un producto no puede estar a la vez aquí y en los productos con descuento.';
+    }
+    if (p.tipoDescuento === 4) {
+      return 'Escriba el descuento en pesos de cada producto (menor a su precio). Se guarda al salir del campo.';
+    }
+    return 'Productos a los que se aplica el descuento de la promoción.';
+  }
+
   protected precios(p: FichaPromocion): string {
     if (p.todosLosPrecios || p.nivelesPrecio.length === 0) return 'Todos los niveles de precio';
     return p.nivelesPrecio.map((x) => `Precio ${x}`).join(', ');
-  }
-
-  protected opciones(p: FichaPromocion): string {
-    const o = [
-      p.soloPromocion ? 'Solo promoción' : null,
-      p.validarCosto ? 'Valida que no se venda por debajo del costo' : null,
-      p.descuentoNoSumaMinimo ? 'Los productos con descuento no suman al mínimo' : null,
-    ].filter((x): x is string => x !== null);
-    return o.length > 0 ? o.join(' · ') : 'Ninguna';
   }
 
   protected nombres(l: Array<{ nombre: string | null }>): string {

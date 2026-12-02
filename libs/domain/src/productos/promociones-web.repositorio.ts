@@ -118,6 +118,8 @@ export interface ProductoPromocion {
   costo: string;
   cantidadCompra: number | null;
   cantidadRegalo: number | null;
+  /** Tope de unidades regaladas (siguiente unidad / compra X lleva Y); null = sin tope. */
+  cantidadMaximaRegalo: number | null;
   /** Descuento propio del producto (monto variable). */
   descuento: string | null;
   regalos: Array<{
@@ -325,7 +327,8 @@ export class PromocionesWebRepositorio {
     const filas = await this.filas(
       sql`SELECT pp.rowid AS pp, pp.fk_product, pr.ref, pr.label, CAST(pr.price AS DECIMAL(24,2)) AS price,
                  CAST(pr.tva_tx AS DECIMAL(6,3)) AS tva_tx, ${this.costo('pp.fk_product')} AS costo,
-                 pp.cantidad_compra, pp.cantidad_regalo, CAST(pp.descuento AS DECIMAL(20,2)) AS descuento
+                 pp.cantidad_compra, pp.cantidad_regalo, pp.cantidad_maxima_regalo,
+                 CAST(pp.descuento AS DECIMAL(20,2)) AS descuento
           FROM ${t('integros_promociones_products')} pp
           JOIN ${t('product')} pr ON pr.rowid = pp.fk_product
           WHERE pp.fk_prom = ${id} ORDER BY pr.ref, pp.rowid`,
@@ -350,6 +353,7 @@ export class PromocionesWebRepositorio {
       costo: texto(f.costo) ?? '0',
       cantidadCompra: entero(f.cantidad_compra),
       cantidadRegalo: entero(f.cantidad_regalo),
+      cantidadMaximaRegalo: entero(f.cantidad_maxima_regalo),
       descuento: texto(f.descuento),
       regalos: regalos
         .filter((r) => n(r.fk_pp) === n(f.pp))

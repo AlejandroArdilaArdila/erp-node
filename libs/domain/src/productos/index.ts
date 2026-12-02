@@ -26,6 +26,11 @@ export {
   PromocionesParametrosService,
 } from './promociones-parametros.service.js';
 export {
+  PromocionesProductosService,
+  type ResultadoProductos,
+} from './promociones-productos.service.js';
+export type { ProductoBuscado } from './promociones-productos.repositorio.js';
+export {
   contabilizadorHttp,
   type ContabilizarMovimiento,
   RegistroProductosService,

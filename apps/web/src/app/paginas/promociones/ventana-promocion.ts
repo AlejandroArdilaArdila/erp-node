@@ -17,7 +17,7 @@ import { FichaPromocionComponente } from './ficha-promocion';
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-promocion [id]="n" />
+        <erp-ficha-promocion [id]="n" [conTitulo]="true" />
       } @else {
         <p>Promoción no válida.</p>
       }

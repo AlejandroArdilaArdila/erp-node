@@ -67,6 +67,7 @@ export interface FichaPromocion extends PromocionFila {
     costo: string;
     cantidadCompra: number | null;
     cantidadRegalo: number | null;
+    cantidadMaximaRegalo: number | null;
     descuento: string | null;
     regalos: Array<{
       idProducto: number;
@@ -231,6 +232,38 @@ export interface PromocionGuardada {
   cambios: number;
 }
 
+/** Producto encontrado para agregar (`GET :id/productos/buscar`). */
+export interface ProductoBuscado {
+  idProducto: number;
+  ref: string;
+  nombre: string;
+  precio: string;
+  enPaso4: boolean;
+  enPaso5: boolean;
+}
+
+/** Respuesta de los cambios de productos: cuántos cambiaron y lo que no se hizo. */
+export interface ResultadoProductos {
+  cambios: number;
+  avisos: string[];
+}
+
+export type CampoProductoPromocion =
+  | 'cantidadCompra'
+  | 'cantidadRegalo'
+  | 'cantidadMaximaRegalo'
+  | 'descuento';
+
+/** Cuerpo de `POST :id/descuentos` (paso 5). Texto vacío o null = no cambia. */
+export interface CambioPaso5 {
+  accion: 'seleccionar' | 'quitar' | 'aplicar' | 'limpiarDescuento';
+  ids: number[];
+  descuento?: string | null;
+  cantidadMaxima?: string | null;
+  cantidadMinima?: string | null;
+  aplicaPack?: boolean | null;
+}
+
 const BASE = '/api/web/promociones';
 
 @Injectable({ providedIn: 'root' })
@@ -282,6 +315,50 @@ export class PromocionesApi {
 
   editar(id: number, datos: DatosPromocion): Promise<PromocionGuardada> {
     return firstValueFrom(this.http.put<PromocionGuardada>(`${BASE}/${id}`, datos));
+  }
+
+  buscarProductos(id: number, q: string): Promise<ProductoBuscado[]> {
+    return firstValueFrom(
+      this.http.get<ProductoBuscado[]>(`${BASE}/${id}/productos/buscar`, { params: { q } }),
+    );
+  }
+
+  agregarProductos(id: number, ids: number[]): Promise<ResultadoProductos> {
+    return firstValueFrom(this.http.post<ResultadoProductos>(`${BASE}/${id}/productos`, { ids }));
+  }
+
+  quitarProductos(id: number, ids: number[]): Promise<ResultadoProductos> {
+    return firstValueFrom(
+      this.http.post<ResultadoProductos>(`${BASE}/${id}/productos/quitar`, { ids }),
+    );
+  }
+
+  actualizarProducto(
+    id: number,
+    idProducto: number,
+    campo: CampoProductoPromocion,
+    valor: string | null,
+  ): Promise<ResultadoProductos> {
+    return firstValueFrom(
+      this.http.patch<ResultadoProductos>(`${BASE}/${id}/productos/${idProducto}`, {
+        campo,
+        valor,
+      }),
+    );
+  }
+
+  regalo(
+    id: number,
+    idProducto: number,
+    cambio: { accion: 'agregar' | 'quitar' | 'cantidad'; idRegalo: number; cantidad?: number },
+  ): Promise<ResultadoProductos> {
+    return firstValueFrom(
+      this.http.post<ResultadoProductos>(`${BASE}/${id}/productos/${idProducto}/regalos`, cambio),
+    );
+  }
+
+  paso5(id: number, cambio: CambioPaso5): Promise<ResultadoProductos> {
+    return firstValueFrom(this.http.post<ResultadoProductos>(`${BASE}/${id}/descuentos`, cambio));
   }
 }
 

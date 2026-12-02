@@ -6,8 +6,10 @@ import {
   HttpCode,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -21,9 +23,12 @@ import {
 import {
   type FichaPromocionWeb,
   type OpcionesFormularioPromocion,
+  type ProductoBuscado,
   type PromocionFila,
   PromocionesEstadoService,
   PromocionesParametrosService,
+  PromocionesProductosService,
+  type ResultadoProductos,
   PromocionesWebService,
 } from '@erp/domain/productos';
 
@@ -32,7 +37,8 @@ const PERMISO_ALMACENES = 'integros.almacenes.cualquiera';
 
 /**
  * Promociones de integros en la aplicación web (apps/web, ADR 0009): consulta (etapa 1), lanzar,
- * suspender y eliminar (etapa 2) y crear y editar los parámetros (etapa 3, docs/promociones.md).
+ * suspender y eliminar (etapa 2), crear y editar los parámetros (etapa 3) y sus productos (pasos 4 y
+ * 5 de integros; docs/promociones.md).
  */
 @ApiTags('Web: promociones')
 @Controller('web/promociones')
@@ -43,6 +49,7 @@ export class PromocionesWebController {
     private readonly promociones: PromocionesWebService,
     private readonly estado: PromocionesEstadoService,
     private readonly parametros: PromocionesParametrosService,
+    private readonly productos: PromocionesProductosService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -104,6 +111,91 @@ export class PromocionesWebController {
       id,
       cuerpo,
     );
+  }
+
+  @Get(':id/productos/buscar')
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({
+    summary: 'Buscar productos para agregar (referencia, código de barras o nombre)',
+  })
+  buscarProductos(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('q') q: unknown,
+  ): Promise<ProductoBuscado[]> {
+    return this.productos.buscar(id, q);
+  }
+
+  @Post(':id/productos')
+  @HttpCode(200)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({ summary: 'Agregar productos (paso 4); omite los que se cruzan con otra activa' })
+  @ApiBody({ schema: { example: { ids: [101, 102] } } })
+  @ApiResponse({ status: 409, description: '{ error } activa: suspéndala primero' })
+  agregarProductos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoProductos> {
+    return this.productos.agregar(actor, id, cuerpo);
+  }
+
+  @Post(':id/productos/quitar')
+  @HttpCode(200)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({ summary: 'Quitar productos (paso 4) con sus regalos' })
+  @ApiBody({ schema: { example: { ids: [101] } } })
+  quitarProductos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoProductos> {
+    return this.productos.quitar(actor, id, cuerpo);
+  }
+
+  @Patch(':id/productos/:idProducto')
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({ summary: 'Cambiar una cantidad o el descuento propio de un producto (paso 4)' })
+  @ApiBody({ schema: { example: { campo: 'cantidadCompra', valor: 2 } } })
+  actualizarProducto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idProducto', ParseIntPipe) idProducto: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoProductos> {
+    return this.productos.actualizar(actor, id, idProducto, cuerpo);
+  }
+
+  @Post(':id/productos/:idProducto/regalos')
+  @HttpCode(200)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({ summary: 'Agregar, quitar o cambiar la cantidad de un regalo (tipo 3)' })
+  @ApiBody({ schema: { example: { accion: 'agregar', idRegalo: 205, cantidad: 1 } } })
+  regalo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idProducto', ParseIntPipe) idProducto: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoProductos> {
+    return this.productos.regalo(actor, id, idProducto, cuerpo);
+  }
+
+  @Post(':id/descuentos')
+  @HttpCode(200)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({
+    summary: 'Productos con descuento (paso 5, "Compra X lleva Y con descuento")',
+  })
+  @ApiBody({
+    schema: {
+      example: { accion: 'aplicar', ids: [301], descuento: '10', cantidadMaxima: '0' },
+    },
+  })
+  descuentos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoProductos> {
+    return this.productos.paso5(actor, id, cuerpo);
   }
 
   @Post('consulta')
