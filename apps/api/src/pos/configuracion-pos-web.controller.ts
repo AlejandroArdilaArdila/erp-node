@@ -45,4 +45,24 @@ export class ConfiguracionPosWebController {
   ): Promise<ResultadoConfiguracionPos> {
     return this.configuracion.guardar(actor, cuerpo);
   }
+
+  @Get('facturacion')
+  @ApiOperation({ summary: 'Interruptor y color del POS por tipo de facturación' })
+  facturacion(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.configuracion.facturacion(actor);
+  }
+
+  @Put('facturacion')
+  @ApiOperation({
+    summary: 'Guardar el interruptor y el color de un tipo de facturación (avisa a las cajas)',
+  })
+  @ApiBody({
+    schema: { example: { constante: 'FACTURA_POS', activo: true, color: '#1f3a93ff' } },
+  })
+  guardarFacturacion(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoConfiguracionPos> {
+    return this.configuracion.guardarFacturacion(actor, cuerpo);
+  }
 }

@@ -921,6 +921,29 @@ pos.php no tienen pantalla en integros: no se portan.
 - **Fidelización:** sus parámetros aparecen al encender el interruptor (integros exigía guardar y
   volver a abrir).
 
+### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
+
+`/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:
+facturación electrónica (facturas, notas crédito y débito), documento equivalente POS (y sus notas
+crédito), borrador (y sus notas crédito) y documento soporte (y sus notas de ajuste). Crear, editar,
+activar, desactivar y eliminar, con la auditoría global de integros (`config_integros`, página
+`setupFacturacion.php#N`; la clave técnica nunca se devuelve ni se audita en claro). En los grupos
+del POS, el interruptor FACTURA_* y su color (`/api/web/configuracion-pos/facturacion`, auditoría
+`config_pos` y aviso a las cajas). Comparador contra el PHP real:
+`sql/diagnostico/comparar-resoluciones.mts` (cero diferencias fuera de las esperadas).
+
+- **Validación:** integros guardaba prefijo vacío, rangos invertidos y fechas imposibles, y los
+  campos vacíos quedaban con el texto `'null'`. Ahora: prefijo obligatorio (máx. 10), resolución
+  solo dígitos, desde ≤ hasta, vigencia obligatoria (opcional en borrador) y desde ≤ hasta.
+- **Eliminar una resolución en uso:** integros la borraba aunque tuviera documentos emitidos
+  (`llx_facturacione_resolucion_*_dian`) o cajas / terminales asignadas (`integrospos_cajas`,
+  `pos_cash`, `pos_cash_sucursal`), que quedaban apuntando a nada. Ahora se rechaza y se sugiere
+  desactivarla.
+- **Notas de ajuste del documento soporte:** integros no las auditaba; erp-node sí.
+- **Aviso a las cajas al cambiar el interruptor o el color** (integrospos): enviaba la configuración
+  con claves 0, 1, 2… (`array_keys` de una lista) en vez de los nombres de las constantes.
+  Pendiente en integrospos: corregir `array_keys($arrayofparameters)` en setupFacturacion.php.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

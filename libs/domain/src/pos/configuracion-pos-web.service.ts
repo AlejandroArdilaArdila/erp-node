@@ -436,4 +436,131 @@ export class ConfiguracionPosWebService {
     }
     return config;
   }
+
+  // ── Interruptor y color de cada tipo de facturación (integrospos/admin/setupFacturacion.php) ──
+
+  /** Interruptor y color del POS por tipo de facturación, con su pestaña de integrospos. */
+  static readonly FACTURACION: Record<
+    string,
+    { color: string; pestana: number; etiqueta: string }
+  > = {
+    FACTURA_ELECTRONICA: {
+      color: 'FACTURA_ELECTRONICA_COLOR',
+      pestana: 1,
+      etiqueta: 'Color de facturación electrónica',
+    },
+    FACTURA_POS: {
+      color: 'FACTURA_POS_COLOR',
+      pestana: 2,
+      etiqueta: 'Color de documento equivalente POS',
+    },
+    FACTURA_BORRADOR: {
+      color: 'FACTURA_BORRADOR_COLOR',
+      pestana: 7,
+      etiqueta: 'Color de borrador',
+    },
+  };
+
+  /** Estado de los tres interruptores y sus colores (#RRGGBBAA; por defecto #000000ff). */
+  async facturacion(
+    actor: UsuarioAutenticado,
+  ): Promise<Record<string, { activo: boolean; color: string }>> {
+    this.exigirAdmin(actor);
+    const f = ConfiguracionPosWebService.FACTURACION;
+    const v = await this.constantes.valores(Object.entries(f).flatMap(([k, x]) => [k, x.color]));
+    return Object.fromEntries(
+      Object.entries(f).map(([k, x]) => [
+        k,
+        { activo: (v.get(k) ?? '') === '1', color: v.get(x.color) || '#000000ff' },
+      ]),
+    );
+  }
+
+  /**
+   * saveFacturacionParam: FACTURA_* (1/0) y su color (#RRGGBBAA; #RRGGBB recibe ff; otro valor
+   * queda #000000ff, como integrospos), auditoría config_pos de la pestaña y aviso a las cajas.
+   * Corrige integrospos: enviaba a las cajas la configuración con claves 0, 1, 2… (array_keys de
+   * una lista) en vez de los nombres de las constantes.
+   */
+  async guardarFacturacion(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+  ): Promise<ResultadoConfiguracionPos> {
+    this.exigirAdmin(actor);
+    const r = z
+      .object({ constante: z.string(), activo: z.boolean(), color: z.string().max(20) })
+      .safeParse(entrada ?? {});
+    const def = r.success ? ConfiguracionPosWebService.FACTURACION[r.data.constante] : undefined;
+    if (!r.success || !def) throw new BadRequestException({ error: 'Datos inválidos.' });
+    const crudo = r.data.color;
+    const color = /^#[0-9A-Fa-f]{8}$/.test(crudo)
+      ? crudo
+      : /^#[0-9A-Fa-f]{6}$/.test(crudo)
+        ? `${crudo}ff`
+        : '#000000ff';
+    const nuevos = new Map([
+      [r.data.constante, r.data.activo ? '1' : '0'],
+      [def.color, color],
+    ]);
+    const etiquetaSiNo =
+      PARAMETROS_POS.find((d) => d.clave === r.data.constante)?.auditoria ?? r.data.constante;
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const escritos = await this.transacciones.ejecutarConBloqueo(
+      'erp_configuracion_pos',
+      async (tx) => {
+        const actual = new Map(
+          (await this.constantes.deEntidad([...nuevos.keys()], ENTIDAD)).map((x) => [
+            x.nombre,
+            x.valor,
+          ]),
+        );
+        const cambios: CambioConfiguracionPos[] = [];
+        const escritos: string[] = [];
+        for (const [clave, valor] of nuevos) {
+          const antes = actual.get(clave);
+          if (antes === valor) continue;
+          await this.constantes.guardar(tx, clave, valor, ENTIDAD);
+          escritos.push(clave);
+          const siNo = clave === r.data.constante;
+          const a = siNo ? SINO(antes ?? '') : (antes ?? '');
+          const d = siNo ? SINO(valor) : valor;
+          if (a !== d) {
+            cambios.push({
+              campo: `const_${clave}`,
+              etiqueta: siNo ? etiquetaSiNo : `${def.etiqueta} (${clave})`,
+              antes: a,
+              despues: d,
+            });
+          }
+        }
+        if (cambios.length > 0) {
+          await this.repositorio.registrarAuditoria(tx, {
+            entidad: ENTIDAD,
+            idUsuario: actor.id,
+            ahora,
+            cambios,
+            card: `/custom/integrospos/admin/setupFacturacion.php#${def.pestana}`,
+          });
+        }
+        return escritos;
+      },
+    );
+    if (escritos.length === 0) return { cambios: 0, avisos: [] };
+    const v = await this.valoresActuales();
+    const claves = [
+      ...PARAMETROS_POS.filter((d) => d.tipo !== 'clave').map((d) => d.clave),
+      ...Object.values(ConfiguracionPosWebService.FACTURACION).map((x) => x.color),
+    ];
+    const extra = await this.constantes.valores(
+      Object.values(ConfiguracionPosWebService.FACTURACION).map((x) => x.color),
+    );
+    const config = Object.fromEntries(claves.map((k) => [k, v.get(k) ?? extra.get(k) ?? '']));
+    this.avisos.avisar({
+      evento: 'ConfiguracionPOSCambiada',
+      tipo: 'update',
+      entidad: 'config',
+      datos: { type: 'update', mensaje: 'Configuración POS actualizada', config },
+    });
+    return { cambios: escritos.length, avisos: [] };
+  }
 }

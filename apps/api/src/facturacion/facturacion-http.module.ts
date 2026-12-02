@@ -1,3 +1,4 @@
+import { ResolucionesWebController } from './resoluciones-web.controller.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
@@ -31,6 +32,7 @@ import { VentaPosController } from './venta-pos.controller.js';
     FacturasPosController,
     DianController,
     FacturaPublicaController,
+    ResolucionesWebController,
   ],
   providers: [FuentesFacturacion],
 })

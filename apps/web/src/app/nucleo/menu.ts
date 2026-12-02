@@ -225,6 +225,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'GENERAL',
       },
       {
+        clave: 'resoluciones',
+        titulo: 'Resoluciones de facturación',
+        icono: 'verified',
+        permiso: 'admin',
+        dolibarr: 'GENERAL',
+      },
+      {
         clave: 'configuracion-pos',
         titulo: 'Configuración del POS',
         icono: 'point_of_sale',

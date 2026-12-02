@@ -21,12 +21,18 @@ export class ConfiguracionPosWebRepositorio {
    */
   async registrarAuditoria(
     tx: LegacyEjecutor,
-    a: { entidad: number; idUsuario: number; ahora: string; cambios: CambioConfiguracionPos[] },
+    a: {
+      entidad: number;
+      idUsuario: number;
+      ahora: string;
+      cambios: CambioConfiguracionPos[];
+      card?: string;
+    },
   ): Promise<void> {
     await tx.execute(sql`
       INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
         fk_actioncomm, fk_user, datec, cambios)
-      VALUES ('config_pos', '/custom/integrospos/admin/pos.php', 'config_pos', ${a.entidad}, NULL,
+      VALUES ('config_pos', ${a.card ?? '/custom/integrospos/admin/pos.php'}, 'config_pos', ${a.entidad}, NULL,
         ${a.idUsuario}, ${a.ahora}, ${JSON.stringify(a.cambios)})`);
   }
 }

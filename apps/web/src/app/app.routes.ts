@@ -16,6 +16,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
   grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
   apariencia: () => import('./paginas/apariencia/apariencia').then((m) => m.AparienciaPagina),
+  resoluciones: () =>
+    import('./paginas/resoluciones/resoluciones').then((m) => m.ResolucionesPagina),
   'configuracion-pos': () =>
     import('./paginas/configuracion-pos/configuracion-pos').then((m) => m.ConfiguracionPosPagina),
 };

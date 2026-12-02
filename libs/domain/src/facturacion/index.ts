@@ -72,3 +72,5 @@ export {
   FacturaContableWebService,
   type MovimientosFactura,
 } from './factura-contable-web.service.js';
+// Resoluciones de facturación (custom/integros/admin/setupFacturacion.php).
+export { type GrupoResoluciones, ResolucionesWebService } from './resoluciones-web.service.js';
