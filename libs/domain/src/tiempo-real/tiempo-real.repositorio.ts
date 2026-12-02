@@ -82,6 +82,14 @@ export class TiempoRealRepositorio {
       VALUES (${e.evento}, ${e.tipo}, ${e.entidad}, ${e.payload}, ${e.idUsuario}, ${e.vence})`);
   }
 
+  /** Los eventos encolados de otros usuarios pasan a este (integrospos_wss_reasignar_cola). */
+  async reasignarEventos(idUsuario: number): Promise<number> {
+    const [r] = await this.db.execute(
+      sql`UPDATE ${eventosWss} SET idusuario = ${idUsuario} WHERE idusuario <> ${idUsuario}`,
+    );
+    return (r as unknown as { affectedRows: number }).affectedRows;
+  }
+
   async borrarEventos(ej: LegacyEjecutor, ids: number[]): Promise<void> {
     if (ids.length > 0) await ej.delete(eventosWss).where(inArray(eventosWss.rowid, ids));
   }

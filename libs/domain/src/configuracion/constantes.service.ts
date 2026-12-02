@@ -1,4 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import type { LegacyEjecutor } from '@erp/database';
+import { cifrarDolibarr, constanteSensibleDolibarr, descifrarDolibarr } from '@erp/dolibarr';
+import { AppConfig } from '@erp/shared';
 import { ConstantesRepositorio } from './constantes.repositorio.js';
 
 /** Entidad global (0) y entidad del cliente (1), en ese orden. */
@@ -6,7 +9,27 @@ const ENTIDADES = [0, 1];
 
 @Injectable()
 export class ConstantesService {
-  constructor(private readonly constantes: ConstantesRepositorio) {}
+  constructor(
+    private readonly constantes: ConstantesRepositorio,
+    private readonly config: AppConfig,
+  ) {}
+
+  /**
+   * dolibarr_set_const: guarda (o borra, con '') la constante en la entidad, cifrando las
+   * sensibles (_KEY, _PASS, _SECRET…) igual que Dolibarr. Va dentro de la transacción del llamador.
+   */
+  async guardar(tx: LegacyEjecutor, nombre: string, valor: string, entidad: number): Promise<void> {
+    const guardado =
+      valor !== '' && constanteSensibleDolibarr(nombre)
+        ? cifrarDolibarr(valor, this.config.dolibarrInstanceKey)
+        : valor;
+    await this.constantes.guardar(tx, { nombre: nombre.trim(), valor: guardado, entidad });
+  }
+
+  /** Valor descifrado (getDolGlobalString): las sensibles se guardan con dolcrypt. */
+  descifrar(valor: string): string {
+    return descifrarDolibarr(valor, this.config.dolibarrInstanceKey) ?? '';
+  }
 
   /**
    * Valores de las constantes pedidas (llx_const). Si una constante existe en

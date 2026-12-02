@@ -1,6 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { constantes, LEGACY_DB, type LegacyDb, traduccionesPropias } from '@erp/database';
-import { and, desc, asc, eq, inArray, isNull, or } from 'drizzle-orm';
+import {
+  constantes,
+  LEGACY_DB,
+  type LegacyDb,
+  type LegacyEjecutor,
+  PREFIJO_LEGADO,
+  traduccionesPropias,
+} from '@erp/database';
+import { and, desc, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 /** Una fila de llx_const. */
 export interface Constante {
@@ -9,7 +16,7 @@ export interface Constante {
   valor: string;
 }
 
-/** Acceso a llx_const. Solo lectura. */
+/** Acceso a llx_const. */
 @Injectable()
 export class ConstantesRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
@@ -46,5 +53,23 @@ export class ConstantesRepositorio {
       )
       .orderBy(desc(traduccionesPropias.lang));
     return filas.map((f) => ({ clave: f.clave, valor: f.valor ?? '' }));
+  }
+
+  /**
+   * dolibarr_set_const (admin.lib.php): borra la constante de esa entidad y, si el valor no es
+   * vacío, la vuelve a crear (type 'chaine', visible 0, sin nota). El valor ya llega cifrado si
+   * corresponde.
+   */
+  async guardar(
+    tx: LegacyEjecutor,
+    c: { nombre: string; valor: string; entidad: number },
+  ): Promise<void> {
+    const tabla = sql.raw(`${PREFIJO_LEGADO}const`);
+    await tx.execute(sql`DELETE FROM ${tabla} WHERE name = ${c.nombre} AND entity = ${c.entidad}`);
+    if (c.valor !== '') {
+      await tx.execute(sql`
+        INSERT INTO ${tabla} (name, value, type, visible, note, entity)
+        VALUES (${c.nombre}, ${c.valor}, 'chaine', 0, '', ${c.entidad})`);
+    }
   }
 }

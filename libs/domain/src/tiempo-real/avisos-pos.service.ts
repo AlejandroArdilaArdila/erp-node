@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ApiKeyService } from '@erp/domain/auth';
+import { ApiKeyService, type UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
+import { descifrarDolibarr } from '@erp/dolibarr';
 import { AppConfig, formatearFechaHora, Reloj } from '@erp/shared';
 import { TiempoRealRepositorio } from './tiempo-real.repositorio.js';
 
@@ -61,12 +62,38 @@ export class AvisosPosService {
     );
   }
 
+  /** API key del receptor WSS (descifrada) y su dueño, si es un usuario activo. */
+  private async receptorWss(): Promise<{ apiKey: string; usuario: UsuarioAutenticado | null }> {
+    const c = await this.constantes.valores(['INTEGROSPOS_WSS_API_KEY']);
+    // dolibarr_set_const guarda cifradas (dolcrypt) las constantes terminadas en _KEY: hay que
+    // descifrarla, como getDolGlobalString. Sin esto ningún aviso llegaba al POS ("sin destinatario").
+    const apiKey = (
+      descifrarDolibarr(c.get('INTEGROSPOS_WSS_API_KEY') ?? '', this.config.dolibarrInstanceKey) ??
+      ''
+    ).trim();
+    return { apiKey, usuario: apiKey ? await this.apiKeys.usuarioPorApiKey(apiKey) : null };
+  }
+
+  /** Usuario que recibe los eventos (INTEGROSPOS_WSS_API_KEY), para mostrarlo en la configuración. */
+  async receptor(): Promise<{ configurada: boolean; usuario: UsuarioAutenticado | null }> {
+    const r = await this.receptorWss();
+    return { configurada: r.apiKey !== '', usuario: r.usuario };
+  }
+
+  /**
+   * integrospos_wss_reasignar_cola: los eventos encolados pasan al dueño de la API key actual (al
+   * cambiarla). -1 si la API key no es de un usuario activo.
+   */
+  async reasignarCola(): Promise<number> {
+    const { usuario } = await this.receptorWss();
+    return usuario ? this.repositorio.reasignarEventos(usuario.id) : -1;
+  }
+
   async emitir(aviso: AvisoPos): Promise<void> {
-    const c = await this.constantes.valores(['INTEGROSPOS_WSS_API_KEY', 'INTEGROSPOS_WSS_EXTERNO']);
+    const c = await this.constantes.valores(['INTEGROSPOS_WSS_EXTERNO']);
     // Con un WSS externo, los avisos los manda ese servidor (como los triggers de integrospos).
     if ((c.get('INTEGROSPOS_WSS_EXTERNO') ?? '').trim() !== '') return;
-    const apiKey = (c.get('INTEGROSPOS_WSS_API_KEY') ?? '').trim();
-    const destino = apiKey ? await this.apiKeys.usuarioPorApiKey(apiKey) : null;
+    const { apiKey, usuario: destino } = await this.receptorWss();
     if (!destino) {
       this.logger.warn(
         `${aviso.evento} sin destinatario: configure INTEGROSPOS_WSS_API_KEY con un usuario activo.`,

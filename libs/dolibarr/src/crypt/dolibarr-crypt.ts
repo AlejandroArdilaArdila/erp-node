@@ -1,4 +1,10 @@
-import { createCipheriv, createDecipheriv, createHash, getCipherInfo } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  getCipherInfo,
+  randomBytes,
+} from 'node:crypto';
 
 /**
  * Compatibilidad con el cifrado "dolcrypt" de Dolibarr
@@ -57,6 +63,41 @@ export function cifrarApiKeyDolibarr(valor: string, clave: string): string {
   );
   const cifrado = Buffer.concat([cipher.update(valor, 'utf8'), cipher.final()]).toString('base64');
   return `${PREFIJO}${CIFRADO_POR_DEFECTO}:${iv}:${cifrado}`;
+}
+
+/**
+ * Cifra igual que `dolEncrypt($valor)` (sin semilla): IV aleatorio de 16 caracteres hexadecimales
+ * (dolGetRandomBytes) y la primera clave si hay varias separadas por coma. Lo que ya está cifrado
+ * se devuelve tal cual; '' queda ''.
+ */
+export function cifrarDolibarr(valor: string, clave: string): string {
+  if (valor === '' || /^(dolobfuscation|dolcrypt)[^:]*:([^:]+):(.+)$/s.test(valor)) return valor;
+  const llave = clave.replace(/,.*$/s, '');
+  if (llave === '') return valor;
+  const { keyLength, ivLength } = infoCifrado(CIFRADO_POR_DEFECTO);
+  const iv = randomBytes(Math.floor(ivLength / 2)).toString('hex');
+  const cipher = createCipheriv(
+    CIFRADO_POR_DEFECTO.toLowerCase(),
+    ajustarLargo(llave, keyLength),
+    ajustarLargo(iv, ivLength),
+  );
+  const cifrado = Buffer.concat([cipher.update(valor, 'utf8'), cipher.final()]).toString('base64');
+  return `${PREFIJO}${CIFRADO_POR_DEFECTO}:${iv}:${cifrado}`;
+}
+
+/**
+ * Constantes que dolibarr_set_const guarda cifradas (admin.lib.php): nombre terminado en _KEY,
+ * _PASS, _SECRET, _TOKEN… (sin contar _TEST / _PROD al final), salvo MAIN_LOGEVENTS* y
+ * MAIN_AGENDA_ACTIONAUTO*.
+ */
+export function constanteSensibleDolibarr(nombre: string): boolean {
+  const base = nombre.replace(/(_TEST|_PROD)$/, '');
+  return (
+    !/^(MAIN_LOGEVENTS|MAIN_AGENDA_ACTIONAUTO)/.test(nombre) &&
+    /(_KEY|_EXPORTKEY|_SECUREKEY|_SERVERKEY|_PASS|_PASSWORD|_PW|_PW_TICKET|_PW_EMAILING|_SECRET|_TOKEN|_REFRESH)$/.test(
+      base,
+    )
+  );
 }
 
 /**

@@ -3,7 +3,13 @@ import { ConstantesService } from './constantes.service.js';
 
 function crear(filas: Constante[]) {
   const repo = { porNombres: vi.fn().mockResolvedValue(filas) };
-  return { servicio: new ConstantesService(repo as unknown as ConstantesRepositorio), repo };
+  return {
+    servicio: new ConstantesService(
+      repo as unknown as ConstantesRepositorio,
+      { dolibarrInstanceKey: 'k' } as never,
+    ),
+    repo,
+  };
 }
 
 describe('ConstantesService.valores (réplica de Configuracion::valores)', () => {
