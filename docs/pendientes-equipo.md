@@ -1179,6 +1179,29 @@ del POS, el interruptor FACTURA_* y su color (`/api/web/configuracion-pos/factur
   con claves 0, 1, 2… (`array_keys` de una lista) en vez de los nombres de las constantes.
   Pendiente en integrospos: corregir `array_keys($arrayofparameters)` en setupFacturacion.php.
 
+### Aplicación web: Configuración → General (reemplaza integros/src/configuracion/integros_global_conf.php)
+
+Primera pestaña de la pantalla Configuración (`/api/web/configuracion/general`), solo administradores:
+información de la compañía (incluidos CIIU, clasificación tributaria y autorretenciones),
+representante legal, contador y revisor fiscal, cada uno con su guardado, como `save-conf-empresa`,
+`-representante`, `-contador` y `-revisor` de la API integrosconf. País y departamento se guardan
+"id:código:nombre" como getCountry / getState (el país traducido con `dict.lang`, mapa generado en
+`@erp/dolibarr`). Auditoría config_integros (`integros_global_conf.php#1..4`) con las etiquetas y
+valores legibles de integros. Comparador contra la API real:
+`sql/diagnostico/comparar-configuracion-general.mts` (cero diferencias fuera de las esperadas).
+
+Corrige integros:
+
+- La API no exigía ningún permiso: cualquier usuario con API key podía cambiar los datos de la
+  empresa. Ahora solo administradores.
+- Se guardaba cualquier texto como correo o como tipo de identificación (CC / NIT / CE), y una base
+  de autorretención que no es número quedaba en 0.
+- Reescribía todas las constantes en cada guardado: ahora solo las que cambian.
+
+**Pendiente**: "Aplica centros de costos" queda de solo lectura en erp-node: al activarlo integros
+crea y vincula un centro de costos por almacén (`integrosBackfillCCParaAlmacenes`), que se porta con
+el módulo de centros de costos.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

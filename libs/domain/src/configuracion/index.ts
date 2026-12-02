@@ -18,3 +18,8 @@ export { FiscalService, type RespuestaLicencias } from './fiscal.service.js';
 export { ConfiguracionApkService } from './configuracion-apk.service.js';
 export { CorreoDolibarrService } from './correo-dolibarr.service.js';
 export { ConfiguracionAppPosService } from './configuracion-app-pos.service.js';
+export {
+  ConfiguracionGeneralWebService,
+  type PantallaConfiguracionGeneral,
+  SECCIONES_GENERAL,
+} from './configuracion-general-web.service.js';

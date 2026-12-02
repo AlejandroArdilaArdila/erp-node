@@ -18,6 +18,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   apariencia: () => import('./paginas/apariencia/apariencia').then((m) => m.AparienciaPagina),
   resoluciones: () =>
     import('./paginas/resoluciones/resoluciones').then((m) => m.ResolucionesPagina),
+  configuracion: () =>
+    import('./paginas/configuracion/configuracion').then((m) => m.ConfiguracionPagina),
   'configuracion-pos': () =>
     import('./paginas/configuracion-pos/configuracion-pos').then((m) => m.ConfiguracionPosPagina),
 };

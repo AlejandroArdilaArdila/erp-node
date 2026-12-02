@@ -1,3 +1,5 @@
+import { ConfiguracionGeneralWebRepositorio } from './configuracion-general-web.repositorio.js';
+import { ConfiguracionGeneralWebService } from './configuracion-general-web.service.js';
 import { Module } from '@nestjs/common';
 import { CatalogosRepositorio } from './catalogos.repositorio.js';
 import { ConfiguracionAppPosRepositorio } from './configuracion-app-pos.repositorio.js';
@@ -23,6 +25,8 @@ import { FiscalService } from './fiscal.service.js';
  */
 @Module({
   providers: [
+    ConfiguracionGeneralWebRepositorio,
+    ConfiguracionGeneralWebService,
     CatalogosRepositorio,
     ConstantesRepositorio,
     CiudadesRepositorio,
@@ -41,6 +45,7 @@ import { FiscalService } from './fiscal.service.js';
     ConfiguracionAppPosService,
   ],
   exports: [
+    ConfiguracionGeneralWebService,
     ConfiguracionAppPosService,
     ConfiguracionApkService,
     CorreoDolibarrService,
