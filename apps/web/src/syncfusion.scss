@@ -57,10 +57,21 @@
 }
 
 // ── Estilo común de las grillas ──────────────────────────────────────────────────────────────
-// Encabezado y pie con fondo propio, bordes verticales (gridLines="Both") y filas alternas.
+// Encabezado y pie con fondo propio, bordes verticales muy suaves (gridLines="Both") y filas alternas.
 .e-grid {
   border-radius: 0;
   overflow: hidden;
+  // Líneas muy suaves: todas las de la grilla (celdas, encabezado, filtros, pie) salen de este
+  // rol de Syncfusion ("r, g, b"); aquí se aclara solo dentro de las grillas.
+  --color-sf-outline-variant: 236, 236, 240;
+  border-color: rgba(var(--color-sf-outline-variant));
+}
+// La columna fija se separa del resto con el color corporativo (primario de la apariencia).
+.e-grid .e-leftfreeze.e-freezeleftborder {
+  border-right: 2px solid var(--mat-sys-primary) !important;
+}
+.e-grid .e-rightfreeze.e-freezerightborder {
+  border-left: 2px solid var(--mat-sys-primary) !important;
 }
 .e-grid .e-gridheader,
 .e-grid .e-gridheader .e-headercontent,
@@ -71,7 +82,7 @@
   background: var(--mat-sys-surface-container-high);
 }
 .e-grid .e-gridheader {
-  border-bottom: 2px solid var(--mat-sys-outline);
+  border-bottom: 1px solid rgba(var(--color-sf-outline-variant));
 }
 .e-grid .e-headercell .e-headertext {
   font-weight: 700;
@@ -96,7 +107,7 @@
 }
 .e-grid .e-gridpager {
   background: var(--mat-sys-surface-container-high);
-  border-top: 2px solid var(--mat-sys-outline);
+  border-top: 1px solid rgba(var(--color-sf-outline-variant));
 }
 .e-grid .e-gridpager .e-currentitem {
   font-weight: 700;

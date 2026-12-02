@@ -181,6 +181,55 @@ export interface PagoRegistrado {
   avisos: string[];
 }
 
+/** Un movimiento del asiento contable de la factura. */
+export interface MovimientoContable {
+  cuenta: string;
+  nombreCuenta: string | null;
+  idTercero: number | null;
+  tercero: string | null;
+  debito: string;
+  credito: string;
+}
+
+/** Pestaña Movimientos contables (cuentasContables.php de integros). */
+export interface MovimientosFactura {
+  /** registrado: el asiento guardado; vista_previa: el que se generaría; error: no se puede. */
+  estado: 'registrado' | 'vista_previa' | 'error';
+  mensaje: string | null;
+  errorContable: string | null;
+  movimientos: MovimientoContable[];
+  totalDebito: string;
+  totalCredito: string;
+}
+
+/** Pestaña Costos y utilidad (facture/costos.php de integros), en consulta. */
+export interface CostosUtilidadFactura {
+  resumen: {
+    venta: string;
+    costoProductos: string;
+    costosVinculados: string;
+    costoTotal: string;
+    utilidad: string;
+    margen: string;
+  };
+  costos: Array<{
+    id: number;
+    tipo: string;
+    manoObra: boolean;
+    fecha: string | null;
+    descripcion: string | null;
+    empleado: string | null;
+    tipoHoraTexto: string | null;
+    cantidad: string;
+    /** null: hora calculada sin permiso de ver salarios. */
+    valorUnitario: string | null;
+    total: string;
+    centroCostos: string | null;
+    linea: string | null;
+    creadoPor: string | null;
+  }>;
+}
+
 const BASE = '/api/web/facturas';
 
 @Injectable({ providedIn: 'root' })
@@ -195,6 +244,14 @@ export class FacturasApi {
 
   ficha(id: number): Promise<FichaFactura> {
     return firstValueFrom(this.http.get<FichaFactura>(`${BASE}/${id}`));
+  }
+
+  movimientosContables(id: number): Promise<MovimientosFactura> {
+    return firstValueFrom(this.http.get<MovimientosFactura>(`${BASE}/${id}/movimientos-contables`));
+  }
+
+  costos(id: number): Promise<CostosUtilidadFactura> {
+    return firstValueFrom(this.http.get<CostosUtilidadFactura>(`${BASE}/${id}/costos`));
   }
 
   opcionesPago(idTercero: number): Promise<OpcionesPago> {

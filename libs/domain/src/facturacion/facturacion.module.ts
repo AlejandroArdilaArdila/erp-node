@@ -3,6 +3,8 @@ import { VentasProductosService } from './ventas-productos.service.js';
 import { PagosFacturasRepositorio } from './pagos-facturas.repositorio.js';
 import { PagosFacturasService } from './pagos-facturas.service.js';
 import { DocumentosModule } from '@erp/domain/documentos';
+import { FacturaContableWebRepositorio } from './factura-contable-web.repositorio.js';
+import { FacturaContableWebService } from './factura-contable-web.service.js';
 import { FacturasWebRepositorio } from './facturas-web.repositorio.js';
 import { FacturasWebService } from './facturas-web.service.js';
 import { Module } from '@nestjs/common';
@@ -78,6 +80,9 @@ import { VentaPosService } from './venta-pos.service.js';
     DocumentoDianService,
     FacturasWebRepositorio,
     FacturasWebService,
+    FacturaContableWebService,
+    FacturaContableWebRepositorio,
+    FacturaContableWebService,
     PagosFacturasRepositorio,
     PagosFacturasService,
     VentasProductosRepositorio,
@@ -91,6 +96,7 @@ import { VentaPosService } from './venta-pos.service.js';
   ],
   exports: [
     FacturasWebService,
+    FacturaContableWebService,
     PagosFacturasService,
     VentasProductosService,
     ResumenClienteService,

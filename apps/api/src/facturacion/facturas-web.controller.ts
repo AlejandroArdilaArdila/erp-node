@@ -20,8 +20,11 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  type CostosUtilidadFactura,
+  FacturaContableWebService,
   type FacturaFila,
   FacturasWebService,
+  type MovimientosFactura,
   type PagoRegistrado,
   PagosFacturasService,
   type FichaFacturaWeb,
@@ -37,6 +40,7 @@ export class FacturasWebController {
   constructor(
     private readonly facturas: FacturasWebService,
     private readonly pagos: PagosFacturasService,
+    private readonly contable: FacturaContableWebService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -158,5 +162,26 @@ export class FacturasWebController {
     @Query() consulta: { desde?: string; cantidad?: string },
   ) {
     return this.facturas.eventos(actor, id, consulta, await this.tiene(actor));
+  }
+
+  @Get(':id/movimientos-contables')
+  @ApiOperation({
+    summary:
+      'Movimientos contables: el asiento registrado o, sin contabilizar, la vista previa del asiento',
+  })
+  movimientos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<MovimientosFactura> {
+    return this.contable.movimientos(actor, id);
+  }
+
+  @Get(':id/costos')
+  @ApiOperation({ summary: 'Costos vinculados y utilidad (integros.costosfactura.read)' })
+  async costos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<CostosUtilidadFactura> {
+    return this.contable.costos(actor, id, await this.tiene(actor));
   }
 }

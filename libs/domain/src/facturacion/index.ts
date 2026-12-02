@@ -65,3 +65,10 @@ export {
   type ResumenVentasProducto,
 } from './ventas-productos.repositorio.js';
 export { type VentanaVentas, VentasProductosService } from './ventas-productos.service.js';
+// Pestañas Movimientos contables y Costos y utilidad de la factura (aplicación web).
+export type { CostoFactura, MovimientoContable } from './factura-contable-web.repositorio.js';
+export {
+  type CostosUtilidadFactura,
+  FacturaContableWebService,
+  type MovimientosFactura,
+} from './factura-contable-web.service.js';

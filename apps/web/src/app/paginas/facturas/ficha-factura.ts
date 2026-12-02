@@ -15,6 +15,7 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { DocumentosFicha, EventosFicha } from '../../nucleo/pestanas-ficha';
+import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
@@ -25,12 +26,15 @@ import {
   TIPOS_FACTURA,
   TIPOS_FACTURACION,
 } from './facturas-api';
+import { PestanaCostosFactura } from './costos-factura';
+import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
 
 /**
  * Ficha de una factura de venta en consulta (la ficha de integros, compta/facture/card.php, en
- * lectura): encabezado, líneas, totales con retenciones e impuestos, pagos, notas crédito,
- * estado DIAN, PDF, documentos y eventos.
+ * lectura): resumen y cabecera fijos (cliente, fechas, condiciones e importes con lo pagado),
+ * líneas, totales con retenciones e impuestos, pagos, notas crédito, movimientos contables,
+ * costos y utilidad, estado DIAN, PDF, documentos y eventos.
  */
 @Component({
   selector: 'erp-ficha-factura',
@@ -43,6 +47,9 @@ import { RegistrarPago } from './registrar-pago';
     DocumentosFicha,
     EventosFicha,
     RegistrarPago,
+    ResumenFicha,
+    PestanaMovimientosFactura,
+    PestanaCostosFactura,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
@@ -54,54 +61,108 @@ import { RegistrarPago } from './registrar-pago';
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (f(); as f) {
-      <div class="resumen">
-        <div class="resumen-texto">
-          <strong>{{ tipos[f.tipo] ?? 'Factura' }} {{ f.ref }}</strong>
-          <span>
-            @if (f.idTercero) {
-              <a [href]="'/v/terceros/' + f.idTercero" target="_blank" rel="noopener">{{
-                f.tercero
-              }}</a>
-            }
-            {{ f.documento ? '· ' + f.documento : '' }}
-          </span>
-          <span class="chips">
-            <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
-            <span class="chip" [attr.data-dian]="f.estadoDian">DIAN: {{ dian[f.estadoDian] }}</span>
-            @if (f.tipoFacturacion) {
-              <span class="chip">{{ facturacion[f.tipoFacturacion] ?? f.tipoFacturacion }}</span>
-            }
-          </span>
-        </div>
-        <span class="espacio"></span>
-        @if (f.estado !== 'borrador') {
-          <a
-            mat-flat-button
-            [href]="'/api/web/facturas/' + f.id + '/pdf'"
-            target="_blank"
-            rel="noopener"
-          >
-            <mat-icon>picture_as_pdf</mat-icon> PDF
-          </a>
+      <erp-resumen-ficha
+        [titulo]="(tipos[f.tipo] ?? 'Factura') + ' ' + f.ref"
+        [detalle]="
+          (f.tipoFacturacion ? (facturacion[f.tipoFacturacion] ?? f.tipoFacturacion) + ' · ' : '') +
+          'Creada por ' +
+          (f.usuario ?? '—') +
+          ' el ' +
+          fecha(f.creada)
+        "
+        icono="receipt_long"
+        [inactivo]="f.estado === 'abandonada' || f.estado === 'borrador'"
+      >
+        <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
+        <span class="chip" [attr.data-dian]="f.estadoDian">DIAN: {{ dian[f.estadoDian] }}</span>
+        @if (f.extras.errorContable) {
+          <span class="chip" data-dian="rechazada">Sin contabilizar</span>
         }
-      </div>
+        <ng-container acciones>
+          @if (f.estado !== 'borrador') {
+            <a
+              mat-flat-button
+              [href]="'/api/web/facturas/' + f.id + '/pdf'"
+              target="_blank"
+              rel="noopener"
+            >
+              <mat-icon>picture_as_pdf</mat-icon> PDF
+            </a>
+          }
+        </ng-container>
+      </erp-resumen-ficha>
 
-      <div class="cifras">
-        <div>
-          <span>Fecha</span><strong>{{ fecha(f.fecha) }}</strong>
-        </div>
-        <div>
-          <span>Vence</span><strong>{{ fecha(f.vencimiento) }}</strong>
-        </div>
-        <div>
-          <span>Total</span><strong>{{ pesos(f.total) }}</strong>
-        </div>
-        <div>
-          <span>Pagado</span><strong>{{ pesos(f.pagado) }}</strong>
-        </div>
-        <div>
-          <span>Pendiente</span
-          ><strong [class.negativo]="+f.pendiente > 0">{{ pesos(f.pendiente) }}</strong>
+      <div class="cabecera">
+        <dl class="datos">
+          <div class="cliente">
+            <dt>Cliente</dt>
+            <dd>
+              @if (f.idTercero) {
+                <a [href]="'/v/terceros/' + f.idTercero" target="_blank" rel="noopener">{{
+                  f.tercero
+                }}</a>
+              } @else {
+                {{ f.tercero ?? '—' }}
+              }
+              @if (f.documento) {
+                <small>{{ f.documento }}</small>
+              }
+            </dd>
+          </div>
+          <div>
+            <dt>Fecha</dt>
+            <dd>{{ fecha(f.fecha) }}</dd>
+          </div>
+          <div>
+            <dt>Vence</dt>
+            <dd>{{ fecha(f.vencimiento) }}</dd>
+          </div>
+          <div>
+            <dt>Condición de pago</dt>
+            <dd>{{ f.condicionPago ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>Modo de pago</dt>
+            <dd>{{ f.modoPago ?? f.extras.metodoPago ?? '—' }}</dd>
+          </div>
+          @if (f.refCliente) {
+            <div>
+              <dt>Ref. cliente</dt>
+              <dd>{{ f.refCliente }}</dd>
+            </div>
+          }
+          @if (f.facturaOrigen) {
+            <div>
+              <dt>Factura origen</dt>
+              <dd>
+                <a [href]="'/v/facturas/' + f.idFacturaOrigen" target="_blank" rel="noopener">{{
+                  f.facturaOrigen
+                }}</a>
+              </dd>
+            </div>
+          }
+        </dl>
+        <div class="importes">
+          <div class="total">
+            <span>Total</span><strong>{{ pesos(f.total) }}</strong>
+          </div>
+          <div class="fila-importe">
+            <span>Pagado</span><strong>{{ pesos(f.pagado) }}</strong>
+          </div>
+          <div class="fila-importe">
+            <span>Pendiente</span
+            ><strong [class.negativo]="+f.pendiente > 0">{{ pesos(f.pendiente) }}</strong>
+          </div>
+          <div
+            class="barra"
+            role="progressbar"
+            [attr.aria-valuenow]="avance(f)"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            [attr.aria-label]="'Pagado ' + avance(f) + ' %'"
+          >
+            <span [style.width.%]="avance(f)"></span>
+          </div>
         </div>
       </div>
 
@@ -232,14 +293,6 @@ import { RegistrarPago } from './registrar-pago';
 
           <h3>Información</h3>
           <dl class="info">
-            <dt>Condición de pago</dt>
-            <dd>{{ f.condicionPago ?? '—' }}</dd>
-            <dt>Modo de pago</dt>
-            <dd>{{ f.modoPago ?? f.extras.metodoPago ?? '—' }}</dd>
-            @if (f.refCliente) {
-              <dt>Ref. cliente</dt>
-              <dd>{{ f.refCliente }}</dd>
-            }
             @if (f.extras.ordenCompra) {
               <dt>Observación OC</dt>
               <dd>{{ f.extras.ordenCompra }}</dd>
@@ -272,6 +325,20 @@ import { RegistrarPago } from './registrar-pago';
             }
           </dl>
         </mat-tab>
+
+        <mat-tab label="Movimientos contables">
+          <ng-template matTabContent>
+            <erp-movimientos-factura [idFactura]="f.id" />
+          </ng-template>
+        </mat-tab>
+
+        @if (sesion.tiene('integros.costosfactura.read')) {
+          <mat-tab label="Costos y utilidad">
+            <ng-template matTabContent>
+              <erp-costos-factura [idFactura]="f.id" />
+            </ng-template>
+          </mat-tab>
+        }
 
         <mat-tab label="DIAN">
           <ng-template matTabContent>
@@ -338,30 +405,6 @@ import { RegistrarPago } from './registrar-pago';
       align-items: center;
       color: var(--mat-sys-error);
     }
-    .resumen {
-      display: flex;
-      align-items: center;
-      gap: 1rem;
-      margin-bottom: 0.75rem;
-    }
-    .resumen-texto {
-      display: flex;
-      flex-direction: column;
-      gap: 0.15rem;
-    }
-    .resumen-texto > span {
-      color: var(--mat-sys-on-surface-variant);
-      font-size: 0.9rem;
-    }
-    .espacio {
-      flex: 1;
-    }
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem;
-      margin-top: 0.2rem;
-    }
     .chip {
       padding: 0.1rem 0.55rem;
       font-size: 0.78rem;
@@ -385,25 +428,86 @@ import { RegistrarPago } from './registrar-pago';
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
-    .cifras {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 1.75rem;
-      padding: 0.6rem 1rem;
+    .cabecera {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+      gap: 1px;
+      flex: none;
       margin-bottom: 0.5rem;
+      background: color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+    }
+    @media (max-width: 700px) {
+      .cabecera {
+        grid-template-columns: 1fr;
+      }
+    }
+    .datos {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+      gap: 0.6rem 1.25rem;
+      margin: 0;
+      padding: 0.75rem 1rem;
       background: var(--mat-sys-surface-container-low);
     }
-    .cifras > div {
+    .datos .cliente {
+      grid-column: 1 / -1;
+    }
+    .datos dt {
+      font-size: 0.78rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .datos dd {
+      margin: 0.1rem 0 0;
+      font-weight: 500;
+    }
+    .datos .cliente dd {
+      font: var(--mat-sys-title-small);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.5rem;
+    }
+    .datos small {
+      font-weight: 400;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .importes {
       display: flex;
       flex-direction: column;
+      gap: 0.3rem;
+      padding: 0.75rem 1rem;
+      background: var(--mat-sys-surface);
+      font-variant-numeric: tabular-nums;
     }
-    .cifras span {
+    .importes span {
       font-size: 0.8rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .cifras strong {
-      font: var(--mat-sys-title-medium);
-      font-variant-numeric: tabular-nums;
+    .importes .total {
+      display: flex;
+      flex-direction: column;
+      padding-bottom: 0.3rem;
+      border-bottom: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+    }
+    .importes .total strong {
+      font: var(--mat-sys-headline-small);
+      color: var(--mat-sys-primary);
+    }
+    .fila-importe {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .barra {
+      height: 0.35rem;
+      margin-top: 0.2rem;
+      background: var(--mat-sys-surface-container-highest);
+    }
+    .barra span {
+      display: block;
+      height: 100%;
+      background: var(--mat-sys-primary);
     }
     .pestanas ::ng-deep .mat-mdc-tab-body-content {
       padding-top: 1rem;
@@ -596,6 +700,13 @@ export class FichaFacturaComponente {
     )
       .filter(([, v]) => v !== null)
       .map(([etiqueta, valor]) => ({ etiqueta, valor: valor ?? '0' }));
+  }
+
+  /** Porcentaje pagado (0–100) para la barra de la cabecera. */
+  protected avance(f: FichaFactura): number {
+    const total = Math.abs(Number(f.total));
+    if (!total) return 0;
+    return Math.max(0, Math.min(100, Math.round((Math.abs(Number(f.pagado)) / total) * 100)));
   }
 
   protected numero(t: string): string {

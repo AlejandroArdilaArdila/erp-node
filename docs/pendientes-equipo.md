@@ -760,6 +760,20 @@ contra la base: `sql/diagnostico/probar-facturas-web.mts` (11 comprobaciones).
 - **Deuda:** el repositorio lee el nombre del tercero, el usuario y el modo de pago para mostrarlos,
   como el listado de facturas del POS.
 
+- **Movimientos contables** (`/:id/movimientos-contables`, reemplaza `custom/integros/cuentasContables.php?list=invoice`):
+  si la factura tiene asiento en `llx_integros_accounting_bookkeeping` se muestra ese; si no, la
+  vista previa del asiento que se generaría, calculada con el mismo motor que contabiliza las ventas
+  (`venta-pos-asientos.ts`) dentro de una transacción que siempre se deshace, y el `error_contable`
+  del último intento. Diferencias con integros: el orden de las filas es el del asiento (no el
+  agrupado por cuenta de integros), no se muestran los avisos de configuración del tercero
+  ("no tiene ReteIVA asignada") y, si la configuración no permite generarlo, se muestra el motivo
+  en vez de un asiento parcial. Verificado con MBOY100361: los mismos 7 movimientos que integros.
+- **Costos y utilidad** (`/:id/costos`, permiso `integros.costosfactura.read`, reemplaza
+  `custom/integros/facture/costos.php` en consulta): resumen de utilidad (venta sin IVA, costo de
+  productos, costos vinculados, utilidad, margen) con decimal exacto y la lista de costos. El valor
+  hora de las horas calculadas se oculta sin `integros.costosfactura.ver_salario`, como integros.
+  Agregar, editar y eliminar costos y sus tipos sigue en integros.
+
 ### Aplicación web: registrar pago de facturas (reemplaza custom/integros/facture/paiement.php, pago normal)
 
 Botón "Registrar pago" en la ficha de la factura (permiso `facture.paiement`, factura estándar o de
@@ -877,6 +891,14 @@ Script `sql/2026-12-02_bancos-edicion-web.sql`.
 - **Listado:** el estado distingue "Deshabilitada" (clos -1, el botón de integros) de "Cerrada".
 
 Pendiente (sigue en Dolibarr): movimientos manuales, traslados entre cuentas y conciliación.
+
+### Avisos a los POS: API key del receptor cifrada
+
+`AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
+(`dolcrypt:`) las constantes terminadas en `_KEY`, así que ningún aviso de erp-node llegaba al POS
+(el registro decía "sin destinatario"). Ahora se descifra como `getDolGlobalString`. Nuevo en
+`@erp/dolibarr`: `cifrarDolibarr` (dolEncrypt con IV aleatorio) y `constanteSensibleDolibarr`, y en
+configuración `ConstantesService.guardar` (réplica de `dolibarr_set_const`, cifra las sensibles).
 
 ### Concurrencia (ADR 0004)
 
