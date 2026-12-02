@@ -7,25 +7,32 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Put,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
   SesionWebGuard,
+  SesionWebService,
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
   type FichaPromocionWeb,
+  type OpcionesFormularioPromocion,
   type PromocionFila,
   PromocionesEstadoService,
+  PromocionesParametrosService,
   PromocionesWebService,
 } from '@erp/domain/productos';
 
+/** Elegir almacenes de una promoción (si no, queda la sucursal del usuario). */
+const PERMISO_ALMACENES = 'integros.almacenes.cualquiera';
+
 /**
- * Promociones de integros en la aplicación web (apps/web, ADR 0009): consulta (etapa 1) y lanzar,
- * suspender y eliminar (etapa 2, docs/promociones.md).
+ * Promociones de integros en la aplicación web (apps/web, ADR 0009): consulta (etapa 1), lanzar,
+ * suspender y eliminar (etapa 2) y crear y editar los parámetros (etapa 3, docs/promociones.md).
  */
 @ApiTags('Web: promociones')
 @Controller('web/promociones')
@@ -35,7 +42,69 @@ export class PromocionesWebController {
   constructor(
     private readonly promociones: PromocionesWebService,
     private readonly estado: PromocionesEstadoService,
+    private readonly parametros: PromocionesParametrosService,
+    private readonly sesiones: SesionWebService,
   ) {}
+
+  @Get('formulario/opciones')
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({
+    summary: 'Opciones del formulario: niveles de precio, almacenes y el siguiente código',
+  })
+  async opciones(@UsuarioActual() actor: UsuarioAutenticado): Promise<OpcionesFormularioPromocion> {
+    return this.parametros.opciones(
+      actor,
+      await this.sesiones.tienePermiso(actor, PERMISO_ALMACENES),
+    );
+  }
+
+  @Post()
+  @HttpCode(201)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({ summary: 'Crear una promoción (paso 1: parámetros); queda en edición' })
+  @ApiBody({
+    schema: {
+      example: {
+        descripcion: 'Arroz 10 %',
+        tipo: 1,
+        prioridad: 1,
+        inicio: '2026-12-10 08:00',
+        fin: '2026-12-31 23:59',
+        aplicaA: 1,
+        proveedores: 1,
+        tipoDescuento: 1,
+        descuento: '10',
+        validarCosto: true,
+        descuentoConIva: true,
+        nivelesPrecio: [1],
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error } dato inválido (mensajes de integros)' })
+  async crear(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.parametros.crear(
+      actor,
+      await this.sesiones.tienePermiso(actor, PERMISO_ALMACENES),
+      cuerpo,
+    );
+  }
+
+  @Put(':id')
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({ summary: 'Editar los parámetros de una promoción que no está activa' })
+  @ApiResponse({ status: 409, description: '{ error } activa: suspéndala primero' })
+  async editar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.parametros.editar(
+      actor,
+      await this.sesiones.tienePermiso(actor, PERMISO_ALMACENES),
+      id,
+      cuerpo,
+    );
+  }
 
   @Post('consulta')
   @HttpCode(200)
@@ -121,6 +190,6 @@ export class PromocionesWebController {
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
   ): Promise<void> {
-    return this.estado.eliminar(actor.entity, id);
+    return this.estado.eliminar(actor, id);
   }
 }

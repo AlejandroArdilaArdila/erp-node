@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { PromocionesEstadoService, PromocionesWebService } from '@erp/domain/productos';
+import {
+  PromocionesEstadoService,
+  PromocionesParametrosService,
+  PromocionesWebService,
+} from '@erp/domain/productos';
 import { PromocionNoLanzable } from '../../../libs/domain/src/productos/promociones-estado.service.js';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
@@ -8,6 +12,8 @@ import { crearAppPrueba } from './crear-app.js';
 const LECTOR = 'l'.repeat(64);
 const GESTOR = 'g'.repeat(64);
 const SIN = 's'.repeat(64);
+const EDITOR = 'e'.repeat(64);
+const DUENO = 'd'.repeat(64);
 const usuario = (id: number) => ({ id, login: `u${id}`, nombre: 'U', admin: false, entity: 1 });
 const PERMISOS: Record<number, string[]> = {
   5: ['integros.promociones.read'],
@@ -17,6 +23,8 @@ const PERMISOS: Record<number, string[]> = {
     'integros.estadoPromociones.write',
     'integros.promociones.delete',
   ],
+  8: ['integros.promociones.read', 'integros.promociones.write'],
+  9: ['integros.promociones.read', 'integros.promociones.write', 'integros.almacenes.cualquiera'],
 };
 const sesiones = {
   usuarioDeToken: vi.fn(async (t: string) =>
@@ -26,7 +34,11 @@ const sesiones = {
         ? { usuario: usuario(6), idToken: 2 }
         : t === GESTOR
           ? { usuario: usuario(7), idToken: 3 }
-          : null,
+          : t === EDITOR
+            ? { usuario: usuario(8), idToken: 4 }
+            : t === DUENO
+              ? { usuario: usuario(9), idToken: 5 }
+              : null,
   ),
   tienePermiso: vi.fn(async (u: { id: number }, p: string) => PERMISOS[u.id]?.includes(p) ?? false),
   perfil: vi.fn(async (u: { id: number }) => ({ permisos: PERMISOS[u.id] ?? [] })),
@@ -47,6 +59,12 @@ const estado = {
   eliminar: vi.fn(async () => undefined),
 };
 
+const parametros = {
+  opciones: vi.fn(async () => ({ nivelesPrecio: [1] })),
+  crear: vi.fn(async () => ({ id: 12, cambios: 15 })),
+  editar: vi.fn(async () => ({ id: 3, cambios: 2 })),
+};
+
 describe('Promociones web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -55,6 +73,7 @@ describe('Promociones web (e2e)', () => {
         [SesionWebService, sesiones],
         [PromocionesWebService, promociones],
         [PromocionesEstadoService, estado],
+        [PromocionesParametrosService, parametros],
       ],
     });
   });
@@ -89,7 +108,7 @@ describe('Promociones web (e2e)', () => {
     expect(estado.lanzar).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), 3);
     await con(http().post('/api/web/promociones/3/suspender'), GESTOR).expect(204);
     await con(http().delete('/api/web/promociones/3'), GESTOR).expect(204);
-    expect(estado.eliminar).toHaveBeenCalledWith(1, 3);
+    expect(estado.eliminar).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), 3);
   });
 
   it('si no se puede lanzar: 409 con el motivo y los productos afectados', async () => {
@@ -98,5 +117,30 @@ describe('Promociones web (e2e)', () => {
       error: '2 producto(s) tienen datos incompletos.',
       detalles: ['A', 'B'],
     });
+  });
+
+  it('crear, editar y opciones exigen integros.promociones.write; almacenes según su permiso', async () => {
+    await con(http().post('/api/web/promociones'), LECTOR).send({}).expect(403);
+    await con(http().put('/api/web/promociones/3'), LECTOR).send({}).expect(403);
+    await con(http().get('/api/web/promociones/formulario/opciones'), LECTOR).expect(403);
+    expect(parametros.crear).not.toHaveBeenCalled();
+
+    const datos = { descripcion: 'X', tipo: 1 };
+    await con(http().post('/api/web/promociones'), EDITOR)
+      .send(datos)
+      .expect(201, { id: 12, cambios: 15 });
+    expect(parametros.crear).toHaveBeenCalledWith(expect.objectContaining({ id: 8 }), false, datos);
+    await con(http().put('/api/web/promociones/3'), DUENO).send(datos).expect(200);
+    expect(parametros.editar).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 9 }),
+      true,
+      3,
+      datos,
+    );
+    // La ruta de opciones no la toma la ficha (:id).
+    await con(http().get('/api/web/promociones/formulario/opciones'), EDITOR).expect(200, {
+      nivelesPrecio: [1],
+    });
+    expect(promociones.ficha).not.toHaveBeenCalledWith(1, Number.NaN);
   });
 });

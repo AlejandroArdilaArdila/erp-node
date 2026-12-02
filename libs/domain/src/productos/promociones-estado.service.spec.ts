@@ -118,6 +118,7 @@ function crear(p: PromocionEstado | null, compradores = 0) {
     productosParaPos: vi.fn(async () => ({ productos: [], total: 0 })),
   };
   const avisos = { avisar: vi.fn() };
+  const auditoriaGlobal = { antes: vi.fn(async () => 'FOTOS'), registrar: vi.fn() };
   const tx = async (fn: (t: unknown) => unknown) => fn('TX');
   const servicio = new PromocionesEstadoService(
     repo as never,
@@ -132,8 +133,9 @@ function crear(p: PromocionEstado | null, compradores = 0) {
     } as never,
     avisos as never,
     { ahora: () => AHORA },
+    auditoriaGlobal as never,
   );
-  return { servicio, repo, avisos };
+  return { servicio, repo, avisos, auditoriaGlobal };
 }
 
 describe('PromocionesEstadoService', () => {
@@ -159,6 +161,13 @@ describe('PromocionesEstadoService', () => {
     expect(avisos.avisar).toHaveBeenCalledTimes(1);
   });
 
+  it('lanzar y suspender dejan la auditoría global del paso 1 en la misma transacción', async () => {
+    const { servicio, auditoriaGlobal } = crear(promo());
+    await servicio.lanzar(admin, 5);
+    expect(auditoriaGlobal.antes).toHaveBeenCalledWith('TX', 5, ['parametros']);
+    expect(auditoriaGlobal.registrar).toHaveBeenCalledWith('TX', 'FOTOS', 1, '2026-12-02 10:00:00');
+  });
+
   it('lanzar una activa o suspender una que no lo está: 409 sin escribir', async () => {
     const activa = crear(promo({ status: 2 }));
     await expect(activa.servicio.lanzar(admin, 5)).rejects.toBeInstanceOf(ConflictException);
@@ -182,18 +191,31 @@ describe('PromocionesEstadoService', () => {
   });
 
   it('eliminar: no si está activa ni si alguien compró; 404 si no existe', async () => {
-    await expect(crear(promo({ status: 2 })).servicio.eliminar(1, 5)).rejects.toMatchObject({
+    await expect(crear(promo({ status: 2 })).servicio.eliminar(admin, 5)).rejects.toMatchObject({
       response: { error: 'Suspenda la promoción antes de eliminarla.' },
     });
     const comprada = crear(promo({ status: 3 }), 4);
-    await expect(comprada.servicio.eliminar(1, 5)).rejects.toMatchObject({
+    await expect(comprada.servicio.eliminar(admin, 5)).rejects.toMatchObject({
       response: { error: 'Hay clientes que compraron con esta promoción: no se puede eliminar.' },
     });
     expect(comprada.repo.eliminar).not.toHaveBeenCalled();
-    await expect(crear(null).servicio.eliminar(1, 5)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(crear(null).servicio.eliminar(admin, 5)).rejects.toBeInstanceOf(NotFoundException);
     const libre = crear(promo({ status: 3 }));
-    await libre.servicio.eliminar(1, 5);
+    await libre.servicio.eliminar(admin, 5);
     expect(libre.repo.eliminar).toHaveBeenCalledWith('TX', 5);
+    // Auditoría global: foto de los cuatro pasos antes de borrar y la fila después.
+    expect(libre.auditoriaGlobal.antes).toHaveBeenCalledWith('TX', 5, [
+      'parametros',
+      'clientes',
+      'proveedores',
+      'productos',
+    ]);
+    expect(libre.auditoriaGlobal.registrar).toHaveBeenCalledWith(
+      'TX',
+      'FOTOS',
+      1,
+      '2026-12-02 10:00:00',
+    );
     // Las que no son especiales no se avisan al eliminar (no están activas en el POS).
     expect(libre.avisos.avisar).not.toHaveBeenCalled();
   });

@@ -49,4 +49,30 @@ export class AlmacenesService {
     const filas = await this.almacenes.refsPorIds([...new Set(ids)]);
     return new Map(filas.map((f) => [f.id, f.ref]));
   }
+
+  /** Sucursales (almacenes sin padre, de cualquier estado) por ref: integrosGetAlmacenesPadre. */
+  async sucursales(): Promise<Map<number, string>> {
+    const todos = await this.almacenes.todos();
+    return new Map(todos.filter((a) => a.idPadre <= 0).map((a) => [a.id, a.nombre]));
+  }
+
+  /**
+   * Sucursal (almacén raíz) del almacén asignado al usuario, o 0 si no tiene
+   * (integrosGetAlmacenUsuario + integrosGetAlmacenRaiz; un ciclo corta en el último visto).
+   */
+  async sucursalDeUsuario(idUsuario: number): Promise<number> {
+    const asignado = await this.almacenes.asignadoA(idUsuario);
+    if (asignado <= 0) return 0;
+    const padres = new Map((await this.almacenes.todos()).map((a) => [a.id, a.idPadre]));
+    let actual = asignado;
+    const vistos = new Set<number>();
+    while (!vistos.has(actual)) {
+      vistos.add(actual);
+      const padre = padres.get(actual);
+      if (padre === undefined) return vistos.size === 1 ? 0 : actual;
+      if (padre <= 0) return actual;
+      actual = padre;
+    }
+    return actual;
+  }
 }

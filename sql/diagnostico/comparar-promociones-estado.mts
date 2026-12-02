@@ -32,6 +32,14 @@ const { VentasProductosRepositorio } =
 const { VentasProductosService } =
   await import('../../libs/domain/src/facturacion/ventas-productos.service.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
+const { PromocionesAuditoriaRepositorio } =
+  await import('../../libs/domain/src/productos/promociones-auditoria.repositorio.js');
+const { PromocionesAuditoriaService } =
+  await import('../../libs/domain/src/productos/promociones-auditoria.service.js');
+const { ConstantesRepositorio } =
+  await import('../../libs/domain/src/configuracion/constantes.repositorio.js');
+const { ConstantesService } =
+  await import('../../libs/domain/src/configuracion/constantes.service.js');
 
 const env = process.env;
 const COPIA_PHP = 'mercaboy_prueba_promoestado_php';
@@ -297,6 +305,10 @@ const servicio = new PromocionesEstadoService(
   new TransaccionesLegado(dbErp, dbErpPool as never),
   { avisar: (a: unknown) => avisos.push(a) } as never,
   new Reloj(),
+  new PromocionesAuditoriaService(
+    new PromocionesAuditoriaRepositorio(),
+    new ConstantesService(new ConstantesRepositorio(dbErp)),
+  ),
 );
 const admin = { id: 1, login: 'admin', nombre: 'SuperAdmin', admin: true, entity: 1 };
 const erp: Array<{ ok: boolean; msg: string }> = [];
@@ -313,7 +325,7 @@ for (const o of OPERACIONES) {
   try {
     if (o.op === 'lanzar') await servicio.lanzar(admin, o.id);
     else if (o.op === 'suspender') await servicio.suspender(admin, o.id);
-    else await servicio.eliminar(1, o.id);
+    else await servicio.eliminar(admin, o.id);
     erp.push({ ok: true, msg: '' });
   } catch (e) {
     const cuerpo = (e as { response?: { error?: string } }).response;

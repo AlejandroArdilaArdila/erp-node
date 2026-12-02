@@ -10,10 +10,61 @@ el asistente en JavaScript (~4.700 líneas). Lo que el POS lee de las promocione
 1. **Consulta (hecha, 2026-12-02):** listado, ficha con parámetros, a quién aplica, productos con sus
    ventas, compras y auditoría.
 2. **Lanzar, suspender y eliminar (hecha, 2026-12-02):** ver abajo.
-3. Paso 1 del asistente: crear y editar los parámetros (`savePromotion`, código con
-   `INTEGROS_PROMOCIONES_MASCARA`).
+3. **Paso 1 del asistente: crear y editar los parámetros (hecha, 2026-12-02):** ver abajo.
 4. Pasos 2 y 3: clientes, categorías, proveedores y almacenes.
 5. Pasos 4 y 5: productos, regalos, descuentos por producto e importación de Excel; duplicar.
+
+## Etapa 3: crear y editar los parámetros (paso 1)
+
+`POST /api/web/promociones` y `PUT /api/web/promociones/:id` (permiso `integros.promociones.write`,
+"Crear/Modificar Promociones"), más `GET /api/web/promociones/formulario/opciones` (niveles de precio,
+almacenes y el siguiente código), en `PromocionesParametrosService` (productos). En la web: botón
+"Nueva promoción" en el listado (`?ficha=nuevo`) y "Editar" en la ficha (si no está activa). Los pasos
+2 a 5 siguen en Dolibarr. Requiere `sql/2026-12-02_promociones-parametros-web.sql` (y el de la etapa 2).
+
+Igual que `savePromotion`: las mismas reglas por tipo (porcentaje, monto fijo o variable en la
+comercial; en especie con descuento 1 en "Siguiente unidad"; sin tipo de descuento en "Compra X lleva
+Y"; porcentaje o monto para el paso 5 y una sola condición mínima en la de tipo 4), los niveles de
+precio del sistema (`PRODUIT_MULTIPRICES_LIMIT` o el más alto usado), "Descuento con IVA" solo en los
+tipos 1, 2 y 4, el mensaje para la tirilla (300 caracteres) y los almacenes (módulo Precios con
+`PRECIOS_VENTA_POR_ALMACEN`: con `integros.almacenes.cualquiera` se eligen; sin él, la sucursal del
+usuario). El código sale de `INTEGROS_PROMOCIONES_MASCARA` (por defecto `PM{mm}{yy}-{0000000}`, mismo
+motor que los recibos de caja). Al editar: no si está activa, fechas cambiadas no anteriores a hoy,
+"No hay cambios para guardar" si nada cambia, y en la de tipo 4 el cambio de porcentaje a monto borra
+los descuentos del paso 5. Historial "Creación" / "Edición" con los mismos textos y aviso a los POS
+(`PromocionCambiada` "create"/"modify" o `PromocionEspecialCambiada`).
+
+**Auditoría global por pasos** (`llx_integros_auditoria_cambios`, la de Herramientas › Auditoría):
+integros la escribe en toda petición que cambia una promoción (foto de los pasos parámetros, clientes,
+proveedores y productos antes y después; una fila con la card del primer paso que cambió y sin evento
+de agenda). erp-node la escribe igual al crear, editar, lanzar, suspender y eliminar
+(`PromocionesAuditoriaService`), dentro de la misma transacción. Las fechas van como las deja la API
+de integros en es_CO ("30/11/2026 01:00 AM"). **La etapa 2 no la escribía**: corregido aquí.
+
+Comparado con `sql/diagnostico/comparar-promociones-parametros.mts` (dos copias de mercaboy, 17
+operaciones contra el PHP real, una por proceso como una petición: crear de los cuatro tipos, editar,
+sin cambios, fecha pasada, cambio de tipo de descuento con paso 5, lanzar, editar activa, suspender,
+cambiar clientes y eliminar): **cero diferencias** en respuestas, columnas guardadas, código,
+historial, almacenes, paso 5 y filas de la auditoría global; las dos correcciones de abajo salen como
+esperadas. El banco de la etapa 2 sigue en cero diferencias.
+
+### Correcciones (difieren de integros a propósito)
+
+- **Inyección SQL:** integros armaba el INSERT pegando la descripción y las fechas; una comilla
+  ("D'Onofrio") rompía el guardado ("Error al crear la promoción") y permitía inyección. Aquí van como
+  parámetros.
+- **Validaciones en la API:** descripción, prioridad de 1 a 5, fechas, porcentaje hasta 100 y cantidad
+  a comprar solo se revisaban en el navegador. Al crear, las fechas tampoco pueden ser anteriores a hoy
+  y la final debe ser posterior a la de inicio (integros creaba con fechas pasadas por la API).
+- **Descripción:** se guardan los espacios normalizados también al crear (integros solo al editar).
+- **Valores escondidos:** la cantidad a comprar solo se guarda en "Siguiente unidad" y "Compra X lleva
+  Y" no toma un monto que quedara escondido en el formulario (integros lo convertía en "Monto fijo").
+- **Concurrencia:** el consecutivo del código se toma bajo un candado (dos creaciones a la vez no
+  chocan con el índice único) y la promoción se bloquea al editarla (integros revisaba "activa" sin
+  bloqueo: un lanzamiento simultáneo podía colarse).
+- **Almacén del usuario:** una sucursal que ya no existe no se toma como la del usuario.
+- **Auditoría global:** en la misma transacción que el cambio (integros la escribía al terminar la
+  petición: si fallaba, el cambio quedaba sin auditoría).
 
 ## Etapa 2: lanzar, suspender y eliminar
 

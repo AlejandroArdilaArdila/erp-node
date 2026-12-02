@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -27,8 +28,10 @@ import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { FichaPromocionComponente } from './ficha-promocion';
+import { FormularioPromocionComponente } from './formulario-promocion';
 import {
   CLIENTES_PROMOCION,
   ESTADOS_PROMOCION,
@@ -47,13 +50,16 @@ const opciones = (m: Record<string | number, string>) =>
 /**
  * Promociones de integros (reemplaza custom/integros/src/promociones/list_promociones.php en
  * consulta): grilla con datos del servidor, estado (vencidas como "Expirada") y clientes que
- * compraron; clic → ficha en el panel lateral. Crear, editar, lanzar y suspender siguen en Dolibarr.
+ * compraron; clic → ficha en el panel lateral, con lanzar, suspender, eliminar y editar los
+ * parámetros. "Nueva promoción" crea el paso 1 (?ficha=nuevo); los pasos 2 a 5 siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-listado-promociones',
   imports: [
     GridModule,
+    MatButtonModule,
     MatIconModule,
+    FormularioPromocionComponente,
     BarraGrilla,
     FiltroColumnaComponente,
     VistaGrilla,
@@ -66,6 +72,11 @@ const opciones = (m: Record<string | number, string>) =>
     <header class="cabecera">
       <h1><mat-icon>local_offer</mat-icon> Promociones</h1>
       <span class="total">{{ c.datos().count }} promociones</span>
+      @if (puedeCrear()) {
+        <button mat-flat-button (click)="nueva()">
+          <mat-icon>add</mat-icon> Nueva promoción
+        </button>
+      }
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -220,7 +231,11 @@ const opciones = (m: Record<string | number, string>) =>
       </ejs-grid>
     </div>
 
-    @if (ficha(); as f) {
+    @if (ficha() === 'nuevo') {
+      <erp-panel-lateral titulo="Nueva promoción" subtitulo="Promoción" (cerrar)="cerrar()">
+        <erp-formulario-promocion (guardada)="creada($event)" (cancelar)="cerrar()" />
+      </erp-panel-lateral>
+    } @else if (idFicha(); as f) {
       <erp-panel-lateral
         [titulo]="titulo()"
         subtitulo="Promoción"
@@ -322,18 +337,28 @@ export class ListadoPromociones implements OnInit {
     ORDENABLES_PROMOCION,
   );
 
+  private readonly sesion = inject(SesionService);
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('integros.promociones.write'));
+  /** Ficha abierta: id, 'nuevo' o null (de ?ficha=). */
   protected readonly ficha = toSignal(
     this.ruta.queryParamMap.pipe(
-      map((p) => {
-        const n = Number(p.get('ficha'));
+      map((p): number | 'nuevo' | null => {
+        const v = p.get('ficha');
+        if (v === 'nuevo') return 'nuevo';
+        const n = Number(v);
         return Number.isInteger(n) && n > 0 ? n : null;
       }),
     ),
     { initialValue: null },
   );
+  /** Id de la ficha abierta (sin 'nuevo'). */
+  protected readonly idFicha = computed(() => {
+    const f = this.ficha();
+    return typeof f === 'number' ? f : null;
+  });
   protected readonly nombreAbierto = signal<string | null>(null);
   protected readonly titulo = computed(() => {
-    const id = this.ficha();
+    const id = this.idFicha();
     const fila = this.c.datos().result.find((f) => f.id === id);
     return fila
       ? `${fila.codigo ?? ''} · ${fila.descripcion ?? ''}`
@@ -355,6 +380,16 @@ export class ListadoPromociones implements OnInit {
 
   ngOnInit(): void {
     void this.c.cargar();
+  }
+
+  protected nueva(): void {
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: 'nuevo' } });
+  }
+
+  /** Creada: se recarga el listado y se abre su ficha. */
+  protected creada(id: number): void {
+    void this.c.cargar();
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: id } });
   }
 
   /** Tras eliminar: se cierra la ficha y se recarga el listado. */

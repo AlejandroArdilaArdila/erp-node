@@ -1,6 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { almacenes, LEGACY_DB, type LegacyDb } from '@erp/database';
-import { eq, inArray } from 'drizzle-orm';
+import { almacenes, LEGACY_DB, type LegacyDb, PREFIJO_LEGADO } from '@erp/database';
+import { eq, inArray, sql } from 'drizzle-orm';
+
+const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 
 export interface Almacen {
   id: number;
@@ -32,5 +34,28 @@ export class AlmacenesRepositorio {
       .select({ id: almacenes.rowid, ref: almacenes.ref })
       .from(almacenes)
       .where(inArray(almacenes.rowid, ids));
+  }
+
+  /** Todos los almacenes con su padre (de cualquier estado), ordenados por ref. */
+  async todos(): Promise<Almacen[]> {
+    const filas = await this.db
+      .select({ rowid: almacenes.rowid, ref: almacenes.ref, fkParent: almacenes.fkParent })
+      .from(almacenes)
+      .orderBy(almacenes.ref);
+    return filas.map((f) => ({ id: f.rowid, nombre: f.ref, idPadre: f.fkParent ?? 0 }));
+  }
+
+  /**
+   * Almacén asignado al usuario (integrosGetAlmacenUsuario): el primero de
+   * llx_integros_user_almacen y, si no tiene, el fk_warehouse del usuario. 0 si ninguno.
+   */
+  async asignadoA(idUsuario: number): Promise<number> {
+    const [r] = (await this.db.execute(
+      sql`SELECT COALESCE(
+            (SELECT fk_entrepot FROM ${t('integros_user_almacen')} WHERE fk_user = ${idUsuario}
+             ORDER BY rowid LIMIT 1),
+            (SELECT fk_warehouse FROM ${t('user')} WHERE rowid = ${idUsuario}), 0) AS id`,
+    )) as unknown as [Array<{ id: unknown }>];
+    return Number(r[0]?.id ?? 0) || 0;
   }
 }

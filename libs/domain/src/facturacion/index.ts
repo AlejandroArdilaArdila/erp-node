@@ -55,7 +55,11 @@ export {
   type TienePermisoFactura,
 } from './facturas-web.service.js';
 // Registrar pagos de facturas de cliente con recibo de caja (aplicación web).
-export { type PagoRegistrado, PagosFacturasService } from './pagos-facturas.service.js';
+export {
+  armarConsecutivo,
+  type PagoRegistrado,
+  PagosFacturasService,
+} from './pagos-facturas.service.js';
 export {
   type CompraDeProducto,
   type ResumenVentasProducto,

@@ -17,6 +17,7 @@ import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
 import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { FormularioPromocionComponente } from './formulario-promocion';
 import {
   type AuditoriaPromocion,
   CLIENTES_PROMOCION,
@@ -32,12 +33,18 @@ import {
 
 /**
  * Ficha de una promoción (los pasos del asistente de integros en lectura y sus ventanas de
- * productos, clientes que compraron y auditoría) con lanzar, suspender y eliminar (etapa 2).
- * Crear y editar siguen en Dolibarr.
+ * productos, clientes que compraron y auditoría) con lanzar, suspender y eliminar (etapa 2) y
+ * editar los parámetros (etapa 3). Los pasos 2 a 5 siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-ficha-promocion',
-  imports: [MatButtonModule, MatIconModule, MatProgressBarModule, MatTabsModule],
+  imports: [
+    MatButtonModule,
+    MatIconModule,
+    MatProgressBarModule,
+    MatTabsModule,
+    FormularioPromocionComponente,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
@@ -56,8 +63,13 @@ import {
         </span>
       </div>
       @if (acciones(p); as a) {
-        @if (a.lanzar || a.suspender || a.eliminar) {
+        @if ((a.lanzar || a.suspender || a.eliminar || a.editar) && !editando()) {
           <div class="acciones">
+            @if (a.editar) {
+              <button mat-stroked-button (click)="editando.set(true)" [disabled]="ocupado()">
+                <mat-icon>edit</mat-icon> Editar
+              </button>
+            }
             @if (a.lanzar) {
               <button mat-flat-button (click)="lanzar(p)" [disabled]="ocupado()">
                 <mat-icon>rocket_launch</mat-icon> Lanzar
@@ -77,6 +89,13 @@ import {
         }
       }
 
+      @if (editando()) {
+        <erp-formulario-promocion
+          [promocion]="p"
+          (guardada)="editada()"
+          (cancelar)="editando.set(false)"
+        />
+      } @else {
       <div class="cifras">
         <div>
           <span>Inicio</span><strong>{{ fecha(p.inicio) }}</strong>
@@ -477,6 +496,7 @@ import {
           }
         </mat-tab>
       </mat-tab-group>
+      }
     }
   `,
   styles: `
@@ -640,6 +660,7 @@ export class FichaPromocionComponente {
   readonly cambiada = output<number>();
   readonly eliminada = output<number>();
   protected readonly ocupado = signal(false);
+  protected readonly editando = signal(false);
 
   protected readonly tipos = TIPOS_PROMOCION;
   protected readonly tiposDescuento = TIPOS_DESCUENTO;
@@ -663,7 +684,15 @@ export class FichaPromocionComponente {
     });
   }
 
+  /** Parámetros guardados: se vuelve a la ficha con los datos nuevos y se avisa al listado. */
+  protected editada(): void {
+    this.editando.set(false);
+    void this.cargar(this.id());
+    this.cambiada.emit(this.id());
+  }
+
   private async cargar(id: number): Promise<void> {
+    this.editando.set(false);
     this.cargando.set(true);
     this.error.set(null);
     this.compras.set(null);
@@ -690,6 +719,8 @@ export class FichaPromocionComponente {
       lanzar: estado && inactiva,
       suspender: estado && p.estado === 'activa',
       eliminar: this.sesion.tiene('integros.promociones.delete') && inactiva && p.compradores === 0,
+      // integros no edita una activa (hay que suspenderla primero).
+      editar: this.sesion.tiene('integros.promociones.write') && p.estado !== 'activa',
     };
   }
 

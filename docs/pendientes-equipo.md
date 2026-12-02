@@ -815,7 +815,14 @@ detalle en `docs/promociones.md`).
   vistas (el listado contaba notas crédito y abandonadas como compradores); clientes que compraron en
   las de tipo 4 (integros daba 0); costo neto del descuento del proveedor en todas las vistas.
 
-Pendiente (sigue en Dolibarr): crear, editar, lanzar, suspender, eliminar, duplicar e importar.
+Lanzar, suspender y eliminar (etapa 2) y crear y editar los parámetros del paso 1 (etapa 3) ya
+están en la web, con la auditoría global por pasos de integros; scripts
+`sql/2026-12-02_promociones-estado-web.sql` y `sql/2026-12-02_promociones-parametros-web.sql`.
+**Corrige integros (etapa 3):** la descripción con comilla rompía el guardado (inyección SQL); las
+validaciones del formulario y las fechas al crear las hace la API; código bajo candado.
+
+Pendiente (sigue en Dolibarr): pasos 2 a 5 (clientes, proveedores, almacenes, productos, regalos,
+descuentos), duplicar e importar.
 
 ### Concurrencia (ADR 0004)
 

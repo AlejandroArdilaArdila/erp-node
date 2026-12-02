@@ -186,6 +186,51 @@ export const ORDENABLES_PROMOCION = [
   'estado',
 ];
 
+/** Cuerpo de crear / editar (paso 1: parámetros). */
+export interface DatosPromocion {
+  descripcion: string;
+  tipo: number;
+  prioridad: number;
+  /** 'YYYY-MM-DD HH:mm'. */
+  inicio: string;
+  fin: string;
+  aplicaA: number;
+  proveedores: number;
+  /** Tipo 1: 1 porcentaje, 3 monto fijo, 4 monto variable. Tipo 4: 1 porcentaje, 3 monto. */
+  tipoDescuento: number | null;
+  /** Texto decimal con punto. */
+  descuento: string | null;
+  cantidadCompra: number | null;
+  valorMinimoCompra: string | null;
+  cantidadMinimaProductos: number | null;
+  cantidadMaximaProductos: number | null;
+  soloPromocion: boolean;
+  descuentoNoSumaMinimo: boolean;
+  validarCosto: boolean;
+  descuentoConIva: boolean;
+  nivelesPrecio: number[];
+  mensajeTirilla: string | null;
+  /** Sucursales elegidas; vacío = todos los almacenes. */
+  almacenes: number[];
+}
+
+export interface OpcionesFormularioPromocion {
+  nivelesPrecio: number[];
+  almacenes: {
+    activo: boolean;
+    puedeElegir: boolean;
+    sucursales: Array<{ id: number; nombre: string }>;
+    propia: { id: number; nombre: string } | null;
+  };
+  siguienteCodigo: string | null;
+}
+
+export interface PromocionGuardada {
+  id: number;
+  sinCambios?: boolean;
+  cambios: number;
+}
+
 const BASE = '/api/web/promociones';
 
 @Injectable({ providedIn: 'root' })
@@ -223,6 +268,20 @@ export class PromocionesApi {
 
   eliminar(id: number): Promise<void> {
     return firstValueFrom(this.http.delete<void>(`${BASE}/${id}`));
+  }
+
+  opciones(): Promise<OpcionesFormularioPromocion> {
+    return firstValueFrom(
+      this.http.get<OpcionesFormularioPromocion>(`${BASE}/formulario/opciones`),
+    );
+  }
+
+  crear(datos: DatosPromocion): Promise<PromocionGuardada> {
+    return firstValueFrom(this.http.post<PromocionGuardada>(BASE, datos));
+  }
+
+  editar(id: number, datos: DatosPromocion): Promise<PromocionGuardada> {
+    return firstValueFrom(this.http.put<PromocionGuardada>(`${BASE}/${id}`, datos));
   }
 }
 

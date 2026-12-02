@@ -17,6 +17,8 @@ import {
   type PromocionEstado,
   PromocionesEstadoRepositorio,
 } from './promociones-estado.repositorio.js';
+import { PASOS_PROMOCION } from './promociones-auditoria.js';
+import { PromocionesAuditoriaService } from './promociones-auditoria.service.js';
 import { PromocionesWebRepositorio } from './promociones-web.repositorio.js';
 
 /** status de llx_integros_promociones. */
@@ -157,6 +159,7 @@ export function productosParaPos(p: PromocionEstado, filas: ProductoParaPos[]) {
 export function agregarAuditoria(
   json: string | null,
   entrada: { fecha: string; fkUser: number; usuario: string; accion: string },
+  cambios: Array<{ campo: string; antes: string; despues: string }> = [],
 ): string {
   let historial: unknown;
   try {
@@ -170,9 +173,10 @@ export function agregarAuditoria(
     fk_user: entrada.fkUser,
     usuario: entrada.usuario,
     accion: entrada.accion,
-    cambios: [],
+    cambios,
   });
-  return JSON.stringify(lista);
+  // json_encode de PHP (sin JSON_UNESCAPED_SLASHES) escapa "/": igual, para no reescribir el historial.
+  return JSON.stringify(lista).replaceAll('/', '\\/');
 }
 
 /**
@@ -199,6 +203,7 @@ export class PromocionesEstadoService {
     private readonly transacciones: TransaccionesLegado,
     private readonly avisos: AvisosPosService,
     private readonly reloj: Reloj,
+    private readonly auditoriaGlobal: PromocionesAuditoriaService,
   ) {}
 
   private ahora(): string {
@@ -216,7 +221,9 @@ export class PromocionesEstadoService {
         });
       }
       await this.validarLanzamiento(tx, p);
+      const fotos = await this.auditoriaGlobal.antes(tx, id, ['parametros']);
       await this.repositorio.cambiarEstado(tx, id, ACTIVA, this.auditoria(actor, p, 'Lanzada'));
+      await this.auditoriaGlobal.registrar(tx, fotos, actor.id, this.ahora());
       return p;
     });
     this.avisar({ ...p, status: ACTIVA }, 'Promoción lanzada.');
@@ -227,18 +234,25 @@ export class PromocionesEstadoService {
       const p = await this.exigir(tx, id);
       if (p.status !== ACTIVA)
         throw new ConflictException({ error: 'Solo se suspenden promociones activas.' });
+      const fotos = await this.auditoriaGlobal.antes(tx, id, ['parametros']);
       await this.repositorio.cambiarEstado(
         tx,
         id,
         SUSPENDIDA,
         this.auditoria(actor, p, 'Suspendida'),
       );
+      await this.auditoriaGlobal.registrar(tx, fotos, actor.id, this.ahora());
       return p;
     });
     this.avisar({ ...p, status: SUSPENDIDA }, 'Promoción suspendida.');
   }
 
-  async eliminar(entity: number, id: number): Promise<void> {
+  /**
+   * Eliminar: como integros, la auditoría global deja todos los datos de los cuatro pasos pasando
+   * a vacío (la fila queda aunque la promoción ya no exista).
+   */
+  async eliminar(actor: UsuarioAutenticado, id: number): Promise<void> {
+    const entity = actor.entity;
     const actual = await this.repositorio.promocion(this.repositorio.ejecutorLectura(), id);
     if (!actual) throw new NotFoundException({ error: 'La promoción no existe.' });
     if (actual.status === ACTIVA) {
@@ -254,11 +268,22 @@ export class PromocionesEstadoService {
       if (p.status === ACTIVA) {
         throw new ConflictException({ error: 'Suspenda la promoción antes de eliminarla.' });
       }
+      const fotos = await this.auditoriaGlobal.antes(tx, id, PASOS_PROMOCION);
       await this.repositorio.eliminar(tx, id);
+      await this.auditoriaGlobal.registrar(tx, fotos, actor.id, this.ahora());
       return p;
     });
     // integros solo avisa la eliminación de las especiales (las demás no están activas en el POS).
     if (p.tipo === 4) this.avisos.avisar(this.avisoEspecial(p, 'delete'));
+  }
+
+  /**
+   * Aviso de una promoción creada o editada (savePromotion → integrospos_wss_emit_promocion): se lee
+   * ya guardada, después del commit. Mensaje "Promoción actualizada." en los dos casos, como integros.
+   */
+  async avisarGuardada(id: number, tipo: 'create' | 'modify'): Promise<void> {
+    const p = await this.repositorio.promocion(this.repositorio.ejecutorLectura(), id);
+    if (p) this.avisar(p, 'Promoción actualizada.', tipo, tipo);
   }
 
   /** Clientes que compraron con la promoción (mismo cálculo que el listado). */
@@ -441,14 +466,19 @@ export class PromocionesEstadoService {
   }
 
   /** integrospos_wss_emit_promocion: especial (tipo 4) o PromocionCambiada con sus productos. */
-  private avisar(p: PromocionEstado, mensaje: string): void {
+  private avisar(
+    p: PromocionEstado,
+    mensaje: string,
+    tipo: 'modify' | 'create' = 'modify',
+    especial: 'status' | 'create' | 'modify' = 'status',
+  ): void {
     if (p.tipo === 4) {
-      this.avisos.avisar(this.avisoEspecial(p, 'status'));
+      this.avisos.avisar(this.avisoEspecial(p, especial));
       return;
     }
     this.avisos.avisar(async (): Promise<AvisoPos> => {
       const base: Record<string, unknown> = {
-        type: 'modify',
+        type: tipo,
         mensaje,
         rowid: p.id,
         descripcion: p.descripcion,
@@ -478,19 +508,26 @@ export class PromocionesEstadoService {
       base.productos = productos;
       base.productosCompletos = total <= LIMITE_PRODUCTOS_AVISO;
       base.totalProductos = total;
-      return { evento: 'PromocionCambiada', tipo: 'modify', entidad: 'promocion', datos: base };
+      return { evento: 'PromocionCambiada', tipo, entidad: 'promocion', datos: base };
     });
   }
 
   /** integrospos_wss_emit_promocion_especial (compra X lleva Y con descuento). */
-  private avisoEspecial(p: PromocionEstado, tipo: 'status' | 'delete'): AvisoPos {
+  private avisoEspecial(
+    p: PromocionEstado,
+    tipo: 'status' | 'delete' | 'create' | 'modify',
+  ): AvisoPos {
     const vigente = !p.fin || p.fin >= this.ahora();
     const mensaje =
       tipo === 'delete'
         ? 'Promoción especial eliminada.'
-        : p.status === ACTIVA
-          ? 'Promoción especial lanzada.'
-          : 'Promoción especial suspendida.';
+        : tipo === 'create'
+          ? 'Promoción especial creada.'
+          : tipo === 'modify'
+            ? 'Promoción especial actualizada.'
+            : p.status === ACTIVA
+              ? 'Promoción especial lanzada.'
+              : 'Promoción especial suspendida.';
     return {
       evento: 'PromocionEspecialCambiada',
       tipo,
