@@ -1,15 +1,22 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { PromocionesWebService } from '@erp/domain/productos';
+import { PromocionesEstadoService, PromocionesWebService } from '@erp/domain/productos';
+import { PromocionNoLanzable } from '../../../libs/domain/src/productos/promociones-estado.service.js';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
 const LECTOR = 'l'.repeat(64);
+const GESTOR = 'g'.repeat(64);
 const SIN = 's'.repeat(64);
 const usuario = (id: number) => ({ id, login: `u${id}`, nombre: 'U', admin: false, entity: 1 });
 const PERMISOS: Record<number, string[]> = {
   5: ['integros.promociones.read'],
   6: ['facture.lire'],
+  7: [
+    'integros.promociones.read',
+    'integros.estadoPromociones.write',
+    'integros.promociones.delete',
+  ],
 };
 const sesiones = {
   usuarioDeToken: vi.fn(async (t: string) =>
@@ -17,7 +24,9 @@ const sesiones = {
       ? { usuario: usuario(5), idToken: 1 }
       : t === SIN
         ? { usuario: usuario(6), idToken: 2 }
-        : null,
+        : t === GESTOR
+          ? { usuario: usuario(7), idToken: 3 }
+          : null,
   ),
   tienePermiso: vi.fn(async (u: { id: number }, p: string) => PERMISOS[u.id]?.includes(p) ?? false),
   perfil: vi.fn(async (u: { id: number }) => ({ permisos: PERMISOS[u.id] ?? [] })),
@@ -29,6 +38,15 @@ const promociones = {
   auditoria: vi.fn(async () => ({ promocion: [], terceros: [], productos: [] })),
 };
 
+const estado = {
+  lanzar: vi.fn(async (_a: unknown, id: number) => {
+    if (id === 9)
+      throw new PromocionNoLanzable('2 producto(s) tienen datos incompletos.', ['A', 'B']);
+  }),
+  suspender: vi.fn(async () => undefined),
+  eliminar: vi.fn(async () => undefined),
+};
+
 describe('Promociones web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -36,6 +54,7 @@ describe('Promociones web (e2e)', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [PromocionesWebService, promociones],
+        [PromocionesEstadoService, estado],
       ],
     });
   });
@@ -59,5 +78,25 @@ describe('Promociones web (e2e)', () => {
     await con(http().get('/api/web/promociones/3/compras'), LECTOR).expect(200);
     await con(http().get('/api/web/promociones/3/auditoria'), LECTOR).expect(200);
     expect(promociones.auditoria).toHaveBeenCalledWith(3);
+  });
+
+  it('lanzar y suspender exigen integros.estadoPromociones.write; eliminar, integros.promociones.delete', async () => {
+    await con(http().post('/api/web/promociones/3/lanzar'), LECTOR).expect(403);
+    await con(http().post('/api/web/promociones/3/suspender'), LECTOR).expect(403);
+    await con(http().delete('/api/web/promociones/3'), LECTOR).expect(403);
+    expect(estado.lanzar).not.toHaveBeenCalled();
+    await con(http().post('/api/web/promociones/3/lanzar'), GESTOR).expect(204);
+    expect(estado.lanzar).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), 3);
+    await con(http().post('/api/web/promociones/3/suspender'), GESTOR).expect(204);
+    await con(http().delete('/api/web/promociones/3'), GESTOR).expect(204);
+    expect(estado.eliminar).toHaveBeenCalledWith(1, 3);
+  });
+
+  it('si no se puede lanzar: 409 con el motivo y los productos afectados', async () => {
+    const r = await con(http().post('/api/web/promociones/9/lanzar'), GESTOR).expect(409);
+    expect(r.body).toMatchObject({
+      error: '2 producto(s) tienen datos incompletos.',
+      detalles: ['A', 'B'],
+    });
   });
 });

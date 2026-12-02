@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -18,16 +19,23 @@ import {
 import {
   type FichaPromocionWeb,
   type PromocionFila,
+  PromocionesEstadoService,
   PromocionesWebService,
 } from '@erp/domain/productos';
 
-/** Promociones de integros en la aplicación web (apps/web, ADR 0009). Solo consulta, por ahora. */
+/**
+ * Promociones de integros en la aplicación web (apps/web, ADR 0009): consulta (etapa 1) y lanzar,
+ * suspender y eliminar (etapa 2, docs/promociones.md).
+ */
 @ApiTags('Web: promociones')
 @Controller('web/promociones')
 @UseGuards(SesionWebGuard)
 @PermisoWeb('integros.promociones.read')
 export class PromocionesWebController {
-  constructor(private readonly promociones: PromocionesWebService) {}
+  constructor(
+    private readonly promociones: PromocionesWebService,
+    private readonly estado: PromocionesEstadoService,
+  ) {}
 
   @Post('consulta')
   @HttpCode(200)
@@ -71,5 +79,48 @@ export class PromocionesWebController {
   @ApiOperation({ summary: 'Historial de la promoción y cambios de terceros y productos' })
   auditoria(@Param('id', ParseIntPipe) id: number) {
     return this.promociones.auditoria(id);
+  }
+
+  @Post(':id/lanzar')
+  @HttpCode(204)
+  @PermisoWeb('integros.estadoPromociones.write')
+  @ApiOperation({
+    summary: 'Lanzar (activar) una promoción en edición o suspendida; avisa a los POS',
+  })
+  @ApiResponse({
+    status: 409,
+    description: '{ error, detalles? } por qué no se puede lanzar (con los productos afectados)',
+  })
+  lanzar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<void> {
+    return this.estado.lanzar(actor, id);
+  }
+
+  @Post(':id/suspender')
+  @HttpCode(204)
+  @PermisoWeb('integros.estadoPromociones.write')
+  @ApiOperation({ summary: 'Suspender una promoción activa; avisa a los POS' })
+  @ApiResponse({ status: 409, description: '{ error: "Solo se suspenden promociones activas." }' })
+  suspender(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<void> {
+    return this.estado.suspender(actor, id);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  @PermisoWeb('integros.promociones.delete')
+  @ApiOperation({
+    summary: 'Eliminar una promoción que no está activa y con la que nadie ha comprado',
+  })
+  @ApiResponse({ status: 409, description: '{ error } activa o con compras' })
+  eliminar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<void> {
+    return this.estado.eliminar(actor.entity, id);
   }
 }

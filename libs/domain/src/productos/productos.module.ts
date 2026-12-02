@@ -2,6 +2,8 @@ import { DocumentosModule } from '@erp/domain/documentos';
 import { FacturacionModule } from '@erp/domain/facturacion';
 import { PromocionesWebRepositorio } from './promociones-web.repositorio.js';
 import { PromocionesWebService } from './promociones-web.service.js';
+import { PromocionesEstadoRepositorio } from './promociones-estado.repositorio.js';
+import { PromocionesEstadoService } from './promociones-estado.service.js';
 import { TiempoRealModule } from '@erp/domain/tiempo-real';
 import { PestanasProductoService } from './pestanas-producto.service.js';
 import { FichaProductoRepositorio } from './ficha-producto.repositorio.js';
@@ -63,6 +65,8 @@ import { ProductosService } from './productos.service.js';
     PromocionesService,
     PromocionesWebRepositorio,
     PromocionesWebService,
+    PromocionesEstadoRepositorio,
+    PromocionesEstadoService,
     RegistroProductosRepositorio,
     RegistroProductosService,
     ProductosClienteRepositorio,
@@ -72,6 +76,7 @@ import { ProductosService } from './productos.service.js';
   ],
   exports: [
     PromocionesWebService,
+    PromocionesEstadoService,
     FichaProductoService,
     PestanasProductoService,
     ListadoProductosService,

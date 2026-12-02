@@ -227,7 +227,12 @@ const opciones = (m: Record<string | number, string>) =>
         [urlVentana]="'/v/promociones/' + f"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-promocion [id]="f" (cargada)="nombreAbierto.set($event)" />
+        <erp-ficha-promocion
+          [id]="f"
+          (cargada)="nombreAbierto.set($event)"
+          (cambiada)="c.cargar()"
+          (eliminada)="eliminada()"
+        />
       </erp-panel-lateral>
     }
   `,
@@ -350,6 +355,12 @@ export class ListadoPromociones implements OnInit {
 
   ngOnInit(): void {
     void this.c.cargar();
+  }
+
+  /** Tras eliminar: se cierra la ficha y se recarga el listado. */
+  protected eliminada(): void {
+    void this.c.cargar();
+    this.cerrar();
   }
 
   protected nombreEstado(e: PromocionFila['estado']): string {

@@ -211,4 +211,23 @@ export class PromocionesApi {
   auditoria(id: number): Promise<AuditoriaPromocion> {
     return firstValueFrom(this.http.get<AuditoriaPromocion>(`${BASE}/${id}/auditoria`));
   }
+
+  /** Lanzar: 409 { error, detalles? } si no se puede (detalles = productos afectados). */
+  lanzar(id: number): Promise<void> {
+    return firstValueFrom(this.http.post<void>(`${BASE}/${id}/lanzar`, {}));
+  }
+
+  suspender(id: number): Promise<void> {
+    return firstValueFrom(this.http.post<void>(`${BASE}/${id}/suspender`, {}));
+  }
+
+  eliminar(id: number): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`${BASE}/${id}`));
+  }
+}
+
+/** Productos afectados que manda la API cuando no se puede lanzar (409 { detalles }). */
+export function detallesDeError(e: unknown): string[] {
+  const cuerpo = (e as { error?: { detalles?: unknown } } | null)?.error;
+  return Array.isArray(cuerpo?.detalles) ? cuerpo.detalles.map((x) => String(x)) : [];
 }

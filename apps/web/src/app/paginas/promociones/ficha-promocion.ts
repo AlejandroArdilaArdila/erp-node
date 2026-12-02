@@ -8,15 +8,20 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { confirmar } from '../../nucleo/confirmacion';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
   type AuditoriaPromocion,
   CLIENTES_PROMOCION,
   type CompraPromocion,
+  detallesDeError,
   ESTADOS_PROMOCION,
   type FichaPromocion,
   PromocionesApi,
@@ -26,13 +31,13 @@ import {
 } from './promociones-api';
 
 /**
- * Ficha de una promoción en consulta (los pasos del asistente de integros en lectura y sus
- * ventanas de productos, clientes que compraron y auditoría). Editar, lanzar, suspender y
- * eliminar siguen en Dolibarr.
+ * Ficha de una promoción (los pasos del asistente de integros en lectura y sus ventanas de
+ * productos, clientes que compraron y auditoría) con lanzar, suspender y eliminar (etapa 2).
+ * Crear y editar siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-ficha-promocion',
-  imports: [MatIconModule, MatProgressBarModule, MatTabsModule],
+  imports: [MatButtonModule, MatIconModule, MatProgressBarModule, MatTabsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
@@ -50,6 +55,27 @@ import {
           <span class="chip">Prioridad {{ p.prioridad }}</span>
         </span>
       </div>
+      @if (acciones(p); as a) {
+        @if (a.lanzar || a.suspender || a.eliminar) {
+          <div class="acciones">
+            @if (a.lanzar) {
+              <button mat-flat-button (click)="lanzar(p)" [disabled]="ocupado()">
+                <mat-icon>rocket_launch</mat-icon> Lanzar
+              </button>
+            }
+            @if (a.suspender) {
+              <button mat-stroked-button (click)="suspender(p)" [disabled]="ocupado()">
+                <mat-icon>pause_circle</mat-icon> Suspender
+              </button>
+            }
+            @if (a.eliminar) {
+              <button mat-button class="peligro" (click)="eliminar(p)" [disabled]="ocupado()">
+                <mat-icon>delete</mat-icon> Eliminar
+              </button>
+            }
+          </div>
+        }
+      }
 
       <div class="cifras">
         <div>
@@ -469,6 +495,15 @@ import {
       gap: 0.2rem;
       margin-bottom: 0.75rem;
     }
+    .acciones {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 0.25rem 0 1rem;
+    }
+    .peligro {
+      color: var(--mat-sys-error);
+    }
     .chips {
       display: flex;
       flex-wrap: wrap;
@@ -595,9 +630,16 @@ import {
 })
 export class FichaPromocionComponente {
   private readonly api = inject(PromocionesApi);
+  private readonly sesion = inject(SesionService);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   readonly id = input.required<number>();
   /** Título para el panel ("código · descripción"). */
   readonly cargada = output<string>();
+  /** Se lanzó o suspendió (para refrescar el listado). */
+  readonly cambiada = output<number>();
+  readonly eliminada = output<number>();
+  protected readonly ocupado = signal(false);
 
   protected readonly tipos = TIPOS_PROMOCION;
   protected readonly tiposDescuento = TIPOS_DESCUENTO;
@@ -635,6 +677,107 @@ export class FichaPromocionComponente {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  /**
+   * Botones según el estado y los permisos, como la grilla de integros: en edición o suspendida se
+   * lanza (y se elimina si nadie ha comprado); activa se suspende; vencida, nada.
+   */
+  protected acciones(p: FichaPromocion) {
+    const estado = this.sesion.tiene('integros.estadoPromociones.write');
+    const inactiva = p.estado === 'edicion' || p.estado === 'suspendida';
+    return {
+      lanzar: estado && inactiva,
+      suspender: estado && p.estado === 'activa',
+      eliminar: this.sesion.tiene('integros.promociones.delete') && inactiva && p.compradores === 0,
+    };
+  }
+
+  protected async lanzar(p: FichaPromocion): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: `Lanzar ${p.codigo ?? ''}`,
+      mensaje:
+        'La promoción quedará activa y los POS la aplicarán de inmediato. Antes se revisa que esté completa y que sus productos no estén en otra promoción activa con fechas que se crucen.',
+      aceptar: 'Lanzar',
+      icono: 'rocket_launch',
+    });
+    if (ok)
+      await this.cambiar(
+        p,
+        () => this.api.lanzar(p.id),
+        'Promoción lanzada.',
+        'No se puede lanzar',
+      );
+  }
+
+  protected async suspender(p: FichaPromocion): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: `Suspender ${p.codigo ?? ''}`,
+      mensaje: 'Los POS dejarán de aplicarla de inmediato. Puede volver a lanzarla después.',
+      aceptar: 'Suspender',
+      icono: 'pause_circle',
+      peligro: true,
+    });
+    if (ok)
+      await this.cambiar(
+        p,
+        () => this.api.suspender(p.id),
+        'Promoción suspendida.',
+        'No se puede suspender',
+      );
+  }
+
+  protected async eliminar(p: FichaPromocion): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: `Eliminar ${p.codigo ?? ''}`,
+      mensaje:
+        'Se borrarán la promoción, sus productos, regalos, clientes, proveedores y almacenes. El historial de cambios de productos y terceros se conserva. No se puede deshacer.',
+      aceptar: 'Eliminar',
+      icono: 'delete',
+      peligro: true,
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    try {
+      await this.api.eliminar(p.id);
+      this.aviso.open('Promoción eliminada.', 'Cerrar', { duration: 3000 });
+      this.eliminada.emit(p.id);
+    } catch (e) {
+      await this.mostrarError('No se puede eliminar', e);
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  private async cambiar(
+    p: FichaPromocion,
+    accion: () => Promise<void>,
+    exito: string,
+    tituloError: string,
+  ): Promise<void> {
+    this.ocupado.set(true);
+    try {
+      await accion();
+      this.aviso.open(exito, 'Cerrar', { duration: 3000 });
+      await this.cargar(p.id);
+      this.cambiada.emit(p.id);
+    } catch (e) {
+      await this.mostrarError(tituloError, e);
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** El motivo de la API y, si vienen, los productos afectados. */
+  private async mostrarError(titulo: string, e: unknown): Promise<void> {
+    await confirmar(this.dialogo, {
+      titulo,
+      mensaje: mensajeDeError(e),
+      detalles: detallesDeError(e),
+      icono: 'error',
+      aceptar: 'Entendido',
+      cancelar: null,
+    });
   }
 
   /** Compras y auditoría se piden al abrir su pestaña. */

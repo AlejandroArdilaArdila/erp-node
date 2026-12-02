@@ -20,6 +20,7 @@ export {
   type PromocionFila,
 } from './promociones-web.repositorio.js';
 export { type FichaPromocionWeb, PromocionesWebService } from './promociones-web.service.js';
+export { PromocionesEstadoService } from './promociones-estado.service.js';
 export {
   contabilizadorHttp,
   type ContabilizarMovimiento,
