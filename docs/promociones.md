@@ -11,9 +11,56 @@ el asistente en JavaScript (~4.700 líneas). Lo que el POS lee de las promocione
    ventas, compras y auditoría.
 2. **Lanzar, suspender y eliminar (hecha, 2026-12-02):** ver abajo.
 3. **Paso 1 del asistente: crear y editar los parámetros (hecha, 2026-12-02):** ver abajo.
-4. Pasos 2 y 3: clientes, categorías, proveedores y almacenes.
+4. **Pasos 2 y 3: clientes, proveedores y sus categorías (hecha, 2026-12-02):** ver abajo. Los
+   almacenes se eligen en los parámetros (etapa 3).
 5. **Pasos 4 y 5: productos, regalos y descuentos por producto (hecha, 2026-12-02):** ver abajo.
    Falta la importación de Excel y duplicar.
+
+## Etapa 4: clientes, proveedores y categorías (pasos 2 y 3)
+
+En `PromocionesTercerosService` (productos):
+
+| Ruta (`/api/web/promociones/…`)                          | Permiso | integros                                                                       |
+| -------------------------------------------------------- | ------- | ------------------------------------------------------------------------------ |
+| `GET :id/terceros/{clientes\|proveedores}?q=&elegidos=1` | read    | grillas de los pasos 2 y 3 (`getClientesPromo`, `getSuppliersPromo`)           |
+| `POST :id/terceros/{clientes\|proveedores}`              | write   | `procesarClientesPromo` add / remove (`ids`) y addAll / removeAll (`busqueda`) |
+| `GET :id/categorias/{clientes\|proveedores}`             | read    | `getCategoriasPromo`                                                           |
+| `POST :id/categorias/{clientes\|proveedores}`            | write   | `procesarCategorias` add / remove                                              |
+
+Responden `{ cambios, productosRetirados }`. Misma auditoría de terceros
+(`llx_integros_promociones_terceros_audit`: Cliente, Proveedor, Categoría de cliente / de proveedor;
+Agregado / Retirado; solo lo que cambió), auditoría de productos al quitar un proveedor ("Retirado",
+"Proveedor retirado"), auditoría global por pasos (clientes, proveedores, productos) y aviso a los POS
+en las de tipo 4 (`PromocionEspecialCambiada` "modify"). Requiere
+`sql/2026-12-02_promociones-terceros-web.sql`.
+
+En la web, al editar la promoción: pestañas Clientes y Proveedores según lo elegido en los
+parámetros (buscador con casillas y "todos los de la búsqueda", o la lista de categorías).
+
+Comparado con `sql/diagnostico/comparar-promociones-terceros.mts` (dos copias de mercaboy con
+clientes, proveedores, precios de proveedor y categorías sembrados): fase A, 14 operaciones contra el
+PHP real (agregar y quitar de a uno, repetidos, todos los de una búsqueda, proveedores, categorías de
+los dos tipos, tipo 4): **cero diferencias** en respuestas, terceros y categorías elegidos, productos,
+auditoría de terceros (12 filas) y auditoría global (11 filas). Fase B, las correcciones de abajo.
+
+### Correcciones (difieren de integros a propósito)
+
+- **Quitar un proveedor borraba productos de todas las promociones:** el DELETE de integros
+  (`DELETE pp … JOIN …suppliers pps ON pp.fk_prom = pps.fk_prom WHERE pps.fk_soc = X`) cruza por
+  promoción: borra todos los productos de esta promoción y de cualquier otra que tenga a ese
+  proveedor elegido. En el banco, quitar P1 borró los 3 productos de la promoción (incluido uno que
+  solo surte P2) y el de otra promoción que nadie estaba editando. Aquí solo se retiran de esta
+  promoción los productos que ese proveedor surte y ningún otro proveedor elegido.
+- **Inyección SQL y permisos:** integros pegaba los ids al SQL y no revisaba permisos
+  (`integros.promociones.write`).
+- **Promoción activa:** no se cambia (hay que suspenderla, como los parámetros y productos).
+- **Modo del paso 1:** terceros elegidos solo si "Aplicar a" / "Proveedores" es "seleccionados", y
+  categorías solo si es "categoría" (integros guardaba lo que llegara, sin efecto); solo terceros que
+  son clientes (o proveedores) y categorías del tipo correcto.
+- **Cliente y potencial:** integros listaba solo `client` 1 o 2; los que son ambos (3) no se podían
+  elegir con "todos".
+- **Errores:** integros respondía `status 1` también al fallar; aquí todo va en una transacción con la
+  promoción bloqueada.
 
 ## Etapa 5: productos (pasos 4 y 5)
 

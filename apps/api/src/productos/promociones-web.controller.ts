@@ -28,7 +28,10 @@ import {
   PromocionesEstadoService,
   PromocionesParametrosService,
   PromocionesProductosService,
+  PromocionesTercerosService,
   type ResultadoProductos,
+  type ResultadoTerceros,
+  cualTerceros,
   PromocionesWebService,
 } from '@erp/domain/productos';
 
@@ -50,6 +53,7 @@ export class PromocionesWebController {
     private readonly estado: PromocionesEstadoService,
     private readonly parametros: PromocionesParametrosService,
     private readonly productos: PromocionesProductosService,
+    private readonly terceros: PromocionesTercerosService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -111,6 +115,58 @@ export class PromocionesWebController {
       id,
       cuerpo,
     );
+  }
+
+  @Get(':id/terceros/:cual')
+  @ApiOperation({
+    summary:
+      'Pasos 2 y 3: clientes o proveedores que coinciden con la búsqueda (q), los elegidos primero',
+  })
+  buscarTerceros(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('cual') cual: string,
+    @Query('q') q: unknown,
+    @Query('elegidos') elegidos?: string,
+  ) {
+    return this.terceros.buscar(id, cualTerceros(cual), q, elegidos === '1');
+  }
+
+  @Post(':id/terceros/:cual')
+  @HttpCode(200)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({
+    summary:
+      'Agregar o quitar clientes o proveedores elegidos (ids, o todos los de una búsqueda); quitar un proveedor retira los productos que solo él surte',
+  })
+  @ApiBody({ schema: { example: { accion: 'agregar', ids: [10, 11] } } })
+  @ApiResponse({ status: 409, description: '{ error } activa, o no aplica a elegidos' })
+  cambiarTerceros(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('cual') cual: string,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoTerceros> {
+    return this.terceros.terceros(actor, id, cualTerceros(cual), cuerpo);
+  }
+
+  @Get(':id/categorias/:cual')
+  @ApiOperation({ summary: 'Categorías de clientes o de proveedores, con las elegidas' })
+  categorias(@Param('id', ParseIntPipe) id: number, @Param('cual') cual: string) {
+    return this.terceros.categorias(id, cualTerceros(cual));
+  }
+
+  @Post(':id/categorias/:cual')
+  @HttpCode(200)
+  @PermisoWeb('integros.promociones.write')
+  @ApiOperation({ summary: 'Agregar o quitar categorías de clientes o de proveedores' })
+  @ApiBody({ schema: { example: { accion: 'quitar', ids: [5] } } })
+  cambiarCategorias(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('cual') cual: string,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoTerceros> {
+    return this.terceros.cambiarCategorias(actor, id, cualTerceros(cual), cuerpo);
   }
 
   @Get(':id/productos/buscar')

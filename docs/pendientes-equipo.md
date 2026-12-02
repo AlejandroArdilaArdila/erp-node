@@ -827,7 +827,18 @@ con descuento de la tipo 4) también en la web; script `sql/2026-12-02_promocion
 enteraban); quitar un producto quita sus regalos (quedaban huérfanos); la auditoría de un regalo con
 nombre largo ya no se pierde (varchar(60) en modo estricto).
 
-Pendiente (sigue en Dolibarr): pasos 2 y 3 (clientes, proveedores, almacenes), duplicar e importar.
+Clientes, proveedores y sus categorías (pasos 2 y 3) también en la web; script
+`sql/2026-12-02_promociones-terceros-web.sql`. **Corrige integros (terceros):** quitar un proveedor
+borraba **todos los productos de todas las promociones** que tuvieran a ese proveedor elegido (el
+DELETE cruzaba por promoción y no por producto; comprobado en una copia: se llevó los de otra
+promoción que nadie estaba editando). Aquí solo se retiran de esa promoción los productos que ese
+proveedor surte y ningún otro proveedor elegido. Además: ids pegados al SQL (inyección) y sin
+revisión de permisos; no se cambia una activa; solo se eligen terceros o categorías si la promoción
+aplica a elegidos o a categorías; los clientes que también son potenciales (client = 3) se pueden
+elegir; un error respondía como éxito. **Revisar en producción** si algún usuario quitó proveedores
+de una promoción: pudo dejar otras promociones sin productos.
+
+Pendiente (sigue en Dolibarr): duplicar e importar de Excel.
 
 ### Concurrencia (ADR 0004)
 

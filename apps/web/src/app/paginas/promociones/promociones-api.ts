@@ -243,6 +243,28 @@ export interface ProductoBuscado {
 }
 
 /** Respuesta de los cambios de productos: cuántos cambiaron y lo que no se hizo. */
+export type CualTerceros = 'clientes' | 'proveedores';
+
+export interface TerceroPromocion {
+  id: number;
+  nombre: string;
+  documento: string | null;
+  ciudad: string | null;
+  elegido: boolean;
+}
+
+export interface CategoriaPromocion {
+  id: number;
+  nombre: string;
+  elegida: boolean;
+}
+
+export interface ResultadoTerceros {
+  cambios: number;
+  /** Productos del paso 4 retirados por quitar a su único proveedor elegido. */
+  productosRetirados: number;
+}
+
 export interface ResultadoProductos {
   cambios: number;
   avisos: string[];
@@ -356,6 +378,46 @@ export class PromocionesApi {
 
   paso5(id: number, cambio: CambioPaso5): Promise<ResultadoProductos> {
     return firstValueFrom(this.http.post<ResultadoProductos>(`${BASE}/${id}/descuentos`, cambio));
+  }
+
+  /** Pasos 2 y 3: terceros que coinciden con la búsqueda (los elegidos primero). */
+  buscarTerceros(
+    id: number,
+    cual: CualTerceros,
+    q: string,
+    soloElegidos: boolean,
+  ): Promise<{ terceros: TerceroPromocion[]; total: number }> {
+    return firstValueFrom(
+      this.http.get<{ terceros: TerceroPromocion[]; total: number }>(
+        `${BASE}/${id}/terceros/${cual}`,
+        { params: { q, elegidos: soloElegidos ? '1' : '0' } },
+      ),
+    );
+  }
+
+  /** Agregar o quitar terceros: unos ids o todos los de una búsqueda. */
+  cambiarTerceros(
+    id: number,
+    cual: CualTerceros,
+    cambio: { accion: 'agregar' | 'quitar'; ids?: number[]; busqueda?: string },
+  ): Promise<ResultadoTerceros> {
+    return firstValueFrom(
+      this.http.post<ResultadoTerceros>(`${BASE}/${id}/terceros/${cual}`, cambio),
+    );
+  }
+
+  categoriasPromocion(id: number, cual: CualTerceros): Promise<CategoriaPromocion[]> {
+    return firstValueFrom(this.http.get<CategoriaPromocion[]>(`${BASE}/${id}/categorias/${cual}`));
+  }
+
+  cambiarCategorias(
+    id: number,
+    cual: CualTerceros,
+    cambio: { accion: 'agregar' | 'quitar'; ids: number[] },
+  ): Promise<ResultadoTerceros> {
+    return firstValueFrom(
+      this.http.post<ResultadoTerceros>(`${BASE}/${id}/categorias/${cual}`, cambio),
+    );
   }
 }
 

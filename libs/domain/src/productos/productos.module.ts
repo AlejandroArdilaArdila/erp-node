@@ -10,6 +10,8 @@ import { PromocionesParametrosRepositorio } from './promociones-parametros.repos
 import { PromocionesParametrosService } from './promociones-parametros.service.js';
 import { PromocionesProductosRepositorio } from './promociones-productos.repositorio.js';
 import { PromocionesProductosService } from './promociones-productos.service.js';
+import { PromocionesTercerosRepositorio } from './promociones-terceros.repositorio.js';
+import { PromocionesTercerosService } from './promociones-terceros.service.js';
 import { TiempoRealModule } from '@erp/domain/tiempo-real';
 import { PestanasProductoService } from './pestanas-producto.service.js';
 import { FichaProductoRepositorio } from './ficha-producto.repositorio.js';
@@ -79,6 +81,8 @@ import { ProductosService } from './productos.service.js';
     PromocionesParametrosService,
     PromocionesProductosRepositorio,
     PromocionesProductosService,
+    PromocionesTercerosRepositorio,
+    PromocionesTercerosService,
     RegistroProductosRepositorio,
     RegistroProductosService,
     ProductosClienteRepositorio,
@@ -87,6 +91,7 @@ import { ProductosService } from './productos.service.js';
     PreciosEventoService,
   ],
   exports: [
+    PromocionesTercerosService,
     PromocionesWebService,
     PromocionesEstadoService,
     PromocionesParametrosService,

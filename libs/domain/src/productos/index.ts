@@ -54,3 +54,13 @@ export {
   redondearPrecioConIva,
 } from './ficha-producto.service.js';
 export { PestanasProductoService, type TienePermisoProducto } from './pestanas-producto.service.js';
+export type {
+  CategoriaPromocion,
+  CualTerceros,
+  TerceroPromocion,
+} from './promociones-terceros.repositorio.js';
+export {
+  cualTerceros,
+  PromocionesTercerosService,
+  type ResultadoTerceros,
+} from './promociones-terceros.service.js';

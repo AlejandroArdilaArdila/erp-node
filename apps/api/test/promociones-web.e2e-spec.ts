@@ -4,6 +4,7 @@ import {
   PromocionesEstadoService,
   PromocionesParametrosService,
   PromocionesProductosService,
+  PromocionesTercerosService,
   PromocionesWebService,
 } from '@erp/domain/productos';
 import { PromocionNoLanzable } from '../../../libs/domain/src/productos/promociones-estado.service.js';
@@ -76,6 +77,13 @@ const productosPromo = {
   paso5: vi.fn(async () => resultado),
 };
 
+const tercerosPromo = {
+  buscar: vi.fn(async () => ({ terceros: [], total: 0 })),
+  categorias: vi.fn(async () => []),
+  terceros: vi.fn(async () => ({ cambios: 1, productosRetirados: 0 })),
+  cambiarCategorias: vi.fn(async () => ({ cambios: 1, productosRetirados: 0 })),
+};
+
 describe('Promociones web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -86,6 +94,7 @@ describe('Promociones web (e2e)', () => {
         [PromocionesEstadoService, estado],
         [PromocionesParametrosService, parametros],
         [PromocionesProductosService, productosPromo],
+        [PromocionesTercerosService, tercerosPromo],
       ],
     });
   });
@@ -195,5 +204,40 @@ describe('Promociones web (e2e)', () => {
       .send({ accion: 'quitar', ids: [4] })
       .expect(200);
     expect(productosPromo.paso5).toHaveBeenCalledWith(editor, 3, { accion: 'quitar', ids: [4] });
+  });
+
+  it('clientes, proveedores y categorías: consultar con read, cambiar con write', async () => {
+    await con(
+      http().get('/api/web/promociones/3/terceros/clientes?q=ana&elegidos=1'),
+      LECTOR,
+    ).expect(200);
+    expect(tercerosPromo.buscar).toHaveBeenCalledWith(3, 'clientes', 'ana', true);
+    await con(http().get('/api/web/promociones/3/categorias/proveedores'), LECTOR).expect(200);
+    expect(tercerosPromo.categorias).toHaveBeenCalledWith(3, 'proveedores');
+    await con(http().get('/api/web/promociones/3/terceros/otros'), LECTOR).expect(400);
+
+    await con(http().post('/api/web/promociones/3/terceros/clientes'), LECTOR)
+      .send({ accion: 'agregar', ids: [4] })
+      .expect(403);
+    await con(http().post('/api/web/promociones/3/categorias/clientes'), LECTOR)
+      .send({ accion: 'agregar', ids: [4] })
+      .expect(403);
+    expect(tercerosPromo.terceros).not.toHaveBeenCalled();
+
+    const editor = expect.objectContaining({ id: 8 });
+    await con(http().post('/api/web/promociones/3/terceros/proveedores'), EDITOR)
+      .send({ accion: 'quitar', ids: [4] })
+      .expect(200, { cambios: 1, productosRetirados: 0 });
+    expect(tercerosPromo.terceros).toHaveBeenCalledWith(editor, 3, 'proveedores', {
+      accion: 'quitar',
+      ids: [4],
+    });
+    await con(http().post('/api/web/promociones/3/categorias/clientes'), EDITOR)
+      .send({ accion: 'agregar', ids: [5] })
+      .expect(200);
+    expect(tercerosPromo.cambiarCategorias).toHaveBeenCalledWith(editor, 3, 'clientes', {
+      accion: 'agregar',
+      ids: [5],
+    });
   });
 });

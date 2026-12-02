@@ -14,6 +14,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
+import { EditorTercerosPromocion } from './editor-terceros-promocion';
 import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
@@ -47,6 +48,7 @@ import {
     MatTabsModule,
     FormularioPromocionComponente,
     EditorProductosPromocionComponente,
+    EditorTercerosPromocion,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
@@ -150,6 +152,26 @@ import {
               (guardada)="parametrosGuardados()"
               (cancelar)="terminar()"
             />
+          </mat-tab>
+          <mat-tab>
+            <ng-template mat-tab-label><mat-icon>groups</mat-icon> Clientes</ng-template>
+            <ng-template matTabContent>
+              <erp-editor-terceros-promocion
+                [promocion]="p"
+                cual="clientes"
+                (cambiada)="refrescar()"
+              />
+            </ng-template>
+          </mat-tab>
+          <mat-tab>
+            <ng-template mat-tab-label><mat-icon>local_shipping</mat-icon> Proveedores</ng-template>
+            <ng-template matTabContent>
+              <erp-editor-terceros-promocion
+                [promocion]="p"
+                cual="proveedores"
+                (cambiada)="refrescar()"
+              />
+            </ng-template>
           </mat-tab>
           <mat-tab>
             <ng-template mat-tab-label
