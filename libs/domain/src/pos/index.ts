@@ -32,3 +32,9 @@ export {
   type ParametroPosWeb,
   type ResultadoConfiguracionPos,
 } from './configuracion-pos-web.service.js';
+export {
+  IMAGENES_POS,
+  type ImagenPosWeb,
+  ImagenesPosWebService,
+  MAX_BYTES_IMAGEN_POS,
+} from './imagenes-pos-web.service.js';

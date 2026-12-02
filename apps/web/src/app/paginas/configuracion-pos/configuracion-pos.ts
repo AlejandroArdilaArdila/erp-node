@@ -16,6 +16,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import {
@@ -23,6 +24,8 @@ import {
   type FormularioConfiguracionPos,
   type ParametroPos,
 } from './configuracion-pos-api';
+import { DatafonoPos } from './datafono-pos';
+import { ImagenesPos } from './imagenes-pos';
 
 /**
  * Configuración del POS (solo administradores; reemplaza custom/integrospos/admin/pos.php y sus
@@ -41,26 +44,31 @@ import {
     MatProgressBarModule,
     MatSelectModule,
     MatSlideToggleModule,
+    MatTabsModule,
     MatTooltipModule,
+    ImagenesPos,
+    DatafonoPos,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
       <h1><mat-icon>point_of_sale</mat-icon> Configuración del POS</h1>
       <span class="espacio"></span>
-      @if (cambiados().length > 0) {
+      @if (pestana() === 0 && cambiados().length > 0) {
         <span class="sin-guardar"
           ><mat-icon>edit</mat-icon> {{ cambiados().length }} cambio(s) sin guardar</span
         >
         <button mat-button (click)="descartar()" [disabled]="ocupado()">Descartar</button>
       }
-      <button
-        mat-flat-button
-        (click)="guardar()"
-        [disabled]="ocupado() || cambiados().length === 0"
-      >
-        <mat-icon>save</mat-icon> Guardar
-      </button>
+      @if (pestana() === 0) {
+        <button
+          mat-flat-button
+          (click)="guardar()"
+          [disabled]="ocupado() || cambiados().length === 0"
+        >
+          <mat-icon>save</mat-icon> Guardar
+        </button>
+      }
     </header>
     @if (ocupado()) {
       <mat-progress-bar mode="indeterminate" />
@@ -69,130 +77,147 @@ import {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
 
-    @if (datos(); as d) {
-      <div class="grupos">
-        @for (g of d.grupos; track g) {
-          <section class="tarjeta">
-            <h2>{{ g }}</h2>
-            @for (p of delGrupo(g); track p.clave) {
-              @if (visible(p)) {
-                <div class="parametro" [class.cambiado]="cambio(p)">
-                  @switch (p.tipo) {
-                    @case ('sino') {
-                      <mat-slide-toggle
-                        [checked]="v()[p.clave] === '1'"
-                        (change)="poner(p.clave, $event.checked ? '1' : '0')"
-                        >{{ p.etiqueta }}</mat-slide-toggle
-                      >
-                    }
-                    @case ('textoLargo') {
-                      <mat-form-field class="ancho">
-                        <mat-label>{{ p.etiqueta }}</mat-label>
-                        <textarea
-                          matInput
-                          rows="3"
-                          maxlength="2000"
-                          [ngModel]="v()[p.clave]"
-                          (ngModelChange)="poner(p.clave, $event)"
-                        ></textarea>
-                      </mat-form-field>
-                    }
-                    @case ('entero') {
-                      <mat-form-field class="ancho">
-                        <mat-label>{{ p.etiqueta }}</mat-label>
-                        <input
-                          matInput
-                          inputmode="numeric"
-                          class="numero"
-                          [ngModel]="v()[p.clave]"
-                          (ngModelChange)="poner(p.clave, $event)"
-                        />
-                      </mat-form-field>
-                    }
-                    @case ('texto') {
-                      <mat-form-field class="ancho">
-                        <mat-label>{{ p.etiqueta }}</mat-label>
-                        <input
-                          matInput
-                          maxlength="255"
-                          [ngModel]="v()[p.clave]"
-                          (ngModelChange)="poner(p.clave, $event)"
-                        />
-                      </mat-form-field>
-                    }
-                    @case ('clave') {
-                      <mat-form-field class="ancho">
-                        <mat-label>{{ p.etiqueta }}</mat-label>
-                        <input
-                          matInput
-                          type="password"
-                          autocomplete="new-password"
-                          [placeholder]="
-                            d.receptor.configurada ? 'Guardada: escriba otra para cambiarla' : ''
-                          "
-                          [ngModel]="v()[p.clave]"
-                          (ngModelChange)="poner(p.clave, $event)"
-                        />
-                      </mat-form-field>
-                      <p class="receptor" [class.mal]="!d.receptor.login">
-                        <mat-icon>{{ d.receptor.login ? 'cell_tower' : 'warning' }}</mat-icon>
-                        @if (d.receptor.login) {
-                          Recibe los eventos: <strong>{{ d.receptor.nombre }}</strong> ({{
-                            d.receptor.login
-                          }})
-                        } @else if (d.receptor.configurada) {
-                          La API key guardada no es de un usuario activo: las cajas no reciben
-                          avisos.
-                        } @else {
-                          Sin usuario receptor: las cajas no reciben avisos en tiempo real.
+    <mat-tab-group
+      mat-stretch-tabs="false"
+      animationDuration="150ms"
+      [selectedIndex]="pestana()"
+      (selectedIndexChange)="pestana.set($event)"
+    >
+      <mat-tab label="Parámetros">
+        @if (datos(); as d) {
+          <div class="grupos">
+            @for (g of d.grupos; track g) {
+              <section class="tarjeta">
+                <h2>{{ g }}</h2>
+                @for (p of delGrupo(g); track p.clave) {
+                  @if (visible(p)) {
+                    <div class="parametro" [class.cambiado]="cambio(p)">
+                      @switch (p.tipo) {
+                        @case ('sino') {
+                          <mat-slide-toggle
+                            [checked]="v()[p.clave] === '1'"
+                            (change)="poner(p.clave, $event.checked ? '1' : '0')"
+                            >{{ p.etiqueta }}</mat-slide-toggle
+                          >
                         }
-                      </p>
-                    }
-                    @case ('cliente') {
-                      <mat-form-field class="ancho">
-                        <mat-label>{{ p.etiqueta }}</mat-label>
-                        <input
-                          matInput
-                          [matAutocomplete]="ac"
-                          [ngModel]="nombreCliente()"
-                          (ngModelChange)="buscarCliente($event)"
-                          placeholder="Nombre o documento"
-                        />
-                        <mat-autocomplete
-                          #ac="matAutocomplete"
-                          (optionSelected)="elegirCliente($event.option.value)"
-                        >
-                          @for (c of clientes(); track c.id) {
-                            <mat-option [value]="c">{{ c.nombre }}</mat-option>
-                          }
-                        </mat-autocomplete>
-                      </mat-form-field>
-                    }
-                    @default {
-                      <mat-form-field class="ancho">
-                        <mat-label>{{ p.etiqueta }}</mat-label>
-                        <mat-select
-                          [value]="v()[p.clave]"
-                          (selectionChange)="poner(p.clave, $event.value)"
-                        >
-                          <mat-option value="">(ninguno)</mat-option>
-                          @for (o of opcionesDe(p); track o.valor) {
-                            <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
-                          }
-                        </mat-select>
-                      </mat-form-field>
-                    }
+                        @case ('textoLargo') {
+                          <mat-form-field class="ancho">
+                            <mat-label>{{ p.etiqueta }}</mat-label>
+                            <textarea
+                              matInput
+                              rows="3"
+                              maxlength="2000"
+                              [ngModel]="v()[p.clave]"
+                              (ngModelChange)="poner(p.clave, $event)"
+                            ></textarea>
+                          </mat-form-field>
+                        }
+                        @case ('entero') {
+                          <mat-form-field class="ancho">
+                            <mat-label>{{ p.etiqueta }}</mat-label>
+                            <input
+                              matInput
+                              inputmode="numeric"
+                              class="numero"
+                              [ngModel]="v()[p.clave]"
+                              (ngModelChange)="poner(p.clave, $event)"
+                            />
+                          </mat-form-field>
+                        }
+                        @case ('texto') {
+                          <mat-form-field class="ancho">
+                            <mat-label>{{ p.etiqueta }}</mat-label>
+                            <input
+                              matInput
+                              maxlength="255"
+                              [ngModel]="v()[p.clave]"
+                              (ngModelChange)="poner(p.clave, $event)"
+                            />
+                          </mat-form-field>
+                        }
+                        @case ('clave') {
+                          <mat-form-field class="ancho">
+                            <mat-label>{{ p.etiqueta }}</mat-label>
+                            <input
+                              matInput
+                              type="password"
+                              autocomplete="new-password"
+                              [placeholder]="
+                                d.receptor.configurada
+                                  ? 'Guardada: escriba otra para cambiarla'
+                                  : ''
+                              "
+                              [ngModel]="v()[p.clave]"
+                              (ngModelChange)="poner(p.clave, $event)"
+                            />
+                          </mat-form-field>
+                          <p class="receptor" [class.mal]="!d.receptor.login">
+                            <mat-icon>{{ d.receptor.login ? 'cell_tower' : 'warning' }}</mat-icon>
+                            @if (d.receptor.login) {
+                              Recibe los eventos: <strong>{{ d.receptor.nombre }}</strong> ({{
+                                d.receptor.login
+                              }})
+                            } @else if (d.receptor.configurada) {
+                              La API key guardada no es de un usuario activo: las cajas no reciben
+                              avisos.
+                            } @else {
+                              Sin usuario receptor: las cajas no reciben avisos en tiempo real.
+                            }
+                          </p>
+                        }
+                        @case ('cliente') {
+                          <mat-form-field class="ancho">
+                            <mat-label>{{ p.etiqueta }}</mat-label>
+                            <input
+                              matInput
+                              [matAutocomplete]="ac"
+                              [ngModel]="nombreCliente()"
+                              (ngModelChange)="buscarCliente($event)"
+                              placeholder="Nombre o documento"
+                            />
+                            <mat-autocomplete
+                              #ac="matAutocomplete"
+                              (optionSelected)="elegirCliente($event.option.value)"
+                            >
+                              @for (c of clientes(); track c.id) {
+                                <mat-option [value]="c">{{ c.nombre }}</mat-option>
+                              }
+                            </mat-autocomplete>
+                          </mat-form-field>
+                        }
+                        @default {
+                          <mat-form-field class="ancho">
+                            <mat-label>{{ p.etiqueta }}</mat-label>
+                            <mat-select
+                              [value]="v()[p.clave]"
+                              (selectionChange)="poner(p.clave, $event.value)"
+                            >
+                              <mat-option value="">(ninguno)</mat-option>
+                              @for (o of opcionesDe(p); track o.valor) {
+                                <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+                              }
+                            </mat-select>
+                          </mat-form-field>
+                        }
+                      }
+                      @if (p.ayuda) {
+                        <p class="ayuda">{{ p.ayuda }}</p>
+                      }
+                    </div>
                   }
-                  @if (p.ayuda) {
-                    <p class="ayuda">{{ p.ayuda }}</p>
-                  }
-                </div>
-              }
+                }
+              </section>
             }
-          </section>
+          </div>
         }
-      </div>
-    }
+      </mat-tab>
+      <mat-tab label="Imágenes">
+        <ng-template matTabContent><erp-imagenes-pos /></ng-template>
+      </mat-tab>
+      <mat-tab label="Datáfono">
+        <ng-template matTabContent><erp-datafono-pos /></ng-template>
+      </mat-tab>
+    </mat-tab-group>
   `,
   styles: `
     :host {
@@ -302,6 +327,7 @@ import {
 export class ConfiguracionPosPagina implements OnInit {
   private readonly api = inject(ConfiguracionPosApi);
   private readonly aviso = inject(MatSnackBar);
+  protected readonly pestana = signal(0);
   protected readonly datos = signal<FormularioConfiguracionPos | null>(null);
   /** Valores del formulario por clave. */
   protected readonly v = signal<Record<string, string>>({});

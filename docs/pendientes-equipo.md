@@ -926,6 +926,24 @@ pos.php no tienen pantalla en integros: no se portan.
 - **Fidelización:** sus parámetros aparecen al encender el interruptor (integros exigía guardar y
   volver a abrir).
 
+### Aplicación web: Imágenes POS y Datáfono (reemplaza integrospos/admin/imagenesPos.php y setupDatafono.php)
+
+Pestañas de Configuración del POS, solo administradores. Comparador contra el PHP real:
+`sql/diagnostico/comparar-datafono-imagenes.mts` (cero diferencias fuera de las esperadas).
+
+- **Imágenes** (`/api/web/configuracion-pos/imagenes`): logo, fondo del inicio de sesión y encabezado
+  de la tirilla en `documents/integrospos/images` con su prefijo y la constante MAIN_INFO_POS_IMAGE_*.
+  Corrige integrospos: aceptaba cualquier archivo (también .php o .html) de cualquier tamaño; ahora
+  solo PNG, JPG, GIF o WebP verificados por su contenido, hasta 10 MB, y el nombre se limpia
+  (espacios y caracteres especiales a `_`). La auditoría no guarda la miniatura en base64 (integros
+  la genera con GD): queda el nombre, el tamaño y la fecha.
+- **Datáfono** (`/api/web/configuracion-pos/datafono`): URLs, credenciales, comercio, método de pago y
+  tiempo de validación; aviso `ConfiguracionDatafonoCambiada` a las cajas (sin claves). Corrige
+  integrospos: no validaba las URL ni el tiempo, mostraba los últimos 6 caracteres del client
+  secret, reescribía todo en cada guardado (y la auditoría registraba cambios de huella de la
+  contraseña, el secreto y la URL del token, que dolibarr_set_const cifra por terminar en
+  _TOKEN) aunque nada cambiara.
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:

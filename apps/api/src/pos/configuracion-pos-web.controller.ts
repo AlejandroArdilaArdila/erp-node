@@ -1,8 +1,24 @@
-import { Body, Controller, Get, Put, Query, UseGuards } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { createReadStream } from 'node:fs';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   ConfiguracionPosWebService,
+  ImagenesPosWebService,
+  MAX_BYTES_IMAGEN_POS,
   type FormularioConfiguracionPos,
   type ResultadoConfiguracionPos,
 } from '@erp/domain/pos';
@@ -15,7 +31,10 @@ import {
 @Controller('web/configuracion-pos')
 @UseGuards(SesionWebGuard)
 export class ConfiguracionPosWebController {
-  constructor(private readonly configuracion: ConfiguracionPosWebService) {}
+  constructor(
+    private readonly configuracion: ConfiguracionPosWebService,
+    private readonly imagenes: ImagenesPosWebService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Parámetros del POS con sus valores y opciones' })
@@ -64,5 +83,54 @@ export class ConfiguracionPosWebController {
     @Body() cuerpo: unknown,
   ): Promise<ResultadoConfiguracionPos> {
     return this.configuracion.guardarFacturacion(actor, cuerpo);
+  }
+
+  // ── Imágenes POS ──
+
+  @Get('imagenes')
+  @ApiOperation({ summary: 'Logo, fondo del inicio de sesión y encabezado de la tirilla' })
+  listarImagenes(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.imagenes.listar(actor);
+  }
+
+  @Get('imagenes/:tipo/archivo')
+  @ApiOperation({ summary: 'La imagen actual (tipo: logo | home | otro)' })
+  async verImagen(@UsuarioActual() actor: UsuarioAutenticado, @Param('tipo') tipo: string) {
+    const r = await this.imagenes.abrir(actor, tipo);
+    return new StreamableFile(createReadStream(r.ruta), { type: r.mime, disposition: 'inline' });
+  }
+
+  @Post('imagenes/:tipo')
+  @UseInterceptors(
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_IMAGEN_POS, files: 1 } }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary: 'Reemplazar una imagen (campo "archivo": PNG, JPG, GIF o WebP, hasta 10 MB)',
+  })
+  subirImagen(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo') tipo: string,
+    @UploadedFile() archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+  ) {
+    return this.imagenes.subir(actor, tipo, archivo);
+  }
+
+  // ── Datáfono ──
+
+  @Get('datafono')
+  @ApiOperation({ summary: 'Configuración del datáfono (las claves no se devuelven)' })
+  datafono(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.configuracion.datafono(actor);
+  }
+
+  @Put('datafono')
+  @ApiOperation({ summary: 'Guardar el datáfono (clave vacía = no cambia); avisa a las cajas' })
+  @ApiBody({ schema: { example: { valores: { INTEGROSPOS_DATAFONO_TIEMPO_VALIDACION: '60' } } } })
+  guardarDatafono(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoConfiguracionPos> {
+    return this.configuracion.guardarDatafono(actor, cuerpo);
   }
 }

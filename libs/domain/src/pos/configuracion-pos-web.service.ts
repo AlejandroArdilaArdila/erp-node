@@ -563,4 +563,194 @@ export class ConfiguracionPosWebService {
     });
     return { cambios: escritos.length, avisos: [] };
   }
+
+  // ── Datáfono (integrospos/admin/setupDatafono.php) ────────────────────────────────────────
+
+  /** Campos del datáfono: etiqueta en pantalla, tipo y etiqueta de la auditoría. */
+  static readonly DATAFONO: ReadonlyArray<{
+    clave: string;
+    etiqueta: string;
+    tipo: 'url' | 'texto' | 'clave' | 'entero';
+    auditoria: string;
+  }> = [
+    {
+      clave: 'INTEGROSPOS_DATAFONO_URL_TOKEN',
+      etiqueta: 'URL del token',
+      tipo: 'url',
+      auditoria: 'Datáfono: URL token',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_URL_COMPRA',
+      etiqueta: 'URL de compra',
+      tipo: 'url',
+      auditoria: 'Datáfono: URL compra',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_URL_CONSULTA',
+      etiqueta: 'URL de consulta',
+      tipo: 'url',
+      auditoria: 'Datáfono: URL consulta',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_USERNAME',
+      etiqueta: 'Usuario',
+      tipo: 'texto',
+      auditoria: 'Datáfono: usuario',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_PASSWORD',
+      etiqueta: 'Contraseña',
+      tipo: 'clave',
+      auditoria: 'Datáfono: contraseña',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_CLIENT_ID',
+      etiqueta: 'Client ID',
+      tipo: 'texto',
+      auditoria: 'Datáfono: client ID',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_GRANT_TYPE',
+      etiqueta: 'Grant type',
+      tipo: 'texto',
+      auditoria: 'Datáfono: grant type',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_CLIENT_SECRET',
+      etiqueta: 'Client secret',
+      tipo: 'clave',
+      auditoria: 'Datáfono: client secret',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_CODIGO_COMERCIO',
+      etiqueta: 'Código de comercio',
+      tipo: 'texto',
+      auditoria: 'Datáfono: código de comercio',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_METODO_PAGO',
+      etiqueta: 'Método de pago',
+      tipo: 'texto',
+      auditoria: 'Datáfono: método de pago',
+    },
+    {
+      clave: 'INTEGROSPOS_DATAFONO_TIEMPO_VALIDACION',
+      etiqueta: 'Tiempo de validación (segundos)',
+      tipo: 'entero',
+      auditoria: 'Datáfono: tiempo de validación (s)',
+    },
+  ];
+
+  /** Valores del datáfono; las claves nunca se devuelven, solo si están guardadas. */
+  async datafono(actor: UsuarioAutenticado) {
+    this.exigirAdmin(actor);
+    const defs = ConfiguracionPosWebService.DATAFONO;
+    const v = await this.constantes.valores(defs.map((d) => d.clave));
+    return defs.map((d) => ({
+      clave: d.clave,
+      etiqueta: d.etiqueta,
+      tipo: d.tipo,
+      valor: d.tipo === 'clave' ? '' : (v.get(d.clave) ?? ''),
+      guardada: d.tipo === 'clave' ? (v.get(d.clave) ?? '') !== '' : undefined,
+    }));
+  }
+
+  /**
+   * update de setupDatafono.php: guarda los campos (las claves vacías no se cambian), auditoría
+   * config_pos (pestaña datafono) y aviso ConfiguracionDatafonoCambiada a las cajas (sin claves).
+   * Corrige integrospos: no validaba las URL ni el tiempo (un texto quedaba guardado), mostraba los
+   * últimos 6 caracteres del client secret y escribía todo aunque nada cambiara.
+   */
+  async guardarDatafono(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+  ): Promise<ResultadoConfiguracionPos> {
+    this.exigirAdmin(actor);
+    const defs = ConfiguracionPosWebService.DATAFONO;
+    const r = z
+      .object({ valores: z.record(z.string(), z.string().max(1000)) })
+      .safeParse(entrada ?? {});
+    if (!r.success) throw new BadRequestException({ error: 'Datos inválidos.' });
+    const nuevos = new Map<string, string>();
+    for (const [clave, crudo] of Object.entries(r.data.valores)) {
+      const d = defs.find((x) => x.clave === clave);
+      if (!d) throw new BadRequestException({ error: `Parámetro desconocido: ${clave}.` });
+      const valor = crudo.trim();
+      if (d.tipo === 'clave' && valor === '') continue;
+      if (d.tipo === 'url' && valor !== '' && !/^https?:\/\/[^\s]+$/i.test(valor)) {
+        throw new BadRequestException({ error: `${d.etiqueta}: debe ser una dirección http(s).` });
+      }
+      if (d.tipo === 'entero' && valor !== '' && !/^\d{1,6}$/.test(valor)) {
+        throw new BadRequestException({ error: `${d.etiqueta}: debe ser un número entero.` });
+      }
+      nuevos.set(clave, valor);
+    }
+    const valorAuditoria = (clave: string, guardado: string) =>
+      guardado !== '' &&
+      /PASS|SECRET|TOKEN|APIKEY|API_KEY|_KEY$|CLAVE|CERTIFICADO|PRIVATE/i.test(clave)
+        ? huella(this.constantes.descifrar(guardado))
+        : guardado;
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const escritos = await this.transacciones.ejecutarConBloqueo(
+      'erp_configuracion_pos',
+      async (tx) => {
+        const actual = new Map(
+          (await this.constantes.deEntidad([...nuevos.keys()], ENTIDAD)).map((x) => [
+            x.nombre,
+            x.valor,
+          ]),
+        );
+        const cambios: CambioConfiguracionPos[] = [];
+        const escritos: string[] = [];
+        // La foto de integros recorre llx_const por nombre: los cambios salen en ese orden.
+        for (const d of [...defs].sort((a, b) => (a.clave < b.clave ? -1 : 1))) {
+          if (!nuevos.has(d.clave)) continue;
+          const valor = nuevos.get(d.clave)!;
+          const antes = actual.get(d.clave);
+          const antesClaro =
+            d.tipo === 'clave' ? this.constantes.descifrar(antes ?? '') : (antes ?? '');
+          if (antesClaro === valor && (antes !== undefined || valor === '')) continue;
+          await this.constantes.guardar(tx, d.clave, valor, ENTIDAD);
+          escritos.push(d.clave);
+          const a = antes === undefined ? '' : valorAuditoria(d.clave, antes);
+          const b =
+            valor === ''
+              ? ''
+              : /PASS|SECRET|TOKEN|APIKEY|API_KEY|_KEY$|CLAVE|CERTIFICADO|PRIVATE/i.test(d.clave)
+                ? huella(valor)
+                : valor;
+          if (a !== b) {
+            cambios.push({
+              campo: `const_${d.clave}`,
+              etiqueta: `${d.auditoria} (${d.clave})`,
+              antes: a,
+              despues: b,
+            });
+          }
+        }
+        if (cambios.length > 0) {
+          await this.repositorio.registrarAuditoria(tx, {
+            entidad: ENTIDAD,
+            idUsuario: actor.id,
+            ahora,
+            cambios,
+            card: '/custom/integrospos/admin/setupDatafono.php',
+          });
+        }
+        return escritos;
+      },
+    );
+    if (escritos.length === 0) return { cambios: 0, avisos: [] };
+    const v = await this.constantes.valores(defs.map((d) => d.clave));
+    const config = Object.fromEntries(
+      defs.filter((d) => d.tipo !== 'clave').map((d) => [d.clave, v.get(d.clave) ?? '']),
+    );
+    this.avisos.avisar({
+      evento: 'ConfiguracionDatafonoCambiada',
+      tipo: 'update',
+      entidad: 'datafono',
+      datos: { type: 'update', mensaje: 'Configuración Datáfono actualizada', config },
+    });
+    return { cambios: escritos.length, avisos: [] };
+  }
 }
