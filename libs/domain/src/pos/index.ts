@@ -49,3 +49,8 @@ export {
   mascaraCodigo,
   type PantallaCajas,
 } from './cajas-web.service.js';
+export {
+  DomiciliosPosWebService,
+  type PantallaDomicilios,
+  type TipoDomicilioWeb,
+} from './domicilios-pos-web.service.js';

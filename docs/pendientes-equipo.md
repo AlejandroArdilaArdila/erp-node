@@ -990,6 +990,23 @@ Corrige integrospos:
 - Pendiente: máscaras con fechas u otros códigos ({yy}, {mm}…) aún no se manejan en la web (error
   claro; la caja se crea en el ERP actual).
 
+### Aplicación web: Domicilios del POS (reemplaza integrospos/admin/domicilios.php)
+
+Pestaña de Configuración del POS, solo administradores (`/api/web/configuracion-pos/domicilios`): tipos
+de domicilio con descripción y el servicio que cobra el POS. Auditoría config_pos (pestaña domicilios)
+y aviso `ConfiguracionPOSCambiada` con `config.domicilios`, armado igual que la configuración inicial
+del POS. Comparador contra el bloque AJAX real: `sql/diagnostico/comparar-domicilios.mts` (cero
+diferencias fuera de las esperadas).
+
+Corrige integrospos:
+
+- El servicio no se validaba (se guardaba cualquier id, también un producto que no es servicio).
+- Editar o eliminar un tipo que no existe respondía "correctamente" y avisaba a las cajas: ahora 404.
+- Eliminar un tipo usado en domicilios los dejaba apuntando a nada: ahora se pide desactivarlo (la
+  pantalla de integros no tenía activar / desactivar; los inactivos no llegan al POS).
+- Un tipo de más de 100 caracteres era un error de base de datos.
+- El aviso repetía un tipo si su servicio tenía varias filas de extrafields (LEFT JOIN).
+
 ### Aplicación web: Resoluciones de facturación (reemplaza custom/integros/admin/setupFacturacion.php y la copia de integrospos)
 
 `/api/web/resoluciones` (facturación), solo administradores. Los 9 tipos de integros agrupados:

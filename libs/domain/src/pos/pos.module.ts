@@ -15,6 +15,8 @@ import { CajaService } from './caja.service.js';
 import { CierreCajaService } from './cierre-caja.service.js';
 import { CajasWebRepositorio } from './cajas-web.repositorio.js';
 import { CajasWebService } from './cajas-web.service.js';
+import { DomiciliosPosWebRepositorio } from './domicilios-pos-web.repositorio.js';
+import { DomiciliosPosWebService } from './domicilios-pos-web.service.js';
 import { ComisionesMetodoWebRepositorio } from './comisiones-metodo-web.repositorio.js';
 import { ComisionesMetodoWebService } from './comisiones-metodo-web.service.js';
 import { ConfiguracionPosWebRepositorio } from './configuracion-pos-web.repositorio.js';
@@ -67,6 +69,8 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     ComisionesMetodoWebService,
     CajasWebRepositorio,
     CajasWebService,
+    DomiciliosPosWebRepositorio,
+    DomiciliosPosWebService,
   ],
   exports: [
     TerminalUsuarioService,
@@ -81,6 +85,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     ImagenesPosWebService,
     ComisionesMetodoWebService,
     CajasWebService,
+    DomiciliosPosWebService,
   ],
 })
 export class PosDominioModule {}

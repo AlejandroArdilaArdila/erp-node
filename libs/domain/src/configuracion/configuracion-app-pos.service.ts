@@ -169,7 +169,7 @@ export class ConfiguracionAppPosService {
       domiciliosHabilitado: esUno(v.get('DOMICILIOS')),
       sucursalesHabilitado: porSucursal,
       seleccionarCaja: esUno(v.get('SELECCIONAR_CAJA')),
-      domicilios: await this.domicilios(),
+      domicilios: await this.tiposDomicilioPos(),
       turnos: (await this.repositorio.turnosActivos()).map((t) => ({
         rowid: entero(t.rowid),
         nombre: t.nombre,
@@ -348,7 +348,11 @@ export class ConfiguracionAppPosService {
     return mapa;
   }
 
-  private async domicilios() {
+  /**
+   * Tipos de domicilio activos como los recibe el POS (configuracionPos e
+   * integrospos_wss_emit_domicilios), con su producto y su plantilla de tirilla.
+   */
+  async tiposDomicilioPos() {
     const tipos = await this.repositorio.tiposDomicilio();
     const idsPlantilla = [
       ...new Set(tipos.map((t) => entero(t.fk_plantilla_contable)).filter((id) => id > 0)),

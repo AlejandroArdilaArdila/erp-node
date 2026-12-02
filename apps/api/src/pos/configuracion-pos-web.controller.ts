@@ -19,6 +19,7 @@ import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestj
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
 import {
   CajasWebService,
+  DomiciliosPosWebService,
   ComisionesMetodoWebService,
   ConfiguracionPosWebService,
   ImagenesPosWebService,
@@ -40,6 +41,7 @@ export class ConfiguracionPosWebController {
     private readonly imagenes: ImagenesPosWebService,
     private readonly comisiones: ComisionesMetodoWebService,
     private readonly cajas: CajasWebService,
+    private readonly domicilios: DomiciliosPosWebService,
   ) {}
 
   @Get()
@@ -248,5 +250,53 @@ export class ConfiguracionPosWebController {
   @ApiOperation({ summary: 'Eliminar una caja y sus almacenes habilitados' })
   eliminarCaja(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.cajas.eliminar(actor, id);
+  }
+
+  // ── Domicilios ──
+
+  @Get('domicilios')
+  @ApiOperation({ summary: 'Tipos de domicilio y servicios a la venta' })
+  listarDomicilios(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.domicilios.pantalla(actor);
+  }
+
+  @Post('domicilios')
+  @ApiOperation({ summary: 'Agregar un tipo de domicilio (audita y avisa a las cajas)' })
+  @ApiBody({
+    schema: { example: { tipo: 'Express', descripcion: 'Menos de 1 hora', fkProduct: 120 } },
+  })
+  crearDomicilio(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.domicilios.guardar(actor, null, cuerpo);
+  }
+
+  @Put('domicilios/:id')
+  @ApiOperation({ summary: 'Editar un tipo de domicilio' })
+  editarDomicilio(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.domicilios.guardar(actor, id, cuerpo);
+  }
+
+  @Put('domicilios/:id/activo')
+  @ApiOperation({ summary: 'Activar o desactivar un tipo de domicilio' })
+  @ApiBody({ schema: { example: { activo: false } } })
+  activarDomicilio(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.domicilios.activar(actor, id, cuerpo);
+  }
+
+  @Delete('domicilios/:id')
+  @ApiOperation({ summary: 'Eliminar un tipo de domicilio sin uso' })
+  @ApiResponse({ status: 409, description: '{ error } el tipo está en domicilios' })
+  eliminarDomicilio(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.domicilios.eliminar(actor, id);
   }
 }

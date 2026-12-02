@@ -27,6 +27,7 @@ import {
 import { CajasPos } from './cajas-pos';
 import { ComisionesMetodoPos } from './comisiones-metodo-pos';
 import { DatafonoPos } from './datafono-pos';
+import { DomiciliosPos } from './domicilios-pos';
 import { ImagenesPos } from './imagenes-pos';
 
 /**
@@ -52,6 +53,7 @@ import { ImagenesPos } from './imagenes-pos';
     DatafonoPos,
     ComisionesMetodoPos,
     CajasPos,
+    DomiciliosPos,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -226,6 +228,9 @@ import { ImagenesPos } from './imagenes-pos';
       </mat-tab>
       <mat-tab label="Cajas">
         <ng-template matTabContent><erp-cajas-pos /></ng-template>
+      </mat-tab>
+      <mat-tab label="Domicilios">
+        <ng-template matTabContent><erp-domicilios-pos /></ng-template>
       </mat-tab>
     </mat-tab-group>
   `,
