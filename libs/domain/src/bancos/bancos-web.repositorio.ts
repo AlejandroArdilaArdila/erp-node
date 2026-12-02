@@ -40,9 +40,10 @@ export const CAMPOS_BANCO = {
   },
   conciliable: { sql: 'a.rappro', tipo: 'lista', valores: ['0', '1'] },
   estado: {
-    sql: "(CASE WHEN a.clos = 1 THEN 'cerrada' ELSE 'abierta' END)",
+    // Dolibarr: 0 abierta, 1 cerrada; integros "Deshabilitar" deja -1.
+    sql: "(CASE a.clos WHEN 1 THEN 'cerrada' WHEN -1 THEN 'deshabilitada' ELSE 'abierta' END)",
     tipo: 'lista',
-    valores: ['abierta', 'cerrada'],
+    valores: ['abierta', 'cerrada', 'deshabilitada'],
   },
 } satisfies Record<string, CampoGrilla>;
 export type CampoBanco = keyof typeof CAMPOS_BANCO;
@@ -65,7 +66,7 @@ export interface CuentaFila {
   saldo: string;
   movimientos: number;
   conciliable: boolean;
-  estado: 'abierta' | 'cerrada';
+  estado: 'abierta' | 'cerrada' | 'deshabilitada';
 }
 
 export interface FichaCuenta extends CuentaFila {
@@ -133,7 +134,7 @@ function aFila(f: Fila): CuentaFila {
     saldo: texto(f.saldo) ?? '0.00',
     movimientos: n(f.movimientos),
     conciliable: n(f.rappro) === 1,
-    estado: n(f.clos) === 1 ? 'cerrada' : 'abierta',
+    estado: n(f.clos) === 1 ? 'cerrada' : n(f.clos) === -1 ? 'deshabilitada' : 'abierta',
   };
 }
 

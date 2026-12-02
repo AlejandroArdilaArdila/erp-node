@@ -857,8 +857,26 @@ caja).
 
 - **Deuda:** el repositorio lee nombres de terceros, usuarios y pagos para mostrarlos.
 
-Pendiente (sigue en Dolibarr): crear, editar, cerrar y eliminar cuentas (etapa 2, con la auditoría
-de integros), movimientos manuales, traslados entre cuentas y conciliación.
+**Etapa 2 (crear, editar, habilitar / deshabilitar y eliminar), permiso `banque.configurer`:** como
+la ficha de integros (`custom/integros/bank/card.php`) con `Account::create / update / delete`: saldo
+inicial "(Balance inicial)", campos de integros (uso, medio de pago DIAN, tercero del banco),
+etiquetas, la regla de integros del uso (no pasa a ingreso o egreso si ya tiene documentos del otro
+tipo), "Deshabilitar" (clos -1) y la auditoría global (módulo "bancos"). Comparado con el PHP real
+(`sql/diagnostico/comparar-bancos-edicion.mts`): **cero diferencias** en crear, editar, deshabilitar,
+habilitar y la regla del uso (cuenta, campos adicionales, etiquetas, saldo inicial y auditoría).
+Script `sql/2026-12-02_bancos-edicion-web.sql`.
+
+- **Corrige integros / Dolibarr:** eliminar revisa todo lo que guarda la cuenta (movimientos,
+  facturas, pedidos, recibos, egresos, notas, conciliaciones, salarios, comisiones del POS…); integros
+  solo miraba facturas, recibos y egresos, y como `llx_bank` no tiene llave foránea **dejaba
+  movimientos huérfanos** (en el banco: una cuenta con un movimiento se eliminó y el movimiento
+  quedó sin cuenta). Dolibarr además dejaba huérfano el saldo inicial; aquí se borra. Sitio web solo
+  http(s) y validaciones en la API. Cambiar la referencia de una cuenta con documentos se rechaza
+  (Dolibarr renombra la carpeta; aquí no se mueven archivos). Se llenan autor y último en modificar
+  (Dolibarr no lo hacía).
+- **Listado:** el estado distingue "Deshabilitada" (clos -1, el botón de integros) de "Cerrada".
+
+Pendiente (sigue en Dolibarr): movimientos manuales, traslados entre cuentas y conciliación.
 
 ### Concurrencia (ADR 0004)
 

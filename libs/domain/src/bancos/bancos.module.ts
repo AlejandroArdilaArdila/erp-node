@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
+import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { DocumentosModule } from '@erp/domain/documentos';
+import { BancosEdicionRepositorio } from './bancos-edicion.repositorio.js';
+import { BancosEdicionService } from './bancos-edicion.service.js';
 import { BancosWebRepositorio } from './bancos-web.repositorio.js';
 import { BancosWebService } from './bancos-web.service.js';
 
@@ -10,8 +13,13 @@ import { BancosWebService } from './bancos-web.service.js';
  * llx_user, llx_paiement…), de otros dominios; solo lectura, como `facturacion`.
  */
 @Module({
-  imports: [DocumentosModule],
-  providers: [BancosWebRepositorio, BancosWebService],
-  exports: [BancosWebService],
+  imports: [ConfiguracionModule, DocumentosModule],
+  providers: [
+    BancosWebRepositorio,
+    BancosWebService,
+    BancosEdicionRepositorio,
+    BancosEdicionService,
+  ],
+  exports: [BancosWebService, BancosEdicionService],
 })
 export class BancosModule {}

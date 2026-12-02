@@ -19,7 +19,49 @@ export interface CuentaFila {
   saldo: string;
   movimientos: number;
   conciliable: boolean;
-  estado: 'abierta' | 'cerrada';
+  estado: 'abierta' | 'cerrada' | 'deshabilitada';
+}
+
+/** Lo que reciben crear y editar (y devuelve `:id/formulario`). */
+export interface DatosCuenta {
+  ref: string;
+  etiqueta: string;
+  tipo: number;
+  moneda: string;
+  idPais: number | null;
+  idDepartamento: number | null;
+  conciliable: boolean;
+  url: string;
+  comentario: string;
+  minimoPermitido: number;
+  minimoDeseado: number;
+  cuentaContable: string;
+  idDiario: number | null;
+  banco: string;
+  numero: string;
+  bic: string;
+  iban: string;
+  direccionBanco: string;
+  titular: string;
+  direccionTitular: string;
+  codigoPostalTitular: string;
+  ciudadTitular: string;
+  idPaisTitular: number | null;
+  uso: number;
+  medioPagoDian: string | null;
+  idTerceroBanco: number | null;
+  categorias: number[];
+  /** Solo al crear. */
+  saldoInicial?: string;
+  fechaSaldo?: string;
+}
+
+export interface OpcionesCuenta {
+  paises: Array<{ id: number; codigo: string | null; nombre: string }>;
+  monedas: Array<{ codigo: string; nombre: string }>;
+  diarios: Array<{ id: number; nombre: string }>;
+  categorias: Array<{ id: number; nombre: string }>;
+  mediosPagoDian: Record<string, string>;
 }
 
 export interface FichaCuenta extends CuentaFila {
@@ -67,6 +109,7 @@ export const USOS_CUENTA: Record<number, string> = { 1: 'Ingreso', 2: 'Egreso', 
 export const ESTADOS_CUENTA: Record<CuentaFila['estado'], string> = {
   abierta: 'Abierta',
   cerrada: 'Cerrada',
+  deshabilitada: 'Deshabilitada',
 };
 export const ORDENABLES_CUENTA = [
   'id',
@@ -115,5 +158,52 @@ export class BancosApi {
         },
       ),
     );
+  }
+
+  opciones(): Promise<OpcionesCuenta> {
+    return firstValueFrom(this.http.get<OpcionesCuenta>(`${BASE}/formulario/opciones`));
+  }
+
+  departamentos(idPais: number): Promise<Array<{ id: number; nombre: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ id: number; nombre: string }>>(
+        `${BASE}/formulario/departamentos/${idPais}`,
+      ),
+    );
+  }
+
+  cuentasContables(q: string): Promise<Array<{ codigo: string; nombre: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ codigo: string; nombre: string }>>(
+        `${BASE}/formulario/cuentas-contables`,
+        {
+          params: { q },
+        },
+      ),
+    );
+  }
+
+  formulario(id: number): Promise<DatosCuenta & { estado: number }> {
+    return firstValueFrom(
+      this.http.get<DatosCuenta & { estado: number }>(`${BASE}/${id}/formulario`),
+    );
+  }
+
+  crear(d: DatosCuenta): Promise<{ id: number }> {
+    return firstValueFrom(this.http.post<{ id: number }>(BASE, d));
+  }
+
+  editar(id: number, d: DatosCuenta): Promise<{ id: number; cambios: number }> {
+    return firstValueFrom(this.http.put<{ id: number; cambios: number }>(`${BASE}/${id}`, d));
+  }
+
+  estado(id: number, habilitar: boolean): Promise<void> {
+    return firstValueFrom(
+      this.http.post<void>(`${BASE}/${id}/${habilitar ? 'habilitar' : 'deshabilitar'}`, {}),
+    );
+  }
+
+  eliminar(id: number): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`${BASE}/${id}`));
   }
 }

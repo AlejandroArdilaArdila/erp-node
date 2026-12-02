@@ -38,6 +38,9 @@ import {
   USOS_CUENTA,
 } from './bancos-api';
 import { FichaCuentaComponente } from './ficha-cuenta';
+import { FormularioCuenta } from './formulario-cuenta';
+import { MatButtonModule } from '@angular/material/button';
+import { SesionService } from '../../nucleo/sesion.service';
 
 type Fila = Omit<CuentaFila, 'saldo'> & { saldo: number };
 const aFila = (f: CuentaFila): Fila => ({ ...f, saldo: Number(f.saldo) });
@@ -59,6 +62,8 @@ const opciones = (m: Record<string | number, string>) =>
     VistaGrilla,
     PanelLateral,
     FichaCuentaComponente,
+    FormularioCuenta,
+    MatButtonModule,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -66,6 +71,10 @@ const opciones = (m: Record<string | number, string>) =>
     <header class="cabecera">
       <h1><mat-icon>account_balance</mat-icon> Bancos y cajas</h1>
       <span class="total">{{ c.datos().count }} cuentas</span>
+      <span class="espacio"></span>
+      @if (puedeConfigurar()) {
+        <button mat-flat-button (click)="nueva()"><mat-icon>add</mat-icon> Nueva cuenta</button>
+      }
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -181,7 +190,9 @@ const opciones = (m: Record<string | number, string>) =>
           </e-column>
           <e-column field="estado" headerText="Estado" width="120" textAlign="Center">
             <ng-template #template let-fila>
-              <span class="estado" [attr.data-estado]="fila.estado">{{ nombreEstado(fila.estado) }}</span>
+              <span class="estado" [attr.data-estado]="fila.estado">{{
+                nombreEstado(fila.estado)
+              }}</span>
             </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna
@@ -196,6 +207,11 @@ const opciones = (m: Record<string | number, string>) =>
       </ejs-grid>
     </div>
 
+    @if (nuevaAbierta()) {
+      <erp-panel-lateral titulo="Nueva cuenta" subtitulo="Banco o caja" (cerrar)="cerrar()">
+        <erp-formulario-cuenta (guardada)="creada($event)" (cancelar)="cerrar()" />
+      </erp-panel-lateral>
+    }
     @if (ficha(); as f) {
       <erp-panel-lateral
         [titulo]="titulo()"
@@ -203,7 +219,12 @@ const opciones = (m: Record<string | number, string>) =>
         [urlVentana]="'/v/bancos/' + f"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-cuenta [id]="f" (cargada)="nombreAbierto.set($event)" />
+        <erp-ficha-cuenta
+          [id]="f"
+          (cargada)="nombreAbierto.set($event)"
+          (cambiada)="c.cargar()"
+          (eliminada)="eliminada()"
+        />
       </erp-panel-lateral>
     }
   `,
@@ -229,6 +250,9 @@ const opciones = (m: Record<string | number, string>) =>
     }
     h1 mat-icon {
       color: var(--mat-sys-primary);
+    }
+    .espacio {
+      flex: 1;
     }
     .total {
       color: var(--mat-sys-on-surface-variant);
@@ -296,6 +320,26 @@ export class ListadoBancos implements OnInit {
     { initialValue: null },
   );
   protected readonly nombreAbierto = signal<string | null>(null);
+  private readonly sesion = inject(SesionService);
+  protected readonly puedeConfigurar = () => this.sesion.tiene('banque.configurer');
+  protected readonly nuevaAbierta = toSignal(
+    this.ruta.queryParamMap.pipe(map((p) => p.get('ficha') === 'nueva')),
+    { initialValue: false },
+  );
+
+  protected nueva(): void {
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: 'nueva' } });
+  }
+
+  protected creada(id: number): void {
+    void this.c.cargar();
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: id } });
+  }
+
+  protected eliminada(): void {
+    void this.c.cargar();
+    this.cerrar();
+  }
   protected readonly titulo = computed(() => {
     const id = this.ficha();
     const fila = this.c.datos().result.find((f) => f.id === id);
