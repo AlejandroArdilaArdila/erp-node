@@ -1,0 +1,306 @@
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { ReadStream } from 'node:fs';
+import { type CampoGrilla, PREFIJO_LEGADO, validarConsulta } from '@erp/database';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { ConstantesService } from '@erp/domain/configuracion';
+import { type DocumentoListado, RadianService } from '@erp/domain/contabilidad';
+import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
+import { type ColumnaExtra, columnasExtra, constantesUsadas } from '@erp/domain/facturacion';
+import { AlmacenesService } from '@erp/domain/inventario';
+import {
+  type AlcanceFacturasProveedor,
+  CAMPOS_FACTURA_PROVEEDOR,
+  type ColumnasListadoFacturaProveedor,
+  FacturasProveedorRepositorio,
+  type FichaFacturaProveedor,
+  type FilaListadoFacturaProveedor,
+  SELECCION_ADICIONAL_PROVEEDOR,
+} from './facturas-proveedor.repositorio.js';
+
+/** Quien consulta: permiso de Dolibarr `modulo.permiso[.subpermiso]` (el administrador, todos). */
+export type TienePermisoCompras = (permiso: string) => boolean;
+
+/** Columna del listado además de las de siempre (fija o campo extra). */
+export type ColumnaListadoCompras =
+  | ColumnaExtra
+  | {
+      campo: string;
+      etiqueta: string;
+      tipo: 'texto' | 'numero' | 'fecha';
+      moneda?: boolean;
+      visible: boolean;
+    };
+
+const COLUMNAS_ADICIONALES: Array<Extract<ColumnaListadoCompras, { moneda?: boolean }>> = [
+  { campo: 'condicionPago', etiqueta: 'Condición de pago', tipo: 'texto', visible: false },
+  { campo: 'cuentaBancaria', etiqueta: 'Cuenta bancaria', tipo: 'texto', visible: false },
+  { campo: 'almacen', etiqueta: 'Almacén', tipo: 'texto', visible: true },
+  { campo: 'centroCostos', etiqueta: 'Centro de costos', tipo: 'texto', visible: false },
+  { campo: 'proyectoRef', etiqueta: 'Ref. proyecto', tipo: 'texto', visible: false },
+  { campo: 'proyecto', etiqueta: 'Proyecto', tipo: 'texto', visible: false },
+  { campo: 'alias', etiqueta: 'Alias', tipo: 'texto', visible: false },
+  { campo: 'codigoProveedor', etiqueta: 'Código proveedor', tipo: 'texto', visible: false },
+  { campo: 'ciudad', etiqueta: 'Ciudad', tipo: 'texto', visible: false },
+  { campo: 'moneda', etiqueta: 'Moneda', tipo: 'texto', visible: false },
+  { campo: 'tasaMoneda', etiqueta: 'Tasa de cambio', tipo: 'numero', visible: false },
+  {
+    campo: 'totalMoneda',
+    etiqueta: 'Total (moneda)',
+    tipo: 'numero',
+    moneda: true,
+    visible: false,
+  },
+  { campo: 'validada', etiqueta: 'Fecha de validación', tipo: 'fecha', visible: false },
+  { campo: 'modificada', etiqueta: 'Fecha de modificación', tipo: 'fecha', visible: false },
+  { campo: 'cierre', etiqueta: 'Fecha de cierre', tipo: 'fecha', visible: false },
+  { campo: 'notaPublica', etiqueta: 'Nota pública', tipo: 'texto', visible: false },
+  { campo: 'notaPrivada', etiqueta: 'Nota privada', tipo: 'texto', visible: false },
+];
+
+type Repo = FacturasProveedorRepositorio;
+export interface FichaFacturaProveedorWeb extends FichaFacturaProveedor {
+  lineas: Awaited<ReturnType<Repo['lineas']>>;
+  egresos: Awaited<ReturnType<Repo['egresos']>>;
+  creditos: Awaited<ReturnType<Repo['creditosAplicados']>>;
+  relacionadas: Awaited<ReturnType<Repo['relacionadas']>>;
+  ordenes: Awaited<ReturnType<Repo['ordenesOrigen']>>;
+  soporte: Awaited<ReturnType<Repo['documentoSoporte']>>;
+  /** El documento en el listado de la DIAN (RADIAN), por CUFE o por NIT y número. */
+  radian: DocumentoListado | null;
+}
+
+const activa = (v: string | undefined) => !['', '0'].includes((v ?? '').trim());
+
+/**
+ * Facturas de proveedor de la aplicación web, en consulta (reemplaza el listado de integros
+ * list_facturasProveedoresAg.php y la ficha custom/integros/fourn/card.php en lectura).
+ *
+ * Lo pagado sale de los comprobantes de egreso de integros validados (no de los pagos de
+ * Dolibarr). Permisos: fournisseur.facture.lire (el controlador); la nota privada con
+ * fournisseur.facture.creer; eventos con agenda.myactions.read / allactions.read.
+ *
+ * Corrige integros: su listado no filtraba por empresa, ni por los terceros del comercial
+ * (societe.client.voir), y el filtro de almacén comparaba solo con la raíz; ahora el listado y la
+ * ficha aplican las mismas reglas que la ficha de integros (almacén asignado y sus hijos).
+ */
+@Injectable()
+export class FacturasProveedorService {
+  constructor(
+    private readonly repositorio: FacturasProveedorRepositorio,
+    private readonly constantes: ConstantesService,
+    private readonly almacenes: AlmacenesService,
+    private readonly radian: RadianService,
+    private readonly documentos: DocumentosService,
+  ) {}
+
+  /** Compras por almacén activas (isModEnabled('precios') && PRECIOS_COMPRA_POR_ALMACEN). */
+  private async comprasPorAlmacen(): Promise<boolean> {
+    const v = await this.constantes.valores(['MAIN_MODULE_PRECIOS', 'PRECIOS_COMPRA_POR_ALMACEN']);
+    return (
+      activa(v.get('MAIN_MODULE_PRECIOS')) &&
+      (Number.parseInt(v.get('PRECIOS_COMPRA_POR_ALMACEN') ?? '', 10) || 0) !== 0
+    );
+  }
+
+  /** Qué facturas puede ver el usuario. */
+  async alcance(
+    actor: UsuarioAutenticado,
+    tiene: TienePermisoCompras,
+  ): Promise<AlcanceFacturasProveedor> {
+    const todos = actor.admin || tiene('societe.client.voir');
+    const libre = actor.admin || tiene('integros.almacenes.cualquiera');
+    return {
+      entidad: actor.entity,
+      comercial: todos ? null : actor.id,
+      almacenes:
+        libre || !(await this.comprasPorAlmacen())
+          ? null
+          : await this.almacenes.permitidosDeUsuario(actor.id),
+    };
+  }
+
+  /**
+   * Columnas del listado además de las de siempre: las demás de fourn/facture/list.php y del
+   * listado de integros que aplican, y los campos extra de la factura que se muestran en listados.
+   */
+  async columnas(
+    actor: UsuarioAutenticado,
+    tiene: TienePermisoCompras,
+  ): Promise<{ columnas: ColumnaListadoCompras[]; definicion: ColumnasListadoFacturaProveedor }> {
+    const definiciones = await this.repositorio.extrafields('facture_fourn', actor.entity);
+    const v = await this.constantes.valores([
+      'MAIN_MODULE_PROJET',
+      'MAIN_MODULE_BANQUE',
+      'MAIN_MODULE_MULTICURRENCY',
+      'MAIN_MODULE_PRECIOS',
+      'PRECIOS_COMPRA_POR_ALMACEN',
+      'MAIN_LIST_HIDE_PUBLIC_NOTES',
+      'MAIN_LIST_HIDE_PRIVATE_NOTES',
+      ...constantesUsadas(definiciones.flatMap((d) => [d.enabled, d.list, d.perms])),
+    ]);
+    const ctx = {
+      constante: (k: string) => v.get(k),
+      tienePermiso: (p: string) => tiene(p),
+      admin: actor.admin,
+    };
+    const multimoneda = activa(v.get('MAIN_MODULE_MULTICURRENCY'));
+    const habilitada: Record<string, boolean> = {
+      proyectoRef: activa(v.get('MAIN_MODULE_PROJET')),
+      proyecto: activa(v.get('MAIN_MODULE_PROJET')),
+      cuentaBancaria: activa(v.get('MAIN_MODULE_BANQUE')),
+      // Integros muestra el almacén solo con compras por almacén.
+      almacen: activa(v.get('MAIN_MODULE_PRECIOS')) && activa(v.get('PRECIOS_COMPRA_POR_ALMACEN')),
+      moneda: multimoneda,
+      tasaMoneda: multimoneda,
+      totalMoneda: multimoneda,
+      notaPublica: !activa(v.get('MAIN_LIST_HIDE_PUBLIC_NOTES')),
+      // La nota privada es interna: como en la ficha, solo con permiso de editar facturas.
+      notaPrivada:
+        !activa(v.get('MAIN_LIST_HIDE_PRIVATE_NOTES')) &&
+        (actor.admin || tiene('fournisseur.facture.creer')),
+    };
+    const columnas: ColumnaListadoCompras[] = [];
+    const definicion: ColumnasListadoFacturaProveedor = { campos: {}, seleccion: {} };
+    for (const c of COLUMNAS_ADICIONALES) {
+      if (habilitada[c.campo] === false) continue;
+      columnas.push(c);
+      definicion.campos[c.campo] = (CAMPOS_FACTURA_PROVEEDOR as Record<string, CampoGrilla>)[
+        c.campo
+      ];
+      definicion.seleccion[c.campo] = SELECCION_ADICIONAL_PROVEEDOR[c.campo];
+    }
+    for (const { columna, campo } of columnasExtra(definiciones, ctx, PREFIJO_LEGADO)) {
+      columnas.push(columna);
+      definicion.campos[columna.campo] = campo;
+      definicion.seleccion[columna.campo] =
+        campo.tipo === 'fecha' ? `DATE_FORMAT(${campo.sql}, '%Y-%m-%d %H:%i:%s')` : campo.sql;
+    }
+    return { columnas, definicion };
+  }
+
+  async consultar(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<{ filas: FilaListadoFacturaProveedor[]; total: number }> {
+    const [{ definicion }, alcance] = await Promise.all([
+      this.columnas(actor, tiene),
+      this.alcance(actor, tiene),
+    ]);
+    // Las columnas que no aplican (p. ej. la nota privada sin permiso) tampoco se filtran ni ordenan.
+    const ocultas = Object.keys(SELECCION_ADICIONAL_PROVEEDOR).filter(
+      (k) => !(k in definicion.campos),
+    );
+    const campos = Object.fromEntries(
+      Object.entries({ ...CAMPOS_FACTURA_PROVEEDOR, ...definicion.campos }).filter(
+        ([k]) => !ocultas.includes(k),
+      ),
+    ) as Record<string, CampoGrilla>;
+    return this.repositorio.consultar(validarConsulta(campos, entrada), alcance, definicion);
+  }
+
+  /** La factura si el usuario puede verla; si no (o no existe), 404 sin decir cuál de los dos. */
+  private async factura(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+  ): Promise<FichaFacturaProveedor> {
+    const f = await this.repositorio.ficha(id, await this.alcance(actor, tiene));
+    if (!f) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    return f;
+  }
+
+  async ficha(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+  ): Promise<FichaFacturaProveedorWeb> {
+    const f = await this.factura(actor, id, tiene);
+    const [lineas, egresos, creditos, relacionadas, ordenes, soporte, radian] = await Promise.all([
+      this.repositorio.lineas(id),
+      this.repositorio.egresos(id),
+      this.repositorio.creditosAplicados(id),
+      this.repositorio.relacionadas(id, actor.entity),
+      this.repositorio.ordenesOrigen(id),
+      f.tipo === 'soporte' ? this.repositorio.documentoSoporte(id) : Promise.resolve(null),
+      // El documento soporte lo emite la empresa: no llega en el listado de la DIAN como compra.
+      f.tipo === 'soporte'
+        ? Promise.resolve(null)
+        : this.radian.documentoDeCompra({
+            cufe: f.cufe,
+            nit: f.documento,
+            refProveedor: f.refProveedor,
+          }),
+    ]);
+    const privada = actor.admin || tiene('fournisseur.facture.creer') ? f.notaPrivada : null;
+    return {
+      ...f,
+      notaPrivada: privada,
+      lineas,
+      egresos,
+      creditos,
+      relacionadas,
+      ordenes,
+      soporte,
+      radian,
+    };
+  }
+
+  /** Asiento registrado de la factura (pestaña Movimientos contables). */
+  async movimientos(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
+    await this.factura(actor, id, tiene);
+    return this.repositorio.movimientos(id, actor.entity);
+  }
+
+  // ── Documentos (documents/fournisseur/facture/<id%10>/<(id/10)%10>/<ref>) ───────────────
+
+  /** get_exdir($id, 2, 0, 0, $object, 'invoice_supplier') de Dolibarr. */
+  private carpeta(f: FichaFacturaProveedor): CarpetaDocumentos {
+    const nivel1 = f.id % 10;
+    const nivel2 = Math.floor(f.id / 10) % 10;
+    return {
+      modulo: `fournisseur/facture/${nivel1}/${nivel2}`,
+      id: f.id,
+      subcarpeta: f.ref,
+      tipoObjeto: 'invoice_supplier',
+    };
+  }
+
+  async listarDocumentos(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
+    const f = await this.factura(actor, id, tiene);
+    const r = await this.documentos.listar(this.carpeta(f), actor.entity);
+    // Solo consulta por ahora: subir y borrar siguen en Dolibarr.
+    return { ...r, editable: false };
+  }
+
+  async abrirDocumento(
+    actor: UsuarioAutenticado,
+    id: number,
+    nombre: string,
+    tiene: TienePermisoCompras,
+  ): Promise<{ flujo: ReadStream; nombre: string; tamano: number }> {
+    const f = await this.factura(actor, id, tiene);
+    return this.documentos.abrir(this.carpeta(f), nombre);
+  }
+
+  // ── Eventos ─────────────────────────────────────────────────────────────────────────────
+
+  async eventos(
+    actor: UsuarioAutenticado,
+    id: number,
+    consulta: { desde?: string; cantidad?: string },
+    tiene: TienePermisoCompras,
+  ) {
+    const todos = actor.admin || tiene('agenda.allactions.read');
+    if (!todos && !tiene('agenda.myactions.read')) {
+      throw new ForbiddenException({ error: 'No tiene permiso para ver la agenda.' });
+    }
+    await this.factura(actor, id, tiene);
+    const desde = Math.max(0, Number.parseInt(consulta.desde ?? '0', 10) || 0);
+    const cantidad = Math.min(
+      100,
+      Math.max(1, Number.parseInt(consulta.cantidad ?? '25', 10) || 25),
+    );
+    return this.repositorio.eventos(id, todos ? null : actor.id, desde, cantidad);
+  }
+}

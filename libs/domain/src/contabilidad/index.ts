@@ -31,6 +31,7 @@ export {
   type ResumenRadian,
 } from './radian.service.js';
 export { MAX_BYTES_RADIAN } from './radian.reglas.js';
+export type { DocumentoListado } from './radian.repositorio.js';
 export {
   type CasoSimulacion,
   type Simulacion,

@@ -81,3 +81,10 @@ export {
   type CatalogosCostos,
   CostosFacturaWebService,
 } from './costos-factura-web.service.js';
+// Campos extra de Dolibarr (llx_extrafields) en listados: los usa también compras.
+export {
+  type ColumnaExtra,
+  columnasExtra,
+  constantesUsadas,
+  type DefinicionExtrafield,
+} from './campos-extra.js';

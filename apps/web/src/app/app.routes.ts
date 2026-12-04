@@ -8,6 +8,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
   productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
   facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
+  'facturas-proveedor': () =>
+    import('./paginas/compras/listado-facturas-proveedor').then((m) => m.ListadoFacturasProveedor),
   bancos: () => import('./paginas/bancos/listado-bancos').then((m) => m.ListadoBancos),
   promociones: () =>
     import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
@@ -69,6 +71,16 @@ export const routes: Routes = [
         data: { permiso: 'facture.lire' },
         loadComponent: () =>
           import('./paginas/facturas/ventana-factura').then((m) => m.VentanaFactura),
+      },
+      {
+        path: 'facturas-proveedor/:id',
+        title: 'Factura de proveedor · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'fournisseur.facture.lire' },
+        loadComponent: () =>
+          import('./paginas/compras/ventana-factura-proveedor').then(
+            (m) => m.VentanaFacturaProveedor,
+          ),
       },
       {
         path: 'bancos/:id',

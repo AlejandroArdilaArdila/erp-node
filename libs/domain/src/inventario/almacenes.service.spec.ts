@@ -44,3 +44,26 @@ describe('AlmacenesService.jerarquia (réplica de almacenesJerarquia)', () => {
     ]);
   });
 });
+
+describe('AlmacenesService.permitidosDeUsuario (integrosResolverAlmacenOperacion)', () => {
+  const todos: Almacen[] = [
+    { id: 1, nombre: 'Sucursal', idPadre: 0 },
+    { id: 5, nombre: 'Hijo', idPadre: 1 },
+    { id: 6, nombre: 'Otro hijo', idPadre: 1 },
+    { id: 8, nombre: 'Nieto', idPadre: 5 },
+  ];
+  const crearCon = (asignado: number) =>
+    new AlmacenesService({
+      todos: vi.fn().mockResolvedValue(todos),
+      asignadoA: vi.fn().mockResolvedValue(asignado),
+    } as unknown as AlmacenesRepositorio);
+
+  it('el asignado y sus hijos directos (no los nietos)', async () => {
+    await expect(crearCon(1).permitidosDeUsuario(7)).resolves.toEqual([1, 5, 6]);
+    await expect(crearCon(5).permitidosDeUsuario(7)).resolves.toEqual([5, 8]);
+  });
+
+  it('sin almacén asignado: ninguno', async () => {
+    await expect(crearCon(0).permitidosDeUsuario(7)).resolves.toEqual([]);
+  });
+});

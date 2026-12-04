@@ -10,8 +10,10 @@ import {
   leerListadoRadian,
   MAX_BYTES_RADIAN,
   normalizarNitRadian,
+  normalizarNit,
+  normalizarNumero,
 } from './radian.reglas.js';
-import { RadianRepositorio } from './radian.repositorio.js';
+import { type DocumentoListado, RadianRepositorio } from './radian.repositorio.js';
 import { type DocumentoRadianEstado, RevisionCierreService } from './revision-cierre.service.js';
 import { esMes, limitesMes } from './tardios.service.js';
 
@@ -175,6 +177,34 @@ export class RadianService {
     >;
     for (const f of filas) resumen[f.estado]++;
     return { mes, total: filas.length, resumen, filas };
+  }
+
+  /**
+   * El documento del listado de la DIAN que corresponde a una compra, con el mismo cruce que la
+   * revisión del cierre: por CUFE y, si no, por NIT del emisor + número (con prefijo y sin él).
+   * null si el listado no la trae (o no se ha cargado).
+   */
+  async documentoDeCompra(compra: {
+    cufe: string | null;
+    nit: string | null;
+    refProveedor: string | null;
+  }): Promise<DocumentoListado | null> {
+    const cufe = (compra.cufe ?? '').trim().toLowerCase();
+    const nit = normalizarNit(compra.nit ?? '');
+    const docs = await this.repositorio.candidatosCompra(ENTIDAD, cufe, nit);
+    const numero = normalizarNumero(compra.refProveedor ?? '');
+    return (
+      (cufe ? docs.find((d) => d.cufe.trim().toLowerCase() === cufe) : undefined) ??
+      (numero
+        ? docs.find(
+            (d) =>
+              d.nit === nit &&
+              (normalizarNumero(`${d.prefijo}${d.folio}`) === numero ||
+                normalizarNumero(d.folio) === numero),
+          )
+        : undefined) ??
+      null
+    );
   }
 
   /** integrosRadianMarcar: está en la DIAN pero no se causa (con su motivo), o quita la marca. */

@@ -1,0 +1,512 @@
+import { horaAmPm } from '../../nucleo/pestanas-ficha';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  type OnInit,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { MatIconModule } from '@angular/material/icon';
+import { ActivatedRoute, Router } from '@angular/router';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { map } from 'rxjs';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import {
+  type ColumnaListadoCompras,
+  ComprasApi,
+  ESTADOS_FACTURA_PROVEEDOR,
+  type FacturaProveedorFila,
+  ORDENABLES_FACTURA_PROVEEDOR,
+  TIPOS_FACTURA_PROVEEDOR,
+} from './compras-api';
+import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
+
+type Fila = Omit<
+  FacturaProveedorFila,
+  'fecha' | 'vencimiento' | 'creada' | 'subtotal' | 'iva' | 'inc' | 'total' | 'pagado' | 'pendiente'
+> & {
+  fecha: Date | null;
+  vencimiento: Date | null;
+  creada: Date | null;
+  subtotal: number;
+  iva: number;
+  inc: number;
+  total: number;
+  pagado: number;
+  pendiente: number;
+};
+const aFila = (f: FacturaProveedorFila): Fila => ({
+  ...f,
+  fecha: aFecha(f.fecha),
+  vencimiento: aFecha(f.vencimiento),
+  creada: aFecha(f.creada),
+  subtotal: Number(f.subtotal),
+  iva: Number(f.iva),
+  inc: Number(f.inc),
+  total: Number(f.total),
+  pagado: Number(f.pagado),
+  pendiente: Number(f.pendiente),
+});
+const opciones = (m: Record<string | number, string>) =>
+  Object.entries(m).map(([valor, texto]) => ({ valor, texto }));
+
+/**
+ * Facturas de proveedor (reemplaza el listado de integros list_facturasProveedoresAg.php y
+ * fourn/facture/list.php): grilla con datos del servidor y lo pagado con comprobantes de egreso;
+ * clic → ficha en el panel lateral. Solo consulta: crear, validar y pagar siguen en integros.
+ */
+@Component({
+  selector: 'erp-listado-facturas-proveedor',
+  imports: [
+    GridModule,
+    ClicFila,
+    MatIconModule,
+    BarraGrilla,
+    FiltroColumnaComponente,
+    VistaGrilla,
+    PanelLateral,
+    FichaFacturaProveedorComponente,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header class="cabecera">
+      <h1><mat-icon>request_page</mat-icon> Facturas de proveedor</h1>
+      <span class="total">{{ c.datos().count }} facturas</span>
+    </header>
+    @if (c.error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    <div class="contenedor-grilla" [class.cargando]="c.cargando()">
+      @if (columnasListas()) {
+        <ejs-grid
+          #grilla
+          erpVistaGrilla="facturas-proveedor"
+          #vista="vistaGrilla"
+          [dataSource]="c.datos()"
+          locale="es"
+          height="100%"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 200, 500] }"
+          [allowSorting]="true"
+          [allowMultiSorting]="false"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          (dataStateChange)="c.cargar($event)"
+          [urlFila]="urlFila"
+          (clicFila)="seleccionar($event)"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="c.filtros.filtros().size"
+              [exportable]="puedeExportar()"
+              [ocupado]="c.exportando()"
+              (excel)="exportar('excel')"
+              (csv)="exportar('csv')"
+              (recargar)="c.cargar()"
+              (quitarFiltros)="c.filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="ref" headerText="Ref." width="140">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="refProveedor" headerText="Ref. proveedor" width="150">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="refProveedor" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="fecha"
+              headerText="Fecha"
+              type="date"
+              [format]="{ type: 'date', format: 'dd/MM/yyyy' }"
+              width="140"
+              textAlign="Right"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="vencimiento"
+              headerText="Vencimiento"
+              type="date"
+              [format]="{ type: 'date', format: 'dd/MM/yyyy' }"
+              width="140"
+              textAlign="Right"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="vencimiento" tipo="fecha" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="tercero" headerText="Proveedor" width="240">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="documento" headerText="NIT" width="140" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="documento" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="tipo" headerText="Tipo" width="150">
+              <ng-template #template let-fila>{{ tipos[fila.tipo] ?? fila.tipo }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="tipo"
+                  tipo="lista"
+                  [filtros]="c.filtros"
+                  [opciones]="opcionesTipo"
+                />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="subtotal"
+              headerText="Subtotal"
+              width="140"
+              textAlign="Right"
+              format="N2"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="subtotal" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="iva"
+              headerText="IVA"
+              width="130"
+              textAlign="Right"
+              format="N2"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="iva" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="inc"
+              headerText="INC"
+              width="130"
+              textAlign="Right"
+              format="N2"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="inc" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="total" headerText="Total" width="150" textAlign="Right" format="N2">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="total" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="pagado" headerText="Pagado" width="140" textAlign="Right" format="N2">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="pagado" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="pendiente"
+              headerText="Pendiente"
+              width="140"
+              textAlign="Right"
+              format="N2"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="pendiente" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="estado" headerText="Estado" width="170" textAlign="Center">
+              <ng-template #template let-fila>
+                <span class="estado" [attr.data-estado]="fila.estado">{{
+                  nombreEstado(fila.estado)
+                }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="estado"
+                  tipo="lista"
+                  [filtros]="c.filtros"
+                  [opciones]="opcionesEstado"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="modoPago" headerText="Modo de pago" width="150" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="modoPago" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="etiqueta" headerText="Etiqueta" width="180" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="etiqueta" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="usuario" headerText="Usuario" width="130" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <!-- Las demás columnas y los campos extra de la factura (del servidor). -->
+            @for (col of columnas(); track col.campo) {
+              <e-column
+                [field]="col.campo"
+                [headerText]="col.etiqueta"
+                [visible]="col.visible"
+                [width]="col.tipo === 'texto' ? 180 : 150"
+                [textAlign]="col.tipo === 'numero' || col.tipo === 'fecha' ? 'Right' : 'Left'"
+                [allowSorting]="ordenable(col.campo)"
+              >
+                <ng-template #template let-fila>
+                  <span [class.moneda]="col.tipo === 'numero'">{{
+                    valor(col, fila[col.campo])
+                  }}</span>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    [campo]="col.campo"
+                    [tipo]="col.tipo"
+                    [filtros]="c.filtros"
+                    [opciones]="col.opciones ?? []"
+                  />
+                </ng-template>
+              </e-column>
+            }
+          </e-columns>
+        </ejs-grid>
+      }
+    </div>
+
+    @if (ficha(); as f) {
+      <erp-panel-lateral
+        [titulo]="titulo()"
+        subtitulo="Factura de proveedor"
+        [urlVentana]="'/v/facturas-proveedor/' + f"
+        (cerrar)="cerrar()"
+      >
+        <erp-ficha-factura-proveedor [id]="f" (cargada)="nombreAbierto.set($event)" />
+      </erp-panel-lateral>
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      height: calc(100dvh - var(--alto-barra, 56px) - 1.5rem);
+      min-height: 26rem;
+    }
+    .cabecera {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    h1 {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0;
+      font-size: 1.5rem;
+    }
+    h1 mat-icon {
+      color: var(--mat-sys-primary);
+    }
+    .total {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .error {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1rem;
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+    .contenedor-grilla {
+      flex: 1;
+      min-height: 0;
+      transition: opacity 0.15s;
+    }
+    .contenedor-grilla.cargando {
+      opacity: 0.6;
+    }
+    .contenedor-grilla ::ng-deep .e-row {
+      cursor: pointer;
+    }
+    .estado {
+      padding: 0.1rem 0.6rem;
+      font-size: 0.8rem;
+      white-space: nowrap;
+      background: var(--mat-sys-surface-variant);
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .estado[data-estado='pagada'] {
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
+    }
+    .estado[data-estado='pendiente'],
+    .estado[data-estado='parcial'] {
+      color: #7a4a00;
+      background: color-mix(in srgb, #9a5b00 14%, transparent);
+    }
+    .estado[data-estado='abandonada'] {
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+  `,
+})
+export class ListadoFacturasProveedor implements OnInit {
+  private readonly api = inject(ComprasApi);
+  private readonly sesion = inject(SesionService);
+  private readonly ruta = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly vista = viewChild(VistaGrilla);
+
+  protected readonly tipos: Record<string, string> = TIPOS_FACTURA_PROVEEDOR;
+  protected readonly opcionesTipo = opciones(TIPOS_FACTURA_PROVEEDOR);
+  protected readonly opcionesEstado = opciones(ESTADOS_FACTURA_PROVEEDOR);
+  protected readonly puedeExportar = computed(() =>
+    this.sesion.tiene('fournisseur.facture.export'),
+  );
+  /** Ordenables: los de siempre más los que lleguen del servidor (se agregan al cargar columnas). */
+  private readonly ordenables: string[] = [...ORDENABLES_FACTURA_PROVEEDOR];
+  protected readonly c = new CargadorGrilla<FacturaProveedorFila, Fila>(
+    (q) => this.api.consultar(q),
+    aFila,
+    this.ordenables,
+  );
+  /** Columnas además de las de siempre: las demás fijas y los campos extra de la factura. */
+  protected readonly columnas = signal<ColumnaListadoCompras[]>([]);
+  protected readonly columnasListas = signal(false);
+
+  protected readonly ficha = toSignal(
+    this.ruta.queryParamMap.pipe(
+      map((p) => {
+        const n = Number(p.get('ficha'));
+        return Number.isInteger(n) && n > 0 ? n : null;
+      }),
+    ),
+    { initialValue: null },
+  );
+  protected readonly nombreAbierto = signal<string | null>(null);
+  protected readonly titulo = computed(() => {
+    const id = this.ficha();
+    const fila = this.c.datos().result.find((f) => f.id === id);
+    return fila ? `${fila.ref} · ${fila.tercero ?? ''}` : (this.nombreAbierto() ?? 'Factura');
+  });
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    let primera = true;
+    effect(() => {
+      this.c.filtros.filtros();
+      if (primera) {
+        primera = false;
+        return;
+      }
+      untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
+    });
+  }
+
+  async ngOnInit(): Promise<void> {
+    try {
+      const columnas = await this.api.columnas();
+      // Ni la nota pública ni la privada se ordenan (textos largos).
+      const sinOrden = new Set(['notaPublica', 'notaPrivada']);
+      this.ordenables.push(...columnas.map((x) => x.campo).filter((x) => !sinOrden.has(x)));
+      this.columnas.set(columnas);
+    } catch {
+      // Sin las columnas adicionales el listado sigue con las de siempre.
+    }
+    this.columnasListas.set(true);
+    void this.c.cargar();
+  }
+
+  protected ordenable(campo: string): boolean {
+    return this.ordenables.includes(campo);
+  }
+
+  /** Valor de una columna adicional como lo muestra Dolibarr (opción, fecha local, número). */
+  protected valor(col: ColumnaListadoCompras, v: unknown): string {
+    if (v === null || v === undefined || v === '') return '';
+    const t = typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+    if (col.tipo === 'lista') return col.opciones?.find((o) => o.valor === t)?.texto ?? t;
+    if (col.tipo === 'fecha') {
+      const [d, h] = t.split(' ');
+      const [a, m, dia] = d.split('-');
+      const hora = h && h !== '00:00:00' ? ` ${horaAmPm(h)}` : '';
+      return a && m && dia ? `${dia}/${m}/${a}${hora}` : t;
+    }
+    if (col.tipo === 'numero') {
+      const n = Number(t);
+      if (!Number.isFinite(n)) return t;
+      const decimales =
+        col.moneda || ['double', 'price', 'pricecy'].includes(col.tipoDolibarr ?? '') ? 2 : 0;
+      return n.toLocaleString('es-CO', {
+        minimumFractionDigits: decimales,
+        maximumFractionDigits: col.tipoDolibarr === 'double' ? 8 : decimales,
+      });
+    }
+    return t;
+  }
+
+  protected nombreEstado(e: FacturaProveedorFila['estado']): string {
+    return ESTADOS_FACTURA_PROVEEDOR[e] ?? e;
+  }
+
+  /** Doble clic: el elemento en una pestaña independiente. */
+  protected readonly urlFila = (f: Fila): string | null => '/v/facturas-proveedor/' + f.id;
+
+  protected seleccionar(e: RecordClickEventArgs): void {
+    const f = e.rowData as Fila | undefined;
+    if (f) void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
+  }
+
+  protected cerrar(): void {
+    this.nombreAbierto.set(null);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
+  }
+
+  protected exportar(formato: 'excel' | 'csv'): Promise<void> {
+    return this.c.exportar(this.vista(), formato, 'facturas-proveedor', (f) => ({
+      ...aFila(f),
+      tipo: TIPOS_FACTURA_PROVEEDOR[f.tipo] ?? f.tipo,
+      estado: ESTADOS_FACTURA_PROVEEDOR[f.estado],
+    }));
+  }
+}

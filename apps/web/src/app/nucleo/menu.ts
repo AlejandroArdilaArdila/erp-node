@@ -125,10 +125,17 @@ export const MENU: GrupoMenu[] = [
     icono: 'work',
     modulos: [
       {
-        clave: 'compras',
-        titulo: 'Pedidos y facturas de proveedor',
-        icono: 'input',
-        permiso: 'fournisseur.lire',
+        clave: 'facturas-proveedor',
+        titulo: 'Facturas de proveedor',
+        icono: 'request_page',
+        permiso: 'fournisseur.facture.lire',
+        dolibarr: 'FOURNISSEUR',
+      },
+      {
+        clave: 'ordenes-compra',
+        titulo: 'Órdenes de compra',
+        icono: 'shopping_bag',
+        permiso: 'fournisseur.commande.lire',
         dolibarr: 'FOURNISSEUR',
       },
     ],

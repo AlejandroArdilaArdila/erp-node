@@ -1361,6 +1361,49 @@ Deuda: `InformesCierreRepositorio` lee facturas, terceros, usuarios y el plan de
 otros dominios) para el acta, el anexo, los tardíos y la simulación, igual que la revisión de la
 etapa 2; cuando esos dominios tengan su servicio de consulta se mueve allá.
 
+### Aplicación web: Compras → Facturas de proveedor, etapa 1 (consulta)
+
+Listado y ficha de facturas de proveedor (reemplazan en lectura el listado de integros
+`src/facturas/list_facturasProveedoresAg.php` + `getFacturasProveedorSF` y la ficha
+`custom/integros/fourn/card.php`). Rutas `POST /api/web/compras/facturas/consulta`, `GET columnas`,
+`GET :id`, `:id/movimientos-contables`, `:id/documentos`, `:id/eventos` (permiso
+`fournisseur.facture.lire`). Dominio nuevo `libs/domain/src/compras`. El menú de Compras queda en
+dos entradas: Facturas de proveedor y Órdenes de compra (en migración).
+
+**Pagos solo con comprobantes de egreso** (decisión 2026-12-04): lo pagado y lo pendiente salen de
+los egresos de integros validados (`llx_integros_comprobantes_egresos*`, estado 10) más las notas
+crédito y anticipos aplicados (`llx_societe_remise_except.fk_invoice_supplier`); los pagos de
+Dolibarr (`llx_paiementfourn`) no se leen. La ficha lista los egresos en cualquier estado (borrador
+y anulado se ven pero no suman). Cuadra con los datos de mercaboy (un egreso, SI2610-0036).
+
+La ficha muestra también: precio de la compra anterior por línea, descuento por monto y regalo,
+centro de costos, almacén, retenciones (restando, porque el total ya es neto), órdenes de compra de
+origen, el documento soporte con su estado DIAN y, para las demás facturas, si el documento está en
+el listado de la DIAN (RADIAN) por CUFE o por NIT y número. La pestaña Movimientos contables
+muestra el asiento que quedó en el libro (integros lo recalcula al vuelo con las plantillas, así
+que podía mostrar algo distinto de lo registrado).
+
+Corrige integros:
+
+- El listado (`getFacturasProveedorSF`) **no revisaba permisos**, no filtraba por empresa
+  (`entity`) y devolvía el SQL en la respuesta. Ahora exige `fournisseur.facture.lire` y filtra la
+  empresa.
+- Sin `societe.client.voir`, Dolibarr solo deja ver los terceros de los que el usuario es comercial;
+  el listado de integros lo ignoraba. Ahora aplica en el listado y en la ficha.
+- Compras por almacén (`PRECIOS_COMPRA_POR_ALMACEN` sin `integros.almacenes.cualquiera`): el
+  listado comparaba con el almacén raíz y la ficha con el asignado y sus hijos, así que se podía ver
+  en el listado una factura que la ficha negaba (y al revés). Ahora los dos usan la regla de la
+  ficha: almacén asignado y sus hijos, más las facturas sin almacén (históricas).
+- El estado no mostraba el pago parcial (No pagado / Pagado); ahora distingue "Pagada parcialmente".
+
+Hallazgo (sin corregir todavía): los listados web de **facturas de venta** y de **terceros** tampoco
+aplican la restricción de comerciales (`societe.client.voir`). Un usuario sin ese permiso ve todos
+los clientes y sus facturas. Falta decidir si se corrige igual que en compras.
+
+Deuda: igual que facturación, el repositorio lee el libro contable
+(`llx_integros_accounting_bookkeeping`) para la pestaña de movimientos, y nombres de terceros,
+usuarios, cuentas y almacenes solo para mostrarlos.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

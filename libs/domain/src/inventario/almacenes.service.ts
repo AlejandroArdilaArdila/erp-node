@@ -57,6 +57,20 @@ export class AlmacenesService {
   }
 
   /**
+   * Almacenes en que opera un usuario sin el permiso integros.almacenes.cualquiera: el asignado y
+   * sus hijos directos (integrosResolverAlmacenOperacion + integrosGetAlmacenConHijos). Vacío si no
+   * tiene almacén asignado.
+   */
+  async permitidosDeUsuario(idUsuario: number): Promise<number[]> {
+    const asignado = await this.almacenes.asignadoA(idUsuario);
+    if (asignado <= 0) return [];
+    const hijos = (await this.almacenes.todos())
+      .filter((a) => a.idPadre === asignado)
+      .map((a) => a.id);
+    return [asignado, ...hijos];
+  }
+
+  /**
    * Sucursal (almacén raíz) del almacén asignado al usuario, o 0 si no tiene
    * (integrosGetAlmacenUsuario + integrosGetAlmacenRaiz; un ciclo corta en el último visto).
    */

@@ -21,7 +21,12 @@ import {
   type Limitado,
   RevisionCierreRepositorio,
 } from './revision-cierre.repositorio.js';
-import { type EstadoRadian, estadoRadian } from './radian.reglas.js';
+import {
+  type EstadoRadian,
+  estadoRadian,
+  normalizarNit,
+  normalizarNumero,
+} from './radian.reglas.js';
 
 const ENTIDAD = 1;
 
@@ -60,11 +65,6 @@ const conHallazgo = (
   columnas: Record<string, string>,
   l: Limitado,
 ): Hallazgo => ({ codigo, titulo, descripcion, cantidad: l.cantidad, columnas, filas: l.filas });
-
-/** integrosRadianNormalizarNit: sin dígito de verificación ni separadores. */
-const normalizarNit = (nit: string) => (nit.trim().split('-')[0] ?? '').replace(/\D/g, '');
-/** integrosRadianNormalizarNumero: solo letras y números, en mayúscula. */
-const normalizarNumero = (numero: string) => numero.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
 /**
  * Revisión de un periodo antes de cerrarlo (periodo_bloqueo_revision.lib.php de integros). Solo

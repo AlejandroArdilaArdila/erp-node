@@ -240,3 +240,9 @@ export function estadoRadian(
   if (estadoCompra !== null) return 'anulada';
   return 'faltante';
 }
+
+/** integrosRadianNormalizarNit: NIT sin dígito de verificación ni separadores. */
+export const normalizarNit = (nit: string) => (nit.trim().split('-')[0] ?? '').replace(/\D/g, '');
+/** integrosRadianNormalizarNumero: solo letras y números, en mayúscula. */
+export const normalizarNumero = (numero: string) =>
+  numero.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
