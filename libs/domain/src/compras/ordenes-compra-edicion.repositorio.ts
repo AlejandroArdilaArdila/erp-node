@@ -408,6 +408,52 @@ export class OrdenesCompraEdicionRepositorio {
     );
   }
 
+  /** Línea (categoría de proveedor) y descuento global informativo: columnas propias del ERP. */
+  async datosErp(
+    tx: LegacyTx,
+    id: number,
+  ): Promise<{ idLinea: number | null; descuentoGlobal: string | null }> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT erp_fk_linea, CAST(erp_descuento_global AS CHAR) AS descuento
+          FROM ${t('commande_fournisseur')} WHERE rowid = ${id}`,
+    );
+    return { idLinea: n(f?.erp_fk_linea) || null, descuentoGlobal: texto(f?.descuento) };
+  }
+
+  async guardarDatosErp(
+    tx: LegacyTx,
+    id: number,
+    d: { idLinea?: number | null; descuentoGlobal?: string | null },
+  ): Promise<void> {
+    const partes: SQL[] = [];
+    if ('idLinea' in d) partes.push(sql`erp_fk_linea = ${d.idLinea ?? null}`);
+    if ('descuentoGlobal' in d)
+      partes.push(sql`erp_descuento_global = ${d.descuentoGlobal ?? null}`);
+    if (!partes.length) return;
+    await tx.execute(
+      sql`UPDATE ${t('commande_fournisseur')} SET ${sql.join(partes, sql`, `)} WHERE rowid = ${id}`,
+    );
+  }
+
+  /** La línea existe (categoría de proveedor de la empresa) y el proveedor está en ella. */
+  async proveedorEnLinea(
+    tx: LegacyTx,
+    idLinea: number,
+    idProveedor: number,
+    entidad: number,
+  ): Promise<{ existe: boolean; contiene: boolean; nombre: string | null }> {
+    const [c] = await filas(
+      tx,
+      sql`SELECT c.label,
+                 EXISTS (SELECT 1 FROM ${t('categorie_fournisseur')} cf
+                         WHERE cf.fk_categorie = c.rowid AND cf.fk_soc = ${idProveedor}) AS contiene
+          FROM ${t('categorie')} c
+          WHERE c.rowid = ${idLinea} AND c.type = 1 AND c.entity IN (0, ${entidad})`,
+    );
+    return { existe: !!c, contiene: n(c?.contiene) === 1, nombre: texto(c?.label) };
+  }
+
   /** Recepciones de la línea (no se borra una línea ya recibida). */
   async recibidoDeLinea(tx: LegacyTx, idLinea: number): Promise<boolean> {
     return (

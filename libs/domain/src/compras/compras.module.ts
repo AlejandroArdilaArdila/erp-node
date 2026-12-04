@@ -10,6 +10,8 @@ import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.j
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
 import { OrdenesCompraEdicionRepositorio } from './ordenes-compra-edicion.repositorio.js';
 import { OrdenesCompraEdicionService } from './ordenes-compra-edicion.service.js';
+import { OrdenesCompraLineaRepositorio } from './ordenes-compra-linea.repositorio.js';
+import { OrdenesCompraLineaService } from './ordenes-compra-linea.service.js';
 import { OrdenesCompraRecepcionRepositorio } from './ordenes-compra-recepcion.repositorio.js';
 import { OrdenesCompraRecepcionService } from './ordenes-compra-recepcion.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
@@ -31,6 +33,8 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
     FacturasProveedorService,
     OrdenesCompraEdicionRepositorio,
     OrdenesCompraEdicionService,
+    OrdenesCompraLineaRepositorio,
+    OrdenesCompraLineaService,
     OrdenesCompraRecepcionRepositorio,
     OrdenesCompraRecepcionService,
     OrdenesCompraRepositorio,
@@ -40,6 +44,7 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
     ComprasSugeridasService,
     FacturasProveedorService,
     OrdenesCompraEdicionService,
+    OrdenesCompraLineaService,
     OrdenesCompraRecepcionService,
     OrdenesCompraService,
   ],

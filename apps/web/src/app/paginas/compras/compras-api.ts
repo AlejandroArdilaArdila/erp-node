@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
+import type { TendenciaCompra, UrgenciaCompra } from './compras-sugeridas-api';
 
 export type EstadoFacturaProveedor = 'borrador' | 'pendiente' | 'parcial' | 'pagada' | 'abandonada';
 export type TipoFacturaProveedor =
@@ -353,6 +354,12 @@ export interface FichaOrdenCompra extends OrdenCompraFila {
     usuario: string | null;
   }>;
   acciones: AccionesOrdenCompra;
+  /** Línea (categoría de proveedor) con que se creó la orden. */
+  idLinea: number | null;
+  linea: string | null;
+  codigoLinea: string | null;
+  /** Descuento global % informativo (se aplica al hacer el egreso); null: sin descuento. */
+  descuentoGlobal: string | null;
 }
 
 export const ORDENABLES_ORDEN_COMPRA = [
@@ -460,6 +467,36 @@ export class OrdenesCompraApi {
     );
   }
 
+  // ── Orden por línea ──
+
+  lineasProveedor(q: string): Promise<LineaProveedor[]> {
+    return firstValueFrom(
+      this.http.get<LineaProveedor[]>(`${BASE_ORDENES}/lineas-proveedor`, { params: { q } }),
+    );
+  }
+
+  proveedoresDeLinea(idLinea: number): Promise<ProveedorCompra[]> {
+    return firstValueFrom(
+      this.http.get<ProveedorCompra[]>(`${BASE_ORDENES}/lineas-proveedor/${idLinea}/proveedores`),
+    );
+  }
+
+  pedidoLinea(id: number): Promise<ProductosOrdenLinea> {
+    return firstValueFrom(this.http.get<ProductosOrdenLinea>(`${BASE_ORDENES}/${id}/pedido-linea`));
+  }
+
+  productoPedidoLinea(id: number, idProducto: number): Promise<FilaProductoOrden> {
+    return firstValueFrom(
+      this.http.get<FilaProductoOrden>(`${BASE_ORDENES}/${id}/pedido-linea/producto/${idProducto}`),
+    );
+  }
+
+  guardarPedidoLinea(id: number, lineas: LineaPedidoOrden[]): Promise<ResultadoPedidoLinea> {
+    return firstValueFrom(
+      this.http.put<ResultadoPedidoLinea>(`${BASE_ORDENES}/${id}/pedido-linea`, { lineas }),
+    );
+  }
+
   borrarLinea(id: number, idLinea: number): Promise<unknown> {
     return firstValueFrom(this.http.delete(`${BASE_ORDENES}/${id}/lineas/${idLinea}`));
   }
@@ -504,12 +541,17 @@ export class OrdenesCompraApi {
 
   cancelar(id: number, motivo: string | null): Promise<ResultadoOrdenCompra> {
     return firstValueFrom(
-      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/cancelar`, motivo ? { motivo } : {}),
+      this.http.post<ResultadoOrdenCompra>(
+        `${BASE_ORDENES}/${id}/cancelar`,
+        motivo ? { motivo } : {},
+      ),
     );
   }
 
   reabrir(id: number): Promise<ResultadoOrdenCompra> {
-    return firstValueFrom(this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/reabrir`, {}));
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/reabrir`, {}),
+    );
   }
 
   porRecibir(id: number): Promise<PorRecibirOrden> {
@@ -643,6 +685,79 @@ export interface CabeceraOrdenCompra {
   notaPublica: string | null;
   notaPrivada: string | null;
   idAlmacen: number | null;
+  /** Descuento global % informativo; con descuento la nota pública es obligatoria. */
+  descuentoGlobal: string | null;
+}
+
+/** Línea (categoría de proveedor) para crear la orden. */
+export interface LineaProveedor {
+  id: number;
+  nombre: string;
+  codigo: string | null;
+  idPadre: number | null;
+  proveedores: number;
+}
+
+export interface PrecioOtroProveedor {
+  idProveedor: number;
+  proveedor: string;
+  precio: string;
+  fuente: 'factura' | 'tarifa';
+  fecha: string | null;
+  cantidadMinima: string | null;
+}
+
+/** Fila de la grilla de productos de la orden. Cantidades y montos: texto decimal. */
+export interface FilaProductoOrden {
+  id: number;
+  ref: string;
+  nombre: string;
+  codigosBarras: string[];
+  enLinea: boolean;
+  delProveedor: boolean;
+  seCompra: boolean;
+  rotacion: string;
+  tendencia: TendenciaCompra | null;
+  urgencia: UrgenciaCompra | null;
+  diasStock: number | null;
+  stock: string;
+  enCamino: string;
+  sugerida: string;
+  ventaSinIva: string;
+  ventaConIva: string;
+  iva: string;
+  especiales: string;
+  precioCompra: string | null;
+  fuentePrecio: 'factura' | 'tarifa' | 'otros' | null;
+  fechaPrecio: string | null;
+  cantidadMinima: string | null;
+  otrosProveedores: PrecioOtroProveedor[];
+  margen: string | null;
+  enOrden: { idLinea: number; cantidad: string; precio: string } | null;
+}
+
+export interface ProductosOrdenLinea {
+  idProveedor: number;
+  linea: { id: number; nombre: string; codigo: string | null } | null;
+  tipoMargen: 'rentabilidad' | 'utilidad';
+  editable: boolean;
+  truncado: boolean;
+  filas: FilaProductoOrden[];
+}
+
+export interface LineaPedidoOrden {
+  idProducto: number;
+  /** 0 quita el producto de la orden. */
+  cantidad: string;
+  /** Solo para esta orden; sin él, el precio de compra. */
+  precioNegociado?: string | null;
+}
+
+export interface ResultadoPedidoLinea {
+  agregadas: number;
+  cambiadas: number;
+  quitadas: number;
+  tarifasNuevas: number;
 }
 
 export interface LineaNuevaOrden {
@@ -658,6 +773,8 @@ export interface LineaNuevaOrden {
 
 export interface NuevaOrdenCompra extends Partial<CabeceraOrdenCompra> {
   idProveedor: number;
+  /** Línea (categoría de proveedor) de la orden; el proveedor debe estar en ella. */
+  idLinea?: number | null;
   lineas: LineaNuevaOrden[];
 }
 

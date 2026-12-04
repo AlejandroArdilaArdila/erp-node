@@ -129,6 +129,8 @@ export interface ParametrosComprasSugeridas {
   categoriasProducto: number[];
   categoriasProveedor: number[];
   soloPendientes: boolean;
+  /** Solo estos productos (la grilla de una orden de compra); null: todos. */
+  idsProductos?: number[] | null;
 }
 
 export const URGENCIAS = ['quiebre', 'critico', 'alerta', 'ok', 'sin_historia'] as const;
@@ -560,6 +562,11 @@ export class ComprasSugeridasRepositorio {
           WHERE cf.fk_soc = v.proveedor_id AND cf.fk_categorie IN (${lista(p.categoriasProveedor)}))
         OR EXISTS (SELECT 1 FROM ${t('erp_categorie_proveedor_producto')} cpp
           WHERE cpp.fk_product = v.rowid AND cpp.fk_categorie IN (${lista(p.categoriasProveedor)})))`);
+    }
+    if (p.idsProductos) {
+      condiciones.push(
+        p.idsProductos.length ? sql`v.rowid IN (${lista(p.idsProductos)})` : sql`FALSE`,
+      );
     }
     if (p.tablas.excluidos) {
       condiciones.push(sql`NOT EXISTS (SELECT 1 FROM ${t('informes_productos_servicios_excluidos')} ex

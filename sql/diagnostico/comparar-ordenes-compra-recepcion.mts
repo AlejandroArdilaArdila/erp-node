@@ -13,7 +13,7 @@
  */
 await import('../../libs/shared/src/config/cargar-env.js');
 const { execFileSync, spawnSync } = await import('node:child_process');
-const { rmSync, mkdirSync } = await import('node:fs');
+const { readFileSync, rmSync, mkdirSync } = await import('node:fs');
 const { tmpdir } = await import('node:os');
 const { join } = await import('node:path');
 const { createPool } = await import('mysql2/promise');
@@ -86,6 +86,15 @@ for (const copia of [COPIA_PHP, COPIA_ERP]) {
   });
 }
 rmSync(volcado);
+// Columnas propias de la orden (línea y descuento global): la ficha de erp-node las lee. En las
+// dos copias, para que la fila de la orden tenga las mismas columnas.
+const scriptLinea = readFileSync('sql/2026-12-04_ordenes-compra-linea.sql', 'utf8')
+  .split('\n')
+  .filter((l) => !l.startsWith('GRANT'))
+  .join('\n');
+for (const copia of [COPIA_PHP, COPIA_ERP]) {
+  execFileSync('mysql', [...mysqlArgs, copia, '-e', scriptLinea], { env: mysqlEnv });
+}
 
 const pool = (database: string) =>
   createPool({

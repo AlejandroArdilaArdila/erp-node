@@ -1646,6 +1646,76 @@ Pendiente o distinto:
 - Crear la factura de proveedor desde la orden va con facturas de proveedor etapa 2; hoy solo se
   marca facturada. No se genera el PDF al pedir.
 
+### Aplicación web: Compras → Órdenes de compra por línea, etapa A (línea, grilla y descuento)
+
+Funcionalidad nueva (no existe en integros). Al crear una orden se puede elegir una **línea**, es
+decir una categoría de proveedor, por su nombre o su código rápido. Después se elige uno de sus
+proveedores activos (el que no está en la línea responde 400). Sigue disponible la búsqueda directa
+del proveedor.
+
+En borrador, la ficha tiene la pestaña "Pedir por línea", o "Pedir del proveedor" si la orden no
+tiene línea. Es una grilla con:
+
+- los productos que tienen la línea (categoría de proveedor del producto);
+- los que el proveedor tiene en su lista o le ha facturado;
+- los que ya están en la orden.
+
+Columnas:
+
+- **Producto:** nombre, y en una segunda fila la ref. y los códigos de barras.
+- **Rotación:** ventas al mes, con tendencia, días de stock y urgencia en el tooltip.
+- **Stock:** con lo que está en camino.
+- **Margen:** con la misma fórmula de compras sugeridas (`PRECIOS_TIPO_MARGEN`). Se recalcula con
+  el precio negociado.
+- **Precio de compra:**
+  - es el de la última factura validada del proveedor (neta de descuento) o, si no hay, su tarifa
+    de menor cantidad mínima;
+  - si el proveedor no lo tiene, es el más alto de los otros proveedores;
+  - el tooltip muestra los demás proveedores con su precio y origen.
+- **Precio negociado** (opcional).
+- **Cantidad sugerida:** la de compras sugeridas, período semana, en el almacén de la orden si las
+  compras son por almacén.
+- **Cantidad a pedir.**
+
+Servicio `OrdenesCompraLineaService`. Rutas bajo `/api/web/compras/ordenes`:
+
+- `GET lineas-proveedor?q=`
+- `GET lineas-proveedor/:idLinea/proveedores`
+- `GET :id/pedido-linea`
+- `GET :id/pedido-linea/producto/:idProducto` (otro producto, aunque el proveedor no lo tenga)
+- `PUT :id/pedido-linea` con `{ lineas: [{ idProducto, cantidad, precioNegociado? }] }`. Guarda en
+  una transacción solo lo que cambió: cantidad 0 quita la línea, y una línea ya recibida responde
+  409.
+
+Reglas:
+
+- **Precio negociado:** es solo de la orden. No cambia la lista de precios del proveedor. El precio
+  lo decide el servidor: negociado o, si no hay, el de compra. Sin ninguno de los dos responde 400.
+- **Producto que el proveedor no tenía:**
+  - va a la orden con el precio más alto de los otros proveedores;
+  - queda en la lista del proveedor (`llx_product_fournisseur_price`, cantidad 1, sin descuento,
+    IVA del producto) en la misma transacción.
+- **Descuento global %:**
+  - es informativo: no cambia los totales de la orden; se tiene en cuenta al hacer el egreso;
+  - si hay descuento, las observaciones (nota pública) son obligatorias: al crear, al editar la
+    cabecera y al borrar la nota;
+  - el cambio queda en el evento de modificación.
+- **Columnas propias:**
+  - `llx_commande_fournisseur.erp_fk_linea` y `erp_descuento_global`, en la tabla de la orden y no
+    en extrafields, porque Dolibarr borra y vuelve a insertar la fila de extrafields al guardar;
+  - las agrega el script `sql/2026-12-04_ordenes-compra-linea.sql`, que es idempotente;
+  - **hay que aplicarlo antes de publicar:** la ficha de la orden ya las lee.
+
+Probado en una copia de la base con `sql/diagnostico/probar-orden-por-linea.mts` (21
+comprobaciones, con los datos de prueba de la línea PRUEBA). Los comparadores de órdenes de compra
+siguen con cero diferencias; aplican el script en sus copias.
+
+Pendiente:
+
+- Etapa B: PDF institucional de la orden, que se pueda ver antes de validar.
+- Sin decidir: cantidad mínima del proveedor, alerta cuando el precio sube respecto a la última
+  compra, productos marcados como no comprables y bonificaciones.
+
 ### Aplicación web: Compras → Compras sugeridas, etapa 1 (cálculo y grilla)
 
 Reemplaza el cálculo y la grilla de `custom/integros/src/commande/comprasSugeridas.php` (API

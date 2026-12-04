@@ -24,6 +24,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
+  type LineaProveedor,
   type OpcionesOrdenCompra,
   OrdenesCompraApi,
   type ProductoCompra,
@@ -39,9 +40,11 @@ interface Linea extends ProductoCompra {
 }
 
 /**
- * Orden de compra nueva (custom/integros/fourn/commande/card.php?action=create): proveedor,
- * condiciones (las del proveedor por defecto), entrega, almacén y productos con la tarifa del
- * proveedor. Queda en borrador; se valida y aprueba desde la ficha.
+ * Orden de compra nueva (custom/integros/fourn/commande/card.php?action=create): línea
+ * (categoría de proveedor, por nombre o código) y uno de sus proveedores, o el proveedor buscado
+ * directamente; condiciones (las del proveedor por defecto), entrega, almacén, descuento global
+ * informativo (con observaciones obligatorias) y productos con la tarifa del proveedor. Queda en
+ * borrador; con línea, los productos se piden desde la grilla de la ficha ("Pedir por línea").
  */
 @Component({
   selector: 'erp-nueva-orden-compra',
@@ -61,38 +64,103 @@ interface Linea extends ProductoCompra {
     }
 
     <mat-form-field class="ancho-total">
-      <mat-label>Proveedor</mat-label>
-      <mat-icon matIconPrefix>store</mat-icon>
+      <mat-label>Línea (categoría de proveedor)</mat-label>
+      <mat-icon matIconPrefix>category</mat-icon>
       <input
         matInput
-        required
-        [ngModel]="textoProveedor()"
-        (ngModelChange)="buscarProveedor($event)"
-        [matAutocomplete]="autoProveedor"
-        placeholder="Nombre, alias o NIT"
+        [ngModel]="textoLinea()"
+        (ngModelChange)="buscarLinea($event)"
+        [matAutocomplete]="autoLinea"
+        placeholder="Nombre o código rápido de la línea"
         autocomplete="off"
       />
+      @if (linea()) {
+        <button
+          mat-icon-button
+          matIconSuffix
+          (click)="quitarLinea()"
+          aria-label="Quitar la línea"
+          type="button"
+        >
+          <mat-icon>close</mat-icon>
+        </button>
+      }
       <mat-autocomplete
-        #autoProveedor="matAutocomplete"
-        [displayWith]="nombreProveedor"
-        (optionSelected)="elegirProveedor($event)"
+        #autoLinea="matAutocomplete"
+        [displayWith]="nombreLinea"
+        (optionSelected)="elegirLinea($event)"
       >
-        @for (p of proveedores(); track p.id) {
-          <mat-option [value]="p">
+        @for (l of lineasEncontradas(); track l.id) {
+          <mat-option [value]="l">
             <span class="opcion">
-              <span>{{ p.nombre }}{{ p.alias ? ' (' + p.alias + ')' : '' }}</span>
-              @if (p.documento) {
-                <small>NIT {{ p.documento }}</small>
-              }
+              <span>{{ l.codigo ? l.codigo + ' · ' : '' }}{{ l.nombre }}</span>
+              <small>{{ l.proveedores }} proveedores</small>
             </span>
           </mat-option>
         } @empty {
-          @if (textoProveedor().trim().length >= 2) {
-            <mat-option disabled>Sin proveedores activos con ese nombre</mat-option>
+          @if (textoLinea().trim().length >= 1 && !linea()) {
+            <mat-option disabled>Sin líneas con ese nombre o código</mat-option>
           }
         }
       </mat-autocomplete>
+      <mat-hint>Opcional: con línea, la ficha lista sus productos para pedir</mat-hint>
     </mat-form-field>
+
+    @if (linea(); as l) {
+      <mat-form-field class="ancho-total">
+        <mat-label>Proveedor de {{ l.nombre }}</mat-label>
+        <mat-icon matIconPrefix>store</mat-icon>
+        <mat-select
+          required
+          [ngModel]="proveedor()?.id ?? null"
+          (ngModelChange)="elegirDeLinea($event)"
+        >
+          @for (p of proveedoresLinea(); track p.id) {
+            <mat-option [value]="p.id">
+              {{ p.nombre }}{{ p.alias ? ' (' + p.alias + ')' : ''
+              }}{{ p.documento ? ' · NIT ' + p.documento : '' }}
+            </mat-option>
+          }
+        </mat-select>
+        @if (proveedoresLinea().length === 0) {
+          <mat-hint>La línea no tiene proveedores activos</mat-hint>
+        }
+      </mat-form-field>
+    } @else {
+      <mat-form-field class="ancho-total">
+        <mat-label>Proveedor</mat-label>
+        <mat-icon matIconPrefix>store</mat-icon>
+        <input
+          matInput
+          required
+          [ngModel]="textoProveedor()"
+          (ngModelChange)="buscarProveedor($event)"
+          [matAutocomplete]="autoProveedor"
+          placeholder="Nombre, alias o NIT"
+          autocomplete="off"
+        />
+        <mat-autocomplete
+          #autoProveedor="matAutocomplete"
+          [displayWith]="nombreProveedor"
+          (optionSelected)="elegirProveedor($event)"
+        >
+          @for (p of proveedores(); track p.id) {
+            <mat-option [value]="p">
+              <span class="opcion">
+                <span>{{ p.nombre }}{{ p.alias ? ' (' + p.alias + ')' : '' }}</span>
+                @if (p.documento) {
+                  <small>NIT {{ p.documento }}</small>
+                }
+              </span>
+            </mat-option>
+          } @empty {
+            @if (textoProveedor().trim().length >= 2) {
+              <mat-option disabled>Sin proveedores activos con ese nombre</mat-option>
+            }
+          }
+        </mat-autocomplete>
+      </mat-form-field>
+    }
 
     <div class="rejilla">
       <mat-form-field>
@@ -144,6 +212,21 @@ interface Linea extends ProductoCompra {
           </mat-select>
         </mat-form-field>
       }
+      <mat-form-field>
+        <mat-label>Descuento global %</mat-label>
+        <input
+          matInput
+          inputmode="decimal"
+          [ngModel]="descuento()"
+          (ngModelChange)="descuento.set($event)"
+          [class.mal]="!descuentoValido()"
+          placeholder="0"
+        />
+        <mat-hint>Informativo: se aplica al hacer el egreso</mat-hint>
+        @if (!descuentoValido()) {
+          <mat-error>Entre 0 y 100</mat-error>
+        }
+      </mat-form-field>
     </div>
 
     <mat-form-field class="ancho-total">
@@ -169,8 +252,8 @@ interface Linea extends ProductoCompra {
               <span>{{ p.ref }} · {{ p.nombre }}</span>
               <small>
                 @if (p.tarifa; as t) {
-                  Lista del proveedor: {{ pesos(t.precio) }}{{
-                    +t.descuento ? ' − ' + numero(t.descuento) + ' %' : ''
+                  Lista del proveedor: {{ pesos(t.precio)
+                  }}{{ +t.descuento ? ' − ' + numero(t.descuento) + ' %' : ''
                   }}{{ +t.cantidadMinima > 1 ? ' desde ' + numero(t.cantidadMinima) : '' }}
                 } @else {
                   Sin precio del proveedor
@@ -264,13 +347,17 @@ interface Linea extends ProductoCompra {
 
     <div class="rejilla notas">
       <mat-form-field>
-        <mat-label>Nota pública</mat-label>
+        <mat-label>Observaciones (nota pública)</mat-label>
         <textarea
           matInput
           rows="2"
+          [required]="conDescuento()"
           [ngModel]="notaPublica()"
           (ngModelChange)="notaPublica.set($event)"
         ></textarea>
+        @if (faltanObservaciones()) {
+          <mat-hint class="falta">Con descuento global, explique el descuento</mat-hint>
+        }
       </mat-form-field>
       <mat-form-field>
         <mat-label>Nota privada</mat-label>
@@ -330,6 +417,9 @@ interface Linea extends ProductoCompra {
     }
     .pista {
       display: block;
+    }
+    .falta {
+      color: var(--mat-sys-error);
     }
     .tabla {
       width: 100%;
@@ -406,7 +496,24 @@ export class NuevaOrdenCompra implements OnInit {
   protected readonly nombreProveedor = (p: ProveedorCompra | string | null) =>
     typeof p === 'string' ? p : (p?.nombre ?? '');
 
+  protected readonly nombreLinea = (l: LineaProveedor | string | null) =>
+    typeof l === 'string' ? l : l ? (l.codigo ? `${l.codigo} · ${l.nombre}` : l.nombre) : '';
+
   protected readonly opciones = signal<OpcionesOrdenCompra | null>(null);
+  protected readonly linea = signal<LineaProveedor | null>(null);
+  protected readonly textoLinea = signal('');
+  protected readonly lineasEncontradas = signal<LineaProveedor[]>([]);
+  protected readonly proveedoresLinea = signal<ProveedorCompra[]>([]);
+  protected readonly descuento = signal('');
+  protected readonly descuentoValido = computed(
+    () => !this.descuento().trim() || decimalValido(this.descuento(), { maximo: 100 }),
+  );
+  protected readonly conDescuento = computed(
+    () => this.descuentoValido() && Number(aDecimal(this.descuento() || '0')) > 0,
+  );
+  protected readonly faltanObservaciones = computed(
+    () => this.conDescuento() && !this.notaPublica().trim(),
+  );
   protected readonly proveedor = signal<ProveedorCompra | null>(null);
   protected readonly textoProveedor = signal('');
   protected readonly proveedores = signal<ProveedorCompra[]>([]);
@@ -431,6 +538,8 @@ export class NuevaOrdenCompra implements OnInit {
   protected readonly listo = computed(
     () =>
       this.proveedor() !== null &&
+      this.descuentoValido() &&
+      !this.faltanObservaciones() &&
       (!this.opciones()?.almacenObligatorio ||
         (this.opciones()?.almacenes.length ?? 0) === 0 ||
         this.almacen() !== null) &&
@@ -443,12 +552,15 @@ export class NuevaOrdenCompra implements OnInit {
   );
   private esperaProveedor: ReturnType<typeof setTimeout> | undefined;
   private esperaProducto: ReturnType<typeof setTimeout> | undefined;
+  private esperaLinea: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
+  private peticionLinea = 0;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
       clearTimeout(this.esperaProveedor);
       clearTimeout(this.esperaProducto);
+      clearTimeout(this.esperaLinea);
     });
   }
 
@@ -464,7 +576,7 @@ export class NuevaOrdenCompra implements OnInit {
 
   /** Hay algo escrito (para preguntar antes de cerrar el panel). */
   sucio(): boolean {
-    return this.proveedor() !== null || this.lineas().length > 0;
+    return this.proveedor() !== null || this.linea() !== null || this.lineas().length > 0;
   }
 
   protected numero(t: string): string {
@@ -488,6 +600,57 @@ export class NuevaOrdenCompra implements OnInit {
     return Number.isFinite(v) ? formatoPesos(String(Math.round(v * 100) / 100)) : '';
   }
 
+  protected buscarLinea(texto: string | LineaProveedor): void {
+    if (typeof texto !== 'string') return;
+    this.textoLinea.set(texto);
+    clearTimeout(this.esperaLinea);
+    this.esperaLinea = setTimeout(() => void this.pedirLineas(texto.trim()), 250);
+  }
+
+  private async pedirLineas(texto: string): Promise<void> {
+    const numero = ++this.peticionLinea;
+    if (!texto) {
+      this.lineasEncontradas.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.lineasProveedor(texto);
+      if (numero === this.peticionLinea) this.lineasEncontradas.set(r);
+    } catch (e) {
+      if (numero === this.peticionLinea) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async elegirLinea(e: MatAutocompleteSelectedEvent): Promise<void> {
+    const l = e.option.value as LineaProveedor;
+    this.linea.set(l);
+    this.textoLinea.set(this.nombreLinea(l));
+    this.proveedoresLinea.set([]);
+    try {
+      const lista = await this.api.proveedoresDeLinea(l.id);
+      this.proveedoresLinea.set(lista);
+      const actual = this.proveedor();
+      if (actual && !lista.some((p) => p.id === actual.id)) {
+        if (!(await this.fijarProveedor(null))) return;
+      }
+      if (!this.proveedor() && lista.length === 1) await this.fijarProveedor(lista[0]);
+    } catch (err) {
+      this.error.set(mensajeDeError(err));
+    }
+  }
+
+  protected quitarLinea(): void {
+    this.linea.set(null);
+    this.textoLinea.set('');
+    this.lineasEncontradas.set([]);
+    this.proveedoresLinea.set([]);
+    this.textoProveedor.set(this.proveedor()?.nombre ?? '');
+  }
+
+  protected async elegirDeLinea(id: number | null): Promise<void> {
+    await this.fijarProveedor(this.proveedoresLinea().find((p) => p.id === id) ?? null);
+  }
+
   protected buscarProveedor(texto: string | ProveedorCompra): void {
     if (typeof texto !== 'string') return;
     this.textoProveedor.set(texto);
@@ -508,9 +671,13 @@ export class NuevaOrdenCompra implements OnInit {
   }
 
   protected async elegirProveedor(e: MatAutocompleteSelectedEvent): Promise<void> {
-    const p = e.option.value as ProveedorCompra;
+    await this.fijarProveedor(e.option.value as ProveedorCompra);
+  }
+
+  /** Cambia el proveedor; con productos agregados pregunta antes (false: se dejó el anterior). */
+  private async fijarProveedor(p: ProveedorCompra | null): Promise<boolean> {
     const anterior = this.proveedor();
-    if (anterior && anterior.id !== p.id && this.lineas().length > 0) {
+    if (anterior && anterior.id !== p?.id && this.lineas().length > 0) {
       const ok = await confirmar(this.dialogo, {
         titulo: 'Cambiar el proveedor',
         mensaje: 'Los precios son del proveedor anterior: se quitan los productos agregados.',
@@ -519,16 +686,22 @@ export class NuevaOrdenCompra implements OnInit {
       });
       if (!ok) {
         this.textoProveedor.set(anterior.nombre);
-        return;
+        // El select de la línea vuelve a mostrar el anterior (el modelo no cambió de valor).
+        this.proveedor.set(null);
+        setTimeout(() => this.proveedor.set(anterior));
+        return false;
       }
       this.lineas.set([]);
     }
     this.proveedor.set(p);
-    this.textoProveedor.set(p.nombre);
-    // Como Dolibarr: las condiciones del proveedor.
-    this.condicion.set(p.condicionPago);
-    this.modo.set(p.modoPago);
+    this.textoProveedor.set(p?.nombre ?? '');
     this.candidatos.set([]);
+    if (p) {
+      // Como Dolibarr: las condiciones del proveedor.
+      this.condicion.set(p.condicionPago);
+      this.modo.set(p.modoPago);
+    }
+    return true;
   }
 
   protected buscarProductos(texto: string | ProductoCompra): void {
@@ -587,6 +760,8 @@ export class NuevaOrdenCompra implements OnInit {
     try {
       const r = await this.api.crear({
         idProveedor: p.id,
+        idLinea: this.linea()?.id ?? null,
+        descuentoGlobal: this.conDescuento() ? aDecimal(this.descuento()) : null,
         refProveedor: this.refProveedor().trim() || null,
         entrega: this.entrega() || null,
         condicionPago: this.condicion(),
@@ -603,6 +778,7 @@ export class NuevaOrdenCompra implements OnInit {
       });
       this.lineas.set([]);
       this.proveedor.set(null);
+      this.linea.set(null);
       this.aviso.open(`Orden ${r.ref} creada en borrador.`, 'Cerrar', { duration: 5000 });
       this.creada.emit(r.id);
     } catch (e) {

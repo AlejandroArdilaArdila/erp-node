@@ -1,0 +1,727 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  input,
+  type OnInit,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {
+  type MatAutocompleteSelectedEvent,
+  MatAutocompleteModule,
+} from '@angular/material/autocomplete';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  ResizeService,
+  SortService,
+} from '@syncfusion/ej2-angular-grids';
+import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import { formatoPesos } from '../terceros/formato-tercero';
+import {
+  OrdenesCompraApi,
+  type ProductoCompra,
+  type ProductosOrdenLinea,
+} from './compras-api';
+import { TENDENCIAS_COMPRA, URGENCIAS_COMPRA } from './compras-sugeridas-api';
+import { decimalCorto, decimalValido } from './numeros-compra';
+import {
+  cambiosPedido,
+  type FilaPedido,
+  filaPedido,
+  numero,
+  recalcular,
+} from './pedido-linea-logica';
+
+/**
+ * Grilla para pedir los productos de una orden de compra en borrador: los de su línea (categoría
+ * de proveedor) y los que el proveedor tiene en su lista o ya están en la orden, con rotación,
+ * stock, margen, precio de compra (con los de los otros proveedores en el tooltip), precio
+ * negociado (solo de esta orden), cantidad sugerida (la de compras sugeridas) y cantidad a pedir.
+ * Guarda en la orden solo lo que cambió; un producto que el proveedor no tenía queda en su lista
+ * con el precio más alto de los otros proveedores.
+ */
+@Component({
+  selector: 'erp-pedido-linea-orden',
+  imports: [
+    FormsModule,
+    GridModule,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatTooltipModule,
+  ],
+  providers: [PageService, SortService, FilterService, ResizeService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (datos(); as d) {
+      <div class="barra">
+        <span class="linea">
+          @if (d.linea; as l) {
+            <mat-icon>category</mat-icon>
+            Línea <strong>{{ l.codigo ? l.codigo + ' · ' : '' }}{{ l.nombre }}</strong>
+          } @else {
+            <mat-icon>store</mat-icon> Productos del proveedor (la orden no tiene línea)
+          }
+          <small>· Margen {{ d.tipoMargen === 'rentabilidad' ? 'sobre la venta' : 'sobre el costo' }}</small>
+        </span>
+        @if (d.editable) {
+          <mat-form-field class="agregar" subscriptSizing="dynamic">
+            <mat-label>Agregar otro producto</mat-label>
+            <mat-icon matIconPrefix>add</mat-icon>
+            <input
+              matInput
+              [ngModel]="buscar()"
+              (ngModelChange)="buscarProductos($event)"
+              [matAutocomplete]="autoProducto"
+              [disabled]="ocupado()"
+              placeholder="Referencia, nombre o código de barras"
+              autocomplete="off"
+            />
+            <mat-autocomplete
+              #autoProducto="matAutocomplete"
+              [displayWith]="sinTexto"
+              (optionSelected)="agregar($event)"
+            >
+              @for (p of candidatos(); track p.id) {
+                <mat-option [value]="p" [disabled]="enGrilla().has(p.id)">
+                  <span class="opcion">
+                    <span>{{ p.ref }} · {{ p.nombre }}</span>
+                    <small>{{
+                      enGrilla().has(p.id)
+                        ? 'Ya está en la grilla'
+                        : p.tarifa
+                          ? 'Lista del proveedor: ' + pesos(p.tarifa.precio)
+                          : 'El proveedor no lo tiene: toma el precio más alto de los otros'
+                    }}</small>
+                  </span>
+                </mat-option>
+              } @empty {
+                @if (buscar().trim().length >= 2) {
+                  <mat-option disabled>Sin productos para comprar con ese texto</mat-option>
+                }
+              }
+            </mat-autocomplete>
+          </mat-form-field>
+          <button
+            mat-stroked-button
+            (click)="usarSugeridas()"
+            [disabled]="ocupado()"
+            matTooltip="Pone la cantidad sugerida donde no hay cantidad escrita"
+          >
+            <mat-icon>auto_fix_high</mat-icon> Usar sugeridas
+          </button>
+        }
+        <mat-checkbox [ngModel]="soloPedidos()" (ngModelChange)="soloPedidos.set($event)">
+          Solo lo pedido
+        </mat-checkbox>
+      </div>
+      @if (d.truncado) {
+        <p class="aviso">
+          <mat-icon>info</mat-icon> La línea tiene más productos de los que caben: se muestran los
+          primeros {{ d.filas.length }}. Use "Agregar otro producto" para los demás.
+        </p>
+      }
+
+      <div class="contenedor-grilla">
+        <ejs-grid
+          #grilla
+          [dataSource]="visibles()"
+          locale="es"
+          height="100%"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          rowHeight="46"
+        >
+          <e-columns>
+            <e-column field="id" [isPrimaryKey]="true" [visible]="false" />
+            <e-column field="busqueda" headerText="Producto" width="300">
+              <ng-template #template let-f>
+                <div class="producto">
+                  <span class="nombre">{{ f.nombre }}</span>
+                  <small>
+                    {{ f.ref }}{{ f.codigosBarras.length ? ' · ' + f.codigosBarras.join(', ') : '' }}
+                    @if (!f.delProveedor) {
+                      <span
+                        class="etiqueta nuevo"
+                        matTooltip="El proveedor no lo tiene en su lista: al guardar se agrega con este precio"
+                        >Nuevo para el proveedor</span
+                      >
+                    }
+                    @if (!f.enLinea && d.linea) {
+                      <span class="etiqueta">Fuera de la línea</span>
+                    }
+                  </small>
+                </div>
+              </ng-template>
+            </e-column>
+            <e-column
+              field="rotacionN"
+              headerText="Rotación / mes"
+              width="120"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>
+                <span [matTooltip]="detalleRotacion(f)">
+                  @if (f.tendencia === 'alza') {
+                    <mat-icon class="tendencia alza">trending_up</mat-icon>
+                  } @else if (f.tendencia === 'baja') {
+                    <mat-icon class="tendencia baja">trending_down</mat-icon>
+                  }
+                  {{ cantidad(f.rotacionN) }}
+                </span>
+              </ng-template>
+            </e-column>
+            <e-column field="stockN" headerText="Stock" width="100" textAlign="Right" type="number">
+              <ng-template #template let-f>
+                <span
+                  [class.negativo]="f.stockN <= 0"
+                  [matTooltip]="+f.enCamino > 0 ? 'En camino: ' + cantidad(+f.enCamino) : ''"
+                  >{{ cantidad(f.stockN) }}</span
+                >
+                @if (+f.enCamino > 0) {
+                  <small class="camino">+{{ cantidad(+f.enCamino) }}</small>
+                }
+              </ng-template>
+            </e-column>
+            <e-column
+              field="margenN"
+              headerText="Margen %"
+              width="100"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>
+                @if (f.margenN === null) {
+                  <span class="vacio">—</span>
+                } @else {
+                  <span [class.negativo]="f.margenN < 0">{{ cantidad(f.margenN) }} %</span>
+                }
+              </ng-template>
+            </e-column>
+            <e-column
+              field="precioN"
+              headerText="Precio compra"
+              width="140"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>
+                @if (f.precioCompra === null) {
+                  <span class="vacio" [matTooltip]="'Ningún proveedor tiene precio: negócielo'"
+                    >Sin precio</span
+                  >
+                } @else {
+                  <span
+                    class="precio"
+                    matTooltipClass="tooltip-lineas"
+                    [matTooltip]="detallePrecio(f)"
+                  >
+                    <span [class.tachado]="!!f.negociado.trim()">{{ pesos(f.precioCompra) }}</span>
+                    <small>{{ fuente(f) }}</small>
+                  </span>
+                }
+              </ng-template>
+            </e-column>
+            <e-column
+              field="negociado"
+              headerText="Precio negociado"
+              width="130"
+              textAlign="Right"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #template let-f>
+                <input
+                  class="celda negociado"
+                  inputmode="decimal"
+                  placeholder="—"
+                  [value]="f.negociado"
+                  [disabled]="!d.editable || ocupado()"
+                  (keydown.enter)="siguiente($event, 'negociado')"
+                  (change)="cambiar(f, 'negociado', $event)"
+                  [attr.aria-label]="'Precio negociado de ' + f.ref"
+                />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="sugeridaN"
+              headerText="Sugerida"
+              width="100"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>
+                <strong [class.vacio]="f.sugeridaN === 0">{{ cantidad(f.sugeridaN) }}</strong>
+              </ng-template>
+            </e-column>
+            <e-column
+              field="pedir"
+              headerText="A pedir"
+              width="110"
+              textAlign="Right"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #template let-f>
+                <input
+                  class="celda pedir"
+                  inputmode="decimal"
+                  placeholder="0"
+                  [value]="f.pedir"
+                  [class.con-valor]="!!f.pedir.trim() && f.pedir.trim() !== '0'"
+                  [disabled]="!d.editable || ocupado()"
+                  (keydown.enter)="siguiente($event, 'pedir')"
+                  (change)="cambiar(f, 'pedir', $event)"
+                  [attr.aria-label]="'Cantidad a pedir de ' + f.ref"
+                />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="subtotalN"
+              headerText="Subtotal"
+              width="130"
+              textAlign="Right"
+              type="number"
+              [allowFiltering]="false"
+            >
+              <ng-template #template let-f>
+                @if (f.subtotalN > 0) {
+                  <span class="moneda">{{ pesos(f.subtotalN) }}</span>
+                }
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
+      </div>
+
+      <div class="pie">
+        <span class="resumen">
+          {{ pedidos() }} productos con cantidad · subtotal aprox. sin IVA
+          <strong>{{ pesos(total()) }}</strong>
+          @if (cambios().length > 0) {
+            · <span class="pendiente">{{ cambios().length }} cambios sin guardar</span>
+          }
+        </span>
+        @if (d.editable) {
+          <button mat-stroked-button (click)="cargar()" [disabled]="ocupado()">
+            <mat-icon>refresh</mat-icon> Descartar y recargar
+          </button>
+          <button
+            mat-flat-button
+            (click)="guardar()"
+            [disabled]="ocupado() || cambios().length === 0"
+          >
+            <mat-icon>save</mat-icon> Guardar en la orden
+          </button>
+        }
+      </div>
+    } @else if (!error()) {
+      <p class="vacio">Cargando los productos…</p>
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .error,
+    .aviso {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.6rem 0.9rem;
+      margin: 0;
+    }
+    .error {
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+    .aviso {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .barra {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 1rem;
+    }
+    .linea {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+    .linea small {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .agregar {
+      flex: 1;
+      min-width: 18rem;
+    }
+    .opcion {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+    .opcion small {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .contenedor-grilla {
+      height: max(24rem, calc(100vh - 26rem));
+    }
+    .producto {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.25;
+      white-space: normal;
+    }
+    .producto small,
+    .precio small,
+    .camino {
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.78rem;
+    }
+    .camino {
+      margin-left: 0.3rem;
+    }
+    .precio {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-end;
+      line-height: 1.2;
+    }
+    .tachado {
+      text-decoration: line-through;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .etiqueta {
+      margin-left: 0.4rem;
+      padding: 0 0.4rem;
+      background: var(--mat-sys-surface-variant);
+      white-space: nowrap;
+    }
+    .etiqueta.nuevo {
+      background: color-mix(in srgb, #9a5b00 14%, transparent);
+      color: #9a5b00;
+    }
+    .tendencia {
+      width: 1rem;
+      height: 1rem;
+      font-size: 1rem;
+      vertical-align: -0.15rem;
+    }
+    .tendencia.alza {
+      color: var(--erp-exito);
+    }
+    .tendencia.baja {
+      color: var(--mat-sys-error);
+    }
+    .negativo {
+      color: var(--mat-sys-error);
+      font-weight: 600;
+    }
+    .vacio {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .celda {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.3rem 0.4rem;
+      border: 1px solid var(--mat-sys-outline);
+      background: var(--mat-sys-surface);
+      color: inherit;
+      font: inherit;
+      text-align: right;
+    }
+    .celda.con-valor {
+      font-weight: 600;
+      border-color: var(--mat-sys-primary);
+    }
+    .pie {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 0.75rem;
+      padding-top: 0.5rem;
+      border-top: 1px solid var(--mat-sys-outline-variant);
+    }
+    .resumen {
+      flex: 1;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .pendiente {
+      color: #9a5b00;
+      font-weight: 600;
+    }
+  `,
+})
+export class PedidoLineaOrden implements OnInit {
+  private readonly api = inject(OrdenesCompraApi);
+  private readonly aviso = inject(MatSnackBar);
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  readonly idOrden = input.required<number>();
+  readonly idProveedor = input.required<number>();
+  /** Se guardó en la orden (la ficha se recarga). */
+  readonly guardado = output<void>();
+
+  protected readonly pesos = (v: string | number) => formatoPesos(String(v));
+  protected readonly sinTexto = () => '';
+  protected readonly datos = signal<ProductosOrdenLinea | null>(null);
+  protected readonly filas = signal<FilaPedido[]>([]);
+  protected readonly soloPedidos = signal(false);
+  protected readonly visibles = computed(() =>
+    this.soloPedidos() ? this.filas().filter((f) => (numero(f.pedir) ?? 0) > 0) : this.filas(),
+  );
+  protected readonly enGrilla = computed(() => new Set(this.filas().map((f) => f.id)));
+  protected readonly pedidos = computed(
+    () => this.filas().filter((f) => (numero(f.pedir) ?? 0) > 0).length,
+  );
+  protected readonly total = computed(() =>
+    this.filas().reduce((s, f) => s + f.subtotalN, 0),
+  );
+  protected readonly cambios = computed(() => cambiosPedido(this.filas()));
+  protected readonly buscar = signal('');
+  protected readonly candidatos = signal<ProductoCompra[]>([]);
+  protected readonly ocupado = signal(false);
+  protected readonly error = signal<string | null>(null);
+  private espera: ReturnType<typeof setTimeout> | undefined;
+  private peticion = 0;
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
+  }
+
+  ngOnInit(): void {
+    void this.cargar();
+  }
+
+  /** Hay cantidades o precios escritos sin guardar. */
+  sucio(): boolean {
+    return this.cambios().length > 0;
+  }
+
+  protected async cargar(): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const d = await this.api.pedidoLinea(this.idOrden());
+      this.datos.set(d);
+      this.filas.set(d.filas.map((f) => filaPedido(f, d.tipoMargen)));
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected cantidad(n: number): string {
+    return n.toLocaleString('es-CO', { maximumFractionDigits: 2 });
+  }
+
+  protected fuente(f: FilaPedido): string {
+    switch (f.fuentePrecio) {
+      case 'factura':
+        return `Última factura${f.fechaPrecio ? ' ' + f.fechaPrecio : ''}`;
+      case 'tarifa':
+        return f.cantidadMinima && Number(f.cantidadMinima) > 1
+          ? `Tarifa desde ${this.cantidad(Number(f.cantidadMinima))}`
+          : 'Tarifa';
+      case 'otros':
+        return 'Más alto de otros';
+      default:
+        return '';
+    }
+  }
+
+  protected detallePrecio(f: FilaPedido): string {
+    if (f.otrosProveedores.length === 0) return 'Ningún otro proveedor tiene precio';
+    return [
+      'Otros proveedores:',
+      ...f.otrosProveedores.map(
+        (p) =>
+          `${p.proveedor}: ${formatoPesos(p.precio)} (${
+            p.fuente === 'factura' ? `factura ${p.fecha ?? ''}`.trim() : 'tarifa'
+          })`,
+      ),
+    ].join('\n');
+  }
+
+  protected detalleRotacion(f: FilaPedido): string {
+    const partes = [`Ventas promedio al mes: ${this.cantidad(f.rotacionN)}`];
+    if (f.tendencia) partes.push(`Tendencia: ${TENDENCIAS_COMPRA[f.tendencia]}`);
+    if (f.diasStock !== null) partes.push(`Días de stock: ${f.diasStock}`);
+    if (f.urgencia) partes.push(`Urgencia: ${URGENCIAS_COMPRA[f.urgencia]}`);
+    return partes.join(' · ');
+  }
+
+  protected cambiar(f: FilaPedido, campo: 'pedir' | 'negociado', e: Event): void {
+    const entrada = e.target as HTMLInputElement;
+    const valor = entrada.value.trim();
+    const valido =
+      valor === '' ||
+      (campo === 'pedir' ? decimalValido(valor) : decimalValido(valor, { positivo: true }));
+    if (!valido) {
+      this.error.set(
+        `${f.ref}: ${campo === 'pedir' ? 'la cantidad debe ser un número mayor o igual a cero' : 'el precio negociado debe ser un número mayor que cero'}.`,
+      );
+      entrada.value = f[campo];
+      return;
+    }
+    this.error.set(null);
+    this.actualizar([f.id], (x) => ({ ...x, [campo]: valor }));
+  }
+
+  /** Cambia filas y vuelve a pintar solo esas (sin perder la página ni el foco). */
+  private actualizar(ids: number[], cambio: (f: FilaPedido) => FilaPedido): void {
+    const d = this.datos();
+    if (!d) return;
+    const elegidos = new Set(ids);
+    const nuevas: FilaPedido[] = [];
+    this.filas.update((filas) =>
+      filas.map((f) => {
+        if (!elegidos.has(f.id)) return f;
+        const n = recalcular(cambio(f), d.tipoMargen);
+        nuevas.push(n);
+        return n;
+      }),
+    );
+    // La grilla pinta su copia de la fila: se le pasa la nueva.
+    for (const n of nuevas) this.grilla()?.setRowData(n.id, n);
+  }
+
+  protected usarSugeridas(): void {
+    const ids = this.filas()
+      .filter((f) => f.sugeridaN > 0 && (numero(f.pedir) ?? 0) === 0)
+      .map((f) => f.id);
+    if (ids.length === 0) {
+      this.aviso.open('No hay sugeridas para poner (o ya tienen cantidad).', 'Cerrar', {
+        duration: 4000,
+      });
+      return;
+    }
+    this.actualizar(ids, (f) => ({ ...f, pedir: decimalCorto(f.sugerida) }));
+    this.aviso.open(`Cantidad sugerida puesta en ${ids.length} productos.`, 'Cerrar', {
+      duration: 4000,
+    });
+  }
+
+  /** Enter: pasa a la casilla de la fila siguiente de la misma columna. */
+  protected siguiente(e: Event, clase: 'pedir' | 'negociado'): void {
+    const actual = e.target as HTMLInputElement;
+    const todas = [
+      ...(actual
+        .closest('.contenedor-grilla')
+        ?.querySelectorAll<HTMLInputElement>(`input.celda.${clase}`) ?? []),
+    ];
+    const i = todas.indexOf(actual);
+    actual.blur();
+    todas[i + 1]?.focus();
+    todas[i + 1]?.select();
+  }
+
+  protected buscarProductos(texto: string | ProductoCompra): void {
+    if (typeof texto !== 'string') return;
+    this.buscar.set(texto);
+    clearTimeout(this.espera);
+    this.espera = setTimeout(() => void this.pedirProductos(texto.trim()), 250);
+  }
+
+  private async pedirProductos(texto: string): Promise<void> {
+    const n = ++this.peticion;
+    if (texto.length < 2) {
+      this.candidatos.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.productos(texto, this.idProveedor());
+      if (n === this.peticion) this.candidatos.set(r);
+    } catch (e) {
+      if (n === this.peticion) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async agregar(e: MatAutocompleteSelectedEvent): Promise<void> {
+    const p = e.option.value as ProductoCompra;
+    const d = this.datos();
+    this.buscar.set('');
+    this.candidatos.set([]);
+    if (!d || this.enGrilla().has(p.id)) return;
+    this.ocupado.set(true);
+    try {
+      const f = await this.api.productoPedidoLinea(this.idOrden(), p.id);
+      const fila = filaPedido(f, d.tipoMargen);
+      // Arriba, para escribir la cantidad enseguida.
+      this.filas.update((filas) => [fila, ...filas]);
+      this.soloPedidos.set(false);
+      setTimeout(() => {
+        const entrada = document.querySelector<HTMLInputElement>(
+          `input.celda.pedir[aria-label="Cantidad a pedir de ${CSS.escape(fila.ref)}"]`,
+        );
+        entrada?.focus();
+      });
+    } catch (err) {
+      this.error.set(mensajeDeError(err));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async guardar(): Promise<void> {
+    const lineas = this.cambios();
+    if (lineas.length === 0) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.guardarPedidoLinea(this.idOrden(), lineas);
+      const partes = [
+        r.agregadas ? `${r.agregadas} agregados` : '',
+        r.cambiadas ? `${r.cambiadas} cambiados` : '',
+        r.quitadas ? `${r.quitadas} quitados` : '',
+        r.tarifasNuevas ? `${r.tarifasNuevas} nuevos en la lista del proveedor` : '',
+      ].filter(Boolean);
+      this.aviso.open(`Orden actualizada: ${partes.join(', ') || 'sin cambios'}.`, 'Cerrar', {
+        duration: 6000,
+      });
+      this.guardado.emit();
+      await this.cargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      this.ocupado.set(false);
+    }
+  }
+}

@@ -59,6 +59,7 @@ import {
   DialogoRecibirOrden,
 } from './dialogos-recepcion-orden';
 import { decimalCorto } from './numeros-compra';
+import { PedidoLineaOrden } from './pedido-linea-orden';
 
 type Linea = FichaOrdenCompra['lineas'][number];
 
@@ -84,6 +85,7 @@ type Linea = FichaOrdenCompra['lineas'][number];
     MatTooltipModule,
     DocumentosFicha,
     EventosFicha,
+    PedidoLineaOrden,
     ResumenFicha,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -226,6 +228,20 @@ type Linea = FichaOrdenCompra['lineas'][number];
             <dt>Entrega prevista</dt>
             <dd [class.negativo]="atrasada(o)">{{ fecha(o.entrega) }}</dd>
           </div>
+          @if (o.linea) {
+            <div>
+              <dt>Línea</dt>
+              <dd>{{ o.codigoLinea ? o.codigoLinea + ' · ' : '' }}{{ o.linea }}</dd>
+            </div>
+          }
+          @if (o.descuentoGlobal) {
+            <div>
+              <dt>Descuento global</dt>
+              <dd matTooltip="Informativo: se aplica al hacer el egreso">
+                {{ numero(o.descuentoGlobal) }} %
+              </dd>
+            </div>
+          }
           @if (o.refProveedor) {
             <div>
               <dt>Ref. proveedor</dt>
@@ -302,7 +318,13 @@ type Linea = FichaOrdenCompra['lineas'][number];
         </div>
       </div>
 
-      <mat-tab-group mat-stretch-tabs="false" animationDuration="150ms" class="pestanas">
+      <mat-tab-group
+        mat-stretch-tabs="false"
+        animationDuration="150ms"
+        class="pestanas"
+        [selectedIndex]="pestana()"
+        (selectedIndexChange)="pestana.set($event)"
+      >
         <mat-tab label="Orden">
           @if (o.acciones.editar) {
             <mat-form-field class="agregar">
@@ -589,6 +611,18 @@ type Linea = FichaOrdenCompra['lineas'][number];
             }
           </dl>
         </mat-tab>
+
+        @if (o.acciones.editar) {
+          <mat-tab [label]="o.idLinea ? 'Pedir por línea' : 'Pedir del proveedor'">
+            <ng-template matTabContent>
+              <erp-pedido-linea-orden
+                [idOrden]="o.id"
+                [idProveedor]="o.idTercero"
+                (guardado)="recargar()"
+              />
+            </ng-template>
+          </mat-tab>
+        }
 
         <mat-tab label="Historial">
           <ng-template matTabContent>
@@ -894,6 +928,7 @@ export class FichaOrdenCompraComponente {
   protected readonly pesos = formatoPesos;
   protected readonly o = signal<FichaOrdenCompra | null>(null);
   protected readonly cargando = signal(false);
+  protected readonly pestana = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly ocupado = signal(false);
   protected readonly buscar = signal('');
@@ -915,6 +950,8 @@ export class FichaOrdenCompraComponente {
     if (!recarga) this.error.set(null);
     try {
       const o = await this.api.ficha(id);
+      // Orden por línea recién creada (sin productos): abre en la grilla para pedir.
+      if (!recarga) this.pestana.set(o.acciones.editar && o.idLinea && !o.lineas.length ? 1 : 0);
       this.o.set(o);
       this.cargada.emit(`${o.ref} · ${o.tercero ?? ''}`);
     } catch (e) {
@@ -922,6 +959,12 @@ export class FichaOrdenCompraComponente {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  /** Tras guardar en la grilla de pedido: la ficha con las líneas y totales nuevos. */
+  protected recargar(): void {
+    const o = this.o();
+    if (o) void this.cargar(o.id, true);
   }
 
   protected hayAcciones(o: FichaOrdenCompra): boolean {
@@ -1182,6 +1225,7 @@ export class FichaOrdenCompraComponente {
                 notaPublica: o.notaPublica,
                 notaPrivada: o.notaPrivada,
                 idAlmacen: o.idAlmacen,
+                descuentoGlobal: o.descuentoGlobal,
               },
             },
           },

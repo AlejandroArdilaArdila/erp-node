@@ -127,3 +127,10 @@ html {
   --erp-info: #1565c0;
   --erp-info-fondo: color-mix(in srgb, #1565c0 10%, transparent);
 }
+
+// Tooltip con una línea por renglón (matTooltipClass="tooltip-lineas"; el texto lleva \n).
+.tooltip-lineas .mdc-tooltip__surface {
+  white-space: pre-line;
+  max-width: 28rem;
+  text-align: left;
+}

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { validarConsulta } from '@erp/database';
+import { MAX_FILAS_GRILLA, validarConsulta } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { AlmacenesService } from '@erp/domain/inventario';
@@ -342,6 +342,52 @@ export class ComprasSugeridasService {
       consulta,
     );
     return { filas, total, almacenRequerido: false };
+  }
+
+  /**
+   * Para la grilla de una orden de compra: consumo, stock, sugerencia (ya sin lo que está en camino)
+   * y margen de estos productos en el almacén de la orden (o en todos, si la empresa no compra por
+   * almacén). Mismo cálculo que la pantalla de compras sugeridas, período semanal.
+   */
+  async paraProductos(
+    actor: UsuarioAutenticado,
+    idsProductos: number[],
+    idAlmacen: number | null,
+  ): Promise<Map<number, FilaCompraSugerida>> {
+    if (idsProductos.length === 0) return new Map();
+    let ramas: RamaProyeccion[] = [{ idAlmacen: 0, etiqueta: null, bodegas: null }];
+    if (idAlmacen !== null && (await this.alcances.comprasPorAlmacen())) {
+      const elegidas = this.ramasElegidas(await this.almacenes.todosConEstado(), [idAlmacen]);
+      if (elegidas.length) ramas = elegidas;
+    }
+    const [cfg, estructura] = await Promise.all([this.config(), this.repositorio.estructura()]);
+    const { ventana, divisor, reciente, critico, alerta } = PERIODOS.week;
+    const { filas } = await this.repositorio.consultar(
+      {
+        entidad: actor.entity,
+        ahora: formatearFechaHora(this.reloj.ahora()),
+        periodo: { tipo: 'fijo', ventana, divisor, reciente, critico, alerta },
+        ramas,
+        fuente: cfg.fuente,
+        conIva: FUENTES[cfg.fuente].conIva,
+        tipoMargen: cfg.tipoMargen,
+        impuestos: estructura.impuestos,
+        tablas: estructura.tablas,
+        // La orden muestra todo lo que se pidió; descodificados incluidos.
+        ocultarDescodificados: false,
+        categoriasProducto: [],
+        categoriasProveedor: [],
+        soloPendientes: false,
+        idsProductos,
+      },
+      { desde: 0, cantidad: MAX_FILAS_GRILLA, orden: null, filtros: [] },
+    );
+    return new Map(filas.map((f) => [f.id, f]));
+  }
+
+  /** Tipo de margen de la empresa (PRECIOS_TIPO_MARGEN): sobre la venta o sobre el costo. */
+  async tipoMargen(): Promise<TipoMargen> {
+    return (await this.config()).tipoMargen;
   }
 }
 

@@ -87,11 +87,20 @@ const camposCabecera = {
   notaPublica: textoOpcional(65000, 'Nota pública'),
   notaPrivada: textoOpcional(65000, 'Nota privada'),
   idAlmacen: idOpcional,
+  /**
+   * % de descuento global del proveedor: informativo (no cambia los totales; se aplica en el
+   * egreso). Con descuento, las observaciones (nota pública) son obligatorias.
+   */
+  descuentoGlobal: decimal('Descuento global', { maximo: 100 })
+    .nullish()
+    .transform((v) => (v === null || v === undefined || Number(v) === 0 ? null : v)),
 };
 
 const esquemaCrear = z
   .object({
     idProveedor: z.number({ error: 'Elija el proveedor' }).int().positive(),
+    /** Línea (categoría de proveedor) con la que se arma la orden; el proveedor debe estar en ella. */
+    idLinea: idOpcional,
     ...camposCabecera,
     lineas: z.array(esquemaLinea).max(MAX_LINEAS, `Máximo ${MAX_LINEAS} líneas`).default([]),
   })
@@ -102,6 +111,17 @@ const esquemaValidar = z.object({ aprobar: z.boolean().optional() }).strict();
 const esquemaRechazar = z.object({ motivo: textoOpcional(1000, 'Motivo') }).strict();
 
 type EntradaLinea = z.infer<typeof esquemaLinea>;
+
+/** Lo que la grilla por línea deja en la orden: cantidad 0 quita el producto. */
+export interface LineaPedido {
+  idProducto: number;
+  cantidad: string;
+  /** Precio unitario neto sin IVA (sin descuento aparte). */
+  precio: string;
+}
+
+const MENSAJE_OBSERVACIONES =
+  'Con descuento global, las observaciones son obligatorias: explique el descuento.';
 
 function validar<T>(esquema: z.ZodType<T>, entrada: unknown): T {
   const r = esquema.safeParse(entrada ?? {});
@@ -312,6 +332,23 @@ export class OrdenesCompraEdicionService {
           error: 'El proveedor no existe, no está activo o no es un proveedor.',
         });
       }
+      if (e.idLinea !== null) {
+        const l = await this.repositorio.proveedorEnLinea(
+          tx,
+          e.idLinea,
+          proveedor.id,
+          actor.entity,
+        );
+        if (!l.existe) throw new BadRequestException({ error: 'La línea no existe.' });
+        if (!l.contiene) {
+          throw new BadRequestException({
+            error: `${proveedor.nombre} no está en la línea ${l.nombre ?? ''}.`.replace(' .', '.'),
+          });
+        }
+      }
+      if (e.descuentoGlobal !== null && !e.notaPublica) {
+        throw new BadRequestException({ error: MENSAJE_OBSERVACIONES });
+      }
       const condicionPago = e.condicionPago ?? proveedor.condicionPago;
       const modoPago = e.modoPago ?? proveedor.modoPago;
       await this.exigirPagos(tx, { condicionPago, modoPago });
@@ -330,6 +367,12 @@ export class OrdenesCompraEdicionService {
         moneda,
       });
       await this.repositorio.guardarAlmacen(tx, id, almacen);
+      if (e.idLinea !== null || e.descuentoGlobal !== null) {
+        await this.repositorio.guardarDatosErp(tx, id, {
+          idLinea: e.idLinea,
+          descuentoGlobal: e.descuentoGlobal,
+        });
+      }
       const errores: string[] = [];
       for (const [i, l] of e.lineas.entries()) {
         try {
@@ -390,9 +433,29 @@ export class OrdenesCompraEdicionService {
       }
       await this.exigirPagos(tx, e);
       const antes = await this.repositorio.cabecera(tx, id);
-      const { idAlmacen: _a, ...cabecera } = e;
+      const { idAlmacen: _a, descuentoGlobal, ...cabecera } = e;
+      const erp = await this.repositorio.datosErp(tx, id);
+      const descuentoFinal =
+        'descuentoGlobal' in e ? (descuentoGlobal ?? null) : erp.descuentoGlobal;
+      const notaFinal = 'notaPublica' in e ? (cabecera.notaPublica ?? null) : antes.notaPublica;
+      if (descuentoFinal !== null && Number(descuentoFinal) > 0 && !notaFinal?.trim()) {
+        throw new BadRequestException({ error: MENSAJE_OBSERVACIONES });
+      }
       await this.repositorio.actualizarCabecera(tx, id, cabecera, actor.id);
       const cambios = this.diferencias(antes, cabecera);
+      const pct = (v: string | null) =>
+        v === null || Number(v) === 0 ? '' : `${Decimal.desdeTexto(v).toString()} %`;
+      if ('descuentoGlobal' in e && pct(erp.descuentoGlobal) !== pct(descuentoGlobal ?? null)) {
+        await this.repositorio.guardarDatosErp(tx, id, {
+          descuentoGlobal: descuentoGlobal ?? null,
+        });
+        cambios.push({
+          campo: 'erp_descuento_global',
+          etiqueta: 'Descuento global (informativo)',
+          antes: pct(erp.descuentoGlobal),
+          despues: pct(descuentoGlobal ?? null),
+        });
+      }
       if ('idAlmacen' in e) {
         const anterior = await this.repositorio.almacenDe(tx, id);
         if (anterior !== almacen) {
@@ -496,6 +559,127 @@ export class OrdenesCompraEdicionService {
       });
       await this.recalcularTotales(tx, id);
       return { idLinea };
+    });
+  }
+
+  /**
+   * Deja en la orden (borrador) lo pedido en la grilla por línea, en una transacción: agrega,
+   * cambia o quita (cantidad 0) la línea de cada producto con su precio neto. `antes` corre en la
+   * misma transacción, antes de las líneas (crear la tarifa de un producto nuevo del proveedor).
+   */
+  async aplicarPedido(
+    actor: UsuarioAutenticado,
+    id: number,
+    pedido: LineaPedido[],
+    tiene: TienePermisoCompras,
+    antes?: (tx: LegacyTx, o: OrdenBloqueada) => Promise<void>,
+  ): Promise<{ agregadas: number; cambiadas: number; quitadas: number }> {
+    this.exigir(actor, tiene, 'fournisseur.commande.creer', 'modificar órdenes de compra');
+    const alcance = await this.visible(actor, id, tiene);
+    const moneda = await this.moneda();
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const o = await this.bloquearBorrador(tx, id, alcance);
+      if (antes) await antes(tx, o);
+      const existentes = await this.repositorio.lineas(tx, id);
+      const porProducto = new Map<number, (typeof existentes)[number]>();
+      for (const l of existentes) {
+        if (l.idProducto && !porProducto.has(l.idProducto)) porProducto.set(l.idProducto, l);
+      }
+      let agregadas = 0;
+      let cambiadas = 0;
+      let quitadas = 0;
+      const detalle: string[] = [];
+      for (const p of pedido) {
+        const cantidad = Decimal.desdeTexto(p.cantidad);
+        const linea = porProducto.get(p.idProducto);
+        if (!cantidad.mayorQue(Decimal.CERO)) {
+          if (!linea) continue;
+          if (await this.repositorio.recibidoDeLinea(tx, linea.id)) {
+            throw new ConflictException({
+              error: `${linea.ref ?? 'La línea'} ya tiene cantidades recibidas: no se puede quitar.`,
+            });
+          }
+          await this.repositorio.borrarLinea(tx, id, linea.id);
+          quitadas++;
+          detalle.push(`${linea.ref ?? p.idProducto}: quitado`);
+          continue;
+        }
+        if (linea) {
+          const actual = await this.repositorio.linea(tx, id, linea.id);
+          if (!actual) continue;
+          const netoActual = Decimal.desdeTexto(actual.precioSinIva)
+            .restar(
+              Decimal.desdeTexto(actual.precioSinIva)
+                .multiplicar(Decimal.desdeTexto(actual.descuento))
+                .dividir(CIEN),
+            )
+            .redondear(2);
+          if (
+            Decimal.desdeTexto(actual.cantidad)
+              .restar(cantidad)
+              .absoluto()
+              .mayorQue(Decimal.CERO) ||
+            netoActual.restar(Decimal.desdeTexto(p.precio)).absoluto().mayorQue(Decimal.CERO)
+          ) {
+            const totales = calcularTotalesLinea({
+              cantidad,
+              precio: Decimal.desdeTexto(p.precio),
+              descuento: Decimal.CERO,
+              iva: Decimal.desdeTexto(actual.iva),
+              base: 'HT',
+            });
+            await this.repositorio.actualizarLinea(tx, id, linea.id, {
+              refProveedor: actual.refProveedor,
+              descripcion: actual.descripcion,
+              cantidad: p.cantidad,
+              descuento: '0',
+              iva: Decimal.desdeTexto(actual.iva).toString(),
+              ...this.textos(totales),
+            });
+            cambiadas++;
+            detalle.push(`${linea.ref ?? p.idProducto}: ${actual.cantidad} -> ${p.cantidad}`);
+          }
+          continue;
+        }
+        if (porProducto.size + agregadas - quitadas >= MAX_LINEAS) {
+          throw new ConflictException({
+            error: `La orden no puede pasar de ${MAX_LINEAS} líneas.`,
+          });
+        }
+        await this.agregarLineaEn(
+          tx,
+          id,
+          o.idTercero,
+          {
+            idProducto: p.idProducto,
+            cantidad: p.cantidad,
+            precio: p.precio,
+            descuento: '0',
+            descripcion: null,
+          },
+          actor.entity,
+          moneda,
+        );
+        agregadas++;
+        detalle.push(`${p.idProducto}: agregado ${p.cantidad}`);
+      }
+      if (quitadas > 0) await this.repositorio.renumerarLineas(tx, id);
+      if (agregadas + cambiadas + quitadas > 0) {
+        await this.recalcularTotales(tx, id);
+        await this.evento(tx, actor, {
+          codigo: 'AC_ORDER_SUPPLIER_MODIFY',
+          etiqueta: `Orden de compra ${o.ref} modificada`,
+          nota: [
+            `Productos de la orden (grilla por línea): ${agregadas} agregados, ${cambiadas} cambiados, ${quitadas} quitados.`,
+            ...detalle.slice(0, 100),
+          ].join('\n'),
+          idOrden: id,
+          idTercero: o.idTercero,
+          ahora,
+        });
+      }
+      return { agregadas, cambiadas, quitadas };
     });
   }
 

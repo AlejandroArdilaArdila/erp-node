@@ -143,10 +143,34 @@ export interface DatosCabeceraOrden {
             </mat-select>
           </mat-form-field>
         }
+        <mat-form-field>
+          <mat-label>Descuento global %</mat-label>
+          <input
+            matInput
+            inputmode="decimal"
+            placeholder="0"
+            [disabled]="!d.completa"
+            [ngModel]="descuento()"
+            (ngModelChange)="descuento.set($event)"
+          />
+          <mat-hint>Informativo: se aplica al hacer el egreso</mat-hint>
+          @if (!descuentoValido()) {
+            <mat-error>Entre 0 y 100</mat-error>
+          }
+        </mat-form-field>
       </div>
       <mat-form-field class="ancho">
-        <mat-label>Nota pública</mat-label>
-        <textarea matInput rows="2" [(ngModel)]="v.notaPublica"></textarea>
+        <mat-label>Observaciones (nota pública)</mat-label>
+        <textarea
+          matInput
+          rows="2"
+          [required]="conDescuento()"
+          [ngModel]="notaPublica()"
+          (ngModelChange)="notaPublica.set($event)"
+        ></textarea>
+        @if (conDescuento() && !notaPublica().trim()) {
+          <mat-hint class="falta">Con descuento global, explique el descuento</mat-hint>
+        }
       </mat-form-field>
       <mat-form-field class="ancho">
         <mat-label>Nota privada</mat-label>
@@ -155,13 +179,16 @@ export interface DatosCabeceraOrden {
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button mat-dialog-close>Cancelar</button>
-      <button mat-flat-button (click)="aceptar()">Guardar</button>
+      <button mat-flat-button (click)="aceptar()" [disabled]="!listo()">Guardar</button>
     </mat-dialog-actions>
   `,
   styles: `
     .ayuda {
       margin-top: 0;
       color: var(--mat-sys-on-surface-variant);
+    }
+    .falta {
+      color: var(--mat-sys-error);
     }
     .rejilla {
       display: grid;
@@ -178,8 +205,22 @@ export class DialogoCabeceraOrden {
   protected readonly d = inject<DatosCabeceraOrden>(MAT_DIALOG_DATA);
   private readonly ref = inject(MatDialogRef<DialogoCabeceraOrden, Partial<CabeceraOrdenCompra>>);
   protected readonly v: CabeceraOrdenCompra = { ...this.d.valores };
+  protected readonly descuento = signal(this.d.valores.descuentoGlobal ?? '');
+  protected readonly notaPublica = signal(this.d.valores.notaPublica ?? '');
+  protected readonly descuentoValido = computed(
+    () => !this.descuento().trim() || decimalValido(this.descuento(), { maximo: 100 }),
+  );
+  protected readonly conDescuento = computed(
+    () => this.descuentoValido() && Number(aDecimal(this.descuento() || '0')) > 0,
+  );
+  /** Con descuento global las observaciones son obligatorias (el servidor también lo exige). */
+  protected readonly listo = computed(
+    () => this.descuentoValido() && (!this.conDescuento() || !!this.notaPublica().trim()),
+  );
 
   protected aceptar(): void {
+    if (!this.listo()) return;
+    this.v.notaPublica = this.notaPublica();
     const cambios: Partial<CabeceraOrdenCompra> = {};
     const limpio = (t: string | null) => (t ?? '').trim() || null;
     const textos = ['refProveedor', 'notaPublica', 'notaPrivada'] as const;
@@ -192,6 +233,10 @@ export class DialogoCabeceraOrden {
     if (this.d.completa) {
       for (const k of ['condicionPago', 'modoPago', 'idAlmacen'] as const) {
         if (this.v[k] !== this.d.valores[k]) cambios[k] = this.v[k];
+      }
+      const pct = (t: string | null) => (t && Number(aDecimal(t)) > 0 ? Number(aDecimal(t)) : 0);
+      if (pct(this.descuento()) !== pct(this.d.valores.descuentoGlobal)) {
+        cambios.descuentoGlobal = this.conDescuento() ? aDecimal(this.descuento()) : null;
       }
     }
     this.ref.close(cambios);

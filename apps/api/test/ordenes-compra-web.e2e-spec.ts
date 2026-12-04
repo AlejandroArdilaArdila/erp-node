@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import {
   OrdenesCompraEdicionService,
+  OrdenesCompraLineaService,
   OrdenesCompraRecepcionService,
   OrdenesCompraService,
 } from '@erp/domain/compras';
@@ -52,6 +53,13 @@ const edicion = {
   aBorrador: vi.fn(async () => ({ id: 52, ref: 'PO2612-0001', estado: 'borrador' })),
   borrar: vi.fn(async () => ({ ok: true, ref: 'PO2612-0001' })),
 };
+const porLinea = {
+  buscarLineas: vi.fn(async () => [{ id: 234, nombre: 'Prueba compras', codigo: 'PRUEBA' }]),
+  proveedores: vi.fn(async () => [{ id: 141, nombre: 'Compensar' }]),
+  productos: vi.fn(async () => ({ idProveedor: 141, filas: [] })),
+  producto: vi.fn(async () => ({ id: 5 })),
+  guardar: vi.fn(async () => ({ agregadas: 1, cambiadas: 0, quitadas: 0, tarifasNuevas: 0 })),
+};
 const RESULTADO = { id: 52, ref: 'PO2612-0001', estado: 'pedida' };
 const recepcion = {
   acciones: vi.fn(async () => ({ pedir: true, recibir: false })),
@@ -75,6 +83,7 @@ describe('Órdenes de compra web (e2e)', () => {
         [OrdenesCompraService, facturas],
         [OrdenesCompraEdicionService, edicion],
         [OrdenesCompraRecepcionService, recepcion],
+        [OrdenesCompraLineaService, porLinea],
       ],
     });
   });
@@ -168,6 +177,40 @@ describe('Órdenes de compra web (e2e)', () => {
     // Sin fournisseur.commande.lire no se llega al servicio.
     await con(http().post('/api/web/compras/ordenes'), SIN).send({ idProveedor: 1 }).expect(403);
     expect(edicion.crear).toHaveBeenCalledTimes(1);
+  });
+
+  it('orden por línea: las rutas de líneas no las toma :id; la grilla y guardar llegan al servicio', async () => {
+    await con(http().get('/api/web/compras/ordenes/lineas-proveedor?q=PRU'), LECTOR).expect(200, [
+      { id: 234, nombre: 'Prueba compras', codigo: 'PRUEBA' },
+    ]);
+    expect(porLinea.buscarLineas).toHaveBeenCalledWith(
+      expect.anything(),
+      'PRU',
+      expect.any(Function),
+    );
+    await con(
+      http().get('/api/web/compras/ordenes/lineas-proveedor/234/proveedores'),
+      LECTOR,
+    ).expect(200, [{ id: 141, nombre: 'Compensar' }]);
+    await con(http().get('/api/web/compras/ordenes/lineas-proveedor/x/proveedores'), LECTOR).expect(
+      400,
+    );
+    await con(http().get('/api/web/compras/ordenes/52/pedido-linea'), LECTOR).expect(200);
+    await con(http().get('/api/web/compras/ordenes/52/pedido-linea/producto/5'), LECTOR).expect(
+      200,
+    );
+    expect(porLinea.producto).toHaveBeenCalledWith(expect.anything(), 52, 5, expect.any(Function));
+    const lineas = [{ idProducto: 5, cantidad: '2', precioNegociado: '100' }];
+    await con(http().put('/api/web/compras/ordenes/52/pedido-linea'), LECTOR)
+      .send({ lineas })
+      .expect(200);
+    expect(porLinea.guardar).toHaveBeenCalledWith(
+      expect.anything(),
+      52,
+      { lineas },
+      expect.any(Function),
+    );
+    await con(http().get('/api/web/compras/ordenes/52/pedido-linea'), SIN).expect(403);
   });
 
   it('pedir, recibir y clasificar: metodos-pedido no la toma :id; cada acción llega al servicio', async () => {

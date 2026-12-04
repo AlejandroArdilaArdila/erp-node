@@ -8,6 +8,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   StreamableFile,
   UseGuards,
@@ -25,6 +26,7 @@ import {
   type AccionesRecepcionOrden,
   type FichaOrdenCompraWeb,
   OrdenesCompraEdicionService,
+  OrdenesCompraLineaService,
   OrdenesCompraRecepcionService,
   OrdenesCompraService,
   type ResultadoOrden,
@@ -47,6 +49,7 @@ export class OrdenesCompraWebController {
     private readonly ordenes: OrdenesCompraService,
     private readonly edicion: OrdenesCompraEdicionService,
     private readonly recepcion: OrdenesCompraRecepcionService,
+    private readonly porLinea: OrdenesCompraLineaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -118,6 +121,23 @@ export class OrdenesCompraWebController {
     return this.edicion.buscarProductos(actor, q, proveedor, await this.tiene(actor));
   }
 
+  @Get('lineas-proveedor')
+  @ApiOperation({
+    summary: 'Buscar líneas (categorías de proveedor) por nombre o código rápido (?q=)',
+  })
+  async lineasProveedor(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q?: string) {
+    return this.porLinea.buscarLineas(actor, q, await this.tiene(actor));
+  }
+
+  @Get('lineas-proveedor/:idLinea/proveedores')
+  @ApiOperation({ summary: 'Proveedores activos de una línea' })
+  async proveedoresDeLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+  ) {
+    return this.porLinea.proveedores(actor, idLinea, await this.tiene(actor));
+  }
+
   @Post()
   @ApiOperation({ summary: 'Crear una orden en borrador (con líneas opcionales)' })
   @ApiBody({
@@ -157,6 +177,51 @@ export class OrdenesCompraWebController {
       this.recepcion.acciones(actor, ficha, tiene),
     ]);
     return { ...ficha, acciones: { ...edicion, ...recepcion } };
+  }
+
+  @Get(':id/pedido-linea')
+  @ApiOperation({
+    summary:
+      'Grilla de productos de la orden: los de la línea y del proveedor, con rotación, stock, margen, precios y sugerida',
+  })
+  async pedidoLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.porLinea.productos(actor, id, await this.tiene(actor));
+  }
+
+  @Get(':id/pedido-linea/producto/:idProducto')
+  @ApiOperation({ summary: 'Un producto más para la grilla (aunque el proveedor no lo tenga)' })
+  async productoPedidoLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idProducto', ParseIntPipe) idProducto: number,
+  ) {
+    return this.porLinea.producto(actor, id, idProducto, await this.tiene(actor));
+  }
+
+  @Put(':id/pedido-linea')
+  @ApiOperation({
+    summary:
+      'Guardar lo pedido en la grilla: cantidad (0 quita) y precio negociado opcional, por producto',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        lineas: [
+          { idProducto: 5490, cantidad: '48', precioNegociado: '30000' },
+          { idProducto: 5081, cantidad: '0' },
+        ],
+      },
+    },
+  })
+  async guardarPedidoLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.porLinea.guardar(actor, id, cuerpo, await this.tiene(actor));
   }
 
   @Patch(':id')

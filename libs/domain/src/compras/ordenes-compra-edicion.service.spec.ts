@@ -88,6 +88,11 @@ function crear(
     documentosPosteriores: vi.fn().mockResolvedValue({ recepciones: 0, facturas: 0 }),
     borrar: vi.fn().mockResolvedValue(true),
     registrarEvento: vi.fn(),
+    datosErp: vi.fn().mockResolvedValue({ idLinea: null, descuentoGlobal: null }),
+    guardarDatosErp: vi.fn(),
+    proveedorEnLinea: vi
+      .fn()
+      .mockResolvedValue({ existe: true, contiene: true, nombre: 'Licores' }),
   };
   const consulta = { ficha: vi.fn().mockResolvedValue(bloqueada ? { id: 1 } : null) };
   const valores = { ...CONSTANTES, ...opciones.constantes };
@@ -245,6 +250,101 @@ describe('OrdenesCompraEdicionService: crear y líneas', () => {
     const { servicio, repositorio } = crear(null);
     await expect(servicio.validar(USUARIO, 1, {}, TODOS)).rejects.toBeInstanceOf(NotFoundException);
     expect(repositorio.bloquear).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdenesCompraEdicionService: orden por línea', () => {
+  it('crear con línea: el proveedor debe estar en ella; se guardan línea y descuento informativo', async () => {
+    const { servicio, repositorio } = crear();
+    repositorio.proveedorEnLinea.mockResolvedValueOnce({
+      existe: true,
+      contiene: false,
+      nombre: 'Licores',
+    });
+    await expect(
+      servicio.crear(USUARIO, { idProveedor: 136, idLinea: 234 }, TODOS),
+    ).rejects.toMatchObject({
+      response: { error: expect.stringContaining('no está en la línea Licores') },
+    });
+    expect(repositorio.crear).not.toHaveBeenCalled();
+    await servicio.crear(
+      USUARIO,
+      { idProveedor: 136, idLinea: 234, descuentoGlobal: '5', notaPublica: 'Pronto pago' },
+      TODOS,
+    );
+    expect(repositorio.guardarDatosErp).toHaveBeenCalledWith('TX', 1, {
+      idLinea: 234,
+      descuentoGlobal: '5',
+    });
+    // El descuento es informativo: la línea y los totales no cambian.
+    expect(repositorio.guardarTotales).toHaveBeenCalledWith('TX', 1, expect.anything());
+  });
+
+  it('descuento global sin observaciones: 400 al crear y al editar', async () => {
+    const { servicio, repositorio } = crear();
+    await expect(
+      servicio.crear(USUARIO, { idProveedor: 136, descuentoGlobal: '3' }, TODOS),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    repositorio.cabecera.mockResolvedValue({ notaPublica: null });
+    await expect(
+      servicio.editarCabecera(USUARIO, 1, { descuentoGlobal: '3' }, TODOS),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    // Quitar las observaciones con el descuento puesto tampoco.
+    repositorio.datosErp.mockResolvedValue({ idLinea: null, descuentoGlobal: '3.0000' });
+    repositorio.cabecera.mockResolvedValue({ notaPublica: 'Pronto pago' });
+    await expect(
+      servicio.editarCabecera(USUARIO, 1, { notaPublica: '' }, TODOS),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await servicio.editarCabecera(USUARIO, 1, { descuentoGlobal: '0', notaPublica: '' }, TODOS);
+    expect(repositorio.guardarDatosErp).toHaveBeenCalledWith('TX', 1, { descuentoGlobal: null });
+  });
+
+  it('aplicar pedido: agrega, cambia y quita (cantidad 0) en una transacción', async () => {
+    const { servicio, repositorio } = crear();
+    repositorio.linea.mockResolvedValue({
+      id: 9,
+      idProducto: 40,
+      refProveedor: 'R40',
+      descripcion: '',
+      cantidad: '1',
+      precioSinIva: '100',
+      descuento: '0',
+      iva: '19',
+    });
+    const antes = vi.fn();
+    const r = await servicio.aplicarPedido(
+      USUARIO,
+      1,
+      [
+        { idProducto: 40, cantidad: '12', precio: '95.5' },
+        { idProducto: 41, cantidad: '6', precio: '1000' },
+        { idProducto: 42, cantidad: '0', precio: '1' },
+      ],
+      TODOS,
+      antes,
+    );
+    expect(r).toEqual({ agregadas: 1, cambiadas: 1, quitadas: 0 });
+    expect(antes).toHaveBeenCalledOnce();
+    expect(repositorio.actualizarLinea).toHaveBeenCalledWith(
+      'TX',
+      1,
+      9,
+      expect.objectContaining({ cantidad: '12', descuento: '0', precioSinIva: '95.5' }),
+    );
+    expect(repositorio.insertarLinea).toHaveBeenCalledWith(
+      'TX',
+      1,
+      expect.objectContaining({ cantidad: '6', precioSinIva: '1000', descuento: '0' }),
+    );
+    const quitar = await servicio.aplicarPedido(
+      USUARIO,
+      1,
+      [{ idProducto: 40, cantidad: '0', precio: '95.5' }],
+      TODOS,
+    );
+    expect(quitar.quitadas).toBe(1);
+    expect(repositorio.borrarLinea).toHaveBeenCalledWith('TX', 1, 9);
+    expect(repositorio.renumerarLineas).toHaveBeenCalled();
   });
 });
 

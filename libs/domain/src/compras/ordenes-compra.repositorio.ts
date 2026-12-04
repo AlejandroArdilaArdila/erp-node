@@ -8,6 +8,7 @@ import {
   ordenGrilla,
   PREFIJO_LEGADO,
 } from '@erp/database';
+import { Decimal } from '@erp/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import {
   type AlcanceFacturasProveedor,
@@ -213,6 +214,12 @@ export interface FichaOrdenCompra extends OrdenCompraFila {
   aprobada2Por: string | null;
   modificada: string | null;
   recibidaEl: string | null;
+  /** Línea (categoría de proveedor) con la que se armó la orden (columna propia del ERP). */
+  idLinea: number | null;
+  linea: string | null;
+  codigoLinea: string | null;
+  /** % de descuento global informativo (se aplica en el egreso); null: sin descuento. */
+  descuentoGlobal: string | null;
 }
 
 function aFila(f: Fila): OrdenCompraFila {
@@ -294,6 +301,8 @@ export class OrdenesCompraRepositorio {
                  im.libelle AS metodo_pedido, ba.label AS cuenta, pj.ref AS proyecto_ref, pj.title AS proyecto,
                  o.multicurrency_code, o.multicurrency_tx, ald.ref AS almacen_destino, oe.fk_almacen_compra,
                  cc.titulo AS centro_costos, o.note_public, o.note_private,
+                 o.erp_fk_linea, cl.label AS linea, cl.codigo AS codigo_linea,
+                 CAST(o.erp_descuento_global AS CHAR) AS descuento_global,
                  ${sql.raw(FECHA_HORA('o.date_valid'))} AS validada, uv.login AS validada_por,
                  ${sql.raw(FECHA_HORA('o.date_approve'))} AS aprobada, ua.login AS aprobada_por,
                  ${sql.raw(FECHA_HORA('o.date_approve2'))} AS aprobada2, ua2.login AS aprobada2_por,
@@ -304,6 +313,7 @@ export class OrdenesCompraRepositorio {
           LEFT JOIN ${t('user')} uv ON uv.rowid = o.fk_user_valid
           LEFT JOIN ${t('user')} ua ON ua.rowid = o.fk_user_approve
           LEFT JOIN ${t('user')} ua2 ON ua2.rowid = o.fk_user_approve2
+          LEFT JOIN ${t('categorie')} cl ON cl.rowid = o.erp_fk_linea
           WHERE o.rowid = ${id} AND ${this.alcance(alcance)}`,
     );
     if (!f) return null;
@@ -332,6 +342,14 @@ export class OrdenesCompraRepositorio {
       aprobada2Por: texto(f.aprobada2_por),
       modificada: texto(f.modificada),
       recibidaEl: texto(f.recibida_el),
+      idLinea: n(f.erp_fk_linea) || null,
+      linea: texto(f.linea),
+      codigoLinea: texto(f.codigo_linea),
+      // Sin ceros de más ("5.0000" → "5"); 0 es sin descuento.
+      descuentoGlobal:
+        texto(f.descuento_global) && Number(f.descuento_global) !== 0
+          ? Decimal.desdeTexto(String(f.descuento_global)).toString()
+          : null,
     };
   }
 

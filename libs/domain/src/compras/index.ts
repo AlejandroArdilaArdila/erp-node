@@ -24,6 +24,11 @@ export {
   type ResultadoOrden,
 } from './ordenes-compra-edicion.service.js';
 export {
+  type FilaProductoOrden,
+  OrdenesCompraLineaService,
+  type ProductosOrdenLinea,
+} from './ordenes-compra-linea.service.js';
+export {
   type AccionesRecepcionOrden,
   OrdenesCompraRecepcionService,
   type ResultadoRecepcion,
