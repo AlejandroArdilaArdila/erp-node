@@ -25,6 +25,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
@@ -51,6 +52,7 @@ import {
 @Component({
   selector: 'erp-listado-terceros',
   imports: [
+    Atajo,
     GridModule,
     ClicFila,
     MatButtonModule,
@@ -70,7 +72,7 @@ import {
       <span class="total">{{ datos().count }} terceros</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
-        <button mat-flat-button (click)="abrir('nuevo')">
+        <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
           <mat-icon>add_business</mat-icon> Nuevo tercero
         </button>
       }

@@ -26,6 +26,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
@@ -55,6 +56,7 @@ interface FilaGrilla extends UsuarioFila {
 @Component({
   selector: 'erp-listado-usuarios',
   imports: [
+    Atajo,
     FormsModule,
     GridModule,
     ClicFila,
@@ -78,7 +80,7 @@ interface FilaGrilla extends UsuarioFila {
       <span class="total">{{ filtrados().length }} de {{ usuarios().length }}</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
-        <button mat-flat-button (click)="abrir('nuevo')">
+        <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
           <mat-icon>person_add</mat-icon> Nuevo usuario
         </button>
       }

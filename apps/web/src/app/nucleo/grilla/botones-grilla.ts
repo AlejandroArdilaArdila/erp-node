@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { Atajo } from '../atajos/atajo';
 
 /**
  * Botones de la barra de una grilla (como la de integros): exportar a Excel y a CSV, recargar
@@ -11,13 +12,14 @@ import { MatTooltipModule } from '@angular/material/tooltip';
  */
 @Component({
   selector: 'erp-botones-grilla',
-  imports: [MatIconModule, MatTooltipModule],
+  imports: [MatIconModule, MatTooltipModule, Atajo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (exportable()) {
       <button
         type="button"
         class="b excel"
+        erpAtajo="E"
         (click)="excel.emit()"
         [disabled]="ocupado()"
         [matTooltip]="ayudaExcel()"
@@ -33,6 +35,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
         <button
           type="button"
           class="b csv"
+          erpAtajo="V"
           (click)="csv.emit()"
           [disabled]="ocupado()"
           matTooltip="Exportar a CSV (con los filtros aplicados)"
@@ -49,6 +52,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     <button
       type="button"
       class="b recargar"
+      erpAtajo="R"
       (click)="recargar.emit()"
       [disabled]="ocupado()"
       matTooltip="Recargar (mantiene los filtros)"
@@ -59,6 +63,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
     <button
       type="button"
       class="b limpiar"
+      erpAtajo="L"
       (click)="quitarFiltros.emit()"
       [disabled]="filtrosActivos() === 0"
       [matTooltip]="

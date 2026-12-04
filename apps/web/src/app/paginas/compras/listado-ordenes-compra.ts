@@ -1,3 +1,4 @@
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { horaAmPm } from '../../nucleo/pestanas-ficha';
 import {
   ChangeDetectionStrategy,
@@ -80,6 +81,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-ordenes-compra',
   imports: [
+    Atajo,
     GridModule,
     ClicFila,
     MatButtonModule,
@@ -99,7 +101,7 @@ const opciones = (m: Record<string | number, string>) =>
       <span class="total">{{ c.datos().count }} órdenes</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
-        <button mat-flat-button (click)="abrir('nuevo')">
+        <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
           <mat-icon>add_shopping_cart</mat-icon> Nueva orden
         </button>
       }

@@ -3,6 +3,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { Atajo } from '../atajos/atajo';
 import { BotonesGrilla } from './botones-grilla';
 import { ConfigurarVista } from './configurar-vista';
 import type { VistaGrilla } from './vista-grilla';
@@ -20,7 +21,7 @@ import type { VistaGrilla } from './vista-grilla';
  */
 @Component({
   selector: 'erp-barra-grilla',
-  imports: [BotonesGrilla, MatButtonModule, MatIconModule, MatTooltipModule],
+  imports: [Atajo, BotonesGrilla, MatButtonModule, MatIconModule, MatTooltipModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ng-content />
@@ -40,6 +41,7 @@ import type { VistaGrilla } from './vista-grilla';
     <button
       mat-button
       type="button"
+      erpAtajo="C"
       (click)="vista().abrirSelectorColumnas($any($event.currentTarget))"
     >
       <mat-icon>view_week</mat-icon> Columnas
@@ -47,6 +49,8 @@ import type { VistaGrilla } from './vista-grilla';
     <button
       mat-button
       type="button"
+      erpAtajo="T"
+      erpAtajoEtiqueta="Vista (configurar columnas fijas y orden)"
       (click)="configurar()"
       matTooltip="Columnas fijas, orden y vista predeterminada"
     >

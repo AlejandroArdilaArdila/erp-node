@@ -23,6 +23,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
@@ -59,6 +60,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-promociones',
   imports: [
+    Atajo,
     GridModule,
     ClicFila,
     MatButtonModule,
@@ -77,7 +79,7 @@ const opciones = (m: Record<string | number, string>) =>
       <h1><mat-icon>local_offer</mat-icon> Promociones</h1>
       <span class="total">{{ c.datos().count }} promociones</span>
       @if (puedeCrear()) {
-        <button mat-flat-button (click)="nueva()"><mat-icon>add</mat-icon> Nueva promoción</button>
+        <button mat-flat-button erpAtajo="N" (click)="nueva()"><mat-icon>add</mat-icon> Nueva promoción</button>
       }
     </header>
     @if (c.error(); as e) {

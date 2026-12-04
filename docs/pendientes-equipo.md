@@ -510,12 +510,44 @@ Ver con societe.lire; cambiar con societe.thirdparty_paymentinformation.write. *
 **Requiere** `sql/2026-12-01_terceros-proveedor-cuentas.sql`.
 
 Pendiente (sigue en Dolibarr):
-casa matriz, categorías, logo, forma jurídica (sin valores para Colombia) y fusionar terceros.
+casa matriz, logo, forma jurídica (sin valores para Colombia) y fusionar terceros.
 **Requiere** `sql/2026-12-01_ficha-terceros-web.sql`. Prueba sobre una copia, con solo esos
 permisos: `sql/diagnostico/probar-ficha-terceros.mts` (41 comprobaciones).
 
 **Ojo:** en mercaboy tampoco se ha aplicado `sql/2026-12-01_terminal-pos-web.sql`: la pestaña
 Terminal POS de la ficha de usuario falla al guardar hasta que se aplique.
+
+**Categorías (2026-12-04):** la ficha permite asignar categorías de cliente (`llx_categorie_societe`)
+y de proveedor (`llx_categorie_fournisseur`), con selección múltiple que muestra la ruta y el código
+rápido. Misma regla de Dolibarr (`Societe::setCategories`): las de cliente solo se cambian si el
+tercero es cliente o cliente potencial, y las de proveedor solo si es proveedor. Si el tercero deja de
+serlo, sus categorías se conservan. Una lista que no se envía (`null`) deja las categorías como
+están, y quien no tiene `categorie.lire` no las ve ni las cambia. Los ids se validan contra el tipo
+correcto (400 "Una categoría de cliente/proveedor no existe."). Los cambios quedan en la auditoría
+con los nombres. No requiere script SQL. Probado en una copia con
+`sql/diagnostico/probar-ficha-terceros.mts`. Deuda: el dominio terceros escribe las tablas de enlace
+de categorías, igual que productos lo hace con las suyas.
+
+### Aplicación web: atajos de teclado (2026-12-04)
+
+Para manejar la aplicación con el teclado, al estilo de las KeyTips de Office. Un toque de **Shift**
+solo (bajar y soltar, sin otra tecla) muestra una letra sobre cada acción visible y, abajo a la
+derecha, la lista de acciones. Esa letra ejecuta la acción. Esc u otro toque de Shift cierran la
+lista. Escribir mayúsculas o hacer Shift+clic no la abre. Código: `nucleo/atajos/`, con
+`AtajosService`, la directiva `erpAtajo="N"` para cualquier botón o campo y `CapaAtajos` en la raíz.
+
+- **Todas las grillas** (`VistaGrilla`, `BarraGrilla`): E Excel, V CSV, R recargar, L quitar
+  filtros, C columnas, T vista, F ir al primer filtro y G ir a las filas. Después de G, ↑ ↓ mueven la
+  selección, Enter abre la fila en el panel y Ctrl+Enter la abre en una pestaña nueva (`ClicFila`).
+  AvPág/RePág cambian de página aunque el foco no esté en la grilla. Esc cierra el panel.
+- **Páginas:** N "Nuevo" en terceros, usuarios, productos, promociones, bancos y órdenes de compra.
+  Compras sugeridas tiene además P período, D desde, H hasta, Q quitar el rango, A almacenes,
+  K categorías de producto, M categorías de proveedor y S solo pendientes.
+- Con un diálogo abierto solo cuentan sus atajos. Con el panel lateral abierto, los suyos ganan a
+  los de la grilla de atrás cuando comparten letra. Los botones deshabilitados no aparecen.
+
+Pendiente: atajos dentro de las fichas (guardar, pestañas) y en las demás pantallas que no son
+grillas. Se agregan poniendo `erpAtajo` en cada botón.
 
 ### Aplicación web: grillas configurables y filtros por columna
 

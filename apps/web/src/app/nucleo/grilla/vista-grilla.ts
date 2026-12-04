@@ -1,4 +1,4 @@
-import { DestroyRef, Directive, inject, input, type OnInit, signal } from '@angular/core';
+import { DestroyRef, Directive, ElementRef, inject, input, type OnInit, signal } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import type { ContextMenuClickEventArgs, ContextMenuOpenEventArgs } from '@syncfusion/ej2-grids';
 import {
@@ -11,6 +11,7 @@ import {
   ReorderService,
   ResizeService,
 } from '@syncfusion/ej2-angular-grids';
+import { AtajosService } from '../atajos/atajos.service';
 import { mensajeDeError } from '../sesion.service';
 import { type ColumnaGuardada, type ConfigGrilla, GrillasApi } from './grillas-api';
 
@@ -64,6 +65,8 @@ export class VistaGrilla implements OnInit {
   private readonly api = inject(GrillasApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly destruir = inject(DestroyRef);
+  private readonly atajos = inject(AtajosService);
+  private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** Clave de la grilla (`terceros`, `usuarios`…): una vista por clave y usuario. */
   readonly clave = input.required<string>({ alias: 'erpVistaGrilla' });
@@ -89,10 +92,66 @@ export class VistaGrilla implements OnInit {
       this.grid.contextMenuOpen.subscribe((e: ContextMenuOpenEventArgs) => this.alAbrirMenu(e)),
       this.grid.contextMenuClick.subscribe((e: ContextMenuClickEventArgs) => this.alElegir(e)),
     ];
+    const quitarAtajos = this.registrarAtajos();
     this.destruir.onDestroy(() => {
       clearTimeout(this.espera);
       subs.forEach((s) => s.unsubscribe());
+      quitarAtajos();
     });
+  }
+
+  /**
+   * Atajos de teclado de la grilla (ver AtajosService): F lleva al primer filtro, G pone el foco en
+   * las filas (luego ↑ ↓ y Enter, ver ClicFila) y AvPág/RePág cambian de página. Los botones de la
+   * barra traen los suyos (BarraGrilla).
+   */
+  private registrarAtajos(): () => void {
+    const el = this.elemento;
+    const primerFiltro = () =>
+      [...el.querySelectorAll<HTMLElement>('.e-filterbar input, .e-filterbar [role="combobox"]')].find(
+        (i) => i.getClientRects().length > 0 && !i.matches(':disabled'),
+      ) ?? null;
+    const quitar = [
+      this.atajos.registrar({
+        tecla: () => 'F',
+        etiqueta: () => 'Filtrar (ir al primer filtro)',
+        elemento: primerFiltro,
+        ejecutar: () => {
+          const f = primerFiltro();
+          f?.focus();
+          if (f instanceof HTMLInputElement) f.select();
+        },
+      }),
+      this.atajos.registrar({
+        tecla: () => 'G',
+        etiqueta: () => 'Ir a la grilla (moverse con las flechas)',
+        elemento: () => el.querySelector<HTMLElement>('.e-gridcontent'),
+        ejecutar: () => this.enfocarFilas(),
+      }),
+      this.atajos.registrarGrilla({
+        elemento: el,
+        cambiarPagina: (paso) => {
+          const b = el.querySelector<HTMLElement>(paso === 1 ? '.e-pager .e-next' : '.e-pager .e-prev');
+          if (b && !b.classList.contains('e-disable')) b.click();
+        },
+      }),
+    ];
+    return () => quitar.forEach((q) => q());
+  }
+
+  /** Foco en la fila seleccionada (o la primera) para moverse con las flechas. */
+  private enfocarFilas(): void {
+    const seleccionadas = this.grid.getSelectedRowIndexes();
+    const indice = seleccionadas.length ? seleccionadas[0] : 0;
+    const fila = this.grid.getRowByIndex(indice) as HTMLElement | undefined;
+    const celda = fila?.querySelector<HTMLElement>('td.e-rowcell');
+    if (!celda) return;
+    if (!seleccionadas.length) this.grid.selectRow(indice);
+    // Como un clic en la celda para el foco de Syncfusion, sin disparar recordClick (abriría el panel).
+    const foco = (this.grid as unknown as { focusModule?: { onClick(e: object, forzar: boolean): void } })
+      .focusModule;
+    if (foco) foco.onClick({ target: celda }, true);
+    else celda.focus();
   }
 
   /**

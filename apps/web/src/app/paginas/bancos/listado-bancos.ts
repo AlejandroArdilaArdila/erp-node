@@ -22,6 +22,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
@@ -54,6 +55,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-bancos',
   imports: [
+    Atajo,
     GridModule,
     ClicFila,
     MatIconModule,
@@ -73,7 +75,7 @@ const opciones = (m: Record<string | number, string>) =>
       <span class="total">{{ c.datos().count }} cuentas</span>
       <span class="espacio"></span>
       @if (puedeConfigurar()) {
-        <button mat-flat-button (click)="nueva()"><mat-icon>add</mat-icon> Nueva cuenta</button>
+        <button mat-flat-button erpAtajo="N" (click)="nueva()"><mat-icon>add</mat-icon> Nueva cuenta</button>
       }
     </header>
     @if (c.error(); as e) {

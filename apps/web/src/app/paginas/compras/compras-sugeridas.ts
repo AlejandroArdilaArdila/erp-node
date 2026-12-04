@@ -29,6 +29,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
@@ -103,6 +104,7 @@ const cantidad = (n: number | null | undefined) =>
   selector: 'erp-compras-sugeridas',
   imports: [
     GridModule,
+    Atajo,
     ClicFila,
     FormsModule,
     MatButtonModule,
@@ -145,7 +147,10 @@ const cantidad = (n: number | null | undefined) =>
     <section class="filtros" aria-label="Filtros del cálculo">
       <mat-form-field subscriptSizing="dynamic" class="corto">
         <mat-label>Período</mat-label>
-        <mat-select [ngModel]="periodo()" (ngModelChange)="periodo.set($event); aplicar()">
+        <mat-select
+          erpAtajo="P"
+          erpAtajoEtiqueta="Período"
+          [ngModel]="periodo()" (ngModelChange)="periodo.set($event); aplicar()">
           @for (p of op()?.periodos ?? []; track p.codigo) {
             <mat-option [value]="p.codigo">{{ p.etiqueta }}</mat-option>
           }
@@ -156,6 +161,8 @@ const cantidad = (n: number | null | undefined) =>
         <input
           matInput
           type="date"
+          erpAtajo="D"
+          erpAtajoEtiqueta="Desde"
           [ngModel]="fechaInicio()"
           (ngModelChange)="fechaInicio.set($event || null); aplicarFechas()"
         />
@@ -165,6 +172,8 @@ const cantidad = (n: number | null | undefined) =>
         <input
           matInput
           type="date"
+          erpAtajo="H"
+          erpAtajoEtiqueta="Hasta"
           [ngModel]="fechaFin()"
           (ngModelChange)="fechaFin.set($event || null); aplicarFechas()"
         />
@@ -173,6 +182,8 @@ const cantidad = (n: number | null | undefined) =>
         <button
           mat-icon-button
           type="button"
+          erpAtajo="Q"
+          aria-label="Quitar el rango de fechas"
           matTooltip="Quitar el rango: usar el período"
           (click)="quitarFechas()"
         >
@@ -185,6 +196,8 @@ const cantidad = (n: number | null | undefined) =>
             <mat-label>Almacenes{{ a.obligatorio ? ' *' : '' }}</mat-label>
             <mat-select
               multiple
+              erpAtajo="A"
+              erpAtajoEtiqueta="Almacenes"
               [ngModel]="almacenes()"
               (ngModelChange)="almacenes.set($event); aplicar()"
             >
@@ -204,6 +217,8 @@ const cantidad = (n: number | null | undefined) =>
         <mat-label>Categorías de producto</mat-label>
         <mat-select
           multiple
+          erpAtajo="K"
+          erpAtajoEtiqueta="Categorías de producto"
           [ngModel]="categoriasProducto()"
           (ngModelChange)="categoriasProducto.set($event); aplicar()"
         >
@@ -216,6 +231,8 @@ const cantidad = (n: number | null | undefined) =>
         <mat-label>Categorías de proveedor</mat-label>
         <mat-select
           multiple
+          erpAtajo="M"
+          erpAtajoEtiqueta="Categorías de proveedor"
           [ngModel]="categoriasProveedor()"
           (ngModelChange)="categoriasProveedor.set($event); aplicar()"
         >
@@ -225,6 +242,8 @@ const cantidad = (n: number | null | undefined) =>
         </mat-select>
       </mat-form-field>
       <mat-slide-toggle
+        erpAtajo="S"
+        erpAtajoEtiqueta="Solo pendientes"
         [ngModel]="soloPendientes()"
         (ngModelChange)="soloPendientes.set($event); aplicar()"
         matTooltip="Solo quiebre, crítico y alerta"

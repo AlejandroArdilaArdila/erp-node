@@ -25,6 +25,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
@@ -76,6 +77,7 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
 @Component({
   selector: 'erp-listado-productos',
   imports: [
+    Atajo,
     GridModule,
     ClicFila,
     MatButtonModule,
@@ -95,7 +97,7 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
       <span class="total">{{ datos().count }} productos</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
-        <button mat-flat-button (click)="abrir('nuevo')">
+        <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
           <mat-icon>add</mat-icon> Nuevo producto
         </button>
       }
