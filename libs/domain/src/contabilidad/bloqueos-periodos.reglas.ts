@@ -132,3 +132,239 @@ export function diasAvisoCierre(valor: string | undefined): number {
   const d = Number.parseInt(valor ?? '3', 10);
   return d >= 0 && d <= 10 ? d : 3;
 }
+
+/* ---------- Etapa 2: operación ---------- */
+
+/** doc_type del asiento de cierre anual en los rangos (INTEGROS_PERIODO_TIPO_CIERRE_ANUAL). */
+export const TIPO_CIERRE_ANUAL = 'cierre_anual';
+
+export const MODOS_BLOQUEO = ['mes', 'rango', 'hasta_fecha', 'periodo13'] as const;
+export type ModoBloqueo = (typeof MODOS_BLOQUEO)[number];
+
+export function esGrupoBloqueo(clave: string): clave is GrupoBloqueo {
+  return Object.hasOwn(GRUPOS_BLOQUEO, clave);
+}
+
+/** integrosPeriodoDocTypes: doc_type del libro que cubren unos grupos, sin repetir. */
+export function docTypesDeGrupos(grupos: readonly string[]): string[] {
+  return [...new Set(grupos.flatMap((g) => (esGrupoBloqueo(g) ? GRUPOS_BLOQUEO[g].tipos : [])))];
+}
+
+/** integrosPeriodoNombreTipo: nombre legible de un doc_type del libro. */
+const NOMBRES_TIPO: Record<string, string> = {
+  customer_invoice: 'factura de venta',
+  credit_note_customer: 'nota crédito de cliente',
+  supplier_invoice: 'factura de compra',
+  credit_note_supplier: 'nota crédito de proveedor',
+  recibo_caja: 'recibo de caja',
+  certificado_egreso: 'egreso',
+  comprobante_egreso: 'egreso',
+  conciliacion_banco: 'conciliación bancaria',
+  nomina: 'nómina',
+  nota_contable: 'nota contable',
+  gastos_viaticos: 'gastos y viáticos',
+  depreciacion_activo: 'depreciación',
+  saldo_inicial: 'saldo inicial',
+};
+export function nombreTipo(docType: string): string {
+  return NOMBRES_TIPO[docType] ?? 'documento';
+}
+
+/** ucfirst de PHP sobre texto UTF-8 de una sola palabra inicial en minúscula. */
+export function mayusculaInicial(texto: string): string {
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
+
+/** integrosPeriodoFechaValida: 'YYYY-MM-DD' que existe en el calendario. */
+export function fechaValida(f: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(f);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.toISOString().slice(0, 10) === f;
+}
+
+/** Primer día del mes de 'YYYY-MM' o 'YYYY-MM-DD' (date('Y-m-01', strtotime(...))); '' si no es fecha. */
+function inicioDeMes(f: string): string {
+  const m = /^(\d{4})-(\d{2})(-\d{2})?$/.exec(f.trim().slice(0, 10));
+  if (!m) return '';
+  const mes = Number(m[2]);
+  return mes >= 1 && mes <= 12 ? `${m[1]}-${m[2]}-01` : '';
+}
+
+function mesSiguiente(inicio: string): string {
+  const a = Number(inicio.slice(0, 4));
+  const m = Number(inicio.slice(5, 7));
+  return m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, '0')}-01`;
+}
+
+/**
+ * Normaliza el periodo pedido como lo hacen postPreview e integrosPeriodoCrearBloqueo: en modo mes
+ * va del primer día del mes inicial al último del final; "hasta una fecha" empieza en 1900-01-01.
+ * null si las fechas no sirven ("Revisa las fechas...").
+ */
+export function normalizarPeriodo(
+  modo: Exclude<ModoBloqueo, 'periodo13'>,
+  desde: string,
+  hasta: string,
+): { desde: string; hasta: string } | null {
+  let d = desde.trim().slice(0, 10);
+  let h = hasta.trim().slice(0, 10);
+  if (modo === 'hasta_fecha') d = '1900-01-01';
+  if (modo === 'mes') {
+    const i = inicioDeMes(d);
+    const f = inicioDeMes(h);
+    if (i === '' || f === '') return null;
+    d = i;
+    h = finDeMes(f);
+  }
+  if (!fechaValida(d) || !fechaValida(h) || d > h) return null;
+  return { desde: d, hasta: h };
+}
+
+/** Tramos que se bloquean: uno por mes en modo mes (cada mes con su foto), si no el rango entero. */
+export function tramosBloqueo(
+  modo: ModoBloqueo,
+  desde: string,
+  hasta: string,
+): Array<[string, string]> {
+  if (modo !== 'mes') return [[desde, hasta]];
+  const tramos: Array<[string, string]> = [];
+  for (let m = desde; m <= hasta; m = mesSiguiente(m)) tramos.push([m, finDeMes(m)]);
+  return tramos;
+}
+
+/** Meses ('enero de 2026') del rango que no cubren del todo los rangos del libro completo. */
+export function mesesSinCerrar(
+  desde: string,
+  hasta: string,
+  rangos: ReadonlyArray<{ desde: string; hasta: string }>,
+): string[] {
+  const meses: string[] = [];
+  const masUnDia = (f: string) => {
+    const [a, m, d] = f.split('-').map(Number);
+    return new Date(Date.UTC(a, m - 1, d + 1)).toISOString().slice(0, 10);
+  };
+  for (let m = inicioDeMes(desde); m !== '' && m <= hasta; m = mesSiguiente(m)) {
+    const fin = finDeMes(m);
+    let dia = m;
+    // Avanza mientras algún rango cubra el día (varios rangos pueden encadenarse dentro del mes)
+    for (let i = 0; i < 62 && dia <= fin; i++) {
+      const cubre = rangos.find((r) => dia >= r.desde && dia <= r.hasta);
+      if (!cubre) break;
+      dia = masUnDia(cubre.hasta);
+    }
+    if (dia <= fin) meses.push(describirRango(m, fin));
+  }
+  return meses;
+}
+
+/** Saldos menores a esto (en valor absoluto) son ruido de redondeo (INTEGROS_REVISION_TOLERANCIA). */
+export const TOLERANCIA_REVISION = 1;
+/** Filas de detalle por hallazgo (INTEGROS_REVISION_MAX_FILAS). */
+export const MAX_FILAS_REVISION = 200;
+
+/**
+ * integrosRevisionNaturaleza: naturaleza esperada de una cuenta. Manda la excepción de prefijo más
+ * largo; sin excepción, la clase (1, 5, 6, 7 débito; 2, 3, 4 crédito; las demás no se revisan).
+ */
+export function naturalezaCuenta(
+  cuenta: string,
+  excepciones: ReadonlyArray<{ prefijo: string; naturaleza: string }>,
+): string | null {
+  const c = cuenta.trim();
+  const ordenadas = [...excepciones]
+    .map((e) => ({ prefijo: e.prefijo.trim(), naturaleza: e.naturaleza }))
+    .filter((e) => e.prefijo !== '')
+    .sort((a, b) => b.prefijo.length - a.prefijo.length);
+  const e = ordenadas.find((x) => c.startsWith(x.prefijo));
+  if (e) return e.naturaleza;
+  const clase = c.charAt(0);
+  if (['1', '5', '6', '7'].includes(clase)) return 'debito';
+  if (['2', '3', '4'].includes(clase)) return 'credito';
+  return null;
+}
+
+/** integrosRevisionSaldoContrario: saldo (débito − crédito) contrario a la naturaleza. */
+export function saldoContrario(naturaleza: string | null, saldo: number): boolean {
+  return (
+    (naturaleza === 'debito' && saldo <= -TOLERANCIA_REVISION) ||
+    (naturaleza === 'credito' && saldo >= TOLERANCIA_REVISION)
+  );
+}
+
+export interface Hallazgo {
+  codigo: string;
+  titulo: string;
+  descripcion: string;
+  cantidad: number;
+  columnas: Record<string, string>;
+  filas: Array<Record<string, unknown>>;
+}
+
+export interface Revision {
+  puede_cerrar: boolean;
+  bloqueantes: Hallazgo[];
+  alertas: Hallazgo[];
+}
+
+/** integrosPeriodoResumenRevision: texto corto de la revisión. */
+export function resumenRevision(r: Revision): string {
+  const partes = r.bloqueantes.map((h) => `${h.titulo}: ${h.cantidad}`);
+  let texto = partes.length
+    ? `No se puede cerrar todavía. ${partes.join('; ')}.`
+    : 'No hay pendientes que impidan el cierre.';
+  if (r.alertas.length) {
+    texto += ` Avisos: ${r.alertas.map((h) => `${h.titulo}: ${h.cantidad}`).join('; ')}.`;
+  }
+  return texto;
+}
+
+export interface Diferencias<T> {
+  cambiados: T[];
+  nuevos: T[];
+  eliminados: T[];
+}
+
+/** integrosPeriodoResumenDiferencias. */
+export function resumenDiferencias(d: Diferencias<unknown>): string {
+  const n = d.cambiados.length + d.nuevos.length + d.eliminados.length;
+  if (!n) return 'Sin cambios frente a la foto anterior.';
+  return `${n} documento(s) distintos a la foto: ${d.cambiados.length} cambiados, ${d.nuevos.length} nuevos, ${d.eliminados.length} eliminados.`;
+}
+
+/**
+ * Las tablas de bloqueos guardan la hora con el reloj de la base (NOW()), como integros y su cron.
+ * `desfase` = segundos del reloj de la base frente a UTC. Convierte a hora local para mostrar.
+ */
+export function horaBaseALocal(texto: string, desfase: number): string;
+export function horaBaseALocal(texto: string | null, desfase: number): string | null;
+export function horaBaseALocal(texto: string | null, desfase: number): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(texto ?? '');
+  if (!m) return texto;
+  const [a, mes, d, h, mi, s] = m.slice(1).map(Number);
+  const local = new Date(Date.UTC(a, mes - 1, d, h, mi, s) - desfase * 1000);
+  const dos = (x: number) => String(x).padStart(2, '0');
+  return (
+    `${local.getFullYear()}-${dos(local.getMonth() + 1)}-${dos(local.getDate())} ` +
+    `${dos(local.getHours())}:${dos(local.getMinutes())}:${dos(local.getSeconds())}`
+  );
+}
+
+/** Un instante (Date) en el reloj de la base: 'YYYY-MM-DD HH:MM:SS'. */
+export function instanteAHoraBase(instante: Date, desfase: number): string {
+  return new Date(instante.getTime() + desfase * 1000).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** 'YYYY-MM-DD HH:MM' o 'YYYY-MM-DDTHH:MM' en hora local → Date; null si no es válida. */
+export function leerHoraLocal(texto: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(texto.trim());
+  if (!m || !fechaValida(`${m[1]}-${m[2]}-${m[3]}`)) return null;
+  const [h, mi, s] = [Number(m[4]), Number(m[5]), Number(m[6] ?? 0)];
+  if (h > 23 || mi > 59 || s > 59) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), h, mi, s);
+}
+
+/** 'dd/mm/YYYY HH:MM' de una hora local 'YYYY-MM-DD HH:MM:SS'. */
+export function fechaHoraCorta(local: string): string {
+  return `${diaCorto(local)} ${local.slice(11, 16)}`;
+}

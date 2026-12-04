@@ -29,7 +29,8 @@ const { ConstantesService } =
 const { UsuariosRepositorio } = await import('../../libs/domain/src/auth/usuarios.repositorio.js');
 const { DirectorioUsuariosService } =
   await import('../../libs/domain/src/auth/directorio-usuarios.service.js');
-const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
+const { horaBaseALocal } =
+  await import('../../libs/domain/src/contabilidad/bloqueos-periodos.reglas.js');
 
 const env = process.env;
 const COPIA_PHP = 'mercaboy_prueba_bloqueos_php';
@@ -140,7 +141,6 @@ const servicio = new BloqueosPeriodosService(
   new ConstantesService(new ConstantesRepositorio(dbErp), { dolibarrInstanceKey: '' } as never),
   new DirectorioUsuariosService(new UsuariosRepositorio(dbErp)),
   new TransaccionesLegado(dbErp, dbErpPool as never),
-  new Reloj(),
 );
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 } as never;
 const erp = async <T,>(f: () => Promise<T>): Promise<T | { error: string }> => {
@@ -151,6 +151,8 @@ const erp = async <T,>(f: () => Promise<T>): Promise<T | { error: string }> => {
   }
 };
 const num = (v: unknown) => Number(v ?? 0);
+/** integros entrega las horas con el reloj de la base (UTC); erp-node, en hora local. */
+const local = (v: unknown) => (typeof v === 'string' ? horaBaseALocal(v, 0) : v);
 
 let diferencias = 0;
 const comparar = (nombre: string, p: unknown, e: unknown, esperada?: string) => {
@@ -179,19 +181,19 @@ const periodosPhp = (php('getPeriodos') as Json[]).map((o) => ({
   estado: o.estado,
   motivo: o.motivo,
   bloqueadoPor: o.bloqueado_por,
-  fechaBloqueo: o.date_bloqueo,
+  fechaBloqueo: local(o.date_bloqueo),
   reabiertoPor: o.reabierto_por,
-  fechaReapertura: o.date_reapertura,
+  fechaReapertura: local(o.date_reapertura),
   motivoReapertura: o.motivo_reapertura,
-  reaperturaVence: o.reapertura_vence,
-  fechaProgramada: o.fecha_programada,
+  reaperturaVence: local(o.reapertura_vence),
+  fechaProgramada: local(o.fecha_programada),
   totalDebito: num(o.total_debito),
   totalCredito: num(o.total_credito),
   movimientos: o.nb_movimientos,
   documentos: o.nb_documentos,
   huella: o.hash_foto,
   verificacion: o.verificacion_estado,
-  fechaVerificacion: o.date_verificacion,
+  fechaVerificacion: local(o.date_verificacion),
 }));
 const periodosErp = pantalla.periodos.map((o) => ({
   id: o.id,
@@ -230,7 +232,7 @@ comparar('protección del libro', estadoBd, {
 comparar('usuarios activos', php('getUsuarios'), pantalla.usuarios);
 for (const id of [9002, 9001, 9006, 123456]) {
   const p = (php('getHistorial', {}, { id }) as Json[]).map((o) => ({
-    fecha: o.datec,
+    fecha: local(o.datec),
     accion: o.accion,
     codigo: o.accion_codigo,
     usuario: o.usuario,
@@ -565,7 +567,7 @@ comparar(
   (php('getExcepcionesNaturaleza') as Json[]).map(({ id: _i, ...x }) => x),
   final.excepciones.map(({ id: _i, ...x }) => x),
 );
-// La hora de la bitácora: las dos en hora local
+// La hora de la bitácora: las dos con el reloj de la base
 const horas = async (db: ReturnType<typeof pool>) =>
   (
     await q(
@@ -578,7 +580,6 @@ comparar(
   'hora de la bitácora (horas de diferencia con NOW())',
   await horas(dbPhp),
   await horas(dbErpPool),
-  'integros guarda la hora en UTC; erp-node, en hora local (America/Bogota)',
 );
 
 await dbPhp.end();

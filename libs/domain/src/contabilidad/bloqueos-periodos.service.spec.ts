@@ -51,12 +51,12 @@ function crear(constantes: Record<string, string> = {}) {
       },
     ]),
     registrar: vi.fn(
-      (
-        _tx: unknown,
-        _e: { accion: string; detalle: string; idBloqueo: number | null; fecha: string },
-      ) => Promise.resolve(),
+      (_tx: unknown, _e: { accion: string; detalle: string; idBloqueo: number | null }) =>
+        Promise.resolve(),
     ),
     controlesLibro: vi.fn().mockResolvedValue(3),
+    // Reloj de la base en UTC: las horas se muestran 5 h antes (Bogotá)
+    relojBase: vi.fn().mockResolvedValue({ ahora: '2026-12-04 15:00:00', desfase: 0 }),
     excepciones: vi.fn(async () => excepciones),
     excepcion: vi.fn(
       async (_tx: unknown, id: number) => excepciones.find((e) => e.id === id) ?? null,
@@ -96,7 +96,6 @@ function crear(constantes: Record<string, string> = {}) {
     servicioConstantes as never,
     directorio as never,
     { ejecutar: (fn: (tx: unknown) => unknown) => fn({}) } as never,
-    { ahora: () => new Date(2026, 11, 4, 10, 0, 0) },
   );
   return { servicio, repo, valores, servicioConstantes };
 }
@@ -111,6 +110,7 @@ describe('BloqueosPeriodosService', () => {
       bloqueadoPor: 'Ana Ruiz',
       reabiertoPor: 'luis',
       totalDebito: '1000.25000000',
+      fechaBloqueo: '2026-09-08 02:00:00',
     });
     expect(p.proteccion).toEqual({ controles: 3, activa: true, error: '' });
     expect(p.cierreAutomatico).toEqual({ activo: false, dia: 8, diasAviso: 3, usuarios: [] });
@@ -129,6 +129,7 @@ describe('BloqueosPeriodosService', () => {
   it('historial de un bloqueo que no existe: 404', async () => {
     await expect(crear().servicio.historial(5)).rejects.toBeInstanceOf(NotFoundException);
     expect((await crear().servicio.historial(1))[0]).toMatchObject({
+      fecha: '2026-10-01 05:00:00',
       accion: 'Reapertura',
       usuario: 'luis',
     });
@@ -169,7 +170,6 @@ describe('BloqueosPeriodosService', () => {
       ['config_revision', 'Saldo contrario: avisar; cuentas por tercero: 13,22', null],
       ['config_reapertura', 'Máximo de reapertura de 5 h a 8 h', null],
     ]);
-    expect(repo.registrar.mock.calls[0]?.[1].fecha).toBe('2026-12-04 10:00:00');
   });
 
   it('Corrige integros: sin cuentas por tercero se guarda "-" y se lee como ninguna', async () => {

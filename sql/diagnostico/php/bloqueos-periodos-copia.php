@@ -7,6 +7,8 @@
  *
  *   COPIA=… OPERACION='{"metodo":"postConfigReglas","cuerpo":{…},"get":{…}}'
  *   OPERACION='{"describir":[["2026-09-01","2026-09-30"],…]}' → integrosPeriodoDescribirRango
+ *   OPERACION='{"funcion":"integrosPeriodoEjecutarProgramados","args":[]}' → una función de
+ *   custom/integros/lib/periodo_bloqueo_gestion.lib.php (los cron: programados, vencidos, verificar)
  */
 if (PHP_SAPI !== 'cli') exit(1);
 $copia = getenv('COPIA');
@@ -33,6 +35,14 @@ if (isset($o['describir'])) {
 	$r = array();
 	foreach ($o['describir'] as $par) $r[] = integrosPeriodoDescribirRango($par[0], $par[1]);
 	echo json_encode($r, JSON_UNESCAPED_UNICODE), "\n";
+	exit(0);
+}
+
+if (isset($o['funcion'])) {
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/periodo_bloqueo_gestion.lib.php';
+	$permitidas = array('integrosPeriodoEjecutarProgramados', 'integrosPeriodoRebloquearVencidos', 'integrosPeriodoVerificarTodos');
+	if (!in_array($o['funcion'], $permitidas, true)) { fwrite(STDERR, "Función no permitida\n"); exit(1); }
+	echo json_encode(call_user_func_array($o['funcion'], (array) ($o['args'] ?? array())), JSON_UNESCAPED_UNICODE), "\n";
 	exit(0);
 }
 

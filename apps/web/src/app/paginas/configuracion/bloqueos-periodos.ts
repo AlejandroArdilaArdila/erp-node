@@ -10,6 +10,8 @@ import {
 import { FormsModule } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatChipsModule } from '@angular/material/chips';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -24,6 +26,7 @@ import { firstValueFrom } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { NuevoBloqueo } from './nuevo-bloqueo';
 
 interface Periodo {
   id: number;
@@ -78,6 +81,26 @@ interface Pantalla {
   excepciones: Excepcion[];
   usuarios: Array<{ id: number; nombre: string }>;
 }
+interface SaldoCuenta {
+  cuenta: string;
+  debitoFoto: string;
+  creditoFoto: string;
+  debitoActual: string;
+  creditoActual: string;
+  diferencia: string;
+}
+interface DocumentoCambiado {
+  docType: string;
+  tipo: string;
+  numero: number;
+  ref: string | null;
+  debitoAntes: string | null;
+  creditoAntes: string | null;
+  debitoDespues: string | null;
+  creditoDespues: string | null;
+  cambio: string;
+}
+type Pestana = 'resumen' | 'saldos' | 'documentos' | 'historial';
 interface EntradaHistorial {
   fecha: string;
   accion: string;
@@ -100,11 +123,7 @@ const MONEDA = new Intl.NumberFormat('es-CO', {
   maximumFractionDigits: 2,
 });
 const NUMERO = new Intl.NumberFormat('es-CO');
-const sinTildes = (v: string) =>
-  v
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
+const sinTildes = (v: string) => v.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** 'YYYY-MM-DD HH:mm:ss' → '30/09/2026 14:05' (o solo la fecha si no trae hora). */
 function fechaHora(texto: string | null): string {
@@ -115,10 +134,11 @@ function fechaHora(texto: string | null): string {
 }
 
 /**
- * Bloqueos de periodos contables (reemplaza custom/integros/src/configuracion/bloqueos_conf.php),
- * etapa 1: la lista de periodos con su resumen e historial, la protección del libro contable y la
- * configuración (cierre automático, reglas del cierre y cuentas con saldo contrario permitido).
- * Bloquear, reabrir, verificar y las actas siguen en el ERP actual.
+ * Bloqueos de periodos contables (reemplaza custom/integros/src/configuracion/bloqueos_conf.php):
+ * la lista de periodos con su resumen, saldos, documentos e historial; bloquear (con la revisión
+ * del periodo), programar, reabrir, volver a bloquear y verificar; la protección del libro contable
+ * y la configuración (cierre automático, reglas del cierre y cuentas con saldo contrario
+ * permitido). El acta del cierre y los documentos tardíos siguen en el ERP actual.
  */
 @Component({
   selector: 'erp-bloqueos-periodos',
@@ -126,6 +146,8 @@ function fechaHora(texto: string | null): string {
     FormsModule,
     MatAutocompleteModule,
     MatButtonModule,
+    MatButtonToggleModule,
+    MatCheckboxModule,
     MatChipsModule,
     MatFormFieldModule,
     MatIconModule,
@@ -134,6 +156,7 @@ function fechaHora(texto: string | null): string {
     MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
+    NuevoBloqueo,
     PanelLateral,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -168,9 +191,25 @@ function fechaHora(texto: string | null): string {
 
       <p class="nota">
         <mat-icon>info</mat-icon>
-        Bloquear, reabrir y verificar un periodo, y el acta del cierre, se hacen por ahora en el ERP
-        actual (Configuración › Bloqueos de periodos).
+        El acta del cierre, su anexo y los documentos que llegan tarde se consultan por ahora en el
+        ERP actual (Configuración › Bloqueos de periodos).
       </p>
+
+      @if (puedeBloquear()) {
+        @if (nuevo()) {
+          <erp-nuevo-bloqueo
+            [grupos]="p.grupos"
+            (creado)="alCrear()"
+            (cancelar)="nuevo.set(false)"
+          />
+        } @else {
+          <div class="botones arriba">
+            <button mat-flat-button type="button" (click)="nuevo.set(true)">
+              <mat-icon>add</mat-icon> Nuevo bloqueo
+            </button>
+          </div>
+        }
+      }
 
       <table class="tabla">
         <thead>
@@ -256,7 +295,11 @@ function fechaHora(texto: string | null): string {
               @for (id of avisar(); track id) {
                 <mat-chip-row (removed)="quitarUsuario(id)">
                   {{ nombreUsuario(id) }}
-                  <button matChipRemove type="button" [attr.aria-label]="'Quitar ' + nombreUsuario(id)">
+                  <button
+                    matChipRemove
+                    type="button"
+                    [attr.aria-label]="'Quitar ' + nombreUsuario(id)"
+                  >
                     <mat-icon>cancel</mat-icon>
                   </button>
                 </mat-chip-row>
@@ -296,7 +339,9 @@ function fechaHora(texto: string | null): string {
             <mat-form-field>
               <mat-label>Documentos sin contabilizar de un mes cerrado</mat-label>
               <mat-select name="sinContabilizar" [(ngModel)]="reglas.sinContabilizar">
-                <mat-option value="rechazar">Rechazar: hay que reabrir el mes (recomendado)</mat-option>
+                <mat-option value="rechazar"
+                  >Rechazar: hay que reabrir el mes (recomendado)</mat-option
+                >
                 <mat-option value="mover">Contabilizar en el primer mes abierto</mat-option>
               </mat-select>
             </mat-form-field>
@@ -349,7 +394,13 @@ function fechaHora(texto: string | null): string {
           <form class="fila-campos" (ngSubmit)="guardarExcepcion()">
             <mat-form-field>
               <mat-label>Cuenta o prefijo</mat-label>
-              <input matInput name="prefijo" maxlength="10" required [(ngModel)]="excepcion.prefijo" />
+              <input
+                matInput
+                name="prefijo"
+                maxlength="10"
+                required
+                [(ngModel)]="excepcion.prefijo"
+              />
             </mat-form-field>
             <mat-form-field>
               <mat-label>Saldo permitido</mat-label>
@@ -361,7 +412,12 @@ function fechaHora(texto: string | null): string {
             </mat-form-field>
             <mat-form-field class="largo">
               <mat-label>Descripción</mat-label>
-              <input matInput name="descripcion" maxlength="255" [(ngModel)]="excepcion.descripcion" />
+              <input
+                matInput
+                name="descripcion"
+                maxlength="255"
+                [(ngModel)]="excepcion.descripcion"
+              />
             </mat-form-field>
             <div class="botones">
               @if (editandoExcepcion() !== null) {
@@ -410,98 +466,271 @@ function fechaHora(texto: string | null): string {
 
     @if (abierto(); as b) {
       <erp-panel-lateral [titulo]="b.periodo" subtitulo="Bloqueo de periodo" (cerrar)="cerrar()">
-        <div class="resumen">
-          <div class="bloque">
-            <h4>Bloqueo</h4>
-            <dl>
-              <dt>Periodo</dt>
-              <dd>{{ b.periodo }}</dd>
-              <dt>Alcance</dt>
-              <dd>{{ b.alcanceTexto }}</dd>
-              <dt>Estado</dt>
-              <dd>
-                <span [class]="'chip ' + claseEstado(b)">
-                  <mat-icon>{{ iconoEstado(b) }}</mat-icon> {{ textoEstado(b) }}
-                </span>
-              </dd>
-              <dt>Bloqueado por</dt>
-              <dd>{{ b.bloqueadoPor || '—' }}</dd>
-              <dt>Fecha de bloqueo</dt>
-              <dd>{{ fechaHora(b.fechaBloqueo) }}</dd>
-              <dt>Motivo</dt>
-              <dd class="saltos">{{ b.motivo || '—' }}</dd>
-            </dl>
-          </div>
-          <div class="bloque">
-            <h4>Totales de la foto</h4>
-            <dl>
-              <dt>Movimientos</dt>
-              <dd class="num">{{ numero(b.movimientos) }}</dd>
-              <dt>Documentos</dt>
-              <dd class="num">{{ numero(b.documentos) }}</dd>
-              <dt>Débito</dt>
-              <dd class="num">{{ moneda(b.totalDebito) }}</dd>
-              <dt>Crédito</dt>
-              <dd class="num">{{ moneda(b.totalCredito) }}</dd>
-            </dl>
-          </div>
-          <div class="bloque">
-            <h4>Integridad</h4>
-            <dl>
-              <dt>Comparación</dt>
-              <dd><span [class]="'chip ' + claseIntegridad(b)">{{ textoIntegridad(b) }}</span></dd>
-              <dt>Última verificación</dt>
-              <dd>{{ fechaHora(b.fechaVerificacion) }}</dd>
-              <dt>Huella</dt>
-              <dd class="huella">{{ b.huella || '—' }}</dd>
-            </dl>
-          </div>
-          <div class="bloque">
-            <h4>Reapertura</h4>
-            <dl>
-              @if (b.estado === 0) {
-                <dt>Reabierto por</dt>
-                <dd>{{ b.reabiertoPor || '—' }}</dd>
-                <dt>Fecha de reapertura</dt>
-                <dd>{{ fechaHora(b.fechaReapertura) }}</dd>
-                <dt>Se rebloquea</dt>
-                <dd>{{ b.reaperturaVence ? fechaHora(b.reaperturaVence) : 'Sin vencimiento' }}</dd>
-                <dt>Motivo</dt>
-                <dd class="saltos">{{ b.motivoReapertura || '—' }}</dd>
-              } @else {
-                <dt>Reapertura</dt>
-                <dd>Sin reapertura</dd>
-              }
-            </dl>
-          </div>
+        <div class="acciones-panel">
+          @if (b.estado === 1 && puedeReabrir()) {
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="reabriendo.set(true)"
+              [disabled]="ocupado()"
+            >
+              <mat-icon>lock_open</mat-icon> Reabrir
+            </button>
+          }
+          @if (b.estado === 0 && puedeBloquear()) {
+            <button mat-flat-button type="button" (click)="rebloquear(b)" [disabled]="ocupado()">
+              <mat-icon>lock</mat-icon> Volver a bloquear
+            </button>
+          }
+          @if ((b.estado === 0 || b.estado === 1) && puedeBloquear()) {
+            <button mat-stroked-button type="button" (click)="verificar(b)" [disabled]="ocupado()">
+              <mat-icon>fact_check</mat-icon> Verificar ahora
+            </button>
+          }
+          @if (b.estado === 2 && puedeBloquear()) {
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="cancelarProgramado(b)"
+              [disabled]="ocupado()"
+            >
+              <mat-icon>event_busy</mat-icon> Cancelar programación
+            </button>
+          }
         </div>
-        <h4 class="titulo-historial">Historial</h4>
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Acción</th>
-              <th>Usuario</th>
-              <th>Documento</th>
-              <th>Detalle</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (h of historial(); track $index) {
-              <tr>
-                <td>{{ fechaHora(h.fecha) }}</td>
-                <td>{{ h.accion }}</td>
-                <td>{{ h.usuario || '—' }}</td>
-                <td>{{ h.documento || '—' }}</td>
-                <td class="saltos">{{ h.detalle }}</td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="5" class="vacio">Sin movimientos en el historial.</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        @if (reabriendo() && b.estado === 1) {
+          <form class="tarjeta reabrir" (ngSubmit)="reabrir(b)">
+            <h3><mat-icon>lock_open</mat-icon> Reabrir {{ b.periodo }}</h3>
+            <p class="ayuda">
+              Mientras esté abierto se puede contabilizar, modificar y borrar con fechas del
+              periodo. Al vencer se vuelve a bloquear solo, con una foto nueva comparada con la
+              anterior.
+            </p>
+            <div class="fila-campos">
+              <mat-form-field class="largo">
+                <mat-label>Por qué lo reabres</mat-label>
+                <input matInput name="motivoReapertura" required [(ngModel)]="reapertura.motivo" />
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Se vuelve a bloquear</mat-label>
+                <mat-select name="horas" [(ngModel)]="reapertura.horas">
+                  @for (h of opcionesHoras(); track h.valor) {
+                    <mat-option [value]="h.valor">{{ h.texto }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+            <div class="botones">
+              <button mat-button type="button" (click)="reabriendo.set(false)">Cancelar</button>
+              <button mat-flat-button type="submit" [disabled]="ocupado()">
+                <mat-icon>lock_open</mat-icon> Reabrir
+              </button>
+            </div>
+          </form>
+        }
+        <mat-button-toggle-group
+          class="pestanas"
+          aria-label="Vista del bloqueo"
+          [value]="pestana()"
+          (change)="verPestana(b, $event.value)"
+        >
+          <mat-button-toggle value="resumen">Resumen</mat-button-toggle>
+          <mat-button-toggle value="saldos">Saldos por cuenta</mat-button-toggle>
+          <mat-button-toggle value="documentos">Documentos</mat-button-toggle>
+          <mat-button-toggle value="historial">Historial</mat-button-toggle>
+        </mat-button-toggle-group>
+        @switch (pestana()) {
+          @case ('saldos') {
+            <p class="ayuda">
+              Saldo de cada cuenta en la foto del bloqueo contra el libro de hoy. Una diferencia
+              indica que algo cambió en el periodo desde la foto.
+            </p>
+            <mat-checkbox
+              name="soloDif"
+              [ngModel]="soloDiferencias()"
+              (ngModelChange)="soloDiferencias.set($event)"
+            >
+              Solo cuentas con diferencia
+            </mat-checkbox>
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Cuenta</th>
+                  <th class="num">Débito foto</th>
+                  <th class="num">Crédito foto</th>
+                  <th class="num">Débito hoy</th>
+                  <th class="num">Crédito hoy</th>
+                  <th class="num">Diferencia</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (s of saldosVisibles(); track s.cuenta) {
+                  <tr [class.cambio]="s.diferencia !== '0'">
+                    <td>{{ s.cuenta }}</td>
+                    <td class="num">{{ moneda(s.debitoFoto) }}</td>
+                    <td class="num">{{ moneda(s.creditoFoto) }}</td>
+                    <td class="num">{{ moneda(s.debitoActual) }}</td>
+                    <td class="num">{{ moneda(s.creditoActual) }}</td>
+                    <td class="num">{{ moneda(s.diferencia) }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="6" class="vacio">
+                      {{ saldos() === null ? 'Cargando…' : 'Sin cuentas que mostrar.' }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+          @case ('documentos') {
+            <p class="ayuda">
+              Documentos del periodo que cambiaron, aparecieron o desaparecieron desde la foto del
+              bloqueo.
+            </p>
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Cambio</th>
+                  <th>Tipo</th>
+                  <th>Documento</th>
+                  <th class="num">Débito antes</th>
+                  <th class="num">Débito hoy</th>
+                  <th class="num">Crédito antes</th>
+                  <th class="num">Crédito hoy</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (d of documentos() ?? []; track d.docType + d.numero) {
+                  <tr>
+                    <td>{{ d.cambio }}</td>
+                    <td>{{ d.tipo }}</td>
+                    <td>{{ d.ref || '#' + d.numero }}</td>
+                    <td class="num">{{ d.debitoAntes === null ? '—' : moneda(d.debitoAntes) }}</td>
+                    <td class="num">
+                      {{ d.debitoDespues === null ? '—' : moneda(d.debitoDespues) }}
+                    </td>
+                    <td class="num">
+                      {{ d.creditoAntes === null ? '—' : moneda(d.creditoAntes) }}
+                    </td>
+                    <td class="num">
+                      {{ d.creditoDespues === null ? '—' : moneda(d.creditoDespues) }}
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="7" class="vacio">
+                      {{
+                        documentos() === null
+                          ? 'Cargando…'
+                          : 'Ningún documento cambió desde la foto.'
+                      }}
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+          @case ('historial') {
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Acción</th>
+                  <th>Usuario</th>
+                  <th>Documento</th>
+                  <th>Detalle</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (h of historial(); track $index) {
+                  <tr>
+                    <td>{{ fechaHora(h.fecha) }}</td>
+                    <td>{{ h.accion }}</td>
+                    <td>{{ h.usuario || '—' }}</td>
+                    <td>{{ h.documento || '—' }}</td>
+                    <td class="saltos">{{ h.detalle }}</td>
+                  </tr>
+                } @empty {
+                  <tr>
+                    <td colspan="5" class="vacio">Sin movimientos en el historial.</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+          @default {
+            <div class="resumen">
+              <div class="bloque">
+                <h4>Bloqueo</h4>
+                <dl>
+                  <dt>Periodo</dt>
+                  <dd>{{ b.periodo }}</dd>
+                  <dt>Alcance</dt>
+                  <dd>{{ b.alcanceTexto }}</dd>
+                  <dt>Estado</dt>
+                  <dd>
+                    <span [class]="'chip ' + claseEstado(b)">
+                      <mat-icon>{{ iconoEstado(b) }}</mat-icon> {{ textoEstado(b) }}
+                    </span>
+                  </dd>
+                  <dt>Bloqueado por</dt>
+                  <dd>{{ b.bloqueadoPor || '—' }}</dd>
+                  <dt>Fecha de bloqueo</dt>
+                  <dd>{{ fechaHora(b.fechaBloqueo) }}</dd>
+                  <dt>Motivo</dt>
+                  <dd class="saltos">{{ b.motivo || '—' }}</dd>
+                </dl>
+              </div>
+              <div class="bloque">
+                <h4>Totales de la foto</h4>
+                <dl>
+                  <dt>Movimientos</dt>
+                  <dd class="num">{{ numero(b.movimientos) }}</dd>
+                  <dt>Documentos</dt>
+                  <dd class="num">{{ numero(b.documentos) }}</dd>
+                  <dt>Débito</dt>
+                  <dd class="num">{{ moneda(b.totalDebito) }}</dd>
+                  <dt>Crédito</dt>
+                  <dd class="num">{{ moneda(b.totalCredito) }}</dd>
+                </dl>
+              </div>
+              <div class="bloque">
+                <h4>Integridad</h4>
+                <dl>
+                  <dt>Comparación</dt>
+                  <dd>
+                    <span [class]="'chip ' + claseIntegridad(b)">{{ textoIntegridad(b) }}</span>
+                  </dd>
+                  <dt>Última verificación</dt>
+                  <dd>{{ fechaHora(b.fechaVerificacion) }}</dd>
+                  <dt>Huella</dt>
+                  <dd class="huella">{{ b.huella || '—' }}</dd>
+                </dl>
+              </div>
+              <div class="bloque">
+                <h4>Reapertura</h4>
+                <dl>
+                  @if (b.estado === 0) {
+                    <dt>Reabierto por</dt>
+                    <dd>{{ b.reabiertoPor || '—' }}</dd>
+                    <dt>Fecha de reapertura</dt>
+                    <dd>{{ fechaHora(b.fechaReapertura) }}</dd>
+                    <dt>Se rebloquea</dt>
+                    <dd>
+                      {{ b.reaperturaVence ? fechaHora(b.reaperturaVence) : 'Sin vencimiento' }}
+                    </dd>
+                    <dt>Motivo</dt>
+                    <dd class="saltos">{{ b.motivoReapertura || '—' }}</dd>
+                  } @else {
+                    <dt>Reapertura</dt>
+                    <dd>Sin reapertura</dd>
+                  }
+                </dl>
+              </div>
+            </div>
+          }
+        }
       </erp-panel-lateral>
     }
   `,
@@ -696,8 +925,26 @@ function fechaHora(texto: string | null): string {
       font-size: 0.75rem;
       word-break: break-all;
     }
-    .titulo-historial {
-      margin-top: 1.25rem;
+    .arriba {
+      margin: 0;
+    }
+    .acciones-panel {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 0.75rem;
+    }
+    .acciones-panel:empty {
+      display: none;
+    }
+    .reabrir {
+      margin-bottom: 0.75rem;
+    }
+    .pestanas {
+      margin-bottom: 0.75rem;
+    }
+    .cambio td {
+      background: color-mix(in srgb, var(--mat-sys-error) 8%, transparent);
     }
   `,
 })
@@ -715,6 +962,31 @@ export class BloqueosPeriodos implements OnInit {
   protected readonly puedeBloquear = computed(() =>
     this.sesion.tiene('integros.bloqueoperiodos.bloquear'),
   );
+  protected readonly puedeReabrir = computed(() =>
+    this.sesion.tiene('integros.bloqueoperiodos.reabrir'),
+  );
+  protected readonly nuevo = signal(false);
+  protected readonly reabriendo = signal(false);
+  protected reapertura = { motivo: '', horas: 1 };
+  /** 'En 30 minutos' y de 1 hora al máximo configurado (opciones de integros). */
+  protected readonly opcionesHoras = computed(() => {
+    const max = this.p()?.reglas.maxHorasReapertura ?? 5;
+    return [
+      { valor: 0.5, texto: 'En 30 minutos' },
+      ...Array.from({ length: max }, (_, i) => ({
+        valor: i + 1,
+        texto: i === 0 ? 'En 1 hora' : `En ${i + 1} horas`,
+      })),
+    ];
+  });
+  protected readonly pestana = signal<Pestana>('resumen');
+  protected readonly saldos = signal<SaldoCuenta[] | null>(null);
+  protected readonly documentos = signal<DocumentoCambiado[] | null>(null);
+  protected readonly soloDiferencias = signal(false);
+  protected readonly saldosVisibles = computed(() => {
+    const l = this.saldos() ?? [];
+    return this.soloDiferencias() ? l.filter((s) => Number(s.diferencia) !== 0) : l;
+  });
   protected readonly naturalezas = NATURALEZAS;
 
   protected cierre: CierreAutomatico = { activo: false, dia: 8, diasAviso: 3, usuarios: [] };
@@ -756,12 +1028,14 @@ export class BloqueosPeriodos implements OnInit {
     }
   }
 
-  private async hacer<T>(peticion: () => Promise<T>, mensaje: string): Promise<T | null> {
+  /** Hace la petición y avisa con `mensaje` o, si es null, con el mensaje de la respuesta. */
+  private async hacer<T>(peticion: () => Promise<T>, mensaje: string | null): Promise<T | null> {
     this.ocupado.set(true);
     this.error.set(null);
     try {
       const r = await peticion();
-      this.aviso.open(mensaje, 'Cerrar', { duration: 4000 });
+      const texto = mensaje ?? (r as { mensaje?: string } | null)?.mensaje ?? 'Listo.';
+      this.aviso.open(texto, 'Cerrar', { duration: 6000 });
       return r;
     } catch (e) {
       this.error.set(mensajeDeError(e));
@@ -806,18 +1080,105 @@ export class BloqueosPeriodos implements OnInit {
 
   protected async abrir(b: Periodo): Promise<void> {
     this.abierto.set(b);
+    this.reabriendo.set(false);
+    this.reapertura = { motivo: '', horas: 1 };
     this.historial.set([]);
+    this.saldos.set(null);
+    this.documentos.set(null);
+    await this.verPestana(b, this.pestana());
+  }
+
+  protected cerrar(): void {
+    this.abierto.set(null);
+  }
+
+  /** Carga lo que muestra la pestaña elegida. */
+  protected async verPestana(b: Periodo, pestana: Pestana): Promise<void> {
+    this.pestana.set(pestana);
     try {
-      this.historial.set(
-        await firstValueFrom(this.http.get<EntradaHistorial[]>(`${BASE}/${b.id}/historial`)),
-      );
+      if (pestana === 'historial') {
+        this.historial.set(
+          await firstValueFrom(this.http.get<EntradaHistorial[]>(`${BASE}/${b.id}/historial`)),
+        );
+      } else if (pestana === 'saldos') {
+        this.saldos.set(null);
+        this.saldos.set(
+          await firstValueFrom(this.http.get<SaldoCuenta[]>(`${BASE}/${b.id}/saldos`)),
+        );
+      } else if (pestana === 'documentos') {
+        this.documentos.set(null);
+        this.documentos.set(
+          await firstValueFrom(this.http.get<DocumentoCambiado[]>(`${BASE}/${b.id}/documentos`)),
+        );
+      }
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
   }
 
-  protected cerrar(): void {
-    this.abierto.set(null);
+  protected async alCrear(): Promise<void> {
+    this.nuevo.set(false);
+    await this.cargar();
+  }
+
+  /** Recarga la lista y el bloqueo abierto después de una acción. */
+  private async refrescar(id: number): Promise<void> {
+    await this.cargar();
+    const b = this.p()?.periodos.find((x) => x.id === id) ?? null;
+    if (b) await this.abrir(b);
+    else this.abierto.set(null);
+  }
+
+  protected async reabrir(b: Periodo): Promise<void> {
+    const r = await this.hacer(
+      () =>
+        firstValueFrom(
+          this.http.post<{ mensaje: string }>(`${BASE}/${b.id}/reabrir`, this.reapertura),
+        ),
+      null,
+    );
+    if (r) await this.refrescar(b.id);
+  }
+
+  protected async rebloquear(b: Periodo): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Volver a bloquear',
+      mensaje: `Se toma una foto nueva de ${b.periodo} y se compara con la anterior. Nadie podrá volver a contabilizar en el periodo.`,
+      aceptar: 'Bloquear',
+    });
+    if (!si) return;
+    const r = await this.hacer(
+      () => firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${b.id}/rebloquear`, {})),
+      null,
+    );
+    if (r) await this.refrescar(b.id);
+  }
+
+  protected async verificar(b: Periodo): Promise<void> {
+    const r = await this.hacer(
+      () =>
+        firstValueFrom(
+          this.http.post<{ igual: boolean; mensaje: string }>(`${BASE}/${b.id}/verificar`, {}),
+        ),
+      null,
+    );
+    if (r) await this.refrescar(b.id);
+  }
+
+  protected async cancelarProgramado(b: Periodo): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Cancelar programación',
+      mensaje: `¿Cancelar el bloqueo de ${b.periodo} programado para ${fechaHora(b.fechaProgramada)}? Queda en el historial.`,
+      aceptar: 'Cancelar programación',
+      cancelar: 'Volver',
+      peligro: true,
+    });
+    if (!si) return;
+    const r = await this.hacer(
+      () => firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${b.id}/cancelar`, {})),
+      null,
+    );
+    if (r) await this.refrescar(b.id);
   }
 
   protected nombreUsuario(id: number): string {

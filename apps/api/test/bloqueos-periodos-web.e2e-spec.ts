@@ -1,19 +1,22 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { BloqueosPeriodosService } from '@erp/domain/contabilidad';
+import { BadRequestException } from '@nestjs/common';
+import { BloqueosPeriodosService, OperacionBloqueosService } from '@erp/domain/contabilidad';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
 const LECTOR = 'l'.repeat(64);
 const SIN = 's'.repeat(64);
 const CONTADOR = 'c'.repeat(64);
+const REABRE = 'r'.repeat(64);
 const usuario = (id: number) => ({ id, login: `u${id}`, nombre: 'U', admin: false, entity: 1 });
 const PERMISOS: Record<number, string[]> = {
   5: ['integros.bloqueoperiodos.leer'],
   6: ['facture.lire'],
   7: ['integros.bloqueoperiodos.leer', 'integros.bloqueoperiodos.bloquear'],
+  8: ['integros.bloqueoperiodos.leer', 'integros.bloqueoperiodos.reabrir'],
 };
-const TOKENS: Record<string, number> = { [LECTOR]: 5, [SIN]: 6, [CONTADOR]: 7 };
+const TOKENS: Record<string, number> = { [LECTOR]: 5, [SIN]: 6, [CONTADOR]: 7, [REABRE]: 8 };
 const sesiones = {
   usuarioDeToken: vi.fn(async (t: string) =>
     TOKENS[t] ? { usuario: usuario(TOKENS[t]), idToken: TOKENS[t] } : null,
@@ -29,6 +32,22 @@ const bloqueos = {
   guardarExcepcion: vi.fn(async () => []),
   eliminarExcepcion: vi.fn(async () => []),
 };
+const revision = { puede_cerrar: false, bloqueantes: [{ codigo: 'borradores' }], alertas: [] };
+const operacion = {
+  previsualizar: vi.fn(async () => ({ desde: '2026-09-01' })),
+  crear: vi.fn(async (_a: unknown, c: { motivo?: string }) => {
+    if (!c.motivo) {
+      throw new BadRequestException({ error: 'No se puede cerrar todavía.', revision });
+    }
+    return { mensaje: 'Periodo bloqueado.', ids: [10] };
+  }),
+  reabrir: vi.fn(async () => ({ mensaje: 'Periodo reabierto.' })),
+  rebloquear: vi.fn(async () => ({ mensaje: 'Periodo bloqueado de nuevo.', diferencias: null })),
+  cancelarProgramado: vi.fn(async () => ({ mensaje: 'Programación cancelada.' })),
+  verificar: vi.fn(async () => ({ igual: true })),
+  saldos: vi.fn(async () => []),
+  documentos: vi.fn(async () => []),
+};
 
 describe('Bloqueos de periodos web (e2e)', () => {
   let app: NestExpressApplication;
@@ -37,6 +56,7 @@ describe('Bloqueos de periodos web (e2e)', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [BloqueosPeriodosService, bloqueos],
+        [OperacionBloqueosService, operacion],
       ],
     });
   });
@@ -92,6 +112,54 @@ describe('Bloqueos de periodos web (e2e)', () => {
     expect(bloqueos.guardarExcepcion).toHaveBeenLastCalledWith(quien, 4, { prefijo: '16' });
     await con(http().delete(`${B}/excepciones/4`), CONTADOR).expect(200);
     expect(bloqueos.eliminarExcepcion).toHaveBeenCalledWith(quien, 4);
+  });
+
+  it('operar: bloquear, rebloquear, programar y verificar exigen bloquear; reabrir, reabrir', async () => {
+    const quien = expect.objectContaining({ id: 7 });
+    for (const ruta of ['vista-previa', '', '3/rebloquear', '3/cancelar', '3/verificar']) {
+      await con(http().post(ruta ? `${B}/${ruta}` : B), LECTOR)
+        .send({})
+        .expect(403);
+      await con(http().post(ruta ? `${B}/${ruta}` : B), REABRE)
+        .send({})
+        .expect(403);
+    }
+    await con(http().post(`${B}/3/reabrir`), CONTADOR)
+      .send({})
+      .expect(403);
+    expect(operacion.reabrir).not.toHaveBeenCalled();
+
+    await con(http().post(`${B}/vista-previa`), CONTADOR)
+      .send({ modo: 'mes' })
+      .expect(200, { desde: '2026-09-01' });
+    await con(http().post(B), CONTADOR)
+      .send({ motivo: 'Cierre' })
+      .expect(201, { mensaje: 'Periodo bloqueado.', ids: [10] });
+    expect(operacion.crear).toHaveBeenCalledWith(quien, { motivo: 'Cierre' });
+    // Con pendientes: el error trae la revisión para mostrarla
+    const r = await con(http().post(B), CONTADOR).send({}).expect(400);
+    expect(r.body).toMatchObject({ error: 'No se puede cerrar todavía.', revision });
+    await con(http().post(`${B}/3/rebloquear`), CONTADOR).expect(200);
+    expect(operacion.rebloquear).toHaveBeenCalledWith(quien, 3);
+    await con(http().post(`${B}/3/cancelar`), CONTADOR)
+      .send({ motivo: 'Ya no' })
+      .expect(200);
+    expect(operacion.cancelarProgramado).toHaveBeenCalledWith(quien, 3, { motivo: 'Ya no' });
+    await con(http().post(`${B}/3/verificar`), CONTADOR).expect(200, { igual: true });
+    await con(http().post(`${B}/3/reabrir`), REABRE)
+      .send({ motivo: 'x', horas: 1 })
+      .expect(200);
+    expect(operacion.reabrir).toHaveBeenCalledWith(expect.objectContaining({ id: 8 }), 3, {
+      motivo: 'x',
+      horas: 1,
+    });
+  });
+
+  it('saldos y documentos de la foto: basta con ver', async () => {
+    await con(http().get(`${B}/3/saldos`), SIN).expect(403);
+    await con(http().get(`${B}/3/saldos`), LECTOR).expect(200, []);
+    await con(http().get(`${B}/3/documentos`), LECTOR).expect(200, []);
+    expect(operacion.documentos).toHaveBeenCalledWith(3);
   });
 
   it('sin la cabecera de la web, las escrituras se rechazan', async () => {

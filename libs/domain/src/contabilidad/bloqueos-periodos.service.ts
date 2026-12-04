@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { TransaccionesLegado } from '@erp/database';
 import { DirectorioUsuariosService, type UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
-import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import {
   BloqueosPeriodosRepositorio,
@@ -17,6 +16,7 @@ import {
   diasAvisoCierre,
   GRUPOS_BLOQUEO,
   type GrupoBloqueo,
+  horaBaseALocal,
   maxHorasReapertura,
   PREFIJOS_CUENTA,
 } from './bloqueos-periodos.reglas.js';
@@ -182,6 +182,7 @@ function validar<T>(esquema: z.ZodType<T>, cuerpo: unknown): T {
  *    datos; ahora se revisa con la fila bloqueada. Una descripción de más de 255 caracteres se
  *    rechaza en vez de fallar al guardar.
  *  - Solo se escriben las constantes que cambian.
+ *  - Las fechas se mostraban con el reloj de la base (UTC); ahora en hora local.
  */
 @Injectable()
 export class BloqueosPeriodosService {
@@ -190,7 +191,6 @@ export class BloqueosPeriodosService {
     private readonly constantes: ConstantesService,
     private readonly directorio: DirectorioUsuariosService,
     private readonly transacciones: TransaccionesLegado,
-    private readonly reloj: Reloj,
   ) {}
 
   async pantalla(): Promise<PantallaBloqueos> {
@@ -213,7 +213,10 @@ export class BloqueosPeriodosService {
   }
 
   private async periodos(): Promise<PeriodoBloqueado[]> {
-    const filas = await this.repositorio.bloqueos(ENTIDAD);
+    const [filas, { desfase }] = await Promise.all([
+      this.repositorio.bloqueos(ENTIDAD),
+      this.repositorio.relojBase(),
+    ]);
     const ids = filas.map((f) => f.id);
     const usuarios = filas.flatMap((f) =>
       f.idUsuarioReapertura ? [f.idUsuarioBloqueo, f.idUsuarioReapertura] : [f.idUsuarioBloqueo],
@@ -222,14 +225,17 @@ export class BloqueosPeriodosService {
       this.repositorio.grupos(ids),
       this.nombres(usuarios),
     ]);
-    return filas.map((f) => this.periodo(f, grupos.get(f.id) ?? [], nombres));
+    return filas.map((f) => this.periodo(f, grupos.get(f.id) ?? [], nombres, desfase));
   }
 
+  /** Las horas guardadas con el reloj de la base se entregan en hora local. */
   private periodo(
     f: FilaBloqueo,
     claves: string[],
     nombres: Map<number, string>,
+    desfase: number,
   ): PeriodoBloqueado {
+    const local = (x: string | null) => horaBaseALocal(x, desfase);
     const etiquetas = claves.map((c) => GRUPOS_BLOQUEO[c as GrupoBloqueo]?.etiqueta ?? c);
     const esTodo = f.alcance !== 'grupos' || etiquetas.length === 0;
     const gruposTexto = esTodo ? 'Libro completo' : etiquetas.join(', ');
@@ -245,19 +251,19 @@ export class BloqueosPeriodosService {
       estado: f.estado,
       motivo: f.motivo,
       bloqueadoPor: nombres.get(f.idUsuarioBloqueo) ?? '',
-      fechaBloqueo: f.fechaBloqueo,
+      fechaBloqueo: local(f.fechaBloqueo) ?? '',
       reabiertoPor: f.idUsuarioReapertura ? (nombres.get(f.idUsuarioReapertura) ?? '') : '',
-      fechaReapertura: f.fechaReapertura,
+      fechaReapertura: local(f.fechaReapertura),
       motivoReapertura: f.motivoReapertura,
-      reaperturaVence: f.reaperturaVence,
-      fechaProgramada: f.fechaProgramada,
+      reaperturaVence: local(f.reaperturaVence),
+      fechaProgramada: local(f.fechaProgramada),
       totalDebito: f.totalDebito,
       totalCredito: f.totalCredito,
       movimientos: f.movimientos,
       documentos: f.documentos,
       huella: f.huella,
       verificacion: f.verificacion,
-      fechaVerificacion: f.fechaVerificacion,
+      fechaVerificacion: local(f.fechaVerificacion),
     };
   }
 
@@ -315,10 +321,13 @@ export class BloqueosPeriodosService {
     if (!(await this.repositorio.existeBloqueo(id, ENTIDAD))) {
       throw new NotFoundException({ error: 'Ese bloqueo no existe.' });
     }
-    const filas = await this.repositorio.bitacora(id);
+    const [filas, { desfase }] = await Promise.all([
+      this.repositorio.bitacora(id),
+      this.repositorio.relojBase(),
+    ]);
     const nombres = await this.nombres(filas.flatMap((f) => (f.idUsuario ? [f.idUsuario] : [])));
     return filas.map((f) => ({
-      fecha: f.fecha,
+      fecha: horaBaseALocal(f.fecha, desfase),
       accion: accionLegible(f.accion),
       codigo: f.accion,
       usuario: f.idUsuario ? (nombres.get(f.idUsuario) ?? '') : '',
@@ -337,7 +346,6 @@ export class BloqueosPeriodosService {
     const antes = new Map(actuales.map((c) => [c.nombre, c.valor]));
     const cambiadas = Object.entries(nuevas).filter(([k, v]) => antes.get(k) !== v);
     if (cambiadas.length === 0 && bitacora.length === 0) return;
-    const fecha = formatearFechaHora(this.reloj.ahora());
     await this.transacciones.ejecutar(async (tx) => {
       for (const [k, v] of cambiadas) await this.constantes.guardar(tx, k, v, ENTIDAD);
       for (const b of bitacora) {
@@ -346,7 +354,6 @@ export class BloqueosPeriodosService {
           idBloqueo: null,
           accion: b.accion,
           idUsuario: actor.id,
-          fecha,
           origen: ORIGEN,
           detalle: b.detalle,
         });
@@ -423,7 +430,6 @@ export class BloqueosPeriodosService {
     cuerpo: unknown,
   ): Promise<ExcepcionNaturaleza[]> {
     const d = validar(esquemaExcepcion, cuerpo);
-    const fecha = formatearFechaHora(this.reloj.ahora());
     await this.transacciones.ejecutar(async (tx) => {
       if (id !== null && !(await this.repositorio.excepcion(tx, id, ENTIDAD))) {
         throw new NotFoundException({ error: 'Esa excepción ya no existe.' });
@@ -440,7 +446,6 @@ export class BloqueosPeriodosService {
           naturaleza: d.naturaleza,
           descripcion: d.descripcion,
           idUsuario: actor.id,
-          fecha,
         });
       } else {
         await this.repositorio.editarExcepcion(tx, { id, entidad: ENTIDAD, ...d });
@@ -450,7 +455,6 @@ export class BloqueosPeriodosService {
         idBloqueo: null,
         accion: 'config_excepcion',
         idUsuario: actor.id,
-        fecha,
         origen: ORIGEN,
         detalle: `Prefijo ${d.prefijo}: saldo ${NOMBRE_NATURALEZA[d.naturaleza]}`,
       });
@@ -460,7 +464,6 @@ export class BloqueosPeriodosService {
 
   /** Elimina una excepción de naturaleza (postEliminarExcepcionNaturaleza). */
   async eliminarExcepcion(actor: UsuarioAutenticado, id: number): Promise<ExcepcionNaturaleza[]> {
-    const fecha = formatearFechaHora(this.reloj.ahora());
     await this.transacciones.ejecutar(async (tx) => {
       const e = await this.repositorio.excepcion(tx, id, ENTIDAD);
       if (!e) throw new NotFoundException({ error: 'Esa excepción ya no existe.' });
@@ -470,7 +473,6 @@ export class BloqueosPeriodosService {
         idBloqueo: null,
         accion: 'config_excepcion',
         idUsuario: actor.id,
-        fecha,
         origen: ORIGEN,
         detalle: `Prefijo ${e.prefijo} eliminado`,
       });

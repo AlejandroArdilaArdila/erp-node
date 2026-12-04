@@ -103,6 +103,11 @@ export class AppConfig {
     return this.get('VENTA_POS_NATIVA');
   }
 
+  /** Trabajos periódicos de bloqueos de periodos contables (BLOQUEOS_TRABAJOS). */
+  get bloqueosTrabajos(): boolean {
+    return this.get('BLOQUEOS_TRABAJOS');
+  }
+
   /** Cola de envío a la DIAN encendida (DIAN_ENVIO_COLA). */
   get dianEnvioCola(): boolean {
     return this.get('DIAN_ENVIO_COLA');

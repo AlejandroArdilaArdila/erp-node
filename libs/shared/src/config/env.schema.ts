@@ -84,6 +84,10 @@ export const esquemaEnv = z
         )
         .optional(),
     ),
+    // Trabajos de bloqueos de periodos contables (los cron de integros, que nunca corrieron): cada
+    // 15 minutos ejecuta los bloqueos programados y vuelve a bloquear las reaperturas vencidas, y
+    // una vez al día verifica los vigentes. Apagarlo solo si el cron de Dolibarr los hace.
+    BLOQUEOS_TRABAJOS: z.stringbool().default(true),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.

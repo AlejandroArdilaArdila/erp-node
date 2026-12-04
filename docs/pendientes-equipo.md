@@ -231,6 +231,12 @@ proveedor (tercero), categorías de clientes y cuentas contables de retención
 (`CatalogoPosRepositorio`). Partirla por dominio cambiaría el orden y el costo de
 la consulta; queda como deuda hasta tener un modelo de lectura del catálogo.
 
+La revisión del cierre de periodos (`RevisionCierreRepositorio`, dominio `contabilidad`) también
+lee en consultas propias facturas de venta y compra, terceros, usuarios, existencias e inventario,
+productos, bodegas, notas contables y el listado de la DIAN: replica las consultas de integros
+(conteo y primeras 200 filas por hallazgo). Queda como deuda hasta tener esas lecturas en sus
+dominios.
+
 ### Lecturas de la app de pedidos (modelo de lectura)
 
 `clientesCompletos` (terceros) y el setup/métodos de pago/almacenes de
@@ -1226,15 +1232,72 @@ Corrige integros:
   revisa con la fila bloqueada. Descripción de más de 255 caracteres: se rechaza.
 - Editar una excepción que no existe respondía "guardada"; ahora "Esa excepción ya no existe.".
 - Historial de un bloqueo inexistente o de otra entidad: 404 en vez de lista vacía.
-- La bitácora se escribe en hora local (integros: UTC).
+- Las horas se muestran en hora local (integros mostraba las de la base, en UTC). Se siguen
+  guardando con el reloj de la base, como integros y su cron (ver etapa 2).
 - Solo se escriben las constantes que cambian.
 
-**Pendiente (etapas 2 y 3)**: nuevo bloqueo con su revisión previa y programación, reabrir,
-volver a bloquear, cancelar un programado, verificar contra la foto, saldos y documentos
-(`periodo_bloqueo_gestion.lib.php`, `periodo_bloqueo_revision.lib.php`); acta PDF, anexo Excel,
-documentos tardíos, comparación con la DIAN (RADIAN) y simulación. El cierre automático lo sigue
-ejecutando el cron de integros (`periodo_bloqueo_cron.class.php`). Mientras tanto la pantalla lo
-indica y esas acciones se hacen en el ERP actual.
+### Aplicación web: Configuración → Bloqueos de periodos, etapa 2 (operación)
+
+Nuevo bloqueo con su revisión previa (por mes, uno por cada mes; rango; todo hasta una fecha;
+periodo 13), programado a una hora, cancelar un programado, reabrir por horas, volver a bloquear,
+verificar contra la foto, y en el panel lateral las pestañas Saldos por cuenta y Documentos
+(`periodo_bloqueo_gestion.lib.php` y `periodo_bloqueo_revision.lib.php` de integros; rutas
+`POST /api/web/contabilidad/bloqueos` (+ `vista-previa`, `:id/reabrir`, `:id/rebloquear`,
+`:id/cancelar`, `:id/verificar`) y `GET :id/saldos`, `:id/documentos`). Bloquear, programar,
+rebloquear y verificar exigen `integros.bloqueoperiodos.bloquear`; reabrir,
+`integros.bloqueoperiodos.reabrir`. La revisión del cierre (`RevisionCierreService`) devuelve lo
+mismo que integros (borradores, facturas sin contabilizar, descuadres, saldos contrarios por cuenta
+y por tercero, inventario negativo, documentos de la DIAN, y la del periodo 13) y se guarda con el
+bloqueo (`revision_json`) para el acta.
+
+Comparador sobre copias de mercaboy con los 8611 asientos reales:
+`sql/diagnostico/comparar-bloqueos-operacion.mts` (vista previa de 8 periodos y 20 operaciones;
+compara respuestas y tablas: bloqueo, grupos, rangos, fotos con sus huellas, revisión guardada y
+bitácora). Cero diferencias fuera de las esperadas. Permisos de la base:
+`sql/2026-12-04_bloqueos-periodos-operacion.sql`.
+
+**Trabajos periódicos** (`TrabajosBloqueosService`, `BLOQUEOS_TRABAJOS=true` por defecto): cada 15
+minutos ejecuta los programados cuya hora llegó y vuelve a bloquear las reaperturas vencidas; una vez
+al día, desde las 2 a. m., verifica los vigentes contra su foto. Reemplaza los cron 5 y 6 de
+`llx_cronjob` de integros, que en este servidor **nunca corrieron** (`datelastrun` vacío): hasta ahora
+un programado no se ejecutaba y una reapertura no se volvía a bloquear sola. Si alguna vez se
+encienden esos cron de Dolibarr, apagar `BLOQUEOS_TRABAJOS` (los dos a la vez no rompen nada: toda
+escritura revisa el estado con la fila bloqueada, pero duplicarían la verificación). Con varias
+instancias de erp-node una sola hace la vuelta (candado `bloqueos-periodos-trabajos`).
+
+**Hora**: este servidor, su MySQL y PHP están en UTC; integros guarda las horas de los bloqueos con
+ese reloj y su cron las compara con él. erp-node escribe esas columnas con `NOW()` (reloj de la base)
+y las muestra en hora local. Es una excepción consciente a "hora local siempre" (ADR 0008): mezclar
+relojes en las mismas columnas rompería las comparaciones de integros mientras su pantalla siga
+existiendo.
+
+Corrige integros:
+
+- **MySQL 9 ya no trae `MD5()`** (ni `SHA1()`): la huella de cada documento de la foto fallaba y en
+  este servidor **ningún bloqueo se podía crear** ("No se pudo tomar la foto del periodo"). erp-node
+  usa los primeros 32 caracteres de `SHA2(…, 256)` (la columna `hash` es de 32). La pantalla de
+  integros sigue sin poder bloquear ni verificar; para que funcione habría que definir en la base
+  una función `MD5` equivalente (el comparador lo hace en su copia), o dejar de usar esa pantalla.
+- La hora programada se guardaba tal cual la escribía el usuario (hora local) en una columna que se
+  compara con el reloj de la base (UTC): el bloqueo se ejecutaba 5 horas antes. Ahora se convierte.
+- El cruce con otro bloqueo se revisaba fuera de la transacción: dos cierres simultáneos del mismo
+  periodo podían quedar los dos. Ahora toda escritura va con un candado (`bloqueos-periodos`) y el
+  cruce se vuelve a revisar adentro, con la fila del bloqueo bloqueada.
+- Un programado que choca con otro bloqueo anotaba "no ejecutado" en la bitácora en cada vuelta del
+  cron; ahora solo cuando cambia el motivo (como ya hacía con la revisión).
+- La vista previa aceptaba grupos que no existen y revisaba un alcance vacío; ahora pide elegir uno.
+- `group_concat_max_len` se fijaba con `SET SESSION` (en erp-node la siguiente consulta puede ir por
+  otra conexión del pool): ahora va en la misma sentencia (`/*+ SET_VAR(…) */`).
+- Los totales de la foto pasaban por `float` de PHP (14 cifras); ahora se copian en SQL.
+- Descuadres e inventario negativo con el mismo valor salían en orden indefinido; ahora desempatan
+  por tipo y número, o por producto y bodega.
+- CUFE del listado de la DIAN comparado sin pasarlo a minúscula (el de la compra sí).
+- Las acciones automáticas (programado ejecutado, rebloqueo al vencer, verificación) quedan en la
+  bitácora sin usuario; integros les ponía el usuario del cron.
+
+**Pendiente (etapa 3)**: acta PDF y anexo Excel, documentos tardíos, cargue y revisión del listado de
+la DIAN (RADIAN), simulación del cierre y el cierre automático con sus avisos (cron 7 de integros,
+que tampoco ha corrido). La pantalla indica que el acta y los tardíos siguen en el ERP actual.
 
 ### Avisos a los POS: API key del receptor cifrada
 
