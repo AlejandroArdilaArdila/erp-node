@@ -1,3 +1,4 @@
+import { AccesoTerceroGuard, comercialDeSesion } from './acceso-tercero.guard.js';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 import {
   Body,
@@ -26,6 +27,7 @@ import {
 } from '@erp/domain/auth';
 import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import {
+  AccesoTercerosService,
   type CatalogosTercero,
   type EliminableTercero,
   FichaTerceroService,
@@ -44,7 +46,7 @@ import {
  */
 @ApiTags('Web: terceros')
 @Controller('web/terceros')
-@UseGuards(SesionWebGuard)
+@UseGuards(SesionWebGuard, AccesoTerceroGuard)
 @PermisoWeb('societe.lire')
 export class TercerosWebController {
   constructor(
@@ -52,6 +54,7 @@ export class TercerosWebController {
     private readonly fichas: FichaTerceroService,
     private readonly pestanas: PestanasTerceroService,
     private readonly sesiones: SesionWebService,
+    private readonly acceso: AccesoTercerosService,
   ) {}
 
   /** Permisos de quien consulta (notas y documentos editables, agenda propia o de todos). */
@@ -81,8 +84,14 @@ export class TercerosWebController {
   @ApiResponse({ status: 200, description: '{ filas: TerceroFila[], total }' })
   @ApiResponse({ status: 400, description: '{ error: "Consulta inválida (…)." }' })
   @ApiResponse({ status: 403, description: 'Sin el permiso societe.lire' })
-  consulta(@Body() cuerpo: unknown): Promise<{ filas: TerceroFila[]; total: number }> {
-    return this.listado.consultar(cuerpo);
+  async consulta(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<{ filas: TerceroFila[]; total: number }> {
+    return this.listado.consultar(cuerpo, {
+      entidad: actor.entity,
+      comercial: await comercialDeSesion(this.sesiones, this.acceso, actor),
+    });
   }
 
   @Get('catalogos')

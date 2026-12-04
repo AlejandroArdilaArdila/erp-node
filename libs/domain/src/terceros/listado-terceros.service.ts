@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { MAX_FILAS_GRILLA, validarConsulta } from '@erp/database';
 import {
+  type AlcanceTerceros,
   CAMPOS_TERCERO,
   ListadoTercerosRepositorio,
   type TerceroFila,
@@ -14,7 +15,10 @@ export const MAX_FILAS = MAX_FILAS_GRILLA;
 export class ListadoTercerosService {
   constructor(private readonly repositorio: ListadoTercerosRepositorio) {}
 
-  async consultar(entrada: unknown): Promise<{ filas: TerceroFila[]; total: number }> {
-    return this.repositorio.consultar(validarConsulta(CAMPOS_TERCERO, entrada));
+  async consultar(
+    entrada: unknown,
+    alcance: AlcanceTerceros,
+  ): Promise<{ filas: TerceroFila[]; total: number }> {
+    return this.repositorio.consultar(validarConsulta(CAMPOS_TERCERO, entrada), alcance);
   }
 }

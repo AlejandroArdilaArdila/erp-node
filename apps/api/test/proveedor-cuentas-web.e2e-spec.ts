@@ -1,8 +1,11 @@
+import { AccesoTercerosService } from '@erp/domain/terceros';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import { CuentasTerceroService, ProveedorTerceroService } from '@erp/domain/terceros';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
+
+const VE_TODOS = { comercial: () => null, puedeVer: async () => true };
 
 const SOLO_TERCEROS = 'l'.repeat(64);
 const COMPRAS = 'c'.repeat(64);
@@ -40,6 +43,8 @@ describe('Pestañas Proveedor y Métodos de pago (e2e)', () => {
   beforeAll(async () => {
     app = await crearAppPrueba({
       reemplazos: [
+        // Ve todos los terceros (la restricción por comercial se prueba en acceso-comercial).
+        [AccesoTercerosService, VE_TODOS],
         [SesionWebService, sesiones],
         [ProveedorTerceroService, proveedores],
         [CuentasTerceroService, cuentas],

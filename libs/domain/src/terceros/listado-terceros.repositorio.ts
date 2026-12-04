@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { soloTercerosDelComercial } from './acceso-terceros.repositorio.js';
 import {
   type CampoGrilla,
   condicionesGrilla,
@@ -107,6 +108,13 @@ const DESDE_TABLAS = sql`
   LEFT JOIN llx_c_departements state ON state.rowid = s.fk_departement
   LEFT JOIN llx_c_regions region ON region.code_region = state.fk_region`;
 
+/** Qué terceros ve quien consulta: su empresa y, sin `societe.client.voir`, sus terceros. */
+export interface AlcanceTerceros {
+  entidad: number;
+  /** null: todos; si no, solo los terceros de los que ese usuario es comercial. */
+  comercial: number | null;
+}
+
 /** WHERE de los filtros: valores de un filtro con OR, filtros entre sí con AND. */
 export function condicionesTerceros(filtros: FiltroTerceros[]): SQL {
   return condicionesGrilla(CAMPOS_TERCERO, filtros);
@@ -116,8 +124,19 @@ export function condicionesTerceros(filtros: FiltroTerceros[]): SQL {
 export class ListadoTercerosRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
 
-  async consultar(c: ConsultaTerceros): Promise<{ filas: TerceroFila[]; total: number }> {
-    const where = condicionesTerceros(c.filtros);
+  /**
+   * Como societe/list.php: solo la empresa del usuario y, sin `societe.client.voir`, los terceros
+   * de los que es comercial (la primera versión de este listado no filtraba ninguna de las dos).
+   */
+  async consultar(
+    c: ConsultaTerceros,
+    alcance: AlcanceTerceros,
+  ): Promise<{ filas: TerceroFila[]; total: number }> {
+    const comercial =
+      alcance.comercial === null
+        ? sql``
+        : sql` AND ${soloTercerosDelComercial('s.rowid', alcance.comercial)}`;
+    const where = sql`s.entity IN (0, ${alcance.entidad})${comercial} AND ${condicionesTerceros(c.filtros)}`;
     const orden = ordenGrilla(
       CAMPOS_TERCERO,
       c.orden,

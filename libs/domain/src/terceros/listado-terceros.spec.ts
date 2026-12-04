@@ -53,18 +53,23 @@ describe('condicionesTerceros (WHERE de la grilla)', () => {
   });
 });
 
+const ALCANCE = { entidad: 1, comercial: null };
+
 describe('ListadoTercerosService (validación de la consulta)', () => {
   const repo = { consultar: vi.fn(async () => ({ filas: [], total: 0 })) };
   const servicio = new ListadoTercerosService(repo as unknown as ListadoTercerosRepositorio);
 
   it('valores por defecto: página de 50 desde 0, orden por defecto y sin filtros', async () => {
-    await servicio.consultar({});
-    expect(repo.consultar).toHaveBeenLastCalledWith({
-      desde: 0,
-      cantidad: 50,
-      orden: null,
-      filtros: [],
-    });
+    await servicio.consultar({}, ALCANCE);
+    expect(repo.consultar).toHaveBeenLastCalledWith(
+      {
+        desde: 0,
+        cantidad: 50,
+        orden: null,
+        filtros: [],
+      },
+      ALCANCE,
+    );
   });
 
   it.each([
@@ -89,6 +94,6 @@ describe('ListadoTercerosService (validación de la consulta)', () => {
     [{ filtros: [{ campo: 'nombre', operador: 'igual', valores: [] }] }, 'filtro sin valores'],
     [{ otro: 1 }, 'propiedad desconocida'],
   ] as Array<[unknown, string]>)('rechaza con 400: %j (%s)', async (entrada) => {
-    await expect(servicio.consultar(entrada)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(servicio.consultar(entrada, ALCANCE)).rejects.toBeInstanceOf(BadRequestException);
   });
 });

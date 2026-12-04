@@ -350,13 +350,23 @@ export class FacturasWebRepositorio {
     }));
   }
 
+  /**
+   * `comercial`: sin `societe.client.voir`, solo las facturas de los terceros de los que ese
+   * usuario es comercial (como compta/facture/list.php); null = todas.
+   */
   async consultar(
     c: ConsultaGrilla,
     entity: number,
     adicionales: ColumnasListadoFactura,
+    comercial: number | null = null,
   ): Promise<{ filas: FilaListadoFactura[]; total: number }> {
     const campos = { ...CAMPOS_FACTURA, ...adicionales.campos };
-    const where = sql`f.entity IN (0, ${entity}) AND ${condicionesGrilla(campos, c.filtros)}`;
+    const soloComercial =
+      comercial === null
+        ? sql``
+        : sql` AND EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc
+              WHERE sc.fk_soc = f.fk_soc AND sc.fk_user = ${comercial})`;
+    const where = sql`f.entity IN (0, ${entity})${soloComercial} AND ${condicionesGrilla(campos, c.filtros)}`;
     // Los alias son nombres de campo validados (letras, números y _), nunca texto del usuario.
     const extra = Object.entries(adicionales.seleccion)
       .filter(([campo]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(campo))
@@ -380,6 +390,19 @@ export class FacturasWebRepositorio {
         return fila;
       }),
     };
+  }
+
+  /** Tercero de cada factura (de la empresa) que exista: para revisar el acceso por comercial. */
+  async terceros(ids: readonly number[], entity: number): Promise<number[]> {
+    if (!ids.length) return [];
+    const f = await this.filas(
+      sql`SELECT DISTINCT f.fk_soc FROM ${t('facture')} f
+          WHERE f.rowid IN (${sql.join(
+            ids.map((x) => sql`${x}`),
+            sql`, `,
+          )}) AND f.entity IN (0, ${entity})`,
+    );
+    return f.map((o) => n(o.fk_soc));
   }
 
   async ficha(id: number, entity: number): Promise<FichaFactura | null> {

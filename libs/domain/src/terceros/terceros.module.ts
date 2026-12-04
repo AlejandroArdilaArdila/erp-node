@@ -1,3 +1,5 @@
+import { AccesoTercerosRepositorio } from './acceso-terceros.repositorio.js';
+import { AccesoTercerosService } from './acceso-terceros.service.js';
 import { Injectable, Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
@@ -91,6 +93,8 @@ export class TercerosService {
 @Module({
   imports: [AuthModule, ConfiguracionModule, DocumentosModule, FacturacionModule, TiempoRealModule],
   providers: [
+    AccesoTercerosRepositorio,
+    AccesoTercerosService,
     ClienteTerceroRepositorio,
     ClienteTerceroService,
     ContactosTerceroRepositorio,
@@ -119,6 +123,7 @@ export class TercerosService {
     MensajePedidoService,
   ],
   exports: [
+    AccesoTercerosService,
     PestanasTerceroService,
     ProveedorTerceroService,
     CuentasTerceroService,

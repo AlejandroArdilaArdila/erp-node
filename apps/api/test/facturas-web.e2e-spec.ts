@@ -1,8 +1,11 @@
+import { AccesoTercerosService } from '@erp/domain/terceros';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import { FacturasWebService, PagosFacturasService } from '@erp/domain/facturacion';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
+
+const VE_TODOS = { comercial: () => null, puedeVer: async () => true };
 
 const LECTOR = 'l'.repeat(64);
 const SIN = 's'.repeat(64);
@@ -45,6 +48,8 @@ describe('Facturas de venta web (e2e)', () => {
   beforeAll(async () => {
     app = await crearAppPrueba({
       reemplazos: [
+        // Ve todos los terceros (la restricción por comercial se prueba en acceso-comercial).
+        [AccesoTercerosService, VE_TODOS],
         [SesionWebService, sesiones],
         [FacturasWebService, facturas],
         [PagosFacturasService, pagos],

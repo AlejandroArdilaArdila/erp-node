@@ -1,3 +1,4 @@
+import { AccesoTerceroGuard } from './acceso-tercero.guard.js';
 import {
   Body,
   Controller,
@@ -31,7 +32,7 @@ import {
  */
 @ApiTags('Web: terceros')
 @Controller('web/terceros/:idTercero/cliente')
-@UseGuards(SesionWebGuard)
+@UseGuards(SesionWebGuard, AccesoTerceroGuard)
 @PermisoWeb('societe.lire')
 export class ClienteTerceroWebController {
   constructor(private readonly clientes: ClienteTerceroService) {}

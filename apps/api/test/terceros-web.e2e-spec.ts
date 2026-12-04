@@ -1,8 +1,11 @@
+import { AccesoTercerosService } from '@erp/domain/terceros';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import { ListadoTercerosRepositorio } from '../../../libs/domain/src/terceros/listado-terceros.repositorio.js';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
+
+const VE_TODOS = { comercial: () => null, puedeVer: async () => true };
 
 const CON_PERMISO = 'c'.repeat(64);
 const SIN_PERMISO = 's'.repeat(64);
@@ -55,6 +58,8 @@ describe('Terceros web (e2e): POST /api/web/terceros/consulta', () => {
   beforeAll(async () => {
     app = await crearAppPrueba({
       reemplazos: [
+        // Ve todos los terceros (la restricción por comercial se prueba en acceso-comercial).
+        [AccesoTercerosService, VE_TODOS],
         [SesionWebService, sesiones],
         [ListadoTercerosRepositorio, repo],
       ],
@@ -79,12 +84,15 @@ describe('Terceros web (e2e): POST /api/web/terceros/consulta', () => {
       filtros: [{ campo: 'ciudad', operador: 'igual', valores: ['Bogotá', 'Cali'] }],
     }).expect(200);
     expect(res.body).toEqual({ filas: [FILA], total: 1 });
-    expect(repo.consultar).toHaveBeenLastCalledWith({
-      desde: 0,
-      cantidad: 100,
-      orden: { campo: 'nombre', descendente: true },
-      filtros: [{ campo: 'ciudad', operador: 'igual', valores: ['Bogotá', 'Cali'] }],
-    });
+    expect(repo.consultar).toHaveBeenLastCalledWith(
+      {
+        desde: 0,
+        cantidad: 100,
+        orden: { campo: 'nombre', descendente: true },
+        filtros: [{ campo: 'ciudad', operador: 'igual', valores: ['Bogotá', 'Cali'] }],
+      },
+      { entidad: 1, comercial: null },
+    );
   });
 
   it('consulta inválida (columna fuera de la lista): 400 { error } sin tocar la base', async () => {

@@ -53,3 +53,5 @@ export type { DatosProveedor, ProveedorDatos } from './proveedor-tercero.reposit
 export { ProveedorTerceroService, type VistaProveedor } from './proveedor-tercero.service.js';
 export type { CuentaTercero, DatosCuenta } from './cuentas-tercero.repositorio.js';
 export { CuentasTerceroService } from './cuentas-tercero.service.js';
+// Qué terceros ve cada usuario (societe.client.voir / comerciales).
+export { AccesoTercerosService } from './acceso-terceros.service.js';

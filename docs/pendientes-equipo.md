@@ -1396,9 +1396,15 @@ Corrige integros:
   ficha: almacén asignado y sus hijos, más las facturas sin almacén (históricas).
 - El estado no mostraba el pago parcial (No pagado / Pagado); ahora distingue "Pagada parcialmente".
 
-Hallazgo (sin corregir todavía): los listados web de **facturas de venta** y de **terceros** tampoco
-aplican la restricción de comerciales (`societe.client.voir`). Un usuario sin ese permiso ve todos
-los clientes y sus facturas. Falta decidir si se corrige igual que en compras.
+Corregido también en **facturas de venta** y **terceros** web (2026-12-04): no aplicaban la
+restricción de comerciales. Ahora, sin `societe.client.voir`, el listado de terceros y el de
+facturas muestran solo los terceros de los que el usuario es comercial, y la ficha del tercero
+(con contactos, cliente, proveedor, cuentas, notas, documentos y eventos) y la de la factura (con
+PDF, documentos, eventos, movimientos, costos y pagos) responden 404 para los demás
+(`AccesoTerceroGuard` y `AccesoFacturaGuard`, sobre `AccesoTercerosService`). El listado de
+terceros tampoco filtraba la empresa (`entity`); ahora sí. En mercaboy no cambia nada hoy: no hay
+comerciales asignados, y todo usuario activo con lectura de terceros o facturas tiene
+`societe.client.voir`.
 
 Deuda: igual que facturación, el repositorio lee el libro contable
 (`llx_integros_accounting_bookkeeping`) para la pestaña de movimientos, y nombres de terceros,

@@ -1,3 +1,4 @@
+import { AccesoFacturaGuard } from './acceso-factura.guard.js';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 import {
   Body,
@@ -37,7 +38,7 @@ import {
 /** Facturas de venta de la aplicación web (apps/web, ADR 0009). Solo consulta. */
 @ApiTags('Web: facturas de venta')
 @Controller('web/facturas')
-@UseGuards(SesionWebGuard)
+@UseGuards(SesionWebGuard, AccesoFacturaGuard)
 @PermisoWeb('facture.lire')
 export class FacturasWebController {
   constructor(

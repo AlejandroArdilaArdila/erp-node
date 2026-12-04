@@ -184,7 +184,20 @@ export class FacturasWebService {
         ([k]) => !ocultas.includes(k),
       ),
     ) as Record<string, CampoGrilla>;
-    return this.repositorio.consultar(validarConsulta(campos, entrada), actor.entity, definicion);
+    // Sin societe.client.voir, solo las facturas de sus terceros (corrige la primera versión).
+    const comercial = actor.admin || tiene('societe.client.voir') ? null : actor.id;
+    return this.repositorio.consultar(
+      validarConsulta(campos, entrada),
+      actor.entity,
+      definicion,
+      comercial,
+    );
+  }
+
+  /** Terceros de esas facturas (las que existan en la empresa), para el acceso por comercial. */
+  tercerosDeFacturas(actor: UsuarioAutenticado, ids: readonly number[]): Promise<number[]> {
+    const validos = [...new Set(ids.filter((x) => Number.isInteger(x) && x > 0))];
+    return this.repositorio.terceros(validos, actor.entity);
   }
 
   private async factura(actor: UsuarioAutenticado, id: number): Promise<FichaFactura> {

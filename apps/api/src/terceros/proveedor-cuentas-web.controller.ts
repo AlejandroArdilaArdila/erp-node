@@ -1,3 +1,4 @@
+import { AccesoTerceroGuard } from './acceso-tercero.guard.js';
 import {
   Body,
   Controller,
@@ -32,7 +33,7 @@ import {
  */
 @ApiTags('Web: terceros')
 @Controller('web/terceros/:idTercero/proveedor')
-@UseGuards(SesionWebGuard)
+@UseGuards(SesionWebGuard, AccesoTerceroGuard)
 @PermisoWeb('fournisseur.lire')
 export class ProveedorTerceroWebController {
   constructor(
@@ -83,7 +84,7 @@ export class ProveedorTerceroWebController {
  */
 @ApiTags('Web: terceros')
 @Controller('web/terceros/:idTercero/cuentas')
-@UseGuards(SesionWebGuard)
+@UseGuards(SesionWebGuard, AccesoTerceroGuard)
 @PermisoWeb('societe.lire')
 export class CuentasTerceroWebController {
   constructor(private readonly cuentas: CuentasTerceroService) {}

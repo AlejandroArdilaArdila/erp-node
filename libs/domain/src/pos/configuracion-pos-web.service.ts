@@ -179,15 +179,19 @@ export class ConfiguracionPosWebService {
         login: receptor.usuario?.login ?? null,
         nombre: receptor.usuario?.nombre ?? null,
       },
-      cliente: idCliente > 0 ? await this.cliente(idCliente) : null,
+      cliente: idCliente > 0 ? await this.cliente(idCliente, actor.entity) : null,
     };
   }
 
-  private async cliente(id: number): Promise<{ id: number; nombre: string } | null> {
-    const r = await this.terceros.consultar({
-      cantidad: 1,
-      filtros: [{ campo: 'id', operador: 'igual', valores: [id] }],
-    });
+  private async cliente(
+    id: number,
+    entidad: number,
+  ): Promise<{ id: number; nombre: string } | null> {
+    // Configuración del POS (solo administradores): todos los terceros de la empresa.
+    const r = await this.terceros.consultar(
+      { cantidad: 1, filtros: [{ campo: 'id', operador: 'igual', valores: [id] }] },
+      { entidad, comercial: null },
+    );
     const f = r.filas[0];
     return f ? { id: f.id, nombre: f.documento ? `${f.nombre} · ${f.documento}` : f.nombre } : null;
   }
@@ -200,16 +204,19 @@ export class ConfiguracionPosWebService {
     this.exigirAdmin(actor);
     const texto = q.trim().slice(0, 100);
     if (texto.length < 2) return [];
-    const r = await this.terceros.consultar({
-      cantidad: 20,
-      orden: { campo: 'nombre', descendente: false },
-      filtros: [
-        { campo: 'naturaleza', operador: 'igual', valores: ['cliente'] },
-        /^\d+$/.test(texto)
-          ? { campo: 'documento', operador: 'empiezaCon', valores: [texto] }
-          : { campo: 'nombre', operador: 'contiene', valores: [texto] },
-      ],
-    });
+    const r = await this.terceros.consultar(
+      {
+        cantidad: 20,
+        orden: { campo: 'nombre', descendente: false },
+        filtros: [
+          { campo: 'naturaleza', operador: 'igual', valores: ['cliente'] },
+          /^\d+$/.test(texto)
+            ? { campo: 'documento', operador: 'empiezaCon', valores: [texto] }
+            : { campo: 'nombre', operador: 'contiene', valores: [texto] },
+        ],
+      },
+      { entidad: actor.entity, comercial: null },
+    );
     return r.filas.map((f) => ({
       id: f.id,
       nombre: f.documento ? `${f.nombre} · ${f.documento}` : f.nombre,
