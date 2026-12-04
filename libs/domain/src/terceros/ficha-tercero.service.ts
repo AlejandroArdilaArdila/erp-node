@@ -54,7 +54,25 @@ export interface CatalogosTercero {
   retencionesIva: OpcionTercero[];
   ciiu: Array<{ codigo: string; texto: string }>;
   comerciales: OpcionTercero[];
+  /** Categorías con su ruta ("Padre › Hija") y su código rápido. */
+  categoriasCliente: CategoriaTercero[];
+  categoriasProveedor: CategoriaTercero[];
 }
+
+export interface CategoriaTercero {
+  id: number;
+  texto: string;
+  codigo: string | null;
+}
+
+/**
+ * Lo que llega del formulario: sin las listas de categorías (undefined o null) se conservan las
+ * que el tercero ya tiene, así un cliente que no las conoce no las borra.
+ */
+type EntradaTercero = Omit<DatosTercero, 'idsCategoriasCliente' | 'idsCategoriasProveedor'> & {
+  idsCategoriasCliente: number[] | null;
+  idsCategoriasProveedor: number[] | null;
+};
 
 export interface EliminableTercero {
   eliminable: boolean;
@@ -132,6 +150,13 @@ const codigo = (etiqueta: string) =>
     .nullish()
     .transform((v) => (v ? v.toUpperCase() : null));
 
+/** Ids de categorías, sin repetir y en orden; ausente o null: se conservan las que tiene. */
+const idsCategorias = z
+  .array(z.number().int().positive())
+  .max(200, 'Máximo 200 categorías')
+  .nullish()
+  .transform((l) => (l ? [...new Set(l)].sort((a, b) => a - b) : null));
+
 const esquema = z
   .object({
     nombre: z
@@ -180,6 +205,8 @@ const esquema = z
       .array(z.number().int().positive())
       .default([])
       .transform((l) => [...new Set(l)].sort((a, b) => a - b)),
+    idsCategoriasCliente: idsCategorias,
+    idsCategoriasProveedor: idsCategorias,
     idClasificacionTributaria: idOpcional,
     cupoBase: decimal('Cupo base').default('0'),
     diasPlazoCupo: z.number().int().min(0).max(3650).default(0),
@@ -198,7 +225,7 @@ const esquema = z
   })
   .strict();
 
-function validar(entrada: unknown): DatosTercero {
+function validar(entrada: unknown): EntradaTercero {
   const r = esquema.safeParse(entrada);
   if (!r.success) {
     throw new BadRequestException({ error: r.error.issues[0]?.message ?? 'Datos inválidos.' });
@@ -278,11 +305,13 @@ export class FichaTerceroService {
   }
 
   async catalogos(actor: UsuarioAutenticado): Promise<CatalogosTercero> {
-    const [c, departamentos, comerciales] = await Promise.all([
+    const [c, departamentos, comerciales, categorias] = await Promise.all([
       this.repositorio.catalogos(actor.entity),
       this.repositorio.departamentos(ID_COLOMBIA),
       this.directorio.activos(actor.entity),
+      this.repositorio.categorias(actor.entity),
     ]);
+    const rutas = rutasCategorias(categorias);
     const porNombre = new Map(departamentos.map((d) => [claveDepartamento(d.texto), d.id]));
     return {
       tiposDocumento: c.tiposDocumento,
@@ -304,6 +333,8 @@ export class FichaTerceroService {
         id: u.id,
         texto: [u.nombre, u.apellido].filter(Boolean).join(' ') || u.login,
       })),
+      categoriasCliente: rutas.filter((x) => x.tipo === 2).map(({ tipo: _, ...x }) => x),
+      categoriasProveedor: rutas.filter((x) => x.tipo === 1).map(({ tipo: _, ...x }) => x),
     };
   }
 
@@ -476,10 +507,25 @@ export class FichaTerceroService {
   /** Valida contra los catálogos y completa ciudad, departamento y código postal. */
   private async normalizar(
     actor: UsuarioAutenticado,
-    d: DatosTercero,
+    entrada: EntradaTercero,
     antes: TerceroFicha | null,
   ): Promise<DatosTercero> {
     const ej = this.repositorio.ejecutorLectura();
+    // Como Societe::setCategories en la ficha de Dolibarr: las de cliente solo se cambian si es
+    // cliente (o potencial) y las de proveedor si es proveedor; si no, quedan como estaban.
+    const previasCliente = antes?.idsCategoriasCliente ?? [];
+    const previasProveedor = antes?.idsCategoriasProveedor ?? [];
+    const d: DatosTercero = {
+      ...entrada,
+      idsCategoriasCliente:
+        entrada.cliente > 0 && entrada.idsCategoriasCliente !== null
+          ? entrada.idsCategoriasCliente
+          : previasCliente,
+      idsCategoriasProveedor:
+        entrada.proveedor && entrada.idsCategoriasProveedor !== null
+          ? entrada.idsCategoriasProveedor
+          : previasProveedor,
+    };
     if (
       d.tipoDocumento &&
       !(await this.repositorio.tiposDocumentoValidos(ej)).has(d.tipoDocumento)
@@ -536,6 +582,22 @@ export class FichaTerceroService {
       const validos = await this.repositorio.ciiuValidos(ej, d.ciiu);
       const malo = d.ciiu.find((c) => !validos.has(c));
       if (malo) throw new BadRequestException({ error: `El código CIIU ${malo} no existe.` });
+    }
+    if (
+      d.idsCategoriasCliente.join(',') !== previasCliente.join(',') ||
+      d.idsCategoriasProveedor.join(',') !== previasProveedor.join(',')
+    ) {
+      const existentes = await this.repositorio.categorias(actor.entity);
+      const de = (tipo: number) =>
+        new Set(existentes.filter((c) => c.tipo === tipo).map((c) => c.id));
+      const cliente = de(2);
+      const proveedor = de(1);
+      if (d.idsCategoriasCliente.some((c) => !cliente.has(c))) {
+        throw new BadRequestException({ error: 'Una categoría de cliente no existe.' });
+      }
+      if (d.idsCategoriasProveedor.some((c) => !proveedor.has(c))) {
+        throw new BadRequestException({ error: 'Una categoría de proveedor no existe.' });
+      }
     }
     if (d.idsComerciales.length > 0) {
       const activos = new Set((await this.directorio.activos(actor.entity)).map((u) => u.id));
@@ -619,6 +681,12 @@ export class FichaTerceroService {
     if (!antes || antes.idsComerciales.join(',') !== d.idsComerciales.join(',')) {
       await this.repositorio.guardarComerciales(tx, id, d.idsComerciales);
     }
+    if (!antes || antes.idsCategoriasCliente.join(',') !== d.idsCategoriasCliente.join(',')) {
+      await this.repositorio.guardarCategorias(tx, id, 'cliente', d.idsCategoriasCliente);
+    }
+    if (!antes || antes.idsCategoriasProveedor.join(',') !== d.idsCategoriasProveedor.join(',')) {
+      await this.repositorio.guardarCategorias(tx, id, 'proveedor', d.idsCategoriasProveedor);
+    }
     // Trigger de integrosecommerce: marcado, o ya enviado antes (para dejar constancia).
     if (d.sincronizarEcommerce || (antes && (await this.repositorio.enEcommerce(tx, id)))) {
       await this.repositorio.marcarEcommerce(tx, id);
@@ -652,6 +720,8 @@ export class FichaTerceroService {
       idRetencionIva: mapa(c.retencionesIva, (x) => x.id),
       idClasificacionTributaria: mapa(c.clasificacionesTributarias, (x) => x.id),
       idsComerciales: mapa(c.comerciales, (x) => x.id),
+      idsCategoriasCliente: mapa(c.categoriasCliente, (x) => x.id),
+      idsCategoriasProveedor: mapa(c.categoriasProveedor, (x) => x.id),
     };
     const cliente = ['No', 'Cliente', 'Cliente potencial', 'Cliente y potencial'];
     return (campo, valor) => {
@@ -718,4 +788,28 @@ export function diferencias(
     }
   }
   return cambios;
+}
+
+/** Ruta "Padre › Hija" de cada categoría, en orden de ruta. */
+function rutasCategorias(
+  lista: Array<{
+    id: number;
+    tipo: number;
+    nombre: string;
+    codigo: string | null;
+    idPadre: number;
+  }>,
+): Array<CategoriaTercero & { tipo: number }> {
+  const porId = new Map(lista.map((c) => [c.id, c]));
+  return lista
+    .map((c) => {
+      const partes: string[] = [];
+      const vistos = new Set<number>();
+      for (let x: typeof c | undefined = c; x && !vistos.has(x.id); x = porId.get(x.idPadre)) {
+        vistos.add(x.id);
+        partes.unshift(x.nombre);
+      }
+      return { id: c.id, tipo: c.tipo, texto: partes.join(' › '), codigo: c.codigo };
+    })
+    .sort((a, b) => a.texto.localeCompare(b.texto, 'es'));
 }

@@ -108,6 +108,9 @@ export interface DatosTercero {
   capital: string | null;
   idRetencionIva: number | null;
   idsComerciales: number[];
+  /** Categorías de cliente y de proveedor; null al enviar: se conservan las que tiene. */
+  idsCategoriasCliente: number[] | null;
+  idsCategoriasProveedor: number[] | null;
   idClasificacionTributaria: number | null;
   cupoBase: string;
   diasPlazoCupo: number;
@@ -161,6 +164,15 @@ export interface CatalogosTercero {
   retencionesIva: Opcion[];
   ciiu: Array<{ codigo: string; texto: string }>;
   comerciales: Opcion[];
+  categoriasCliente: CategoriaTerceroOpcion[];
+  categoriasProveedor: CategoriaTerceroOpcion[];
+}
+
+/** Categoría para elegir: su ruta ("Padre › Hija") y su código rápido. */
+export interface CategoriaTerceroOpcion {
+  id: number;
+  texto: string;
+  codigo: string | null;
 }
 
 /** Contacto de un tercero (contrato de /api/web/terceros/:id/contactos). */

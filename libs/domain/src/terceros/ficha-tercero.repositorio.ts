@@ -59,6 +59,10 @@ export interface DatosTercero {
   /** llx_retenciones_conf (tipo 2) → extrafield fk_reteiva. */
   idRetencionIva: number | null;
   idsComerciales: number[];
+  /** Categorías de cliente (llx_categorie_societe, tipo 2). */
+  idsCategoriasCliente: number[];
+  /** Categorías de proveedor (llx_categorie_fournisseur, tipo 1). */
+  idsCategoriasProveedor: number[];
   // Extrafields
   idClasificacionTributaria: number | null;
   /** Texto decimal. */
@@ -140,6 +144,8 @@ export const ETIQUETAS_TERCERO: Record<keyof DatosTercero, string> = {
   capital: 'Capital',
   idRetencionIva: 'Retención IVA',
   idsComerciales: 'Comerciales',
+  idsCategoriasCliente: 'Categorías de cliente',
+  idsCategoriasProveedor: 'Categorías de proveedor',
   idClasificacionTributaria: 'Clasificación tributaria',
   cupoBase: 'Cupo base',
   diasPlazoCupo: 'Días plazo cupo',
@@ -248,6 +254,18 @@ export class FichaTerceroRepositorio {
       ej,
       sql`SELECT fk_user FROM ${t('societe_commerciaux')} WHERE fk_soc = ${id} ORDER BY fk_user`,
     );
+    const [catCliente, catProveedor] = await Promise.all([
+      this.filas(
+        ej,
+        sql`SELECT fk_categorie FROM ${t('categorie_societe')} WHERE fk_soc = ${id}
+            ORDER BY fk_categorie`,
+      ),
+      this.filas(
+        ej,
+        sql`SELECT fk_categorie FROM ${t('categorie_fournisseur')} WHERE fk_soc = ${id}
+            ORDER BY fk_categorie`,
+      ),
+    ]);
     const extras = f.conExtras !== null && f.conExtras !== undefined;
     const esColombia = n(f.fk_pays) === 70;
     const codigos = ciiu.map((c) => String(c.codigo));
@@ -286,6 +304,8 @@ export class FichaTerceroRepositorio {
       capital: texto(f.capital),
       idRetencionIva: nOnulo(f.fk_reteiva) || null,
       idsComerciales: comerciales.map((c) => n(c.fk_user)),
+      idsCategoriasCliente: catCliente.map((c) => n(c.fk_categorie)),
+      idsCategoriasProveedor: catProveedor.map((c) => n(c.fk_categorie)),
       idClasificacionTributaria: nOnulo(f.clasificacion_tributaria) || null,
       cupoBase: texto(f.cupo_base) ?? '0.00',
       cupoActual: texto(f.cupo_actual) ?? '0.00',
@@ -448,6 +468,45 @@ export class FichaTerceroRepositorio {
         sql`INSERT INTO ${t('societe_commerciaux')} (fk_soc, fk_user) VALUES (${id}, ${u})`,
       );
     }
+  }
+
+  /**
+   * Reemplaza las categorías de cliente o de proveedor del tercero (Societe::setCategories de
+   * Dolibarr: categorie_societe o categorie_fournisseur).
+   */
+  async guardarCategorias(
+    tx: LegacyEjecutor,
+    id: number,
+    cual: 'cliente' | 'proveedor',
+    ids: number[],
+  ) {
+    const tabla = t(cual === 'cliente' ? 'categorie_societe' : 'categorie_fournisseur');
+    await tx.execute(sql`DELETE FROM ${tabla} WHERE fk_soc = ${id}`);
+    for (const c of ids) {
+      await tx.execute(sql`INSERT INTO ${tabla} (fk_categorie, fk_soc) VALUES (${c}, ${id})`);
+    }
+  }
+
+  /**
+   * Categorías de clientes (tipo 2) y de proveedores (tipo 1) de la empresa, con su código rápido.
+   */
+  async categorias(
+    entity: number,
+  ): Promise<
+    Array<{ id: number; tipo: number; nombre: string; codigo: string | null; idPadre: number }>
+  > {
+    const r = await this.filas(
+      this.db,
+      sql`SELECT rowid, type, label, codigo, fk_parent FROM ${t('categorie')}
+          WHERE type IN (1, 2) AND entity IN (0, ${entity}) ORDER BY label`,
+    );
+    return r.map((f) => ({
+      id: n(f.rowid),
+      tipo: n(f.type),
+      nombre: texto(f.label) ?? '',
+      codigo: texto(f.codigo),
+      idPadre: n(f.fk_parent),
+    }));
   }
 
   async actualizarCupoActual(tx: LegacyEjecutor, id: number, cupo: string) {

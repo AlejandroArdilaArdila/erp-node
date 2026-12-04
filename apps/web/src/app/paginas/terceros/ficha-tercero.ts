@@ -416,6 +416,48 @@ const MAX_SUGERENCIAS = 40;
               </mat-select>
             </mat-form-field>
           </div>
+          @if (verCategorias()) {
+            <h3>Categorías</h3>
+            <div class="fila">
+              @if (form.controls.cliente.value > 0) {
+                <mat-form-field class="ancho">
+                  <mat-label>Categorías de cliente</mat-label>
+                  <mat-select formControlName="idsCategoriasCliente" multiple>
+                    @for (c of catalogos()?.categoriasCliente ?? []; track c.id) {
+                      <mat-option [value]="c.id"
+                        >@if (c.codigo) {
+                          <span class="codigo-cat">{{ c.codigo }}</span>
+                        }
+                        {{ c.texto }}</mat-option
+                      >
+                    } @empty {
+                      <mat-option disabled>No hay categorías de clientes</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+              @if (form.controls.proveedor.value) {
+                <mat-form-field class="ancho">
+                  <mat-label>Categorías de proveedor</mat-label>
+                  <mat-select formControlName="idsCategoriasProveedor" multiple>
+                    @for (c of catalogos()?.categoriasProveedor ?? []; track c.id) {
+                      <mat-option [value]="c.id"
+                        >@if (c.codigo) {
+                          <span class="codigo-cat">{{ c.codigo }}</span>
+                        }
+                        {{ c.texto }}</mat-option
+                      >
+                    } @empty {
+                      <mat-option disabled>No hay categorías de proveedores</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+            </div>
+            @if (!form.controls.cliente.value && !form.controls.proveedor.value) {
+              <p class="nota">Marque el tercero como cliente o proveedor para asignarle categorías.</p>
+            }
+          }
           <div class="casillas">
             <mat-checkbox formControlName="aplicaPuntos">Acumula puntos</mat-checkbox>
             <mat-checkbox formControlName="aplicaFlete">Aplica flete</mat-checkbox>
@@ -528,6 +570,17 @@ const MAX_SUGERENCIAS = 40;
     .chip.activo {
       color: var(--erp-exito);
       background: var(--erp-exito-fondo);
+    }
+    .codigo-cat {
+      margin-right: 0.35rem;
+      padding: 0 0.3rem;
+      font-family: var(--erp-fuente-mono, ui-monospace, monospace);
+      font-size: 0.78rem;
+      background: var(--mat-sys-surface-container-high);
+    }
+    .nota {
+      margin: 0 0 0.5rem;
+      color: var(--mat-sys-on-surface-variant);
     }
     .chip.cliente {
       background: var(--mat-sys-primary-container);
@@ -680,6 +733,8 @@ export class FichaTercero {
   protected readonly esNuevo = computed(() => this.id() === 'nuevo');
   protected readonly puedeEditar = computed(() => this.sesion.tiene('societe.creer'));
   protected readonly puedeEliminar = computed(() => this.sesion.tiene('societe.supprimer'));
+  /** Las categorías se ven y se asignan con categorie.lire (como la ficha de Dolibarr). */
+  protected readonly verCategorias = computed(() => this.sesion.tiene('categorie.lire'));
 
   protected readonly form = new FormGroup({
     tipoDocumento: new FormControl<string | null>('NIT'),
@@ -730,6 +785,8 @@ export class FichaTercero {
     capital: new FormControl('', { nonNullable: true, validators: [Validators.pattern(DECIMAL)] }),
     idRetencionIva: new FormControl<number | null>(null),
     idsComerciales: new FormControl<number[]>([], { nonNullable: true }),
+    idsCategoriasCliente: new FormControl<number[]>([], { nonNullable: true }),
+    idsCategoriasProveedor: new FormControl<number[]>([], { nonNullable: true }),
     idClasificacionTributaria: new FormControl<number | null>(null),
     cupoBase: new FormControl('0', {
       nonNullable: true,
@@ -978,6 +1035,8 @@ export class FichaTercero {
       capital: t?.capital ?? '',
       idRetencionIva: t?.idRetencionIva ?? null,
       idsComerciales: t?.idsComerciales ?? [],
+      idsCategoriasCliente: t?.idsCategoriasCliente ?? [],
+      idsCategoriasProveedor: t?.idsCategoriasProveedor ?? [],
       idClasificacionTributaria: t?.idClasificacionTributaria ?? null,
       cupoBase: t?.cupoBase ?? '0',
       diasPlazoCupo: t?.diasPlazoCupo ?? 0,
@@ -1026,6 +1085,9 @@ export class FichaTercero {
       capital: o(v.capital)?.replace(',', '.') ?? null,
       cupoBase: (o(v.cupoBase) ?? '0').replace(',', '.'),
       diasPlazoCupo: Number(v.diasPlazoCupo) || 0,
+      // Sin permiso de categorías no se envían: el servidor conserva las que tenga.
+      idsCategoriasCliente: this.verCategorias() ? v.idsCategoriasCliente : null,
+      idsCategoriasProveedor: this.verCategorias() ? v.idsCategoriasProveedor : null,
     };
   }
 

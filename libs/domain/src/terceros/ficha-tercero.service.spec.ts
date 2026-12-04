@@ -40,6 +40,8 @@ const BASE: TerceroFicha = {
   capital: null,
   idRetencionIva: null,
   idsComerciales: [],
+  idsCategoriasCliente: [31],
+  idsCategoriasProveedor: [],
   idClasificacionTributaria: null,
   cupoBase: '1000000.00',
   cupoActual: '1000000.00',
@@ -101,6 +103,12 @@ function crear(
     guardarExtras: vi.fn(),
     guardarCiiu: vi.fn(),
     guardarComerciales: vi.fn(),
+    guardarCategorias: vi.fn(),
+    categorias: vi.fn(async () => [
+      { id: 30, tipo: 2, nombre: 'Mayoristas', codigo: 'MAY', idPadre: 0 },
+      { id: 31, tipo: 2, nombre: 'Tiendas', codigo: null, idPadre: 30 },
+      { id: 40, tipo: 1, nombre: 'Licores', codigo: 'LIC', idPadre: 0 },
+    ]),
     actualizarCupoActual: vi.fn(),
     enEcommerce: vi.fn(async () => o.enEcommerce ?? false),
     marcarEcommerce: vi.fn(),
@@ -287,6 +295,55 @@ describe('FichaTerceroService', () => {
     const sinTienda = crear();
     await sinTienda.servicio.actualizar(actor, 10, { ...ENTRADA, sincronizarEcommerce: true });
     expect(sinTienda.repo.marcarEcommerce).toHaveBeenCalledOnce();
+  });
+
+  it('categorías: el catálogo trae la ruta y el código de cada tipo', async () => {
+    const { servicio } = crear();
+    const c = await servicio.catalogos(actor);
+    expect(c.categoriasCliente).toEqual([
+      { id: 30, texto: 'Mayoristas', codigo: 'MAY' },
+      { id: 31, texto: 'Mayoristas › Tiendas', codigo: null },
+    ]);
+    expect(c.categoriasProveedor).toEqual([{ id: 40, texto: 'Licores', codigo: 'LIC' }]);
+  });
+
+  it('categorías: se cambian y auditan; las de otro tipo o inexistentes son 400', async () => {
+    const { servicio, repo } = crear();
+    await servicio.actualizar(actor, 10, { ...ENTRADA, idsCategoriasCliente: [30, 31] });
+    expect(repo.guardarCategorias).toHaveBeenCalledWith('TX', 10, 'cliente', [30, 31]);
+    expect(repo.guardarCategorias).toHaveBeenCalledOnce();
+    const cambios = (arg(repo.registrarCambios, 1) as { cambios: unknown[] }).cambios;
+    expect(cambios).toContainEqual({
+      campo: 'idsCategoriasCliente',
+      etiqueta: 'Categorías de cliente',
+      antes: 'Mayoristas › Tiendas',
+      despues: 'Mayoristas, Mayoristas › Tiendas',
+    });
+    for (const ids of [[40], [999]]) {
+      await expect(
+        servicio.actualizar(actor, 10, { ...ENTRADA, idsCategoriasCliente: ids }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('categorías: sin la lista se conservan; las de proveedor solo cambian si es proveedor', async () => {
+    const { servicio, repo } = crear();
+    // ENTRADA no trae categorías: no cambia nada.
+    await servicio.actualizar(actor, 10, { ...ENTRADA, telefono: '1' });
+    expect(repo.guardarCategorias).not.toHaveBeenCalled();
+    // No es proveedor: las de proveedor que mande no se aplican (Societe::setCategories).
+    await servicio.actualizar(actor, 10, {
+      ...ENTRADA,
+      telefono: '2',
+      idsCategoriasProveedor: [40],
+    });
+    expect(repo.guardarCategorias).not.toHaveBeenCalled();
+    await servicio.actualizar(actor, 10, {
+      ...ENTRADA,
+      proveedor: true,
+      idsCategoriasProveedor: [40],
+    });
+    expect(repo.guardarCategorias).toHaveBeenCalledWith('TX', 10, 'proveedor', [40]);
   });
 
   it('comercial inactivo: no se puede asignar uno nuevo', async () => {

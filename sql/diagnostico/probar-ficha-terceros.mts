@@ -115,6 +115,8 @@ rmSync(volcado);
 const permisos = [
   'sql/2026-12-01_ficha-terceros-web.sql',
   'sql/2026-12-01_terceros-proveedor-cuentas.sql',
+  // Vínculos de categorías (categorie_societe y categorie_fournisseur).
+  'sql/2026-12-01_categorias-web.sql',
 ]
   .map((f) => readFileSync(f, 'utf8'))
   .join('\n')
@@ -328,6 +330,61 @@ revisar(
   conservados,
 );
 revisar('editar: aviso a los POS', avisos.length === 1, avisos.length);
+
+// 4b. Categorías de cliente y de proveedor
+const nuevaCat = async (tipo: number, label: string) =>
+  Number(
+    (
+      (await admin.query(
+        'INSERT INTO llx_categorie (entity, fk_parent, label, type, description) VALUES (1, 0, ?, ?, ?)',
+        [label, tipo, ''],
+      )) as unknown as [{ insertId: number }]
+    )[0].insertId,
+  );
+const idCatCliente = await nuevaCat(2, 'Clientes prueba web');
+const idCatProveedor = await nuevaCat(1, 'Proveedores prueba web');
+const catalogo = await servicio.catalogos(actor);
+revisar(
+  'categorías: el catálogo trae las de cliente y de proveedor',
+  catalogo.categoriasCliente.some((c) => c.id === idCatCliente) &&
+    catalogo.categoriasProveedor.some((c) => c.id === idCatProveedor),
+  { cliente: catalogo.categoriasCliente.length, proveedor: catalogo.categoriasProveedor.length },
+);
+const conCategorias = await servicio.actualizar(actor, nuevo.id, {
+  ...datos,
+  nombre: 'Prueba Ficha Web S.A.S.',
+  sincronizarEcommerce: true,
+  idTipoTercero: 8,
+  idsCategoriasCliente: [idCatCliente],
+  idsCategoriasProveedor: [idCatProveedor],
+});
+const vinculos = await uno<{ c: number; p: number }>(
+  `SELECT (SELECT COUNT(*) FROM llx_categorie_societe WHERE fk_soc = ? AND fk_categorie = ?) c,
+          (SELECT COUNT(*) FROM llx_categorie_fournisseur WHERE fk_soc = ? AND fk_categorie = ?) p`,
+  [nuevo.id, idCatCliente, nuevo.id, idCatProveedor],
+);
+revisar(
+  'categorías: se guardan en categorie_societe y categorie_fournisseur',
+  Number(vinculos.c) === 1 &&
+    Number(vinculos.p) === 1 &&
+    conCategorias.idsCategoriasCliente.join() === String(idCatCliente),
+  vinculos,
+);
+const sinLista = await servicio.actualizar(actor, nuevo.id, {
+  ...datos,
+  nombre: 'Prueba Ficha Web S.A.S.',
+  sincronizarEcommerce: true,
+  idTipoTercero: 8,
+  telefono: '6015550000',
+  idsCategoriasCliente: null,
+  idsCategoriasProveedor: null,
+});
+revisar(
+  'categorías: guardar sin enviarlas las conserva',
+  sinLista.idsCategoriasCliente.join() === String(idCatCliente) &&
+    sinLista.idsCategoriasProveedor.join() === String(idCatProveedor),
+  sinLista,
+);
 
 // 5. Tercero del POS con departamento equivocado
 const pos = await servicio.ficha(actor, 3);
