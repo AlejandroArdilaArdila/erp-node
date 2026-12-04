@@ -22,18 +22,21 @@ import {
 } from '@erp/domain/auth';
 import {
   type AccionesOrden,
+  type AccionesRecepcionOrden,
   type FichaOrdenCompraWeb,
   OrdenesCompraEdicionService,
+  OrdenesCompraRecepcionService,
   OrdenesCompraService,
   type ResultadoOrden,
+  type ResultadoRecepcion,
   type TienePermisoCompras,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
 /**
- * Órdenes de compra de la aplicación web (apps/web, ADR 0009): consulta, y crear, editar,
- * validar, aprobar, rechazar, devolver a borrador y borrar (los permisos de cada acción los
- * revisa el servicio).
+ * Órdenes de compra de la aplicación web (apps/web, ADR 0009): consulta; crear, editar,
+ * validar, aprobar, rechazar, devolver a borrador y borrar; pedir, cancelar, reabrir, recibir y
+ * clasificar recibida o facturada (los permisos de cada acción los revisa el servicio).
  */
 @ApiTags('Web: órdenes de compra')
 @Controller('web/compras/ordenes')
@@ -43,6 +46,7 @@ export class OrdenesCompraWebController {
   constructor(
     private readonly ordenes: OrdenesCompraService,
     private readonly edicion: OrdenesCompraEdicionService,
+    private readonly recepcion: OrdenesCompraRecepcionService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -88,6 +92,12 @@ export class OrdenesCompraWebController {
   @ApiOperation({ summary: 'Condiciones y modos de pago y almacenes para una orden nueva' })
   async opciones(@UsuarioActual() actor: UsuarioAutenticado) {
     return this.edicion.opciones(actor, await this.tiene(actor));
+  }
+
+  @Get('metodos-pedido')
+  @ApiOperation({ summary: 'Métodos de pedido activos (correo, teléfono…) y si es obligatorio' })
+  async metodosPedido(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.recepcion.metodosPedido(actor, await this.tiene(actor));
   }
 
   @Get('proveedores')
@@ -139,10 +149,14 @@ export class OrdenesCompraWebController {
   async ficha(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
-  ): Promise<FichaOrdenCompraWeb & { acciones: AccionesOrden }> {
+  ): Promise<FichaOrdenCompraWeb & { acciones: AccionesOrden & AccionesRecepcionOrden }> {
     const tiene = await this.tiene(actor);
     const ficha = await this.ordenes.ficha(actor, id, tiene);
-    return { ...ficha, acciones: await this.edicion.acciones(actor, ficha, tiene) };
+    const [edicion, recepcion] = await Promise.all([
+      this.edicion.acciones(actor, ficha, tiene),
+      this.recepcion.acciones(actor, ficha, tiene),
+    ]);
+    return { ...ficha, acciones: { ...edicion, ...recepcion } };
   }
 
   @Patch(':id')
@@ -236,6 +250,104 @@ export class OrdenesCompraWebController {
     @Param('id', ParseIntPipe) id: number,
   ): Promise<ResultadoOrden> {
     return this.edicion.aBorrador(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/pedir')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Pedir al proveedor una orden aprobada ({ fecha, idMetodo, comentario })',
+  })
+  @ApiBody({ schema: { example: { fecha: '2026-12-04', idMetodo: 4, comentario: 'Con Juan' } } })
+  async pedir(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoRecepcion> {
+    return this.recepcion.pedir(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/cancelar')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cancelar una orden aprobada ({ motivo })' })
+  async cancelar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoRecepcion> {
+    return this.recepcion.cancelar(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/reabrir')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Reabrir: pedida → aprobada, recibida → parcial → pedida, cancelada, rechazada',
+  })
+  async reabrir(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ResultadoRecepcion> {
+    return this.recepcion.reabrir(actor, id, await this.tiene(actor));
+  }
+
+  @Get(':id/recepcion')
+  @ApiOperation({ summary: 'Lo pendiente por recibir de cada línea y las bodegas permitidas' })
+  async porRecibir(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.recepcion.porRecibir(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/recepcion')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Recibir productos ({ lineas: [{ idLinea, cantidad, idAlmacen }], comentario, cerrar })',
+  })
+  @ApiBody({
+    schema: {
+      example: { lineas: [{ idLinea: 10, cantidad: '12', idAlmacen: 3 }], cerrar: true },
+    },
+  })
+  async recibir(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoRecepcion> {
+    return this.recepcion.recibir(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Delete(':id/recepcion/:idDespacho')
+  @ApiOperation({ summary: 'Deshacer lo recibido en una línea (devuelve el stock si entró)' })
+  async deshacerRecepcion(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idDespacho', ParseIntPipe) idDespacho: number,
+  ): Promise<ResultadoRecepcion> {
+    return this.recepcion.deshacerRecepcion(actor, id, idDespacho, await this.tiene(actor));
+  }
+
+  @Post(':id/clasificar-recibido')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Clasificar recibido sin cantidades ({ tipo: total|parcial|nunca|cancelada })',
+  })
+  async clasificarRecibido(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoRecepcion> {
+    return this.recepcion.clasificarRecibido(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/facturada')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Clasificar la orden como facturada' })
+  async clasificarFacturada(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ResultadoRecepcion> {
+    return this.recepcion.clasificarFacturada(actor, id, await this.tiene(actor));
   }
 
   @Get(':id/documentos')

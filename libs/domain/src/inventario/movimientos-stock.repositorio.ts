@@ -46,17 +46,18 @@ export class MovimientosStockRepositorio {
       idProducto: number;
       idAlmacen: number;
       cantidad: number;
-      sentido: 0 | 1;
+      sentido: 0 | 1 | 2 | 3;
       idUsuario: number;
       etiqueta: string;
-      codigo: string;
+      codigo: string | null;
       precio: number;
       origen: { tipo: string; id: number };
+      lote?: string | null;
     },
   ): Promise<number> {
     const [resultado] = await tx.execute(
       sql`INSERT INTO ${t('stock_mouvement')} (datem, fk_product, batch, eatby, sellby, fk_entrepot, value, type_mouvement, fk_user_author, label, inventorycode, price, fk_origin, origintype, fk_projet)
-          VALUES (${m.fecha}, ${m.idProducto}, NULL, NULL, NULL, ${m.idAlmacen}, ${m.cantidad}, ${m.sentido}, ${m.idUsuario}, ${m.etiqueta}, ${m.codigo}, ${m.precio}, ${m.origen.id}, ${m.origen.tipo}, 0)`,
+          VALUES (${m.fecha}, ${m.idProducto}, ${m.lote ?? null}, NULL, NULL, ${m.idAlmacen}, ${m.cantidad}, ${m.sentido}, ${m.idUsuario}, ${m.etiqueta}, ${m.codigo}, ${m.precio}, ${m.origen.id}, ${m.origen.tipo}, 0)`,
     );
     return (resultado as unknown as { insertId: number }).insertId;
   }

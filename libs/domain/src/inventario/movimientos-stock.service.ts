@@ -14,8 +14,8 @@ export interface MovimientoStock {
   /** Costo unitario sin IVA. */
   precio: number;
   etiqueta: string;
-  /** inventorycode del movimiento. */
-  codigo: string;
+  /** inventorycode del movimiento (null: sin código, como la devolución de una recepción). */
+  codigo: string | null;
   /** 'YYYY-MM-DD HH:mm:ss' local. */
   fecha: string;
   /** Documento que lo origina (fk_origin / origintype). Sin él: 0 y ''. */
@@ -25,6 +25,18 @@ export interface MovimientoStock {
    * escribe, el movimiento toma la causa de su documento.
    */
   causa?: string | null;
+  /**
+   * type_mouvement de Dolibarr. Por defecto el de una corrección (0 entrada, 1 salida); la
+   * recepción de una orden de compra usa 3 (MouvementStock::reception) y su reverso 2 (livraison).
+   */
+  tipo?: 0 | 1 | 2 | 3;
+  /** Columna batch: NULL por defecto; MouvementStock::reception/livraison sin lote escriben ''. */
+  lote?: string | null;
+  /**
+   * Decimales del PMP (price2num 'MU' de _create, MAIN_MAX_DECIMALS_UNIT). Sin él no se redondea,
+   * como hasta ahora en correcciones y traslados.
+   */
+  decimalesPmp?: number;
 }
 
 /**
@@ -62,7 +74,7 @@ export class MovimientosStockService {
   async registrar(tx: LegacyTx, m: MovimientoStock): Promise<number> {
     const producto = await this.repositorio.productoBloqueado(tx, m.idProducto);
     const existencias = await this.repositorio.existenciasBloqueadas(tx, m.idProducto);
-    const sentido = m.cantidad > 0 ? 0 : 1;
+    const sentido = m.tipo ?? (m.cantidad > 0 ? 0 : 1);
     const id = await this.repositorio.insertarMovimiento(tx, {
       fecha: m.fecha,
       idProducto: m.idProducto,
@@ -74,17 +86,23 @@ export class MovimientosStockService {
       codigo: m.codigo,
       precio: m.precio,
       origen: m.origen ?? { tipo: '', id: 0 },
+      lote: m.lote ?? null,
     });
     // load_stock('novirtual') de Dolibarr: la cantidad es la suma real de las bodegas.
     const cantidadAnterior = existencias.reduce((s, e) => s + numero(e.reel), 0);
     const pmp = numero(producto?.pmp);
     let nuevoPmp = pmp;
-    if (sentido === 0 && m.precio > 0) {
+    // _create de Dolibarr: el PMP se recalcula en las entradas (tipo 0 o 3) con precio.
+    if ((sentido === 0 || sentido === 3) && m.cantidad > 0 && m.precio > 0) {
       const base = cantidadAnterior >= 0 ? cantidadAnterior : 0;
       nuevoPmp =
         pmp > 0 && base + m.cantidad !== 0
           ? (base * pmp + m.cantidad * m.precio) / (base + m.cantidad)
           : m.precio;
+    }
+    if (m.decimalesPmp !== undefined && nuevoPmp !== pmp) {
+      const f = 10 ** m.decimalesPmp;
+      nuevoPmp = Math.sign(nuevoPmp) * (Math.round(Math.abs(nuevoPmp) * f) / f);
     }
     const fila = existencias.find((e) => entero(e.fk_entrepot) === m.idAlmacen);
     if (fila) await this.repositorio.sumarExistencia(tx, entero(fila.rowid), m.cantidad);

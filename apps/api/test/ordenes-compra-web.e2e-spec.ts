@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { OrdenesCompraEdicionService, OrdenesCompraService } from '@erp/domain/compras';
+import {
+  OrdenesCompraEdicionService,
+  OrdenesCompraRecepcionService,
+  OrdenesCompraService,
+} from '@erp/domain/compras';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -48,6 +52,19 @@ const edicion = {
   aBorrador: vi.fn(async () => ({ id: 52, ref: 'PO2612-0001', estado: 'borrador' })),
   borrar: vi.fn(async () => ({ ok: true, ref: 'PO2612-0001' })),
 };
+const RESULTADO = { id: 52, ref: 'PO2612-0001', estado: 'pedida' };
+const recepcion = {
+  acciones: vi.fn(async () => ({ pedir: true, recibir: false })),
+  metodosPedido: vi.fn(async () => ({ obligatorio: true, metodos: [] })),
+  porRecibir: vi.fn(async () => ({ lineas: [], almacenes: [], mueveStock: false })),
+  pedir: vi.fn(async () => RESULTADO),
+  cancelar: vi.fn(async () => RESULTADO),
+  reabrir: vi.fn(async () => RESULTADO),
+  recibir: vi.fn(async () => RESULTADO),
+  deshacerRecepcion: vi.fn(async () => RESULTADO),
+  clasificarRecibido: vi.fn(async () => RESULTADO),
+  clasificarFacturada: vi.fn(async () => RESULTADO),
+};
 
 describe('Órdenes de compra web (e2e)', () => {
   let app: NestExpressApplication;
@@ -57,6 +74,7 @@ describe('Órdenes de compra web (e2e)', () => {
         [SesionWebService, sesiones],
         [OrdenesCompraService, facturas],
         [OrdenesCompraEdicionService, edicion],
+        [OrdenesCompraRecepcionService, recepcion],
       ],
     });
   });
@@ -93,7 +111,7 @@ describe('Órdenes de compra web (e2e)', () => {
     await con(http().get('/api/web/compras/ordenes/52'), LECTOR).expect(200, {
       id: 52,
       ref: '(PROV1)',
-      acciones: ACCIONES,
+      acciones: { ...ACCIONES, pedir: true, recibir: false },
     });
     await con(http().get('/api/web/compras/ordenes/abc'), LECTOR).expect(400);
     await con(http().get('/api/web/compras/ordenes/52/documentos'), LECTOR).expect(200);
@@ -150,5 +168,47 @@ describe('Órdenes de compra web (e2e)', () => {
     // Sin fournisseur.commande.lire no se llega al servicio.
     await con(http().post('/api/web/compras/ordenes'), SIN).send({ idProveedor: 1 }).expect(403);
     expect(edicion.crear).toHaveBeenCalledTimes(1);
+  });
+
+  it('pedir, recibir y clasificar: metodos-pedido no la toma :id; cada acción llega al servicio', async () => {
+    await con(http().get('/api/web/compras/ordenes/metodos-pedido'), LECTOR).expect(200, {
+      obligatorio: true,
+      metodos: [],
+    });
+    await con(http().post('/api/web/compras/ordenes/52/pedir'), LECTOR)
+      .send({ idMetodo: 4 })
+      .expect(200, RESULTADO);
+    expect(recepcion.pedir).toHaveBeenCalledWith(
+      expect.anything(),
+      52,
+      { idMetodo: 4 },
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/ordenes/52/cancelar'), LECTOR).send({}).expect(200);
+    await con(http().post('/api/web/compras/ordenes/52/reabrir'), LECTOR).expect(200);
+    await con(http().get('/api/web/compras/ordenes/52/recepcion'), LECTOR).expect(200);
+    const cuerpo = { lineas: [{ idLinea: 9, cantidad: '2', idAlmacen: 3 }] };
+    await con(http().post('/api/web/compras/ordenes/52/recepcion'), LECTOR)
+      .send(cuerpo)
+      .expect(200);
+    expect(recepcion.recibir).toHaveBeenCalledWith(
+      expect.anything(),
+      52,
+      cuerpo,
+      expect.any(Function),
+    );
+    await con(http().delete('/api/web/compras/ordenes/52/recepcion/77'), LECTOR).expect(200);
+    expect(recepcion.deshacerRecepcion).toHaveBeenCalledWith(
+      expect.anything(),
+      52,
+      77,
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/ordenes/52/clasificar-recibido'), LECTOR)
+      .send({ tipo: 'total' })
+      .expect(200);
+    await con(http().post('/api/web/compras/ordenes/52/facturada'), LECTOR).expect(200);
+    await con(http().post('/api/web/compras/ordenes/52/recepcion'), SIN).send(cuerpo).expect(403);
+    expect(recepcion.recibir).toHaveBeenCalledTimes(1);
   });
 });

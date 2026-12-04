@@ -408,6 +408,40 @@ export class OrdenesCompraRepositorio {
     });
   }
 
+  /**
+   * Lo recibido sin recepción de Dolibarr (dispatch.php del núcleo y erp-node): una fila por
+   * despacho, la más reciente primero.
+   */
+  async despachos(id: number) {
+    const filas = await this.filas(
+      sql`SELECT rb.rowid, rb.fk_elementdet, ${sql.raw(FECHA_HORA('rb.datec'))} AS fecha,
+                 COALESCE(NULLIF(d.ref, ''), p.ref) AS ref, p.label AS nombre,
+                 CAST(rb.qty AS DECIMAL(24,4)) AS cantidad, e.ref AS bodega, u.login AS usuario,
+                 rb.comment, rb.status
+          FROM ${t('receptiondet_batch')} rb
+          LEFT JOIN ${t('commande_fournisseurdet')} d ON d.rowid = rb.fk_elementdet
+          LEFT JOIN ${t('product')} p ON p.rowid = rb.fk_product
+          LEFT JOIN ${t('entrepot')} e ON e.rowid = rb.fk_entrepot
+          LEFT JOIN ${t('user')} u ON u.rowid = rb.fk_user
+          WHERE rb.fk_element = ${id} AND rb.fk_reception IS NULL
+            AND (rb.element_type IS NULL OR rb.element_type IN ('', 'supplier_order', 'order_supplier'))
+          ORDER BY rb.rowid DESC`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      idLinea: n(f.fk_elementdet),
+      fecha: texto(f.fecha),
+      ref: texto(f.ref),
+      nombre: texto(f.nombre),
+      cantidad: texto(f.cantidad) ?? '0',
+      bodega: texto(f.bodega),
+      usuario: texto(f.usuario),
+      comentario: texto(f.comment),
+      /** SUPPLIER_ORDER_USE_DISPATCH_STATUS: 0 por aprobar, 1 aprobado, 2 rechazado. */
+      estado: n(f.status),
+    }));
+  }
+
   /** Facturas de proveedor hechas desde la orden. */
   async facturas(id: number, entidad: number) {
     const filas = await this.filas(

@@ -23,3 +23,8 @@ export {
   OrdenesCompraEdicionService,
   type ResultadoOrden,
 } from './ordenes-compra-edicion.service.js';
+export {
+  type AccionesRecepcionOrden,
+  OrdenesCompraRecepcionService,
+  type ResultadoRecepcion,
+} from './ordenes-compra-recepcion.service.js';

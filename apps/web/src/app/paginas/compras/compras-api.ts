@@ -317,6 +317,19 @@ export interface FichaOrdenCompra extends OrdenCompraFila {
     bodegas: string | null;
     usuario: string | null;
   }>;
+  /** Lo recibido sin recepción de Dolibarr (una fila por línea y bodega), lo más reciente primero. */
+  despachos: Array<{
+    id: number;
+    idLinea: number;
+    fecha: string | null;
+    ref: string | null;
+    nombre: string | null;
+    cantidad: string;
+    bodega: string | null;
+    usuario: string | null;
+    comentario: string | null;
+    estado: number;
+  }>;
   facturas: Array<{
     id: number;
     ref: string;
@@ -478,6 +491,95 @@ export class OrdenesCompraApi {
   borrar(id: number): Promise<{ ok: boolean; ref: string }> {
     return firstValueFrom(this.http.delete<{ ok: boolean; ref: string }>(`${BASE_ORDENES}/${id}`));
   }
+
+  // ── Pedir, recibir y clasificar ──
+
+  metodosPedido(): Promise<MetodosPedido> {
+    return firstValueFrom(this.http.get<MetodosPedido>(`${BASE_ORDENES}/metodos-pedido`));
+  }
+
+  pedir(id: number, p: PedidoOrdenCompra): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/pedir`, p));
+  }
+
+  cancelar(id: number, motivo: string | null): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/cancelar`, motivo ? { motivo } : {}),
+    );
+  }
+
+  reabrir(id: number): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/reabrir`, {}));
+  }
+
+  porRecibir(id: number): Promise<PorRecibirOrden> {
+    return firstValueFrom(this.http.get<PorRecibirOrden>(`${BASE_ORDENES}/${id}/recepcion`));
+  }
+
+  recibir(id: number, r: RecepcionOrdenCompra): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/recepcion`, r),
+    );
+  }
+
+  deshacerRecepcion(id: number, idDespacho: number): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.delete<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/recepcion/${idDespacho}`),
+    );
+  }
+
+  clasificarRecibido(id: number, c: ClasificacionRecibido): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/clasificar-recibido`, c),
+    );
+  }
+
+  clasificarFacturada(id: number): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/facturada`, {}),
+    );
+  }
+}
+
+export interface MetodosPedido {
+  obligatorio: boolean;
+  metodos: Array<{ id: number; nombre: string }>;
+}
+
+export interface PedidoOrdenCompra {
+  fecha?: string;
+  idMetodo?: number | null;
+  comentario?: string;
+}
+
+export interface PorRecibirOrden {
+  /** La recepción sube el inventario (si no, solo registra lo recibido). */
+  mueveStock: boolean;
+  /** Se acepta recibir más de lo pedido (SUPPLIER_ORDER_MORE_THAN_WISHED). */
+  masDeLoPedido: boolean;
+  almacenes: Array<{ id: number; nombre: string }>;
+  lineas: Array<{
+    idLinea: number;
+    ref: string | null;
+    cantidad: string;
+    recibido: string;
+    pendiente: string;
+    idAlmacen: number | null;
+  }>;
+}
+
+export interface RecepcionOrdenCompra {
+  lineas: Array<{ idLinea: number; cantidad: string; idAlmacen: number }>;
+  comentario?: string;
+  cerrar: boolean;
+}
+
+export type TipoRecibido = 'total' | 'parcial' | 'nunca' | 'cancelada';
+
+export interface ClasificacionRecibido {
+  tipo: TipoRecibido;
+  fecha?: string;
+  comentario?: string;
 }
 
 /** Qué puede hacer el usuario con la orden (botones de la ficha). */
@@ -492,6 +594,13 @@ export interface AccionesOrdenCompra {
   aBorrador: boolean;
   borrar: boolean;
   dobleAprobacion: boolean;
+  pedir: boolean;
+  cancelar: boolean;
+  reabrir: boolean;
+  recibir: boolean;
+  clasificarRecibido: boolean;
+  clasificarFacturada: boolean;
+  deshacerRecepcion: boolean;
 }
 
 export interface OpcionesOrdenCompra {

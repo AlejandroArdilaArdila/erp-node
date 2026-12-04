@@ -8,13 +8,15 @@ import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.j
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
 import { OrdenesCompraEdicionRepositorio } from './ordenes-compra-edicion.repositorio.js';
 import { OrdenesCompraEdicionService } from './ordenes-compra-edicion.service.js';
+import { OrdenesCompraRecepcionRepositorio } from './ordenes-compra-recepcion.repositorio.js';
+import { OrdenesCompraRecepcionService } from './ordenes-compra-recepcion.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
 import { OrdenesCompraService } from './ordenes-compra.service.js';
 
 /**
  * Dominio compras: órdenes de compra (llx_commande_fournisseur*), facturas de proveedor
  * (llx_facture_fourn*) y sus pagos con comprobantes de egreso de integros
- * (llx_integros_comprobantes_egresos*). Órdenes: consulta y edición hasta la aprobación.
+ * (llx_integros_comprobantes_egresos*). Órdenes: consulta, edición hasta la aprobación, pedir, recibir y clasificar.
  */
 @Module({
   imports: [ConfiguracionModule, ContabilidadModule, DocumentosModule, InventarioModule],
@@ -24,9 +26,16 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
     FacturasProveedorService,
     OrdenesCompraEdicionRepositorio,
     OrdenesCompraEdicionService,
+    OrdenesCompraRecepcionRepositorio,
+    OrdenesCompraRecepcionService,
     OrdenesCompraRepositorio,
     OrdenesCompraService,
   ],
-  exports: [FacturasProveedorService, OrdenesCompraEdicionService, OrdenesCompraService],
+  exports: [
+    FacturasProveedorService,
+    OrdenesCompraEdicionService,
+    OrdenesCompraRecepcionService,
+    OrdenesCompraService,
+  ],
 })
 export class ComprasModule {}

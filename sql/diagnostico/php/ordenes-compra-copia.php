@@ -12,6 +12,15 @@
  *   rechazar  action=confirm_refuse refuse_note + refuse
  *   borrador  action=reopen         setStatus(0) + billed = 0 + sin aprobaciones
  *   borrar    action=confirm_delete delete
+ * Etapa 3:
+ *   pedir     action=confirm_commande commande(fecha, método, GETPOSTINT('comment'))
+ *   cancelar  action=confirm_cancel  cancel_note + cancel
+ *   reabrir   action=reopen          setStatus(anterior) + billed = 0
+ *   recibir   dispatch.php del núcleo action=dispatch: dispatchProduct por línea (precio con el
+ *             descuento, como el formulario) + calcAndSetStatusDispatch(cerrar)
+ *   deshacer  dispatch.php action=confirm_deleteline: delete + livraison si mueve stock
+ *   clasificar action=livraison      Livraison(fecha, tot|par|nev|can, comentario)
+ *   facturada action=classifybilled  classifyBilled
  *
  *   COPIA=mercaboy_prueba_ocompra_php DOCUMENTOS=/tmp/.../documentos-prueba-ocompra \
  *     ENTRADA='{"op":"crear","usuario":1,"proveedor":136,...}' php83 ordenes-compra-copia.php
@@ -128,6 +137,49 @@ if ($e['op'] === 'crear') {
 		if ($o->setStatus($user, 0) <= 0) { $db->rollback(); $falla(''); }
 		$db->query('UPDATE '.MAIN_DB_PREFIX.'commande_fournisseur SET billed = 0 WHERE rowid = '.((int) $o->id));
 		$db->query('UPDATE '.MAIN_DB_PREFIX.'commande_fournisseur SET fk_user_approve = null, fk_user_approve2 = null, date_approve = null, date_approve2 = null WHERE rowid = '.((int) $o->id));
+	} elseif ($e['op'] === 'pedir') {
+		$fecha = dol_mktime(0, 0, 0, (int) substr($e['fecha'], 5, 2), (int) substr($e['fecha'], 8, 2), (int) substr($e['fecha'], 0, 4));
+		// La ficha lee el comentario con GETPOSTINT('comment'): un texto llega como 0.
+		if ($o->commande($user, $fecha, (int) $e['metodo'], (int) ($e['comentario'] ?? 0)) <= 0) { $db->rollback(); $falla(''); }
+	} elseif ($e['op'] === 'cancelar') {
+		if (!empty($e['motivo'])) $o->cancel_note = $e['motivo'];
+		if ($o->cancel($user) <= 0) { $db->rollback(); $falla(''); }
+	} elseif ($e['op'] === 'reabrir') {
+		$mapa = array(1 => 0, 2 => 0, 3 => 2, 4 => 3, 5 => 4, 6 => 2, 7 => 3, 9 => 1);
+		if (!isset($mapa[(int) $o->statut])) $falla('Nada que reabrir');
+		if ($o->setStatus($user, $mapa[(int) $o->statut]) <= 0) { $db->rollback(); $falla(''); }
+		$db->query('UPDATE '.MAIN_DB_PREFIX.'commande_fournisseur SET billed = 0 WHERE rowid = '.((int) $o->id));
+	} elseif ($e['op'] === 'recibir') {
+		$comentario = $e['comentario'] ?? '';
+		foreach ($e['lineas'] as $r) {
+			$line = null;
+			foreach ($o->lines as $l) if ((int) $l->id === (int) $r['linea']) $line = $l;
+			if (!$line) { $db->rollback(); $falla('No existe la línea'); }
+			$pu = $line->subprice;
+			if (!empty($line->remise_percent) && !getDolGlobalString('STOCK_EXCLUDE_DISCOUNT_FOR_PMP')) {
+				$pu = price2num($pu * (100 - $line->remise_percent) / 100, 'MU');
+			}
+			if ($o->dispatchProduct($user, (int) $line->fk_product, (float) $r['cantidad'], (int) $r['almacen'], (float) $pu, $comentario, '', '', '', (int) $line->id, 0) < 0) { $db->rollback(); $falla(''); }
+		}
+		if ($o->calcAndSetStatusDispatch($user, !empty($e['cerrar']) ? 1 : 0, $comentario) < 0) { $db->rollback(); $falla(''); }
+	} elseif ($e['op'] === 'deshacer') {
+		require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.commande.dispatch.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/product/stock/class/mouvementstock.class.php';
+		$d = new CommandeFournisseurDispatch($db);
+		if ($d->fetch((int) $e['despacho']) <= 0) { $db->rollback(); $falla('No existe'); }
+		$qty = $d->qty; $ent = $d->fk_entrepot; $prod = $d->fk_product; $com = $d->comment;
+		if ($d->delete($user) < 0) { $db->rollback(); $falla(''); }
+		if ($ent > 0 && isModEnabled('stock') && getDolGlobalString('STOCK_CALCULATE_ON_SUPPLIER_DISPATCH_ORDER') && empty($d->fk_reception)) {
+			$mouv = new MouvementStock($db);
+			$mouv->origin = &$o;
+			$mouv->setOrigin($o->element, $o->id);
+			if ($mouv->livraison($user, $prod, $ent, $qty, 0, (string) $com, '', 0, 0, '') < 0) { $db->rollback(); $falla(''); }
+		}
+	} elseif ($e['op'] === 'clasificar') {
+		$tipos = array('total' => 'tot', 'parcial' => 'par', 'nunca' => 'nev', 'cancelada' => 'can');
+		if ($o->Livraison($user, dol_now(), $tipos[$e['tipo']], $e['comentario'] ?? '') <= 0) { $db->rollback(); $falla(''); }
+	} elseif ($e['op'] === 'facturada') {
+		if ($o->classifyBilled($user) <= 0) { $db->rollback(); $falla(''); }
 	} elseif ($e['op'] === 'borrar') {
 		if ($o->delete($user) <= 0) { $db->rollback(); $falla(''); }
 	} else {

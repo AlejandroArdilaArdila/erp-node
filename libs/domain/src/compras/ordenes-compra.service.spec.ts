@@ -14,6 +14,7 @@ function crear(ficha: FichaOrdenCompra | null = { id: 1, ref: 'OC1', notaPrivada
     ficha: vi.fn().mockResolvedValue(ficha),
     lineas: vi.fn().mockResolvedValue([]),
     recepciones: vi.fn().mockResolvedValue([]),
+    despachos: vi.fn().mockResolvedValue([]),
     facturas: vi.fn().mockResolvedValue([]),
     ordenesVenta: vi.fn().mockResolvedValue([]),
     historial: vi.fn().mockResolvedValue([]),

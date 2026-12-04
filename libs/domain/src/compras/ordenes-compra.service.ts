@@ -51,6 +51,7 @@ type Repo = OrdenesCompraRepositorio;
 export interface FichaOrdenCompraWeb extends FichaOrdenCompra {
   lineas: Awaited<ReturnType<Repo['lineas']>>;
   recepciones: Awaited<ReturnType<Repo['recepciones']>>;
+  despachos: Awaited<ReturnType<Repo['despachos']>>;
   facturas: Awaited<ReturnType<Repo['facturas']>>;
   ordenesVenta: Awaited<ReturnType<Repo['ordenesVenta']>>;
   historial: Awaited<ReturnType<Repo['historial']>>;
@@ -144,15 +145,25 @@ export class OrdenesCompraService {
     tiene: TienePermisoCompras,
   ): Promise<FichaOrdenCompraWeb> {
     const o = await this.orden(actor, id, tiene);
-    const [lineas, recepciones, facturas, ordenesVenta, historial] = await Promise.all([
+    const [lineas, recepciones, despachos, facturas, ordenesVenta, historial] = await Promise.all([
       this.repositorio.lineas(id),
       this.repositorio.recepciones(id),
+      this.repositorio.despachos(id),
       this.repositorio.facturas(id, actor.entity),
       this.repositorio.ordenesVenta(id),
       this.repositorio.historial(id),
     ]);
     const privada = actor.admin || tiene('fournisseur.commande.creer') ? o.notaPrivada : null;
-    return { ...o, notaPrivada: privada, lineas, recepciones, facturas, ordenesVenta, historial };
+    return {
+      ...o,
+      notaPrivada: privada,
+      lineas,
+      recepciones,
+      despachos,
+      facturas,
+      ordenesVenta,
+      historial,
+    };
   }
 
   // ── Documentos (documents/fournisseur/commande/<ref>) ───────────────────────────────────

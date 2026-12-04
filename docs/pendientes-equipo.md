@@ -1506,7 +1506,73 @@ Pendiente o distinto:
   general del proveedor (mercaboy no lo tiene activo).
 - La pestaña Historial lee `llx_commande_fournisseur_log`, que ni Dolibarr ni integros escriben:
   siempre está vacía. El historial real está en Eventos.
-- Pedir, recibir, facturar y compras sugeridas siguen en integros (siguientes etapas).
+- Pedir, recibir y clasificar: etapa 3 (abajo). Compras sugeridas y crear la factura desde la orden
+  siguen en integros.
+
+### Aplicación web: Compras → Órdenes de compra, etapa 3 (pedir, recibir y clasificar)
+
+Pedir, cancelar, reabrir, recibir, deshacer lo recibido y clasificar recibida o facturada desde la
+aplicación web (reemplaza esas acciones de `custom/integros/fourn/commande/card.php` y la recepción
+de `fourn/commande/dispatch.php` del núcleo, sobre `CommandeFournisseur` de Dolibarr 24). Servicio
+`OrdenesCompraRecepcionService`. Rutas bajo `/api/web/compras/ordenes`: `GET metodos-pedido`,
+`POST :id/pedir` (`{ fecha, idMetodo, comentario }`), `POST :id/cancelar` (`{ motivo }`),
+`POST :id/reabrir`, `GET :id/recepcion` (lo pendiente por línea y las bodegas), `POST :id/recepcion`
+(`{ lineas: [{ idLinea, cantidad, idAlmacen }], comentario, cerrar }`),
+`DELETE :id/recepcion/:idDespacho`, `POST :id/clasificar-recibido` (`{ tipo: total|parcial|nunca|cancelada,
+fecha, comentario }`), `POST :id/facturada`. La ficha trae los despachos (`despachos`: lo recibido sin
+recepción de Dolibarr) y las acciones nuevas en `acciones`.
+
+Igual que Dolibarr (comparado contra el PHP real en copias de la base con
+`sql/diagnostico/comparar-ordenes-compra-recepcion.mts`, cero diferencias con y sin
+`STOCK_CALCULATE_ON_SUPPLIER_DISPATCH_ORDER` = `CON_STOCK=1`): estados (pedida 3, parcial 4,
+recibida 5, cancelada 6/7), `fk_input_method`, `date_commande`, cada despacho en
+`llx_receptiondet_batch` (sin recepción, `status` 1 o 0 con `SUPPLIER_ORDER_USE_DISPATCH_STATUS`),
+el cierre de calcAndSetStatusDispatch (por producto; "cerrar" marcado por defecto), el movimiento
+de stock (tipo 3, precio unitario con el descuento de la línea, PMP redondeado a
+`MAIN_MAX_DECIMALS_UNIT`, lote `''`), la devolución al deshacer (tipo 2, sin inventorycode) y su
+rechazo con `STOCK_DISALLOW_NEGATIVE_TRANSFER` si las unidades ya salieron de la bodega.
+
+**Stock al recibir:** solo si la empresa lo calcula al recibir (`STOCK_CALCULATE_ON_SUPPLIER_DISPATCH_ORDER`)
+y no entra ya en otro paso (`INTEGROS_STOCK_INCREASE_ON_ORDER/BOTH` al aprobar,
+`INTEGROS_STOCK_INCREASE_ON_INVOICE` o `STOCK_CALCULATE_ON_SUPPLIER_BILL` con la factura): así no se
+cuenta dos veces. Si no, la recepción registra lo recibido y el inventario no cambia. mercaboy no
+tiene ninguna de esas constantes: sus compras no mueven stock (ni en Dolibarr).
+
+Corrige integros/Dolibarr (tests en `ordenes-compra-recepcion.service.spec.ts`):
+
+- Al pedir, el comentario se perdía (la ficha lo leía con `GETPOSTINT('comment')`): queda en la nota
+  privada y en el evento.
+- Reabrir no revisaba permisos: exige `fournisseur.commande.commander` (lo que pedía el botón). Deja
+  un evento de agenda con el cambio de estado, que integros no registraba.
+- La recepción ofrecía todas las bodegas: solo las abiertas, sin la sucursal que tiene hijos y, con
+  compras por almacén, las del usuario. Aceptaba más de lo pedido aunque
+  `SUPPLIER_ORDER_MORE_THAN_WISHED` estuviera apagada, y con esa opción cerraba la orden aunque un
+  producto no hubiera llegado.
+- Las unidades que entraban al aprobar (`INTEGROS_STOCK_INCREASE_ON_ORDER`) volvían a entrar al
+  recibir: la recepción no mueve stock en ese caso.
+- Deshacer una recepción no recalculaba el estado (seguía "Recibida" sin lo recibido): pasa a parcial
+  o a pedida, y deja un evento. La devolución se valora al costo de la línea (Dolibarr la dejaba en
+  precio 0).
+- Clasificar recibido sobre una orden en otro estado no cambiaba nada pero registraba el evento:
+  responde 409.
+- La fecha de recepción (`date_reception`) no se guardaba nunca: se guarda al quedar recibida
+  completa y se borra al reabrirla.
+- Textos de los eventos: "recibida parcialmente" o "cerrada sin recibir" según el caso (Dolibarr
+  ponía el comentario como título y decía "recibida" siempre); "clasificada como facturada" (es_CO
+  decía "conjunto facturado").
+
+Pendiente o distinto:
+
+- Con el módulo Recepciones de Dolibarr activo (`MAIN_MODULE_RECEPTION`) erp-node no recibe: responde
+  409 y se recibe en Dolibarr (integros crea ahí una recepción con su propio documento).
+- Productos por lotes o series con el módulo de lotes activo y stock al recibir: 409, se reciben en
+  Dolibarr. Tampoco se aprueban o rechazan despachos (`SUPPLIER_ORDER_USE_DISPATCH_STATUS`) ni se
+  actualiza el precio del proveedor al recibir (`SUPPLIER_ORDER_CAN_UPDATE_BUYINGPRICE_DURING_RECEIPT`).
+- Como los demás movimientos de stock de erp-node (traslados, tomas), la recepción no avisa al POS
+  ni marca el stock pendiente de la tienda en línea (triggers `STOCK_MOVEMENT` de integrospos e
+  integrosecommerce).
+- Crear la factura de proveedor desde la orden va con facturas de proveedor etapa 2; hoy solo se
+  marca facturada. No se genera el PDF al pedir.
 
 ### Avisos a los POS: API key del receptor cifrada
 

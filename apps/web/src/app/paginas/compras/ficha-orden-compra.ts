@@ -34,10 +34,13 @@ import {
   ESTADOS_ORDEN_COMPRA,
   ESTADOS_ORDEN_DOLIBARR,
   type CabeceraOrdenCompra,
+  type ClasificacionRecibido,
   type FichaOrdenCompra,
   type LineaNuevaOrden,
   OrdenesCompraApi,
+  type PedidoOrdenCompra,
   type ProductoCompra,
+  type RecepcionOrdenCompra,
   type ResultadoOrdenCompra,
 } from './compras-api';
 import {
@@ -47,6 +50,14 @@ import {
   DialogoLineaOrden,
   DialogoMotivoRechazo,
 } from './dialogos-orden-compra';
+import {
+  DialogoCancelarOrden,
+  DialogoClasificarRecibido,
+  type DatosPedirOrden,
+  type DatosRecibirOrden,
+  DialogoPedirOrden,
+  DialogoRecibirOrden,
+} from './dialogos-recepcion-orden';
 import { decimalCorto } from './numeros-compra';
 
 type Linea = FichaOrdenCompra['lineas'][number];
@@ -139,6 +150,41 @@ type Linea = FichaOrdenCompra['lineas'][number];
             @if (o.acciones.aBorrador) {
               <button mat-stroked-button (click)="aBorrador(o)" [disabled]="ocupado()">
                 <mat-icon>undo</mat-icon> Volver a borrador
+              </button>
+            }
+            @if (o.acciones.pedir) {
+              <button mat-flat-button (click)="pedir(o)" [disabled]="ocupado()">
+                <mat-icon>send</mat-icon> Pedir al proveedor
+              </button>
+            }
+            @if (o.acciones.recibir) {
+              <button mat-flat-button (click)="recibir(o)" [disabled]="ocupado()">
+                <mat-icon>inventory</mat-icon> Recibir
+              </button>
+            }
+            @if (o.acciones.clasificarRecibido) {
+              <button mat-stroked-button (click)="clasificarRecibido(o)" [disabled]="ocupado()">
+                <mat-icon>fact_check</mat-icon> Clasificar recepción
+              </button>
+            }
+            @if (o.acciones.clasificarFacturada) {
+              <button mat-stroked-button (click)="clasificarFacturada(o)" [disabled]="ocupado()">
+                <mat-icon>receipt_long</mat-icon> Clasificar facturada
+              </button>
+            }
+            @if (o.acciones.reabrir) {
+              <button mat-stroked-button (click)="reabrir(o)" [disabled]="ocupado()">
+                <mat-icon>lock_open</mat-icon> Reabrir
+              </button>
+            }
+            @if (o.acciones.cancelar) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                (click)="cancelar(o)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>block</mat-icon> Cancelar
               </button>
             }
             @if (o.acciones.borrar) {
@@ -387,10 +433,54 @@ type Linea = FichaOrdenCompra['lineas'][number];
             </dl>
           </div>
 
-          <h3>Recepciones</h3>
-          @if (o.recepciones.length === 0) {
+          <h3>Recibido</h3>
+          @if (o.despachos.length === 0 && o.recepciones.length === 0) {
             <p class="vacio">Sin mercancía recibida.</p>
-          } @else {
+          }
+          @if (o.despachos.length > 0) {
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Producto</th>
+                  <th>Bodega</th>
+                  <th>Usuario</th>
+                  <th>Comentario</th>
+                  <th class="num">Unidades</th>
+                  @if (o.acciones.deshacerRecepcion) {
+                    <th></th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of o.despachos; track r.id) {
+                  <tr>
+                    <td>{{ fecha(r.fecha) }}</td>
+                    <td>{{ r.ref }} {{ r.nombre }}</td>
+                    <td>{{ r.bodega }}</td>
+                    <td>{{ r.usuario }}</td>
+                    <td>{{ r.comentario }}</td>
+                    <td class="num">{{ numero(r.cantidad) }}</td>
+                    @if (o.acciones.deshacerRecepcion) {
+                      <td class="num">
+                        <button
+                          mat-icon-button
+                          (click)="deshacerRecepcion(o, r)"
+                          [disabled]="ocupado()"
+                          [attr.aria-label]="'Deshacer lo recibido de ' + (r.ref ?? '')"
+                          title="Deshacer lo recibido"
+                        >
+                          <mat-icon>undo</mat-icon>
+                        </button>
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+          @if (o.recepciones.length > 0) {
+            <h3>Recepciones de Dolibarr</h3>
             <table class="tabla">
               <thead>
                 <tr>
@@ -845,7 +935,13 @@ export class FichaOrdenCompraComponente {
       a.aprobar2 ||
       a.rechazar ||
       a.aBorrador ||
-      a.borrar
+      a.borrar ||
+      a.pedir ||
+      a.cancelar ||
+      a.reabrir ||
+      a.recibir ||
+      a.clasificarRecibido ||
+      a.clasificarFacturada
     );
   }
 
@@ -918,6 +1014,122 @@ export class FichaOrdenCompraComponente {
     });
     if (!ok) return;
     await this.ejecutar(o, () => this.api.aBorrador(o.id), `${o.ref} volvió a borrador.`);
+  }
+
+  protected async pedir(o: FichaOrdenCompra): Promise<void> {
+    const metodos = await this.cargarAntes(() => this.api.metodosPedido());
+    if (!metodos) return;
+    const pedido = await firstValueFrom(
+      this.dialogo
+        .open<DialogoPedirOrden, DatosPedirOrden, PedidoOrdenCompra>(DialogoPedirOrden, {
+          data: { ref: o.ref, proveedor: o.tercero, metodos },
+        })
+        .afterClosed(),
+    );
+    if (!pedido) return;
+    await this.ejecutar(o, () => this.api.pedir(o.id, pedido), this.estadoNuevo);
+  }
+
+  protected async recibir(o: FichaOrdenCompra): Promise<void> {
+    const porRecibir = await this.cargarAntes(() => this.api.porRecibir(o.id));
+    if (!porRecibir) return;
+    const recepcion = await firstValueFrom(
+      this.dialogo
+        .open<DialogoRecibirOrden, DatosRecibirOrden, RecepcionOrdenCompra>(DialogoRecibirOrden, {
+          data: { ref: o.ref, porRecibir },
+          maxWidth: '95vw',
+        })
+        .afterClosed(),
+    );
+    if (!recepcion) return;
+    await this.ejecutar(o, () => this.api.recibir(o.id, recepcion), this.estadoNuevo);
+  }
+
+  protected async deshacerRecepcion(
+    o: FichaOrdenCompra,
+    r: FichaOrdenCompra['despachos'][number],
+  ): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Deshacer lo recibido',
+      mensaje: `Se quita la recepción de ${this.numero(r.cantidad)} de ${r.ref ?? 'este producto'}${r.bodega ? ` en ${r.bodega}` : ''}. Si entró al inventario, sale de esa bodega.`,
+      aceptar: 'Deshacer',
+      peligro: true,
+      icono: 'undo',
+    });
+    if (!ok) return;
+    await this.ejecutar(o, () => this.api.deshacerRecepcion(o.id, r.id), this.estadoNuevo);
+  }
+
+  protected async clasificarRecibido(o: FichaOrdenCompra): Promise<void> {
+    const c = await firstValueFrom(
+      this.dialogo
+        .open<DialogoClasificarRecibido, { ref: string }, ClasificacionRecibido>(
+          DialogoClasificarRecibido,
+          { data: { ref: o.ref } },
+        )
+        .afterClosed(),
+    );
+    if (!c) return;
+    await this.ejecutar(o, () => this.api.clasificarRecibido(o.id, c), this.estadoNuevo);
+  }
+
+  protected async clasificarFacturada(o: FichaOrdenCompra): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Clasificar facturada',
+      mensaje:
+        o.facturas.length > 0
+          ? `${o.ref} queda marcada como facturada.`
+          : `${o.ref} no tiene facturas de proveedor vinculadas. ¿Marcarla como facturada de todos modos?`,
+      aceptar: 'Clasificar facturada',
+      icono: 'receipt_long',
+    });
+    if (!ok) return;
+    await this.ejecutar(o, () => this.api.clasificarFacturada(o.id), `${o.ref}: facturada.`);
+  }
+
+  protected async reabrir(o: FichaOrdenCompra): Promise<void> {
+    const destino: Record<number, string> = {
+      3: 'aprobada (sin pedir)',
+      4: 'pedida',
+      5: 'recibida parcialmente',
+      6: 'aprobada',
+      7: 'pedida',
+      9: 'validada',
+    };
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Reabrir la orden',
+      mensaje: `${o.ref} vuelve a ${destino[o.estadoDolibarr] ?? 'su estado anterior'}${o.facturada ? ' y deja de estar marcada como facturada' : ''}. Lo recibido se conserva.`,
+      aceptar: 'Reabrir',
+      icono: 'lock_open',
+    });
+    if (!ok) return;
+    await this.ejecutar(o, () => this.api.reabrir(o.id), this.estadoNuevo);
+  }
+
+  protected async cancelar(o: FichaOrdenCompra): Promise<void> {
+    const motivo = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCancelarOrden, { ref: string }, string>(DialogoCancelarOrden, {
+          data: { ref: o.ref },
+        })
+        .afterClosed(),
+    );
+    if (motivo === undefined) return;
+    await this.ejecutar(o, () => this.api.cancelar(o.id, motivo || null), this.estadoNuevo);
+  }
+
+  /** Datos que necesita un diálogo antes de abrirlo; un error queda en la ficha. */
+  private async cargarAntes<T>(carga: () => Promise<T>): Promise<T | null> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      return await carga();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return null;
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   protected async borrar(o: FichaOrdenCompra): Promise<void> {
