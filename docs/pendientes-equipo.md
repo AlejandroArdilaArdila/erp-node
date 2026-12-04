@@ -1295,9 +1295,53 @@ Corrige integros:
 - Las acciones automáticas (programado ejecutado, rebloqueo al vencer, verificación) quedan en la
   bitácora sin usuario; integros les ponía el usuario del cron.
 
-**Pendiente (etapa 3)**: acta PDF y anexo Excel, documentos tardíos, cargue y revisión del listado de
-la DIAN (RADIAN), simulación del cierre y el cierre automático con sus avisos (cron 7 de integros,
-que tampoco ha corrido). La pantalla indica que el acta y los tardíos siguen en el ERP actual.
+### Aplicación web: Configuración → Bloqueos de periodos, etapa 3 (informes y avisos)
+
+Acta del cierre en PDF y su anexo en Excel (botones del panel lateral), simulación del cierre de un
+mes, documentos tardíos (historial, umbral y responsables por área, detalle) y el listado de
+documentos recibidos de la DIAN (cargar el .zip o .xlsx del portal, resumen del mes, marcar como
+revisado). `periodo_bloqueo_acta.lib.php`, `_acta_anexo`, `_simulacion`, `_tardios`, `_radian` y
+`PeriodoBloqueoCron::cierreAutomatico` de integros; rutas `GET /api/web/contabilidad/bloqueos/:id/acta`,
+`:id/anexo`, `simulacion`, `tardios`, `tardios/detalle`, `radian` (permiso `leer`) y `PUT tardios`,
+`POST radian`, `POST radian/:id/revisado` (permiso `bloquear`). El .xlsx y el .zip se leen y
+escriben con `libs/shared/src/archivos` (node:zlib, sin dependencias nuevas), probado contra
+archivos de PhpSpreadsheet.
+
+**Cierre automático** (`CierreAutomaticoService`, dentro de `TrabajosBloqueosService`, una vez al
+día desde las 6 a. m.): el día 1 avisa los pendientes del mes anterior; el día de cierre avisa a
+los responsables de las áreas con documentos tardíos sobre el umbral y cierra el mes anterior, o
+avisa qué falta y lo intenta al día siguiente; N días antes avisa que se acerca. Los avisos van a la
+campana (`llx_informes_notificacion`, con la misma huella md5 que integros para no repetirlos) y
+por el socket a quien esté conectado. El enlace del aviso apunta todavía a la pantalla de integros.
+Reemplaza el cron 7 de integros, que **nunca corrió** en este servidor: hasta ahora no había
+cierre automático ni avisos aunque la pantalla dijera que sí.
+
+Comparador contra el PHP real sobre copias de mercaboy: `sql/diagnostico/comparar-bloqueos-informes.mts`
+(tardíos, simulación de 3 meses y del mes 13, carga y marcas de RADIAN, acta, anexo hoja por hoja y 5 escenarios
+del cierre automático con sus avisos). Cero diferencias fuera de las esperadas. Permisos:
+`sql/2026-12-04_bloqueos-periodos-informes.sql`.
+
+Corrige integros:
+
+- **"Hoy" en UTC**: el PHP de este servidor no tiene `date.timezone`; la simulación, los tardíos y
+  el cierre automático tomaban la fecha en UTC (de 7 p. m. a medianoche, ya era "mañana"). Ahora es
+  la hora local.
+- Horas del acta (bloqueo, reapertura, historial) mostradas en UTC; ahora en hora local.
+- El nombre de cuenta del acta se buscaba en el plan de cuentas sin filtrar la entidad.
+- RADIAN: la fecha de recepción en texto se leía con `strtotime`, que toma 05/01/2026 como 1 de
+  mayo y descarta los días mayores a 12; y la fecha serial de Excel se perdía. Los omitidos de otra
+  empresa se contaban por NIT distinto, no por fila.
+- Un umbral de tardíos que no es número se guardaba como 0 (avisar siempre); ahora se rechaza.
+- La simulación aceptaba el mes 13 (que `mktime` corría a enero del año siguiente); ahora lo
+  rechaza.
+
+Diferencia: el bloqueo que hace el cierre automático queda con usuario 0 (integros le ponía el
+usuario con que corre el cron, como si esa persona hubiera cerrado); la pantalla y el acta muestran
+"Cierre automático".
+
+Deuda: `InformesCierreRepositorio` lee facturas, terceros, usuarios y el plan de cuentas (tablas de
+otros dominios) para el acta, el anexo, los tardíos y la simulación, igual que la revisión de la
+etapa 2; cuando esos dominios tengan su servicio de consulta se mueve allá.
 
 ### Avisos a los POS: API key del receptor cifrada
 

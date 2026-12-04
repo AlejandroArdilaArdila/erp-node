@@ -22,4 +22,18 @@ export class DirectorioUsuariosService {
   activos(entity: number): Promise<NombreUsuario[]> {
     return this.usuarios.activos(entity);
   }
+
+  /** De esos ids, los usuarios activos, en orden de id. */
+  idsActivosEntre(ids: number[]): Promise<number[]> {
+    return this.usuarios.idsActivosEntre([...new Set(ids)]);
+  }
+
+  /**
+   * Usuarios activos que pueden usar un permiso de Dolibarr ("modulo.perms.subperms"): los
+   * administradores y quienes lo tienen directo o por grupo. Para elegir a quién avisar.
+   */
+  idsConPermiso(entity: number, permiso: string): Promise<number[]> {
+    const [modulo = '', perms = '', subperms = ''] = permiso.split('.');
+    return this.usuarios.idsConPermiso(entity, modulo, perms, subperms);
+  }
 }

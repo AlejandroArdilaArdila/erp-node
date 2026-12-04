@@ -57,6 +57,8 @@ export interface EntradaBitacora {
   idUsuario: number | null;
   origen: string;
   detalle: string;
+  /** Documento al que se refiere (doc_ref), si aplica. */
+  docRef?: string | null;
 }
 
 /** Bloqueo con lo que hace falta para operarlo (integrosPeriodoCargarBloqueo). */
@@ -147,8 +149,8 @@ export class BloqueosPeriodosRepositorio {
     return r as unknown as Fila[];
   }
 
-  /** Bloqueos de la entidad, del más reciente al más antiguo (getPeriodos). */
-  async bloqueos(entidad: number): Promise<FilaBloqueo[]> {
+  /** Bloqueos de la entidad, del más reciente al más antiguo (getPeriodos); con `id`, solo ese. */
+  async bloqueos(entidad: number, id?: number): Promise<FilaBloqueo[]> {
     const f = await this.filas(sql`
       SELECT rowid, modo, fecha_desde, fecha_hasta, alcance, estado, motivo, fk_user_bloqueo,
              date_bloqueo, fk_user_reapertura, date_reapertura, motivo_reapertura,
@@ -156,7 +158,7 @@ export class BloqueosPeriodosRepositorio {
              CAST(total_credito AS DECIMAL(24,8)) AS total_credito, nb_movimientos, nb_documentos,
              hash_foto, verificacion_estado, date_verificacion
         FROM ${t('integros_periodo_bloqueo')}
-       WHERE entity = ${entidad}
+       WHERE entity = ${entidad}${id === undefined ? sql`` : sql` AND rowid = ${id}`}
        ORDER BY fecha_desde DESC, rowid DESC`);
     return f.map((o) => ({
       id: n(o.rowid),
@@ -233,7 +235,7 @@ export class BloqueosPeriodosRepositorio {
       INSERT INTO ${t('integros_periodo_bloqueo_log')}
         (entity, fk_bloqueo, accion, fk_user, datec, doc_type, fk_doc, doc_ref, origen, detalle)
       VALUES (${e.entidad}, ${e.idBloqueo}, ${e.accion}, ${e.idUsuario}, NOW(), NULL, NULL,
-              NULL, ${e.origen}, ${e.detalle})`);
+              ${e.docRef ? e.docRef.slice(0, 300) : null}, ${e.origen}, ${e.detalle})`);
   }
 
   /** Hora del reloj de la base y su desfase en segundos frente a UTC. */

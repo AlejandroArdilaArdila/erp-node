@@ -26,6 +26,7 @@ import { firstValueFrom } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { descargarArchivo, ListadoDian, SimulacionCierre, TardiosCierre } from './informes-cierre';
 import { NuevoBloqueo } from './nuevo-bloqueo';
 
 interface Periodo {
@@ -138,7 +139,8 @@ function fechaHora(texto: string | null): string {
  * la lista de periodos con su resumen, saldos, documentos e historial; bloquear (con la revisión
  * del periodo), programar, reabrir, volver a bloquear y verificar; la protección del libro contable
  * y la configuración (cierre automático, reglas del cierre y cuentas con saldo contrario
- * permitido). El acta del cierre y los documentos tardíos siguen en el ERP actual.
+ * permitido); el acta del cierre en PDF y su anexo en Excel, la simulación del cierre, los
+ * documentos tardíos y la comparación con el listado de la DIAN.
  */
 @Component({
   selector: 'erp-bloqueos-periodos',
@@ -156,8 +158,11 @@ function fechaHora(texto: string | null): string {
     MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
+    ListadoDian,
     NuevoBloqueo,
     PanelLateral,
+    SimulacionCierre,
+    TardiosCierre,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -188,12 +193,6 @@ function fechaHora(texto: string | null): string {
           }
         </div>
       </div>
-
-      <p class="nota">
-        <mat-icon>info</mat-icon>
-        El acta del cierre, su anexo y los documentos que llegan tarde se consultan por ahora en el
-        ERP actual (Configuración › Bloqueos de periodos).
-      </p>
 
       @if (puedeBloquear()) {
         @if (nuevo()) {
@@ -251,6 +250,10 @@ function fechaHora(texto: string | null): string {
           }
         </tbody>
       </table>
+
+      <erp-simulacion-cierre />
+      <erp-tardios-cierre [puedeEditar]="puedeBloquear()" [usuarios]="p.usuarios" />
+      <erp-listado-dian [puedeEditar]="puedeBloquear()" />
 
       @if (puedeBloquear()) {
         <form class="tarjeta" (ngSubmit)="guardarCierre()">
@@ -467,6 +470,26 @@ function fechaHora(texto: string | null): string {
     @if (abierto(); as b) {
       <erp-panel-lateral [titulo]="b.periodo" subtitulo="Bloqueo de periodo" (cerrar)="cerrar()">
         <div class="acciones-panel">
+          @if (b.estado === 0 || b.estado === 1) {
+            <button
+              mat-stroked-button
+              type="button"
+              (click)="descargar(b, 'acta')"
+              [disabled]="ocupado()"
+            >
+              <mat-icon>picture_as_pdf</mat-icon> Acta PDF
+            </button>
+            @if (b.huella) {
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="descargar(b, 'anexo')"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>table_view</mat-icon> Anexo Excel
+              </button>
+            }
+          }
           @if (b.estado === 1 && puedeReabrir()) {
             <button
               mat-stroked-button
@@ -755,8 +778,7 @@ function fechaHora(texto: string | null): string {
       font-size: 0.875rem;
       margin-bottom: 0.75rem;
     }
-    .banner,
-    .nota {
+    .banner {
       display: flex;
       gap: 0.75rem;
       align-items: center;
@@ -774,11 +796,6 @@ function fechaHora(texto: string | null): string {
     .banner.mal {
       background: color-mix(in srgb, var(--mat-sys-error) 10%, transparent);
       color: var(--mat-sys-error);
-    }
-    .nota {
-      background: var(--erp-info-fondo);
-      color: var(--erp-info);
-      font-size: 0.875rem;
     }
     .tarjeta {
       padding: 0.75rem 1rem;
@@ -1090,6 +1107,14 @@ export class BloqueosPeriodos implements OnInit {
 
   protected cerrar(): void {
     this.abierto.set(null);
+  }
+
+  /** Acta del cierre en PDF o su anexo en Excel. */
+  protected async descargar(b: Periodo, que: 'acta' | 'anexo'): Promise<void> {
+    await this.hacer(
+      () => descargarArchivo(this.http, `${BASE}/${b.id}/${que}`),
+      que === 'acta' ? 'Acta descargada.' : 'Anexo descargado.',
+    );
   }
 
   /** Carga lo que muestra la pestaña elegida. */

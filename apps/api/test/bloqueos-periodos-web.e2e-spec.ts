@@ -1,7 +1,14 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import { BadRequestException } from '@nestjs/common';
-import { BloqueosPeriodosService, OperacionBloqueosService } from '@erp/domain/contabilidad';
+import {
+  ActaCierreService,
+  BloqueosPeriodosService,
+  OperacionBloqueosService,
+  RadianService,
+  SimulacionCierreService,
+  TardiosService,
+} from '@erp/domain/contabilidad';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -49,6 +56,30 @@ const operacion = {
   documentos: vi.fn(async () => []),
 };
 
+const actas = {
+  acta: vi.fn(async () => ({
+    nombre: 'Acta_cierre_2026-10-01_2026-10-31.pdf',
+    tipo: 'application/pdf',
+    contenido: Buffer.from('%PDF-1.3 prueba'),
+  })),
+  anexo: vi.fn(async () => {
+    throw new BadRequestException({ error: 'Este bloqueo todavía no tiene foto.' });
+  }),
+};
+const tardios = {
+  resumen: vi.fn(async () => ({ meses: [] })),
+  detalle: vi.fn(async () => []),
+  guardar: vi.fn(async () => ({ meses: [] })),
+};
+const radian = {
+  resumenMes: vi.fn(async () => ({ total: 0 })),
+  cargar: vi.fn(async (_a: unknown, f?: { originalname: string; size: number }) => ({
+    mensaje: `${f?.originalname} ${f?.size}`,
+  })),
+  marcar: vi.fn(async () => ({ mensaje: 'Documento marcado como revisado.' })),
+};
+const simulacion = { simular: vi.fn(async () => ({ mes: '2026-11' })) };
+
 describe('Bloqueos de periodos web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -57,6 +88,10 @@ describe('Bloqueos de periodos web (e2e)', () => {
         [SesionWebService, sesiones],
         [BloqueosPeriodosService, bloqueos],
         [OperacionBloqueosService, operacion],
+        [ActaCierreService, actas],
+        [TardiosService, tardios],
+        [RadianService, radian],
+        [SimulacionCierreService, simulacion],
       ],
     });
   });
@@ -160,6 +195,65 @@ describe('Bloqueos de periodos web (e2e)', () => {
     await con(http().get(`${B}/3/saldos`), LECTOR).expect(200, []);
     await con(http().get(`${B}/3/documentos`), LECTOR).expect(200, []);
     expect(operacion.documentos).toHaveBeenCalledWith(3);
+  });
+
+  it('acta, anexo, simulación, tardíos y listado de la DIAN: basta con ver', async () => {
+    for (const ruta of [
+      '3/acta',
+      '3/anexo',
+      'simulacion',
+      'tardios',
+      'tardios/detalle',
+      'radian',
+    ]) {
+      await con(http().get(`${B}/${ruta}`), SIN).expect(403);
+    }
+    const acta = await con(http().get(`${B}/3/acta`), LECTOR).expect(200);
+    expect(acta.headers['content-type']).toBe('application/pdf');
+    expect(acta.headers['content-disposition']).toBe(
+      'attachment; filename="Acta_cierre_2026-10-01_2026-10-31.pdf"',
+    );
+    expect(actas.acta).toHaveBeenCalledWith(3);
+    const anexo = await con(http().get(`${B}/3/anexo`), LECTOR).expect(400);
+    expect(anexo.body).toMatchObject({ error: 'Este bloqueo todavía no tiene foto.' });
+    await con(http().get(`${B}/simulacion?mes=2026-11`), LECTOR).expect(200, { mes: '2026-11' });
+    expect(simulacion.simular).toHaveBeenCalledWith('2026-11');
+    await con(http().get(`${B}/tardios`), LECTOR).expect(200);
+    expect(tardios.resumen).toHaveBeenCalledWith(null);
+    await con(http().get(`${B}/tardios/detalle?mes=2026-10&area=ventas`), LECTOR).expect(200, []);
+    expect(tardios.detalle).toHaveBeenCalledWith('2026-10', 'ventas');
+    await con(http().get(`${B}/radian?mes=2026-10`), LECTOR).expect(200, { total: 0 });
+    expect(radian.resumenMes).toHaveBeenCalledWith('2026-10');
+  });
+
+  it('configurar tardíos, cargar el listado y marcar documentos exigen bloquear', async () => {
+    await con(http().put(`${B}/tardios`), LECTOR)
+      .send({})
+      .expect(403);
+    await con(http().post(`${B}/radian`), LECTOR)
+      .attach('archivo', Buffer.from('x'), 'l.zip')
+      .expect(403);
+    await con(http().post(`${B}/radian/4/revisado`), LECTOR)
+      .send({})
+      .expect(403);
+    expect(radian.cargar).not.toHaveBeenCalled();
+
+    const quien = expect.objectContaining({ id: 7 });
+    await con(http().put(`${B}/tardios`), CONTADOR)
+      .send({ umbrales: { ventas: 3 } })
+      .expect(200);
+    expect(tardios.guardar).toHaveBeenCalledWith(quien, { umbrales: { ventas: 3 } });
+    await con(http().post(`${B}/radian`), CONTADOR)
+      .attach('archivo', Buffer.from('contenido'), 'listado.zip')
+      .expect(201, { mensaje: 'listado.zip 9' });
+    expect(radian.cargar).toHaveBeenCalledWith(
+      quien,
+      expect.objectContaining({ originalname: 'listado.zip' }),
+    );
+    await con(http().post(`${B}/radian/4/revisado`), CONTADOR)
+      .send({ revisado: true, motivo: 'Otra sede' })
+      .expect(200, { mensaje: 'Documento marcado como revisado.' });
+    expect(radian.marcar).toHaveBeenCalledWith(quien, 4, { revisado: true, motivo: 'Otra sede' });
   });
 
   it('sin la cabecera de la web, las escrituras se rechazan', async () => {

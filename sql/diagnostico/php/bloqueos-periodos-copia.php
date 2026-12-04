@@ -9,6 +9,8 @@
  *   OPERACION='{"describir":[["2026-09-01","2026-09-30"],…]}' → integrosPeriodoDescribirRango
  *   OPERACION='{"funcion":"integrosPeriodoEjecutarProgramados","args":[]}' → una función de
  *   custom/integros/lib/periodo_bloqueo_gestion.lib.php (los cron: programados, vencidos, verificar)
+ *   OPERACION='{"cron":"cierreAutomatico"}' → PeriodoBloqueoCron::cierreAutomatico (salida y código)
+ *   OPERACION='{"xlsx":"/ruta/archivo.xlsx"}' → todas las hojas con toArray(null, false, false, false)
  */
 if (PHP_SAPI !== 'cli') exit(1);
 $copia = getenv('COPIA');
@@ -35,6 +37,24 @@ if (isset($o['describir'])) {
 	$r = array();
 	foreach ($o['describir'] as $par) $r[] = integrosPeriodoDescribirRango($par[0], $par[1]);
 	echo json_encode($r, JSON_UNESCAPED_UNICODE), "\n";
+	exit(0);
+}
+
+if (isset($o['cron'])) {
+	if ($o['cron'] !== 'cierreAutomatico') { fwrite(STDERR, "Cron no permitido\n"); exit(1); }
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/class/periodo_bloqueo_cron.class.php';
+	$cron = new PeriodoBloqueoCron($db);
+	$codigo = $cron->cierreAutomatico();
+	echo json_encode(array('codigo' => $codigo, 'salida' => $cron->output), JSON_UNESCAPED_UNICODE), "\n";
+	exit(0);
+}
+
+if (isset($o['xlsx'])) {
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/vendor/autoload.php';
+	$libro = \PhpOffice\PhpSpreadsheet\IOFactory::load((string) $o['xlsx']);
+	$hojas = array();
+	foreach ($libro->getAllSheets() as $hoja) $hojas[$hoja->getTitle()] = $hoja->toArray(null, false, false, false);
+	echo json_encode($hojas, JSON_UNESCAPED_UNICODE), "\n";
 	exit(0);
 }
 

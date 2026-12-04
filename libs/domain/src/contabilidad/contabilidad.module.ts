@@ -1,11 +1,19 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { InformesModule } from '@erp/domain/informes';
+import { ActaCierreService } from './acta-cierre.service.js';
 import { BloqueosPeriodosRepositorio } from './bloqueos-periodos.repositorio.js';
 import { BloqueosPeriodosService } from './bloqueos-periodos.service.js';
+import { CierreAutomaticoService } from './cierre-automatico.service.js';
+import { InformesCierreRepositorio } from './informes-cierre.repositorio.js';
 import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
+import { RadianRepositorio } from './radian.repositorio.js';
+import { RadianService } from './radian.service.js';
 import { RevisionCierreRepositorio } from './revision-cierre.repositorio.js';
 import { RevisionCierreService } from './revision-cierre.service.js';
+import { SimulacionCierreService } from './simulacion-cierre.service.js';
+import { TardiosService } from './tardios.service.js';
 import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
 
 /**
@@ -14,15 +22,29 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
  * se cuentan sus controles (triggers) y se lee para las fotos y la revisión del cierre.
  */
 @Module({
-  imports: [AuthModule, ConfiguracionModule],
+  imports: [AuthModule, ConfiguracionModule, InformesModule],
   providers: [
     BloqueosPeriodosRepositorio,
     BloqueosPeriodosService,
     RevisionCierreRepositorio,
     RevisionCierreService,
     OperacionBloqueosService,
+    InformesCierreRepositorio,
+    TardiosService,
+    RadianRepositorio,
+    RadianService,
+    SimulacionCierreService,
+    ActaCierreService,
+    CierreAutomaticoService,
     TrabajosBloqueosService,
   ],
-  exports: [BloqueosPeriodosService, OperacionBloqueosService],
+  exports: [
+    BloqueosPeriodosService,
+    OperacionBloqueosService,
+    TardiosService,
+    RadianService,
+    SimulacionCierreService,
+    ActaCierreService,
+  ],
 })
 export class ContabilidadModule {}

@@ -21,8 +21,28 @@ import {
   type Limitado,
   RevisionCierreRepositorio,
 } from './revision-cierre.repositorio.js';
+import { type EstadoRadian, estadoRadian } from './radian.reglas.js';
 
 const ENTIDAD = 1;
+
+/** Documento del listado de la DIAN con su estado frente a las compras. */
+export interface DocumentoRadianEstado {
+  id: number;
+  cufe: string;
+  tipo: string;
+  numero: string;
+  fecha: string;
+  nit: string;
+  emisor: string;
+  iva: string;
+  total: string;
+  estado_dian: string;
+  estado: EstadoRadian;
+  factura_id: number | null;
+  factura_ref: string | null;
+  revisado: number;
+  motivo_revision: string;
+}
 
 /** Bloqueo que se revisa: el cierre anual o un periodo normal (integrosPeriodoRevisarBloqueo). */
 export interface PeriodoARevisar {
@@ -261,14 +281,15 @@ export class RevisionCierreService {
   }
 
   /**
-   * integrosRevisionDocumentosDian: documentos que la DIAN tiene a nombre de la empresa y no están
-   * causados. Sin listado cargado no hay aviso. Corrige integros: el CUFE del listado se comparaba
-   * sin pasarlo a minúscula, como sí se hace con el de la compra.
+   * integrosRadianDocumentos: documentos del listado de la DIAN emitidos en el periodo, con su
+   * estado frente a las compras. Se cruzan por CUFE y, si no, por NIT del emisor + número (con
+   * prefijo y sin él). Sin listado cargado, ninguno. Corrige integros: el CUFE del listado se
+   * comparaba sin pasarlo a minúscula, como sí se hace con el de la compra.
    */
-  private async documentosDian(desde: string, hasta: string): Promise<Hallazgo | null> {
-    if (!(await this.repositorio.existeRadian())) return null;
+  async documentosRadian(desde: string, hasta: string): Promise<DocumentoRadianEstado[]> {
+    if (!(await this.repositorio.existeRadian())) return [];
     const docs = await this.repositorio.documentosRadian(ENTIDAD, desde, hasta);
-    if (!docs.length) return null;
+    if (!docs.length) return [];
     const candidatas = await this.repositorio.comprasCandidatas(
       ENTIDAD,
       [...new Set(docs.map((d) => d.cufe.trim().toLowerCase()).filter((c) => c !== ''))],
@@ -286,46 +307,47 @@ export class RevisionCierreService {
       if (c.cufe !== '') mejor(porCufe, c.cufe, c);
       mejor(porNumero, `${normalizarNit(c.nit)}|${normalizarNumero(c.refProveedor)}`, c);
     }
-    const situacion: Record<string, string> = {
-      faltante: 'Sin registrar',
-      borrador: 'En borrador',
-      anulada: 'Anulada en el sistema',
-    };
-    const filas = docs.flatMap((d) => {
+    return docs.map((d) => {
       const factura =
         porCufe.get(d.cufe.trim().toLowerCase()) ??
         porNumero.get(`${d.nitEmisor}|${normalizarNumero(d.numero)}`) ??
         porNumero.get(`${d.nitEmisor}|${normalizarNumero(d.folio)}`) ??
         null;
-      let estado: string;
-      if (d.estadoDian.toLowerCase().includes('rechaz')) estado = 'rechazada';
-      else if (factura && (factura.estado === 1 || factura.estado === 2)) estado = 'causada';
-      else if (d.revisado === 1) estado = 'revisada';
-      else if (factura && factura.estado === 0) estado = 'borrador';
-      else if (factura) estado = 'anulada';
-      else estado = 'faltante';
-      const nombre = situacion[estado];
-      if (!nombre) return [];
-      return [
-        {
-          id: d.id,
-          cufe: d.cufe,
-          tipo: d.tipo,
-          numero: d.numero,
-          fecha: d.fecha,
-          nit: d.nitEmisor,
-          emisor: d.emisor,
-          iva: d.iva,
-          total: d.total,
-          estado_dian: d.estadoDian,
-          estado,
-          factura_id: factura ? factura.id : null,
-          factura_ref: factura ? factura.ref : null,
-          revisado: d.revisado,
-          motivo_revision: d.motivoRevision,
-          situacion: nombre,
-        },
-      ];
+      return {
+        id: d.id,
+        cufe: d.cufe,
+        tipo: d.tipo,
+        numero: d.numero,
+        fecha: d.fecha,
+        nit: d.nitEmisor,
+        emisor: d.emisor,
+        iva: d.iva,
+        total: d.total,
+        estado_dian: d.estadoDian,
+        estado: estadoRadian(d.estadoDian, d.revisado === 1, factura ? factura.estado : null),
+        factura_id: factura ? factura.id : null,
+        factura_ref: factura ? factura.ref : null,
+        revisado: d.revisado,
+        motivo_revision: d.motivoRevision,
+      };
+    });
+  }
+
+  /**
+   * integrosRevisionDocumentosDian: documentos que la DIAN tiene a nombre de la empresa y no están
+   * causados. Sin listado cargado no hay aviso.
+   */
+  private async documentosDian(desde: string, hasta: string): Promise<Hallazgo | null> {
+    const docs = await this.documentosRadian(desde, hasta);
+    if (!docs.length) return null;
+    const situacion: Partial<Record<EstadoRadian, string>> = {
+      faltante: 'Sin registrar',
+      borrador: 'En borrador',
+      anulada: 'Anulada en el sistema',
+    };
+    const filas = docs.flatMap((d) => {
+      const nombre = situacion[d.estado];
+      return nombre ? [{ ...d, situacion: nombre }] : [];
     });
     return {
       codigo: 'documentos_dian',

@@ -18,3 +18,22 @@ export {
   type VistaPrevia,
 } from './operacion-bloqueos.service.js';
 export type { Diferencias, Hallazgo, Revision } from './bloqueos-periodos.reglas.js';
+export {
+  type AreaTardios,
+  type DocumentoTardioDetalle,
+  type ResumenTardios,
+  TardiosService,
+} from './tardios.service.js';
+export {
+  type ArchivoSubido,
+  RadianService,
+  type ResultadoCargaRadian,
+  type ResumenRadian,
+} from './radian.service.js';
+export { MAX_BYTES_RADIAN } from './radian.reglas.js';
+export {
+  type CasoSimulacion,
+  type Simulacion,
+  SimulacionCierreService,
+} from './simulacion-cierre.service.js';
+export { ActaCierreService, type ArchivoGenerado } from './acta-cierre.service.js';

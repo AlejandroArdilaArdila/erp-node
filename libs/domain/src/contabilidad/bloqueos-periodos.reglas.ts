@@ -368,3 +368,11 @@ export function leerHoraLocal(texto: string): Date | null {
 export function fechaHoraCorta(local: string): string {
   return `${diaCorto(local)} ${local.slice(11, 16)}`;
 }
+
+/** Valor de una fila de hallazgo como texto (null y undefined = ''). */
+export function textoCelda(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'bigint') return String(v);
+  return JSON.stringify(v);
+}

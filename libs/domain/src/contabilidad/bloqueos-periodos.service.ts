@@ -250,7 +250,8 @@ export class BloqueosPeriodosService {
       alcanceTexto: f.modo === 'periodo13' ? 'Asiento de cierre anual' : gruposTexto,
       estado: f.estado,
       motivo: f.motivo,
-      bloqueadoPor: nombres.get(f.idUsuarioBloqueo) ?? '',
+      bloqueadoPor:
+        f.idUsuarioBloqueo === 0 ? 'Cierre automático' : (nombres.get(f.idUsuarioBloqueo) ?? ''),
       fechaBloqueo: local(f.fechaBloqueo) ?? '',
       reabiertoPor: f.idUsuarioReapertura ? (nombres.get(f.idUsuarioReapertura) ?? '') : '',
       fechaReapertura: local(f.fechaReapertura),

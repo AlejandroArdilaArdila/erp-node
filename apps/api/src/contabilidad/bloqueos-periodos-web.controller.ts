@@ -8,9 +8,14 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
   SesionWebGuard,
@@ -18,16 +23,28 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  ActaCierreService,
+  type ArchivoGenerado,
+  type ArchivoSubido,
   BloqueosPeriodosService,
   type CierreAutomatico,
   type DiferenciaDocumento,
   type Diferencias,
   type EntradaHistorial,
+  type DocumentoTardioDetalle,
   type ExcepcionNaturaleza,
+  MAX_BYTES_RADIAN,
   OperacionBloqueosService,
   type PantallaBloqueos,
+  RadianService,
   type ReglasCierre,
+  type ResultadoCargaRadian,
+  type ResumenRadian,
+  type ResumenTardios,
   type SaldoFotoVsActual,
+  type Simulacion,
+  SimulacionCierreService,
+  TardiosService,
   type VistaPrevia,
 } from '@erp/domain/contabilidad';
 
@@ -39,7 +56,9 @@ const REABRIR = 'integros.bloqueoperiodos.reabrir';
  * Bloqueos de periodos contables en la aplicación web (reemplaza
  * custom/integros/src/configuracion/bloqueos_conf.php y su API bloqueosconf). Ver: permiso
  * integros.bloqueoperiodos.leer; bloquear, rebloquear, programar, verificar y cambiar la
- * configuración: integros.bloqueoperiodos.bloquear; reabrir: integros.bloqueoperiodos.reabrir.
+ * configuración, cargar el listado de la DIAN y marcar sus documentos:
+ * integros.bloqueoperiodos.bloquear; reabrir: integros.bloqueoperiodos.reabrir. El acta, el
+ * anexo, la simulación, los documentos tardíos y el listado de la DIAN se consultan con leer.
  */
 @ApiTags('Web: contabilidad')
 @Controller('web/contabilidad/bloqueos')
@@ -49,7 +68,20 @@ export class BloqueosPeriodosWebController {
   constructor(
     private readonly bloqueos: BloqueosPeriodosService,
     private readonly operacion: OperacionBloqueosService,
+    private readonly actas: ActaCierreService,
+    private readonly tardios: TardiosService,
+    private readonly radian: RadianService,
+    private readonly simulacion: SimulacionCierreService,
   ) {}
+
+  /** Archivo para descargar con su nombre. */
+  private descarga(a: ArchivoGenerado): StreamableFile {
+    return new StreamableFile(a.contenido, {
+      type: a.tipo,
+      disposition: `attachment; filename="${a.nombre}"`,
+      length: a.contenido.length,
+    });
+  }
 
   @Get()
   @ApiOperation({
@@ -170,6 +202,105 @@ export class BloqueosPeriodosWebController {
     @Param('id', ParseIntPipe) id: number,
   ): Promise<Array<DiferenciaDocumento & { cambio: string }>> {
     return this.operacion.documentos(id);
+  }
+
+  @Get(':id/acta')
+  @ApiOperation({ summary: 'Acta de cierre contable en PDF' })
+  @ApiResponse({ status: 404, description: '{ error } el bloqueo no existe' })
+  async acta(@Param('id', ParseIntPipe) id: number): Promise<StreamableFile> {
+    return this.descarga(await this.actas.acta(id));
+  }
+
+  @Get(':id/anexo')
+  @ApiOperation({
+    summary: 'Anexo del acta en Excel: saldos por cuenta y por tercero, consecutivos y avisos',
+  })
+  @ApiResponse({ status: 400, description: '{ error } el bloqueo todavía no tiene foto' })
+  @ApiResponse({ status: 404, description: '{ error } el bloqueo no existe' })
+  async anexo(@Param('id', ParseIntPipe) id: number): Promise<StreamableFile> {
+    return this.descarga(await this.actas.anexo(id));
+  }
+
+  @Get('simulacion')
+  @ApiOperation({
+    summary: 'Qué pasaría si se cerrara el mes (solo lee: no bloquea, no anota, no avisa)',
+  })
+  @ApiResponse({ status: 400, description: '{ error } mes inválido (AAAA-MM)' })
+  simular(@Query('mes') mes = ''): Promise<Simulacion> {
+    return this.simulacion.simular(mes);
+  }
+
+  @Get('tardios')
+  @ApiOperation({
+    summary: 'Documentos registrados después del fin del mes, por área: historial y umbral',
+  })
+  resumenTardios(@Query('mes') mes = ''): Promise<ResumenTardios> {
+    return this.tardios.resumen(mes || null);
+  }
+
+  @Get('tardios/detalle')
+  @ApiOperation({ summary: 'Documentos tardíos de un mes (AAAA-MM), opcionalmente de un área' })
+  detalleTardios(
+    @Query('mes') mes = '',
+    @Query('area') area = '',
+  ): Promise<DocumentoTardioDetalle[]> {
+    return this.tardios.detalle(mes, area || null);
+  }
+
+  @Put('tardios')
+  @PermisoWeb(BLOQUEAR)
+  @ApiOperation({ summary: 'Umbral (vacío = el sugerido) y responsables de cada área' })
+  @ApiBody({
+    schema: { example: { umbrales: { ventas: 5, compras: '' }, responsables: { ventas: [3] } } },
+  })
+  @ApiResponse({ status: 400, description: '{ error } umbral inválido' })
+  guardarTardios(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ResumenTardios> {
+    return this.tardios.guardar(actor, cuerpo);
+  }
+
+  @Get('radian')
+  @ApiOperation({ summary: 'Documentos de la DIAN del mes (AAAA-MM) frente a las compras' })
+  @ApiResponse({ status: 400, description: '{ error } mes inválido' })
+  resumenRadian(@Query('mes') mes = ''): Promise<ResumenRadian> {
+    return this.radian.resumenMes(mes);
+  }
+
+  @Post('radian')
+  @PermisoWeb(BLOQUEAR)
+  @UseInterceptors(
+    // Más que el tope: el servicio responde el mensaje de archivo muy grande
+    FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_RADIAN * 2, files: 1 } }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary: 'Cargar el listado de recibidos de la DIAN (campo "archivo": .zip o .xlsx, 15 MB)',
+  })
+  @ApiResponse({ status: 400, description: '{ error } archivo inválido o de otra empresa' })
+  cargarRadian(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @UploadedFile() archivo: ArchivoSubido | undefined,
+  ): Promise<ResultadoCargaRadian> {
+    return this.radian.cargar(actor, archivo);
+  }
+
+  @Post('radian/:id/revisado')
+  @HttpCode(200)
+  @PermisoWeb(BLOQUEAR)
+  @ApiOperation({
+    summary: 'Marcar un documento de la DIAN como revisado (no se causa) o quitar la marca',
+  })
+  @ApiBody({ schema: { example: { revisado: true, motivo: 'Factura de otra sede' } } })
+  @ApiResponse({ status: 400, description: '{ error } sin motivo' })
+  @ApiResponse({ status: 404, description: '{ error } el documento no existe' })
+  marcarRadian(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<{ mensaje: string }> {
+    return this.radian.marcar(actor, id, cuerpo);
   }
 
   @Put('cierre-automatico')

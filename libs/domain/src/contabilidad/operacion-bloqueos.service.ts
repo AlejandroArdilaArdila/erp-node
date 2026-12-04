@@ -41,6 +41,8 @@ const ORIGEN = 'bloqueos';
  * periódico) no pueden crear, reabrir ni rebloquear a la vez el mismo periodo.
  */
 const CANDADO = 'bloqueos-periodos';
+/** Usuario con que queda un bloqueo que hizo el sistema (el cierre automático). */
+export const USUARIO_SISTEMA = 0;
 
 const MSG_FECHAS = 'Revisa las fechas: la fecha inicial debe ser anterior o igual a la final.';
 const MSG_GRUPOS = 'Elige al menos un grupo de documentos o bloquea el libro completo.';
@@ -210,6 +212,15 @@ export class OperacionBloqueosService {
     );
   }
 
+  /** Bloqueo vigente o programado que cubre el periodo en todo el libro (para la simulación y el cierre automático). */
+  async bloqueoQueCubre(
+    desde: string,
+    hasta: string,
+  ): Promise<{ estado: number; desde: string; hasta: string } | null> {
+    const b = await this.transacciones.ejecutar((tx) => this.cruce(tx, desde, hasta, null));
+    return b ? { estado: b.estado, desde: b.desde, hasta: b.hasta } : null;
+  }
+
   private mensajeCruce(b: { estado: number; desde: string; hasta: string }): string {
     const programado = b.estado === ESTADO_BLOQUEO.programado;
     return (
@@ -240,13 +251,18 @@ export class OperacionBloqueosService {
    * trabajo periódico lo ejecuta a esa hora.
    */
   async crear(
-    actor: UsuarioAutenticado,
+    actor: UsuarioAutenticado | null,
     cuerpo: unknown,
   ): Promise<{ mensaje: string; ids: number[] }> {
     const c = objeto(cuerpo);
     const p = this.pedido(cuerpo, null);
+    // El cierre automático no tiene usuario: las columnas que lo exigen quedan en 0
+    const idUsuario = actor?.id ?? USUARIO_SISTEMA;
     const motivo = texto(c.motivo).trim();
-    if (p.modo === 'periodo13') return this.crearPeriodo13(actor, p.hasta, motivo);
+    if (p.modo === 'periodo13') {
+      if (!actor) throw error('El periodo 13 solo lo cierra una persona.');
+      return this.crearPeriodo13(actor, p.hasta, motivo);
+    }
     if (motivo === '') {
       throw error('Escribe el motivo del bloqueo (por ejemplo, "Cierre contable de septiembre").');
     }
@@ -284,18 +300,24 @@ export class OperacionBloqueosService {
           alcance: p.alcance,
           estado: programada ? ESTADO_BLOQUEO.programado : ESTADO_BLOQUEO.bloqueado,
           motivo,
-          idUsuario: actor.id,
+          idUsuario,
           programada: programada ? instanteAHoraBase(programada, desfase) : null,
           grupos: p.grupos,
         });
         if (programada) {
-          await this.anotar(tx, id, 'programado', `Se bloqueará el ${cuando}. ${motivo}`, actor.id);
+          await this.anotar(
+            tx,
+            id,
+            'programado',
+            `Se bloqueará el ${cuando}. ${motivo}`,
+            actor?.id ?? null,
+          );
         } else {
           const b = { ...p, id, entidad: ENTIDAD, desde, hasta };
-          await this.repositorio.tomarFoto(tx, id, this.alcanceLibro(b), actor.id, 'bloqueo');
+          await this.repositorio.tomarFoto(tx, id, this.alcanceLibro(b), idUsuario, 'bloqueo');
           await this.repositorio.crearRangos(tx, b, this.tiposRango(b));
           await this.guardarRevision(tx, id, revision, ahora);
-          await this.anotar(tx, id, 'bloqueo', motivo, actor.id);
+          await this.anotar(tx, id, 'bloqueo', motivo, actor?.id ?? null);
         }
         creados.push(id);
       }

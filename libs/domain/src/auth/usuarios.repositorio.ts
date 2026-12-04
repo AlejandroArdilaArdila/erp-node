@@ -8,7 +8,7 @@ import {
   usuariosExtrafields,
 } from '@erp/database';
 import type { CredencialesDolibarr } from '@erp/dolibarr';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { nombreVisible, type UsuarioAutenticado } from './usuario-autenticado.js';
 
 export interface FiltroApiKey {
@@ -172,6 +172,49 @@ export class UsuariosRepositorio {
       nombre: f.firstname,
       apellido: f.lastname,
     }));
+  }
+
+  /** De esos ids, los usuarios activos (statut 1), en orden de id. */
+  async idsActivosEntre(ids: number[]): Promise<number[]> {
+    if (ids.length === 0) return [];
+    const filas = await this.db
+      .select({ rowid: usuarios.rowid })
+      .from(usuarios)
+      .where(and(eq(usuarios.statut, 1), inArray(usuarios.rowid, ids)))
+      .orderBy(asc(usuarios.rowid));
+    return filas.map((f) => f.rowid);
+  }
+
+  /**
+   * Usuarios activos de la entidad que son administradores o tienen el permiso (directo o por
+   * grupo), en orden de id. Sin el permiso en llx_rights_def, ninguno.
+   */
+  async idsConPermiso(
+    entity: number,
+    modulo: string,
+    perms: string,
+    subperms: string,
+  ): Promise<number[]> {
+    const P = (t: string) => sql.raw(`${PREFIJO_LEGADO}${t}`);
+    const [derechos] = await this.db.execute(sql`
+      SELECT id FROM ${P('rights_def')}
+       WHERE module = ${modulo} AND perms = ${perms} AND subperms = ${subperms}
+         AND entity IN (0, ${entity})
+       ORDER BY entity DESC LIMIT 1`);
+    const derecho = (derechos as unknown as Array<{ id: number }>)[0];
+    if (!derecho) return [];
+    const [filas] = await this.db.execute(sql`
+      SELECT DISTINCT u.rowid FROM ${P('user')} u
+        LEFT JOIN ${P('user_rights')} ur
+               ON ur.fk_user = u.rowid AND ur.fk_id = ${derecho.id} AND ur.entity IN (0, ${entity})
+        LEFT JOIN ${P('usergroup_user')} gu ON gu.fk_user = u.rowid
+        LEFT JOIN ${P('usergroup_rights')} gr
+               ON gr.fk_usergroup = gu.fk_usergroup AND gr.fk_id = ${derecho.id}
+              AND gr.entity IN (0, ${entity})
+       WHERE u.statut = 1 AND u.entity IN (0, ${entity})
+         AND (u.admin = 1 OR ur.fk_id IS NOT NULL OR gr.fk_id IS NOT NULL)
+       ORDER BY u.rowid`);
+    return (filas as unknown as Array<{ rowid: number }>).map((f) => Number(f.rowid));
   }
 
   /** Usuario por id, sin filtrar estado (como `tokenable` de Sanctum). */

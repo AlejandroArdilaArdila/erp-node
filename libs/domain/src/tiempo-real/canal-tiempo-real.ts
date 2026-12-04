@@ -140,6 +140,13 @@ export class CanalTiempoReal {
     return { status: 200, cuerpo: { ok: true, evento, resultados } };
   }
 
+  /** Evento a las sesiones de un usuario, desde el propio servidor; false si no está conectado. */
+  emitirAUsuario(idUsuario: number, evento: string, datos: Record<string, unknown>): boolean {
+    if (!this.io || !this.conectados.get(String(idUsuario))?.size) return false;
+    this.io.to(`user:${idUsuario}`).emit(evento, datos);
+    return true;
+  }
+
   /** POST /wss/emitir-admins */
   emitirAdmins(cuerpo: Record<string, unknown>): ResultadoWss {
     const { evento, datos } = cuerpo;
