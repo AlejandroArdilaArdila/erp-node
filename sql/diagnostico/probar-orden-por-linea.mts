@@ -122,11 +122,29 @@ if ((await q('SELECT rowid FROM llx_categorie WHERE rowid = ?', [LINEA])).length
   process.exit(0);
 }
 
-const db = drizzle({ client: pool, schema: esquema, mode: 'default' }) as never;
+// Los servicios de erp-node corren con los permisos de producción (erp_node + scripts nuevos);
+// las comprobaciones (q) con el administrador.
+const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA, [
+  'sql/2026-12-04_ordenes-compra-linea.sql',
+  'sql/2026-12-04_ordenes-compra-escrituras.sql',
+]);
+const poolServicios = createPool({
+  socketPath: '/var/lib/mysql/mysql.sock',
+  user: limitado.usuario,
+  password: limitado.clave,
+  database: COPIA,
+  dateStrings: true,
+  decimalNumbers: false,
+  supportBigNumbers: true,
+  bigNumberStrings: true,
+  timezone: 'local',
+});
+const db = drizzle({ client: poolServicios, schema: esquema, mode: 'default' }) as never;
 const constantes = new ConstantesService(new ConstantesRepositorio(db), {
   dolibarrInstanceKey: env.DOLIBARR_INSTANCE_KEY ?? '',
 } as never);
-const transacciones = new TransaccionesLegado(db, pool as never);
+const transacciones = new TransaccionesLegado(db, poolServicios as never);
 const reloj = new Reloj();
 const almacenes = new AlmacenesService(new AlmacenesRepositorio(db));
 const alcances = new AlcanceComprasService(constantes, almacenes);
@@ -389,5 +407,7 @@ comprobar('orden validada: ya no se pide por la grilla', validada !== null, vali
 
 console.log(fallas === 0 ? '\nTodo bien.' : `\n${fallas} fallas.`);
 await pool.end();
+await poolServicios.end();
+borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
 execFileSync('mysql', [...mysqlArgs, '-e', `DROP DATABASE IF EXISTS ${COPIA}`], { env: mysqlEnv });
 process.exit(fallas === 0 ? 0 : 1);

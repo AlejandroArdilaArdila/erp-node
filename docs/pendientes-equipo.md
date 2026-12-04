@@ -1541,6 +1541,15 @@ aprueba), `POST :id/aprobar` (`{ nivel: 2 }`), `POST :id/rechazar` (`{ motivo }`
 `POST :id/borrador`. La ficha trae `acciones`: los botones que el usuario puede usar según el
 estado y sus permisos.
 
+**Requiere `sql/2026-12-04_ordenes-compra-escrituras.sql`** (permisos de erp_node). Faltó al
+publicar las etapas 2 y 3 y compras sugeridas etapa 2: en producción crear una orden respondía
+"Error interno del servidor" (erp_node no podía escribir `llx_commande_fournisseur_extrafields`,
+las líneas ni la recepción). Las sondas no lo detectaron porque corrían con el usuario
+administrador. Ahora `comparar-ordenes-compra*.mts`, `probar-orden-por-linea.mts` y
+`probar-ordenes-sugeridas.mts` corren los servicios con los permisos que erp_node tiene en
+producción más los de los scripts (`sql/diagnostico/usuario-limitado.mts`). Sin el script
+reproducen el error; con él, todo bien y cero diferencias.
+
 Igual que Dolibarr (comparado contra el PHP real en copias de la base con
 `sql/diagnostico/comparar-ordenes-compra.mts`, sin diferencias): ref provisional `(PROVn)`,
 numeración muguet `PO{aamm}-{nnnn}`, precio, descuento e IVA de la tarifa del proveedor para la

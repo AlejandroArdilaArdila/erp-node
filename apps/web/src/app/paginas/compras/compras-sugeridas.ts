@@ -66,6 +66,7 @@ import {
   proveedorComun,
   proveedoresDistintos,
 } from './pedido-sugeridas';
+import { celdaDestino, esTeclaDeNavegacion } from './navegacion-celdas';
 
 const NUMEROS = [
   'precioMostrado',
@@ -293,7 +294,7 @@ const cantidad = (n: number | null | undefined) =>
               en {{ almacenesElegidos() }} almacenes
             }
           } @else {
-            Escriba la cantidad a pedir en la columna «Pedir»
+            Escriba la cantidad a pedir en la columna «Pedir» (flechas y Enter para moverse; 0 la retira)
           }
         </span>
         <button
@@ -663,7 +664,7 @@ const cantidad = (n: number | null | undefined) =>
                           [value]="cantidadElegida(fila.id, r.idAlmacen)"
                           [class.con-valor]="!!cantidadElegida(fila.id, r.idAlmacen)"
                           [disabled]="creando()"
-                          (keydown.enter)="siguiente($event)"
+                          (keydown)="navegar($event)"
                           (change)="cambiarCantidad(fila, r.idAlmacen, $event)"
                           [attr.aria-label]="
                             'Cantidad a pedir de ' + fila.ref + ' para ' + nombreAlmacen(r.idAlmacen)
@@ -680,7 +681,7 @@ const cantidad = (n: number | null | undefined) =>
                     [value]="cantidadElegida(fila.id, fila.idAlmacen)"
                     [class.con-valor]="!!cantidadElegida(fila.id, fila.idAlmacen)"
                     [disabled]="creando()"
-                    (keydown.enter)="siguiente($event)"
+                    (keydown)="navegar($event)"
                     (change)="cambiarCantidad(fila, fila.idAlmacen, $event)"
                     [attr.aria-label]="'Cantidad a pedir de ' + fila.ref"
                   />
@@ -710,6 +711,7 @@ const cantidad = (n: number | null | undefined) =>
                       ? 'Precio unitario acordado, con IVA'
                       : 'Precio unitario acordado, sin IVA'
                   "
+                  (keydown)="navegar($event)"
                   (change)="cambiarNegociado(fila, $event)"
                   [attr.aria-label]="'Precio negociado de ' + fila.ref"
                 />
@@ -1269,19 +1271,25 @@ export class ComprasSugeridas implements OnInit {
     };
   }
 
-  /** Enter en una cantidad: la guarda y pasa a la siguiente de la página. */
-  protected siguiente(e: Event): void {
-    e.preventDefault();
+  /**
+   * Flechas y Enter en «Pedir» y «Precio negociado» (ver navegacion-celdas.ts): guardan lo escrito
+   * (0 o vacío retira el producto de la orden) y pasan a la casilla de arriba, abajo o al lado.
+   * Si lo escrito no es válido se queda en la casilla con el aviso.
+   */
+  protected navegar(e: KeyboardEvent): void {
+    // La grilla de Syncfusion usa el teclado para moverse entre sus celdas (flechas, Enter, Tab,
+    // Inicio/Fin…) y se llevaría el foco: dentro de la casilla las teclas son solo de la casilla.
+    e.stopPropagation();
+    if (!esTeclaDeNavegacion(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
     const actual = e.target as HTMLInputElement;
+    const raiz = this.grilla()?.element;
+    const destino = raiz ? celdaDestino(actual, e, raiz) : null;
+    if (!destino && e.key !== 'Enter') return;
+    e.preventDefault();
     actual.dispatchEvent(new Event('change'));
-    const todas = [
-      ...(this.grilla()?.element.querySelectorAll<HTMLInputElement>('input.celda.pedir') ?? []),
-    ];
-    const proxima = todas[todas.indexOf(actual) + 1];
-    if (proxima) {
-      proxima.focus();
-      proxima.select();
-    }
+    if (this.errorPedido() || !destino) return;
+    destino.focus();
+    destino.select();
   }
 
   /** «Pedir» = sugerencia en los productos de la página que aún no tienen cantidad. */

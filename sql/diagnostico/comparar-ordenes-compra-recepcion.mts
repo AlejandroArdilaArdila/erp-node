@@ -111,6 +111,23 @@ const pool = (database: string) =>
 type Filas = Array<Record<string, unknown>>;
 const dbPhp = pool(COPIA_PHP);
 const dbErpPool = pool(COPIA_ERP);
+// Los servicios de erp-node corren con los permisos de producción (erp_node + scripts nuevos).
+const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
+  'sql/2026-12-04_ordenes-compra-linea.sql',
+  'sql/2026-12-04_ordenes-compra-escrituras.sql',
+]);
+const dbErpServicios = createPool({
+  socketPath: '/var/lib/mysql/mysql.sock',
+  user: limitado.usuario,
+  password: limitado.clave,
+  database: COPIA_ERP,
+  dateStrings: true,
+  decimalNumbers: false,
+  supportBigNumbers: true,
+  bigNumberStrings: true,
+  timezone: 'local',
+});
 const q = async (db: ReturnType<typeof pool>, s: string, p: unknown[] = []) =>
   ((await db.query(s, p)) as unknown as [Filas])[0];
 
@@ -292,11 +309,11 @@ const php = async (o: Op) => {
   return s.ok ? 'aceptada' : `rechazada: ${s.error ?? ''}`;
 };
 
-const dbErp = drizzle({ client: dbErpPool, schema: esquema, mode: 'default' }) as never;
+const dbErp = drizzle({ client: dbErpServicios, schema: esquema, mode: 'default' }) as never;
 const constantes = new ConstantesService(new ConstantesRepositorio(dbErp), {
   dolibarrInstanceKey: env.DOLIBARR_INSTANCE_KEY ?? '',
 } as never);
-const transacciones = new TransaccionesLegado(dbErp, dbErpPool as never);
+const transacciones = new TransaccionesLegado(dbErp, dbErpServicios as never);
 const reloj = new Reloj();
 const almacenes = new AlmacenesService(new AlmacenesRepositorio(dbErp));
 const config = new AppConfig({
@@ -477,5 +494,7 @@ for (const o of OPS) {
 }
 await dbPhp.end();
 await dbErpPool.end();
+await dbErpServicios.end();
+borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
 console.log(diferencias === 0 ? '\nCero diferencias.' : `\n${diferencias} diferencias.`);
 process.exit(diferencias === 0 ? 0 : 1);
