@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { ComprasSugeridasService } from '@erp/domain/compras';
+import { ComprasSugeridasOrdenesService, ComprasSugeridasService } from '@erp/domain/compras';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -27,6 +27,22 @@ const sugeridas = {
   consultar: vi.fn(async () => ({ filas: [], total: 0, almacenRequerido: false })),
 };
 
+const ordenes = {
+  crearOrdenes: vi.fn(async () => ({
+    ordenes: [
+      {
+        idAlmacen: 3,
+        almacen: 'Sede',
+        productos: 1,
+        sinPrecio: 0,
+        id: 9,
+        ref: '(PROV9)',
+        error: null,
+      },
+    ],
+  })),
+};
+
 describe('Compras sugeridas web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -34,6 +50,7 @@ describe('Compras sugeridas web (e2e)', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [ComprasSugeridasService, sugeridas],
+        [ComprasSugeridasOrdenesService, ordenes],
       ],
     });
   });
@@ -70,5 +87,23 @@ describe('Compras sugeridas web (e2e)', () => {
   it('opciones: 200', async () => {
     const r = await con(http().get('/api/web/compras/sugeridas/opciones'), LECTOR).expect(200);
     expect(r.body.almacenes.modo).toBe('global');
+  });
+
+  it('ordenes: 200 con el cuerpo; sin fournisseur.commande.lire → 403', async () => {
+    await con(http().post('/api/web/compras/sugeridas/ordenes'), SIN).send({}).expect(403);
+    const cuerpo = {
+      idProveedor: 12,
+      ordenes: [{ idAlmacen: 3, lineas: [{ idProducto: 1, cantidad: '2' }] }],
+    };
+    const r = await con(http().post('/api/web/compras/sugeridas/ordenes'), LECTOR)
+      .send(cuerpo)
+      .expect(200);
+    expect(r.body.ordenes[0]).toMatchObject({ id: 9, ref: '(PROV9)' });
+    const [actor, enviado] = ordenes.crearOrdenes.mock.calls[0] as unknown as [
+      { id: number },
+      unknown,
+    ];
+    expect(actor.id).toBe(5);
+    expect(enviado).toEqual(cuerpo);
   });
 });

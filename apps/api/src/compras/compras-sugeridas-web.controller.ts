@@ -8,9 +8,11 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  ComprasSugeridasOrdenesService,
   ComprasSugeridasService,
   type OpcionesComprasSugeridas,
   type ResultadoComprasSugeridas,
+  type ResultadoOrdenSugerida,
   type TienePermisoCompras,
 } from '@erp/domain/compras';
 
@@ -25,6 +27,7 @@ import {
 export class ComprasSugeridasWebController {
   constructor(
     private readonly sugeridas: ComprasSugeridasService,
+    private readonly ordenes: ComprasSugeridasOrdenesService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -70,5 +73,36 @@ export class ComprasSugeridasWebController {
     @Body() cuerpo: unknown,
   ): Promise<ResultadoComprasSugeridas> {
     return this.sugeridas.consultar(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Post('ordenes')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Crear órdenes de compra en borrador (una por almacén) con los productos elegidos',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        idProveedor: 12,
+        periodo: 'week',
+        ordenes: [
+          {
+            idAlmacen: 3,
+            lineas: [{ idProducto: 101, cantidad: '24', precioNegociado: null }],
+          },
+        ],
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error: "Elija el proveedor" }' })
+  @ApiResponse({
+    status: 403,
+    description: '{ error: "No tiene permiso para crear órdenes de compra." }',
+  })
+  async crearOrdenes(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<{ ordenes: ResultadoOrdenSugerida[] }> {
+    return this.ordenes.crearOrdenes(actor, cuerpo, await this.tiene(actor));
   }
 }

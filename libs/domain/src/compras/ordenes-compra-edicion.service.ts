@@ -303,10 +303,15 @@ export class OrdenesCompraEdicionService {
 
   // ── Crear y editar (borrador) ───────────────────────────────────────────────────────────
 
+  /**
+   * `despues`: lo que otro flujo guarda con la orden en la misma transacción (p. ej. el historial
+   * de compras sugeridas); si falla, la orden no se crea.
+   */
   async crear(
     actor: UsuarioAutenticado,
     entrada: unknown,
     tiene: TienePermisoCompras,
+    despues?: (tx: LegacyTx, orden: { id: number; ref: string }) => Promise<void>,
   ): Promise<ResultadoOrden> {
     this.exigir(actor, tiene, 'fournisseur.commande.creer', 'crear órdenes de compra');
     const e = validar(esquemaCrear, entrada);
@@ -399,6 +404,7 @@ export class OrdenesCompraEdicionService {
           { campo: 'fk_soc', etiqueta: 'Proveedor', antes: '', despues: proveedor.nombre },
         ],
       });
+      if (despues) await despues(tx, { id, ref });
       return { id, ref, estado: 'borrador' };
     });
   }

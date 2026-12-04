@@ -4,6 +4,7 @@ import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { InventarioModule } from '@erp/domain/inventario';
 import { AlcanceComprasService } from './alcance-compras.service.js';
+import { ComprasSugeridasOrdenesService } from './compras-sugeridas-ordenes.service.js';
 import { ComprasSugeridasRepositorio } from './compras-sugeridas.repositorio.js';
 import { ComprasSugeridasService } from './compras-sugeridas.service.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
@@ -22,12 +23,13 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
  * Dominio compras: órdenes de compra (llx_commande_fournisseur*), facturas de proveedor
  * (llx_facture_fourn*) y sus pagos con comprobantes de egreso de integros
  * (llx_integros_comprobantes_egresos*). Órdenes: consulta, edición hasta la aprobación, pedir, recibir y clasificar.
- * Órdenes: PDF institucional (formato de integros). Compras sugeridas: el cálculo de qué comprar según el consumo.
+ * Órdenes: PDF institucional (formato de integros). Compras sugeridas: el cálculo de qué comprar según el consumo y las órdenes que se crean desde ahí.
  */
 @Module({
   imports: [ConfiguracionModule, ContabilidadModule, DocumentosModule, InventarioModule],
   providers: [
     AlcanceComprasService,
+    ComprasSugeridasOrdenesService,
     ComprasSugeridasRepositorio,
     ComprasSugeridasService,
     FacturasProveedorRepositorio,
@@ -43,6 +45,7 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
     OrdenesCompraService,
   ],
   exports: [
+    ComprasSugeridasOrdenesService,
     ComprasSugeridasService,
     FacturasProveedorService,
     OrdenesCompraEdicionService,

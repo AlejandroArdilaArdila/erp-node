@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { MAX_FILAS_GRILLA, validarConsulta } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
@@ -73,6 +73,8 @@ export interface OpcionesComprasSugeridas {
   periodos: Array<{ codigo: PeriodoComprasSugeridas; etiqueta: string }>;
   fuente: { codigo: FuentePrecioCompra; etiqueta: string; conIva: boolean };
   tipoMargen: 'rentabilidad' | 'utilidad';
+  /** El precio negociado al crear órdenes se escribe con IVA (INTEGROS_COMPRAS_SUGERIDAS_NEG_CON_IVA). */
+  negociadoConIva: boolean;
   /**
    * global: un solo cálculo con todas las bodegas; elegir: el usuario elige sedes o almacenes
    * (obligatorio con más de una sede); fijo: el de la sede del usuario.
@@ -121,11 +123,13 @@ export class ComprasSugeridasService {
     fuente: FuentePrecioCompra;
     tipoMargen: TipoMargen;
     ocultarDescodificados: boolean;
+    negociadoConIva: boolean;
   }> {
     const v = await this.constantes.valores([
       'INTEGROS_COMPRAS_SUGERIDAS_PRECIO',
       'PRECIOS_TIPO_MARGEN',
       'INFORMES_OCULTAR_DESCODIFICADOS',
+      'INTEGROS_COMPRAS_SUGERIDAS_NEG_CON_IVA',
     ]);
     const f = (v.get('INTEGROS_COMPRAS_SUGERIDAS_PRECIO') ?? '').trim();
     const fuente = (FUENTES_PRECIO_COMPRA as readonly string[]).includes(f)
@@ -135,6 +139,8 @@ export class ComprasSugeridasService {
       fuente,
       tipoMargen: v.get('PRECIOS_TIPO_MARGEN') === 'rentabilidad' ? 'rentabilidad' : 'utilidad',
       ocultarDescodificados: activa(v.get('INFORMES_OCULTAR_DESCODIFICADOS')),
+      negociadoConIva:
+        (Number.parseInt(v.get('INTEGROS_COMPRAS_SUGERIDAS_NEG_CON_IVA') ?? '', 10) || 0) === 1,
     };
   }
 
@@ -284,6 +290,7 @@ export class ComprasSugeridasService {
       ],
       fuente: { codigo: cfg.fuente, ...FUENTES[cfg.fuente] },
       tipoMargen: cfg.tipoMargen,
+      negociadoConIva: cfg.negociadoConIva,
       almacenes: {
         modo: modo.modo,
         obligatorio: modo.modo === 'elegir' && sedes.filter((s) => s.abierto).length > 1,
@@ -383,6 +390,61 @@ export class ComprasSugeridasService {
       { desde: 0, cantidad: MAX_FILAS_GRILLA, orden: null, filtros: [] },
     );
     return new Map(filas.map((f) => [f.id, f]));
+  }
+
+  /**
+   * Almacén de una orden creada desde la grilla (crearOrdenDesdeComprasPendientes): sin compras
+   * por almacén, ninguno; quien no puede elegir, su sede (lo que mande se ignora, como integros);
+   * quien elige, el almacén de la fila (una sede con un solo almacén va directo a él). La etiqueta
+   * es la del historial ("SEDE / ALMACÉN").
+   */
+  async almacenDeOrden(
+    actor: UsuarioAutenticado,
+    tiene: TienePermisoCompras,
+    idAlmacen: number | null,
+  ): Promise<{ idAlmacen: number | null; etiqueta: string | null }> {
+    const modo = await this.modoAlmacenes(actor, tiene);
+    if (modo.modo === 'global') {
+      if (await this.alcances.comprasPorAlmacen()) {
+        throw new ConflictException({
+          error: 'Configura un almacén para tu usuario antes de crear órdenes de compra.',
+        });
+      }
+      return { idAlmacen: null, etiqueta: null };
+    }
+    if (modo.modo === 'fijo' && modo.fija) {
+      return { idAlmacen: modo.fija.idAlmacen, etiqueta: modo.fija.etiqueta };
+    }
+    const [rama] = idAlmacen ? this.ramasElegidas(modo.arbol, [idAlmacen]) : [];
+    if (!rama)
+      throw new BadRequestException({ error: 'Elige el almacén de cada orden de compra.' });
+    return { idAlmacen: rama.idAlmacen, etiqueta: rama.etiqueta };
+  }
+
+  /**
+   * Precio de compra (neto sin IVA) e IVA de la fuente configurada, por producto: los de la grilla.
+   * `deProveedor`: la fuente es un precio de proveedor (último o mejor), así que el registrado para
+   * el proveedor de la orden va primero. `negociadoConIva`: INTEGROS_COMPRAS_SUGERIDAS_NEG_CON_IVA.
+   */
+  async preciosParaOrden(
+    actor: UsuarioAutenticado,
+    idsProductos: number[],
+  ): Promise<{
+    precios: Map<number, { precio: string; iva: string }>;
+    deProveedor: boolean;
+    negociadoConIva: boolean;
+  }> {
+    const [filas, cfg] = await Promise.all([
+      this.paraProductos(actor, idsProductos, null),
+      this.config(),
+    ]);
+    return {
+      precios: new Map(
+        [...filas.values()].map((f) => [f.id, { precio: f.precioCompra, iva: f.iva }]),
+      ),
+      deProveedor: cfg.fuente === 'ultimo_proveedor' || cfg.fuente === 'mejor_proveedor',
+      negociadoConIva: cfg.negociadoConIva,
+    };
   }
 
   /** Tipo de margen de la empresa (PRECIOS_TIPO_MARGEN): sobre la venta o sobre el costo. */

@@ -5,6 +5,10 @@ import {
   type RecordDoubleClickEventArgs,
 } from '@syncfusion/ej2-angular-grids';
 
+/** Clic o tecla dentro de un control de la fila (un campo editable): no abre el elemento. */
+const enControl = (t: EventTarget | null | undefined): boolean =>
+  !!(t as HTMLElement | null)?.closest?.('input, textarea, select, button, a[href]');
+
 /** Espera tras un clic antes de abrir el panel (si llega el segundo clic, es doble clic). */
 export const ESPERA_DOBLE_CLIC_MS = 250;
 
@@ -27,6 +31,7 @@ export class ClicFila {
   constructor() {
     const clic = this.grilla.recordClick.subscribe((e: RecordClickEventArgs) => {
       this.cancelar();
+      if (enControl(e.target)) return;
       this.pendiente = setTimeout(() => {
         this.pendiente = null;
         this.clicFila.emit(e);
@@ -34,6 +39,7 @@ export class ClicFila {
     });
     const doble = this.grilla.recordDoubleClick.subscribe((e: RecordDoubleClickEventArgs) => {
       this.cancelar();
+      if (enControl(e.target)) return;
       const url = e.rowData ? this.urlFila()(e.rowData as never) : null;
       if (url) window.open(url, '_blank', 'noopener');
       else if (e.rowData) this.clicFila.emit({ rowData: e.rowData } as RecordClickEventArgs);
@@ -42,7 +48,7 @@ export class ClicFila {
     // clic. Fase de captura porque Syncfusion usa Enter para bajar a la fila siguiente.
     const elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const teclado = (e: KeyboardEvent) => {
-      if (e.key !== 'Enter' || e.altKey || e.shiftKey || e.metaKey) return;
+      if (e.key !== 'Enter' || e.altKey || e.shiftKey || e.metaKey || enControl(e.target)) return;
       const celda = (e.target as HTMLElement).closest?.('td.e-rowcell');
       if (!celda || !elemento.contains(celda)) return;
       const fila = this.grilla.getRowInfo(celda).rowData;

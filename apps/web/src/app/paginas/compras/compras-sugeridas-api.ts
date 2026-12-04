@@ -98,6 +98,8 @@ export interface OpcionesComprasSugeridas {
   periodos: Array<{ codigo: PeriodoCompras; etiqueta: string }>;
   fuente: { codigo: string; etiqueta: string; conIva: boolean };
   tipoMargen: 'rentabilidad' | 'utilidad';
+  /** El precio negociado se escribe con IVA. */
+  negociadoConIva: boolean;
   almacenes: {
     modo: 'global' | 'elegir' | 'fijo';
     obligatorio: boolean;
@@ -124,6 +126,29 @@ export interface ResultadoComprasSugeridas {
   almacenRequerido: boolean;
 }
 
+/** Cuerpo de `POST /api/web/compras/sugeridas/ordenes`: una orden por almacén. */
+export interface OrdenesSugeridasEntrada {
+  idProveedor: number;
+  periodo: PeriodoCompras;
+  ordenes: Array<{
+    /** null: la empresa no compra por almacén. */
+    idAlmacen: number | null;
+    lineas: Array<{ idProducto: number; cantidad: string; precioNegociado: string | null }>;
+  }>;
+}
+
+/** Resultado de cada orden: creada (id, ref) o con su error. */
+export interface ResultadoOrdenSugerida {
+  idAlmacen: number | null;
+  almacen: string | null;
+  productos: number;
+  /** Productos que quedaron con precio 0 (sin precio en la fuente ni negociado). */
+  sinPrecio: number;
+  id: number | null;
+  ref: string | null;
+  error: string | null;
+}
+
 const BASE = '/api/web/compras/sugeridas';
 
 @Injectable({ providedIn: 'root' })
@@ -140,6 +165,12 @@ export class ComprasSugeridasApi {
   ): Promise<ResultadoComprasSugeridas> {
     return firstValueFrom(
       this.http.post<ResultadoComprasSugeridas>(`${BASE}/consulta`, { ...c, parametros }),
+    );
+  }
+
+  crearOrdenes(e: OrdenesSugeridasEntrada): Promise<{ ordenes: ResultadoOrdenSugerida[] }> {
+    return firstValueFrom(
+      this.http.post<{ ordenes: ResultadoOrdenSugerida[] }>(`${BASE}/ordenes`, e),
     );
   }
 }

@@ -11,7 +11,12 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import {
+  type MatAutocompleteSelectedEvent,
+  MatAutocompleteModule,
+} from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -30,6 +35,7 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
@@ -47,8 +53,19 @@ import {
   type ParametrosComprasSugeridas,
   type PeriodoCompras,
   TENDENCIAS_COMPRA,
+  type ResultadoOrdenSugerida,
   URGENCIAS_COMPRA,
 } from './compras-sugeridas-api';
+import { OrdenesCompraApi, type ProveedorCompra } from './compras-api';
+import { decimalValido } from './numeros-compra';
+import {
+  cantidadInicial,
+  claveLinea,
+  type LineaElegida,
+  ordenesDelPedido,
+  proveedorComun,
+  proveedoresDistintos,
+} from './pedido-sugeridas';
 
 const NUMEROS = [
   'precioMostrado',
@@ -97,8 +114,11 @@ const cantidad = (n: number | null | undefined) =>
  * Compras sugeridas (reemplaza integros src/commande/comprasSugeridas.php): por producto, el
  * consumo del período, la tendencia, el stock sugerido, los días de stock, la urgencia y cuánto
  * pedir (descontando lo que ya está en camino en órdenes abiertas). Clic: la ficha del producto.
- * Crear órdenes desde aquí, las fórmulas por proveedor, el historial y los informes por proveedor
- * siguen en integros.
+ * Con permiso de crear órdenes: la cantidad a pedir de cada producto (por sede cuando la fila suma
+ * varias) y su precio negociado; lo elegido se conserva al cambiar de página o de filtros y se
+ * crea como órdenes en borrador del proveedor elegido, una por almacén
+ * (crearOrdenDesdeComprasPendientes). Las fórmulas por proveedor, el historial y los informes por
+ * proveedor siguen en integros.
  */
 @Component({
   selector: 'erp-compras-sugeridas',
@@ -107,6 +127,7 @@ const cantidad = (n: number | null | undefined) =>
     Atajo,
     ClicFila,
     FormsModule,
+    MatAutocompleteModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
@@ -259,6 +280,134 @@ const cantidad = (n: number | null | undefined) =>
         <mat-icon>warehouse</mat-icon> Seleccione al menos un almacén: cada uno se surte con su
         propia orden de compra.
       </div>
+    }
+
+    @if (puedeCrear()) {
+      <section class="pedido" aria-label="Crear órdenes de compra">
+        <span class="resumen">
+          <mat-icon>shopping_cart</mat-icon>
+          @if (elegidos().length) {
+            <strong>{{ elegidos().length }}</strong>
+            {{ elegidos().length === 1 ? 'cantidad elegida' : 'cantidades elegidas' }}
+            @if (almacenesElegidos() > 1) {
+              en {{ almacenesElegidos() }} almacenes
+            }
+          } @else {
+            Escriba la cantidad a pedir en la columna «Pedir»
+          }
+        </span>
+        <button
+          mat-stroked-button
+          type="button"
+          [disabled]="creando() || c.cargando()"
+          matTooltip="Llena «Pedir» con la sugerencia de los productos de esta página que aún no tienen cantidad"
+          (click)="pedirSugeridoPagina()"
+        >
+          <mat-icon>playlist_add</mat-icon> Pedir lo sugerido de esta página
+        </button>
+        @if (elegidos().length) {
+          <mat-form-field subscriptSizing="dynamic" class="proveedor">
+            <mat-label>Proveedor de las órdenes</mat-label>
+            <mat-icon matIconPrefix>store</mat-icon>
+            <input
+              matInput
+              [ngModel]="textoProveedor() ?? proveedorOrden()?.nombre ?? ''"
+              (ngModelChange)="buscarProveedor($event)"
+              (blur)="salirProveedor()"
+              [matAutocomplete]="autoProveedor"
+              placeholder="Nombre, alias o NIT"
+              autocomplete="off"
+            />
+            <mat-autocomplete
+              #autoProveedor="matAutocomplete"
+              [displayWith]="nombreProveedor"
+              (optionSelected)="elegirProveedor($event)"
+            >
+              @for (p of proveedores(); track p.id) {
+                <mat-option [value]="p">
+                  {{ p.nombre }}{{ p.alias ? ' (' + p.alias + ')' : '' }}
+                  @if (p.documento) {
+                    <small class="vacio"> · NIT {{ p.documento }}</small>
+                  }
+                </mat-option>
+              } @empty {
+                @if ((textoProveedor() ?? '').trim().length >= 2) {
+                  <mat-option disabled>Sin proveedores activos con ese nombre</mat-option>
+                }
+              }
+            </mat-autocomplete>
+          </mat-form-field>
+          <button
+            mat-flat-button
+            type="button"
+            [disabled]="!proveedorOrden() || textoProveedor() !== null || creando()"
+            (click)="crearOrdenes()"
+          >
+            <mat-icon>add_shopping_cart</mat-icon>
+            {{
+              creando()
+                ? 'Creando…'
+                : almacenesElegidos() > 1
+                  ? 'Crear ' + almacenesElegidos() + ' órdenes'
+                  : 'Crear la orden'
+            }}
+          </button>
+          <button mat-button type="button" [disabled]="creando()" (click)="vaciar()">
+            <mat-icon>remove_shopping_cart</mat-icon> Vaciar
+          </button>
+        }
+      </section>
+      @if (elegidos().length && distintos() > 1 && proveedorOrden(); as p) {
+        <div class="aviso" role="status">
+          <mat-icon>info</mat-icon> Los productos elegidos son de {{ distintos() }} proveedores
+          distintos: todos irán a la orden de {{ p.nombre }}. Para separarlos, filtre por proveedor
+          y cree las órdenes de cada uno.
+        </div>
+      }
+      @if (errorPedido(); as e) {
+        <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+      }
+      @if (resultado(); as r) {
+        <section class="resultado" role="status" aria-label="Órdenes creadas">
+          <div class="titulo-resultado">
+            <strong>Órdenes de compra</strong>
+            <span class="espacio"></span>
+            <button
+              mat-icon-button
+              type="button"
+              aria-label="Cerrar el resultado"
+              (click)="resultado.set(null)"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+          <ul>
+            @for (o of r; track $index) {
+              <li>
+                @if (o.id) {
+                  <mat-icon class="ok">check_circle</mat-icon>
+                  <a [href]="'/v/ordenes-compra/' + o.id" target="_blank" rel="noopener">{{
+                    o.ref
+                  }}</a>
+                  <span>
+                    en borrador{{ o.almacen ? ' · ' + o.almacen : '' }} · {{ o.productos }}
+                    {{ o.productos === 1 ? 'producto' : 'productos' }}
+                  </span>
+                  @if (o.sinPrecio) {
+                    <span class="advertencia">
+                      {{ o.sinPrecio }} sin precio de compra: escríbalo en la orden antes de
+                      validarla
+                    </span>
+                  }
+                } @else {
+                  <mat-icon class="negativo">error</mat-icon>
+                  <span class="negativo">{{ o.almacen ?? 'Orden' }}: {{ o.error }}</span>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
     }
 
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
@@ -489,6 +638,89 @@ const cantidad = (n: number | null | undefined) =>
                 <erp-filtro-columna campo="sugerencia" tipo="numero" [filtros]="c.filtros" />
               </ng-template>
             </e-column>
+            <e-column
+              field="pedir"
+              headerText="Pedir"
+              width="170"
+              textAlign="Right"
+              [visible]="puedeCrear()"
+              [showInColumnChooser]="puedeCrear()"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #template let-fila>
+                @if (fila.reparto && fila.reparto.length > 1) {
+                  <div class="reparto">
+                    @for (r of fila.reparto; track r.idAlmacen) {
+                      <label class="sede">
+                        <span [matTooltip]="nombreAlmacen(r.idAlmacen)">{{
+                          nombreAlmacen(r.idAlmacen)
+                        }}</span>
+                        <input
+                          class="celda pedir"
+                          inputmode="decimal"
+                          [placeholder]="sugerido(r.sugerencia)"
+                          [value]="cantidadElegida(fila.id, r.idAlmacen)"
+                          [class.con-valor]="!!cantidadElegida(fila.id, r.idAlmacen)"
+                          [disabled]="creando()"
+                          (keydown.enter)="siguiente($event)"
+                          (change)="cambiarCantidad(fila, r.idAlmacen, $event)"
+                          [attr.aria-label]="
+                            'Cantidad a pedir de ' + fila.ref + ' para ' + nombreAlmacen(r.idAlmacen)
+                          "
+                        />
+                      </label>
+                    }
+                  </div>
+                } @else {
+                  <input
+                    class="celda pedir"
+                    inputmode="decimal"
+                    [placeholder]="sugerido(fila.sugerencia)"
+                    [value]="cantidadElegida(fila.id, fila.idAlmacen)"
+                    [class.con-valor]="!!cantidadElegida(fila.id, fila.idAlmacen)"
+                    [disabled]="creando()"
+                    (keydown.enter)="siguiente($event)"
+                    (change)="cambiarCantidad(fila, fila.idAlmacen, $event)"
+                    [attr.aria-label]="'Cantidad a pedir de ' + fila.ref"
+                  />
+                }
+              </ng-template>
+            </e-column>
+            <e-column
+              field="negociado"
+              headerText="Precio negociado"
+              width="140"
+              textAlign="Right"
+              [visible]="puedeCrear()"
+              [showInColumnChooser]="puedeCrear()"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #template let-fila>
+                <input
+                  class="celda negociado"
+                  inputmode="decimal"
+                  placeholder="—"
+                  [value]="negociados().get(fila.id) ?? ''"
+                  [class.con-valor]="negociados().has(fila.id)"
+                  [disabled]="creando()"
+                  [matTooltip]="
+                    negociadoConIva()
+                      ? 'Precio unitario acordado, con IVA'
+                      : 'Precio unitario acordado, sin IVA'
+                  "
+                  (change)="cambiarNegociado(fila, $event)"
+                  [attr.aria-label]="'Precio negociado de ' + fila.ref"
+                />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="clave"
+              [isPrimaryKey]="true"
+              [visible]="false"
+              [showInColumnChooser]="false"
+            />
             <e-column field="tendencia" headerText="Tendencia" width="120" textAlign="Center">
               <ng-template #template let-fila>
                 <span class="tendencia" [attr.data-tendencia]="fila.tendencia">
@@ -705,6 +937,81 @@ const cantidad = (n: number | null | undefined) =>
     .tendencia[data-tendencia='baja'] {
       color: var(--mat-sys-error);
     }
+    .pedido {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      padding: 0.5rem 0.75rem;
+      background: var(--mat-sys-surface-container);
+    }
+    .pedido .resumen {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      margin-right: auto;
+    }
+    .pedido .proveedor {
+      width: 22rem;
+    }
+    .resultado {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+    }
+    .resultado .titulo-resultado {
+      display: flex;
+      align-items: center;
+    }
+    .resultado ul {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .resultado li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.2rem 0;
+    }
+    .resultado .ok {
+      color: var(--erp-exito);
+    }
+    .resultado .advertencia {
+      color: #7a4a00;
+    }
+    .celda {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.3rem 0.4rem;
+      border: 1px solid var(--mat-sys-outline);
+      background: var(--mat-sys-surface);
+      color: inherit;
+      font: inherit;
+      text-align: right;
+    }
+    .celda.con-valor {
+      font-weight: 600;
+      border-color: var(--mat-sys-primary);
+    }
+    .reparto {
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+    .sede {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 4.5rem;
+      align-items: center;
+      gap: 0.3rem;
+      font-size: 0.8rem;
+    }
+    .sede span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+    }
   `,
 })
 export class ComprasSugeridas implements OnInit {
@@ -712,6 +1019,8 @@ export class ComprasSugeridas implements OnInit {
   private readonly sesion = inject(SesionService);
   private readonly ruta = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly ordenesApi = inject(OrdenesCompraApi);
+  private readonly dialogo = inject(MatDialog);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 
@@ -722,6 +1031,31 @@ export class ComprasSugeridas implements OnInit {
     this.sesion.tiene('fournisseur.commande.export'),
   );
   private readonly veProductos = computed(() => this.sesion.tiene('produit.lire'));
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('fournisseur.commande.creer'));
+
+  // Pedido: lo elegido se conserva entre páginas y filtros.
+  /** Cantidad por producto y almacén (clave `idProducto-idAlmacen`). */
+  private readonly pedido = signal<ReadonlyMap<string, LineaElegida>>(new Map());
+  /** Precio negociado por producto (para todos sus almacenes). */
+  protected readonly negociados = signal<ReadonlyMap<number, string>>(new Map());
+  protected readonly elegidos = computed(() => [...this.pedido().values()]);
+  protected readonly almacenesElegidos = computed(
+    () => new Set(this.elegidos().map((l) => l.idAlmacen)).size,
+  );
+  protected readonly distintos = computed(() => proveedoresDistintos(this.elegidos()));
+  /** Proveedor elegido; si no, el que comparten todos los productos elegidos. */
+  private readonly proveedorElegido = signal<{ id: number; nombre: string } | null>(null);
+  protected readonly proveedorOrden = computed(
+    () => this.proveedorElegido() ?? proveedorComun(this.elegidos()),
+  );
+  /** Texto escrito en el buscador de proveedor (null: no se está buscando). */
+  protected readonly textoProveedor = signal<string | null>(null);
+  protected readonly proveedores = signal<ProveedorCompra[]>([]);
+  private esperaProveedor: ReturnType<typeof setTimeout> | undefined;
+  protected readonly creando = signal(false);
+  protected readonly errorPedido = signal<string | null>(null);
+  protected readonly resultado = signal<ResultadoOrdenSugerida[] | null>(null);
+  protected readonly negociadoConIva = computed(() => !!this.op()?.negociadoConIva);
 
   protected readonly op = signal<OpcionesComprasSugeridas | null>(null);
   protected readonly errorOpciones = signal<string | null>(null);
@@ -865,6 +1199,194 @@ export class ComprasSugeridas implements OnInit {
 
   protected cerrar(): void {
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
+  }
+
+  /** Nombre de un almacén del reparto ("Sede / Almacén"). */
+  protected nombreAlmacen(id: number): string {
+    for (const s of this.op()?.almacenes.opciones ?? []) {
+      if (s.id === id) return s.nombre;
+      const h = s.hijos.find((x) => x.id === id);
+      if (h) return `${s.nombre} / ${h.nombre}`;
+    }
+    return `Almacén ${id}`;
+  }
+
+  protected sugerido(n: number | string): string {
+    return cantidadInicial(Number(n)) || '0';
+  }
+
+  protected cantidadElegida(idProducto: number, idAlmacen: number): string {
+    return this.pedido().get(claveLinea(idProducto, idAlmacen))?.cantidad ?? '';
+  }
+
+  protected cambiarCantidad(f: Fila, idAlmacen: number, e: Event): void {
+    const entrada = e.target as HTMLInputElement;
+    const valor = entrada.value.trim();
+    if (valor !== '' && !decimalValido(valor)) {
+      this.errorPedido.set(`${f.ref}: la cantidad debe ser un número mayor o igual a cero.`);
+      entrada.value = this.cantidadElegida(f.id, idAlmacen);
+      return;
+    }
+    this.errorPedido.set(null);
+    const clave = claveLinea(f.id, idAlmacen);
+    const pedido = new Map(this.pedido());
+    if (valor === '' || !decimalValido(valor, { positivo: true })) {
+      pedido.delete(clave);
+      entrada.value = '';
+    } else {
+      pedido.set(clave, this.linea(f, idAlmacen, valor));
+    }
+    // La celda no se vuelve a pintar sola: se marca aquí.
+    entrada.classList.toggle('con-valor', pedido.has(clave));
+    this.pedido.set(pedido);
+  }
+
+  protected cambiarNegociado(f: Fila, e: Event): void {
+    const entrada = e.target as HTMLInputElement;
+    const valor = entrada.value.trim();
+    if (valor !== '' && !decimalValido(valor, { positivo: true })) {
+      this.errorPedido.set(`${f.ref}: el precio negociado debe ser un número mayor que cero.`);
+      entrada.value = this.negociados().get(f.id) ?? '';
+      return;
+    }
+    this.errorPedido.set(null);
+    const negociados = new Map(this.negociados());
+    if (valor === '') negociados.delete(f.id);
+    else negociados.set(f.id, valor);
+    entrada.classList.toggle('con-valor', valor !== '');
+    this.negociados.set(negociados);
+  }
+
+  private linea(f: Fila, idAlmacen: number, cantidad: string): LineaElegida {
+    return {
+      idProducto: f.id,
+      idAlmacen,
+      ref: f.ref,
+      producto: f.producto,
+      idProveedor: f.idProveedor,
+      proveedor: f.proveedor,
+      cantidad,
+    };
+  }
+
+  /** Enter en una cantidad: la guarda y pasa a la siguiente de la página. */
+  protected siguiente(e: Event): void {
+    e.preventDefault();
+    const actual = e.target as HTMLInputElement;
+    actual.dispatchEvent(new Event('change'));
+    const todas = [
+      ...(this.grilla()?.element.querySelectorAll<HTMLInputElement>('input.celda.pedir') ?? []),
+    ];
+    const proxima = todas[todas.indexOf(actual) + 1];
+    if (proxima) {
+      proxima.focus();
+      proxima.select();
+    }
+  }
+
+  /** «Pedir» = sugerencia en los productos de la página que aún no tienen cantidad. */
+  protected pedirSugeridoPagina(): void {
+    const pedido = new Map(this.pedido());
+    for (const f of this.c.datos().result) {
+      const partes =
+        f.reparto && f.reparto.length > 1
+          ? f.reparto.map((r) => ({ idAlmacen: r.idAlmacen, sugerencia: Number(r.sugerencia) }))
+          : [{ idAlmacen: f.idAlmacen, sugerencia: f.sugerencia }];
+      for (const p of partes) {
+        const clave = claveLinea(f.id, p.idAlmacen);
+        const cantidad = cantidadInicial(p.sugerencia);
+        if (cantidad && !pedido.has(clave)) pedido.set(clave, this.linea(f, p.idAlmacen, cantidad));
+      }
+    }
+    this.pedido.set(pedido);
+    this.repintarPagina();
+  }
+
+  protected vaciar(): void {
+    this.pedido.set(new Map());
+    this.negociados.set(new Map());
+    this.proveedorElegido.set(null);
+    this.errorPedido.set(null);
+    this.repintarPagina();
+  }
+
+  /** Vuelve a pintar las filas de la página (los campos toman lo elegido). */
+  private repintarPagina(): void {
+    const g = this.grilla();
+    if (!g) return;
+    for (const f of this.c.datos().result) g.setRowData(f.clave, f);
+  }
+
+  protected readonly nombreProveedor = (p: ProveedorCompra | string | null): string =>
+    typeof p === 'string' ? p : (p?.nombre ?? '');
+
+  protected buscarProveedor(texto: string | ProveedorCompra): void {
+    if (typeof texto !== 'string') return;
+    this.textoProveedor.set(texto);
+    clearTimeout(this.esperaProveedor);
+    this.esperaProveedor = setTimeout(() => void this.pedirProveedores(texto.trim()), 250);
+  }
+
+  private async pedirProveedores(texto: string): Promise<void> {
+    if (texto.length < 2) {
+      this.proveedores.set([]);
+      return;
+    }
+    try {
+      this.proveedores.set(await this.ordenesApi.proveedores(texto));
+    } catch (e) {
+      this.errorPedido.set(mensajeDeError(e));
+    }
+  }
+
+  protected elegirProveedor(e: MatAutocompleteSelectedEvent): void {
+    const p = e.option.value as ProveedorCompra;
+    this.proveedorElegido.set({ id: p.id, nombre: p.nombre });
+    this.textoProveedor.set(null);
+  }
+
+  /** Al salir sin elegir de la lista vuelve a mostrar el proveedor que tenía. */
+  protected salirProveedor(): void {
+    // Con espera: el clic en una opción llega después del blur.
+    setTimeout(() => this.textoProveedor.set(null), 200);
+  }
+
+  protected async crearOrdenes(): Promise<void> {
+    const p = this.proveedorOrden();
+    if (!p || this.creando()) return;
+    const entrada = ordenesDelPedido(p.id, this.periodo(), this.elegidos(), this.negociados());
+    const n = entrada.ordenes.length;
+    if (n === 0) return;
+    const ok = await confirmar(this.dialogo, {
+      titulo: n === 1 ? 'Crear la orden de compra' : `Crear ${n} órdenes de compra`,
+      mensaje:
+        `Para ${p.nombre}` +
+        (n > 1 ? ', una orden por almacén' : '') +
+        '. Quedan en borrador para revisarlas antes de validarlas.',
+      aceptar: 'Crear',
+      cancelar: 'Seguir eligiendo',
+    });
+    if (!ok) return;
+    this.creando.set(true);
+    this.errorPedido.set(null);
+    try {
+      const r = await this.api.crearOrdenes(entrada);
+      // Lo de cada orden creada sale del pedido (la respuesta va en el orden de lo enviado).
+      const creados = new Set(
+        entrada.ordenes.flatMap((o, i) => (r.ordenes[i]?.id ? [o.idAlmacen ?? 0] : [])),
+      );
+      this.pedido.set(new Map([...this.pedido()].filter(([, l]) => !creados.has(l.idAlmacen))));
+      if (this.pedido().size === 0) {
+        this.negociados.set(new Map());
+        this.proveedorElegido.set(null);
+      }
+      this.resultado.set(r.ordenes);
+      this.repintarPagina();
+    } catch (e) {
+      this.errorPedido.set(mensajeDeError(e));
+    } finally {
+      this.creando.set(false);
+    }
   }
 
   protected exportar(formato: 'excel' | 'csv'): Promise<void> {

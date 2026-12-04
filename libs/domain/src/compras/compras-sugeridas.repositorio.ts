@@ -5,6 +5,7 @@ import {
   type ConsultaGrilla,
   LEGACY_DB,
   type LegacyDb,
+  type LegacyTx,
   ordenGrilla,
   PREFIJO_LEGADO,
 } from '@erp/database';
@@ -253,6 +254,63 @@ export class ComprasSugeridasRepositorio {
   private async filas(consulta: SQL): Promise<Fila[]> {
     const [r] = await this.db.execute(consulta);
     return r as unknown as Fila[];
+  }
+
+  /**
+   * Precio del proveedor elegido para la orden (crearOrdenDesdeComprasPendientes): el menor neto
+   * de sus tarifas (con su descuento) y el mayor IVA, por producto. Solo tarifas con precio.
+   */
+  async tarifasProveedor(
+    idProveedor: number,
+    ids: number[],
+    entidad: number,
+  ): Promise<Map<number, { precio: string; iva: string }>> {
+    if (ids.length === 0) return new Map();
+    const r = await this.filas(
+      sql`SELECT pf.fk_product,
+                 CAST(MIN(pf.unitprice * (1 - COALESCE(pf.remise_percent, 0) / 100)) AS DECIMAL(24,8)) AS precio,
+                 CAST(MAX(pf.tva_tx) AS DECIMAL(7,3)) AS iva
+          FROM ${t('product_fournisseur_price')} pf
+          WHERE pf.fk_soc = ${idProveedor} AND pf.unitprice > 0 AND pf.entity IN (0, ${entidad})
+            AND pf.fk_product IN (${lista(ids)})
+          GROUP BY pf.fk_product`,
+    );
+    return new Map(
+      r.map((f) => [n(f.fk_product), { precio: texto(f.precio) ?? '0', iva: texto(f.iva) ?? '0' }]),
+    );
+  }
+
+  /** Nombre del proveedor para el historial de órdenes. */
+  async nombreProveedor(idProveedor: number): Promise<string | null> {
+    const [f] = await this.filas(sql`SELECT nom FROM ${t('societe')} WHERE rowid = ${idProveedor}`);
+    return texto(f?.nom);
+  }
+
+  /**
+   * Fila del historial de órdenes creadas desde compras sugeridas
+   * (llx_integros_compras_ordenes_historial, pestaña "Historial de órdenes" de integros), en la
+   * misma transacción que la orden.
+   */
+  async registrarHistorial(
+    tx: LegacyTx,
+    d: {
+      idUsuario: number;
+      idProveedor: number;
+      proveedor: string | null;
+      idOrden: number;
+      ref: string;
+      idAlmacen: number | null;
+      almacen: string | null;
+      periodo: string;
+      productos: number;
+      entidad: number;
+    },
+  ): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_compras_ordenes_historial')}
+        (fk_user, fk_soc, nombre_proveedor, fk_order, order_ref, fk_almacen, almacen_label, periodo, total_productos, entity)
+      VALUES (${d.idUsuario}, ${d.idProveedor}, ${d.proveedor}, ${d.idOrden}, ${d.ref}, ${d.idAlmacen},
+              ${d.almacen}, ${d.periodo}, ${d.productos}, ${d.entidad})`);
   }
 
   /** Columnas de las tablas opcionales (una vez por proceso; los módulos no cambian en caliente). */

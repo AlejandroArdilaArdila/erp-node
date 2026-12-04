@@ -1807,12 +1807,63 @@ Corrige integros (tests en `compras-sugeridas.service.spec.ts`):
 
 Pendiente o distinto:
 
-- Crear órdenes de compra desde la grilla (por proveedor y por sede, con el reparto) va en la etapa 2.
+- Crear órdenes de compra desde la grilla: hecho en la etapa 2 (abajo).
   Las fórmulas por proveedor, el historial, los informes en Excel por proveedor y la configuración
   de la fuente del precio van en la etapa 3. Mientras tanto siguen en integros.
 - El filtro por centro de costos (`MAIN_INFO_COSTCENTER` sin almacenes) no está; mercaboy no lo usa.
 - No usa el plazo de entrega del proveedor ni el stock mínimo de alerta (`seuil_stock_alerte`), igual
   que integros.
+
+### Aplicación web: Compras → Compras sugeridas, etapa 2 (crear órdenes desde la grilla)
+
+Reemplaza "Crear orden" de `comprasSugeridas.php`
+(`CompraspendientesApi::crearOrdenDesdeComprasPendientes` y `js/commande/comprasSugeridas.js`).
+Servicio `ComprasSugeridasOrdenesService`. Ruta: `POST /api/web/compras/sugeridas/ordenes`, con
+`{ idProveedor, periodo, ordenes: [{ idAlmacen, lineas: [{ idProducto, cantidad, precioNegociado }] }] }`.
+Responde cada orden creada (`id`, `ref`, productos sin precio) o su error. No requiere script SQL.
+
+En la grilla, quien tiene `fournisseur.commande.creer` ve dos columnas nuevas:
+
+- **Pedir:** la cantidad de cada producto. Cuando la fila suma varias sedes, hay una cantidad por
+  sede (el reparto). El botón "Pedir lo sugerido de esta página" la llena con la sugerencia.
+- **Precio negociado:** con o sin IVA según `INTEGROS_COMPRAS_SUGERIDAS_NEG_CON_IVA`.
+
+Lo elegido se conserva al cambiar de página o de filtros. Se elige el proveedor: se propone el de los
+productos si todos tienen el mismo, y se avisa cuando son de varios. Se crea una orden en borrador
+por almacén, como integros. El resultado enlaza cada orden.
+
+Cómo queda cada orden:
+
+- Precio de cada línea: el negociado si lo hay. Si no, cuando la fuente es un precio de proveedor
+  (último o mejor), el registrado para el proveedor elegido (neto de su descuento). Si no, el de la
+  grilla. Va neto, sin descuento de línea.
+- Almacén: sin compras por almacén, ninguno. Quien no puede elegir, su sede (lo que mande se
+  ignora). Quien elige, el de la fila.
+- Queda en el historial de órdenes de integros (`llx_integros_compras_ordenes_historial`), que su
+  pestaña "Historial de órdenes" sigue mostrando.
+
+Probado en una copia de la base con el servicio real (`sql/diagnostico/probar-ordenes-sugeridas.mts`):
+12 comprobaciones bien. Cubre tarifa del proveedor y fuente pmp, negociado con y sin IVA, cantidades
+decimales, líneas, totales, evento, historial, permiso y modo por almacén. mercaboy tiene un solo
+almacén elegible, así que no se probaron dos órdenes de almacenes distintos con datos reales; el
+agrupado está en los tests unitarios.
+
+Corrige integros (tests en `compras-sugeridas-ordenes.service.spec.ts`):
+
+- **No verificaba el permiso de crear órdenes.** Bastaba con poder ver compras sugeridas. Ahora
+  exige `fournisseur.commande.creer`.
+- **El IVA se truncaba a entero** (`(int)`): 5,5 % quedaba en 5 %. Ahora va con sus decimales.
+- **Las cantidades se truncaban a entero** (`parseInt` en el navegador). Ahora van con sus decimales.
+- **Las líneas se insertaban a mano**, sin posición (`rang`), sin tipo de producto y sin el evento de
+  creación. Ahora la orden se crea como cualquier otra (`OrdenesCompraEdicionService.crear`): líneas
+  como Dolibarr, totales en decimal exacto (integros sumaba `float`), evento y auditoría.
+- **El historial se escribía después del commit**, y si fallaba la orden quedaba sin él. Ahora va en
+  la misma transacción que la orden.
+- Una orden que falla (por ejemplo, sin almacén) no impide las demás. Se informa su error y las ya
+  creadas quedan. Un error interno se registra en el log y no se muestra el detalle.
+
+Pendiente: las fórmulas por proveedor, la pestaña del historial, los informes en Excel por
+proveedor y la configuración de la fuente del precio (etapa 3) siguen en integros.
 
 ### Avisos a los POS: API key del receptor cifrada
 

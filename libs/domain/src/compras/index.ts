@@ -35,6 +35,10 @@ export {
   type ResultadoRecepcion,
 } from './ordenes-compra-recepcion.service.js';
 export {
+  ComprasSugeridasOrdenesService,
+  type ResultadoOrdenSugerida,
+} from './compras-sugeridas-ordenes.service.js';
+export {
   type AlmacenCompras,
   ComprasSugeridasService,
   type OpcionesComprasSugeridas,
