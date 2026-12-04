@@ -18,6 +18,8 @@ export interface TipoCategoria {
 /** Campos que se editan (contrato de `PUT /api/web/categorias/:id`). */
 export interface DatosCategoria {
   nombre: string;
+  /** Código rápido: 1 a 7 letras o números en mayúsculas, único por tipo; null si no tiene. */
+  codigo: string | null;
   descripcion: string | null;
   /** Hexadecimal sin '#' o null. */
   color: string | null;

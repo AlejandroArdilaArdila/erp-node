@@ -17,6 +17,8 @@ const lista = (ids: number[]) =>
 /** Campos de la categoría que se editan. */
 export interface DatosCategoria {
   nombre: string;
+  /** Código rápido: 1 a 7 letras o números en mayúsculas, único por tipo; null si no tiene. */
+  codigo: string | null;
   descripcion: string | null;
   /** Hexadecimal sin '#' (como lo guarda Dolibarr) o null. */
   color: string | null;
@@ -80,6 +82,7 @@ export class CategoriasWebRepositorio {
       id: n(f.rowid),
       tipo: n(f.type),
       nombre: texto(f.label) ?? '',
+      codigo: texto(f.codigo),
       descripcion: texto(f.description),
       color: color ? color.replace(/^#/, '').toLowerCase() : null,
       idPadre: padre > 0 ? padre : null,
@@ -92,7 +95,7 @@ export class CategoriasWebRepositorio {
   }
 
   private columnasFicha(tipo: TipoCategoria) {
-    return sql`c.rowid, c.type, c.label, c.description, c.color, c.fk_parent, c.visible, c.position,
+    return sql`c.rowid, c.type, c.label, c.codigo, c.description, c.color, c.fk_parent, c.visible, c.position,
       DATE_FORMAT(c.date_creation, '%Y-%m-%d %H:%i:%s') AS creado,
       DATE_FORMAT(c.tms, '%Y-%m-%d %H:%i:%s') AS modificado,
       (SELECT COUNT(*) FROM ${t(tipo.vinculo)} v WHERE v.fk_categorie = c.rowid) AS total`;
@@ -187,9 +190,24 @@ export class CategoriasWebRepositorio {
     return Boolean(f);
   }
 
+  /** Otra categoría del mismo tipo con ese código rápido (columna de sql/2026-12-04_categorias-codigo.sql). */
+  async codigoEnUso(
+    ej: LegacyEjecutor,
+    a: { tipo: number; codigo: string; entity: number; excepto: number | null },
+  ): Promise<string | null> {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT label FROM ${t('categorie')}
+          WHERE type = ${a.tipo} AND codigo = ${a.codigo} AND entity IN (0, ${a.entity})
+            ${a.excepto ? sql`AND rowid <> ${a.excepto}` : sql``}
+          LIMIT 1`,
+    );
+    return f ? (texto(f.label) ?? '') : null;
+  }
+
   private valores(d: DatosCategoria) {
     // Dolibarr guarda la descripción y el color vacíos como '' (no NULL).
-    return sql`label = ${d.nombre}, description = ${d.descripcion ?? ''}, color = ${d.color ?? ''},
+    return sql`label = ${d.nombre}, codigo = ${d.codigo}, description = ${d.descripcion ?? ''}, color = ${d.color ?? ''},
       fk_parent = ${d.idPadre ?? 0}, visible = ${d.visible ? 1 : 0}, position = ${d.posicion}`;
   }
 

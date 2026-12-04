@@ -70,6 +70,15 @@ const esquemaDatos = z
       .trim()
       .min(1, 'La etiqueta es obligatoria')
       .max(180, 'Etiqueta: máximo 180 caracteres'),
+    codigo: z
+      .string()
+      .trim()
+      .nullish()
+      .transform((v) => (v ? v.toUpperCase() : null))
+      .refine(
+        (v) => v === null || /^[A-Z0-9]{1,7}$/.test(v),
+        'Código rápido: de 1 a 7 letras o números, sin espacios ni tildes',
+      ),
     descripcion: z
       .string()
       .trim()
@@ -117,6 +126,7 @@ function validar<T>(e: z.ZodType<T>, entrada: unknown): T {
 
 const ETIQUETAS: Record<keyof DatosCategoria, string> = {
   nombre: 'Etiqueta',
+  codigo: 'Código rápido',
   descripcion: 'Descripción',
   color: 'Color',
   idPadre: 'Categoría padre',
@@ -126,6 +136,7 @@ const ETIQUETAS: Record<keyof DatosCategoria, string> = {
 /** Columna de llx_categorie para el detalle de auditoría (los mismos campos de integros). */
 const CAMPO: Record<keyof DatosCategoria, string> = {
   nombre: 'label',
+  codigo: 'codigo',
   descripcion: 'description',
   color: 'color',
   idPadre: 'fk_parent',
@@ -214,6 +225,7 @@ export class CategoriasWebService {
     const id = await this.transacciones.ejecutarConBloqueo(CANDADO, async (tx) => {
       const padre = await this.validarPadre(tx, actor, tipo, datos.idPadre, null);
       await this.validarNombre(tx, actor, tipo, datos, null);
+      await this.validarCodigo(tx, actor, tipo, datos.codigo, null);
       const nueva = await this.repositorio.crear(tx, datos, {
         tipo: tipo.tipo,
         entity: actor.entity,
@@ -251,6 +263,9 @@ export class CategoriasWebService {
       const padre = await this.validarPadre(tx, actor, tipo, datos.idPadre, id);
       if (datos.nombre !== antes.nombre || datos.idPadre !== antes.idPadre) {
         await this.validarNombre(tx, actor, tipo, datos, id);
+      }
+      if (datos.codigo !== antes.codigo) {
+        await this.validarCodigo(tx, actor, tipo, datos.codigo, id);
       }
       const padreAntes =
         antes.idPadre === null
@@ -533,6 +548,28 @@ export class CategoriasWebService {
     if (usado) {
       throw new ConflictException({
         error: `Ya existe la categoría "${d.nombre}" en el mismo nivel.`,
+      });
+    }
+  }
+
+  /** El código rápido no se repite entre categorías del mismo tipo (dentro del candado). */
+  private async validarCodigo(
+    tx: LegacyEjecutor,
+    actor: UsuarioAutenticado,
+    tipo: TipoCategoria,
+    codigo: string | null,
+    excepto: number | null,
+  ): Promise<void> {
+    if (codigo === null) return;
+    const otra = await this.repositorio.codigoEnUso(tx, {
+      tipo: tipo.tipo,
+      codigo,
+      entity: actor.entity,
+      excepto,
+    });
+    if (otra !== null) {
+      throw new ConflictException({
+        error: `El código rápido ${codigo} ya lo tiene la categoría "${otra}".`,
       });
     }
   }

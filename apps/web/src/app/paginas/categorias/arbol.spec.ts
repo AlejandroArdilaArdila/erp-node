@@ -48,4 +48,10 @@ describe('árbol de categorías', () => {
     expect(rutas(LISTA).get(13)).toBe('Pasillos › Bebidas › Gaseosas');
     expect([...conDescendientes(LISTA, 5)].sort((a, b) => a - b)).toEqual([5, 11, 12, 13]);
   });
+
+  it('la búsqueda también encuentra por código rápido', () => {
+    const conCodigo = LISTA.map((x) => (x.id === 13 ? { ...x, codigo: 'GAS01' } : x));
+    const r = renglones(conCodigo, new Set(), 'gas0');
+    expect(r.filter((x) => x.coincide).map((x) => x.nodo.nombre)).toEqual(['Gaseosas']);
+  });
 });

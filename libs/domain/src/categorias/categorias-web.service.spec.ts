@@ -24,6 +24,7 @@ function cat(id: number, nombre: string, idPadre: number | null, total: number):
     id,
     tipo: 0,
     nombre,
+    codigo: null,
     descripcion: null,
     color: null,
     idPadre,
@@ -45,6 +46,7 @@ const elem = (id: number, texto: string, detalle: string | null = null): Element
 function crear(
   o: {
     nombreUsado?: boolean;
+    codigoDe?: string | null;
     otras?: string[];
     hijas?: Array<{ id: number; nombre: string }>;
     validos?: ElementoCategoria[];
@@ -69,6 +71,7 @@ function crear(
       return cadena;
     }),
     nombreEnUso: vi.fn(async () => o.nombreUsado ?? false),
+    codigoEnUso: vi.fn(async () => o.codigoDe ?? null),
     // La ficha que se devuelve después de crear es una que ya existe en el falso.
     crear: vi.fn(async () => 11),
     actualizar: vi.fn(),
@@ -182,6 +185,45 @@ describe('crear y editar', () => {
       servicio.crear(actor, { tipo: 'producto', nombre: 'Bebidas', idPadre: 5 }, todo),
     ).rejects.toBeInstanceOf(ConflictException);
     expect(repo.crear).not.toHaveBeenCalled();
+  });
+
+  it('código rápido: en mayúsculas, vacío = sin código; formato inválido → 400', async () => {
+    const { servicio, repo } = crear();
+    await servicio.crear(actor, { tipo: 'producto', nombre: 'X', codigo: ' beb01 ' }, todo);
+    expect((repo.crear.mock.calls as unknown as unknown[][])[0]?.[1]).toMatchObject({
+      codigo: 'BEB01',
+    });
+    expect(repo.codigoEnUso).toHaveBeenCalledWith('TX', {
+      tipo: 0,
+      codigo: 'BEB01',
+      entity: 1,
+      excepto: null,
+    });
+    await servicio.crear(actor, { tipo: 'producto', nombre: 'Y', codigo: '' }, todo);
+    expect((repo.crear.mock.calls as unknown as unknown[][])[1]?.[1]).toMatchObject({
+      codigo: null,
+    });
+    for (const codigo of ['ABCDEFGH', 'BEB 01', 'AÑO', 'B-1']) {
+      expect(
+        await errorDe(servicio.crear(actor, { tipo: 'producto', nombre: 'Z', codigo }, todo)),
+      ).toContain('Código rápido');
+    }
+  });
+
+  it('código rápido repetido en el mismo tipo → 409 con la categoría que lo tiene', async () => {
+    const { servicio, repo } = crear({ codigoDe: 'Gaseosas' });
+    expect(
+      await errorDe(servicio.crear(actor, { tipo: 'producto', nombre: 'X', codigo: 'GAS' }, todo)),
+    ).toBe('El código rápido GAS ya lo tiene la categoría "Gaseosas".');
+    expect(repo.crear).not.toHaveBeenCalled();
+    // Al editar se excluye la propia categoría.
+    await errorDe(servicio.actualizar(actor, 10, { nombre: 'Bebidas', codigo: 'GAS' }, todo));
+    expect(repo.codigoEnUso).toHaveBeenLastCalledWith('TX', {
+      tipo: 0,
+      codigo: 'GAS',
+      entity: 1,
+      excepto: 10,
+    });
   });
 
   it('padre de otro tipo, ella misma o una descendiente → 400', async () => {
@@ -324,6 +366,7 @@ describe('diferencias', () => {
   it('valores legibles como la foto de integros', () => {
     const d = {
       nombre: 'A',
+      codigo: 'BEB01',
       descripcion: null,
       color: 'ff0000',
       idPadre: 5,
@@ -332,6 +375,7 @@ describe('diferencias', () => {
     };
     expect(diferencias(null, d, null, 'Pasillos')).toEqual([
       { campo: 'label', etiqueta: 'Etiqueta', antes: '', despues: 'A' },
+      { campo: 'codigo', etiqueta: 'Código rápido', antes: '', despues: 'BEB01' },
       { campo: 'color', etiqueta: 'Color', antes: '', despues: '#ff0000' },
       { campo: 'fk_parent', etiqueta: 'Categoría padre', antes: '', despues: 'Pasillos' },
       { campo: 'position', etiqueta: 'Posición', antes: '', despues: '2' },

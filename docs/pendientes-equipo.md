@@ -636,6 +636,17 @@ solo esos permisos: `sql/diagnostico/probar-categorias.mts` (21 comprobaciones; 
 - **Color:** se valida como hexadecimal (`#rrggbb`) y se guarda sin '#' en minúscula, como el
   selector de Dolibarr.
 
+**Código rápido (2026-12-04):** cada categoría puede tener un código corto opcional, de 1 a 7
+letras o números, que se guarda en mayúsculas y no se repite dentro de su tipo. Por ejemplo, una
+categoría de productos y una de proveedores pueden tener el mismo código. Es una extensión propia
+del ERP en la columna nueva `llx_categorie.codigo`, que Dolibarr no usa. Se edita en la ficha junto a
+la etiqueta, se muestra en el árbol y la búsqueda del árbol también encuentra por código. Cambiarlo
+queda en la auditoría. La unicidad se revisa dentro del candado de categorías y la base la asegura
+con el índice único `uk_categorie_codigo (entity, type, codigo)`. **Requiere**
+`sql/2026-12-04_categorias-codigo.sql` (aditivo e idempotente) **antes** de publicar: sin la columna,
+las consultas de categorías fallan. Probado en una copia con `sql/diagnostico/probar-categorias.mts`.
+Las 122 categorías de mercaboy quedan sin código hasta que alguien se lo ponga.
+
 Pendiente (sigue en Dolibarr): fotos de la categoría, traducciones (`MAIN_MULTILANGS` está apagado
 en mercaboy), campos adicionales (no hay ninguno) y los tipos sin uso en mercaboy (miembros,
 proyectos, eventos, tickets, documentos). Sin soporte de `CATEGORIE_RECURSIV_ADD` (agregar un

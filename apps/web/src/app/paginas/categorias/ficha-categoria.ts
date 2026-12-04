@@ -72,13 +72,30 @@ const COLOR = /^#?[0-9a-fA-F]{6}$/;
 
     @if (listo()) {
       <form [formGroup]="form" (ngSubmit)="guardar()" class="formulario">
-        <mat-form-field class="ancho-total">
-          <mat-label>Etiqueta</mat-label>
-          <input matInput formControlName="nombre" autocomplete="off" maxlength="180" required />
-          @if (form.controls.nombre.hasError('required')) {
-            <mat-error>La etiqueta es obligatoria</mat-error>
-          }
-        </mat-form-field>
+        <div class="fila-nombre">
+          <mat-form-field class="nombre">
+            <mat-label>Etiqueta</mat-label>
+            <input matInput formControlName="nombre" autocomplete="off" maxlength="180" required />
+            @if (form.controls.nombre.hasError('required')) {
+              <mat-error>La etiqueta es obligatoria</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field class="codigo">
+            <mat-label>Código rápido</mat-label>
+            <input
+              matInput
+              formControlName="codigo"
+              autocomplete="off"
+              maxlength="7"
+              (input)="mayusculas()"
+            />
+            @if (form.controls.codigo.hasError('pattern')) {
+              <mat-error>Solo letras y números, sin tildes</mat-error>
+            } @else {
+              <mat-hint>Opcional, hasta 7</mat-hint>
+            }
+          </mat-form-field>
+        </div>
         <mat-form-field class="ancho-total">
           <mat-label>Categoría padre</mat-label>
           <mat-select formControlName="idPadre">
@@ -245,6 +262,21 @@ const COLOR = /^#?[0-9a-fA-F]{6}$/;
     .ancho-total {
       width: 100%;
     }
+    .fila-nombre {
+      display: flex;
+      gap: 0.75rem;
+    }
+    .fila-nombre .nombre {
+      flex: 1;
+      min-width: 0;
+    }
+    .fila-nombre .codigo {
+      width: 9.5rem;
+    }
+    .fila-nombre .codigo input {
+      text-transform: uppercase;
+      font-family: var(--erp-fuente-mono, ui-monospace, monospace);
+    }
     .fila {
       display: flex;
       flex-wrap: wrap;
@@ -324,6 +356,10 @@ export class FichaCategoriaComponente {
     nombre: new FormControl('', {
       nonNullable: true,
       validators: [Validators.required, Validators.maxLength(180)],
+    }),
+    codigo: new FormControl('', {
+      nonNullable: true,
+      validators: [Validators.pattern(/^[A-Z0-9]{0,7}$/)],
     }),
     descripcion: new FormControl('', { nonNullable: true }),
     idPadre: new FormControl<number | null>(null),
@@ -427,6 +463,7 @@ export class FichaCategoriaComponente {
   private llenar(c: FichaCategoria | null): void {
     this.form.reset({
       nombre: c?.nombre ?? '',
+      codigo: c?.codigo ?? '',
       descripcion: c?.descripcion ?? '',
       idPadre: c ? c.idPadre : this.idPadre(),
       color: c?.color ? `#${c.color}` : '',
@@ -434,6 +471,13 @@ export class FichaCategoriaComponente {
       visible: c?.visible ?? true,
     });
     if (!this.puedeEditar()) this.form.disable({ emitEvent: false });
+  }
+
+  /** El código rápido se escribe en mayúsculas. */
+  protected mayusculas(): void {
+    const c = this.form.controls.codigo;
+    const v = c.value.toUpperCase();
+    if (v !== c.value) c.setValue(v);
   }
 
   protected descartar(): void {
@@ -444,6 +488,7 @@ export class FichaCategoriaComponente {
     const v = this.form.getRawValue();
     return {
       nombre: v.nombre.trim(),
+      codigo: v.codigo.trim().toUpperCase() || null,
       descripcion: v.descripcion.trim() || null,
       idPadre: v.idPadre,
       color: this.colorValido()?.slice(1) ?? null,

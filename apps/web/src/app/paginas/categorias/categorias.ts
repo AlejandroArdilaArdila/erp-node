@@ -91,7 +91,7 @@ import { FichaCategoriaPestanas } from './ficha-categoria-pestanas';
       <div class="barra">
         <mat-form-field class="buscar" subscriptSizing="dynamic">
           <mat-icon matIconPrefix>search</mat-icon>
-          <mat-label>Buscar categoría</mat-label>
+          <mat-label>Buscar por nombre o código</mat-label>
           <input matInput [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)" />
           @if (busqueda()) {
             <button
@@ -151,6 +151,9 @@ import { FichaCategoriaPestanas } from './ficha-categoria-pestanas';
                 [style.background]="r.nodo.color ? '#' + r.nodo.color : null"
                 [class.sin-color]="!r.nodo.color"
               ></span>
+              @if (r.nodo.codigo) {
+                <span class="codigo">{{ r.nodo.codigo }}</span>
+              }
               <span class="nombre">{{ r.nodo.nombre }}</span>
               @if (r.hijos > 0) {
                 <span class="subs" matTooltip="Subcategorías">
@@ -340,6 +343,14 @@ import { FichaCategoriaPestanas } from './ficha-categoria-pestanas';
     }
     .color.sin-color {
       background: var(--mat-sys-surface-container-highest);
+    }
+    .codigo {
+      flex: none;
+      padding: 0 0.35rem;
+      font-family: var(--erp-fuente-mono, ui-monospace, monospace);
+      font-size: 0.78rem;
+      background: var(--mat-sys-surface-container-high);
+      color: var(--mat-sys-on-surface-variant);
     }
     .nombre {
       overflow: hidden;

@@ -3,6 +3,8 @@ export interface NodoBase {
   id: number;
   idPadre: number | null;
   nombre: string;
+  /** Código rápido (también se busca por él). */
+  codigo?: string | null;
   posicion: number;
 }
 
@@ -64,7 +66,7 @@ export function renglones<T extends NodoBase>(
   if (q) {
     const padres = new Map(lista.map((n) => [n.id, n.idPadre]));
     for (const n of lista) {
-      if (!normalizar(n.nombre).includes(q)) continue;
+      if (!normalizar(n.nombre).includes(q) && !normalizar(n.codigo ?? '').includes(q)) continue;
       coinciden.add(n.id);
       for (
         let x: number | null = n.id;

@@ -65,6 +65,16 @@ mysql(
 );
 execFileSync('sh', ['-c', `mysql ${mysqlArgs.join(' ')} ${COPIA} < ${volcado}`], { env: mysqlEnv });
 rmSync(volcado);
+// Código rápido (llx_categorie.codigo): el script dos veces, para probar que es idempotente.
+for (let i = 0; i < 2; i++) {
+  execFileSync(
+    'sh',
+    ['-c', `mysql ${mysqlArgs.join(' ')} ${COPIA} < sql/2026-12-04_categorias-codigo.sql`],
+    {
+      env: mysqlEnv,
+    },
+  );
+}
 const actuales = execFileSync(
   'mysql',
   [...mysqlArgs, '-N', '-e', "SHOW GRANTS FOR 'erp_node'@'127.0.0.1'"],
@@ -236,6 +246,60 @@ revisar(
   rep?.status === 409,
   rep,
 );
+// ---------------------------------------------------------------- 3b. código rápido
+const conCodigo = await servicio.crear(
+  actor,
+  { tipo: 'producto', nombre: 'Con código web', codigo: 'pw1' },
+  todo,
+);
+revisar('código rápido: se guarda en mayúsculas', conCodigo.codigo === 'PW1', conCodigo);
+const codRep = await error(
+  servicio.crear(actor, { tipo: 'producto', nombre: 'Otra web', codigo: 'PW1' }, todo),
+);
+revisar('código rápido repetido en productos → 409', codRep?.status === 409, codRep);
+const deProveedor = await servicio.crear(
+  actor,
+  { tipo: 'proveedor', nombre: 'Código proveedor web', codigo: 'PW1' },
+  todo,
+);
+revisar('el mismo código en otro tipo sí se puede', deProveedor.codigo === 'PW1', deProveedor);
+const sinCodigo = await servicio.actualizar(
+  actor,
+  conCodigo.id,
+  { nombre: 'Con código web', codigo: '' },
+  todo,
+);
+const audCodigo = await uno<{ cambios: string }>(
+  "SELECT cambios FROM llx_integros_auditoria_cambios WHERE modulo = 'categorias' AND fk_element = ? ORDER BY rowid DESC LIMIT 1",
+  [conCodigo.id],
+);
+revisar(
+  'quitar el código: queda NULL y se audita',
+  sinCodigo.codigo === null &&
+    (
+      await uno<{ c: string | null }>('SELECT codigo c FROM llx_categorie WHERE rowid = ?', [
+        conCodigo.id,
+      ])
+    ).c === null &&
+    audCodigo.cambios.includes('Código rápido'),
+  audCodigo,
+);
+const duplicadoBase = await admin
+  .query(
+    "INSERT INTO llx_categorie (entity, fk_parent, label, codigo, type) VALUES (1, 0, 'dup', 'PW1', 1)",
+  )
+  .then(
+    () => 'insertó',
+    (e: { code?: string }) => e.code,
+  );
+revisar(
+  'la base también lo impide (índice único)',
+  duplicadoBase === 'ER_DUP_ENTRY',
+  duplicadoBase,
+);
+await servicio.eliminar(actor, conCodigo.id);
+await servicio.eliminar(actor, deProveedor.id);
+
 const ciclo = await error(
   servicio.actualizar(actor, nueva.id, { nombre: 'Prueba web', idPadre: hija.id }, todo),
 );
