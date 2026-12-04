@@ -543,11 +543,17 @@ lista. Escribir mayúsculas o hacer Shift+clic no la abre. Código: `nucleo/ataj
 - **Páginas:** N "Nuevo" en terceros, usuarios, productos, promociones, bancos y órdenes de compra.
   Compras sugeridas tiene además P período, D desde, H hasta, Q quitar el rango, A almacenes,
   K categorías de producto, M categorías de proveedor y S solo pendientes.
-- Con un diálogo abierto solo cuentan sus atajos. Con el panel lateral abierto, los suyos ganan a
-  los de la grilla de atrás cuando comparten letra. Los botones deshabilitados no aparecen.
-
-Pendiente: atajos dentro de las fichas (guardar, pestañas) y en las demás pantallas que no son
-grillas. Se agregan poniendo `erpAtajo` en cada botón.
+- **Fichas y diálogos:** con una ficha abierta en el panel lateral, Shift muestra solo los atajos de
+  la ficha, no los del listado de atrás. Igual con un diálogo. Ahí cada botón, pestaña, casilla y
+  campo visible recibe una letra automática (la inicial de su nombre si está libre). Si no alcanzan
+  las letras y los números, los códigos son de dos letras: la primera filtra y la segunda ejecuta.
+  También en las pantallas sin grilla, como una ficha abierta en su propia ventana.
+- **Selección con teclado:** al cargar, la grilla deja seleccionada la primera fila y, en la primera
+  carga, le da el foco (salvo que el usuario ya esté escribiendo en un campo). ↑ ↓ cambian la fila
+  seleccionada y en los bordes pasan de página. Inicio y Fin van a la primera y la última fila.
+  Esto lo atiende erp-node antes que Syncfusion, que movía el foco sin seleccionar. Al cerrar la
+  ficha, el foco vuelve a la fila desde la que se abrió.
+- Los botones deshabilitados no aparecen.
 
 ### Aplicación web: grillas configurables y filtros por columna
 

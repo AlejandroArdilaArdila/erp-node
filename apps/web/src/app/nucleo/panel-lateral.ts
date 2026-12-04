@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   type ElementRef,
   effect,
   inject,
@@ -263,8 +264,15 @@ export class PanelLateral {
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
 
   constructor() {
-    // Al abrir, el foco pasa al panel (lectores de pantalla y teclado empiezan ahí).
+    // Al abrir, el foco pasa al panel (lectores de pantalla y teclado empiezan ahí). Al cerrar
+    // vuelve adonde estaba (la fila de la grilla que se abrió con Enter), para seguir con el teclado.
+    const anterior = document.activeElement as HTMLElement | null;
     effect(() => this.panel().nativeElement.focus({ preventScroll: true }));
+    inject(DestroyRef).onDestroy(() => {
+      if (anterior?.isConnected && anterior !== document.body) {
+        setTimeout(() => anterior.focus({ preventScroll: true }));
+      }
+    });
   }
 
   protected abrirVentana(): void {

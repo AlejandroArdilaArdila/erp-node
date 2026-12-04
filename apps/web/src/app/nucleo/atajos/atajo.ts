@@ -1,4 +1,5 @@
 import { DestroyRef, Directive, ElementRef, inject, input } from '@angular/core';
+import { activar } from './atajos-logica';
 import { AtajosService } from './atajos.service';
 
 /**
@@ -23,23 +24,5 @@ export class Atajo {
       ejecutar: () => activar(el),
     });
     inject(DestroyRef).onDestroy(quitar);
-  }
-}
-
-/** Foco a los campos (y abre las listas desplegables); clic a lo demás o al control que envuelve. */
-export function activar(el: HTMLElement): void {
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    el.focus();
-    el.select();
-  } else if (el instanceof HTMLSelectElement) {
-    el.focus();
-  } else if (el.getAttribute('role') === 'combobox') {
-    el.focus();
-    el.click();
-  } else if (!/^(BUTTON|A)$/.test(el.tagName) && el.querySelector('button, input')) {
-    // Componentes que envuelven el control (mat-slide-toggle, mat-checkbox): el clic va adentro.
-    el.querySelector<HTMLElement>('button, input')?.click();
-  } else {
-    el.click();
   }
 }

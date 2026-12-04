@@ -1,4 +1,10 @@
-import { DetectorShift, resolverConflictos, teclaDeEvento, TOQUE_SHIFT_MS } from './atajos-logica';
+import {
+  asignarCodigos,
+  DetectorShift,
+  resolverConflictos,
+  teclaDeEvento,
+  TOQUE_SHIFT_MS,
+} from './atajos-logica';
 
 const tecla = (key: string, extra: Partial<KeyboardEventInit & { repeat: boolean }> = {}) => ({
   key,
@@ -45,5 +51,24 @@ describe('atajos de teclado', () => {
       { tecla: 'R', capa: 1, orden: 3, valor: 'recargar otra' },
     ]);
     expect(r.map((c) => c.valor)).toEqual(['nuevo del panel', 'recargar']);
+  });
+});
+
+describe('códigos automáticos', () => {
+  it('usa la inicial de la etiqueta si está libre; si no, otra letra suya o una libre', () => {
+    expect(asignarCodigos(new Set(['G']), ['Guardar', 'Cancelar', 'Correo', 'Ñandú'])).toEqual([
+      'U',
+      'C',
+      'O',
+      'N',
+    ]);
+  });
+
+  it('con más acciones que signos libres, todas llevan dos sin chocar con las de uno', () => {
+    const etiquetas = Array.from({ length: 40 }, (_, i) => `Campo ${i}`);
+    const c = asignarCodigos(new Set(['A']), etiquetas);
+    expect(c.every((x) => x.length === 2 && !x.startsWith('A'))).toBe(true);
+    expect(new Set(c).size).toBe(40);
+    expect(c[0]).toBe('C0'); // Inicial de la etiqueta y luego la de su otra palabra.
   });
 });

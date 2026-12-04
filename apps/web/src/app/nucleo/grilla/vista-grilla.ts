@@ -89,6 +89,7 @@ export class VistaGrilla implements OnInit {
         if (['reorder', 'columnstate', 'paging'].includes(e.requestType ?? '')) this.cambio();
       }),
       this.grid.resizeStop.subscribe(() => this.cambio()),
+      this.grid.dataBound.subscribe(() => this.alCargarFilas()),
       this.grid.contextMenuOpen.subscribe((e: ContextMenuOpenEventArgs) => this.alAbrirMenu(e)),
       this.grid.contextMenuClick.subscribe((e: ContextMenuClickEventArgs) => this.alElegir(e)),
     ];
@@ -128,6 +129,11 @@ export class VistaGrilla implements OnInit {
         elemento: () => el.querySelector<HTMLElement>('.e-gridcontent'),
         ejecutar: () => this.enfocarFilas(),
       }),
+      ((): (() => void) => {
+        const teclado = (e: KeyboardEvent) => this.alTeclear(e);
+        el.addEventListener('keydown', teclado, true);
+        return () => el.removeEventListener('keydown', teclado, true);
+      })(),
       this.atajos.registrarGrilla({
         elemento: el,
         cambiarPagina: (paso) => {
@@ -139,19 +145,86 @@ export class VistaGrilla implements OnInit {
     return () => quitar.forEach((q) => q());
   }
 
+  /** Si al cargar las filas la siguiente con foco: 'primera', 'ultima' o null. */
+  private focoAlCargar: 'primera' | 'ultima' | null = null;
+  private primeraCarga = true;
+
+  /**
+   * Cada carga deja seleccionada una fila (la primera, o la última si se llegó subiendo desde la
+   * página siguiente), para que Enter y las flechas tengan de dónde partir. La primera carga además
+   * le da el foco, salvo que el usuario ya esté escribiendo en un campo o tenga abierto un panel.
+   */
+  private alCargarFilas(): void {
+    const filas = this.grid.getRows();
+    const pedido = this.focoAlCargar;
+    this.focoAlCargar = null;
+    const primera = this.primeraCarga;
+    this.primeraCarga = false;
+    if (!filas.length) return;
+    const indice = pedido === 'ultima' ? filas.length - 1 : 0;
+    if (pedido || !this.grid.getSelectedRowIndexes().length) this.grid.selectRow(indice);
+    const activo = document.activeElement as HTMLElement | null;
+    const ocupado =
+      !!activo &&
+      activo !== document.body &&
+      (/^(INPUT|TEXTAREA|SELECT)$/.test(activo.tagName) ||
+        activo.isContentEditable ||
+        !!activo.closest('erp-panel-lateral, .cdk-overlay-container'));
+    if (pedido || (primera && !ocupado)) this.enfocarFila(indice);
+  }
+
+  /**
+   * ↑ ↓ con el foco en las filas: cambian la fila seleccionada (y pasan de página en los bordes).
+   * Inicio/Fin: primera y última de la página. Se atienden antes que Syncfusion, que con la
+   * paginación del servidor movía el foco sin seleccionar.
+   */
+  private alTeclear(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const celda = (e.target as HTMLElement).closest?.('td.e-rowcell');
+    if (!celda || !this.elemento.contains(celda)) return;
+    const filas = this.grid.getRows();
+    if (!filas.length) return;
+    const fila = celda.closest('tr') as HTMLElement;
+    const actual = Math.max(0, filas.indexOf(fila));
+    let destino = actual;
+    if (e.key === 'Home') destino = 0;
+    else if (e.key === 'End') destino = filas.length - 1;
+    else destino = actual + (e.key === 'ArrowDown' ? 1 : -1);
+    e.preventDefault();
+    e.stopPropagation();
+    if (destino >= filas.length || destino < 0) {
+      const paso = destino < 0 ? -1 : 1;
+      const boton = this.elemento.querySelector<HTMLElement>(
+        paso === 1 ? '.e-pager .e-next' : '.e-pager .e-prev',
+      );
+      if (boton && !boton.classList.contains('e-disable')) {
+        this.focoAlCargar = paso === 1 ? 'primera' : 'ultima';
+        boton.click();
+      }
+      return;
+    }
+    this.grid.selectRow(destino);
+    this.enfocarFila(destino);
+  }
+
   /** Foco en la fila seleccionada (o la primera) para moverse con las flechas. */
   private enfocarFilas(): void {
     const seleccionadas = this.grid.getSelectedRowIndexes();
     const indice = seleccionadas.length ? seleccionadas[0] : 0;
-    const fila = this.grid.getRowByIndex(indice) as HTMLElement | undefined;
-    const celda = fila?.querySelector<HTMLElement>('td.e-rowcell');
-    if (!celda) return;
     if (!seleccionadas.length) this.grid.selectRow(indice);
-    // Como un clic en la celda para el foco de Syncfusion, sin disparar recordClick (abriría el panel).
-    const foco = (this.grid as unknown as { focusModule?: { onClick(e: object, forzar: boolean): void } })
-      .focusModule;
-    if (foco) foco.onClick({ target: celda }, true);
-    else celda.focus();
+    this.enfocarFila(indice);
+  }
+
+  /** Foco nativo en la primera celda visible de la fila (sin clic: no abre el panel). */
+  private enfocarFila(indice: number): void {
+    const fila = this.grid.getRows()[indice] as HTMLElement | undefined;
+    const celda = [...(fila?.querySelectorAll<HTMLElement>('td.e-rowcell') ?? [])].find(
+      (c) => c.getClientRects().length > 0,
+    );
+    if (!celda) return;
+    celda.focus({ preventScroll: true });
+    celda.scrollIntoView({ block: 'nearest' });
   }
 
   /**

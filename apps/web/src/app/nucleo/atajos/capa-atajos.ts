@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { AtajosService, TECLAS_GRILLA } from './atajos.service';
 
 /**
@@ -10,18 +10,20 @@ import { AtajosService, TECLAS_GRILLA } from './atajos.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (atajos.activo()) {
-      @for (a of atajos.visibles(); track a.registro) {
-        <span class="etiqueta" [style.top.px]="a.arriba" [style.left.px]="a.izquierda">{{
-          a.tecla
-        }}</span>
+      @for (a of filtrados(); track a.tecla) {
+        <span class="etiqueta" [style.top.px]="a.arriba" [style.left.px]="a.izquierda"
+          ><span class="escrito">{{ atajos.prefijo() }}</span>{{
+            a.tecla.slice(atajos.prefijo().length)
+          }}</span
+        >
       }
       <aside class="lista" role="dialog" aria-label="Atajos de teclado">
         <header>Atajos de teclado <span>Esc o Shift para cerrar</span></header>
-        @if (atajos.visibles().length === 0 && !atajos.conGrilla()) {
+        @if (filtrados().length === 0 && !atajos.conGrilla()) {
           <p class="vacio">No hay atajos en esta pantalla.</p>
         }
         <ul>
-          @for (a of atajos.visibles(); track a.registro) {
+          @for (a of filtrados(); track a.tecla) {
             <li>
               <!-- mousedown: el clic normal llega tarde, la capa se cierra al bajar el botón. -->
               <button type="button" (mousedown)="$event.stopPropagation(); atajos.ejecutar(a)">
@@ -29,7 +31,7 @@ import { AtajosService, TECLAS_GRILLA } from './atajos.service';
               </button>
             </li>
           }
-          @if (atajos.conGrilla()) {
+          @if (atajos.conGrilla() && !atajos.prefijo()) {
             @for (t of teclasGrilla; track t.teclas) {
               <li class="general">
                 <kbd>{{ t.teclas }}</kbd> {{ t.etiqueta }}
@@ -53,6 +55,9 @@ import { AtajosService, TECLAS_GRILLA } from './atajos.service';
       text-align: center;
       pointer-events: none;
       box-shadow: 0 1px 3px rgb(0 0 0 / 40%);
+    }
+    .escrito {
+      opacity: 0.45;
     }
     .lista {
       position: fixed;
@@ -125,4 +130,9 @@ import { AtajosService, TECLAS_GRILLA } from './atajos.service';
 export class CapaAtajos {
   protected readonly atajos = inject(AtajosService);
   protected readonly teclasGrilla = TECLAS_GRILLA;
+  /** Con la primera letra de un código de dos ya tecleada, solo los que empiezan por ella. */
+  protected readonly filtrados = computed(() => {
+    const p = this.atajos.prefijo();
+    return this.atajos.visibles().filter((a) => a.tecla.startsWith(p));
+  });
 }

@@ -77,3 +77,83 @@ export function textoSinIconos(el: Element): string {
   copia.querySelectorAll('mat-icon, svg, .contador').forEach((n) => n.remove());
   return (copia.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
+
+const LETRAS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+const SIGNOS = [...LETRAS, ...'123456789'];
+
+const sinTildes = (t: string): string =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+
+/** Letras preferidas para una etiqueta: iniciales de sus palabras y luego el resto de sus letras. */
+function preferidas(etiqueta: string): string[] {
+  const limpio = sinTildes(etiqueta);
+  const iniciales = (limpio.match(/\b[A-Z0-9]/g) ?? []) as string[];
+  const resto = (limpio.match(/[A-Z0-9]/g) ?? []) as string[];
+  return [...new Set([...iniciales, ...resto])];
+}
+
+/**
+ * Códigos para los atajos automáticos (los de las fichas, que no se declaran uno por uno): una
+ * letra o número por acción, de preferencia la inicial de su etiqueta, sin repetir las ya `usadas`.
+ * Si no alcanzan, todos llevan dos signos (la primera letra no la usa ningún código de uno, así que
+ * no hay ambigüedad al teclear).
+ */
+export function asignarCodigos(usadas: ReadonlySet<string>, etiquetas: string[]): string[] {
+  const libres = SIGNOS.filter((c) => !usadas.has(c));
+  const codigos: string[] = new Array<string>(etiquetas.length).fill('');
+  if (etiquetas.length <= libres.length) {
+    const tomadas = new Set(usadas);
+    const prefs = etiquetas.map(preferidas);
+    for (const fase of [0, 1] as const) {
+      etiquetas.forEach((_, i) => {
+        if (codigos[i]) return;
+        const opciones = fase === 0 ? prefs[i] : libres;
+        const c = opciones.find((o) => !tomadas.has(o));
+        if (c) {
+          codigos[i] = c;
+          tomadas.add(c);
+        }
+      });
+    }
+    return codigos;
+  }
+  const prefijos = LETRAS.filter((c) => !usadas.has(c));
+  const tomadas = new Set<string>();
+  etiquetas.forEach((etiqueta, i) => {
+    const p = preferidas(etiqueta);
+    const candidatos = [
+      ...(prefijos.includes(p[0]) ? [p[0]] : []),
+      ...prefijos,
+    ];
+    for (const primero of candidatos) {
+      const segundo = [...p.slice(1), ...SIGNOS].find((s) => !tomadas.has(primero + s));
+      if (segundo) {
+        codigos[i] = primero + segundo;
+        tomadas.add(codigos[i]);
+        return;
+      }
+    }
+  });
+  return codigos;
+}
+
+/** Foco a los campos (y abre las listas desplegables); clic a lo demás o al control que envuelve. */
+export function activar(el: HTMLElement): void {
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
+    el.focus();
+    el.select();
+  } else if (el instanceof HTMLSelectElement) {
+    el.focus();
+  } else if (el.getAttribute('role') === 'combobox') {
+    el.focus();
+    el.click();
+  } else if (!/^(BUTTON|A)$/.test(el.tagName) && el.querySelector('button, input')) {
+    // Componentes que envuelven el control (mat-slide-toggle, mat-checkbox): el clic va adentro.
+    el.querySelector<HTMLElement>('button, input')?.click();
+  } else {
+    el.click();
+  }
+}
