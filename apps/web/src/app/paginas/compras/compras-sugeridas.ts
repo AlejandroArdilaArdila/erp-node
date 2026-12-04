@@ -665,6 +665,7 @@ const cantidad = (n: number | null | undefined) =>
                           [class.con-valor]="!!cantidadElegida(fila.id, r.idAlmacen)"
                           [disabled]="creando()"
                           (keydown)="navegar($event)"
+                          (click)="$event.stopPropagation()"
                           (change)="cambiarCantidad(fila, r.idAlmacen, $event)"
                           [attr.aria-label]="
                             'Cantidad a pedir de ' + fila.ref + ' para ' + nombreAlmacen(r.idAlmacen)
@@ -682,6 +683,7 @@ const cantidad = (n: number | null | undefined) =>
                     [class.con-valor]="!!cantidadElegida(fila.id, fila.idAlmacen)"
                     [disabled]="creando()"
                     (keydown)="navegar($event)"
+                    (click)="$event.stopPropagation()"
                     (change)="cambiarCantidad(fila, fila.idAlmacen, $event)"
                     [attr.aria-label]="'Cantidad a pedir de ' + fila.ref"
                   />
@@ -712,6 +714,7 @@ const cantidad = (n: number | null | undefined) =>
                       : 'Precio unitario acordado, sin IVA'
                   "
                   (keydown)="navegar($event)"
+                  (click)="$event.stopPropagation()"
                   (change)="cambiarNegociado(fila, $event)"
                   [attr.aria-label]="'Precio negociado de ' + fila.ref"
                 />

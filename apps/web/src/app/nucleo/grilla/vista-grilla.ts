@@ -13,6 +13,7 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { AtajosService } from '../atajos/atajos.service';
 import { mensajeDeError } from '../sesion.service';
+import { enCampoEditable } from './campo-editable';
 import { type ColumnaGuardada, type ConfigGrilla, GrillasApi } from './grillas-api';
 
 /** Opciones del clic derecho en el encabezado (ids propios). */
@@ -181,6 +182,9 @@ export class VistaGrilla implements OnInit {
   private alTeclear(e: KeyboardEvent): void {
     if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    // Dentro de un campo editable de la fila (cantidades de compras sugeridas, toma física…) las
+    // teclas son del campo: si no, la flecha sacaba el foco del campo a la fila.
+    if (enCampoEditable(e.target)) return;
     const celda = (e.target as HTMLElement).closest?.('td.e-rowcell');
     if (!celda || !this.elemento.contains(celda)) return;
     const filas = this.grid.getRows();
