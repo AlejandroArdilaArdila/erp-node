@@ -69,7 +69,7 @@ const MESES = [
 ];
 
 /** 'YYYY-MM-DD' → 'DD/MM/YYYY' (dol_print_date(..., 'day') en es_CO). */
-function diaCorto(fecha: string): string {
+export function diaCorto(fecha: string): string {
   const [a, m, d] = fecha.slice(0, 10).split('-');
   return `${d}/${m}/${a}`;
 }

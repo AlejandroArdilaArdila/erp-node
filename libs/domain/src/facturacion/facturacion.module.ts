@@ -2,6 +2,7 @@ import { VentasProductosRepositorio } from './ventas-productos.repositorio.js';
 import { VentasProductosService } from './ventas-productos.service.js';
 import { PagosFacturasRepositorio } from './pagos-facturas.repositorio.js';
 import { PagosFacturasService } from './pagos-facturas.service.js';
+import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { FacturaContableWebRepositorio } from './factura-contable-web.repositorio.js';
 import { CostosFacturaWebRepositorio } from './costos-factura-web.repositorio.js';
@@ -53,7 +54,7 @@ import { VentaPosService } from './venta-pos.service.js';
  * de facturas del POS para el cierre de caja.
  */
 @Module({
-  imports: [ConfiguracionModule, DocumentosModule],
+  imports: [ConfiguracionModule, ContabilidadModule, DocumentosModule],
   providers: [
     FacturasPosRepositorio,
     FacturasPosService,

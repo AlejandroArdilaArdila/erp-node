@@ -1,6 +1,12 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConsultasPdoLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import {
+  errorPeriodoCerrado,
+  mensajePeriodoCerrado,
+  PeriodosCerradosService,
+  primerDiaAbierto,
+} from '@erp/domain/contabilidad';
 import { Decimal } from '@erp/shared';
 import {
   type CostoFactura,
@@ -73,6 +79,7 @@ export class FacturaContableWebService {
     private readonly repositorio: FacturaContableWebRepositorio,
     private readonly facturas: FacturasWebRepositorio,
     private readonly consultas: ConsultasPdoLegado,
+    private readonly periodos: PeriodosCerradosService,
   ) {}
 
   private async factura(actor: UsuarioAutenticado, id: number) {
@@ -115,7 +122,8 @@ export class FacturaContableWebService {
       }
     });
     if (previa.estado !== 1) {
-      return this.respuesta('error', previa.mensaje, errorContable, []);
+      const mensaje = await this.mensajePeriodo(actor.entity, previa.mensaje, tipoDocumento);
+      return this.respuesta('error', mensaje ?? previa.mensaje, errorContable, []);
     }
     const ids = [...new Set(previa.filas.map((x) => Number(x.fk_tercero)).filter((x) => x > 0))];
     const nombres = await this.repositorio.nombresTerceros(ids);
@@ -137,6 +145,30 @@ export class FacturaContableWebService {
           d(m.credito).absoluto().mayorQue(Decimal.CERO),
       );
     return this.respuesta('vista_previa', null, errorContable, movimientos);
+  }
+
+  /**
+   * Si la vista previa falló porque la fecha de la factura cae en un periodo cerrado (rechazo del
+   * trigger del libro), lo que pasará al contabilizarla según la regla del cierre
+   * (asientos_contables.services.php, validarPeriodoParaContabilizar). Corrige: se mostraba el
+   * error de la base ("Error SQL: INTEGROS_PERIODO_CERRADO|…").
+   */
+  private async mensajePeriodo(
+    entidad: number,
+    error: string | null,
+    docType: string,
+  ): Promise<string | null> {
+    const e = errorPeriodoCerrado(error);
+    if (!e) return null;
+    const [rangos, modo] = await Promise.all([
+      this.periodos.rangos(entidad),
+      this.periodos.modoSinContabilizar(),
+    ]);
+    if (modo === 'rechazar') {
+      return mensajePeriodoCerrado(rangos, e.fecha, docType, 'contabilizar este documento');
+    }
+    const dia = primerDiaAbierto(rangos, e.fecha, docType);
+    return `La fecha de la factura cae en un periodo cerrado por contabilidad: al contabilizarla se registrará el ${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}, el primer día abierto.`;
   }
 
   private respuesta(

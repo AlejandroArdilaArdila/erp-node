@@ -9,6 +9,7 @@ import { CierreAutomaticoService } from './cierre-automatico.service.js';
 import { InformesCierreRepositorio } from './informes-cierre.repositorio.js';
 import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
 import { RadianRepositorio } from './radian.repositorio.js';
+import { PeriodosCerradosService } from './periodos-cerrados.service.js';
 import { RadianService } from './radian.service.js';
 import { RevisionCierreRepositorio } from './revision-cierre.repositorio.js';
 import { RevisionCierreService } from './revision-cierre.service.js';
@@ -35,6 +36,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RadianService,
     SimulacionCierreService,
     ActaCierreService,
+    PeriodosCerradosService,
     CierreAutomaticoService,
     TrabajosBloqueosService,
   ],
@@ -45,6 +47,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RadianService,
     SimulacionCierreService,
     ActaCierreService,
+    PeriodosCerradosService,
   ],
 })
 export class ContabilidadModule {}

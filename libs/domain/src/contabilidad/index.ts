@@ -37,3 +37,11 @@ export {
   SimulacionCierreService,
 } from './simulacion-cierre.service.js';
 export { ActaCierreService, type ArchivoGenerado } from './acta-cierre.service.js';
+export {
+  errorPeriodoCerrado,
+  mensajePeriodoCerrado,
+  PeriodosCerradosService,
+  primerDiaAbierto,
+  type RangoCerrado,
+  rangoQueCubre,
+} from './periodos-cerrados.service.js';

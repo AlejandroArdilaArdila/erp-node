@@ -12,7 +12,9 @@ vi.mock('./venta-pos-asientos.js', () => ({
 
 const actor = { id: 7, admin: false, entity: 1 } as UsuarioAutenticado;
 
-function crear(opciones: { registrados?: unknown[]; filasPrevia?: unknown[] } = {}) {
+function crear(
+  opciones: { registrados?: unknown[]; filasPrevia?: unknown[]; modo?: 'rechazar' | 'mover' } = {},
+) {
   const repo = {
     asientoRegistrado: vi.fn().mockResolvedValue(opciones.registrados ?? []),
     errorContable: vi.fn().mockResolvedValue('El método de pago id [3] no tiene cuenta.'),
@@ -53,6 +55,13 @@ function crear(opciones: { registrados?: unknown[]; filasPrevia?: unknown[] } = 
     repo as unknown as FacturaContableWebRepositorio,
     facturas as unknown as FacturasWebRepositorio,
     consultas,
+    {
+      rangos: vi.fn().mockResolvedValue([
+        { idBloqueo: 4, desde: '2026-10-01', hasta: '2026-10-31', docType: null },
+        { idBloqueo: 5, desde: '2026-11-01', hasta: '2026-11-30', docType: null },
+      ]),
+      modoSinContabilizar: vi.fn().mockResolvedValue(opciones.modo ?? 'rechazar'),
+    } as never,
   );
   return { servicio, repo, s };
 }
@@ -115,6 +124,19 @@ describe('FacturaContableWebService.movimientos', () => {
     expect(r.estado).toBe('error');
     expect(r.mensaje).toContain('account_number');
     expect(s.deshacer).toHaveBeenCalled();
+  });
+
+  it('Corrige: fecha en un periodo cerrado → lo que pasará al contabilizarla, no el error de la base', async () => {
+    generar.mockResolvedValue([
+      2,
+      'Error SQL: INTEGROS_PERIODO_CERRADO|2026-10-15|customer_invoice|3643',
+    ]);
+    expect((await crear().servicio.movimientos(actor, 3643)).mensaje).toBe(
+      'No se puede contabilizar este documento: octubre de 2026 está cerrado por contabilidad. Si necesitas hacer el cambio, pide a contabilidad que reabra el periodo.',
+    );
+    expect((await crear({ modo: 'mover' }).servicio.movimientos(actor, 3643)).mensaje).toBe(
+      'La fecha de la factura cae en un periodo cerrado por contabilidad: al contabilizarla se registrará el 01/12/2026, el primer día abierto.',
+    );
   });
 });
 

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
+import { PeriodosCerradosService } from '@erp/domain/contabilidad';
 import { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
@@ -217,6 +218,7 @@ export class PagosFacturasService {
     private readonly constantes: ConstantesService,
     private readonly config: AppConfig,
     private readonly reloj: Reloj,
+    private readonly periodos: PeriodosCerradosService,
   ) {}
 
   /** ¿El motor contable de integros corre para esta empresa? (NIT = licencia). */
@@ -276,6 +278,16 @@ export class PagosFacturasService {
           'La contabilidad de integros no está habilitada para el NIT de la empresa: no se puede registrar el pago con su recibo de caja.',
       });
     }
+    // Periodo cerrado por contabilidad: se corta antes de escribir nada, como el recibo de caja de
+    // integros (contabilidad_pagos.services.php, integrosPeriodoValidarDocumento).
+    const cerrado = await this.periodos.validarFecha(
+      actor.entity,
+      e.fecha,
+      'recibo_caja',
+      'crear un documento con esa fecha',
+      { idUsuario: actor.id, origen: 'pagos-facturas' },
+    );
+    if (cerrado) throw new ConflictException({ error: cerrado });
     const mascara =
       (await this.constantes.valores(['INTEGROS_RECIBOCAJA_MASCARA'])).get(
         'INTEGROS_RECIBOCAJA_MASCARA',
@@ -615,15 +627,13 @@ export class PagosFacturasService {
           lineas: ordenadas,
         });
       } catch (err) {
-        // El trigger de la base rechaza asientos en periodos cerrados por contabilidad.
-        const msg = String(
-          (err as { cause?: { sqlMessage?: string } }).cause?.sqlMessage ?? (err as Error).message,
+        // El trigger de la base rechaza el asiento si el periodo se cerró mientras tanto.
+        const cerradoAhora = await this.periodos.mensajeDesdeError(
+          actor.entity,
+          err,
+          'crear un documento con esa fecha',
         );
-        if (/cerrad/i.test(msg)) {
-          throw new ConflictException({
-            error: `No se puede registrar el pago con fecha ${e.fecha}: el periodo está cerrado por contabilidad.`,
-          });
-        }
+        if (cerradoAhora) throw new ConflictException({ error: cerradoAhora });
         throw err;
       }
 

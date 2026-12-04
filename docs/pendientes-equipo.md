@@ -1339,6 +1339,24 @@ Diferencia: el bloqueo que hace el cierre automático queda con usuario 0 (integ
 usuario con que corre el cron, como si esa persona hubiera cerrado); la pantalla y el acta muestran
 "Cierre automático".
 
+**Guardia en las escrituras contables de erp-node** (`PeriodosCerradosService`, porta
+`libsIntegros/php/periodo_bloqueo.lib.php`: rango que cubre una fecha, primer día abierto, mensaje,
+lectura del rechazo de los triggers y la bitácora `intento_rechazado`; probado con vectores del PHP
+real):
+
+- Pago de facturas (web): la fecha del recibo de caja se valida antes de escribir nada, con el
+  mensaje de integros ("No se puede crear un documento con esa fecha: noviembre de 2026 está cerrado
+  por contabilidad…") y el intento queda en la bitácora del bloqueo. Antes solo se atrapaba el
+  rechazo de la base con un texto propio y sin bitácora.
+- Vista previa del asiento de una factura sin contabilizar: con la fecha en un mes cerrado mostraba
+  el error de la base ("Error SQL: INTEGROS_PERIODO_CERRADO|…"); ahora dice que se rechazará o, con
+  la regla "mover", en qué día se registrará.
+- Venta POS, nota crédito, recibo de caja y entradas/salidas del POS siguen igual que los
+  procedimientos que reemplazan: si la fecha cae en un periodo cerrado el trigger rechaza el asiento
+  y la factura queda con `error_contable` para contabilizarla desde "Facturas no contabilizadas" de
+  integros (que aplica la regla rechazar/mover). Son documentos del día, así que solo pasa si se
+  cierra el mes en curso o llega una venta fuera de línea de un mes ya cerrado.
+
 Deuda: `InformesCierreRepositorio` lee facturas, terceros, usuarios y el plan de cuentas (tablas de
 otros dominios) para el acta, el anexo, los tardíos y la simulación, igual que la revisión de la
 etapa 2; cuando esos dominios tengan su servicio de consulta se mueve allá.

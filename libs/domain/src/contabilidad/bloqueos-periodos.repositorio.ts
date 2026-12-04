@@ -59,6 +59,9 @@ export interface EntradaBitacora {
   detalle: string;
   /** Documento al que se refiere (doc_ref), si aplica. */
   docRef?: string | null;
+  /** doc_type y piece_num del documento, si aplica (intentos rechazados). */
+  docType?: string | null;
+  idDoc?: number | null;
 }
 
 /** Bloqueo con lo que hace falta para operarlo (integrosPeriodoCargarBloqueo). */
@@ -234,7 +237,8 @@ export class BloqueosPeriodosRepositorio {
     await tx.execute(sql`
       INSERT INTO ${t('integros_periodo_bloqueo_log')}
         (entity, fk_bloqueo, accion, fk_user, datec, doc_type, fk_doc, doc_ref, origen, detalle)
-      VALUES (${e.entidad}, ${e.idBloqueo}, ${e.accion}, ${e.idUsuario}, NOW(), NULL, NULL,
+      VALUES (${e.entidad}, ${e.idBloqueo}, ${e.accion}, ${e.idUsuario}, NOW(), ${e.docType ?? null},
+              ${e.idDoc || null},
               ${e.docRef ? e.docRef.slice(0, 300) : null}, ${e.origen}, ${e.detalle})`);
   }
 

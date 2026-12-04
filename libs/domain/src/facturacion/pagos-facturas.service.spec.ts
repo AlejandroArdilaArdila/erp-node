@@ -66,7 +66,13 @@ describe('funciones del pago', () => {
 
 describe('PagosFacturasService: reglas', () => {
   function crear(
-    o: { licencia?: string; contable?: boolean; pendiente?: string; cuentaDescuento?: string } = {},
+    o: {
+      licencia?: string;
+      contable?: boolean;
+      pendiente?: string;
+      cuentaDescuento?: string;
+      cerrado?: string | null;
+    } = {},
   ) {
     const repo = {
       facturas: vi.fn(async () => [
@@ -98,6 +104,10 @@ describe('PagosFacturasService: reglas', () => {
         codigo === '53053501' ? { codigo, nombre: 'DESCUENTOS', grupo: 5 } : null,
       ),
     };
+    const periodos = {
+      validarFecha: vi.fn().mockResolvedValue(o.cerrado ?? null),
+      mensajeDesdeError: vi.fn().mockResolvedValue(null),
+    };
     const servicio = new PagosFacturasService(
       repo as never,
       { ejecutarConBloqueo: async (_n: string, fn: (t: unknown) => unknown) => fn('TX') } as never,
@@ -111,8 +121,9 @@ describe('PagosFacturasService: reglas', () => {
       } as never,
       { licenciaContableNit: o.licencia ?? '900' } as never,
       { ahora: () => new Date(2026, 11, 1, 12, 0, 0) },
+      periodos as never,
     );
-    return { servicio, repo };
+    return { servicio, repo, periodos };
   }
   const entrada = (valor = '1000') => ({
     facturas: [{ id: 9, valor }],
@@ -121,6 +132,23 @@ describe('PagosFacturasService: reglas', () => {
     fecha: '2026-12-01',
   });
   const error = async (p: Promise<unknown>) => p.then(() => null).catch((e: unknown) => e);
+
+  it('fecha en un periodo cerrado → 409 con el mensaje de integros, sin escribir nada', async () => {
+    const msg =
+      'No se puede crear un documento con esa fecha: noviembre de 2026 está cerrado por contabilidad. Si necesitas hacer el cambio, pide a contabilidad que reabra el periodo.';
+    const { servicio, repo, periodos } = crear({ cerrado: msg });
+    const e = await error(servicio.registrar(actor, entrada(), true));
+    expect(e).toBeInstanceOf(ConflictException);
+    expect((e as ConflictException).getResponse()).toEqual({ error: msg });
+    expect(periodos.validarFecha).toHaveBeenCalledWith(
+      actor.entity,
+      '2026-12-01',
+      'recibo_caja',
+      'crear un documento con esa fecha',
+      { idUsuario: actor.id, origen: 'pagos-facturas' },
+    );
+    expect(repo.facturas).not.toHaveBeenCalled();
+  });
 
   it('sin permiso facture.paiement → 403', async () => {
     const { servicio } = crear();
