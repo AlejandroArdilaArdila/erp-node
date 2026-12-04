@@ -1202,6 +1202,40 @@ Corrige integros:
 crea y vincula un centro de costos por almacén (`integrosBackfillCCParaAlmacenes`), que se porta con
 el módulo de centros de costos.
 
+### Aplicación web: Configuración → Bloqueos de periodos, etapa 1 (reemplaza integros/src/configuracion/bloqueos_conf.php)
+
+Segunda pestaña de Configuración (`/api/web/contabilidad/bloqueos`, dominio nuevo `contabilidad`).
+Ver exige `integros.bloqueoperiodos.leer`; cambiar la configuración, `…bloquear`, como la API
+bloqueosconf. La entrada Configuración del menú se muestra a administradores **o** a quien vea los
+bloqueos (`admin|integros.bloqueoperiodos.leer`: el menú acepta alternativas con `|`), y cada
+pestaña se muestra solo con su permiso. Etapa 1: lista de periodos con resumen e historial (panel
+lateral), protección del libro (los tres triggers de `integros_accounting_bookkeeping`), cierre
+automático, reglas del cierre y cuentas con saldo contrario permitido. Comparador contra la API real
+con bloqueos de ejemplo (mercaboy no tiene ninguno): `sql/diagnostico/comparar-bloqueos-periodos.mts`
+(cero diferencias fuera de las esperadas). Permisos de la base: `sql/2026-12-04_bloqueos-periodos-web.sql`.
+
+Corrige integros:
+
+- Los cambios de configuración quedaban en la bitácora del bloqueo que cubriera el día de hoy
+  (`integrosPeriodoLog` busca el bloqueo por la fecha): ahora van sin bloqueo asociado.
+- Vaciar "cuentas que se revisan por tercero" borraba la constante y volvían los prefijos por
+  defecto (13,22,23,2805): no se podía dejar ninguna. Ahora se guarda `-`, que integros lee como
+  lista vacía (probado con la API real).
+- Los avisos del cierre automático aceptaban cualquier id de usuario: ahora solo usuarios activos.
+- Prefijo repetido creado a la vez por dos usuarios: el segundo daba error de base de datos; se
+  revisa con la fila bloqueada. Descripción de más de 255 caracteres: se rechaza.
+- Editar una excepción que no existe respondía "guardada"; ahora "Esa excepción ya no existe.".
+- Historial de un bloqueo inexistente o de otra entidad: 404 en vez de lista vacía.
+- La bitácora se escribe en hora local (integros: UTC).
+- Solo se escriben las constantes que cambian.
+
+**Pendiente (etapas 2 y 3)**: nuevo bloqueo con su revisión previa y programación, reabrir,
+volver a bloquear, cancelar un programado, verificar contra la foto, saldos y documentos
+(`periodo_bloqueo_gestion.lib.php`, `periodo_bloqueo_revision.lib.php`); acta PDF, anexo Excel,
+documentos tardíos, comparación con la DIAN (RADIAN) y simulación. El cierre automático lo sigue
+ejecutando el cron de integros (`periodo_bloqueo_cron.class.php`). Mientras tanto la pantalla lo
+indica y esas acciones se hacen en el ERP actual.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

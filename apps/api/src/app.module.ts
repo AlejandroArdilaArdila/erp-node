@@ -7,6 +7,7 @@ import { CarruselHttpModule } from './carrusel/carrusel-http.module.js';
 import { BancosHttpModule } from './bancos/bancos-http.module.js';
 import { CategoriasHttpModule } from './categorias/categorias-http.module.js';
 import { ConfiguracionHttpModule } from './configuracion/configuracion-http.module.js';
+import { ContabilidadHttpModule } from './contabilidad/contabilidad-http.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InformesHttpModule } from './informes/informes-http.module.js';
 import { InventarioHttpModule } from './inventario/inventario-http.module.js';
@@ -43,6 +44,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     MensajesHttpModule,
     TiempoRealHttpModule,
     ConfiguracionHttpModule,
+    ContabilidadHttpModule,
     SorteosHttpModule,
     TirillasHttpModule,
     TercerosHttpModule,

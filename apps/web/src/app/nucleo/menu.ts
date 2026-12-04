@@ -1,6 +1,7 @@
 /**
  * Menú de la aplicación: un grupo por área y una entrada por módulo, con el permiso de Dolibarr
- * que lo habilita (`modulo.permiso[.subpermiso]`, o solo `modulo` = cualquiera de sus permisos).
+ * que lo habilita (`modulo.permiso[.subpermiso]`, o solo `modulo` = cualquiera de sus permisos;
+ * varios separados por `|` = basta uno).
  * Los módulos sin pantalla propia todavía abren "En migración" con lo que reemplazarán
  * (`dolibarr`, ver docs/inventario-pantallas.md). Al migrar uno, su pantalla se registra en
  * `PANTALLAS` de app.routes.ts.
@@ -242,7 +243,7 @@ export const MENU: GrupoMenu[] = [
         clave: 'configuracion',
         titulo: 'Configuración',
         icono: 'tune',
-        permiso: 'admin',
+        permiso: 'admin|integros.bloqueoperiodos.leer',
         dolibarr: 'GENERAL',
       },
     ],

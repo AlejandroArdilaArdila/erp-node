@@ -1,24 +1,35 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
+import { SesionService } from '../../nucleo/sesion.service';
+import { BloqueosPeriodos } from './bloqueos-periodos';
 import { ConfiguracionGeneral } from './configuracion-general';
 
 /**
  * Configuración de integros (reemplaza las pestañas de custom/integros/admin y
- * src/configuracion). Se migra pestaña por pestaña; las que faltan siguen en el ERP actual.
+ * src/configuracion). Se migra pestaña por pestaña; las que faltan siguen en el ERP actual. Cada
+ * pestaña se muestra con su permiso: General solo al administrador; Bloqueos de periodos a quien
+ * puede verlos (integros.bloqueoperiodos.leer), como en integros.
  */
 @Component({
   selector: 'erp-configuracion',
-  imports: [MatIconModule, MatTabsModule, ConfiguracionGeneral],
+  imports: [MatIconModule, MatTabsModule, BloqueosPeriodos, ConfiguracionGeneral],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
       <h1><mat-icon>settings</mat-icon> Configuración</h1>
     </header>
     <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false">
-      <mat-tab label="General">
-        <ng-template matTabContent><erp-configuracion-general /></ng-template>
-      </mat-tab>
+      @if (esAdmin()) {
+        <mat-tab label="General">
+          <ng-template matTabContent><erp-configuracion-general /></ng-template>
+        </mat-tab>
+      }
+      @if (veBloqueos()) {
+        <mat-tab label="Bloqueos de periodos">
+          <ng-template matTabContent><erp-bloqueos-periodos /></ng-template>
+        </mat-tab>
+      }
     </mat-tab-group>
   `,
   styles: `
@@ -42,4 +53,8 @@ import { ConfiguracionGeneral } from './configuracion-general';
     }
   `,
 })
-export class ConfiguracionPagina {}
+export class ConfiguracionPagina {
+  private readonly sesion = inject(SesionService);
+  protected readonly esAdmin = computed(() => this.sesion.tiene('admin'));
+  protected readonly veBloqueos = computed(() => this.sesion.tiene('integros.bloqueoperiodos.leer'));
+}

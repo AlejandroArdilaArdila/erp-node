@@ -48,6 +48,9 @@ describe('SesionService', () => {
     expect(sesion.tiene('integros')).toBe(false); // "integros" no es prefijo de "integrospos."
     expect(sesion.tiene('societe.lire')).toBe(false);
     expect(sesion.tiene(undefined)).toBe(true);
+    // Varios con "|": basta uno (Configuración: administrador o quien ve los bloqueos)
+    expect(sesion.tiene('admin|facture.lire')).toBe(true);
+    expect(sesion.tiene('admin|integros.bloqueoperiodos.leer')).toBe(false);
   });
 
   it('sin sesión (401): no hay usuario ni permisos y no vuelve a preguntar', async () => {

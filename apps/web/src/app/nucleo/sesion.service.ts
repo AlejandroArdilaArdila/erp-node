@@ -42,11 +42,13 @@ export class SesionService {
 
   /**
    * ¿Tiene el permiso? `modulo.permiso[.subpermiso]` exacto, o cualquiera que empiece así
-   * (p. ej. `integrospos` = algún permiso de integrospos). El administrador de Dolibarr ve todo.
+   * (p. ej. `integrospos` = algún permiso de integrospos). Varios separados por `|`: basta uno
+   * (`admin|integros.bloqueoperiodos.leer`). El administrador de Dolibarr ve todo.
    */
   tiene(permiso: string | undefined): boolean {
     if (!permiso) return true;
     if (this.usuario()?.admin) return true;
+    if (permiso.includes('|')) return permiso.split('|').some((p) => this.tiene(p));
     const permisos = this.permisos();
     if (permisos.has(permiso)) return true;
     for (const p of permisos) if (p.startsWith(`${permiso}.`)) return true;
