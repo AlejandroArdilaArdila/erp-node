@@ -28,6 +28,7 @@ export {
   OrdenesCompraLineaService,
   type ProductosOrdenLinea,
 } from './ordenes-compra-linea.service.js';
+export { OrdenesCompraPdfService } from './ordenes-compra-pdf.service.js';
 export {
   type AccionesRecepcionOrden,
   OrdenesCompraRecepcionService,

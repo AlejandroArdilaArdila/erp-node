@@ -353,6 +353,46 @@ export class OrdenesCompraRepositorio {
     };
   }
 
+  /**
+   * Lo que el PDF necesita además de la ficha: códigos de la condición y el modo de pago (para
+   * traducirlos como Dolibarr), fecha de creación, cuenta bancaria y moneda. El acceso a la orden
+   * ya lo verificó la ficha.
+   */
+  async datosPdf(id: number): Promise<{
+    codigoCondicion: string | null;
+    condicion: string | null;
+    condicionDocumento: string | null;
+    codigoModo: string | null;
+    modo: string | null;
+    creada: string | null;
+    banco: string | null;
+    numeroCuenta: string | null;
+    moneda: string | null;
+  } | null> {
+    const [f] = await this.filas(
+      sql`SELECT cpt.code AS codigo_condicion, cpt.libelle AS condicion, cpt.libelle_facture AS condicion_doc,
+                 cp.code AS codigo_modo, cp.libelle AS modo, DATE_FORMAT(o.date_creation, '%Y-%m-%d') AS creada,
+                 COALESCE(NULLIF(ba.bank, ''), ba.label) AS banco, ba.number AS numero_cuenta, o.multicurrency_code
+          FROM ${t('commande_fournisseur')} o
+          LEFT JOIN ${t('c_payment_term')} cpt ON cpt.rowid = o.fk_cond_reglement
+          LEFT JOIN ${t('c_paiement')} cp ON cp.id = o.fk_mode_reglement
+          LEFT JOIN ${t('bank_account')} ba ON ba.rowid = o.fk_account
+          WHERE o.rowid = ${id}`,
+    );
+    if (!f) return null;
+    return {
+      codigoCondicion: texto(f.codigo_condicion),
+      condicion: texto(f.condicion),
+      condicionDocumento: texto(f.condicion_doc),
+      codigoModo: texto(f.codigo_modo),
+      modo: texto(f.modo),
+      creada: texto(f.creada),
+      banco: texto(f.banco),
+      numeroCuenta: texto(f.numero_cuenta),
+      moneda: texto(f.multicurrency_code),
+    };
+  }
+
   /** Líneas con lo recibido (recepciones) y las precomandas de clientes que cubren. */
   async lineas(id: number) {
     const filas = await this.filas(

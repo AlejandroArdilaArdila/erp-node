@@ -6,6 +6,7 @@ export * from './config/app-config.js';
 export * from './config/config.module.js';
 export * from './config/env.schema.js';
 export * from './archivos/xlsx.js';
+export * from './archivos/texto-pdf.js';
 export * from './archivos/zip.js';
 export * from './dinero/decimal.js';
 export * from './errors/http-exception.filter.js';

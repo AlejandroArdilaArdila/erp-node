@@ -27,6 +27,7 @@ import {
   type FichaOrdenCompraWeb,
   OrdenesCompraEdicionService,
   OrdenesCompraLineaService,
+  OrdenesCompraPdfService,
   OrdenesCompraRecepcionService,
   OrdenesCompraService,
   type ResultadoOrden,
@@ -50,6 +51,7 @@ export class OrdenesCompraWebController {
     private readonly edicion: OrdenesCompraEdicionService,
     private readonly recepcion: OrdenesCompraRecepcionService,
     private readonly porLinea: OrdenesCompraLineaService,
+    private readonly pdfs: OrdenesCompraPdfService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -177,6 +179,23 @@ export class OrdenesCompraWebController {
       this.recepcion.acciones(actor, ficha, tiene),
     ]);
     return { ...ficha, acciones: { ...edicion, ...recepcion } };
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({
+    summary:
+      'PDF institucional de la orden (formato de integros), también en borrador para revisarla',
+  })
+  @ApiResponse({ status: 409, description: '{ error } orden en otra moneda' })
+  async pdf(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<StreamableFile> {
+    const r = await this.pdfs.pdf(actor, id, await this.tiene(actor));
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
   }
 
   @Get(':id/pedido-linea')

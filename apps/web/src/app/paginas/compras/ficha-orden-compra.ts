@@ -108,8 +108,18 @@ type Linea = FichaOrdenCompra['lineas'][number];
         @if (o.facturada) {
           <span class="chip" data-estado="pagada">Facturada</span>
         }
-        @if (hayAcciones(o)) {
-          <div acciones class="acciones">
+        <div acciones class="acciones">
+          <a
+            mat-stroked-button
+            [href]="'/api/web/compras/ordenes/' + o.id + '/pdf'"
+            target="_blank"
+            rel="noopener"
+            [matTooltip]="
+              o.estado === 'borrador' ? 'Vista previa para revisarla antes de validar' : 'PDF de la orden'
+            "
+          >
+            <mat-icon>picture_as_pdf</mat-icon> PDF
+          </a>
             @if (o.acciones.editar || o.acciones.editarNotas) {
               <button mat-stroked-button (click)="editarCabecera(o)" [disabled]="ocupado()">
                 <mat-icon>edit</mat-icon> Editar
@@ -194,8 +204,7 @@ type Linea = FichaOrdenCompra['lineas'][number];
                 <mat-icon>delete</mat-icon> Eliminar
               </button>
             }
-          </div>
-        }
+        </div>
       </erp-resumen-ficha>
       @if (o.acciones.dobleAprobacion && o.estado === 'validada' && o.aprobada && !o.aprobada2) {
         <p class="aviso">
@@ -965,27 +974,6 @@ export class FichaOrdenCompraComponente {
   protected recargar(): void {
     const o = this.o();
     if (o) void this.cargar(o.id, true);
-  }
-
-  protected hayAcciones(o: FichaOrdenCompra): boolean {
-    const a = o.acciones;
-    return (
-      a.editar ||
-      a.editarNotas ||
-      a.validar ||
-      a.validarYAprobar ||
-      a.aprobar ||
-      a.aprobar2 ||
-      a.rechazar ||
-      a.aBorrador ||
-      a.borrar ||
-      a.pedir ||
-      a.cancelar ||
-      a.reabrir ||
-      a.recibir ||
-      a.clasificarRecibido ||
-      a.clasificarFacturada
-    );
   }
 
   /** Corre una acción, avisa, recarga la ficha y avisa al listado; un error queda en la ficha. */

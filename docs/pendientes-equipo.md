@@ -1716,6 +1716,53 @@ Pendiente:
 - Sin decidir: cantidad mínima del proveedor, alerta cuando el precio sube respecto a la última
   compra, productos marcados como no comprables y bonificaciones.
 
+### Aplicación web: Compras → Órdenes de compra, etapa B (PDF institucional)
+
+Botón "PDF" en la ficha de la orden, en cualquier estado. En borrador sirve para revisar la orden
+antes de validarla. Ruta: `GET /api/web/compras/ordenes/:id/pdf` (inline). Servicio
+`OrdenesCompraPdfService`. El PDF se genera al pedirlo y no se guarda en los documentos de la
+orden.
+
+**Formato:** es el de integros `pdf_orden_compra_simple`
+(`core/modules/supplier_order/doc/pdf_orden_compra_simple.modules.php`), que no es el `cornas` que
+mercaboy tiene configurado en `COMMANDE_SUPPLIER_ADDON_PDF`. Lleva:
+
+- logo y datos de la empresa;
+- caja Para / Nit / Fecha / Fecha entrega / Ref. proveedor;
+- moneda;
+- tabla en rejilla;
+- totales: bruto, descuentos, subtotal, IVA por tarifa y total a pagar;
+- observaciones: forma y método de pago traducidos como Dolibarr, proyecto, y la nota pública con
+  las variables propias de integros;
+- marco y "Elaborado por" en cada hoja;
+- la marca de agua `COMMANDE_DRAFT_WATERMARK` en borrador (mercaboy no la tiene configurada).
+
+**Fuente:** Helvetica. El original incrusta FreeSans, que es su clon.
+
+**Comparación con integros:** `sql/diagnostico/comparar-orden-compra-pdf.mts` compara el contenido
+(empresa, caja, moneda, filas, totales y observaciones) en una copia de la base contra el PHP real
+(`php/orden-compra-pdf-copia.php`), en 5 casos: tres tarifas de IVA, descuento por línea,
+descripción HTML, condición y modo con y sin traducción, proyecto, cuenta bancaria, y notas con
+variables vacías y llenas. Resultado: cero diferencias, salvo las esperadas de abajo. También deja
+el PDF de cada caso para revisarlo.
+
+Distinto de integros (a propósito):
+
+- La descripción de la línea conserva sus saltos de línea. Integros los juntaba en una sola línea
+  (`dol_string_nohtmltag` con `removelinefeed`).
+- El descuento global informativo de erp-node va en las observaciones.
+- Los totales se suman con aritmética decimal exacta. Integros sumaba `float`.
+
+Pendiente:
+
+- Órdenes en otra moneda: responde 409 y el PDF se genera en Dolibarr. mercaboy no tiene ninguna.
+- Variables estándar de Dolibarr en la nota (`__REF__`, `__MYCOMPANY_NAME__`…): quedan como están.
+  Sí se sustituyen las propias de integros (`__CONDICION_PAGO__`, `__METODO_PAGO__`,
+  `__FECHA_ENTREGA__`, `__REF_PROVEEDOR__`, `__PROYECTO__`, `__CUENTA_BANCARIA__`), y se quita la
+  línea que usa una que está vacía.
+- Papel: solo A4 o carta (`MAIN_PDF_FORMAT` = `USLetter`); otro formato sale en A4.
+- Guardar el PDF en los documentos al validar o pedir (Dolibarr lo regenera en cada cambio).
+
 ### Aplicación web: Compras → Compras sugeridas, etapa 1 (cálculo y grilla)
 
 Reemplaza el cálculo y la grilla de `custom/integros/src/commande/comprasSugeridas.php` (API

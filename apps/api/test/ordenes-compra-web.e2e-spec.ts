@@ -3,6 +3,7 @@ import { SesionWebService } from '@erp/domain/auth';
 import {
   OrdenesCompraEdicionService,
   OrdenesCompraLineaService,
+  OrdenesCompraPdfService,
   OrdenesCompraRecepcionService,
   OrdenesCompraService,
 } from '@erp/domain/compras';
@@ -60,6 +61,9 @@ const porLinea = {
   producto: vi.fn(async () => ({ id: 5 })),
   guardar: vi.fn(async () => ({ agregadas: 1, cambiadas: 0, quitadas: 0, tarifasNuevas: 0 })),
 };
+const pdfs = {
+  pdf: vi.fn(async () => ({ nombre: '(PROV1).pdf', contenido: Buffer.from('%PDF-1.3 prueba') })),
+};
 const RESULTADO = { id: 52, ref: 'PO2612-0001', estado: 'pedida' };
 const recepcion = {
   acciones: vi.fn(async () => ({ pedir: true, recibir: false })),
@@ -84,6 +88,7 @@ describe('Órdenes de compra web (e2e)', () => {
         [OrdenesCompraEdicionService, edicion],
         [OrdenesCompraRecepcionService, recepcion],
         [OrdenesCompraLineaService, porLinea],
+        [OrdenesCompraPdfService, pdfs],
       ],
     });
   });
@@ -177,6 +182,15 @@ describe('Órdenes de compra web (e2e)', () => {
     // Sin fournisseur.commande.lire no se llega al servicio.
     await con(http().post('/api/web/compras/ordenes'), SIN).send({ idProveedor: 1 }).expect(403);
     expect(edicion.crear).toHaveBeenCalledTimes(1);
+  });
+
+  it('PDF institucional: inline con el nombre de la orden; sin permiso de lectura, 403', async () => {
+    const r = await con(http().get('/api/web/compras/ordenes/52/pdf'), LECTOR).expect(200);
+    expect(r.headers['content-type']).toBe('application/pdf');
+    expect(r.headers['content-disposition']).toContain('inline');
+    expect(r.headers['content-disposition']).toContain(encodeURIComponent('(PROV1).pdf'));
+    expect(pdfs.pdf).toHaveBeenCalledWith(expect.anything(), 52, expect.any(Function));
+    await con(http().get('/api/web/compras/ordenes/52/pdf'), SIN).expect(403);
   });
 
   it('orden por línea: las rutas de líneas no las toma :id; la grilla y guardar llegan al servicio', async () => {

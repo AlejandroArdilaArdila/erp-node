@@ -88,3 +88,4 @@ export {
   constantesUsadas,
   type DefinicionExtrafield,
 } from './campos-extra.js';
+export { traduccionDolibarr } from './traducciones-dolibarr.js';
