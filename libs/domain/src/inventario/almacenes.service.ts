@@ -56,6 +56,13 @@ export class AlmacenesService {
     return new Map(todos.filter((a) => a.idPadre <= 0).map((a) => [a.id, a.nombre]));
   }
 
+  /** Todos los almacenes (de cualquier estado) con su padre y si están abiertos. */
+  todosConEstado(): Promise<
+    Array<{ id: number; nombre: string; idPadre: number; abierto: boolean }>
+  > {
+    return this.almacenes.todosConEstado();
+  }
+
   /**
    * Almacenes en que opera un usuario sin el permiso integros.almacenes.cualquiera: el asignado y
    * sus hijos directos (integrosResolverAlmacenOperacion + integrosGetAlmacenConHijos). Vacío si no

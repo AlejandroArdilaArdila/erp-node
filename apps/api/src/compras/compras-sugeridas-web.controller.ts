@@ -1,0 +1,74 @@
+import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  PermisoWeb,
+  SesionWebGuard,
+  SesionWebService,
+  UsuarioActual,
+  type UsuarioAutenticado,
+} from '@erp/domain/auth';
+import {
+  ComprasSugeridasService,
+  type OpcionesComprasSugeridas,
+  type ResultadoComprasSugeridas,
+  type TienePermisoCompras,
+} from '@erp/domain/compras';
+
+/**
+ * Compras sugeridas de la aplicación web (apps/web, ADR 0009): qué comprar según el consumo de
+ * cada producto, con los filtros de la pantalla de integros.
+ */
+@ApiTags('Web: compras sugeridas')
+@Controller('web/compras/sugeridas')
+@UseGuards(SesionWebGuard)
+@PermisoWeb('fournisseur.commande.lire')
+export class ComprasSugeridasWebController {
+  constructor(
+    private readonly sugeridas: ComprasSugeridasService,
+    private readonly sesiones: SesionWebService,
+  ) {}
+
+  private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoCompras> {
+    if (actor.admin) return () => true;
+    const { permisos } = await this.sesiones.perfil(actor);
+    return (p) => permisos.some((x) => x === p || x.startsWith(`${p}.`));
+  }
+
+  @Get('opciones')
+  @ApiOperation({
+    summary: 'Períodos, fuente del precio, almacenes que puede elegir y categorías para filtrar',
+  })
+  async opciones(@UsuarioActual() actor: UsuarioAutenticado): Promise<OpcionesComprasSugeridas> {
+    return this.sugeridas.opciones(actor, await this.tiene(actor));
+  }
+
+  @Post('consulta')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Productos con su consumo, urgencia y cantidad sugerida (grilla)' })
+  @ApiBody({
+    schema: {
+      example: {
+        desde: 0,
+        cantidad: 50,
+        orden: null,
+        filtros: [{ campo: 'urgencia', operador: 'igual', valores: ['quiebre', 'critico'] }],
+        parametros: {
+          periodo: 'week',
+          fechaInicio: null,
+          fechaFin: null,
+          almacenes: [],
+          categoriasProducto: [],
+          categoriasProveedor: [],
+          soloPendientes: false,
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error: "Consulta inválida (…)." }' })
+  async consulta(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ResultadoComprasSugeridas> {
+    return this.sugeridas.consultar(actor, cuerpo, await this.tiene(actor));
+  }
+}

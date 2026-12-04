@@ -45,6 +45,25 @@ export class AlmacenesRepositorio {
     return filas.map((f) => ({ id: f.rowid, nombre: f.ref, idPadre: f.fkParent ?? 0 }));
   }
 
+  /** Todos los almacenes con su estado (abierto: statut = 1), ordenados por ref. */
+  async todosConEstado(): Promise<Array<Almacen & { abierto: boolean }>> {
+    const filas = await this.db
+      .select({
+        rowid: almacenes.rowid,
+        ref: almacenes.ref,
+        fkParent: almacenes.fkParent,
+        statut: almacenes.statut,
+      })
+      .from(almacenes)
+      .orderBy(almacenes.ref);
+    return filas.map((f) => ({
+      id: f.rowid,
+      nombre: f.ref,
+      idPadre: f.fkParent ?? 0,
+      abierto: f.statut === 1,
+    }));
+  }
+
   /**
    * Almacén asignado al usuario (integrosGetAlmacenUsuario): el primero de
    * llx_integros_user_almacen y, si no tiene, el fk_warehouse del usuario. 0 si ninguno.

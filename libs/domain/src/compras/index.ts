@@ -28,3 +28,18 @@ export {
   OrdenesCompraRecepcionService,
   type ResultadoRecepcion,
 } from './ordenes-compra-recepcion.service.js';
+export {
+  type AlmacenCompras,
+  ComprasSugeridasService,
+  type OpcionesComprasSugeridas,
+  PERIODOS_COMPRAS,
+  type PeriodoComprasSugeridas,
+  type ResultadoComprasSugeridas,
+} from './compras-sugeridas.service.js';
+export type {
+  FilaCompraSugerida,
+  FuentePrecioCompra,
+  RepartoSugerencia,
+  Tendencia,
+  Urgencia,
+} from './compras-sugeridas.repositorio.js';

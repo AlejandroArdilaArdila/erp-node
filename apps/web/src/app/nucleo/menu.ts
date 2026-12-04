@@ -138,6 +138,13 @@ export const MENU: GrupoMenu[] = [
         permiso: 'fournisseur.commande.lire',
         dolibarr: 'FOURNISSEUR',
       },
+      {
+        clave: 'compras-sugeridas',
+        titulo: 'Compras sugeridas',
+        icono: 'tips_and_updates',
+        permiso: 'fournisseur.commande.lire',
+        dolibarr: 'FOURNISSEUR',
+      },
     ],
   },
   {

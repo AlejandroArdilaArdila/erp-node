@@ -1574,6 +1574,57 @@ Pendiente o distinto:
 - Crear la factura de proveedor desde la orden va con facturas de proveedor etapa 2; hoy solo se
   marca facturada. No se genera el PDF al pedir.
 
+### Aplicación web: Compras → Compras sugeridas, etapa 1 (cálculo y grilla)
+
+Reemplaza el cálculo y la grilla de `custom/integros/src/commande/comprasSugeridas.php` (API
+`CompraspendientesApi::listComprasPendientes`). Servicio `ComprasSugeridasService`, permiso
+`fournisseur.commande.lire`. Rutas: `GET /api/web/compras/sugeridas/opciones` (períodos, fuente del
+precio, almacenes que puede elegir el usuario y categorías) y `POST /api/web/compras/sugeridas/consulta`
+(la consulta de grilla de siempre más `parametros: { periodo: week|15d|month, fechaInicio, fechaFin,
+almacenes, categoriasProducto, categoriasProveedor, soloPendientes }`). No requiere script SQL.
+
+Mismas fórmulas que las vistas `view_product_projection_*` (consumo neto de ventas y reversiones,
+promedio, tendencia y su colchón, stock sugerido, días de stock, urgencia), el rango de fechas, la
+fórmula de proveedor sobre el promedio mensual, las cinco fuentes de precio
+(`INTEGROS_COMPRAS_SUGERIDAS_PRECIO`) con sus impuestos especiales, el margen según
+`PRECIOS_TIPO_MARGEN`, los productos excluidos y descodificados, y el cálculo por almacén
+(`PRECIOS_COMPRA_POR_ALMACEN`: quien tiene `integros.almacenes.cualquiera` elige sedes o almacenes,
+obligatorio con más de una sede; los demás, su sede) con varias sedes sumadas en una fila. Comparado
+contra el PHP real en una copia (`sql/diagnostico/comparar-compras-sugeridas.mts`): cero diferencias
+en 13 casos (tres períodos, rango, solo pendientes, uno y dos almacenes, categoría, cada fuente con
+margen de utilidad y descodificados).
+
+Corrige integros (tests en `compras-sugeridas.service.spec.ts`):
+
+- **No restaba lo ya pedido.** La sugerencia seguía igual hasta recibir la mercancía y llevaba a
+  pedir dos veces. Ahora resta lo que está en camino: lo pedido en órdenes validadas, aprobadas,
+  pedidas o recibidas en parte (estados 1 a 4) que aún no llega. Se cuenta por línea, sin negativos,
+  y con almacén solo las órdenes de ese almacén. Columna nueva "En camino". Los borradores no
+  cuentan. **Avisar a los compradores:** la sugerencia baja frente a integros cuando hay órdenes
+  abiertas.
+- El rango de fechas dejaba por fuera el último día: la condición era `BETWEEN inicio AND fin`, con
+  `fin` a las 00:00. Ahora incluye el último día y lo cuenta en los días del rango.
+- Las ventanas se medían con `NOW()` de MySQL, que en el servidor está en UTC (5 horas adelante).
+  Ahora se miden con la hora local.
+- El mejor precio de proveedor, y el último cuando hay dos en la misma fecha, tomaba cualquiera de
+  los empatados y mezclaba los impuestos de ambos. Ahora toma uno solo, el de menor id.
+- No filtraba por empresa: ahora solo cuentan productos, precios de proveedor, facturas y órdenes de
+  la entidad.
+- Las vistas se recreaban con DDL desde la API cada vez que cambiaba la fuente o el tipo de margen.
+  Aquí es una consulta y no se crea nada en la base.
+- La paginación usaba `SQL_CALC_FOUND_ROWS`, que está obsoleto. Ahora usa `COUNT(*) OVER ()`.
+- Las cantidades con decimales se truncaban a entero (`(int)` de PHP). Ahora se muestran con sus
+  decimales.
+
+Pendiente o distinto:
+
+- Crear órdenes de compra desde la grilla (por proveedor y por sede, con el reparto) va en la etapa 2.
+  Las fórmulas por proveedor, el historial, los informes en Excel por proveedor y la configuración
+  de la fuente del precio van en la etapa 3. Mientras tanto siguen en integros.
+- El filtro por centro de costos (`MAIN_INFO_COSTCENTER` sin almacenes) no está; mercaboy no lo usa.
+- No usa el plazo de entrega del proveedor ni el stock mínimo de alerta (`seuil_stock_alerte`), igual
+  que integros.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
