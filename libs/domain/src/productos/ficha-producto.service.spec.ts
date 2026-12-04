@@ -25,6 +25,7 @@ const BASE: ProductoFicha = {
   iva: '19.00',
   codigosBarras: ['7702109009535'],
   idsCategorias: [3],
+  idsCategoriasProveedor: [40],
   idBodega: null,
   stockAlerta: null,
   stockDeseado: null,
@@ -87,6 +88,7 @@ function crear(
     guardarExtras: vi.fn(),
     guardarCodigos: vi.fn(),
     guardarCategorias: vi.fn(),
+    guardarCategoriasProveedor: vi.fn(),
     fijarPrecio: vi.fn(),
     marcarEcommerce: vi.fn(),
     enEcommerce: vi.fn(async () => o.enTienda ?? false),
@@ -102,7 +104,11 @@ function crear(
         { id: 16, texto: 'RESPONSABLE DE IVA (5%)', porcentaje: '0.05000' },
         { id: 17, texto: 'RESPONSABLE DE IVA EXENTOS', porcentaje: null },
       ],
-      categorias: [{ id: 3, texto: 'Aceite', idPadre: null }],
+      categorias: [{ id: 3, texto: 'Aceite', idPadre: null, codigo: null }],
+      categoriasProveedor: [
+        { id: 40, texto: 'Licores', idPadre: null, codigo: 'LIC' },
+        { id: 41, texto: 'Aseo', idPadre: null, codigo: null },
+      ],
       bodegas: [{ id: 2, texto: 'Bodega Principal' }],
     })),
   };
@@ -169,6 +175,7 @@ describe('FichaProductoService', () => {
       { codigosBarras: ['77 02'] },
       { codigosBarras: ['1', '1'] },
       { idsCategorias: [99] },
+      { idsCategoriasProveedor: [3] },
       { precioMinimo: '99999' },
       { ref: 'con espacio' },
     ]) {
@@ -199,6 +206,36 @@ describe('FichaProductoService', () => {
     const cambios = (arg(repo.registrarCambios, 1) as { cambios: Array<{ campo: string }> })
       .cambios;
     expect(cambios.map((c) => c.campo)).toEqual(['idPlantilla', 'tva_tx']);
+  });
+
+  it('categorías de proveedor: se guardan si cambian, con auditoría; sin enviarlas se conservan', async () => {
+    const { servicio, repo } = crear();
+    await servicio.actualizar(actor, 10, { ...DATOS, idsCategoriasProveedor: [41, 40, 41] });
+    expect(repo.guardarCategoriasProveedor).toHaveBeenCalledWith('TX', 10, [40, 41]);
+    expect(repo.guardarCategorias).not.toHaveBeenCalled();
+    const cambios = (arg(repo.registrarCambios, 1) as { cambios: unknown[] }).cambios;
+    expect(cambios).toEqual([
+      {
+        campo: 'idsCategoriasProveedor',
+        etiqueta: 'Categorías de proveedor',
+        antes: 'Licores',
+        despues: 'Licores, Aseo',
+      },
+    ]);
+    const otro = crear();
+    await otro.servicio.actualizar(actor, 10, { ...DATOS, idsCategoriasProveedor: null });
+    await otro.servicio.actualizar(actor, 10, { ...DATOS, idsCategoriasProveedor: undefined });
+    expect(otro.repo.guardarCategoriasProveedor).not.toHaveBeenCalled();
+    expect(otro.repo.actualizar).not.toHaveBeenCalled();
+    // Al crear sin enviarlas: ninguna.
+    await otro.servicio.crear(actor, {
+      ...DATOS,
+      ref: '25201',
+      codigosBarras: [],
+      idsCategoriasProveedor: undefined,
+      precioVenta: '1000',
+    });
+    expect(otro.repo.guardarCategoriasProveedor).toHaveBeenCalledWith('TX', 11, []);
   });
 
   it('editar códigos de barras: solo se reescriben si cambian', async () => {

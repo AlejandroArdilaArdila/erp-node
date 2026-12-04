@@ -10,6 +10,8 @@ export interface ProductoFila {
   nombre: string | null;
   codigoBarras: string | null;
   categorias: string | null;
+  /** Categorías de proveedor ("LIC · Licores, Aseo"). */
+  categoriasProveedor: string | null;
   precioVenta: string;
   precioSinIva: string;
   iva: string;
@@ -35,6 +37,7 @@ export const ORDENABLES_PRODUCTO = [
   'nombre',
   'codigoBarras',
   'categorias',
+  'categoriasProveedor',
   'precioVenta',
   'precioSinIva',
   'iva',
@@ -64,6 +67,8 @@ export interface DatosProducto {
   idPlantilla: number;
   codigosBarras: string[];
   idsCategorias: number[];
+  /** Categorías de proveedor (las "líneas"); null al guardar: se conservan las que tiene. */
+  idsCategoriasProveedor: number[] | null;
   idBodega: number | null;
   stockAlerta: string | null;
   stockDeseado: string | null;
@@ -103,8 +108,17 @@ export interface ProductoFicha extends DatosProducto {
 
 export interface CatalogosProducto {
   plantillas: Array<{ id: number; texto: string; iva: string }>;
-  categorias: Array<{ id: number; texto: string; idPadre: number | null }>;
+  categorias: CategoriaCatalogo[];
+  categoriasProveedor: CategoriaCatalogo[];
   bodegas: Array<{ id: number; texto: string }>;
+}
+
+export interface CategoriaCatalogo {
+  id: number;
+  texto: string;
+  idPadre: number | null;
+  /** Código rápido. */
+  codigo: string | null;
 }
 
 export interface DatosPrecios {

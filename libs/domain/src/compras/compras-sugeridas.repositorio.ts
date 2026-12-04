@@ -554,8 +554,12 @@ export class ComprasSugeridasRepositorio {
         WHERE cp.fk_product = v.rowid AND cp.fk_categorie IN (${lista(p.categoriasProducto)}))`);
     }
     if (p.categoriasProveedor.length) {
-      condiciones.push(sql`EXISTS (SELECT 1 FROM ${t('categorie_fournisseur')} cf
-        WHERE cf.fk_soc = v.proveedor_id AND cf.fk_categorie IN (${lista(p.categoriasProveedor)}))`);
+      // El proveedor del producto está en la categoría (integros) o el producto mismo tiene esa
+      // categoría de proveedor, su "línea" (extensión del ERP, llx_erp_categorie_proveedor_producto).
+      condiciones.push(sql`(EXISTS (SELECT 1 FROM ${t('categorie_fournisseur')} cf
+          WHERE cf.fk_soc = v.proveedor_id AND cf.fk_categorie IN (${lista(p.categoriasProveedor)}))
+        OR EXISTS (SELECT 1 FROM ${t('erp_categorie_proveedor_producto')} cpp
+          WHERE cpp.fk_product = v.rowid AND cpp.fk_categorie IN (${lista(p.categoriasProveedor)})))`);
     }
     if (p.tablas.excluidos) {
       condiciones.push(sql`NOT EXISTS (SELECT 1 FROM ${t('informes_productos_servicios_excluidos')} ex

@@ -12,6 +12,9 @@
  *  4. Pestañas: notas con auditoría, foto en documents/produit/<ref> indexada en ecm_files y
  *     marcada como imagen pendiente en la tienda; eventos del producto.
  *  5. Un producto con existencias no se puede eliminar; uno sin uso se elimina con sus datos.
+ *  6. Categorías de proveedor (las "líneas", tabla propia llx_erp_categorie_proveedor_producto,
+ *     script aplicado dos veces a la copia): crear con una, editar sin enviarlas las conserva, el
+ *     listado filtra por el código de la línea, y eliminar el producto borra el vínculo.
  * Los avisos a los POS se registran en memoria (no se llama a ningún WSS).
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/probar-ficha-productos.mts
@@ -33,6 +36,9 @@ const { ConstantesRepositorio } =
   await import('../../libs/domain/src/configuracion/constantes.repositorio.js');
 const { ConstantesService } =
   await import('../../libs/domain/src/configuracion/constantes.service.js');
+const { ListadoProductosRepositorio, CAMPOS_PRODUCTO } =
+  await import('../../libs/domain/src/productos/listado-productos.repositorio.js');
+const { validarConsulta } = await import('../../libs/database/src/grilla/consulta-grilla.js');
 const { FichaProductoRepositorio } =
   await import('../../libs/domain/src/productos/ficha-producto.repositorio.js');
 const { FichaProductoService } =
@@ -71,6 +77,13 @@ mysql(
 );
 execFileSync('sh', ['-c', `mysql ${mysqlArgs.join(' ')} ${COPIA} < ${volcado}`], { env: mysqlEnv });
 rmSync(volcado);
+// Categorías de proveedor en productos: el script dos veces (idempotente), sin sus GRANT (van abajo).
+const SCRIPT_LINEAS = 'sql/2026-12-04_categorias-proveedor-producto.sql';
+const sinGrant = readFileSync(SCRIPT_LINEAS, 'utf8')
+  .split('\n')
+  .filter((l) => !l.startsWith('GRANT'))
+  .join('\n');
+for (let i = 0; i < 2; i++) mysql(sinGrant, COPIA);
 // Los permisos que erp_node tiene HOY en mercaboy, más los del script nuevo.
 const actuales = execFileSync(
   'mysql',
@@ -83,7 +96,11 @@ const actuales = execFileSync(
   .split('\n')
   .filter((l) => l.includes('`mercaboy`.`'))
   .map((l) => l.trim());
-const nuevos = readFileSync('sql/2026-12-01_ficha-productos-web.sql', 'utf8')
+const nuevos = [
+  readFileSync('sql/2026-12-01_ficha-productos-web.sql', 'utf8'),
+  readFileSync(SCRIPT_LINEAS, 'utf8'),
+]
+  .join('\n')
   .split('\n')
   .filter((l) => l.startsWith('GRANT'));
 const permisos = [...actuales, ...nuevos]
@@ -151,6 +168,21 @@ const error = async (p: Promise<unknown>) => {
 const categoria = await uno<{ rowid: number }>(
   'SELECT rowid FROM llx_categorie WHERE type = 0 LIMIT 1',
 );
+await admin.query(
+  "INSERT INTO llx_categorie (entity, fk_parent, label, type, codigo, visible) VALUES (1, 0, 'Línea de prueba web', 1, 'LPRWEB', 0)",
+);
+const linea = await uno<{ rowid: number }>(
+  "SELECT rowid FROM llx_categorie WHERE codigo = 'LPRWEB' AND type = 1",
+);
+const lineas = async (id: number) =>
+  Number(
+    (
+      await uno<{ n: number }>(
+        'SELECT COUNT(*) n FROM llx_erp_categorie_proveedor_producto WHERE fk_product = ?',
+        [id],
+      )
+    ).n,
+  );
 const existente = await uno<{ fk_product: number; barcode: string }>(
   'SELECT fk_product, barcode FROM llx_product_barcode LIMIT 1',
 );
@@ -164,6 +196,7 @@ const nuevo = await servicio.crear(actor, {
   precioMinimo: '10000',
   codigosBarras: ['PRUEBAWEB0001', 'PRUEBAWEB0002'],
   idsCategorias: [categoria.rowid],
+  idsCategoriasProveedor: [linea.rowid],
   ecommerce: true,
   ventaGramos: true,
 });
@@ -250,6 +283,50 @@ revisar(
 );
 revisar('editar: conserva los campos adicionales que no edita', Number(p2.um) === 12, p2);
 
+// 6. Categorías de proveedor (líneas)
+const avisosAntesLineas = avisos.length;
+revisar('líneas: crear guarda la categoría de proveedor', (await lineas(nuevo.id)) === 1);
+const otraCategoria = await error(
+  servicio.actualizar(actor, nuevo.id, { ...datos, idsCategoriasProveedor: [categoria.rowid] }),
+);
+revisar(
+  'líneas: una categoría de producto no sirve como línea → 400',
+  otraCategoria?.status === 400,
+);
+await servicio.actualizar(actor, nuevo.id, {
+  ...datos,
+  idPlantilla: 16,
+  idsCategoriasProveedor: null,
+  nombre: 'Producto de prueba web (editado)',
+});
+revisar('líneas: editar sin enviarlas las conserva', (await lineas(nuevo.id)) === 1);
+const listado = await new ListadoProductosRepositorio(db).consultar(
+  validarConsulta(CAMPOS_PRODUCTO, {
+    cantidad: 10,
+    filtros: [{ campo: 'categoriasProveedor', operador: 'contiene', valores: ['LPRWEB'] }],
+  }),
+  1,
+);
+revisar(
+  'líneas: el listado filtra por el código de la línea',
+  listado.total === 1 &&
+    listado.filas[0]?.id === nuevo.id &&
+    listado.filas[0]?.categoriasProveedor === 'LPRWEB · Línea de prueba web',
+  listado,
+);
+await servicio.actualizar(actor, nuevo.id, {
+  ...datos,
+  idPlantilla: 16,
+  idsCategoriasProveedor: [],
+});
+revisar('líneas: quitarlas borra el vínculo', (await lineas(nuevo.id)) === 0);
+await servicio.actualizar(actor, nuevo.id, {
+  ...datos,
+  idPlantilla: 16,
+  idsCategoriasProveedor: [linea.rowid],
+});
+const avisosLineas = avisos.length - avisosAntesLineas;
+
 // 4. Pestañas
 const transacciones = new TransaccionesLegado(db, pool as never);
 const constantes = new ConstantesService(new ConstantesRepositorio(db));
@@ -323,7 +400,7 @@ revisar(
   ev.eventos.map((e) => e.codigo),
 );
 rmSync(raizDocs, { recursive: true, force: true });
-const avisosFotos = avisos.length - 2;
+const avisosFotos = avisos.length - 2 - avisosLineas;
 
 // 4b. Pestaña Precios: redondeo, historial con anterior y margen, auditoría, tienda
 await admin.query(
@@ -377,6 +454,7 @@ const fin = await uno<Record<string, number>>(
           (SELECT COUNT(*) FROM llx_actioncomm WHERE code = 'AC_PRODUCT_DELETE' AND note LIKE ?) ev`,
   [nuevo.id, nuevo.id, nuevo.id, `%(id ${nuevo.id})%`],
 );
+revisar('líneas: eliminar el producto borra su vínculo', (await lineas(nuevo.id)) === 0);
 revisar(
   'eliminar: borra producto, códigos e historial; deja AC_PRODUCT_DELETE',
   Number(fin.p) === 0 && Number(fin.cb) === 0 && Number(fin.pp) === 0 && Number(fin.ev) === 1,
@@ -384,7 +462,8 @@ revisar(
 );
 revisar(
   `avisos a los POS: crear, cambio de precio, ${avisosFotos} de fotos y eliminar`,
-  avisos.length === 3 + avisosFotos + avisosPrecio && avisosFotos === (nuevo.publicado ? 2 : 0),
+  avisos.length === 3 + avisosFotos + avisosPrecio + avisosLineas &&
+    avisosFotos === (nuevo.publicado ? 2 : 0),
   avisos.length,
 );
 

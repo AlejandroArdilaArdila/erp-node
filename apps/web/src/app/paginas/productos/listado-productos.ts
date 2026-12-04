@@ -172,6 +172,11 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
               <erp-filtro-columna campo="categorias" tipo="texto" [filtros]="filtros" />
             </ng-template>
           </e-column>
+          <e-column field="categoriasProveedor" headerText="Categorías de proveedor" width="190">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="categoriasProveedor" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
           <e-column
             field="precioSinIva"
             headerText="Precio de venta (sin IVA)"

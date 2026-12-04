@@ -15,6 +15,15 @@ const CATEGORIAS = `(SELECT GROUP_CONCAT(c.label ORDER BY c.label SEPARATOR ', '
   FROM ${PREFIJO_LEGADO}categorie_product cp
   JOIN ${PREFIJO_LEGADO}categorie c ON c.rowid = cp.fk_categorie
   WHERE cp.fk_product = p.rowid)`;
+/**
+ * Categorías de proveedor del producto (las "líneas"; tabla propia del ERP), con su código rápido
+ * delante para poder filtrar por él: "LIC · Licores".
+ */
+const CATEGORIAS_PROVEEDOR = `(SELECT GROUP_CONCAT(
+    IF(c.codigo IS NULL, c.label, CONCAT(c.codigo, ' · ', c.label)) ORDER BY c.label SEPARATOR ', ')
+  FROM ${PREFIJO_LEGADO}erp_categorie_proveedor_producto cpp
+  JOIN ${PREFIJO_LEGADO}categorie c ON c.rowid = cpp.fk_categorie
+  WHERE cpp.fk_product = p.rowid)`;
 /** Códigos de barras del producto (llx_product_barcode: varios por producto). */
 const CODIGOS = `(SELECT GROUP_CONCAT(b.barcode ORDER BY b.rowid SEPARATOR ', ')
   FROM ${PREFIJO_LEGADO}product_barcode b WHERE b.fk_product = p.rowid)`;
@@ -33,6 +42,7 @@ export const CAMPOS_PRODUCTO = {
   nombre: { sql: 'p.label', tipo: 'texto' },
   codigoBarras: { sql: CODIGOS, tipo: 'texto' },
   categorias: { sql: CATEGORIAS, tipo: 'texto' },
+  categoriasProveedor: { sql: CATEGORIAS_PROVEEDOR, tipo: 'texto' },
   precioVenta: { sql: 'p.price_ttc', tipo: 'numero' },
   precioSinIva: { sql: 'p.price', tipo: 'numero' },
   iva: { sql: 'p.tva_tx', tipo: 'numero' },
@@ -61,6 +71,8 @@ export interface ProductoFila {
   nombre: string | null;
   codigoBarras: string | null;
   categorias: string | null;
+  /** Categorías de proveedor ("LIC · Licores, Aseo"). */
+  categoriasProveedor: string | null;
   /** Texto decimal (2 decimales). */
   precioVenta: string;
   precioSinIva: string;
@@ -106,6 +118,7 @@ export class ListadoProductosRepositorio {
       this.db.execute(sql`
         SELECT p.rowid AS id, p.ref, p.label AS nombre, ${sql.raw(CODIGOS)} AS codigoBarras,
                ${sql.raw(CATEGORIAS)} AS categorias,
+               ${sql.raw(CATEGORIAS_PROVEEDOR)} AS categoriasProveedor,
                CAST(p.price_ttc AS DECIMAL(24,2)) AS precioVenta,
                CAST(p.price AS DECIMAL(24,2)) AS precioSinIva,
                CAST(p.tva_tx AS DECIMAL(7,2)) AS iva, pc.ref AS plantilla,
@@ -130,6 +143,7 @@ export class ListadoProductosRepositorio {
       nombre: texto(f.nombre),
       codigoBarras: texto(f.codigoBarras),
       categorias: texto(f.categorias),
+      categoriasProveedor: texto(f.categoriasProveedor),
       precioVenta: texto(f.precioVenta) ?? '0.00',
       precioSinIva: texto(f.precioSinIva) ?? '0.00',
       iva: texto(f.iva) ?? '0.00',

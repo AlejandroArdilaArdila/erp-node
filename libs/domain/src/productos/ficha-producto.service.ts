@@ -55,9 +55,27 @@ const CANDADO_CATALOGO = 'productos-alta-edicion';
 
 export interface CatalogosProducto {
   plantillas: Array<{ id: number; texto: string; iva: string }>;
-  categorias: Array<{ id: number; texto: string; idPadre: number | null }>;
+  categorias: CategoriaCatalogo[];
+  /** Categorías de proveedor (tipo 1): las "líneas" que también se asignan al producto. */
+  categoriasProveedor: CategoriaCatalogo[];
   bodegas: Array<{ id: number; texto: string }>;
 }
+
+export interface CategoriaCatalogo {
+  id: number;
+  texto: string;
+  idPadre: number | null;
+  /** Código rápido (llx_categorie.codigo). */
+  codigo: string | null;
+}
+
+/**
+ * Lo que llega a crear y editar: las categorías de proveedor pueden no venir (null), y entonces se
+ * conservan las que tiene (al crear, ninguna).
+ */
+export type EntradaProducto = Omit<DatosProducto, 'idsCategoriasProveedor'> & {
+  idsCategoriasProveedor: number[] | null;
+};
 
 export interface EliminableProducto {
   eliminable: boolean;
@@ -130,6 +148,11 @@ const esquemaDatos = z
       .max(50)
       .default([])
       .transform((l) => [...new Set(l)].sort((a, b) => a - b)),
+    idsCategoriasProveedor: z
+      .array(z.number().int().positive())
+      .max(200)
+      .nullish()
+      .transform((l) => (l ? [...new Set(l)].sort((a, b) => a - b) : null)),
     idBodega: z
       .number()
       .int()
@@ -294,6 +317,7 @@ export class FichaProductoService {
         iva: ivaDePlantilla(p.porcentaje),
       })),
       categorias: c.categorias,
+      categoriasProveedor: c.categoriasProveedor,
       bodegas: c.bodegas,
     };
   }
@@ -305,7 +329,11 @@ export class FichaProductoService {
   }
 
   async crear(actor: UsuarioAutenticado, entrada: unknown): Promise<ProductoFicha> {
-    const { precioVenta, precioMinimo, ...datos } = validar(esquemaNuevo, entrada);
+    const { precioVenta, precioMinimo, ...resto } = validar(esquemaNuevo, entrada);
+    const datos: DatosProducto = {
+      ...resto,
+      idsCategoriasProveedor: resto.idsCategoriasProveedor ?? [],
+    };
     const c = await this.validarCatalogos(actor, datos);
     if (
       precioMinimo &&
@@ -324,6 +352,7 @@ export class FichaProductoService {
       await this.repositorio.guardarExtras(tx, nuevo, datos);
       await this.repositorio.guardarCodigos(tx, nuevo, datos.codigosBarras, ahora);
       await this.repositorio.guardarCategorias(tx, nuevo, datos.idsCategorias);
+      await this.repositorio.guardarCategoriasProveedor(tx, nuevo, datos.idsCategoriasProveedor);
       await this.repositorio.fijarPrecio(tx, {
         id: nuevo,
         precio,
@@ -361,8 +390,8 @@ export class FichaProductoService {
     id: number,
     entrada: unknown,
   ): Promise<ProductoFicha> {
-    const datos = validar(esquemaDatos, entrada);
-    const c = await this.validarCatalogos(actor, datos);
+    const recibido = validar(esquemaDatos, entrada);
+    const c = await this.validarCatalogos(actor, recibido);
     const ahora = formatearFechaHora(this.reloj.ahora());
     const agenda = await this.agenda();
     const etiquetas = await this.etiquetas(actor);
@@ -370,6 +399,10 @@ export class FichaProductoService {
       await this.repositorio.bloquear(tx, id);
       const antes = await this.repositorio.ficha(tx, id, actor.entity);
       if (!antes) throw new NotFoundException({ error: 'El producto no existe.' });
+      const datos: DatosProducto = {
+        ...recibido,
+        idsCategoriasProveedor: recibido.idsCategoriasProveedor ?? antes.idsCategoriasProveedor,
+      };
       await this.validarUnicos(tx, datos, actor.entity, id);
       const cambios = diferencias(antes, datos, etiquetas);
       // Otra plantilla con otro IVA: se conserva el precio con IVA y se recalcula sin IVA.
@@ -383,6 +416,9 @@ export class FichaProductoService {
       }
       if (antes.idsCategorias.join(',') !== datos.idsCategorias.join(',')) {
         await this.repositorio.guardarCategorias(tx, id, datos.idsCategorias);
+      }
+      if (antes.idsCategoriasProveedor.join(',') !== datos.idsCategoriasProveedor.join(',')) {
+        await this.repositorio.guardarCategoriasProveedor(tx, id, datos.idsCategoriasProveedor);
       }
       if (cambiaIva) {
         const precio = precioDesdeConIva(antes.precioVenta, antes.precioMinimo, c.iva);
@@ -434,7 +470,13 @@ export class FichaProductoService {
       return { cambiaIva };
     });
     if (r)
-      this.avisarPos(r.cambiaIva ? 'precio' : 'modify', id, datos.ref, datos.nombre, actor.entity);
+      this.avisarPos(
+        r.cambiaIva ? 'precio' : 'modify',
+        id,
+        recibido.ref,
+        recibido.nombre,
+        actor.entity,
+      );
     return this.ficha(actor, id);
   }
 
@@ -667,7 +709,7 @@ export class FichaProductoService {
   /** Plantilla, categorías y bodega existen; devuelve el IVA de la plantilla. */
   private async validarCatalogos(
     actor: UsuarioAutenticado,
-    d: DatosProducto,
+    d: EntradaProducto,
   ): Promise<{ iva: string }> {
     const c = await this.catalogos(actor);
     const plantilla = c.plantillas.find((p) => p.id === d.idPlantilla);
@@ -675,6 +717,10 @@ export class FichaProductoService {
     const categorias = new Set(c.categorias.map((x) => x.id));
     if (d.idsCategorias.some((x) => !categorias.has(x))) {
       throw new BadRequestException({ error: 'Una categoría no existe.' });
+    }
+    const deProveedor = new Set(c.categoriasProveedor.map((x) => x.id));
+    if ((d.idsCategoriasProveedor ?? []).some((x) => !deProveedor.has(x))) {
+      throw new BadRequestException({ error: 'Una categoría de proveedor no existe.' });
     }
     if (d.idBodega !== null && !c.bodegas.some((b) => b.id === d.idBodega)) {
       throw new BadRequestException({ error: 'La bodega no existe o está cerrada.' });
@@ -684,7 +730,7 @@ export class FichaProductoService {
 
   private async validarUnicos(
     tx: LegacyEjecutor,
-    d: DatosProducto,
+    d: EntradaProducto,
     entity: number,
     excepto: number | null,
   ): Promise<void> {
@@ -705,6 +751,7 @@ export class FichaProductoService {
     return {
       plantillas: new Map(c.plantillas.map((p) => [p.id, p.texto])),
       categorias: new Map(c.categorias.map((p) => [p.id, p.texto])),
+      categoriasProveedor: new Map(c.categoriasProveedor.map((p) => [p.id, p.texto])),
       bodegas: new Map(c.bodegas.map((p) => [p.id, p.texto])),
     };
   }
@@ -776,6 +823,7 @@ export function diferencias(
   e: {
     plantillas: Map<number, string>;
     categorias: Map<number, string>;
+    categoriasProveedor: Map<number, string>;
     bodegas: Map<number, string>;
   },
 ): Array<{ campo: string; etiqueta: string; antes: string; despues: string }> {
@@ -785,6 +833,8 @@ export function diferencias(
     if (campo === 'idBodega') return x.idBodega === null ? '' : (e.bodegas.get(x.idBodega) ?? '');
     if (campo === 'idsCategorias')
       return x.idsCategorias.map((c) => e.categorias.get(c) ?? c).join(', ');
+    if (campo === 'idsCategoriasProveedor')
+      return x.idsCategoriasProveedor.map((c) => e.categoriasProveedor.get(c) ?? c).join(', ');
     if (campo === 'tipo') return x.tipo === 1 ? 'Servicio' : 'Producto';
     if (campo === 'stockAlerta' || campo === 'stockDeseado' || campo === 'descuentoGlobal') {
       const s = valor as string | null;

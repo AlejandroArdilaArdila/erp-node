@@ -625,6 +625,29 @@ precio (lo dice y remite a Dolibarr). **Corregido:**
   escapar). Los textos de los avisos de producto e imagen ahora son los de integrospos
   ("Precio actualizado: <b>REF</b> nombre — $10.950").
 
+**Categorías de proveedor (líneas) (2026-12-04):** además de sus categorías de producto, el producto
+puede tener categorías de proveedor (tipo 1), para listar y comprar los productos de una línea. Se
+guardan en la tabla nueva propia del ERP `llx_erp_categorie_proveedor_producto`. No se usa
+`llx_categorie_product` porque el catálogo del POS, la tienda y procesos de Dolibarr e integros la
+leen sin mirar el tipo y mostrarían la línea como categoría del producto. Las claves foráneas con
+`ON DELETE CASCADE` borran el vínculo cuando se borra el producto o la categoría, aunque lo borre
+Dolibarr. **Requiere** `sql/2026-12-04_categorias-proveedor-producto.sql` (aditivo e idempotente)
+**antes** de publicar: sin la tabla fallan la ficha y el listado de productos y el filtro de compras
+sugeridas por categoría de proveedor.
+
+- Ficha: campo "Categorías de proveedor (líneas)", con selección múltiple, ruta y código rápido.
+  Una lista que no se envía (`null`) las conserva. Se valida que sean de tipo proveedor (400) y los
+  cambios quedan en la auditoría.
+- Listado: columna y filtro "Categorías de proveedor", que muestra y filtra también por el código
+  ("LIC · Licores").
+- Compras sugeridas: el filtro por categoría de proveedor trae los productos cuyo proveedor está en
+  la categoría (como integros) **o** que tienen esa línea. Sin productos marcados da lo mismo que
+  integros (caso nuevo en `comparar-compras-sugeridas.mts`).
+- Probado en una copia con `sql/diagnostico/probar-ficha-productos.mts`.
+
+Pendiente: en la pantalla de Categorías, una categoría de proveedor muestra como elementos solo sus
+proveedores, no los productos de la línea.
+
 ### Aplicación web: apariencia (colores de la empresa)
 
 Administración › Apariencia (solo administradores). Toma el logo de Configuración › Empresa de

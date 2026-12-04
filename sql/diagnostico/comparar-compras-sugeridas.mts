@@ -14,7 +14,7 @@
  */
 await import('../../libs/shared/src/config/cargar-env.js');
 const { execFileSync, spawnSync } = await import('node:child_process');
-const { rmSync, mkdirSync } = await import('node:fs');
+const { readFileSync, rmSync, mkdirSync } = await import('node:fs');
 const { tmpdir } = await import('node:os');
 const { join } = await import('node:path');
 const { createPool } = await import('mysql2/promise');
@@ -58,6 +58,21 @@ execFileSync('sh', ['-c', `mysql ${mysqlArgs.join(' ')} ${COPIA} < ${volcado}`],
   env: mysqlEnv,
 });
 rmSync(volcado);
+// Tabla propia de líneas (categorías de proveedor en productos): erp-node la consulta al filtrar
+// por categoría de proveedor. Vacía, el resultado debe ser igual al de integros.
+execFileSync(
+  'mysql',
+  [
+    ...mysqlArgs,
+    COPIA,
+    '-e',
+    readFileSync('sql/2026-12-04_categorias-proveedor-producto.sql', 'utf8')
+      .split('\n')
+      .filter((l) => !l.startsWith('GRANT'))
+      .join('\n'),
+  ],
+  { env: mysqlEnv },
+);
 
 const pool = createPool({
   socketPath: '/var/lib/mysql/mysql.sock',
@@ -328,6 +343,24 @@ if (cat) {
       datos: { periodo: 'week', categoriaProductoId: [id] },
     },
     base({ categoriasProducto: [id] }),
+  );
+}
+
+const [catProv] = await q(
+  `SELECT cf.fk_categorie AS id FROM llx_categorie_fournisseur cf
+   GROUP BY cf.fk_categorie ORDER BY COUNT(*) DESC LIMIT 1`,
+);
+if (catProv) {
+  const id = Number(catProv.id);
+  await caso(
+    `categoría de proveedor ${id}`,
+    {
+      usuario,
+      fuente: 'pmp',
+      tipoMargen: 'rentabilidad',
+      datos: { periodo: 'week', categoriaProveedorId: [id] },
+    },
+    base({ categoriasProveedor: [id] }),
   );
 }
 

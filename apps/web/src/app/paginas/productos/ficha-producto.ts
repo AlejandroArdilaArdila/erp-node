@@ -35,6 +35,7 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
   type CatalogosProducto,
+  type CategoriaCatalogo,
   type DatosProducto,
   ProductosApi,
   type ProductoFicha,
@@ -51,6 +52,22 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
   const min = String(g.get('precioMinimo')?.value ?? '').trim();
   if (!min) return null;
   return Number(min.replace(',', '.')) > venta ? { minimoMayor: true } : null;
+}
+
+/** Categorías con su ruta ("Padre › Hija") y su código rápido, ordenadas por la ruta. */
+function conRutas(
+  todas: CategoriaCatalogo[],
+): Array<{ id: number; texto: string; codigo: string | null }> {
+  const porId = new Map(todas.map((c) => [c.id, c]));
+  const ruta = (id: number | null, vistos = new Set<number>()): string[] => {
+    const c = id === null ? undefined : porId.get(id);
+    if (!c || vistos.has(c.id)) return [];
+    vistos.add(c.id);
+    return [...ruta(c.idPadre, vistos), c.texto];
+  };
+  return todas
+    .map((c) => ({ id: c.id, texto: ruta(c.id).join(' › '), codigo: c.codigo }))
+    .sort((a, b) => a.texto.localeCompare(b.texto, 'es'));
 }
 
 /**
@@ -239,9 +256,30 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
             <mat-label>Categorías</mat-label>
             <mat-select formControlName="idsCategorias" multiple>
               @for (c of categorias(); track c.id) {
-                <mat-option [value]="c.id">{{ c.texto }}</mat-option>
+                <mat-option [value]="c.id"
+                  >@if (c.codigo) {
+                    <span class="codigo-cat">{{ c.codigo }}</span>
+                  }
+                  {{ c.texto }}</mat-option
+                >
               }
             </mat-select>
+          </mat-form-field>
+          <mat-form-field class="ancho-total">
+            <mat-label>Categorías de proveedor (líneas)</mat-label>
+            <mat-select formControlName="idsCategoriasProveedor" multiple>
+              @for (c of categoriasProveedor(); track c.id) {
+                <mat-option [value]="c.id"
+                  >@if (c.codigo) {
+                    <span class="codigo-cat">{{ c.codigo }}</span>
+                  }
+                  {{ c.texto }}</mat-option
+                >
+              } @empty {
+                <mat-option disabled>No hay categorías de proveedor</mat-option>
+              }
+            </mat-select>
+            <mat-hint>Para listar y comprar los productos de una línea</mat-hint>
           </mat-form-field>
           <mat-form-field class="ancho-total">
             <mat-label>URL pública</mat-label>
@@ -341,6 +379,13 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
     }
   `,
   styles: `
+    .codigo-cat {
+      margin-right: 0.35rem;
+      padding: 0 0.3rem;
+      font-family: var(--erp-fuente-mono, ui-monospace, monospace);
+      font-size: 0.78rem;
+      background: var(--mat-sys-surface-container-high);
+    }
     :host {
       display: block;
     }
@@ -596,6 +641,7 @@ export class FichaProducto {
       }),
       codigosBarras: new FormControl<string[]>([], { nonNullable: true }),
       idsCategorias: new FormControl<number[]>([], { nonNullable: true }),
+      idsCategoriasProveedor: new FormControl<number[]>([], { nonNullable: true }),
       idBodega: new FormControl<number | null>(null),
       stockAlerta: new FormControl('', {
         nonNullable: true,
@@ -660,19 +706,10 @@ export class FichaProducto {
   });
 
   /** Categorías con su ruta ("Padre › Hija"), ordenadas. */
-  protected readonly categorias = computed(() => {
-    const todas = this.catalogos()?.categorias ?? [];
-    const porId = new Map(todas.map((c) => [c.id, c]));
-    const ruta = (id: number | null, vistos = new Set<number>()): string[] => {
-      const c = id === null ? undefined : porId.get(id);
-      if (!c || vistos.has(c.id)) return [];
-      vistos.add(c.id);
-      return [...ruta(c.idPadre, vistos), c.texto];
-    };
-    return todas
-      .map((c) => ({ id: c.id, texto: ruta(c.id).join(' › ') }))
-      .sort((a, b) => a.texto.localeCompare(b.texto, 'es'));
-  });
+  protected readonly categorias = computed(() => conRutas(this.catalogos()?.categorias ?? []));
+  protected readonly categoriasProveedor = computed(() =>
+    conRutas(this.catalogos()?.categoriasProveedor ?? []),
+  );
 
   protected readonly pesos = formatoPesos;
 
@@ -772,6 +809,7 @@ export class FichaProducto {
       precioMinimo: '',
       codigosBarras: p?.codigosBarras ?? [],
       idsCategorias: p?.idsCategorias ?? [],
+      idsCategoriasProveedor: p?.idsCategoriasProveedor ?? [],
       idBodega: p?.idBodega ?? null,
       stockAlerta: p?.stockAlerta ?? '',
       stockDeseado: p?.stockDeseado ?? '',
@@ -816,6 +854,7 @@ export class FichaProducto {
       idPlantilla: v.idPlantilla ?? 0,
       codigosBarras: v.codigosBarras,
       idsCategorias: v.idsCategorias,
+      idsCategoriasProveedor: v.idsCategoriasProveedor,
       // Un servicio no maneja inventario.
       idBodega: v.tipo === 0 ? v.idBodega : null,
       stockAlerta: v.tipo === 0 ? dec(v.stockAlerta) : null,

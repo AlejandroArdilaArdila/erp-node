@@ -9,6 +9,12 @@ const texto = (v: unknown): string | null =>
 const n = (v: unknown) => Number(v ?? 0);
 const nOnulo = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
 const si = (v: unknown) => n(v) === 1;
+const aCategoria = (f: Fila) => ({
+  id: n(f.id),
+  texto: texto(f.label) ?? '',
+  idPadre: nOnulo(f.fk_parent) || null,
+  codigo: texto(f.codigo),
+});
 
 /** Campos que se editan en la ficha (crear y editar). */
 export interface DatosProducto {
@@ -26,6 +32,11 @@ export interface DatosProducto {
   codigosBarras: string[];
   /** Categorías de producto (llx_categorie_product). */
   idsCategorias: number[];
+  /**
+   * Categorías de proveedor (tipo 1, las "líneas"): tabla propia del ERP
+   * llx_erp_categorie_proveedor_producto (sql/2026-12-04_categorias-proveedor-producto.sql).
+   */
+  idsCategoriasProveedor: number[];
   idBodega: number | null;
   /** Texto decimal o null. */
   stockAlerta: string | null;
@@ -74,6 +85,7 @@ export const ETIQUETAS_PRODUCTO: Record<keyof DatosProducto, string> = {
   idPlantilla: 'Plantilla contable',
   codigosBarras: 'Códigos de barras',
   idsCategorias: 'Categorías',
+  idsCategoriasProveedor: 'Categorías de proveedor',
   idBodega: 'Bodega por defecto',
   stockAlerta: 'Stock de alerta',
   stockDeseado: 'Stock deseado',
@@ -110,6 +122,7 @@ const PROPIAS: Record<string, string> = {
   product_price: 'fk_product',
   product_barcode: 'fk_product',
   categorie_product: 'fk_product',
+  erp_categorie_proveedor_producto: 'fk_product',
   product_lang: 'fk_product',
   product_customer_price: 'fk_product',
   product_customer_price_log: 'fk_product',
@@ -177,7 +190,7 @@ export class FichaProductoRepositorio {
           WHERE p.rowid = ${id} AND p.entity IN (0, ${entity})`,
     );
     if (!f) return null;
-    const [codigos, categorias, stock] = await Promise.all([
+    const [codigos, categorias, categoriasProveedor, stock] = await Promise.all([
       this.filas(
         ej,
         sql`SELECT barcode FROM ${t('product_barcode')} WHERE fk_product = ${id} ORDER BY rowid`,
@@ -186,6 +199,11 @@ export class FichaProductoRepositorio {
         ej,
         sql`SELECT fk_categorie FROM ${t('categorie_product')} WHERE fk_product = ${id}
             ORDER BY fk_categorie`,
+      ),
+      this.filas(
+        ej,
+        sql`SELECT fk_categorie FROM ${t('erp_categorie_proveedor_producto')}
+            WHERE fk_product = ${id} ORDER BY fk_categorie`,
       ),
       this.filas(
         ej,
@@ -209,6 +227,7 @@ export class FichaProductoRepositorio {
       iva: texto(f.iva) ?? '0.00',
       codigosBarras: codigos.map((c) => String(c.barcode as string)),
       idsCategorias: categorias.map((c) => n(c.fk_categorie)),
+      idsCategoriasProveedor: categoriasProveedor.map((c) => n(c.fk_categorie)),
       idBodega: nOnulo(f.fk_default_warehouse) || null,
       stockAlerta: texto(f.alerta),
       stockDeseado: texto(f.deseado),
@@ -331,6 +350,18 @@ export class FichaProductoRepositorio {
     for (const c of codigos) {
       await tx.execute(
         sql`INSERT INTO ${t('product_barcode')} (fk_product, barcode, datec) VALUES (${id}, ${c}, ${ahora})`,
+      );
+    }
+  }
+
+  async guardarCategoriasProveedor(tx: LegacyEjecutor, id: number, ids: number[]) {
+    await tx.execute(
+      sql`DELETE FROM ${t('erp_categorie_proveedor_producto')} WHERE fk_product = ${id}`,
+    );
+    for (const c of ids) {
+      await tx.execute(
+        sql`INSERT INTO ${t('erp_categorie_proveedor_producto')} (fk_categorie, fk_product)
+            VALUES (${c}, ${id})`,
       );
     }
   }
@@ -723,7 +754,7 @@ export class FichaProductoRepositorio {
   // ── Catálogos ────────────────────────────────────────────────────────────────────────────
 
   async catalogos(entity: number) {
-    const [plantillas, categorias, bodegas] = await Promise.all([
+    const [plantillas, categorias, categoriasProveedor, bodegas] = await Promise.all([
       this.filas(
         this.db,
         sql`SELECT pc.rowid AS id, pc.ref,
@@ -735,8 +766,13 @@ export class FichaProductoRepositorio {
       ),
       this.filas(
         this.db,
-        sql`SELECT rowid AS id, label, fk_parent FROM ${t('categorie')}
+        sql`SELECT rowid AS id, label, fk_parent, codigo FROM ${t('categorie')}
             WHERE type = 0 AND entity IN (0, ${entity}) ORDER BY label`,
+      ),
+      this.filas(
+        this.db,
+        sql`SELECT rowid AS id, label, fk_parent, codigo FROM ${t('categorie')}
+            WHERE type = 1 AND entity IN (0, ${entity}) ORDER BY label`,
       ),
       this.filas(
         this.db,
@@ -751,11 +787,8 @@ export class FichaProductoRepositorio {
         /** Porcentaje de la cuenta de IVA (0.19000); null: sin IVA (exentos, excluidos). */
         porcentaje: texto(f.iva),
       })),
-      categorias: categorias.map((f) => ({
-        id: n(f.id),
-        texto: texto(f.label) ?? '',
-        idPadre: nOnulo(f.fk_parent) || null,
-      })),
+      categorias: categorias.map(aCategoria),
+      categoriasProveedor: categoriasProveedor.map(aCategoria),
       bodegas: bodegas.map((f) => ({ id: n(f.id), texto: texto(f.ref) ?? '' })),
     };
   }
