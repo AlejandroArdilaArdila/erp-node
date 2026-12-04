@@ -268,7 +268,9 @@ export interface OrdenCompraFila {
 
 export interface FichaOrdenCompra extends OrdenCompraFila {
   condicionPago: string | null;
+  idCondicionPago: number | null;
   modoPago: string | null;
+  idModoPago: number | null;
   metodoPedido: string | null;
   cuentaBancaria: string | null;
   proyectoRef: string | null;
@@ -337,6 +339,7 @@ export interface FichaOrdenCompra extends OrdenCompraFila {
     comentario: string | null;
     usuario: string | null;
   }>;
+  acciones: AccionesOrdenCompra;
 }
 
 export const ORDENABLES_ORDEN_COMPRA = [
@@ -401,4 +404,156 @@ export class OrdenesCompraApi {
   ficha(id: number): Promise<FichaOrdenCompra> {
     return firstValueFrom(this.http.get<FichaOrdenCompra>(`${BASE_ORDENES}/${id}`));
   }
+
+  // ── Edición ──
+
+  opciones(): Promise<OpcionesOrdenCompra> {
+    return firstValueFrom(this.http.get<OpcionesOrdenCompra>(`${BASE_ORDENES}/opciones`));
+  }
+
+  proveedores(q: string): Promise<ProveedorCompra[]> {
+    return firstValueFrom(
+      this.http.get<ProveedorCompra[]>(`${BASE_ORDENES}/proveedores`, { params: { q } }),
+    );
+  }
+
+  productos(q: string, proveedor: number): Promise<ProductoCompra[]> {
+    return firstValueFrom(
+      this.http.get<ProductoCompra[]>(`${BASE_ORDENES}/productos`, {
+        params: { q, proveedor: String(proveedor) },
+      }),
+    );
+  }
+
+  crear(datos: NuevaOrdenCompra): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(this.http.post<ResultadoOrdenCompra>(BASE_ORDENES, datos));
+  }
+
+  editar(id: number, datos: Partial<CabeceraOrdenCompra>): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(this.http.patch<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}`, datos));
+  }
+
+  agregarLinea(id: number, l: LineaNuevaOrden): Promise<{ idLinea: number }> {
+    return firstValueFrom(this.http.post<{ idLinea: number }>(`${BASE_ORDENES}/${id}/lineas`, l));
+  }
+
+  editarLinea(
+    id: number,
+    idLinea: number,
+    l: Omit<LineaNuevaOrden, 'idProducto'>,
+  ): Promise<{ idLinea: number }> {
+    return firstValueFrom(
+      this.http.patch<{ idLinea: number }>(`${BASE_ORDENES}/${id}/lineas/${idLinea}`, l),
+    );
+  }
+
+  borrarLinea(id: number, idLinea: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${BASE_ORDENES}/${id}/lineas/${idLinea}`));
+  }
+
+  validar(id: number, aprobar = false): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/validar`, { aprobar }),
+    );
+  }
+
+  aprobar(id: number, nivel: 1 | 2 = 1): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/aprobar`, { nivel }),
+    );
+  }
+
+  rechazar(id: number, motivo: string | null): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/rechazar`, { motivo }),
+    );
+  }
+
+  aBorrador(id: number): Promise<ResultadoOrdenCompra> {
+    return firstValueFrom(
+      this.http.post<ResultadoOrdenCompra>(`${BASE_ORDENES}/${id}/borrador`, {}),
+    );
+  }
+
+  borrar(id: number): Promise<{ ok: boolean; ref: string }> {
+    return firstValueFrom(this.http.delete<{ ok: boolean; ref: string }>(`${BASE_ORDENES}/${id}`));
+  }
+}
+
+/** Qué puede hacer el usuario con la orden (botones de la ficha). */
+export interface AccionesOrdenCompra {
+  editar: boolean;
+  editarNotas: boolean;
+  validar: boolean;
+  validarYAprobar: boolean;
+  aprobar: boolean;
+  aprobar2: boolean;
+  rechazar: boolean;
+  aBorrador: boolean;
+  borrar: boolean;
+  dobleAprobacion: boolean;
+}
+
+export interface OpcionesOrdenCompra {
+  condiciones: Array<{ id: number; nombre: string }>;
+  modos: Array<{ id: number; nombre: string }>;
+  almacenes: Array<{ id: number; nombre: string }>;
+  almacenObligatorio: boolean;
+  almacenPorDefecto: number | null;
+}
+
+export interface ProveedorCompra {
+  id: number;
+  nombre: string;
+  alias: string | null;
+  documento: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+}
+
+export interface ProductoCompra {
+  id: number;
+  ref: string;
+  nombre: string;
+  codigoBarras: string | null;
+  servicio: boolean;
+  iva: string;
+  tarifa: {
+    precio: string;
+    descuento: string;
+    refProveedor: string | null;
+    cantidadMinima: string;
+  } | null;
+}
+
+export interface CabeceraOrdenCompra {
+  refProveedor: string | null;
+  entrega: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+  notaPublica: string | null;
+  notaPrivada: string | null;
+  idAlmacen: number | null;
+}
+
+export interface LineaNuevaOrden {
+  idProducto: number;
+  cantidad: string;
+  /** Sin precio: el de la lista del proveedor. */
+  precio?: string | null;
+  precioIncluyeIva?: boolean;
+  descuento?: string | null;
+  iva?: string | null;
+  descripcion?: string | null;
+}
+
+export interface NuevaOrdenCompra extends Partial<CabeceraOrdenCompra> {
+  idProveedor: number;
+  lineas: LineaNuevaOrden[];
+}
+
+export interface ResultadoOrdenCompra {
+  id: number;
+  ref: string;
+  estado: EstadoOrdenCompra;
 }

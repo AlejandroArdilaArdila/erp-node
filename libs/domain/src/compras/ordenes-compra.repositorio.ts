@@ -190,7 +190,9 @@ export interface ColumnasListadoOrdenCompra {
 
 export interface FichaOrdenCompra extends OrdenCompraFila {
   condicionPago: string | null;
+  idCondicionPago: number | null;
   modoPago: string | null;
+  idModoPago: number | null;
   metodoPedido: string | null;
   cuentaBancaria: string | null;
   proyectoRef: string | null;
@@ -288,7 +290,7 @@ export class OrdenesCompraRepositorio {
 
   async ficha(id: number, alcance: AlcanceFacturasProveedor): Promise<FichaOrdenCompra | null> {
     const [f] = await this.filas(
-      sql`SELECT ${sql.raw(COLUMNAS)}, cpt.libelle_facture AS condicion, cp.libelle AS modo,
+      sql`SELECT ${sql.raw(COLUMNAS)}, cpt.libelle_facture AS condicion, cp.libelle AS modo, o.fk_cond_reglement, o.fk_mode_reglement,
                  im.libelle AS metodo_pedido, ba.label AS cuenta, pj.ref AS proyecto_ref, pj.title AS proyecto,
                  o.multicurrency_code, o.multicurrency_tx, ald.ref AS almacen_destino, oe.fk_almacen_compra,
                  cc.titulo AS centro_costos, o.note_public, o.note_private,
@@ -308,7 +310,9 @@ export class OrdenesCompraRepositorio {
     return {
       ...aFila(f),
       condicionPago: texto(f.condicion),
+      idCondicionPago: n(f.fk_cond_reglement) || null,
       modoPago: texto(f.modo),
+      idModoPago: n(f.fk_mode_reglement) || null,
       metodoPedido: texto(f.metodo_pedido),
       cuentaBancaria: texto(f.cuenta),
       proyectoRef: texto(f.proyecto_ref),
@@ -456,6 +460,90 @@ export class OrdenesCompraRepositorio {
   }
 
   /** Historial de cambios de estado (llx_commande_fournisseur_log). */
+  /** Proveedores activos para una orden nueva (nombre, alias o documento), como el selector de Dolibarr. */
+  async buscarProveedores(q: string, alcance: AlcanceFacturasProveedor) {
+    const patron = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const comercial =
+      alcance.comercial === null
+        ? sql``
+        : sql`AND EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc WHERE sc.fk_soc = s.rowid AND sc.fk_user = ${alcance.comercial})`;
+    const filas = await this.filas(
+      sql`SELECT s.rowid, s.nom, s.name_alias, s.siren, s.cond_reglement_supplier, s.mode_reglement_supplier
+          FROM ${t('societe')} s
+          WHERE s.fournisseur = 1 AND s.status = 1 AND s.entity IN (0, ${alcance.entidad}) ${comercial}
+            AND (s.nom LIKE ${patron} OR s.name_alias LIKE ${patron} OR s.siren LIKE ${patron}
+                 OR s.code_fournisseur LIKE ${patron})
+          ORDER BY s.nom LIMIT 20`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      nombre: texto(f.nom) ?? '',
+      alias: texto(f.name_alias),
+      documento: texto(f.siren),
+      condicionPago: n(f.cond_reglement_supplier) || null,
+      modoPago: n(f.mode_reglement_supplier) || null,
+    }));
+  }
+
+  /**
+   * Productos que se compran (ref, nombre, código de barras o ref del proveedor), primero los que
+   * el proveedor tiene en su lista de precios, con su precio unitario (la tarifa de cantidad 1).
+   */
+  async buscarProductos(q: string, idProveedor: number, entidad: number) {
+    const patron = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const tarifa = sql`(SELECT pfp.rowid FROM ${t('product_fournisseur_price')} pfp
+      WHERE pfp.fk_product = p.rowid AND pfp.fk_soc = ${idProveedor} AND pfp.entity IN (0, ${entidad})
+        AND COALESCE(pfp.status, 1) = 1
+      ORDER BY pfp.quantity, pfp.unitprice LIMIT 1)`;
+    const filas = await this.filas(
+      sql`SELECT x.*, CAST(pf.unitprice AS DECIMAL(24,8)) AS precio, CAST(pf.tva_tx AS CHAR) AS iva_tarifa,
+                 CAST(pf.remise_percent AS CHAR) AS descuento, pf.ref_fourn,
+                 CAST(pf.quantity AS CHAR) AS minimo
+          FROM (SELECT p.rowid, p.ref, p.label, p.barcode, CAST(p.tva_tx AS CHAR) AS iva,
+                       p.fk_product_type, ${tarifa} AS id_tarifa
+                FROM ${t('product')} p
+                WHERE p.tobuy = 1 AND p.entity IN (0, ${entidad})
+                  AND (p.ref LIKE ${patron} OR p.label LIKE ${patron} OR p.barcode LIKE ${patron}
+                       OR EXISTS (SELECT 1 FROM ${t('product_fournisseur_price')} r
+                                  WHERE r.fk_product = p.rowid AND r.fk_soc = ${idProveedor} AND r.ref_fourn LIKE ${patron}))
+                ORDER BY (${tarifa}) IS NULL, p.ref LIMIT 30) x
+          LEFT JOIN ${t('product_fournisseur_price')} pf ON pf.rowid = x.id_tarifa
+          ORDER BY x.id_tarifa IS NULL, x.ref`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      nombre: texto(f.label) ?? '',
+      codigoBarras: texto(f.barcode),
+      servicio: n(f.fk_product_type) === 1,
+      iva: texto(f.iva_tarifa) ?? texto(f.iva) ?? '0',
+      tarifa: f.id_tarifa
+        ? {
+            precio: texto(f.precio) ?? '0',
+            descuento: texto(f.descuento) ?? '0',
+            refProveedor: texto(f.ref_fourn),
+            cantidadMinima: texto(f.minimo) ?? '1',
+          }
+        : null,
+    }));
+  }
+
+  /** Condiciones y modos de pago activos (diccionarios de Dolibarr). */
+  async opcionesPago() {
+    const [condiciones, modos] = await Promise.all([
+      this.filas(
+        sql`SELECT rowid, libelle_facture AS nombre FROM ${t('c_payment_term')} WHERE active = 1 ORDER BY sortorder, rowid`,
+      ),
+      this.filas(
+        sql`SELECT id, libelle AS nombre FROM ${t('c_paiement')} WHERE active = 1 ORDER BY libelle`,
+      ),
+    ]);
+    return {
+      condiciones: condiciones.map((f) => ({ id: n(f.rowid), nombre: texto(f.nombre) ?? '' })),
+      modos: modos.map((f) => ({ id: n(f.id), nombre: texto(f.nombre) ?? '' })),
+    };
+  }
+
   async historial(id: number) {
     const filas = await this.filas(
       sql`SELECT l.rowid, ${sql.raw(FECHA_HORA('l.datelog'))} AS fecha, l.fk_statut, l.comment, u.login

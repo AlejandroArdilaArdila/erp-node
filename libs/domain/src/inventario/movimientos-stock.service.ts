@@ -39,6 +39,11 @@ export interface MovimientoStock {
 export class MovimientosStockService {
   constructor(private readonly repositorio: MovimientosStockRepositorio) {}
 
+  /** true si el documento (p. ej. 'order_supplier', id) ya movió stock. */
+  async tieneMovimientos(tx: LegacyTx, tipo: string, id: number): Promise<boolean> {
+    return (await this.repositorio.deOrigen(tx, tipo, id)) > 0;
+  }
+
   /** Producto bloqueado (PMP, costo, si va por lotes), o null si no existe. */
   async bloquearProducto(tx: LegacyTx, idProducto: number) {
     const p = await this.repositorio.productoBloqueado(tx, idProducto);

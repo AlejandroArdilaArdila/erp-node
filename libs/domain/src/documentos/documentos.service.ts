@@ -7,7 +7,17 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { createReadStream, type ReadStream } from 'node:fs';
-import { chmod, chown, mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  chown,
+  mkdir,
+  readdir,
+  rename,
+  rm,
+  stat,
+  unlink,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import { TransaccionesLegado } from '@erp/database';
 import { ConstantesService } from '@erp/domain/configuracion';
@@ -185,6 +195,49 @@ export class DocumentosService {
       throw e;
     }
     await this.repositorio.quitar(this.carpeta(c).relativa, nombre, entity);
+  }
+
+  /**
+   * El objeto cambió de ref (al validar un borrador): la carpeta y los archivos que empiezan por la
+   * ref vieja pasan a la nueva, como CommandeFournisseur::valid. El PDF del borrador
+   * (`<ref vieja>.pdf`) se borra en vez de renombrarse: lleva la ref provisional impresa y
+   * Dolibarr lo regenera. Se llama después del commit; si la carpeta destino ya existe no se toca.
+   */
+  async renombrarCarpeta(c: CarpetaDocumentos, refNueva: string, entity: number): Promise<void> {
+    const origen = this.carpeta(c);
+    const destino = this.carpeta({ ...c, subcarpeta: refNueva });
+    const refVieja = c.subcarpeta ?? String(c.id);
+    const nombres: string[] = await readdir(origen.absoluta).catch(() => []);
+    if (nombres.length > 0) {
+      if (await stat(destino.absoluta).catch(() => null)) return;
+      const pdf = `${refVieja}.pdf`;
+      if (nombres.includes(pdf)) {
+        await unlink(join(origen.absoluta, pdf)).catch(() => undefined);
+        await this.repositorio.quitar(origen.relativa, pdf, entity);
+      }
+      await rename(origen.absoluta, destino.absoluta);
+      for (const nombre of nombres) {
+        if (nombre === pdf || !nombre.startsWith(refVieja)) continue;
+        await rename(
+          join(destino.absoluta, nombre),
+          join(destino.absoluta, refNueva + nombre.slice(refVieja.length)),
+        ).catch(() => undefined);
+      }
+    }
+    await this.repositorio.moverCarpeta({
+      origen: origen.relativa,
+      destino: destino.relativa,
+      refVieja,
+      refNueva,
+      entity,
+    });
+  }
+
+  /** Borra la carpeta del objeto y su índice (el objeto se eliminó). Se llama después del commit. */
+  async eliminarCarpeta(c: CarpetaDocumentos, entity: number): Promise<void> {
+    const { absoluta, relativa } = this.carpeta(c);
+    await rm(absoluta, { recursive: true, force: true });
+    await this.repositorio.quitarCarpeta(relativa, entity);
   }
 
   /** documents/<modulo>/<id o subcarpeta> (como $conf->...->dir_output de Dolibarr). */

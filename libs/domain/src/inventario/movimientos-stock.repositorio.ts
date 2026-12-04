@@ -22,6 +22,15 @@ export class MovimientosStockRepositorio {
     return f ?? null;
   }
 
+  /** Cuántos movimientos tiene un documento (origintype / fk_origin). */
+  async deOrigen(tx: LegacyTx, tipo: string, id: number): Promise<number> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT COUNT(*) AS n FROM ${t('stock_mouvement')} WHERE origintype = ${tipo} AND fk_origin = ${id}`,
+    );
+    return Number(f?.n ?? 0);
+  }
+
   /** Existencias del producto en todas las bodegas, bloqueadas, por rowid. */
   existenciasBloqueadas(tx: LegacyTx, idProducto: number): Promise<Fila[]> {
     return filas(

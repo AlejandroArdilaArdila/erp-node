@@ -1458,6 +1458,56 @@ además estos problemas, encontrados al leer su código (todavía no se corrigen
 - Compras sugeridas no descuenta lo que ya está pedido en órdenes abiertas ni usa el tiempo de
   entrega del proveedor ni el stock de alerta.
 
+### Aplicación web: Compras → Órdenes de compra, etapa 2 (crear y aprobar)
+
+Crear, editar, validar, aprobar, rechazar, devolver a borrador y eliminar órdenes de compra desde
+la aplicación web (reemplaza esas acciones de `custom/integros/fourn/commande/card.php`, sobre
+`CommandeFournisseur` de Dolibarr 24). Rutas bajo `/api/web/compras/ordenes`: `GET opciones`,
+`GET proveedores?q=`, `GET productos?q=&proveedor=`, `POST /` (crear), `PATCH :id`, `DELETE :id`,
+`POST|PATCH|DELETE :id/lineas[/:idLinea]`, `POST :id/validar` (`{ aprobar: true }` valida y
+aprueba), `POST :id/aprobar` (`{ nivel: 2 }`), `POST :id/rechazar` (`{ motivo }`),
+`POST :id/borrador`. La ficha trae `acciones`: los botones que el usuario puede usar según el
+estado y sus permisos.
+
+Igual que Dolibarr (comparado contra el PHP real en copias de la base con
+`sql/diagnostico/comparar-ordenes-compra.mts`, sin diferencias): ref provisional `(PROVn)`,
+numeración muguet `PO{aamm}-{nnnn}`, precio, descuento e IVA de la tarifa del proveedor para la
+cantidad pedida (la de mayor cantidad mínima que no la supere), totales de línea y de cabecera
+(vectores del PHP real en `libs/dolibarr/src/precios/vectores`), eventos de la agenda (creada,
+modificada, validada, aprobada, rechazada, eliminada) y la carpeta de documentos que se renombra
+al validar.
+
+Corrige integros (verificado en su código; tests en `ordenes-compra-edicion.service.spec.ts`):
+
+- Aprobar dos veces (doble clic o reintento) volvía a ejecutar todo aunque la orden ya no estuviera
+  validada (y registraba otro evento): cada cambio de estado exige el estado de origen y falla si
+  otro usuario lo cambió.
+- Validar no revisaba el número que da la numeración (podía guardar la ref "-1") y dos
+  validaciones a la vez podían tomar el mismo número: se numera con un candado y se revisa.
+- El segundo nivel de aprobación solo exigía `approuver` y lo podía hacer el mismo usuario del
+  primero: exige `approve2` y otro usuario.
+- Rechazar y borrar no miraban el estado (se podía rechazar o borrar una orden recibida): se
+  rechaza una validada y se borra un borrador (o una rechazada, con `supprimer`), sin recepciones,
+  facturas ni movimientos de stock.
+- Reabrir (volver a borrador) no revisaba permisos ni revertía el stock: exige el permiso y no
+  reabre una orden que movió stock. Deja un evento en la agenda, que integros no registraba.
+- "Validar y aprobar" solo validaba: aprueba en el mismo paso.
+- Una línea con cantidad 0 se aceptaba al agregarla y se volvía 1 al editarla: se rechaza.
+- La cabecera y el almacén se podían cambiar en cualquier estado: solo en borrador (la ref. del
+  proveedor, la entrega y las notas, hasta que se reciba).
+
+Pendiente o distinto:
+
+- erp-node no genera el PDF de la orden (modelo `cornas`): al validar se borra el del borrador y
+  hay que generarlo desde Dolibarr si se necesita.
+- Aprobar con `INTEGROS_STOCK_INCREASE_ON_ORDER` (stock al aprobar) responde 409: se hace en
+  Dolibarr (mercaboy no lo tiene activo). Lo mismo validar con una numeración distinta de muguet.
+- Los precios de compra por almacén (`PRECIOS_COMPRA_POR_ALMACEN`) no se usan: se toma la tarifa
+  general del proveedor (mercaboy no lo tiene activo).
+- La pestaña Historial lee `llx_commande_fournisseur_log`, que ni Dolibarr ni integros escriben:
+  siempre está vacía. El historial real está en Eventos.
+- Pedir, recibir, facturar y compras sugeridas siguen en integros (siguientes etapas).
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

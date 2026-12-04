@@ -18,3 +18,8 @@ export {
   OrdenesCompraService,
 } from './ordenes-compra.service.js';
 export type { EstadoOrdenCompra, FilaListadoOrdenCompra } from './ordenes-compra.repositorio.js';
+export {
+  type AccionesOrden,
+  OrdenesCompraEdicionService,
+  type ResultadoOrden,
+} from './ordenes-compra-edicion.service.js';

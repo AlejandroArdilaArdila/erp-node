@@ -11,6 +11,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -23,6 +25,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { confirmar } from '../../nucleo/confirmacion';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
@@ -39,6 +42,7 @@ import {
   ORDENABLES_ORDEN_COMPRA,
 } from './compras-api';
 import { FichaOrdenCompraComponente } from './ficha-orden-compra';
+import { NuevaOrdenCompra } from './nueva-orden-compra';
 
 type Fila = Omit<
   OrdenCompraFila,
@@ -69,20 +73,23 @@ const opciones = (m: Record<string | number, string>) =>
 
 /**
  * Órdenes de compra (reemplaza el listado de integros fourn/commande/list.php): grilla con datos
- * del servidor, avance de la recepción y lo facturado; clic → ficha en el panel lateral. Solo
- * consulta: crear, aprobar, pedir y recibir siguen en integros.
+ * del servidor, avance de la recepción y lo facturado; clic → ficha en el panel lateral, donde se
+ * edita, valida, aprueba o rechaza. "Nueva orden" abre el formulario en el panel. Pedir, recibir y
+ * facturar siguen en integros.
  */
 @Component({
   selector: 'erp-listado-ordenes-compra',
   imports: [
     GridModule,
     ClicFila,
+    MatButtonModule,
     MatIconModule,
     BarraGrilla,
     FiltroColumnaComponente,
     VistaGrilla,
     PanelLateral,
     FichaOrdenCompraComponente,
+    NuevaOrdenCompra,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -90,6 +97,12 @@ const opciones = (m: Record<string | number, string>) =>
     <header class="cabecera">
       <h1><mat-icon>shopping_bag</mat-icon> Órdenes de compra</h1>
       <span class="total">{{ c.datos().count }} órdenes</span>
+      <span class="espacio"></span>
+      @if (puedeCrear()) {
+        <button mat-flat-button (click)="abrir('nuevo')">
+          <mat-icon>add_shopping_cart</mat-icon> Nueva orden
+        </button>
+      }
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -325,10 +338,19 @@ const opciones = (m: Record<string | number, string>) =>
       <erp-panel-lateral
         [titulo]="titulo()"
         subtitulo="Orden de compra"
-        [urlVentana]="'/v/ordenes-compra/' + f"
+        [urlVentana]="f === 'nuevo' ? null : '/v/ordenes-compra/' + f"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-orden-compra [id]="f" (cargada)="nombreAbierto.set($event)" />
+        @if (f === 'nuevo') {
+          <erp-nueva-orden-compra (creada)="creada($event)" />
+        } @else {
+          <erp-ficha-orden-compra
+            [id]="f"
+            (cargada)="nombreAbierto.set($event)"
+            (cambiada)="c.cargar()"
+            (eliminada)="eliminada()"
+          />
+        }
       </erp-panel-lateral>
     }
   `,
@@ -357,6 +379,9 @@ const opciones = (m: Record<string | number, string>) =>
     }
     .total {
       color: var(--mat-sys-on-surface-variant);
+    }
+    .espacio {
+      flex: 1;
     }
     .error {
       display: flex;
@@ -417,7 +442,9 @@ export class ListadoOrdenesCompra implements OnInit {
   private readonly sesion = inject(SesionService);
   private readonly ruta = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly dialogo = inject(MatDialog);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly nueva = viewChild(NuevaOrdenCompra);
   private readonly vista = viewChild(VistaGrilla);
 
   protected readonly opcionesEstado = opciones(ESTADOS_ORDEN_COMPRA);
@@ -428,6 +455,7 @@ export class ListadoOrdenesCompra implements OnInit {
   protected readonly puedeExportar = computed(() =>
     this.sesion.tiene('fournisseur.commande.export'),
   );
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('fournisseur.commande.creer'));
   /** Ordenables: los de siempre más los que lleguen del servidor (se agregan al cargar columnas). */
   private readonly ordenables: string[] = [...ORDENABLES_ORDEN_COMPRA];
   protected readonly c = new CargadorGrilla<OrdenCompraFila, Fila>(
@@ -439,11 +467,14 @@ export class ListadoOrdenesCompra implements OnInit {
   protected readonly columnas = signal<ColumnaListadoCompras[]>([]);
   protected readonly columnasListas = signal(false);
 
+  /** Ficha abierta: id, 'nuevo' o null (de ?ficha=). */
   protected readonly ficha = toSignal(
     this.ruta.queryParamMap.pipe(
-      map((p) => {
-        const n = Number(p.get('ficha'));
-        return Number.isInteger(n) && n > 0 ? n : null;
+      map((p): number | 'nuevo' | null => {
+        const v = p.get('ficha');
+        if (v === 'nuevo') return 'nuevo';
+        const n = Number(v);
+        return v && Number.isInteger(n) && n > 0 ? n : null;
       }),
     ),
     { initialValue: null },
@@ -451,6 +482,7 @@ export class ListadoOrdenesCompra implements OnInit {
   protected readonly nombreAbierto = signal<string | null>(null);
   protected readonly titulo = computed(() => {
     const id = this.ficha();
+    if (id === 'nuevo') return 'Nueva orden de compra';
     const fila = this.c.datos().result.find((f) => f.id === id);
     return fila
       ? `${fila.ref} · ${fila.tercero ?? ''}`
@@ -521,11 +553,40 @@ export class ListadoOrdenesCompra implements OnInit {
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
-    if (f) void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
+    if (f) this.abrir(f.id);
   }
 
-  protected cerrar(): void {
+  protected abrir(id: number | 'nuevo'): void {
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: id } });
+  }
+
+  protected async cerrar(): Promise<void> {
+    if (this.nueva()?.sucio()) {
+      const ok = await confirmar(this.dialogo, {
+        titulo: 'Orden sin guardar',
+        mensaje: 'Si cierra el formulario se pierde lo escrito.',
+        aceptar: 'Cerrar sin guardar',
+        cancelar: 'Seguir editando',
+      });
+      if (!ok) return;
+    }
     this.nombreAbierto.set(null);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
+  }
+
+  /** Se creó: la grilla la muestra y el panel pasa a su ficha. */
+  protected creada(id: number): void {
+    void this.c.cargar();
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: { ficha: id },
+      replaceUrl: true,
+    });
+  }
+
+  protected eliminada(): void {
+    this.nombreAbierto.set(null);
+    void this.c.cargar();
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
   }
 

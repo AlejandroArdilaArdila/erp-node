@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { OrdenesCompraService } from '@erp/domain/compras';
+import { OrdenesCompraEdicionService, OrdenesCompraService } from '@erp/domain/compras';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -31,6 +31,23 @@ const facturas = {
   abrirDocumento: vi.fn(),
   eventos: vi.fn(async () => ({ total: 0, eventos: [] })),
 };
+const ACCIONES = { editar: true, validar: true };
+const edicion = {
+  acciones: vi.fn(async () => ACCIONES),
+  opciones: vi.fn(async () => ({ condiciones: [], modos: [], almacenes: [] })),
+  buscarProveedores: vi.fn(async () => []),
+  buscarProductos: vi.fn(async () => []),
+  crear: vi.fn(async () => ({ id: 53, ref: '(PROV53)', estado: 'borrador' })),
+  editarCabecera: vi.fn(async () => ({ id: 52, ref: '(PROV1)', estado: 'borrador' })),
+  agregarLinea: vi.fn(async () => ({ idLinea: 9 })),
+  editarLinea: vi.fn(async () => ({ idLinea: 9 })),
+  borrarLinea: vi.fn(async () => ({ ok: true })),
+  validar: vi.fn(async () => ({ id: 52, ref: 'PO2612-0001', estado: 'validada' })),
+  aprobar: vi.fn(async () => ({ id: 52, ref: 'PO2612-0001', estado: 'aprobada' })),
+  rechazar: vi.fn(async () => ({ id: 52, ref: 'PO2612-0001', estado: 'rechazada' })),
+  aBorrador: vi.fn(async () => ({ id: 52, ref: 'PO2612-0001', estado: 'borrador' })),
+  borrar: vi.fn(async () => ({ ok: true, ref: 'PO2612-0001' })),
+};
 
 describe('Órdenes de compra web (e2e)', () => {
   let app: NestExpressApplication;
@@ -39,6 +56,7 @@ describe('Órdenes de compra web (e2e)', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [OrdenesCompraService, facturas],
+        [OrdenesCompraEdicionService, edicion],
       ],
     });
   });
@@ -75,6 +93,7 @@ describe('Órdenes de compra web (e2e)', () => {
     await con(http().get('/api/web/compras/ordenes/52'), LECTOR).expect(200, {
       id: 52,
       ref: '(PROV1)',
+      acciones: ACCIONES,
     });
     await con(http().get('/api/web/compras/ordenes/abc'), LECTOR).expect(400);
     await con(http().get('/api/web/compras/ordenes/52/documentos'), LECTOR).expect(200);
@@ -85,5 +104,51 @@ describe('Órdenes de compra web (e2e)', () => {
       { desde: '0' },
       expect.any(Function),
     );
+  });
+
+  it('edición: opciones y búsquedas no las toma la ruta :id; cada acción llega al servicio', async () => {
+    await con(http().get('/api/web/compras/ordenes/opciones'), LECTOR).expect(200);
+    await con(http().get('/api/web/compras/ordenes/proveedores?q=sa'), LECTOR).expect(200, []);
+    await con(http().get('/api/web/compras/ordenes/productos?q=ab&proveedor=136'), LECTOR).expect(
+      200,
+      [],
+    );
+    expect(edicion.buscarProductos).toHaveBeenCalledWith(
+      expect.anything(),
+      'ab',
+      '136',
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/ordenes'), LECTOR)
+      .send({ idProveedor: 136 })
+      .expect(201, { id: 53, ref: '(PROV53)', estado: 'borrador' });
+    await con(http().patch('/api/web/compras/ordenes/52'), LECTOR)
+      .send({ entrega: null })
+      .expect(200);
+    await con(http().post('/api/web/compras/ordenes/52/lineas'), LECTOR)
+      .send({ idProducto: 40, cantidad: '1' })
+      .expect(200, { idLinea: 9 });
+    await con(http().patch('/api/web/compras/ordenes/52/lineas/9'), LECTOR)
+      .send({ cantidad: '2' })
+      .expect(200);
+    await con(http().delete('/api/web/compras/ordenes/52/lineas/9'), LECTOR).expect(200);
+    await con(http().post('/api/web/compras/ordenes/52/validar'), LECTOR)
+      .send({ aprobar: true })
+      .expect(200);
+    expect(edicion.validar).toHaveBeenCalledWith(
+      expect.anything(),
+      52,
+      { aprobar: true },
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/ordenes/52/aprobar'), LECTOR).send({}).expect(200);
+    await con(http().post('/api/web/compras/ordenes/52/rechazar'), LECTOR)
+      .send({ motivo: 'x' })
+      .expect(200);
+    await con(http().post('/api/web/compras/ordenes/52/borrador'), LECTOR).expect(200);
+    await con(http().delete('/api/web/compras/ordenes/52'), LECTOR).expect(200);
+    // Sin fournisseur.commande.lire no se llega al servicio.
+    await con(http().post('/api/web/compras/ordenes'), SIN).send({ idProveedor: 1 }).expect(403);
+    expect(edicion.crear).toHaveBeenCalledTimes(1);
   });
 });

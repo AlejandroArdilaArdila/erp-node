@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -8,10 +9,22 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {
+  type MatAutocompleteSelectedEvent,
+  MatAutocompleteModule,
+} from '@angular/material/autocomplete';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
+import { confirmar } from '../../nucleo/confirmacion';
 import { DocumentosFicha, EventosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
@@ -20,20 +33,41 @@ import {
   ESTADOS_FACTURA_PROVEEDOR,
   ESTADOS_ORDEN_COMPRA,
   ESTADOS_ORDEN_DOLIBARR,
+  type CabeceraOrdenCompra,
   type FichaOrdenCompra,
+  type LineaNuevaOrden,
   OrdenesCompraApi,
+  type ProductoCompra,
+  type ResultadoOrdenCompra,
 } from './compras-api';
+import {
+  type DatosCabeceraOrden,
+  type DatosLineaOrden,
+  DialogoCabeceraOrden,
+  DialogoLineaOrden,
+  DialogoMotivoRechazo,
+} from './dialogos-orden-compra';
+import { decimalCorto } from './numeros-compra';
+
+type Linea = FichaOrdenCompra['lineas'][number];
 
 /**
- * Ficha de una orden de compra en consulta (custom/integros/fourn/commande/card.php en lectura):
- * resumen y cabecera fijos (proveedor, fechas, almacenes, importes con lo recibido y lo
- * facturado), líneas con lo pedido y lo recibido y las precomandas de clientes que cubren,
- * recepciones, facturas, órdenes de venta de origen, aprobaciones e historial, documentos y eventos.
+ * Ficha de una orden de compra (custom/integros/fourn/commande/card.php): resumen y cabecera fijos
+ * (proveedor, fechas, almacenes, importes con lo recibido y lo facturado), líneas con lo pedido y
+ * lo recibido y las precomandas de clientes que cubren, recepciones, facturas, órdenes de venta de
+ * origen, aprobaciones e historial, documentos y eventos. En borrador se editan la cabecera y las
+ * líneas; los botones (validar, aprobar, rechazar, volver a borrador, eliminar) son los que el
+ * servidor permite según el estado y los permisos.
  */
 @Component({
   selector: 'erp-ficha-orden-compra',
   imports: [
+    FormsModule,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
     MatProgressBarModule,
     MatTabsModule,
     MatTooltipModule,
@@ -61,7 +95,65 @@ import {
         @if (o.facturada) {
           <span class="chip" data-estado="pagada">Facturada</span>
         }
+        @if (hayAcciones(o)) {
+          <div acciones class="acciones">
+            @if (o.acciones.editar || o.acciones.editarNotas) {
+              <button mat-stroked-button (click)="editarCabecera(o)" [disabled]="ocupado()">
+                <mat-icon>edit</mat-icon> Editar
+              </button>
+            }
+            @if (o.acciones.validarYAprobar) {
+              <button mat-flat-button (click)="validar(o, true)" [disabled]="ocupado()">
+                <mat-icon>done_all</mat-icon> Validar y aprobar
+              </button>
+            }
+            @if (o.acciones.validar && o.acciones.validarYAprobar) {
+              <button mat-stroked-button (click)="validar(o, false)" [disabled]="ocupado()">
+                <mat-icon>check</mat-icon> Solo validar
+              </button>
+            } @else if (o.acciones.validar) {
+              <button mat-flat-button (click)="validar(o, false)" [disabled]="ocupado()">
+                <mat-icon>check</mat-icon> Validar
+              </button>
+            }
+            @if (o.acciones.aprobar) {
+              <button mat-flat-button (click)="aprobar(o, 1)" [disabled]="ocupado()">
+                <mat-icon>thumb_up</mat-icon> Aprobar
+              </button>
+            }
+            @if (o.acciones.aprobar2) {
+              <button mat-flat-button (click)="aprobar(o, 2)" [disabled]="ocupado()">
+                <mat-icon>verified</mat-icon> Segunda aprobación
+              </button>
+            }
+            @if (o.acciones.rechazar) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                (click)="rechazar(o)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>thumb_down</mat-icon> Rechazar
+              </button>
+            }
+            @if (o.acciones.aBorrador) {
+              <button mat-stroked-button (click)="aBorrador(o)" [disabled]="ocupado()">
+                <mat-icon>undo</mat-icon> Volver a borrador
+              </button>
+            }
+            @if (o.acciones.borrar) {
+              <button mat-stroked-button class="peligro" (click)="borrar(o)" [disabled]="ocupado()">
+                <mat-icon>delete</mat-icon> Eliminar
+              </button>
+            }
+          </div>
+        }
       </erp-resumen-ficha>
+      @if (o.acciones.dobleAprobacion && o.estado === 'validada' && o.aprobada && !o.aprobada2) {
+        <p class="aviso">
+          <mat-icon>info</mat-icon> Esta orden necesita una segunda aprobación de otro usuario.
+        </p>
+      }
 
       <div class="cabecera">
         <dl class="datos">
@@ -166,6 +258,47 @@ import {
 
       <mat-tab-group mat-stretch-tabs="false" animationDuration="150ms" class="pestanas">
         <mat-tab label="Orden">
+          @if (o.acciones.editar) {
+            <mat-form-field class="agregar">
+              <mat-label>Agregar producto</mat-label>
+              <mat-icon matIconPrefix>add</mat-icon>
+              <input
+                matInput
+                [ngModel]="buscar()"
+                (ngModelChange)="buscarProductos($event, o.idTercero)"
+                [matAutocomplete]="autoProducto"
+                [disabled]="ocupado()"
+                placeholder="Referencia, nombre, código de barras o ref. del proveedor"
+                autocomplete="off"
+              />
+              <mat-autocomplete
+                #autoProducto="matAutocomplete"
+                [displayWith]="sinTexto"
+                (optionSelected)="agregarLinea(o, $event)"
+              >
+                @for (p of candidatos(); track p.id) {
+                  <mat-option [value]="p">
+                    <span class="opcion">
+                      <span>{{ p.ref }} · {{ p.nombre }}</span>
+                      <small>
+                        @if (p.tarifa; as t) {
+                          Lista del proveedor: {{ pesos(t.precio) }}{{
+                            +t.descuento ? ' − ' + numero(t.descuento) + ' %' : ''
+                          }}{{ +t.cantidadMinima > 1 ? ' desde ' + numero(t.cantidadMinima) : '' }}
+                        } @else {
+                          Sin precio del proveedor
+                        }
+                      </small>
+                    </span>
+                  </mat-option>
+                } @empty {
+                  @if (buscar().trim().length >= 2) {
+                    <mat-option disabled>Sin productos para comprar con ese texto</mat-option>
+                  }
+                }
+              </mat-autocomplete>
+            </mat-form-field>
+          }
           <table class="tabla">
             <thead>
               <tr>
@@ -176,6 +309,9 @@ import {
                 <th class="num">Desc. %</th>
                 <th class="num">IVA %</th>
                 <th class="num">Total</th>
+                @if (o.acciones.editar) {
+                  <th class="botones" aria-label="Acciones"></th>
+                }
               </tr>
             </thead>
             <tbody>
@@ -209,10 +345,32 @@ import {
                   <td class="num">{{ +l.descuento ? numero(l.descuento) : '' }}</td>
                   <td class="num">{{ numero(l.iva) }}</td>
                   <td class="num">{{ pesos(l.total) }}</td>
+                  @if (o.acciones.editar) {
+                    <td class="botones">
+                      <button
+                        mat-icon-button
+                        (click)="editarLinea(o, l)"
+                        [disabled]="ocupado()"
+                        [attr.aria-label]="'Cambiar ' + (l.ref ?? 'la línea')"
+                        matTooltip="Cambiar"
+                      >
+                        <mat-icon>edit</mat-icon>
+                      </button>
+                      <button
+                        mat-icon-button
+                        (click)="borrarLinea(o, l)"
+                        [disabled]="ocupado()"
+                        [attr.aria-label]="'Quitar ' + (l.ref ?? 'la línea')"
+                        matTooltip="Quitar"
+                      >
+                        <mat-icon>close</mat-icon>
+                      </button>
+                    </td>
+                  }
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="7" class="vacio">Sin líneas.</td>
+                  <td [attr.colspan]="o.acciones.editar ? 8 : 7" class="vacio">Sin líneas.</td>
                 </tr>
               }
             </tbody>
@@ -388,11 +546,38 @@ import {
     }
   `,
   styles: `
-    .error {
+    .error,
+    .aviso {
       display: flex;
       gap: 0.5rem;
       align-items: center;
       color: var(--mat-sys-error);
+    }
+    .aviso {
+      flex: none;
+      margin: 0 0 0.5rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .acciones {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0.5rem;
+    }
+    button.peligro {
+      color: var(--mat-sys-error);
+    }
+    .agregar {
+      width: 100%;
+    }
+    .opcion small {
+      display: block;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .tabla .botones {
+      width: 1%;
+      padding: 0;
+      white-space: nowrap;
     }
     .chip {
       padding: 0.1rem 0.55rem;
@@ -412,8 +597,7 @@ import {
     .chip[data-estado='parcial'],
     .chip[data-estado='validada'],
     .chip[data-estado='pedida'],
-    .chip[data-estado='recibida_parcial'],
-    .chip[data-estado='pendiente'] {
+    .chip[data-estado='recibida_parcial'] {
       color: #7a4a00;
       background: color-mix(in srgb, #9a5b00 14%, transparent);
     }
@@ -598,10 +782,16 @@ import {
 })
 export class FichaOrdenCompraComponente {
   private readonly api = inject(OrdenesCompraApi);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   protected readonly sesion = inject(SesionService);
   readonly id = input.required<number>();
   /** Título para el panel ("ref · proveedor"). */
   readonly cargada = output<string>();
+  /** Se cambió la orden (para refrescar el listado). */
+  readonly cambiada = output<void>();
+  /** Se eliminó la orden. */
+  readonly eliminada = output<void>();
 
   protected readonly estados = ESTADOS_ORDEN_COMPRA;
   protected readonly estadosDolibarr = ESTADOS_ORDEN_DOLIBARR;
@@ -615,17 +805,24 @@ export class FichaOrdenCompraComponente {
   protected readonly o = signal<FichaOrdenCompra | null>(null);
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly ocupado = signal(false);
+  protected readonly buscar = signal('');
+  protected readonly candidatos = signal<ProductoCompra[]>([]);
+  protected readonly sinTexto = () => '';
+  private espera: ReturnType<typeof setTimeout> | undefined;
+  private peticion = 0;
 
   constructor() {
     effect(() => {
       const id = this.id();
       untracked(() => void this.cargar(id));
     });
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
   }
 
-  private async cargar(id: number): Promise<void> {
+  private async cargar(id: number, recarga = false): Promise<void> {
     this.cargando.set(true);
-    this.error.set(null);
+    if (!recarga) this.error.set(null);
     try {
       const o = await this.api.ficha(id);
       this.o.set(o);
@@ -635,6 +832,227 @@ export class FichaOrdenCompraComponente {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  protected hayAcciones(o: FichaOrdenCompra): boolean {
+    const a = o.acciones;
+    return (
+      a.editar ||
+      a.editarNotas ||
+      a.validar ||
+      a.validarYAprobar ||
+      a.aprobar ||
+      a.aprobar2 ||
+      a.rechazar ||
+      a.aBorrador ||
+      a.borrar
+    );
+  }
+
+  /** Corre una acción, avisa, recarga la ficha y avisa al listado; un error queda en la ficha. */
+  private async ejecutar<T>(
+    o: FichaOrdenCompra,
+    accion: () => Promise<T>,
+    mensaje?: string | ((r: T) => string),
+  ): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await accion();
+      const texto = typeof mensaje === 'function' ? mensaje(r) : mensaje;
+      if (texto) this.aviso.open(texto, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.cargar(o.id, true);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** "PO2612-0001: aprobada." */
+  private readonly estadoNuevo = (r: ResultadoOrdenCompra): string =>
+    `${r.ref}: ${ESTADOS_ORDEN_COMPRA[r.estado].toLowerCase()}.`;
+
+
+  protected async validar(o: FichaOrdenCompra, aprobar: boolean): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: aprobar ? 'Validar y aprobar' : 'Validar la orden',
+      mensaje: aprobar
+        ? `${o.ref} toma su número definitivo y queda aprobada, lista para pedir al proveedor.`
+        : `${o.ref} toma su número definitivo y queda pendiente de aprobación. Ya no se cambian sus líneas.`,
+      aceptar: aprobar ? 'Validar y aprobar' : 'Validar',
+      icono: aprobar ? 'done_all' : 'check',
+    });
+    if (!ok) return;
+    await this.ejecutar(o, () => this.api.validar(o.id, aprobar), this.estadoNuevo);
+  }
+
+  protected async aprobar(o: FichaOrdenCompra, nivel: 1 | 2): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: nivel === 2 ? 'Segunda aprobación' : 'Aprobar la orden',
+      mensaje: `¿Aprobar ${o.ref} de ${o.tercero ?? 'este proveedor'} por ${this.pesos(o.total)}?`,
+      aceptar: 'Aprobar',
+      icono: nivel === 2 ? 'verified' : 'thumb_up',
+    });
+    if (!ok) return;
+    await this.ejecutar(o, () => this.api.aprobar(o.id, nivel), this.estadoNuevo);
+  }
+
+  protected async rechazar(o: FichaOrdenCompra): Promise<void> {
+    const motivo = await firstValueFrom(
+      this.dialogo.open<DialogoMotivoRechazo, { ref: string }, string>(DialogoMotivoRechazo, {
+        data: { ref: o.ref },
+      }).afterClosed(),
+    );
+    if (motivo === undefined) return;
+    await this.ejecutar(o, () => this.api.rechazar(o.id, motivo || null), `${o.ref} rechazada.`);
+  }
+
+  protected async aBorrador(o: FichaOrdenCompra): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Volver a borrador',
+      mensaje: `${o.ref} vuelve a borrador (conserva su número) y pierde las aprobaciones.`,
+      aceptar: 'Volver a borrador',
+      icono: 'undo',
+    });
+    if (!ok) return;
+    await this.ejecutar(o, () => this.api.aBorrador(o.id), `${o.ref} volvió a borrador.`);
+  }
+
+  protected async borrar(o: FichaOrdenCompra): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar la orden',
+      mensaje: `Se elimina ${o.ref} con sus líneas y documentos. No se puede deshacer.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+      icono: 'delete',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.borrar(o.id);
+      this.aviso.open(`${o.ref} eliminada.`, 'Cerrar', { duration: 5000 });
+      this.eliminada.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async editarCabecera(o: FichaOrdenCompra): Promise<void> {
+    this.ocupado.set(true);
+    let opciones;
+    try {
+      opciones = await this.api.opciones();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const cambios = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCabeceraOrden, DatosCabeceraOrden, Partial<CabeceraOrdenCompra>>(
+          DialogoCabeceraOrden,
+          {
+            data: {
+              ref: o.ref,
+              completa: o.acciones.editar,
+              opciones,
+              valores: {
+                refProveedor: o.refProveedor,
+                entrega: o.entrega,
+                condicionPago: o.idCondicionPago,
+                modoPago: o.idModoPago,
+                notaPublica: o.notaPublica,
+                notaPrivada: o.notaPrivada,
+                idAlmacen: o.idAlmacen,
+              },
+            },
+          },
+        )
+        .afterClosed(),
+    );
+    if (!cambios || Object.keys(cambios).length === 0) return;
+    await this.ejecutar(o, () => this.api.editar(o.id, cambios), 'Cabecera guardada.');
+  }
+
+  protected buscarProductos(texto: string | ProductoCompra, proveedor: number): void {
+    if (typeof texto !== 'string') return;
+    this.buscar.set(texto);
+    clearTimeout(this.espera);
+    this.espera = setTimeout(() => void this.pedirProductos(texto.trim(), proveedor), 250);
+  }
+
+  private async pedirProductos(texto: string, proveedor: number): Promise<void> {
+    const numero = ++this.peticion;
+    if (texto.length < 2) {
+      this.candidatos.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.productos(texto, proveedor);
+      if (numero === this.peticion) this.candidatos.set(r);
+    } catch (e) {
+      if (numero === this.peticion) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  private dialogoLinea(datos: DatosLineaOrden) {
+    return firstValueFrom(
+      this.dialogo
+        .open<DialogoLineaOrden, DatosLineaOrden, Omit<LineaNuevaOrden, 'idProducto'>>(
+          DialogoLineaOrden,
+          { data: datos },
+        )
+        .afterClosed(),
+    );
+  }
+
+  protected async agregarLinea(o: FichaOrdenCompra, e: MatAutocompleteSelectedEvent): Promise<void> {
+    const p = e.option.value as ProductoCompra;
+    this.buscar.set('');
+    this.candidatos.set([]);
+    const minimo = Number(p.tarifa?.cantidadMinima ?? '1');
+    const l = await this.dialogoLinea({
+      titulo: `${p.ref} · ${p.nombre}`,
+      cantidad: minimo > 1 ? String(minimo) : '1',
+      precio: '',
+      precioLista: p.tarifa ? this.numero(p.tarifa.precio) : null,
+      descuento: '',
+      iva: '',
+      descripcion: '',
+    });
+    if (!l) return;
+    await this.ejecutar(o, () => this.api.agregarLinea(o.id, { idProducto: p.id, ...l }));
+  }
+
+  protected async editarLinea(o: FichaOrdenCompra, x: Linea): Promise<void> {
+    const l = await this.dialogoLinea({
+      titulo: x.ref ? `${x.ref} · ${x.nombre ?? ''}` : (x.descripcion ?? 'Línea'),
+      cantidad: decimalCorto(x.cantidad),
+      precio: decimalCorto(x.precio),
+      precioLista: null,
+      descuento: decimalCorto(x.descuento),
+      iva: decimalCorto(x.iva),
+      descripcion: x.descripcion ?? '',
+    });
+    if (!l) return;
+    await this.ejecutar(o, () => this.api.editarLinea(o.id, x.id, l));
+  }
+
+  protected async borrarLinea(o: FichaOrdenCompra, x: Linea): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Quitar la línea',
+      mensaje: `¿Quitar ${x.ref ?? x.descripcion ?? 'la línea'} de ${o.ref}?`,
+      aceptar: 'Quitar',
+      peligro: true,
+    });
+    if (!ok) return;
+    await this.ejecutar(o, () => this.api.borrarLinea(o.id, x.id));
   }
 
   /** Pedida o aprobada, sin recibir del todo y con la entrega prevista ya pasada. */

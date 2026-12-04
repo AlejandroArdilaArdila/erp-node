@@ -69,4 +69,30 @@ export class DocumentosRepositorio {
     await this.db.execute(sql`
       DELETE FROM ${t('ecm_files')} WHERE filepath = ${carpeta} AND filename = ${nombre} AND entity = ${entity}`);
   }
+
+  /**
+   * La carpeta cambió de nombre (validar un documento en borrador: (PROV12) → PO2612-0001), como
+   * CommandeFournisseur::valid: los archivos que empiezan por la ref vieja toman la nueva.
+   */
+  async moverCarpeta(a: {
+    origen: string;
+    destino: string;
+    refVieja: string;
+    refNueva: string;
+    entity: number;
+  }): Promise<void> {
+    await this.db.execute(sql`
+      UPDATE ${t('ecm_files')}
+         SET filename = CONCAT(${a.refNueva}, SUBSTR(filename, ${a.refVieja.length + 1})), filepath = ${a.destino}
+       WHERE filepath = ${a.origen} AND entity = ${a.entity} AND LEFT(filename, ${a.refVieja.length}) = ${a.refVieja}`);
+    await this.db.execute(sql`
+      UPDATE ${t('ecm_files')} SET filepath = ${a.destino}
+       WHERE filepath = ${a.origen} AND entity = ${a.entity}`);
+  }
+
+  /** El índice de toda una carpeta (el objeto se eliminó). */
+  async quitarCarpeta(carpeta: string, entity: number): Promise<void> {
+    await this.db.execute(sql`
+      DELETE FROM ${t('ecm_files')} WHERE filepath = ${carpeta} AND entity = ${entity}`);
+  }
 }
