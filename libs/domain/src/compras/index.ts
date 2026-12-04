@@ -12,3 +12,9 @@ export type {
   FilaListadoFacturaProveedor,
   TipoFacturaProveedor,
 } from './facturas-proveedor.repositorio.js';
+export {
+  type ColumnaListadoOrden,
+  type FichaOrdenCompraWeb,
+  OrdenesCompraService,
+} from './ordenes-compra.service.js';
+export type { EstadoOrdenCompra, FilaListadoOrdenCompra } from './ordenes-compra.repositorio.js';

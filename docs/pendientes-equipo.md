@@ -1410,6 +1410,54 @@ Deuda: igual que facturación, el repositorio lee el libro contable
 (`llx_integros_accounting_bookkeeping`) para la pestaña de movimientos, y nombres de terceros,
 usuarios, cuentas y almacenes solo para mostrarlos.
 
+### Aplicación web: Compras → Órdenes de compra, etapa 1 (consulta)
+
+Listado y ficha de órdenes de compra (reemplazan en lectura el listado de integros
+`fourn/commande/list.php` + `api ordenescompra/listOrdenesCompra` y la ficha
+`fourn/commande/card.php`). Rutas `POST /api/web/compras/ordenes/consulta`, `GET columnas`,
+`GET :id`, `:id/documentos`, `:id/eventos` (permiso `fournisseur.commande.lire`). Las facturas y
+las órdenes comparten la regla de quién ve qué (`AlcanceComprasService`).
+
+El listado agrega dos columnas que integros no tenía: **% recibido** (unidades recibidas en
+recepciones sobre las pedidas) y **facturado** (total de las facturas hechas desde la orden). La
+ficha muestra por línea lo pedido y lo recibido, las precomandas de clientes que cubre
+(`llx_integros_precommande_compra_link`), las recepciones, las facturas, las órdenes de venta de
+origen, quién validó y aprobó (primer y segundo nivel) y el historial de estados
+(`llx_commande_fournisseur_log`). La entrega prevista se marca en rojo si ya pasó y la orden no se
+ha recibido completa.
+
+Corrige integros:
+
+- El listado no filtraba por empresa ni por los terceros del comercial (`societe.client.voir`).
+- El filtro de almacén comparaba con el almacén raíz del usuario (la ficha, con el asignado y sus
+  hijos) y, sin almacén asignado, no mostraba ninguna orden, ni las que no tienen almacén. Ahora
+  listado y ficha usan la regla de la ficha.
+- Las líneas de una orden (`getLineasCommandeFournisseur`) se podían leer sin la restricción de
+  almacén; ahora solo se leen desde la ficha, después de revisarla.
+- El filtro "Cancelado" solo buscaba el estado 6; las canceladas después de pedirlas (7) se
+  mostraban como "Cancelado" pero el filtro no las traía.
+- La orden de venta de origen se unía con un LEFT JOIN que repetía la orden de compra por cada
+  orden de venta (y el conteo de la grilla no lo incluía, así que no cuadraba); ahora va en una
+  subconsulta.
+
+Para la etapa de escritura (crear, aprobar, pedir, recibir) y las compras sugeridas, integros tiene
+además estos problemas, encontrados al leer su código (todavía no se corrigen, porque son acciones):
+
+- `api_ordenescompra.class.php` ~990: arma el SQL con el producto y el tercero de la petición sin
+  convertirlos a número, antes de revisar el permiso `creer`.
+- `api_compraspendientes.class.php`: crear la orden desde compras sugeridas, guardar fórmulas y
+  borrar el historial no revisan permisos; la orden se inserta con SQL directo (sin triggers), con
+  el IVA truncado a entero y totales en `float`. La proyección no filtra por empresa.
+- Aprobar con `INTEGROS_STOCK_INCREASE_ON_ORDER` mete el stock, pero la recepción sigue mostrando
+  esas unidades como pendientes (puede entrar dos veces); reabrir o cancelar no revierte ese stock.
+- El segundo nivel de aprobación solo exige `approuver`, no `approve2`, y no impide que lo haga el
+  mismo usuario del primero.
+- La recepción ofrece todas las bodegas, sin la restricción de almacén que sí se aplica al aprobar.
+- Cambiar el proveedor se permite en órdenes aprobadas o recibidas (solo se bloquea si ya hay
+  factura).
+- Compras sugeridas no descuenta lo que ya está pedido en órdenes abiertas ni usa el tiempo de
+  entrega del proveedor ni el stock de alerta.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

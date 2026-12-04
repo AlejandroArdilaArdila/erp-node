@@ -6,7 +6,7 @@ import { ConstantesService } from '@erp/domain/configuracion';
 import { type DocumentoListado, RadianService } from '@erp/domain/contabilidad';
 import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
 import { type ColumnaExtra, columnasExtra, constantesUsadas } from '@erp/domain/facturacion';
-import { AlmacenesService } from '@erp/domain/inventario';
+import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
 import {
   type AlcanceFacturasProveedor,
   CAMPOS_FACTURA_PROVEEDOR,
@@ -17,8 +17,7 @@ import {
   SELECCION_ADICIONAL_PROVEEDOR,
 } from './facturas-proveedor.repositorio.js';
 
-/** Quien consulta: permiso de Dolibarr `modulo.permiso[.subpermiso]` (el administrador, todos). */
-export type TienePermisoCompras = (permiso: string) => boolean;
+export type { TienePermisoCompras };
 
 /** Columna del listado además de las de siempre (fija o campo extra). */
 export type ColumnaListadoCompras =
@@ -88,35 +87,17 @@ export class FacturasProveedorService {
   constructor(
     private readonly repositorio: FacturasProveedorRepositorio,
     private readonly constantes: ConstantesService,
-    private readonly almacenes: AlmacenesService,
+    private readonly alcances: AlcanceComprasService,
     private readonly radian: RadianService,
     private readonly documentos: DocumentosService,
   ) {}
 
-  /** Compras por almacén activas (isModEnabled('precios') && PRECIOS_COMPRA_POR_ALMACEN). */
-  private async comprasPorAlmacen(): Promise<boolean> {
-    const v = await this.constantes.valores(['MAIN_MODULE_PRECIOS', 'PRECIOS_COMPRA_POR_ALMACEN']);
-    return (
-      activa(v.get('MAIN_MODULE_PRECIOS')) &&
-      (Number.parseInt(v.get('PRECIOS_COMPRA_POR_ALMACEN') ?? '', 10) || 0) !== 0
-    );
-  }
-
   /** Qué facturas puede ver el usuario. */
-  async alcance(
+  alcance(
     actor: UsuarioAutenticado,
     tiene: TienePermisoCompras,
   ): Promise<AlcanceFacturasProveedor> {
-    const todos = actor.admin || tiene('societe.client.voir');
-    const libre = actor.admin || tiene('integros.almacenes.cualquiera');
-    return {
-      entidad: actor.entity,
-      comercial: todos ? null : actor.id,
-      almacenes:
-        libre || !(await this.comprasPorAlmacen())
-          ? null
-          : await this.almacenes.permitidosDeUsuario(actor.id),
-    };
+    return this.alcances.alcance(actor, tiene);
   }
 
   /**

@@ -6,6 +6,7 @@ import {
   condicionAlcance,
   type FichaFacturaProveedor,
 } from './facturas-proveedor.repositorio.js';
+import { AlcanceComprasService } from './alcance-compras.service.js';
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
 
 const dialecto = new MySqlDialect();
@@ -62,19 +63,20 @@ function crear(
     listar: vi.fn().mockResolvedValue({ archivos: [] }),
     abrir: vi.fn(),
   };
+  const constantesFalsas = {
+    valores: vi.fn(
+      async (nombres: string[]) =>
+        new Map(
+          nombres.flatMap<[string, string]>((k) =>
+            constantes[k] !== undefined ? [[k, constantes[k]]] : [],
+          ),
+        ),
+    ),
+  };
   const servicio = new FacturasProveedorService(
     repositorio as never,
-    {
-      valores: vi.fn(
-        async (nombres: string[]) =>
-          new Map(
-            nombres.flatMap<[string, string]>((k) =>
-              constantes[k] !== undefined ? [[k, constantes[k]]] : [],
-            ),
-          ),
-      ),
-    } as never,
-    almacenes as never,
+    constantesFalsas as never,
+    new AlcanceComprasService(constantesFalsas as never, almacenes as never),
     radian as never,
     documentos as never,
   );

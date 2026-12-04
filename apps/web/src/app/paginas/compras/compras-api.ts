@@ -228,3 +228,177 @@ export class ComprasApi {
     );
   }
 }
+
+// ── Órdenes de compra ───────────────────────────────────────────────────────────────────
+
+export type EstadoOrdenCompra =
+  | 'borrador'
+  | 'validada'
+  | 'aprobada'
+  | 'pedida'
+  | 'recibida_parcial'
+  | 'recibida'
+  | 'cancelada'
+  | 'rechazada';
+
+/** Fila de `POST /api/web/compras/ordenes/consulta`. Montos: texto decimal. */
+export interface OrdenCompraFila {
+  id: number;
+  ref: string;
+  refProveedor: string | null;
+  idTercero: number;
+  tercero: string | null;
+  documento: string | null;
+  fecha: string | null;
+  entrega: string | null;
+  subtotal: string;
+  iva: string;
+  total: string;
+  /** Total de las facturas de proveedor hechas desde la orden. */
+  facturado: string;
+  facturada: boolean;
+  /** Porcentaje recibido de las unidades de producto. */
+  recepcion: number;
+  estado: EstadoOrdenCompra;
+  estadoDolibarr: number;
+  almacen: string | null;
+  usuario: string | null;
+  creada: string | null;
+}
+
+export interface FichaOrdenCompra extends OrdenCompraFila {
+  condicionPago: string | null;
+  modoPago: string | null;
+  metodoPedido: string | null;
+  cuentaBancaria: string | null;
+  proyectoRef: string | null;
+  proyecto: string | null;
+  moneda: string | null;
+  tasaMoneda: string | null;
+  almacenDestino: string | null;
+  idAlmacen: number | null;
+  centroCostos: string | null;
+  notaPublica: string | null;
+  notaPrivada: string | null;
+  validada: string | null;
+  validadaPor: string | null;
+  aprobada: string | null;
+  aprobadaPor: string | null;
+  aprobada2: string | null;
+  aprobada2Por: string | null;
+  modificada: string | null;
+  recibidaEl: string | null;
+  lineas: Array<{
+    id: number;
+    idProducto: number | null;
+    ref: string | null;
+    nombre: string | null;
+    descripcion: string | null;
+    cantidad: string;
+    recibido: string;
+    precio: string;
+    precioConImpuestos: string;
+    descuento: string;
+    iva: string;
+    subtotal: string;
+    totalIva: string;
+    total: string;
+    servicio: boolean;
+    precomandas: Array<{ ref: string; cliente: string | null; cantidad: string }>;
+  }>;
+  recepciones: Array<{
+    id: number;
+    ref: string;
+    estado: 'borrador' | 'validada' | 'cerrada';
+    fecha: string | null;
+    cantidad: string;
+    bodegas: string | null;
+    usuario: string | null;
+  }>;
+  facturas: Array<{
+    id: number;
+    ref: string;
+    refProveedor: string | null;
+    fecha: string | null;
+    total: string;
+    estado: 'borrador' | 'pendiente' | 'pagada' | 'abandonada';
+  }>;
+  ordenesVenta: Array<{
+    id: number;
+    ref: string;
+    fecha: string | null;
+    cliente: string | null;
+    total: string;
+  }>;
+  historial: Array<{
+    id: number;
+    fecha: string | null;
+    estadoDolibarr: number;
+    comentario: string | null;
+    usuario: string | null;
+  }>;
+}
+
+export const ORDENABLES_ORDEN_COMPRA = [
+  'id',
+  'ref',
+  'refProveedor',
+  'tercero',
+  'documento',
+  'fecha',
+  'entrega',
+  'subtotal',
+  'iva',
+  'total',
+  'facturado',
+  'facturada',
+  'recepcion',
+  'estado',
+  'almacen',
+  'usuario',
+  'creada',
+] as const;
+
+export const ESTADOS_ORDEN_COMPRA: Record<EstadoOrdenCompra, string> = {
+  borrador: 'Borrador',
+  validada: 'Validada',
+  aprobada: 'Aprobada',
+  pedida: 'Pedida al proveedor',
+  recibida_parcial: 'Recibida parcialmente',
+  recibida: 'Recibida',
+  cancelada: 'Cancelada',
+  rechazada: 'Rechazada',
+};
+/** Estados de Dolibarr (historial). */
+export const ESTADOS_ORDEN_DOLIBARR: Record<number, string> = {
+  0: 'Borrador',
+  1: 'Validada',
+  2: 'Aprobada',
+  3: 'Pedida al proveedor',
+  4: 'Recibida parcialmente',
+  5: 'Recibida',
+  6: 'Cancelada',
+  7: 'Cancelada',
+  9: 'Rechazada',
+};
+
+const BASE_ORDENES = '/api/web/compras/ordenes';
+
+@Injectable({ providedIn: 'root' })
+export class OrdenesCompraApi {
+  private readonly http = inject(HttpClient);
+
+  columnas(): Promise<ColumnaListadoCompras[]> {
+    return firstValueFrom(this.http.get<ColumnaListadoCompras[]>(`${BASE_ORDENES}/columnas`));
+  }
+
+  consultar(c: ConsultaServidor): Promise<{ filas: OrdenCompraFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: OrdenCompraFila[]; total: number }>(`${BASE_ORDENES}/consulta`, c),
+    );
+  }
+
+  ficha(id: number): Promise<FichaOrdenCompra> {
+    return firstValueFrom(this.http.get<FichaOrdenCompra>(`${BASE_ORDENES}/${id}`));
+  }
+}

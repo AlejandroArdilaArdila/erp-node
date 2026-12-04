@@ -10,6 +10,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
   'facturas-proveedor': () =>
     import('./paginas/compras/listado-facturas-proveedor').then((m) => m.ListadoFacturasProveedor),
+  'ordenes-compra': () =>
+    import('./paginas/compras/listado-ordenes-compra').then((m) => m.ListadoOrdenesCompra),
   bancos: () => import('./paginas/bancos/listado-bancos').then((m) => m.ListadoBancos),
   promociones: () =>
     import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
@@ -81,6 +83,14 @@ export const routes: Routes = [
           import('./paginas/compras/ventana-factura-proveedor').then(
             (m) => m.VentanaFacturaProveedor,
           ),
+      },
+      {
+        path: 'ordenes-compra/:id',
+        title: 'Orden de compra · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'fournisseur.commande.lire' },
+        loadComponent: () =>
+          import('./paginas/compras/ventana-orden-compra').then((m) => m.VentanaOrdenCompra),
       },
       {
         path: 'bancos/:id',

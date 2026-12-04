@@ -155,23 +155,28 @@ export interface AlcanceFacturasProveedor {
   almacenes: readonly number[] | null;
 }
 
-/** Condición del alcance (empresa, comercial, almacén) sobre los alias `f` y `ef`. */
-export function condicionAlcance(a: AlcanceFacturasProveedor): SQL {
-  const partes: SQL[] = [sql`f.entity IN (0, ${a.entidad})`];
+/**
+ * Condición del alcance (empresa, comercial, almacén) sobre el documento (`doc`) y sus campos
+ * extra (`extra`, con fk_almacen_compra): la usan las facturas y las órdenes de compra.
+ */
+export function condicionAlcance(a: AlcanceFacturasProveedor, doc = 'f', extra = 'ef'): SQL {
+  const d = sql.raw(doc);
+  const almacen = sql.raw(`${extra}.fk_almacen_compra`);
+  const partes: SQL[] = [sql`${d}.entity IN (0, ${a.entidad})`];
   if (a.comercial !== null) {
     partes.push(
-      sql`EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc WHERE sc.fk_soc = f.fk_soc AND sc.fk_user = ${a.comercial})`,
+      sql`EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc WHERE sc.fk_soc = ${d}.fk_soc AND sc.fk_user = ${a.comercial})`,
     );
   }
   if (a.almacenes !== null) {
     const ids = a.almacenes.filter((x) => Number.isInteger(x) && x > 0);
     partes.push(
       ids.length
-        ? sql`(COALESCE(ef.fk_almacen_compra, 0) = 0 OR ef.fk_almacen_compra IN (${sql.join(
+        ? sql`(COALESCE(${almacen}, 0) = 0 OR ${almacen} IN (${sql.join(
             ids.map((x) => sql`${x}`),
             sql`, `,
           )}))`
-        : sql`COALESCE(ef.fk_almacen_compra, 0) = 0`,
+        : sql`COALESCE(${almacen}, 0) = 0`,
     );
   }
   return sql.join(partes, sql` AND `);
