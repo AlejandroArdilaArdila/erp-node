@@ -12,6 +12,7 @@ import { PeriodosCerradosService } from '@erp/domain/contabilidad';
 import { DocumentosService } from '@erp/domain/documentos';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
+import { AsientoCompraService } from './asiento-compra.service.js';
 import { EfectosValidacionCompraService } from './efectos-validacion-compra.service.js';
 import { FacturasProveedorEdicionRepositorio } from './facturas-proveedor-edicion.repositorio.js';
 import { FacturasProveedorValidacionRepositorio } from './facturas-proveedor-validacion.repositorio.js';
@@ -47,6 +48,8 @@ const CONSTANTES_NO_SOPORTADAS = [
 ] as const;
 
 const activa = (v: string | undefined) => !['', '0'].includes((v ?? '').trim());
+/** getDolGlobalInt: el entero del valor (0 si no hay). */
+const entero = (v: string | undefined) => Number.parseInt((v ?? '').trim(), 10) || 0;
 
 export interface ResultadoValidacion {
   ok: true;
@@ -58,8 +61,7 @@ export interface ResultadoValidacion {
 /**
  * Validar una factura de proveedor (custom/integros/fourn/card.php, confirm_valid): revisiones
  * previas, consecutivo, los triggers de BILL_SUPPLIER_VALIDATE y el recálculo de totales y
- * retenciones, todo en una transacción. Etapa 3a: el asiento contable de compra es la 3b; hasta
- * entonces solo corre con `sinAsiento` (el comparador) y no tiene ruta HTTP.
+ * retenciones y el asiento contable de compra (AsientoCompraService), todo en una transacción.
  *
  * Corrige integros:
  *  - Los activos fijos de las líneas pasan a "en uso" dentro de la transacción: integros los
@@ -79,6 +81,7 @@ export class FacturasProveedorValidacionService {
     private readonly consulta: FacturasProveedorRepositorio,
     private readonly efectos: EfectosValidacionCompraService,
     private readonly retenciones: RetencionesCompraService,
+    private readonly asiento: AsientoCompraService,
     private readonly transacciones: TransaccionesLegado,
     private readonly constantes: ConstantesService,
     private readonly alcances: AlcanceComprasService,
@@ -101,14 +104,7 @@ export class FacturasProveedorValidacionService {
     actor: UsuarioAutenticado,
     id: number,
     tiene: TienePermisoCompras,
-    opciones: { sinAsiento?: boolean } = {},
   ): Promise<ResultadoValidacion> {
-    if (!opciones.sinAsiento) {
-      throw new ConflictException({
-        error:
-          'La validación de facturas de proveedor aún no genera el asiento contable: valídela en Dolibarr.',
-      });
-    }
     if (!(await this.puedeValidar(actor, tiene))) {
       throw new ForbiddenException({
         error: 'No tiene permiso para validar facturas de proveedor.',
@@ -277,7 +273,15 @@ export class FacturasProveedorValidacionService {
         }
       }
       await this.retenciones.recalcular(tx, id, actor.entity, cfg.retenciones);
-      // Etapa 3b: aquí va el asiento contable de compra (createAsientosContables2).
+      await this.asiento.contabilizar(tx, id, {
+        entidad: actor.entity,
+        idUsuario: actor.id,
+        clasificacion,
+        tipoDoc: 1,
+        hoy: ahora.slice(0, 10),
+        plantillasDescuento: cfg.plantillasDescuento,
+        sinDecimales: cfg.sinDecimales,
+      });
       return { ok: true as const, ref, avisos };
     });
 
@@ -314,6 +318,12 @@ export class FacturasProveedorValidacionService {
         'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_VALIDATE',
         'MAIN_MODULE_INTEGROSEWM',
         'MAIN_MODULE_PRECIOS',
+        'MAIN_INFO_COSTCENTER',
+        'INTEGROS_CC_REGLAS',
+        'PRECIOS_SIN_DECIMALES',
+        'INTEGROS_PLANTILLA_DESCUENTO_EXENTO',
+        'INTEGROS_PLANTILLA_DESCUENTO_5',
+        'INTEGROS_PLANTILLA_DESCUENTO_19',
         ...CONSTANTES_NO_SOPORTADAS,
       ]),
       this.periodos.modoSinContabilizar(),
@@ -337,7 +347,12 @@ export class FacturasProveedorValidacionService {
     const otra = CONSTANTES_NO_SOPORTADAS.filter(
       (c) => !c.startsWith('INTEGROS_STOCK') && c !== 'STOCK_CALCULATE_ON_SUPPLIER_BILL',
     ).find((c) => activa(v.get(c)));
-    if (stockAlValidar || otra) {
+    // integrosCentrosCostoActivos: con las reglas de centro de costo, integros sincroniza el centro
+    // de la bodega en la factura antes del asiento y el libro decide en qué cuentas queda.
+    const reglasCentroCostos =
+      (v.get('MAIN_INFO_COSTCENTER') ?? '').trim() === '1' &&
+      entero(v.get('INTEGROS_CC_REGLAS')) === 1;
+    if (stockAlValidar || otra || reglasCentroCostos) {
       throw new ConflictException({
         error:
           'La configuración de la empresa para validar facturas de proveedor no está disponible aquí: valide la factura en Dolibarr.',
@@ -346,6 +361,12 @@ export class FacturasProveedorValidacionService {
     return {
       retenciones,
       modoPeriodo,
+      sinDecimales: entero(v.get('PRECIOS_SIN_DECIMALES')) !== 0,
+      plantillasDescuento: {
+        exento: entero(v.get('INTEGROS_PLANTILLA_DESCUENTO_EXENTO')),
+        cinco: entero(v.get('INTEGROS_PLANTILLA_DESCUENTO_5')),
+        diecinueve: entero(v.get('INTEGROS_PLANTILLA_DESCUENTO_19')),
+      },
       modoRetencion: (v.get('INTEGROS_MODO_RETENCION') ?? '').trim() || 'general',
       tipoMargen: (v.get('PRECIOS_TIPO_MARGEN') ?? '').trim() || 'utilidad',
       ewm: activa(v.get('MAIN_MODULE_INTEGROSEWM')),

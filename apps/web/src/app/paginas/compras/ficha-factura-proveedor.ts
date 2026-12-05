@@ -102,8 +102,13 @@ type Linea = FichaFacturaProveedor['lineas'][number];
         @if (f.radian) {
           <span class="chip" data-dian="aceptado">En RADIAN</span>
         }
-        @if (f.acciones.editar || f.acciones.eliminar) {
+        @if (f.acciones.editar || f.acciones.eliminar || f.acciones.validar) {
           <div acciones style="display: flex; gap: 0.5rem">
+            @if (f.acciones.validar) {
+              <button mat-flat-button (click)="validar(f)" [disabled]="ocupado()">
+                <mat-icon>check_circle</mat-icon> Validar
+              </button>
+            }
             @if (f.acciones.editar) {
               <button mat-stroked-button (click)="editarCabecera(f)" [disabled]="ocupado()">
                 <mat-icon>edit</mat-icon> Editar
@@ -1076,6 +1081,34 @@ export class FichaFacturaProveedorComponente {
     try {
       await accion();
       if (aviso) this.aviso.open(aviso, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /**
+   * Validar: asigna el consecutivo, actualiza precios de proveedor y costos, deja las propuestas
+   * de precio, recalcula las retenciones y registra el asiento contable. Si algo no pasa, no queda
+   * nada hecho y se muestra el motivo.
+   */
+  protected async validar(f: FichaFacturaProveedor): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Validar la factura',
+      mensaje: `¿Validar ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''} de ${f.tercero ?? 'este proveedor'} por ${this.pesos(f.total)}? Se asigna el consecutivo, se actualizan los precios de compra y se registra el asiento contable.`,
+      aceptar: 'Validar',
+      icono: 'check_circle',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.validar(f.id);
+      const avisos = r.avisos.length > 0 ? ` Aviso: ${r.avisos.join(' ')}` : '';
+      this.aviso.open(`Factura ${r.ref} validada.${avisos}`, 'Cerrar', { duration: 8000 });
       this.cambiada.emit();
       await this.cargar(f.id);
     } catch (e) {

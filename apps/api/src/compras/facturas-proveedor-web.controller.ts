@@ -25,6 +25,8 @@ import {
   FacturasProveedorEdicionService,
   type FichaFacturaProveedorWeb,
   FacturasProveedorService,
+  FacturasProveedorValidacionService,
+  type ResultadoValidacion,
   type TienePermisoCompras,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
@@ -32,7 +34,7 @@ import { archivoDocumento } from '../comun/archivo-documento.js';
 /**
  * Facturas de proveedor de la aplicación web (apps/web, ADR 0009): consulta y, en borrador, crear
  * (desde una orden de compra o sin orden), cambiar la cabecera, agregar, cambiar y quitar líneas, recalcular las
- * retenciones y eliminar (permisos en el servicio).
+ * retenciones, eliminar y validar (con su asiento contable; permisos en el servicio).
  */
 @ApiTags('Web: facturas de proveedor')
 @Controller('web/compras/facturas')
@@ -42,6 +44,7 @@ export class FacturasProveedorWebController {
   constructor(
     private readonly facturas: FacturasProveedorService,
     private readonly edicion: FacturasProveedorEdicionService,
+    private readonly validacion: FacturasProveedorValidacionService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -125,10 +128,17 @@ export class FacturasProveedorWebController {
   async ficha(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
-  ): Promise<FichaFacturaProveedorWeb & { acciones: AccionesFacturaProveedor }> {
+  ): Promise<
+    FichaFacturaProveedorWeb & { acciones: AccionesFacturaProveedor & { validar: boolean } }
+  > {
     const tiene = await this.tiene(actor);
     const f = await this.facturas.ficha(actor, id, tiene);
-    return { ...f, acciones: this.edicion.acciones(actor, f, tiene) };
+    // Validar: borrador estándar (las cuentas de cobro y notas crédito siguen en Dolibarr).
+    const validar =
+      f.estado === 'borrador' &&
+      f.tipo === 'factura' &&
+      (await this.validacion.puedeValidar(actor, tiene));
+    return { ...f, acciones: { ...this.edicion.acciones(actor, f, tiene), validar } };
   }
 
   @Get('desde-orden/:idOrden')
@@ -265,6 +275,23 @@ export class FacturasProveedorWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.edicion.recalcularRetenciones(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/validar')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Validar el borrador: consecutivo, precios de proveedor y costos, propuestas de precio, EWM, retenciones y asiento contable',
+  })
+  @ApiResponse({
+    status: 409,
+    description: '{ error } la revisión que no pasó (IVA, tercero, flete, periodo, partida doble…)',
+  })
+  async validar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ResultadoValidacion> {
+    return this.validacion.validar(actor, id, await this.tiene(actor));
   }
 
   @Get(':id/movimientos-contables')

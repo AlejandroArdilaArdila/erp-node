@@ -1,8 +1,8 @@
 /**
- * Comparador de facturas de proveedor etapa 3a (validar sin asiento): integros
+ * Comparador de facturas de proveedor etapas 3a y 3b (validar con el asiento contable): integros
  * (php/validar-factura-proveedor-copia.php, las llamadas de confirm_valid de
- * custom/integros/fourn/card.php sin createAsientosContables2) contra erp-node
- * (FacturasProveedorValidacionService con `sinAsiento`), cada uno en su COPIA de mercaboy con las
+ * custom/integros/fourn/card.php con createAsientosContables2) contra erp-node
+ * (FacturasProveedorValidacionService con AsientoCompraService), cada uno en su COPIA de mercaboy con las
  * mismas facturas en borrador, creadas con php/facturas-proveedor-copia.php:
  *   F1  proveedor 136: A (10, con ICUI), A de obsequio (2, 100 % de descuento) y C (300, con todo
  *       el flete de la cabecera repartido en su línea).
@@ -11,7 +11,7 @@
  *   F4  proveedor sin identificación (rechazada).
  * Tras cada validación compara facturas, líneas, extrafields, precios de proveedor (y su historial
  * y extrafields), costo e impuestos de los productos, propuestas de precio, ingreso a EWM, activos
- * fijos y eventos. Sin reloj (tms, datec, fecha_ingreso, date_valid). Las correcciones
+ * fijos, eventos y el asiento en llx_integros_accounting_bookkeeping (sin label_operation: corrección). Sin reloj (tms, datec, fecha_ingreso, date_valid). Las correcciones
  * (docs/pendientes-equipo.md, facturas de proveedor etapa 3a) se marcan ESPERADA.
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-validar-factura-proveedor.mts
@@ -57,6 +57,10 @@ const { RetencionesCompraRepositorio } =
   await import('../../libs/domain/src/compras/retenciones-compra.repositorio.js');
 const { RetencionesCompraService } =
   await import('../../libs/domain/src/compras/retenciones-compra.service.js');
+const { AsientoCompraRepositorio } =
+  await import('../../libs/domain/src/compras/asiento-compra.repositorio.js');
+const { AsientoCompraService } =
+  await import('../../libs/domain/src/compras/asiento-compra.service.js');
 const { AppConfig } = await import('../../libs/shared/src/config/app-config.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
 
@@ -199,6 +203,29 @@ const f3 = crear(PROVEEDOR, 'VAL-3');
 linea(f3, { producto: productoC, cantidad: '1', precio: '8403.36', iva: ivaC });
 mysql(COPIA_PHP, `UPDATE llx_facture_fourn_extrafields SET flete = 5000 WHERE fk_object = ${f3}`);
 const f4 = crear(SIN_IDENTIFICACION, 'VAL-4');
+// F5: obsequio con IVA cobrado (100 % de descuento, marcado como regalo y con su IVA).
+const f5 = crear(PROVEEDOR, 'VAL-5');
+linea(f5, { producto: productoA, cantidad: '3', precio: '5256', iva: ivaA, descuento: '100' });
+mysql(
+  COPIA_PHP,
+  `UPDATE llx_facture_fourn_det_extrafields SET es_regalo = 1 WHERE fk_object = ${lineaN(f5, 0)};
+   UPDATE llx_facture_fourn_det SET tva = 2995.92, total_ttc = 2995.92, multicurrency_total_tva = 2995.92,
+     multicurrency_total_ttc = 2995.92 WHERE rowid = ${lineaN(f5, 0)}`,
+);
+// F6: línea libre (sin producto ni plantilla contable).
+const f6 = crear(PROVEEDOR, 'VAL-6');
+linea(f6, {
+  descripcion: 'Servicio de transporte',
+  tipo: 1,
+  cantidad: '1',
+  precio: '50000',
+  iva: '0',
+});
+// F7 y F8: noviembre cerrado, primero en modo rechazar y luego en modo mover.
+const f7 = crear(PROVEEDOR, 'VAL-7');
+linea(f7, { producto: productoA, cantidad: '1', precio: '5256', iva: ivaA });
+const f8 = crear(PROVEEDOR, 'VAL-8');
+linea(f8, { producto: productoA, cantidad: '2', precio: '5256', iva: ivaA });
 mysql(
   COPIA_PHP,
   `UPDATE llx_societe SET siren = '', siret = '-1' WHERE rowid = ${SIN_IDENTIFICACION}`,
@@ -248,16 +275,22 @@ const config = new AppConfig({
   get: (k: string) => (k === 'DOL_DOCUMENTS_ROOT' ? DOCS_ERP : env[k]),
 } as never);
 const repoValidacion = new FacturasProveedorValidacionRepositorio();
+const periodos = new PeriodosCerradosService(
+  new BloqueosPeriodosRepositorio(dbErp),
+  constantes,
+  transacciones,
+);
 const servicio = new FacturasProveedorValidacionService(
   repoValidacion,
   new FacturasProveedorEdicionRepositorio(),
   new FacturasProveedorRepositorio(dbErp),
   new EfectosValidacionCompraService(repoValidacion),
   new RetencionesCompraService(new RetencionesCompraRepositorio(), constantes),
+  new AsientoCompraService(new AsientoCompraRepositorio(), periodos),
   transacciones,
   constantes,
   new AlcanceComprasService(constantes, almacenes),
-  new PeriodosCerradosService(new BloqueosPeriodosRepositorio(dbErp), constantes, transacciones),
+  periodos,
   new DocumentosService(new DocumentosRepositorio(dbErp), transacciones, constantes, config, reloj),
   reloj,
 );
@@ -265,7 +298,15 @@ const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 }
 const todo = () => true;
 
 // ---------------------------------------------------------------------------------- estado
-const RELOJ = ['tms', 'datec', 'date_valid', 'fecha_ingreso', 'date_modification'];
+const RELOJ = [
+  'tms',
+  'datec',
+  'date_valid',
+  'fecha_ingreso',
+  'date_modification',
+  'date_creation',
+  'date_lim_reglement',
+];
 const PROV = /PROV\d+/g;
 const sinReloj = (f: Record<string, unknown>) => {
   const r: Record<string, unknown> = {};
@@ -278,7 +319,7 @@ const sinReloj = (f: Record<string, unknown>) => {
           : v;
   return r;
 };
-const facturas = [f1, f2, f3, f4];
+const facturas = [f1, f2, f3, f4, f5, f6, f7, f8];
 /**
  * Corrección de la etapa 2b (docs/pendientes-equipo.md): erp-node guarda reteICA y reteIVA de la
  * cabecera a 2 decimales, y así el total neto; se comparan ambos lados a 2 decimales.
@@ -381,6 +422,18 @@ const estado = async (db: Pool, d: Desde) => {
     activos: activo
       ? await q(db, 'SELECT rowid, estado FROM llx_integros_activosfijos WHERE rowid = ?', [activo])
       : [],
+    asientos: sinId(
+      await q(
+        db,
+        `SELECT * FROM llx_integros_accounting_bookkeeping
+         WHERE doc_type = 'supplier_invoice' AND piece_num IN (?)
+         ORDER BY piece_num, numero_compte, sens, fk_centro_costos, debit, credit`,
+        [facturas],
+      ),
+      'rowid',
+      // Corrige integros: la ficha le pasa el modo de pago como descripción (queda vacía o con el id).
+      'label_operation',
+    ).map((f) => ({ ...f, piece_num: indice(f.piece_num), fk_doc: indice(f.fk_doc) })),
     eventos: (
       await q(
         db,
@@ -395,14 +448,30 @@ const estado = async (db: Pool, d: Desde) => {
 interface Op {
   nombre: string;
   factura: number;
+  /** Escenario aplicado a las dos copias antes de validar. */
+  sql?: string;
   esperada?: string;
 }
+const CERRAR_NOVIEMBRE = `INSERT INTO llx_integros_periodo_bloqueo (entity, modo, fecha_desde, fecha_hasta, alcance,
+    estado, motivo, fk_user_bloqueo, date_bloqueo)
+  VALUES (1, 'mes', '2026-11-01', '2026-11-30', 'todo', 1, 'Prueba', 1, NOW());
+  INSERT INTO llx_integros_periodo_bloqueo_rango (entity, fk_bloqueo, fecha_desde, fecha_hasta, doc_type)
+  VALUES (1, LAST_INSERT_ID(), '2026-11-01', '2026-11-30', NULL)`;
 const OPS: Op[] = [
   { nombre: 'F1: A + obsequio de A + C con flete, ICUI y retenciones', factura: 0 },
   { nombre: 'F1 otra vez (ya validada)', factura: 0 },
   { nombre: 'F2: A al mismo costo (sin propuesta de integros)', factura: 1 },
   { nombre: 'F3: flete de la cabecera sin repartir', factura: 2 },
   { nombre: 'F4: proveedor sin identificación', factura: 3 },
+  { nombre: 'F5: obsequio con IVA cobrado', factura: 4 },
+  { nombre: 'F6: línea libre sin plantilla contable', factura: 5 },
+  { nombre: 'F7: noviembre cerrado (modo rechazar)', factura: 6, sql: CERRAR_NOVIEMBRE },
+  {
+    nombre: 'F8: noviembre cerrado (modo mover: asiento el 1 de diciembre)',
+    factura: 7,
+    sql: `INSERT INTO llx_const (name, entity, value, type, visible) VALUES
+      ('INTEGROS_BLOQUEO_SIN_CONTABILIZAR', 1, 'mover', 'chaine', 0)`,
+  },
 ];
 
 console.log(
@@ -412,11 +481,15 @@ let diferencias = 0;
 const desdeInicial = { php: await maximos(dbPhp), erp: await maximos(dbErpPool) };
 for (const o of OPS) {
   const id = facturas[o.factura]!;
+  if (o.sql) {
+    mysql(COPIA_PHP, o.sql);
+    mysql(COPIA_ERP, o.sql);
+  }
   const p = phpJson('validar-factura-proveedor-copia.php', { id });
   const rp = p.ok ? `aceptada ${p.ref ?? ''}` : `rechazada: ${p.error ?? ''}`;
   let re: string;
   try {
-    const r = await servicio.validar(admin, id, todo, { sinAsiento: true });
+    const r = await servicio.validar(admin, id, todo);
     re = `aceptada ${r.ref}`;
   } catch (e) {
     re = `rechazada: ${(e as { response?: { error?: string } }).response?.error ?? String((e as { cause?: unknown }).cause ?? e)}`;

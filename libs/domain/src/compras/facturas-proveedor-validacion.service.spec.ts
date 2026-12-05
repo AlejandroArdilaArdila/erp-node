@@ -105,6 +105,7 @@ function crear(
     sumarImpuestosAdicionales: vi.fn(marca('impuestos')),
   };
   const efectos = { aplicar: vi.fn(marca('efectos')) };
+  const asiento = { contabilizar: vi.fn(marca('asiento')) };
   const retenciones = {
     constantesEmpresa: vi.fn().mockResolvedValue(new Map()),
     recalcular: vi.fn(marca('retenciones')),
@@ -127,6 +128,7 @@ function crear(
     { ficha: vi.fn().mockResolvedValue({ id: 82 }) } as never,
     efectos as never,
     retenciones as never,
+    asiento as never,
     transacciones as never,
     constantes as never,
     { alcance: vi.fn().mockResolvedValue({ entidad: 1 }) } as never,
@@ -134,19 +136,42 @@ function crear(
     documentos as never,
     { ahora: () => new Date(2026, 11, 5, 10, 30) },
   );
-  return { servicio, repositorio, edicion, efectos, retenciones, documentos, orden, transacciones };
+  return {
+    servicio,
+    repositorio,
+    edicion,
+    efectos,
+    retenciones,
+    asiento,
+    documentos,
+    orden,
+    transacciones,
+  };
 }
 
 describe('FacturasProveedorValidacionService', () => {
-  it('sin el asiento (etapa 3b) no valida', async () => {
-    const { servicio, transacciones } = crear();
+  it('con las reglas de centro de costo activas: a Dolibarr', async () => {
+    const { servicio, transacciones } = crear({
+      constantes: { MAIN_INFO_COSTCENTER: '1', INTEGROS_CC_REGLAS: '1' },
+    });
     await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toBeInstanceOf(ConflictException);
     expect(transacciones.ejecutarConBloqueo).not.toHaveBeenCalled();
   });
 
-  it('valida: numera con la fecha de la factura, evento, efectos, totales y retenciones en orden', async () => {
-    const { servicio, repositorio, edicion, efectos, documentos, orden } = crear();
-    const r = await servicio.validar(USUARIO, 82, TODOS, { sinAsiento: true });
+  it('si el asiento falla, el error sale y nada se confirma (misma transacción)', async () => {
+    const { servicio, asiento, documentos } = crear();
+    asiento.contabilizar.mockRejectedValueOnce(
+      new ConflictException({ error: 'Error. No hay partida doble en el registro del documento.' }),
+    );
+    await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toMatchObject(
+      error(/partida doble/),
+    );
+    expect(documentos.renombrarCarpeta).not.toHaveBeenCalled();
+  });
+
+  it('valida: numera con la fecha de la factura, evento, efectos, totales, retenciones y asiento en orden', async () => {
+    const { servicio, repositorio, edicion, efectos, asiento, documentos, orden } = crear();
+    const r = await servicio.validar(USUARIO, 82, TODOS);
     expect(r).toEqual({
       ok: true,
       ref: 'SI2611-0041',
@@ -182,7 +207,17 @@ describe('FacturasProveedorValidacionService', () => {
       'totales',
       'impuestos',
       'retenciones',
+      'asiento',
     ]);
+    expect(asiento.contabilizar).toHaveBeenCalledWith('TX', 82, {
+      entidad: 1,
+      idUsuario: 7,
+      clasificacion: 2,
+      tipoDoc: 1,
+      hoy: '2026-12-05',
+      plantillasDescuento: { exento: 0, cinco: 0, diecinueve: 0 },
+      sinDecimales: false,
+    });
     expect(documentos.renombrarCarpeta).toHaveBeenCalledWith(
       expect.objectContaining({ subcarpeta: '(PROV82)', modulo: 'fournisseur/facture/2/8' }),
       'SI2611-0041',
@@ -192,14 +227,14 @@ describe('FacturasProveedorValidacionService', () => {
 
   it('ya validada', async () => {
     const { servicio } = crear({ factura: { estado: 1 } });
-    await expect(servicio.validar(USUARIO, 82, TODOS, { sinAsiento: true })).rejects.toMatchObject(
+    await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toMatchObject(
       error(/ya se encuentra validada/),
     );
   });
 
   it('IVA de la línea distinto al de la plantilla: no toca nada', async () => {
     const { servicio, repositorio } = crear({ iva: { ivaCuenta: '0.05' } });
-    await expect(servicio.validar(USUARIO, 82, TODOS, { sinAsiento: true })).rejects.toMatchObject(
+    await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toMatchObject(
       error(/^No se puede validar la factura porque el IVA.*Línea P40 - Producto 40: /),
     );
     expect(repositorio.activarActivosFijos).not.toHaveBeenCalled();
@@ -207,7 +242,7 @@ describe('FacturasProveedorValidacionService', () => {
 
   it('flete sin repartir', async () => {
     const { servicio, repositorio } = crear({ flete: 5000 });
-    await expect(servicio.validar(USUARIO, 82, TODOS, { sinAsiento: true })).rejects.toMatchObject(
+    await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toMatchObject(
       error(/^Distribución de flete incompleta/),
     );
     expect(repositorio.marcarValidada).not.toHaveBeenCalled();
@@ -215,9 +250,7 @@ describe('FacturasProveedorValidacionService', () => {
 
   it('periodo cerrado: se rechaza antes de numerar (corrige integros)', async () => {
     const { servicio, repositorio } = crear({ periodo: 'El periodo está cerrado' });
-    await expect(servicio.validar(USUARIO, 82, TODOS, { sinAsiento: true })).rejects.toMatchObject(
-      error(/cerrado/),
-    );
+    await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toMatchObject(error(/cerrado/));
     expect(repositorio.siguienteRef).not.toHaveBeenCalled();
     expect(repositorio.activarActivosFijos).not.toHaveBeenCalled();
   });
@@ -231,16 +264,14 @@ describe('FacturasProveedorValidacionService', () => {
     ];
     for (const o of casos) {
       const { servicio } = crear(o);
-      await expect(
-        servicio.validar(USUARIO, 82, TODOS, { sinAsiento: true }),
-      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toBeInstanceOf(ConflictException);
     }
   });
 
   it('con permisos avanzados exige el de validar', async () => {
     const { servicio } = crear({ constantes: { MAIN_USE_ADVANCED_PERMS: '1' } });
     await expect(
-      servicio.validar(USUARIO, 82, (p) => p === 'fournisseur.facture.creer', { sinAsiento: true }),
+      servicio.validar(USUARIO, 82, (p) => p === 'fournisseur.facture.creer'),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

@@ -4,10 +4,9 @@
  * (custom/integros/fourn/card.php, action=confirm_valid), con las mismas llamadas y en el mismo
  * orden: centro de costos, estado, IVA contra la plantilla, activos fijos, datos del tercero,
  * flete, validate() (consecutivo y triggers de BILL_SUPPLIER_VALIDATE: agenda, EWM, integros y
- * Precios), personalized_update_price, configuración de retención y retenciones.
- *
- * Sin el asiento contable (createAsientosContables2): es la etapa 3b de erp-node. Tampoco cuenta
- * de cobro (DIAN) ni nota crédito (etapa 3c): la entrada es una factura estándar.
+ * Precios), personalized_update_price, configuración de retención, retenciones y el asiento
+ * contable (createAsientosContables2). Sin cuenta de cobro (DIAN) ni nota crédito (etapa 3c): la
+ * entrada es una factura estándar.
  *
  *   COPIA=mercaboy_prueba_validar_php DOCUMENTOS=/tmp/.../documentos-prueba-validar \
  *     ENTRADA='{"usuario":1,"id":123}' php83 validar-factura-proveedor-copia.php
@@ -41,6 +40,7 @@ require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/productos.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/price.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/centros_costos.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/services/movimientos_error.services.php';
+require_once DOL_DOCUMENT_ROOT.'/custom/integros/services/asientos_contables.services.php';
 
 $user = new User($db);
 $user->fetch((int) $e['usuario']);
@@ -108,7 +108,16 @@ try {
 	if ($ret['status'] != 1) throw new Exception($ret['msg']);
 	$r = calcularRetencionesFactura($objectUpdate);
 	if ($r['status'] != 1) throw new Exception($r['msg'] ?: 'Error al calcular retenciones');
-	// Etapa 3b: createAsientosContables2.
+	$tercero = new Societe($db);
+	$tercero->fetch($objectUpdate->socid);
+	$clasif = (int) $tercero->array_options['options_clasificacion_tributaria'];
+	$asientos = new AsientosContablesServices('supplier_invoice', 1, $clasif, $objectUpdate->mode_reglement_id, 'Validación de factura de proveedor');
+	$res = $asientos->createAsientosContables2($id);
+	if ($res['status'] == 0) {
+		$msg = $res['msg'] ?: 'Error al crear asientos contables';
+		if (!empty($res['valores'])) $msg .= ' '.$res['valores'];
+		throw new Exception($msg);
+	}
 	$db->commit();
 } catch (Throwable $ex) {
 	$db->rollback();

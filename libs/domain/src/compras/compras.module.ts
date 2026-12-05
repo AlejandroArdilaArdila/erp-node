@@ -4,6 +4,8 @@ import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { InventarioModule } from '@erp/domain/inventario';
 import { AlcanceComprasService } from './alcance-compras.service.js';
+import { AsientoCompraRepositorio } from './asiento-compra.repositorio.js';
+import { AsientoCompraService } from './asiento-compra.service.js';
 import { ComprasSugeridasOrdenesService } from './compras-sugeridas-ordenes.service.js';
 import { ComprasSugeridasRepositorio } from './compras-sugeridas.repositorio.js';
 import { ComprasSugeridasService } from './compras-sugeridas.service.js';
@@ -37,6 +39,8 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
   imports: [ConfiguracionModule, ContabilidadModule, DocumentosModule, InventarioModule],
   providers: [
     AlcanceComprasService,
+    AsientoCompraRepositorio,
+    AsientoCompraService,
     ComprasSugeridasOrdenesService,
     ComprasSugeridasRepositorio,
     ComprasSugeridasService,

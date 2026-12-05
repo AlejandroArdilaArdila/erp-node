@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { TransaccionesLegado } from '@erp/database';
+import { type LegacyEjecutor, TransaccionesLegado } from '@erp/database';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { diaSiguiente } from '@erp/shared';
 import { BloqueosPeriodosRepositorio } from './bloqueos-periodos.repositorio.js';
@@ -157,6 +157,42 @@ export class PeriodosCerradosService {
     if (!r) return null;
     await this.anotarIntento(entidad, r.idBloqueo, docType, accion, intento);
     return mensajePeriodoCerrado(rangos, fecha, docType, accion);
+  }
+
+  /**
+   * Fecha con que se contabiliza un documento (moverFechaAPeriodoAbierto de asientos_contables):
+   * la suya si está abierta. Cerrada: en modo 'rechazar' el mensaje (y el intento en la bitácora);
+   * en modo 'mover' el primer día abierto, anotado en la bitácora dentro de `tx` (si la operación se
+   * deshace, no queda constancia de un asiento que no existe).
+   */
+  async fechaParaContabilizar(
+    tx: LegacyEjecutor,
+    entidad: number,
+    fecha: string,
+    docType: string,
+    intento: { idUsuario: number; origen: string; idDoc?: number | null; docRef?: string | null },
+  ): Promise<{ fecha: string; original: string | null } | { error: string }> {
+    const rangos = await this.rangos(entidad);
+    const r = rangoQueCubre(rangos, fecha, docType);
+    if (!r) return { fecha, original: null };
+    const accion = 'contabilizar este documento';
+    if ((await this.modoSinContabilizar()) === 'rechazar') {
+      await this.anotarIntento(entidad, r.idBloqueo, docType, 'contabilizar', intento);
+      return { error: mensajePeriodoCerrado(rangos, fecha, docType, accion) };
+    }
+    const dia = primerDiaAbierto(rangos, fecha, docType);
+    await this.repositorio.registrar(tx, {
+      entidad,
+      idBloqueo: r.idBloqueo,
+      accion: 'contabilizado_mes_abierto',
+      idUsuario: intento.idUsuario || null,
+      origen: intento.origen,
+      detalle: `Fecha del documento ${fecha}, contabilizado el ${dia}`,
+      docType,
+      idDoc: intento.idDoc ?? null,
+      docRef: intento.docRef ?? null,
+    });
+    return { fecha: dia, original: fecha };
   }
 
   /**

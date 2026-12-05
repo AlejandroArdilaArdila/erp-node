@@ -2033,9 +2033,8 @@ Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
 Validar una factura de proveedor (reemplaza `custom/integros/fourn/card.php` `action=confirm_valid`
 hasta antes del asiento contable). Servicio `FacturasProveedorValidacionService` con
 `EfectosValidacionCompraService` (los triggers de `BILL_SUPPLIER_VALIDATE`) y las reglas puras de
-`validacion-factura-proveedor.ts` y `costo-compra.ts`. **Todavía sin ruta HTTP ni botón**: hasta la
-etapa 3b (asiento contable de compra) el servicio responde 409 salvo con `sinAsiento`, que solo usa
-el comparador. Script de permisos: `sql/2026-12-05_facturas-proveedor-validar.sql`.
+`validacion-factura-proveedor.ts` y `costo-compra.ts`. La ruta HTTP, el botón y el asiento contable
+llegaron con la etapa 3b. Script de permisos: `sql/2026-12-05_facturas-proveedor-validar.sql`.
 
 Igual que integros (comparado contra el PHP real con
 `sql/diagnostico/comparar-validar-factura-proveedor.mts`, con los permisos de producción: una factura
@@ -2077,9 +2076,7 @@ Corrige integros (tests en `facturas-proveedor-validacion.service.spec.ts` y
 
 Pendiente o distinto:
 
-- Etapa 3b: asiento contable de compra (`createAsientosContables2`, `supplier_invoice`) y, con él,
-  la ruta HTTP y el botón Validar. Antes del asiento integros sincroniza el centro de costos de la
-  bodega en la cabecera y las líneas (`integrosSincronizarCCDocumento`): va con la 3b.
+- Etapa 3b (hecha, ver abajo): asiento contable de compra, ruta HTTP y botón Validar.
 - Etapa 3c: cuenta de cobro (documento soporte y DIAN), notas crédito (series y cruce con la factura
   anulada) y anticipos.
 - Responden 409 y se validan en Dolibarr: otra numeración distinta de cactus, numeración por almacén
@@ -2089,6 +2086,67 @@ Pendiente o distinto:
 - erp-node no repara líneas con totales inconsistentes (`personalized_update_price` recalcula
   `total_ttc` de la línea si no cuadra con base + IVA + impuestos adicionales); las líneas que crea
   erp-node siempre cuadran.
+
+### Aplicación web: Compras → Facturas de proveedor, etapa 3b (asiento contable y botón Validar)
+
+El asiento de compra de la validación (`AsientosContablesServices::createAsientosContables2` con
+`supplier_invoice`, tipo de documento 1). Núcleo puro en `libs/domain/src/compras/asiento-compra.ts`,
+lecturas y escritura en `asiento-compra.repositorio.ts` y orden de los pasos en
+`AsientoCompraService`. `FacturasProveedorValidacionService` lo llama dentro de su transacción,
+después de las retenciones: si el asiento falla, se deshace toda la validación (consecutivo,
+precios, EWM). Ruta `POST /api/web/compras/facturas/:id/validar` y botón **Validar** en la ficha
+(borrador, factura estándar y permiso de validar). No necesita permisos nuevos: ya había GRANT de
+`SELECT, INSERT, DELETE` sobre `integros_accounting_bookkeeping` e `INSERT` sobre
+`integros_periodo_bloqueo_log`.
+
+Igual que integros (comparado contra el PHP real con
+`sql/diagnostico/comparar-validar-factura-proveedor.mts`, con los permisos de producción, ocho
+escenarios: factura con obsequio, flete, ICUI y las tres retenciones; segunda compra; la misma otra
+vez; flete sin repartir; proveedor sin identificación; obsequio con IVA; línea libre sin plantilla;
+periodo cerrado en modo "rechazar" y en modo "mover". Cero diferencias en las filas del libro, fuera
+de `label_operation` (corrección), las columnas de reloj y el redondeo de retenciones de la etapa 2b):
+
+- Antes de borrar el asiento anterior revisa que sus fechas no estén en un periodo cerrado
+  (`validarAsientoActualAbierto`); los errores de los triggers de periodo cerrado se traducen al mismo
+  mensaje.
+- Movimientos por la plantilla contable de cada producto y la clasificación tributaria del proveedor,
+  en el mismo orden de grupos y cuentas: IVA, inventario o gasto, reteICA (con la cuenta de compra de
+  la ciudad liquidada), reteIVA, retefuente (por línea si la suma de las líneas cuadra con la cabecera,
+  si no una vez por cuenta), impuestos especiales (ICUI, IBUA, ICL, ad valorem, otros, consumo),
+  descuentos y cartera.
+- Líneas de descuento (`fk_remise_except`), obsequios con IVA (el inventario a precio × cantidad más la
+  plantilla de descuento del IVA, `INTEGROS_PLANTILLA_DESCUENTO_*`, 167 por omisión) y activos fijos
+  (total con IVA a la cuenta del activo, sin IVA aparte).
+- Centro de costos solo en las cuentas de tipo 5, 10, 20, 21 y 22 (el de la bodega del movimiento de
+  stock en el grupo o tipo 22).
+- Residuo de redondeo repartido por el lado mayor con tolerancia 2 (sin tocar cartera), con
+  `PRECIOS_SIN_DECIMALES`, y la misma aritmética de punto flotante (el libro guarda `double`).
+- Partida doble con el mismo mensaje ("Error. No hay partida doble en el registro del documento.
+  [Debito: …][Credito: …]"), y los mismos errores de línea sin plantilla o plantilla sin cuentas.
+- Periodo cerrado: en modo "rechazar" no valida (y anota el intento); en modo "mover" el asiento queda
+  con fecha del primer día abierto, `fecha_documento` con la de la factura y anotación
+  `contabilizado_mes_abierto`.
+- Columnas del libro: diario `AC` "Diario de compras - compras y devoluciones", subcuenta con el código
+  de proveedor (`N/A` si no tiene), `000000` y "SIN CUENTA" cuando falta la cuenta.
+
+Corrige integros (tests en `asiento-compra.spec.ts` y `facturas-proveedor-validacion.service.spec.ts`):
+
+- `label_operation` lleva "Validación de factura de proveedor". La ficha de integros le pasa cinco
+  argumentos al constructor y la descripción terminaba siendo el `mode_reglement_id` (en producción
+  queda vacía o con un número).
+- Sin fecha de factura, el asiento usa la fecha local (integros: PHP en UTC).
+- En modo "mover", la anotación del periodo va en la misma transacción: si la validación falla no
+  queda una anotación de un asiento que no existe.
+
+Pendiente o distinto:
+
+- Con las reglas de centros de costo activas (`MAIN_INFO_COSTCENTER=1` e `INTEGROS_CC_REGLAS=1`),
+  integros copia el centro de costo de la bodega en la factura antes del asiento
+  (`integrosSincronizarCCDocumento`). erp-node aún no lo porta: responde 409 y la factura se valida
+  en Dolibarr. Mercaboy no las tiene activas.
+- No se porta la revisión de licencia (`$mysoc->idprof1 == CODLICENCE`): en integros, con un NIT
+  distinto del licenciado, el asiento falla ("Nit [...] no cuenta con permisos...") y no se valida.
+- Etapa 3c: cuenta de cobro (tipo de documento 3), notas crédito y anticipos.
 
 ### Avisos a los POS: API key del receptor cifrada
 

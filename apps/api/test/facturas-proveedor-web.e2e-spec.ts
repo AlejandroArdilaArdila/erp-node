@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { FacturasProveedorEdicionService, FacturasProveedorService } from '@erp/domain/compras';
+import {
+  FacturasProveedorEdicionService,
+  FacturasProveedorService,
+  FacturasProveedorValidacionService,
+} from '@erp/domain/compras';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -40,6 +44,10 @@ const edicion = {
   editarCabecera: vi.fn(async () => ({ id: 82, ref: '(PROV82)' })),
   borrar: vi.fn(async () => ({ ok: true, ref: '(PROV82)' })),
 };
+const validacion = {
+  puedeValidar: vi.fn(async () => true),
+  validar: vi.fn(async () => ({ ok: true, ref: 'SI2612-0001', avisos: [] })),
+};
 
 describe('Facturas de proveedor web (e2e)', () => {
   let app: NestExpressApplication;
@@ -49,6 +57,7 @@ describe('Facturas de proveedor web (e2e)', () => {
         [SesionWebService, sesiones],
         [FacturasProveedorService, facturas],
         [FacturasProveedorEdicionService, edicion],
+        [FacturasProveedorValidacionService, validacion],
       ],
     });
   });
@@ -85,7 +94,7 @@ describe('Facturas de proveedor web (e2e)', () => {
     await con(http().get('/api/web/compras/facturas/52'), LECTOR).expect(200, {
       id: 52,
       ref: 'SI2610-0036',
-      acciones: { editar: false, eliminar: false },
+      acciones: { editar: false, eliminar: false, validar: false },
     });
     await con(http().get('/api/web/compras/facturas/abc'), LECTOR).expect(400);
     await con(http().get('/api/web/compras/facturas/52/movimientos-contables'), LECTOR).expect(200);
@@ -135,5 +144,20 @@ describe('Facturas de proveedor web (e2e)', () => {
     // Sin fournisseur.facture.lire no llega al servicio.
     await con(http().delete('/api/web/compras/facturas/82'), SIN).expect(403);
     expect(edicion.borrar).toHaveBeenCalledTimes(1);
+  });
+
+  it('validar: la ruta pasa actor, id y verificador al servicio', async () => {
+    await con(http().post('/api/web/compras/facturas/82/validar'), LECTOR).expect(200, {
+      ok: true,
+      ref: 'SI2612-0001',
+      avisos: [],
+    });
+    expect(validacion.validar).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      82,
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/facturas/82/validar'), SIN).expect(403);
+    expect(validacion.validar).toHaveBeenCalledTimes(1);
   });
 });

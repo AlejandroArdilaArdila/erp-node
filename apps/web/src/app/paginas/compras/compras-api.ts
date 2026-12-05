@@ -39,6 +39,15 @@ export interface AccionesFacturaProveedor {
   eliminar: boolean;
   /** Agregar, cambiar y quitar líneas y recalcular las retenciones (borrador estándar). */
   lineas: boolean;
+  /** Validar el borrador (factura estándar, con permiso de validar). */
+  validar: boolean;
+}
+
+/** Respuesta de validar: la ref definitiva y los avisos del tercero (no impiden validar). */
+export interface ResultadoValidacionFactura {
+  ok: true;
+  ref: string;
+  avisos: string[];
 }
 
 /** Línea nueva de una factura de proveedor (sin producto: línea libre con descripción). */
@@ -400,6 +409,12 @@ export class ComprasApi {
 
   recalcularRetenciones(id: number): Promise<{ ok: true }> {
     return firstValueFrom(this.http.post<{ ok: true }>(`${BASE}/${id}/retenciones`, {}));
+  }
+
+  validar(id: number): Promise<ResultadoValidacionFactura> {
+    return firstValueFrom(
+      this.http.post<ResultadoValidacionFactura>(`${BASE}/${id}/validar`, {}),
+    );
   }
 }
 
