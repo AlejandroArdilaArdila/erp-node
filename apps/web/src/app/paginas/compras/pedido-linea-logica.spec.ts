@@ -1,5 +1,11 @@
 import type { FilaProductoOrden } from './compras-api';
-import { cambiosPedido, filaPedido, margenPedido, recalcular } from './pedido-linea-logica';
+import {
+  cambiosPedido,
+  filaPedido,
+  margenPedido,
+  recalcular,
+  totalConIva,
+} from './pedido-linea-logica';
 
 const BASE: FilaProductoOrden = {
   id: 5,
@@ -48,6 +54,17 @@ describe('grilla de pedido por línea', () => {
       filaPedido({ ...BASE, enOrden: { idLinea: 9, cantidad: '2', precio: '7500.00' } }, 'utilidad')
         .negociado,
     ).toBe('');
+  });
+
+  it('total con IVA de lo escrito (el total virtual de la orden)', () => {
+    const t = 'rentabilidad' as const;
+    const a = recalcular({ ...filaPedido({ ...BASE, id: 1, iva: '19' }, t), pedir: '2' }, t);
+    const b = recalcular({ ...filaPedido({ ...BASE, id: 2, iva: '0' }, t), pedir: '1,5' }, t);
+    const sin = filaPedido({ ...BASE, id: 3 }, t);
+    expect(totalConIva([a, b, sin])).toBe(
+      Math.round((a.subtotalN * 1.19 + b.subtotalN) * 100) / 100,
+    );
+    expect(totalConIva([sin])).toBe(0);
   });
 
   it('solo envía lo que cambió; vaciar lo que estaba en la orden lo quita (cantidad 0)', () => {

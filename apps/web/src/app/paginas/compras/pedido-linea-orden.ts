@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   input,
@@ -52,6 +53,7 @@ import {
   filaPedido,
   numero,
   recalcular,
+  totalConIva,
 } from './pedido-linea-logica';
 
 /**
@@ -543,6 +545,8 @@ export class PedidoLineaOrden implements OnInit {
   readonly idProveedor = input.required<number>();
   /** Se guardó en la orden (la ficha se recarga). */
   readonly guardado = output<void>();
+  /** Total aproximado con IVA si se guarda lo escrito; null sin cambios. */
+  readonly totalVirtual = output<number | null>();
 
   protected readonly pesos = (v: string | number) => formatoPesos(String(v));
   protected readonly sinTexto = () => '';
@@ -590,6 +594,10 @@ export class PedidoLineaOrden implements OnInit {
   constructor() {
     inject(Syncfusion).preparar();
     inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
+    effect(() => {
+      const t = this.cambios().length > 0 ? totalConIva(this.filas()) : null;
+      untracked(() => this.totalVirtual.emit(t));
+    });
   }
 
   ngOnInit(): void {

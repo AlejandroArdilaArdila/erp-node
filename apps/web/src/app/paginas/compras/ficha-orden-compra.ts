@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   effect,
   inject,
@@ -332,6 +333,13 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
         <div class="importes">
           <div class="total">
             <span>Total</span><strong class="moneda">{{ pesos(o.total) }}</strong>
+            @if (totalConLoEscrito(); as v) {
+              <small
+                class="virtual moneda"
+                matTooltip="Total aproximado con IVA si se guarda lo escrito en la pestaña de pedido"
+                >Con lo escrito: {{ pesos(v) }}</small
+              >
+            }
           </div>
           <div class="fila-importe">
             <span>Facturado</span><strong class="moneda">{{ pesos(o.facturado) }}</strong>
@@ -645,6 +653,7 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
                 [idOrden]="o.id"
                 [idProveedor]="o.idTercero"
                 (guardado)="recargar()"
+                (totalVirtual)="totalVirtual.set($event)"
               />
         }
         @case ('historial') {
@@ -829,6 +838,10 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
       padding-bottom: 0.3rem;
       border-bottom: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
     }
+    .importes .total .virtual {
+      font-size: 0.85rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
     .importes .total strong {
       font: var(--mat-sys-headline-small);
       color: var(--mat-sys-primary);
@@ -963,7 +976,13 @@ export class FichaOrdenCompraComponente {
     validada: 'Validada',
     cerrada: 'Cerrada',
   };
-  protected readonly pesos = formatoPesos;
+  protected readonly pesos = (v: string | number) => formatoPesos(String(v));
+  /** Total con lo escrito sin guardar en la pestaña de pedido (gris bajo el Total). */
+  protected readonly totalVirtual = signal<number | null>(null);
+  /** Fuera de la pestaña de pedido lo escrito sin guardar ya se perdió: no se muestra. */
+  protected readonly totalConLoEscrito = computed(() =>
+    this.pestana() === 'pedir' ? this.totalVirtual() : null,
+  );
   protected readonly o = signal<FichaOrdenCompra | null>(null);
   protected readonly cargando = signal(false);
   protected readonly pestana = signal<PestanaOrden>('orden');

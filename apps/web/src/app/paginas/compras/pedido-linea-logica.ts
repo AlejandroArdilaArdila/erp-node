@@ -86,6 +86,18 @@ export function recalcular(f: FilaPedido, tipo: 'rentabilidad' | 'utilidad'): Fi
   };
 }
 
+/**
+ * Total aproximado de la orden con lo escrito (con IVA, como el Total de la ficha): subtotal de
+ * cada fila con su IVA. Solo para mostrar; el servidor calcula el definitivo al guardar.
+ */
+export function totalConIva(filas: FilaPedido[]): number {
+  const total = filas.reduce(
+    (s, f) => s + (f.subtotalN > 0 ? f.subtotalN * (1 + (numero(f.iva) ?? 0) / 100) : 0),
+    0,
+  );
+  return Math.round(total * 100) / 100;
+}
+
 /** Las filas que cambiaron, como las espera el servidor (cantidad 0: quitar de la orden). */
 export function cambiosPedido(filas: FilaPedido[]): LineaPedidoOrden[] {
   return filas
