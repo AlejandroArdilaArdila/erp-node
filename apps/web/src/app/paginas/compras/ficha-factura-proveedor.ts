@@ -50,6 +50,9 @@ import {
 import { decimalCorto } from './numeros-compra';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
 import { PedidoLineaOrden } from './pedido-linea-orden';
+import { PagoEgresoProveedor } from './pago-egreso-proveedor';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import type { EgresoRegistrado } from './compras-api';
 
 export type PestanaFactura = 'factura' | 'productos' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
 type Linea = FichaFacturaProveedor['lineas'][number];
@@ -78,6 +81,8 @@ type Linea = FichaFacturaProveedor['lineas'][number];
     ResumenFicha,
     PestanaMovimientosFacturaProveedor,
     PedidoLineaOrden,
+    PagoEgresoProveedor,
+    Atajo,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
@@ -105,8 +110,19 @@ type Linea = FichaFacturaProveedor['lineas'][number];
         @if (f.radian) {
           <span class="chip" data-dian="aceptado">En RADIAN</span>
         }
-        @if (f.acciones.editar || f.acciones.eliminar || f.acciones.validar) {
+        @if (f.acciones.editar || f.acciones.eliminar || f.acciones.validar || f.acciones.pagar) {
           <div acciones style="display: flex; gap: 0.5rem">
+            @if (f.acciones.pagar) {
+              <button
+                mat-flat-button
+                erpAtajo="P"
+                erpAtajoEtiqueta="Pagar con comprobante de egreso"
+                (click)="pagando.set(!pagando())"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>payments</mat-icon> Pagar
+              </button>
+            }
             @if (f.acciones.validar) {
               <button mat-flat-button (click)="validar(f)" [disabled]="ocupado()">
                 <mat-icon>check_circle</mat-icon> Validar
@@ -130,6 +146,15 @@ type Linea = FichaFacturaProveedor['lineas'][number];
           </div>
         }
       </erp-resumen-ficha>
+
+      @if (pagando() && f.acciones.pagar && f.idTercero) {
+        <erp-pago-egreso-proveedor
+          [idProveedor]="f.idTercero"
+          [idFactura]="f.id"
+          (registrado)="alPagar(f.id, $event)"
+          (cancelar)="pagando.set(false)"
+        />
+      }
 
       <div class="cabecera">
         <div class="izquierda">
@@ -919,6 +944,8 @@ export class FichaFacturaProveedorComponente {
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
   protected readonly ocupado = signal(false);
+  /** Formulario de pago con egreso abierto. */
+  protected readonly pagando = signal(false);
   /** Ref. del borrador recién eliminado (la ficha queda vacía). */
   protected readonly eliminadaRef = signal<string | null>(null);
 
@@ -1157,6 +1184,18 @@ export class FichaFacturaProveedorComponente {
     }
   }
 
+  protected async alPagar(id: number, r: EgresoRegistrado): Promise<void> {
+    this.pagando.set(false);
+    const pagadas = r.pagadas.length;
+    this.aviso.open(
+      `Comprobante de egreso ${r.ref} registrado.${pagadas > 0 ? ` ${pagadas === 1 ? 'Una factura quedó pagada' : `${pagadas} facturas quedaron pagadas`}.` : ''}`,
+      'Cerrar',
+      { duration: 8000 },
+    );
+    this.cambiada.emit();
+    await this.cargar(id);
+  }
+
   protected async eliminar(f: FichaFacturaProveedor): Promise<void> {
     const ok = await confirmar(this.dialogo, {
       titulo: 'Eliminar la factura',
@@ -1186,6 +1225,7 @@ export class FichaFacturaProveedorComponente {
     this.error.set(null);
     try {
       const f = await this.api.ficha(id);
+      if (this.f()?.id !== f.id) this.pagando.set(false);
       this.f.set(f);
       // La grilla solo existe en borrador editable.
       if (!this.pestanas().some((p) => p.id === this.pestana())) this.pestana.set('factura');

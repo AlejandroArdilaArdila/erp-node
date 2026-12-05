@@ -14,6 +14,7 @@ export {
   type PropuestaFacturaSinOrden,
 } from './facturas-proveedor-edicion.service.js';
 export { FacturasProveedorLineaService } from './facturas-proveedor-linea.service.js';
+export { type EgresoRegistrado, EgresosProveedorService } from './egresos-proveedor.service.js';
 export {
   FacturasProveedorValidacionService,
   type ResultadoValidacion,

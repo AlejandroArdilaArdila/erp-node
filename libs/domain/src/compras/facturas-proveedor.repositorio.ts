@@ -25,7 +25,7 @@ const MONTO = (e: string) => `CAST(${e} AS DECIMAL(24,2))`;
  * cancelan, más las notas crédito y anticipos aplicados como descuento. No se usan los pagos de
  * Dolibarr (llx_paiementfourn): el egreso es el documento de pago del ERP.
  */
-const PAGADO = `(COALESCE((SELECT SUM(ced.amount) FROM ${P}integros_comprobantes_egresos_detail ced
+export const PAGADO_FACTURA_PROVEEDOR = `(COALESCE((SELECT SUM(ced.amount) FROM ${P}integros_comprobantes_egresos_detail ced
     JOIN ${P}integros_comprobantes_egresos ce ON ce.rowid = ced.fk_egreso
     WHERE ced.fk_facture = f.rowid AND ce.estado = 10), 0)
   + COALESCE((SELECT SUM(re.amount_ttc) FROM ${P}societe_remise_except re WHERE re.fk_invoice_supplier = f.rowid), 0))`;
@@ -38,7 +38,7 @@ const ESTADO = `(CASE
   WHEN f.fk_statut = 0 THEN 'borrador'
   WHEN f.fk_statut = 3 THEN 'abandonada'
   WHEN f.fk_statut = 2 OR f.paye = 1 THEN 'pagada'
-  WHEN ${PAGADO} <> 0 THEN 'parcial'
+  WHEN ${PAGADO_FACTURA_PROVEEDOR} <> 0 THEN 'parcial'
   ELSE 'pendiente' END)`;
 
 /** Tipo como lo muestra integros: el documento soporte (cuenta de cobro) aparte de la factura. */
@@ -49,7 +49,7 @@ const TIPO = `(CASE
   WHEN f.type = 3 THEN 'anticipo'
   ELSE 'factura' END)`;
 
-const PENDIENTE = `(CASE WHEN f.fk_statut = 1 AND f.paye = 0 THEN f.total_ttc - ${PAGADO} ELSE 0 END)`;
+const PENDIENTE = `(CASE WHEN f.fk_statut = 1 AND f.paye = 0 THEN f.total_ttc - ${PAGADO_FACTURA_PROVEEDOR} ELSE 0 END)`;
 
 /** Columnas del listado (expresiones fijas: el usuario elige campo, operador y valores). */
 export const CAMPOS_FACTURA_PROVEEDOR = {
@@ -70,7 +70,7 @@ export const CAMPOS_FACTURA_PROVEEDOR = {
   iva: { sql: 'f.total_tva', tipo: 'numero' },
   inc: { sql: 'f.localtax1', tipo: 'numero' },
   total: { sql: 'f.total_ttc', tipo: 'numero' },
-  pagado: { sql: PAGADO, tipo: 'numero' },
+  pagado: { sql: PAGADO_FACTURA_PROVEEDOR, tipo: 'numero' },
   pendiente: { sql: PENDIENTE, tipo: 'numero' },
   estado: {
     sql: ESTADO,
@@ -137,7 +137,7 @@ const COLUMNAS = `f.rowid AS id, f.ref, f.ref_supplier, ${TIPO} AS tipo, f.type,
   DATE_FORMAT(f.datef, '%Y-%m-%d') AS fecha, DATE_FORMAT(f.date_lim_reglement, '%Y-%m-%d') AS vencimiento,
   f.fk_soc, s.nom AS tercero, s.siren AS documento,
   ${MONTO('f.total_ht')} AS subtotal, ${MONTO('f.total_tva')} AS iva, ${MONTO('f.localtax1')} AS inc,
-  ${MONTO('f.total_ttc')} AS total, ${MONTO(PAGADO)} AS pagado, ${MONTO(PENDIENTE)} AS pendiente,
+  ${MONTO('f.total_ttc')} AS total, ${MONTO(PAGADO_FACTURA_PROVEEDOR)} AS pagado, ${MONTO(PENDIENTE)} AS pendiente,
   ${ESTADO} AS estado, cp.libelle AS modo_pago, u.login AS usuario, ${FECHA_HORA('f.datec')} AS creada`;
 
 /**

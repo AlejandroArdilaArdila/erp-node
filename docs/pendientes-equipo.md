@@ -2183,6 +2183,36 @@ Distinto de la orden:
 - Se agrega a las facturas desde orden también (sin línea: los productos del proveedor y los de la
   factura).
 
+### Aplicación web: Compras → Pagar facturas de proveedor con comprobante de egreso (etapa 4a)
+
+Botón **Pagar** (letra P) en la ficha de la factura validada con saldo: facturas pendientes del
+proveedor con lo que se paga de cada una, una o varias cuentas de donde sale el dinero, fecha y
+observación. `EgresosProveedorService` hace en una transacción lo que integros hace en dos pasos
+(guardar y validar el egreso). Detalle y comparador: `docs/egresos-proveedor.md`,
+`sql/diagnostico/comparar-egresos-proveedor.mts` (cero diferencias en 6 escenarios). Script de
+permisos: `sql/2026-12-05_egresos-proveedor.sql` (INSERT en el detalle y los métodos de pago del
+egreso).
+
+Sin pagos de Dolibarr (decisión 2026-12-04): no se crean `paiementfourn`,
+`paiementfourn_facturefourn` ni `integros_paiement_rel`; la línea de banco se enlaza al egreso
+(`payment_egreso_libre`, la convención de integros para egresos sin pago de Dolibarr). Mientras
+integros siga en uso: su pantalla de egresos calcula lo pendiente con los pagos de Dolibarr, así que
+una factura **pagada en parte** desde erp-node le aparece allá con todo el saldo (las pagadas del todo
+quedan cerradas y no aparecen).
+
+| Corrige integros                       | Antes                                                                                                                                                                             | erp-node                                                                                                                                 |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Sobrepago                              | Solo el navegador revisaba que el valor no pasara de lo pendiente; el servidor pagaba de más y cerraba la factura.                                                                | 409 "A la factura X le faltan $…". Las facturas se bloquean por id: dos pagos a la vez de lo mismo, pasa uno (probado en el comparador). |
+| Varios medios de pago                  | Todo el pago salía de la primera cuenta (`LIMIT 1` sin orden) y luego `cuadrarBancoComprobante` corregía con UPDATE o líneas sueltas; la línea de banco no coincidía con el pago. | Una línea de banco por medio, con su valor.                                                                                              |
+| Banco sin cuenta contable              | El asiento omitía el banco sin aviso y quedaba descuadrado (o fallaba la partida doble).                                                                                          | 409 antes de escribir.                                                                                                                   |
+| Plantilla con varias cuentas por pagar | Ponía el valor completo en cada cuenta.                                                                                                                                           | 409: contabilizar la factura antes de pagarla.                                                                                           |
+| Consecutivo                            | `get_next_value` (MAX+1) sin candado ni índice único, con la fecha de hoy.                                                                                                        | Bajo candado (`egresos-consecutivo`) y con la fecha del egreso.                                                                          |
+| Pasos sueltos                          | En `fourn/paiement.php` el pago se confirmaba antes del asiento: si el asiento fallaba quedaba un pago huérfano.                                                                  | Una sola transacción.                                                                                                                    |
+| `PREDEFINED_PAYMENT_MODE` vacío        | La validación tipo 1 fallaba sin mensaje (devolvía null).                                                                                                                         | No hace falta (sin pagos de Dolibarr); el tipo de la línea de banco sale de él o, si falta, LIQ/VIR.                                     |
+
+Pendiente (4b y 4c): anular el egreso (y volver a borrador), descuento por pronto pago, anticipos,
+notas crédito y egresos libres; pagar varias facturas desde el listado.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

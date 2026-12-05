@@ -14,6 +14,8 @@ import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.se
 import { EfectosValidacionCompraService } from './efectos-validacion-compra.service.js';
 import { FacturasProveedorValidacionRepositorio } from './facturas-proveedor-validacion.repositorio.js';
 import { FacturasProveedorLineaService } from './facturas-proveedor-linea.service.js';
+import { EgresosProveedorRepositorio } from './egresos-proveedor.repositorio.js';
+import { EgresosProveedorService } from './egresos-proveedor.service.js';
 import { FacturasProveedorValidacionService } from './facturas-proveedor-validacion.service.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
@@ -51,6 +53,8 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     FacturasProveedorValidacionRepositorio,
     FacturasProveedorValidacionService,
     FacturasProveedorLineaService,
+    EgresosProveedorRepositorio,
+    EgresosProveedorService,
     FacturasProveedorRepositorio,
     FacturasProveedorService,
     OrdenesCompraEdicionRepositorio,
@@ -72,6 +76,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     FacturasProveedorService,
     FacturasProveedorValidacionService,
     FacturasProveedorLineaService,
+    EgresosProveedorService,
     OrdenesCompraEdicionService,
     OrdenesCompraLineaService,
     OrdenesCompraPdfService,

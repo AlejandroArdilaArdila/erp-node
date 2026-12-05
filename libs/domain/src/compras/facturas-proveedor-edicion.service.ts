@@ -1496,6 +1496,55 @@ export class FacturasProveedorEdicionService {
     return fotoFactura(await this.repositorio.datosFoto(tx, id, defs.listas), defs);
   }
 
+  /** Foto de la factura para la auditoría de quien la cambia desde otro proceso (pagos). */
+  fotoAuditoria(tx: LegacyTx, id: number, entidad: number): Promise<FotoFactura> {
+    return this.foto(tx, id, entidad);
+  }
+
+  /**
+   * La factura quedó pagada (FactureFournisseur::setPaid desde un egreso): evento
+   * AC_BILL_SUPPLIER_PAYED "La factura X cambió a pagada" y la auditoría de la pestaña Factura
+   * amarrada a él, como integros al validar el egreso.
+   */
+  async auditarPagada(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    f: { id: number; ref: string; idTercero: number },
+    antes: FotoFactura,
+    ahora: string,
+  ): Promise<void> {
+    const cfg = await this.constantes.valores([
+      'MAIN_MODULE_AGENDA',
+      'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_PAYED',
+    ]);
+    let idEvento = 0;
+    if (
+      activa(cfg.get('MAIN_MODULE_AGENDA')) &&
+      activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_PAYED'))
+    ) {
+      const titulo = `La factura ${f.ref} cambió a pagada`;
+      idEvento = await this.repositorio.registrarEvento(tx, {
+        codigo: 'AC_BILL_SUPPLIER_PAYED',
+        etiqueta: titulo,
+        nota: titulo,
+        idFactura: f.id,
+        idTercero: f.idTercero,
+        idUsuario: actor.id,
+        entidad: actor.entity,
+        ahora,
+      });
+    }
+    const cambios = diferencias(antes, await this.foto(tx, f.id, actor.entity));
+    if (cambios.length === 0) return;
+    await this.repositorio.registrarAuditoria(tx, {
+      idFactura: f.id,
+      idEvento,
+      idUsuario: actor.id,
+      ahora,
+      cambios: JSON.stringify(cambios),
+    });
+  }
+
   /**
    * integrosAuditoriaTabsCerrar de la pestaña Factura: compara la foto de antes (null = factura
    * nueva) con la de ahora y deja el evento "creada / modificada (Factura)" con los cambios.

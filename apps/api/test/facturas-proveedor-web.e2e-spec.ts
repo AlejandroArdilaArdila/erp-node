@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import {
+  EgresosProveedorService,
   FacturasProveedorEdicionService,
   FacturasProveedorLineaService,
   FacturasProveedorService,
@@ -57,6 +58,12 @@ const validacion = {
   validar: vi.fn(async () => ({ ok: true, ref: 'SI2612-0001', avisos: [] })),
 };
 
+const egresos = {
+  puedePagar: vi.fn(() => false),
+  opciones: vi.fn(async () => ({ facturas: [], cuentas: [], motivo: null, hoy: '2026-12-05' })),
+  registrar: vi.fn(async () => ({ idEgreso: 200, ref: 'CE1226-0000100', pagadas: [52] })),
+};
+
 describe('Facturas de proveedor web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -67,6 +74,7 @@ describe('Facturas de proveedor web (e2e)', () => {
         [FacturasProveedorEdicionService, edicion],
         [FacturasProveedorValidacionService, validacion],
         [FacturasProveedorLineaService, porLinea],
+        [EgresosProveedorService, egresos],
       ],
     });
   });
@@ -103,7 +111,7 @@ describe('Facturas de proveedor web (e2e)', () => {
     await con(http().get('/api/web/compras/facturas/52'), LECTOR).expect(200, {
       id: 52,
       ref: 'SI2610-0036',
-      acciones: { editar: false, eliminar: false, validar: false },
+      acciones: { editar: false, eliminar: false, validar: false, pagar: false },
     });
     await con(http().get('/api/web/compras/facturas/abc'), LECTOR).expect(400);
     await con(http().get('/api/web/compras/facturas/52/movimientos-contables'), LECTOR).expect(200);
@@ -208,5 +216,36 @@ describe('Facturas de proveedor web (e2e)', () => {
       .send(cuerpo)
       .expect(403);
     expect(porLinea.guardar).toHaveBeenCalledTimes(1);
+  });
+
+  it('pagar con egreso: opciones del proveedor y registrar (la ruta no la captura :id)', async () => {
+    await con(http().get('/api/web/compras/facturas/pago/opciones?proveedor=139'), LECTOR).expect(
+      200,
+      { facturas: [], cuentas: [], motivo: null, hoy: '2026-12-05' },
+    );
+    expect(egresos.opciones).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      139,
+      expect.any(Function),
+    );
+    await con(http().get('/api/web/compras/facturas/pago/opciones?proveedor=x'), LECTOR).expect(
+      400,
+    );
+    const cuerpo = {
+      idProveedor: 139,
+      facturas: [{ id: 52, valor: '100' }],
+      medios: [{ idCuenta: 5, valor: '100' }],
+      fecha: '2026-12-05',
+    };
+    await con(http().post('/api/web/compras/facturas/pago'), LECTOR)
+      .send(cuerpo)
+      .expect(200, { idEgreso: 200, ref: 'CE1226-0000100', pagadas: [52] });
+    expect(egresos.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      cuerpo,
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/facturas/pago'), SIN).send(cuerpo).expect(403);
+    expect(egresos.registrar).toHaveBeenCalledTimes(1);
   });
 });

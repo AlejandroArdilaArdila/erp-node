@@ -41,6 +41,48 @@ export interface AccionesFacturaProveedor {
   lineas: boolean;
   /** Validar el borrador (factura estándar, con permiso de validar). */
   validar: boolean;
+  /** Pagar con comprobante de egreso (validada con saldo, con permiso). */
+  pagar: boolean;
+}
+
+/** Factura del proveedor con saldo, para el pago con egreso. */
+export interface FacturaPendienteEgreso {
+  id: number;
+  ref: string;
+  refProveedor: string | null;
+  fecha: string | null;
+  vencimiento: string | null;
+  total: string;
+  pagado: string;
+  pendiente: string;
+}
+
+export interface OpcionesPagoEgreso {
+  facturas: FacturaPendienteEgreso[];
+  cuentas: Array<{
+    id: number;
+    nombre: string;
+    cuentaContable: string | null;
+    conCuentaContable: boolean;
+  }>;
+  /** Por qué no se puede pagar (p. ej. sin numeración de egresos). */
+  motivo: string | null;
+  hoy: string;
+}
+
+export interface PagoEgreso {
+  idProveedor: number;
+  facturas: Array<{ id: number; valor: string }>;
+  medios: Array<{ idCuenta: number; valor: string }>;
+  fecha: string;
+  observacion: string;
+}
+
+export interface EgresoRegistrado {
+  idEgreso: number;
+  ref: string;
+  /** Facturas que quedaron pagadas del todo. */
+  pagadas: number[];
 }
 
 /** Respuesta de validar: la ref definitiva y los avisos del tercero (no impiden validar). */
@@ -449,6 +491,18 @@ export class ComprasApi {
     return firstValueFrom(
       this.http.post<ResultadoValidacionFactura>(`${BASE}/${id}/validar`, {}),
     );
+  }
+
+  opcionesPagoEgreso(idProveedor: number): Promise<OpcionesPagoEgreso> {
+    return firstValueFrom(
+      this.http.get<OpcionesPagoEgreso>(`${BASE}/pago/opciones`, {
+        params: { proveedor: idProveedor },
+      }),
+    );
+  }
+
+  pagarConEgreso(pago: PagoEgreso): Promise<EgresoRegistrado> {
+    return firstValueFrom(this.http.post<EgresoRegistrado>(`${BASE}/pago`, pago));
   }
 }
 

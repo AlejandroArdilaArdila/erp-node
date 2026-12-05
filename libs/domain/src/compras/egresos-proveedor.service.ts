@@ -1,0 +1,494 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { TransaccionesLegado } from '@erp/database';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { ConstantesService } from '@erp/domain/configuracion';
+import { PeriodosCerradosService } from '@erp/domain/contabilidad';
+import { armarConsecutivo } from '@erp/domain/facturacion';
+import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
+import { z } from 'zod';
+import type { TienePermisoCompras } from './alcance-compras.service.js';
+import {
+  type CuentaPorPagar,
+  errorPartidaDobleEgreso,
+  type FacturaEgreso,
+  movimientosEgreso,
+} from './asiento-egreso.js';
+import {
+  type CuentaBancariaEgreso,
+  EgresosProveedorRepositorio,
+  type FacturaParaPagar,
+} from './egresos-proveedor.repositorio.js';
+import type { FotoFactura } from './factura-proveedor-auditoria.js';
+import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.service.js';
+
+const VALOR = /^\d{1,15}(\.\d{1,2})?$/;
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const DOC_TYPE = 'certificado_egreso';
+
+const valor = (mensaje: string) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim().replace(',', '.'))
+    .refine((v) => VALOR.test(v) && Number(v) > 0, mensaje);
+
+const esquema = z
+  .object({
+    idProveedor: z.number({ error: 'Elija el proveedor' }).int().positive(),
+    facturas: z
+      .array(
+        z
+          .object({
+            id: z.number().int().positive(),
+            valor: valor('Cada valor a pagar debe ser mayor que cero'),
+          })
+          .strict(),
+      )
+      .min(1, 'Elija al menos una factura')
+      .max(100, 'Máximo 100 facturas por egreso'),
+    medios: z
+      .array(
+        z
+          .object({
+            idCuenta: z
+              .number({ error: 'Elija la cuenta de donde sale el dinero' })
+              .int()
+              .positive(),
+            valor: valor('El valor de cada medio de pago debe ser mayor que cero'),
+          })
+          .strict(),
+      )
+      .min(1, 'No hay métodos de pago asignados.')
+      .max(10, 'Máximo 10 medios de pago'),
+    fecha: z.string().regex(FECHA, 'Fecha inválida'),
+    observacion: z
+      .string()
+      .trim()
+      .max(2000)
+      .nullish()
+      .transform((v) => v ?? ''),
+  })
+  .strict();
+
+/** integrosPagosTabsDinero: $ 1.234.567 (con dos decimales solo si los tiene). */
+export function dineroEgreso(v: string): string {
+  const d = Decimal.desdeTexto(v).redondear(2);
+  const negativo = Decimal.CERO.mayorQue(d);
+  const [ent = '0', dec = '00'] = d.absoluto().toString().split('.');
+  const decimales = dec.padEnd(2, '0').slice(0, 2);
+  const miles = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `$ ${negativo ? '-' : ''}${miles}${decimales === '00' ? '' : `,${decimales}`}`;
+}
+
+/** number_format(x, 2) de PHP (formato en-US) para los mensajes de integros. */
+const formatoEn = (v: Decimal) =>
+  v.aNumero().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export interface EgresoRegistrado {
+  idEgreso: number;
+  ref: string;
+  /** Facturas que quedaron pagadas del todo. */
+  pagadas: number[];
+}
+
+export interface FacturaPendienteEgreso {
+  id: number;
+  ref: string;
+  refProveedor: string | null;
+  fecha: string | null;
+  vencimiento: string | null;
+  total: string;
+  pagado: string;
+  pendiente: string;
+}
+
+/**
+ * Pago de facturas de proveedor con comprobante de egreso de integros (decisión 2026-12-04: los
+ * pagos a proveedores son solo egresos, sin los pagos de Dolibarr). Hace en una transacción lo que
+ * en integros son dos pasos (guardar el egreso, custom/integros/src/contabilidad/egresos_form.php
+ * action=save → ContabilidadPagos::guardarPago, y validarlo, api_contabilidad validarPago): egreso
+ * tipo 1 (pago) con su detalle de facturas y sus medios de pago, consecutivo con
+ * INTEGROS_COMPROBANTEEGRESOS_MASCARA, estado 10, asiento certificado_egreso, salida de dinero de
+ * cada cuenta bancaria, facturas saldadas cerradas (setPaid con su evento) y auditoría. Ver
+ * docs/egresos-proveedor.md.
+ *
+ * Corrige integros:
+ *  - no se paga más de lo pendiente (integros solo lo revisaba en el navegador y cerraba facturas
+ *    sobrepagadas) y las facturas se bloquean por id: dos pagos a la vez no pagan dos veces;
+ *  - cada medio de pago saca su valor de su cuenta (integros sacaba todo de la primera cuenta y
+ *    luego "cuadraba" con UPDATE o líneas sueltas);
+ *  - una cuenta bancaria sin cuenta contable en el PUC se rechaza (integros la omitía sin aviso y el
+ *    asiento quedaba descuadrado);
+ *  - con varias cuentas por pagar en la plantilla de los productos se rechaza (integros ponía el
+ *    valor completo en cada una);
+ *  - el consecutivo se toma bajo candado (integros: MAX+1 sin candado ni índice único) y con la
+ *    fecha del egreso (integros usaba la de hoy);
+ *  - todo en una sola transacción (integros confirmaba el pago antes del asiento en fourn/paiement.php).
+ *
+ * Sin pagos de Dolibarr (paiementfourn): la línea de banco se enlaza al egreso como los egresos
+ * libres de integros (bank_url payment_egreso_libre) y no hay filas en integros_paiement_rel.
+ */
+@Injectable()
+export class EgresosProveedorService {
+  constructor(
+    private readonly repositorio: EgresosProveedorRepositorio,
+    private readonly edicion: FacturasProveedorEdicionService,
+    private readonly transacciones: TransaccionesLegado,
+    private readonly constantes: ConstantesService,
+    private readonly periodos: PeriodosCerradosService,
+    private readonly reloj: Reloj,
+  ) {}
+
+  private exigir(actor: UsuarioAutenticado, tiene: TienePermisoCompras) {
+    if (!actor.admin && !tiene('fournisseur.facture.creer') && !tiene('supplier_invoice.creer')) {
+      throw new ForbiddenException({ error: 'No tiene permiso para pagar facturas de proveedor.' });
+    }
+  }
+
+  /** La ficha ofrece "Pagar": factura (o documento soporte) validada con saldo y el permiso. */
+  puedePagar(
+    actor: UsuarioAutenticado,
+    f: { estado: string; tipo: string },
+    tiene: TienePermisoCompras,
+  ): boolean {
+    return (
+      (f.estado === 'pendiente' || f.estado === 'parcial') &&
+      (f.tipo === 'factura' || f.tipo === 'soporte') &&
+      (actor.admin || tiene('fournisseur.facture.creer') || tiene('supplier_invoice.creer'))
+    );
+  }
+
+  /** Datos de la pantalla de pago: facturas pendientes del proveedor y cuentas bancarias. */
+  async opciones(actor: UsuarioAutenticado, idProveedor: number, tiene: TienePermisoCompras) {
+    this.exigir(actor, tiene);
+    const [facturas, cuentas, cfg] = await Promise.all([
+      idProveedor > 0
+        ? this.repositorio.pendientesDeProveedor(idProveedor, actor.entity)
+        : Promise.resolve([]),
+      this.repositorio.cuentasBancarias(actor.entity),
+      this.constantes.valores(['INTEGROS_COMPROBANTEEGRESOS_MASCARA']),
+    ]);
+    const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
+    return {
+      facturas: facturas
+        .map((f) => ({
+          id: f.id,
+          ref: f.ref,
+          refProveedor: f.refProveedor,
+          fecha: f.fecha,
+          vencimiento: f.vencimiento,
+          total: Decimal.desdeTexto(f.total).redondear(2).toString(),
+          pagado: Decimal.desdeTexto(f.pagado).redondear(2).toString(),
+          pendiente: pendiente(f).toString(),
+        }))
+        .filter((f) => Decimal.desdeTexto(f.pendiente).mayorQue(Decimal.CERO)),
+      cuentas: cuentas.map((c) => ({
+        id: c.id,
+        nombre: c.nombre,
+        cuentaContable: c.numeroCuenta,
+        conCuentaContable: c.contable !== null,
+      })),
+      motivo:
+        mascara === ''
+          ? 'Por favor configure la MASCARA de numeración en el módulo (INTEGROS_COMPROBANTEEGRESOS_MASCARA).'
+          : null,
+      hoy: formatearFechaHora(this.reloj.ahora()).slice(0, 10),
+    };
+  }
+
+  async registrar(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<EgresoRegistrado> {
+    this.exigir(actor, tiene);
+    const r = esquema.safeParse(entrada);
+    if (!r.success) {
+      throw new BadRequestException({ error: r.error.issues[0]?.message ?? 'Datos inválidos.' });
+    }
+    const e = r.data;
+    const ids = e.facturas.map((f) => f.id);
+    if (new Set(ids).size !== ids.length) {
+      throw new BadRequestException({ error: 'Una factura está repetida en el egreso.' });
+    }
+    const idsCuentas = e.medios.map((m) => m.idCuenta);
+    if (new Set(idsCuentas).size !== idsCuentas.length) {
+      throw new BadRequestException({ error: 'Una cuenta está repetida en los medios de pago.' });
+    }
+    const suma = (xs: Array<{ valor: string }>) =>
+      xs.reduce((s, x) => s.sumar(Decimal.desdeTexto(x.valor)), Decimal.CERO);
+    const total = suma(e.facturas);
+    const totalMedios = suma(e.medios);
+    if (total.restar(totalMedios).absoluto().mayorQue(Decimal.desdeTexto('0.01'))) {
+      throw new BadRequestException({
+        error: `La suma de métodos ($${formatoEn(totalMedios)}) debe ser igual al valor del egreso ($${formatoEn(total)}).`,
+      });
+    }
+
+    // Periodo cerrado por contabilidad: se corta antes de escribir (guardarPago de integros).
+    const cerrado = await this.periodos.validarFecha(
+      actor.entity,
+      e.fecha,
+      DOC_TYPE,
+      'crear un documento con esa fecha',
+      { idUsuario: actor.id, origen: 'egresos-proveedor' },
+    );
+    if (cerrado) throw new ConflictException({ error: cerrado });
+
+    const cfg = await this.constantes.valores([
+      'INTEGROS_COMPROBANTEEGRESOS_MASCARA',
+      'PREDEFINED_PAYMENT_MODE',
+    ]);
+    const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
+    if (mascara === '') {
+      throw new ConflictException({
+        error: 'Por favor configure la MASCARA de numeración en el módulo.',
+      });
+    }
+    const prueba = armarConsecutivo(mascara, e.fecha, []);
+    if (!prueba) {
+      throw new ConflictException({
+        error: `La máscara de numeración ${mascara} no la maneja aún la aplicación web: registre el pago en integros.`,
+      });
+    }
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const fechaEgreso = `${e.fecha} 00:00:00`;
+
+    return this.transacciones.ejecutarConBloqueo('egresos-consecutivo', async (tx) => {
+      // 1. Facturas bloqueadas y revisadas.
+      const facturas = await this.repositorio.facturas(tx, ids, actor.entity, true);
+      const porId = new Map(facturas.map((f) => [f.id, f]));
+      for (const p of e.facturas) {
+        const f = porId.get(p.id);
+        if (!f)
+          throw new NotFoundException({ error: `La factura de proveedor #${p.id} no existe.` });
+        if (f.idTercero !== e.idProveedor) {
+          throw new BadRequestException({
+            error: `La factura ${f.ref} no es del proveedor del egreso.`,
+          });
+        }
+        if (f.estado !== 1 || f.pagada) {
+          throw new ConflictException({ error: `La factura ${f.ref} no está pendiente de pago.` });
+        }
+        if (f.tipo !== 0) {
+          throw new ConflictException({
+            error: `La factura ${f.ref} no es una factura estándar: las notas crédito y anticipos se pagan por ahora en integros.`,
+          });
+        }
+        const falta = pendiente(f);
+        if (Decimal.desdeTexto(p.valor).mayorQue(falta)) {
+          throw new ConflictException({
+            error: `A la factura ${f.ref} le faltan ${dineroEgreso(falta.toString())}: no se puede pagar ${dineroEgreso(p.valor)}.`,
+          });
+        }
+      }
+      const proveedor = await this.repositorio.proveedor(tx, e.idProveedor);
+      if (!proveedor) throw new NotFoundException({ error: 'El proveedor no existe.' });
+
+      // 2. Cuentas bancarias con su cuenta contable.
+      const cuentas = new Map(
+        (await this.repositorio.cuentasBancariasPorId(tx, idsCuentas, actor.entity)).map((c) => [
+          c.id,
+          c,
+        ]),
+      );
+      for (const m of e.medios) {
+        const c = cuentas.get(m.idCuenta);
+        if (!c || c.cerrada) {
+          throw new BadRequestException({
+            error: 'La cuenta de donde sale el dinero no existe o está cerrada.',
+          });
+        }
+        if (!c.contable) {
+          throw new ConflictException({
+            error: `La cuenta ${c.nombre} no tiene cuenta contable (${c.numeroCuenta || 'vacía'}): configúrela antes de pagar con ella.`,
+          });
+        }
+      }
+      const codigoModo = await this.repositorio.codigoModoPago(
+        tx,
+        Number(cfg.get('PREDEFINED_PAYMENT_MODE') ?? 0),
+      );
+
+      // 3. Cuenta por pagar de cada factura (antes de escribir nada).
+      const facturasAsiento: FacturaEgreso[] = [];
+      for (const p of e.facturas) {
+        const f = porId.get(p.id) as FacturaParaPagar;
+        facturasAsiento.push({
+          id: f.id,
+          ref: f.ref,
+          tipo: f.tipo,
+          subtotal: f.subtotal,
+          centroCostos: f.centroCostos,
+          valor: p.valor,
+          cuentas: await this.cuentasPorPagar(tx, f, proveedor.clasificacion),
+        });
+      }
+
+      // 4. Egreso (guardarPago): encabezado, detalle y medios de pago.
+      const antes = new Map<number, FotoFactura>();
+      for (const id of ids) antes.set(id, await this.edicion.fotoAuditoria(tx, id, actor.entity));
+      const idEgreso = await this.repositorio.crearEgreso(tx, {
+        idProveedor: e.idProveedor,
+        total: total.toString(),
+        observacion: e.observacion,
+        fecha: fechaEgreso,
+        idUsuario: actor.id,
+        ahora,
+      });
+      for (const p of e.facturas) await this.repositorio.detalleEgreso(tx, idEgreso, p.id, p.valor);
+      for (const m of e.medios) {
+        await this.repositorio.metodoEgreso(tx, {
+          idEgreso,
+          idCuenta: m.idCuenta,
+          valor: m.valor,
+          cuentaContable: (cuentas.get(m.idCuenta) as CuentaBancariaEgreso).numeroCuenta,
+        });
+      }
+
+      // 5. Validación (validarPago): consecutivo bajo el candado y estado 10.
+      const existentes = await this.repositorio.refsEgreso(tx, prueba.like);
+      const ref = (armarConsecutivo(mascara, e.fecha, existentes) ?? prueba).ref;
+      await this.repositorio.validarEgreso(tx, { id: idEgreso, ref, idUsuario: actor.id, ahora });
+
+      // 6. Asiento certificado_egreso.
+      const movimientos = movimientosEgreso({
+        idEgreso,
+        codigoTercero: proveedor.codigoCliente,
+        medios: e.medios.map((m) => {
+          const c = (cuentas.get(m.idCuenta) as CuentaBancariaEgreso).contable!;
+          return { cuenta: c.codigo, nombre: c.nombre, grupo: c.grupo, valor: m.valor };
+        }),
+        facturas: facturasAsiento,
+      });
+      const partida = errorPartidaDobleEgreso(movimientos);
+      if (partida) throw new ConflictException({ error: partida });
+      const fecha = await this.periodos.fechaParaContabilizar(tx, actor.entity, e.fecha, DOC_TYPE, {
+        idUsuario: actor.id,
+        origen: 'egresos-proveedor',
+        idDoc: idEgreso,
+        docRef: ref,
+      });
+      if ('error' in fecha) throw new ConflictException({ error: fecha.error });
+      try {
+        await this.repositorio.asiento(tx, {
+          idEgreso,
+          ref,
+          fecha: `${fecha.fecha} 00:00:00`,
+          fechaDocumento: `${fecha.original ?? fecha.fecha} 00:00:00`,
+          idProveedor: e.idProveedor,
+          descripcion: e.observacion,
+          idUsuario: actor.id,
+          movimientos,
+        });
+      } catch (err) {
+        // El trigger de la base rechaza el asiento si el periodo se cerró mientras tanto.
+        const msg = await this.periodos.mensajeDesdeError(
+          actor.entity,
+          err,
+          'contabilizar este documento',
+        );
+        if (msg) throw new ConflictException({ error: msg });
+        throw err;
+      }
+
+      // 7. Salida de dinero de cada cuenta.
+      for (const m of e.medios) {
+        const c = cuentas.get(m.idCuenta) as CuentaBancariaEgreso;
+        await this.repositorio.lineaBanco(tx, {
+          idEgreso,
+          ref,
+          idCuenta: c.id,
+          fecha: e.fecha,
+          valor: m.valor,
+          codigoModo: codigoModo ?? (c.caja ? 'LIQ' : 'VIR'),
+          idProveedor: e.idProveedor,
+          nombreProveedor: proveedor.nombre,
+          idUsuario: actor.id,
+          ahora,
+        });
+      }
+
+      // 8. Facturas saldadas: pagadas (setPaid), con su evento y auditoría.
+      const pagadas: number[] = [];
+      for (const p of e.facturas) {
+        const f = porId.get(p.id) as FacturaParaPagar;
+        if (pendiente(f).restar(Decimal.desdeTexto(p.valor)).mayorQue(Decimal.CERO)) continue;
+        await this.repositorio.marcarPagada(tx, f.id, actor.id, ahora);
+        await this.edicion.auditarPagada(tx, actor, f, antes.get(f.id) as FotoFactura, ahora);
+        pagadas.push(f.id);
+      }
+
+      // 9. Auditoría del egreso (foto de integrosPagosTabsFoto como "después").
+      const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> =
+        [];
+      const poner = (campo: string, etiqueta: string, v: string) => {
+        if (v !== '') cambios.push({ campo, etiqueta, antes: '', despues: v });
+      };
+      poner('ref', 'Referencia', ref);
+      poner('estado', 'Estado', 'Validado');
+      poner('fecha_recibido', 'Fecha de elaboración', e.fecha);
+      poner('tipo', 'Tipo', 'Pago');
+      poner(
+        'fk_soc',
+        'Tercero',
+        proveedor.nombre.trim() ? `Proveedor: ${proveedor.nombre.trim()}` : '',
+      );
+      poner('amount', 'Valor a pagar', dineroEgreso(total.toString()));
+      poner('observacion', 'Observaciones', e.observacion);
+      poner('fk_user_creat', 'Creado por', actor.login);
+      for (const p of e.facturas) {
+        poner(
+          `det_fac_${p.id}`,
+          `Factura ${porId.get(p.id)?.ref || `#${p.id}`}`,
+          dineroEgreso(p.valor),
+        );
+      }
+      for (const m of e.medios) {
+        poner(
+          `metodo_${m.idCuenta}`,
+          `Método de pago: ${cuentas.get(m.idCuenta)?.nombre || `#${m.idCuenta}`}`,
+          dineroEgreso(m.valor),
+        );
+      }
+      await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });
+
+      return { idEgreso, ref, pagadas };
+    });
+  }
+
+  /**
+   * Cuenta por pagar: la del asiento de la factura; si no tiene, la de la plantilla de sus
+   * productos (una sola) o la de su saldo inicial.
+   */
+  private async cuentasPorPagar(
+    tx: Parameters<EgresosProveedorRepositorio['cuentasPorPagarDelAsiento']>[0],
+    f: FacturaParaPagar,
+    clasificacion: number,
+  ): Promise<CuentaPorPagar[]> {
+    const delAsiento = await this.repositorio.cuentasPorPagarDelAsiento(tx, f.id, f.ref);
+    if (delAsiento.length > 0) return delAsiento;
+    const plantilla = await this.repositorio.cuentasPorPagarDePlantilla(tx, f, clasificacion);
+    if (plantilla.length > 1) {
+      throw new ConflictException({
+        error: `La factura ${f.ref} no tiene asiento y sus productos tienen distintas cuentas por pagar en la plantilla contable: contabilícela antes de pagarla.`,
+      });
+    }
+    if (plantilla.length === 1) return plantilla;
+    const si = await this.repositorio.cuentaSaldoInicial(tx, f.id, f.ref);
+    if (si) return [si];
+    throw new ConflictException({
+      error: `Error: No se puede procesar el certificado de egreso. La factura [${f.ref}] no tiene cuenta por pagar configurada (sin plantilla contable en sus productos ni saldo inicial).`,
+    });
+  }
+}
+
+/** Lo que le falta a la factura (total sin retenciones − egresos validados y descuentos). */
+function pendiente(f: FacturaParaPagar): Decimal {
+  return Decimal.desdeTexto(f.total).restar(Decimal.desdeTexto(f.pagado)).redondear(2);
+}

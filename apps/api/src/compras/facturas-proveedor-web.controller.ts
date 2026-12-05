@@ -23,6 +23,7 @@ import {
 } from '@erp/domain/auth';
 import {
   type AccionesFacturaProveedor,
+  EgresosProveedorService,
   FacturasProveedorEdicionService,
   type FichaFacturaProveedorWeb,
   FacturasProveedorLineaService,
@@ -49,6 +50,7 @@ export class FacturasProveedorWebController {
     private readonly edicion: FacturasProveedorEdicionService,
     private readonly validacion: FacturasProveedorValidacionService,
     private readonly porLinea: FacturasProveedorLineaService,
+    private readonly egresos: EgresosProveedorService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -107,6 +109,43 @@ export class FacturasProveedorWebController {
     return this.porLinea.proveedores(actor, idLinea, await this.tiene(actor));
   }
 
+  @Get('pago/opciones')
+  @ApiOperation({
+    summary:
+      'Pagar con comprobante de egreso (?proveedor=): facturas pendientes del proveedor y cuentas bancarias',
+  })
+  async opcionesPago(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('proveedor', ParseIntPipe) proveedor: number,
+  ) {
+    return this.egresos.opciones(actor, proveedor, await this.tiene(actor));
+  }
+
+  @Post('pago')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Pagar facturas del proveedor con un comprobante de egreso validado (asiento, banco y facturas saldadas)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        idProveedor: 139,
+        facturas: [{ id: 52, valor: '7872119.78' }],
+        medios: [{ idCuenta: 5, valor: '7872119.78' }],
+        fecha: '2026-12-05',
+        observacion: 'Pago factura SI2610-0036',
+      },
+    },
+  })
+  @ApiResponse({
+    status: 409,
+    description: '{ error } sobrepago, periodo cerrado, sin cuenta contable…',
+  })
+  async pagar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.egresos.registrar(actor, cuerpo, await this.tiene(actor));
+  }
+
   @Get('nueva')
   @ApiOperation({
     summary:
@@ -151,7 +190,9 @@ export class FacturasProveedorWebController {
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
   ): Promise<
-    FichaFacturaProveedorWeb & { acciones: AccionesFacturaProveedor & { validar: boolean } }
+    FichaFacturaProveedorWeb & {
+      acciones: AccionesFacturaProveedor & { validar: boolean; pagar: boolean };
+    }
   > {
     const tiene = await this.tiene(actor);
     const f = await this.facturas.ficha(actor, id, tiene);
@@ -160,7 +201,8 @@ export class FacturasProveedorWebController {
       f.estado === 'borrador' &&
       f.tipo === 'factura' &&
       (await this.validacion.puedeValidar(actor, tiene));
-    return { ...f, acciones: { ...this.edicion.acciones(actor, f, tiene), validar } };
+    const pagar = this.egresos.puedePagar(actor, f, tiene);
+    return { ...f, acciones: { ...this.edicion.acciones(actor, f, tiene), validar, pagar } };
   }
 
   @Get('desde-orden/:idOrden')
