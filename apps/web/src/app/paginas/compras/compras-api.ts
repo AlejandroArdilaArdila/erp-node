@@ -43,6 +43,8 @@ export interface AccionesFacturaProveedor {
   validar: boolean;
   /** Pagar con comprobante de egreso (validada con saldo, con permiso). */
   pagar: boolean;
+  /** Anular sus egresos validados (permiso de pagar; el servidor rechaza los que tienen cruces). */
+  anularEgreso: boolean;
 }
 
 /** Factura del proveedor con saldo, para el pago con egreso. */
@@ -76,6 +78,14 @@ export interface PagoEgreso {
   medios: Array<{ idCuenta: number; valor: string }>;
   fecha: string;
   observacion: string;
+}
+
+export interface EgresoAnulado {
+  idEgreso: number;
+  ref: string;
+  /** Facturas que volvieron a quedar pendientes. */
+  reabiertas: number[];
+  mensaje: string;
 }
 
 export interface EgresoRegistrado {
@@ -503,6 +513,10 @@ export class ComprasApi {
 
   pagarConEgreso(pago: PagoEgreso): Promise<EgresoRegistrado> {
     return firstValueFrom(this.http.post<EgresoRegistrado>(`${BASE}/pago`, pago));
+  }
+
+  anularEgreso(idEgreso: number): Promise<EgresoAnulado> {
+    return firstValueFrom(this.http.post<EgresoAnulado>(`${BASE}/egresos/${idEgreso}/anular`, {}));
   }
 }
 

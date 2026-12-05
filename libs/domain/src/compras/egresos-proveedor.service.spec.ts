@@ -217,6 +217,12 @@ describe('EgresosProveedorService', () => {
     ]);
   });
 
+  it('numera con la fecha de hoy aunque el egreso sea de otro mes (get_next_value de integros)', async () => {
+    const { servicio } = crear();
+    const r = await servicio.registrar(USUARIO, { ...PAGO, fecha: '2026-11-20' }, PAGAR);
+    expect(r.ref).toBe('CE1226-0000100');
+  });
+
   it('no paga más de lo pendiente (regresión: integros cerraba facturas sobrepagadas)', async () => {
     const { servicio, repositorio } = crear({ facturas: [factura(52, { pagado: '900' })] });
     await expect(

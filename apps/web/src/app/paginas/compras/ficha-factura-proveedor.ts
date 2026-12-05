@@ -63,6 +63,9 @@ type Linea = FichaFacturaProveedor['lineas'][number];
  * líneas con el precio de la compra anterior, totales con retenciones e impuestos, comprobantes
  * de egreso que la pagan, descuentos aplicados, documentos relacionados, DIAN (documento soporte o
  * RADIAN), asiento registrado, documentos y eventos.
+ *
+ * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
+ * botón Anular en la tabla de pagos).
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -463,6 +466,9 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                   <th>Estado</th>
                   <th>Medio de pago</th>
                   <th class="num">Valor</th>
+                  @if (f.acciones.anularEgreso) {
+                    <th></th>
+                  }
                 </tr>
               </thead>
               <tbody>
@@ -487,6 +493,33 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                         <span class="pista">de {{ pesos(e.totalEgreso) }}</span>
                       }
                     </td>
+                    @if (f.acciones.anularEgreso) {
+                      <td class="num">
+                        @if (e.estado === 'validado') {
+                          @if (e.id === ultimoEgresoValidado(f)) {
+                            <button
+                              mat-stroked-button
+                              style="color: var(--mat-sys-error)"
+                              erpAtajo="U"
+                              erpAtajoEtiqueta="Anular el último comprobante de egreso"
+                              (click)="anularEgreso(f, e)"
+                              [disabled]="ocupado()"
+                            >
+                              <mat-icon>block</mat-icon> Anular
+                            </button>
+                          } @else {
+                            <button
+                              mat-stroked-button
+                              style="color: var(--mat-sys-error)"
+                              (click)="anularEgreso(f, e)"
+                              [disabled]="ocupado()"
+                            >
+                              <mat-icon>block</mat-icon> Anular
+                            </button>
+                          }
+                        }
+                      </td>
+                    }
                   </tr>
                 }
                 @for (c of f.creditos; track c.id) {
@@ -504,6 +537,9 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                       }
                     </td>
                     <td class="num">{{ pesos(c.valor) }}</td>
+                    @if (f.acciones.anularEgreso) {
+                      <td></td>
+                    }
                   </tr>
                 }
               </tbody>
@@ -1194,6 +1230,42 @@ export class FichaFacturaProveedorComponente {
     );
     this.cambiada.emit();
     await this.cargar(id);
+  }
+
+  /** El egreso validado más reciente: lleva la letra U. */
+  protected ultimoEgresoValidado(f: FichaFacturaProveedor): number | null {
+    return f.egresos.filter((e) => e.estado === 'validado').at(-1)?.id ?? null;
+  }
+
+  /**
+   * Anular un comprobante de egreso (api_contabilidad anularPago): quita el dinero del banco y el
+   * asiento (o registra el contrario si el mes está cerrado) y la factura vuelve a quedar pendiente.
+   */
+  protected async anularEgreso(
+    f: FichaFacturaProveedor,
+    e: FichaFacturaProveedor['egresos'][number],
+  ): Promise<void> {
+    const otras = e.totalEgreso !== e.valor ? ' El egreso paga también otras facturas: todas vuelven a quedar pendientes.' : '';
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Anular el comprobante de egreso',
+      mensaje: `¿Anular ${e.ref} por ${this.pesos(e.totalEgreso)}? Se quita la salida de dinero del banco y su asiento contable, y ${f.ref} vuelve a quedar pendiente de pago.${otras}`,
+      aceptar: 'Anular',
+      peligro: true,
+      icono: 'block',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.anularEgreso(e.id);
+      this.aviso.open(`${r.ref}: ${r.mensaje}`, 'Cerrar', { duration: 8000 });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (err) {
+      this.error.set(mensajeDeError(err));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   protected async eliminar(f: FichaFacturaProveedor): Promise<void> {

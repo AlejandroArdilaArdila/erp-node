@@ -62,6 +62,13 @@ const egresos = {
   puedePagar: vi.fn(() => false),
   opciones: vi.fn(async () => ({ facturas: [], cuentas: [], motivo: null, hoy: '2026-12-05' })),
   registrar: vi.fn(async () => ({ idEgreso: 200, ref: 'CE1226-0000100', pagadas: [52] })),
+  puedeAnular: vi.fn(() => false),
+  anular: vi.fn(async () => ({
+    idEgreso: 200,
+    ref: 'CE1226-0000100',
+    reabiertas: [52],
+    mensaje: 'Registro anulado correctamente.',
+  })),
 };
 
 describe('Facturas de proveedor web (e2e)', () => {
@@ -111,7 +118,13 @@ describe('Facturas de proveedor web (e2e)', () => {
     await con(http().get('/api/web/compras/facturas/52'), LECTOR).expect(200, {
       id: 52,
       ref: 'SI2610-0036',
-      acciones: { editar: false, eliminar: false, validar: false, pagar: false },
+      acciones: {
+        editar: false,
+        eliminar: false,
+        validar: false,
+        pagar: false,
+        anularEgreso: false,
+      },
     });
     await con(http().get('/api/web/compras/facturas/abc'), LECTOR).expect(400);
     await con(http().get('/api/web/compras/facturas/52/movimientos-contables'), LECTOR).expect(200);
@@ -247,5 +260,22 @@ describe('Facturas de proveedor web (e2e)', () => {
     );
     await con(http().post('/api/web/compras/facturas/pago'), SIN).send(cuerpo).expect(403);
     expect(egresos.registrar).toHaveBeenCalledTimes(1);
+  });
+
+  it('anular egreso: POST con el id del egreso y permiso', async () => {
+    await con(http().post('/api/web/compras/facturas/egresos/200/anular'), LECTOR).expect(200, {
+      idEgreso: 200,
+      ref: 'CE1226-0000100',
+      reabiertas: [52],
+      mensaje: 'Registro anulado correctamente.',
+    });
+    expect(egresos.anular).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      200,
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/facturas/egresos/x/anular'), LECTOR).expect(400);
+    await con(http().post('/api/web/compras/facturas/egresos/200/anular'), SIN).expect(403);
+    expect(egresos.anular).toHaveBeenCalledTimes(1);
   });
 });

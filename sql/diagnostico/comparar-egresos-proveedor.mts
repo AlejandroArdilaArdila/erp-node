@@ -1,5 +1,5 @@
 /**
- * Comparador del pago de facturas de proveedor con comprobante de egreso (compras etapa 4a):
+ * Comparador del pago de facturas de proveedor con comprobante de egreso (compras etapas 4a y 4b):
  * integros (php/egreso-proveedor-copia.php: egresos_form.php action=save y luego validarPago)
  * contra erp-node (EgresosProveedorService), cada uno en su COPIA de mercaboy, con los mismos
  * escenarios en el mismo orden y la fecha de hoy (integros numera con la fecha de hoy).
@@ -15,6 +15,11 @@
  *    los totales por cuenta, no las líneas;
  *  - integros audita el egreso en dos pasos (guardar y validar) y la factura con su pago de
  *    Dolibarr: se compara la foto final del egreso y la de la factura sin las líneas pago_*.
+ *
+ * Después anula (4b, api_contabilidad anularPago contra EgresosProveedorService.anular) tres de esos
+ * egresos, el 148 que hizo integros y uno de noviembre con noviembre cerrado (reversa). Esperadas:
+ * erp-node limpia el cierre de la factura reabierta y la audita; el enlace de la línea contraria
+ * apunta al egreso (integros: a la nómina).
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-egresos-proveedor.mts
  *
@@ -133,6 +138,7 @@ const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limit
 const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
   'sql/2026-12-05_facturas-proveedor-validar.sql',
   'sql/2026-12-05_egresos-proveedor.sql',
+  'sql/2026-12-05_egresos-proveedor-anular.sql',
 ]);
 const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const dbErp = drizzle({ client: dbErpServicios, schema: esquema, mode: 'default' }) as never;
@@ -195,6 +201,8 @@ interface Escenario {
   observacion: string;
   /** Con varios medios: banco por totales de cuenta. */
   bancoPorCuenta?: boolean;
+  /** Fecha del egreso (hoy si no se da). */
+  fecha?: string;
 }
 const escenarios: Escenario[] = [
   {
@@ -246,7 +254,18 @@ const escenarios: Escenario[] = [
     medios: [{ idCuenta: 5, valor: total(46) }],
     observacion: 'Sin asiento',
   },
+  {
+    // Para anularlo con noviembre cerrado (asiento contrario).
+    nombre: 'pago con fecha de noviembre',
+    proveedor: 137,
+    facturas: [{ id: 64, valor: total(64) }],
+    medios: [{ idCuenta: 5, valor: total(64) }],
+    observacion: 'Pago de noviembre',
+    fecha: '2026-11-20',
+  },
 ];
+/** Egreso que dejó cada lado por escenario (ids iguales si las copias van a la par). */
+const creados = new Map<string, { php: number; erp: number }>();
 
 const RELOJ = new Set([
   'tms',
@@ -328,7 +347,7 @@ for (const esc of escenarios) {
         socid: esc.proveedor,
         facturas: Object.fromEntries(esc.facturas.map((f) => [f.id, f.valor])),
         metodos: esc.medios.map((m) => ({ metodoId: m.idCuenta, valor: m.valor })),
-        fecha: HOY,
+        fecha: esc.fecha ?? HOY,
         observacion: esc.observacion,
       }),
     },
@@ -342,7 +361,7 @@ for (const esc of escenarios) {
         idProveedor: esc.proveedor,
         facturas: esc.facturas,
         medios: esc.medios,
-        fecha: HOY,
+        fecha: esc.fecha ?? HOY,
         observacion: esc.observacion,
       },
       todo,
@@ -351,6 +370,10 @@ for (const esc of escenarios) {
     salidaErp = { error: (e as { getResponse?: () => unknown }).getResponse?.() ?? String(e) };
   }
   console.log(`\n=== ${esc.nombre}\n  PHP: ${salidaPhp}\n  ERP: ${JSON.stringify(salidaErp)}`);
+  creados.set(esc.nombre, {
+    php: Number((JSON.parse(salidaPhp) as { id?: number }).id ?? 0),
+    erp: (salidaErp as { idEgreso?: number }).idEgreso ?? 0,
+  });
 
   const t = async (tabla: string) => [
     await nuevas(dbPhp, antesPhp, tabla),
@@ -439,6 +462,205 @@ for (const esc of escenarios) {
     'SELECT rowid, paye, fk_statut, close_code, fk_user_closing FROM llx_facture_fourn WHERE rowid IN (?) ORDER BY rowid';
   const ids = esc.facturas.map((f) => f.id);
   comparar('facturas (estado)', await q(dbPhp, estado, [ids]), await q(dbErpPool, estado, [ids]));
+}
+
+// ---------------------------------------------------------------- anular (etapa 4b)
+const anularPhp = (id: number) => {
+  const r = spawnSync('php83', ['sql/diagnostico/php/egreso-proveedor-copia.php'], {
+    env: {
+      ...env,
+      COPIA: COPIA_PHP,
+      DOCUMENTOS: DOCS_PHP,
+      ENTRADA: JSON.stringify({ usuario: 1, anular: id }),
+    },
+  });
+  return r.stdout.toString().trim().split('\n').pop() ?? r.stderr.toString();
+};
+const anularErp = async (id: number) => {
+  try {
+    return await servicio.anular(admin, id, todo);
+  } catch (e) {
+    return { error: (e as { getResponse?: () => unknown }).getResponse?.() ?? String(e) };
+  }
+};
+/** Dinero de cada cuenta en toda la tabla: anular deja el banco como estaba antes del pago. */
+const bancoTotal = async (db: Pool) =>
+  q(
+    db,
+    'SELECT fk_account, CAST(SUM(amount) AS DECIMAL(24,2)) AS total FROM llx_bank GROUP BY fk_account ORDER BY fk_account',
+  );
+const ANULACIONES: Array<{ nombre: string; php: number; erp: number; estricta?: boolean }> = [
+  { nombre: 'anular el pago total', ...creados.get('una factura, pago total')! },
+  { nombre: 'anular el resto del parcial', ...creados.get('resto del parcial')! },
+  { nombre: 'anular un egreso de dos facturas', ...creados.get('dos facturas en un egreso')! },
+  // Hecho por integros (con pago de Dolibarr), igual en las dos copias.
+  { nombre: 'anular el egreso 148 de integros', php: 148, erp: 148, estricta: true },
+  {
+    nombre: 'anular con noviembre cerrado (reversa)',
+    ...creados.get('pago con fecha de noviembre')!,
+  },
+];
+for (const an of ANULACIONES) {
+  if (an.nombre.includes('noviembre')) {
+    for (const db of [dbPhp, dbErpPool]) {
+      await q(
+        db,
+        `INSERT INTO llx_integros_periodo_bloqueo (entity, modo, fecha_desde, fecha_hasta, alcance,
+           estado, motivo, fk_user_bloqueo, date_bloqueo)
+         VALUES (1, 'mes', '2026-11-01', '2026-11-30', 'todo', 1, 'Prueba', 1, NOW())`,
+      );
+      await q(
+        db,
+        `INSERT INTO llx_integros_periodo_bloqueo_rango (entity, fk_bloqueo, fecha_desde, fecha_hasta, doc_type)
+         VALUES (1, LAST_INSERT_ID(), '2026-11-01', '2026-11-30', NULL)`,
+      );
+    }
+  }
+  const antesPhp = await marcas(dbPhp);
+  const antesErp = await marcas(dbErpPool);
+  const facturas = (
+    await q(
+      dbPhp,
+      'SELECT DISTINCT fk_facture AS id FROM llx_integros_comprobantes_egresos_detail WHERE fk_egreso = ?',
+      [an.php],
+    )
+  ).map((f) => Number(f.id));
+  const pagosDe = async (db: Pool, id: number) =>
+    (
+      await q(
+        db,
+        'SELECT fk_paiement FROM llx_integros_paiement_rel WHERE fk_documento = ? AND tipo_documento = 1',
+        [id],
+      )
+    ).map((f) => Number(f.fk_paiement));
+  const pagosPhp = await pagosDe(dbPhp, an.php);
+  const pagosErp = await pagosDe(dbErpPool, an.erp);
+  const salidaPhp = anularPhp(an.php);
+  const salidaErp = await anularErp(an.erp);
+  console.log(
+    `\n=== ${an.nombre} (PHP ${an.php}, ERP ${an.erp})\n  PHP: ${salidaPhp}\n  ERP: ${JSON.stringify(salidaErp)}`,
+  );
+  const msgPhp = (JSON.parse(salidaPhp) as { r?: { msg?: string } }).r?.msg;
+  comparar('mensaje', msgPhp, (salidaErp as { mensaje?: string }).mensaje);
+
+  const cabecera =
+    'SELECT ref, estado, fk_user_modif, amount FROM llx_integros_comprobantes_egresos WHERE rowid = ?';
+  comparar(
+    'egreso (estado)',
+    await q(dbPhp, cabecera, [an.php]),
+    await q(dbErpPool, cabecera, [an.erp]),
+  );
+  const asiento = `SELECT doc_date, doc_ref, numero_compte, subledger_account, label_operation, debit, credit,
+      sens, montant, fk_centro_costos, fecha_documento, code_journal
+    FROM llx_integros_accounting_bookkeeping WHERE doc_type = 'certificado_egreso' AND piece_num = ? ORDER BY rowid`;
+  comparar(
+    'asiento que queda',
+    await q(dbPhp, asiento, [an.php]),
+    await q(dbErpPool, asiento, [an.erp]),
+  );
+  comparar(
+    'banco (total por cuenta, toda la tabla)',
+    await bancoTotal(dbPhp),
+    await bancoTotal(dbErpPool),
+  );
+  const [ba, bb] = [
+    await nuevas(dbPhp, antesPhp, 'bank'),
+    await nuevas(dbErpPool, antesErp, 'bank'),
+  ];
+  comparar(
+    'banco (líneas contrarias)',
+    sinReloj(ba, ['rowid']),
+    sinReloj(bb, ['rowid']),
+    !an.estricta && ba.length !== bb.length,
+  );
+  const [ua, ub] = [
+    await nuevas(dbPhp, antesPhp, 'bank_url'),
+    await nuevas(dbErpPool, antesErp, 'bank_url'),
+  ];
+  // Corrige integros: el enlace de la línea contraria apunta al egreso, no a la nómina.
+  comparar(
+    'bank_url (enlace de la contraria)',
+    sinReloj(ua, ['rowid', 'fk_bank']),
+    sinReloj(ub, ['rowid', 'fk_bank']),
+    ua.length > 0,
+  );
+  const quedan =
+    'SELECT COUNT(*) n FROM llx_integros_paiement_rel WHERE fk_documento = ? AND tipo_documento = 1';
+  comparar(
+    'integros_paiement_rel que queda',
+    await q(dbPhp, quedan, [an.php]),
+    await q(dbErpPool, quedan, [an.erp]),
+  );
+  const quedanPagos = async (db: Pool, ids: number[]) =>
+    ids.length === 0
+      ? 0
+      : Number(
+          (await q(db, 'SELECT COUNT(*) n FROM llx_paiementfourn WHERE rowid IN (?)', [ids]))[0]?.n,
+        );
+  comparar(
+    'pagos de Dolibarr del egreso que quedan',
+    await quedanPagos(dbPhp, pagosPhp),
+    await quedanPagos(dbErpPool, pagosErp),
+  );
+
+  const [aa, ab] = [
+    await nuevas(dbPhp, antesPhp, 'integros_auditoria_cambios'),
+    await nuevas(dbErpPool, antesErp, 'integros_auditoria_cambios'),
+  ];
+  const cambiosEgreso = (filas: Filas, sinPagos: boolean) =>
+    filas
+      .filter((f) => f.modulo === 'egresos')
+      .flatMap((f) => JSON.parse(String(f.cambios)) as Array<{ campo: string }>)
+      .filter((c) => !sinPagos || !/^pago_/.test(c.campo));
+  comparar('auditoría del egreso', cambiosEgreso(aa, !an.estricta), cambiosEgreso(ab, false));
+  const deFactura = (filas: Filas) => filas.filter((f) => f.modulo === 'facturas_proveedor').length;
+  // Corrige integros: la factura que vuelve a pendiente deja su auditoría (integros no).
+  comparar('auditoría de las facturas (filas)', deFactura(aa), deFactura(ab), deFactura(ab) > 0);
+  const [ea, eb] = [
+    await nuevas(dbPhp, antesPhp, 'actioncomm'),
+    await nuevas(dbErpPool, antesErp, 'actioncomm'),
+  ];
+  comparar(
+    'eventos',
+    ea.map((f) => f.label),
+    eb.map((f) => f.label),
+    eb.length > 0 && ea.length === 0,
+  );
+  const estado = `SELECT rowid, paye, fk_statut, close_code FROM llx_facture_fourn
+    WHERE rowid IN (?) ORDER BY rowid`;
+  comparar(
+    'facturas (estado)',
+    await q(dbPhp, estado, [facturas]),
+    await q(dbErpPool, estado, [facturas]),
+  );
+  // Corrige integros: la factura que vuelve a pendiente no conserva quién la cerró como pagada.
+  const cierre =
+    'SELECT rowid, fk_user_closing, date_closing IS NULL AS sin_fecha FROM llx_facture_fourn WHERE rowid IN (?) ORDER BY rowid';
+  const [ca, cb] = [await q(dbPhp, cierre, [facturas]), await q(dbErpPool, cierre, [facturas])];
+  comparar(
+    'facturas (cierre)',
+    ca,
+    cb,
+    cb.every((f) => f.fk_user_closing === null),
+  );
+  const log = `SELECT accion, doc_type, fk_doc, doc_ref FROM llx_integros_periodo_bloqueo_log
+    WHERE accion = 'anulado_por_reversa' ORDER BY rowid`;
+  comparar('bitácora de periodos (reversa)', await q(dbPhp, log), await q(dbErpPool, log));
+}
+const otraVez = await anularErp(creados.get('una factura, pago total')!.erp);
+comparar(
+  'anular otra vez',
+  'Este documento ya está anulado.',
+  (otraVez as { error?: { error?: string } }).error?.error,
+);
+
+// Noviembre vuelve a abrirse para las correcciones.
+for (const db of [dbPhp, dbErpPool]) {
+  await q(db, "DELETE FROM llx_integros_periodo_bloqueo_rango WHERE fecha_desde = '2026-11-01'");
+  await q(
+    db,
+    "UPDATE llx_integros_periodo_bloqueo SET estado = 0 WHERE fecha_desde = '2026-11-01'",
+  );
 }
 
 // ---------------------------------------------------------------- correcciones (solo erp-node)

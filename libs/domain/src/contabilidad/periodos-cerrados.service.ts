@@ -196,6 +196,52 @@ export class PeriodosCerradosService {
   }
 
   /**
+   * integrosPeriodoAsientoCerrado: la primera de las fechas del asiento que cae en un periodo
+   * cerrado para ese doc_type (con la descripción del periodo para el mensaje), o null.
+   */
+  async asientoCerrado(
+    entidad: number,
+    fechas: readonly string[],
+    docType: string,
+  ): Promise<{ fecha: string; idBloqueo: number; periodo: string } | null> {
+    if (fechas.length === 0) return null;
+    const rangos = await this.rangos(entidad);
+    for (const f of fechas) {
+      const fecha = f.slice(0, 10);
+      const r = rangoQueCubre(rangos, fecha, docType);
+      if (r) return { fecha, idBloqueo: r.idBloqueo, periodo: describirRango(r.desde, r.hasta) };
+    }
+    return null;
+  }
+
+  /** integrosPeriodoLog('anulado_por_reversa'): dentro de la transacción de quien anula. */
+  async anotarReversa(
+    tx: LegacyEjecutor,
+    entidad: number,
+    e: {
+      idBloqueo: number;
+      docType: string;
+      idUsuario: number;
+      origen: string;
+      idDoc: number;
+      docRef: string | null;
+      detalle: string;
+    },
+  ): Promise<void> {
+    await this.repositorio.registrar(tx, {
+      entidad,
+      idBloqueo: e.idBloqueo,
+      accion: 'anulado_por_reversa',
+      idUsuario: e.idUsuario || null,
+      origen: e.origen,
+      detalle: e.detalle,
+      docType: e.docType,
+      idDoc: e.idDoc,
+      docRef: e.docRef,
+    });
+  }
+
+  /**
    * integrosPeriodoMensajeDesdeError: mensaje para el usuario si el error de la base es el rechazo
    * de un trigger de periodo cerrado; null si es otro error.
    */

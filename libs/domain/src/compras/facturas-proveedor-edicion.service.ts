@@ -1546,6 +1546,24 @@ export class FacturasProveedorEdicionService {
   }
 
   /**
+   * Auditoría de una factura que vuelve a quedar pendiente porque se anuló el egreso que la pagaba
+   * (evento "modificada (Factura)" con el cambio de estado).
+   */
+  async auditarReabierta(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    id: number,
+    antes: FotoFactura,
+    ahora: string,
+  ): Promise<void> {
+    const cfg = await this.constantes.valores([
+      'MAIN_MODULE_AGENDA',
+      'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
+    ]);
+    await this.auditar(tx, actor, id, antes, ahora, cfg);
+  }
+
+  /**
    * integrosAuditoriaTabsCerrar de la pestaña Factura: compara la foto de antes (null = factura
    * nueva) con la de ahora y deja el evento "creada / modificada (Factura)" con los cambios.
    */

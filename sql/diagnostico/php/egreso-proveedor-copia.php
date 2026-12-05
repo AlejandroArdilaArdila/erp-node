@@ -10,6 +10,9 @@
  *     ENTRADA='{"usuario":1,"socid":139,"facturas":{"52":"100"},"metodos":[{"metodoId":5,"valor":"100"}],
  *              "fecha":"2026-12-05","observacion":"x"}' php83 egreso-proveedor-copia.php
  *
+ * Con ENTRADA='{"usuario":1,"anular":148}' anula el egreso como el botón Anular de la pantalla
+ * (api_contabilidad anularPago con diferenciador=1).
+ *
  * Imprime un JSON con el resultado. Nunca usar con la base real.
  */
 if (PHP_SAPI !== 'cli') exit(1);
@@ -52,6 +55,18 @@ $langs->setDefaultLang('es_CO');
 $langs->loadLangs(array('main', 'bills', 'agenda', 'other', 'errors', 'companies', 'banks'));
 $_SESSION['dol_login'] = $user->login;
 $GLOBALS['user'] = $user;
+
+// Anular (api_contabilidad anularPago, diferenciador 1).
+if (!empty($e['anular'])) {
+	$_REQUEST['id'] = (int) $e['anular'];
+	$_REQUEST['diferenciador'] = 1;
+	$_POST['id'] = (int) $e['anular'];
+	$_POST['diferenciador'] = 1;
+	$api = new ContabilidadApi();
+	$r = $api->anularPago();
+	echo json_encode(array('ok' => (int) ($r['status'] ?? 0) === 1, 'r' => $r)), "\n";
+	exit(0);
+}
 
 // 1. Guardar (egresos_form.php action=save → guardarPago).
 $servicio = new ContabilidadPagos($db);

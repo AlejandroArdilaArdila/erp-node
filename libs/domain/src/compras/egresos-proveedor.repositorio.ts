@@ -26,6 +26,8 @@ export interface FacturaParaPagar {
   tipo: number;
   estado: number;
   pagada: boolean;
+  /** close_code: pagada por abandono o descuento (no se reabre sola). */
+  cerradaConCodigo: boolean;
   idTercero: number;
   fecha: string | null;
   vencimiento: string | null;
@@ -73,6 +75,7 @@ export class EgresosProveedorRepositorio {
       tipo: n(f.type),
       estado: n(f.fk_statut),
       pagada: n(f.paye) === 1,
+      cerradaConCodigo: (texto(f.close_code) ?? '') !== '',
       idTercero: n(f.fk_soc),
       fecha: texto(f.datef),
       vencimiento: texto(f.vence),
@@ -85,7 +88,7 @@ export class EgresosProveedorRepositorio {
   }
 
   private columnasFactura() {
-    return sql.raw(`f.rowid, f.ref, f.ref_supplier, f.type, f.fk_statut, f.paye, f.fk_soc,
+    return sql.raw(`f.rowid, f.ref, f.ref_supplier, f.type, f.fk_statut, f.paye, f.close_code, f.fk_soc,
       DATE_FORMAT(f.datef, '%Y-%m-%d') AS datef, DATE_FORMAT(f.date_lim_reglement, '%Y-%m-%d') AS vence,
       CAST(f.total_ttc AS DECIMAL(24,8)) AS total, CAST(f.total_ht AS DECIMAL(24,8)) AS subtotal,
       CAST(${PAGADO_FACTURA_PROVEEDOR} AS DECIMAL(24,8)) AS pagado,
@@ -454,6 +457,250 @@ export class EgresosProveedorRepositorio {
             fk_user, datec, cambios)
           VALUES ('egresos', '/custom/integros/src/contabilidad/egresos_form.php#otros',
             'integros_comprobantes_egresos', ${a.idEgreso}, NULL, ${a.idUsuario}, ${a.ahora}, ${JSON.stringify(a.cambios)})`,
+    );
+  }
+
+  // ── Anular ──────────────────────────────────────────────────────────────────────────────
+
+  /** El egreso bloqueado (FOR UPDATE), con lo que impide anularlo desde erp-node. */
+  async egresoParaAnular(tx: LegacyEjecutor, id: number) {
+    const [f] = await this.filas(
+      tx,
+      sql`SELECT e.rowid, e.ref, e.estado, e.tipo, e.tipo_fk_soc, e.fk_soc, e.fk_paiement,
+                 CAST(e.amount AS DECIMAL(24,8)) AS amount,
+                 DATE_FORMAT(e.fecha_recibido, '%Y-%m-%d') AS fecha
+          FROM ${t('integros_comprobantes_egresos')} e WHERE e.rowid = ${id} FOR UPDATE`,
+    );
+    if (!f) return null;
+    const [o] = await this.filas(
+      tx,
+      sql`SELECT
+            (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_movimientos')} m WHERE m.fk_egreso = ${id}) AS movimientos,
+            (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_anticipos')} a WHERE a.fk_egreso = ${id}) AS anticipos,
+            (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_detail')} d
+              WHERE d.fk_egreso = ${id} AND COALESCE(d.fk_facture, 0) = 0) AS otros,
+            (SELECT COUNT(*) FROM ${t('integros_paiement_rel')} r
+              WHERE r.fk_documento = ${id} AND r.tipo_documento = 1
+                AND (r.naturaleza <> 'normal' OR r.tipo_paiement <> 'supplier' OR r.fk_documento_cruzado IS NOT NULL)) AS cruces`,
+    );
+    return {
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      estado: n(f.estado),
+      tipo: n(f.tipo),
+      tipoTercero: n(f.tipo_fk_soc),
+      idTercero: n(f.fk_soc),
+      idPagoEncabezado: n(f.fk_paiement),
+      total: texto(f.amount) ?? '0',
+      fecha: texto(f.fecha),
+      /** Líneas libres, anticipos, notas o saldos iniciales, cruces: siguen en integros. */
+      complejo: n(o?.movimientos) + n(o?.anticipos) + n(o?.otros) + n(o?.cruces) > 0,
+    };
+  }
+
+  /** Facturas que paga el egreso, con su valor (suma por factura). */
+  async facturasDelEgreso(
+    tx: LegacyEjecutor,
+    id: number,
+  ): Promise<Array<{ id: number; ref: string; valor: string }>> {
+    const filas = await this.filas(
+      tx,
+      sql`SELECT d.fk_facture AS id, MAX(f.ref) AS ref, CAST(SUM(d.amount) AS DECIMAL(24,8)) AS valor
+          FROM ${t('integros_comprobantes_egresos_detail')} d
+          LEFT JOIN ${t('facture_fourn')} f ON f.rowid = d.fk_facture
+          WHERE d.fk_egreso = ${id} AND d.fk_facture > 0
+          GROUP BY d.fk_facture ORDER BY MIN(d.rowid)`,
+    );
+    return filas.map((f) => ({
+      id: n(f.id),
+      ref: texto(f.ref) ?? '',
+      valor: texto(f.valor) ?? '0',
+    }));
+  }
+
+  /** Pagos de Dolibarr que registró integros al validar (integros_paiement_rel, naturaleza normal). */
+  async pagosDolibarr(tx: LegacyEjecutor, id: number) {
+    const filas = await this.filas(
+      tx,
+      sql`SELECT r.rowid, r.fk_paiement, r.fk_factura, r.naturaleza, CAST(r.monto AS DECIMAL(24,8)) AS monto,
+                 p.ref AS ref_pago, p.fk_bank, f.ref AS ref_factura
+          FROM ${t('integros_paiement_rel')} r
+          LEFT JOIN ${t('paiementfourn')} p ON p.rowid = r.fk_paiement
+          LEFT JOIN ${t('facture_fourn')} f ON f.rowid = r.fk_factura
+          WHERE r.fk_documento = ${id} AND r.tipo_documento = 1 ORDER BY r.rowid`,
+    );
+    return filas.map((f) => ({
+      idPago: n(f.fk_paiement),
+      idFactura: n(f.fk_factura),
+      naturaleza: texto(f.naturaleza) ?? 'normal',
+      monto: texto(f.monto) ?? '0',
+      refPago: texto(f.ref_pago),
+      refFactura: texto(f.ref_factura),
+      idBanco: n(f.fk_bank),
+    }));
+  }
+
+  /**
+   * Líneas de banco del egreso (lineasBancoComprobante): las de sus pagos de Dolibarr, las
+   * enlazadas al egreso (payment_egreso_libre) y las que llevan su ref en num_chq.
+   */
+  async lineasBanco(tx: LegacyEjecutor, id: number, ref: string) {
+    const conRef = ref !== '' && !/^\(?PROV/i.test(ref);
+    const filas = await this.filas(
+      tx,
+      sql`SELECT b.rowid, b.fk_account, CAST(b.amount AS DECIMAL(24,8)) AS amount, COALESCE(b.rappro, 0) AS rappro,
+                 b.label, b.fk_type, b.num_chq, DATE_FORMAT(b.dateo, '%Y-%m-%d') AS dateo, b.num_releve,
+                 ba.label AS banco,
+                 EXISTS (SELECT 1 FROM ${t('bank_url')} bu WHERE bu.fk_bank = b.rowid
+                          AND bu.type = 'payment_egreso_libre' AND bu.url_id = ${id}) AS libre
+          FROM ${t('bank')} b
+          LEFT JOIN ${t('bank_account')} ba ON ba.rowid = b.fk_account
+          WHERE b.rowid IN (SELECT pg.fk_bank FROM ${t('integros_paiement_rel')} pr
+                              JOIN ${t('paiementfourn')} pg ON pg.rowid = pr.fk_paiement
+                             WHERE pr.fk_documento = ${id} AND pr.tipo_documento = 1
+                               AND pr.tipo_paiement = 'supplier' AND pg.fk_bank > 0)
+             OR b.rowid IN (SELECT bu.fk_bank FROM ${t('bank_url')} bu
+                             WHERE bu.type = 'payment_egreso_libre' AND bu.url_id = ${id})
+             ${conRef ? sql`OR b.num_chq = ${ref}` : sql``}
+          ORDER BY b.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      idCuenta: n(f.fk_account),
+      monto: texto(f.amount) ?? '0',
+      conciliada: n(f.rappro) === 1,
+      etiqueta: texto(f.label) ?? '',
+      tipo: texto(f.fk_type),
+      numero: texto(f.num_chq),
+      fecha: texto(f.dateo),
+      extracto: texto(f.num_releve),
+      banco: texto(f.banco) ?? '',
+      libre: n(f.libre) === 1,
+    }));
+  }
+
+  /** Quita un pago de Dolibarr: su enlace con la factura y el pago. */
+  async borrarPagoDolibarr(tx: LegacyEjecutor, idPago: number, idFactura: number): Promise<number> {
+    await tx.execute(
+      sql`DELETE FROM ${t('paiementfourn_facturefourn')}
+          WHERE fk_paiementfourn = ${idPago} AND fk_facturefourn = ${idFactura}`,
+    );
+    const [r] = await tx.execute(sql`DELETE FROM ${t('paiementfourn')} WHERE rowid = ${idPago}`);
+    return (r as unknown as { affectedRows: number }).affectedRows;
+  }
+
+  async borrarRelacionesPago(tx: LegacyEjecutor, id: number) {
+    await tx.execute(
+      sql`DELETE FROM ${t('integros_paiement_rel')} WHERE fk_documento = ${id} AND tipo_documento = 1`,
+    );
+  }
+
+  async borrarLineaBanco(tx: LegacyEjecutor, idBanco: number) {
+    await tx.execute(sql`DELETE FROM ${t('bank_url')} WHERE fk_bank = ${idBanco}`);
+    await tx.execute(sql`DELETE FROM ${t('bank')} WHERE rowid = ${idBanco}`);
+  }
+
+  /**
+   * _reversarLineaBanco: movimiento contrario con fecha de hoy (el original es de un mes cerrado y
+   * se queda, sin el enlace al pago que se quitó), enlazado al egreso anulado.
+   */
+  async reversarLineaBanco(
+    tx: LegacyEjecutor,
+    a: {
+      linea: {
+        id: number;
+        idCuenta: number;
+        monto: string;
+        etiqueta: string;
+        tipo: string | null;
+        numero: string | null;
+      };
+      idEgreso: number;
+      ref: string;
+      hoy: string;
+      idUsuario: number;
+      ahora: string;
+    },
+  ): Promise<void> {
+    const monto = a.linea.monto.startsWith('-') ? a.linea.monto.slice(1) : `-${a.linea.monto}`;
+    const id = await this.insertar(
+      tx,
+      sql`INSERT INTO ${t('bank')} (datec, tms, datev, dateo, amount, label, fk_account, fk_user_author, fk_type,
+            num_chq, numero_compte, rappro, fk_bordereau, position, banque, emetteur)
+          VALUES (${a.ahora}, ${a.ahora}, ${a.hoy}, ${a.hoy}, ${monto},
+            ${`Anulación ${a.ref}: ${a.linea.etiqueta}`.slice(0, 250)}, ${a.linea.idCuenta}, ${a.idUsuario},
+            ${a.linea.tipo || 'VIR'}, ${a.linea.numero}, '', 0, 0, 0, NULL, NULL)`,
+    );
+    await tx.execute(
+      sql`DELETE FROM ${t('bank_url')} WHERE fk_bank = ${a.linea.id} AND type IN ('payment', 'payment_supplier')`,
+    );
+    await tx.execute(
+      sql`INSERT INTO ${t('bank_url')} (fk_bank, url_id, url, label, type)
+          VALUES (${id}, ${a.idEgreso}, '/custom/integros/src/contabilidad/egresos_form.php?id=', ${a.ref}, 'anulacion_egreso')`,
+    );
+  }
+
+  /** Fechas del asiento del egreso (doc_date) y la fecha real del documento (fecha_documento). */
+  async fechasAsiento(tx: LegacyEjecutor, id: number) {
+    const filas = await this.filas(
+      tx,
+      sql`SELECT DISTINCT DATE_FORMAT(doc_date, '%Y-%m-%d') AS fecha,
+                 DATE_FORMAT(COALESCE(fecha_documento, doc_date), '%Y-%m-%d') AS documento
+          FROM ${t('integros_accounting_bookkeeping')}
+          WHERE doc_type = 'certificado_egreso' AND piece_num = ${id}`,
+    );
+    return filas.map((f) => ({ fecha: texto(f.fecha) ?? '', documento: texto(f.documento) ?? '' }));
+  }
+
+  async borrarAsiento(tx: LegacyEjecutor, id: number) {
+    await tx.execute(
+      sql`DELETE FROM ${t('integros_accounting_bookkeeping')}
+          WHERE doc_type = 'certificado_egreso' AND piece_num = ${id}`,
+    );
+  }
+
+  /**
+   * registrarAsientoContrario: copia del asiento con débito y crédito cambiados, fecha de hoy y
+   * "Anulación: " en la etiqueta.
+   */
+  async asientoContrario(
+    tx: LegacyEjecutor,
+    id: number,
+    hoy: string,
+    idUsuario: number,
+    ahora: string,
+  ) {
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_accounting_bookkeeping')} (entity, piece_num, doc_date, doc_type, doc_ref,
+        fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet, detalle, cantidad, tipo_tercero, fk_tercero,
+        thirdparty_code, subledger_account, subledger_label, numero_compte, label_compte, label_operation,
+        base, debit, credit, montant, sens, date_lim_reglement, fk_user_author, date_creation, tms, fk_user,
+        code_journal, journal_label, fk_centro_costos, fecha_documento)
+      SELECT entity, piece_num, ${hoy}, doc_type, doc_ref, fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet,
+        detalle, cantidad, tipo_tercero, fk_tercero, thirdparty_code, subledger_account, subledger_label,
+        numero_compte, label_compte, LEFT(CONCAT('Anulación: ', COALESCE(label_operation, '')), 255), base,
+        credit, debit, montant, CASE sens WHEN 'D' THEN 'C' WHEN 'C' THEN 'D' ELSE sens END,
+        date_lim_reglement, ${idUsuario}, ${ahora}, ${ahora}, ${idUsuario}, code_journal, journal_label,
+        fk_centro_costos, ${hoy}
+      FROM ${t('integros_accounting_bookkeeping')}
+      WHERE doc_type = 'certificado_egreso' AND piece_num = ${id} ORDER BY rowid`);
+  }
+
+  async marcarAnulado(tx: LegacyEjecutor, id: number, idUsuario: number, ahora: string) {
+    await tx.execute(
+      sql`UPDATE ${t('integros_comprobantes_egresos')}
+          SET estado = 20, fk_user_modif = ${idUsuario}, date_modif = ${ahora}
+          WHERE rowid = ${id}`,
+    );
+  }
+
+  /** La factura vuelve a quedar pendiente (FactureFournisseur::setUnpaid). */
+  async reabrirFactura(tx: LegacyEjecutor, idFactura: number) {
+    await tx.execute(
+      sql`UPDATE ${t('facture_fourn')}
+          SET fk_statut = 1, paye = 0, close_code = NULL, close_note = NULL, fk_user_closing = NULL,
+              date_closing = NULL
+          WHERE rowid = ${idFactura}`,
     );
   }
 }

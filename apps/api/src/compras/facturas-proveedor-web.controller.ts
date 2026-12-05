@@ -146,6 +146,24 @@ export class FacturasProveedorWebController {
     return this.egresos.registrar(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post('egresos/:idEgreso/anular')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Anular un comprobante de egreso de pago a proveedor: quita banco, asiento (o asiento contrario si el periodo está cerrado) y reabre las facturas',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      '{ error } ya anulado, banco conciliado, periodo cerrado, egreso con anticipos o cruces…',
+  })
+  async anularEgreso(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idEgreso', ParseIntPipe) idEgreso: number,
+  ) {
+    return this.egresos.anular(actor, idEgreso, await this.tiene(actor));
+  }
+
   @Get('nueva')
   @ApiOperation({
     summary:
@@ -191,7 +209,11 @@ export class FacturasProveedorWebController {
     @Param('id', ParseIntPipe) id: number,
   ): Promise<
     FichaFacturaProveedorWeb & {
-      acciones: AccionesFacturaProveedor & { validar: boolean; pagar: boolean };
+      acciones: AccionesFacturaProveedor & {
+        validar: boolean;
+        pagar: boolean;
+        anularEgreso: boolean;
+      };
     }
   > {
     const tiene = await this.tiene(actor);
@@ -202,7 +224,11 @@ export class FacturasProveedorWebController {
       f.tipo === 'factura' &&
       (await this.validacion.puedeValidar(actor, tiene));
     const pagar = this.egresos.puedePagar(actor, f, tiene);
-    return { ...f, acciones: { ...this.edicion.acciones(actor, f, tiene), validar, pagar } };
+    const anularEgreso = this.egresos.puedeAnular(actor, tiene);
+    return {
+      ...f,
+      acciones: { ...this.edicion.acciones(actor, f, tiene), validar, pagar, anularEgreso },
+    };
   }
 
   @Get('desde-orden/:idOrden')

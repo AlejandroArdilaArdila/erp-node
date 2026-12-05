@@ -44,7 +44,8 @@ dos pasos en **una transacción**, con el candado `egresos-consecutivo`:
    - el valor no pasa de lo pendiente (total sin retenciones − egresos validados − descuentos).
 2. Revisa las cuentas bancarias (abiertas y con cuenta contable) y la cuenta por pagar de cada factura.
 3. Guarda el egreso (tipo 1, tercero proveedor), su detalle y sus métodos de pago, como `guardarPago`.
-4. Lo valida: consecutivo con la máscara y la fecha del egreso, estado 10.
+4. Lo valida: consecutivo con la máscara y la fecha de hoy (como `get_next_value` de integros, aunque
+   el egreso sea de otro mes), estado 10.
 5. Registra el asiento `certificado_egreso` (`asiento-egreso.ts`). El periodo cerrado se revisa antes
    de escribir; con `INTEGROS_BLOQUEO_SIN_CONTABILIZAR=mover` se contabiliza el primer día abierto.
 6. Saca el dinero de cada cuenta: una línea de banco por medio de pago (`(SupplierInvoicePayment)`,
@@ -112,8 +113,55 @@ Correcciones comprobadas en la misma corrida:
 
 Lista completa de correcciones: `docs/pendientes-equipo.md`, sección del pago con egreso.
 
+## Anular (compras etapa 4b)
+
+integros (`api_contabilidad anularPago` y `_revertirEfectosPago`, diferenciador 1):
+
+- ya anulado → "Este documento ya está anulado.";
+- asiento en un periodo cerrado → anula por reversa (hoy tiene que estar abierto: "…anular este
+  documento con fecha de hoy");
+- un movimiento de banco conciliado lo impide (`mensajeBancoConciliado`);
+- por cada pago de Dolibarr del egreso: borra su enlace con la factura, la línea de banco (o la
+  reversa) y el pago; luego `integros_paiement_rel`; recalcula las facturas con los pagos de
+  Dolibarr que quedan;
+- sin reversa borra el asiento y las líneas de banco enlazadas al egreso; con reversa registra el
+  asiento contrario (débito ↔ crédito, fecha de hoy, "Anulación: …") y las líneas de banco
+  contrarias;
+- estado 20.
+
+`EgresosProveedorService.anular` hace lo mismo en una transacción (candado `egresos-consecutivo`, el
+egreso y sus facturas bloqueados). Lo pendiente de cada factura sale de los egresos validados: la que
+queda con saldo vuelve a pendiente (`fk_statut` 1, `paye` 0, sin datos de cierre), con su auditoría.
+Solo anula egresos de pago (tipo 1) a proveedor, validados, sin anticipos, cruces, notas crédito,
+líneas libres ni pago en el encabezado: los demás → 409, se anulan en integros.
+
+Ruta: `POST /api/web/compras/facturas/egresos/:idEgreso/anular` (permiso de pagar). Responde
+`{ idEgreso, ref, reabiertas, mensaje }` con el mensaje de integros.
+
+Pantalla: botón **Anular** en cada egreso validado de la tabla de pagos de la ficha, con
+confirmación. **U** anula el más reciente.
+
+Comparador (mismo script, después de los pagos): cada lado anula lo suyo y además los dos anulan el
+egreso 148, hecho por integros con pago de Dolibarr.
+
+| Anulación                                  | Resultado        |
+| ------------------------------------------ | ---------------- |
+| Pago total                                 | cero diferencias |
+| Resto de un parcial (queda el primer pago) | cero diferencias |
+| Egreso de dos facturas                     | cero diferencias |
+| Egreso 148 de integros                     | cero diferencias |
+| Noviembre cerrado (reversa)                | cero diferencias |
+| Anular otra vez                            | cero diferencias |
+
+Iguales: el mensaje, el estado del egreso, el asiento que queda (borrado o con su contrario), el
+dinero de cada cuenta en todo el banco, las líneas contrarias, los pagos de Dolibarr que quedan, la
+auditoría del egreso, el estado de las facturas y la bitácora de periodos.
+
+Diferencias **esperadas** (correcciones, `docs/pendientes-equipo.md`): erp-node limpia
+`fk_user_closing` y `date_closing` de la factura reabierta y la audita (integros no); el enlace de la
+línea contraria apunta al egreso y no a la nómina.
+
 ## Pendiente
 
-- **4b**: anular el egreso (y volver a borrador).
 - **4c**: descuento por pronto pago (como el de ventas, sin tocar la factura), anticipos, notas
   crédito, egresos libres y pagar varias facturas desde el listado.

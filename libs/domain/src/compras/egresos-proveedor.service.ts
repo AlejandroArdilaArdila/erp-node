@@ -96,6 +96,14 @@ export interface EgresoRegistrado {
   pagadas: number[];
 }
 
+export interface EgresoAnulado {
+  idEgreso: number;
+  ref: string;
+  /** Facturas que volvieron a quedar pendientes. */
+  reabiertas: number[];
+  mensaje: string;
+}
+
 export interface FacturaPendienteEgreso {
   id: number;
   ref: string;
@@ -250,13 +258,14 @@ export class EgresosProveedorService {
         error: 'Por favor configure la MASCARA de numeración en el módulo.',
       });
     }
-    const prueba = armarConsecutivo(mascara, e.fecha, []);
+    // validarPago numera con get_next_value sin fecha: la de hoy, aunque el egreso sea de otro mes.
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const prueba = armarConsecutivo(mascara, ahora.slice(0, 10), []);
     if (!prueba) {
       throw new ConflictException({
         error: `La máscara de numeración ${mascara} no la maneja aún la aplicación web: registre el pago en integros.`,
       });
     }
-    const ahora = formatearFechaHora(this.reloj.ahora());
     const fechaEgreso = `${e.fecha} 00:00:00`;
 
     return this.transacciones.ejecutarConBloqueo('egresos-consecutivo', async (tx) => {
@@ -353,7 +362,7 @@ export class EgresosProveedorService {
 
       // 5. Validación (validarPago): consecutivo bajo el candado y estado 10.
       const existentes = await this.repositorio.refsEgreso(tx, prueba.like);
-      const ref = (armarConsecutivo(mascara, e.fecha, existentes) ?? prueba).ref;
+      const ref = (armarConsecutivo(mascara, ahora.slice(0, 10), existentes) ?? prueba).ref;
       await this.repositorio.validarEgreso(tx, { id: idEgreso, ref, idUsuario: actor.id, ahora });
 
       // 6. Asiento certificado_egreso.
@@ -462,6 +471,198 @@ export class EgresosProveedorService {
     });
   }
 
+  /** La ficha ofrece "Anular" en los egresos de pago validados (el permiso de pagar). */
+  puedeAnular(actor: UsuarioAutenticado, tiene: TienePermisoCompras): boolean {
+    return actor.admin || tiene('fournisseur.facture.creer') || tiene('supplier_invoice.creer');
+  }
+
+  /**
+   * Anula un egreso de pago a proveedor (api_contabilidad anularPago + _revertirEfectosPago, una
+   * transacción): quita sus pagos de Dolibarr, el dinero que salió del banco y el asiento, y las
+   * facturas vuelven a quedar pendientes. Si el asiento es de un periodo cerrado no se toca: se
+   * registra el asiento contrario (y el movimiento de banco contrario) con fecha de hoy.
+   */
+  async anular(
+    actor: UsuarioAutenticado,
+    idEgreso: number,
+    tiene: TienePermisoCompras,
+  ): Promise<EgresoAnulado> {
+    this.exigir(actor, tiene);
+    if (!Number.isInteger(idEgreso) || idEgreso <= 0) {
+      throw new BadRequestException({ error: 'Egreso inválido.' });
+    }
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const hoy = ahora.slice(0, 10);
+
+    // Bajo el mismo candado que registrar: lo pagado de una factura no cambia a medias.
+    return this.transacciones.ejecutarConBloqueo('egresos-consecutivo', async (tx) => {
+      // 1. El egreso, bloqueado, y lo que no se anula desde aquí.
+      const eg = await this.repositorio.egresoParaAnular(tx, idEgreso);
+      if (!eg) throw new NotFoundException({ error: 'El comprobante de egreso no existe.' });
+      if (eg.estado === 20)
+        throw new ConflictException({ error: 'Este documento ya está anulado.' });
+      if (eg.estado !== 10) {
+        throw new ConflictException({ error: `El egreso ${eg.ref} no está validado.` });
+      }
+      if (eg.tipo !== 1 || eg.tipoTercero !== 2 || eg.complejo || eg.idPagoEncabezado > 0) {
+        throw new ConflictException({
+          error: `El egreso ${eg.ref} no es un pago simple de facturas de proveedor (tiene anticipos, cruces, notas crédito o líneas libres): anúlelo en integros.`,
+        });
+      }
+      const detalle = await this.repositorio.facturasDelEgreso(tx, idEgreso);
+      const ids = [...new Set(detalle.map((d) => d.id))].sort((a, b) => a - b);
+      const facturasAntes = await this.repositorio.facturas(tx, ids, actor.entity, true);
+      const fotos = new Map<number, FotoFactura>();
+      for (const id of ids) fotos.set(id, await this.edicion.fotoAuditoria(tx, id, actor.entity));
+
+      // 2. Periodo: con el asiento en un mes cerrado se anula por reversa (hoy debe estar abierto).
+      const asiento = await this.repositorio.fechasAsiento(tx, idEgreso);
+      const cerrado = await this.periodos.asientoCerrado(
+        actor.entity,
+        asiento.map((a) => a.fecha),
+        DOC_TYPE,
+      );
+      if (cerrado) {
+        const msg = await this.periodos.validarFecha(
+          actor.entity,
+          hoy,
+          DOC_TYPE,
+          'anular este documento con fecha de hoy',
+          { idUsuario: actor.id, origen: 'egresos-proveedor', idDoc: idEgreso, docRef: eg.ref },
+        );
+        if (msg) throw new ConflictException({ error: msg });
+      }
+
+      // 3. Movimientos de banco: ninguno conciliado.
+      const lineas = await this.repositorio.lineasBanco(tx, idEgreso, eg.ref);
+      const conciliada = lineas.find((l) => l.conciliada);
+      if (conciliada) throw new ConflictException({ error: mensajeConciliado(conciliada, eg.ref) });
+
+      // 4. Pagos de Dolibarr (egresos validados por integros): enlace, banco y pago.
+      const pagos = await this.repositorio.pagosDolibarr(tx, idEgreso);
+      const lineasPorId = new Map(lineas.map((l) => [l.id, l]));
+      const quitadas = new Set<number>();
+      for (const p of pagos) {
+        if (p.idBanco > 0 && !quitadas.has(p.idBanco)) {
+          quitadas.add(p.idBanco);
+          const l = lineasPorId.get(p.idBanco);
+          if (cerrado && l) {
+            await this.repositorio.reversarLineaBanco(tx, {
+              linea: l,
+              idEgreso,
+              ref: eg.ref,
+              hoy,
+              idUsuario: actor.id,
+              ahora,
+            });
+          } else if (!cerrado) {
+            await this.repositorio.borrarLineaBanco(tx, p.idBanco);
+          }
+        }
+        if (
+          p.idPago > 0 &&
+          (await this.repositorio.borrarPagoDolibarr(tx, p.idPago, p.idFactura)) !== 1
+        ) {
+          throw new ConflictException({
+            error: `No se pudo eliminar el pago ${p.idPago} de paiementfourn. Se canceló la operación.`,
+          });
+        }
+      }
+      if (pagos.length > 0) await this.repositorio.borrarRelacionesPago(tx, idEgreso);
+
+      // 5. Asiento y dinero enlazado al egreso (los de erp-node): se borran o se reversan.
+      const libres = lineas.filter((l) => l.libre && !quitadas.has(l.id));
+      if (cerrado) {
+        await this.repositorio.asientoContrario(tx, idEgreso, `${hoy} 00:00:00`, actor.id, ahora);
+        for (const l of libres) {
+          await this.repositorio.reversarLineaBanco(tx, {
+            linea: l,
+            idEgreso,
+            ref: eg.ref,
+            hoy,
+            idUsuario: actor.id,
+            ahora,
+          });
+        }
+        await this.periodos.anotarReversa(tx, actor.entity, {
+          idBloqueo: cerrado.idBloqueo,
+          docType: DOC_TYPE,
+          idUsuario: actor.id,
+          origen: 'egresos-proveedor',
+          idDoc: idEgreso,
+          docRef: eg.ref,
+          detalle: `Asiento contrario con fecha ${hoy}`,
+        });
+      } else {
+        try {
+          await this.repositorio.borrarAsiento(tx, idEgreso);
+        } catch (err) {
+          const msg = await this.periodos.mensajeDesdeError(
+            actor.entity,
+            err,
+            'anular este documento',
+          );
+          if (msg) throw new ConflictException({ error: msg });
+          throw err;
+        }
+        for (const l of libres) await this.repositorio.borrarLineaBanco(tx, l.id);
+      }
+
+      // 6. Anulado (estado 20).
+      await this.repositorio.marcarAnulado(tx, idEgreso, actor.id, ahora);
+
+      // 7. Facturas con saldo otra vez: pendientes. Corrige integros: recalculaba solo con los pagos
+      // de Dolibarr, así que un egreso sin ellos dejaba la factura "pagada" sin pago.
+      const reabiertas: number[] = [];
+      for (const f of await this.repositorio.facturas(tx, ids, actor.entity, false)) {
+        if (!f.pagada || !pendiente(f).mayorQue(Decimal.CERO)) continue;
+        if (f.cerradaConCodigo) continue;
+        await this.repositorio.reabrirFactura(tx, f.id);
+        await this.edicion.auditarReabierta(tx, actor, f.id, fotos.get(f.id) as FotoFactura, ahora);
+        reabiertas.push(f.id);
+      }
+
+      // 8. Auditoría del egreso: estado y pagos de Dolibarr que se quitaron.
+      const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> = [
+        { campo: 'estado', etiqueta: 'Estado', antes: 'Validado', despues: 'Anulado' },
+      ];
+      const refFactura = new Map(facturasAntes.map((f) => [f.id, f.ref]));
+      const porPago = new Map<string, { etiqueta: string; monto: Decimal }>();
+      for (const p of pagos) {
+        const clave = `pago_${p.idPago}_${p.idFactura}_${p.naturaleza}`;
+        const previo = porPago.get(clave);
+        const monto = Decimal.desdeTexto(p.monto);
+        if (previo) {
+          previo.monto = previo.monto.sumar(monto);
+          continue;
+        }
+        const refF = p.refFactura || refFactura.get(p.idFactura) || `#${p.idFactura}`;
+        porPago.set(clave, {
+          etiqueta: `Pago registrado ${p.refPago || `#${p.idPago}`}${p.idFactura > 0 ? ` - factura ${refF}` : ''}`,
+          monto,
+        });
+      }
+      for (const [campo, v] of [...porPago].sort(([a], [b]) => a.localeCompare(b))) {
+        cambios.push({
+          campo,
+          etiqueta: v.etiqueta,
+          antes: dineroEgreso(v.monto.toString()),
+          despues: '',
+        });
+      }
+      await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });
+
+      return {
+        idEgreso,
+        ref: eg.ref,
+        reabiertas,
+        mensaje: cerrado
+          ? `Registro anulado. Como ${cerrado.periodo} está cerrado, su contabilidad no se tocó: se registró el asiento contrario con fecha de hoy.`
+          : 'Registro anulado correctamente.',
+      };
+    });
+  }
+
   /**
    * Cuenta por pagar: la del asiento de la factura; si no tiene, la de la plantilla de sus
    * productos (una sola) o la de su saldo inicial.
@@ -491,4 +692,48 @@ export class EgresosProveedorService {
 /** Lo que le falta a la factura (total sin retenciones − egresos validados y descuentos). */
 function pendiente(f: FacturaParaPagar): Decimal {
   return Decimal.desdeTexto(f.total).restar(Decimal.desdeTexto(f.pagado)).redondear(2);
+}
+
+const MESES = [
+  'enero',
+  'febrero',
+  'marzo',
+  'abril',
+  'mayo',
+  'junio',
+  'julio',
+  'agosto',
+  'septiembre',
+  'octubre',
+  'noviembre',
+  'diciembre',
+];
+
+/** $ 1.234.567,89 (number_format(abs, 2, ',', '.')). */
+function pesos(v: string): string {
+  const [ent = '0', dec = ''] = Decimal.desdeTexto(v).absoluto().redondear(2).toString().split('.');
+  return `$ ${ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${dec.padEnd(2, '0')}`;
+}
+
+/**
+ * mensajeBancoConciliado de integros, en texto plano (la web no pinta HTML en los errores).
+ */
+export function mensajeConciliado(
+  l: { id: number; monto: string; banco: string; fecha: string | null; extracto: string | null },
+  ref: string,
+): string {
+  const mes = /^\d{4}-\d{2}$/.test(l.extracto ?? '')
+    ? (l.extracto as string)
+    : (l.fecha ?? '').slice(0, 7);
+  const m = /^(\d{4})-(\d{2})$/.exec(mes);
+  const mesTxt = m ? `${MESES[Number(m[2]) - 1] ?? m[2]} de ${m[1]}` : mes;
+  const mov = `${l.monto.startsWith('-') ? 'salida' : 'entrada'} de ${pesos(l.monto)}`;
+  const fecha = l.fecha
+    ? ` del ${l.fecha.slice(8, 10)}/${l.fecha.slice(5, 7)}/${l.fecha.slice(0, 4)}`
+    : '';
+  return (
+    `No se puede modificar ni anular el egreso ${ref} porque su ${mov} en ${l.banco}${fecha} ya está conciliada en la conciliación de ${mesTxt} de ese banco. ` +
+    'Si el documento mueve varios bancos, basta con que uno esté conciliado para que se bloquee. ' +
+    `Qué hacer: abra el movimiento ${l.id} de ${l.banco}, desmarque la conciliación y vuelva a anular el egreso; después concilie otra vez el movimiento.`
+  );
 }

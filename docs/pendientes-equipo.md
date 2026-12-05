@@ -2206,12 +2206,34 @@ quedan cerradas y no aparecen).
 | Varios medios de pago                  | Todo el pago salía de la primera cuenta (`LIMIT 1` sin orden) y luego `cuadrarBancoComprobante` corregía con UPDATE o líneas sueltas; la línea de banco no coincidía con el pago. | Una línea de banco por medio, con su valor.                                                                                              |
 | Banco sin cuenta contable              | El asiento omitía el banco sin aviso y quedaba descuadrado (o fallaba la partida doble).                                                                                          | 409 antes de escribir.                                                                                                                   |
 | Plantilla con varias cuentas por pagar | Ponía el valor completo en cada cuenta.                                                                                                                                           | 409: contabilizar la factura antes de pagarla.                                                                                           |
-| Consecutivo                            | `get_next_value` (MAX+1) sin candado ni índice único, con la fecha de hoy.                                                                                                        | Bajo candado (`egresos-consecutivo`) y con la fecha del egreso.                                                                          |
+| Consecutivo                            | `get_next_value` (MAX+1) sin candado ni índice único.                                                                                                                             | Bajo candado (`egresos-consecutivo`), con la fecha de hoy (igual).                                                                       |
 | Pasos sueltos                          | En `fourn/paiement.php` el pago se confirmaba antes del asiento: si el asiento fallaba quedaba un pago huérfano.                                                                  | Una sola transacción.                                                                                                                    |
 | `PREDEFINED_PAYMENT_MODE` vacío        | La validación tipo 1 fallaba sin mensaje (devolvía null).                                                                                                                         | No hace falta (sin pagos de Dolibarr); el tipo de la línea de banco sale de él o, si falta, LIQ/VIR.                                     |
 
-Pendiente (4b y 4c): anular el egreso (y volver a borrador), descuento por pronto pago, anticipos,
-notas crédito y egresos libres; pagar varias facturas desde el listado.
+Pendiente (4c): descuento por pronto pago, anticipos, notas crédito y egresos libres; pagar varias
+facturas desde el listado.
+
+### Aplicación web: Compras → Anular el comprobante de egreso de un pago a proveedor (etapa 4b)
+
+Botón **Anular** en cada egreso validado de la tabla de pagos de la ficha (letra U en el más
+reciente). `EgresosProveedorService.anular` hace en una transacción lo de `api_contabilidad
+anularPago`: quita los pagos de Dolibarr del egreso (los que dejó integros), el dinero del banco y el
+asiento; el egreso queda anulado (estado 20) y las facturas con saldo vuelven a pendiente. Con el
+asiento en un periodo cerrado no lo toca: asiento y línea de banco contrarios con fecha de hoy, y
+`anulado_por_reversa` en la bitácora. Egresos con anticipos, cruces, notas crédito, líneas libres o
+pago en el encabezado: 409, se anulan en integros. Comparador: 5 anulaciones (dos de ellas, el egreso
+148 hecho por integros y la reversa con noviembre cerrado) con cero diferencias. Script de permisos:
+`sql/2026-12-05_egresos-proveedor-anular.sql` (DELETE en `bank_url`, `paiementfourn`,
+`paiementfourn_facturefourn` e `integros_paiement_rel`).
+
+| Corrige integros                      | Antes                                                                                                                                                   | erp-node                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Egresos sin pagos de Dolibarr         | Recalculaba la factura solo con `paiementfourn`: al anular un egreso hecho en erp-node (sin pago de Dolibarr) la factura seguía pagada sin ningún pago. | Lo pendiente sale de los egresos validados: la factura con saldo vuelve a pendiente.     |
+| Cierre de la factura reabierta        | Dejaba `fk_user_closing` y `date_closing` en la factura que volvía a pendiente.                                                                         | Los limpia (con `close_code` y `close_note`, como `setUnpaid`).                          |
+| Auditoría de la factura               | La factura cambiaba de estado sin auditoría ni evento.                                                                                                  | Auditoría y evento "modificada (Factura)" con el cambio de estado.                       |
+| Enlace de la línea de banco contraria | `bank_url` tipo `anulacion_egreso` apuntaba a la lista de nómina (`/custom/nomina/liquidador_list.php`).                                                | Apunta al egreso (`egresos_form.php?id=`).                                               |
+| Anular y pagar a la vez               | Sin candado: un pago y una anulación simultáneos podían calcular lo pendiente a medias.                                                                 | Bajo el candado `egresos-consecutivo`, con el egreso y las facturas bloqueados (por id). |
+| Mensaje de banco conciliado           | HTML (con enlace y lista).                                                                                                                              | El mismo texto, plano (la web no pinta HTML en los errores).                             |
 
 ### Avisos a los POS: API key del receptor cifrada
 
