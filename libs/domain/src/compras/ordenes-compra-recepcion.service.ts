@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { TransaccionesLegado, type LegacyTx } from '@erp/database';
+import { dolConcatDesc } from '@erp/dolibarr';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { AlmacenesService, MovimientosStockService } from '@erp/domain/inventario';
@@ -139,12 +140,8 @@ export interface ResultadoRecepcion {
   estado: string;
 }
 
-/** dol_textishtml (simplificado): la nota ya tiene HTML. */
-const esHtml = (s: string) =>
-  /<(br|div|font|img|li|p|span|strong|table|tr|td|b|i|u)\b[^>]*>/i.test(s) || /&[a-z]+;/i.test(s);
 /** dol_concatdesc: une con salto de línea (o <br> si alguno de los dos es HTML). */
-const concatenar = (a: string, b: string) =>
-  !a ? b : !b ? a : `${a}${esHtml(a) || esHtml(b) ? '<br>\n' : '\n'}${b}`;
+const concatenar = dolConcatDesc;
 
 /**
  * Pedir, recibir, cancelar, reabrir y clasificar órdenes de compra desde la aplicación web

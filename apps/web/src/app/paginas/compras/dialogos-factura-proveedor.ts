@@ -7,7 +7,9 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import type {
   CabeceraFacturaProveedor,
+  CambiosLineaFactura,
   FacturaDesdeOrden,
+  LineaNuevaFactura,
   OpcionesPagoFactura,
   PropuestaFacturaOrden,
 } from './compras-api';
@@ -426,5 +428,181 @@ export class DialogoCabeceraFactura {
       cambios.vencimiento = this.v.vencimiento;
     }
     this.ref.close(cambios);
+  }
+}
+
+// ── Línea ──
+
+export interface DatosLineaFactura {
+  titulo: string;
+  /** Línea nueva (todo se manda) o cambio de una existente (solo lo que cambió). */
+  nueva: boolean;
+  /** Sin producto: pide la descripción y si es producto o servicio. */
+  libre: boolean;
+  cantidad: string;
+  precio: string;
+  descuento: string;
+  iva: string;
+  descripcion: string;
+  /** Precio de la lista del proveedor, como referencia. */
+  precioLista?: string | null;
+}
+
+/** Cantidad, precio sin IVA, descuento, IVA y descripción de una línea de la factura. */
+@Component({
+  selector: 'erp-dialogo-linea-factura',
+  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h2 mat-dialog-title>{{ d.titulo }}</h2>
+    <mat-dialog-content>
+      <div class="rejilla">
+        @if (d.libre && d.nueva) {
+          <mat-form-field>
+            <mat-label>Tipo</mat-label>
+            <mat-select [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">
+              <mat-option [value]="0">Producto</mat-option>
+              <mat-option [value]="1">Servicio</mat-option>
+            </mat-select>
+          </mat-form-field>
+        }
+        <mat-form-field>
+          <mat-label>Cantidad</mat-label>
+          <input
+            matInput
+            inputmode="decimal"
+            required
+            [ngModel]="cantidad()"
+            (ngModelChange)="cantidad.set($event)"
+            cdkFocusInitial
+          />
+          @if (!cantidadValida()) {
+            <mat-hint class="mal">Escriba una cantidad mayor que cero</mat-hint>
+          }
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Precio unitario sin IVA</mat-label>
+          <input
+            matInput
+            inputmode="decimal"
+            required
+            [ngModel]="precio()"
+            (ngModelChange)="precio.set($event)"
+          />
+          @if (!precioValido()) {
+            <mat-hint class="mal">Precio no válido</mat-hint>
+          } @else if (d.precioLista) {
+            <mat-hint>Lista del proveedor: {{ d.precioLista }}</mat-hint>
+          }
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Descuento %</mat-label>
+          <input
+            matInput
+            inputmode="decimal"
+            [ngModel]="descuento()"
+            (ngModelChange)="descuento.set($event)"
+          />
+          @if (!descuentoValido()) {
+            <mat-hint class="mal">Entre 0 y 100</mat-hint>
+          }
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>IVA %</mat-label>
+          <input
+            matInput
+            inputmode="decimal"
+            required
+            [ngModel]="iva()"
+            (ngModelChange)="iva.set($event)"
+          />
+          @if (!ivaValido()) {
+            <mat-hint class="mal">Entre 0 y 100</mat-hint>
+          }
+        </mat-form-field>
+      </div>
+      <mat-form-field class="ancho">
+        <mat-label>{{ d.libre ? 'Descripción' : 'Texto adicional' }}</mat-label>
+        <textarea
+          matInput
+          rows="2"
+          maxlength="2000"
+          [required]="d.libre"
+          [ngModel]="descripcion()"
+          (ngModelChange)="descripcion.set($event)"
+        ></textarea>
+        @if (!d.libre && d.nueva) {
+          <mat-hint>Se agrega debajo de la descripción del producto</mat-hint>
+        }
+      </mat-form-field>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancelar</button>
+      <button mat-flat-button [disabled]="!valida()" (click)="aceptar()">Guardar</button>
+    </mat-dialog-actions>
+  `,
+  styles: `
+    ${ESTILOS}
+    .rejilla {
+      min-width: min(28rem, 80vw);
+    }
+    .mal {
+      color: var(--mat-sys-error);
+    }
+  `,
+})
+export class DialogoLineaFactura {
+  protected readonly d = inject<DatosLineaFactura>(MAT_DIALOG_DATA);
+  private readonly ref = inject(
+    MatDialogRef<DialogoLineaFactura, Omit<LineaNuevaFactura, 'idProducto'> | CambiosLineaFactura>,
+  );
+  protected readonly tipo = signal<0 | 1>(0);
+  protected readonly cantidad = signal(this.d.cantidad);
+  protected readonly precio = signal(this.d.precio);
+  protected readonly descuento = signal(this.d.descuento);
+  protected readonly iva = signal(this.d.iva);
+  protected readonly descripcion = signal(this.d.descripcion);
+  protected readonly cantidadValida = computed(() =>
+    decimalValido(this.cantidad(), { positivo: true }),
+  );
+  protected readonly precioValido = computed(() => decimalValido(this.precio()));
+  protected readonly descuentoValido = computed(
+    () => !this.descuento().trim() || decimalValido(this.descuento(), { maximo: 100 }),
+  );
+  protected readonly ivaValido = computed(() => decimalValido(this.iva(), { maximo: 100 }));
+  protected readonly valida = computed(
+    () =>
+      this.cantidadValida() &&
+      this.precioValido() &&
+      this.descuentoValido() &&
+      this.ivaValido() &&
+      (!this.d.libre || this.descripcion().trim() !== ''),
+  );
+
+  protected aceptar(): void {
+    if (!this.valida()) return;
+    const descuento = aDecimal(this.descuento().trim() || '0');
+    if (this.d.nueva) {
+      this.ref.close({
+        ...(this.d.libre ? { tipo: this.tipo() } : {}),
+        cantidad: aDecimal(this.cantidad()),
+        precio: aDecimal(this.precio()),
+        descuento,
+        iva: aDecimal(this.iva()),
+        descripcion: this.descripcion().trim(),
+      });
+      return;
+    }
+    // Solo lo que cambió: el precio guardado tiene más decimales de los que se muestran.
+    const c: CambiosLineaFactura = {};
+    const distinto = (a: string, b: string) => Number(aDecimal(a)) !== Number(aDecimal(b || '0'));
+    if (distinto(this.cantidad(), this.d.cantidad)) c.cantidad = aDecimal(this.cantidad());
+    if (distinto(this.precio(), this.d.precio)) c.precio = aDecimal(this.precio());
+    if (distinto(descuento, this.d.descuento)) c.descuento = descuento;
+    if (distinto(this.iva(), this.d.iva)) c.iva = aDecimal(this.iva());
+    if (this.descripcion().trim() !== this.d.descripcion.trim()) {
+      c.descripcion = this.descripcion().trim();
+    }
+    this.ref.close(c);
   }
 }

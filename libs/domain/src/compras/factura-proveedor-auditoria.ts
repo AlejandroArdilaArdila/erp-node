@@ -8,6 +8,8 @@
  * tiene, son los mismos antes y después (salvo al eliminarla: ver docs/pendientes-equipo.md).
  */
 
+import { dolStringNoHtmlTag } from '@erp/dolibarr';
+
 export type FotoFactura = Map<string, { etiqueta: string; valor: string }>;
 
 export interface CambioAuditoria {
@@ -166,17 +168,9 @@ const fechaHora = (v: string | null) => {
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : fechaAuditoria(v);
 };
 
-/** integrosAuditoriaTexto: sin etiquetas HTML y recortado. */
+/** integrosAuditoriaTexto: trim(dol_string_nohtmltag($v)), texto plano en una línea. */
 export function textoAuditoria(v: string | null | undefined): string {
-  return (v ?? '')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .trim();
+  return dolStringNoHtmlTag(v ?? '');
 }
 
 /** dol_trunc($s, $n): los primeros n caracteres y "…" si sobran más de uno. */

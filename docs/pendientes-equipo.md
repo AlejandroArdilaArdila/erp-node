@@ -1693,8 +1693,7 @@ Servicio `OrdenesCompraLineaService`. Rutas bajo `/api/web/compras/ordenes`:
 - `GET :id/pedido-linea`
 - `GET :id/pedido-linea/producto/:idProducto` (otro producto, aunque el proveedor no lo tenga)
 - `PUT :id/pedido-linea` con `{ lineas: [{ idProducto, cantidad, precioNegociado? }] }`. Guarda en
-  una transacción solo lo que cambió: cantidad 0 quita la línea, y una línea ya recibida responde
-  409.
+  una transacción solo lo que cambió: cantidad 0 quita la línea, y una línea ya recibida responde 409.
 
 Reglas:
 
@@ -1916,12 +1915,70 @@ Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
 
 Pendiente o distinto:
 
-- Etapa 2b: crear la factura sin orden, agregar, editar y quitar líneas, y retenciones. Igual que en
-  integros, crear desde la orden no calcula retenciones: quedan en 0 hasta editar la factura.
+- Etapa 2b (líneas y retenciones: sección siguiente; falta crear la factura sin orden). Igual que en
+  integros, crear desde la orden no calcula retenciones: quedan en 0 hasta cambiar una línea o
+  pulsar "Recalcular retenciones".
 - Con centros de costos por bodega (`MAIN_INFO_COSTCENTER` + `INTEGROS_CC_REGLAS`) o una orden en
   otra moneda, la factura desde la orden responde 409 y se crea en Dolibarr.
 - Los archivos adjuntos no entran en la foto de auditoría de erp-node (integros los lista en la
   pestaña Documentos); no se genera el PDF.
+
+### Aplicación web: Compras → Facturas de proveedor, etapa 2b (líneas y retenciones)
+
+Agregar, cambiar y quitar líneas de una factura de proveedor en borrador y recalcular retefuente,
+reteIVA y reteICA desde la aplicación web (reemplaza en `custom/integros/fourn/card.php` las acciones
+`addline`, `updateline`, `confirm_deleteline` y `recalcular_retenciones`, con
+`calcularRetencionesFactura`). Servicios `FacturasProveedorEdicionService` (líneas) y
+`RetencionesCompraService` (cálculo puro en `retenciones-compra.ts`). Rutas bajo
+`/api/web/compras/facturas/:id`: `GET productos?q=` (productos para comprar con la tarifa del
+proveedor), `POST lineas` (`{ idProducto, tipo, cantidad, precio, descuento, iva, descripcion }`; sin
+producto es una línea libre con descripción), `PATCH lineas/:idLinea` (lo que no llega se conserva),
+`DELETE lineas/:idLinea` y `POST retenciones`. La ficha trae `acciones.lineas`. Script de permisos:
+`sql/2026-12-05_facturas-proveedor-lineas.sql`.
+
+Igual que integros (comparado contra el PHP real con `sql/diagnostico/comparar-facturas-proveedor.mts`,
+con los permisos de producción y las tres retenciones calculándose; cero diferencias salvo las
+correcciones marcadas): la descripción del producto con el texto adicional debajo
+(`dol_concatdesc`, con `<br>` si es HTML), la ref. del proveedor, el IVA validado contra la plantilla
+contable (`validarIvaProductoPlantilla`, mismos mensajes), el ajuste del precio sin IVA cuando el
+total con IVA queda a menos de 0,006 de un peso entero, `precio_unitario_anterior`, los extrafields
+de la línea (impuestos adicionales en 0, regalo y tipo de descuento en NULL), el precio redondeado a
+5 decimales al cambiar la línea, la posición renumerada al quitarla, la suma de los impuestos
+adicionales en la cabecera (`personalized_update_price`), y las retenciones: grupos de cuenta de la
+plantilla del producto según el tipo de documento y la clasificación tributaria del proveedor,
+exclusiones por clasificación, "Aplica" del proveedor, base mínima por cuenta en UVT (modo general o
+por producto), reteIVA con el concepto del proveedor, reteICA con la actividad del CIIU aplicado (o el
+principal) y la regla de ciudad (misma ciudad, omitir misma ciudad o tarifa de la ciudad del
+proveedor), valor por línea y en la cabecera, y el total neto de retenciones. Auditoría y evento
+"modificada (Factura)" con la nota de cambios de integros.
+
+Corrige integros (tests en `retenciones-compra.spec.ts`, `lineas-factura-proveedor.spec.ts` y
+`facturas-proveedor-edicion.service.spec.ts`):
+
+- ReteIVA y reteICA de la cabecera se guardan redondeados a 2 decimales (a pesos con
+  `PRECIOS_SIN_DECIMALES`), como la retefuente y como cada línea; integros guardaba p. ej. 217,5984 y
+  el total con IVA quedaba con esos decimales.
+- Cambiar una línea actualiza su precio con IVA (`pu_ttc`); integros dejaba el anterior.
+- Las retenciones se recalculan también al agregar una línea libre (integros no, y la factura quedaba
+  con retenciones de antes de la línea).
+- Si las retenciones no se pueden calcular (p. ej. el proveedor sin clasificación tributaria o sin
+  actividad de ICA), no se guarda nada y se responde el mensaje; integros, al agregar una línea, la
+  dejaba agregada con las retenciones a medio calcular, y al recalcular a mano dejaba las de la
+  cabecera en 0.
+- El IVA de una línea se valida contra la plantilla también al cambiarlo (integros solo al agregar).
+- El mensaje de reteICA sin ciudad dice si le falta a la empresa o al tercero.
+- `dol_string_nohtmltag` completo en la auditoría (antes de esta etapa erp-node solo quitaba
+  etiquetas y dejaba los saltos de línea; integros deja el texto en una línea).
+
+Pendiente o distinto:
+
+- Crear la factura sin orden (siguiente parte de la etapa 2b) y el cambio del CIIU aplicado (que en
+  integros recalcula las retenciones).
+- Solo facturas estándar: notas crédito, anticipos y de reemplazo cambian sus líneas en Dolibarr.
+- No se editan impuestos adicionales por línea (ICUI, IBUA, ICL, ADV, consumo, otros), el flete ni
+  los regalos: quedan en 0 y siguen en Dolibarr (mercaboy no los usa).
+- Con `PRECIOS_COMPRA_POR_ALMACEN` las líneas responden 409 y se manejan en Dolibarr.
+- La cantidad debe ser mayor que cero (integros aceptaba negativas en líneas libres).
 
 ### Avisos a los POS: API key del receptor cifrada
 

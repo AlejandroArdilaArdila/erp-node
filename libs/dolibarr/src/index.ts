@@ -8,5 +8,6 @@ export * from './password/verificar-password.js';
 export * from './password/hash-password.js';
 export * from './permisos/nombres-permisos.js';
 export * from './html/escapar-html.js';
+export * from './html/concatenar-descripcion.js';
 export * from './traducciones/dict-es.js';
 export * from './precios/totales-linea.js';

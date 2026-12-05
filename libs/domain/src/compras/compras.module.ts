@@ -20,12 +20,14 @@ import { OrdenesCompraRecepcionRepositorio } from './ordenes-compra-recepcion.re
 import { OrdenesCompraRecepcionService } from './ordenes-compra-recepcion.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
 import { OrdenesCompraService } from './ordenes-compra.service.js';
+import { RetencionesCompraRepositorio } from './retenciones-compra.repositorio.js';
+import { RetencionesCompraService } from './retenciones-compra.service.js';
 
 /**
  * Dominio compras: órdenes de compra (llx_commande_fournisseur*), facturas de proveedor
  * (llx_facture_fourn*) y sus pagos con comprobantes de egreso de integros
  * (llx_integros_comprobantes_egresos*). Facturas: consulta y, en borrador, crearlas desde la orden,
- * cambiar la cabecera y eliminarlas. Órdenes: consulta, edición hasta la aprobación, pedir, recibir y clasificar.
+ * cambiar la cabecera y sus líneas (con retenciones) y eliminarlas. Órdenes: consulta, edición hasta la aprobación, pedir, recibir y clasificar.
  * Órdenes: PDF institucional (formato de integros). Compras sugeridas: el cálculo de qué comprar según el consumo y las órdenes que se crean desde ahí.
  */
 @Module({
@@ -48,6 +50,8 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
     OrdenesCompraRecepcionService,
     OrdenesCompraRepositorio,
     OrdenesCompraService,
+    RetencionesCompraRepositorio,
+    RetencionesCompraService,
   ],
   exports: [
     ComprasSugeridasOrdenesService,

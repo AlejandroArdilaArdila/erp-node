@@ -6,6 +6,7 @@ import type {
   DefinicionExtra,
   FilaExtra,
 } from './factura-proveedor-auditoria.js';
+import type { IvaPlantilla } from './lineas-factura-proveedor.js';
 import type { CondicionPagoPlazo } from './vencimiento-pago.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
@@ -79,6 +80,8 @@ export interface FacturaBloqueada {
   ref: string;
   refProveedor: string | null;
   estado: number;
+  /** 0 estándar, 1 reemplazo, 2 nota crédito, 3 anticipo. */
+  tipo: number;
   idProveedor: number;
   fecha: string | null;
   vencimiento: string | null;
@@ -421,8 +424,11 @@ export class FacturasProveedorEdicionRepositorio {
     return (r as unknown as { insertId: number }).insertId;
   }
 
-  /** update_price: los totales de la cabecera son la suma de las líneas. */
-  async recalcularTotales(tx: LegacyTx, id: number, idUsuario: number): Promise<void> {
+  /**
+   * update_price: los totales de la cabecera son la suma de las líneas. Con usuario (al crear),
+   * también fk_user_modif; las líneas no lo tocan.
+   */
+  async recalcularTotales(tx: LegacyTx, id: number, idUsuario: number | null): Promise<void> {
     await tx.execute(sql`
       UPDATE ${t('facture_fourn')} f
       LEFT JOIN (SELECT fk_facture_fourn, SUM(total_ht) AS ht, SUM(tva) AS tva, SUM(total_ttc) AS ttc,
@@ -434,8 +440,28 @@ export class FacturasProveedorEdicionRepositorio {
       SET f.total_ht = COALESCE(s.ht, 0), f.total_tva = COALESCE(s.tva, 0), f.total_ttc = COALESCE(s.ttc, 0),
           f.localtax1 = COALESCE(s.l1, 0), f.localtax2 = COALESCE(s.l2, 0),
           f.multicurrency_total_ht = COALESCE(s.mht, 0), f.multicurrency_total_tva = COALESCE(s.mtva, 0),
-          f.multicurrency_total_ttc = COALESCE(s.mttc, 0), f.fk_user_modif = ${idUsuario}
+          f.multicurrency_total_ttc = COALESCE(s.mttc, 0)
+          ${idUsuario === null ? sql`` : sql`, f.fk_user_modif = ${idUsuario}`}
       WHERE f.rowid = ${id}`);
+  }
+
+  /**
+   * personalized_update_price de integros (al cambiar o quitar una línea): la cabecera guarda la
+   * suma de los impuestos adicionales de las líneas (ICUI, IBUA, ICL, ADV, consumo y otros).
+   */
+  async sumarImpuestosAdicionales(tx: LegacyTx, id: number): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('facture_fourn_extrafields')} fe
+      CROSS JOIN (SELECT COALESCE(SUM(e.icui), 0) AS icui, COALESCE(SUM(e.ibua), 0) AS ibua,
+                    COALESCE(SUM(e.icl), 0) AS icl, COALESCE(SUM(e.adv), 0) AS adv,
+                    COALESCE(SUM(e.impuesto_consumo), 0) AS consumo,
+                    COALESCE(SUM(e.otros_impuestos), 0) AS otros
+                  FROM ${t('facture_fourn_det')} d
+                  LEFT JOIN ${t('facture_fourn_det_extrafields')} e ON e.fk_object = d.rowid
+                  WHERE d.fk_facture_fourn = ${id}) s
+      SET fe.icui = s.icui, fe.ibua = s.ibua, fe.icl = s.icl, fe.adv = s.adv,
+          fe.impuesto_consumo = s.consumo, fe.otros_impuestos = s.otros
+      WHERE fe.fk_object = ${id}`);
   }
 
   /**
@@ -477,12 +503,223 @@ export class FacturasProveedorEdicionRepositorio {
       )})`);
   }
 
+  // ── Líneas (etapa 2b) ───────────────────────────────────────────────────────────────────
+
+  async lineaFactura(tx: LegacyTx, idFactura: number, idLinea: number) {
+    const [l] = await filas(
+      tx,
+      sql`SELECT rowid, fk_product, description, ref, qty, pu_ht, remise_percent, tva_tx, product_type,
+                 fk_unit, info_bits, rang
+          FROM ${t('facture_fourn_det')} WHERE rowid = ${idLinea} AND fk_facture_fourn = ${idFactura}`,
+    );
+    if (!l) return null;
+    return {
+      id: n(l.rowid),
+      idProducto: n(l.fk_product) || null,
+      descripcion: texto(l.description) ?? '',
+      refProveedor: texto(l.ref),
+      cantidad: texto(l.qty) ?? '0',
+      precio: texto(l.pu_ht) ?? '0',
+      descuento: texto(l.remise_percent) ?? '0',
+      iva: texto(l.tva_tx) ?? '0',
+      tipo: n(l.product_type),
+      unidad: n(l.fk_unit) || null,
+      infoBits: n(l.info_bits),
+      rang: n(l.rang),
+    };
+  }
+
+  async contarLineas(
+    tx: LegacyTx,
+    idFactura: number,
+  ): Promise<{ cantidad: number; rangMax: number }> {
+    const [r] = await filas(
+      tx,
+      sql`SELECT COUNT(*) AS c, COALESCE(MAX(rang), 0) AS m FROM ${t('facture_fourn_det')}
+          WHERE fk_facture_fourn = ${idFactura}`,
+    );
+    return { cantidad: n(r?.c), rangMax: n(r?.m) };
+  }
+
+  /**
+   * Producto para una línea: su descripción y tipo, la ref. del proveedor (get_buyprice con
+   * cantidad -1: la tarifa de mayor cantidad mínima) y el último precio de compra con IVA
+   * (precio_unitario_anterior).
+   */
+  async productoFactura(tx: LegacyTx, idProducto: number, idProveedor: number, entidad: number) {
+    const [p] = await filas(
+      tx,
+      sql`SELECT rowid, ref, label, description, fk_product_type, fk_unit, CAST(tva_tx AS CHAR) AS tva_tx
+          FROM ${t('product')} WHERE rowid = ${idProducto} AND entity IN (0, ${entidad})`,
+    );
+    if (!p) return null;
+    const [tarifa] = await filas(
+      tx,
+      sql`SELECT ref_fourn FROM ${t('product_fournisseur_price')}
+          WHERE fk_product = ${idProducto} AND fk_soc = ${idProveedor} AND quantity > 0
+          ORDER BY quantity DESC LIMIT 1`,
+    );
+    const [anterior] = await filas(
+      tx,
+      sql`SELECT unitprice, tva_tx FROM ${t('product_fournisseur_price')}
+          WHERE fk_product = ${idProducto} AND fk_soc = ${idProveedor}
+          ORDER BY datec DESC, rowid DESC LIMIT 1`,
+    );
+    return {
+      id: n(p.rowid),
+      ref: texto(p.ref) ?? '',
+      nombre: texto(p.label) ?? '',
+      descripcion: texto(p.description) ?? '',
+      tipo: n(p.fk_product_type),
+      unidad: n(p.fk_unit) || null,
+      refProveedor: texto(tarifa?.ref_fourn),
+      precioAnterior: anterior
+        ? { precio: texto(anterior.unitprice) ?? '0', iva: texto(anterior.tva_tx) ?? '0' }
+        : null,
+    };
+  }
+
+  /** Lo que mira validarIvaProductoPlantilla (null si el producto no existe). */
+  async ivaPlantilla(
+    tx: LegacyTx,
+    idProducto: number,
+    tipoDoc: number,
+    clasificacion: number,
+  ): Promise<IvaPlantilla | null> {
+    const [p] = await filas(
+      tx,
+      sql`SELECT p.ref, CAST(p.tva_tx AS CHAR) AS tva_tx, cc.porcentaje
+          FROM ${t('product')} p
+          LEFT JOIN ${t('product_extrafields')} pe ON pe.fk_object = p.rowid
+          LEFT JOIN ${t('integros_plantillas_contables_cuentas')} pcc ON pcc.fk_plantilla = pe.fk_plantilla_contable
+            AND pcc.tipo_doc = ${String(tipoDoc)} AND pcc.tipo_contribuyente = ${clasificacion}
+          LEFT JOIN ${t('cuentas_contables')} cc ON cc.codigo = pcc.cuenta
+            AND COALESCE(pcc.fk_grupo_cuenta_override, cc.fk_grupo_cuenta) = 4
+          WHERE p.rowid = ${idProducto}
+          ORDER BY (cc.porcentaje IS NULL) ASC LIMIT 1`,
+    );
+    if (!p) return null;
+    const [g] = await filas(
+      tx,
+      sql`SELECT MAX(cc.porcentaje) AS porcentaje FROM ${t('product_extrafields')} pe
+          INNER JOIN ${t('integros_plantillas_contables_cuentas')} pcc ON pcc.fk_plantilla = pe.fk_plantilla_contable
+          INNER JOIN ${t('cuentas_contables')} cc ON cc.codigo = pcc.cuenta
+            AND COALESCE(pcc.fk_grupo_cuenta_override, cc.fk_grupo_cuenta) = 4
+          WHERE pe.fk_object = ${idProducto} AND cc.porcentaje > 0`,
+    );
+    const [c] = await filas(
+      tx,
+      sql`SELECT label FROM ${t('c_clasificacion_tributaria')} WHERE rowid = ${clasificacion}`,
+    );
+    return {
+      ref: texto(p.ref) ?? '',
+      ivaProducto: texto(p.tva_tx) ?? '0',
+      ivaCuenta: texto(p.porcentaje),
+      ivaGravada: texto(g?.porcentaje),
+      clasificacion: texto(c?.label) ?? `clasificación tributaria ${clasificacion}`,
+    };
+  }
+
+  /**
+   * Fila de extrafields de una línea nueva: los impuestos adicionales y el flete en 0; regalo y tipo
+   * de descuento en NULL, como los deja insertExtraFields de Dolibarr (no el valor por defecto 0).
+   */
+  async insertarExtrasLinea(tx: LegacyTx, idLinea: number): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('facture_fourn_det_extrafields')} (fk_object, icui, ibua, icl, adv,
+        impuesto_consumo, otros_impuestos, flete_linea, es_regalo, tipo_descuento)
+      VALUES (${idLinea}, 0, 0, 0, 0, 0, 0, 0, NULL, NULL)`);
+  }
+
+  /** precio_unitario_anterior de la línea (último precio de compra con IVA). */
+  async precioAnterior(tx: LegacyTx, idLinea: number, valor: string): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('facture_fourn_det_extrafields')} (fk_object, precio_unitario_anterior)
+      VALUES (${idLinea}, ${valor})
+      ON DUPLICATE KEY UPDATE precio_unitario_anterior = ${valor}`);
+  }
+
+  /** El ajuste de addline: precio sin IVA con precisión completa y, si se indica, los totales. */
+  async ajustarPrecioLinea(
+    tx: LegacyTx,
+    idLinea: number,
+    precio: string,
+    totales: { totalSinIva: string; totalIva: string; totalConIva: string } | null,
+  ): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('facture_fourn_det')} SET pu_ht = ${precio}
+        ${
+          totales
+            ? sql`, total_ht = ${totales.totalSinIva}, tva = ${totales.totalIva},
+                  total_ttc = ${totales.totalConIva}, multicurrency_total_ht = ${totales.totalSinIva},
+                  multicurrency_total_tva = ${totales.totalIva},
+                  multicurrency_total_ttc = ${totales.totalConIva}`
+            : sql``
+        }
+      WHERE rowid = ${idLinea}`);
+  }
+
+  /** SupplierInvoiceLine::update (desde updatePersonalizedline2). */
+  async actualizarLinea(
+    tx: LegacyTx,
+    idLinea: number,
+    l: {
+      descripcion: string;
+      cantidad: string;
+      precio: string;
+      precioConIva: string;
+      descuento: string;
+      iva: string;
+      totalSinIva: string;
+      totalIva: string;
+      totalConIva: string;
+    },
+  ): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('facture_fourn_det')} SET description = ${l.descripcion}, pu_ht = ${l.precio},
+        pu_ttc = ${l.precioConIva}, qty = ${l.cantidad}, remise_percent = ${l.descuento},
+        tva_tx = ${l.iva}, total_ht = ${l.totalSinIva}, tva = ${l.totalIva}, total_ttc = ${l.totalConIva},
+        multicurrency_subprice = ${l.precio}, multicurrency_total_ht = ${l.totalSinIva},
+        multicurrency_total_tva = ${l.totalIva}, multicurrency_total_ttc = ${l.totalConIva}
+      WHERE rowid = ${idLinea}`);
+  }
+
+  /**
+   * deleteLine + line_order(true): suelta el descuento ligado, borra los extrafields y la línea, y
+   * renumera las posiciones 1..n.
+   */
+  async borrarLinea(tx: LegacyTx, idFactura: number, idLinea: number): Promise<boolean> {
+    await tx.execute(sql`
+      UPDATE ${t('societe_remise_except')} SET fk_invoice_supplier_line = NULL
+      WHERE fk_invoice_supplier_line = ${idLinea}`);
+    await tx.execute(
+      sql`DELETE FROM ${t('facture_fourn_det_extrafields')} WHERE fk_object = ${idLinea}`,
+    );
+    const borradas = await afectadas(
+      tx,
+      sql`DELETE FROM ${t('facture_fourn_det')} WHERE rowid = ${idLinea} AND fk_facture_fourn = ${idFactura}`,
+    );
+    if (borradas === 0) return false;
+    const resto = await filas(
+      tx,
+      sql`SELECT rowid FROM ${t('facture_fourn_det')}
+          WHERE fk_facture_fourn = ${idFactura} AND fk_parent_line IS NULL ORDER BY rang ASC, rowid ASC`,
+    );
+    let rang = 1;
+    for (const f of resto) {
+      await tx.execute(
+        sql`UPDATE ${t('facture_fourn_det')} SET rang = ${rang++} WHERE rowid = ${n(f.rowid)}`,
+      );
+    }
+    return true;
+  }
+
   // ── Cabecera y eliminar ─────────────────────────────────────────────────────────────────
 
   async bloquear(tx: LegacyTx, id: number, entidad: number): Promise<FacturaBloqueada | null> {
     const [f] = await filas(
       tx,
-      sql`SELECT rowid, ref, ref_supplier, fk_statut, fk_soc, ${FECHA('datef')} AS fecha,
+      sql`SELECT rowid, ref, ref_supplier, fk_statut, type, fk_soc, ${FECHA('datef')} AS fecha,
                  ${FECHA('date_lim_reglement')} AS vencimiento, fk_cond_reglement
           FROM ${t('facture_fourn')} WHERE rowid = ${id} AND entity = ${entidad} FOR UPDATE`,
     );
@@ -492,6 +729,7 @@ export class FacturasProveedorEdicionRepositorio {
       ref: texto(f.ref) ?? '',
       refProveedor: texto(f.ref_supplier),
       estado: n(f.fk_statut),
+      tipo: n(f.type),
       idProveedor: n(f.fk_soc),
       fecha: texto(f.fecha),
       vencimiento: texto(f.vencimiento),
@@ -608,12 +846,23 @@ export class FacturasProveedorEdicionRepositorio {
     linea: DefinicionExtra[];
     listas: Map<string, string>;
   }> {
-    const r = await filas(
-      tx,
-      sql`SELECT elementtype, name, label, type, list, fieldcomputed, param FROM ${t('extrafields')}
-          WHERE elementtype IN ('facture_fourn', 'facture_fourn_det') AND entity IN (0, ${entidad})
-          ORDER BY pos, rowid`,
-    );
+    // La consulta de ExtraFields::fetch_name_optionals_label tal cual (columnas, filtro y ORDER BY
+    // pos sin desempate): los campos con la misma posición salen en el orden en que MySQL los
+    // devuelve, que es el de la auditoría de integros.
+    const consulta = (elemento: string) =>
+      filas(
+        tx,
+        sql`SELECT rowid, name, label, type, size, elementtype, fieldunique, fieldrequired, param, pos,
+              alwayseditable, emptyonclone, perms, langs, list, printable, showintooltip, totalizable,
+              fielddefault, fieldcomputed, entity, enabled, help, aiprompt, css, cssview, csslist,
+              personal_data
+            FROM ${t('extrafields')} WHERE elementtype = ${elemento} ORDER BY pos`,
+      );
+    const entidades = ['0', String(entidad)];
+    const r = [
+      ...(await consulta('facture_fourn')),
+      ...(await consulta('facture_fourn_det')),
+    ].filter((f) => entidades.includes(String(texto(f.entity) ?? '')));
     const def = (f: Fila): DefinicionExtra => ({
       nombre: texto(f.name) ?? '',
       etiqueta: texto(f.label) ?? '',

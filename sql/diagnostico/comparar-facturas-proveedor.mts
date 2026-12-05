@@ -1,12 +1,13 @@
 /**
- * Comparador de facturas de proveedor etapa 2a (crear el borrador desde una orden de compra,
- * cambiar la cabecera y eliminar): integros (php/facturas-proveedor-copia.php, una operación por
+ * Comparador de facturas de proveedor etapas 2a y 2b (crear el borrador desde una orden de compra,
+ * cambiar la cabecera, eliminar; agregar, cambiar y quitar líneas y recalcular retefuente, reteIVA
+ * y reteICA): integros (php/facturas-proveedor-copia.php, una operación por
  * proceso, con las llamadas de custom/integros/fourn/card.php) contra erp-node
  * (FacturasProveedorEdicionService), cada uno en su COPIA de mercaboy con la misma orden: pedida,
  * con 40 de 100 recibidos en la línea A y la línea B (2.5) sin recibir. Tras cada operación
- * compara las facturas (sin reloj), sus líneas, sus extrafields, el vínculo con la orden, los
+ * compara las facturas (sin reloj), sus líneas, los extrafields de ambas, el vínculo con la orden, los
  * eventos nuevos (código, etiqueta y nota) y las filas de auditoría de integros. Las
- * correcciones (docs/pendientes-equipo.md, facturas de proveedor etapa 2a) se marcan ESPERADA.
+ * correcciones (docs/pendientes-equipo.md, facturas de proveedor etapas 2a y 2b) se marcan ESPERADA.
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-facturas-proveedor.mts
  */
@@ -41,6 +42,10 @@ const { FacturasProveedorEdicionRepositorio } =
   await import('../../libs/domain/src/compras/facturas-proveedor-edicion.repositorio.js');
 const { FacturasProveedorEdicionService } =
   await import('../../libs/domain/src/compras/facturas-proveedor-edicion.service.js');
+const { RetencionesCompraRepositorio } =
+  await import('../../libs/domain/src/compras/retenciones-compra.repositorio.js');
+const { RetencionesCompraService } =
+  await import('../../libs/domain/src/compras/retenciones-compra.service.js');
 const { AppConfig } = await import('../../libs/shared/src/config/app-config.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
 
@@ -124,6 +129,18 @@ const productoB = Number(
      WHERE pfp.fk_soc = 136 AND p.tobuy = 1 AND p.fk_product_type = 0 AND pfp.quantity BETWEEN 2 AND 100 ORDER BY pfp.rowid LIMIT 1, 1`,
   ),
 );
+const productoC = Number(
+  mysql(
+    COPIA_PHP,
+    `SELECT pfp.fk_product FROM llx_product_fournisseur_price pfp JOIN llx_product p ON p.rowid = pfp.fk_product
+     WHERE pfp.fk_soc = 136 AND p.tobuy = 1 AND p.fk_product_type = 0 AND p.rowid NOT IN (${productoA}, ${productoB})
+     ORDER BY pfp.rowid LIMIT 1`,
+  ),
+);
+const ivaDe = (producto: number) =>
+  String(Number(mysql(COPIA_PHP, `SELECT tva_tx FROM llx_product WHERE rowid = ${producto}`)));
+const ivaA = ivaDe(productoA);
+const ivaC = ivaDe(productoC);
 const bodega = Number(
   mysql(
     COPIA_PHP,
@@ -188,6 +205,7 @@ const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
   'sql/2026-12-04_ordenes-compra-linea.sql',
   'sql/2026-12-04_ordenes-compra-escrituras.sql',
   'sql/2026-12-05_facturas-proveedor-borrador.sql',
+  'sql/2026-12-05_facturas-proveedor-lineas.sql',
 ]);
 const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const q = async (db: Pool, s: string, p: unknown[] = []) =>
@@ -209,7 +227,8 @@ interface Op {
   datos?: Record<string, unknown>;
   esperada?: string;
 }
-type OpCualquiera = Omit<Op, 'op'> & { op: Op['op'] | 'notas' | 'borrar' };
+type OpLinea = 'linea' | 'editarlinea' | 'quitarlinea' | 'retenciones' | 'escenario';
+type OpCualquiera = Omit<Op, 'op'> & { op: Op['op'] | 'notas' | 'borrar' | OpLinea };
 const cabecera = {
   etiqueta: 'Compra de diciembre',
   fecha: '2026-12-01',
@@ -219,6 +238,10 @@ const cabecera = {
   notaPublica: 'Entregar en bodega',
   notaPrivada: 'Revisar precios',
 };
+/** Correcciones de la etapa 2b (docs/pendientes-equipo.md). */
+const REDONDEO =
+  'erp-node guarda reteICA/reteIVA de la cabecera a 2 decimales (integros sin redondear: 217,5984), y así el total y la auditoría';
+const ARRASTRA = `arrastra lo anterior: ${REDONDEO}; pu_ttc actualizado en las líneas editadas`;
 const OPS: OpCualquiera[] = [
   {
     nombre: 'crear desde la orden (40 de A, 2.5 de B)',
@@ -292,11 +315,145 @@ const OPS: OpCualquiera[] = [
       'sigue del paso anterior: en integros quedó sin ref., así que la auditoría no la lista',
   },
   { nombre: 'eliminar la primera', op: 'borrar', factura: 0 },
+  // ------------------------------------------------ etapa 2b: líneas y retenciones
+  {
+    // La plantilla contable de los productos retiene en la fuente e ICA a la clasificación 2 y
+    // reteIVA a la 5 (más abajo).
+    nombre: 'escenario: proveedor clasificación 2 con retefuente, reteICA y reteIVA (15 %)',
+    op: 'escenario',
+    datos: {
+      // CIIU 1011 (agrupación 101, ICA 4,14 por mil) y sin base mínima, para que el ICA retenga.
+      sql: `UPDATE llx_societe_extrafields SET clasificacion_tributaria = 2, retefuente = 1, reteica = 1,
+              reteiva = 1, fk_reteiva = 3
+            WHERE fk_object = ${proveedor};
+            UPDATE llx_societe SET ape = '1011' WHERE rowid = ${proveedor};
+            UPDATE llx_societe_ciiu SET codigo = '1011' WHERE fk_soc = ${proveedor};
+            UPDATE llx_c_actividad_economica_ica SET base_imponible = 0
+            WHERE agrupacion = (SELECT agrupacion FROM llx_c_codigos_ciiu WHERE codigo = '1011')`,
+    },
+  },
+  {
+    nombre: 'factura para las líneas (10 de A)',
+    op: 'crear',
+    datos: {
+      ...cabecera,
+      refProveedor: 'FV-300',
+      lineas: [{ idLinea: lineaA, cantidad: '10' }],
+    },
+  },
+  {
+    nombre: 'retenciones sin cambiar nada',
+    op: 'retenciones',
+    factura: -1,
+    esperada: REDONDEO,
+  },
+  {
+    nombre: 'agregar producto C (300 × 8.403,36: ajuste al TTC entero)',
+    op: 'linea',
+    factura: -1,
+    datos: { producto: productoC, cantidad: '300', precio: '8403.36', iva: ivaC },
+    esperada: REDONDEO,
+  },
+  {
+    nombre: 'agregar producto A con descuento y texto adicional',
+    op: 'linea',
+    factura: -1,
+    datos: {
+      producto: productoA,
+      cantidad: '120',
+      precio: '9337.07',
+      descuento: '10',
+      iva: ivaA,
+      descripcion: 'Lote de diciembre',
+    },
+    esperada: REDONDEO,
+  },
+  {
+    nombre: 'IVA que no va con la plantilla',
+    op: 'linea',
+    factura: -1,
+    datos: { producto: productoA, cantidad: '1', precio: '100', iva: ivaA === '5' ? '19' : '5' },
+    esperada: REDONDEO,
+  },
+  {
+    nombre: 'agregar línea libre (servicio)',
+    op: 'linea',
+    factura: -1,
+    datos: { tipo: 1, cantidad: '1', precio: '250000', iva: '19', descripcion: 'Transporte' },
+    esperada: `${REDONDEO}; además erp-node recalcula las retenciones con una línea libre (integros no)`,
+  },
+  {
+    nombre: 'cambiar la cantidad de la línea 2',
+    op: 'editarlinea',
+    factura: -1,
+    datos: { linea: 2, cantidad: '20' },
+    esperada: `${REDONDEO}; además erp-node actualiza el precio con IVA (pu_ttc), integros deja el de antes`,
+  },
+  {
+    nombre: 'cambiar precio y descuento de la línea 3',
+    op: 'editarlinea',
+    factura: -1,
+    datos: { linea: 3, precio: '9000', descuento: '5' },
+    esperada: `${REDONDEO}; además erp-node actualiza el precio con IVA (pu_ttc), integros deja el de antes`,
+  },
+  {
+    nombre: 'quitar la línea 1',
+    op: 'quitarlinea',
+    factura: -1,
+    datos: { linea: 1 },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'recalcular retenciones',
+    op: 'retenciones',
+    factura: -1,
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'escenario: proveedor clasificación 5 (reteIVA)',
+    op: 'escenario',
+    datos: {
+      sql: `UPDATE llx_societe_extrafields SET clasificacion_tributaria = 5 WHERE fk_object = ${proveedor}`,
+    },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'recalcular retenciones (reteIVA)',
+    op: 'retenciones',
+    factura: -1,
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'escenario: proveedor sin clasificación tributaria',
+    op: 'escenario',
+    datos: {
+      sql: `UPDATE llx_societe_extrafields SET clasificacion_tributaria = NULL WHERE fk_object = ${proveedor}`,
+    },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'recalcular retenciones sin clasificación',
+    op: 'retenciones',
+    factura: -1,
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'quitar una línea sin clasificación (se deshace)',
+    op: 'quitarlinea',
+    factura: -1,
+    datos: { linea: 1 },
+    esperada: ARRASTRA,
+  },
 ];
 
 const facturas: Record<'php' | 'erp', number[]> = { php: [], erp: [] };
+/** Id de la factura de la operación en un lado (-1: la última creada). */
+const factura = (lado: 'php' | 'erp', o: OpCualquiera) => {
+  const i = o.factura ?? 0;
+  return facturas[lado][i < 0 ? facturas[lado].length + i : i] ?? 0;
+};
 
-const php = (o: OpCualquiera) => {
+const php = async (o: OpCualquiera) => {
   const d = o.datos ?? {};
   const entrada: Record<string, unknown> =
     o.op === 'crear'
@@ -311,7 +468,34 @@ const php = (o: OpCualquiera) => {
           modoPago: d.modoPago ?? '',
           cuenta: d.cuenta ?? 0,
         }
-      : { op: o.op, usuario: 1, id: facturas.php[o.factura ?? 0], ...d };
+      : { op: o.op, usuario: 1, id: factura('php', o), ...d };
+  if (o.op === 'escenario') {
+    mysql(COPIA_PHP, String(d.sql));
+    mysql(COPIA_ERP, String(d.sql));
+    return 'aceptada';
+  }
+  if (o.op === 'editarlinea') {
+    // La ficha manda todos los campos: lo que no cambia va con el valor guardado.
+    const l = (
+      await q(
+        dbPhp,
+        `SELECT qty, pu_ht, remise_percent, tva_tx, description, COALESCE(fk_product, 0) AS producto, product_type, COALESCE(ref, '') AS ref
+         FROM llx_facture_fourn_det WHERE fk_facture_fourn = ? ORDER BY rang, rowid LIMIT 1 OFFSET ?`,
+        [factura('php', o), Number(d.linea) - 1],
+      )
+    )[0]!;
+    Object.assign(entrada, {
+      cantidad: l.qty,
+      precio: l.pu_ht,
+      descuento: l.remise_percent,
+      iva: l.tva_tx,
+      descripcion: l.description,
+      producto: Number(l.producto),
+      tipo: Number(l.product_type),
+      refProveedor: l.ref,
+      ...d,
+    });
+  }
   const r = spawnSync('php83', ['sql/diagnostico/php/facturas-proveedor-copia.php'], {
     env: { ...env, COPIA: COPIA_PHP, DOCUMENTOS: DOCS_PHP, ENTRADA: JSON.stringify(entrada) },
   });
@@ -345,6 +529,8 @@ const servicio = new FacturasProveedorEdicionService(
   almacenes,
   new DocumentosService(new DocumentosRepositorio(dbErp), transacciones, constantes, config, reloj),
   reloj,
+  new RetencionesCompraService(new RetencionesCompraRepositorio(), constantes),
+  new RetencionesCompraRepositorio(),
 );
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const todo = () => true;
@@ -360,8 +546,39 @@ const CAMPO: Record<string, string> = {
 const erp = async (o: OpCualquiera) => {
   try {
     const d = o.datos ?? {};
-    const id = facturas.erp[o.factura ?? 0] ?? 0;
-    if (o.op === 'crear') {
+    const id = factura('erp', o);
+    const idLinea = async () =>
+      Number(
+        (
+          await q(
+            dbErpPool,
+            'SELECT rowid FROM llx_facture_fourn_det WHERE fk_facture_fourn = ? ORDER BY rang, rowid LIMIT 1 OFFSET ?',
+            [id, Number(d.linea) - 1],
+          )
+        )[0]?.rowid ?? 0,
+      );
+    if (o.op === 'escenario') return 'aceptada';
+    if (o.op === 'linea') {
+      await servicio.agregarLinea(
+        admin,
+        id,
+        {
+          idProducto: d.producto ?? null,
+          tipo: d.tipo ?? 0,
+          cantidad: d.cantidad,
+          precio: d.precio,
+          descuento: d.descuento ?? '0',
+          iva: d.iva,
+          descripcion: d.descripcion ?? '',
+        },
+        todo,
+      );
+    } else if (o.op === 'editarlinea') {
+      const { linea: _l, ...cambios } = d;
+      await servicio.editarLinea(admin, id, await idLinea(), cambios, todo);
+    } else if (o.op === 'quitarlinea') await servicio.quitarLinea(admin, id, await idLinea(), todo);
+    else if (o.op === 'retenciones') await servicio.recalcularRetenciones(admin, id, todo);
+    else if (o.op === 'crear') {
       facturas.erp.push((await servicio.crearDesdeOrden(admin, idOrden, d, todo)).id);
     } else if (o.op === 'notas') {
       await servicio.editarCabecera(
@@ -408,6 +625,18 @@ const estado = async (db: Pool, lado: 'php' | 'erp', desde: { ev: number; au: nu
         [ids],
       )
     ).map(({ rowid: _r, fk_facture_fourn: f, ...resto }) => ({
+      factura: indice(f),
+      ...sinReloj(resto),
+    })),
+    extrasLineas: (
+      await q(
+        db,
+        `SELECT d.fk_facture_fourn AS factura_id, d.rang AS linea_rang, e.*
+         FROM llx_facture_fourn_det_extrafields e JOIN llx_facture_fourn_det d ON d.rowid = e.fk_object
+         WHERE d.fk_facture_fourn IN (?) ORDER BY d.fk_facture_fourn, d.rang, d.rowid`,
+        [ids],
+      )
+    ).map(({ rowid: _r, fk_object: _o, factura_id: f, ...resto }) => ({
       factura: indice(f),
       ...sinReloj(resto),
     })),
@@ -474,7 +703,7 @@ for (const o of OPS) {
       await ultimo(dbErpPool, 'llx_integros_auditoria_cambios', 'rowid'),
     ),
   };
-  const p = php(o);
+  const p = await php(o);
   const e = await erp(o);
   const sp = await estado(dbPhp, 'php', dp);
   const se = await estado(dbErpPool, 'erp', de);

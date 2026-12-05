@@ -15,6 +15,13 @@
  *   cuenta      action=setbankaccount    setBankAccount
  *   notas       note.php                 update_note (pública y privada)
  *   borrar      action=confirm_delete    remisión liberada + asiento + delete()
+ *   linea       action=addline           producto del catálogo (idprod_N, precio sin IVA e IVA del
+ *               formulario) o línea libre; ajuste del precio unitario a TTC entero, retenciones
+ *               y precio_unitario_anterior (etapa 2b)
+ *   editarlinea action=updateline        updatePersonalizedline2 + retenciones (rang = posición)
+ *   quitarlinea action=confirm_deleteline  deleteLine + line_order + personalized_update_price +
+ *               retenciones, todo en una transacción
+ *   retenciones action=recalcular_retenciones
  *
  *   COPIA=mercaboy_prueba_ffourn_php DOCUMENTOS=/tmp/.../documentos-prueba-ffourn \
  *     ENTRADA='{"op":"crear","usuario":1,"orden":12,...}' php83 facturas-proveedor-copia.php
@@ -152,7 +159,28 @@ if ($e['op'] === 'crear') {
 	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/factura_proveedor_tabs_cambios.lib.php';
 	$accion = array('ref' => 'setref_supplier', 'etiqueta' => 'setlabel', 'fecha' => 'setdatef',
 		'vencimiento' => 'setdate_lim_reglement', 'condicion' => 'setconditions', 'modo' => 'setmode',
-		'cuenta' => 'setbankaccount', 'notas' => 'setnote_public', 'borrar' => 'confirm_delete')[$e['op']] ?? '';
+		'cuenta' => 'setbankaccount', 'notas' => 'setnote_public', 'borrar' => 'confirm_delete',
+		'linea' => 'addline', 'editarlinea' => 'updateline', 'quitarlinea' => 'confirm_deleteline',
+		'retenciones' => 'recalcular_retenciones')[$e['op']] ?? '';
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/productos.lib.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/price.lib.php';
+	require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.product.class.php';
+	$lineaPorRang = function ($rang) use ($db, $object) {
+		$r = $db->query("SELECT rowid FROM ".MAIN_DB_PREFIX."facture_fourn_det WHERE fk_facture_fourn = ".((int) $object->id)." ORDER BY rang, rowid LIMIT 1 OFFSET ".((int) $rang - 1));
+		$o = $r ? $db->fetch_object($r) : null;
+		return $o ? (int) $o->rowid : 0;
+	};
+	$precioAnterior = function ($lineId, $idprod) use ($db, $object) {
+		if ($idprod <= 0 || empty($object->socid)) return;
+		$_p = MAIN_DB_PREFIX;
+		$_res = $db->query("SELECT unitprice, tva_tx FROM {$_p}product_fournisseur_price WHERE fk_product = ".(int) $idprod
+			." AND fk_soc = ".(int) $object->socid." ORDER BY datec DESC, rowid DESC LIMIT 1");
+		if ($_res && ($_obj = $db->fetch_object($_res))) {
+			$_pua = (float) $_obj->unitprice * (1 + (float) $_obj->tva_tx / 100);
+			$db->query("INSERT INTO {$_p}facture_fourn_det_extrafields (fk_object, precio_unitario_anterior) VALUES ({$lineId}, {$_pua})"
+				." ON DUPLICATE KEY UPDATE precio_unitario_anterior = {$_pua}");
+		}
+	};
 	integrosFacturaProvTabsDesdeHook($object->id, $accion);
 	if ($e['op'] === 'ref') {
 		$object->ref_supplier = (string) $e['valor'];
@@ -200,6 +228,152 @@ if ($e['op'] === 'crear') {
 		$r = $s->eliminarMovimientoAnterior($object->id);
 		if ($r['status'] != 1) $falla($r['msg']);
 		if ($object->delete($user) <= 0) $falla('');
+	} elseif ($e['op'] === 'linea') {
+		// fourn/card.php action=addline (sin variantes, sin multimoneda, sin impuestos adicionales).
+		$db->begin();
+		$extrafields->fetch_name_optionals_label($object->table_element_line);
+		$array_options = $extrafields->getOptionalsFromPost($object->table_element_line, '');
+		$array_options['options_flete_linea'] = 0;
+		$qty = price2num((string) $e['cantidad'], 'MS');
+		$remise_percent = price2num((string) ($e['descuento'] ?? '0'));
+		if (empty($remise_percent)) $remise_percent = 0;
+		$tva_tx = (string) ($e['iva'] ?? '0');
+		$price_ht = price2num((string) $e['precio'], 'MU', 2);
+		$result = 0;
+		if (!empty($e['producto'])) {
+			$productsupplier = new ProductFournisseur($db);
+			$idprod = (int) $e['producto'];
+			$productsupplier->fetch($idprod);
+			$productsupplier->get_buyprice(0, -1, $idprod, 'none', $object->thirdparty->id);
+			require_once DOL_DOCUMENT_ROOT.'/custom/precios/lib/precios_almacen.lib.php';
+			$_res = resolverLineaPrecioCompraPorAlmacen($idprod, $object->thirdparty->id, $user, (int) ($object->array_options['options_fk_almacen_compra'] ?? 0), $db);
+			if ($_res['bloqueado']) { $db->rollback(); $falla($_res['mensaje']); }
+			$desc = $productsupplier->description;
+			$product_desc = (string) ($e['descripcion'] ?? '');
+			if (trim($product_desc) == trim($desc) && getDolGlobalString('PRODUIT_AUTOFILL_DESC')) $product_desc = '';
+			if (!empty($product_desc) && getDolGlobalString('MAIN_NO_CONCAT_DESCRIPTION')) $desc = $product_desc;
+			if (!empty($product_desc) && trim($product_desc) != trim($desc)) $desc = dol_concatdesc($desc, $product_desc, '', getDolGlobalString('MAIN_CHANGE_ORDER_CONCAT_DESCRIPTION'));
+			$tva_npr = 0;
+			$type = $productsupplier->type;
+			$pu = price2num($price_ht, 'MU');
+			if (empty($pu)) $pu = 0;
+			foreach (array('icui', 'ibua', 'icl', 'adv', 'impuesto_consumo', 'otros_impuestos') as $k) $array_options['options_'.$k] = 0;
+			$val = validarIvaProductoPlantilla($idprod, getTipoFactura($object), (float) $tva_tx, getTipoContribuyente($object));
+			if ($val['status'] != 1) { $db->rollback(); $falla($val['msg']); }
+			$result = $object->addline($desc, $pu, $tva_tx, 0, 0, $qty, $idprod, $remise_percent, '', '', 0, $tva_npr, 'HT', $type,
+				-1, 0, $array_options, $productsupplier->fk_unit, 0, 0, (string) $productsupplier->ref_supplier, 0);
+			if ($result > 0) {
+				$tva_rate_clean = (float) $tva_tx;
+				$_factor = (!empty($remise_percent) && (float) $remise_percent > 0 && (float) $remise_percent < 100) ? (1 - ((float) $remise_percent / 100)) : null;
+				$ttc_approx = (float) $pu * (1 + $tva_rate_clean / 100);
+				$ttc_con_dto = ($_factor !== null) ? ($ttc_approx * $_factor) : $ttc_approx;
+				$ttc_int = round($ttc_con_dto);
+				$_tol = ($_factor !== null) ? max(0.006, (float) getDolGlobalString('PRECIOS_REDONDEO_TTC_MARGEN')) : 0.006;
+				if ($ttc_int > 0 && abs($ttc_con_dto - $ttc_int) < $_tol) {
+					$pu_ht_full = price2num((($_factor !== null) ? ($ttc_int / $_factor) : $ttc_int) / (1 + ($tva_rate_clean / 100)));
+				} else {
+					$pu_ht_full = price2num($pu);
+				}
+				if (price2num($pu_ht_full) != price2num($pu)) {
+					$lt = getLocalTaxesFromRate($tva_tx, 0, $mysoc, $object->thirdparty);
+					$tab = calcul_price_total($qty, $pu_ht_full, $remise_percent, $tva_rate_clean, 0, 0, 0, 'HT', $tva_npr, $type, $mysoc, $lt, 100, $object->multicurrency_tx, 0);
+					$db->query("UPDATE ".MAIN_DB_PREFIX."facture_fourn_det SET pu_ht = ".price2num($pu_ht_full).", total_ht = ".price2num((float) $tab[0])
+						.", tva = ".price2num((float) $tab[1]).", total_ttc = ".price2num((float) $tab[2]).", multicurrency_total_ht = ".price2num((float) $tab[16])
+						.", multicurrency_total_tva = ".price2num((float) $tab[17]).", multicurrency_total_ttc = ".price2num((float) $tab[18])." WHERE rowid = ".intval($result));
+					$object->update_price(1, 'auto', 0, $mysoc);
+				}
+			}
+			$objectUpdate = new FactureFournisseur($db);
+			$objectUpdate->fetch($object->id);
+			$salida['retenciones'] = calcularRetencionesFactura($objectUpdate);
+		} else {
+			$tva_npr = 0;
+			$type = (int) ($e['tipo'] ?? 0);
+			$tva_tx = price2num($tva_tx);
+			$pu_ht = price2num($price_ht, 'MU');
+			if (!(string) ($e['descripcion'] ?? '')) { $db->rollback(); $falla('Descripción requerida'); }
+			$result = $object->addline((string) $e['descripcion'], $pu_ht, $tva_tx, 0, 0, $qty, 0, $remise_percent, '', '', 0, $tva_npr, 'HT', $type, -1, 0, $array_options, null, 0, 0, '');
+			if ($result > 0) {
+				$tva_r2 = (float) $tva_tx;
+				$pu_ht_r2 = price2num($pu_ht);
+				if ((string) price2num($pu_ht_r2) === (string) price2num($pu_ht_r2, 'MU')) {
+					$_f2 = (!empty($remise_percent) && (float) $remise_percent > 0 && (float) $remise_percent < 100) ? (1 - ((float) $remise_percent / 100)) : null;
+					$ttc_a2 = (float) $pu_ht_r2 * (1 + $tva_r2 / 100);
+					$ttc_c2 = ($_f2 !== null) ? ($ttc_a2 * $_f2) : $ttc_a2;
+					$ttc_i2 = round($ttc_c2);
+					$_tol2 = ($_f2 !== null) ? max(0.006, (float) getDolGlobalString('PRECIOS_REDONDEO_TTC_MARGEN')) : 0.006;
+					if ($ttc_i2 > 0 && abs($ttc_c2 - $ttc_i2) < $_tol2) {
+						$pu_ht_r2 = price2num((($_f2 !== null) ? ($ttc_i2 / $_f2) : $ttc_i2) / (1 + ($tva_r2 / 100)));
+					}
+				}
+				if ((string) price2num($pu_ht_r2) !== (string) price2num($pu_ht_r2, 'MU')) {
+					$db->query("UPDATE ".MAIN_DB_PREFIX."facture_fourn_det SET pu_ht = ".price2num($pu_ht_r2)." WHERE rowid = ".intval($result));
+					$object->update_price(1, 'auto', 0, $mysoc);
+				}
+			}
+		}
+		if ($result <= 0) { $db->rollback(); $falla(''); }
+		$precioAnterior((int) $result, (int) ($e['producto'] ?? 0));
+		$db->commit();
+		$salida['linea'] = (int) $result;
+	} elseif ($e['op'] === 'editarlinea') {
+		$db->begin();
+		$lineid = $lineaPorRang((int) $e['linea']);
+		$tva_tx = (string) ($e['iva'] ?? '0');
+		$up = price2num((string) $e['precio'], '', 2);
+		$remise_percent = price2num((string) ($e['descuento'] ?? '0'));
+		$prodId = (int) ($e['producto'] ?? 0);
+		if ($prodId > 0) {
+			$prod = new Product($db);
+			$prod->fetch($prodId);
+			$label = $prod->description;
+			if (trim((string) $e['descripcion']) != trim($label)) $label = (string) $e['descripcion'];
+			$type = $prod->type;
+		} else {
+			$label = (string) $e['descripcion'];
+			$type = (int) ($e['tipo'] ?? 0);
+		}
+		$extrafields->fetch_name_optionals_label($object->table_element_line);
+		$array_options = $extrafields->getOptionalsFromPost($object->table_element_line);
+		$array_options['options_flete_linea'] = 0;
+		foreach (array('icui', 'ibua', 'icl', 'adv', 'impuesto_consumo', 'otros_impuestos') as $k) $array_options['options_'.$k] = 0;
+		$result = updatePersonalizedline2($object, $lineid, $label, $up, $tva_tx, 0, 0, price2num((string) $e['cantidad'], 'MS'), $prodId,
+			'HT', 0, $type, $remise_percent, 0, '', '', $array_options, null, 0, (string) ($e['refProveedor'] ?? ''));
+		if ($result < 0) { $db->rollback(); $falla(''); }
+		$objectUpdate = new FactureFournisseur($db);
+		$objectUpdate->fetch($object->id);
+		$r = calcularRetencionesFactura($objectUpdate);
+		if ($r['status'] != 1) { $db->rollback(); $falla($r['msg']); }
+		$precioAnterior($lineid, $prodId);
+		$db->commit();
+	} elseif ($e['op'] === 'quitarlinea') {
+		$db->begin();
+		$lineid = $lineaPorRang((int) $e['linea']);
+		$result = $object->deleteLine($lineid);
+		$error = '';
+		if ($result > 0) {
+			$object->line_order(true);
+			$objectUpdate = new FactureFournisseur($db);
+			$objectUpdate->fetch($object->id);
+			if (personalized_update_price(1, 'auto', 0, $mysoc, $objectUpdate) <= 0) {
+				$error = 'No se pudieron recalcular los totales de la factura.';
+			} else {
+				$r = calcularRetencionesFactura($objectUpdate);
+				if ($r['status'] != 1) $error = $r['msg'] ?: 'No se pudieron recalcular las retenciones de la factura.';
+			}
+		} else {
+			$error = 'Error al eliminar la línea';
+		}
+		if ($error !== '') {
+			$db->rollback();
+			while ((int) $db->transaction_opened > 0) $db->rollback();
+			$falla($error);
+		}
+		$db->commit();
+	} elseif ($e['op'] === 'retenciones') {
+		if ($object->status != FactureFournisseur::STATUS_DRAFT) $falla('Solo se pueden recalcular las retenciones de una factura en borrador.');
+		$r = calcularRetencionesFactura($object);
+		if ($r['status'] != 1) $falla($r['msg']);
 	} else {
 		$falla('op desconocida');
 	}

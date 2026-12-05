@@ -7,6 +7,7 @@ import {
   phpNumberFormat,
   phpRound,
 } from '@erp/shared';
+import { dolTextIsHtml } from '@erp/dolibarr';
 
 import { type DatosSustitucion, sustituir } from './envio-dian-sustituciones.js';
 
@@ -339,25 +340,8 @@ export function htmlATextoPlano(html: string): string {
   return trimPhp(lineas.join('\n').replace(/\n{3,}/g, '\n\n'));
 }
 
-/** dol_textishtml($msg, 0) de Dolibarr (core/lib/functions.lib.php). */
-export function dolTextIsHtml(original: string): boolean {
-  // Sin las URL: 'http://aa?b=1&amp;c=2' no debe contar como HTML.
-  const msg = original.replace(/https?:\/\/[^"'\s]+/gi, '');
-  return [
-    /<(html|link|script|body)/i,
-    /<\/textarea/i,
-    /<(b|em|i|u)(\s+[^>]+)?>/i,
-    /<(br|hr)\/>/i,
-    /<(br|hr|div|font|li|p|span|strong|table)>/i,
-    /<(br|hr|div|font|li|p|span|strong|table)\s+[^<>/]*\/?>/i,
-    /<img\s+[^<>]*src[^<>]*>/i,
-    /<a\s+[^<>]*href[^<>]*>/i,
-    /<h[0-9]>/i,
-    /&[A-Z0-9]{1,6};/i,
-    /&#[0-9]{2,3};/i,
-    /&#x[a-f0-9][a-f0-9];/i,
-  ].some((re) => re.test(msg));
-}
+/** dol_textishtml($msg, 0) de Dolibarr (vive en @erp/dolibarr). */
+export { dolTextIsHtml };
 
 /**
  * dol_html_entity_decode(…, ENT_QUOTES | ENT_HTML5): el de HTML 4.01 más &apos;, la única

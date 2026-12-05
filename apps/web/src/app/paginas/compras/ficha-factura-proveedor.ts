@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -8,9 +9,16 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {
+  type MatAutocompleteSelectedEvent,
+  MatAutocompleteModule,
+} from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
@@ -23,16 +31,26 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
   type CabeceraFacturaProveedor,
+  type CambiosLineaFactura,
   ComprasApi,
   ESTADOS_FACTURA_PROVEEDOR,
   type FichaFacturaProveedor,
+  type LineaNuevaFactura,
+  type ProductoCompra,
   TIPOS_DOLIBARR,
   TIPOS_FACTURA_PROVEEDOR,
 } from './compras-api';
-import { type DatosCabeceraFactura, DialogoCabeceraFactura } from './dialogos-factura-proveedor';
+import {
+  type DatosCabeceraFactura,
+  type DatosLineaFactura,
+  DialogoCabeceraFactura,
+  DialogoLineaFactura,
+} from './dialogos-factura-proveedor';
+import { decimalCorto } from './numeros-compra';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
 
 type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
+type Linea = FichaFacturaProveedor['lineas'][number];
 
 /**
  * Ficha de una factura de proveedor en consulta (custom/integros/fourn/card.php en lectura):
@@ -44,8 +62,12 @@ type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'event
 @Component({
   selector: 'erp-ficha-factura-proveedor',
   imports: [
+    FormsModule,
+    MatAutocompleteModule,
     MatButtonModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
     MatProgressBarModule,
     MatTabsModule,
     MatTooltipModule,
@@ -231,6 +253,61 @@ type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'event
       <mat-tab-nav-panel #panel class="panel">
         @switch (pestana()) {
         @case ('factura') {
+          @if (f.acciones.lineas) {
+            <div class="agregar">
+              <mat-form-field class="buscador">
+                <mat-label>Agregar producto</mat-label>
+                <mat-icon matIconPrefix>add</mat-icon>
+                <input
+                  matInput
+                  [ngModel]="buscar()"
+                  (ngModelChange)="buscarProductos($event, f.id)"
+                  [matAutocomplete]="autoProducto"
+                  [disabled]="ocupado()"
+                  placeholder="Referencia, nombre, código de barras o ref. del proveedor"
+                  autocomplete="off"
+                />
+                <mat-autocomplete
+                  #autoProducto="matAutocomplete"
+                  [displayWith]="sinTexto"
+                  (optionSelected)="agregarProducto(f, $event)"
+                >
+                  @for (p of candidatos(); track p.id) {
+                    <mat-option [value]="p">
+                      <span class="opcion">
+                        <span>{{ p.ref }} · {{ p.nombre }}</span>
+                        <small>
+                          @if (p.tarifa; as t) {
+                            Lista del proveedor: {{ pesos(t.precio) }}{{
+                              +t.descuento ? ' − ' + numero(t.descuento) + ' %' : ''
+                            }}
+                          } @else {
+                            Sin precio del proveedor
+                          }
+                          · IVA {{ numero(p.iva) }} %
+                        </small>
+                      </span>
+                    </mat-option>
+                  } @empty {
+                    @if (buscar().trim().length >= 2) {
+                      <mat-option disabled>Sin productos para comprar con ese texto</mat-option>
+                    }
+                  }
+                </mat-autocomplete>
+              </mat-form-field>
+              <button mat-stroked-button (click)="agregarLibre(f)" [disabled]="ocupado()">
+                <mat-icon>notes</mat-icon> Línea libre
+              </button>
+              <button
+                mat-stroked-button
+                (click)="recalcularRetenciones(f)"
+                [disabled]="ocupado()"
+                matTooltip="Vuelve a calcular retefuente, reteIVA y reteICA con la configuración actual del proveedor"
+              >
+                <mat-icon>calculate</mat-icon> Recalcular retenciones
+              </button>
+            </div>
+          }
           <table class="tabla">
             <thead>
               <tr>
@@ -240,6 +317,9 @@ type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'event
                 <th class="num">Desc.</th>
                 <th class="num">IVA %</th>
                 <th class="num">Total</th>
+                @if (f.acciones.lineas) {
+                  <th class="botones" aria-label="Acciones"></th>
+                }
               </tr>
             </thead>
             <tbody>
@@ -281,10 +361,32 @@ type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'event
                   </td>
                   <td class="num">{{ numero(l.iva) }}</td>
                   <td class="num">{{ pesos(l.total) }}</td>
+                  @if (f.acciones.lineas) {
+                    <td class="botones">
+                      <button
+                        mat-icon-button
+                        (click)="editarLinea(f, l)"
+                        [disabled]="ocupado()"
+                        [attr.aria-label]="'Cambiar ' + (l.ref ?? 'la línea')"
+                        matTooltip="Cambiar"
+                      >
+                        <mat-icon>edit</mat-icon>
+                      </button>
+                      <button
+                        mat-icon-button
+                        (click)="quitarLinea(f, l)"
+                        [disabled]="ocupado()"
+                        [attr.aria-label]="'Quitar ' + (l.ref ?? 'la línea')"
+                        matTooltip="Quitar"
+                      >
+                        <mat-icon>close</mat-icon>
+                      </button>
+                    </td>
+                  }
                 </tr>
               } @empty {
                 <tr>
-                  <td colspan="6" class="vacio">Sin líneas.</td>
+                  <td [attr.colspan]="f.acciones.lineas ? 7 : 6" class="vacio">Sin líneas.</td>
                 </tr>
               }
             </tbody>
@@ -500,6 +602,24 @@ type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'event
     }
   `,
   styles: `
+    .agregar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0 0.75rem;
+    }
+    .agregar .buscador {
+      flex: 1 1 24rem;
+    }
+    .opcion small {
+      display: block;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .tabla .botones {
+      width: 1%;
+      padding: 0;
+      white-space: nowrap;
+    }
     .error {
       display: flex;
       gap: 0.5rem;
@@ -792,6 +912,7 @@ export class FichaFacturaProveedorComponente {
   protected readonly pestana = signal<PestanaFactura>('factura');
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
     effect(() => {
       const id = this.id();
       untracked(() => {
@@ -827,6 +948,134 @@ export class FichaFacturaProveedorComponente {
     try {
       await this.api.editar(f.id, cambios);
       this.aviso.open('Cabecera guardada.', 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  // ── Líneas y retenciones (borrador) ──
+
+  protected readonly buscar = signal('');
+  protected readonly candidatos = signal<ProductoCompra[]>([]);
+  protected readonly sinTexto = () => '';
+  private espera: ReturnType<typeof setTimeout> | undefined;
+  private peticion = 0;
+
+  protected buscarProductos(texto: string | ProductoCompra, id: number): void {
+    if (typeof texto !== 'string') return;
+    this.buscar.set(texto);
+    clearTimeout(this.espera);
+    this.espera = setTimeout(() => void this.pedirProductos(texto.trim(), id), 250);
+  }
+
+  private async pedirProductos(texto: string, id: number): Promise<void> {
+    const numero = ++this.peticion;
+    if (texto.length < 2) {
+      this.candidatos.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.productos(id, texto);
+      if (numero === this.peticion) this.candidatos.set(r);
+    } catch (e) {
+      if (numero === this.peticion) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  private dialogoLinea<T>(datos: DatosLineaFactura): Promise<T | undefined> {
+    return firstValueFrom(
+      this.dialogo
+        .open<DialogoLineaFactura, DatosLineaFactura, T>(DialogoLineaFactura, { data: datos })
+        .afterClosed(),
+    );
+  }
+
+  protected async agregarProducto(
+    f: FichaFacturaProveedor,
+    e: MatAutocompleteSelectedEvent,
+  ): Promise<void> {
+    const p = e.option.value as ProductoCompra;
+    this.buscar.set('');
+    this.candidatos.set([]);
+    const l = await this.dialogoLinea<Omit<LineaNuevaFactura, 'idProducto'>>({
+      titulo: `${p.ref} · ${p.nombre}`,
+      nueva: true,
+      libre: false,
+      cantidad: '1',
+      precio: p.tarifa ? decimalCorto(p.tarifa.precio) : '',
+      descuento: p.tarifa && +p.tarifa.descuento ? decimalCorto(p.tarifa.descuento) : '',
+      iva: decimalCorto(p.iva),
+      descripcion: '',
+      precioLista: p.tarifa ? this.pesos(p.tarifa.precio) : null,
+    });
+    if (!l) return;
+    await this.ejecutarLinea(f, () => this.api.agregarLinea(f.id, { idProducto: p.id, ...l }));
+  }
+
+  protected async agregarLibre(f: FichaFacturaProveedor): Promise<void> {
+    const l = await this.dialogoLinea<Omit<LineaNuevaFactura, 'idProducto'>>({
+      titulo: 'Línea libre',
+      nueva: true,
+      libre: true,
+      cantidad: '1',
+      precio: '',
+      descuento: '',
+      iva: '0',
+      descripcion: '',
+    });
+    if (!l) return;
+    await this.ejecutarLinea(f, () => this.api.agregarLinea(f.id, { idProducto: null, ...l }));
+  }
+
+  protected async editarLinea(f: FichaFacturaProveedor, x: Linea): Promise<void> {
+    const c = await this.dialogoLinea<CambiosLineaFactura>({
+      titulo: x.ref ? `${x.ref} · ${x.nombre ?? ''}` : 'Línea libre',
+      nueva: false,
+      libre: !x.idProducto,
+      cantidad: decimalCorto(x.cantidad),
+      precio: decimalCorto(x.precio),
+      descuento: +x.descuento ? decimalCorto(x.descuento) : '',
+      iva: decimalCorto(x.iva),
+      descripcion: x.descripcion ?? '',
+    });
+    if (!c || Object.keys(c).length === 0) return;
+    await this.ejecutarLinea(f, () => this.api.editarLinea(f.id, x.id, c));
+  }
+
+  protected async quitarLinea(f: FichaFacturaProveedor, x: Linea): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Quitar la línea',
+      mensaje: `¿Quitar ${x.ref ?? x.nombre ?? x.descripcion ?? 'la línea'} de ${f.ref}?`,
+      aceptar: 'Quitar',
+      peligro: true,
+    });
+    if (!ok) return;
+    await this.ejecutarLinea(f, () => this.api.quitarLinea(f.id, x.id), 'Línea quitada.');
+  }
+
+  protected async recalcularRetenciones(f: FichaFacturaProveedor): Promise<void> {
+    await this.ejecutarLinea(
+      f,
+      () => this.api.recalcularRetenciones(f.id),
+      'Retenciones recalculadas.',
+    );
+  }
+
+  /** Guarda, recarga la ficha (totales y retenciones nuevos) y avisa al listado. */
+  private async ejecutarLinea(
+    f: FichaFacturaProveedor,
+    accion: () => Promise<unknown>,
+    aviso?: string,
+  ): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await accion();
+      if (aviso) this.aviso.open(aviso, 'Cerrar', { duration: 5000 });
       this.cambiada.emit();
       await this.cargar(f.id);
     } catch (e) {

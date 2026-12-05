@@ -37,7 +37,27 @@ export interface FacturaProveedorFila {
 export interface AccionesFacturaProveedor {
   editar: boolean;
   eliminar: boolean;
+  /** Agregar, cambiar y quitar líneas y recalcular las retenciones (borrador estándar). */
+  lineas: boolean;
 }
+
+/** Línea nueva de una factura de proveedor (sin producto: línea libre con descripción). */
+export interface LineaNuevaFactura {
+  idProducto: number | null;
+  /** Línea libre: 0 producto, 1 servicio. */
+  tipo?: 0 | 1;
+  cantidad: string;
+  /** Precio unitario sin IVA. */
+  precio: string;
+  descuento?: string;
+  iva: string;
+  descripcion?: string;
+}
+
+/** Cambios de una línea: lo que no llega se conserva. */
+export type CambiosLineaFactura = Partial<
+  Pick<LineaNuevaFactura, 'cantidad' | 'precio' | 'descuento' | 'iva' | 'descripcion'>
+>;
 
 export interface OpcionesPagoFactura {
   condiciones: Array<{ id: number; nombre: string }>;
@@ -326,6 +346,30 @@ export class ComprasApi {
 
   borrar(id: number): Promise<{ ok: true; ref: string }> {
     return firstValueFrom(this.http.delete<{ ok: true; ref: string }>(`${BASE}/${id}`));
+  }
+
+  productos(id: number, q: string): Promise<ProductoCompra[]> {
+    return firstValueFrom(
+      this.http.get<ProductoCompra[]>(`${BASE}/${id}/productos`, { params: { q } }),
+    );
+  }
+
+  agregarLinea(id: number, l: LineaNuevaFactura): Promise<{ idLinea: number }> {
+    return firstValueFrom(this.http.post<{ idLinea: number }>(`${BASE}/${id}/lineas`, l));
+  }
+
+  editarLinea(id: number, idLinea: number, c: CambiosLineaFactura): Promise<{ idLinea: number }> {
+    return firstValueFrom(
+      this.http.patch<{ idLinea: number }>(`${BASE}/${id}/lineas/${idLinea}`, c),
+    );
+  }
+
+  quitarLinea(id: number, idLinea: number): Promise<{ ok: true }> {
+    return firstValueFrom(this.http.delete<{ ok: true }>(`${BASE}/${id}/lineas/${idLinea}`));
+  }
+
+  recalcularRetenciones(id: number): Promise<{ ok: true }> {
+    return firstValueFrom(this.http.post<{ ok: true }>(`${BASE}/${id}/retenciones`, {}));
   }
 }
 

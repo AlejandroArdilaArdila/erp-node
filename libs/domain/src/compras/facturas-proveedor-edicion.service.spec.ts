@@ -66,6 +66,7 @@ const FACTURA: FacturaBloqueada = {
   ref: '(PROV82)',
   refProveedor: 'FV-100',
   estado: 0,
+  tipo: 0,
   idProveedor: 136,
   fecha: '2026-12-01',
   vencimiento: '2026-12-31',
@@ -120,6 +121,7 @@ function crear(
     factura?: Partial<FacturaBloqueada> | null;
     constantes?: Record<string, string>;
     porAlmacen?: boolean;
+    clasificacion?: number;
   } = {},
 ) {
   const orden = opciones.orden === null ? null : { ...ORDEN, ...opciones.orden };
@@ -171,6 +173,52 @@ function crear(
       listas: new Map(),
     }),
     datosFoto: vi.fn().mockResolvedValue(foto()),
+    contarLineas: vi.fn().mockResolvedValue({ cantidad: 2, rangMax: 2 }),
+    productoFactura: vi.fn().mockResolvedValue({
+      id: 15,
+      ref: 'P15',
+      nombre: 'Gelatina',
+      descripcion: 'Gelatina',
+      tipo: 0,
+      unidad: null,
+      refProveedor: 'GEL-1',
+      precioAnterior: { precio: '5000', iva: '19' },
+    }),
+    ivaPlantilla: vi.fn().mockResolvedValue({
+      ref: 'P15',
+      ivaProducto: '19',
+      ivaCuenta: '0.19',
+      ivaGravada: '0.19',
+      clasificacion: 'Responsable de IVA',
+    }),
+    insertarExtrasLinea: vi.fn(),
+    precioAnterior: vi.fn(),
+    ajustarPrecioLinea: vi.fn(),
+    lineaFactura: vi.fn().mockResolvedValue({
+      id: 301,
+      idProducto: 15,
+      descripcion: 'Gelatina',
+      refProveedor: 'GEL-1',
+      cantidad: '40',
+      precio: '5256',
+      descuento: '0',
+      iva: '19',
+      tipo: 0,
+      unidad: null,
+      infoBits: 0,
+      rang: 1,
+    }),
+    actualizarLinea: vi.fn(),
+    borrarLinea: vi.fn().mockResolvedValue(true),
+    sumarImpuestosAdicionales: vi.fn().mockResolvedValue(undefined),
+  };
+  const retenciones = {
+    constantesEmpresa: vi.fn().mockResolvedValue(new Map()),
+    recalcular: vi.fn(),
+  };
+  const datosRetenciones = {
+    factura: vi.fn().mockResolvedValue({ idProveedor: 136, cuentaCobro: false }),
+    proveedor: vi.fn().mockResolvedValue({ clasificacion: opciones.clasificacion ?? 2 }),
   };
   const valores = { ...CONSTANTES, ...opciones.constantes };
   const constantes = {
@@ -192,8 +240,10 @@ function crear(
     almacenes as never,
     documentos as never,
     { ahora: () => HOY },
+    retenciones as never,
+    datosRetenciones as never,
   );
-  return { servicio, repositorio, documentos };
+  return { servicio, repositorio, documentos, retenciones };
 }
 
 const ENTRADA = {
@@ -215,18 +265,21 @@ describe('FacturasProveedorEdicionService', () => {
       expect(servicio.acciones(USUARIO, { estado: 'borrador', ref: '(PROV1)' }, CREAR)).toEqual({
         editar: true,
         eliminar: true,
+        lineas: true,
       });
       expect(servicio.acciones(USUARIO, { estado: 'borrador', ref: 'FP-1' }, CREAR)).toEqual({
         editar: true,
         eliminar: false,
+        lineas: true,
       });
       expect(servicio.acciones(USUARIO, { estado: 'validada', ref: '(PROV1)' }, CREAR)).toEqual({
         editar: false,
         eliminar: false,
+        lineas: false,
       });
       expect(
         servicio.acciones(USUARIO, { estado: 'borrador', ref: '(PROV1)' }, () => false),
-      ).toEqual({ editar: false, eliminar: false });
+      ).toEqual({ editar: false, eliminar: false, lineas: false });
     });
   });
 
@@ -592,6 +645,175 @@ describe('FacturasProveedorEdicionService', () => {
       const { servicio, documentos } = crear();
       documentos.eliminarCarpeta.mockRejectedValue(new Error('EACCES'));
       await expect(servicio.borrar(USUARIO, 82, CREAR)).resolves.toMatchObject({ ok: true });
+    });
+  });
+
+  describe('líneas', () => {
+    it('agrega un producto con la ref. y descripción del catálogo, recalcula y audita', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      await expect(
+        servicio.agregarLinea(
+          USUARIO,
+          82,
+          { idProducto: 15, cantidad: '40', precio: '5256', iva: '19' },
+          CREAR,
+        ),
+      ).resolves.toEqual({ idLinea: 1 });
+      expect(repositorio.insertarLinea).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({
+          descripcion: 'Gelatina',
+          refProveedor: 'GEL-1',
+          rang: 3,
+          totalSinIva: '210240',
+          totalIva: '39945.6',
+          totalConIva: '250185.6',
+        }),
+      );
+      expect(repositorio.insertarExtrasLinea).toHaveBeenCalledWith('TX', 1);
+      expect(repositorio.recalcularTotales).toHaveBeenCalledWith('TX', 82, null);
+      expect(retenciones.recalcular).toHaveBeenCalledWith('TX', 82, 1, expect.any(Map));
+      // 5000 × 1,19 como float de PHP.
+      expect(repositorio.precioAnterior).toHaveBeenCalledWith('TX', 1, '5950');
+      // Foto de antes y de después (la auditoría solo se escribe si cambió algo).
+      expect(repositorio.datosFoto).toHaveBeenCalledTimes(2);
+    });
+
+    it('el texto adicional va debajo de la descripción HTML con <br> (dol_concatdesc)', async () => {
+      const { servicio, repositorio } = crear();
+      repositorio.productoFactura.mockResolvedValue({
+        ...(await repositorio.productoFactura()),
+        descripcion: '<p>Gelatina</p>',
+      });
+      await servicio.agregarLinea(
+        USUARIO,
+        82,
+        { idProducto: 15, cantidad: '1', precio: '100', iva: '19', descripcion: 'Lote 1' },
+        CREAR,
+      );
+      expect(repositorio.insertarLinea).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({ descripcion: '<p>Gelatina</p><br>\nLote 1' }),
+      );
+    });
+
+    it('al cambiar una línea la cabecera suma los impuestos adicionales', async () => {
+      const { servicio, repositorio } = crear();
+      await servicio.editarLinea(USUARIO, 82, 7, { cantidad: '2' }, CREAR);
+      expect(repositorio.sumarImpuestosAdicionales).toHaveBeenCalledWith('TX', 82);
+    });
+
+    it('con TTC casi entero ajusta el precio sin IVA y los totales (addline de integros)', async () => {
+      const { servicio, repositorio } = crear();
+      await servicio.agregarLinea(
+        USUARIO,
+        82,
+        { idProducto: 15, cantidad: '3', precio: '8403.36', iva: '19' },
+        CREAR,
+      );
+      expect(repositorio.ajustarPrecioLinea).toHaveBeenCalledWith('TX', 1, '8403.3613445378', {
+        totalSinIva: '25210.08',
+        totalIva: '4789.92',
+        totalConIva: '30000',
+      });
+    });
+
+    it('rechaza el IVA que no es el de la plantilla contable', async () => {
+      const { servicio, repositorio } = crear();
+      await expect(
+        servicio.agregarLinea(
+          USUARIO,
+          82,
+          { idProducto: 15, cantidad: '1', precio: '100', iva: '5' },
+          CREAR,
+        ),
+      ).rejects.toMatchObject(error(/no coincide con el IVA de la cuenta contable/));
+      expect(repositorio.insertarLinea).not.toHaveBeenCalled();
+    });
+
+    it('sin clasificación tributaria del proveedor no agrega productos', async () => {
+      await expect(
+        crear({ clasificacion: 0 }).servicio.agregarLinea(
+          USUARIO,
+          82,
+          { idProducto: 15, cantidad: '1', precio: '100', iva: '19' },
+          CREAR,
+        ),
+      ).rejects.toMatchObject(error(/no cuenta con una clasificación tributaria/));
+    });
+
+    it('la línea libre exige descripción', async () => {
+      await expect(
+        crear().servicio.agregarLinea(
+          USUARIO,
+          82,
+          { cantidad: '1', precio: '100', iva: '0' },
+          CREAR,
+        ),
+      ).rejects.toMatchObject(error(/descripción/));
+    });
+
+    it('solo en borrador y en facturas estándar', async () => {
+      const l = { cantidad: '1', precio: '1', iva: '0', descripcion: 'x' };
+      await expect(
+        crear({ factura: { estado: 1 } }).servicio.agregarLinea(USUARIO, 82, l, CREAR),
+      ).rejects.toMatchObject(error(/no está en borrador/));
+      await expect(
+        crear({ factura: { tipo: 2 } }).servicio.agregarLinea(USUARIO, 82, l, CREAR),
+      ).rejects.toMatchObject(error(/notas crédito/));
+    });
+
+    it('al editar conserva lo que no llega y recalcula pu_ttc (corrige integros)', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      await servicio.editarLinea(USUARIO, 82, 301, { cantidad: '20' }, CREAR);
+      expect(repositorio.actualizarLinea).toHaveBeenCalledWith(
+        'TX',
+        301,
+        expect.objectContaining({
+          descripcion: 'Gelatina',
+          cantidad: '20',
+          precio: '5256',
+          precioConIva: '6254.64',
+          totalSinIva: '105120',
+          totalConIva: '125092.8',
+        }),
+      );
+      expect(retenciones.recalcular).toHaveBeenCalled();
+      expect(repositorio.ivaPlantilla).not.toHaveBeenCalled();
+    });
+
+    it('al editar valida el IVA nuevo (corrige integros)', async () => {
+      await expect(
+        crear().servicio.editarLinea(USUARIO, 82, 301, { iva: '5' }, CREAR),
+      ).rejects.toMatchObject(error(/no coincide/));
+    });
+
+    it('quita la línea y recalcula; la que no existe es 404', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      await expect(servicio.quitarLinea(USUARIO, 82, 301, CREAR)).resolves.toEqual({ ok: true });
+      expect(repositorio.borrarLinea).toHaveBeenCalledWith('TX', 82, 301);
+      expect(retenciones.recalcular).toHaveBeenCalled();
+      repositorio.borrarLinea.mockResolvedValue(false);
+      await expect(servicio.quitarLinea(USUARIO, 82, 9, CREAR)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+    });
+
+    it('acciones: líneas solo en borradores estándar', () => {
+      const { servicio } = crear();
+      expect(
+        servicio.acciones(USUARIO, { estado: 'borrador', ref: '(PROV1)', tipo: 'factura' }, CREAR)
+          .lineas,
+      ).toBe(true);
+      expect(
+        servicio.acciones(
+          USUARIO,
+          { estado: 'borrador', ref: '(PROV1)', tipo: 'nota_credito' },
+          CREAR,
+        ).lineas,
+      ).toBe(false);
     });
   });
 });

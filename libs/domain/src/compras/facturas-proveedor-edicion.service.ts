@@ -11,7 +11,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { DocumentosService } from '@erp/domain/documentos';
 import { AlmacenesService } from '@erp/domain/inventario';
-import { calcularTotalesLinea } from '@erp/dolibarr';
+import { calcularTotalesLinea, dolConcatDesc } from '@erp/dolibarr';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
@@ -28,6 +28,13 @@ import {
   type LineaOrdenFacturar,
 } from './facturas-proveedor-edicion.repositorio.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
+import {
+  errorIvaPlantilla,
+  precioAjustadoATtcEntero,
+  precioEditadoATtcEntero,
+} from './lineas-factura-proveedor.js';
+import { RetencionesCompraRepositorio } from './retenciones-compra.repositorio.js';
+import { RetencionesCompraService } from './retenciones-compra.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
 import { vencimientoPago } from './vencimiento-pago.js';
 
@@ -95,6 +102,51 @@ const esquemaCrear = z
   .strict();
 const esquemaCabecera = z.object(camposCabecera).partial().strict();
 
+const decimal = (
+  nombre: string,
+  { positivo = false, maximo }: { positivo?: boolean; maximo?: number } = {},
+) =>
+  z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim().replace(',', '.'))
+    .refine((v) => DECIMAL.test(v), `${nombre}: número inválido`)
+    .refine((v) => !positivo || Number(v) > 0, `${nombre} debe ser mayor que cero`)
+    .refine((v) => maximo === undefined || Number(v) <= maximo, `${nombre}: máximo ${maximo}`);
+const camposLinea = {
+  cantidad: decimal('Cantidad', { positivo: true }),
+  /** Precio unitario sin IVA. */
+  precio: decimal('Precio'),
+  descuento: decimal('Descuento', { maximo: 100 }).default('0'),
+  iva: decimal('IVA', { maximo: 100 }),
+  descripcion: z
+    .string()
+    .max(65000, 'Descripción: máximo 65000 caracteres')
+    .nullish()
+    .transform((v) => (v ?? '').trim()),
+};
+const esquemaLinea = z
+  .object({
+    /** Sin producto: línea libre (con descripción). */
+    idProducto: idOpcional,
+    /** Línea libre: 0 producto, 1 servicio. */
+    tipo: z.union([z.literal(0), z.literal(1)]).default(0),
+    ...camposLinea,
+  })
+  .strict()
+  .refine((l) => l.idProducto !== null || l.descripcion !== '', {
+    message: 'Escriba la descripción de la línea',
+  });
+/** Lo que no llega se conserva (el precio guardado tiene más decimales de los que se muestran). */
+const esquemaEditarLinea = z
+  .object({
+    cantidad: camposLinea.cantidad.optional(),
+    precio: camposLinea.precio.optional(),
+    descuento: decimal('Descuento', { maximo: 100 }).optional(),
+    iva: camposLinea.iva.optional(),
+    descripcion: z.string().max(65000, 'Descripción: máximo 65000 caracteres').optional(),
+  })
+  .strict();
+
 function validar<T>(esquema: z.ZodType<T>, entrada: unknown): T {
   const r = esquema.safeParse(entrada ?? {});
   if (!r.success) {
@@ -106,6 +158,10 @@ function validar<T>(esquema: z.ZodType<T>, entrada: unknown): T {
 }
 
 const activa = (v: string | undefined) => !['', '0'].includes((v ?? '').trim());
+
+/** precio_unitario_anterior: precio de la tarifa × (1 + IVA), como float de PHP. */
+const price2numAnterior = (precio: string, iva: string) =>
+  String(Number((Number(precio) * (1 + Number(iva) / 100)).toPrecision(14)));
 const max0 = (d: Decimal) => (Decimal.CERO.mayorQue(d) ? Decimal.CERO : d);
 
 /** Línea de la orden con lo que se propone facturar. */
@@ -147,6 +203,8 @@ export interface PropuestaFacturaOrden {
 export interface AccionesFacturaProveedor {
   editar: boolean;
   eliminar: boolean;
+  /** Agregar, cambiar y quitar líneas y recalcular retenciones (borrador estándar). */
+  lineas: boolean;
 }
 
 /** La orden admite factura: aprobada o más (no cancelada ni rechazada) y sin marcar facturada. */
@@ -184,12 +242,14 @@ export class FacturasProveedorEdicionService {
     private readonly almacenes: AlmacenesService,
     private readonly documentos: DocumentosService,
     private readonly reloj: Reloj,
+    private readonly retenciones: RetencionesCompraService,
+    private readonly datosRetenciones: RetencionesCompraRepositorio,
   ) {}
 
   /** Qué puede hacer el usuario con la factura (botones de la ficha). */
   acciones(
     actor: UsuarioAutenticado,
-    f: { estado: string; ref: string },
+    f: { estado: string; ref: string; tipo?: string },
     tiene: TienePermisoCompras,
   ): AccionesFacturaProveedor {
     const borrador = f.estado === 'borrador';
@@ -197,6 +257,8 @@ export class FacturasProveedorEdicionService {
     const provisional = /^\(PROV/.test(f.ref);
     return {
       editar: borrador && crear,
+      lineas:
+        borrador && crear && (f.tipo === undefined || f.tipo === 'factura' || f.tipo === 'soporte'),
       eliminar:
         borrador &&
         (actor.admin || tiene('fournisseur.facture.supprimer') || (crear && provisional)),
@@ -564,6 +626,324 @@ export class FacturasProveedorEdicionService {
       this.logger.warn(`No se borró la carpeta de documentos de ${ref}: ${(err as Error).message}`);
     }
     return { ok: true, ref };
+  }
+
+  // ── Líneas y retenciones (etapa 2b) ────────────────────────────────────────────────────
+
+  /** Productos que se pueden agregar (con la tarifa del proveedor de la factura). */
+  async buscarProductos(
+    actor: UsuarioAutenticado,
+    id: number,
+    q: unknown,
+    tiene: TienePermisoCompras,
+  ) {
+    this.exigirCrear(actor, tiene);
+    const texto = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+    if (texto.length < 2) return [];
+    const proveedor = await this.transacciones.ejecutar((tx) =>
+      this.repositorio.bloquear(tx, id, actor.entity),
+    );
+    if (!proveedor) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    await this.facturaVisible(actor, id, tiene);
+    return this.ordenes.buscarProductos(texto, proveedor.idProveedor, actor.entity);
+  }
+
+  /**
+   * action=addline de la ficha de integros: un producto del catálogo (descripción del producto,
+   * ref. de la tarifa del proveedor, IVA validado contra la plantilla contable) o una línea libre,
+   * con el precio sin IVA ajustado al peso entero, los totales, las retenciones y el último precio
+   * de compra.
+   */
+  async agregarLinea(
+    actor: UsuarioAutenticado,
+    id: number,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<{ idLinea: number }> {
+    this.exigirCrear(actor, tiene);
+    const e = validar(esquemaLinea, entrada);
+    await this.facturaVisible(actor, id, tiene);
+    const { cfg, margen, moneda } = await this.configuracionLineas();
+    if (e.idProducto !== null && (await this.alcances.comprasPorAlmacen())) {
+      throw new ConflictException({
+        error: 'Con precios de compra por almacén, los productos se agregan por ahora en Dolibarr.',
+      });
+    }
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const f = await this.borradorParaLineas(tx, id, actor.entity);
+      const antes = await this.foto(tx, id, actor.entity);
+      const { cantidad: n, rangMax } = await this.repositorio.contarLineas(tx, id);
+      if (n >= MAX_LINEAS) {
+        throw new ConflictException({
+          error: `La factura no puede pasar de ${MAX_LINEAS} líneas.`,
+        });
+      }
+      const precio = Decimal.desdeTexto(e.precio).redondear(5).toString();
+      let descripcion = e.descripcion;
+      let refProveedor: string | null = null;
+      let tipo: number = e.tipo;
+      let unidad: number | null = null;
+      let precioAnterior: string | null = null;
+      if (e.idProducto !== null) {
+        const p = await this.repositorio.productoFactura(
+          tx,
+          e.idProducto,
+          f.idProveedor,
+          actor.entity,
+        );
+        if (!p) throw new BadRequestException({ error: 'El producto no existe.' });
+        await this.validarIva(tx, id, e.idProducto, e.iva);
+        // La descripción del producto; lo escrito se agrega debajo si es distinto.
+        descripcion =
+          e.descripcion !== '' && e.descripcion !== p.descripcion.trim()
+            ? dolConcatDesc(p.descripcion, e.descripcion)
+            : p.descripcion;
+        refProveedor = p.refProveedor;
+        tipo = p.tipo;
+        unidad = p.unidad;
+        if (p.precioAnterior) {
+          precioAnterior = price2numAnterior(p.precioAnterior.precio, p.precioAnterior.iva);
+        }
+      }
+      const totales = calcularTotalesLinea({
+        cantidad: Decimal.desdeTexto(e.cantidad),
+        precio: Decimal.desdeTexto(precio),
+        descuento: Decimal.desdeTexto(e.descuento),
+        iva: Decimal.desdeTexto(e.iva),
+        base: 'HT',
+      });
+      const idLinea = await this.repositorio.insertarLinea(tx, id, {
+        descripcion,
+        refProveedor,
+        cantidad: Decimal.desdeTexto(e.cantidad).toString(),
+        iva: Decimal.desdeTexto(e.iva).toString(),
+        idProducto: e.idProducto,
+        tipo,
+        descuento: Decimal.desdeTexto(e.descuento).toString(),
+        precio,
+        precioConIva: totales.totalConIva.dividir(Decimal.desdeTexto(e.cantidad)).toString(),
+        fechaInicio: null,
+        fechaFin: null,
+        rang: rangMax + 1,
+        codigoEspecial: 0,
+        infoBits: 0,
+        totalSinIva: totales.totalSinIva.toString(),
+        totalIva: totales.totalIva.toString(),
+        totalConIva: totales.totalConIva.toString(),
+        unidad,
+        moneda,
+      });
+      await this.repositorio.insertarExtrasLinea(tx, idLinea);
+      const ajustado = precioAjustadoATtcEntero(precio, e.iva, e.descuento, margen);
+      if (ajustado !== null) {
+        if (e.idProducto !== null) {
+          // Con producto, los totales se recalculan con el precio completo.
+          const t = calcularTotalesLinea({
+            cantidad: Decimal.desdeTexto(e.cantidad),
+            precio: Decimal.desdeTexto(ajustado),
+            descuento: Decimal.desdeTexto(e.descuento),
+            iva: Decimal.desdeTexto(e.iva),
+            base: 'HT',
+          });
+          await this.repositorio.ajustarPrecioLinea(tx, idLinea, ajustado, {
+            totalSinIva: t.totalSinIva.toString(),
+            totalIva: t.totalIva.toString(),
+            totalConIva: t.totalConIva.toString(),
+          });
+        } else if ((ajustado.split('.')[1]?.length ?? 0) > 5) {
+          // Línea libre: solo el precio, y solo si tiene más decimales de los que se guardan.
+          await this.repositorio.ajustarPrecioLinea(tx, idLinea, ajustado, null);
+        }
+      }
+      await this.repositorio.recalcularTotales(tx, id, null);
+      await this.retenciones.recalcular(tx, id, actor.entity, cfg);
+      if (precioAnterior !== null)
+        await this.repositorio.precioAnterior(tx, idLinea, precioAnterior);
+      await this.auditar(tx, actor, id, antes, ahora, cfg);
+      return { idLinea };
+    });
+  }
+
+  /** action=updateline: cantidad, precio, descuento, IVA y descripción de una línea. */
+  async editarLinea(
+    actor: UsuarioAutenticado,
+    id: number,
+    idLinea: number,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<{ idLinea: number }> {
+    this.exigirCrear(actor, tiene);
+    const e = validar(esquemaEditarLinea, entrada);
+    await this.facturaVisible(actor, id, tiene);
+    const { cfg, margen } = await this.configuracionLineas();
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const f = await this.borradorParaLineas(tx, id, actor.entity);
+      const l = await this.repositorio.lineaFactura(tx, id, idLinea);
+      if (!l) throw new NotFoundException({ error: 'La línea no existe.' });
+      const antes = await this.foto(tx, id, actor.entity);
+      const v = {
+        cantidad: e.cantidad ?? Decimal.desdeValorPhp(l.cantidad).toString(),
+        precio: e.precio ?? Decimal.desdeValorPhp(l.precio).toString(),
+        descuento: e.descuento ?? Decimal.desdeValorPhp(l.descuento).toString(),
+        iva: e.iva ?? Decimal.desdeValorPhp(l.iva).toString(),
+        descripcion: e.descripcion !== undefined ? e.descripcion.trim() : l.descripcion,
+      };
+      if (!Decimal.desdeTexto(v.cantidad).mayorQue(Decimal.CERO)) {
+        throw new BadRequestException({ error: 'La cantidad debe ser mayor que cero' });
+      }
+      // Corrige integros: el IVA cambiado se valida contra la plantilla como al agregar.
+      const cambiaIva = Decimal.desdeTexto(v.iva)
+        .restar(Decimal.desdeValorPhp(l.iva))
+        .absoluto()
+        .mayorQue(Decimal.CERO);
+      if (l.idProducto && cambiaIva) await this.validarIva(tx, id, l.idProducto, v.iva);
+      const precio = precioEditadoATtcEntero(v.precio, v.iva, v.descuento, margen);
+      const t = calcularTotalesLinea({
+        cantidad: Decimal.desdeTexto(v.cantidad),
+        precio: Decimal.desdeTexto(precio),
+        descuento: Decimal.desdeTexto(v.descuento),
+        iva: Decimal.desdeTexto(v.iva),
+        base: 'HT',
+      });
+      await this.repositorio.actualizarLinea(tx, idLinea, {
+        descripcion: v.descripcion,
+        cantidad: Decimal.desdeTexto(v.cantidad).toString(),
+        precio: t.precioSinIva.toString(),
+        // Corrige integros: pu_ttc con el precio nuevo (integros dejaba el anterior).
+        precioConIva: t.totalConIva.dividir(Decimal.desdeTexto(v.cantidad)).toString(),
+        descuento: Decimal.desdeTexto(v.descuento).toString(),
+        iva: Decimal.desdeTexto(v.iva).toString(),
+        totalSinIva: t.totalSinIva.toString(),
+        totalIva: t.totalIva.toString(),
+        totalConIva: t.totalConIva.toString(),
+      });
+      await this.repositorio.recalcularTotales(tx, id, null);
+      await this.repositorio.sumarImpuestosAdicionales(tx, id);
+      await this.retenciones.recalcular(tx, id, actor.entity, cfg);
+      if (l.idProducto) {
+        const p = await this.repositorio.productoFactura(
+          tx,
+          l.idProducto,
+          f.idProveedor,
+          actor.entity,
+        );
+        if (p?.precioAnterior) {
+          await this.repositorio.precioAnterior(
+            tx,
+            idLinea,
+            price2numAnterior(p.precioAnterior.precio, p.precioAnterior.iva),
+          );
+        }
+      }
+      await this.auditar(tx, actor, id, antes, ahora, cfg);
+      return { idLinea };
+    });
+  }
+
+  /** action=confirm_deleteline: quita la línea, renumera, recalcula totales y retenciones. */
+  async quitarLinea(
+    actor: UsuarioAutenticado,
+    id: number,
+    idLinea: number,
+    tiene: TienePermisoCompras,
+  ): Promise<{ ok: true }> {
+    this.exigirCrear(actor, tiene);
+    await this.facturaVisible(actor, id, tiene);
+    const { cfg } = await this.configuracionLineas();
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      await this.borradorParaLineas(tx, id, actor.entity);
+      const antes = await this.foto(tx, id, actor.entity);
+      if (!(await this.repositorio.borrarLinea(tx, id, idLinea))) {
+        throw new NotFoundException({ error: 'La línea no existe.' });
+      }
+      await this.repositorio.recalcularTotales(tx, id, null);
+      await this.repositorio.sumarImpuestosAdicionales(tx, id);
+      await this.retenciones.recalcular(tx, id, actor.entity, cfg);
+      await this.auditar(tx, actor, id, antes, ahora, cfg);
+      return { ok: true };
+    });
+  }
+
+  /** action=recalcular_retenciones (botón junto a las retenciones de la ficha). */
+  async recalcularRetenciones(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+  ): Promise<{ ok: true }> {
+    this.exigirCrear(actor, tiene);
+    await this.facturaVisible(actor, id, tiene);
+    const { cfg } = await this.configuracionLineas();
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      await this.borradorParaLineas(tx, id, actor.entity);
+      const antes = await this.foto(tx, id, actor.entity);
+      await this.retenciones.recalcular(tx, id, actor.entity, cfg);
+      await this.auditar(tx, actor, id, antes, ahora, cfg);
+      return { ok: true };
+    });
+  }
+
+  private async configuracionLineas() {
+    const [empresa, otras] = await Promise.all([
+      this.retenciones.constantesEmpresa(),
+      this.constantes.valores([
+        'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
+        'MAIN_MODULE_AGENDA',
+        'PRECIOS_REDONDEO_TTC_MARGEN',
+        'MAIN_MONNAIE',
+      ]),
+    ]);
+    const cfg = new Map([...empresa, ...otras]);
+    return {
+      cfg,
+      margen: Number(cfg.get('PRECIOS_REDONDEO_TTC_MARGEN') ?? 0) || 0,
+      moneda: (cfg.get('MAIN_MONNAIE') ?? '').trim() || 'COP',
+    };
+  }
+
+  /** La factura bloqueada, en borrador y estándar (las notas crédito siguen en Dolibarr). */
+  private async borradorParaLineas(tx: LegacyTx, id: number, entidad: number) {
+    const f = await this.repositorio.bloquear(tx, id, entidad);
+    if (!f) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    if (f.estado !== 0) {
+      throw new ConflictException({
+        error: `La factura ${f.ref} no está en borrador: sus líneas ya no se cambian.`,
+      });
+    }
+    if (f.tipo !== 0) {
+      throw new ConflictException({
+        error: 'Las líneas de las notas crédito y anticipos se cambian por ahora en Dolibarr.',
+      });
+    }
+    return f;
+  }
+
+  /** validarIvaProductoPlantilla con el tipo de documento y la clasificación del proveedor. */
+  private async validarIva(tx: LegacyTx, id: number, idProducto: number, iva: string) {
+    const f = await this.datosRetenciones.factura(tx, id);
+    const p = f ? await this.datosRetenciones.proveedor(tx, f.idProveedor) : null;
+    if (!p?.clasificacion) {
+      throw new ConflictException({
+        error:
+          'El tercero del documento no cuenta con una clasificación tributaria asignada. Configúrela antes de agregar productos.',
+      });
+    }
+    const plantilla = await this.repositorio.ivaPlantilla(
+      tx,
+      idProducto,
+      f!.cuentaCobro ? 3 : 1,
+      p.clasificacion,
+    );
+    if (!plantilla) {
+      throw new BadRequestException({
+        error: 'No se encontró el producto para validar el IVA de su plantilla contable.',
+      });
+    }
+    const error = errorIvaPlantilla(plantilla, iva);
+    if (error) throw new ConflictException({ error });
   }
 
   // ── Internos ────────────────────────────────────────────────────────────────────────────

@@ -31,7 +31,8 @@ import { archivoDocumento } from '../comun/archivo-documento.js';
 
 /**
  * Facturas de proveedor de la aplicación web (apps/web, ADR 0009): consulta y, en borrador, crear
- * desde una orden de compra, cambiar la cabecera y eliminar (permisos en el servicio).
+ * desde una orden de compra, cambiar la cabecera, agregar, cambiar y quitar líneas, recalcular las
+ * retenciones y eliminar (permisos en el servicio).
  */
 @ApiTags('Web: facturas de proveedor')
 @Controller('web/compras/facturas')
@@ -162,6 +163,69 @@ export class FacturasProveedorWebController {
   @ApiResponse({ status: 409, description: '{ error } no está en borrador' })
   async borrar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.edicion.borrar(actor, id, await this.tiene(actor));
+  }
+
+  @Get(':id/productos')
+  @ApiOperation({
+    summary: 'Buscar productos para una línea (?q=), con la tarifa del proveedor de la factura',
+  })
+  async productos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('q') q?: string,
+  ) {
+    return this.edicion.buscarProductos(actor, id, q, await this.tiene(actor));
+  }
+
+  @Post(':id/lineas')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Agregar una línea (producto o libre): precio sin IVA, IVA validado con la plantilla, retenciones recalculadas',
+  })
+  @ApiBody({
+    schema: {
+      example: { idProducto: 15, cantidad: '40', precio: '5256', descuento: '0', iva: '19' },
+    },
+  })
+  @ApiResponse({ status: 409, description: '{ error } no está en borrador o IVA / retenciones' })
+  async agregarLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicion.agregarLinea(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Patch(':id/lineas/:idLinea')
+  @ApiOperation({ summary: 'Cambiar cantidad, precio, descuento, IVA o descripción de una línea' })
+  async editarLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicion.editarLinea(actor, id, idLinea, cuerpo, await this.tiene(actor));
+  }
+
+  @Delete(':id/lineas/:idLinea')
+  @ApiOperation({ summary: 'Quitar una línea (totales y retenciones recalculados)' })
+  async quitarLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+  ) {
+    return this.edicion.quitarLinea(actor, id, idLinea, await this.tiene(actor));
+  }
+
+  @Post(':id/retenciones')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Recalcular retefuente, reteIVA y reteICA del borrador' })
+  async recalcularRetenciones(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.recalcularRetenciones(actor, id, await this.tiene(actor));
   }
 
   @Get(':id/movimientos-contables')
