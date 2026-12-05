@@ -44,6 +44,20 @@ export type {
   VentaProductoMesFila,
 } from './ventas/ventas-productos-mes.repositorio.js';
 export {
+  ComparativoVentasService,
+  type ResultadoComparativoVentas,
+} from './ventas/comparativo-ventas.service.js';
+export type {
+  ComparativoVentasFila,
+  TotalesComparativoVentas,
+} from './ventas/comparativo-ventas.repositorio.js';
+export { VentasMensualesClienteService } from './ventas/ventas-mensuales-cliente.service.js';
+export type {
+  TotalesVentasMensualesCliente,
+  VentaMensualClienteFila,
+} from './ventas/ventas-mensuales-cliente.repositorio.js';
+export type { CategoriaInforme } from './ventas/ventas-mensuales-cliente.filtros.js';
+export {
   type ConfigCostoInventario,
   InformesInventarioService,
 } from './inventario/informes-inventario.service.js';
@@ -54,3 +68,23 @@ export type {
   AjusteSalidaFila,
   TotalesAjustesSalida,
 } from './inventario/ajustes-salida.repositorio.js';
+export {
+  type ConfigMargenComprasProveedor,
+  InformesComprasService,
+} from './compras/informes-compras.service.js';
+export type {
+  ResumenComprasFila,
+  TotalesResumenCompras,
+} from './compras/resumen-compras.repositorio.js';
+export type {
+  CompraProveedorFila,
+  TotalesComprasProveedor,
+} from './compras/compras-proveedor.repositorio.js';
+export type {
+  CompraMensualFila,
+  TotalesComprasMensuales,
+} from './compras/compras-mensuales.repositorio.js';
+export type {
+  ComparativoComprasFila,
+  TotalesComparativoCompras,
+} from './compras/comparativo-compras.repositorio.js';
