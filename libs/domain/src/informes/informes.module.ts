@@ -29,12 +29,19 @@ import { MercanciaAgotadaRepositorio } from './inventario/mercancia-agotada.repo
 import { ReabastecimientoRepositorio } from './inventario/reabastecimiento.repositorio.js';
 import { ConfigInformesRepositorio } from './costos/config-informes.repositorio.js';
 import { ConfigInformesService } from './costos/config-informes.service.js';
+import { IngresosClienteRepositorio } from './rentabilidad/ingresos-cliente.repositorio.js';
+import { InformesRentabilidadService } from './rentabilidad/informes-rentabilidad.service.js';
+import { MargenProductoRepositorio } from './rentabilidad/margen-producto.repositorio.js';
+import { SelectoresRentabilidadRepositorio } from './rentabilidad/selectores-rentabilidad.repositorio.js';
+import { UtilidadFacturaRepositorio } from './rentabilidad/utilidad-factura.repositorio.js';
 import { ComparativoComprasRepositorio } from './compras/comparativo-compras.repositorio.js';
 import { ComprasMensualesRepositorio } from './compras/compras-mensuales.repositorio.js';
 import { ComprasProveedorRepositorio } from './compras/compras-proveedor.repositorio.js';
 import { ConfigComprasRepositorio } from './compras/config-compras.repositorio.js';
 import { InformesComprasService } from './compras/informes-compras.service.js';
 import { ResumenComprasRepositorio } from './compras/resumen-compras.repositorio.js';
+import { EdadesRepositorio } from './edades/edades.repositorio.js';
+import { EdadesService } from './edades/edades.service.js';
 
 /**
  * Dominio informes: dashboards dinámicos, consultas, el tablero de inicio de la aplicación web y
@@ -76,6 +83,13 @@ import { ResumenComprasRepositorio } from './compras/resumen-compras.repositorio
     ComparativoComprasRepositorio,
     ConfigComprasRepositorio,
     InformesComprasService,
+    EdadesRepositorio,
+    UtilidadFacturaRepositorio,
+    MargenProductoRepositorio,
+    IngresosClienteRepositorio,
+    SelectoresRentabilidadRepositorio,
+    InformesRentabilidadService,
+    EdadesService,
   ],
   exports: [
     DashboardsService,
@@ -90,6 +104,8 @@ import { ResumenComprasRepositorio } from './compras/resumen-compras.repositorio
     VentasMensualesClienteService,
     InformesInventarioService,
     InformesComprasService,
+    InformesRentabilidadService,
+    EdadesService,
   ],
 })
 export class InformesModule {}

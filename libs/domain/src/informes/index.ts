@@ -69,6 +69,18 @@ export type {
   TotalesAjustesSalida,
 } from './inventario/ajustes-salida.repositorio.js';
 export {
+  type ConfigMargenRentabilidad,
+  InformesRentabilidadService,
+} from './rentabilidad/informes-rentabilidad.service.js';
+export type { FormaMargen } from './rentabilidad/margen-sql.js';
+export type { OpcionSelector } from './rentabilidad/selectores-rentabilidad.repositorio.js';
+export type { TotalesUtilidad, UtilidadFila } from './rentabilidad/utilidad-factura.repositorio.js';
+export type { MargenProductoFila } from './rentabilidad/margen-producto.repositorio.js';
+export type {
+  IngresoClienteFila,
+  TotalesIngresos,
+} from './rentabilidad/ingresos-cliente.repositorio.js';
+export {
   type ConfigMargenComprasProveedor,
   InformesComprasService,
 } from './compras/informes-compras.service.js';
@@ -88,3 +100,20 @@ export type {
   ComparativoComprasFila,
   TotalesComparativoCompras,
 } from './compras/comparativo-compras.repositorio.js';
+export {
+  type FichaTerceroEdades,
+  EdadesService,
+  type SemanaProyeccion,
+} from './edades/edades.service.js';
+export type { TipoEdades } from './edades/edades-sql.js';
+export type {
+  DatosTercero,
+  EdadDocumentoFila,
+  EdadPorTerceroFila,
+  EdadProyeccionFila,
+  MesTercero,
+  PagoTerceroFila,
+  TotalesEdades,
+  TotalesPorTercero,
+  TotalesProyeccion,
+} from './edades/edades.repositorio.js';
