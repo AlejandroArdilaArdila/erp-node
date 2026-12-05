@@ -934,12 +934,12 @@ export class FichaFacturaProveedorComponente {
     } finally {
       this.ocupado.set(false);
     }
-    const { valores, ...opciones } = edicion;
+    const { valores, ciius, ...opciones } = edicion;
     const cambios = await firstValueFrom(
       this.dialogo
         .open<DialogoCabeceraFactura, DatosCabeceraFactura, Partial<CabeceraFacturaProveedor>>(
           DialogoCabeceraFactura,
-          { data: { ref: f.ref, opciones, valores }, width: '46rem', maxWidth: '95vw' },
+          { data: { ref: f.ref, opciones, valores, ciius }, width: '46rem', maxWidth: '95vw' },
         )
         .afterClosed(),
     );

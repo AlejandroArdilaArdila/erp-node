@@ -221,7 +221,16 @@ const desdeAuditoria = Number(
 // ------------------------------------------------------------------------------ operaciones
 interface Op {
   nombre: string;
-  op: 'crear' | 'ref' | 'etiqueta' | 'fecha' | 'vencimiento' | 'condicion' | 'modo' | 'cuenta';
+  op:
+    | 'crear'
+    | 'ref'
+    | 'etiqueta'
+    | 'fecha'
+    | 'vencimiento'
+    | 'condicion'
+    | 'modo'
+    | 'cuenta'
+    | 'ciiu';
   /** Índice de la factura (en el orden en que se crearon). */
   factura?: number;
   datos?: Record<string, unknown>;
@@ -491,6 +500,60 @@ const OPS: OpCualquiera[] = [
     datos: { linea: 1 },
     esperada: ARRASTRA,
   },
+  // ------------------------------------------------ etapa 2b: CIIU aplicado
+  {
+    // Segundo CIIU del proveedor: 5611 (servicios, ICA 13,8 por mil, sin base mínima).
+    nombre: 'escenario: proveedor clasificación 2 con un segundo CIIU (5611)',
+    op: 'escenario',
+    datos: {
+      sql: `UPDATE llx_societe_extrafields SET clasificacion_tributaria = 2 WHERE fk_object = ${proveedor};
+            INSERT INTO llx_societe_ciiu (fk_soc, codigo, datec) VALUES (${proveedor}, '5611', NOW())`,
+    },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'CIIU aplicado 5611 (recalcula el reteICA)',
+    op: 'ciiu',
+    factura: -1,
+    datos: { valor: '5611' },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'CIIU que el proveedor no tiene',
+    op: 'ciiu',
+    factura: -1,
+    datos: { valor: '4631' },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'CIIU aplicado vacío (el principal)',
+    op: 'ciiu',
+    factura: -1,
+    datos: { valor: '' },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'CIIU aplicado 1011',
+    op: 'ciiu',
+    factura: -1,
+    datos: { valor: '1011' },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'escenario: proveedor sin clasificación tributaria (2)',
+    op: 'escenario',
+    datos: {
+      sql: `UPDATE llx_societe_extrafields SET clasificacion_tributaria = NULL WHERE fk_object = ${proveedor}`,
+    },
+    esperada: ARRASTRA,
+  },
+  {
+    nombre: 'CIIU aplicado sin clasificación (se deshace)',
+    op: 'ciiu',
+    factura: -1,
+    datos: { valor: '5611' },
+    esperada: `${ARRASTRA}; además erp-node no guarda el CIIU si las retenciones fallan (integros lo deja guardado)`,
+  },
 ];
 
 const facturas: Record<'php' | 'erp', number[]> = { php: [], erp: [] };
@@ -590,6 +653,7 @@ const CAMPO: Record<string, string> = {
   condicion: 'condicionPago',
   modo: 'modoPago',
   cuenta: 'cuenta',
+  ciiu: 'ciiu',
 };
 const erp = async (o: OpCualquiera) => {
   try {

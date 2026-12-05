@@ -116,7 +116,14 @@ const esquemaCrearSinOrden = z
   })
   .strict();
 type CabeceraNueva = Omit<z.infer<typeof esquemaCrearSinOrden>, 'idProveedor'>;
-const esquemaCabecera = z.object(camposCabecera).partial().strict();
+const esquemaCabecera = z
+  .object({
+    ...camposCabecera,
+    /** CIIU aplicado: uno de los del proveedor; vacío o null = sin elegir (el principal). */
+    ciiu: z.string().trim().max(8).nullable(),
+  })
+  .partial()
+  .strict();
 
 const decimal = (
   nombre: string,
@@ -311,12 +318,15 @@ export class FacturasProveedorEdicionService {
     this.exigirCrear(actor, tiene);
     await this.facturaVisible(actor, id, tiene);
     return this.transacciones.ejecutar(async (tx) => {
-      const [valores, opciones] = await Promise.all([
+      const [cabecera, opciones] = await Promise.all([
         this.repositorio.cabeceraEditable(tx, id),
         this.repositorio.opcionesPago(tx, actor.entity),
       ]);
-      if (!valores) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
-      return { valores, ...opciones };
+      if (!cabecera) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+      const { idProveedor, ...valores } = cabecera;
+      const proveedor = await this.repositorio.proveedor(tx, idProveedor);
+      const ciius = proveedor ? await this.ciius(tx, proveedor) : [];
+      return { valores, ...opciones, ciius };
     });
   }
 
@@ -640,10 +650,14 @@ export class FacturasProveedorEdicionService {
     await this.facturaVisible(actor, id, tiene);
     const hoy = formatearFechaHora(this.reloj.ahora()).slice(0, 10);
     const ahora = formatearFechaHora(this.reloj.ahora());
-    const cfg = await this.constantes.valores([
-      'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
-      'MAIN_MODULE_AGENDA',
-    ]);
+    // El CIIU aplicado recalcula las retenciones: hacen falta las constantes de la empresa.
+    const cfg =
+      e.ciiu !== undefined
+        ? (await this.configuracionLineas()).cfg
+        : await this.constantes.valores([
+            'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
+            'MAIN_MODULE_AGENDA',
+          ]);
     return this.transacciones.ejecutar(async (tx) => {
       const f = await this.repositorio.bloquear(tx, id, actor.entity);
       if (!f) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
@@ -651,6 +665,20 @@ export class FacturasProveedorEdicionService {
         throw new ConflictException({
           error: `La factura ${f.ref} no está en borrador: su cabecera ya no se cambia.`,
         });
+      }
+      // update_extras de ciiu_aplicado: solo uno de los CIIU del proveedor (o ninguno).
+      let ciiu: string | undefined;
+      if (e.ciiu !== undefined) {
+        ciiu = e.ciiu === null || e.ciiu === '-1' ? '' : e.ciiu;
+        if (ciiu !== '') {
+          const proveedor = await this.repositorio.proveedor(tx, f.idProveedor);
+          const ciius = proveedor ? await this.ciius(tx, proveedor) : [];
+          if (!ciius.includes(ciiu)) {
+            throw new BadRequestException({
+              error: 'El código CIIU seleccionado no está asignado a este proveedor.',
+            });
+          }
+        }
       }
       const antes = await this.foto(tx, id, actor.entity);
       const cambios: CambiosCabecera = {};
@@ -701,6 +729,12 @@ export class FacturasProveedorEdicionService {
       if (vencimiento !== f.vencimiento) cambios.vencimiento = vencimiento;
 
       await this.repositorio.actualizarCabecera(tx, id, cambios, actor.id);
+      if (ciiu !== undefined) {
+        // Corrige integros: si las retenciones no se pueden recalcular no queda guardado nada
+        // (integros dejaba el CIIU nuevo con las retenciones del anterior).
+        await this.repositorio.cambiarCiiu(tx, id, ciiu);
+        await this.retenciones.recalcular(tx, id, actor.entity, cfg);
+      }
       await this.auditar(tx, actor, id, antes, ahora, cfg);
       return { id, ref: f.ref };
     });

@@ -76,6 +76,8 @@ export interface CabeceraFacturaProveedor {
   cuenta: number | null;
   notaPublica: string;
   notaPrivada: string;
+  /** CIIU aplicado ('' = sin elegir: el principal del proveedor). */
+  ciiu: string;
 }
 
 /** `GET desde-orden/:idOrden`: lo que se propone facturar de la orden. */
@@ -355,9 +357,11 @@ export class ComprasApi {
     return firstValueFrom(this.http.post<{ id: number; ref: string }>(BASE, f));
   }
 
-  edicion(id: number): Promise<OpcionesPagoFactura & { valores: CabeceraFacturaProveedor }> {
+  edicion(
+    id: number,
+  ): Promise<OpcionesPagoFactura & { valores: CabeceraFacturaProveedor; ciius: string[] }> {
     return firstValueFrom(
-      this.http.get<OpcionesPagoFactura & { valores: CabeceraFacturaProveedor }>(
+      this.http.get<OpcionesPagoFactura & { valores: CabeceraFacturaProveedor; ciius: string[] }>(
         `${BASE}/${id}/edicion`,
       ),
     );

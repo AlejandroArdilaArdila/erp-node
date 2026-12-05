@@ -168,7 +168,7 @@ if ($e['op'] === 'crear') {
 		'vencimiento' => 'setdate_lim_reglement', 'condicion' => 'setconditions', 'modo' => 'setmode',
 		'cuenta' => 'setbankaccount', 'notas' => 'setnote_public', 'borrar' => 'confirm_delete',
 		'linea' => 'addline', 'editarlinea' => 'updateline', 'quitarlinea' => 'confirm_deleteline',
-		'retenciones' => 'recalcular_retenciones')[$e['op']] ?? '';
+		'retenciones' => 'recalcular_retenciones', 'ciiu' => 'update_extras')[$e['op']] ?? '';
 	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/productos.lib.php';
 	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/price.lib.php';
 	require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.product.class.php';
@@ -379,6 +379,21 @@ if ($e['op'] === 'crear') {
 		$db->commit();
 	} elseif ($e['op'] === 'retenciones') {
 		if ($object->status != FactureFournisseur::STATUS_DRAFT) $falla('Solo se pueden recalcular las retenciones de una factura en borrador.');
+		$r = calcularRetencionesFactura($object);
+		if ($r['status'] != 1) $falla($r['msg']);
+	} elseif ($e['op'] === 'ciiu') {
+		// fourn/card.php action=update_extras con attribute=ciiu_aplicado.
+		$object->oldcopy = dol_clone($object, 2);
+		$opciones = getCiiuOpcionesTercero($db, $object->socid);
+		$c = trim((string) $e['valor']);
+		if ($c === '' || $c === '-1') {
+			$object->array_options['options_ciiu_aplicado'] = '';
+		} elseif (isset($opciones[$c])) {
+			$object->array_options['options_ciiu_aplicado'] = $c;
+		} else {
+			$falla('El código CIIU seleccionado no está asignado a este proveedor.');
+		}
+		if ($object->insertExtraFields('BILL_SUPPLIER_MODIFY') < 0) $falla($object->error);
 		$r = calcularRetencionesFactura($object);
 		if ($r['status'] != 1) $falla($r['msg']);
 	} else {

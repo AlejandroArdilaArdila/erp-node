@@ -1972,7 +1972,6 @@ Corrige integros (tests en `retenciones-compra.spec.ts`, `lineas-factura-proveed
 
 Pendiente o distinto:
 
-- El cambio del CIIU aplicado en la ficha (que en integros recalcula las retenciones).
 - Solo facturas estándar: notas crédito, anticipos y de reemplazo cambian sus líneas en Dolibarr.
 - No se editan impuestos adicionales por línea (ICUI, IBUA, ICL, ADV, consumo, otros), el flete ni
   los regalos: quedan en 0 y siguen en Dolibarr (mercaboy no los usa).
@@ -2006,6 +2005,28 @@ Pendiente o distinto:
 - Con `PRECIOS_COMPRA_POR_ALMACEN` o centros de costos por bodega (`MAIN_INFO_COSTCENTER`) responde
   409 y se crea en Dolibarr.
 - Sin proyecto, multimoneda, IVA de autoliquidación ni modo de transporte (mercaboy no los usa).
+
+### Aplicación web: Compras → Facturas de proveedor, etapa 2b (CIIU aplicado)
+
+En el diálogo "Editar" de la ficha de un borrador, si el proveedor tiene más de un CIIU, se elige el
+CIIU aplicado (o ninguno: el principal) y se recalculan las retenciones (reemplaza
+`custom/integros/fourn/card.php` `action=update_extras` con `attribute=ciiu_aplicado`). El campo `ciiu`
+va en `PATCH /api/web/compras/facturas/:id`, y `GET :id/edicion` trae el valor y la lista `ciius` del
+proveedor. Usa las mismas tablas: sin script de permisos nuevo.
+
+Igual que integros (comparado contra el PHP real con `sql/diagnostico/comparar-facturas-proveedor.mts`:
+cambiar a otro CIIU con otra tarifa de ICA, un CIIU que el proveedor no tiene, vacío y de vuelta al
+principal; cero diferencias fuera del redondeo de retenciones de la etapa 2b): solo se acepta un CIIU
+asignado al proveedor (`llx_societe_ciiu`, o el principal si no tiene), mismo mensaje si no; vacío o
+-1 queda en NULL; el reteICA se recalcula con la actividad del CIIU nuevo; auditoría y evento
+"modificada (Factura)".
+
+Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
+
+- Si las retenciones no se pueden recalcular (p. ej. el proveedor sin clasificación tributaria), no
+  se guarda el CIIU y se responde el mensaje; integros dejaba guardado el CIIU nuevo, con las
+  retenciones del anterior.
+- Solo en borrador (el servidor lo valida; integros solo escondía el lápiz).
 
 ### Avisos a los POS: API key del receptor cifrada
 

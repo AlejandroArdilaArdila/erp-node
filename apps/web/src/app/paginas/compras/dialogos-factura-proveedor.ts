@@ -560,6 +560,8 @@ export interface DatosCabeceraFactura {
   ref: string;
   opciones: OpcionesPagoFactura;
   valores: CabeceraFacturaProveedor;
+  /** CIIU del proveedor: con más de uno se elige el aplicado (recalcula las retenciones). */
+  ciius: string[];
 }
 
 /** Cambiar la cabecera del borrador. Devuelve solo los campos que cambiaron. */
@@ -580,6 +582,9 @@ export interface DatosCabeceraFactura {
       <p class="ayuda">
         Al cambiar la fecha o la condición de pago, el vencimiento se recalcula (salvo que lo cambie
         también).
+        @if (d.ciius.length > 1) {
+          Al cambiar el CIIU aplicado se recalculan las retenciones.
+        }
       </p>
       <div class="rejilla">
         <mat-form-field>
@@ -637,6 +642,17 @@ export interface DatosCabeceraFactura {
             }
           </mat-select>
         </mat-form-field>
+        @if (d.ciius.length > 1) {
+          <mat-form-field>
+            <mat-label>CIIU aplicado</mat-label>
+            <mat-select [(ngModel)]="v.ciiu">
+              <mat-option value="">— (el principal)</mat-option>
+              @for (c of d.ciius; track c) {
+                <mat-option [value]="c">{{ c }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
       </div>
       <mat-form-field class="ancho">
         <mat-label>Etiqueta</mat-label>
@@ -684,6 +700,7 @@ export class DialogoCabeceraFactura {
     for (const k of ['condicionPago', 'modoPago', 'cuenta'] as const) {
       if (this.v[k] !== a[k]) cambios[k] = this.v[k];
     }
+    if (this.v.ciiu !== a.ciiu) cambios.ciiu = this.v.ciiu;
     if ((this.v.vencimiento || null) !== (a.vencimiento || null) && this.v.vencimiento) {
       cambios.vencimiento = this.v.vencimiento;
     }

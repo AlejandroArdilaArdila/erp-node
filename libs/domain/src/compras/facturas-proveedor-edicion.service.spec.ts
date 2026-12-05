@@ -161,6 +161,7 @@ function crear(
     insertarExtras: vi.fn(),
     bloquear: vi.fn().mockResolvedValue(factura),
     actualizarCabecera: vi.fn(),
+    cambiarCiiu: vi.fn(),
     borrar: vi.fn().mockResolvedValue(true),
     registrarEvento: vi.fn().mockResolvedValue(900),
     registrarAuditoria: vi.fn(),
@@ -690,6 +691,60 @@ describe('FacturasProveedorEdicionService', () => {
       await otro.servicio.editarCabecera(USUARIO, 82, { etiqueta: '' }, CREAR);
       expect(otro.repositorio.registrarEvento).not.toHaveBeenCalled();
       expect(otro.repositorio.registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('el CIIU aplicado se guarda y recalcula las retenciones (update_extras)', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      await servicio.editarCabecera(USUARIO, 82, { ciiu: '8430' }, CREAR);
+      expect(repositorio.cambiarCiiu).toHaveBeenCalledWith('TX', 82, '8430');
+      expect(retenciones.recalcular).toHaveBeenCalledWith('TX', 82, 1, expect.any(Map));
+      expect(retenciones.constantesEmpresa).toHaveBeenCalled();
+    });
+
+    it('el CIIU vacío o -1 queda sin elegir', async () => {
+      const { servicio, repositorio } = crear();
+      await servicio.editarCabecera(USUARIO, 82, { ciiu: '-1' }, CREAR);
+      await servicio.editarCabecera(USUARIO, 82, { ciiu: null }, CREAR);
+      expect(repositorio.cambiarCiiu).toHaveBeenNthCalledWith(1, 'TX', 82, '');
+      expect(repositorio.cambiarCiiu).toHaveBeenNthCalledWith(2, 'TX', 82, '');
+    });
+
+    it('rechaza un CIIU que el proveedor no tiene', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      await expect(
+        servicio.editarCabecera(USUARIO, 82, { ciiu: '1011' }, CREAR),
+      ).rejects.toMatchObject(error(/no está asignado a este proveedor/));
+      expect(repositorio.cambiarCiiu).not.toHaveBeenCalled();
+      expect(retenciones.recalcular).not.toHaveBeenCalled();
+    });
+
+    it('sin cambiar el CIIU no recalcula retenciones', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      await servicio.editarCabecera(USUARIO, 82, { etiqueta: 'x' }, CREAR);
+      expect(repositorio.cambiarCiiu).not.toHaveBeenCalled();
+      expect(retenciones.recalcular).not.toHaveBeenCalled();
+    });
+
+    it('si las retenciones fallan no audita nada (corrige integros: se deshace todo)', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      retenciones.recalcular.mockRejectedValue(
+        new ConflictException({
+          error: 'El tercero no cuenta con una clasificación tributaria asignada.',
+        }),
+      );
+      await expect(
+        servicio.editarCabecera(USUARIO, 82, { ciiu: '8430' }, CREAR),
+      ).rejects.toMatchObject(error(/clasificación tributaria/));
+      expect(repositorio.registrarAuditoria).not.toHaveBeenCalled();
+    });
+
+    it('datosEdicion trae los CIIU del proveedor', async () => {
+      const { servicio, repositorio } = crear();
+      repositorio.cabeceraEditable.mockResolvedValue({ idProveedor: 136, ciiu: '' });
+      const r = await servicio.datosEdicion(USUARIO, 82, CREAR);
+      expect(r.ciius).toEqual(['8430']);
+      expect(r.valores).toEqual({ ciiu: '' });
+      expect(repositorio.proveedor).toHaveBeenCalledWith('TX', 136);
     });
 
     it('rechaza la condición de pago que no existe', async () => {

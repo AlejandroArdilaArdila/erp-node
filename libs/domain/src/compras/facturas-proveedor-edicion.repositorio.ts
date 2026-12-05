@@ -382,12 +382,16 @@ export class FacturasProveedorEdicionRepositorio {
   async cabeceraEditable(tx: LegacyTx, id: number) {
     const [f] = await filas(
       tx,
-      sql`SELECT ref_supplier, libelle, ${FECHA('datef')} AS fecha, ${FECHA('date_lim_reglement')} AS vencimiento,
-                 fk_cond_reglement, fk_mode_reglement, fk_account, note_public, note_private
-          FROM ${t('facture_fourn')} WHERE rowid = ${id}`,
+      sql`SELECT f.fk_soc, f.ref_supplier, f.libelle, ${FECHA('f.datef')} AS fecha,
+                 ${FECHA('f.date_lim_reglement')} AS vencimiento, f.fk_cond_reglement, f.fk_mode_reglement,
+                 f.fk_account, f.note_public, f.note_private, ef.ciiu_aplicado
+          FROM ${t('facture_fourn')} f
+          LEFT JOIN ${t('facture_fourn_extrafields')} ef ON ef.fk_object = f.rowid
+          WHERE f.rowid = ${id}`,
     );
     if (!f) return null;
     return {
+      idProveedor: n(f.fk_soc),
       refProveedor: texto(f.ref_supplier) ?? '',
       etiqueta: texto(f.libelle) ?? '',
       fecha: texto(f.fecha),
@@ -397,7 +401,30 @@ export class FacturasProveedorEdicionRepositorio {
       cuenta: n(f.fk_account) || null,
       notaPublica: texto(f.note_public) ?? '',
       notaPrivada: texto(f.note_private) ?? '',
+      /** Extrafield ciiu_aplicado ('' = sin elegir: el principal del proveedor). */
+      ciiu: (texto(f.ciiu_aplicado) ?? '').trim(),
     };
+  }
+
+  /**
+   * update_extras con attribute=ciiu_aplicado (insertExtraFields): '' queda en NULL. Si la factura
+   * no tiene fila de extrafields, se crea.
+   */
+  async cambiarCiiu(tx: LegacyTx, id: number, ciiu: string): Promise<void> {
+    const valor = ciiu === '' ? null : ciiu;
+    const existe = await filas(
+      tx,
+      sql`SELECT 1 FROM ${t('facture_fourn_extrafields')} WHERE fk_object = ${id} LIMIT 1`,
+    );
+    if (existe.length > 0) {
+      await tx.execute(
+        sql`UPDATE ${t('facture_fourn_extrafields')} SET ciiu_aplicado = ${valor} WHERE fk_object = ${id}`,
+      );
+    } else {
+      await tx.execute(
+        sql`INSERT INTO ${t('facture_fourn_extrafields')} (fk_object, ciiu_aplicado) VALUES (${id}, ${valor})`,
+      );
+    }
   }
 
   // ── Crear ───────────────────────────────────────────────────────────────────────────────
