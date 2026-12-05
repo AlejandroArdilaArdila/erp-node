@@ -1,10 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { BloqueosLegado, TransaccionesLegado } from '@erp/database';
+import type { TransaccionesLegado } from '@erp/database';
 import { cifrarApiKeyDolibarr } from '@erp/dolibarr';
-import type { CajaService, EstadoCaja, TerminalPos } from '@erp/domain/pos';
-import type { TercerosService } from '@erp/domain/terceros';
 import type { AppConfig } from '@erp/shared';
 import type { ApiKeyService } from './api-key.service.js';
+import type { EstadoCajaParaAuth, ProveedoresParaAuth, TerminalParaAuth } from './fuentes-auth.js';
 import { SesionPosService } from './sesion-pos.service.js';
 import type { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositorio.js';
 import type { TokensRepositorio } from './tokens.repositorio.js';
@@ -55,8 +54,8 @@ interface FilaSesion {
 function crearMundo(
   opciones: {
     usuario?: UsuarioParaLogin | null;
-    terminal?: TerminalPos | null;
-    caja?: EstadoCaja;
+    terminal?: TerminalParaAuth | null;
+    caja?: EstadoCajaParaAuth;
   } = {},
 ) {
   const usuario = opciones.usuario === undefined ? USUARIO : opciones.usuario;
@@ -188,11 +187,11 @@ function crearMundo(
       { id: 3, nombre: 'Prov', rif: '900', telefono: null },
     ]),
   };
-  const transacciones = { ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')) };
-  const bloqueos = {
-    conBloqueo: vi.fn(async (_tx: unknown, nombre: string, fn: () => unknown) => {
+  const transacciones = {
+    ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn('TX')),
+    ejecutarConBloqueo: vi.fn(async (nombre: string, fn: (tx: unknown) => unknown) => {
       db.bloqueos.push(nombre);
-      return fn();
+      return fn('TX');
     }),
   };
   const reloj = { ahora: vi.fn(() => AHORA) };
@@ -202,10 +201,9 @@ function crearMundo(
     tokens as unknown as TokensRepositorio,
     sesiones as unknown as SesionesDispositivoRepositorio,
     apiKeys as unknown as ApiKeyService,
-    caja as unknown as CajaService,
-    terceros as unknown as TercerosService,
+    caja,
+    terceros as unknown as ProveedoresParaAuth,
     transacciones as unknown as TransaccionesLegado,
-    bloqueos as unknown as BloqueosLegado,
     { dolibarrInstanceKey: CLAVE_INSTANCIA } as AppConfig,
     reloj,
   );
@@ -450,6 +448,13 @@ describe('SesionPosService.usuarioDeToken (/me)', () => {
       servicio.usuarioDeToken(`${db.tokens[0].id}|${login.cuerpo.access_token as string}`),
     ).resolves.toMatchObject({ usuario: { id: 7 } });
     await expect(servicio.usuarioDeToken(`${db.tokens[0].id}|otro`)).resolves.toBeNull();
+  });
+
+  it('un token de la aplicación web (erp-web-…, misma tabla) no sirve como sesión del POS', async () => {
+    const { servicio, db } = crearMundo();
+    const login = await servicio.login(cuerpoLogin(), null);
+    db.tokens[0].nombre = 'erp-web-0a1b2c3d4e5f';
+    await expect(servicio.usuarioDeToken(login.cuerpo.access_token as string)).resolves.toBeNull();
   });
 
   it('vencido o desconocido → null', async () => {

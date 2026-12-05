@@ -23,7 +23,11 @@
     "test:cov": "vitest run --coverage",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run test:e2e",
-    "db:introspect:legacy": "drizzle-kit pull --config drizzle.legacy.config.ts"
+    "db:introspect:legacy": "drizzle-kit pull --config drizzle.legacy.config.ts",
+    "web:install": "npm --prefix apps/web ci",
+    "web:start": "npm --prefix apps/web start",
+    "web:build": "npm --prefix apps/web run build",
+    "web:test": "npm --prefix apps/web test -- --watch=false"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -33,6 +37,9 @@
     "@rspack/core": "^2.3.4",
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.4",
+    "@types/nodemailer": "^8.0.2",
+    "@types/pdfkit": "^0.17.7",
+    "@types/qrcode": "^1.5.6",
     "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^4.1.12",
     "drizzle-kit": "^0.31.11",
@@ -40,6 +47,7 @@
     "globals": "^17.14.0",
     "pino-pretty": "^13.2.0",
     "prettier": "^3.10.1",
+    "socket.io-client": "4.8.1",
     "supertest": "^7.3.2",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
@@ -60,10 +68,15 @@
     "express": "^5.3.0",
     "mysql2": "^3.24.6",
     "nestjs-pino": "^5.3.2",
+    "nodemailer": "^10.6.1",
+    "pdfkit": "^0.21.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
+    "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
+    "sharp": "^0.34.5",
+    "socket.io": "4.8.4",
     "zod": "^4.6.7"
   }
 }

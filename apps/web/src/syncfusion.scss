@@ -1,0 +1,138 @@
+// Estilos de Syncfusion (tema Material 3) solo de lo que usa la grilla. Se compilan aparte
+// (syncfusion.css, inject: false en angular.json) y se cargan al mostrar la primera grilla
+// (nucleo/syncfusion.ts), para no pesar en el login ni en el inicio.
+@import '@syncfusion/ej2-material3-theme/styles/base/base.css';
+@import '@syncfusion/ej2-material3-theme/styles/button/button.css';
+@import '@syncfusion/ej2-material3-theme/styles/check-box/check-box.css';
+@import '@syncfusion/ej2-material3-theme/styles/radio-button/radio-button.css';
+@import '@syncfusion/ej2-material3-theme/styles/calendar/calendar.css';
+@import '@syncfusion/ej2-material3-theme/styles/datepicker/datepicker.css';
+@import '@syncfusion/ej2-material3-theme/styles/daterangepicker/daterangepicker.css';
+@import '@syncfusion/ej2-material3-theme/styles/drop-down-base/drop-down-base.css';
+@import '@syncfusion/ej2-material3-theme/styles/drop-down-list/drop-down-list.css';
+@import '@syncfusion/ej2-material3-theme/styles/input/input.css';
+@import '@syncfusion/ej2-material3-theme/styles/numerictextbox/numerictextbox.css';
+@import '@syncfusion/ej2-material3-theme/styles/toolbar/toolbar.css';
+@import '@syncfusion/ej2-material3-theme/styles/context-menu/context-menu.css';
+@import '@syncfusion/ej2-material3-theme/styles/popup/popup.css';
+@import '@syncfusion/ej2-material3-theme/styles/dialog/dialog.css';
+@import '@syncfusion/ej2-material3-theme/styles/spinner/spinner.css';
+@import '@syncfusion/ej2-material3-theme/styles/tooltip/tooltip.css';
+@import '@syncfusion/ej2-material3-theme/styles/split-button/split-button.css';
+@import '@syncfusion/ej2-material3-theme/styles/drop-down-button/drop-down-button.css';
+@import '@syncfusion/ej2-material3-theme/styles/pager/pager.css';
+@import '@syncfusion/ej2-material3-theme/styles/excel-filter/excel-filter.css';
+@import '@syncfusion/ej2-material3-theme/styles/grid/grid.css';
+
+// Íconos del menú del encabezado de las grillas (nucleo/grilla/vista-grilla.ts), con la misma
+// fuente de íconos que el resto de la aplicación.
+.e-contextmenu .erp-ico::before {
+  font-family: 'Material Symbols Outlined';
+  font-size: 18px;
+  line-height: 1;
+}
+.erp-ico-izq::before {
+  content: 'align_horizontal_left';
+}
+.erp-ico-der::before {
+  content: 'align_horizontal_right';
+}
+.erp-ico-desfijar::before {
+  content: 'keep_off';
+}
+.erp-ico-ajustar::before {
+  content: 'fit_width';
+}
+.erp-ico-ocultar::before {
+  content: 'visibility_off';
+}
+
+// Selector de rango de fechas de los filtros de las grillas: ícono verde, como en integros.
+.e-input-group.e-date-range-wrapper .e-input-group-icon.e-range-icon,
+.e-input-group.e-control-wrapper.e-date-range-wrapper .e-input-group-icon.e-range-icon {
+  color: #1b7f3b;
+}
+.e-filterbar .e-date-range-wrapper input::placeholder {
+  font-style: italic;
+}
+
+// ── Estilo común de las grillas ──────────────────────────────────────────────────────────────
+// Encabezado y pie con fondo propio, bordes verticales muy suaves (gridLines="Both") y filas alternas.
+.e-grid {
+  border-radius: 0;
+  overflow: hidden;
+  // Líneas muy suaves: todas las de la grilla (celdas, encabezado, filtros, pie) salen de este
+  // rol de Syncfusion ("r, g, b"); aquí se aclara solo dentro de las grillas.
+  --color-sf-outline-variant: 236, 236, 240;
+  border-color: rgba(var(--color-sf-outline-variant));
+}
+// La columna fija se separa del resto con el color corporativo (primario de la apariencia).
+.e-grid .e-leftfreeze.e-freezeleftborder {
+  border-right: 2px solid var(--mat-sys-primary) !important;
+}
+.e-grid .e-rightfreeze.e-freezerightborder {
+  border-left: 2px solid var(--mat-sys-primary) !important;
+}
+.e-grid .e-gridheader,
+.e-grid .e-gridheader .e-headercontent,
+.e-grid .e-headercell,
+.e-grid .e-detailheadercell,
+.e-grid .e-headercell.e-leftfreeze,
+.e-grid .e-headercell.e-rightfreeze {
+  background: var(--mat-sys-surface-container-high);
+}
+.e-grid .e-gridheader {
+  border-bottom: 1px solid rgba(var(--color-sf-outline-variant));
+}
+.e-grid .e-headercell .e-headertext {
+  font-weight: 700;
+  color: var(--mat-sys-on-surface);
+}
+.e-grid .e-filterbar .e-filterbarcell,
+.e-grid .e-filterbar .e-filterbarcell.e-leftfreeze,
+.e-grid .e-filterbar .e-filterbarcell.e-rightfreeze {
+  background: var(--mat-sys-surface-container-low);
+}
+.e-grid .e-altrow,
+.e-grid .e-altrow .e-rowcell.e-leftfreeze,
+.e-grid .e-altrow .e-rowcell.e-rightfreeze {
+  background: color-mix(in srgb, var(--mat-sys-primary) 4%, var(--mat-sys-surface));
+}
+.e-grid .e-toolbar,
+.e-grid .e-toolbar .e-toolbar-items {
+  background: var(--mat-sys-surface-container-low);
+}
+.e-grid .e-toolbar {
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+.e-grid .e-gridpager {
+  background: var(--mat-sys-surface-container-high);
+  border-top: 1px solid rgba(var(--color-sf-outline-variant));
+}
+.e-grid .e-gridpager .e-currentitem {
+  font-weight: 700;
+}
+
+/* Sin esquinas redondeadas (igual que Material, ver styles.scss). */
+.e-grid,
+.e-grid .e-toolbar,
+.e-pager,
+.e-pager div.e-icons,
+.e-pager .e-numericitem,
+.e-pager .e-pagercontainer,
+.e-btn,
+.e-input-group,
+.e-input-group.e-control-wrapper,
+.e-popup,
+.e-dialog,
+.e-contextmenu-wrapper ul,
+.e-ddl.e-popup,
+.e-daterangepicker.e-popup,
+.e-calendar,
+.e-calendar .e-content td > span.e-day,
+.e-daterangepicker .e-presets,
+.e-tooltip-wrap,
+.e-columnchooser,
+.e-ccdlg {
+  border-radius: 0 !important;
+}

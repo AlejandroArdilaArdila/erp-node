@@ -5,20 +5,20 @@
 
 ## Decisión
 
-| Pieza | Elección | Nota |
-|---|---|---|
-| Runtime | Node.js 24 LTS | ya instalado en el servidor |
-| Framework | NestJS 12 | **ESM** (`"type": "module"`): imports relativos con `.js` |
-| Lenguaje | TypeScript 6 (`strict`) | TS 7 aún no es compatible con el CLI de Nest ni con typescript-eslint |
-| Build | CLI de Nest + rspack | genera un único `dist/apps/api/main.js`; resuelve los alias `@erp/*` |
-| Tests | Vitest 4 + supertest | unitarios junto al código, e2e en `apps/*/test` |
-| Lint | ESLint 10 + typescript-eslint (con tipos) | reglas de arquitectura en `eslint.config.js` |
-| Formato | Prettier | `singleQuote`, `printWidth: 100` |
-| Validación de entrada | class-validator (DTOs) | errores 422 estilo Laravel |
-| Configuración | `@nestjs/config` + zod | si falta una variable, la app no arranca |
-| Logs | pino (`nestjs-pino`) | JSON, `requestId`, redacción de secretos |
-| Docs API | `@nestjs/swagger` | `/api/docs` |
-| Procesos | PM2 | `ecosystem.config.cjs` |
+| Pieza                 | Elección                                  | Nota                                                                  |
+| --------------------- | ----------------------------------------- | --------------------------------------------------------------------- |
+| Runtime               | Node.js 24 LTS                            | ya instalado en el servidor                                           |
+| Framework             | NestJS 12                                 | **ESM** (`"type": "module"`): imports relativos con `.js`             |
+| Lenguaje              | TypeScript 6 (`strict`)                   | TS 7 aún no es compatible con el CLI de Nest ni con typescript-eslint |
+| Build                 | CLI de Nest + rspack                      | genera un único `dist/apps/api/main.js`; resuelve los alias `@erp/*`  |
+| Tests                 | Vitest 4 + supertest                      | unitarios junto al código, e2e en `apps/*/test`                       |
+| Lint                  | ESLint 10 + typescript-eslint (con tipos) | reglas de arquitectura en `eslint.config.js`                          |
+| Formato               | Prettier                                  | `singleQuote`, `printWidth: 100`                                      |
+| Validación de entrada | class-validator (DTOs)                    | errores 422 estilo Laravel                                            |
+| Configuración         | `@nestjs/config` + zod                    | si falta una variable, la app no arranca                              |
+| Logs                  | pino (`nestjs-pino`)                      | JSON, `requestId`, redacción de secretos                              |
+| Docs API              | `@nestjs/swagger`                         | `/api/docs`                                                           |
+| Procesos              | PM2                                       | `ecosystem.config.cjs`                                                |
 
 ## Descartado
 

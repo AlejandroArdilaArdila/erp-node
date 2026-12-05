@@ -27,6 +27,8 @@ export function configurarApp(app: NestExpressApplication): void {
     `/${config.http.prefijo}/custom/integrospos/login.php`,
     express.text({ type: () => true, limit: '1mb' }),
   );
+  // El webhook de Bold firma el cuerpo CRUDO (HMAC del JSON tal como llega).
+  app.use(`/${config.http.prefijo}/bold/webhook`, express.text({ type: () => true, limit: '1mb' }));
   app.setGlobalPrefix(config.http.prefijo);
   app.useGlobalPipes(crearValidationPipe());
   app.useGlobalFilters(new HttpExceptionFilter(!config.esProduccion));

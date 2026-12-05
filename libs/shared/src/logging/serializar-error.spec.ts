@@ -43,3 +43,29 @@ describe('mensajeSeguro', () => {
     expect(mensajeSeguro(errorDeConsulta())).not.toContain(SECRETO);
   });
 });
+
+describe('serializarErrorSeguro con valores que no son Error', () => {
+  it('un objeto lanzado: tipo, claves y campos de diagnóstico, sin sql ni parámetros', () => {
+    const lanzado = {
+      code: 'ER_CANT_AGGREGATE_2COLLATIONS',
+      errno: 1267,
+      sqlState: 'HY000',
+      sqlMessage: 'Illegal mix of collations',
+      sql: "SELECT * FROM llx_user WHERE api_key = 'secreta'",
+      values: ['secreta'],
+    };
+    const r = serializarErrorSeguro(lanzado);
+    expect(r).toMatchObject({
+      type: 'Object',
+      code: 'ER_CANT_AGGREGATE_2COLLATIONS',
+      errno: 1267,
+      sqlState: 'HY000',
+      sqlMessage: 'Illegal mix of collations',
+    });
+    expect(JSON.stringify(r)).not.toContain('secreta');
+  });
+
+  it('un texto lanzado: su texto como message', () => {
+    expect(serializarErrorSeguro('falló')).toEqual({ message: 'falló' });
+  });
+});

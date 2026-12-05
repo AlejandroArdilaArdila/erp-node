@@ -54,3 +54,26 @@ export async function verificarPasswordDolibarr(
 
   return false;
 }
+
+/**
+ * Réplica de `dol_verifyHash()` de Dolibarr (MAIN_SECURITY_HASH_ALGO =
+ * password_hash), como `IntegrosoneService::verificarHash` de apipos: el
+ * algoritmo se deduce de la forma del hash.
+ *  - `$…` → `password_verify` (bcrypt; argon2 se rechaza, ver arriba);
+ *  - 32 caracteres → md5; 40 → sha1(md5). Comparación exacta (como
+ *    `hash_equals`: un hash en mayúsculas no coincide).
+ * Sin texto plano: a diferencia de `llx_user`, estos accesos no tienen `pass`.
+ */
+export async function verificarHashDolibarr(clave: string, hash: string): Promise<boolean> {
+  if (hash === '') return false;
+  if (hash.startsWith('$')) {
+    if (!/^\$2[aby]\$\d{2}\$/.test(hash)) return false;
+    return bcrypt.compare(clave, hash.replace(/^\$2y\$/, '$2b$'));
+  }
+  const md5 = createHash('md5').update(clave, 'utf8').digest('hex');
+  if (hash.length === 32) return igualesSeguro(hash, md5);
+  if (hash.length === 40) {
+    return igualesSeguro(hash, createHash('sha1').update(md5, 'utf8').digest('hex'));
+  }
+  return false;
+}

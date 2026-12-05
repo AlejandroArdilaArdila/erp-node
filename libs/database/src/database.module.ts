@@ -4,7 +4,6 @@ import { drizzle } from 'drizzle-orm/mysql2';
 import { createPool, type Pool } from 'mysql2/promise';
 import * as esquemaLegado from './legacy/schema/index.js';
 import { LEGACY_DB, LEGACY_DB_POOL } from './legacy/legacy-db.js';
-import { BloqueosLegado } from './legacy/bloqueos.js';
 import { ConsultasPdoLegado } from './legacy/consultas-pdo.js';
 import { SaludBaseDatos } from './salud-base-datos.js';
 import { TransaccionesLegado } from './transactions/transacciones-legado.service.js';
@@ -60,11 +59,10 @@ class CierrePool implements OnApplicationShutdown {
       useFactory: (pool: Pool) => drizzle({ client: pool, schema: esquemaLegado, mode: 'default' }),
     },
     TransaccionesLegado,
-    BloqueosLegado,
     ConsultasPdoLegado,
     SaludBaseDatos,
     CierrePool,
   ],
-  exports: [LEGACY_DB, TransaccionesLegado, BloqueosLegado, ConsultasPdoLegado, SaludBaseDatos],
+  exports: [LEGACY_DB, TransaccionesLegado, ConsultasPdoLegado, SaludBaseDatos],
 })
 export class DatabaseModule {}

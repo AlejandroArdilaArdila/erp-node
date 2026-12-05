@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { mensajeSeguro, serializarErrorSeguro } from '../logging/serializar-error.js';
+import { MENSAJE_OTRO_USUARIO } from '../seguridad/acceso-usuario.js';
 
 /**
  * Formato de error compatible con apipos (Laravel), que los POS ya saben leer
@@ -50,6 +51,19 @@ export class HttpExceptionFilter implements ExceptionFilter {
     if (excepcion instanceof HttpException) {
       const status = excepcion.getStatus();
       const cuerpo = excepcion.getResponse();
+      // Regla de "datos de otro usuario" (S2, S3, S7): se registra cada negación para
+      // detectar un POS que lo necesite legítimamente (usuario y ruta, sin datos).
+      if (
+        status === (HttpStatus.FORBIDDEN as number) &&
+        typeof cuerpo === 'object' &&
+        (cuerpo as { message?: unknown }).message === MENSAJE_OTRO_USUARIO
+      ) {
+        const usuario = (req as Request & { usuario?: { id?: number } }).usuario?.id ?? null;
+        this.logger.warn(
+          { requestId, ruta: `${req.method} ${req.path}`, usuario },
+          'Acceso a datos de otro usuario denegado',
+        );
+      }
       res.status(status).json({ ...this.normalizar(cuerpo, excepcion.message), requestId });
       return;
     }

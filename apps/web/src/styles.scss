@@ -1,0 +1,129 @@
+@use '@angular/material' as mat;
+@import 'material-symbols/outlined.css';
+
+html {
+  color-scheme: light;
+  font-size: 15px;
+  @include mat.theme(
+    (
+      color: (
+        primary: mat.$azure-palette,
+        tertiary: mat.$blue-palette,
+      ),
+      typography: (
+        plain-family: (
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif,
+        ),
+        brand-family: (
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif,
+        ),
+      ),
+      density: -1,
+    )
+  );
+}
+
+/* Sin esquinas redondeadas en todo el aplicativo (decisión de diseño 2026-12-01): los componentes
+   de Material (diálogos, menús, botones, campos, chips, paneles, pestañas) toman su forma de estos
+   tokens. Los círculos (avatares, radios) son forma, no esquina, y se conservan. */
+html {
+  --mat-sys-corner-none: 0px;
+  --mat-sys-corner-extra-small: 0px;
+  --mat-sys-corner-extra-small-top: 0px;
+  --mat-sys-corner-small: 0px;
+  --mat-sys-corner-medium: 0px;
+  --mat-sys-corner-large: 0px;
+  --mat-sys-corner-large-end: 0px;
+  --mat-sys-corner-large-start: 0px;
+  --mat-sys-corner-large-top: 0px;
+  --mat-sys-corner-extra-large: 0px;
+  --mat-sys-corner-extra-large-top: 0px;
+  --mat-sys-corner-full: 0px;
+  --mat-sidenav-container-shape: 0px;
+  --mat-dialog-container-shape: 0px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--mat-sys-body-large-font, system-ui, sans-serif);
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface-container-low);
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/*
+ * Fichas con pestañas (clase en el componente): el resumen queda fijo arriba, las pestañas debajo
+ * y solo se desplaza el contenido de la pestaña. El contenedor (panel lateral, ventana /v/…) le da
+ * el alto; la ficha ocupa el 100 %.
+ */
+.ficha-fija {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.ficha-fija > .mat-mdc-tab-group {
+  flex: 1;
+  min-height: 0;
+}
+.ficha-fija > .mat-mdc-tab-group > .mat-mdc-tab-body-wrapper {
+  flex: 1;
+  min-height: 0;
+}
+.ficha-fija
+  > .mat-mdc-tab-group
+  > .mat-mdc-tab-body-wrapper
+  > .mat-mdc-tab-body
+  > .mat-mdc-tab-body-content {
+  overflow: auto;
+  padding-bottom: 1rem;
+}
+
+// ── Valores en moneda ─────────────────────────────────────────────────────────────────────────
+// Regla general (apps/web/README.md): todo valor en moneda se alinea a la derecha, con cifras
+// tabulares para que los montos queden en columna. Las grillas lo hacen con textAlign="Right";
+// las tablas de las fichas con la clase `num`; tarjetas de cifras, totales y casillas con `moneda`.
+// Un monto dentro de una frase ("Por cobrar: $ 1.200") es texto y no se alinea.
+.moneda {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+strong.moneda,
+span.moneda,
+div.moneda {
+  display: block;
+  align-self: stretch;
+}
+// En las listas de datos (dt / dd) el monto ocupa una columna de ancho fijo alineada a la derecha.
+dd.moneda {
+  justify-self: start;
+  min-width: 10rem;
+}
+input.moneda {
+  text-align: right;
+}
+
+/*
+ * Colores de estado, independientes del color corporativo (que puede ser rojo, como el del logo):
+ * éxito / correcto en verde, información en azul. Úsense para "pagada", "activa", "aceptada",
+ * "asiento registrado"… nunca el color principal, que se confunde con una alerta.
+ */
+html {
+  --erp-exito: #1b7f3b;
+  --erp-exito-fondo: color-mix(in srgb, #1b7f3b 12%, transparent);
+  --erp-info: #1565c0;
+  --erp-info-fondo: color-mix(in srgb, #1565c0 10%, transparent);
+}

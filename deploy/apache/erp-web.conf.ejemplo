@@ -1,0 +1,68 @@
+# Aplicación nueva del ERP (apps/web, ADR 0009) en UN subdominio por cliente:
+#   /         → frontend Angular (archivos de dist/apps/web/browser)
+#   /api/     → API de erp-node del cliente (127.0.0.1:<PORT de tenants/<cliente>.env>)
+#   /docs     → documentación de la API (Swagger de erp-node, con usuario y clave)
+#
+# Copiar a /etc/httpd/conf.d/<cliente>-erp-web.conf, reemplazar SUBDOMINIO y el puerto, y
+# sacar el certificado (certbot --apache -d SUBDOMINIO). No toca el vhost de Dolibarr: las dos
+# aplicaciones conviven en dominios distintos mientras dura la migración.
+#
+#   sudo apachectl configtest && sudo systemctl reload httpd
+
+<VirtualHost *:80>
+    ServerName SUBDOMINIO
+    # Todo por HTTPS (la cookie de sesión es Secure en producción).
+    RewriteEngine On
+    RewriteRule ^ https://%{SERVER_NAME}%{REQUEST_URI} [END,NE,R=permanent]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName SUBDOMINIO
+    DocumentRoot /var/www/erp-node/dist/apps/web/browser
+
+    <Directory /var/www/erp-node/dist/apps/web/browser>
+        Require all granted
+        Options -Indexes
+        AllowOverride None
+        # Las rutas del frontend (/m/facturas, /login…) las resuelve Angular.
+        FallbackResource /index.html
+    </Directory>
+
+    # index.html nunca en caché (trae los nombres de los archivos nuevos al desplegar);
+    # los .js/.css llevan un hash en el nombre y se guardan un año.
+    <LocationMatch "^/(index\.html)?$">
+        Header set Cache-Control "no-cache"
+    </LocationMatch>
+    <FilesMatch "-[A-Za-z0-9_]{8,}\.(js|css|woff2?|ttf)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+
+    # API de erp-node (mismo proceso que atiende el POS de este cliente).
+    <Location "/api/">
+        ProxyPass        "http://127.0.0.1:3100/api/" timeout=120 retry=0
+        ProxyPassReverse "http://127.0.0.1:3100/api/"
+        RequestHeader set X-Forwarded-Proto "https"
+        LimitRequestBody 20971520
+        # La API no se cachea en el navegador.
+        Header set Cache-Control "no-store"
+    </Location>
+
+    # Documentación: /docs → /api/docs (Swagger; se enciende con SWAGGER_ENABLED y su usuario y clave).
+    RedirectMatch 302 "^/docs/?$" "/api/docs"
+
+    # Cabeceras de seguridad. La CSP permite estilos en línea (los temas de PrimeNG los usan).
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set Referrer-Policy "same-origin"
+    Header always set X-Frame-Options "DENY"
+    Header always set Strict-Transport-Security "max-age=31536000"
+    Header always set Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+    ErrorLog /var/log/httpd/SUBDOMINIO_error.log
+    CustomLog /var/log/httpd/SUBDOMINIO_access.log combined
+
+    # Lo agrega certbot:
+    # SSLEngine on
+    # SSLCertificateFile /etc/letsencrypt/live/SUBDOMINIO/fullchain.pem
+    # SSLCertificateKeyFile /etc/letsencrypt/live/SUBDOMINIO/privkey.pem
+    # Include /etc/letsencrypt/options-ssl-apache.conf
+</VirtualHost>

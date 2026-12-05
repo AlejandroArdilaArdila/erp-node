@@ -1,4 +1,10 @@
-import { cifrarApiKeyDolibarr, descifrarDolibarr, estaCifradoDolibarr } from './dolibarr-crypt.js';
+import {
+  cifrarApiKeyDolibarr,
+  cifrarDolibarr,
+  constanteSensibleDolibarr,
+  descifrarDolibarr,
+  estaCifradoDolibarr,
+} from './dolibarr-crypt.js';
 
 /**
  * Vectores generados con PHP 8 + openssl (mismo código que Dolibarr/apipos).
@@ -56,5 +62,33 @@ describe('descifrarDolibarr', () => {
     const cifrado = cifrarApiKeyDolibarr('otra-api-key', 'mi-clave');
     expect(estaCifradoDolibarr(cifrado)).toBe(true);
     expect(descifrarDolibarr(cifrado, 'mi-clave')).toBe('otra-api-key');
+  });
+});
+
+describe('cifrarDolibarr (dolEncrypt sin semilla)', () => {
+  it('PHP descifra lo de Node y viceversa: vector de dolEncrypt("abc123XYZ", "clave-de-prueba,otra")', () => {
+    // Generado con PHP 8.3 (blockedlog/lib/securitycore.lib.php): IV aleatorio de 16 hex.
+    expect(
+      descifrarDolibarr('dolcrypt:AES-256-CTR:9fd4f0ab898c8380:jITD0pP3WuFT', 'clave-de-prueba'),
+    ).toBe('abc123XYZ');
+    const propio = cifrarDolibarr('abc123XYZ', 'clave-de-prueba,otra');
+    expect(propio).toMatch(/^dolcrypt:AES-256-CTR:[0-9a-f]{16}:/);
+    expect(descifrarDolibarr(propio, 'clave-de-prueba')).toBe('abc123XYZ');
+  });
+  it('lo ya cifrado y el vacío quedan igual', () => {
+    expect(cifrarDolibarr('', 'k')).toBe('');
+    expect(cifrarDolibarr('dolcrypt:AES-256-CTR:x:y', 'k')).toBe('dolcrypt:AES-256-CTR:x:y');
+  });
+});
+
+describe('constanteSensibleDolibarr', () => {
+  it.each([
+    ['INTEGROSPOS_WSS_API_KEY', true],
+    ['MAIN_MAIL_SMTPS_PW', true],
+    ['STRIPE_SECRET_PROD', true],
+    ['MAIN_LOGEVENTS_USER_KEY', false],
+    ['MASK_CODIGO', false],
+  ])('%s → %s', (nombre, esperado) => {
+    expect(constanteSensibleDolibarr(nombre)).toBe(esperado);
   });
 });

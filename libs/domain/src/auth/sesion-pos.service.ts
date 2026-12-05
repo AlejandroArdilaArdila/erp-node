@@ -1,9 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { BloqueosLegado, type LegacyEjecutor, TransaccionesLegado } from '@erp/database';
+import { type LegacyEjecutor, TransaccionesLegado } from '@erp/database';
 import { descifrarDolibarr, verificarPasswordDolibarr } from '@erp/dolibarr';
-import { CajaService } from '@erp/domain/pos';
-import { TercerosService } from '@erp/domain/terceros';
 import {
   AppConfig,
   formatearFechaHora,
@@ -19,6 +17,7 @@ import {
   sumarDias,
 } from '@erp/shared';
 import { ApiKeyService } from './api-key.service.js';
+import { CajaParaAuth, ProveedoresParaAuth } from './fuentes-auth.js';
 import { SesionesDispositivoRepositorio } from './sesiones-dispositivo.repositorio.js';
 import { TokensRepositorio } from './tokens.repositorio.js';
 import type { UsuarioAutenticado } from './usuario-autenticado.js';
@@ -74,10 +73,9 @@ export class SesionPosService {
     private readonly tokens: TokensRepositorio,
     private readonly sesiones: SesionesDispositivoRepositorio,
     private readonly apiKeys: ApiKeyService,
-    private readonly caja: CajaService,
-    private readonly terceros: TercerosService,
+    private readonly caja: CajaParaAuth,
+    private readonly proveedores: ProveedoresParaAuth,
     private readonly transacciones: TransaccionesLegado,
-    private readonly bloqueos: BloqueosLegado,
     private readonly config: AppConfig,
     private readonly reloj: Reloj,
   ) {}
@@ -138,8 +136,10 @@ export class SesionPosService {
 
     // Todo el registro de la sesión es una transacción, serializada por usuario
     // para que dos dispositivos no puedan iniciar sesión a la vez (apipos no lo garantizaba).
-    const resultado = await this.transacciones.ejecutar((tx) =>
-      this.bloqueos.conBloqueo(tx, `login-pos:${usuario.id}`, async () => {
+    // El candado se libera después del commit (ver TransaccionesLegado.ejecutarConBloqueo).
+    const resultado = await this.transacciones.ejecutarConBloqueo(
+      `login-pos:${usuario.id}`,
+      async (tx) => {
         const activa = await this.sesiones.activaDeUsuario(tx, usuario.id, ahoraTxt);
         if (activa && activa.deviceId !== deviceName) {
           return { bloqueadoPor: activa.deviceId };
@@ -159,7 +159,7 @@ export class SesionPosService {
         });
         await this.sesiones.registrarEntrada(tx, usuario.id, ahoraTxt);
         return { emitido };
-      }),
+      },
     );
 
     if ('bloqueadoPor' in resultado) {
@@ -237,6 +237,10 @@ export class SesionPosService {
     }
     const ahora = this.reloj.ahora();
     if (!token || (token.expiresAt && leerFechaHora(token.expiresAt) < ahora)) {
+      return null;
+    }
+    // Los tokens de la aplicación web (cookie, misma tabla) no sirven como sesión del POS.
+    if (token.nombre.startsWith('erp-web-')) {
       return null;
     }
     const usuario = await this.usuarios.buscarPorId(token.idUsuario);
@@ -373,7 +377,7 @@ export class SesionPosService {
   ): Promise<Record<string, unknown>> {
     const [caja, proveedoresAsignados] = await Promise.all([
       this.caja.estadoCaja(usuario.id),
-      this.terceros.proveedoresAsignados(usuario.id),
+      this.proveedores.proveedoresAsignados(usuario.id),
     ]);
     return {
       access_token: emitido.accessPlano,

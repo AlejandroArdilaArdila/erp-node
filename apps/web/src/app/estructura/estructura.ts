@@ -1,0 +1,455 @@
+import { BreakpointObserver } from '@angular/cdk/layout';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MatIconModule } from '@angular/material/icon';
+import { MatMenuModule } from '@angular/material/menu';
+import { MatSidenavModule } from '@angular/material/sidenav';
+import { MatToolbarModule } from '@angular/material/toolbar';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { filter, map, startWith } from 'rxjs';
+import { AparienciaService, URL_LOGO_CUADRADO } from '../nucleo/apariencia/apariencia.service';
+import { confirmar } from '../nucleo/confirmacion';
+import { type GrupoMenu, MENU } from '../nucleo/menu';
+import { SesionService } from '../nucleo/sesion.service';
+
+const CLAVE_CONTRAIDO = 'erp.menu.contraido';
+
+function leerContraido(): boolean {
+  try {
+    return localStorage.getItem(CLAVE_CONTRAIDO) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Estructura común: barra superior y menú lateral con solo los módulos que el usuario puede ver.
+ *  - Los módulos van por grupos plegables; abierto solo el grupo del módulo en uso (al abrir otro,
+ *    se cierra el anterior). El módulo y el grupo en uso se resaltan.
+ *  - El menú se contrae a una franja de íconos (botón de la barra, se recuerda en este navegador);
+ *    contraído, cada grupo abre sus módulos en un menú flotante.
+ *  - En pantallas angostas el menú se abre sobre el contenido.
+ */
+@Component({
+  selector: 'erp-estructura',
+  imports: [
+    RouterOutlet,
+    RouterLink,
+    MatButtonModule,
+    MatIconModule,
+    MatMenuModule,
+    MatSidenavModule,
+    MatToolbarModule,
+    MatTooltipModule,
+  ],
+  host: {
+    // Ancho que ocupa el menú (0 en pantallas angostas, donde se superpone): el panel lateral
+    // maximizado empieza donde termina el menú y no queda tapado por él.
+    '[style.--ancho-menu]': "angosta() ? '0px' : riel() ? '4.25rem' : '16.5rem'",
+  },
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <mat-toolbar class="barra">
+      <button
+        mat-icon-button
+        (click)="alternarMenu()"
+        [attr.aria-label]="
+          angosta() ? 'Abrir menú' : contraido() ? 'Expandir menú' : 'Contraer menú'
+        "
+        [matTooltip]="angosta() ? '' : contraido() ? 'Expandir menú' : 'Contraer menú'"
+      >
+        <mat-icon>{{ angosta() ? 'menu' : contraido() ? 'menu_open' : 'menu' }}</mat-icon>
+      </button>
+      <a routerLink="/" class="marca">
+        @if (logo()) {
+          <img [src]="logoUrl" alt="" class="logo" />
+        } @else {
+          <mat-icon>inventory_2</mat-icon>
+        }
+        Integros ERP
+      </a>
+      <span class="espacio"></span>
+      @if (sesion.usuario(); as u) {
+        <span class="avatar" [matTooltip]="u.login">{{ iniciales() }}</span>
+        @if (!angosta()) {
+          <span class="nombre">{{ u.nombre }}</span>
+        }
+      }
+      <button mat-button (click)="salir()"><mat-icon>logout</mat-icon> Salir</button>
+    </mat-toolbar>
+
+    <mat-sidenav-container class="contenedor" autosize>
+      <mat-sidenav
+        [mode]="angosta() ? 'over' : 'side'"
+        [opened]="!angosta() || menuAbierto()"
+        (closedStart)="menuAbierto.set(false)"
+        class="lateral"
+        [class.riel]="riel()"
+      >
+        <nav aria-label="Menú principal">
+          <a
+            class="item inicio"
+            routerLink="/"
+            [class.activo]="rutaActual() === '/'"
+            [attr.aria-current]="rutaActual() === '/' ? 'page' : null"
+            [matTooltip]="riel() ? 'Inicio' : ''"
+            matTooltipPosition="right"
+            (click)="menuAbierto.set(false)"
+          >
+            <mat-icon>home</mat-icon>
+            @if (!riel()) {
+              <span>Inicio</span>
+            }
+          </a>
+
+          @for (g of menu(); track g.titulo) {
+            @let enUso = g.titulo === grupoActual();
+            @if (riel()) {
+              <button
+                class="item grupo"
+                [class.en-uso]="enUso"
+                [matMenuTriggerFor]="submenu"
+                [matTooltip]="g.titulo"
+                matTooltipPosition="right"
+                [attr.aria-label]="g.titulo"
+              >
+                <mat-icon>{{ g.icono }}</mat-icon>
+              </button>
+              <mat-menu #submenu="matMenu" xPosition="after" class="menu-flotante">
+                <div class="titulo-flotante">{{ g.titulo }}</div>
+                @for (m of g.modulos; track m.clave) {
+                  <a
+                    mat-menu-item
+                    [routerLink]="['/m', m.clave]"
+                    [class.activo]="m.clave === moduloActual()"
+                  >
+                    <mat-icon>{{ m.icono }}</mat-icon>
+                    <span>{{ m.titulo }}</span>
+                  </a>
+                }
+              </mat-menu>
+            } @else {
+              <button
+                class="item grupo"
+                [class.en-uso]="enUso"
+                [attr.aria-expanded]="abierto() === g.titulo"
+                [attr.aria-controls]="'grupo-' + $index"
+                (click)="alternarGrupo(g.titulo)"
+              >
+                <mat-icon>{{ g.icono }}</mat-icon>
+                <span>{{ g.titulo }}</span>
+                <mat-icon class="flecha" [class.girada]="abierto() === g.titulo"
+                  >expand_more</mat-icon
+                >
+              </button>
+              <div
+                class="modulos"
+                [id]="'grupo-' + $index"
+                [class.abierto]="abierto() === g.titulo"
+                role="group"
+                [attr.aria-label]="g.titulo"
+              >
+                <div class="modulos-interior">
+                  @for (m of g.modulos; track m.clave) {
+                    <a
+                      class="item modulo"
+                      [routerLink]="['/m', m.clave]"
+                      [class.activo]="m.clave === moduloActual()"
+                      [attr.aria-current]="m.clave === moduloActual() ? 'page' : null"
+                      [attr.tabindex]="abierto() === g.titulo ? null : -1"
+                      (click)="menuAbierto.set(false)"
+                    >
+                      <mat-icon>{{ m.icono }}</mat-icon>
+                      <span>{{ m.titulo }}</span>
+                    </a>
+                  }
+                </div>
+              </div>
+            }
+          }
+        </nav>
+      </mat-sidenav>
+      <mat-sidenav-content class="contenido">
+        <router-outlet />
+      </mat-sidenav-content>
+    </mat-sidenav-container>
+  `,
+  styles: `
+    :host {
+      --alto-barra: 56px;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+    }
+    .barra {
+      height: var(--alto-barra);
+      gap: 0.5rem;
+      background: var(--mat-sys-surface);
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+      position: relative;
+      z-index: 2;
+    }
+    .logo {
+      height: 2rem;
+      width: auto;
+      max-width: 3rem;
+      object-fit: contain;
+    }
+    .marca {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      font: var(--mat-sys-title-medium);
+      color: var(--mat-sys-primary);
+      text-decoration: none;
+    }
+    .espacio {
+      flex: 1;
+    }
+    .avatar {
+      display: inline-grid;
+      place-items: center;
+      width: 2rem;
+      height: 2rem;
+      border-radius: 0;
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
+      font: var(--mat-sys-label-large);
+    }
+    .nombre {
+      font: var(--mat-sys-body-medium);
+    }
+    .contenedor {
+      flex: 1;
+    }
+    .lateral {
+      width: 16.5rem;
+      border-right: 1px solid var(--mat-sys-outline-variant);
+      background: var(--mat-sys-surface);
+      transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .lateral.riel {
+      width: 4.25rem;
+    }
+    nav {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 0.5rem;
+    }
+    .item {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      width: 100%;
+      min-height: 2.6rem;
+      padding: 0 0.75rem;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      color: var(--mat-sys-on-surface-variant);
+      font: var(--mat-sys-label-large);
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
+      position: relative;
+    }
+    .item:hover {
+      background: var(--mat-sys-surface-container-high);
+      color: var(--mat-sys-on-surface);
+    }
+    .item:focus-visible {
+      outline: 2px solid var(--mat-sys-primary);
+      outline-offset: -2px;
+    }
+    .item span {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .riel .item {
+      justify-content: center;
+      padding: 0;
+    }
+    /* Grupo en uso: ícono y texto en el color principal. */
+    .grupo.en-uso {
+      color: var(--mat-sys-primary);
+    }
+    .grupo.en-uso mat-icon:first-child {
+      color: var(--mat-sys-primary);
+    }
+    .riel .grupo.en-uso {
+      background: var(--mat-sys-secondary-container);
+    }
+    .flecha {
+      transition: transform 200ms;
+    }
+    .flecha.girada {
+      transform: rotate(180deg);
+    }
+    /* Plegado con grid-template-rows: anima la altura real del contenido. */
+    .modulos {
+      display: grid;
+      grid-template-rows: 0fr;
+      transition: grid-template-rows 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+    .modulos.abierto {
+      grid-template-rows: 1fr;
+    }
+    .modulos-interior {
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .modulo {
+      min-height: 2.3rem;
+      padding-left: 2.6rem;
+      font: var(--mat-sys-body-medium);
+    }
+    .modulo mat-icon {
+      font-size: 1.2rem;
+      width: 1.2rem;
+      height: 1.2rem;
+    }
+    /* Módulo en uso: fondo, texto en negrita y barra a la izquierda. */
+    .item.activo {
+      background: var(--mat-sys-secondary-container);
+      color: var(--mat-sys-on-secondary-container);
+      font-weight: 600;
+    }
+    .item.activo::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 0.45rem;
+      bottom: 0.45rem;
+      width: 3px;
+      border-radius: 0;
+      background: var(--mat-sys-primary);
+    }
+    .contenido {
+      padding: 0.75rem;
+      background: var(--mat-sys-surface-container-low);
+    }
+    @media (max-width: 900px) {
+      .contenido {
+        padding: 0.5rem;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .lateral,
+      .modulos,
+      .flecha {
+        transition: none;
+      }
+    }
+    ::ng-deep .menu-flotante .titulo-flotante {
+      padding: 0.5rem 1rem 0.25rem;
+      font: var(--mat-sys-label-medium);
+      color: var(--mat-sys-on-surface-variant);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    ::ng-deep .menu-flotante .activo {
+      background: var(--mat-sys-secondary-container);
+      font-weight: 600;
+    }
+  `,
+})
+export class Estructura {
+  protected readonly sesion = inject(SesionService);
+  private readonly router = inject(Router);
+  private readonly dialogo = inject(MatDialog);
+  private readonly apariencia = inject(AparienciaService);
+  protected readonly logo = computed(() => this.apariencia.guardada()?.hayLogoCuadrado ?? false);
+  protected readonly logoUrl = `${URL_LOGO_CUADRADO}?tamano=pequeno`;
+  protected readonly menuAbierto = signal(false);
+  protected readonly contraido = signal(leerContraido());
+  protected readonly angosta = toSignal(
+    inject(BreakpointObserver)
+      .observe('(max-width: 900px)')
+      .pipe(map((r) => r.matches)),
+    { initialValue: false },
+  );
+  /** Franja de íconos: solo en pantallas anchas (en angostas el menú se abre completo encima). */
+  protected readonly riel = computed(() => this.contraido() && !this.angosta());
+
+  /** Ruta sin parámetros (/m/usuarios?ficha=5 → /m/usuarios). */
+  protected readonly rutaActual = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map(() => this.router.url.split(/[?#]/)[0] ?? '/'),
+      startWith(this.router.url.split(/[?#]/)[0] ?? '/'),
+    ),
+    { initialValue: '/' },
+  );
+  protected readonly moduloActual = computed(
+    () => /^\/m\/([^/]+)/.exec(this.rutaActual())?.[1] ?? null,
+  );
+
+  /** Solo los grupos y módulos que el usuario puede ver. */
+  protected readonly menu = computed<GrupoMenu[]>(() =>
+    MENU.map((g) => ({
+      ...g,
+      modulos: g.modulos.filter((m) => this.sesion.tiene(m.permiso)),
+    })).filter((g) => g.modulos.length > 0),
+  );
+  protected readonly grupoActual = computed(
+    () =>
+      this.menu().find((g) => g.modulos.some((m) => m.clave === this.moduloActual()))?.titulo ??
+      null,
+  );
+  /** Grupo desplegado: el del módulo en uso, salvo que el usuario abra o cierre otro. */
+  private readonly elegido = signal<{ grupo: string | null; ruta: string } | null>(null);
+  protected readonly abierto = computed(() => {
+    const e = this.elegido();
+    // Al navegar a otro módulo, vuelve a abrirse el grupo en uso.
+    return e && e.ruta === this.rutaActual() ? e.grupo : this.grupoActual();
+  });
+
+  protected readonly iniciales = computed(() =>
+    (this.sesion.usuario()?.nombre ?? '?')
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p.charAt(0).toUpperCase())
+      .join(''),
+  );
+
+  protected alternarGrupo(titulo: string): void {
+    this.elegido.set({
+      grupo: this.abierto() === titulo ? null : titulo,
+      ruta: this.rutaActual(),
+    });
+  }
+
+  protected alternarMenu(): void {
+    if (this.angosta()) {
+      this.menuAbierto.update((a) => !a);
+      return;
+    }
+    this.contraido.update((c) => !c);
+    try {
+      localStorage.setItem(CLAVE_CONTRAIDO, this.contraido() ? '1' : '0');
+    } catch {
+      // Sin almacenamiento: dura hasta recargar.
+    }
+  }
+
+  /** Cerrar sesión siempre pide confirmación (un clic por error saca al usuario de lo que hacía). */
+  protected async salir(): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Cerrar sesión',
+      mensaje: '¿Desea cerrar la sesión? Lo que no haya guardado se pierde.',
+      aceptar: 'Cerrar sesión',
+      icono: 'logout',
+    });
+    if (!si) return;
+    await this.sesion.cerrar();
+    await this.router.navigate(['/login']);
+  }
+}

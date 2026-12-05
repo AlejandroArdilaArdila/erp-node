@@ -16,6 +16,7 @@ Un **monolito modular** en NestJS (modo monorepo del CLI de Nest):
 - `libs/database`, `libs/shared`, `libs/dolibarr`: infraestructura sin lógica de negocio.
 
 Fronteras que hace cumplir ESLint (`eslint.config.js`):
+
 - solo se importa `@erp/domain/<dominio>`, nunca un archivo interno;
 - no se usan rutas relativas a `libs/`;
 - no se lee `process.env` fuera de la configuración.

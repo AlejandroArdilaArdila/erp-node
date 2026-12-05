@@ -1,5 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { LEGACY_DB, type LegacyDb, type LegacyTx } from '../legacy/legacy-db.js';
+import { Inject, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/mysql2';
+import type { Pool } from 'mysql2/promise';
+import { LEGACY_DB, LEGACY_DB_POOL, type LegacyDb, type LegacyTx } from '../legacy/legacy-db.js';
+import * as esquemaLegado from '../legacy/schema/index.js';
 import { conReintentoPorBloqueo } from './transaccion.js';
 
 /**
@@ -19,11 +23,78 @@ import { conReintentoPorBloqueo } from './transaccion.js';
 export class TransaccionesLegado {
   private readonly logger = new Logger(TransaccionesLegado.name);
 
-  constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+  constructor(
+    @Inject(LEGACY_DB) private readonly db: LegacyDb,
+    @Inject(LEGACY_DB_POOL) private readonly pool: Pool,
+  ) {}
 
   ejecutar<T>(trabajo: (tx: LegacyTx) => Promise<T>): Promise<T> {
+    return this.transaccion(this.db, trabajo);
+  }
+
+  /**
+   * Transacción serializada por un candado con nombre de MySQL (GET_LOCK), para
+   * "comprobar que no existe y crear" cuando todavía no hay una fila que
+   * bloquear (p. ej. la apertura de caja de un usuario o su sesión del POS).
+   *
+   * El candado se toma ANTES de abrir la transacción y se libera DESPUÉS del
+   * commit, en la misma conexión: quien espere el candado ya ve lo que
+   * confirmó el anterior. (Liberarlo dentro de la transacción deja una ventana
+   * en la que el siguiente no ve la fila recién insertada.)
+   *
+   * El nombre se prefija con la base de datos porque los candados con nombre
+   * son globales del servidor MySQL, y se envía como SHA-256 (MySQL admite
+   * hasta 64 caracteres). Si no se obtiene en `esperaSegundos`:
+   * 503 "Operación en curso, intente de nuevo.".
+   */
+  async ejecutarConBloqueo<T>(
+    nombre: string,
+    trabajo: (tx: LegacyTx) => Promise<T>,
+    esperaSegundos = 5,
+  ): Promise<T> {
+    return this.conBloqueo(nombre, (db) => this.transaccion(db, trabajo), esperaSegundos);
+  }
+
+  /**
+   * Igual que `ejecutarConBloqueo`, pero SIN abrir una transacción: para llamar
+   * procedimientos almacenados que manejan la suya (un START TRANSACTION
+   * dentro de otra transacción confirmaría la de afuera). `trabajo` recibe la
+   * conexión que tiene el candado, en autocommit.
+   */
+  async conBloqueo<T>(
+    nombre: string,
+    trabajo: (db: LegacyDb) => Promise<T>,
+    esperaSegundos = 5,
+  ): Promise<T> {
+    const conexion = await this.pool.getConnection();
+    try {
+      const db = drizzle({
+        client: conexion,
+        schema: esquemaLegado,
+        mode: 'default',
+      }) as unknown as LegacyDb;
+      // MySQL admite nombres de hasta 64 caracteres: se usa el SHA-256 (64 hex) de base:nombre.
+      const clave = sql`SHA2(CONCAT(DATABASE(), ':', ${nombre}), 256)`;
+      const [filas] = await db.execute<{ ok: number | string | null }>(
+        sql`SELECT GET_LOCK(${clave}, ${esperaSegundos}) AS ok`,
+      );
+      // GET_LOCK devuelve un BIGINT: con bigNumberStrings llega como texto ("1").
+      if (Number((filas as unknown as Array<{ ok: number | string | null }>)[0]?.ok) !== 1) {
+        throw new ServiceUnavailableException('Operación en curso, intente de nuevo.');
+      }
+      try {
+        return await trabajo(db);
+      } finally {
+        await db.execute(sql`SELECT RELEASE_LOCK(${clave})`);
+      }
+    } finally {
+      conexion.release();
+    }
+  }
+
+  private transaccion<T>(db: LegacyDb, trabajo: (tx: LegacyTx) => Promise<T>): Promise<T> {
     return conReintentoPorBloqueo(
-      () => this.db.transaction(trabajo, { isolationLevel: 'read committed' }),
+      () => db.transaction(trabajo, { isolationLevel: 'read committed' }),
       {
         alReintentar: ({ intento, motivo }) =>
           this.logger.warn(`Transacción reintentada (intento ${intento}) por ${motivo}`),

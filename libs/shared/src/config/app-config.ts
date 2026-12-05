@@ -72,4 +72,59 @@ export class AppConfig {
   get dolibarrInstanceKey(): string {
     return this.get('DOLIBARR_INSTANCE_KEY');
   }
+
+  /** URL base de los instaladores del POS de escritorio (APP_URL de apipos). */
+  get urlBaseActualizacionPos(): string {
+    return this.get('POS_ACTUALIZACION_URL_BASE');
+  }
+
+  /** Carpeta donde se escriben pos.exe y pos.deb (la que publica la URL base); '' = no configurada. */
+  get carpetaInstaladoresPos(): string {
+    return this.get('POS_INSTALADORES_DIR');
+  }
+
+  /** Carpeta "documents" de Dolibarr (DOL_DOCUMENTS_ROOT de apipos). */
+  get dolibarrDocumentsRoot(): string {
+    return this.get('DOL_DOCUMENTS_ROOT');
+  }
+
+  /** NIT de la licencia contable de integros (CODLICENCE); '' = contabilidad desactivada. */
+  get licenciaContableNit(): string {
+    return this.get('INTEGROS_LICENCIA_NIT').trim();
+  }
+
+  /** URL base de la API del ERP (DOLIBARR_URL de apipos); '' = el host de la petición. */
+  get dolibarrUrl(): string {
+    return this.get('DOLIBARR_URL');
+  }
+
+  /** Venta POS orquestada en TypeScript (VENTA_POS_NATIVA). */
+  get ventaPosNativa(): boolean {
+    return this.get('VENTA_POS_NATIVA');
+  }
+
+  /** Trabajos periódicos de bloqueos de periodos contables (BLOQUEOS_TRABAJOS). */
+  get bloqueosTrabajos(): boolean {
+    return this.get('BLOQUEOS_TRABAJOS');
+  }
+
+  /** Cola de envío a la DIAN encendida (DIAN_ENVIO_COLA). */
+  get dianEnvioCola(): boolean {
+    return this.get('DIAN_ENVIO_COLA');
+  }
+
+  /** Cada cuántos segundos revisa la cola de envío a la DIAN. */
+  get dianEnvioIntervaloSegundos(): number {
+    return this.get('DIAN_ENVIO_INTERVALO_SEGUNDOS');
+  }
+
+  /** Fecha desde la que la cola DIAN envía documentos (DIAN_ENVIO_DESDE), o null: todos. */
+  get dianEnvioDesde(): string | null {
+    return this.get('DIAN_ENVIO_DESDE') ?? null;
+  }
+
+  /** Servidor de eventos WSS del POS (WSS_URL de apipos). */
+  get wssUrl(): string {
+    return this.get('WSS_URL');
+  }
 }

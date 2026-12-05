@@ -1,0 +1,36 @@
+import { Injectable } from '@nestjs/common';
+import {
+  type CuentaBancaria,
+  type FacturaPos,
+  type FiltroFacturasPos,
+  FacturasPosRepositorio,
+} from './facturas-pos.repositorio.js';
+
+export type { CuentaBancaria, FacturaPos, FiltroFacturasPos };
+
+/** Consultas de facturas del POS para otros dominios (caja, informes). */
+@Injectable()
+export class FacturasPosService {
+  constructor(private readonly facturas: FacturasPosRepositorio) {}
+
+  /** ref y cliente (fk_soc) de una factura, o null si no existe. */
+  refYCliente(id: number) {
+    return this.facturas.refYCliente(id);
+  }
+
+  /** Facturas vendidas en una apertura de caja (opcionalmente por tipo y estado). */
+  deApertura(filtro: FiltroFacturasPos): Promise<FacturaPos[]> {
+    return this.facturas.deApertura(filtro);
+  }
+
+  /** Métodos de pago del POS (cuentas bancarias abiertas): id → nombre. */
+  async metodosPago(): Promise<Map<number, string>> {
+    const cuentas = await this.facturas.cuentasAbiertas();
+    return new Map(cuentas.map((c) => [c.id, c.nombre]));
+  }
+
+  /** Todas las cuentas (también cerradas), la de caja ('LIQ') primero. */
+  todasLasCuentas(): Promise<CuentaBancaria[]> {
+    return this.facturas.todasLasCuentas();
+  }
+}

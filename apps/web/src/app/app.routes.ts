@@ -1,0 +1,147 @@
+import type { Type } from '@angular/core';
+import type { Routes } from '@angular/router';
+import { MODULOS } from './nucleo/menu';
+import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard';
+
+/** Pantalla de cada módulo ya migrado (clave del menú → componente). Los demás: "En migración". */
+const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
+  terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
+  productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
+  facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
+  bancos: () => import('./paginas/bancos/listado-bancos').then((m) => m.ListadoBancos),
+  promociones: () =>
+    import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
+  stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),
+  categorias: () => import('./paginas/categorias/categorias').then((m) => m.CategoriasPagina),
+  usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
+  grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
+  apariencia: () => import('./paginas/apariencia/apariencia').then((m) => m.AparienciaPagina),
+  resoluciones: () =>
+    import('./paginas/resoluciones/resoluciones').then((m) => m.ResolucionesPagina),
+  configuracion: () =>
+    import('./paginas/configuracion/configuracion').then((m) => m.ConfiguracionPagina),
+  'configuracion-pos': () =>
+    import('./paginas/configuracion-pos/configuracion-pos').then((m) => m.ConfiguracionPosPagina),
+};
+const enMigracion = () => import('./paginas/en-migracion/en-migracion').then((c) => c.EnMigracion);
+
+export const routes: Routes = [
+  {
+    path: 'login',
+    title: 'Ingresar · Integros ERP',
+    canActivate: [sinSesionGuard],
+    loadComponent: () => import('./paginas/login/login').then((m) => m.Login),
+  },
+  // Fichas solas, sin menú: "Abrir en una ventana nueva" del panel lateral.
+  // La sesión se carga en el padre antes de que los hijos revisen el permiso.
+  {
+    path: 'v',
+    canActivate: [sesionGuard],
+    children: [
+      {
+        path: 'usuarios/:id',
+        title: 'Usuario · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'user.user.lire' },
+        loadComponent: () =>
+          import('./paginas/usuarios/ventana-usuario').then((m) => m.VentanaUsuario),
+      },
+      {
+        path: 'terceros/:id',
+        title: 'Tercero · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'societe.lire' },
+        loadComponent: () =>
+          import('./paginas/terceros/ventana-tercero').then((m) => m.VentanaTercero),
+      },
+      {
+        path: 'productos/:id',
+        title: 'Producto · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'produit.lire' },
+        loadComponent: () =>
+          import('./paginas/productos/ventana-producto').then((m) => m.VentanaProducto),
+      },
+      {
+        path: 'facturas/:id',
+        title: 'Factura · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'facture.lire' },
+        loadComponent: () =>
+          import('./paginas/facturas/ventana-factura').then((m) => m.VentanaFactura),
+      },
+      {
+        path: 'bancos/:id',
+        title: 'Banco o caja · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'banque.lire' },
+        loadComponent: () => import('./paginas/bancos/ventana-cuenta').then((m) => m.VentanaCuenta),
+      },
+      {
+        path: 'promociones/:id',
+        title: 'Promoción · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'integros.promociones.read' },
+        loadComponent: () =>
+          import('./paginas/promociones/ventana-promocion').then((m) => m.VentanaPromocion),
+      },
+      {
+        path: 'bodegas/:id',
+        title: 'Bodega · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'stock.lire', tipo: 'bodega' },
+        loadComponent: () => import('./paginas/stock/ventana-stock').then((m) => m.VentanaStock),
+      },
+      {
+        path: 'tomas/:id',
+        title: 'Toma física · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'stock.lire', tipo: 'toma' },
+        loadComponent: () => import('./paginas/stock/ventana-stock').then((m) => m.VentanaStock),
+      },
+      {
+        path: 'traslados/:id',
+        title: 'Traslado · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'stock.lire', tipo: 'traslado' },
+        loadComponent: () => import('./paginas/stock/ventana-stock').then((m) => m.VentanaStock),
+      },
+      {
+        path: 'categorias/:id',
+        title: 'Categoría · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'categorie.lire' },
+        loadComponent: () =>
+          import('./paginas/categorias/ventana-categoria').then((m) => m.VentanaCategoria),
+      },
+      {
+        path: 'grupos/:id',
+        title: 'Grupo · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'user.user.lire' },
+        loadComponent: () => import('./paginas/usuarios/ventana-grupo').then((m) => m.VentanaGrupo),
+      },
+    ],
+  },
+  {
+    path: '',
+    canActivate: [sesionGuard],
+    loadComponent: () => import('./estructura/estructura').then((m) => m.Estructura),
+    children: [
+      {
+        path: '',
+        title: 'Inicio · Integros ERP',
+        loadComponent: () => import('./paginas/inicio/inicio').then((m) => m.Inicio),
+      },
+      // Un módulo por entrada del menú; al migrarlo, su ruta apunta a sus pantallas.
+      ...MODULOS.map((m) => ({
+        path: `m/${m.clave}`,
+        title: `${m.titulo} · Integros ERP`,
+        canActivate: [permisoGuard],
+        data: { permiso: m.permiso, clave: m.clave },
+        loadComponent: PANTALLAS[m.clave] ?? enMigracion,
+      })),
+    ],
+  },
+  { path: '**', redirectTo: '' },
+];

@@ -1,4 +1,6 @@
 import {
+  diaSiguiente,
+  esDiaValido,
   formatearFecha,
   formatearFechaHora,
   inicioDelDia,
@@ -22,5 +24,28 @@ describe('fechas locales', () => {
   it('lee lo que entrega MySQL', () => {
     expect(formatearFechaHora(leerFechaHora('2026-11-27 23:59:58'))).toBe('2026-11-27 23:59:58');
     expect(formatearFechaHora(leerFechaHora('2026-11-27'))).toBe('2026-11-27 00:00:00');
+  });
+});
+
+describe('esDiaValido y diaSiguiente', () => {
+  it.each([
+    ['2026-11-29', true],
+    ['2024-02-29', true],
+    ['2026-02-29', false],
+    ['2026-13-01', false],
+    ['2026-1-01', false],
+    ['2026-11-29 10:00', false],
+    ['abc', false],
+  ])('esDiaValido(%j) → %j', (texto, esperado) => {
+    expect(esDiaValido(texto)).toBe(esperado);
+  });
+
+  it.each([
+    ['2026-11-29', '2026-11-30'],
+    ['2026-11-30', '2026-12-01'],
+    ['2026-12-31', '2027-01-01'],
+    ['2024-02-28', '2024-02-29'],
+  ])('diaSiguiente(%j) → %j', (dia, esperado) => {
+    expect(diaSiguiente(dia)).toBe(esperado);
   });
 });
