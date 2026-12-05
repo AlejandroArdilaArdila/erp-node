@@ -1351,6 +1351,115 @@ etapa 2; cuando esos dominios tengan su servicio de consulta se mueve allá.
 `@erp/dolibarr`: `cifrarDolibarr` (dolEncrypt con IV aleatorio) y `constanteSensibleDolibarr`, y en
 configuración `ConstantesService.guardar` (réplica de `dolibarr_set_const`, cifra las sensibles).
 
+### Aplicación web: informes de ventas (reemplaza custom/informes: resumen_ventas, ventas_productos, ventas_cliente y ventas_productos_por_mes)
+
+`/api/web/informes/ventas` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                                | Permiso (`informes.informes.…`) | Reemplaza                                                                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST resumen/consulta`                                                             | `ver_informe_resumen_ventas`    | `ResumenVentasApi::listResumenVentas`                                                      |
+| `POST productos/consulta`, `GET productos/costo`                                    | `ver_informe_ventas_productos`  | `VentasProductosApi::listVentasProductos`, `costoConfig`                                   |
+| `POST clientes/consulta`, `POST clientes/facturas`                                  | `ver_informe_compras_cliente`   | `VentasClienteApi::listVentasCliente`, `detalleFacturasGrilla`                             |
+| `POST productos-mes/consulta`, `POST productos-mes/dias`, `GET productos-mes/costo` | `ver_informe_ventas_productos`  | `VentasProductosPorMesApi::listVentasProductosPorMes`, `listDetalleDiario…`, `costoConfig` |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros` del
+informe (periodo obligatorio, usuarios, categorías, centros de costo, cliente, caja, producto,
+modo de la rentabilidad). Montos como texto decimal. El costo y el margen salen de una sola
+librería, `libs/domain/src/informes/costos/costos-sql.ts` (traducción de `costo_fuentes.lib.php` y
+`margen.lib.php`): las 7 fuentes de costo con su cadena de respaldo, impuestos especiales, flete,
+participación del almacén, costo con IVA y fórmula del margen (`PRECIOS_TIPO_MARGEN`). La fuente
+y el IVA se leen de las constantes de cada informe; cambiarlos y exportar a Excel/PDF siguen en
+Dolibarr. No requiere script SQL.
+
+**Verificación** (2026-12-01): `sql/diagnostico/comparar-informes-ventas.mts` compara contra el
+informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, que
+arranca Dolibarr por CLI con la conexión limitada a lecturas, sin commit y en READ ONLY, y las
+constantes solo en memoria). En mercaboy: **83 de 83 casos iguales** (fila por fila, orden,
+conteo y totales): todas las fuentes de costo × IVA × fórmula del margen, filtros de fila y de
+totales, orden, paginación, usuarios, categorías, cliente, caja, producto y los detalles. Sin
+datos para probar: centros de costo (mercaboy no tiene) y compras o precios de proveedor (las
+fuentes que los usan caen a su respaldo).
+
+- **Resumen de ventas, `ONLY_FULL_GROUP_BY`:** el SQL original selecciona `LPAD(MONTH(datef))` y
+  un `CASE` del mes agrupando por `MONTH(datef)`; con el `sql_mode` del servidor MySQL lo rechaza
+  (error 1055) y **el informe de Dolibarr sale vacío** (confirmado con el PHP real: 0 filas).
+  erp-node agrupa por lo mismo que selecciona. **Revisar en producción.**
+- **Inyección SQL en los informes de Dolibarr:** Ventas de productos pega las fechas en el SQL sin
+  escapar (`BETWEEN '$startDate' AND '$endDate'`), y `whereFiltersSyncfusion`
+  (libsIntegros/php/where_syncfusion.lib.php, la usan muchos informes) pega el **nombre del campo**
+  que manda el navegador cuando no está en el mapa (`$campoMap[...] ?? $pred['field']`). En
+  erp-node los campos son fijos y los valores van como parámetros. Conviene corregirlo en Dolibarr
+  mientras siga en uso.
+- **Ventas de productos devolvía su SQL** en la respuesta (`"sql" => $sql`). erp-node no.
+- **Precio de proveedor del periodo** (costo por defecto de Ventas de productos): comparaba
+  `datec BETWEEN 'desde' AND 'hasta'` sobre una fecha con hora y dejaba fuera el último día;
+  erp-node incluye el día completo.
+- **Ventas por mes con la página vacía:** el original devolvía los totales del pie en 0; erp-node
+  devuelve los de los grupos filtrados.
+- **Detalle diario de Ventas por mes:** agrupa por `f.datef` (ya es DATE) en lugar de
+  `DATE(f.datef)`, que con `ONLY_FULL_GROUP_BY` también fallaría.
+- **Entidad:** los cuatro filtraban `entity = 1` fijo; erp-node usa la entidad del usuario.
+- **Ventas por cliente** ya no crea una tabla temporal por consulta (el agregado va en la misma
+  consulta con funciones de ventana), así que erp-node no necesita `CREATE TEMPORARY TABLES`.
+
+### Aplicación web: informes de inventario (reemplaza custom/informes: inventario, mercancia_agotada, reabastecimiento y ajustes_salida)
+
+`/api/web/informes/inventario` (informes), solo consulta; cada ruta con el permiso del menú del
+informe: `existencias/consulta`, `GET existencias/costo` y `GET existencias/productos?q=`
+(`ver_informe_inventario`), `mercancia-agotada/consulta` (`ver_informe_mercancia_agotada`),
+`reabastecimiento/consulta` (`ver_informe_reabastecimiento`) y `ajustes-salida/consulta`
+(`ver_informe_ajustes_de_salida`). Respetan `STOCK_SUPPORTS_SERVICES`, los productos excluidos de
+los informes e `INFORMES_OCULTAR_DESCODIFICADOS`, como el original. Inventario además lee
+`INFORMES_INVENTARIO_COSTO` (fuente del costo), `_COSTO_IVA`, `_ALMACENES` ('todos' o 'suyos'),
+`PRECIOS_TIPO_MARGEN` e `INTEGROS_ALMACENES_PADRES_SUCURSALES`. Cambiar esa configuración
+(`POST costoConfig`) y exportar siguen en Dolibarr. No requiere script SQL.
+
+Inventario se portó desde la versión **instalada** del informe (`/var/www/erp-mercaboy`, la más
+nueva: costo con IVA, modo "solo sus almacenes", columnas en venta / en compra), no desde la copia
+de `modbk`, que es anterior.
+
+**Verificación** (2026-12-02): `sql/diagnostico/comparar-informes-inventario.mts`, contra el PHP
+real sobre mercaboy: **33 de 33 casos iguales**:
+
+- 918 filas de mercancía agotada, 5.030 productos de reabastecimiento y 4.121 ajustes; filtros,
+  orden, paginación, usuario, un día y totales.
+- Inventario, 5.030 filas: cada fuente de costo, con IVA, margen por rentabilidad, solo sus
+  almacenes, servicios y descodificados, filtros, orden, página 2, categoría, productos y totales.
+- El selector de productos con los separadores Y/O y la configuración del costo.
+
+- **Inventario repite productos y no muestra los últimos.** Los movimientos sin lote se guardan
+  unos con lote `''` y otros con `NULL`, y el original los agrupa por separado. Un producto sin
+  lotes con los dos tipos sale dos veces: entradas en una fila y salidas en la otra.
+  - El conteo sí agrupa bien, así que la grilla cree que hay menos filas y **nunca muestra las
+    últimas**: en mercaboy faltan 354 de 5.384.
+  - Los totales suman dos veces el costo de esos productos. En mercaboy el costo total sale en
+    **$3.544 millones y es de $3.262 millones**.
+  - erp-node, sin lote, suma todos los movimientos del producto en el almacén; con lote, solo los
+    de ese lote.
+  - **Revisar en producción.**
+- **Mercancía agotada no funciona en Dolibarr:** agrupa por producto, proveedor y almacén pero
+  selecciona sin agregar el stock, la ref. del proveedor y la última compra; con
+  `ONLY_FULL_GROUP_BY` MySQL lo rechaza y la grilla sale vacía (el error va en la respuesta).
+  erp-node toma esos valores con `MAX` (uno por grupo) y da lo mismo que el SQL original sin esa
+  regla. **Revisar en producción.**
+- **Ajustes de salida, inyección SQL:** las fechas iban pegadas al SQL sin escapar; además el rango
+  terminaba en `23:59:59`. erp-node usa parámetros y el día completo. No devuelve `fk_origin` ni
+  `origintype` (el informe solo trae movimientos sin origen: siempre vacíos).
+- **Entidad:** inventario no filtraba la entidad de productos ni de almacenes, mercancía agotada
+  filtraba `entity = 1` fijo y reabastecimiento no filtraba; erp-node usa la entidad del usuario.
+- **Inventario, otros cambios:**
+  - los totales llegan en todas las páginas, no solo en la primera;
+  - los códigos de barras van como lista;
+  - en el selector de productos, `%` y `_` son literales, no comodines.
+- **Separadores de búsqueda en las grillas.** En Dolibarr, "contiene" de cualquier columna de
+  texto parte el valor por `SEPARADOR_BUSQUEDA` (Y, `/`) y `SEPARADOR_BUSQUEDA_O` (O, `;`). La
+  grilla de erp-node no lo hace en el servidor: el front lo arma con los filtros (valores de un
+  filtro = O, filtros entre sí = Y; "a;b/c" = (a O b) Y (a O c)). El selector de productos sí los
+  aplica en el servidor, como el original.
+- **Pendiente de decidir:** reabastecimiento promedia también las facturas de compra en borrador
+  (el original no filtra su estado); se mantuvo igual.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
