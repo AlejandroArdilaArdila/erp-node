@@ -34,15 +34,20 @@ import {
   type RowDataBoundEventArgs,
   SortService,
 } from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
+  ComprasApi,
+  type FilaProductoOrden,
+  type LineaPedidoOrden,
   OrdenesCompraApi,
   type ProductoCompra,
   type ProductosOrdenLinea,
+  type ResultadoPedidoLinea,
 } from './compras-api';
 import { TENDENCIAS_COMPRA, URGENCIAS_COMPRA } from './compras-sugeridas-api';
 import { celdaDestino, esTeclaDeNavegacion } from './navegacion-celdas';
@@ -56,17 +61,43 @@ import {
   totalConIva,
 } from './pedido-linea-logica';
 
+/** Lo que cambia entre la orden de compra y la factura de proveedor (la grilla es la misma). */
+interface Documento {
+  pedidoLinea(id: number): Promise<ProductosOrdenLinea>;
+  productoPedidoLinea(id: number, idProducto: number): Promise<FilaProductoOrden>;
+  guardarPedidoLinea(id: number, lineas: LineaPedidoOrden[]): Promise<ResultadoPedidoLinea>;
+  productos(id: number, idProveedor: number, texto: string): Promise<ProductoCompra[]>;
+  textos: {
+    documento: string;
+    sinLinea: string;
+    precio: string;
+    cantidad: string;
+    cantidadDe: string;
+    guardar: string;
+    actualizado: string;
+    nuevo: string;
+    nuevoBusqueda: string;
+  };
+}
+
 /**
- * Grilla para pedir los productos de una orden de compra en borrador: los de su línea (categoría
- * de proveedor) y los que el proveedor tiene en su lista o ya están en la orden, con rotación,
+ * Grilla para pedir los productos de una orden de compra en borrador (o para facturarlos en una
+ * factura de proveedor en borrador, con la misma interfaz): los de su línea (categoría de
+ * proveedor) y los que el proveedor tiene en su lista o ya están en el documento, con rotación,
  * stock, margen, precio de compra (con los de los otros proveedores en el tooltip), precio
- * negociado (solo de esta orden), cantidad sugerida (la de compras sugeridas) y cantidad a pedir.
- * Guarda en la orden solo lo que cambió; un producto que el proveedor no tenía queda en su lista
- * con el precio más alto de los otros proveedores.
+ * negociado (en la factura, el precio de la factura del proveedor), cantidad sugerida (la de
+ * compras sugeridas) y cantidad. Guarda solo lo que cambió. En la orden, un producto que el
+ * proveedor no tenía queda en su lista con el precio más alto de los otros proveedores; en la
+ * factura queda al validarla.
+ *
+ * Teclado: flechas y Enter entre las casillas de precio y cantidad (navegacion-celdas.ts); Ctrl+S
+ * guarda; con un toque de Shift aparecen las letras fijas: A agregar producto, U usar sugeridas,
+ * S solo lo pedido, D descartar y recargar, G guardar (las demás de la ficha son automáticas).
  */
 @Component({
   selector: 'erp-pedido-linea-orden',
   imports: [
+    Atajo,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -80,6 +111,7 @@ import {
   ],
   providers: [PageService, SortService, FilterService, ResizeService],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(keydown)': 'atajoGuardar($event)' },
   template: `
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -91,7 +123,7 @@ import {
             <mat-icon>category</mat-icon>
             Línea <strong>{{ l.codigo ? l.codigo + ' · ' : '' }}{{ l.nombre }}</strong>
           } @else {
-            <mat-icon>store</mat-icon> Productos del proveedor (la orden no tiene línea)
+            <mat-icon>store</mat-icon> {{ textos().sinLinea }}
           }
           <small>· Margen {{ d.tipoMargen === 'rentabilidad' ? 'sobre la venta' : 'sobre el costo' }}</small>
         </span>
@@ -101,6 +133,8 @@ import {
             <mat-icon matIconPrefix>add</mat-icon>
             <input
               matInput
+              erpAtajo="A"
+              erpAtajoEtiqueta="Agregar otro producto"
               [ngModel]="buscar()"
               (ngModelChange)="buscarProductos($event)"
               [matAutocomplete]="autoProducto"
@@ -122,7 +156,7 @@ import {
                         ? 'Ya está en la grilla'
                         : p.tarifa
                           ? 'Lista del proveedor: ' + pesos(p.tarifa.precio)
-                          : 'El proveedor no lo tiene: toma el precio más alto de los otros'
+                          : textos().nuevoBusqueda
                     }}</small>
                   </span>
                 </mat-option>
@@ -135,6 +169,7 @@ import {
           </mat-form-field>
           <button
             mat-stroked-button
+            erpAtajo="U"
             (click)="usarSugeridas()"
             [disabled]="ocupado()"
             matTooltip="Pone la cantidad sugerida donde no hay cantidad escrita"
@@ -142,7 +177,11 @@ import {
             <mat-icon>auto_fix_high</mat-icon> Usar sugeridas
           </button>
         }
-        <mat-checkbox [ngModel]="soloPedidos()" (ngModelChange)="soloPedidos.set($event)">
+        <mat-checkbox
+          erpAtajo="S"
+          [ngModel]="soloPedidos()"
+          (ngModelChange)="soloPedidos.set($event)"
+        >
           Solo lo pedido
         </mat-checkbox>
         @if (filtros.filtros().size > 0) {
@@ -194,7 +233,7 @@ import {
                     @if (!f.delProveedor) {
                       <span
                         class="etiqueta nuevo"
-                        matTooltip="El proveedor no lo tiene en su lista: al guardar se agrega con este precio"
+                        [matTooltip]="textos().nuevo"
                         >Nuevo para el proveedor</span
                       >
                     }
@@ -288,7 +327,7 @@ import {
             </e-column>
             <e-column
               field="negociado"
-              headerText="Precio negociado"
+              [headerText]="textos().precio"
               width="130"
               textAlign="Right"
               [allowFiltering]="false"
@@ -304,7 +343,7 @@ import {
                   (keydown)="navegar($event)"
                   (click)="$event.stopPropagation()"
                   (change)="cambiar(f, 'negociado', $event)"
-                  [attr.aria-label]="'Precio negociado de ' + f.ref"
+                  [attr.aria-label]="textos().precio + ' de ' + f.ref"
                 />
               </ng-template>
             </e-column>
@@ -324,7 +363,7 @@ import {
             </e-column>
             <e-column
               field="pedir"
-              headerText="A pedir"
+              [headerText]="textos().cantidad"
               width="110"
               textAlign="Right"
               [allowFiltering]="false"
@@ -341,7 +380,7 @@ import {
                   (keydown)="navegar($event)"
                   (click)="$event.stopPropagation()"
                   (change)="cambiar(f, 'pedir', $event)"
-                  [attr.aria-label]="'Cantidad a pedir de ' + f.ref"
+                  [attr.aria-label]="textos().cantidadDe + f.ref"
                 />
               </ng-template>
             </e-column>
@@ -372,15 +411,16 @@ import {
           }
         </span>
         @if (d.editable) {
-          <button mat-stroked-button (click)="cargar()" [disabled]="ocupado()">
+          <button mat-stroked-button erpAtajo="D" (click)="cargar()" [disabled]="ocupado()">
             <mat-icon>refresh</mat-icon> Descartar y recargar
           </button>
           <button
             mat-flat-button
+            erpAtajo="G"
             (click)="guardar()"
             [disabled]="ocupado() || cambios().length === 0"
           >
-            <mat-icon>save</mat-icon> Guardar en la orden
+            <mat-icon>save</mat-icon> {{ textos().guardar }}
           </button>
         }
       </div>
@@ -538,11 +578,52 @@ import {
   `,
 })
 export class PedidoLineaOrden implements OnInit {
-  private readonly api = inject(OrdenesCompraApi);
+  private readonly ordenes = inject(OrdenesCompraApi);
+  private readonly facturas = inject(ComprasApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
-  readonly idOrden = input.required<number>();
+  /** Id de la orden de compra o de la factura de proveedor. */
+  readonly id = input.required<number>();
   readonly idProveedor = input.required<number>();
+  readonly documento = input<'orden' | 'factura'>('orden');
+  private readonly api = computed<Documento>(() =>
+    this.documento() === 'factura'
+      ? {
+          pedidoLinea: (id) => this.facturas.pedidoLinea(id),
+          productoPedidoLinea: (id, p) => this.facturas.productoPedidoLinea(id, p),
+          guardarPedidoLinea: (id, l) => this.facturas.guardarPedidoLinea(id, l),
+          productos: (id, _proveedor, texto) => this.facturas.productos(id, texto),
+          textos: {
+            documento: 'Factura',
+            sinLinea: 'Productos del proveedor (la factura no tiene línea)',
+            precio: 'Precio factura',
+            cantidad: 'A facturar',
+            cantidadDe: 'Cantidad a facturar de ',
+            guardar: 'Guardar en la factura',
+            actualizado: 'Factura actualizada',
+            nuevo: 'El proveedor no lo tiene en su lista: al validar la factura queda con este precio',
+            nuevoBusqueda: 'El proveedor no lo tiene: toma el precio más alto de los otros',
+          },
+        }
+      : {
+          pedidoLinea: (id) => this.ordenes.pedidoLinea(id),
+          productoPedidoLinea: (id, p) => this.ordenes.productoPedidoLinea(id, p),
+          guardarPedidoLinea: (id, l) => this.ordenes.guardarPedidoLinea(id, l),
+          productos: (_id, proveedor, texto) => this.ordenes.productos(texto, proveedor),
+          textos: {
+            documento: 'Orden',
+            sinLinea: 'Productos del proveedor (la orden no tiene línea)',
+            precio: 'Precio negociado',
+            cantidad: 'A pedir',
+            cantidadDe: 'Cantidad a pedir de ',
+            guardar: 'Guardar en la orden',
+            actualizado: 'Orden actualizada',
+            nuevo: 'El proveedor no lo tiene en su lista: al guardar se agrega con este precio',
+            nuevoBusqueda: 'El proveedor no lo tiene: toma el precio más alto de los otros',
+          },
+        },
+  );
+  protected readonly textos = computed(() => this.api().textos);
   /** Se guardó en la orden (la ficha se recarga). */
   readonly guardado = output<void>();
   /** Total aproximado con IVA si se guarda lo escrito; null sin cambios. */
@@ -613,7 +694,7 @@ export class PedidoLineaOrden implements OnInit {
     this.ocupado.set(true);
     this.error.set(null);
     try {
-      const d = await this.api.pedidoLinea(this.idOrden());
+      const d = await this.api().pedidoLinea(this.id());
       this.datos.set(d);
       this.filas.set(d.filas.map((f) => filaPedido(f, d.tipoMargen)));
       this.estructura.update((n) => n + 1);
@@ -672,7 +753,7 @@ export class PedidoLineaOrden implements OnInit {
       (campo === 'pedir' ? decimalValido(valor) : decimalValido(valor, { positivo: true }));
     if (!valido) {
       this.error.set(
-        `${f.ref}: ${campo === 'pedir' ? 'la cantidad debe ser un número mayor o igual a cero' : 'el precio negociado debe ser un número mayor que cero'}.`,
+        `${f.ref}: ${campo === 'pedir' ? 'la cantidad debe ser un número mayor o igual a cero' : `el ${this.textos().precio.toLowerCase()} debe ser un número mayor que cero`}.`,
       );
       entrada.value = f[campo];
       return;
@@ -763,11 +844,13 @@ export class PedidoLineaOrden implements OnInit {
   /**
    * Flechas y Enter en «Precio negociado» y «A pedir» (ver navegacion-celdas.ts): guardan lo
    * escrito y pasan a la casilla de arriba, abajo o al lado. Si no es válido se queda con el aviso.
+   * Ctrl+S (o Cmd+S) guarda lo escrito sin salir de la casilla.
    */
   protected navegar(e: KeyboardEvent): void {
     // La grilla de Syncfusion usa el teclado para moverse entre sus celdas y se llevaría el foco:
     // dentro de la casilla las teclas son solo de la casilla.
     e.stopPropagation();
+    if (this.atajoGuardar(e)) return;
     if (!esTeclaDeNavegacion(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
     const actual = e.target as HTMLInputElement;
     const raiz = actual.closest('.contenedor-grilla');
@@ -794,6 +877,24 @@ export class PedidoLineaOrden implements OnInit {
     else setTimeout(() => enfocar(tr?.querySelectorAll<HTMLInputElement>(`input.celda.${clase}`)[n]));
   }
 
+  /**
+   * Ctrl+S (Cmd+S en Mac): guarda lo escrito, también lo de la casilla con el foco (sin el
+   * "Guardar como" del navegador). true si era el atajo.
+   */
+  protected atajoGuardar(e: KeyboardEvent): boolean {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') {
+      return false;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const activo = document.activeElement;
+    if (activo instanceof HTMLInputElement && activo.classList.contains('celda')) {
+      activo.dispatchEvent(new Event('change'));
+    }
+    if (!this.error() && this.datos()?.editable && !this.ocupado()) void this.guardar();
+    return true;
+  }
+
   protected buscarProductos(texto: string | ProductoCompra): void {
     if (typeof texto !== 'string') return;
     this.buscar.set(texto);
@@ -808,7 +909,7 @@ export class PedidoLineaOrden implements OnInit {
       return;
     }
     try {
-      const r = await this.api.productos(texto, this.idProveedor());
+      const r = await this.api().productos(this.id(), this.idProveedor(), texto);
       if (n === this.peticion) this.candidatos.set(r);
     } catch (e) {
       if (n === this.peticion) this.error.set(mensajeDeError(e));
@@ -823,7 +924,7 @@ export class PedidoLineaOrden implements OnInit {
     if (!d || this.enGrilla().has(p.id)) return;
     this.ocupado.set(true);
     try {
-      const f = await this.api.productoPedidoLinea(this.idOrden(), p.id);
+      const f = await this.api().productoPedidoLinea(this.id(), p.id);
       const fila = filaPedido(f, d.tipoMargen);
       // Arriba, para escribir la cantidad enseguida.
       this.filas.update((filas) => [fila, ...filas]);
@@ -831,7 +932,7 @@ export class PedidoLineaOrden implements OnInit {
       this.estructura.update((n) => n + 1);
       setTimeout(() => {
         const entrada = document.querySelector<HTMLInputElement>(
-          `input.celda.pedir[aria-label="Cantidad a pedir de ${CSS.escape(fila.ref)}"]`,
+          `input.celda.pedir[aria-label="${this.textos().cantidadDe}${CSS.escape(fila.ref)}"]`,
         );
         entrada?.focus();
       });
@@ -848,14 +949,14 @@ export class PedidoLineaOrden implements OnInit {
     this.ocupado.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.guardarPedidoLinea(this.idOrden(), lineas);
+      const r = await this.api().guardarPedidoLinea(this.id(), lineas);
       const partes = [
         r.agregadas ? `${r.agregadas} agregados` : '',
         r.cambiadas ? `${r.cambiadas} cambiados` : '',
         r.quitadas ? `${r.quitadas} quitados` : '',
         r.tarifasNuevas ? `${r.tarifasNuevas} nuevos en la lista del proveedor` : '',
       ].filter(Boolean);
-      this.aviso.open(`Orden actualizada: ${partes.join(', ') || 'sin cambios'}.`, 'Cerrar', {
+      this.aviso.open(`${this.textos().actualizado}: ${partes.join(', ') || 'sin cambios'}.`, 'Cerrar', {
         duration: 6000,
       });
       this.guardado.emit();

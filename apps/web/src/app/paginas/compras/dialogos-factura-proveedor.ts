@@ -11,6 +11,7 @@ import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import {
@@ -20,11 +21,13 @@ import {
   type FacturaDesdeOrden,
   type FacturaSinOrden,
   type LineaNuevaFactura,
+  type LineaProveedor,
   type PropuestaFacturaSinOrden,
   type ProveedorCompra,
   type OpcionesPagoFactura,
   type PropuestaFacturaOrden,
 } from './compras-api';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { aDecimal, decimalCorto, decimalValido } from './numeros-compra';
 
@@ -311,16 +314,20 @@ export class DialogoFacturaDesdeOrden {
 
 /**
  * Factura de proveedor sin orden (action=create de integros): el proveedor y la cabecera, con la
- * condición, el modo de pago y la cuenta del proveedor propuestos. Las líneas se agregan en la ficha.
+ * condición, el modo de pago y la cuenta del proveedor propuestos. Como en la orden de compra, el
+ * proveedor se elige por su línea (categoría de proveedor, por nombre o código) o se busca
+ * directamente. Los productos se agregan después en la grilla de la ficha (la misma de la orden).
  */
 @Component({
   selector: 'erp-dialogo-factura-sin-orden',
   imports: [
+    Atajo,
     FormsModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatDialogModule,
     MatFormFieldModule,
+    MatIconModule,
     MatInputModule,
     MatSelectModule,
   ],
@@ -330,39 +337,112 @@ export class DialogoFacturaDesdeOrden {
     <mat-dialog-content>
       <p class="ayuda">
         Sin orden de compra. La factura queda en borrador; los productos se agregan después en la
-        ficha.
+        grilla de la ficha.
       </p>
       <mat-form-field class="ancho">
-        <mat-label>Proveedor</mat-label>
+        <mat-label>Línea (categoría de proveedor)</mat-label>
+        <mat-icon matIconPrefix>category</mat-icon>
         <input
           matInput
-          required
           cdkFocusInitial
-          [ngModel]="buscar()"
-          (ngModelChange)="buscarProveedor($event)"
-          [matAutocomplete]="autoProveedor"
-          placeholder="Nombre, NIT o código"
+          erpAtajo="L"
+          erpAtajoEtiqueta="Línea"
+          [ngModel]="textoLinea()"
+          (ngModelChange)="buscarLinea($event)"
+          [matAutocomplete]="autoLinea"
+          placeholder="Nombre o código rápido de la línea"
           autocomplete="off"
         />
+        @if (linea()) {
+          <button
+            mat-icon-button
+            matIconSuffix
+            (click)="quitarLinea()"
+            aria-label="Quitar la línea"
+            type="button"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        }
         <mat-autocomplete
-          #autoProveedor="matAutocomplete"
-          [displayWith]="nombreProveedor"
-          (optionSelected)="elegir($event.option.value)"
+          #autoLinea="matAutocomplete"
+          [displayWith]="nombreLinea"
+          (optionSelected)="elegirLinea($event.option.value)"
         >
-          @for (x of candidatos(); track x.id) {
-            <mat-option [value]="x">
-              {{ x.nombre }}{{ x.documento ? ' · ' + x.documento : '' }}
+          @for (l of lineasEncontradas(); track l.id) {
+            <mat-option [value]="l">
+              <span class="opcion">
+                <span>{{ l.codigo ? l.codigo + ' · ' : '' }}{{ l.nombre }}</span>
+                <small>{{ l.proveedores }} proveedores</small>
+              </span>
             </mat-option>
           } @empty {
-            @if (buscar().trim().length >= 2) {
-              <mat-option disabled>Sin proveedores activos con ese texto</mat-option>
+            @if (textoLinea().trim().length >= 1 && !linea()) {
+              <mat-option disabled>Sin líneas con ese nombre o código</mat-option>
             }
           }
         </mat-autocomplete>
-        @if (error(); as e) {
-          <mat-hint class="mal">{{ e }}</mat-hint>
-        }
+        <mat-hint>Opcional: con línea, la grilla de la ficha lista sus productos</mat-hint>
       </mat-form-field>
+      @if (linea(); as l) {
+        <mat-form-field class="ancho">
+          <mat-label>Proveedor de {{ l.nombre }}</mat-label>
+          <mat-icon matIconPrefix>store</mat-icon>
+          <mat-select
+            required
+            erpAtajo="P"
+            erpAtajoEtiqueta="Proveedor de la línea"
+            [ngModel]="idElegido()"
+            (ngModelChange)="elegirDeLinea($event)"
+          >
+            @for (x of proveedoresLinea(); track x.id) {
+              <mat-option [value]="x.id">
+                {{ x.nombre }}{{ x.alias ? ' (' + x.alias + ')' : ''
+                }}{{ x.documento ? ' · NIT ' + x.documento : '' }}
+              </mat-option>
+            }
+          </mat-select>
+          @if (error(); as e) {
+            <mat-hint class="mal">{{ e }}</mat-hint>
+          } @else if (proveedoresLinea().length === 0) {
+            <mat-hint>La línea no tiene proveedores activos</mat-hint>
+          }
+        </mat-form-field>
+      } @else {
+        <mat-form-field class="ancho">
+          <mat-label>Proveedor</mat-label>
+          <mat-icon matIconPrefix>store</mat-icon>
+          <input
+            matInput
+            required
+            erpAtajo="P"
+            erpAtajoEtiqueta="Proveedor"
+            [ngModel]="buscar()"
+            (ngModelChange)="buscarProveedor($event)"
+            [matAutocomplete]="autoProveedor"
+            placeholder="Nombre, NIT o código"
+            autocomplete="off"
+          />
+          <mat-autocomplete
+            #autoProveedor="matAutocomplete"
+            [displayWith]="nombreProveedor"
+            (optionSelected)="elegir($event.option.value)"
+          >
+            @for (x of candidatos(); track x.id) {
+              <mat-option [value]="x">
+                {{ x.nombre }}{{ x.documento ? ' · ' + x.documento : '' }}
+              </mat-option>
+            } @empty {
+              @if (buscar().trim().length >= 2) {
+                <mat-option disabled>Sin proveedores activos con ese texto</mat-option>
+              }
+            }
+          </mat-autocomplete>
+          @if (error(); as e) {
+            <mat-hint class="mal">{{ e }}</mat-hint>
+          }
+        </mat-form-field>
+      }
       @if (p(); as p) {
         <div class="rejilla">
           <mat-form-field>
@@ -448,7 +528,9 @@ export class DialogoFacturaDesdeOrden {
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button mat-dialog-close>Cancelar</button>
-      <button mat-flat-button (click)="aceptar()" [disabled]="!listo()">Crear factura</button>
+      <button mat-flat-button erpAtajo="C" (click)="aceptar()" [disabled]="!listo()">
+        Crear factura
+      </button>
     </mat-dialog-actions>
   `,
   styles:
@@ -456,6 +538,14 @@ export class DialogoFacturaDesdeOrden {
     `
     .mal {
       color: var(--mat-sys-error);
+    }
+    .opcion {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+    .opcion small {
+      color: var(--mat-sys-on-surface-variant);
     }
   `,
 })
@@ -477,15 +567,78 @@ export class DialogoFacturaSinOrden {
   protected notaPublica = '';
   protected notaPrivada = '';
   protected ciiu: string | null = null;
+  protected readonly linea = signal<LineaProveedor | null>(null);
+  protected readonly textoLinea = signal('');
+  protected readonly lineasEncontradas = signal<LineaProveedor[]>([]);
+  protected readonly proveedoresLinea = signal<ProveedorCompra[]>([]);
+  protected readonly idElegido = computed(() => this.p()?.idProveedor ?? null);
   private espera: ReturnType<typeof setTimeout> | undefined;
+  private esperaLinea: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
+  private peticionLinea = 0;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.espera);
+      clearTimeout(this.esperaLinea);
+    });
   }
 
   protected readonly nombreProveedor = (x: ProveedorCompra | string | null): string =>
     typeof x === 'string' ? x : (x?.nombre ?? '');
+  protected readonly nombreLinea = (l: LineaProveedor | string | null): string =>
+    typeof l === 'string' ? l : l ? (l.codigo ? `${l.codigo} · ${l.nombre}` : l.nombre) : '';
+
+  protected buscarLinea(texto: string | LineaProveedor): void {
+    if (typeof texto !== 'string') return;
+    this.textoLinea.set(texto);
+    clearTimeout(this.esperaLinea);
+    this.esperaLinea = setTimeout(() => void this.pedirLineas(texto.trim()), 250);
+  }
+
+  private async pedirLineas(texto: string): Promise<void> {
+    const n = ++this.peticionLinea;
+    if (!texto) {
+      this.lineasEncontradas.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.lineasProveedor(texto);
+      if (n === this.peticionLinea) this.lineasEncontradas.set(r);
+    } catch (e) {
+      if (n === this.peticionLinea) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  /** Con línea, el proveedor sale de la lista de la línea (con uno solo, ese). */
+  protected async elegirLinea(l: LineaProveedor): Promise<void> {
+    this.linea.set(l);
+    this.textoLinea.set(this.nombreLinea(l));
+    this.proveedoresLinea.set([]);
+    this.error.set(null);
+    try {
+      const lista = await this.api.proveedoresDeLinea(l.id);
+      this.proveedoresLinea.set(lista);
+      const actual = this.p();
+      if (actual && !lista.some((x) => x.id === actual.idProveedor)) this.p.set(null);
+      if (!this.p() && lista.length === 1) await this.elegir(lista[0]);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected quitarLinea(): void {
+    this.linea.set(null);
+    this.textoLinea.set('');
+    this.lineasEncontradas.set([]);
+    this.proveedoresLinea.set([]);
+    this.buscar.set(this.p()?.proveedor ?? '');
+  }
+
+  protected async elegirDeLinea(id: number | null): Promise<void> {
+    const x = this.proveedoresLinea().find((p) => p.id === id);
+    if (x) await this.elegir(x);
+  }
 
   protected buscarProveedor(texto: string | ProveedorCompra): void {
     if (typeof texto !== 'string') return;
@@ -540,6 +693,7 @@ export class DialogoFacturaSinOrden {
     if (!p || !this.listo()) return;
     this.ref.close({
       idProveedor: p.idProveedor,
+      idLinea: this.linea()?.id ?? null,
       refProveedor: this.refProveedor().trim(),
       etiqueta: this.etiqueta.trim(),
       fecha: this.fecha(),

@@ -148,12 +148,24 @@ export class OrdenesCompraLineaRepositorio {
 
   /**
    * Productos de la grilla: los que tienen la línea, los que el proveedor tiene en su lista de
-   * precios y los que ya están en la orden. Hasta `limite`.
+   * precios y los que ya están en el documento (la orden o la factura de proveedor). Hasta `limite`.
    */
   async productos(
-    a: { idProveedor: number; idLinea: number | null; idOrden: number; entidad: number },
+    a: {
+      idProveedor: number;
+      idLinea: number | null;
+      idOrden?: number;
+      idFactura?: number;
+      entidad: number;
+    },
     limite: number,
   ): Promise<ProductoOrdenLinea[]> {
+    const enDocumento =
+      a.idFactura !== undefined
+        ? sql`EXISTS (SELECT 1 FROM ${t('facture_fourn_det')} d
+                      WHERE d.fk_facture_fourn = ${a.idFactura} AND d.fk_product = p.rowid)`
+        : sql`EXISTS (SELECT 1 FROM ${t('commande_fournisseurdet')} d
+                      WHERE d.fk_commande = ${a.idOrden ?? 0} AND d.fk_product = p.rowid)`;
     const enLinea =
       a.idLinea === null
         ? sql`FALSE`
@@ -171,8 +183,7 @@ export class OrdenesCompraLineaRepositorio {
                  OR EXISTS (SELECT 1 FROM ${t('product_fournisseur_price')} pfp
                             WHERE pfp.fk_product = p.rowid AND pfp.fk_soc = ${a.idProveedor}
                               AND pfp.entity IN (0, ${a.entidad}) AND COALESCE(pfp.status, 1) = 1)
-                 OR EXISTS (SELECT 1 FROM ${t('commande_fournisseurdet')} d
-                            WHERE d.fk_commande = ${a.idOrden} AND d.fk_product = p.rowid))
+                 OR ${enDocumento})
           ORDER BY p.label, p.rowid LIMIT ${limite}`,
     );
     return r.map((f) => ({

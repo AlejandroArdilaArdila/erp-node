@@ -650,7 +650,7 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
         }
         @case ('pedir') {
               <erp-pedido-linea-orden
-                [idOrden]="o.id"
+                [id]="o.id"
                 [idProveedor]="o.idTercero"
                 (guardado)="recargar()"
                 (totalVirtual)="totalVirtual.set($event)"

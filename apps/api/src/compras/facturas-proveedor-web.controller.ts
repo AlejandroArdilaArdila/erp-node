@@ -8,6 +8,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   StreamableFile,
   UseGuards,
@@ -24,6 +25,7 @@ import {
   type AccionesFacturaProveedor,
   FacturasProveedorEdicionService,
   type FichaFacturaProveedorWeb,
+  FacturasProveedorLineaService,
   FacturasProveedorService,
   FacturasProveedorValidacionService,
   type ResultadoValidacion,
@@ -34,7 +36,8 @@ import { archivoDocumento } from '../comun/archivo-documento.js';
 /**
  * Facturas de proveedor de la aplicación web (apps/web, ADR 0009): consulta y, en borrador, crear
  * (desde una orden de compra o sin orden), cambiar la cabecera, agregar, cambiar y quitar líneas, recalcular las
- * retenciones, eliminar y validar (con su asiento contable; permisos en el servicio).
+ * retenciones, eliminar y validar (con su asiento contable; permisos en el servicio). Como la orden de
+ * compra: el proveedor por línea (categoría de proveedor) y la grilla de productos de la línea.
  */
 @ApiTags('Web: facturas de proveedor')
 @Controller('web/compras/facturas')
@@ -45,6 +48,7 @@ export class FacturasProveedorWebController {
     private readonly facturas: FacturasProveedorService,
     private readonly edicion: FacturasProveedorEdicionService,
     private readonly validacion: FacturasProveedorValidacionService,
+    private readonly porLinea: FacturasProveedorLineaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -86,6 +90,23 @@ export class FacturasProveedorWebController {
     return this.edicion.buscarProveedores(actor, q, await this.tiene(actor));
   }
 
+  @Get('lineas-proveedor')
+  @ApiOperation({
+    summary: 'Buscar líneas (categorías de proveedor) por nombre o código rápido (?q=)',
+  })
+  async lineasProveedor(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q?: string) {
+    return this.porLinea.buscarLineas(actor, q, await this.tiene(actor));
+  }
+
+  @Get('lineas-proveedor/:idLinea/proveedores')
+  @ApiOperation({ summary: 'Proveedores activos de una línea' })
+  async proveedoresDeLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+  ) {
+    return this.porLinea.proveedores(actor, idLinea, await this.tiene(actor));
+  }
+
   @Get('nueva')
   @ApiOperation({
     summary:
@@ -107,6 +128,7 @@ export class FacturasProveedorWebController {
     schema: {
       example: {
         idProveedor: 137,
+        idLinea: 234,
         refProveedor: 'FV-1234',
         fecha: '2026-12-04',
         condicionPago: 2,
@@ -265,6 +287,51 @@ export class FacturasProveedorWebController {
     @Param('idLinea', ParseIntPipe) idLinea: number,
   ) {
     return this.edicion.quitarLinea(actor, id, idLinea, await this.tiene(actor));
+  }
+
+  @Get(':id/pedido-linea')
+  @ApiOperation({
+    summary:
+      'Grilla de productos de la factura (como la de la orden): los de la línea, del proveedor y los ya facturados',
+  })
+  async pedidoLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.porLinea.productos(actor, id, await this.tiene(actor));
+  }
+
+  @Get(':id/pedido-linea/producto/:idProducto')
+  @ApiOperation({ summary: 'Un producto más para la grilla (aunque el proveedor no lo tenga)' })
+  async productoPedidoLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idProducto', ParseIntPipe) idProducto: number,
+  ) {
+    return this.porLinea.producto(actor, id, idProducto, await this.tiene(actor));
+  }
+
+  @Put(':id/pedido-linea')
+  @ApiOperation({
+    summary:
+      'Guardar lo escrito en la grilla: cantidad (0 quita) y precio de la factura opcional, por producto',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        lineas: [
+          { idProducto: 5490, cantidad: '48', precioNegociado: '30000' },
+          { idProducto: 5081, cantidad: '0' },
+        ],
+      },
+    },
+  })
+  async guardarPedidoLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.porLinea.guardar(actor, id, cuerpo, await this.tiene(actor));
   }
 
   @Post(':id/retenciones')

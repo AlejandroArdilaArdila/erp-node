@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import {
   FacturasProveedorEdicionService,
+  FacturasProveedorLineaService,
   FacturasProveedorService,
   FacturasProveedorValidacionService,
 } from '@erp/domain/compras';
@@ -44,6 +45,13 @@ const edicion = {
   editarCabecera: vi.fn(async () => ({ id: 82, ref: '(PROV82)' })),
   borrar: vi.fn(async () => ({ ok: true, ref: '(PROV82)' })),
 };
+const porLinea = {
+  buscarLineas: vi.fn(async () => [{ id: 234, nombre: 'Lácteos' }]),
+  proveedores: vi.fn(async () => [{ id: 136, nombre: 'Prov' }]),
+  productos: vi.fn(async () => ({ idProveedor: 136, filas: [] })),
+  producto: vi.fn(async () => ({ id: 15 })),
+  guardar: vi.fn(async () => ({ agregadas: 1, cambiadas: 0, quitadas: 0, tarifasNuevas: 0 })),
+};
 const validacion = {
   puedeValidar: vi.fn(async () => true),
   validar: vi.fn(async () => ({ ok: true, ref: 'SI2612-0001', avisos: [] })),
@@ -58,6 +66,7 @@ describe('Facturas de proveedor web (e2e)', () => {
         [FacturasProveedorService, facturas],
         [FacturasProveedorEdicionService, edicion],
         [FacturasProveedorValidacionService, validacion],
+        [FacturasProveedorLineaService, porLinea],
       ],
     });
   });
@@ -159,5 +168,45 @@ describe('Facturas de proveedor web (e2e)', () => {
     );
     await con(http().post('/api/web/compras/facturas/82/validar'), SIN).expect(403);
     expect(validacion.validar).toHaveBeenCalledTimes(1);
+  });
+
+  it('por línea: líneas, proveedores y la grilla de la factura (la de la orden)', async () => {
+    await con(http().get('/api/web/compras/facturas/lineas-proveedor?q=lac'), LECTOR).expect(200, [
+      { id: 234, nombre: 'Lácteos' },
+    ]);
+    expect(porLinea.buscarLineas).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      'lac',
+      expect.any(Function),
+    );
+    await con(
+      http().get('/api/web/compras/facturas/lineas-proveedor/234/proveedores'),
+      LECTOR,
+    ).expect(200);
+    expect(porLinea.proveedores).toHaveBeenCalledWith(expect.anything(), 234, expect.any(Function));
+    await con(http().get('/api/web/compras/facturas/82/pedido-linea'), LECTOR).expect(200, {
+      idProveedor: 136,
+      filas: [],
+    });
+    await con(http().get('/api/web/compras/facturas/82/pedido-linea/producto/15'), LECTOR).expect(
+      200,
+    );
+    expect(porLinea.producto).toHaveBeenCalledWith(expect.anything(), 82, 15, expect.any(Function));
+    const cuerpo = { lineas: [{ idProducto: 15, cantidad: '4', precioNegociado: '5000' }] };
+    await con(http().put('/api/web/compras/facturas/82/pedido-linea'), LECTOR)
+      .send(cuerpo)
+      .expect(200, { agregadas: 1, cambiadas: 0, quitadas: 0, tarifasNuevas: 0 });
+    expect(porLinea.guardar).toHaveBeenCalledWith(
+      expect.anything(),
+      82,
+      cuerpo,
+      expect.any(Function),
+    );
+    // La ruta de la línea no la captura :id.
+    expect(facturas.ficha).not.toHaveBeenCalledWith(expect.anything(), 'lineas-proveedor');
+    await con(http().put('/api/web/compras/facturas/82/pedido-linea'), SIN)
+      .send(cuerpo)
+      .expect(403);
+    expect(porLinea.guardar).toHaveBeenCalledTimes(1);
   });
 });

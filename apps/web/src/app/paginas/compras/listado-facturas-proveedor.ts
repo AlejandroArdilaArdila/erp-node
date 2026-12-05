@@ -45,7 +45,7 @@ import {
   TIPOS_FACTURA_PROVEEDOR,
 } from './compras-api';
 import { DialogoFacturaSinOrden } from './dialogos-factura-proveedor';
-import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
+import { FichaFacturaProveedorComponente, type PestanaFactura } from './ficha-factura-proveedor';
 
 type Fila = Omit<
   FacturaProveedorFila,
@@ -335,6 +335,7 @@ const opciones = (m: Record<string | number, string>) =>
       >
         <erp-ficha-factura-proveedor
           [id]="f"
+          [pestanaInicial]="pestanaNueva()"
           (cargada)="nombreAbierto.set($event)"
           (cambiada)="c.cargar()"
           (eliminada)="eliminada()"
@@ -517,13 +518,17 @@ export class ListadoFacturasProveedor implements OnInit {
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
-    if (f) void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
+    if (!f) return;
+    this.pestanaNueva.set(null);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
   }
 
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
   protected readonly puedeCrear = computed(() => this.sesion.tiene('fournisseur.facture.creer'));
   protected readonly creando = signal(false);
+  /** Pestaña con que abre la ficha de la factura recién creada (las demás, en Factura). */
+  protected readonly pestanaNueva = signal<PestanaFactura | null>(null);
 
   /** Factura sin orden: el diálogo con la cabecera; creada, se abre su ficha para las líneas. */
   protected async nueva(): Promise<void> {
@@ -540,7 +545,11 @@ export class ListadoFacturasProveedor implements OnInit {
     this.c.error.set(null);
     try {
       const r = await this.api.crear(datos);
-      this.aviso.open(`${r.ref} creada. Agregue los productos.`, 'Cerrar', { duration: 5000 });
+      this.aviso.open(`${r.ref} creada. Agregue los productos en la grilla.`, 'Cerrar', {
+        duration: 5000,
+      });
+      // La ficha de la factura nueva abre en la grilla de productos (como la orden por línea).
+      this.pestanaNueva.set('productos');
       void this.c.cargar();
       void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: r.id } });
     } catch (e) {
@@ -557,6 +566,7 @@ export class ListadoFacturasProveedor implements OnInit {
 
   protected cerrar(): void {
     this.nombreAbierto.set(null);
+    this.pestanaNueva.set(null);
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
   }
 

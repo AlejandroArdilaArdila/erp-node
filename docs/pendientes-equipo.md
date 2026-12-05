@@ -2148,6 +2148,41 @@ Pendiente o distinto:
   distinto del licenciado, el asiento falla ("Nit [...] no cuenta con permisos...") y no se valida.
 - Etapa 3c: cuenta de cobro (tipo de documento 3), notas crédito y anticipos.
 
+### Aplicación web: Compras → Facturas de proveedor por línea (como la orden de compra)
+
+La factura sin orden se arma igual que la orden de compra por línea, con la misma interfaz:
+
+- **Nueva factura**: la línea (categoría de proveedor, por nombre o código rápido) y uno de sus
+  proveedores (con uno solo, ese), o el proveedor buscado directamente. La línea queda en la factura
+  (`llx_facture_fourn.erp_fk_linea`, script `sql/2026-12-05_facturas-proveedor-linea.sql`, aditivo,
+  sin GRANT nuevo). El proveedor debe estar en la línea.
+- **Pestaña "Productos por línea"** de la ficha (borrador): la misma grilla de la orden
+  (`pedido-linea-orden.ts`, con `documento="factura"`): los productos de la línea, los del proveedor
+  y los que ya están en la factura, con rotación, stock, margen, precio de compra (los otros
+  proveedores en el tooltip), sugerida, **Precio factura** y **A facturar**. La factura recién creada
+  abre en esa pestaña. Rutas `GET/PUT /api/web/compras/facturas/:id/pedido-linea` (el mismo cuerpo que
+  la orden) y `GET .../lineas-proveedor`, con el permiso de facturas (no el de órdenes).
+- Guardar (`FacturasProveedorEdicionService.aplicarPedido`): una transacción con un solo recálculo de
+  totales, impuestos adicionales, retenciones y auditoría. Producto nuevo: el precio escrito o el de
+  compra (último facturado o tarifa; si el proveedor no lo tiene, el más alto de los otros), el IVA
+  del producto validado contra la plantilla, sin descuento y con el ajuste al peso entero de
+  `addline`. Línea que ya estaba: si el precio neto no cambió conserva su precio y su descuento; si
+  cambió, queda con el precio nuevo y sin descuento. Cantidad 0 la quita.
+- Teclado: flechas y Enter entre las casillas, **Ctrl+S** guarda, y con un toque de Shift las letras
+  fijas: A agregar producto, U usar sugeridas, S solo lo pedido, D descartar, G guardar (también en la
+  orden de compra, que usa el mismo componente). En el diálogo: L línea, P proveedor, C crear.
+- Sonda con los permisos de producción: `sql/diagnostico/probar-factura-por-linea.mts` (15
+  comprobaciones, todas bien).
+
+Distinto de la orden:
+
+- No se crea la tarifa del proveedor al guardar un producto que no tenía: la deja la validación de la
+  factura (`update_buyprice`).
+- La grilla toca la primera línea de cada producto que no sea obsequio; los obsequios, las líneas
+  repetidas del mismo producto y las líneas libres siguen en la tabla de la pestaña Factura.
+- Se agrega a las facturas desde orden también (sin línea: los productos del proveedor y los de la
+  factura).
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

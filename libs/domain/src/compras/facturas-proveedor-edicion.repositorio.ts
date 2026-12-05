@@ -763,6 +763,91 @@ export class FacturasProveedorEdicionRepositorio {
     return true;
   }
 
+  /**
+   * Líneas de producto de la factura para la grilla por línea: la primera de cada producto que no
+   * sea obsequio (los obsequios y las líneas repetidas se cambian en la tabla de la ficha), con su
+   * precio neto (con el descuento) a 2 decimales para mostrar.
+   */
+  async lineasDeProductos(tx: LegacyTx, idFactura: number) {
+    const r = await filas(
+      tx,
+      sql`SELECT fd.rowid, fd.fk_product, CAST(fd.qty AS CHAR) AS qty, CAST(fd.pu_ht AS CHAR) AS pu_ht,
+                 CAST(fd.remise_percent AS CHAR) AS remise_percent, CAST(fd.tva_tx AS CHAR) AS tva_tx,
+                 fd.description,
+                 CAST(ROUND(fd.pu_ht * (1 - COALESCE(fd.remise_percent, 0) / 100), 2) AS CHAR) AS neto
+          FROM ${t('facture_fourn_det')} fd
+          LEFT JOIN ${t('facture_fourn_det_extrafields')} fde ON fde.fk_object = fd.rowid
+          WHERE fd.fk_facture_fourn = ${idFactura} AND fd.fk_product > 0
+            AND COALESCE(fde.es_regalo, 0) = 0
+          ORDER BY fd.rang, fd.rowid`,
+    );
+    const vistos = new Set<number>();
+    const salida: Array<{
+      id: number;
+      idProducto: number;
+      cantidad: string;
+      precio: string;
+      descuento: string;
+      iva: string;
+      descripcion: string;
+      precioNeto: string;
+    }> = [];
+    for (const f of r) {
+      const idProducto = n(f.fk_product);
+      if (vistos.has(idProducto)) continue;
+      vistos.add(idProducto);
+      salida.push({
+        id: n(f.rowid),
+        idProducto,
+        cantidad: texto(f.qty) ?? '0',
+        precio: texto(f.pu_ht) ?? '0',
+        descuento: texto(f.remise_percent) ?? '0',
+        iva: texto(f.tva_tx) ?? '0',
+        descripcion: texto(f.description) ?? '',
+        precioNeto: texto(f.neto) ?? '0',
+      });
+    }
+    return salida;
+  }
+
+  /** Línea (categoría de proveedor) con que se creó la factura: columna propia del ERP. */
+  async lineaDeFactura(
+    tx: LegacyTx,
+    idFactura: number,
+  ): Promise<{ id: number; nombre: string; codigo: string | null } | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT c.rowid, c.label, c.codigo
+          FROM ${t('facture_fourn')} f JOIN ${t('categorie')} c ON c.rowid = f.erp_fk_linea
+          WHERE f.rowid = ${idFactura}`,
+    );
+    return f ? { id: n(f.rowid), nombre: texto(f.label) ?? '', codigo: texto(f.codigo) } : null;
+  }
+
+  async guardarLineaFactura(tx: LegacyTx, idFactura: number, idLinea: number): Promise<void> {
+    await tx.execute(
+      sql`UPDATE ${t('facture_fourn')} SET erp_fk_linea = ${idLinea} WHERE rowid = ${idFactura}`,
+    );
+  }
+
+  /** La línea existe (categoría de proveedor de la empresa) y el proveedor está en ella. */
+  async proveedorEnLinea(
+    tx: LegacyTx,
+    idLinea: number,
+    idProveedor: number,
+    entidad: number,
+  ): Promise<{ existe: boolean; contiene: boolean; nombre: string | null }> {
+    const [c] = await filas(
+      tx,
+      sql`SELECT c.label,
+                 EXISTS (SELECT 1 FROM ${t('categorie_fournisseur')} cf
+                         WHERE cf.fk_categorie = c.rowid AND cf.fk_soc = ${idProveedor}) AS contiene
+          FROM ${t('categorie')} c
+          WHERE c.rowid = ${idLinea} AND c.type = 1 AND c.entity IN (0, ${entidad})`,
+    );
+    return { existe: !!c, contiene: n(c?.contiene) === 1, nombre: texto(c?.label) };
+  }
+
   // ── Cabecera y eliminar ─────────────────────────────────────────────────────────────────
 
   async bloquear(tx: LegacyTx, id: number, entidad: number): Promise<FacturaBloqueada | null> {

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   effect,
   inject,
@@ -48,8 +49,9 @@ import {
 } from './dialogos-factura-proveedor';
 import { decimalCorto } from './numeros-compra';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
+import { PedidoLineaOrden } from './pedido-linea-orden';
 
-type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
+export type PestanaFactura = 'factura' | 'productos' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
 type Linea = FichaFacturaProveedor['lineas'][number];
 
 /**
@@ -75,6 +77,7 @@ type Linea = FichaFacturaProveedor['lineas'][number];
     EventosFicha,
     ResumenFicha,
     PestanaMovimientosFacturaProveedor,
+    PedidoLineaOrden,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
@@ -232,6 +235,13 @@ type Linea = FichaFacturaProveedor['lineas'][number];
         <div class="importes">
           <div class="total">
             <span>Total</span><strong class="moneda">{{ pesos(f.total) }}</strong>
+            @if (totalConLoEscrito(); as v) {
+              <small
+                class="virtual moneda"
+                matTooltip="Total aproximado con IVA si se guarda lo escrito en la grilla de productos"
+                >Con lo escrito: {{ pesos(v + "") }}</small
+              >
+            }
           </div>
           <div class="fila-importe">
             <span>Pagado</span><strong class="moneda">{{ pesos(f.pagado) }}</strong>
@@ -528,6 +538,15 @@ type Linea = FichaFacturaProveedor['lineas'][number];
             }
           </dl>
         }
+        @case ('productos') {
+              <erp-pedido-linea-orden
+                documento="factura"
+                [id]="f.id"
+                [idProveedor]="f.idTercero"
+                (guardado)="alGuardarGrilla(f.id)"
+                (totalVirtual)="totalVirtual.set($event)"
+              />
+        }
         @case ('movimientos') {
             <erp-movimientos-factura-proveedor [idFactura]="f.id" />
         }
@@ -738,6 +757,10 @@ type Linea = FichaFacturaProveedor['lineas'][number];
       padding-bottom: 0.3rem;
       border-bottom: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
     }
+    .importes .total .virtual {
+      font-size: 0.85rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
     .importes .total strong {
       font: var(--mat-sys-headline-small);
       color: var(--mat-sys-primary);
@@ -885,6 +908,8 @@ export class FichaFacturaProveedorComponente {
   private readonly api = inject(ComprasApi);
   protected readonly sesion = inject(SesionService);
   readonly id = input.required<number>();
+  /** Pestaña al abrir (la factura recién creada abre la grilla de productos). */
+  readonly pestanaInicial = input<PestanaFactura | null>(null);
   /** Título para el panel ("ref · proveedor"). */
   readonly cargada = output<string>();
   /** La cabecera cambió (para recargar el listado). */
@@ -915,16 +940,30 @@ export class FichaFacturaProveedorComponente {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly pestana = signal<PestanaFactura>('factura');
+  /** Total con lo escrito sin guardar en la grilla de productos (gris bajo el Total). */
+  protected readonly totalVirtual = signal<number | null>(null);
+  /** Fuera de la grilla lo escrito sin guardar ya se perdió: no se muestra. */
+  protected readonly totalConLoEscrito = computed(() =>
+    this.pestana() === 'productos' ? this.totalVirtual() : null,
+  );
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
     effect(() => {
       const id = this.id();
       untracked(() => {
-        this.pestana.set('factura');
+        this.pestana.set(this.pestanaInicial() ?? 'factura');
+        this.totalVirtual.set(null);
         void this.cargar(id);
       });
     });
+  }
+
+  /** La grilla guardó: totales y líneas nuevas en la ficha y en el listado. */
+  protected async alGuardarGrilla(id: number): Promise<void> {
+    this.totalVirtual.set(null);
+    this.cambiada.emit();
+    await this.cargar(id);
   }
 
   protected async editarCabecera(f: FichaFacturaProveedor): Promise<void> {
@@ -1148,6 +1187,8 @@ export class FichaFacturaProveedorComponente {
     try {
       const f = await this.api.ficha(id);
       this.f.set(f);
+      // La grilla solo existe en borrador editable.
+      if (!this.pestanas().some((p) => p.id === this.pestana())) this.pestana.set('factura');
       this.cargada.emit(`${f.ref} · ${f.tercero ?? ''}`);
     } catch (e) {
       this.error.set(mensajeDeError(e));
@@ -1190,6 +1231,9 @@ export class FichaFacturaProveedorComponente {
   protected pestanas(): Array<{ id: PestanaFactura; texto: string }> {
     return [
       { id: 'factura', texto: 'Factura' },
+      ...(this.f()?.acciones.lineas
+        ? [{ id: 'productos' as const, texto: 'Productos por línea' }]
+        : []),
       { id: 'movimientos', texto: 'Movimientos contables' },
       { id: 'dian', texto: 'DIAN' },
       { id: 'documentos', texto: 'Documentos' },

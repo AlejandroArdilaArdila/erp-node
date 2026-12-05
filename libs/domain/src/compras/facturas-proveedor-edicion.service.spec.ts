@@ -214,6 +214,32 @@ function crear(
     actualizarLinea: vi.fn(),
     borrarLinea: vi.fn().mockResolvedValue(true),
     sumarImpuestosAdicionales: vi.fn().mockResolvedValue(undefined),
+    proveedorEnLinea: vi
+      .fn()
+      .mockResolvedValue({ existe: true, contiene: true, nombre: 'Lácteos' }),
+    guardarLineaFactura: vi.fn(),
+    lineasDeProductos: vi.fn().mockResolvedValue([
+      {
+        id: 301,
+        idProducto: 15,
+        cantidad: '40',
+        precio: '5840',
+        descuento: '10',
+        iva: '19',
+        descripcion: 'Gelatina',
+        precioNeto: '5256.00',
+      },
+      {
+        id: 302,
+        idProducto: 17,
+        cantidad: '5',
+        precio: '1000',
+        descuento: '0',
+        iva: '5',
+        descripcion: 'Avena',
+        precioNeto: '1000.00',
+      },
+    ]),
   };
   const retenciones = {
     constantesEmpresa: vi.fn().mockResolvedValue(new Map()),
@@ -390,6 +416,39 @@ describe('FacturasProveedorEdicionService', () => {
         enFormulario: ['ibua'],
       });
       expect(repositorio.registrarAuditoria).toHaveBeenCalled();
+    });
+
+    it('con línea: el proveedor debe estar en ella y la línea queda en la factura', async () => {
+      const { servicio, repositorio } = crear();
+      await servicio.crear(USUARIO, { ...SIN_ORDEN, idLinea: 234 }, CREAR);
+      expect(repositorio.proveedorEnLinea).toHaveBeenCalledWith('TX', 234, 136, 1);
+      expect(repositorio.guardarLineaFactura).toHaveBeenCalledWith('TX', 82, 234);
+
+      repositorio.guardarLineaFactura.mockClear();
+      repositorio.proveedorEnLinea.mockResolvedValue({
+        existe: true,
+        contiene: false,
+        nombre: 'Lácteos',
+      });
+      await expect(
+        servicio.crear(USUARIO, { ...SIN_ORDEN, idLinea: 234 }, CREAR),
+      ).rejects.toMatchObject(error(/Prov no está en la línea Lácteos/));
+      repositorio.proveedorEnLinea.mockResolvedValue({
+        existe: false,
+        contiene: false,
+        nombre: null,
+      });
+      await expect(
+        servicio.crear(USUARIO, { ...SIN_ORDEN, idLinea: 999 }, CREAR),
+      ).rejects.toMatchObject(error(/La línea no existe/));
+      expect(repositorio.guardarLineaFactura).not.toHaveBeenCalled();
+    });
+
+    it('sin línea no la guarda', async () => {
+      const { servicio, repositorio } = crear();
+      await servicio.crear(USUARIO, SIN_ORDEN, CREAR);
+      expect(repositorio.proveedorEnLinea).not.toHaveBeenCalled();
+      expect(repositorio.guardarLineaFactura).not.toHaveBeenCalled();
     });
 
     it('el proveedor debe ser un proveedor activo que el usuario pueda ver', async () => {
@@ -970,6 +1029,104 @@ describe('FacturasProveedorEdicionService', () => {
           CREAR,
         ).lineas,
       ).toBe(false);
+    });
+  });
+
+  describe('grilla por línea (aplicarPedido)', () => {
+    it('agrega, cambia y quita en una transacción con un solo recálculo y auditoría', async () => {
+      const { servicio, repositorio, retenciones } = crear();
+      await expect(
+        servicio.aplicarPedido(
+          USUARIO,
+          82,
+          [
+            // Misma cantidad neta de precio: conserva precio y descuento de la línea.
+            { idProducto: 15, cantidad: '48', precio: '5256', iva: '19' },
+            { idProducto: 16, cantidad: '3', precio: '8000', iva: '19' },
+            { idProducto: 17, cantidad: '0', precio: '1000', iva: '5' },
+          ],
+          CREAR,
+        ),
+      ).resolves.toEqual({ agregadas: 1, cambiadas: 1, quitadas: 1 });
+      expect(repositorio.actualizarLinea).toHaveBeenCalledWith(
+        'TX',
+        301,
+        expect.objectContaining({ cantidad: '48', precio: '5840', descuento: '10', iva: '19' }),
+      );
+      expect(repositorio.insertarLinea).toHaveBeenCalledTimes(1);
+      expect(repositorio.insertarLinea).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({
+          idProducto: 16,
+          cantidad: '3',
+          precio: '8000',
+          descuento: '0',
+          iva: '19',
+          descripcion: 'Gelatina',
+          rang: 3,
+        }),
+      );
+      expect(repositorio.borrarLinea).toHaveBeenCalledWith('TX', 82, 302);
+      expect(repositorio.recalcularTotales).toHaveBeenCalledTimes(1);
+      expect(repositorio.sumarImpuestosAdicionales).toHaveBeenCalledTimes(1);
+      expect(retenciones.recalcular).toHaveBeenCalledTimes(1);
+      expect(repositorio.datosFoto).toHaveBeenCalledTimes(2);
+    });
+
+    it('con otro precio la línea queda con el precio nuevo y sin descuento', async () => {
+      const { servicio, repositorio } = crear();
+      await servicio.aplicarPedido(
+        USUARIO,
+        82,
+        [{ idProducto: 15, cantidad: '40', precio: '5100', iva: '19' }],
+        CREAR,
+      );
+      expect(repositorio.actualizarLinea).toHaveBeenCalledWith(
+        'TX',
+        301,
+        expect.objectContaining({ precio: '5100', descuento: '0' }),
+      );
+    });
+
+    it('un producto nuevo sin precio de ningún proveedor: 400 y no escribe nada', async () => {
+      const { servicio, repositorio } = crear();
+      await expect(
+        servicio.aplicarPedido(
+          USUARIO,
+          82,
+          [{ idProducto: 16, cantidad: '2', precio: null, iva: '19' }],
+          CREAR,
+        ),
+      ).rejects.toMatchObject(error(/ningún proveedor tiene precio/));
+      expect(repositorio.insertarLinea).not.toHaveBeenCalled();
+      expect(repositorio.recalcularTotales).not.toHaveBeenCalled();
+    });
+
+    it('quitar un producto que no está en la factura no hace nada', async () => {
+      const { servicio, repositorio } = crear();
+      await expect(
+        servicio.aplicarPedido(
+          USUARIO,
+          82,
+          [{ idProducto: 99, cantidad: '0', precio: null, iva: '19' }],
+          CREAR,
+        ),
+      ).resolves.toEqual({ agregadas: 0, cambiadas: 0, quitadas: 0 });
+      expect(repositorio.borrarLinea).not.toHaveBeenCalled();
+    });
+
+    it('solo en borrador, sin compras por almacén y con permiso de crear', async () => {
+      const linea = [{ idProducto: 15, cantidad: '1', precio: '5256', iva: '19' }];
+      await expect(
+        crear({ factura: { estado: 1 } }).servicio.aplicarPedido(USUARIO, 82, linea, CREAR),
+      ).rejects.toMatchObject(error(/no está en borrador/));
+      await expect(
+        crear({ porAlmacen: true }).servicio.aplicarPedido(USUARIO, 82, linea, CREAR),
+      ).rejects.toMatchObject(error(/por almacén/));
+      await expect(
+        crear().servicio.aplicarPedido(USUARIO, 82, linea, () => false),
+      ).rejects.toMatchObject(error(/No tiene permiso/));
     });
   });
 });

@@ -141,7 +141,11 @@ export interface PropuestaFacturaSinOrden extends OpcionesPagoFactura {
   ciius: string[];
 }
 
-export type FacturaSinOrden = Omit<FacturaDesdeOrden, 'lineas'> & { idProveedor: number };
+export type FacturaSinOrden = Omit<FacturaDesdeOrden, 'lineas'> & {
+  idProveedor: number;
+  /** Línea (categoría de proveedor) con que se eligió el proveedor: la grilla de la ficha la usa. */
+  idLinea?: number | null;
+};
 
 export interface FichaFacturaProveedor extends FacturaProveedorFila {
   acciones: AccionesFacturaProveedor;
@@ -364,6 +368,36 @@ export class ComprasApi {
 
   crear(f: FacturaSinOrden): Promise<{ id: number; ref: string }> {
     return firstValueFrom(this.http.post<{ id: number; ref: string }>(BASE, f));
+  }
+
+  lineasProveedor(q: string): Promise<LineaProveedor[]> {
+    return firstValueFrom(
+      this.http.get<LineaProveedor[]>(`${BASE}/lineas-proveedor`, { params: { q } }),
+    );
+  }
+
+  proveedoresDeLinea(idLinea: number): Promise<ProveedorCompra[]> {
+    return firstValueFrom(
+      this.http.get<ProveedorCompra[]>(`${BASE}/lineas-proveedor/${idLinea}/proveedores`),
+    );
+  }
+
+  /** Grilla de productos de la factura (la misma de la orden de compra). */
+  pedidoLinea(id: number): Promise<ProductosOrdenLinea> {
+    return firstValueFrom(this.http.get<ProductosOrdenLinea>(`${BASE}/${id}/pedido-linea`));
+  }
+
+  productoPedidoLinea(id: number, idProducto: number): Promise<FilaProductoOrden> {
+    return firstValueFrom(
+      this.http.get<FilaProductoOrden>(`${BASE}/${id}/pedido-linea/producto/${idProducto}`),
+    );
+  }
+
+  /** precioNegociado es el precio de la factura del proveedor (sin IVA). */
+  guardarPedidoLinea(id: number, lineas: LineaPedidoOrden[]): Promise<ResultadoPedidoLinea> {
+    return firstValueFrom(
+      this.http.put<ResultadoPedidoLinea>(`${BASE}/${id}/pedido-linea`, { lineas }),
+    );
   }
 
   edicion(
