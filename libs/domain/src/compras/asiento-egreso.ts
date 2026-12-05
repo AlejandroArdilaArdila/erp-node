@@ -57,6 +57,24 @@ export interface MovimientoEgreso {
   subcuenta: string | null;
   base: string;
   centroCostos: number | null;
+  /** label_operation propio (líneas libres: su descripción); sin él, la observación del egreso. */
+  etiqueta?: string | null;
+  /** detalle de la línea libre ("texto(n)" → detalle y cantidad, como setAsientosContables). */
+  detalle?: string | null;
+}
+
+/** Línea contable libre del egreso (integros_comprobantes_egresos_movimientos). */
+export interface LibreEgreso {
+  cuenta: string;
+  /** Nombre y grupo de la cuenta en el PUC. */
+  nombre: string | null;
+  grupo: number | null;
+  debito: string;
+  credito: string;
+  detalle: string;
+  descripcion: string;
+  /** Amarrada a una factura (tipo_detalle supplier_invoice, fk_doc). */
+  idFactura: number | null;
 }
 
 /**
@@ -90,6 +108,8 @@ export function movimientosEgreso(e: {
   codigoTercero: string | null;
   medios: MedioEgreso[];
   facturas: FacturaEgreso[];
+  /** Líneas libres (descuento por pronto pago), después de las facturas como en integros. */
+  libres?: LibreEgreso[];
 }): MovimientoEgreso[] {
   const filas: MovimientoEgreso[] = [];
   const codigo = e.codigoTercero && e.codigoTercero.trim() !== '' ? e.codigoTercero : null;
@@ -128,6 +148,25 @@ export function movimientosEgreso(e: {
         centroCostos: f.centroCostos,
       });
     }
+  }
+  for (const l of e.libres ?? []) {
+    const credito = Decimal.desdeTexto(l.credito).mayorQue(Decimal.CERO);
+    filas.push({
+      grupo: l.grupo === null ? '' : String(l.grupo),
+      cuenta: l.cuenta,
+      nombre: l.nombre ?? '',
+      valor: credito ? l.credito : l.debito,
+      naturaleza: credito ? 'C' : 'D',
+      // Con tipo_detalle y fk_doc el amarre es la factura y su ref es el detalle de la línea.
+      fkDoc: l.idFactura ?? e.idEgreso,
+      amarreRef: l.idFactura ? l.detalle : null,
+      amarreTipo: l.idFactura ? 'supplier_invoice' : null,
+      subcuenta: codigo,
+      base: '0',
+      centroCostos: null,
+      etiqueta: l.descripcion,
+      detalle: l.detalle,
+    });
   }
   return ordenarMovimientos(filas).filter((m) =>
     Decimal.desdeTexto(m.valor).mayorQue(Decimal.CERO),

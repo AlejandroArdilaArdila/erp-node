@@ -22,13 +22,23 @@ const MONTO = (e: string) => `CAST(${e} AS DECIMAL(24,2))`;
 
 /**
  * Lo pagado de la factura: comprobantes de egreso de integros VALIDADOS (estado 10) que la
- * cancelan, más las notas crédito y anticipos aplicados como descuento. No se usan los pagos de
- * Dolibarr (llx_paiementfourn): el egreso es el documento de pago del ERP.
+ * cancelan, más las notas crédito y anticipos aplicados como descuento y las líneas contables de
+ * egresos validados amarradas a la factura en su cuenta por pagar (el ajuste del descuento por
+ * pronto pago, etapa 4c). No se usan los pagos de Dolibarr (llx_paiementfourn): el egreso es el
+ * documento de pago del ERP.
  */
 export const PAGADO_FACTURA_PROVEEDOR = `(COALESCE((SELECT SUM(ced.amount) FROM ${P}integros_comprobantes_egresos_detail ced
     JOIN ${P}integros_comprobantes_egresos ce ON ce.rowid = ced.fk_egreso
     WHERE ced.fk_facture = f.rowid AND ce.estado = 10), 0)
-  + COALESCE((SELECT SUM(re.amount_ttc) FROM ${P}societe_remise_except re WHERE re.fk_invoice_supplier = f.rowid), 0))`;
+  + COALESCE((SELECT SUM(re.amount_ttc) FROM ${P}societe_remise_except re WHERE re.fk_invoice_supplier = f.rowid), 0)
+  + COALESCE((SELECT SUM(COALESCE(m.debito, 0) - COALESCE(m.credito, 0))
+      FROM ${P}integros_comprobantes_egresos_movimientos m
+      JOIN ${P}integros_comprobantes_egresos ce ON ce.rowid = m.fk_egreso
+      WHERE m.fk_doc = f.rowid AND m.tipo_detalle = 'supplier_invoice' AND ce.estado = 10
+        AND EXISTS (SELECT 1 FROM ${P}cuentas_contables cc
+                     WHERE CONVERT(cc.codigo USING utf8mb4) COLLATE utf8mb4_general_ci
+                         = CONVERT(CAST(m.fk_cuenta_contable AS CHAR) USING utf8mb4) COLLATE utf8mb4_general_ci
+                       AND cc.fk_tipo_cuenta IN (13, 14))), 0))`;
 
 /**
  * Estado (FactureFournisseur::getLibStatut): borrador, pendiente, pagada parcialmente, pagada,

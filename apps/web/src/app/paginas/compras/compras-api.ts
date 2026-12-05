@@ -70,11 +70,19 @@ export interface OpcionesPagoEgreso {
   /** Por qué no se puede pagar (p. ej. sin numeración de egresos). */
   motivo: string | null;
   hoy: string;
+  /** Hay cuenta configurada para el descuento por pronto pago. */
+  descuento: boolean;
+}
+
+/** Lo que el descuento le baja a la factura (con IVA y retenciones) y lo que falta pagar. */
+export interface DescuentoPagoEgreso {
+  ajuste: string;
+  valor: string;
 }
 
 export interface PagoEgreso {
   idProveedor: number;
-  facturas: Array<{ id: number; valor: string }>;
+  facturas: Array<{ id: number; valor: string; descuento?: string }>;
   medios: Array<{ idCuenta: number; valor: string }>;
   fecha: string;
   observacion: string;
@@ -507,6 +515,14 @@ export class ComprasApi {
     return firstValueFrom(
       this.http.get<OpcionesPagoEgreso>(`${BASE}/pago/opciones`, {
         params: { proveedor: idProveedor },
+      }),
+    );
+  }
+
+  descuentoPagoEgreso(idFactura: number, descuento: string): Promise<DescuentoPagoEgreso> {
+    return firstValueFrom(
+      this.http.get<DescuentoPagoEgreso>(`${BASE}/pago/descuento`, {
+        params: { factura: idFactura, descuento },
       }),
     );
   }

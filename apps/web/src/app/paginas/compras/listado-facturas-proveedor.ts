@@ -38,6 +38,7 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import {
   type ColumnaListadoCompras,
   ComprasApi,
+  type EgresoRegistrado,
   ESTADOS_FACTURA_PROVEEDOR,
   type FacturaProveedorFila,
   type FacturaSinOrden,
@@ -46,6 +47,7 @@ import {
 } from './compras-api';
 import { DialogoFacturaSinOrden } from './dialogos-factura-proveedor';
 import { FichaFacturaProveedorComponente, type PestanaFactura } from './ficha-factura-proveedor';
+import { PagoAProveedor } from './pago-a-proveedor';
 
 type Fila = Omit<
   FacturaProveedorFila,
@@ -80,7 +82,9 @@ const opciones = (m: Record<string | number, string>) =>
  * Facturas de proveedor (reemplaza el listado de integros list_facturasProveedoresAg.php y
  * fourn/facture/list.php): grilla con datos del servidor y lo pagado con comprobantes de egreso;
  * clic → ficha en el panel lateral. "Nueva factura" crea el borrador sin orden y abre su ficha;
- * validar y pagar siguen en integros.
+ * "Pagar a proveedor" abre el pago con comprobante de egreso de varias facturas del proveedor.
+ *
+ * Teclas: N nueva factura; A pagar a proveedor.
  */
 @Component({
   selector: 'erp-listado-facturas-proveedor',
@@ -95,6 +99,7 @@ const opciones = (m: Record<string | number, string>) =>
     VistaGrilla,
     PanelLateral,
     FichaFacturaProveedorComponente,
+    PagoAProveedor,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -104,6 +109,14 @@ const opciones = (m: Record<string | number, string>) =>
       <span class="total">{{ c.datos().count }} facturas</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
+        <button
+          mat-stroked-button
+          erpAtajo="A"
+          erpAtajoEtiqueta="Pagar a proveedor"
+          (click)="pagar()"
+        >
+          <mat-icon>payments</mat-icon> Pagar a proveedor
+        </button>
         <button mat-flat-button erpAtajo="N" (click)="nueva()" [disabled]="creando()">
           <mat-icon>note_add</mat-icon> Nueva factura
         </button>
@@ -326,6 +339,15 @@ const opciones = (m: Record<string | number, string>) =>
       }
     </div>
 
+    @if (pagando()) {
+      <erp-panel-lateral
+        titulo="Pagar a proveedor"
+        subtitulo="Comprobante de egreso"
+        (cerrar)="pagando.set(false)"
+      >
+        <erp-pago-a-proveedor (registrado)="alPagar($event)" (cancelar)="pagando.set(false)" />
+      </erp-panel-lateral>
+    }
     @if (ficha(); as f) {
       <erp-panel-lateral
         [titulo]="titulo()"
@@ -520,6 +542,7 @@ export class ListadoFacturasProveedor implements OnInit {
     const f = e.rowData as Fila | undefined;
     if (!f) return;
     this.pestanaNueva.set(null);
+    this.pagando.set(false);
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
   }
 
@@ -557,6 +580,25 @@ export class ListadoFacturasProveedor implements OnInit {
     } finally {
       this.creando.set(false);
     }
+  }
+
+  /** Pago con egreso desde el listado: cierra la ficha abierta para no tener dos paneles. */
+  protected readonly pagando = signal(false);
+
+  protected pagar(): void {
+    if (this.ficha() !== null) this.cerrar();
+    this.pagando.set(true);
+  }
+
+  protected alPagar(r: EgresoRegistrado): void {
+    this.pagando.set(false);
+    const n = r.pagadas.length;
+    this.aviso.open(
+      `Comprobante de egreso ${r.ref} registrado.${n > 0 ? ` ${n === 1 ? 'Una factura quedó pagada' : `${n} facturas quedaron pagadas`}.` : ''}`,
+      'Cerrar',
+      { duration: 8000 },
+    );
+    void this.c.cargar();
   }
 
   protected eliminada(): void {

@@ -384,17 +384,19 @@ export class EgresosProveedorRepositorio {
         base, debit, credit, montant, sens, date_lim_reglement, fk_user_author, date_creation, tms, fk_user,
         code_journal, journal_label, fk_centro_costos, fecha_documento)
       VALUES ${sql.join(
-        a.movimientos.map(
-          (
-            m,
-          ) => sql`(1, ${a.idEgreso}, ${a.fecha}, 'certificado_egreso', ${a.ref}, ${m.fkDoc || null},
-            ${m.amarreRef || null}, ${m.amarreTipo || null}, 0, NULL, NULL, 2, ${a.idProveedor || 0}, '0',
+        a.movimientos.map((m) => {
+          // setAsientosContables: "texto(n)" en el detalle → detalle "texto" y cantidad n.
+          const d = m.detalle ? /^(.*)\((\d+)\)$/.exec(m.detalle) : null;
+          const detalle = d ? (d[1] ?? '').trim() : m.detalle || null;
+          const cantidad = d ? Number(d[2]) : null;
+          return sql`(1, ${a.idEgreso}, ${a.fecha}, 'certificado_egreso', ${a.ref}, ${m.fkDoc || null},
+            ${m.amarreRef || null}, ${m.amarreTipo || null}, 0, ${detalle || null}, ${cantidad}, 2, ${a.idProveedor || 0}, '0',
             ${m.subcuenta || 'N/A'}, NULL, ${m.cuenta.trim() !== '' ? m.cuenta : '000000'},
-            ${m.nombre || 'SIN CUENTA'}, ${a.descripcion}, ${m.base || 0},
+            ${m.nombre || 'SIN CUENTA'}, ${m.etiqueta || a.descripcion}, ${m.base || 0},
             ${m.naturaleza === 'D' ? m.valor : 0}, ${m.naturaleza === 'D' ? 0 : m.valor}, NULL, ${m.naturaleza},
             CURRENT_TIMESTAMP, ${a.idUsuario}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ${a.idUsuario}, 'AC',
-            'Diario de compras - compras y devoluciones', ${m.centroCostos || null}, ${a.fechaDocumento})`,
-        ),
+            'Diario de compras - compras y devoluciones', ${m.centroCostos || null}, ${a.fechaDocumento})`;
+        }),
         sql`, `,
       )}`);
   }
@@ -460,6 +462,68 @@ export class EgresosProveedorRepositorio {
     );
   }
 
+  // ── Descuento por pronto pago (4c) ─────────────────────────────────────────────────────
+
+  /** Cuenta del PUC (la primera si el código está repetido). */
+  async cuentaPuc(ej: LegacyEjecutor, codigo: string) {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT cc.codigo, cc.nombre, cc.fk_grupo_cuenta FROM ${t('cuentas_contables')} cc
+          WHERE ${MISMA_CUENTA(sql`cc.codigo`, sql`${codigo}`)} ORDER BY cc.rowid LIMIT 1`,
+    );
+    return f
+      ? {
+          codigo: texto(f.codigo) ?? codigo,
+          nombre: texto(f.nombre),
+          grupo: f.fk_grupo_cuenta === null ? null : n(f.fk_grupo_cuenta),
+        }
+      : null;
+  }
+
+  /** Saldo por cuenta del asiento de la factura (la consulta de integrosMovimientosDescuentoPago). */
+  async asientoFactura(ej: LegacyEjecutor, idFactura: number) {
+    const filas = await this.filas(
+      ej,
+      sql`SELECT b.numero_compte AS cuenta, MAX(b.label_compte) AS nombre, IFNULL(cc.fk_grupo_cuenta, 0) AS grupo,
+                 CAST(SUM(b.debit - b.credit) AS DECIMAL(24,8)) AS neto,
+                 CAST(SUM(b.debit) AS DECIMAL(24,8)) AS deb, CAST(SUM(b.credit) AS DECIMAL(24,8)) AS cre
+          FROM ${t('integros_accounting_bookkeeping')} b
+          LEFT JOIN ${t('cuentas_contables')} cc ON ${MISMA_CUENTA(sql`cc.codigo`, sql`b.numero_compte`)}
+          WHERE b.fk_doc = ${idFactura} AND b.doc_type IN ('supplier_invoice')
+          GROUP BY b.numero_compte, cc.fk_grupo_cuenta
+          ORDER BY MIN(b.rowid)`,
+    );
+    return filas.map((f) => ({
+      cuenta: texto(f.cuenta) ?? '',
+      nombre: texto(f.nombre) ?? '',
+      grupo: n(f.grupo),
+      neto: texto(f.neto) ?? '0',
+      debito: texto(f.deb) ?? '0',
+      credito: texto(f.cre) ?? '0',
+    }));
+  }
+
+  /** insertarLineaLibrePago: línea contable libre del egreso. */
+  async movimientoEgreso(
+    tx: LegacyEjecutor,
+    m: {
+      idEgreso: number;
+      cuenta: string;
+      detalle: string;
+      descripcion: string;
+      debito: string;
+      credito: string;
+      idFactura: number | null;
+    },
+  ): Promise<void> {
+    await tx.execute(
+      sql`INSERT INTO ${t('integros_comprobantes_egresos_movimientos')} (fk_egreso, fk_cuenta_contable, detalle,
+            base, tipo_detalle, fk_doc, descripcion, debito, credito, fk_centro_costos)
+          VALUES (${m.idEgreso}, ${m.cuenta}, ${m.detalle}, NULL, ${m.idFactura ? 'supplier_invoice' : null},
+            ${m.idFactura}, ${m.descripcion}, ${m.debito}, ${m.credito}, NULL)`,
+    );
+  }
+
   // ── Anular ──────────────────────────────────────────────────────────────────────────────
 
   /** El egreso bloqueado (FOR UPDATE), con lo que impide anularlo desde erp-node. */
@@ -475,7 +539,16 @@ export class EgresosProveedorRepositorio {
     const [o] = await this.filas(
       tx,
       sql`SELECT
-            (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_movimientos')} m WHERE m.fk_egreso = ${id}) AS movimientos,
+            -- Líneas libres que se anulan desde aquí: las del descuento por pronto pago (sin documento
+            -- ni banco, o amarradas al débito de una factura del egreso). Las demás siguen en integros.
+            (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_movimientos')} m
+              WHERE m.fk_egreso = ${id}
+                AND NOT (
+                  (COALESCE(m.fk_doc, 0) = 0 AND COALESCE(m.fk_bank_account, 0) = 0)
+                  OR (m.tipo_detalle = 'supplier_invoice' AND COALESCE(m.credito, 0) = 0
+                      AND m.fk_doc IN (SELECT d.fk_facture FROM ${t('integros_comprobantes_egresos_detail')} d
+                                        WHERE d.fk_egreso = ${id}))
+                )) AS movimientos,
             (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_anticipos')} a WHERE a.fk_egreso = ${id}) AS anticipos,
             (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_detail')} d
               WHERE d.fk_egreso = ${id} AND COALESCE(d.fk_facture, 0) = 0) AS otros,
@@ -493,7 +566,7 @@ export class EgresosProveedorRepositorio {
       idPagoEncabezado: n(f.fk_paiement),
       total: texto(f.amount) ?? '0',
       fecha: texto(f.fecha),
-      /** Líneas libres, anticipos, notas o saldos iniciales, cruces: siguen en integros. */
+      /** Líneas libres (salvo las del descuento), anticipos, notas o saldos iniciales, cruces: siguen en integros. */
       complejo: n(o?.movimientos) + n(o?.anticipos) + n(o?.otros) + n(o?.cruces) > 0,
     };
   }

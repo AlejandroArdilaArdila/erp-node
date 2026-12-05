@@ -35,7 +35,13 @@ import {
   valorValido,
 } from './pago-egreso-logica';
 
-type Linea = FacturaAPagar & Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor' | 'vencimiento'>;
+type Linea = FacturaAPagar &
+  Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor' | 'vencimiento'> & {
+    /** Descuento por pronto pago escrito (antes de IVA). */
+    descuento: string;
+    /** Lo que el descuento le baja a la factura, calculado por el servidor (null: sin calcular). */
+    ajuste: string | null;
+  };
 
 /**
  * Pagar facturas de proveedor con comprobante de egreso (custom/integros/src/contabilidad/
@@ -44,8 +50,11 @@ type Linea = FacturaAPagar & Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor'
  * egreso validado con su consecutivo, su asiento, la salida de cada cuenta y las facturas saldadas
  * como pagadas.
  *
+ * Descuento por pronto pago (si hay cuenta configurada): se escribe antes de IVA; el servidor dice
+ * cuánto le baja a la factura con IVA y retenciones y el valor a pagar queda en lo que la salda.
+ *
  * Teclado: G registra (también Ctrl+S), M agrega otro medio de pago, Esc cancela; Enter en un
- * valor pasa al siguiente (toque de Shift muestra las letras).
+ * valor o descuento pasa al siguiente (toque de Shift muestra las letras).
  */
 @Component({
   selector: 'erp-pago-egreso-proveedor',
@@ -80,6 +89,9 @@ type Linea = FacturaAPagar & Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor'
                 <th>Factura</th>
                 <th>Vence</th>
                 <th class="num">Pendiente</th>
+                @if (o.descuento) {
+                  <th class="num">Descuento (antes de IVA)</th>
+                }
                 <th class="num">Valor a pagar</th>
               </tr>
             </thead>
@@ -101,13 +113,31 @@ type Linea = FacturaAPagar & Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor'
                   </td>
                   <td>{{ l.vencimiento ?? '—' }}</td>
                   <td class="num">{{ pesos(l.pendiente) }}</td>
+                  @if (o.descuento) {
+                    <td class="num">
+                      <input
+                        class="valor"
+                        data-valor
+                        inputmode="decimal"
+                        [class.mal]="l.marcada && !!l.descuento.trim() && l.ajuste === null"
+                        [disabled]="!l.marcada"
+                        [ngModel]="l.descuento"
+                        (ngModelChange)="escribirDescuento(i, $event)"
+                        (change)="calcularDescuento(i)"
+                        [attr.aria-label]="'Descuento por pronto pago de ' + l.ref"
+                      />
+                      @if (l.ajuste) {
+                        <span class="pista">baja {{ pesos(l.ajuste) }}</span>
+                      }
+                    </td>
+                  }
                   <td class="num">
                     <input
                       class="valor"
                       data-valor
                       [class.mal]="l.marcada && !valida(l)"
                       inputmode="decimal"
-                      [disabled]="!l.marcada"
+                      [disabled]="!l.marcada || l.ajuste !== null"
                       [ngModel]="l.valor"
                       (ngModelChange)="cambiarValor(i, $event)"
                       [attr.aria-label]="'Valor a pagar de ' + l.ref"
@@ -118,7 +148,7 @@ type Linea = FacturaAPagar & Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor'
             </tbody>
             <tfoot>
               <tr>
-                <td colspan="4">Total a pagar</td>
+                <td [attr.colspan]="o.descuento ? 5 : 4">Total a pagar</td>
                 <td class="num">{{ pesos(total()) }}</td>
               </tr>
             </tfoot>
@@ -302,8 +332,8 @@ export class PagoEgresoProveedor implements OnInit {
   private readonly api = inject(ComprasApi);
   private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly idProveedor = input.required<number>();
-  /** Factura desde la que se abre: queda marcada con su pendiente. */
-  readonly idFactura = input.required<number>();
+  /** Factura desde la que se abre: queda marcada con su pendiente (null: desde el listado, ninguna). */
+  readonly idFactura = input<number | null>(null);
   readonly registrado = output<EgresoRegistrado>();
   readonly cancelar = output<void>();
 
@@ -318,8 +348,11 @@ export class PagoEgresoProveedor implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly total = computed(() => textoCentavos(totalAPagar(this.lineas())));
   protected readonly falta = computed(() => porRepartir(this.lineas(), this.medios()));
-  protected readonly listo = computed(() =>
-    pagoListo(this.lineas(), this.medios(), this.fecha()),
+  protected readonly listo = computed(
+    () =>
+      pagoListo(this.lineas(), this.medios(), this.fecha()) &&
+      // Un descuento escrito tiene que estar calculado (el valor queda en lo que salda la factura).
+      this.lineas().every((l) => !l.marcada || !l.descuento.trim() || l.ajuste !== null),
   );
 
   async ngOnInit(): Promise<void> {
@@ -336,6 +369,8 @@ export class PagoEgresoProveedor implements OnInit {
           pendiente: f.pendiente,
           marcada: f.id === this.idFactura(),
           valor: f.id === this.idFactura() ? f.pendiente : '',
+          descuento: '',
+          ajuste: null,
         })),
       );
       const primera = o.cuentas.find((c) => c.conCuentaContable);
@@ -369,6 +404,40 @@ export class PagoEgresoProveedor implements OnInit {
   protected cambiarValor(i: number, valor: string): void {
     this.lineas.update((ls) => ls.map((l, j) => (j === i ? { ...l, valor } : l)));
     this.sincronizar();
+  }
+
+  /** Cambiar el descuento invalida el cálculo anterior (se recalcula al salir del campo). */
+  protected escribirDescuento(i: number, descuento: string): void {
+    this.lineas.update((ls) => ls.map((l, j) => (j === i ? { ...l, descuento, ajuste: null } : l)));
+  }
+
+  /** El servidor calcula lo que baja el descuento; el valor a pagar queda en lo que salda la factura. */
+  protected async calcularDescuento(i: number): Promise<void> {
+    const l = this.lineas()[i];
+    if (!l) return;
+    const d = l.descuento.trim().replace(',', '.');
+    if (d === '') {
+      this.lineas.update((ls) =>
+        ls.map((x, j) => (j === i ? { ...x, ajuste: null, valor: x.pendiente } : x)),
+      );
+      this.sincronizar();
+      return;
+    }
+    this.error.set(null);
+    try {
+      const r = await this.api.descuentoPagoEgreso(l.id, d);
+      this.lineas.update((ls) =>
+        ls.map((x, j) =>
+          // Si mientras tanto cambió el descuento, el cálculo ya no vale.
+          j === i && x.descuento.trim().replace(',', '.') === d
+            ? { ...x, ajuste: r.ajuste, valor: r.valor }
+            : x,
+        ),
+      );
+      this.sincronizar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
   }
 
   protected cambiarCuenta(i: number, idCuenta: number): void {
@@ -430,7 +499,11 @@ export class PagoEgresoProveedor implements OnInit {
         idProveedor: this.idProveedor(),
         facturas: this.lineas()
           .filter((l) => l.marcada)
-          .map((l) => ({ id: l.id, valor: l.valor.trim().replace(',', '.') })),
+          .map((l) => ({
+            id: l.id,
+            valor: l.valor.trim().replace(',', '.'),
+            ...(l.ajuste !== null ? { descuento: l.descuento.trim().replace(',', '.') } : {}),
+          })),
         medios: this.medios().map((m) => ({
           idCuenta: m.idCuenta as number,
           valor: m.valor.trim().replace(',', '.'),

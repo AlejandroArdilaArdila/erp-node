@@ -61,8 +61,14 @@ Rutas (permiso `fournisseur.facture.creer` o `supplier_invoice.creer`):
 - `POST /api/web/compras/facturas/pago`: registrar el pago. Cuerpo:
   `{ idProveedor, facturas: [{ id, valor }], medios: [{ idCuenta, valor }], fecha, observacion }`.
 
-Pantalla: botón **Pagar** (letra P) en la ficha de la factura. Abre el formulario con la factura
-marcada por su saldo. Teclas:
+Pantallas:
+
+- botón **Pagar** (letra P) en la ficha de la factura: abre el formulario con la factura marcada por
+  su saldo;
+- botón **Pagar a proveedor** (letra A) en el listado (4c): se busca el proveedor (letra P) y el
+  formulario muestra todas sus facturas pendientes, sin marcar, para pagar una o varias en un egreso.
+
+Teclas del formulario:
 
 - **G** o **Ctrl+S**: registrar.
 - **M**: otro medio de pago.
@@ -113,6 +119,61 @@ Correcciones comprobadas en la misma corrida:
 
 Lista completa de correcciones: `docs/pendientes-equipo.md`, sección del pago con egreso.
 
+## Descuento por pronto pago (compras etapa 4c)
+
+En integros el descuento al pagar está en `fourn/paiement.php`: le agrega a la factura una línea
+negativa `Remisse`, le baja los totales, recalcula sus retenciones y deja el egreso en borrador con
+las líneas de `integrosMovimientosDescuentoPago` (`lib/descuento_pago.lib.php`). En mercaboy nunca se
+usó y la cuenta no estaba configurada.
+
+Decisiones del usuario (2026-12-05):
+
+- la factura **no se toca**;
+- el asiento sí reversa IVA y retenciones en proporción, como integros;
+- el descuento solo se permite si **salda la factura**;
+- la cuenta es la subcuenta **42104001** (bajo 421040 "Descuentos comerciales condicionados"),
+  creada y configurada con `sql/2026-12-05_descuento-pronto-pago-proveedor.sql`.
+
+Cómo queda, por factura con descuento (antes de IVA):
+
+- factor = descuento / subtotal sin IVA;
+- líneas contables del egreso (`integros_comprobantes_egresos_movimientos`):
+  - crédito a `INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR` por el descuento ("Descuento REF");
+  - IVA y retenciones del asiento de la factura (grupos 4, 6-11) por el factor, con la naturaleza
+    contraria ("Ajuste por descuento");
+  - débito a la cuenta por pagar por la diferencia ("Ajuste neto por descuento"), **amarrado a la
+    factura** (detalle = ref, `supplier_invoice`). Es lo que el descuento le baja a la deuda.
+- el asiento `certificado_egreso` las incluye como el motor de integros (`getMovimientoLibre`).
+- lo pagado de la factura (`PAGADO_FACTURA_PROVEEDOR`) suma esas líneas amarradas a su cuenta por
+  pagar en egresos validados: valor + ajuste = pendiente y la factura queda pagada.
+- sin pago de Dolibarr: integros cruzaría la línea amarrada con un `paiementfourn` al validar.
+
+Reglas (409): sin la cuenta configurada (mensaje de integros) o que no esté en el PUC; factura sin
+asiento, sin cuenta por pagar o con varias; descuento mayor que el subtotal; pago + ajuste distinto de
+lo pendiente (el mensaje dice cuánto pagar).
+
+Ruta para la pantalla: `GET /api/web/compras/facturas/pago/descuento?factura=&descuento=` →
+`{ ajuste, valor, lineas }` (lo que baja y lo que hay que pagar). En el cuerpo del pago cada factura
+lleva `descuento` opcional.
+
+Pantalla: con la cuenta configurada, el formulario de pago muestra la columna **Descuento (antes de
+IVA)**; al salir del campo el valor a pagar queda en lo que salda la factura y se muestra cuánto baja.
+
+Anular: el egreso con estas líneas se anula desde erp-node (las líneas quedan, como en integros; al
+pasar a estado 20 dejan de contar como pagado y la factura vuelve a pendiente).
+
+Comparador: integros arma las líneas con su propia función y la de la cuenta por pagar se le pasa
+amarrada (la corrección), así su motor la cruza con la factura.
+
+| Escenario                                   | Resultado        |
+| ------------------------------------------- | ---------------- |
+| Pronto pago, IVA en dos cuentas, retefuente | cero diferencias |
+| Pronto pago con dos medios y centavos       | cero diferencias |
+| Anular un pronto pago                       | cero diferencias |
+
+Iguales: las líneas contables del egreso, el asiento fila por fila, el banco, la auditoría y el
+estado de las facturas. Esperado: integros crea los pagos de Dolibarr (el del valor y el del cruce).
+
 ## Anular (compras etapa 4b)
 
 integros (`api_contabilidad anularPago` y `_revertirEfectosPago`, diferenciador 1):
@@ -133,7 +194,8 @@ integros (`api_contabilidad anularPago` y `_revertirEfectosPago`, diferenciador 
 egreso y sus facturas bloqueados). Lo pendiente de cada factura sale de los egresos validados: la que
 queda con saldo vuelve a pendiente (`fk_statut` 1, `paye` 0, sin datos de cierre), con su auditoría.
 Solo anula egresos de pago (tipo 1) a proveedor, validados, sin anticipos, cruces, notas crédito,
-líneas libres ni pago en el encabezado: los demás → 409, se anulan en integros.
+líneas libres (salvo las del descuento por pronto pago) ni pago en el encabezado: los demás → 409, se
+anulan en integros.
 
 Ruta: `POST /api/web/compras/facturas/egresos/:idEgreso/anular` (permiso de pagar). Responde
 `{ idEgreso, ref, reabiertas, mensaje }` con el mensaje de integros.
@@ -163,5 +225,5 @@ línea contraria apunta al egreso y no a la nómina.
 
 ## Pendiente
 
-- **4c**: descuento por pronto pago (como el de ventas, sin tocar la factura), anticipos, notas
-  crédito, egresos libres y pagar varias facturas desde el listado.
+- **4c**: hechos pagar varias facturas desde el listado y el descuento por pronto pago; faltan
+  anticipos, notas crédito y egresos libres.

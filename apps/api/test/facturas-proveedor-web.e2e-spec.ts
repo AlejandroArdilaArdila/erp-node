@@ -63,6 +63,7 @@ const egresos = {
   opciones: vi.fn(async () => ({ facturas: [], cuentas: [], motivo: null, hoy: '2026-12-05' })),
   registrar: vi.fn(async () => ({ idEgreso: 200, ref: 'CE1226-0000100', pagadas: [52] })),
   puedeAnular: vi.fn(() => false),
+  calcularDescuento: vi.fn(async () => ({ ajuste: '116.5', valor: '1048.5', lineas: [] })),
   anular: vi.fn(async () => ({
     idEgreso: 200,
     ref: 'CE1226-0000100',
@@ -277,5 +278,19 @@ describe('Facturas de proveedor web (e2e)', () => {
     await con(http().post('/api/web/compras/facturas/egresos/x/anular'), LECTOR).expect(400);
     await con(http().post('/api/web/compras/facturas/egresos/200/anular'), SIN).expect(403);
     expect(egresos.anular).toHaveBeenCalledTimes(1);
+  });
+
+  it('descuento por pronto pago: GET con factura y descuento (la ruta no la captura :id)', async () => {
+    await con(
+      http().get('/api/web/compras/facturas/pago/descuento?factura=52&descuento=100'),
+      LECTOR,
+    ).expect(200, { ajuste: '116.5', valor: '1048.5', lineas: [] });
+    expect(egresos.calcularDescuento).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      52,
+      '100',
+      expect.any(Function),
+    );
+    await con(http().get('/api/web/compras/facturas/pago/descuento?factura=x'), LECTOR).expect(400);
   });
 });

@@ -2210,8 +2210,8 @@ quedan cerradas y no aparecen).
 | Pasos sueltos                          | En `fourn/paiement.php` el pago se confirmaba antes del asiento: si el asiento fallaba quedaba un pago huérfano.                                                                  | Una sola transacción.                                                                                                                    |
 | `PREDEFINED_PAYMENT_MODE` vacío        | La validación tipo 1 fallaba sin mensaje (devolvía null).                                                                                                                         | No hace falta (sin pagos de Dolibarr); el tipo de la línea de banco sale de él o, si falta, LIQ/VIR.                                     |
 
-Pendiente (4c): descuento por pronto pago, anticipos, notas crédito y egresos libres; pagar varias
-facturas desde el listado.
+Pendiente (4c): anticipos, notas crédito y egresos libres. Ya están pagar varias facturas desde el
+listado (botón **Pagar a proveedor**, letra A) y el descuento por pronto pago (abajo).
 
 ### Aplicación web: Compras → Anular el comprobante de egreso de un pago a proveedor (etapa 4b)
 
@@ -2234,6 +2234,21 @@ pago en el encabezado: 409, se anulan en integros. Comparador: 5 anulaciones (do
 | Enlace de la línea de banco contraria | `bank_url` tipo `anulacion_egreso` apuntaba a la lista de nómina (`/custom/nomina/liquidador_list.php`).                                                | Apunta al egreso (`egresos_form.php?id=`).                                               |
 | Anular y pagar a la vez               | Sin candado: un pago y una anulación simultáneos podían calcular lo pendiente a medias.                                                                 | Bajo el candado `egresos-consecutivo`, con el egreso y las facturas bloqueados (por id). |
 | Mensaje de banco conciliado           | HTML (con enlace y lista).                                                                                                                              | El mismo texto, plano (la web no pinta HTML en los errores).                             |
+
+### Aplicación web: Compras → Descuento por pronto pago al pagar a proveedores (etapa 4c)
+
+Columna **Descuento (antes de IVA)** en el formulario de pago. Líneas de
+`integrosMovimientosDescuentoPago` (descuento, IVA y retenciones en proporción, ajuste a la cuenta
+por pagar) como líneas contables del egreso; la factura no se toca. Antes de publicar: correr
+`sql/2026-12-05_descuento-pronto-pago-proveedor.sql` (subcuenta 42104001 y la constante
+`INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR`). Detalle y comparador: `docs/egresos-proveedor.md`.
+
+| Corrige integros             | Antes                                                                                                                                            | erp-node                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| La factura se modificaba     | `fourn/paiement.php` le agregaba la línea `Remisse`, le bajaba `total_ht`/`total_ttc` y recalculaba retenciones: dejaba de ser la del proveedor. | La factura no se toca; el descuento queda en el egreso.           |
+| Ajuste sin amarrar           | La línea de la cuenta por pagar no iba amarrada a la factura: su saldo contable no cerraba.                                                      | Amarrada (detalle = ref, `supplier_invoice`); cuenta como pagado. |
+| Descuento sobre otra factura | La línea `Remisse` iba a la primera factura con monto del pago.                                                                                  | Cada factura lleva su descuento.                                  |
+| Pasos sueltos                | El pago de Dolibarr se confirmaba y el egreso quedaba en borrador para validarlo aparte.                                                         | Una transacción, egreso validado.                                 |
 
 ### Avisos a los POS: API key del receptor cifrada
 

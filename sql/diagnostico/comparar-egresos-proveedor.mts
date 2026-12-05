@@ -1,5 +1,5 @@
 /**
- * Comparador del pago de facturas de proveedor con comprobante de egreso (compras etapas 4a y 4b):
+ * Comparador del pago de facturas de proveedor con comprobante de egreso (compras etapas 4a, 4b y 4c):
  * integros (php/egreso-proveedor-copia.php: egresos_form.php action=save y luego validarPago)
  * contra erp-node (EgresosProveedorService), cada uno en su COPIA de mercaboy, con los mismos
  * escenarios en el mismo orden y la fecha de hoy (integros numera con la fecha de hoy).
@@ -15,6 +15,10 @@
  *    los totales por cuenta, no las líneas;
  *  - integros audita el egreso en dos pasos (guardar y validar) y la factura con su pago de
  *    Dolibarr: se compara la foto final del egreso y la de la factura sin las líneas pago_*.
+ *
+ * Pronto pago (4c): integros arma las líneas con integrosMovimientosDescuentoPago y la de la cuenta
+ * por pagar se le pasa amarrada a la factura (la corrección de erp-node); la cuenta 42104001 se crea
+ * en las dos copias con el script de mercaboy.
  *
  * Después anula (4b, api_contabilidad anularPago contra EgresosProveedorService.anular) tres de esos
  * egresos, el 148 que hizo integros y uno de noviembre con noviembre cerrado (reversa). Esperadas:
@@ -134,6 +138,15 @@ for (const db of [dbPhp, dbErpPool]) {
   );
 }
 
+// Cuenta del descuento por pronto pago (4c) en las dos copias: el script que se corre en mercaboy.
+const { readFileSync } = await import('node:fs');
+const scriptDescuento = readFileSync('sql/2026-12-05_descuento-pronto-pago-proveedor.sql', 'utf8')
+  .replace(/--.*$/gm, '')
+  .split(';')
+  .map((x) => x.trim())
+  .filter((x) => /^INSERT/i.test(x));
+for (const db of [dbPhp, dbErpPool]) for (const x of scriptDescuento) await q(db, x);
+
 const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
 const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
   'sql/2026-12-05_facturas-proveedor-validar.sql',
@@ -196,7 +209,7 @@ const resto = (id: number) => (Number(total(id)) - Number(mitad(id))).toFixed(2)
 interface Escenario {
   nombre: string;
   proveedor: number;
-  facturas: Array<{ id: number; valor: string }>;
+  facturas: Array<{ id: number; valor: string; descuento?: string }>;
   medios: Array<{ idCuenta: number; valor: string }>;
   observacion: string;
   /** Con varios medios: banco por totales de cuenta. */
@@ -204,6 +217,8 @@ interface Escenario {
   /** Fecha del egreso (hoy si no se da). */
   fecha?: string;
 }
+const conDescuento71 = await servicio.calcularDescuento(admin, 71, '100000', todo);
+const conDescuento78 = await servicio.calcularDescuento(admin, 78, '250000.50', todo);
 const escenarios: Escenario[] = [
   {
     nombre: 'una factura, pago total',
@@ -254,6 +269,25 @@ const escenarios: Escenario[] = [
     medios: [{ idCuenta: 5, valor: total(46) }],
     observacion: 'Sin asiento',
   },
+  // Descuento por pronto pago (4c): el valor es lo que salda la factura con el descuento.
+  {
+    nombre: 'pronto pago (IVA en dos cuentas y retefuente)',
+    proveedor: 137,
+    facturas: [{ id: 71, valor: conDescuento71.valor, descuento: '100000' }],
+    medios: [{ idCuenta: 5, valor: conDescuento71.valor }],
+    observacion: 'Pronto pago',
+  },
+  {
+    nombre: 'pronto pago con dos medios y centavos',
+    proveedor: 137,
+    facturas: [{ id: 78, valor: conDescuento78.valor, descuento: '250000.50' }],
+    medios: [
+      { idCuenta: 5, valor: '10000000.00' },
+      { idCuenta: 3, valor: (Number(conDescuento78.valor) - 10000000).toFixed(2) },
+    ],
+    observacion: 'Pronto pago en dos cuentas',
+    bancoPorCuenta: true,
+  },
   {
     // Para anularlo con noviembre cerrado (asiento contrario).
     nombre: 'pago con fecha de noviembre',
@@ -288,6 +322,7 @@ const maximo = async (db: Pool, tabla: string, col = 'rowid') =>
   Number((await q(db, `SELECT MAX(${col}) m FROM llx_${tabla}`))[0]?.m ?? 0);
 const TABLAS = [
   'integros_comprobantes_egresos',
+  'integros_comprobantes_egresos_movimientos',
   'integros_comprobantes_egresos_detail',
   'integros_comprobantes_egresos_metodos_pago',
   'integros_accounting_bookkeeping',
@@ -346,6 +381,9 @@ for (const esc of escenarios) {
         usuario: 1,
         socid: esc.proveedor,
         facturas: Object.fromEntries(esc.facturas.map((f) => [f.id, f.valor])),
+        descuentos: Object.fromEntries(
+          esc.facturas.filter((f) => f.descuento).map((f) => [f.id, f.descuento]),
+        ),
         metodos: esc.medios.map((m) => ({ metodoId: m.idCuenta, valor: m.valor })),
         fecha: esc.fecha ?? HOY,
         observacion: esc.observacion,
@@ -383,6 +421,7 @@ for (const esc of escenarios) {
     'integros_comprobantes_egresos',
     'integros_comprobantes_egresos_detail',
     'integros_comprobantes_egresos_metodos_pago',
+    'integros_comprobantes_egresos_movimientos',
   ]) {
     const [a, b] = await t(tabla);
     comparar(tabla, sinReloj(a, ['rowid']), sinReloj(b, ['rowid']));
@@ -493,6 +532,10 @@ const ANULACIONES: Array<{ nombre: string; php: number; erp: number; estricta?: 
   { nombre: 'anular el pago total', ...creados.get('una factura, pago total')! },
   { nombre: 'anular el resto del parcial', ...creados.get('resto del parcial')! },
   { nombre: 'anular un egreso de dos facturas', ...creados.get('dos facturas en un egreso')! },
+  {
+    nombre: 'anular un pronto pago',
+    ...creados.get('pronto pago (IVA en dos cuentas y retefuente)')!,
+  },
   // Hecho por integros (con pago de Dolibarr), igual en las dos copias.
   { nombre: 'anular el egreso 148 de integros', php: 148, erp: 148, estricta: true },
   {

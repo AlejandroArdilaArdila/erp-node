@@ -121,6 +121,19 @@ export class FacturasProveedorWebController {
     return this.egresos.opciones(actor, proveedor, await this.tiene(actor));
   }
 
+  @Get('pago/descuento')
+  @ApiOperation({
+    summary:
+      'Descuento por pronto pago (?factura=&descuento=): lo que le baja a la factura (con IVA y retenciones) y lo que falta pagar para saldarla',
+  })
+  async descuentoPago(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('factura', ParseIntPipe) factura: number,
+    @Query('descuento') descuento: string = '',
+  ) {
+    return this.egresos.calcularDescuento(actor, factura, descuento, await this.tiene(actor));
+  }
+
   @Post('pago')
   @HttpCode(200)
   @ApiOperation({
@@ -131,7 +144,7 @@ export class FacturasProveedorWebController {
     schema: {
       example: {
         idProveedor: 139,
-        facturas: [{ id: 52, valor: '7872119.78' }],
+        facturas: [{ id: 52, valor: '7872119.78', descuento: null }],
         medios: [{ idCuenta: 5, valor: '7872119.78' }],
         fecha: '2026-12-05',
         observacion: 'Pago factura SI2610-0036',

@@ -17,8 +17,10 @@ import {
   type CuentaPorPagar,
   errorPartidaDobleEgreso,
   type FacturaEgreso,
+  type LibreEgreso,
   movimientosEgreso,
 } from './asiento-egreso.js';
+import { type LineaDescuento, lineasDescuentoProveedor } from './descuento-egreso.js';
 import {
   type CuentaBancariaEgreso,
   EgresosProveedorRepositorio,
@@ -46,6 +48,8 @@ const esquema = z
           .object({
             id: z.number().int().positive(),
             valor: valor('Cada valor a pagar debe ser mayor que cero'),
+            /** Descuento por pronto pago, antes de IVA (4c). */
+            descuento: valor('El descuento debe ser mayor que cero').nullish(),
           })
           .strict(),
       )
@@ -179,10 +183,15 @@ export class EgresosProveedorService {
         ? this.repositorio.pendientesDeProveedor(idProveedor, actor.entity)
         : Promise.resolve([]),
       this.repositorio.cuentasBancarias(actor.entity),
-      this.constantes.valores(['INTEGROS_COMPROBANTEEGRESOS_MASCARA']),
+      this.constantes.valores([
+        'INTEGROS_COMPROBANTEEGRESOS_MASCARA',
+        'INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR',
+      ]),
     ]);
     const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
     return {
+      /** Hay cuenta de descuento por pronto pago configurada. */
+      descuento: (cfg.get('INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR') ?? '').trim() !== '',
       facturas: facturas
         .map((f) => ({
           id: f.id,
@@ -207,6 +216,51 @@ export class EgresosProveedorService {
           : null,
       hoy: formatearFechaHora(this.reloj.ahora()).slice(0, 10),
     };
+  }
+
+  /**
+   * Lo que el descuento por pronto pago le baja a la factura (con IVA y retenciones) y lo que hay
+   * que pagar para saldarla: para que la pantalla llene el valor antes de registrar.
+   */
+  async calcularDescuento(
+    actor: UsuarioAutenticado,
+    idFactura: number,
+    descuentoTexto: string,
+    tiene: TienePermisoCompras,
+  ): Promise<{ ajuste: string; valor: string; lineas: LineaDescuento[] }> {
+    this.exigir(actor, tiene);
+    const d = descuentoTexto.trim().replace(',', '.');
+    if (!VALOR.test(d) || Number(d) <= 0) {
+      throw new BadRequestException({ error: 'El descuento debe ser mayor que cero' });
+    }
+    const cfg = await this.constantes.valores(['INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR']);
+    const cuentaDescuento = (cfg.get('INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR') ?? '').trim();
+    if (cuentaDescuento === '') {
+      throw new ConflictException({
+        error:
+          'Falta configurar la cuenta del descuento recibido de proveedores en Integros › Configuración › Contabilidad.',
+      });
+    }
+    return this.transacciones.ejecutar(async (tx) => {
+      const [f] = await this.repositorio.facturas(tx, [idFactura], actor.entity, false);
+      if (!f)
+        throw new NotFoundException({ error: `La factura de proveedor #${idFactura} no existe.` });
+      const r = lineasDescuentoProveedor({
+        ref: f.ref,
+        subtotal: f.subtotal,
+        descuento: d,
+        cuentaDescuento,
+        asiento: await this.repositorio.asientoFactura(tx, f.id),
+      });
+      if ('error' in r) throw new ConflictException({ error: r.error });
+      const valor = pendiente(f).restar(Decimal.desdeTexto(r.ajuste)).redondear(2);
+      if (!valor.mayorQue(Decimal.CERO)) {
+        throw new ConflictException({
+          error: `El descuento le baja ${dineroEgreso(r.ajuste)} a la factura ${f.ref}: no deja nada por pagar.`,
+        });
+      }
+      return { ajuste: r.ajuste, valor: valor.toString(), lineas: r.lineas };
+    });
   }
 
   async registrar(
@@ -251,7 +305,16 @@ export class EgresosProveedorService {
     const cfg = await this.constantes.valores([
       'INTEGROS_COMPROBANTEEGRESOS_MASCARA',
       'PREDEFINED_PAYMENT_MODE',
+      'INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR',
     ]);
+    const cuentaDescuento = (cfg.get('INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR') ?? '').trim();
+    const conDescuento = e.facturas.some((f) => f.descuento);
+    if (conDescuento && cuentaDescuento === '') {
+      throw new ConflictException({
+        error:
+          'Falta configurar la cuenta del descuento recibido de proveedores en Integros › Configuración › Contabilidad.',
+      });
+    }
     const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
     if (mascara === '') {
       throw new ConflictException({
@@ -290,7 +353,8 @@ export class EgresosProveedorService {
           });
         }
         const falta = pendiente(f);
-        if (Decimal.desdeTexto(p.valor).mayorQue(falta)) {
+        // Con descuento, valor + ajuste debe ser lo pendiente (se revisa con el ajuste, en el paso 3).
+        if (!p.descuento && Decimal.desdeTexto(p.valor).mayorQue(falta)) {
           throw new ConflictException({
             error: `A la factura ${f.ref} le faltan ${dineroEgreso(falta.toString())}: no se puede pagar ${dineroEgreso(p.valor)}.`,
           });
@@ -339,6 +403,58 @@ export class EgresosProveedorService {
         });
       }
 
+      // 3b. Descuento por pronto pago: líneas de integrosMovimientosDescuentoPago (la factura no se toca).
+      const descuentos = new Map<number, { lineas: LineaDescuento[]; ajuste: string }>();
+      const libres: LibreEgreso[] = [];
+      if (conDescuento) {
+        const puc = await this.repositorio.cuentaPuc(tx, cuentaDescuento);
+        if (!puc) {
+          throw new ConflictException({
+            error: `La cuenta del descuento recibido de proveedores (${cuentaDescuento}) no existe en el plan de cuentas.`,
+          });
+        }
+      }
+      for (const p of e.facturas) {
+        if (!p.descuento) continue;
+        const f = porId.get(p.id) as FacturaParaPagar;
+        const d = lineasDescuentoProveedor({
+          ref: f.ref,
+          subtotal: f.subtotal,
+          descuento: p.descuento,
+          cuentaDescuento,
+          asiento: await this.repositorio.asientoFactura(tx, f.id),
+        });
+        if ('error' in d) throw new ConflictException({ error: d.error });
+        const cxp = facturasAsiento.find((x) => x.id === f.id)?.cuentas ?? [];
+        if (cxp.length !== 1 || cxp[0]?.codigo !== d.cuentaPorPagar) {
+          throw new ConflictException({
+            error: `La factura ${f.ref} tiene varias cuentas por pagar: registre el descuento en integros.`,
+          });
+        }
+        // Pronto pago: el descuento cierra la factura (decisión del usuario, como en ventas).
+        const falta = pendiente(f);
+        const conAjuste = Decimal.desdeTexto(p.valor).sumar(Decimal.desdeTexto(d.ajuste));
+        if (conAjuste.restar(falta).absoluto().mayorQue(Decimal.desdeTexto('0.005'))) {
+          throw new ConflictException({
+            error: `Con el descuento, la factura ${f.ref} baja ${dineroEgreso(d.ajuste)} (con IVA y retenciones): debe pagar ${dineroEgreso(falta.restar(Decimal.desdeTexto(d.ajuste)).toString())} para saldarla.`,
+          });
+        }
+        descuentos.set(f.id, d);
+        for (const l of d.lineas) {
+          const c = await this.repositorio.cuentaPuc(tx, l.cuenta);
+          libres.push({
+            cuenta: l.cuenta,
+            nombre: c?.nombre ?? null,
+            grupo: c?.grupo ?? null,
+            debito: l.debito,
+            credito: l.credito,
+            detalle: l.detalle,
+            descripcion: l.descripcion,
+            idFactura: l.amarrada ? f.id : null,
+          });
+        }
+      }
+
       // 4. Egreso (guardarPago): encabezado, detalle y medios de pago.
       const antes = new Map<number, FotoFactura>();
       for (const id of ids) antes.set(id, await this.edicion.fotoAuditoria(tx, id, actor.entity));
@@ -360,6 +476,18 @@ export class EgresosProveedorService {
         });
       }
 
+      for (const l of libres) {
+        await this.repositorio.movimientoEgreso(tx, {
+          idEgreso,
+          cuenta: l.cuenta,
+          detalle: l.detalle,
+          descripcion: l.descripcion,
+          debito: l.debito,
+          credito: l.credito,
+          idFactura: l.idFactura,
+        });
+      }
+
       // 5. Validación (validarPago): consecutivo bajo el candado y estado 10.
       const existentes = await this.repositorio.refsEgreso(tx, prueba.like);
       const ref = (armarConsecutivo(mascara, ahora.slice(0, 10), existentes) ?? prueba).ref;
@@ -374,6 +502,7 @@ export class EgresosProveedorService {
           return { cuenta: c.codigo, nombre: c.nombre, grupo: c.grupo, valor: m.valor };
         }),
         facturas: facturasAsiento,
+        libres,
       });
       const partida = errorPartidaDobleEgreso(movimientos);
       if (partida) throw new ConflictException({ error: partida });
@@ -427,7 +556,9 @@ export class EgresosProveedorService {
       const pagadas: number[] = [];
       for (const p of e.facturas) {
         const f = porId.get(p.id) as FacturaParaPagar;
-        if (pendiente(f).restar(Decimal.desdeTexto(p.valor)).mayorQue(Decimal.CERO)) continue;
+        const ajuste = Decimal.desdeTexto(descuentos.get(f.id)?.ajuste ?? '0');
+        const queda = pendiente(f).restar(Decimal.desdeTexto(p.valor)).restar(ajuste);
+        if (queda.mayorQue(Decimal.CERO)) continue;
         await this.repositorio.marcarPagada(tx, f.id, actor.id, ahora);
         await this.edicion.auditarPagada(tx, actor, f, antes.get(f.id) as FotoFactura, ahora);
         pagadas.push(f.id);
@@ -463,6 +594,30 @@ export class EgresosProveedorService {
           `metodo_${m.idCuenta}`,
           `Método de pago: ${cuentas.get(m.idCuenta)?.nombre || `#${m.idCuenta}`}`,
           dineroEgreso(m.valor),
+        );
+      }
+      // Líneas contables (integrosPagosTabsFoto: clave cuenta + orden, en el orden en que se guardan).
+      const orden = new Map<string, number>();
+      for (const l of libres) {
+        const k = (orden.get(l.cuenta) ?? 0) + 1;
+        orden.set(l.cuenta, k);
+        const partes = [
+          ...(Decimal.desdeTexto(l.debito).mayorQue(Decimal.CERO)
+            ? [`Débito ${dineroEgreso(l.debito)}`]
+            : []),
+          ...(Decimal.desdeTexto(l.credito).mayorQue(Decimal.CERO)
+            ? [`Crédito ${dineroEgreso(l.credito)}`]
+            : []),
+          `Detalle: ${l.detalle.trim()}`,
+          `Descripción: ${l.descripcion.trim()}`,
+          ...(l.idFactura
+            ? [`Documento: ${porId.get(l.idFactura)?.ref || `#${l.idFactura}`}`]
+            : []),
+        ];
+        poner(
+          `mov_${l.cuenta}_${k}`,
+          `Línea contable ${`${l.cuenta} ${l.nombre ?? ''}`.trim()}${k > 1 ? ` (${k})` : ''}`,
+          partes.join(' · '),
         );
       }
       await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });

@@ -42,6 +42,8 @@ function crear(
     delAsiento?: unknown[];
     plantilla?: unknown[];
     saldoInicial?: unknown;
+    cuentaDescuento?: string;
+    asientoFactura?: unknown[];
   } = {},
 ) {
   const repositorio = {
@@ -81,7 +83,20 @@ function crear(
         (tx: unknown, a: { idCuenta: number; valor: string; codigoModo: string }) => Promise<number>
       >(),
     marcarPagada: vi.fn(),
-    auditoriaEgreso: vi.fn(),
+    auditoriaEgreso:
+      vi.fn<
+        (
+          tx: unknown,
+          a: { cambios: Array<{ campo: string; etiqueta: string; despues: string }> },
+        ) => Promise<void>
+      >(),
+    cuentaPuc: vi.fn(async (_tx: unknown, codigo: string) =>
+      codigo === '99999999'
+        ? null
+        : { codigo, nombre: `Cuenta ${codigo}`, grupo: codigo.startsWith('22') ? 12 : 5 },
+    ),
+    asientoFactura: vi.fn().mockResolvedValue(opciones.asientoFactura ?? []),
+    movimientoEgreso: vi.fn<(tx: unknown, m: Record<string, unknown>) => Promise<void>>(),
   };
   const edicion = {
     fotoAuditoria: vi.fn().mockResolvedValue(new Map()),
@@ -93,6 +108,7 @@ function crear(
         new Map([
           ['INTEGROS_COMPROBANTEEGRESOS_MASCARA', opciones.mascara ?? 'CE{mm}{yy}-{0000000}'],
           ['PREDEFINED_PAYMENT_MODE', '23'],
+          ['INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR', opciones.cuentaDescuento ?? ''],
         ]),
     ),
   };
@@ -113,6 +129,7 @@ function crear(
         bloqueos.push(nombre);
         return fn('TX');
       },
+      ejecutar: async (fn: (t: unknown) => unknown) => fn('TX'),
     } as never,
     constantes as never,
     periodos as never,
@@ -221,6 +238,156 @@ describe('EgresosProveedorService', () => {
     const { servicio } = crear();
     const r = await servicio.registrar(USUARIO, { ...PAGO, fecha: '2026-11-20' }, PAGAR);
     expect(r.ref).toBe('CE1226-0000100');
+  });
+
+  describe('descuento por pronto pago', () => {
+    const ASIENTO = [
+      {
+        cuenta: '14350501',
+        nombre: 'Mercancías',
+        grupo: 3,
+        neto: '1000',
+        debito: '1000',
+        credito: '0',
+      },
+      { cuenta: '24080501', nombre: 'IVA', grupo: 4, neto: '190', debito: '190', credito: '0' },
+      {
+        cuenta: '23654001',
+        nombre: 'Retefuente',
+        grupo: 7,
+        neto: '-25',
+        debito: '0',
+        credito: '25',
+      },
+      {
+        cuenta: '22050101',
+        nombre: 'Proveedores',
+        grupo: 12,
+        neto: '-1165',
+        debito: '0',
+        credito: '1165',
+      },
+    ];
+    const conDescuento = (extra: Record<string, unknown> = {}) =>
+      crear({
+        facturas: [factura(52, { total: '1165', subtotal: '1000' })],
+        delAsiento: [{ codigo: '22050101', nombre: 'Proveedores', grupo: 12, neto: '1165' }],
+        asientoFactura: ASIENTO,
+        cuentaDescuento: '42104001',
+        ...extra,
+      });
+    const PAGO_DESCUENTO = {
+      ...PAGO,
+      facturas: [{ id: 52, valor: '1048.50', descuento: '100' }],
+      medios: [{ idCuenta: 5, valor: '1048.50' }],
+    };
+
+    it('guarda las líneas, las contabiliza, salda la factura y las audita (la factura no se toca)', async () => {
+      const { servicio, repositorio } = conDescuento();
+      const r = await servicio.registrar(USUARIO, PAGO_DESCUENTO, PAGAR);
+      expect(r.pagadas).toEqual([52]);
+      expect(repositorio.movimientoEgreso.mock.calls.map((c) => c[1])).toEqual([
+        expect.objectContaining({ cuenta: '42104001', credito: '100', idFactura: null }),
+        expect.objectContaining({ cuenta: '24080501', credito: '19', idFactura: null }),
+        expect.objectContaining({ cuenta: '23654001', debito: '2.5', idFactura: null }),
+        expect.objectContaining({
+          cuenta: '22050101',
+          debito: '116.5',
+          detalle: 'SI52',
+          idFactura: 52,
+        }),
+      ]);
+      const movs = repositorio.asiento.mock.calls[0]?.[1].movimientos ?? [];
+      expect(movs.map((m) => [m.cuenta, m.naturaleza, m.valor])).toEqual([
+        ['11100505', 'C', '1048.50'],
+        ['22050101', 'D', '1048.5'],
+        ['22050101', 'D', '116.5'],
+        ['42104001', 'C', '100'],
+        ['24080501', 'C', '19'],
+        ['23654001', 'D', '2.5'],
+      ]);
+      expect(movs[2]).toMatchObject({
+        amarreRef: 'SI52',
+        amarreTipo: 'supplier_invoice',
+        fkDoc: 52,
+        etiqueta: 'Ajuste neto por descuento',
+        detalle: 'SI52',
+      });
+      expect(movs[3]).toMatchObject({ fkDoc: 200, amarreRef: null, detalle: 'Descuento SI52' });
+      expect(repositorio.marcarPagada).toHaveBeenCalledTimes(1);
+      const cambios = repositorio.auditoriaEgreso.mock.calls[0]?.[1].cambios ?? [];
+      expect(cambios.find((c) => c.campo === 'mov_22050101_1')).toEqual({
+        campo: 'mov_22050101_1',
+        etiqueta: 'Línea contable 22050101 Cuenta 22050101',
+        antes: '',
+        despues:
+          'Débito $ 116,50 · Detalle: SI52 · Descripción: Ajuste neto por descuento · Documento: SI52',
+      });
+    });
+
+    it('calcula lo que baja el descuento y lo que falta pagar (para la pantalla)', async () => {
+      const { servicio } = conDescuento();
+      await expect(servicio.calcularDescuento(USUARIO, 52, '100', PAGAR)).resolves.toMatchObject({
+        ajuste: '116.5',
+        valor: '1048.5',
+      });
+      await expect(servicio.calcularDescuento(USUARIO, 52, '0', PAGAR)).rejects.toMatchObject(
+        error(/mayor que cero/),
+      );
+      await expect(
+        conDescuento({ cuentaDescuento: '' }).servicio.calcularDescuento(USUARIO, 52, '100', PAGAR),
+      ).rejects.toMatchObject(error(/^Falta configurar la cuenta/));
+      await expect(
+        servicio.calcularDescuento(USUARIO, 52, '100', () => false),
+      ).rejects.toMatchObject(error(/permiso/));
+    });
+
+    it('el pago más el ajuste deben saldar la factura (pronto pago)', async () => {
+      const { servicio, repositorio } = conDescuento();
+      await expect(
+        servicio.registrar(
+          USUARIO,
+          {
+            ...PAGO_DESCUENTO,
+            facturas: [{ id: 52, valor: '1000', descuento: '100' }],
+            medios: [{ idCuenta: 5, valor: '1000' }],
+          },
+          PAGAR,
+        ),
+      ).rejects.toMatchObject(
+        error(
+          /^Con el descuento, la factura SI52 baja \$ 116,50 \(con IVA y retenciones\): debe pagar \$ 1\.048,50 para saldarla\.$/,
+        ),
+      );
+      expect(repositorio.crearEgreso).not.toHaveBeenCalled();
+    });
+
+    it('sin cuenta configurada, inexistente o con varias cuentas por pagar: no escribe', async () => {
+      const casos: Array<[Record<string, unknown>, RegExp]> = [
+        [
+          { cuentaDescuento: '' },
+          /^Falta configurar la cuenta del descuento recibido de proveedores/,
+        ],
+        [{ cuentaDescuento: '99999999' }, /no existe en el plan de cuentas/],
+        [
+          {
+            delAsiento: [
+              { codigo: '22050101', nombre: 'P', grupo: 12, neto: '1000' },
+              { codigo: '23359501', nombre: 'C', grupo: 12, neto: '165' },
+            ],
+          },
+          /varias cuentas por pagar/,
+        ],
+        [{ asientoFactura: [] }, /no está contabilizada/],
+      ];
+      for (const [extra, patron] of casos) {
+        const { servicio, repositorio } = conDescuento(extra);
+        await expect(servicio.registrar(USUARIO, PAGO_DESCUENTO, PAGAR)).rejects.toMatchObject(
+          error(patron),
+        );
+        expect(repositorio.crearEgreso).not.toHaveBeenCalled();
+      }
+    });
   });
 
   it('no paga más de lo pendiente (regresión: integros cerraba facturas sobrepagadas)', async () => {

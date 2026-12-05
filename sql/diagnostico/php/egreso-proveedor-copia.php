@@ -10,6 +10,11 @@
  *     ENTRADA='{"usuario":1,"socid":139,"facturas":{"52":"100"},"metodos":[{"metodoId":5,"valor":"100"}],
  *              "fecha":"2026-12-05","observacion":"x"}' php83 egreso-proveedor-copia.php
  *
+ * Con "descuentos":{"71":"100000"} arma las líneas del descuento por pronto pago con
+ * integrosMovimientosDescuentoPago (lib/descuento_pago.lib.php) y las guarda como líneas libres del
+ * egreso. La de la cuenta por pagar va amarrada a la factura (detalle = ref, supplier_invoice: la
+ * corrección de erp-node), así integros la cruza con la factura al validar.
+ *
  * Con ENTRADA='{"usuario":1,"anular":148}' anula el egreso como el botón Anular de la pantalla
  * (api_contabilidad anularPago con diferenciador=1).
  *
@@ -47,6 +52,7 @@ call_user_func(function () {
 require_once DOL_DOCUMENT_ROOT.'/api/class/api.class.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/class/api_contabilidad.class.php';
 require_once DOL_DOCUMENT_ROOT.'/custom/integros/services/contabilidad_pagos.services.php';
+require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/descuento_pago.lib.php';
 
 $user = new User($db);
 $user->fetch((int) $e['usuario']);
@@ -73,9 +79,26 @@ $servicio = new ContabilidadPagos($db);
 $total = 0;
 foreach ($e['facturas'] as $v) $total += (float) $v;
 $_POST['fact'] = $e['facturas'];
+$libres = array();
+foreach (($e['descuentos'] ?? array()) as $idFac => $descuento) {
+	$d = integrosMovimientosDescuentoPago($db, (int) $idFac, false, (float) $descuento);
+	if (!empty($d['status'])) {
+		echo json_encode(array('ok' => false, 'paso' => 'descuento', 'r' => $d)), "\n";
+		exit(0);
+	}
+	$ref = $db->getRow("SELECT ref FROM llx_facture_fourn WHERE rowid = ".((int) $idFac))->ref;
+	foreach ($d['lineas'] as $l) {
+		if ($l['descripcion'] === 'Ajuste neto por descuento') {
+			$l['detalle'] = $ref;
+			$l['tipo_detalle'] = 'supplier_invoice';
+			$l['fk_doc'] = (int) $idFac;
+		}
+		$libres[] = $l;
+	}
+}
 $guardado = $servicio->guardarPago(
 	1, (int) $e['socid'], 1, $total, (string) $e['observacion'], (string) $e['fecha'], null, 0, false,
-	null, array(), $e['facturas'], array(), 2, array(), null, $e['metodos'], array()
+	null, array(), $e['facturas'], $libres, 2, array(), null, $e['metodos'], array()
 );
 if ((int) ($guardado['status'] ?? 1) !== 0) {
 	echo json_encode(array('ok' => false, 'paso' => 'guardar', 'r' => $guardado)), "\n";
