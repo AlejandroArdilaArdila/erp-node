@@ -13,6 +13,10 @@ export {
   type PropuestaFacturaOrden,
   type PropuestaFacturaSinOrden,
 } from './facturas-proveedor-edicion.service.js';
+export {
+  FacturasProveedorValidacionService,
+  type ResultadoValidacion,
+} from './facturas-proveedor-validacion.service.js';
 export type {
   AlcanceFacturasProveedor,
   EstadoFacturaProveedor,

@@ -2028,6 +2028,68 @@ Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
   retenciones del anterior.
 - Solo en borrador (el servidor lo valida; integros solo escondía el lápiz).
 
+### Aplicación web: Compras → Facturas de proveedor, etapa 3a (validar, sin asiento)
+
+Validar una factura de proveedor (reemplaza `custom/integros/fourn/card.php` `action=confirm_valid`
+hasta antes del asiento contable). Servicio `FacturasProveedorValidacionService` con
+`EfectosValidacionCompraService` (los triggers de `BILL_SUPPLIER_VALIDATE`) y las reglas puras de
+`validacion-factura-proveedor.ts` y `costo-compra.ts`. **Todavía sin ruta HTTP ni botón**: hasta la
+etapa 3b (asiento contable de compra) el servicio responde 409 salvo con `sinAsiento`, que solo usa
+el comparador. Script de permisos: `sql/2026-12-05_facturas-proveedor-validar.sql`.
+
+Igual que integros (comparado contra el PHP real con
+`sql/diagnostico/comparar-validar-factura-proveedor.mts`, con los permisos de producción: una factura
+con obsequio del mismo producto, flete repartido, ICUI y las tres retenciones; una segunda compra al
+mismo costo; la misma factura otra vez; flete sin repartir y proveedor sin identificación; cero
+diferencias fuera del redondeo de retenciones de la etapa 2b):
+
+- Revisiones previas: estado borrador ("La solicitud ya se encuentra validada"), IVA de cada línea
+  contra la plantilla contable (`validarIvaPlantillaLineasFactura`, todas las líneas en un mensaje),
+  datos del tercero (`validInfoTercero`: tipo y número de identificación, clasificación tributaria,
+  ciudad o ciudad extranjera; CIIU y reteIVA como avisos), flete de la cabecera repartido completo
+  entre las líneas (a 2 decimales), periodo cerrado en modo "rechazar", ref. del proveedor que no
+  empiece por "Copia de" y al menos una línea.
+- Consecutivo `mod_facture_fournisseur_cactus`: `SI<aamm>-<4 dígitos>` con el año y mes de la fecha de
+  la factura y el consecutivo global del prefijo; estado 1, usuario y fecha de validación; evento
+  "Factura SI… validada" con el proveedor; carpeta de documentos renombrada.
+- Activos fijos de las líneas en estado 3.
+- Trigger de integros: precio de proveedor por producto comprado (`update_buyprice`, con el historial
+  inicial y el nuevo), prorrateo de los obsequios del mismo producto, descuento por monto fijo pasado
+  a %, costo del producto (`cost_price`), flete e impuestos especiales por unidad en los extrafields
+  del precio, propuesta de precio de venta si el costo cambió frente a la compra anterior al mismo
+  proveedor (descartando la vigente), e impuestos especiales por unidad en la ficha del producto.
+- Trigger de Precios: propuesta con el precio de venta vigente y el margen (rentabilidad o utilidad)
+  sobre el PMP o el último precio de proveedor, salvo una pendiente igual.
+- Trigger de EWM: ingreso a `ewm_bodega_inicial` por línea o por lote.
+- Totales recalculados con los impuestos adicionales, configuración de retención por producto (modo
+  por producto) y retenciones.
+
+Corrige integros (tests en `facturas-proveedor-validacion.service.spec.ts` y
+`validacion-factura-proveedor.spec.ts`):
+
+- Los activos fijos pasan a "en uso" dentro de la transacción de la validación; integros los cambiaba
+  antes de las revisiones y quedaban en uso aunque la validación fallara.
+- El periodo cerrado se revisa antes de numerar y de tocar nada (integros lo revisaba en el trigger,
+  ya numerada la factura, y deshacía).
+- La fecha de validación y la del ingreso a EWM son las locales (integros: PHP en UTC).
+- El consecutivo se toma con un candado: dos validaciones a la vez podían sacar el mismo número.
+- Los mensajes van en texto (integros armaba el del tercero con HTML).
+
+Pendiente o distinto:
+
+- Etapa 3b: asiento contable de compra (`createAsientosContables2`, `supplier_invoice`) y, con él,
+  la ruta HTTP y el botón Validar. Antes del asiento integros sincroniza el centro de costos de la
+  bodega en la cabecera y las líneas (`integrosSincronizarCCDocumento`): va con la 3b.
+- Etapa 3c: cuenta de cobro (documento soporte y DIAN), notas crédito (series y cruce con la factura
+  anulada) y anticipos.
+- Responden 409 y se validan en Dolibarr: otra numeración distinta de cactus, numeración por almacén
+  (`PRECIOS_MASCARA_COMPRA_POR_ALMACEN`), stock al validar la factura (pide bodega), campos del
+  tercero obligatorios por configuración (`SOCIETE_*_INVOICE_MANDATORY`) y el módulo integrospresta
+  activo. Mercaboy no usa ninguno.
+- erp-node no repara líneas con totales inconsistentes (`personalized_update_price` recalcula
+  `total_ttc` de la línea si no cuadra con base + IVA + impuestos adicionales); las líneas que crea
+  erp-node siempre cuadran.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
