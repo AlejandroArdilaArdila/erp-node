@@ -74,6 +74,8 @@ type Linea = FichaOrdenCompra['lineas'][number];
  * líneas; los botones (validar, aprobar, rechazar, volver a borrador, eliminar) son los que el
  * servidor permite según el estado y los permisos.
  */
+type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
+
 @Component({
   selector: 'erp-ficha-orden-compra',
   imports: [
@@ -221,97 +223,112 @@ type Linea = FichaOrdenCompra['lineas'][number];
       }
 
       <div class="cabecera">
-        <dl class="datos">
-          <div class="cliente">
-            <dt>Proveedor</dt>
-            <dd>
-              @if (o.idTercero) {
-                <a [href]="'/v/terceros/' + o.idTercero" target="_blank" rel="noopener">{{
-                  o.tercero
-                }}</a>
-              } @else {
-                {{ o.tercero ?? '—' }}
-              }
-              @if (o.documento) {
-                <small>NIT {{ o.documento }}</small>
-              }
-            </dd>
+        <div class="izquierda">
+          <div class="proveedor">
+            @if (o.idTercero) {
+              <a [href]="'/v/terceros/' + o.idTercero" target="_blank" rel="noopener">{{
+                o.tercero
+              }}</a>
+            } @else {
+              <span>{{ o.tercero ?? '—' }}</span>
+            }
+            @if (o.documento) {
+              <small>NIT {{ o.documento }}</small>
+            }
+            @if (o.refProveedor) {
+              <small>· Ref. proveedor <strong>{{ o.refProveedor }}</strong></small>
+            }
           </div>
-          <div>
-            <dt>Fecha del pedido</dt>
-            <dd>{{ fecha(o.fecha) }}</dd>
-          </div>
-          <div>
-            <dt>Entrega prevista</dt>
-            <dd [class.negativo]="atrasada(o)">{{ fecha(o.entrega) }}</dd>
-          </div>
-          @if (o.linea) {
-            <div>
-              <dt>Línea</dt>
-              <dd>{{ o.codigoLinea ? o.codigoLinea + ' · ' : '' }}{{ o.linea }}</dd>
-            </div>
-          }
-          @if (o.descuentoGlobal) {
-            <div>
-              <dt>Descuento global</dt>
-              <dd matTooltip="Informativo: se aplica al hacer el egreso">
-                {{ numero(o.descuentoGlobal) }} %
-              </dd>
-            </div>
-          }
-          @if (o.refProveedor) {
-            <div>
-              <dt>Ref. proveedor</dt>
-              <dd>{{ o.refProveedor }}</dd>
-            </div>
-          }
-          <div>
-            <dt>Condición de pago</dt>
-            <dd>{{ o.condicionPago ?? '—' }}</dd>
-          </div>
-          @if (o.modoPago) {
-            <div>
-              <dt>Modo de pago</dt>
-              <dd>{{ o.modoPago }}</dd>
-            </div>
-          }
-          @if (o.metodoPedido) {
-            <div>
-              <dt>Pedido por</dt>
-              <dd>{{ o.metodoPedido }}</dd>
-            </div>
-          }
-          @if (o.almacen) {
-            <div>
-              <dt>Almacén de compra</dt>
-              <dd>{{ o.almacen }}</dd>
-            </div>
-          }
-          @if (o.almacenDestino) {
-            <div>
-              <dt>Almacén destino</dt>
-              <dd>{{ o.almacenDestino }}</dd>
-            </div>
-          }
-          @if (o.centroCostos) {
-            <div>
-              <dt>Centro de costos</dt>
-              <dd>{{ o.centroCostos }}</dd>
-            </div>
-          }
-          @if (o.proyecto) {
-            <div>
-              <dt>Proyecto</dt>
-              <dd>{{ o.proyectoRef }} {{ o.proyecto }}</dd>
-            </div>
-          }
-          @if (o.moneda && o.tasaMoneda && +o.tasaMoneda !== 1) {
-            <div>
-              <dt>Moneda</dt>
-              <dd>{{ o.moneda }} · TRM {{ numero(o.tasaMoneda) }}</dd>
-            </div>
-          }
-        </dl>
+          <!-- Solo los datos con valor, en una fila: la ficha ocupa menos alto. -->
+          <dl class="datos">
+            @if (o.linea) {
+              <div>
+                <dt>Línea</dt>
+                <dd>{{ o.codigoLinea ? o.codigoLinea + ' · ' : '' }}{{ o.linea }}</dd>
+              </div>
+            }
+            @if (o.fecha) {
+              <div>
+                <dt>Pedida</dt>
+                <dd>{{ fecha(o.fecha) }}</dd>
+              </div>
+            }
+            @if (o.entrega) {
+              <div>
+                <dt>Entrega</dt>
+                <dd [class.negativo]="atrasada(o)">{{ fecha(o.entrega) }}</dd>
+              </div>
+            }
+            @if (o.condicionPago) {
+              <div>
+                <dt>Pago</dt>
+                <dd>{{ o.condicionPago }}{{ o.modoPago ? ' · ' + o.modoPago : '' }}</dd>
+              </div>
+            } @else if (o.modoPago) {
+              <div>
+                <dt>Pago</dt>
+                <dd>{{ o.modoPago }}</dd>
+              </div>
+            }
+            @if (o.descuentoGlobal) {
+              <div>
+                <dt>Desc. global</dt>
+                <dd matTooltip="Informativo: se aplica al hacer el egreso">
+                  {{ numero(o.descuentoGlobal) }} %
+                </dd>
+              </div>
+            }
+            @if (o.metodoPedido) {
+              <div>
+                <dt>Pedido por</dt>
+                <dd>{{ o.metodoPedido }}</dd>
+              </div>
+            }
+            @if (o.almacen) {
+              <div>
+                <dt>Almacén</dt>
+                <dd>{{ o.almacen }}</dd>
+              </div>
+            }
+            @if (o.almacenDestino) {
+              <div>
+                <dt>Destino</dt>
+                <dd>{{ o.almacenDestino }}</dd>
+              </div>
+            }
+            @if (o.centroCostos) {
+              <div>
+                <dt>Centro de costos</dt>
+                <dd>{{ o.centroCostos }}</dd>
+              </div>
+            }
+            @if (o.proyecto) {
+              <div>
+                <dt>Proyecto</dt>
+                <dd>{{ o.proyectoRef }} {{ o.proyecto }}</dd>
+              </div>
+            }
+            @if (o.moneda && o.tasaMoneda && +o.tasaMoneda !== 1) {
+              <div>
+                <dt>Moneda</dt>
+                <dd>{{ o.moneda }} · TRM {{ numero(o.tasaMoneda) }}</dd>
+              </div>
+            }
+          </dl>
+          <!-- Pestañas dentro del resumen (sin fila propia): más alto para el contenido. -->
+          <nav mat-tab-nav-bar mat-stretch-tabs="false" class="pestanas" [tabPanel]="panel">
+            @for (p of pestanas(o); track p.id) {
+              <button
+                type="button"
+                mat-tab-link
+                [active]="pestana() === p.id"
+                (click)="pestana.set(p.id)"
+              >
+                {{ p.texto }}
+              </button>
+            }
+          </nav>
+        </div>
         <div class="importes">
           <div class="total">
             <span>Total</span><strong class="moneda">{{ pesos(o.total) }}</strong>
@@ -335,14 +352,9 @@ type Linea = FichaOrdenCompra['lineas'][number];
         </div>
       </div>
 
-      <mat-tab-group
-        mat-stretch-tabs="false"
-        animationDuration="150ms"
-        class="pestanas"
-        [selectedIndex]="pestana()"
-        (selectedIndexChange)="pestana.set($event)"
-      >
-        <mat-tab label="Orden">
+      <mat-tab-nav-panel #panel class="panel">
+        @switch (pestana()) {
+        @case ('orden') {
           @if (o.acciones.editar) {
             <mat-form-field class="agregar">
               <mat-label>Agregar producto</mat-label>
@@ -627,22 +639,15 @@ type Linea = FichaOrdenCompra['lineas'][number];
               <dd class="nota">{{ sinHtml(o.notaPrivada) }}</dd>
             }
           </dl>
-        </mat-tab>
-
-        @if (o.acciones.editar) {
-          <mat-tab [label]="o.idLinea ? 'Pedir por línea' : 'Pedir del proveedor'">
-            <ng-template matTabContent>
+        }
+        @case ('pedir') {
               <erp-pedido-linea-orden
                 [idOrden]="o.id"
                 [idProveedor]="o.idTercero"
                 (guardado)="recargar()"
               />
-            </ng-template>
-          </mat-tab>
         }
-
-        <mat-tab label="Historial">
-          <ng-template matTabContent>
+        @case ('historial') {
             @if (o.historial.length === 0) {
               <p class="vacio">Sin cambios de estado registrados.</p>
             } @else {
@@ -667,23 +672,15 @@ type Linea = FichaOrdenCompra['lineas'][number];
                 </tbody>
               </table>
             }
-          </ng-template>
-        </mat-tab>
-
-        <mat-tab label="Documentos">
-          <ng-template matTabContent>
-            <erp-documentos-ficha [base]="'/api/web/compras/ordenes/' + o.id" />
-          </ng-template>
-        </mat-tab>
-
-        @if (sesion.tiene('agenda.myactions.read')) {
-          <mat-tab label="Eventos">
-            <ng-template matTabContent>
-              <erp-eventos-ficha [base]="'/api/web/compras/ordenes/' + o.id" />
-            </ng-template>
-          </mat-tab>
         }
-      </mat-tab-group>
+        @case ('documentos') {
+            <erp-documentos-ficha [base]="'/api/web/compras/ordenes/' + o.id" />
+        }
+        @case ('eventos') {
+              <erp-eventos-ficha [base]="'/api/web/compras/ordenes/' + o.id" />
+        }
+        }
+      </mat-tab-nav-panel>
     }
   `,
   styles: `
@@ -762,40 +759,57 @@ type Linea = FichaOrdenCompra['lineas'][number];
         grid-template-columns: 1fr;
       }
     }
-    .datos {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
-      gap: 0.6rem 1.25rem;
-      margin: 0;
-      padding: 0.75rem 1rem;
+    .izquierda {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 0.6rem 1rem 0;
       background: var(--mat-sys-surface-container-low);
     }
-    .pista {
-      display: block;
-      font-size: 0.78rem;
+    .proveedor {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.25rem 0.5rem;
+      font: var(--mat-sys-title-medium);
+    }
+    .proveedor small {
+      font: var(--mat-sys-body-small);
       color: var(--mat-sys-on-surface-variant);
     }
-    .datos .cliente {
-      grid-column: 1 / -1;
+    .proveedor small strong {
+      color: var(--mat-sys-on-surface);
+    }
+    /* Una fila de "etiqueta valor" (solo los que tienen dato). */
+    .datos {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1.5rem;
+      margin: 0.35rem 0 0;
+    }
+    .datos > div {
+      display: flex;
+      align-items: baseline;
+      gap: 0.35rem;
     }
     .datos dt {
       font-size: 0.78rem;
       color: var(--mat-sys-on-surface-variant);
     }
     .datos dd {
-      margin: 0.1rem 0 0;
+      margin: 0;
       font-weight: 500;
     }
-    .datos .cliente dd {
-      font: var(--mat-sys-title-small);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0.5rem;
+    /* Las pestañas al pie de la columna, sin la línea divisoria. */
+    .pestanas {
+      margin-top: auto;
+      padding-top: 0.25rem;
+      --mat-tab-divider-height: 0;
+      --mat-tab-container-height: 40px;
+      background: transparent;
     }
-    .datos small {
-      font-weight: 400;
-      color: var(--mat-sys-on-surface-variant);
+    .pestanas .mat-mdc-tab-link {
+      flex-grow: 0;
     }
     .importes {
       display: flex;
@@ -834,8 +848,14 @@ type Linea = FichaOrdenCompra['lineas'][number];
       height: 100%;
       background: var(--mat-sys-primary);
     }
-    .pestanas ::ng-deep .mat-mdc-tab-body-content {
-      padding-top: 1rem;
+    /* El contenido de la pestaña ocupa el resto del alto y se desplaza él solo. */
+    .panel {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 0.75rem 0 1rem;
     }
     h3 {
       margin: 1.25rem 0 0.5rem;
@@ -946,7 +966,22 @@ export class FichaOrdenCompraComponente {
   protected readonly pesos = formatoPesos;
   protected readonly o = signal<FichaOrdenCompra | null>(null);
   protected readonly cargando = signal(false);
-  protected readonly pestana = signal(0);
+  protected readonly pestana = signal<PestanaOrden>('orden');
+
+  /** Pestañas de la ficha (Pedir solo en borrador editable; Eventos con el permiso de agenda). */
+  protected pestanas(o: FichaOrdenCompra): Array<{ id: PestanaOrden; texto: string }> {
+    return [
+      { id: 'orden' as const, texto: 'Orden' },
+      ...(o.acciones.editar
+        ? [{ id: 'pedir' as const, texto: o.idLinea ? 'Pedir por línea' : 'Pedir del proveedor' }]
+        : []),
+      { id: 'historial' as const, texto: 'Historial' },
+      { id: 'documentos' as const, texto: 'Documentos' },
+      ...(this.sesion.tiene('agenda.myactions.read')
+        ? [{ id: 'eventos' as const, texto: 'Eventos' }]
+        : []),
+    ];
+  }
   protected readonly error = signal<string | null>(null);
   protected readonly ocupado = signal(false);
   protected readonly buscar = signal('');
@@ -969,7 +1004,7 @@ export class FichaOrdenCompraComponente {
     try {
       const o = await this.api.ficha(id);
       // Orden por línea recién creada (sin productos): abre en la grilla para pedir.
-      if (!recarga) this.pestana.set(o.acciones.editar && o.idLinea && !o.lineas.length ? 1 : 0);
+      if (!recarga) this.pestana.set(o.acciones.editar && o.idLinea && !o.lineas.length ? 'pedir' : 'orden');
       this.o.set(o);
       this.cargada.emit(`${o.ref} · ${o.tercero ?? ''}`);
     } catch (e) {

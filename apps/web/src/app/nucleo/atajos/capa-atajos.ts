@@ -67,11 +67,18 @@ import { AtajosService, TECLAS_GRILLA } from './atajos.service';
       width: min(360px, 90vw);
       max-height: 70vh;
       overflow: auto;
-      background: var(--mat-sys-surface-container-high, #fff);
+      /* Fondo transparente: la lista no tapa lo que hay detrás. El halo del color de la
+         superficie mantiene el texto legible sobre cualquier contenido. */
+      background: transparent;
       color: var(--mat-sys-on-surface, #202124);
       border: 1px solid var(--mat-sys-outline-variant, #ccc);
-      box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
       font-size: 0.85rem;
+      font-weight: 600;
+      --halo: var(--mat-sys-surface, #fff);
+      text-shadow:
+        0 0 2px var(--halo),
+        0 0 3px var(--halo),
+        0 0 4px var(--halo);
     }
     header {
       display: flex;
@@ -113,6 +120,7 @@ import { AtajosService, TECLAS_GRILLA } from './atajos.service';
       opacity: 0.75;
     }
     kbd {
+      text-shadow: none;
       min-width: 22px;
       padding: 0 5px;
       background: #202124;
