@@ -1,18 +1,31 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import type {
-  CabeceraFacturaProveedor,
-  CambiosLineaFactura,
-  FacturaDesdeOrden,
-  LineaNuevaFactura,
-  OpcionesPagoFactura,
-  PropuestaFacturaOrden,
+import {
+  type CabeceraFacturaProveedor,
+  type CambiosLineaFactura,
+  ComprasApi,
+  type FacturaDesdeOrden,
+  type FacturaSinOrden,
+  type LineaNuevaFactura,
+  type PropuestaFacturaSinOrden,
+  type ProveedorCompra,
+  type OpcionesPagoFactura,
+  type PropuestaFacturaOrden,
 } from './compras-api';
+import { mensajeDeError } from '../../nucleo/sesion.service';
 import { aDecimal, decimalCorto, decimalValido } from './numeros-compra';
 
 const hoy = (): string => {
@@ -28,7 +41,7 @@ const ESTILOS = `
   .rejilla {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
-    gap: 0 1rem;
+    gap: 0.75rem 1rem;
     min-width: min(40rem, 80vw);
   }
   .ancho {
@@ -290,6 +303,253 @@ export class DialogoFacturaDesdeOrden {
       notaPrivada: this.notaPrivada,
       ciiu: this.ciiu,
       lineas: this.elegidas(),
+    });
+  }
+}
+
+// ── Crear sin orden ──
+
+/**
+ * Factura de proveedor sin orden (action=create de integros): el proveedor y la cabecera, con la
+ * condición, el modo de pago y la cuenta del proveedor propuestos. Las líneas se agregan en la ficha.
+ */
+@Component({
+  selector: 'erp-dialogo-factura-sin-orden',
+  imports: [
+    FormsModule,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h2 mat-dialog-title>Nueva factura de proveedor</h2>
+    <mat-dialog-content>
+      <p class="ayuda">
+        Sin orden de compra. La factura queda en borrador; los productos se agregan después en la
+        ficha.
+      </p>
+      <mat-form-field class="ancho">
+        <mat-label>Proveedor</mat-label>
+        <input
+          matInput
+          required
+          cdkFocusInitial
+          [ngModel]="buscar()"
+          (ngModelChange)="buscarProveedor($event)"
+          [matAutocomplete]="autoProveedor"
+          placeholder="Nombre, NIT o código"
+          autocomplete="off"
+        />
+        <mat-autocomplete
+          #autoProveedor="matAutocomplete"
+          [displayWith]="nombreProveedor"
+          (optionSelected)="elegir($event.option.value)"
+        >
+          @for (x of candidatos(); track x.id) {
+            <mat-option [value]="x">
+              {{ x.nombre }}{{ x.documento ? ' · ' + x.documento : '' }}
+            </mat-option>
+          } @empty {
+            @if (buscar().trim().length >= 2) {
+              <mat-option disabled>Sin proveedores activos con ese texto</mat-option>
+            }
+          }
+        </mat-autocomplete>
+        @if (error(); as e) {
+          <mat-hint class="mal">{{ e }}</mat-hint>
+        }
+      </mat-form-field>
+      @if (p(); as p) {
+        <div class="rejilla">
+          <mat-form-field>
+            <mat-label>Ref. del proveedor</mat-label>
+            <input
+              matInput
+              required
+              maxlength="255"
+              [ngModel]="refProveedor()"
+              (ngModelChange)="refProveedor.set($event)"
+            />
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Fecha de la factura</mat-label>
+            <input
+              matInput
+              type="date"
+              required
+              [max]="maximo"
+              [ngModel]="fecha()"
+              (ngModelChange)="fecha.set($event)"
+            />
+            @if (fecha() > maximo) {
+              <mat-error>No puede ser futura</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Condición de pago</mat-label>
+            <mat-select [(ngModel)]="condicionPago">
+              <mat-option [value]="null">—</mat-option>
+              @for (c of p.condiciones; track c.id) {
+                <mat-option [value]="c.id">{{ c.nombre }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Vencimiento</mat-label>
+            <input matInput type="date" [(ngModel)]="vencimiento" />
+            <mat-hint>Vacío: por la condición</mat-hint>
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Forma de pago</mat-label>
+            <mat-select [(ngModel)]="modoPago">
+              <mat-option [value]="null">—</mat-option>
+              @for (m of p.modos; track m.id) {
+                <mat-option [value]="m.id">{{ m.nombre }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field>
+            <mat-label>Cuenta bancaria</mat-label>
+            <mat-select [(ngModel)]="cuenta">
+              <mat-option [value]="null">—</mat-option>
+              @for (c of p.cuentas; track c.id) {
+                <mat-option [value]="c.id">{{ c.nombre }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          @if (p.ciius.length > 1) {
+            <mat-form-field>
+              <mat-label>CIIU aplicado</mat-label>
+              <mat-select [(ngModel)]="ciiu">
+                @for (c of p.ciius; track c) {
+                  <mat-option [value]="c">{{ c }}</mat-option>
+                }
+              </mat-select>
+            </mat-form-field>
+          }
+          <mat-form-field>
+            <mat-label>Etiqueta</mat-label>
+            <input matInput maxlength="255" [(ngModel)]="etiqueta" />
+          </mat-form-field>
+        </div>
+        <mat-form-field class="ancho">
+          <mat-label>Nota pública</mat-label>
+          <textarea matInput rows="2" [(ngModel)]="notaPublica"></textarea>
+        </mat-form-field>
+        <mat-form-field class="ancho">
+          <mat-label>Nota privada</mat-label>
+          <textarea matInput rows="2" [(ngModel)]="notaPrivada"></textarea>
+        </mat-form-field>
+      }
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancelar</button>
+      <button mat-flat-button (click)="aceptar()" [disabled]="!listo()">Crear factura</button>
+    </mat-dialog-actions>
+  `,
+  styles:
+    ESTILOS +
+    `
+    .mal {
+      color: var(--mat-sys-error);
+    }
+  `,
+})
+export class DialogoFacturaSinOrden {
+  private readonly api = inject(ComprasApi);
+  private readonly ref = inject(MatDialogRef<DialogoFacturaSinOrden, FacturaSinOrden>);
+  protected readonly maximo = hoy();
+  protected readonly buscar = signal('');
+  protected readonly candidatos = signal<ProveedorCompra[]>([]);
+  protected readonly error = signal<string | null>(null);
+  protected readonly p = signal<PropuestaFacturaSinOrden | null>(null);
+  protected readonly refProveedor = signal('');
+  protected readonly fecha = signal(hoy());
+  protected condicionPago: number | null = null;
+  protected modoPago: number | null = null;
+  protected cuenta: number | null = null;
+  protected vencimiento = '';
+  protected etiqueta = '';
+  protected notaPublica = '';
+  protected notaPrivada = '';
+  protected ciiu: string | null = null;
+  private espera: ReturnType<typeof setTimeout> | undefined;
+  private peticion = 0;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
+  }
+
+  protected readonly nombreProveedor = (x: ProveedorCompra | string | null): string =>
+    typeof x === 'string' ? x : (x?.nombre ?? '');
+
+  protected buscarProveedor(texto: string | ProveedorCompra): void {
+    if (typeof texto !== 'string') return;
+    this.buscar.set(texto);
+    // Cambiar el texto descarta el proveedor elegido.
+    this.p.set(null);
+    clearTimeout(this.espera);
+    this.espera = setTimeout(() => void this.pedir(texto.trim()), 250);
+  }
+
+  private async pedir(texto: string): Promise<void> {
+    const n = ++this.peticion;
+    if (texto.length < 2) {
+      this.candidatos.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.proveedores(texto);
+      if (n === this.peticion) this.candidatos.set(r);
+    } catch (e) {
+      if (n === this.peticion) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async elegir(x: ProveedorCompra): Promise<void> {
+    this.error.set(null);
+    const n = ++this.peticion;
+    try {
+      const p = await this.api.nueva(x.id);
+      if (n !== this.peticion) return;
+      this.condicionPago = p.cabecera.condicionPago;
+      this.modoPago = p.cabecera.modoPago;
+      this.cuenta = p.cabecera.cuenta;
+      this.ciiu = p.ciius[0] ?? null;
+      this.fecha.set(p.cabecera.fecha);
+      this.p.set(p);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected readonly listo = computed(
+    () =>
+      this.p() !== null &&
+      this.refProveedor().trim() !== '' &&
+      !!this.fecha() &&
+      this.fecha() <= this.maximo,
+  );
+
+  protected aceptar(): void {
+    const p = this.p();
+    if (!p || !this.listo()) return;
+    this.ref.close({
+      idProveedor: p.idProveedor,
+      refProveedor: this.refProveedor().trim(),
+      etiqueta: this.etiqueta.trim(),
+      fecha: this.fecha(),
+      vencimiento: this.vencimiento || null,
+      condicionPago: this.condicionPago,
+      modoPago: this.modoPago,
+      cuenta: this.cuenta,
+      notaPublica: this.notaPublica,
+      notaPrivada: this.notaPrivada,
+      ciiu: this.ciiu,
     });
   }
 }

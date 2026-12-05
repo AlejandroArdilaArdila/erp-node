@@ -26,8 +26,12 @@ import {
   type CambiosCabecera,
   FacturasProveedorEdicionRepositorio,
   type LineaOrdenFacturar,
+  type ProveedorFactura,
 } from './facturas-proveedor-edicion.repositorio.js';
-import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
+import {
+  type AlcanceFacturasProveedor,
+  FacturasProveedorRepositorio,
+} from './facturas-proveedor.repositorio.js';
 import {
   errorIvaPlantilla,
   precioAjustadoATtcEntero,
@@ -100,6 +104,18 @@ const esquemaCrear = z
       .max(MAX_LINEAS, `Máximo ${MAX_LINEAS} líneas`),
   })
   .strict();
+/** Factura sin orden (integros: action=add sin origin): la cabecera, sin líneas. */
+const esquemaCrearSinOrden = z
+  .object({
+    idProveedor: z.number({ error: 'Elija el proveedor' }).int().positive('Elija el proveedor'),
+    ...camposCabecera,
+    etiqueta: camposCabecera.etiqueta.default(''),
+    notaPublica: camposCabecera.notaPublica.default(''),
+    notaPrivada: camposCabecera.notaPrivada.default(''),
+    ciiu: z.string().trim().max(8).nullish(),
+  })
+  .strict();
+type CabeceraNueva = Omit<z.infer<typeof esquemaCrearSinOrden>, 'idProveedor'>;
 const esquemaCabecera = z.object(camposCabecera).partial().strict();
 
 const decimal = (
@@ -195,6 +211,17 @@ export interface PropuestaFacturaOrden {
   /** CIIU del proveedor (si tiene varios, se elige uno). */
   ciius: string[];
   lineas: LineaPropuestaFactura[];
+  condiciones: Array<{ id: number; nombre: string }>;
+  modos: Array<{ id: number; nombre: string }>;
+  cuentas: Array<{ id: number; nombre: string }>;
+}
+
+/** `GET nueva?proveedor=`: el formulario de la factura sin orden. */
+export interface PropuestaFacturaSinOrden {
+  idProveedor: number;
+  proveedor: string;
+  cabecera: PropuestaFacturaOrden['cabecera'];
+  ciius: string[];
   condiciones: Array<{ id: number; nombre: string }>;
   modos: Array<{ id: number; nombre: string }>;
   cuentas: Array<{ id: number; nombre: string }>;
@@ -370,25 +397,6 @@ export class FacturasProveedorEdicionService {
           error: 'La orden está en otra moneda: su factura se crea por ahora en Dolibarr.',
         });
       }
-      const usada = await this.repositorio.refProveedorUsada(
-        tx,
-        e.refProveedor,
-        o.idProveedor,
-        actor.entity,
-        null,
-      );
-      if (usada !== null) {
-        throw new ConflictException({
-          error: `La ref. ${e.refProveedor} ya está en la factura ${usada} de ${proveedor.nombre}.`,
-        });
-      }
-      const pago = await this.pagos(tx, e, actor.entity);
-      const vencimiento = await this.vencimiento(
-        tx,
-        e.fecha,
-        e.vencimiento ?? null,
-        pago.condicion,
-      );
       // integros, solo con compras por almacén (PRECIOS_COMPRA_POR_ALMACEN): el del usuario (sin
       // "cualquiera"); si no, el de la orden. Sin esa regla el campo está apagado y queda en '0'.
       let almacen: string | null = null;
@@ -402,9 +410,6 @@ export class FacturasProveedorEdicionService {
           });
         }
       }
-      const centroCostos = activa(cfg.get('MAIN_INFO_COSTCENTER')) ? o.centroCostos : null;
-      const ciius = await this.ciius(tx, proveedor);
-      const ciiu = e.ciiu && ciius.includes(e.ciiu) ? e.ciiu : ciius.length === 1 ? ciius[0] : '';
 
       const lineasOrden = await this.repositorio.lineasOrden(tx, o.id);
       const porId = new Map(lineasOrden.map((l) => [l.id, l]));
@@ -421,53 +426,205 @@ export class FacturasProveedorEdicionService {
         vistas.add(l.idLinea);
       }
 
-      const { id, ref } = await this.repositorio.crear(tx, {
-        idProveedor: o.idProveedor,
-        refProveedor: e.refProveedor,
-        etiqueta: e.etiqueta,
-        fecha: e.fecha,
-        vencimiento,
+      return this.crearBorrador(tx, actor, e, {
+        proveedor,
         proyecto: o.proyecto,
-        condicionPago: pago.condicion,
-        modoPago: pago.modo,
-        cuenta: pago.cuenta,
-        notaPublica: e.notaPublica,
-        notaPrivada: e.notaPrivada,
         moneda,
-        tasaMoneda: tasa,
-        entidad: actor.entity,
-        idUsuario: actor.id,
-        ahora,
-      });
-      await this.repositorio.vincularOrden(tx, o.id, id);
-      // En el orden de la orden (como el formulario de Dolibarr), con la cantidad elegida.
-      const cantidades = new Map(e.lineas.map((l) => [l.idLinea, l.cantidad]));
-      for (const l of lineasOrden) {
-        const cantidad = cantidades.get(l.id);
-        if (cantidad === undefined) continue;
-        await this.insertarLinea(tx, id, l, cantidad, moneda);
-      }
-      await this.repositorio.recalcularTotales(tx, id, actor.id);
-      // setOptionalsFromPost sin nada enviado: NULL en los extrafields del formulario (list ≠ 0);
-      // los ocultos quedan con el DEFAULT de la columna.
-      const { cabecera: definiciones } = await this.repositorio.definicionesExtras(
-        tx,
-        actor.entity,
-      );
-      const enFormulario = definiciones
-        .filter((d) => d.visible && !d.calculado)
-        .map((d) => d.nombre)
-        .filter((n) => n !== 'fk_almacen_compra' || almacenUsuario.regla);
-      await this.repositorio.insertarExtras(tx, id, {
+        tasa,
         almacen,
-        centroCostos,
-        ciiu,
-        enFormulario,
+        almacenRegla: almacenUsuario.regla,
+        centroCostos: activa(cfg.get('MAIN_INFO_COSTCENTER')) ? o.centroCostos : null,
+        ahora,
+        cfg,
+        despues: async (id) => {
+          await this.repositorio.vincularOrden(tx, o.id, id);
+          // En el orden de la orden (como el formulario de Dolibarr), con la cantidad elegida.
+          const cantidades = new Map(e.lineas.map((l) => [l.idLinea, l.cantidad]));
+          for (const l of lineasOrden) {
+            const cantidad = cantidades.get(l.id);
+            if (cantidad === undefined) continue;
+            await this.insertarLinea(tx, id, l, cantidad, moneda);
+          }
+        },
       });
-      await this.auditar(tx, actor, id, null, ahora, cfg);
-      return { id, ref };
     });
     return creada;
+  }
+
+  // ── Crear sin orden ─────────────────────────────────────────────────────────────────────
+
+  /** Proveedores para una factura nueva (?q=, mínimo 2 letras). */
+  async buscarProveedores(actor: UsuarioAutenticado, q: unknown, tiene: TienePermisoCompras) {
+    this.exigirCrear(actor, tiene);
+    const texto = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+    if (texto.length < 2) return [];
+    return this.ordenes.buscarProveedores(texto, await this.alcances.alcance(actor, tiene));
+  }
+
+  /**
+   * Formulario de la factura sin orden para un proveedor (action=create de integros): fecha de hoy
+   * y la condición, el modo de pago y la cuenta del proveedor; sus CIIU y las opciones de pago.
+   */
+  async nueva(
+    actor: UsuarioAutenticado,
+    idProveedor: number,
+    tiene: TienePermisoCompras,
+  ): Promise<PropuestaFacturaSinOrden> {
+    this.exigirCrear(actor, tiene);
+    const alcance = await this.alcances.alcance(actor, tiene);
+    return this.transacciones.ejecutar(async (tx) => {
+      const proveedor = await this.proveedorParaCrear(tx, idProveedor, alcance);
+      return {
+        idProveedor: proveedor.id,
+        proveedor: proveedor.nombre,
+        cabecera: {
+          refProveedor: '',
+          fecha: formatearFechaHora(this.reloj.ahora()).slice(0, 10),
+          condicionPago: proveedor.condicionPago,
+          modoPago: proveedor.modoPago,
+          cuenta: proveedor.cuenta,
+        },
+        ciius: await this.ciius(tx, proveedor),
+        ...(await this.repositorio.opcionesPago(tx, actor.entity)),
+      };
+    });
+  }
+
+  /** action=add sin origin: el borrador con su cabecera, sin líneas (se agregan después). */
+  async crear(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<{ id: number; ref: string }> {
+    this.exigirCrear(actor, tiene);
+    const { idProveedor, ...e } = validar(esquemaCrearSinOrden, entrada);
+    const hoy = formatearFechaHora(this.reloj.ahora()).slice(0, 10);
+    if (e.fecha > hoy) {
+      throw new BadRequestException({ error: 'La fecha de la factura no puede ser futura.' });
+    }
+    const [cfg, alcance] = await Promise.all([
+      this.constantes.valores([
+        'MAIN_MONNAIE',
+        'MAIN_INFO_COSTCENTER',
+        'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
+        'MAIN_MODULE_AGENDA',
+      ]),
+      this.alcances.alcance(actor, tiene),
+    ]);
+    // Las líneas con compras por almacén y el centro de costos elegido a mano siguen en Dolibarr.
+    if (await this.alcances.comprasPorAlmacen()) {
+      throw new ConflictException({
+        error: 'Con compras por almacén, la factura sin orden se crea por ahora en Dolibarr.',
+      });
+    }
+    if (activa(cfg.get('MAIN_INFO_COSTCENTER'))) {
+      throw new ConflictException({
+        error: 'Con centros de costos, la factura sin orden se crea por ahora en Dolibarr.',
+      });
+    }
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const proveedor = await this.proveedorParaCrear(tx, idProveedor, alcance);
+      return this.crearBorrador(tx, actor, e, {
+        proveedor,
+        proyecto: null,
+        moneda: (cfg.get('MAIN_MONNAIE') ?? '').trim() || 'COP',
+        tasa: '1',
+        almacen: null,
+        almacenRegla: false,
+        centroCostos: null,
+        ahora,
+        cfg,
+        despues: async () => {},
+      });
+    });
+  }
+
+  private async proveedorParaCrear(
+    tx: LegacyTx,
+    id: number,
+    alcance: AlcanceFacturasProveedor,
+  ): Promise<ProveedorFactura> {
+    const p = (await this.repositorio.proveedorElegible(tx, id, alcance))
+      ? await this.repositorio.proveedor(tx, id)
+      : null;
+    if (!p) throw new NotFoundException({ error: 'El proveedor no existe o no está activo.' });
+    return p;
+  }
+
+  /**
+   * FactureFournisseur::create con la cabecera del formulario de integros: ref. del proveedor sin
+   * repetir, condición y modo de pago, vencimiento, CIIU aplicado y extrafields; `despues` agrega
+   * lo propio (vínculo con la orden y sus líneas) antes de los totales y la auditoría.
+   */
+  private async crearBorrador(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    e: CabeceraNueva,
+    d: {
+      proveedor: ProveedorFactura;
+      proyecto: number | null;
+      moneda: string;
+      tasa: string;
+      almacen: string | null;
+      almacenRegla: boolean;
+      centroCostos: string | null;
+      ahora: string;
+      cfg: Map<string, string>;
+      despues: (id: number) => Promise<void>;
+    },
+  ): Promise<{ id: number; ref: string }> {
+    const usada = await this.repositorio.refProveedorUsada(
+      tx,
+      e.refProveedor,
+      d.proveedor.id,
+      actor.entity,
+      null,
+    );
+    if (usada !== null) {
+      throw new ConflictException({
+        error: `La ref. ${e.refProveedor} ya está en la factura ${usada} de ${d.proveedor.nombre}.`,
+      });
+    }
+    const pago = await this.pagos(tx, e, actor.entity);
+    const vencimiento = await this.vencimiento(tx, e.fecha, e.vencimiento ?? null, pago.condicion);
+    const ciius = await this.ciius(tx, d.proveedor);
+    const ciiu = e.ciiu && ciius.includes(e.ciiu) ? e.ciiu : ciius.length === 1 ? ciius[0] : '';
+    const { id, ref } = await this.repositorio.crear(tx, {
+      idProveedor: d.proveedor.id,
+      refProveedor: e.refProveedor,
+      etiqueta: e.etiqueta,
+      fecha: e.fecha,
+      vencimiento,
+      proyecto: d.proyecto,
+      condicionPago: pago.condicion,
+      modoPago: pago.modo,
+      cuenta: pago.cuenta,
+      notaPublica: e.notaPublica,
+      notaPrivada: e.notaPrivada,
+      moneda: d.moneda,
+      tasaMoneda: d.tasa,
+      entidad: actor.entity,
+      idUsuario: actor.id,
+      ahora: d.ahora,
+    });
+    await d.despues(id);
+    await this.repositorio.recalcularTotales(tx, id, actor.id);
+    // setOptionalsFromPost sin nada enviado: NULL en los extrafields del formulario (list ≠ 0);
+    // los ocultos quedan con el DEFAULT de la columna.
+    const { cabecera: definiciones } = await this.repositorio.definicionesExtras(tx, actor.entity);
+    const enFormulario = definiciones
+      .filter((x) => x.visible && !x.calculado)
+      .map((x) => x.nombre)
+      .filter((nombre) => nombre !== 'fk_almacen_compra' || d.almacenRegla);
+    await this.repositorio.insertarExtras(tx, id, {
+      almacen: d.almacen,
+      centroCostos: d.centroCostos,
+      ciiu: ciiu ?? '',
+      enFormulario,
+    });
+    await this.auditar(tx, actor, id, null, d.ahora, d.cfg);
+    return { id, ref };
   }
 
   // ── Cabecera ────────────────────────────────────────────────────────────────────────────

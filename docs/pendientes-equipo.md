@@ -1915,7 +1915,7 @@ Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
 
 Pendiente o distinto:
 
-- Etapa 2b (líneas y retenciones: sección siguiente; falta crear la factura sin orden). Igual que en
+- Etapa 2b (líneas y retenciones, y crear sin orden: secciones siguientes). Igual que en
   integros, crear desde la orden no calcula retenciones: quedan en 0 hasta cambiar una línea o
   pulsar "Recalcular retenciones".
 - Con centros de costos por bodega (`MAIN_INFO_COSTCENTER` + `INTEGROS_CC_REGLAS`) o una orden en
@@ -1972,13 +1972,40 @@ Corrige integros (tests en `retenciones-compra.spec.ts`, `lineas-factura-proveed
 
 Pendiente o distinto:
 
-- Crear la factura sin orden (siguiente parte de la etapa 2b) y el cambio del CIIU aplicado (que en
-  integros recalcula las retenciones).
+- El cambio del CIIU aplicado en la ficha (que en integros recalcula las retenciones).
 - Solo facturas estándar: notas crédito, anticipos y de reemplazo cambian sus líneas en Dolibarr.
 - No se editan impuestos adicionales por línea (ICUI, IBUA, ICL, ADV, consumo, otros), el flete ni
   los regalos: quedan en 0 y siguen en Dolibarr (mercaboy no los usa).
 - Con `PRECIOS_COMPRA_POR_ALMACEN` las líneas responden 409 y se manejan en Dolibarr.
 - La cantidad debe ser mayor que cero (integros aceptaba negativas en líneas libres).
+
+### Aplicación web: Compras → Facturas de proveedor, etapa 2b (crear sin orden)
+
+Botón "Nueva factura" (atajo N) en el listado de facturas de proveedor: crea el borrador sin orden de
+compra y abre la ficha para agregar los productos (reemplaza `custom/integros/fourn/card.php`
+`action=add` sin origen). Rutas bajo `/api/web/compras/facturas`: `GET proveedores?q=` (proveedores
+activos que el usuario puede ver, desde 2 caracteres), `GET nueva?proveedor=` (propuesta: fecha de
+hoy, condición, forma de pago y cuenta del proveedor, sus CIIU y las opciones) y `POST /` (`{
+idProveedor, refProveedor, etiqueta, fecha, vencimiento, condicionPago, modoPago, cuenta, notaPublica,
+notaPrivada, ciiu }`). Usa las mismas tablas que crear desde la orden: sin script de permisos nuevo.
+
+Igual que integros (comparado contra el PHP real con `sql/diagnostico/comparar-facturas-proveedor.mts`:
+crear con condición y forma de pago, sin ellas y con vencimiento, ref. repetida, agregar un producto,
+etiqueta y eliminar; cero diferencias): la cabecera, el vencimiento por la condición, los extrafields
+del formulario, sin proyecto, sin vínculo y sin líneas, moneda de la empresa con tasa 1, auditoría y
+evento de creación.
+
+Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
+
+- El servidor valida que el proveedor exista, esté activo, sea proveedor y el usuario lo pueda ver
+  (con el permiso de ver solo sus terceros); integros confiaba en el `socid` del formulario.
+- La fecha de la factura no puede ser futura (igual que desde la orden).
+
+Pendiente o distinto:
+
+- Con `PRECIOS_COMPRA_POR_ALMACEN` o centros de costos por bodega (`MAIN_INFO_COSTCENTER`) responde
+  409 y se crea en Dolibarr.
+- Sin proyecto, multimoneda, IVA de autoliquidación ni modo de transporte (mercaboy no los usa).
 
 ### Avisos a los POS: API key del receptor cifrada
 

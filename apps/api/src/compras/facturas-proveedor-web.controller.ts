@@ -31,7 +31,7 @@ import { archivoDocumento } from '../comun/archivo-documento.js';
 
 /**
  * Facturas de proveedor de la aplicación web (apps/web, ADR 0009): consulta y, en borrador, crear
- * desde una orden de compra, cambiar la cabecera, agregar, cambiar y quitar líneas, recalcular las
+ * (desde una orden de compra o sin orden), cambiar la cabecera, agregar, cambiar y quitar líneas, recalcular las
  * retenciones y eliminar (permisos en el servicio).
  */
 @ApiTags('Web: facturas de proveedor')
@@ -75,6 +75,45 @@ export class FacturasProveedorWebController {
   })
   async columnas(@UsuarioActual() actor: UsuarioAutenticado) {
     return (await this.facturas.columnas(actor, await this.tiene(actor))).columnas;
+  }
+
+  @Get('proveedores')
+  @ApiOperation({ summary: 'Proveedores para una factura nueva (?q=, mínimo 2 letras)' })
+  async proveedores(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q?: string) {
+    return this.edicion.buscarProveedores(actor, q, await this.tiene(actor));
+  }
+
+  @Get('nueva')
+  @ApiOperation({
+    summary:
+      'Factura sin orden (?proveedor=): fecha, condición, modo de pago y cuenta del proveedor, sus CIIU y las opciones de pago',
+  })
+  @ApiResponse({ status: 404, description: '{ error } el proveedor no existe o no está activo' })
+  async nueva(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('proveedor', ParseIntPipe) proveedor: number,
+  ) {
+    return this.edicion.nueva(actor, proveedor, await this.tiene(actor));
+  }
+
+  @Post()
+  @ApiOperation({
+    summary: 'Crear la factura en borrador sin orden (la cabecera; las líneas se agregan después)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        idProveedor: 137,
+        refProveedor: 'FV-1234',
+        fecha: '2026-12-04',
+        condicionPago: 2,
+        modoPago: 4,
+      },
+    },
+  })
+  @ApiResponse({ status: 409, description: '{ error } ref. del proveedor repetida' })
+  async crear(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.edicion.crear(actor, cuerpo, await this.tiene(actor));
   }
 
   @Get(':id')

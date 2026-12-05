@@ -11,6 +11,7 @@ export {
   FacturasProveedorEdicionService,
   type LineaPropuestaFactura,
   type PropuestaFacturaOrden,
+  type PropuestaFacturaSinOrden,
 } from './facturas-proveedor-edicion.service.js';
 export type {
   AlcanceFacturasProveedor,

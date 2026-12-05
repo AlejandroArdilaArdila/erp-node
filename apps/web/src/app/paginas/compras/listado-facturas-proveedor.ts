@@ -11,7 +11,10 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   FilterService,
@@ -22,23 +25,26 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
-import { map } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
-import { SesionService } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
   type ColumnaListadoCompras,
   ComprasApi,
   ESTADOS_FACTURA_PROVEEDOR,
   type FacturaProveedorFila,
+  type FacturaSinOrden,
   ORDENABLES_FACTURA_PROVEEDOR,
   TIPOS_FACTURA_PROVEEDOR,
 } from './compras-api';
+import { DialogoFacturaSinOrden } from './dialogos-factura-proveedor';
 import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
 
 type Fila = Omit<
@@ -73,13 +79,16 @@ const opciones = (m: Record<string | number, string>) =>
 /**
  * Facturas de proveedor (reemplaza el listado de integros list_facturasProveedoresAg.php y
  * fourn/facture/list.php): grilla con datos del servidor y lo pagado con comprobantes de egreso;
- * clic → ficha en el panel lateral. Solo consulta: crear, validar y pagar siguen en integros.
+ * clic → ficha en el panel lateral. "Nueva factura" crea el borrador sin orden y abre su ficha;
+ * validar y pagar siguen en integros.
  */
 @Component({
   selector: 'erp-listado-facturas-proveedor',
   imports: [
     GridModule,
     ClicFila,
+    Atajo,
+    MatButtonModule,
     MatIconModule,
     BarraGrilla,
     FiltroColumnaComponente,
@@ -93,6 +102,12 @@ const opciones = (m: Record<string | number, string>) =>
     <header class="cabecera">
       <h1><mat-icon>request_page</mat-icon> Facturas de proveedor</h1>
       <span class="total">{{ c.datos().count }} facturas</span>
+      <span class="espacio"></span>
+      @if (puedeCrear()) {
+        <button mat-flat-button erpAtajo="N" (click)="nueva()" [disabled]="creando()">
+          <mat-icon>note_add</mat-icon> Nueva factura
+        </button>
+      }
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -353,6 +368,9 @@ const opciones = (m: Record<string | number, string>) =>
     .total {
       color: var(--mat-sys-on-surface-variant);
     }
+    .espacio {
+      flex: 1;
+    }
     .error {
       display: flex;
       align-items: center;
@@ -500,6 +518,36 @@ export class ListadoFacturasProveedor implements OnInit {
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
     if (f) void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
+  }
+
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('fournisseur.facture.creer'));
+  protected readonly creando = signal(false);
+
+  /** Factura sin orden: el diálogo con la cabecera; creada, se abre su ficha para las líneas. */
+  protected async nueva(): Promise<void> {
+    const datos = await firstValueFrom(
+      this.dialogo
+        .open<DialogoFacturaSinOrden, void, FacturaSinOrden>(DialogoFacturaSinOrden, {
+          width: '46rem',
+          maxWidth: '95vw',
+        })
+        .afterClosed(),
+    );
+    if (!datos) return;
+    this.creando.set(true);
+    this.c.error.set(null);
+    try {
+      const r = await this.api.crear(datos);
+      this.aviso.open(`${r.ref} creada. Agregue los productos.`, 'Cerrar', { duration: 5000 });
+      void this.c.cargar();
+      void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: r.id } });
+    } catch (e) {
+      this.c.error.set(mensajeDeError(e));
+    } finally {
+      this.creando.set(false);
+    }
   }
 
   protected eliminada(): void {

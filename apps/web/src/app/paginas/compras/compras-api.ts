@@ -122,6 +122,16 @@ export interface FacturaDesdeOrden {
   lineas: Array<{ idLinea: number; cantidad: string }>;
 }
 
+/** `GET nueva?proveedor=`: el formulario de la factura sin orden. */
+export interface PropuestaFacturaSinOrden extends OpcionesPagoFactura {
+  idProveedor: number;
+  proveedor: string;
+  cabecera: PropuestaFacturaOrden['cabecera'];
+  ciius: string[];
+}
+
+export type FacturaSinOrden = Omit<FacturaDesdeOrden, 'lineas'> & { idProveedor: number };
+
 export interface FichaFacturaProveedor extends FacturaProveedorFila {
   acciones: AccionesFacturaProveedor;
   tipoDolibarr: number;
@@ -327,6 +337,22 @@ export class ComprasApi {
     return firstValueFrom(
       this.http.post<{ id: number; ref: string }>(`${BASE}/desde-orden/${idOrden}`, f),
     );
+  }
+
+  proveedores(q: string): Promise<ProveedorCompra[]> {
+    return firstValueFrom(this.http.get<ProveedorCompra[]>(`${BASE}/proveedores`, { params: { q } }));
+  }
+
+  nueva(idProveedor: number): Promise<PropuestaFacturaSinOrden> {
+    return firstValueFrom(
+      this.http.get<PropuestaFacturaSinOrden>(`${BASE}/nueva`, {
+        params: { proveedor: String(idProveedor) },
+      }),
+    );
+  }
+
+  crear(f: FacturaSinOrden): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(this.http.post<{ id: number; ref: string }>(BASE, f));
   }
 
   edicion(id: number): Promise<OpcionesPagoFactura & { valores: CabeceraFacturaProveedor }> {

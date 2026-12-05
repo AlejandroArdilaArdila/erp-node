@@ -6,6 +6,7 @@ import type {
   DefinicionExtra,
   FilaExtra,
 } from './factura-proveedor-auditoria.js';
+import type { AlcanceFacturasProveedor } from './facturas-proveedor.repositorio.js';
 import type { IvaPlantilla } from './lineas-factura-proveedor.js';
 import type { CondicionPagoPlazo } from './vencimiento-pago.js';
 
@@ -72,6 +73,8 @@ export interface ProveedorFactura {
   modoPago: number | null;
   /** societe.ape (idprof3): el CIIU principal cuando no tiene los de llx_societe_ciiu. */
   ciiuPrincipal: string | null;
+  /** societe.fk_account: la cuenta bancaria que propone el formulario sin orden. */
+  cuenta: number | null;
 }
 
 /** Factura bloqueada (FOR UPDATE) para cambiarla. */
@@ -268,7 +271,7 @@ export class FacturasProveedorEdicionRepositorio {
   async proveedor(tx: LegacyTx, id: number): Promise<ProveedorFactura | null> {
     const [f] = await filas(
       tx,
-      sql`SELECT rowid, nom, cond_reglement_supplier, mode_reglement_supplier, ape
+      sql`SELECT rowid, nom, cond_reglement_supplier, mode_reglement_supplier, ape, fk_account
           FROM ${t('societe')} WHERE rowid = ${id}`,
     );
     if (!f) return null;
@@ -278,7 +281,26 @@ export class FacturasProveedorEdicionRepositorio {
       condicionPago: n(f.cond_reglement_supplier) || null,
       modoPago: n(f.mode_reglement_supplier) || null,
       ciiuPrincipal: texto(f.ape),
+      cuenta: n(f.fk_account) || null,
     };
+  }
+
+  /**
+   * El proveedor se puede elegir en una factura nueva: proveedor activo de la entidad y, sin
+   * `societe.client.voir`, uno del que el usuario es comercial (el selector de integros).
+   */
+  async proveedorElegible(tx: LegacyTx, id: number, alcance: AlcanceFacturasProveedor) {
+    const comercial =
+      alcance.comercial === null
+        ? sql``
+        : sql`AND EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc WHERE sc.fk_soc = s.rowid AND sc.fk_user = ${alcance.comercial})`;
+    const [f] = await filas(
+      tx,
+      sql`SELECT s.rowid FROM ${t('societe')} s
+          WHERE s.rowid = ${id} AND s.fournisseur = 1 AND s.status = 1
+            AND s.entity IN (0, ${alcance.entidad}) ${comercial}`,
+    );
+    return f !== undefined;
   }
 
   /** getSocieteCiiu: los CIIU del proveedor, en el orden en que se asignaron. */

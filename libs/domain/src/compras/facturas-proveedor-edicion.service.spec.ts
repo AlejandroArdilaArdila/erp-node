@@ -137,7 +137,9 @@ function crear(
       condicionPago: null,
       modoPago: null,
       ciiuPrincipal: null,
+      cuenta: null,
     }),
+    proveedorElegible: vi.fn().mockResolvedValue(true),
     ciiuProveedor: vi.fn().mockResolvedValue(['8430']),
     // 3: fin de mes a 30 días; 2: 30 días.
     condicionPago: vi.fn(async (_tx: unknown, id: number) =>
@@ -230,10 +232,14 @@ function crear(
   };
   const almacenes = { permitidosDeUsuario: vi.fn().mockResolvedValue([9]) };
   const documentos = { eliminarCarpeta: vi.fn() };
+  const ordenes = {
+    ficha: vi.fn().mockResolvedValue(orden ? { id: 7 } : null),
+    buscarProveedores: vi.fn().mockResolvedValue([{ id: 136, nombre: 'Prov' }]),
+  };
   const servicio = new FacturasProveedorEdicionService(
     repositorio as never,
     { ficha: vi.fn().mockResolvedValue(factura ? { id: 82 } : null) } as never,
-    { ficha: vi.fn().mockResolvedValue(orden ? { id: 7 } : null) } as never,
+    ordenes as never,
     { ejecutar: async (fn: (t: unknown) => unknown) => fn('TX') } as never,
     constantes as never,
     alcances as never,
@@ -243,7 +249,7 @@ function crear(
     retenciones as never,
     datosRetenciones as never,
   );
-  return { servicio, repositorio, documentos, retenciones };
+  return { servicio, repositorio, documentos, retenciones, ordenes, alcances };
 }
 
 const ENTRADA = {
@@ -342,6 +348,101 @@ describe('FacturasProveedorEdicionService', () => {
       await expect(crear().servicio.propuesta(USUARIO, 7, () => false)).rejects.toBeInstanceOf(
         ForbiddenException,
       );
+    });
+  });
+
+  describe('crear sin orden', () => {
+    const SIN_ORDEN = {
+      idProveedor: 136,
+      refProveedor: 'FV-400',
+      fecha: '2026-12-01',
+      condicionPago: 2,
+      modoPago: 7,
+      cuenta: null,
+    };
+
+    it('crea solo la cabecera: sin proyecto, sin vínculo y sin líneas', async () => {
+      const { servicio, repositorio } = crear();
+      await expect(servicio.crear(USUARIO, SIN_ORDEN, CREAR)).resolves.toEqual({
+        id: 82,
+        ref: '(PROV82)',
+      });
+      expect(repositorio.crear).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({
+          idProveedor: 136,
+          refProveedor: 'FV-400',
+          // 30 días desde el 1 de diciembre.
+          vencimiento: '2026-12-31',
+          proyecto: null,
+          moneda: 'COP',
+          tasaMoneda: '1',
+        }),
+      );
+      expect(repositorio.vincularOrden).not.toHaveBeenCalled();
+      expect(repositorio.insertarLinea).not.toHaveBeenCalled();
+      expect(repositorio.recalcularTotales).toHaveBeenCalledWith('TX', 82, 7);
+      expect(repositorio.insertarExtras).toHaveBeenCalledWith('TX', 82, {
+        almacen: null,
+        centroCostos: null,
+        ciiu: '8430',
+        enFormulario: ['ibua'],
+      });
+      expect(repositorio.registrarAuditoria).toHaveBeenCalled();
+    });
+
+    it('el proveedor debe ser un proveedor activo que el usuario pueda ver', async () => {
+      const { servicio, repositorio } = crear();
+      repositorio.proveedorElegible.mockResolvedValue(false);
+      await expect(servicio.crear(USUARIO, SIN_ORDEN, CREAR)).rejects.toMatchObject(
+        error(/El proveedor no existe o no está activo/),
+      );
+      expect(repositorio.crear).not.toHaveBeenCalled();
+    });
+
+    it('exige el proveedor y la ref.; la fecha no puede ser futura', async () => {
+      const { servicio } = crear();
+      await expect(
+        servicio.crear(USUARIO, { ...SIN_ORDEN, idProveedor: undefined }, CREAR),
+      ).rejects.toMatchObject(error(/Elija el proveedor/));
+      await expect(
+        servicio.crear(USUARIO, { ...SIN_ORDEN, refProveedor: ' ' }, CREAR),
+      ).rejects.toMatchObject(error(/obligatoria/));
+      await expect(
+        servicio.crear(USUARIO, { ...SIN_ORDEN, fecha: '2027-01-01' }, CREAR),
+      ).rejects.toMatchObject(error(/no puede ser futura/));
+    });
+
+    it('con compras por almacén responde 409 (sigue en Dolibarr)', async () => {
+      const { servicio } = crear({ porAlmacen: true });
+      await expect(servicio.crear(USUARIO, SIN_ORDEN, CREAR)).rejects.toMatchObject(
+        error(/compras por almacén/),
+      );
+    });
+
+    it('el formulario propone la condición, el modo y la cuenta del proveedor', async () => {
+      const { servicio, repositorio } = crear();
+      repositorio.proveedor.mockResolvedValue({
+        id: 136,
+        nombre: 'Prov',
+        condicionPago: 2,
+        modoPago: 7,
+        ciiuPrincipal: null,
+        cuenta: 3,
+      });
+      await expect(servicio.nueva(USUARIO, 136, CREAR)).resolves.toMatchObject({
+        idProveedor: 136,
+        cabecera: { refProveedor: '', condicionPago: 2, modoPago: 7, cuenta: 3 },
+        ciius: ['8430'],
+      });
+    });
+
+    it('buscar proveedores exige crear facturas y dos letras', async () => {
+      const { servicio, ordenes } = crear();
+      await expect(servicio.buscarProveedores(USUARIO, 'a', CREAR)).resolves.toEqual([]);
+      await expect(servicio.buscarProveedores(USUARIO, 'pro', CREAR)).resolves.toHaveLength(1);
+      expect(ordenes.buscarProveedores).toHaveBeenCalledWith('pro', expect.anything());
+      await expect(servicio.buscarProveedores(USUARIO, 'pro', () => false)).rejects.toThrow();
     });
   });
 

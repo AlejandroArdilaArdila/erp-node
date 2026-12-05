@@ -315,6 +315,53 @@ const OPS: OpCualquiera[] = [
       'sigue del paso anterior: en integros quedó sin ref., así que la auditoría no la lista',
   },
   { nombre: 'eliminar la primera', op: 'borrar', factura: 0 },
+  // ------------------------------------------------ etapa 2b: crear sin orden
+  {
+    nombre: 'crear sin orden',
+    op: 'crear',
+    datos: {
+      ...cabecera,
+      proveedor,
+      refProveedor: 'FV-400',
+      condicionPago: 2,
+      modoPago: 7,
+      cuenta: 2,
+    },
+  },
+  {
+    nombre: 'crear sin orden, sin condición ni modo de pago y con vencimiento',
+    op: 'crear',
+    datos: {
+      ...cabecera,
+      proveedor,
+      refProveedor: 'FV-401',
+      etiqueta: '',
+      notaPublica: '',
+      notaPrivada: '',
+      condicionPago: null,
+      modoPago: null,
+      cuenta: null,
+      vencimiento: '2027-02-15',
+    },
+  },
+  {
+    nombre: 'crear sin orden con la ref. repetida',
+    op: 'crear',
+    datos: { ...cabecera, proveedor, refProveedor: 'FV-400' },
+  },
+  {
+    nombre: 'agregar un producto a la factura sin orden',
+    op: 'linea',
+    factura: -2,
+    datos: { producto: productoA, cantidad: '12', precio: '5256', iva: ivaA },
+  },
+  {
+    nombre: 'cambiar la etiqueta de la factura sin orden',
+    op: 'etiqueta',
+    factura: -1,
+    datos: { valor: 'Sin orden' },
+  },
+  { nombre: 'eliminar la factura sin orden', op: 'borrar', factura: -1 },
   // ------------------------------------------------ etapa 2b: líneas y retenciones
   {
     // La plantilla contable de los productos retiene en la fuente e ICA a la clasificación 2 y
@@ -460,7 +507,8 @@ const php = async (o: OpCualquiera) => {
       ? {
           op: 'crear',
           usuario: 1,
-          orden: idOrden,
+          // Con proveedor: sin orden (action=add sin origin).
+          orden: d.proveedor ? undefined : idOrden,
           ...d,
           notaPublica: d.notaPublica,
           notaPrivada: d.notaPrivada,
@@ -578,7 +626,10 @@ const erp = async (o: OpCualquiera) => {
       await servicio.editarLinea(admin, id, await idLinea(), cambios, todo);
     } else if (o.op === 'quitarlinea') await servicio.quitarLinea(admin, id, await idLinea(), todo);
     else if (o.op === 'retenciones') await servicio.recalcularRetenciones(admin, id, todo);
-    else if (o.op === 'crear') {
+    else if (o.op === 'crear' && d.proveedor) {
+      const { proveedor: idProveedor, ...cabeceraNueva } = d;
+      facturas.erp.push((await servicio.crear(admin, { idProveedor, ...cabeceraNueva }, todo)).id);
+    } else if (o.op === 'crear') {
       facturas.erp.push((await servicio.crearDesdeOrden(admin, idOrden, d, todo)).id);
     } else if (o.op === 'notas') {
       await servicio.editarCabecera(

@@ -78,12 +78,16 @@ $fecha = function ($iso) {
 $salida = array('ok' => true);
 
 if ($e['op'] === 'crear') {
+	// Sin 'orden': action=add sin origin (proveedor elegido en el formulario, sin líneas).
+	$sinOrden = empty($e['orden']);
 	$orden = new CommandeFournisseur($db);
-	if ($orden->fetch((int) $e['orden']) <= 0) $falla('Orden no encontrada');
-	$orden->fetch_thirdparty();
-	$orden->fetch_optionals();
+	if (!$sinOrden) {
+		if ($orden->fetch((int) $e['orden']) <= 0) $falla('Orden no encontrada');
+		$orden->fetch_thirdparty();
+		$orden->fetch_optionals();
+	}
 	$db->begin();
-	$object->socid = $orden->socid;
+	$object->socid = $sinOrden ? (int) $e['proveedor'] : $orden->socid;
 	// setOptionalsFromPost sin nada enviado: los extrafields de cabecera vacíos.
 	$extrafields->setOptionalsFromPost(null, $object);
 	$object->array_options['options_ciiu_aplicado'] = resolverCiiuAplicado(getCiiuOpcionesTercero($db, $object->socid), '', (string) ($e['ciiu'] ?? ''));
@@ -113,14 +117,17 @@ if ($e['op'] === 'crear') {
 	$object->fk_project = !empty($orden->fk_project) ? $orden->fk_project : null;
 	$object->fk_incoterms = 0;
 	$object->location_incoterms = '';
-	$object->multicurrency_code = $orden->multicurrency_code;
-	$object->multicurrency_tx = $orden->multicurrency_tx;
+	// Sin orden, el formulario no manda moneda (multimoneda apagada): GETPOST vacío y 0.
+	$object->multicurrency_code = $sinOrden ? '' : $orden->multicurrency_code;
+	$object->multicurrency_tx = $sinOrden ? 0.0 : $orden->multicurrency_tx;
 	$object->transport_mode_id = 0;
 	if (empty($object->date_echeance)) $object->date_echeance = $object->calculate_date_lim_reglement();
 	$object->fetch_thirdparty();
-	$object->origin = 'order_supplier';
-	$object->origin_id = $orden->id;
-	$object->linkedObjectsIds['order_supplier'] = $orden->id;
+	if (!$sinOrden) {
+		$object->origin = 'order_supplier';
+		$object->origin_id = $orden->id;
+		$object->linkedObjectsIds['order_supplier'] = $orden->id;
+	}
 	if (isModEnabled('precios') && getDolGlobalInt('PRECIOS_COMPRA_POR_ALMACEN') && empty($object->array_options['options_fk_almacen_compra'])
 		&& !empty($orden->array_options['options_fk_almacen_compra'])) {
 		$object->array_options['options_fk_almacen_compra'] = $orden->array_options['options_fk_almacen_compra'];
@@ -133,9 +140,9 @@ if ($e['op'] === 'crear') {
 	$id = $object->create($user);
 	if ($id <= 0) { $db->rollback(); $falla(''); }
 	$cantidades = array();
-	foreach ((array) $e['lineas'] as $l) $cantidades[(int) $l['idLinea']] = $l['cantidad'];
-	$orden->fetch_lines();
-	foreach ($orden->lines as $l) {
+	foreach ((array) ($e['lineas'] ?? array()) as $l) $cantidades[(int) $l['idLinea']] = $l['cantidad'];
+	if (!$sinOrden) $orden->fetch_lines();
+	foreach ((array) $orden->lines as $l) {
 		if (!array_key_exists((int) $l->id, $cantidades)) continue;
 		$desc = ($l->desc ? $l->desc : $l->product_label);
 		if (method_exists($l, 'fetch_optionals')) $l->fetch_optionals();
