@@ -29,6 +29,7 @@ import {
   GridModule,
   PageService,
   ResizeService,
+  type RowDataBoundEventArgs,
   SortService,
 } from '@syncfusion/ej2-angular-grids';
 import { mensajeDeError } from '../../nucleo/sesion.service';
@@ -150,6 +151,7 @@ import {
         <ejs-grid
           #grilla
           [dataSource]="visibles()"
+          (rowDataBound)="marcarFila($event)"
           locale="es"
           height="100%"
           [allowPaging]="true"
@@ -470,6 +472,14 @@ import {
       font: inherit;
       text-align: right;
     }
+    /* Fila con cantidad a pedir: ya gestionada. */
+    .contenedor-grilla ::ng-deep .e-row.gestionada td.e-rowcell {
+      background: color-mix(in srgb, var(--erp-exito) 20%, var(--mat-sys-surface));
+    }
+    /* La primera celda es la del id, oculta: la barra va en la del producto. */
+    .contenedor-grilla ::ng-deep .e-row.gestionada td.e-hide + td.e-rowcell {
+      box-shadow: inset 5px 0 0 var(--erp-exito);
+    }
     .celda.con-valor {
       font-weight: 600;
       border-color: var(--mat-sys-primary);
@@ -641,8 +651,17 @@ export class PedidoLineaOrden implements OnInit {
     for (const n of nuevas) {
       const i = lista.findIndex((f) => f.id === n.id);
       if (i >= 0) lista[i] = n;
-      this.grilla()?.setRowData(n.id, n);
+      const g = this.grilla();
+      if (!g) continue;
+      g.setRowData(n.id, n);
+      // Por si la grilla no vuelve a pasar la fila por rowDataBound al repintarla.
+      g.getRowByIndex(g.getRowIndexByPrimaryKey(n.id))?.classList.toggle('gestionada', gestionada(n));
     }
+  }
+
+  /** Resalta las filas con cantidad a pedir (al pintarlas y al repintarlas con setRowData). */
+  protected marcarFila(e: RowDataBoundEventArgs): void {
+    e.row?.classList.toggle('gestionada', gestionada(e.data as FilaPedido));
   }
 
   protected usarSugeridas(): void {
@@ -768,3 +787,6 @@ export class PedidoLineaOrden implements OnInit {
     }
   }
 }
+
+/** La fila tiene cantidad a pedir. */
+const gestionada = (f: FilaPedido): boolean => (numero(f.pedir) ?? 0) > 0;
