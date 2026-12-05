@@ -35,6 +35,8 @@ import {
   ESTADOS_ORDEN_DOLIBARR,
   type CabeceraOrdenCompra,
   type ClasificacionRecibido,
+  ComprasApi,
+  type FacturaDesdeOrden,
   type FichaOrdenCompra,
   type LineaNuevaOrden,
   OrdenesCompraApi,
@@ -50,6 +52,7 @@ import {
   DialogoLineaOrden,
   DialogoMotivoRechazo,
 } from './dialogos-orden-compra';
+import { DialogoFacturaDesdeOrden } from './dialogos-factura-proveedor';
 import {
   DialogoCancelarOrden,
   DialogoClasificarRecibido,
@@ -177,6 +180,11 @@ type Linea = FichaOrdenCompra['lineas'][number];
             @if (o.acciones.clasificarRecibido) {
               <button mat-stroked-button (click)="clasificarRecibido(o)" [disabled]="ocupado()">
                 <mat-icon>fact_check</mat-icon> Clasificar recepción
+              </button>
+            }
+            @if (o.acciones.crearFactura) {
+              <button mat-flat-button (click)="crearFactura(o)" [disabled]="ocupado()">
+                <mat-icon>request_page</mat-icon> Crear factura
               </button>
             }
             @if (o.acciones.clasificarFacturada) {
@@ -917,6 +925,7 @@ export class FichaOrdenCompraComponente {
   private readonly api = inject(OrdenesCompraApi);
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
+  private readonly facturasApi = inject(ComprasApi);
   protected readonly sesion = inject(SesionService);
   readonly id = input.required<number>();
   /** Título para el panel ("ref · proveedor"). */
@@ -1102,6 +1111,44 @@ export class FichaOrdenCompraComponente {
     );
     if (!c) return;
     await this.ejecutar(o, () => this.api.clasificarRecibido(o.id, c), this.estadoNuevo);
+  }
+
+  /** Factura de proveedor en borrador con lo recibido aún sin facturar (editable por línea). */
+  protected async crearFactura(o: FichaOrdenCompra): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    let propuesta;
+    try {
+      propuesta = await this.facturasApi.propuestaDesdeOrden(o.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const datos = await firstValueFrom(
+      this.dialogo
+        .open<DialogoFacturaDesdeOrden, typeof propuesta, FacturaDesdeOrden>(
+          DialogoFacturaDesdeOrden,
+          { data: propuesta, maxWidth: '64rem', width: '95vw' },
+        )
+        .afterClosed(),
+    );
+    if (!datos) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.facturasApi.crearDesdeOrden(o.id, datos);
+      this.aviso
+        .open(`Factura ${r.ref} creada en borrador.`, 'Abrir', { duration: 8000 })
+        .onAction()
+        .subscribe(() => window.open(`/v/facturas-proveedor/${r.id}`, '_blank', 'noopener'));
+      this.cambiada.emit();
+      await this.cargar(o.id, true);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   protected async clasificarFacturada(o: FichaOrdenCompra): Promise<void> {

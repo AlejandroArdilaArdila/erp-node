@@ -1,0 +1,430 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import type {
+  CabeceraFacturaProveedor,
+  FacturaDesdeOrden,
+  OpcionesPagoFactura,
+  PropuestaFacturaOrden,
+} from './compras-api';
+import { aDecimal, decimalCorto, decimalValido } from './numeros-compra';
+
+const hoy = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const ESTILOS = `
+  .ayuda {
+    margin-top: 0;
+    color: var(--mat-sys-on-surface-variant);
+  }
+  .rejilla {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+    gap: 0 1rem;
+    min-width: min(40rem, 80vw);
+  }
+  .ancho {
+    width: 100%;
+  }
+`;
+
+// ── Crear la factura desde la orden ──
+
+/**
+ * Factura de proveedor desde la orden: cabecera y, por línea, la cantidad a facturar (propone lo
+ * recibido aún sin facturar). Devuelve lo que se envía al servidor, o nada si se cancela.
+ */
+@Component({
+  selector: 'erp-dialogo-factura-desde-orden',
+  imports: [
+    FormsModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h2 mat-dialog-title>Factura de proveedor desde {{ p.ref }}</h2>
+    <mat-dialog-content>
+      <p class="ayuda">
+        {{ p.proveedor }}. La factura queda en borrador.
+        {{
+          p.sinRecepciones
+            ? 'La orden no tiene recepciones: se propone lo pedido aún sin facturar.'
+            : 'Se propone lo recibido aún sin facturar.'
+        }}
+      </p>
+      <div class="rejilla">
+        <mat-form-field>
+          <mat-label>Ref. del proveedor</mat-label>
+          <input
+            matInput
+            required
+            maxlength="255"
+            cdkFocusInitial
+            [ngModel]="refProveedor()"
+            (ngModelChange)="refProveedor.set($event)"
+          />
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Fecha de la factura</mat-label>
+          <input
+            matInput
+            type="date"
+            required
+            [max]="maximo"
+            [ngModel]="fecha()"
+            (ngModelChange)="fecha.set($event)"
+          />
+          @if (fecha() > maximo) {
+            <mat-error>No puede ser futura</mat-error>
+          }
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Condición de pago</mat-label>
+          <mat-select [(ngModel)]="condicionPago">
+            <mat-option [value]="null">—</mat-option>
+            @for (c of p.condiciones; track c.id) {
+              <mat-option [value]="c.id">{{ c.nombre }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Vencimiento</mat-label>
+          <input matInput type="date" [(ngModel)]="vencimiento" />
+          <mat-hint>Vacío: por la condición</mat-hint>
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Forma de pago</mat-label>
+          <mat-select [(ngModel)]="modoPago">
+            <mat-option [value]="null">—</mat-option>
+            @for (m of p.modos; track m.id) {
+              <mat-option [value]="m.id">{{ m.nombre }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Cuenta bancaria</mat-label>
+          <mat-select [(ngModel)]="cuenta">
+            <mat-option [value]="null">—</mat-option>
+            @for (c of p.cuentas; track c.id) {
+              <mat-option [value]="c.id">{{ c.nombre }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        @if (p.ciius.length > 1) {
+          <mat-form-field>
+            <mat-label>CIIU aplicado</mat-label>
+            <mat-select [(ngModel)]="ciiu">
+              @for (c of p.ciius; track c) {
+                <mat-option [value]="c">{{ c }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+        <mat-form-field>
+          <mat-label>Etiqueta</mat-label>
+          <input matInput maxlength="255" [(ngModel)]="etiqueta" />
+        </mat-form-field>
+      </div>
+
+      <table class="lineas">
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th class="num">Pedido</th>
+            <th class="num">Recibido</th>
+            <th class="num">Facturado</th>
+            <th class="num">A facturar</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (l of p.lineas; track l.idLinea; let i = $index) {
+            <tr [class.elegida]="+aDecimal(cantidades()[i] || '0') > 0">
+              <td>
+                @if (l.ref) {
+                  <strong>{{ l.ref }}</strong>
+                }
+                {{ l.producto }}
+              </td>
+              <td class="num">{{ corto(l.pedido) }}</td>
+              <td class="num">{{ corto(l.recibido) }}</td>
+              <td class="num">{{ corto(l.facturado) }}</td>
+              <td class="num">
+                <input
+                  class="cantidad"
+                  inputmode="decimal"
+                  [attr.aria-label]="'A facturar de ' + l.producto"
+                  [class.invalida]="!cantidadValida(cantidades()[i])"
+                  [ngModel]="cantidades()[i]"
+                  (ngModelChange)="cambiar(i, $event)"
+                />
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      @if (elegidas().length === 0) {
+        <p class="ayuda">Escriba la cantidad a facturar de al menos una línea.</p>
+      }
+
+      <mat-form-field class="ancho">
+        <mat-label>Nota pública</mat-label>
+        <textarea matInput rows="2" [(ngModel)]="notaPublica"></textarea>
+      </mat-form-field>
+      <mat-form-field class="ancho">
+        <mat-label>Nota privada</mat-label>
+        <textarea matInput rows="2" [(ngModel)]="notaPrivada"></textarea>
+      </mat-form-field>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancelar</button>
+      <button mat-flat-button (click)="aceptar()" [disabled]="!listo()">Crear factura</button>
+    </mat-dialog-actions>
+  `,
+  styles:
+    ESTILOS +
+    `
+    .lineas {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.5rem 0 1rem;
+    }
+    .lineas th,
+    .lineas td {
+      padding: 0.35rem 0.5rem;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+      text-align: left;
+    }
+    .lineas th {
+      font: var(--mat-sys-label-medium);
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .lineas .num {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .lineas tr.elegida td {
+      background: color-mix(in srgb, var(--erp-exito) 15%, var(--mat-sys-surface));
+    }
+    .cantidad {
+      width: 6rem;
+      padding: 0.3rem 0.4rem;
+      text-align: right;
+      font: inherit;
+      color: inherit;
+      background: var(--mat-sys-surface);
+      border: 1px solid var(--mat-sys-outline);
+    }
+    .cantidad.invalida {
+      border-color: var(--mat-sys-error);
+    }
+  `,
+})
+export class DialogoFacturaDesdeOrden {
+  protected readonly p = inject<PropuestaFacturaOrden>(MAT_DIALOG_DATA);
+  private readonly ref = inject(MatDialogRef<DialogoFacturaDesdeOrden, FacturaDesdeOrden>);
+  protected readonly maximo = hoy();
+  protected readonly aDecimal = aDecimal;
+  protected readonly corto = decimalCorto;
+
+  protected readonly refProveedor = signal(this.p.cabecera.refProveedor);
+  protected readonly fecha = signal(this.p.cabecera.fecha);
+  protected condicionPago = this.p.cabecera.condicionPago;
+  protected modoPago = this.p.cabecera.modoPago;
+  protected cuenta = this.p.cabecera.cuenta;
+  protected vencimiento = '';
+  protected etiqueta = '';
+  protected notaPublica = '';
+  protected notaPrivada = '';
+  protected ciiu: string | null = this.p.ciius[0] ?? null;
+  protected readonly cantidades = signal(
+    this.p.lineas.map((l) => (Number(l.propuesta) > 0 ? decimalCorto(l.propuesta) : '')),
+  );
+
+  protected cantidadValida(t: string | undefined): boolean {
+    return !t?.trim() || decimalValido(t);
+  }
+
+  protected cambiar(i: number, valor: string): void {
+    this.cantidades.update((c) => c.map((v, j) => (j === i ? valor : v)));
+  }
+
+  protected readonly elegidas = computed(() =>
+    this.p.lineas
+      .map((l, i) => ({ idLinea: l.idLinea, cantidad: (this.cantidades()[i] ?? '').trim() }))
+      .filter((l) => l.cantidad !== '' && decimalValido(l.cantidad, { positivo: true }))
+      .map((l) => ({ ...l, cantidad: aDecimal(l.cantidad) })),
+  );
+
+  protected readonly listo = computed(
+    () =>
+      this.refProveedor().trim() !== '' &&
+      !!this.fecha() &&
+      this.fecha() <= this.maximo &&
+      this.cantidades().every((c) => this.cantidadValida(c)) &&
+      this.elegidas().length > 0,
+  );
+
+  protected aceptar(): void {
+    if (!this.listo()) return;
+    this.ref.close({
+      refProveedor: this.refProveedor().trim(),
+      etiqueta: this.etiqueta.trim(),
+      fecha: this.fecha(),
+      vencimiento: this.vencimiento || null,
+      condicionPago: this.condicionPago,
+      modoPago: this.modoPago,
+      cuenta: this.cuenta,
+      notaPublica: this.notaPublica,
+      notaPrivada: this.notaPrivada,
+      ciiu: this.ciiu,
+      lineas: this.elegidas(),
+    });
+  }
+}
+
+// ── Cabecera del borrador ──
+
+export interface DatosCabeceraFactura {
+  ref: string;
+  opciones: OpcionesPagoFactura;
+  valores: CabeceraFacturaProveedor;
+}
+
+/** Cambiar la cabecera del borrador. Devuelve solo los campos que cambiaron. */
+@Component({
+  selector: 'erp-dialogo-cabecera-factura',
+  imports: [
+    FormsModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <h2 mat-dialog-title>Cabecera de {{ d.ref }}</h2>
+    <mat-dialog-content>
+      <p class="ayuda">
+        Al cambiar la fecha o la condición de pago, el vencimiento se recalcula (salvo que lo cambie
+        también).
+      </p>
+      <div class="rejilla">
+        <mat-form-field>
+          <mat-label>Ref. del proveedor</mat-label>
+          <input
+            matInput
+            required
+            maxlength="255"
+            [ngModel]="refProveedor()"
+            (ngModelChange)="refProveedor.set($event)"
+          />
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Fecha de la factura</mat-label>
+          <input
+            matInput
+            type="date"
+            required
+            [max]="maximo"
+            [ngModel]="fecha()"
+            (ngModelChange)="fecha.set($event)"
+          />
+          @if (fecha() > maximo) {
+            <mat-error>No puede ser futura</mat-error>
+          }
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Condición de pago</mat-label>
+          <mat-select [(ngModel)]="v.condicionPago">
+            <mat-option [value]="null">—</mat-option>
+            @for (c of d.opciones.condiciones; track c.id) {
+              <mat-option [value]="c.id">{{ c.nombre }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Vencimiento</mat-label>
+          <input matInput type="date" [(ngModel)]="v.vencimiento" />
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Forma de pago</mat-label>
+          <mat-select [(ngModel)]="v.modoPago">
+            <mat-option [value]="null">—</mat-option>
+            @for (m of d.opciones.modos; track m.id) {
+              <mat-option [value]="m.id">{{ m.nombre }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field>
+          <mat-label>Cuenta bancaria</mat-label>
+          <mat-select [(ngModel)]="v.cuenta">
+            <mat-option [value]="null">—</mat-option>
+            @for (c of d.opciones.cuentas; track c.id) {
+              <mat-option [value]="c.id">{{ c.nombre }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+      </div>
+      <mat-form-field class="ancho">
+        <mat-label>Etiqueta</mat-label>
+        <input matInput maxlength="255" [(ngModel)]="v.etiqueta" />
+      </mat-form-field>
+      <mat-form-field class="ancho">
+        <mat-label>Nota pública</mat-label>
+        <textarea matInput rows="2" [(ngModel)]="v.notaPublica"></textarea>
+      </mat-form-field>
+      <mat-form-field class="ancho">
+        <mat-label>Nota privada</mat-label>
+        <textarea matInput rows="2" [(ngModel)]="v.notaPrivada"></textarea>
+      </mat-form-field>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancelar</button>
+      <button mat-flat-button (click)="aceptar()" [disabled]="!listo()">Guardar</button>
+    </mat-dialog-actions>
+  `,
+  styles: ESTILOS,
+})
+export class DialogoCabeceraFactura {
+  protected readonly d = inject<DatosCabeceraFactura>(MAT_DIALOG_DATA);
+  private readonly ref = inject(
+    MatDialogRef<DialogoCabeceraFactura, Partial<CabeceraFacturaProveedor>>,
+  );
+  protected readonly maximo = hoy();
+  protected readonly v: CabeceraFacturaProveedor = { ...this.d.valores };
+  protected readonly refProveedor = signal(this.d.valores.refProveedor);
+  protected readonly fecha = signal(this.d.valores.fecha ?? '');
+  protected readonly listo = computed(
+    () => this.refProveedor().trim() !== '' && !!this.fecha() && this.fecha() <= this.maximo,
+  );
+
+  protected aceptar(): void {
+    if (!this.listo()) return;
+    const a = this.d.valores;
+    const cambios: Partial<CabeceraFacturaProveedor> = {};
+    const ref = this.refProveedor().trim();
+    if (ref !== a.refProveedor) cambios.refProveedor = ref;
+    if (this.fecha() !== (a.fecha ?? '')) cambios.fecha = this.fecha();
+    for (const k of ['etiqueta', 'notaPublica', 'notaPrivada'] as const) {
+      if (this.v[k].trim() !== a[k].trim()) cambios[k] = this.v[k].trim();
+    }
+    for (const k of ['condicionPago', 'modoPago', 'cuenta'] as const) {
+      if (this.v[k] !== a[k]) cambios[k] = this.v[k];
+    }
+    if ((this.v.vencimiento || null) !== (a.vencimiento || null) && this.v.vencimiento) {
+      cambios.vencimiento = this.v.vencimiento;
+    }
+    this.ref.close(cambios);
+  }
+}

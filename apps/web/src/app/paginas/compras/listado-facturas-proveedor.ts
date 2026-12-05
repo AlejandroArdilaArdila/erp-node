@@ -318,7 +318,12 @@ const opciones = (m: Record<string | number, string>) =>
         [urlVentana]="'/v/facturas-proveedor/' + f"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-factura-proveedor [id]="f" (cargada)="nombreAbierto.set($event)" />
+        <erp-ficha-factura-proveedor
+          [id]="f"
+          (cargada)="nombreAbierto.set($event)"
+          (cambiada)="c.cargar()"
+          (eliminada)="eliminada()"
+        />
       </erp-panel-lateral>
     }
   `,
@@ -495,6 +500,11 @@ export class ListadoFacturasProveedor implements OnInit {
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
     if (f) void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
+  }
+
+  protected eliminada(): void {
+    void this.c.cargar();
+    this.cerrar();
   }
 
   protected cerrar(): void {

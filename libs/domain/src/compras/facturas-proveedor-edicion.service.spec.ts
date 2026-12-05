@@ -230,6 +230,16 @@ describe('FacturasProveedorEdicionService', () => {
     });
   });
 
+  it('accionesOrden: crear la factura con la orden aprobada o más, no facturada', () => {
+    const { servicio } = crear();
+    const o = (estadoDolibarr: number, facturada = false) => ({ estadoDolibarr, facturada });
+    expect(servicio.accionesOrden(USUARIO, o(3), CREAR)).toEqual({ crearFactura: true });
+    expect(servicio.accionesOrden(USUARIO, o(1), CREAR).crearFactura).toBe(false);
+    expect(servicio.accionesOrden(USUARIO, o(6), CREAR).crearFactura).toBe(false);
+    expect(servicio.accionesOrden(USUARIO, o(5, true), CREAR).crearFactura).toBe(false);
+    expect(servicio.accionesOrden(USUARIO, o(5), () => false).crearFactura).toBe(false);
+  });
+
   describe('propuesta', () => {
     it('propone lo recibido aún sin facturar (corrige integros, que copia lo pedido)', async () => {
       const { servicio } = crear({ recibido: [[4, '40']] });

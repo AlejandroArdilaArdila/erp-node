@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { FacturasProveedorService } from '@erp/domain/compras';
+import { FacturasProveedorEdicionService, FacturasProveedorService } from '@erp/domain/compras';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -32,6 +32,14 @@ const facturas = {
   abrirDocumento: vi.fn(),
   eventos: vi.fn(async () => ({ total: 0, eventos: [] })),
 };
+const edicion = {
+  acciones: vi.fn(() => ({ editar: false, eliminar: false })),
+  propuesta: vi.fn(async () => ({ idOrden: 7, lineas: [] })),
+  crearDesdeOrden: vi.fn(async () => ({ id: 82, ref: '(PROV82)' })),
+  datosEdicion: vi.fn(async () => ({ valores: {}, condiciones: [], modos: [], cuentas: [] })),
+  editarCabecera: vi.fn(async () => ({ id: 82, ref: '(PROV82)' })),
+  borrar: vi.fn(async () => ({ ok: true, ref: '(PROV82)' })),
+};
 
 describe('Facturas de proveedor web (e2e)', () => {
   let app: NestExpressApplication;
@@ -40,6 +48,7 @@ describe('Facturas de proveedor web (e2e)', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [FacturasProveedorService, facturas],
+        [FacturasProveedorEdicionService, edicion],
       ],
     });
   });
@@ -76,6 +85,7 @@ describe('Facturas de proveedor web (e2e)', () => {
     await con(http().get('/api/web/compras/facturas/52'), LECTOR).expect(200, {
       id: 52,
       ref: 'SI2610-0036',
+      acciones: { editar: false, eliminar: false },
     });
     await con(http().get('/api/web/compras/facturas/abc'), LECTOR).expect(400);
     await con(http().get('/api/web/compras/facturas/52/movimientos-contables'), LECTOR).expect(200);
@@ -87,5 +97,43 @@ describe('Facturas de proveedor web (e2e)', () => {
       { desde: '0' },
       expect.any(Function),
     );
+  });
+
+  it('borrador: propuesta y creación desde la orden, cabecera y eliminar', async () => {
+    await con(http().get('/api/web/compras/facturas/desde-orden/7'), LECTOR).expect(200, {
+      idOrden: 7,
+      lineas: [],
+    });
+    const cuerpo = {
+      refProveedor: 'FV-1',
+      fecha: '2026-12-01',
+      lineas: [{ idLinea: 4, cantidad: '40' }],
+    };
+    await con(http().post('/api/web/compras/facturas/desde-orden/7'), LECTOR)
+      .send(cuerpo)
+      .expect(201, { id: 82, ref: '(PROV82)' });
+    expect(edicion.crearDesdeOrden).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      7,
+      cuerpo,
+      expect.any(Function),
+    );
+    await con(http().get('/api/web/compras/facturas/82/edicion'), LECTOR).expect(200);
+    await con(http().patch('/api/web/compras/facturas/82'), LECTOR)
+      .send({ etiqueta: 'Compra' })
+      .expect(200, { id: 82, ref: '(PROV82)' });
+    expect(edicion.editarCabecera).toHaveBeenCalledWith(
+      expect.anything(),
+      82,
+      { etiqueta: 'Compra' },
+      expect.any(Function),
+    );
+    await con(http().delete('/api/web/compras/facturas/82'), LECTOR).expect(200, {
+      ok: true,
+      ref: '(PROV82)',
+    });
+    // Sin fournisseur.facture.lire no llega al servicio.
+    await con(http().delete('/api/web/compras/facturas/82'), SIN).expect(403);
+    expect(edicion.borrar).toHaveBeenCalledTimes(1);
   });
 });

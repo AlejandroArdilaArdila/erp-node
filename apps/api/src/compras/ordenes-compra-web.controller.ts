@@ -24,6 +24,7 @@ import {
 import {
   type AccionesOrden,
   type AccionesRecepcionOrden,
+  FacturasProveedorEdicionService,
   type FichaOrdenCompraWeb,
   OrdenesCompraEdicionService,
   OrdenesCompraLineaService,
@@ -52,6 +53,7 @@ export class OrdenesCompraWebController {
     private readonly recepcion: OrdenesCompraRecepcionService,
     private readonly porLinea: OrdenesCompraLineaService,
     private readonly pdfs: OrdenesCompraPdfService,
+    private readonly facturas: FacturasProveedorEdicionService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -171,14 +173,21 @@ export class OrdenesCompraWebController {
   async ficha(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
-  ): Promise<FichaOrdenCompraWeb & { acciones: AccionesOrden & AccionesRecepcionOrden }> {
+  ): Promise<
+    FichaOrdenCompraWeb & {
+      acciones: AccionesOrden & AccionesRecepcionOrden & { crearFactura: boolean };
+    }
+  > {
     const tiene = await this.tiene(actor);
     const ficha = await this.ordenes.ficha(actor, id, tiene);
     const [edicion, recepcion] = await Promise.all([
       this.edicion.acciones(actor, ficha, tiene),
       this.recepcion.acciones(actor, ficha, tiene),
     ]);
-    return { ...ficha, acciones: { ...edicion, ...recepcion } };
+    return {
+      ...ficha,
+      acciones: { ...edicion, ...recepcion, ...this.facturas.accionesOrden(actor, ficha, tiene) },
+    };
   }
 
   @Get(':id/pdf')

@@ -8,21 +8,28 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
+import { confirmar } from '../../nucleo/confirmacion';
 import { DocumentosFicha, EventosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
+  type CabeceraFacturaProveedor,
   ComprasApi,
   ESTADOS_FACTURA_PROVEEDOR,
   type FichaFacturaProveedor,
   TIPOS_DOLIBARR,
   TIPOS_FACTURA_PROVEEDOR,
 } from './compras-api';
+import { type DatosCabeceraFactura, DialogoCabeceraFactura } from './dialogos-factura-proveedor';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
 
 /**
@@ -35,6 +42,7 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
 @Component({
   selector: 'erp-ficha-factura-proveedor',
   imports: [
+    MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
     MatTabsModule,
@@ -53,6 +61,9 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
     @if (error(); as e) {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
+    @if (eliminadaRef(); as r) {
+      <p>La factura {{ r }} fue eliminada.</p>
+    }
     @if (f(); as f) {
       <erp-resumen-ficha
         [titulo]="tipos[f.tipo] + ' ' + f.ref"
@@ -66,6 +77,25 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
         }
         @if (f.radian) {
           <span class="chip" data-dian="aceptado">En RADIAN</span>
+        }
+        @if (f.acciones.editar || f.acciones.eliminar) {
+          <div acciones style="display: flex; gap: 0.5rem">
+            @if (f.acciones.editar) {
+              <button mat-stroked-button (click)="editarCabecera(f)" [disabled]="ocupado()">
+                <mat-icon>edit</mat-icon> Editar
+              </button>
+            }
+            @if (f.acciones.eliminar) {
+              <button
+                mat-stroked-button
+                style="color: var(--mat-sys-error)"
+                (click)="eliminar(f)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>delete</mat-icon> Eliminar
+              </button>
+            }
+          </div>
         }
       </erp-resumen-ficha>
 
@@ -704,6 +734,15 @@ export class FichaFacturaProveedorComponente {
   readonly id = input.required<number>();
   /** Título para el panel ("ref · proveedor"). */
   readonly cargada = output<string>();
+  /** La cabecera cambió (para recargar el listado). */
+  readonly cambiada = output<void>();
+  /** El borrador se eliminó. */
+  readonly eliminada = output<void>();
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
+  protected readonly ocupado = signal(false);
+  /** Ref. del borrador recién eliminado (la ficha queda vacía). */
+  protected readonly eliminadaRef = signal<string | null>(null);
 
   protected readonly tipos = TIPOS_FACTURA_PROVEEDOR;
   protected readonly tiposDolibarr = TIPOS_DOLIBARR;
@@ -728,6 +767,65 @@ export class FichaFacturaProveedorComponente {
       const id = this.id();
       untracked(() => void this.cargar(id));
     });
+  }
+
+  protected async editarCabecera(f: FichaFacturaProveedor): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    let edicion;
+    try {
+      edicion = await this.api.edicion(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const { valores, ...opciones } = edicion;
+    const cambios = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCabeceraFactura, DatosCabeceraFactura, Partial<CabeceraFacturaProveedor>>(
+          DialogoCabeceraFactura,
+          { data: { ref: f.ref, opciones, valores }, width: '46rem', maxWidth: '95vw' },
+        )
+        .afterClosed(),
+    );
+    if (!cambios || Object.keys(cambios).length === 0) return;
+    this.ocupado.set(true);
+    try {
+      await this.api.editar(f.id, cambios);
+      this.aviso.open('Cabecera guardada.', 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async eliminar(f: FichaFacturaProveedor): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar la factura',
+      mensaje: `¿Eliminar el borrador ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''} de ${f.tercero ?? 'este proveedor'}? No se puede deshacer.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+      icono: 'delete',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.borrar(f.id);
+      this.aviso.open(`${f.ref} eliminada.`, 'Cerrar', { duration: 5000 });
+      this.f.set(null);
+      this.eliminadaRef.set(f.ref);
+      this.eliminada.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   private async cargar(id: number): Promise<void> {

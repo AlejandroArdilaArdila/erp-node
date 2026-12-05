@@ -33,7 +33,77 @@ export interface FacturaProveedorFila {
   creada: string | null;
 }
 
+/** Qué puede hacer el usuario con la factura (botones de la ficha). */
+export interface AccionesFacturaProveedor {
+  editar: boolean;
+  eliminar: boolean;
+}
+
+export interface OpcionesPagoFactura {
+  condiciones: Array<{ id: number; nombre: string }>;
+  modos: Array<{ id: number; nombre: string }>;
+  cuentas: Array<{ id: number; nombre: string }>;
+}
+
+/** Cabecera editable del borrador (ids, no nombres). */
+export interface CabeceraFacturaProveedor {
+  refProveedor: string;
+  etiqueta: string;
+  fecha: string | null;
+  vencimiento: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+  cuenta: number | null;
+  notaPublica: string;
+  notaPrivada: string;
+}
+
+/** `GET desde-orden/:idOrden`: lo que se propone facturar de la orden. */
+export interface PropuestaFacturaOrden extends OpcionesPagoFactura {
+  idOrden: number;
+  ref: string;
+  proveedor: string;
+  /** La orden no tiene recepciones: se propone lo pedido. */
+  sinRecepciones: boolean;
+  cabecera: {
+    refProveedor: string;
+    fecha: string;
+    condicionPago: number | null;
+    modoPago: number | null;
+    cuenta: number | null;
+  };
+  ciius: string[];
+  lineas: Array<{
+    idLinea: number;
+    ref: string | null;
+    producto: string;
+    pedido: string;
+    recibido: string;
+    facturado: string;
+    /** Lo recibido aún sin facturar (sin recepciones: lo pedido sin facturar). */
+    propuesta: string;
+    precio: string;
+    descuento: string;
+    iva: string;
+  }>;
+}
+
+export interface FacturaDesdeOrden {
+  refProveedor: string;
+  etiqueta?: string;
+  fecha: string;
+  vencimiento?: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+  cuenta: number | null;
+  notaPublica?: string;
+  notaPrivada?: string;
+  ciiu?: string | null;
+  lineas: Array<{ idLinea: number; cantidad: string }>;
+}
+
 export interface FichaFacturaProveedor extends FacturaProveedorFila {
+  acciones: AccionesFacturaProveedor;
   tipoDolibarr: number;
   condicionPago: string | null;
   cuentaBancaria: string | null;
@@ -227,6 +297,35 @@ export class ComprasApi {
     return firstValueFrom(
       this.http.get<MovimientoFacturaProveedor[]>(`${BASE}/${id}/movimientos-contables`),
     );
+  }
+
+  propuestaDesdeOrden(idOrden: number): Promise<PropuestaFacturaOrden> {
+    return firstValueFrom(this.http.get<PropuestaFacturaOrden>(`${BASE}/desde-orden/${idOrden}`));
+  }
+
+  crearDesdeOrden(idOrden: number, f: FacturaDesdeOrden): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string }>(`${BASE}/desde-orden/${idOrden}`, f),
+    );
+  }
+
+  edicion(id: number): Promise<OpcionesPagoFactura & { valores: CabeceraFacturaProveedor }> {
+    return firstValueFrom(
+      this.http.get<OpcionesPagoFactura & { valores: CabeceraFacturaProveedor }>(
+        `${BASE}/${id}/edicion`,
+      ),
+    );
+  }
+
+  editar(
+    id: number,
+    cambios: Partial<CabeceraFacturaProveedor>,
+  ): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(this.http.patch<{ id: number; ref: string }>(`${BASE}/${id}`, cambios));
+  }
+
+  borrar(id: number): Promise<{ ok: true; ref: string }> {
+    return firstValueFrom(this.http.delete<{ ok: true; ref: string }>(`${BASE}/${id}`));
   }
 }
 
@@ -643,6 +742,8 @@ export interface AccionesOrdenCompra {
   clasificarRecibido: boolean;
   clasificarFacturada: boolean;
   deshacerRecepcion: boolean;
+  /** Crear la factura de proveedor desde la orden. */
+  crearFactura: boolean;
 }
 
 export interface OpcionesOrdenCompra {

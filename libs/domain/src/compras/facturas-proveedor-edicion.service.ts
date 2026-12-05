@@ -203,6 +203,20 @@ export class FacturasProveedorEdicionService {
     };
   }
 
+  /** Botón "Crear factura" de la ficha de la orden (ordenFacturable lo vuelve a revisar). */
+  accionesOrden(
+    actor: UsuarioAutenticado,
+    o: { estadoDolibarr: number; facturada: boolean },
+    tiene: TienePermisoCompras,
+  ): { crearFactura: boolean } {
+    return {
+      crearFactura:
+        this.puedeCrear(actor, tiene) &&
+        ESTADOS_FACTURABLES.includes(o.estadoDolibarr) &&
+        !o.facturada,
+    };
+  }
+
   /** Formulario de la cabecera: los valores actuales y las opciones de pago. */
   async datosEdicion(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
     this.exigirCrear(actor, tiene);

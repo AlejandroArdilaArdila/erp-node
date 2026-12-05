@@ -125,7 +125,8 @@ describe('Órdenes de compra web (e2e)', () => {
     await con(http().get('/api/web/compras/ordenes/52'), LECTOR).expect(200, {
       id: 52,
       ref: '(PROV1)',
-      acciones: { ...ACCIONES, pedir: true, recibir: false },
+      // La ficha de prueba no trae estado: no se ofrece crear la factura.
+      acciones: { ...ACCIONES, pedir: true, recibir: false, crearFactura: false },
     });
     await con(http().get('/api/web/compras/ordenes/abc'), LECTOR).expect(400);
     await con(http().get('/api/web/compras/ordenes/52/documentos'), LECTOR).expect(200);
