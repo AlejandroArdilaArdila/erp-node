@@ -306,6 +306,10 @@ export class EgresosProveedorRepositorio {
       fecha: string;
       idUsuario: number;
       ahora: string;
+      /** 1 pago (por defecto), 3 libre. */
+      tipo?: 1 | 3;
+      /** tipo_fk_soc: 1 cliente, 2 proveedor (por defecto), 3 usuario. */
+      tipoTercero?: 1 | 2 | 3;
     },
   ): Promise<number> {
     const id = await this.insertar(
@@ -313,7 +317,8 @@ export class EgresosProveedorRepositorio {
       sql`INSERT INTO ${t('integros_comprobantes_egresos')} (ref, entity, tms, fk_soc, tipo_fk_soc, fk_paiement,
             tipo, amount, fk_medio_pago, observacion, estado, fecha_recibido, fk_user_creat, date_creation,
             fk_user_modif, date_modif)
-          VALUES ('(PROV)', 1, ${a.ahora}, ${a.idProveedor}, '2', NULL, 1, ${a.total}, NULL, ${a.observacion}, 0,
+          VALUES ('(PROV)', 1, ${a.ahora}, ${a.idProveedor}, ${String(a.tipoTercero ?? 2)}, NULL, ${a.tipo ?? 1},
+            ${a.total}, NULL, ${a.observacion}, 0,
             ${a.fecha}, ${a.idUsuario}, ${a.ahora}, ${a.idUsuario}, ${a.ahora})`,
     );
     await tx.execute(
@@ -374,6 +379,8 @@ export class EgresosProveedorRepositorio {
       descripcion: string;
       idUsuario: number;
       movimientos: MovimientoEgreso[];
+      /** tipo_tercero del asiento (tipo_fk_soc del egreso): 2 por defecto. */
+      tipoTercero?: 1 | 2 | 3;
     },
   ): Promise<void> {
     if (a.movimientos.length === 0) return;
@@ -390,7 +397,7 @@ export class EgresosProveedorRepositorio {
           const detalle = d ? (d[1] ?? '').trim() : m.detalle || null;
           const cantidad = d ? Number(d[2]) : null;
           return sql`(1, ${a.idEgreso}, ${a.fecha}, 'certificado_egreso', ${a.ref}, ${m.fkDoc || null},
-            ${m.amarreRef || null}, ${m.amarreTipo || null}, 0, ${detalle || null}, ${cantidad}, 2, ${a.idProveedor || 0}, '0',
+            ${m.amarreRef || null}, ${m.amarreTipo || null}, 0, ${detalle || null}, ${cantidad}, ${a.tipoTercero ?? 2}, ${a.idProveedor || 0}, '0',
             ${m.subcuenta || 'N/A'}, NULL, ${m.cuenta.trim() !== '' ? m.cuenta : '000000'},
             ${m.nombre || 'SIN CUENTA'}, ${m.etiqueta || a.descripcion}, ${m.base || 0},
             ${m.naturaleza === 'D' ? m.valor : 0}, ${m.naturaleza === 'D' ? 0 : m.valor}, NULL, ${m.naturaleza},
@@ -419,19 +426,32 @@ export class EgresosProveedorRepositorio {
       nombreProveedor: string;
       idUsuario: number;
       ahora: string;
+      /** Etiqueta de la línea (por defecto la del pago a proveedor). */
+      etiqueta?: string;
+      /** Enlace al tercero: proveedor (por defecto), cliente o usuario. */
+      tipoTercero?: 1 | 2 | 3;
+      /** Valor con signo (entrada positiva): por defecto, salida de `valor`. */
+      monto?: string;
     },
   ): Promise<number> {
+    const tercero =
+      a.tipoTercero === 3
+        ? { url: '/user/card.php?id=', tipo: 'user' }
+        : a.tipoTercero === 1
+          ? { url: '/societe/card.php?socid=', tipo: 'company' }
+          : { url: '/fourn/card.php?socid=', tipo: 'company' };
     const id = await this.insertar(
       tx,
       sql`INSERT INTO ${t('bank')} (datec, tms, datev, dateo, amount, label, fk_account, fk_user_author, fk_type,
             num_chq, numero_compte, rappro, fk_bordereau, position, banque, emetteur)
-          VALUES (${a.ahora}, ${a.ahora}, ${a.fecha}, ${a.fecha}, ${`-${a.valor}`}, '(SupplierInvoicePayment)',
+          VALUES (${a.ahora}, ${a.ahora}, ${a.fecha}, ${a.fecha}, ${a.monto ?? `-${a.valor}`},
+            ${a.etiqueta ?? '(SupplierInvoicePayment)'},
             ${a.idCuenta}, ${a.idUsuario}, ${a.codigoModo}, ${a.ref}, '', 0, 0, 0, NULL, NULL)`,
     );
     await tx.execute(
       sql`INSERT INTO ${t('bank_url')} (fk_bank, url_id, url, label, type)
           VALUES (${id}, ${a.idEgreso}, '/custom/integros/src/contabilidad/egresos_form.php?id=', ${a.ref}, 'payment_egreso_libre'),
-                 (${id}, ${a.idProveedor}, '/fourn/card.php?socid=', ${a.nombreProveedor}, 'company')`,
+                 (${id}, ${a.idProveedor}, ${tercero.url}, ${a.nombreProveedor}, ${tercero.tipo})`,
     );
     return id;
   }
@@ -514,13 +534,18 @@ export class EgresosProveedorRepositorio {
       debito: string;
       credito: string;
       idFactura: number | null;
+      base?: string | null;
+      /** Banco de la línea cuando su cuenta contable es de varias cuentas bancarias. */
+      idCuentaBancaria?: number | null;
     },
   ): Promise<void> {
     await tx.execute(
       sql`INSERT INTO ${t('integros_comprobantes_egresos_movimientos')} (fk_egreso, fk_cuenta_contable, detalle,
-            base, tipo_detalle, fk_doc, descripcion, debito, credito, fk_centro_costos)
-          VALUES (${m.idEgreso}, ${m.cuenta}, ${m.detalle}, NULL, ${m.idFactura ? 'supplier_invoice' : null},
-            ${m.idFactura}, ${m.descripcion}, ${m.debito}, ${m.credito}, NULL)`,
+            base, tipo_detalle, fk_doc, descripcion, debito, credito, fk_centro_costos
+            ${m.idCuentaBancaria ? sql`, fk_bank_account` : sql``})
+          VALUES (${m.idEgreso}, ${m.cuenta}, ${m.detalle}, ${m.base ?? null}, ${m.idFactura ? 'supplier_invoice' : null},
+            ${m.idFactura}, ${m.descripcion}, ${m.debito}, ${m.credito}, NULL
+            ${m.idCuentaBancaria ? sql`, ${m.idCuentaBancaria}` : sql``})`,
     );
   }
 
@@ -539,15 +564,14 @@ export class EgresosProveedorRepositorio {
     const [o] = await this.filas(
       tx,
       sql`SELECT
-            -- Líneas libres que se anulan desde aquí: las del descuento por pronto pago (sin documento
-            -- ni banco, o amarradas al débito de una factura del egreso). Las demás siguen en integros.
+            -- Líneas libres que se anulan desde aquí: sin documento, o amarradas al débito de una
+            -- factura de proveedor (descuento por pronto pago, egreso libre). Las demás (notas
+            -- crédito, facturas de cliente) siguen en integros.
             (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_movimientos')} m
               WHERE m.fk_egreso = ${id}
                 AND NOT (
-                  (COALESCE(m.fk_doc, 0) = 0 AND COALESCE(m.fk_bank_account, 0) = 0)
-                  OR (m.tipo_detalle = 'supplier_invoice' AND COALESCE(m.credito, 0) = 0
-                      AND m.fk_doc IN (SELECT d.fk_facture FROM ${t('integros_comprobantes_egresos_detail')} d
-                                        WHERE d.fk_egreso = ${id}))
+                  COALESCE(m.fk_doc, 0) = 0
+                  OR (m.tipo_detalle = 'supplier_invoice' AND COALESCE(m.credito, 0) = 0)
                 )) AS movimientos,
             (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_anticipos')} a WHERE a.fk_egreso = ${id}) AS anticipos,
             (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_detail')} d
@@ -578,11 +602,17 @@ export class EgresosProveedorRepositorio {
   ): Promise<Array<{ id: number; ref: string; valor: string }>> {
     const filas = await this.filas(
       tx,
-      sql`SELECT d.fk_facture AS id, MAX(f.ref) AS ref, CAST(SUM(d.amount) AS DECIMAL(24,8)) AS valor
-          FROM ${t('integros_comprobantes_egresos_detail')} d
-          LEFT JOIN ${t('facture_fourn')} f ON f.rowid = d.fk_facture
-          WHERE d.fk_egreso = ${id} AND d.fk_facture > 0
-          GROUP BY d.fk_facture ORDER BY MIN(d.rowid)`,
+      // Las del detalle (pago) y las amarradas en sus líneas libres (egreso libre, pronto pago).
+      sql`SELECT x.id, MAX(f.ref) AS ref, CAST(SUM(x.valor) AS DECIMAL(24,8)) AS valor
+          FROM (SELECT d.fk_facture AS id, d.amount AS valor, d.rowid AS orden
+                  FROM ${t('integros_comprobantes_egresos_detail')} d
+                 WHERE d.fk_egreso = ${id} AND d.fk_facture > 0
+                UNION ALL
+                SELECT m.fk_doc, 0, 1000000000 + m.rowid
+                  FROM ${t('integros_comprobantes_egresos_movimientos')} m
+                 WHERE m.fk_egreso = ${id} AND m.tipo_detalle = 'supplier_invoice' AND m.fk_doc > 0) x
+          LEFT JOIN ${t('facture_fourn')} f ON f.rowid = x.id
+          GROUP BY x.id ORDER BY MIN(x.orden)`,
     );
     return filas.map((f) => ({
       id: n(f.id),

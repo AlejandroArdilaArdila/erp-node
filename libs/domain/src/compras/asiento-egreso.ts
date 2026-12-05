@@ -75,6 +75,8 @@ export interface LibreEgreso {
   descripcion: string;
   /** Amarrada a una factura (tipo_detalle supplier_invoice, fk_doc). */
   idFactura: number | null;
+  /** Base gravable de la línea (retenciones e impuestos). */
+  base?: string | null;
 }
 
 /**
@@ -108,8 +110,10 @@ export function movimientosEgreso(e: {
   codigoTercero: string | null;
   medios: MedioEgreso[];
   facturas: FacturaEgreso[];
-  /** Líneas libres (descuento por pronto pago), después de las facturas como en integros. */
+  /** Líneas libres (descuento por pronto pago, egreso libre), después de las facturas como en integros. */
   libres?: LibreEgreso[];
+  /** code_client del tercero si es cliente (tipo_fk_soc 1): integros lo pone en los bancos. */
+  subcuentaBancos?: string | null;
 }): MovimientoEgreso[] {
   const filas: MovimientoEgreso[] = [];
   const codigo = e.codigoTercero && e.codigoTercero.trim() !== '' ? e.codigoTercero : null;
@@ -125,7 +129,7 @@ export function movimientosEgreso(e: {
       fkDoc: e.idEgreso,
       amarreRef: null,
       amarreTipo: null,
-      subcuenta: null,
+      subcuenta: e.subcuentaBancos && e.subcuentaBancos.trim() !== '' ? e.subcuentaBancos : null,
       base: '0',
       centroCostos: null,
     });
@@ -162,7 +166,7 @@ export function movimientosEgreso(e: {
       amarreRef: l.idFactura ? l.detalle : null,
       amarreTipo: l.idFactura ? 'supplier_invoice' : null,
       subcuenta: codigo,
-      base: '0',
+      base: l.base && l.base.trim() !== '' ? l.base : '0',
       centroCostos: null,
       etiqueta: l.descripcion,
       detalle: l.detalle,

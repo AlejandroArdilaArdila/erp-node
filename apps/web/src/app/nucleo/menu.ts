@@ -159,6 +159,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'BANQUE',
       },
       {
+        clave: 'egresos',
+        titulo: 'Comprobantes de egreso',
+        icono: 'outbox',
+        permiso: 'integros.egresos.write',
+        dolibarr: 'INTEGROS',
+      },
+      {
         clave: 'contabilidad',
         titulo: 'Contabilidad',
         icono: 'calculate',

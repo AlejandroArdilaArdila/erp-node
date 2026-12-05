@@ -643,6 +643,21 @@ export class EgresosProveedorService {
     tiene: TienePermisoCompras,
   ): Promise<EgresoAnulado> {
     this.exigir(actor, tiene);
+    return this.anularEgreso(actor, idEgreso, 1);
+  }
+
+  /**
+   * Anulación común al pago a proveedor (tipo 1) y al egreso libre (tipo 3; EgresosLibresService
+   * revisa el permiso y pasa en `revisar` el bloqueo de Nómina y viáticos).
+   */
+  async anularEgreso(
+    actor: UsuarioAutenticado,
+    idEgreso: number,
+    tipo: 1 | 3,
+    revisar?: (
+      tx: Parameters<Parameters<TransaccionesLegado['ejecutar']>[0]>[0],
+    ) => Promise<string | null>,
+  ): Promise<EgresoAnulado> {
     if (!Number.isInteger(idEgreso) || idEgreso <= 0) {
       throw new BadRequestException({ error: 'Egreso inválido.' });
     }
@@ -659,11 +674,23 @@ export class EgresosProveedorService {
       if (eg.estado !== 10) {
         throw new ConflictException({ error: `El egreso ${eg.ref} no está validado.` });
       }
-      if (eg.tipo !== 1 || eg.tipoTercero !== 2 || eg.complejo || eg.idPagoEncabezado > 0) {
+      if (tipo === 3 && eg.tipo !== 3) {
+        throw new ConflictException({ error: `El egreso ${eg.ref} no es un egreso libre.` });
+      }
+      if (
+        (tipo === 1 && (eg.tipo !== 1 || eg.tipoTercero !== 2)) ||
+        eg.complejo ||
+        eg.idPagoEncabezado > 0
+      ) {
         throw new ConflictException({
-          error: `El egreso ${eg.ref} no es un pago simple de facturas de proveedor (tiene anticipos, cruces, notas crédito o líneas libres): anúlelo en integros.`,
+          error:
+            tipo === 1
+              ? `El egreso ${eg.ref} no es un pago simple de facturas de proveedor (tiene anticipos, cruces, notas crédito o líneas libres): anúlelo en integros.`
+              : `El egreso ${eg.ref} tiene anticipos, cruces o notas crédito: anúlelo en integros.`,
         });
       }
+      const motivo = revisar ? await revisar(tx) : null;
+      if (motivo) throw new ConflictException({ error: motivo });
       const detalle = await this.repositorio.facturasDelEgreso(tx, idEgreso);
       const ids = [...new Set(detalle.map((d) => d.id))].sort((a, b) => a - b);
       const facturasAntes = await this.repositorio.facturas(tx, ids, actor.entity, true);

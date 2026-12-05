@@ -2250,6 +2250,24 @@ por pagar) como líneas contables del egreso; la factura no se toca. Antes de pu
 | Descuento sobre otra factura | La línea `Remisse` iba a la primera factura con monto del pago.                                                                                  | Cada factura lleva su descuento.                                  |
 | Pasos sueltos                | El pago de Dolibarr se confirmaba y el egreso quedaba en borrador para validarlo aparte.                                                         | Una transacción, egreso validado.                                 |
 
+### Aplicación web: Finanzas → Comprobantes de egreso libres (etapa 4c)
+
+Egreso libre (tipo 3) a proveedor, cliente o empleado, registrado y validado en un paso, y su
+anulación. Detalle y comparador (cero diferencias): `docs/egresos-proveedor.md`, "Egreso libre". Sin
+script SQL nuevo (los permisos de 4a/4b alcanzan).
+
+| Corrige integros                   | Antes                                                                                              | erp-node                                               |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Descuadres pequeños                | `reconciliarResiduoRedondeo` metía hasta $2 de diferencia en la línea más grande sin avisar.       | Partida doble exacta: 409 con la diferencia.           |
+| Débito y crédito en la misma línea | El servidor guardaba los dos y el asiento perdía el débito.                                        | 400: una línea lleva uno solo.                         |
+| Cuenta de la línea                 | No revisaba que existiera, fuera hoja ni estuviera activa (el selector sí, el servidor no).        | 409 con el número de línea.                            |
+| Banco sin cuenta contable          | El asiento omitía el banco y fallaba la partida doble.                                             | 409 antes de escribir.                                 |
+| Validar dos veces                  | `validarPago` no revisaba el estado: duplicaba las líneas de banco y podía revalidar un anulado.   | Un solo paso, en una transacción.                      |
+| Borrador huérfano                  | Si la validación fallaba, el egreso quedaba en borrador `(PROVn)`.                                 | No queda nada.                                         |
+| Etiqueta y enlace del banco        | La etiqueta llevaba el HTML de la observación; el enlace iba a la lista de nómina, sin el tercero. | Texto plano (máx. 250); enlace al egreso y al tercero. |
+| Terceros                           | La pantalla solo dejaba proveedores.                                                               | Proveedor, cliente o empleado.                         |
+| Banco de una cuenta compartida     | Se pedía al validar; el banco elegido no se revisaba contra la cuenta.                             | Se pide al registrar y debe ser de esa cuenta.         |
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

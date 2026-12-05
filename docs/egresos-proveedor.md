@@ -174,6 +174,84 @@ amarrada (la corrección), así su motor la cruza con la factura.
 Iguales: las líneas contables del egreso, el asiento fila por fila, el banco, la auditoría y el
 estado de las facturas. Esperado: integros crea los pagos de Dolibarr (el del valor y el del cruce).
 
+## Egreso libre (tipo 3, compras etapa 4c)
+
+En integros (`egresos_form.php` con "Libre": `guardarPago` tipo 3 y luego `validarPago`) el dinero
+sale de una o varias cuentas bancarias hacia las cuentas contables que se escriban en las líneas.
+En mercaboy los 98 egresos libres que hay los creó **Nómina** (no la pantalla); la pantalla de
+integros solo deja hacerlos a proveedores.
+
+Decisiones del usuario (2026-12-05):
+
+- tercero **proveedor, cliente o empleado** (`tipo_fk_soc` 2, 1 o 3);
+- registrar y validar en **un paso** (sin borrador ni "Modificar": para corregir se anula);
+- partida doble **exacta** (integros absorbe hasta $2 en la línea más grande);
+- una línea puede **cruzar una factura de proveedor** (débito a su cuenta por pagar): cuenta como
+  pagado (sin pago de Dolibarr) y la factura saldada queda pagada.
+
+`EgresosLibresService` (`libs/domain/src/compras/egresos-libres.service.ts`), una transacción con el
+candado `egresos-consecutivo`:
+
+1. Revisa: tercero activo del tipo; cuentas bancarias abiertas con cuenta contable; cada línea con
+   débito o crédito (solo uno), cuenta del PUC que exista, sea hoja y esté activa; partida doble
+   (débitos = créditos + lo que sale de los bancos).
+2. Línea en la cuenta contable de una cuenta bancaria conciliable: mueve ese banco (traslado). Si la
+   comparten varias, hay que elegir el banco (mensaje de integros).
+3. Línea que cruza una factura: del proveedor del egreso, validada con saldo, al débito, en su cuenta
+   por pagar principal y sin pasar del saldo. El detalle queda con la ref de la factura (amarre).
+4. Escribe el egreso (tipo 3), medios y líneas; consecutivo (fecha de hoy) y estado 10.
+5. Asiento `certificado_egreso`: bancos al crédito (con el código del tercero si es cliente) y las
+   líneas como `getMovimientoLibre` (base, detalle/cantidad "(n)", subcuenta si es proveedor).
+6. Banco: una línea por cuenta bancaria con lo que sale por el medio más lo que mueven las líneas
+   (integros: una por medio y luego "cuadra" con UPDATE o líneas sueltas). Enlace al egreso y al
+   tercero (proveedor, cliente o usuario).
+7. Facturas cruzadas y saldadas: pagadas, con su evento y auditoría. Auditoría del egreso.
+
+Anular: la anulación común (4b) admite tipo 3, líneas libres y cruces con facturas de proveedor;
+rechaza los egresos que generó **Nómina** o **Gastos y viáticos** con el mensaje de su módulo
+(`origenEgreso` / `viaticoDelPago`).
+
+Rutas (`/api/web/egresos`, permiso de integros "Egresos Contables", `integros.egresos.write`):
+
+- `GET /api/web/egresos?q=`: últimos 100 comprobantes de egreso (todos los tipos).
+- `GET /api/web/egresos/libre/opciones`: cuentas bancarias, bancos por cuenta contable, aviso de
+  numeración.
+- `GET /api/web/egresos/terceros?tipo=proveedor|cliente|empleado&q=`,
+  `GET /api/web/egresos/cuentas?q=` (hojas activas),
+  `GET /api/web/egresos/facturas-pendientes?proveedor=`.
+- `POST /api/web/egresos/libre`: registrar. Cuerpo:
+  `{ tipoTercero, idTercero, fecha, observacion, medios: [{ idCuenta, valor }], lineas: [{ cuenta,
+detalle, descripcion, debito | credito, base?, idCuentaBancaria?, idFactura? }] }`.
+- `POST /api/web/egresos/:id/anular`.
+
+Pantalla: **Finanzas › Comprobantes de egreso**. Lista de los últimos con búsqueda (letra B),
+**Nuevo egreso libre** (N) en el panel lateral y **Anular** en los libres validados. En el
+formulario: T tercero, L otra línea (propone lo que falta para cuadrar), M otro medio de pago, G o
+Ctrl+S registrar, Esc cancelar, Enter pasa al siguiente campo. Muestra débitos, créditos y la
+diferencia; solo deja registrar si cuadra al centavo.
+
+Comparador `sql/diagnostico/comparar-egresos-libres.mts` (`php/egreso-libre-copia.php`):
+
+| Escenario                                            | Resultado        |
+| ---------------------------------------------------- | ---------------- |
+| Proveedor, un medio, gasto                           | cero diferencias |
+| Dos medios, gasto con base y retención               | cero diferencias |
+| Empleado como nómina (Efectivo, 25050101)            | cero diferencias |
+| Cliente (código en el banco)                         | cero diferencias |
+| Traslado a Nequi (entrada por la línea)              | cero diferencias |
+| Línea en cuenta compartida con su banco (CREDIBANCO) | cero diferencias |
+| Detalle con cantidad "(3)"                           | cero diferencias |
+| Cruce con una factura de proveedor                   | cero diferencias |
+| Cuenta compartida sin elegir banco (error)           | mismo mensaje    |
+| Anular: gasto, traslado, cruce                       | cero diferencias |
+| Anular un egreso de nómina                           | mismo bloqueo    |
+
+Iguales: encabezado, líneas, medios, asiento (las filas; integros lee los bancos sin `ORDER BY`, así
+que su orden no está definido), dinero por cuenta, auditoría, estado de la factura cruzada. Esperado:
+el enlace de la línea de banco (integros apunta a la lista de nómina y no enlaza al tercero), una
+línea por cuenta en vez de "cuadres", el pago de Dolibarr del cruce, y el descuadre de $1 que
+integros registra y erp-node rechaza.
+
 ## Anular (compras etapa 4b)
 
 integros (`api_contabilidad anularPago` y `_revertirEfectosPago`, diferenciador 1):
