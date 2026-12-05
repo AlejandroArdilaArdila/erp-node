@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   input,
   type OnInit,
@@ -32,6 +33,8 @@ import {
   type RowDataBoundEventArgs,
   SortService,
 } from '@syncfusion/ej2-angular-grids';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
@@ -62,6 +65,7 @@ import {
 @Component({
   selector: 'erp-pedido-linea-orden',
   imports: [
+    FiltroColumnaComponente,
     FormsModule,
     GridModule,
     MatAutocompleteModule,
@@ -139,6 +143,11 @@ import {
         <mat-checkbox [ngModel]="soloPedidos()" (ngModelChange)="soloPedidos.set($event)">
           Solo lo pedido
         </mat-checkbox>
+        @if (filtros.filtros().size > 0) {
+          <button mat-button (click)="filtros.limpiar()">
+            <mat-icon>filter_alt_off</mat-icon> Quitar filtros ({{ filtros.filtros().size }})
+          </button>
+        }
       </div>
       @if (d.truncado) {
         <p class="aviso">
@@ -152,6 +161,7 @@ import {
           #grilla
           [dataSource]="visibles()"
           (rowDataBound)="marcarFila($event)"
+          (dataBound)="alPintar()"
           locale="es"
           height="100%"
           [allowPaging]="true"
@@ -171,6 +181,9 @@ import {
           <e-columns>
             <e-column field="id" [isPrimaryKey]="true" [visible]="false" />
             <e-column field="busqueda" headerText="Producto" width="300">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />
+              </ng-template>
               <ng-template #template let-f>
                 <div class="producto">
                   <span class="nombre">{{ f.nombre }}</span>
@@ -197,6 +210,9 @@ import {
               textAlign="Right"
               type="number"
             >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="rotacionN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
               <ng-template #template let-f>
                 <span [matTooltip]="detalleRotacion(f)">
                   @if (f.tendencia === 'alza') {
@@ -209,6 +225,9 @@ import {
               </ng-template>
             </e-column>
             <e-column field="stockN" headerText="Stock" width="100" textAlign="Right" type="number">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="stockN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
               <ng-template #template let-f>
                 <span
                   [class.negativo]="f.stockN <= 0"
@@ -227,6 +246,9 @@ import {
               textAlign="Right"
               type="number"
             >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="margenN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
               <ng-template #template let-f>
                 @if (f.margenN === null) {
                   <span class="vacio">—</span>
@@ -242,6 +264,9 @@ import {
               textAlign="Right"
               type="number"
             >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
               <ng-template #template let-f>
                 @if (f.precioCompra === null) {
                   <span class="vacio" [matTooltip]="'Ningún proveedor tiene precio: negócielo'"
@@ -288,6 +313,9 @@ import {
               textAlign="Right"
               type="number"
             >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="sugeridaN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
               <ng-template #template let-f>
                 <strong [class.vacio]="f.sugeridaN === 0">{{ cantidad(f.sugeridaN) }}</strong>
               </ng-template>
@@ -359,10 +387,13 @@ import {
     }
   `,
   styles: `
+    /* Ocupa el alto de la pestaña: solo se desplaza la grilla (no la pestaña). */
     :host {
       display: flex;
       flex-direction: column;
       gap: 0.5rem;
+      height: 100%;
+      min-height: 0;
     }
     .error,
     .aviso {
@@ -406,7 +437,8 @@ import {
       color: var(--mat-sys-on-surface-variant);
     }
     .contenedor-grilla {
-      height: max(24rem, calc(100vh - 26rem));
+      flex: 1;
+      min-height: 16rem;
     }
     .producto {
       display: flex;
@@ -517,6 +549,11 @@ export class PedidoLineaOrden implements OnInit {
   protected readonly datos = signal<ProductosOrdenLinea | null>(null);
   protected readonly filas = signal<FilaPedido[]>([]);
   protected readonly soloPedidos = signal(false);
+  /** Filtros de las columnas (los del listado principal), aplicados en el navegador. */
+  protected readonly filtros = new FiltrosGrilla();
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** Al abrir la pestaña, el foco va a la primera cantidad (una sola vez). */
+  private enfocarAlPintar = true;
   /**
    * Sube al cargar, agregar un producto o poner las sugeridas: solo entonces la grilla recibe otra
    * lista. Escribir en una casilla no cambia la lista (la grilla se redibujaría entera y el foco se
@@ -526,7 +563,14 @@ export class PedidoLineaOrden implements OnInit {
   protected readonly visibles = computed(() => {
     this.estructura();
     const filas = untracked(this.filas);
-    return this.soloPedidos() ? filas.filter((f) => (numero(f.pedir) ?? 0) > 0) : filas;
+    const solo = this.soloPedidos();
+    const conFiltros = this.filtros.filtros().size > 0;
+    if (!solo && !conFiltros) return filas;
+    return filas.filter(
+      (f) =>
+        (!solo || (numero(f.pedir) ?? 0) > 0) &&
+        (!conFiltros || this.filtros.cumple(f as unknown as Record<string, unknown>)),
+    );
   });
   protected readonly enGrilla = computed(() => new Set(this.filas().map((f) => f.id)));
   protected readonly pedidos = computed(
@@ -656,6 +700,33 @@ export class PedidoLineaOrden implements OnInit {
       g.setRowData(n.id, n);
       // Por si la grilla no vuelve a pasar la fila por rowDataBound al repintarla.
       g.getRowByIndex(g.getRowIndexByPrimaryKey(n.id))?.classList.toggle('gestionada', gestionada(n));
+    }
+  }
+
+  /** La grilla ya pintó las filas: la primera vez, el foco a la primera cantidad. */
+  protected alPintar(): void {
+    if (!this.enfocarAlPintar || !this.datos()) return;
+    this.enfocarAlPintar = false;
+    // Después de la animación de la pestaña (150 ms): antes, la pestaña recupera el foco del clic.
+    setTimeout(() => this.enfocarPrimera(), 250);
+  }
+
+  /**
+   * Primera casilla «A pedir» habilitada; si no hay ninguna (orden sin productos), nada. Las
+   * casillas de la plantilla aparecen un poco después de dataBound y mientras la pestaña se anima
+   * el navegador no deja enfocar: se reintenta hasta ~1 s, sin quitarle el foco a otro campo
+   * donde el usuario ya esté escribiendo.
+   */
+  private enfocarPrimera(intentos = 10): void {
+    const casilla = this.host.nativeElement.querySelector<HTMLInputElement>(
+      'input.celda.pedir:not(:disabled)',
+    );
+    const activo = document.activeElement;
+    if (activo instanceof HTMLInputElement || activo instanceof HTMLTextAreaElement) return;
+    casilla?.focus();
+    casilla?.select();
+    if (document.activeElement !== casilla && intentos > 0) {
+      setTimeout(() => this.enfocarPrimera(intentos - 1), 100);
     }
   }
 
