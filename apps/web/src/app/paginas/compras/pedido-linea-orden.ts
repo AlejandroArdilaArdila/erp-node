@@ -8,6 +8,7 @@ import {
   type OnInit,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -39,6 +40,7 @@ import {
   type ProductosOrdenLinea,
 } from './compras-api';
 import { TENDENCIAS_COMPRA, URGENCIAS_COMPRA } from './compras-sugeridas-api';
+import { celdaDestino, esTeclaDeNavegacion } from './navegacion-celdas';
 import { decimalCorto, decimalValido } from './numeros-compra';
 import {
   cambiosPedido,
@@ -270,7 +272,8 @@ import {
                   placeholder="—"
                   [value]="f.negociado"
                   [disabled]="!d.editable || ocupado()"
-                  (keydown.enter)="siguiente($event, 'negociado')"
+                  (keydown)="navegar($event)"
+                  (click)="$event.stopPropagation()"
                   (change)="cambiar(f, 'negociado', $event)"
                   [attr.aria-label]="'Precio negociado de ' + f.ref"
                 />
@@ -303,7 +306,8 @@ import {
                   [value]="f.pedir"
                   [class.con-valor]="!!f.pedir.trim() && f.pedir.trim() !== '0'"
                   [disabled]="!d.editable || ocupado()"
-                  (keydown.enter)="siguiente($event, 'pedir')"
+                  (keydown)="navegar($event)"
+                  (click)="$event.stopPropagation()"
                   (change)="cambiar(f, 'pedir', $event)"
                   [attr.aria-label]="'Cantidad a pedir de ' + f.ref"
                 />
@@ -503,9 +507,17 @@ export class PedidoLineaOrden implements OnInit {
   protected readonly datos = signal<ProductosOrdenLinea | null>(null);
   protected readonly filas = signal<FilaPedido[]>([]);
   protected readonly soloPedidos = signal(false);
-  protected readonly visibles = computed(() =>
-    this.soloPedidos() ? this.filas().filter((f) => (numero(f.pedir) ?? 0) > 0) : this.filas(),
-  );
+  /**
+   * Sube al cargar, agregar un producto o poner las sugeridas: solo entonces la grilla recibe otra
+   * lista. Escribir en una casilla no cambia la lista (la grilla se redibujaría entera y el foco se
+   * perdería): la fila se repinta sola con setRowData (ver actualizar).
+   */
+  private readonly estructura = signal(0);
+  protected readonly visibles = computed(() => {
+    this.estructura();
+    const filas = untracked(this.filas);
+    return this.soloPedidos() ? filas.filter((f) => (numero(f.pedir) ?? 0) > 0) : filas;
+  });
   protected readonly enGrilla = computed(() => new Set(this.filas().map((f) => f.id)));
   protected readonly pedidos = computed(
     () => this.filas().filter((f) => (numero(f.pedir) ?? 0) > 0).length,
@@ -542,6 +554,7 @@ export class PedidoLineaOrden implements OnInit {
       const d = await this.api.pedidoLinea(this.idOrden());
       this.datos.set(d);
       this.filas.set(d.filas.map((f) => filaPedido(f, d.tipoMargen)));
+      this.estructura.update((n) => n + 1);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     } finally {
@@ -603,6 +616,8 @@ export class PedidoLineaOrden implements OnInit {
       return;
     }
     this.error.set(null);
+    // Sin cambio no se repinta la fila (se llevaría la casilla con el foco).
+    if (this.filas().find((x) => x.id === f.id)?.[campo] === valor) return;
     this.actualizar([f.id], (x) => ({ ...x, [campo]: valor }));
   }
 
@@ -620,8 +635,14 @@ export class PedidoLineaOrden implements OnInit {
         return n;
       }),
     );
-    // La grilla pinta su copia de la fila: se le pasa la nueva.
-    for (const n of nuevas) this.grilla()?.setRowData(n.id, n);
+    // La lista de la grilla sigue siendo la anterior: se le cambian las filas en su sitio (para
+    // ordenar, filtrar y paginar con los valores nuevos) y se repintan solo esas.
+    const lista = this.visibles();
+    for (const n of nuevas) {
+      const i = lista.findIndex((f) => f.id === n.id);
+      if (i >= 0) lista[i] = n;
+      this.grilla()?.setRowData(n.id, n);
+    }
   }
 
   protected usarSugeridas(): void {
@@ -635,23 +656,44 @@ export class PedidoLineaOrden implements OnInit {
       return;
     }
     this.actualizar(ids, (f) => ({ ...f, pedir: decimalCorto(f.sugerida) }));
+    this.estructura.update((n) => n + 1);
     this.aviso.open(`Cantidad sugerida puesta en ${ids.length} productos.`, 'Cerrar', {
       duration: 4000,
     });
   }
 
-  /** Enter: pasa a la casilla de la fila siguiente de la misma columna. */
-  protected siguiente(e: Event, clase: 'pedir' | 'negociado'): void {
+  /**
+   * Flechas y Enter en «Precio negociado» y «A pedir» (ver navegacion-celdas.ts): guardan lo
+   * escrito y pasan a la casilla de arriba, abajo o al lado. Si no es válido se queda con el aviso.
+   */
+  protected navegar(e: KeyboardEvent): void {
+    // La grilla de Syncfusion usa el teclado para moverse entre sus celdas y se llevaría el foco:
+    // dentro de la casilla las teclas son solo de la casilla.
+    e.stopPropagation();
+    if (!esTeclaDeNavegacion(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
     const actual = e.target as HTMLInputElement;
-    const todas = [
-      ...(actual
-        .closest('.contenedor-grilla')
-        ?.querySelectorAll<HTMLInputElement>(`input.celda.${clase}`) ?? []),
-    ];
-    const i = todas.indexOf(actual);
-    actual.blur();
-    todas[i + 1]?.focus();
-    todas[i + 1]?.select();
+    const raiz = actual.closest('.contenedor-grilla');
+    const destino = raiz ? celdaDestino(actual, e, raiz) : null;
+    if (!destino && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!destino) {
+      actual.dispatchEvent(new Event('change'));
+      return;
+    }
+    // Guardar repinta la fila: Syncfusion cambia sus casillas por otras en la misma <tr>, y lo hace
+    // dos veces (la segunda en una microtarea). Si el destino era de esa fila, se enfoca la casilla
+    // nueva en su lugar cuando la fila ya quedó quieta.
+    const tr = destino.closest('tr');
+    const clase = destino.classList.contains('pedir') ? 'pedir' : 'negociado';
+    const n = [...(tr?.querySelectorAll(`input.celda.${clase}`) ?? [])].indexOf(destino);
+    actual.dispatchEvent(new Event('change'));
+    if (this.error()) return;
+    const enfocar = (e: HTMLInputElement | undefined) => {
+      e?.focus();
+      e?.select();
+    };
+    if (destino.isConnected) enfocar(destino);
+    else setTimeout(() => enfocar(tr?.querySelectorAll<HTMLInputElement>(`input.celda.${clase}`)[n]));
   }
 
   protected buscarProductos(texto: string | ProductoCompra): void {
@@ -688,6 +730,7 @@ export class PedidoLineaOrden implements OnInit {
       // Arriba, para escribir la cantidad enseguida.
       this.filas.update((filas) => [fila, ...filas]);
       this.soloPedidos.set(false);
+      this.estructura.update((n) => n + 1);
       setTimeout(() => {
         const entrada = document.querySelector<HTMLInputElement>(
           `input.celda.pedir[aria-label="Cantidad a pedir de ${CSS.escape(fila.ref)}"]`,

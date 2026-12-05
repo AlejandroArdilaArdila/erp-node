@@ -58,4 +58,17 @@ describe('navegación entre casillas de compras sugeridas', () => {
     expect(ir(t, 'p1', 'ArrowDown')).toBe('p3');
     expect(ir(t, 'p1', 'Tab')).toBeNull();
   });
+
+  it('en la orden por línea el precio negociado va antes: derecha a la cantidad, izquierda al precio', () => {
+    const t = document.createElement('table');
+    t.innerHTML = `
+      <tr><td><input class="celda negociado" id="n1"></td><td><input class="celda pedir" id="p1"></td></tr>
+      <tr><td><input class="celda negociado" id="n2"></td><td><input class="celda pedir" id="p2"></td></tr>`;
+    document.body.appendChild(t);
+    expect(ir(t, 'n1', 'ArrowRight')).toBe('p1');
+    expect(ir(t, 'p1', 'ArrowLeft')).toBe('n1');
+    expect(ir(t, 'p1', 'ArrowRight')).toBeNull();
+    expect(ir(t, 'n2', 'ArrowLeft')).toBeNull();
+    expect(ir(t, 'p1', 'Enter')).toBe('p2');
+  });
 });

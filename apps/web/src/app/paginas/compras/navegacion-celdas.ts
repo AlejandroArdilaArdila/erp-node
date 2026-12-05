@@ -1,10 +1,10 @@
 /**
- * Navegación con teclado entre las casillas editables de compras sugeridas («Pedir» y «Precio
- * negociado»), como en una hoja de cálculo:
+ * Navegación con teclado entre las casillas editables de compras («Pedir» y «Precio negociado»,
+ * en compras sugeridas y en el pedido por línea de la orden), como en una hoja de cálculo:
  *  - Flecha abajo / Enter: la casilla siguiente de la misma columna (en «Pedir», cada sede del
  *    reparto es una casilla). Flecha arriba / Mayús+Enter: la anterior.
- *  - Flecha derecha: de «Pedir» al precio negociado de la misma fila. Flecha izquierda: del precio
- *    negociado a la primera cantidad de la fila.
+ *  - Flechas derecha e izquierda: la casilla de la otra columna en la misma fila, según el orden
+ *    en pantalla (si la columna tiene varias casillas, la primera).
  * Devuelve null si no hay a dónde ir (primera o última casilla de la página).
  */
 export type Columna = 'pedir' | 'negociado';
@@ -30,8 +30,20 @@ export function celdaDestino(
     const i = todas.indexOf(actual);
     return i < 0 ? null : (todas[i + paso] ?? null);
   };
-  const enFila = (otra: Columna): HTMLInputElement | null =>
-    actual.closest('tr')?.querySelector<HTMLInputElement>(selector(otra)) ?? null;
+  /** Primera casilla de la columna vecina (a la derecha o a la izquierda) en la misma fila. */
+  const enFila = (paso: 1 | -1): HTMLInputElement | null => {
+    const fila = [
+      ...(actual.closest('tr')?.querySelectorAll<HTMLInputElement>('input.celda') ?? []),
+    ].filter((e) => columnaDe(e) !== null && !e.disabled);
+    const i = fila.indexOf(actual);
+    if (i < 0) return null;
+    const vecina = (paso > 0 ? fila.slice(i + 1) : fila.slice(0, i).reverse()).find(
+      (e) => columnaDe(e) !== columna,
+    );
+    if (!vecina) return null;
+    const otra = columnaDe(vecina);
+    return fila.find((e) => columnaDe(e) === otra) ?? null;
+  };
 
   switch (tecla.key) {
     case 'ArrowDown':
@@ -41,9 +53,9 @@ export function celdaDestino(
     case 'Enter':
       return vertical(tecla.shiftKey ? -1 : 1);
     case 'ArrowRight':
-      return columna === 'pedir' ? enFila('negociado') : null;
+      return enFila(1);
     case 'ArrowLeft':
-      return columna === 'negociado' ? enFila('pedir') : null;
+      return enFila(-1);
     default:
       return null;
   }
