@@ -32,6 +32,8 @@ import {
 import { type DatosCabeceraFactura, DialogoCabeceraFactura } from './dialogos-factura-proveedor';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
 
+type PestanaFactura = 'factura' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
+
 /**
  * Ficha de una factura de proveedor en consulta (custom/integros/fourn/card.php en lectura):
  * resumen y cabecera fijos (proveedor, fechas, condiciones, almacén e importes con lo pagado),
@@ -100,94 +102,106 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
       </erp-resumen-ficha>
 
       <div class="cabecera">
-        <dl class="datos">
-          <div class="cliente">
-            <dt>Proveedor</dt>
-            <dd>
-              @if (f.idTercero) {
-                <a [href]="'/v/terceros/' + f.idTercero" target="_blank" rel="noopener">{{
-                  f.tercero
-                }}</a>
-              } @else {
-                {{ f.tercero ?? '—' }}
-              }
-              @if (f.documento) {
-                <small>NIT {{ f.documento }}</small>
-              }
-            </dd>
+        <div class="izquierda">
+          <div class="proveedor">
+            @if (f.idTercero) {
+              <a [href]="'/v/terceros/' + f.idTercero" target="_blank" rel="noopener">{{
+                f.tercero
+              }}</a>
+            } @else {
+              <span>{{ f.tercero ?? '—' }}</span>
+            }
+            @if (f.documento) {
+              <small>NIT {{ f.documento }}</small>
+            }
+            @if (f.refProveedor) {
+              <small>· Ref. proveedor <strong>{{ f.refProveedor }}</strong></small>
+            }
           </div>
-          <div>
-            <dt>Ref. proveedor</dt>
-            <dd>{{ f.refProveedor ?? '—' }}</dd>
-          </div>
-          <div>
-            <dt>Fecha</dt>
-            <dd>{{ fecha(f.fecha) }}</dd>
-          </div>
-          <div>
-            <dt>Vence</dt>
-            <dd>{{ fecha(f.vencimiento) }}</dd>
-          </div>
-          <div>
-            <dt>Condición de pago</dt>
-            <dd>{{ f.condicionPago ?? '—' }}</dd>
-          </div>
-          @if (f.modoPago) {
-            <div>
-              <dt>Modo de pago</dt>
-              <dd>{{ f.modoPago }}</dd>
-            </div>
-          }
-          @if (f.cuentaBancaria) {
-            <div>
-              <dt>Cuenta bancaria</dt>
-              <dd>{{ f.cuentaBancaria }}</dd>
-            </div>
-          }
-          @if (f.almacen) {
-            <div>
-              <dt>Almacén</dt>
-              <dd>{{ f.almacen }}</dd>
-            </div>
-          }
-          @if (f.centroCostos) {
-            <div>
-              <dt>Centro de costos</dt>
-              <dd>{{ f.centroCostos }}</dd>
-            </div>
-          }
-          @if (f.proyecto) {
-            <div>
-              <dt>Proyecto</dt>
-              <dd>{{ f.proyectoRef }} {{ f.proyecto }}</dd>
-            </div>
-          }
-          @if (f.moneda && f.tasaMoneda && +f.tasaMoneda !== 1) {
-            <div>
-              <dt>Moneda</dt>
-              <dd>{{ f.moneda }} · TRM {{ numero(f.tasaMoneda) }}</dd>
-            </div>
-          }
-          @if (f.facturaOrigen) {
-            <div>
-              <dt>Factura origen</dt>
-              <dd>
-                <a
-                  [href]="'/v/facturas-proveedor/' + f.idFacturaOrigen"
-                  target="_blank"
-                  rel="noopener"
-                  >{{ f.facturaOrigen }}</a
-                >
-              </dd>
-            </div>
-          }
-          @if (f.etiqueta) {
-            <div class="cliente">
-              <dt>Etiqueta</dt>
-              <dd>{{ f.etiqueta }}</dd>
-            </div>
-          }
-        </dl>
+          <!-- Solo los datos con valor, en una fila: la ficha ocupa menos alto. -->
+          <dl class="datos">
+            @if (f.fecha) {
+              <div>
+                <dt>Fecha</dt>
+                <dd>{{ fecha(f.fecha) }}</dd>
+              </div>
+            }
+            @if (f.vencimiento) {
+              <div>
+                <dt>Vence</dt>
+                <dd [class.negativo]="vencida(f)">{{ fecha(f.vencimiento) }}</dd>
+              </div>
+            }
+            @if (f.condicionPago || f.modoPago) {
+              <div>
+                <dt>Pago</dt>
+                <dd>{{ f.condicionPago ?? '' }}{{ f.condicionPago && f.modoPago ? ' · ' : '' }}{{ f.modoPago ?? '' }}</dd>
+              </div>
+            }
+            @if (f.cuentaBancaria) {
+              <div>
+                <dt>Cuenta</dt>
+                <dd>{{ f.cuentaBancaria }}</dd>
+              </div>
+            }
+            @if (f.almacen) {
+              <div>
+                <dt>Almacén</dt>
+                <dd>{{ f.almacen }}</dd>
+              </div>
+            }
+            @if (f.centroCostos) {
+              <div>
+                <dt>Centro de costos</dt>
+                <dd>{{ f.centroCostos }}</dd>
+              </div>
+            }
+            @if (f.proyecto) {
+              <div>
+                <dt>Proyecto</dt>
+                <dd>{{ f.proyectoRef }} {{ f.proyecto }}</dd>
+              </div>
+            }
+            @if (f.moneda && f.tasaMoneda && +f.tasaMoneda !== 1) {
+              <div>
+                <dt>Moneda</dt>
+                <dd>{{ f.moneda }} · TRM {{ numero(f.tasaMoneda) }}</dd>
+              </div>
+            }
+            @if (f.facturaOrigen) {
+              <div>
+                <dt>Factura origen</dt>
+                <dd>
+                  <a
+                    [href]="'/v/facturas-proveedor/' + f.idFacturaOrigen"
+                    target="_blank"
+                    rel="noopener"
+                    >{{ f.facturaOrigen }}</a
+                  >
+                </dd>
+              </div>
+            }
+            @if (f.etiqueta) {
+              <div>
+                <dt>Etiqueta</dt>
+                <dd>{{ f.etiqueta }}</dd>
+              </div>
+            }
+          </dl>
+          <!-- Pestañas dentro del resumen (sin fila propia): más alto para el contenido. -->
+          <nav mat-tab-nav-bar mat-stretch-tabs="false" class="pestanas" [tabPanel]="panel">
+            @for (p of pestanas(); track p.id) {
+              <button
+                type="button"
+                mat-tab-link
+                [active]="pestana() === p.id"
+                (click)="pestana.set(p.id)"
+              >
+                {{ p.texto }}
+              </button>
+            }
+          </nav>
+        </div>
         <div class="importes">
           <div class="total">
             <span>Total</span><strong class="moneda">{{ pesos(f.total) }}</strong>
@@ -214,8 +228,9 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
         </div>
       </div>
 
-      <mat-tab-group mat-stretch-tabs="false" animationDuration="150ms" class="pestanas">
-        <mat-tab label="Factura">
+      <mat-tab-nav-panel #panel class="panel">
+        @switch (pestana()) {
+        @case ('factura') {
           <table class="tabla">
             <thead>
               <tr>
@@ -405,16 +420,11 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
               <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
             }
           </dl>
-        </mat-tab>
-
-        <mat-tab label="Movimientos contables">
-          <ng-template matTabContent>
+        }
+        @case ('movimientos') {
             <erp-movimientos-factura-proveedor [idFactura]="f.id" />
-          </ng-template>
-        </mat-tab>
-
-        <mat-tab label="DIAN">
-          <ng-template matTabContent>
+        }
+        @case ('dian') {
             @if (f.soporte; as d) {
               <div class="dian" [attr.data-dian]="d.estado">
                 <mat-icon>{{
@@ -478,23 +488,15 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
                 </dl>
               }
             }
-          </ng-template>
-        </mat-tab>
-
-        <mat-tab label="Documentos">
-          <ng-template matTabContent>
-            <erp-documentos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
-          </ng-template>
-        </mat-tab>
-
-        @if (sesion.tiene('agenda.myactions.read')) {
-          <mat-tab label="Eventos">
-            <ng-template matTabContent>
-              <erp-eventos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
-            </ng-template>
-          </mat-tab>
         }
-      </mat-tab-group>
+        @case ('documentos') {
+            <erp-documentos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
+        }
+        @case ('eventos') {
+            <erp-eventos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
+        }
+        }
+      </mat-tab-nav-panel>
     }
   `,
   styles: `
@@ -544,13 +546,37 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
         grid-template-columns: 1fr;
       }
     }
-    .datos {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
-      gap: 0.6rem 1.25rem;
-      margin: 0;
-      padding: 0.75rem 1rem;
+    .izquierda {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 0.6rem 1rem 0;
       background: var(--mat-sys-surface-container-low);
+    }
+    .proveedor {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.25rem 0.5rem;
+      font: var(--mat-sys-title-medium);
+    }
+    .proveedor small {
+      font: var(--mat-sys-body-small);
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .proveedor small strong {
+      color: var(--mat-sys-on-surface);
+    }
+    .datos {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 1.5rem;
+      margin: 0.35rem 0 0;
+    }
+    .datos > div {
+      display: flex;
+      align-items: baseline;
+      gap: 0.35rem;
     }
     .anulado td {
       color: var(--mat-sys-on-surface-variant);
@@ -561,27 +587,13 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
       font-size: 0.78rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .datos .cliente {
-      grid-column: 1 / -1;
-    }
     .datos dt {
       font-size: 0.78rem;
       color: var(--mat-sys-on-surface-variant);
     }
     .datos dd {
-      margin: 0.1rem 0 0;
+      margin: 0;
       font-weight: 500;
-    }
-    .datos .cliente dd {
-      font: var(--mat-sys-title-small);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0.5rem;
-    }
-    .datos small {
-      font-weight: 400;
-      color: var(--mat-sys-on-surface-variant);
     }
     .importes {
       display: flex;
@@ -620,8 +632,24 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
       height: 100%;
       background: var(--mat-sys-primary);
     }
-    .pestanas ::ng-deep .mat-mdc-tab-body-content {
-      padding-top: 1rem;
+    .pestanas {
+      margin-top: auto;
+      padding-top: 0.25rem;
+      --mat-tab-divider-height: 0;
+      --mat-tab-container-height: 40px;
+      background: transparent;
+    }
+    .pestanas .mat-mdc-tab-link {
+      flex-grow: 0;
+    }
+    /* El contenido de la pestaña ocupa el resto del alto y se desplaza él solo. */
+    .panel {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 0.75rem 0 1rem;
     }
     h3 {
       margin: 1.25rem 0 0.5rem;
@@ -761,11 +789,15 @@ export class FichaFacturaProveedorComponente {
   protected readonly f = signal<FichaFacturaProveedor | null>(null);
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly pestana = signal<PestanaFactura>('factura');
 
   constructor() {
     effect(() => {
       const id = this.id();
-      untracked(() => void this.cargar(id));
+      untracked(() => {
+        this.pestana.set('factura');
+        void this.cargar(id);
+      });
     });
   }
 
@@ -871,6 +903,26 @@ export class FichaFacturaProveedorComponente {
 
   protected hayNoValidados(f: FichaFacturaProveedor): boolean {
     return f.egresos.some((e) => e.estado !== 'validado');
+  }
+
+  protected pestanas(): Array<{ id: PestanaFactura; texto: string }> {
+    return [
+      { id: 'factura', texto: 'Factura' },
+      { id: 'movimientos', texto: 'Movimientos contables' },
+      { id: 'dian', texto: 'DIAN' },
+      { id: 'documentos', texto: 'Documentos' },
+      ...(this.sesion.tiene('agenda.myactions.read')
+        ? [{ id: 'eventos' as const, texto: 'Eventos' }]
+        : []),
+    ];
+  }
+
+  /** Venció y aún debe algo. */
+  protected vencida(f: FichaFacturaProveedor): boolean {
+    if (!f.vencimiento || !(Number(f.pendiente) > 0)) return false;
+    const h = new Date();
+    const hoy = `${h.getFullYear()}-${String(h.getMonth() + 1).padStart(2, '0')}-${String(h.getDate()).padStart(2, '0')}`;
+    return f.vencimiento.slice(0, 10) < hoy;
   }
 
   /** Porcentaje pagado (0–100) para la barra de la cabecera. */
