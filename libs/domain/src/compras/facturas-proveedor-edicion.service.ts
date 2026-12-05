@@ -1,0 +1,792 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { TransaccionesLegado, type LegacyTx } from '@erp/database';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { ConstantesService } from '@erp/domain/configuracion';
+import { DocumentosService } from '@erp/domain/documentos';
+import { AlmacenesService } from '@erp/domain/inventario';
+import { calcularTotalesLinea } from '@erp/dolibarr';
+import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
+import { z } from 'zod';
+import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
+import {
+  type CambioAuditoria,
+  diferencias,
+  type FotoFactura,
+  fotoFactura,
+  textoEventoAuditoria,
+} from './factura-proveedor-auditoria.js';
+import {
+  type CambiosCabecera,
+  FacturasProveedorEdicionRepositorio,
+  type LineaOrdenFacturar,
+} from './facturas-proveedor-edicion.repositorio.js';
+import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
+import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
+import { vencimientoPago } from './vencimiento-pago.js';
+
+const DECIMAL = /^\d{1,15}(\.\d{1,8})?$/;
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_LINEAS = 500;
+
+const fecha = (nombre: string) =>
+  z
+    .string({ error: `${nombre}: requerida` })
+    .regex(FECHA, `${nombre} inválida`)
+    .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)), `${nombre} inválida`);
+const texto = (max: number, nombre: string) =>
+  z
+    .string()
+    .max(max, `${nombre}: máximo ${max} caracteres`)
+    .transform((v) => v.trim());
+const idOpcional = z
+  .number()
+  .int()
+  .positive()
+  .nullish()
+  .transform((v) => v ?? null);
+
+const camposCabecera = {
+  refProveedor: texto(255, 'Ref. del proveedor').refine(
+    (v) => v !== '',
+    'La ref. de la factura del proveedor es obligatoria',
+  ),
+  etiqueta: texto(255, 'Etiqueta'),
+  fecha: fecha('Fecha de la factura'),
+  /** Sin vencimiento: el de la condición de pago. */
+  vencimiento: fecha('Fecha de vencimiento').nullish(),
+  condicionPago: idOpcional,
+  modoPago: idOpcional,
+  cuenta: idOpcional,
+  notaPublica: texto(65000, 'Nota pública'),
+  notaPrivada: texto(65000, 'Nota privada'),
+};
+
+const esquemaCrear = z
+  .object({
+    ...camposCabecera,
+    etiqueta: camposCabecera.etiqueta.default(''),
+    notaPublica: camposCabecera.notaPublica.default(''),
+    notaPrivada: camposCabecera.notaPrivada.default(''),
+    /** Ciiu aplicado: uno de los del proveedor (con uno solo, ese). */
+    ciiu: z.string().trim().max(8).nullish(),
+    lineas: z
+      .array(
+        z
+          .object({
+            idLinea: z.number().int().positive(),
+            cantidad: z
+              .union([z.string(), z.number()])
+              .transform((v) => String(v).trim().replace(',', '.'))
+              .refine((v) => DECIMAL.test(v), 'Cantidad: número inválido')
+              .refine((v) => Number(v) > 0, 'La cantidad debe ser mayor que cero'),
+          })
+          .strict(),
+      )
+      .min(1, 'Elija al menos una línea de la orden')
+      .max(MAX_LINEAS, `Máximo ${MAX_LINEAS} líneas`),
+  })
+  .strict();
+const esquemaCabecera = z.object(camposCabecera).partial().strict();
+
+function validar<T>(esquema: z.ZodType<T>, entrada: unknown): T {
+  const r = esquema.safeParse(entrada ?? {});
+  if (!r.success) {
+    throw new BadRequestException({
+      error: r.error.issues.map((i) => i.message).join('. ') || 'Datos inválidos.',
+    });
+  }
+  return r.data;
+}
+
+const activa = (v: string | undefined) => !['', '0'].includes((v ?? '').trim());
+const max0 = (d: Decimal) => (Decimal.CERO.mayorQue(d) ? Decimal.CERO : d);
+
+/** Línea de la orden con lo que se propone facturar. */
+export interface LineaPropuestaFactura {
+  idLinea: number;
+  ref: string | null;
+  producto: string;
+  pedido: string;
+  recibido: string;
+  facturado: string;
+  /** Lo recibido aún sin facturar (sin recepciones: lo pedido sin facturar). */
+  propuesta: string;
+  precio: string;
+  descuento: string;
+  iva: string;
+}
+
+export interface PropuestaFacturaOrden {
+  idOrden: number;
+  ref: string;
+  proveedor: string;
+  /** La orden no tiene recepciones: se propone lo pedido. */
+  sinRecepciones: boolean;
+  cabecera: {
+    refProveedor: string;
+    fecha: string;
+    condicionPago: number | null;
+    modoPago: number | null;
+    cuenta: number | null;
+  };
+  /** CIIU del proveedor (si tiene varios, se elige uno). */
+  ciius: string[];
+  lineas: LineaPropuestaFactura[];
+  condiciones: Array<{ id: number; nombre: string }>;
+  modos: Array<{ id: number; nombre: string }>;
+  cuentas: Array<{ id: number; nombre: string }>;
+}
+
+export interface AccionesFacturaProveedor {
+  editar: boolean;
+  eliminar: boolean;
+}
+
+/** La orden admite factura: aprobada o más (no cancelada ni rechazada) y sin marcar facturada. */
+const ESTADOS_FACTURABLES = [2, 3, 4, 5];
+
+/**
+ * Facturas de proveedor en borrador, etapa 2a (reemplaza en la ficha de integros
+ * custom/integros/fourn/card.php las acciones add desde una orden, setref_supplier, setlabel,
+ * setdatef, setdate_lim_reglement, setconditions, setmode, setbankaccount, notas y confirm_delete).
+ *
+ * Permisos: crear y editar con fournisseur.facture.creer (o supplier_invoice.creer); eliminar con
+ * fournisseur.facture.supprimer o, si la ref. sigue provisional, con creer.
+ *
+ * Corrige integros:
+ *  - Desde la orden se propone lo **recibido aún sin facturar** (integros copia siempre lo pedido,
+ *    también lo que no ha llegado o ya se facturó). El usuario puede ajustar cada cantidad.
+ *  - La cabecera solo se cambia en borrador (integros no lo revisaba en el servidor).
+ *  - La ref. del proveedor no puede quedar vacía al editarla, y la repetida responde con la
+ *    factura que ya la usa (integros: "ErrorRefAlreadyExists").
+ *  - Eliminar libera la remisión de entrada en la misma transacción que borra la factura.
+ *  - La orden debe estar aprobada o más y no facturada (integros solo lo revisaba al mostrar el
+ *    botón).
+ */
+@Injectable()
+export class FacturasProveedorEdicionService {
+  private readonly logger = new Logger(FacturasProveedorEdicionService.name);
+
+  constructor(
+    private readonly repositorio: FacturasProveedorEdicionRepositorio,
+    private readonly consulta: FacturasProveedorRepositorio,
+    private readonly ordenes: OrdenesCompraRepositorio,
+    private readonly transacciones: TransaccionesLegado,
+    private readonly constantes: ConstantesService,
+    private readonly alcances: AlcanceComprasService,
+    private readonly almacenes: AlmacenesService,
+    private readonly documentos: DocumentosService,
+    private readonly reloj: Reloj,
+  ) {}
+
+  /** Qué puede hacer el usuario con la factura (botones de la ficha). */
+  acciones(
+    actor: UsuarioAutenticado,
+    f: { estado: string; ref: string },
+    tiene: TienePermisoCompras,
+  ): AccionesFacturaProveedor {
+    const borrador = f.estado === 'borrador';
+    const crear = this.puedeCrear(actor, tiene);
+    const provisional = /^\(PROV/.test(f.ref);
+    return {
+      editar: borrador && crear,
+      eliminar:
+        borrador &&
+        (actor.admin || tiene('fournisseur.facture.supprimer') || (crear && provisional)),
+    };
+  }
+
+  /** Formulario de la cabecera: los valores actuales y las opciones de pago. */
+  async datosEdicion(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
+    this.exigirCrear(actor, tiene);
+    await this.facturaVisible(actor, id, tiene);
+    return this.transacciones.ejecutar(async (tx) => {
+      const [valores, opciones] = await Promise.all([
+        this.repositorio.cabeceraEditable(tx, id),
+        this.repositorio.opcionesPago(tx, actor.entity),
+      ]);
+      if (!valores) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+      return { valores, ...opciones };
+    });
+  }
+
+  // ── Crear desde la orden ────────────────────────────────────────────────────────────────
+
+  /** Formulario de la factura desde la orden: cabecera propuesta y cantidades por línea. */
+  async propuesta(
+    actor: UsuarioAutenticado,
+    idOrden: number,
+    tiene: TienePermisoCompras,
+  ): Promise<PropuestaFacturaOrden> {
+    this.exigirCrear(actor, tiene);
+    await this.ordenVisible(actor, idOrden, tiene);
+    return this.transacciones.ejecutar(async (tx) => {
+      const o = await this.ordenFacturable(tx, idOrden, actor.entity);
+      const proveedor = await this.repositorio.proveedor(tx, o.idProveedor);
+      const { lineas, sinRecepciones } = await this.lineasPropuestas(tx, o.id);
+      return {
+        idOrden: o.id,
+        ref: o.ref,
+        proveedor: proveedor?.nombre ?? '',
+        sinRecepciones,
+        cabecera: {
+          refProveedor: '',
+          fecha: formatearFechaHora(this.reloj.ahora()).slice(0, 10),
+          condicionPago: o.condicionPago ?? proveedor?.condicionPago ?? null,
+          modoPago: o.modoPago ?? proveedor?.modoPago ?? null,
+          cuenta: o.cuenta,
+        },
+        ciius: proveedor ? await this.ciius(tx, proveedor) : [],
+        lineas,
+        ...(await this.repositorio.opcionesPago(tx, actor.entity)),
+      };
+    });
+  }
+
+  async crearDesdeOrden(
+    actor: UsuarioAutenticado,
+    idOrden: number,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<{ id: number; ref: string }> {
+    this.exigirCrear(actor, tiene);
+    const e = validar(esquemaCrear, entrada);
+    await this.ordenVisible(actor, idOrden, tiene);
+    const hoy = formatearFechaHora(this.reloj.ahora()).slice(0, 10);
+    if (e.fecha > hoy) {
+      throw new BadRequestException({ error: 'La fecha de la factura no puede ser futura.' });
+    }
+    const [cfg, almacenUsuario] = await Promise.all([
+      this.constantes.valores([
+        'MAIN_MONNAIE',
+        'MAIN_INFO_COSTCENTER',
+        'INTEGROS_CC_REGLAS',
+        'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
+        'MAIN_MODULE_AGENDA',
+      ]),
+      this.almacenDelUsuario(actor, tiene),
+    ]);
+    if (activa(cfg.get('MAIN_INFO_COSTCENTER')) && activa(cfg.get('INTEGROS_CC_REGLAS'))) {
+      // integrosCCDeDocumento (centro de costos por bodega): pendiente en erp-node.
+      throw new ConflictException({
+        error:
+          'Con centros de costos por bodega, la factura desde la orden se crea por ahora en Dolibarr.',
+      });
+    }
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const monedaEmpresa = (cfg.get('MAIN_MONNAIE') ?? '').trim() || 'COP';
+
+    const creada = await this.transacciones.ejecutar(async (tx) => {
+      const o = await this.ordenFacturable(tx, idOrden, actor.entity);
+      const proveedor = await this.repositorio.proveedor(tx, o.idProveedor);
+      if (!proveedor) throw new ConflictException({ error: 'El proveedor de la orden no existe.' });
+      const moneda = o.moneda ?? monedaEmpresa;
+      const tasa = o.tasaMoneda ?? '1';
+      if (moneda !== monedaEmpresa || Decimal.desdeValorPhp(tasa).toString() !== '1') {
+        throw new ConflictException({
+          error: 'La orden está en otra moneda: su factura se crea por ahora en Dolibarr.',
+        });
+      }
+      const usada = await this.repositorio.refProveedorUsada(
+        tx,
+        e.refProveedor,
+        o.idProveedor,
+        actor.entity,
+        null,
+      );
+      if (usada !== null) {
+        throw new ConflictException({
+          error: `La ref. ${e.refProveedor} ya está en la factura ${usada} de ${proveedor.nombre}.`,
+        });
+      }
+      const pago = await this.pagos(tx, e, actor.entity);
+      const vencimiento = await this.vencimiento(
+        tx,
+        e.fecha,
+        e.vencimiento ?? null,
+        pago.condicion,
+      );
+      // integros, solo con compras por almacén (PRECIOS_COMPRA_POR_ALMACEN): el del usuario (sin
+      // "cualquiera"); si no, el de la orden. Sin esa regla el campo está apagado y queda en '0'.
+      let almacen: string | null = null;
+      if (almacenUsuario.regla) {
+        almacen = almacenUsuario.asignado ?? o.almacen;
+        if (almacen === null) {
+          throw new BadRequestException({
+            error: almacenUsuario.cualquiera
+              ? 'Elige el almacén de esta factura antes de crearla.'
+              : 'Configura un almacén para tu usuario antes de crear facturas de compra.',
+          });
+        }
+      }
+      const centroCostos = activa(cfg.get('MAIN_INFO_COSTCENTER')) ? o.centroCostos : null;
+      const ciius = await this.ciius(tx, proveedor);
+      const ciiu = e.ciiu && ciius.includes(e.ciiu) ? e.ciiu : ciius.length === 1 ? ciius[0] : '';
+
+      const lineasOrden = await this.repositorio.lineasOrden(tx, o.id);
+      const porId = new Map(lineasOrden.map((l) => [l.id, l]));
+      const vistas = new Set<number>();
+      for (const l of e.lineas) {
+        if (!porId.has(l.idLinea)) {
+          throw new BadRequestException({
+            error: `La línea ${l.idLinea} no es de la orden ${o.ref}.`,
+          });
+        }
+        if (vistas.has(l.idLinea)) {
+          throw new BadRequestException({ error: `La línea ${l.idLinea} está repetida.` });
+        }
+        vistas.add(l.idLinea);
+      }
+
+      const { id, ref } = await this.repositorio.crear(tx, {
+        idProveedor: o.idProveedor,
+        refProveedor: e.refProveedor,
+        etiqueta: e.etiqueta,
+        fecha: e.fecha,
+        vencimiento,
+        proyecto: o.proyecto,
+        condicionPago: pago.condicion,
+        modoPago: pago.modo,
+        cuenta: pago.cuenta,
+        notaPublica: e.notaPublica,
+        notaPrivada: e.notaPrivada,
+        moneda,
+        tasaMoneda: tasa,
+        entidad: actor.entity,
+        idUsuario: actor.id,
+        ahora,
+      });
+      await this.repositorio.vincularOrden(tx, o.id, id);
+      // En el orden de la orden (como el formulario de Dolibarr), con la cantidad elegida.
+      const cantidades = new Map(e.lineas.map((l) => [l.idLinea, l.cantidad]));
+      for (const l of lineasOrden) {
+        const cantidad = cantidades.get(l.id);
+        if (cantidad === undefined) continue;
+        await this.insertarLinea(tx, id, l, cantidad, moneda);
+      }
+      await this.repositorio.recalcularTotales(tx, id, actor.id);
+      // setOptionalsFromPost sin nada enviado: NULL en los extrafields del formulario (list ≠ 0);
+      // los ocultos quedan con el DEFAULT de la columna.
+      const { cabecera: definiciones } = await this.repositorio.definicionesExtras(
+        tx,
+        actor.entity,
+      );
+      const enFormulario = definiciones
+        .filter((d) => d.visible && !d.calculado)
+        .map((d) => d.nombre)
+        .filter((n) => n !== 'fk_almacen_compra' || almacenUsuario.regla);
+      await this.repositorio.insertarExtras(tx, id, {
+        almacen,
+        centroCostos,
+        ciiu,
+        enFormulario,
+      });
+      await this.auditar(tx, actor, id, null, ahora, cfg);
+      return { id, ref };
+    });
+    return creada;
+  }
+
+  // ── Cabecera ────────────────────────────────────────────────────────────────────────────
+
+  async editarCabecera(
+    actor: UsuarioAutenticado,
+    id: number,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<{ id: number; ref: string }> {
+    this.exigirCrear(actor, tiene);
+    const e = validar(esquemaCabecera, entrada);
+    await this.facturaVisible(actor, id, tiene);
+    const hoy = formatearFechaHora(this.reloj.ahora()).slice(0, 10);
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const cfg = await this.constantes.valores([
+      'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
+      'MAIN_MODULE_AGENDA',
+    ]);
+    return this.transacciones.ejecutar(async (tx) => {
+      const f = await this.repositorio.bloquear(tx, id, actor.entity);
+      if (!f) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+      if (f.estado !== 0) {
+        throw new ConflictException({
+          error: `La factura ${f.ref} no está en borrador: su cabecera ya no se cambia.`,
+        });
+      }
+      const antes = await this.foto(tx, id, actor.entity);
+      const cambios: CambiosCabecera = {};
+      if (e.refProveedor !== undefined && e.refProveedor !== f.refProveedor) {
+        const usada = await this.repositorio.refProveedorUsada(
+          tx,
+          e.refProveedor,
+          f.idProveedor,
+          actor.entity,
+          id,
+        );
+        if (usada !== null) {
+          throw new ConflictException({
+            error: `La ref. ${e.refProveedor} ya está en la factura ${usada} de este proveedor.`,
+          });
+        }
+        cambios.refProveedor = e.refProveedor;
+      }
+      if (e.etiqueta !== undefined) cambios.etiqueta = e.etiqueta;
+      if (e.notaPublica !== undefined) cambios.notaPublica = e.notaPublica;
+      if (e.notaPrivada !== undefined) cambios.notaPrivada = e.notaPrivada;
+      const pago = await this.pagos(tx, e, actor.entity);
+      if (e.modoPago !== undefined) cambios.modoPago = pago.modo;
+      if (e.cuenta !== undefined) cambios.cuenta = pago.cuenta;
+
+      // Fecha, condición y vencimiento: como setdatef, setconditions y setdate_lim_reglement.
+      let fechaFactura = f.fecha ?? hoy;
+      let vencimiento = f.vencimiento;
+      let condicion = f.condicionPago;
+      if (e.fecha !== undefined) {
+        if (e.fecha > hoy) {
+          throw new BadRequestException({ error: 'La fecha de la factura no puede ser futura.' });
+        }
+        fechaFactura = e.fecha;
+        cambios.fecha = e.fecha;
+        // setdatef recalcula el vencimiento solo si la factura ya tenía uno.
+        if (vencimiento) {
+          vencimiento = await this.vencimiento(tx, fechaFactura, null, condicion);
+        }
+      }
+      if (e.condicionPago !== undefined) {
+        condicion = pago.condicion;
+        cambios.condicionPago = condicion;
+        vencimiento = await this.vencimiento(tx, fechaFactura, null, condicion);
+      }
+      if (e.vencimiento !== undefined && e.vencimiento !== null) vencimiento = e.vencimiento;
+      if (vencimiento !== null && vencimiento < fechaFactura) vencimiento = fechaFactura;
+      if (vencimiento !== f.vencimiento) cambios.vencimiento = vencimiento;
+
+      await this.repositorio.actualizarCabecera(tx, id, cambios, actor.id);
+      await this.auditar(tx, actor, id, antes, ahora, cfg);
+      return { id, ref: f.ref };
+    });
+  }
+
+  // ── Eliminar ────────────────────────────────────────────────────────────────────────────
+
+  async borrar(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+  ): Promise<{ ok: true; ref: string }> {
+    await this.facturaVisible(actor, id, tiene);
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const cfg = await this.constantes.valores([
+      'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_DELETE',
+      'MAIN_MODULE_AGENDA',
+    ]);
+    const ref = await this.transacciones.ejecutar(async (tx) => {
+      const f = await this.repositorio.bloquear(tx, id, actor.entity);
+      if (!f) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+      if (f.estado !== 0) {
+        throw new ConflictException({
+          error:
+            'Solo se puede eliminar una factura en borrador. Para quitar una factura validada, anúlala o pásala a borrador.',
+        });
+      }
+      const puede =
+        actor.admin ||
+        tiene('fournisseur.facture.supprimer') ||
+        (this.puedeCrear(actor, tiene) && /^\(PROV/.test(f.ref));
+      if (!puede) {
+        throw new ForbiddenException({ error: 'No tiene permiso para eliminar esta factura.' });
+      }
+      const antes = await this.foto(tx, id, actor.entity);
+      let idEvento = 0;
+      if (
+        activa(cfg.get('MAIN_MODULE_AGENDA')) &&
+        activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_DELETE'))
+      ) {
+        idEvento = await this.repositorio.registrarEvento(tx, {
+          codigo: 'AC_BILL_SUPPLIER_DELETE',
+          etiqueta: 'Factura de proveedor eliminada',
+          nota: 'Factura de proveedor eliminada',
+          idFactura: id,
+          idTercero: f.idProveedor,
+          idUsuario: actor.id,
+          entidad: actor.entity,
+          ahora,
+        });
+      }
+      if (!(await this.repositorio.borrar(tx, id))) {
+        throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+      }
+      const cambios = diferencias(antes, new Map() as FotoFactura);
+      if (cambios.length > 0) {
+        await this.repositorio.registrarAuditoria(tx, {
+          idFactura: id,
+          idEvento,
+          idUsuario: actor.id,
+          ahora,
+          cambios: JSON.stringify(cambios),
+        });
+      }
+      return f.ref;
+    });
+    const nivel1 = id % 10;
+    const nivel2 = Math.floor(id / 10) % 10;
+    try {
+      await this.documentos.eliminarCarpeta(
+        {
+          modulo: `fournisseur/facture/${nivel1}/${nivel2}`,
+          id,
+          subcarpeta: ref,
+          tipoObjeto: 'invoice_supplier',
+        },
+        actor.entity,
+      );
+    } catch (err) {
+      this.logger.warn(`No se borró la carpeta de documentos de ${ref}: ${(err as Error).message}`);
+    }
+    return { ok: true, ref };
+  }
+
+  // ── Internos ────────────────────────────────────────────────────────────────────────────
+
+  private puedeCrear(actor: UsuarioAutenticado, tiene: TienePermisoCompras): boolean {
+    return actor.admin || tiene('fournisseur.facture.creer') || tiene('supplier_invoice.creer');
+  }
+
+  private exigirCrear(actor: UsuarioAutenticado, tiene: TienePermisoCompras) {
+    if (!this.puedeCrear(actor, tiene)) {
+      throw new ForbiddenException({
+        error: 'No tiene permiso para crear o editar facturas de proveedor.',
+      });
+    }
+  }
+
+  private async ordenVisible(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
+    const alcance = await this.alcances.alcance(actor, tiene);
+    if (!(await this.ordenes.ficha(id, alcance))) {
+      throw new NotFoundException({ error: 'La orden de compra no existe.' });
+    }
+  }
+
+  private async facturaVisible(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
+    const alcance = await this.alcances.alcance(actor, tiene);
+    if (!(await this.consulta.ficha(id, alcance))) {
+      throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    }
+  }
+
+  private async ordenFacturable(tx: LegacyTx, id: number, entidad: number) {
+    const o = await this.repositorio.bloquearOrden(tx, id, entidad);
+    if (!o) throw new NotFoundException({ error: 'La orden de compra no existe.' });
+    if (!ESTADOS_FACTURABLES.includes(o.estado)) {
+      throw new ConflictException({
+        error: `La orden ${o.ref} debe estar aprobada, pedida o recibida para facturarla.`,
+      });
+    }
+    if (o.facturada) {
+      throw new ConflictException({ error: `La orden ${o.ref} ya está marcada como facturada.` });
+    }
+    return o;
+  }
+
+  /** Por línea: pedido, recibido, ya facturado y lo que se propone facturar. */
+  private async lineasPropuestas(tx: LegacyTx, idOrden: number) {
+    const [lineas, recibido, facturado] = await Promise.all([
+      this.repositorio.lineasOrden(tx, idOrden),
+      this.repositorio.recibidoPorLinea(tx, idOrden),
+      this.repositorio.facturadoDeOrden(tx, idOrden),
+    ]);
+    const sinRecepciones = recibido.size === 0;
+    // Lo facturado se reparte entre las líneas del mismo producto, en el orden de la orden.
+    const restante = new Map(
+      [...facturado].map(([k, v]) => [k, Decimal.desdeValorPhp(v)] as const),
+    );
+    const resultado: LineaPropuestaFactura[] = lineas.map((l) => {
+      const clave = l.idProducto ? `p:${l.idProducto}` : `d:${l.descripcion ?? ''}`;
+      const pedido = Decimal.desdeValorPhp(l.cantidad);
+      const rec = Decimal.desdeValorPhp(recibido.get(l.id) ?? '0');
+      const base = sinRecepciones ? pedido : rec;
+      const disponible = restante.get(clave) ?? Decimal.CERO;
+      const usado = base.mayorQue(disponible) ? disponible : base;
+      restante.set(clave, disponible.restar(usado));
+      return {
+        idLinea: l.id,
+        ref: l.refProducto,
+        producto: l.nombreProducto ?? l.descripcion ?? '',
+        pedido: pedido.toString(),
+        recibido: rec.toString(),
+        facturado: usado.toString(),
+        propuesta: max0(base.restar(usado)).toString(),
+        precio: Decimal.desdeValorPhp(l.precio).toString(),
+        descuento: Decimal.desdeValorPhp(l.descuento).toString(),
+        iva: Decimal.desdeValorPhp(l.iva).toString(),
+      };
+    });
+    return { lineas: resultado, sinRecepciones };
+  }
+
+  /** FactureFournisseur::addline de una línea de la orden (precio HT, descuento e IVA de la orden). */
+  private async insertarLinea(
+    tx: LegacyTx,
+    idFactura: number,
+    l: LineaOrdenFacturar,
+    cantidad: string,
+    moneda: string,
+  ) {
+    const t = calcularTotalesLinea({
+      cantidad: Decimal.desdeTexto(cantidad),
+      precio: Decimal.desdeValorPhp(l.precio),
+      descuento: Decimal.desdeValorPhp(l.descuento),
+      iva: Decimal.desdeValorPhp(l.iva),
+      base: 'HT',
+    });
+    // SupplierInvoiceLine::insert: pu_ttc = total con IVA / cantidad (DOUBLE con 8 decimales).
+    const precioConIva = t.totalConIva.dividir(Decimal.desdeTexto(cantidad));
+    await this.repositorio.insertarLinea(tx, idFactura, {
+      descripcion: l.descripcion ?? l.nombreProducto ?? '',
+      refProveedor: l.refProveedor,
+      cantidad: Decimal.desdeTexto(cantidad).toString(),
+      iva: Decimal.desdeValorPhp(l.iva).toString(),
+      idProducto: l.idProducto,
+      tipo: l.tipo,
+      descuento: Decimal.desdeValorPhp(l.descuento).toString(),
+      precio: Decimal.desdeValorPhp(l.precio).toString(),
+      precioConIva: precioConIva.toString(),
+      fechaInicio: l.fechaInicio,
+      fechaFin: l.fechaFin,
+      rang: l.rang,
+      codigoEspecial: l.codigoEspecial,
+      infoBits: l.infoBits,
+      totalSinIva: t.totalSinIva.toString(),
+      totalIva: t.totalIva.toString(),
+      totalConIva: t.totalConIva.toString(),
+      unidad: l.unidad,
+      moneda,
+    });
+  }
+
+  /** Condición, modo de pago y cuenta: existen y están activos (null = sin). */
+  private async pagos(
+    tx: LegacyTx,
+    e: { condicionPago?: number | null; modoPago?: number | null; cuenta?: number | null },
+    entidad: number,
+  ) {
+    const condicion = e.condicionPago ?? null;
+    const modo = e.modoPago ?? null;
+    const cuenta = e.cuenta ?? null;
+    if (condicion !== null && !(await this.repositorio.condicionPago(tx, condicion))) {
+      throw new BadRequestException({ error: 'La condición de pago no existe o no está activa.' });
+    }
+    if (modo !== null && !(await this.repositorio.modoPagoExiste(tx, modo))) {
+      throw new BadRequestException({ error: 'La forma de pago no existe o no está activa.' });
+    }
+    if (cuenta !== null && !(await this.repositorio.cuentaExiste(tx, cuenta, entidad))) {
+      throw new BadRequestException({ error: 'La cuenta bancaria no existe o está cerrada.' });
+    }
+    return { condicion, modo, cuenta };
+  }
+
+  /** El vencimiento elegido o, si no, el de la condición de pago (calculate_date_lim_reglement). */
+  private async vencimiento(
+    tx: LegacyTx,
+    fecha: string,
+    elegido: string | null,
+    condicion: number | null,
+  ): Promise<string> {
+    let v = elegido;
+    if (v === null) {
+      const plazo = condicion === null ? null : await this.repositorio.condicionPago(tx, condicion);
+      v = vencimientoPago(fecha, plazo);
+      if (v === null) {
+        throw new ConflictException({
+          error: 'La condición de pago tiene un tipo que no se puede calcular.',
+        });
+      }
+    }
+    return v < fecha ? fecha : v;
+  }
+
+  /** getCiiuOpcionesTercero: los de llx_societe_ciiu o, si no tiene, el principal (societe.ape). */
+  private async ciius(
+    tx: LegacyTx,
+    p: { id: number; ciiuPrincipal: string | null },
+  ): Promise<string[]> {
+    const lista = await this.repositorio.ciiuProveedor(tx, p.id);
+    if (lista.length > 0) return [...new Set(lista)];
+    const ape = (p.ciiuPrincipal ?? '').trim();
+    return ape !== '' && ape !== '-1' ? [ape] : [];
+  }
+
+  /** integrosGetAlmacenUsuario con compras por almacén (PRECIOS_COMPRA_POR_ALMACEN). */
+  private async almacenDelUsuario(actor: UsuarioAutenticado, tiene: TienePermisoCompras) {
+    if (!(await this.alcances.comprasPorAlmacen())) {
+      return { regla: false, cualquiera: false, asignado: null as string | null };
+    }
+    if (actor.admin || tiene('integros.almacenes.cualquiera')) {
+      return { regla: true, cualquiera: true, asignado: null };
+    }
+    const permitidos = await this.almacenes.permitidosDeUsuario(actor.id);
+    return {
+      regla: true,
+      cualquiera: false,
+      asignado: permitidos[0] !== undefined ? String(permitidos[0]) : null,
+    };
+  }
+
+  private async foto(tx: LegacyTx, id: number, entidad: number) {
+    const defs = await this.repositorio.definicionesExtras(tx, entidad);
+    return fotoFactura(await this.repositorio.datosFoto(tx, id, defs.listas), defs);
+  }
+
+  /**
+   * integrosAuditoriaTabsCerrar de la pestaña Factura: compara la foto de antes (null = factura
+   * nueva) con la de ahora y deja el evento "creada / modificada (Factura)" con los cambios.
+   */
+  private async auditar(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    id: number,
+    antes: FotoFactura | null,
+    ahora: string,
+    cfg: Map<string, string>,
+  ) {
+    const despues = await this.foto(tx, id, actor.entity);
+    const cambios: CambioAuditoria[] = diferencias(antes ?? (new Map() as FotoFactura), despues);
+    if (cambios.length === 0) return;
+    let idEvento = 0;
+    if (
+      activa(cfg.get('MAIN_MODULE_AGENDA')) &&
+      activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY'))
+    ) {
+      const ref = despues.get('ref')?.valor ?? '';
+      const refProveedor = despues.get('ref_supplier')?.valor ?? null;
+      const { etiqueta, nota } = textoEventoAuditoria(
+        { ref, refProveedor },
+        cambios,
+        antes === null,
+      );
+      idEvento = await this.repositorio.registrarEvento(tx, {
+        codigo: 'AC_BILL_SUPPLIER_MODIFY',
+        etiqueta,
+        nota,
+        idFactura: id,
+        idTercero: null,
+        idUsuario: actor.id,
+        entidad: actor.entity,
+        ahora,
+      });
+    }
+    await this.repositorio.registrarAuditoria(tx, {
+      idFactura: id,
+      idEvento,
+      idUsuario: actor.id,
+      ahora,
+      cambios: JSON.stringify(cambios),
+    });
+  }
+}

@@ -1652,8 +1652,8 @@ Pendiente o distinto:
 - Como los demás movimientos de stock de erp-node (traslados, tomas), la recepción no avisa al POS
   ni marca el stock pendiente de la tienda en línea (triggers `STOCK_MOVEMENT` de integrospos e
   integrosecommerce).
-- Crear la factura de proveedor desde la orden va con facturas de proveedor etapa 2; hoy solo se
-  marca facturada. No se genera el PDF al pedir.
+- La factura de proveedor desde la orden se crea con facturas de proveedor etapa 2a. No se genera
+  el PDF al pedir.
 
 ### Aplicación web: Compras → Órdenes de compra por línea, etapa A (línea, grilla y descuento)
 
@@ -1873,6 +1873,55 @@ Corrige integros (tests en `compras-sugeridas-ordenes.service.spec.ts`):
 
 Pendiente: las fórmulas por proveedor, la pestaña del historial, los informes en Excel por
 proveedor y la configuración de la fuente del precio (etapa 3) siguen en integros.
+
+### Aplicación web: Compras → Facturas de proveedor, etapa 2a (borrador desde la orden)
+
+Crear la factura de proveedor en borrador desde una orden de compra, cambiar su cabecera y eliminarla
+desde la aplicación web (reemplaza en `custom/integros/fourn/card.php` la acción `add` con
+`origin=order_supplier`, `setref_supplier`, `setlabel`, `setdatef`, `setdate_lim_reglement`,
+`setconditions`, `setmode`, `setbankaccount`, las notas y `confirm_delete`). Servicio
+`FacturasProveedorEdicionService`. Rutas bajo `/api/web/compras/facturas`: `GET desde-orden/:idOrden`
+(la propuesta: cabecera, CIIU del proveedor y cantidad por línea), `POST desde-orden/:idOrden`
+(`{ refProveedor, etiqueta, fecha, vencimiento, condicionPago, modoPago, cuenta, notaPublica,
+notaPrivada, ciiu, lineas: [{ idLinea, cantidad }] }`), `GET :id/edicion`, `PATCH :id` (los mismos
+campos de cabecera, todos opcionales) y `DELETE :id`. La ficha trae `acciones` (`editar`, `eliminar`).
+Script de permisos: `sql/2026-12-05_facturas-proveedor-borrador.sql`.
+
+Igual que integros (comparado contra el PHP real en copias de la base con
+`sql/diagnostico/comparar-facturas-proveedor.mts`, con los permisos de producción; cero diferencias
+salvo la corrección marcada): cabecera de `llx_facture_fourn` (ref. provisional `(PROVid)`,
+vencimiento con `calculate_date_lim_reglement`, totales como suma de las líneas, `fk_user_modif`),
+líneas copiadas de la orden (precio, descuento e IVA de la orden, `ref` = ref. del proveedor de la
+línea, `pu_ttc` = total con IVA / cantidad), extrafields (CIIU aplicado: el elegido, o el único del
+proveedor; NULL en los campos del formulario y el DEFAULT de la columna en los ocultos; el almacén
+solo con `PRECIOS_COMPRA_POR_ALMACEN`), el vínculo orden → factura en `llx_element_element`, el
+evento `AC_BILL_SUPPLIER_MODIFY` "creada / modificada (Factura)" con la nota de cambios de
+integros y su fila en `llx_integros_auditoria_cambios`, la nota vacía en NULL, y al eliminar el
+evento `AC_BILL_SUPPLIER_DELETE`, la remisión de entrada liberada, el asiento contable borrado y la
+auditoría con todos los campos vaciados.
+
+Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
+
+- Desde la orden se propone lo **recibido aún sin facturar** (sin recepciones, lo pedido aún sin
+  facturar). integros copiaba siempre lo pedido, también lo que no había llegado o ya estaba en
+  otra factura. Cada cantidad se puede ajustar.
+- La orden debe estar aprobada, pedida o recibida y no marcada facturada (integros solo lo revisaba
+  al mostrar el botón).
+- La cabecera solo se cambia en borrador (integros no lo revisaba en el servidor) y la ref. del
+  proveedor no puede quedar vacía. La ref. repetida responde con la factura que ya la usa (integros:
+  "La referencia utilizada para la creación ya existe", sin decir cuál).
+- Eliminar libera la remisión de entrada en la misma transacción que borra la factura (integros la
+  liberaba en una transacción aparte, antes de saber si el borrado funcionaba).
+- La fecha de la factura no puede ser futura.
+
+Pendiente o distinto:
+
+- Etapa 2b: crear la factura sin orden, agregar, editar y quitar líneas, y retenciones. Igual que en
+  integros, crear desde la orden no calcula retenciones: quedan en 0 hasta editar la factura.
+- Con centros de costos por bodega (`MAIN_INFO_COSTCENTER` + `INTEGROS_CC_REGLAS`) o una orden en
+  otra moneda, la factura desde la orden responde 409 y se crea en Dolibarr.
+- Los archivos adjuntos no entran en la foto de auditoría de erp-node (integros los lista en la
+  pestaña Documentos); no se genera el PDF.
 
 ### Avisos a los POS: API key del receptor cifrada
 

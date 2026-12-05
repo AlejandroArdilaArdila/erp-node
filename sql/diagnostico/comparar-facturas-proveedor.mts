@@ -1,0 +1,508 @@
+/**
+ * Comparador de facturas de proveedor etapa 2a (crear el borrador desde una orden de compra,
+ * cambiar la cabecera y eliminar): integros (php/facturas-proveedor-copia.php, una operación por
+ * proceso, con las llamadas de custom/integros/fourn/card.php) contra erp-node
+ * (FacturasProveedorEdicionService), cada uno en su COPIA de mercaboy con la misma orden: pedida,
+ * con 40 de 100 recibidos en la línea A y la línea B (2.5) sin recibir. Tras cada operación
+ * compara las facturas (sin reloj), sus líneas, sus extrafields, el vínculo con la orden, los
+ * eventos nuevos (código, etiqueta y nota) y las filas de auditoría de integros. Las
+ * correcciones (docs/pendientes-equipo.md, facturas de proveedor etapa 2a) se marcan ESPERADA.
+ *
+ *   npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-facturas-proveedor.mts
+ */
+await import('../../libs/shared/src/config/cargar-env.js');
+const { execFileSync, spawnSync } = await import('node:child_process');
+const { readFileSync, rmSync, mkdirSync } = await import('node:fs');
+const { tmpdir } = await import('node:os');
+const { join } = await import('node:path');
+const { createPool } = await import('mysql2/promise');
+const { drizzle } = await import('drizzle-orm/mysql2');
+const esquema = await import('../../libs/database/src/legacy/schema/index.js');
+const { TransaccionesLegado } =
+  await import('../../libs/database/src/transactions/transacciones-legado.service.js');
+const { ConstantesRepositorio } =
+  await import('../../libs/domain/src/configuracion/constantes.repositorio.js');
+const { ConstantesService } =
+  await import('../../libs/domain/src/configuracion/constantes.service.js');
+const { AlmacenesRepositorio } =
+  await import('../../libs/domain/src/inventario/almacenes.repositorio.js');
+const { AlmacenesService } = await import('../../libs/domain/src/inventario/almacenes.service.js');
+const { DocumentosRepositorio } =
+  await import('../../libs/domain/src/documentos/documentos.repositorio.js');
+const { DocumentosService } =
+  await import('../../libs/domain/src/documentos/documentos.service.js');
+const { AlcanceComprasService } =
+  await import('../../libs/domain/src/compras/alcance-compras.service.js');
+const { OrdenesCompraRepositorio } =
+  await import('../../libs/domain/src/compras/ordenes-compra.repositorio.js');
+const { FacturasProveedorRepositorio } =
+  await import('../../libs/domain/src/compras/facturas-proveedor.repositorio.js');
+const { FacturasProveedorEdicionRepositorio } =
+  await import('../../libs/domain/src/compras/facturas-proveedor-edicion.repositorio.js');
+const { FacturasProveedorEdicionService } =
+  await import('../../libs/domain/src/compras/facturas-proveedor-edicion.service.js');
+const { AppConfig } = await import('../../libs/shared/src/config/app-config.js');
+const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
+
+const env = process.env;
+const COPIA_PHP = 'mercaboy_prueba_ffourn_php';
+const COPIA_ERP = 'mercaboy_prueba_ffourn_erp';
+const DOCS_PHP = join(tmpdir(), 'documentos-prueba-ffourn-php');
+const DOCS_ERP = join(tmpdir(), 'documentos-prueba-ffourn-erp');
+const mysqlArgs = ['-u', env.LEGACY_DB_USER ?? '', '-h', 'localhost'];
+const mysqlEnv = { ...env, MYSQL_PWD: env.LEGACY_DB_PASSWORD ?? '' };
+for (const d of [DOCS_PHP, DOCS_ERP]) {
+  rmSync(d, { recursive: true, force: true });
+  mkdirSync(d, { recursive: true });
+}
+const mysql = (copia: string, sentencia: string) =>
+  execFileSync('mysql', [...mysqlArgs, copia, '-N', '-e', sentencia], { env: mysqlEnv })
+    .toString()
+    .trim();
+const volcado = join(tmpdir(), `ffourn-${process.pid}.sql`);
+const volcar = (origen: string) =>
+  execFileSync(
+    'sh',
+    [
+      '-c',
+      `mysqldump ${mysqlArgs.join(' ')} --single-transaction --routines --triggers --set-gtid-purged=OFF ${origen} > ${volcado}`,
+    ],
+    { env: mysqlEnv, stdio: ['ignore', 'ignore', 'ignore'] },
+  );
+const cargar = (copia: string) => {
+  execFileSync(
+    'mysql',
+    [
+      ...mysqlArgs,
+      '-e',
+      `DROP DATABASE IF EXISTS ${copia}; CREATE DATABASE ${copia} CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`,
+    ],
+    { env: mysqlEnv },
+  );
+  execFileSync('sh', ['-c', `mysql ${mysqlArgs.join(' ')} ${copia} < ${volcado}`], {
+    env: mysqlEnv,
+  });
+};
+
+// ------------------------------------------- la orden, con el banco de órdenes, en la copia PHP
+volcar('mercaboy');
+cargar(COPIA_PHP);
+const scriptLinea = readFileSync('sql/2026-12-04_ordenes-compra-linea.sql', 'utf8')
+  .split('\n')
+  .filter((l) => !l.startsWith('GRANT'))
+  .join('\n');
+mysql(COPIA_PHP, scriptLinea);
+const orden = (entrada: Record<string, unknown>) => {
+  const r = spawnSync('php83', ['sql/diagnostico/php/ordenes-compra-copia.php'], {
+    env: {
+      ...env,
+      COPIA: COPIA_PHP,
+      DOCUMENTOS: DOCS_PHP,
+      ENTRADA: JSON.stringify({ usuario: 1, ...entrada }),
+    },
+  });
+  const s = JSON.parse(r.stdout.toString().trim().split('\n').pop() ?? '{}') as {
+    ok: boolean;
+    id?: number;
+    error?: string;
+  };
+  if (r.status !== 0 || !s.ok)
+    throw new Error(`Orden ${String(entrada.op)}: ${s.error ?? r.stderr.toString()}`);
+  return s;
+};
+const [proveedor, productoA] = mysql(
+  COPIA_PHP,
+  `SELECT pfp.fk_soc, pfp.fk_product FROM llx_product_fournisseur_price pfp JOIN llx_product p ON p.rowid = pfp.fk_product
+   WHERE pfp.fk_soc = 136 AND p.tobuy = 1 AND p.fk_product_type = 0 AND pfp.quantity BETWEEN 2 AND 100 ORDER BY pfp.rowid LIMIT 1`,
+)
+  .split('\t')
+  .map(Number);
+const productoB = Number(
+  mysql(
+    COPIA_PHP,
+    `SELECT pfp.fk_product FROM llx_product_fournisseur_price pfp JOIN llx_product p ON p.rowid = pfp.fk_product
+     WHERE pfp.fk_soc = 136 AND p.tobuy = 1 AND p.fk_product_type = 0 AND pfp.quantity BETWEEN 2 AND 100 ORDER BY pfp.rowid LIMIT 1, 1`,
+  ),
+);
+const bodega = Number(
+  mysql(
+    COPIA_PHP,
+    `SELECT MIN(e.rowid) FROM llx_entrepot e WHERE e.statut = 1 AND (e.fk_parent IS NULL OR e.fk_parent = 0)
+       AND NOT EXISTS (SELECT 1 FROM llx_entrepot h WHERE h.fk_parent = e.rowid AND h.statut = 1)`,
+  ),
+);
+const idOrden = orden({
+  op: 'crear',
+  proveedor,
+  refProveedor: 'COT-F1',
+  almacen: bodega,
+}).id!;
+orden({ op: 'linea', id: idOrden, producto: productoA, cantidad: '100' });
+orden({
+  op: 'linea',
+  id: idOrden,
+  producto: productoB,
+  cantidad: '2.5',
+  precio: '12345.67',
+  descuento: '10',
+});
+orden({ op: 'validar', id: idOrden });
+orden({ op: 'aprobar', id: idOrden });
+orden({ op: 'pedir', id: idOrden, fecha: '2026-12-03', metodo: 4 });
+const [lineaA, lineaB] = mysql(
+  COPIA_PHP,
+  `SELECT rowid FROM llx_commande_fournisseurdet WHERE fk_commande = ${idOrden} ORDER BY rang, rowid`,
+)
+  .split('\n')
+  .map(Number);
+orden({
+  op: 'recibir',
+  id: idOrden,
+  lineas: [{ linea: lineaA, cantidad: '40', almacen: bodega }],
+  cerrar: true,
+});
+// La copia ERP parte de la misma base, con la orden ya recibida en parte.
+volcar(COPIA_PHP);
+cargar(COPIA_ERP);
+rmSync(volcado);
+
+const pool = (database: string, usuario = env.LEGACY_DB_USER, clave = env.LEGACY_DB_PASSWORD) =>
+  createPool({
+    socketPath: '/var/lib/mysql/mysql.sock',
+    user: usuario,
+    password: clave,
+    database,
+    dateStrings: true,
+    decimalNumbers: false,
+    supportBigNumbers: true,
+    bigNumberStrings: true,
+    timezone: 'local',
+  });
+type Filas = Array<Record<string, unknown>>;
+type Pool = ReturnType<typeof pool>;
+const dbPhp = pool(COPIA_PHP);
+const dbErpPool = pool(COPIA_ERP);
+// Los servicios de erp-node corren con los permisos de producción (erp_node + scripts nuevos).
+const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
+  'sql/2026-12-04_ordenes-compra-linea.sql',
+  'sql/2026-12-04_ordenes-compra-escrituras.sql',
+  'sql/2026-12-05_facturas-proveedor-borrador.sql',
+]);
+const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
+const q = async (db: Pool, s: string, p: unknown[] = []) =>
+  ((await db.query(s, p)) as unknown as [Filas])[0];
+
+const desdeEvento = Number(
+  (await q(dbPhp, 'SELECT COALESCE(MAX(id), 0) AS m FROM llx_actioncomm'))[0]!.m,
+);
+const desdeAuditoria = Number(
+  (await q(dbPhp, 'SELECT COALESCE(MAX(rowid), 0) AS m FROM llx_integros_auditoria_cambios'))[0]!.m,
+);
+
+// ------------------------------------------------------------------------------ operaciones
+interface Op {
+  nombre: string;
+  op: 'crear' | 'ref' | 'etiqueta' | 'fecha' | 'vencimiento' | 'condicion' | 'modo' | 'cuenta';
+  /** Índice de la factura (en el orden en que se crearon). */
+  factura?: number;
+  datos?: Record<string, unknown>;
+  esperada?: string;
+}
+type OpCualquiera = Omit<Op, 'op'> & { op: Op['op'] | 'notas' | 'borrar' };
+const cabecera = {
+  etiqueta: 'Compra de diciembre',
+  fecha: '2026-12-01',
+  condicionPago: 3,
+  modoPago: 2,
+  cuenta: 1,
+  notaPublica: 'Entregar en bodega',
+  notaPrivada: 'Revisar precios',
+};
+const OPS: OpCualquiera[] = [
+  {
+    nombre: 'crear desde la orden (40 de A, 2.5 de B)',
+    op: 'crear',
+    datos: {
+      ...cabecera,
+      refProveedor: 'FV-100',
+      lineas: [
+        { idLinea: lineaA, cantidad: '40' },
+        { idLinea: lineaB, cantidad: '2.5' },
+      ],
+    },
+  },
+  { nombre: 'ref. del proveedor', op: 'ref', factura: 0, datos: { valor: 'FV-101' } },
+  { nombre: 'etiqueta', op: 'etiqueta', factura: 0, datos: { valor: 'Compra diciembre (2)' } },
+  {
+    nombre: 'fecha (recalcula el vencimiento a fin de mes)',
+    op: 'fecha',
+    factura: 0,
+    datos: { valor: '2026-11-15' },
+  },
+  { nombre: 'condición de pago (30 días)', op: 'condicion', factura: 0, datos: { valor: 2 } },
+  { nombre: 'modo de pago', op: 'modo', factura: 0, datos: { valor: 7 } },
+  { nombre: 'cuenta', op: 'cuenta', factura: 0, datos: { valor: 2 } },
+  {
+    nombre: 'notas',
+    op: 'notas',
+    factura: 0,
+    datos: { publica: 'Nota pública nueva', privada: '' },
+  },
+  { nombre: 'vencimiento', op: 'vencimiento', factura: 0, datos: { valor: '2027-01-20' } },
+  {
+    nombre: 'segunda factura (60 de A)',
+    op: 'crear',
+    datos: {
+      ...cabecera,
+      refProveedor: 'FV-200',
+      condicionPago: null,
+      modoPago: null,
+      cuenta: null,
+      lineas: [{ idLinea: lineaA, cantidad: '60' }],
+    },
+  },
+  {
+    nombre: 'tercera con la ref. repetida',
+    op: 'crear',
+    datos: {
+      ...cabecera,
+      refProveedor: 'FV-101',
+      lineas: [{ idLinea: lineaB, cantidad: '1' }],
+    },
+  },
+  {
+    nombre: 'ref. de la otra factura',
+    op: 'ref',
+    factura: 1,
+    datos: { valor: 'FV-101' },
+  },
+  {
+    nombre: 'ref. vacía',
+    op: 'ref',
+    factura: 1,
+    datos: { valor: '' },
+    esperada: 'integros la deja vacía; erp-node exige la ref. del proveedor',
+  },
+  {
+    nombre: 'eliminar la segunda',
+    op: 'borrar',
+    factura: 1,
+    esperada:
+      'sigue del paso anterior: en integros quedó sin ref., así que la auditoría no la lista',
+  },
+  { nombre: 'eliminar la primera', op: 'borrar', factura: 0 },
+];
+
+const facturas: Record<'php' | 'erp', number[]> = { php: [], erp: [] };
+
+const php = (o: OpCualquiera) => {
+  const d = o.datos ?? {};
+  const entrada: Record<string, unknown> =
+    o.op === 'crear'
+      ? {
+          op: 'crear',
+          usuario: 1,
+          orden: idOrden,
+          ...d,
+          notaPublica: d.notaPublica,
+          notaPrivada: d.notaPrivada,
+          condicionPago: d.condicionPago ?? '',
+          modoPago: d.modoPago ?? '',
+          cuenta: d.cuenta ?? 0,
+        }
+      : { op: o.op, usuario: 1, id: facturas.php[o.factura ?? 0], ...d };
+  const r = spawnSync('php83', ['sql/diagnostico/php/facturas-proveedor-copia.php'], {
+    env: { ...env, COPIA: COPIA_PHP, DOCUMENTOS: DOCS_PHP, ENTRADA: JSON.stringify(entrada) },
+  });
+  if (r.status !== 0) throw new Error(`PHP: ${r.stderr.toString()}`);
+  const s = JSON.parse(r.stdout.toString().trim().split('\n').pop() ?? '{}') as {
+    ok: boolean;
+    error?: string;
+    id?: number;
+  };
+  if (o.op === 'crear' && s.ok) facturas.php.push(s.id ?? 0);
+  return s.ok ? 'aceptada' : `rechazada: ${s.error ?? ''}`;
+};
+
+const dbErp = drizzle({ client: dbErpServicios, schema: esquema, mode: 'default' }) as never;
+const constantes = new ConstantesService(new ConstantesRepositorio(dbErp), {
+  dolibarrInstanceKey: env.DOLIBARR_INSTANCE_KEY ?? '',
+} as never);
+const transacciones = new TransaccionesLegado(dbErp, dbErpServicios as never);
+const reloj = new Reloj();
+const almacenes = new AlmacenesService(new AlmacenesRepositorio(dbErp));
+const config = new AppConfig({
+  get: (k: string) => (k === 'DOL_DOCUMENTS_ROOT' ? DOCS_ERP : env[k]),
+} as never);
+const servicio = new FacturasProveedorEdicionService(
+  new FacturasProveedorEdicionRepositorio(),
+  new FacturasProveedorRepositorio(dbErp),
+  new OrdenesCompraRepositorio(dbErp),
+  transacciones,
+  constantes,
+  new AlcanceComprasService(constantes, almacenes),
+  almacenes,
+  new DocumentosService(new DocumentosRepositorio(dbErp), transacciones, constantes, config, reloj),
+  reloj,
+);
+const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
+const todo = () => true;
+const CAMPO: Record<string, string> = {
+  ref: 'refProveedor',
+  etiqueta: 'etiqueta',
+  fecha: 'fecha',
+  vencimiento: 'vencimiento',
+  condicion: 'condicionPago',
+  modo: 'modoPago',
+  cuenta: 'cuenta',
+};
+const erp = async (o: OpCualquiera) => {
+  try {
+    const d = o.datos ?? {};
+    const id = facturas.erp[o.factura ?? 0] ?? 0;
+    if (o.op === 'crear') {
+      facturas.erp.push((await servicio.crearDesdeOrden(admin, idOrden, d, todo)).id);
+    } else if (o.op === 'notas') {
+      await servicio.editarCabecera(
+        admin,
+        id,
+        { notaPublica: d.publica, notaPrivada: d.privada },
+        todo,
+      );
+    } else if (o.op === 'borrar') await servicio.borrar(admin, id, todo);
+    else await servicio.editarCabecera(admin, id, { [CAMPO[o.op]!]: d.valor }, todo);
+    return 'aceptada';
+  } catch (e) {
+    return `rechazada: ${(e as { response?: { error?: string } }).response?.error ?? String((e as { cause?: unknown }).cause ?? e)}`;
+  }
+};
+
+// ---------------------------------------------------------------------------------- estado
+const RELOJ = ['tms', 'datec', 'date_valid', 'date_closing'];
+const PROV = /PROV\d+/g;
+const sinReloj = (f: Record<string, unknown>) => {
+  const r: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(f))
+    r[k] =
+      RELOJ.includes(k) && v !== null
+        ? 'fecha'
+        : typeof v === 'string'
+          ? v.replace(PROV, 'PROVn')
+          : v;
+  return r;
+};
+const ultimo = async (db: Pool, tabla: string, col: string) =>
+  Number((await q(db, `SELECT COALESCE(MAX(${col}), 0) AS m FROM ${tabla}`))[0]!.m);
+const estado = async (db: Pool, lado: 'php' | 'erp', desde: { ev: number; au: number }) => {
+  const ids = facturas[lado].length ? facturas[lado] : [0];
+  const indice = (v: unknown) => facturas[lado].indexOf(Number(v));
+  return {
+    facturas: (
+      await q(db, 'SELECT * FROM llx_facture_fourn WHERE rowid IN (?) ORDER BY rowid', [ids])
+    ).map(({ rowid: r, ...resto }) => ({ factura: indice(r), ...sinReloj(resto) })),
+    lineas: (
+      await q(
+        db,
+        'SELECT * FROM llx_facture_fourn_det WHERE fk_facture_fourn IN (?) ORDER BY fk_facture_fourn, rang, rowid',
+        [ids],
+      )
+    ).map(({ rowid: _r, fk_facture_fourn: f, ...resto }) => ({
+      factura: indice(f),
+      ...sinReloj(resto),
+    })),
+    extras: (
+      await q(
+        db,
+        'SELECT * FROM llx_facture_fourn_extrafields WHERE fk_object IN (?) ORDER BY fk_object',
+        [ids],
+      )
+    ).map(({ rowid: _r, fk_object: f, ...resto }) => ({ factura: indice(f), ...sinReloj(resto) })),
+    vinculos: (
+      await q(
+        db,
+        `SELECT fk_source, sourcetype, fk_target, targettype FROM llx_element_element
+         WHERE targettype = 'invoice_supplier' AND fk_target IN (?) ORDER BY fk_target`,
+        [ids],
+      )
+    ).map(({ fk_target: f, ...resto }) => ({ factura: indice(f), ...resto })),
+    eventos: (
+      await q(
+        db,
+        `SELECT code, label, note, fk_soc, fk_user_author, fk_user_action, elementtype, fk_element, percent
+         FROM llx_actioncomm WHERE id > ? ORDER BY id`,
+        [desde.ev],
+      )
+    ).map(({ fk_element: f, ...resto }) => ({ factura: indice(f), ...sinReloj(resto) })),
+    auditoria: (
+      await q(
+        db,
+        `SELECT modulo, card, elementtype, fk_element, fk_user, fk_actioncomm IS NOT NULL AS con_evento, cambios
+         FROM llx_integros_auditoria_cambios WHERE rowid > ? ORDER BY rowid`,
+        [desde.au],
+      )
+    ).map(({ fk_element: f, ...resto }) => ({ factura: indice(f), ...sinReloj(resto) })),
+  };
+};
+
+// ----------------------------------------------------------------- propuesta de erp-node
+const propuesta = async (cuando: string, esperado: Array<[number, string]>) => {
+  const p = await servicio.propuesta(admin, idOrden, todo);
+  const obtenido = p.lineas.map((l) => [l.idLinea, l.propuesta] as [number, string]);
+  const bien = JSON.stringify(obtenido) === JSON.stringify(esperado);
+  console.log(
+    `  ${bien ? 'igual     ' : 'DIFERENCIA'} propuesta ${cuando}: ${JSON.stringify(obtenido)}${bien ? '' : ` (se esperaba ${JSON.stringify(esperado)})`}`,
+  );
+  return bien ? 0 : 1;
+};
+
+console.log(`Orden ${idOrden} · proveedor ${proveedor} · bodega ${bodega}`);
+let diferencias = 0;
+diferencias += await propuesta('antes de facturar (lo recibido: 40 de A)', [
+  [lineaA, '40'],
+  [lineaB, '0'],
+]);
+for (const o of OPS) {
+  const dp = {
+    ev: Math.max(desdeEvento, await ultimo(dbPhp, 'llx_actioncomm', 'id')),
+    au: Math.max(desdeAuditoria, await ultimo(dbPhp, 'llx_integros_auditoria_cambios', 'rowid')),
+  };
+  const de = {
+    ev: Math.max(desdeEvento, await ultimo(dbErpPool, 'llx_actioncomm', 'id')),
+    au: Math.max(
+      desdeAuditoria,
+      await ultimo(dbErpPool, 'llx_integros_auditoria_cambios', 'rowid'),
+    ),
+  };
+  const p = php(o);
+  const e = await erp(o);
+  const sp = await estado(dbPhp, 'php', dp);
+  const se = await estado(dbErpPool, 'erp', de);
+  const respuesta = p.startsWith('aceptada') === e.startsWith('aceptada');
+  const distintos = (Object.keys(sp) as Array<keyof typeof sp>).filter(
+    (k) => JSON.stringify(sp[k]) !== JSON.stringify(se[k]),
+  );
+  if (respuesta && distintos.length === 0) console.log(`  igual      ${o.nombre}: ${e}`);
+  else {
+    if (o.esperada) console.log(`  ESPERADA   ${o.nombre}: PHP ${p} · ERP ${e} — ${o.esperada}`);
+    else {
+      diferencias++;
+      console.log(`  DIFERENCIA ${o.nombre}: PHP ${p} · ERP ${e}`);
+    }
+    for (const k of distintos)
+      console.log(
+        `    ${k}\n      PHP ${JSON.stringify(sp[k])}\n      ERP ${JSON.stringify(se[k])}`,
+      );
+  }
+  if (o.nombre.startsWith('crear desde'))
+    diferencias += await propuesta('tras la primera (todo lo recibido ya facturado)', [
+      [lineaA, '0'],
+      [lineaB, '0'],
+    ]);
+}
+await dbPhp.end();
+await dbErpPool.end();
+await dbErpServicios.end();
+borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
+console.log(diferencias === 0 ? '\nCero diferencias.' : `\n${diferencias} diferencias.`);
+process.exit(diferencias === 0 ? 0 : 1);

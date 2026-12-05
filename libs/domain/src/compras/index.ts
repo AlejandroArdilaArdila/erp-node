@@ -6,6 +6,12 @@ export {
   FacturasProveedorService,
   type TienePermisoCompras,
 } from './facturas-proveedor.service.js';
+export {
+  type AccionesFacturaProveedor,
+  FacturasProveedorEdicionService,
+  type LineaPropuestaFactura,
+  type PropuestaFacturaOrden,
+} from './facturas-proveedor-edicion.service.js';
 export type {
   AlcanceFacturasProveedor,
   EstadoFacturaProveedor,

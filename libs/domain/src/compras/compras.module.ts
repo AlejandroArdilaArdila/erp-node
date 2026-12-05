@@ -7,6 +7,8 @@ import { AlcanceComprasService } from './alcance-compras.service.js';
 import { ComprasSugeridasOrdenesService } from './compras-sugeridas-ordenes.service.js';
 import { ComprasSugeridasRepositorio } from './compras-sugeridas.repositorio.js';
 import { ComprasSugeridasService } from './compras-sugeridas.service.js';
+import { FacturasProveedorEdicionRepositorio } from './facturas-proveedor-edicion.repositorio.js';
+import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.service.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
 import { OrdenesCompraEdicionRepositorio } from './ordenes-compra-edicion.repositorio.js';
@@ -22,7 +24,8 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
 /**
  * Dominio compras: órdenes de compra (llx_commande_fournisseur*), facturas de proveedor
  * (llx_facture_fourn*) y sus pagos con comprobantes de egreso de integros
- * (llx_integros_comprobantes_egresos*). Órdenes: consulta, edición hasta la aprobación, pedir, recibir y clasificar.
+ * (llx_integros_comprobantes_egresos*). Facturas: consulta y, en borrador, crearlas desde la orden,
+ * cambiar la cabecera y eliminarlas. Órdenes: consulta, edición hasta la aprobación, pedir, recibir y clasificar.
  * Órdenes: PDF institucional (formato de integros). Compras sugeridas: el cálculo de qué comprar según el consumo y las órdenes que se crean desde ahí.
  */
 @Module({
@@ -32,6 +35,8 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
     ComprasSugeridasOrdenesService,
     ComprasSugeridasRepositorio,
     ComprasSugeridasService,
+    FacturasProveedorEdicionRepositorio,
+    FacturasProveedorEdicionService,
     FacturasProveedorRepositorio,
     FacturasProveedorService,
     OrdenesCompraEdicionRepositorio,
@@ -47,6 +52,7 @@ import { OrdenesCompraService } from './ordenes-compra.service.js';
   exports: [
     ComprasSugeridasOrdenesService,
     ComprasSugeridasService,
+    FacturasProveedorEdicionService,
     FacturasProveedorService,
     OrdenesCompraEdicionService,
     OrdenesCompraLineaService,

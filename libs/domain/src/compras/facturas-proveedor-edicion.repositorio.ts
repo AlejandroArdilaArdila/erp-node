@@ -1,0 +1,849 @@
+import { Injectable } from '@nestjs/common';
+import { type LegacyTx, PREFIJO_LEGADO } from '@erp/database';
+import { type SQL, sql } from 'drizzle-orm';
+import type {
+  DatosFotoFactura,
+  DefinicionExtra,
+  FilaExtra,
+} from './factura-proveedor-auditoria.js';
+import type { CondicionPagoPlazo } from './vencimiento-pago.js';
+
+const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
+type Fila = Record<string, unknown>;
+const texto = (v: unknown): string | null =>
+  v === null || v === undefined || v === '' ? null : typeof v === 'string' ? v : `${v as number}`;
+const n = (v: unknown) => Number(v ?? 0);
+/** DATE o DATETIME como AAAA-MM-DD (el pool entrega fechas como texto). */
+const FECHA = (col: string) => sql.raw(`DATE_FORMAT(${col}, '%Y-%m-%d')`);
+const FECHA_HORA = (col: string) => sql.raw(`DATE_FORMAT(${col}, '%Y-%m-%d %H:%i:%s')`);
+
+async function filas(tx: LegacyTx, consulta: SQL): Promise<Fila[]> {
+  const [r] = await tx.execute(consulta);
+  return r as unknown as Fila[];
+}
+async function afectadas(tx: LegacyTx, consulta: SQL): Promise<number> {
+  const [r] = await tx.execute(consulta);
+  return (r as unknown as { affectedRows: number }).affectedRows;
+}
+
+/** Orden de compra de origen, bloqueada mientras se crea su factura. */
+export interface OrdenParaFacturar {
+  id: number;
+  ref: string;
+  estado: number;
+  facturada: boolean;
+  idProveedor: number;
+  refProveedor: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+  cuenta: number | null;
+  proyecto: number | null;
+  moneda: string | null;
+  tasaMoneda: string | null;
+  almacen: string | null;
+  centroCostos: string | null;
+}
+
+export interface LineaOrdenFacturar {
+  id: number;
+  rang: number;
+  idProducto: number | null;
+  refProducto: string | null;
+  nombreProducto: string | null;
+  descripcion: string | null;
+  refProveedor: string | null;
+  cantidad: string;
+  precio: string;
+  descuento: string;
+  iva: string;
+  tipo: number;
+  infoBits: number;
+  codigoEspecial: number;
+  unidad: number | null;
+  fechaInicio: string | null;
+  fechaFin: string | null;
+}
+
+export interface ProveedorFactura {
+  id: number;
+  nombre: string;
+  condicionPago: number | null;
+  modoPago: number | null;
+  /** societe.ape (idprof3): el CIIU principal cuando no tiene los de llx_societe_ciiu. */
+  ciiuPrincipal: string | null;
+}
+
+/** Factura bloqueada (FOR UPDATE) para cambiarla. */
+export interface FacturaBloqueada {
+  id: number;
+  ref: string;
+  refProveedor: string | null;
+  estado: number;
+  idProveedor: number;
+  fecha: string | null;
+  vencimiento: string | null;
+  condicionPago: number | null;
+}
+
+export interface LineaFacturaGuardar {
+  descripcion: string;
+  refProveedor: string | null;
+  cantidad: string;
+  iva: string;
+  idProducto: number | null;
+  tipo: number;
+  descuento: string;
+  precio: string;
+  precioConIva: string;
+  fechaInicio: string | null;
+  fechaFin: string | null;
+  rang: number;
+  codigoEspecial: number;
+  infoBits: number;
+  totalSinIva: string;
+  totalIva: string;
+  totalConIva: string;
+  unidad: number | null;
+  moneda: string;
+}
+
+export interface CabeceraFacturaNueva {
+  idProveedor: number;
+  refProveedor: string;
+  etiqueta: string;
+  fecha: string;
+  vencimiento: string | null;
+  proyecto: number | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+  cuenta: number | null;
+  notaPublica: string;
+  notaPrivada: string;
+  moneda: string;
+  tasaMoneda: string;
+  entidad: number;
+  idUsuario: number;
+  ahora: string;
+}
+
+/** Lo que cambia la cabecera (solo las columnas presentes). */
+export interface CambiosCabecera {
+  refProveedor?: string;
+  etiqueta?: string;
+  fecha?: string;
+  vencimiento?: string | null;
+  condicionPago?: number | null;
+  modoPago?: number | null;
+  cuenta?: number | null;
+  notaPublica?: string;
+  notaPrivada?: string;
+}
+
+export interface EventoFactura {
+  codigo: string;
+  etiqueta: string;
+  nota: string;
+  idFactura: number;
+  idTercero: number | null;
+  idUsuario: number;
+  entidad: number;
+  ahora: string;
+}
+
+/**
+ * Escrituras de la factura de proveedor en borrador (etapa 2a): crearla desde una orden de compra,
+ * cambiar su cabecera y eliminarla, como FactureFournisseur de Dolibarr con la ficha de integros
+ * (custom/integros/fourn/card.php). Lee la orden de origen (llx_commande_fournisseur*), lo
+ * recibido (llx_receptiondet_batch) y los nombres que la auditoría muestra.
+ */
+@Injectable()
+export class FacturasProveedorEdicionRepositorio {
+  // ── Orden de origen ─────────────────────────────────────────────────────────────────────
+
+  async bloquearOrden(
+    tx: LegacyTx,
+    id: number,
+    entidad: number,
+  ): Promise<OrdenParaFacturar | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT c.rowid, c.ref, c.fk_statut, c.billed, c.fk_soc, c.ref_supplier, c.fk_cond_reglement,
+                 c.fk_mode_reglement, c.fk_account, c.fk_projet, c.multicurrency_code, c.multicurrency_tx
+          FROM ${t('commande_fournisseur')} c
+          WHERE c.rowid = ${id} AND c.entity = ${entidad} FOR UPDATE`,
+    );
+    if (!f) return null;
+    const [ef] = await filas(
+      tx,
+      sql`SELECT fk_almacen_compra, fk_centro_costos FROM ${t('commande_fournisseur_extrafields')}
+          WHERE fk_object = ${id}`,
+    );
+    return {
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      estado: n(f.fk_statut),
+      facturada: n(f.billed) === 1,
+      idProveedor: n(f.fk_soc),
+      refProveedor: texto(f.ref_supplier),
+      condicionPago: n(f.fk_cond_reglement) || null,
+      modoPago: n(f.fk_mode_reglement) || null,
+      cuenta: n(f.fk_account) || null,
+      proyecto: n(f.fk_projet) || null,
+      moneda: texto(f.multicurrency_code),
+      tasaMoneda: texto(f.multicurrency_tx),
+      almacen: ef && n(ef.fk_almacen_compra) > 0 ? String(n(ef.fk_almacen_compra)) : null,
+      centroCostos: ef && n(ef.fk_centro_costos) > 0 ? String(n(ef.fk_centro_costos)) : null,
+    };
+  }
+
+  async lineasOrden(tx: LegacyTx, idOrden: number): Promise<LineaOrdenFacturar[]> {
+    const r = await filas(
+      tx,
+      sql`SELECT d.rowid, d.rang, d.fk_product, p.ref AS ref_producto, p.label AS nombre_producto,
+                 d.description, d.ref AS ref_proveedor, d.qty, d.subprice, d.remise_percent, d.tva_tx,
+                 d.product_type, d.info_bits, d.special_code, d.fk_unit,
+                 ${FECHA_HORA('d.date_start')} AS inicio, ${FECHA_HORA('d.date_end')} AS fin
+          FROM ${t('commande_fournisseurdet')} d
+          LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
+          WHERE d.fk_commande = ${idOrden}
+          ORDER BY d.rang, d.rowid`,
+    );
+    return r.map((f) => ({
+      id: n(f.rowid),
+      rang: n(f.rang),
+      idProducto: n(f.fk_product) || null,
+      refProducto: texto(f.ref_producto),
+      nombreProducto: texto(f.nombre_producto),
+      descripcion: texto(f.description),
+      refProveedor: texto(f.ref_proveedor),
+      cantidad: texto(f.qty) ?? '0',
+      precio: texto(f.subprice) ?? '0',
+      descuento: texto(f.remise_percent) ?? '0',
+      iva: texto(f.tva_tx) ?? '0',
+      tipo: n(f.product_type),
+      infoBits: n(f.info_bits),
+      codigoEspecial: n(f.special_code),
+      unidad: n(f.fk_unit) || null,
+      fechaInicio: texto(f.inicio),
+      fechaFin: texto(f.fin),
+    }));
+  }
+
+  /** Lo recibido por línea de la orden (recepciones de la ficha de la orden). */
+  async recibidoPorLinea(tx: LegacyTx, idOrden: number): Promise<Map<number, string>> {
+    const r = await filas(
+      tx,
+      sql`SELECT fk_elementdet AS linea, SUM(qty) AS cantidad FROM ${t('receptiondet_batch')}
+          WHERE fk_element = ${idOrden} AND element_type = 'supplier_order' AND fk_elementdet IS NOT NULL
+          GROUP BY fk_elementdet`,
+    );
+    return new Map(r.map((f) => [n(f.linea), texto(f.cantidad) ?? '0']));
+  }
+
+  /**
+   * Lo ya facturado de la orden: cantidades de las facturas vinculadas a ella (no abandonadas),
+   * por producto (o por descripción en las líneas libres). Dolibarr no guarda de qué línea de la
+   * orden viene cada línea de la factura.
+   */
+  async facturadoDeOrden(tx: LegacyTx, idOrden: number): Promise<Map<string, string>> {
+    const r = await filas(
+      tx,
+      sql`SELECT IF(d.fk_product IS NULL, CONCAT('d:', COALESCE(d.description, '')), CONCAT('p:', d.fk_product)) AS clave,
+                 SUM(d.qty) AS cantidad
+          FROM ${t('element_element')} ee
+          JOIN ${t('facture_fourn')} f ON f.rowid = ee.fk_target AND f.fk_statut <> 3
+          JOIN ${t('facture_fourn_det')} d ON d.fk_facture_fourn = f.rowid
+          WHERE ee.sourcetype = 'order_supplier' AND ee.fk_source = ${idOrden}
+            AND ee.targettype = 'invoice_supplier'
+          GROUP BY clave`,
+    );
+    return new Map(r.map((f) => [texto(f.clave) ?? '', texto(f.cantidad) ?? '0']));
+  }
+
+  // ── Proveedor y opciones ────────────────────────────────────────────────────────────────
+
+  async proveedor(tx: LegacyTx, id: number): Promise<ProveedorFactura | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT rowid, nom, cond_reglement_supplier, mode_reglement_supplier, ape
+          FROM ${t('societe')} WHERE rowid = ${id}`,
+    );
+    if (!f) return null;
+    return {
+      id: n(f.rowid),
+      nombre: texto(f.nom) ?? '',
+      condicionPago: n(f.cond_reglement_supplier) || null,
+      modoPago: n(f.mode_reglement_supplier) || null,
+      ciiuPrincipal: texto(f.ape),
+    };
+  }
+
+  /** getSocieteCiiu: los CIIU del proveedor, en el orden en que se asignaron. */
+  async ciiuProveedor(tx: LegacyTx, idTercero: number): Promise<string[]> {
+    const r = await filas(
+      tx,
+      sql`SELECT codigo FROM ${t('societe_ciiu')} WHERE fk_soc = ${idTercero} ORDER BY rowid`,
+    );
+    return r.map((f) => texto(f.codigo) ?? '').filter((c) => c !== '');
+  }
+
+  async condicionPago(tx: LegacyTx, id: number): Promise<CondicionPagoPlazo | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT type_cdr, nbjour, decalage FROM ${t('c_payment_term')} WHERE rowid = ${id} AND active = 1`,
+    );
+    return f ? { tipo: n(f.type_cdr), dias: n(f.nbjour), desplazamiento: n(f.decalage) } : null;
+  }
+
+  async modoPagoExiste(tx: LegacyTx, id: number): Promise<boolean> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT 1 AS si FROM ${t('c_paiement')} WHERE id = ${id} AND active = 1`,
+    );
+    return !!f;
+  }
+
+  async cuentaExiste(tx: LegacyTx, id: number, entidad: number): Promise<boolean> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT 1 AS si FROM ${t('bank_account')} WHERE rowid = ${id} AND entity = ${entidad} AND clos = 0`,
+    );
+    return !!f;
+  }
+
+  /** El índice uk_facture_fourn_ref_supplier (ref_supplier, fk_soc, entity) no admite repetidas. */
+  async refProveedorUsada(
+    tx: LegacyTx,
+    ref: string,
+    idProveedor: number,
+    entidad: number,
+    salvo: number | null,
+  ): Promise<string | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT ref FROM ${t('facture_fourn')}
+          WHERE ref_supplier = ${ref} AND fk_soc = ${idProveedor} AND entity = ${entidad}
+            AND rowid <> ${salvo ?? 0} LIMIT 1`,
+    );
+    return f ? (texto(f.ref) ?? '') : null;
+  }
+
+  /** Condiciones y formas de pago activas y cuentas bancarias abiertas (formularios). */
+  async opcionesPago(tx: LegacyTx, entidad: number) {
+    const [condiciones, modos, cuentas] = await Promise.all([
+      filas(
+        tx,
+        sql`SELECT rowid, libelle_facture AS nombre FROM ${t('c_payment_term')} WHERE active = 1 ORDER BY sortorder, rowid`,
+      ),
+      filas(
+        tx,
+        sql`SELECT id, libelle AS nombre FROM ${t('c_paiement')} WHERE active = 1 ORDER BY libelle`,
+      ),
+      filas(
+        tx,
+        sql`SELECT rowid, label AS nombre FROM ${t('bank_account')} WHERE entity = ${entidad} AND clos = 0 ORDER BY label`,
+      ),
+    ]);
+    const lista = (r: Fila[], k: string) =>
+      r.map((f) => ({ id: n(f[k]), nombre: texto(f.nombre) ?? '' }));
+    return {
+      condiciones: lista(condiciones, 'rowid'),
+      modos: lista(modos, 'id'),
+      cuentas: lista(cuentas, 'rowid'),
+    };
+  }
+
+  /** Los valores editables de la cabecera (ids, no nombres). */
+  async cabeceraEditable(tx: LegacyTx, id: number) {
+    const [f] = await filas(
+      tx,
+      sql`SELECT ref_supplier, libelle, ${FECHA('datef')} AS fecha, ${FECHA('date_lim_reglement')} AS vencimiento,
+                 fk_cond_reglement, fk_mode_reglement, fk_account, note_public, note_private
+          FROM ${t('facture_fourn')} WHERE rowid = ${id}`,
+    );
+    if (!f) return null;
+    return {
+      refProveedor: texto(f.ref_supplier) ?? '',
+      etiqueta: texto(f.libelle) ?? '',
+      fecha: texto(f.fecha),
+      vencimiento: texto(f.vencimiento),
+      condicionPago: n(f.fk_cond_reglement) || null,
+      modoPago: n(f.fk_mode_reglement) || null,
+      cuenta: n(f.fk_account) || null,
+      notaPublica: texto(f.note_public) ?? '',
+      notaPrivada: texto(f.note_private) ?? '',
+    };
+  }
+
+  // ── Crear ───────────────────────────────────────────────────────────────────────────────
+
+  /** FactureFournisseur::create: la cabecera con ref provisional (PROV<id>). */
+  async crear(tx: LegacyTx, c: CabeceraFacturaNueva): Promise<{ id: number; ref: string }> {
+    const [r] = await tx.execute(sql`
+      INSERT INTO ${t('facture_fourn')} (ref, ref_supplier, ref_ext, entity, type, subtype, libelle, fk_soc,
+        datec, datef, date_pointoftax, vat_reverse_charge, fk_projet, fk_cond_reglement, fk_mode_reglement,
+        fk_account, note_private, note_public, fk_user_author, date_lim_reglement, fk_incoterms,
+        location_incoterms, fk_multicurrency, multicurrency_code, multicurrency_tx, fk_facture_source,
+        fk_fac_rec_source)
+      VALUES ('(PROV)', ${c.refProveedor}, '', ${c.entidad}, '0', 0, ${c.etiqueta}, ${c.idProveedor},
+        ${c.ahora}, ${c.fecha}, NULL, 0, ${c.proyecto}, ${c.condicionPago}, ${c.modoPago},
+        ${c.cuenta}, ${c.notaPrivada}, ${c.notaPublica}, ${c.idUsuario}, ${c.vencimiento}, 0,
+        '', 0, ${c.moneda}, ${c.tasaMoneda}, NULL, NULL)`);
+    const id = (r as unknown as { insertId: number }).insertId;
+    const ref = `(PROV${id})`;
+    await tx.execute(sql`UPDATE ${t('facture_fourn')} SET ref = ${ref} WHERE rowid = ${id}`);
+    return { id, ref };
+  }
+
+  /** add_object_linked('order_supplier', id): el vínculo orden → factura. */
+  async vincularOrden(tx: LegacyTx, idOrden: number, idFactura: number): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('element_element')} (fk_source, sourcetype, fk_target, targettype)
+      VALUES (${idOrden}, 'order_supplier', ${idFactura}, 'invoice_supplier')`);
+  }
+
+  /** SupplierInvoiceLine::insert (desde FactureFournisseur::addline). */
+  async insertarLinea(tx: LegacyTx, idFactura: number, l: LineaFacturaGuardar): Promise<number> {
+    const [r] = await tx.execute(sql`
+      INSERT INTO ${t('facture_fourn_det')} (fk_facture_fourn, fk_parent_line, label, description, ref, qty,
+        vat_src_code, tva_tx, localtax1_tx, localtax2_tx, localtax1_type, localtax2_type,
+        fk_product, product_type, remise_percent, fk_remise_except, pu_ht, pu_ttc,
+        date_start, date_end, fk_code_ventilation, rang, special_code,
+        info_bits, total_ht, tva, total_ttc, total_localtax1, total_localtax2, fk_unit,
+        fk_multicurrency, multicurrency_code, multicurrency_subprice, multicurrency_total_ht,
+        multicurrency_total_tva, multicurrency_total_ttc)
+      VALUES (${idFactura}, NULL, NULL, ${l.descripcion}, ${l.refProveedor ?? ''}, ${l.cantidad},
+        '', ${l.iva}, 0, 0, '0', '0',
+        ${l.idProducto}, ${l.tipo}, ${l.descuento}, NULL, ${l.precio}, ${l.precioConIva},
+        ${l.fechaInicio}, ${l.fechaFin}, 0, ${l.rang}, ${l.codigoEspecial},
+        ${l.infoBits}, ${l.totalSinIva}, ${l.totalIva}, ${l.totalConIva}, 0, 0, ${l.unidad},
+        0, ${l.moneda}, ${l.precio}, ${l.totalSinIva}, ${l.totalIva}, ${l.totalConIva})`);
+    return (r as unknown as { insertId: number }).insertId;
+  }
+
+  /** update_price: los totales de la cabecera son la suma de las líneas. */
+  async recalcularTotales(tx: LegacyTx, id: number, idUsuario: number): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('facture_fourn')} f
+      LEFT JOIN (SELECT fk_facture_fourn, SUM(total_ht) AS ht, SUM(tva) AS tva, SUM(total_ttc) AS ttc,
+                   SUM(total_localtax1) AS l1, SUM(total_localtax2) AS l2,
+                   SUM(multicurrency_total_ht) AS mht, SUM(multicurrency_total_tva) AS mtva,
+                   SUM(multicurrency_total_ttc) AS mttc
+                 FROM ${t('facture_fourn_det')} WHERE fk_facture_fourn = ${id}
+                 GROUP BY fk_facture_fourn) s ON s.fk_facture_fourn = f.rowid
+      SET f.total_ht = COALESCE(s.ht, 0), f.total_tva = COALESCE(s.tva, 0), f.total_ttc = COALESCE(s.ttc, 0),
+          f.localtax1 = COALESCE(s.l1, 0), f.localtax2 = COALESCE(s.l2, 0),
+          f.multicurrency_total_ht = COALESCE(s.mht, 0), f.multicurrency_total_tva = COALESCE(s.mtva, 0),
+          f.multicurrency_total_ttc = COALESCE(s.mttc, 0), f.fk_user_modif = ${idUsuario}
+      WHERE f.rowid = ${id}`);
+  }
+
+  /**
+   * insertExtraFields de la ficha de integros al crear: almacén de compra, centro de costos y
+   * CIIU aplicado; los demás campos con lo que deja setOptionalsFromPost sin nada enviado.
+   */
+  async insertarExtras(
+    tx: LegacyTx,
+    id: number,
+    e: {
+      almacen: string | null;
+      centroCostos: string | null;
+      ciiu: string;
+      /** Extrafields del formulario de creación: los que no se fijan aquí van en NULL. */
+      enFormulario: string[];
+    },
+  ): Promise<void> {
+    const valores = new Map<string, unknown>([
+      ['impuesto_consumo', 0],
+      ['retefuente', 0],
+      ['flete', 0],
+      ['fk_centro_costos', e.centroCostos],
+      ['ciiu_aplicado', e.ciiu],
+    ]);
+    if (e.almacen !== null) valores.set('fk_almacen_compra', e.almacen);
+    for (const nombre of e.enFormulario) {
+      if (/^[a-z0-9_]+$/.test(nombre) && !valores.has(nombre)) valores.set(nombre, null);
+    }
+    const columnas = [...valores.keys()];
+    await tx.execute(sql`
+      INSERT INTO ${t('facture_fourn_extrafields')}
+        (fk_object, ${sql.join(
+          columnas.map((c) => sql.identifier(c)),
+          sql`, `,
+        )})
+      VALUES (${id}, ${sql.join(
+        columnas.map((c) => sql`${valores.get(c)}`),
+        sql`, `,
+      )})`);
+  }
+
+  // ── Cabecera y eliminar ─────────────────────────────────────────────────────────────────
+
+  async bloquear(tx: LegacyTx, id: number, entidad: number): Promise<FacturaBloqueada | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT rowid, ref, ref_supplier, fk_statut, fk_soc, ${FECHA('datef')} AS fecha,
+                 ${FECHA('date_lim_reglement')} AS vencimiento, fk_cond_reglement
+          FROM ${t('facture_fourn')} WHERE rowid = ${id} AND entity = ${entidad} FOR UPDATE`,
+    );
+    if (!f) return null;
+    return {
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      refProveedor: texto(f.ref_supplier),
+      estado: n(f.fk_statut),
+      idProveedor: n(f.fk_soc),
+      fecha: texto(f.fecha),
+      vencimiento: texto(f.vencimiento),
+      condicionPago: n(f.fk_cond_reglement) || null,
+    };
+  }
+
+  /** FactureFournisseur::update / setPaymentTerms / setPaymentMethods / setBankAccount / update_note. */
+  async actualizarCabecera(
+    tx: LegacyTx,
+    id: number,
+    c: CambiosCabecera,
+    idUsuario: number,
+  ): Promise<void> {
+    const sets: SQL[] = [];
+    if (c.refProveedor !== undefined) sets.push(sql`ref_supplier = ${c.refProveedor}`);
+    if (c.etiqueta !== undefined) sets.push(sql`libelle = ${c.etiqueta}`);
+    if (c.fecha !== undefined) sets.push(sql`datef = ${c.fecha}`);
+    if (c.vencimiento !== undefined) sets.push(sql`date_lim_reglement = ${c.vencimiento}`);
+    if (c.condicionPago !== undefined) sets.push(sql`fk_cond_reglement = ${c.condicionPago}`);
+    if (c.modoPago !== undefined) sets.push(sql`fk_mode_reglement = ${c.modoPago}`);
+    if (c.cuenta !== undefined) sets.push(sql`fk_account = ${c.cuenta}`);
+    // update_note: la nota vacía queda en NULL.
+    if (c.notaPublica !== undefined) sets.push(sql`note_public = ${c.notaPublica || null}`);
+    if (c.notaPrivada !== undefined) sets.push(sql`note_private = ${c.notaPrivada || null}`);
+    if (sets.length === 0) return;
+    sets.push(sql`fk_user_modif = ${idUsuario}`);
+    await tx.execute(
+      sql`UPDATE ${t('facture_fourn')} SET ${sql.join(sets, sql`, `)} WHERE rowid = ${id}`,
+    );
+  }
+
+  /**
+   * confirm_delete de la ficha de integros: libera la remisión de entrada, borra el asiento
+   * (un borrador no debería tenerlo) y FactureFournisseur::delete (categorías, descuentos, líneas,
+   * campos adicionales, vínculos y la factura). Todo en la misma transacción.
+   */
+  async borrar(tx: LegacyTx, id: number): Promise<boolean> {
+    await tx.execute(sql`
+      UPDATE ${t('integros_remision_fourn')} SET fk_statut = 1, fk_facture_fourn = NULL
+      WHERE fk_facture_fourn = ${id}`);
+    await tx.execute(sql`
+      DELETE FROM ${t('integros_accounting_bookkeeping')}
+      WHERE doc_type = 'supplier_invoice' AND piece_num = ${id}`);
+    await tx.execute(
+      sql`DELETE FROM ${t('categorie_supplier_invoice')} WHERE fk_supplier_invoice = ${id}`,
+    );
+    await tx.execute(sql`
+      DELETE FROM ${t('societe_remise_except')}
+      WHERE fk_invoice_supplier_source = ${id} AND fk_invoice_supplier_line IS NULL`);
+    await tx.execute(sql`
+      UPDATE ${t('societe_remise_except')} SET fk_invoice_supplier = NULL, fk_invoice_supplier_line = NULL
+      WHERE fk_invoice_supplier_line IN (SELECT rowid FROM ${t('facture_fourn_det')} WHERE fk_facture_fourn = ${id})`);
+    await tx.execute(sql`
+      DELETE FROM ${t('facture_fourn_det_extrafields')}
+      WHERE fk_object IN (SELECT rowid FROM ${t('facture_fourn_det')} WHERE fk_facture_fourn = ${id})`);
+    await tx.execute(sql`DELETE FROM ${t('facture_fourn_det')} WHERE fk_facture_fourn = ${id}`);
+    const borradas = await afectadas(
+      tx,
+      sql`DELETE FROM ${t('facture_fourn')} WHERE rowid = ${id}`,
+    );
+    await tx.execute(sql`
+      DELETE FROM ${t('element_element')}
+      WHERE (sourcetype = 'invoice_supplier' AND fk_source = ${id})
+         OR (targettype = 'invoice_supplier' AND fk_target = ${id})`);
+    await tx.execute(sql`DELETE FROM ${t('facture_fourn_extrafields')} WHERE fk_object = ${id}`);
+    return borradas > 0;
+  }
+
+  // ── Agenda y auditoría ──────────────────────────────────────────────────────────────────
+
+  /** ActionComm::create de un evento automático (AC_OTH_AUTO) asignado a quien lo hizo. */
+  async registrarEvento(tx: LegacyTx, e: EventoFactura): Promise<number> {
+    const [r] = await tx.execute(sql`
+      INSERT INTO ${t('actioncomm')} (ref, entity, datep, datep2, fk_action, code, datec, fk_user_author,
+        fk_user_action, fk_soc, fk_contact, fk_parent, transparency, priority, visibility, fulldayevent,
+        percent, location, durationp, label, note, event_paid, status, fk_element, elementtype)
+      SELECT '(PROV)', ${e.entidad}, ${e.ahora}, ${e.ahora}, ca.id, ${e.codigo}, ${e.ahora}, ${e.idUsuario},
+        ${e.idUsuario}, ${e.idTercero}, NULL, 0, 0, 0, 'default', 0, -1, '', 0,
+        ${e.etiqueta.slice(0, 255)}, ${e.nota}, 0, 0, ${e.idFactura}, 'invoice_supplier'
+      FROM ${t('c_actioncomm')} ca WHERE ca.code = 'AC_OTH_AUTO'`);
+    const idEvento = (r as unknown as { insertId: number }).insertId;
+    if (!idEvento) return 0;
+    await tx.execute(
+      sql`UPDATE ${t('actioncomm')} SET ref = ${String(idEvento)} WHERE id = ${idEvento}`,
+    );
+    await tx.execute(sql`
+      INSERT INTO ${t('actioncomm_resources')} (fk_actioncomm, element_type, fk_element, answer_status,
+        mandatory, transparency)
+      VALUES (${idEvento}, 'user', ${e.idUsuario}, 0, 0, 0)`);
+    return idEvento;
+  }
+
+  /** integrosAuditoriaAgregar('facturas_proveedor', 'invoice_supplier', …) desde la pestaña Factura. */
+  async registrarAuditoria(
+    tx: LegacyTx,
+    a: { idFactura: number; idEvento: number; idUsuario: number; ahora: string; cambios: string },
+  ): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
+        fk_actioncomm, fk_user, datec, cambios)
+      VALUES ('facturas_proveedor', '/fourn/facture/card.php', 'invoice_supplier', ${a.idFactura},
+        ${a.idEvento || null}, ${a.idUsuario}, ${a.ahora}, ${a.cambios})`);
+  }
+
+  // ── Foto de la factura (auditoría) ──────────────────────────────────────────────────────
+
+  /** Campos adicionales de la factura y de sus líneas (ExtraFields, por posición). */
+  async definicionesExtras(
+    tx: LegacyTx,
+    entidad: number,
+  ): Promise<{
+    cabecera: DefinicionExtra[];
+    linea: DefinicionExtra[];
+    listas: Map<string, string>;
+  }> {
+    const r = await filas(
+      tx,
+      sql`SELECT elementtype, name, label, type, list, fieldcomputed, param FROM ${t('extrafields')}
+          WHERE elementtype IN ('facture_fourn', 'facture_fourn_det') AND entity IN (0, ${entidad})
+          ORDER BY pos, rowid`,
+    );
+    const def = (f: Fila): DefinicionExtra => ({
+      nombre: texto(f.name) ?? '',
+      etiqueta: texto(f.label) ?? '',
+      tipo: texto(f.type) ?? '',
+      visible: !['', '0'].includes((texto(f.list) ?? '').trim()),
+      calculado: !!texto(f.fieldcomputed),
+    });
+    // Listas sellist: el primer "tabla:etiqueta:clave" de su param (serializado por PHP).
+    const listas = new Map<string, string>();
+    for (const f of r) {
+      if (texto(f.type) !== 'sellist') continue;
+      const m = /s:\d+:"([a-z_0-9]+:[^"]*)"/.exec(texto(f.param) ?? '');
+      if (m) listas.set(`${texto(f.elementtype)}.${texto(f.name)}`, m[1]);
+    }
+    return {
+      cabecera: r.filter((f) => texto(f.elementtype) === 'facture_fourn').map(def),
+      linea: r.filter((f) => texto(f.elementtype) === 'facture_fourn_det').map(def),
+      listas,
+    };
+  }
+
+  private async filaExtra(
+    tx: LegacyTx,
+    tabla: 'facture_fourn_extrafields' | 'facture_fourn_det_extrafields',
+    id: number,
+    listas: Map<string, string>,
+  ): Promise<FilaExtra | null> {
+    const [f] = await filas(tx, sql`SELECT * FROM ${t(tabla)} WHERE fk_object = ${id}`);
+    if (!f) return null;
+    const valores: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(f)) valores[k] = texto(v) ?? (v === '' ? '' : null);
+    const etiquetas: Record<string, string> = {};
+    const elemento = tabla === 'facture_fourn_extrafields' ? 'facture_fourn' : 'facture_fourn_det';
+    for (const [clave, lista] of listas) {
+      const [el, campo = ''] = clave.split('.');
+      if (el !== elemento || !(n(valores[campo]) > 0)) continue;
+      const [tablaLista = '', etiqueta = '', llave = 'rowid'] = lista.split(':');
+      // Solo nombres de tabla y columna simples (vienen de la configuración de Dolibarr).
+      const simple = /^[a-z_0-9]+$/;
+      const columnas = etiqueta.split('|').map((c) => c.replace(/^.*\./, ''));
+      if (
+        !simple.test(tablaLista) ||
+        !simple.test(llave || 'rowid') ||
+        !columnas.every((c) => simple.test(c))
+      )
+        continue;
+      const [o] = await filas(
+        tx,
+        sql`SELECT ${sql.raw(columnas.join(', '))} FROM ${t(tablaLista)}
+            WHERE ${sql.raw(llave || 'rowid')} = ${valores[campo]} LIMIT 1`,
+      );
+      if (o)
+        etiquetas[campo] = columnas
+          .map((c) => texto(o[c]) ?? '')
+          .filter((x) => x)
+          .join(' ');
+    }
+    return { valores, etiquetas };
+  }
+
+  /** Todo lo que integrosFacturaTabsFoto('proveedor') mira (null si la factura no existe). */
+  async datosFoto(
+    tx: LegacyTx,
+    id: number,
+    listas: Map<string, string>,
+  ): Promise<DatosFotoFactura | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT f.*, ${FECHA('f.datef')} AS fecha, ${FECHA('f.date_lim_reglement')} AS vencimiento,
+                 s.nom AS proveedor, cpt.libelle AS condicion, cp.libelle AS modo, ba.label AS cuenta,
+                 IF(pj.rowid IS NULL, NULL, CONCAT(pj.ref, ' - ', pj.title)) AS proyecto,
+                 fo.ref AS origen, inc.code AS incoterm, tm.label AS transporte
+          FROM ${t('facture_fourn')} f
+          LEFT JOIN ${t('societe')} s ON s.rowid = f.fk_soc
+          LEFT JOIN ${t('c_payment_term')} cpt ON cpt.rowid = f.fk_cond_reglement
+          LEFT JOIN ${t('c_paiement')} cp ON cp.id = f.fk_mode_reglement
+          LEFT JOIN ${t('bank_account')} ba ON ba.rowid = f.fk_account
+          LEFT JOIN ${t('projet')} pj ON pj.rowid = f.fk_projet
+          LEFT JOIN ${t('facture_fourn')} fo ON fo.rowid = f.fk_facture_source
+          LEFT JOIN ${t('c_incoterms')} inc ON inc.rowid = f.fk_incoterms
+          LEFT JOIN ${t('c_transport_mode')} tm ON tm.rowid = f.fk_transport_mode
+          WHERE f.rowid = ${id}`,
+    );
+    if (!f) return null;
+    const lineas = await filas(
+      tx,
+      sql`SELECT d.rowid, d.rang, d.description, d.qty, d.pu_ht, d.remise_percent, d.tva_tx, d.total_ht,
+                 d.total_ttc, p.ref AS prod_ref, p.label AS prod_label
+          FROM ${t('facture_fourn_det')} d LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
+          WHERE d.fk_facture_fourn = ${id} ORDER BY d.rang, d.rowid`,
+    );
+    const pagos = await filas(
+      tx,
+      sql`SELECT p.rowid, p.ref, ${FECHA('p.datep')} AS fecha, pf.amount, c.libelle AS modo
+          FROM ${t('paiementfourn_facturefourn')} pf
+          JOIN ${t('paiementfourn')} p ON p.rowid = pf.fk_paiementfourn
+          LEFT JOIN ${t('c_paiement')} c ON c.id = p.fk_paiement
+          WHERE pf.fk_facturefourn = ${id}`,
+    );
+    const descuentos = await filas(
+      tx,
+      sql`SELECT rowid, amount_ttc, description, fk_invoice_supplier AS aplicado
+          FROM ${t('societe_remise_except')}
+          WHERE fk_invoice_supplier = ${id} OR fk_invoice_supplier_source = ${id}`,
+    );
+    const stock = await filas(
+      tx,
+      sql`SELECT m.rowid, m.value, m.batch, p.ref AS prod, e.ref AS bodega
+          FROM ${t('stock_mouvement')} m
+          LEFT JOIN ${t('product')} p ON p.rowid = m.fk_product
+          LEFT JOIN ${t('entrepot')} e ON e.rowid = m.fk_entrepot
+          WHERE m.fk_origin = ${id} AND m.origintype = 'invoice_supplier'`,
+    );
+    const notas = await filas(
+      tx,
+      sql`SELECT rowid, ref, total_ttc FROM ${t('facture_fourn')} WHERE fk_facture_source = ${id} AND type = 2`,
+    );
+    const vinculos = await filas(
+      tx,
+      sql`SELECT rowid, fk_source, sourcetype, fk_target, targettype FROM ${t('element_element')}
+          WHERE (fk_source = ${id} AND sourcetype = 'invoice_supplier')
+             OR (fk_target = ${id} AND targettype = 'invoice_supplier')`,
+    );
+    const correos = await filas(
+      tx,
+      sql`SELECT id, ${FECHA_HORA('datep')} AS fecha, email_to, email_tocc, email_subject
+          FROM ${t('actioncomm')}
+          WHERE fk_element = ${id} AND elementtype = 'invoice_supplier' AND code = 'AC_BILL_SUPPLIER_SENTBYMAIL'`,
+    );
+    const enlaces = await filas(
+      tx,
+      sql`SELECT rowid, url, label FROM ${t('links')} WHERE objecttype = 'invoice_supplier' AND objectid = ${id}`,
+    );
+    const extrasLineas = new Map<number, FilaExtra | null>();
+    for (const l of lineas) {
+      extrasLineas.set(
+        n(l.rowid),
+        await this.filaExtra(tx, 'facture_fourn_det_extrafields', n(l.rowid), listas),
+      );
+    }
+    return {
+      ref: texto(f.ref) ?? '',
+      refProveedor: texto(f.ref_supplier),
+      etiqueta: texto(f.libelle),
+      proveedor: texto(f.proveedor) ?? '',
+      tipo: n(f.type),
+      estado: n(f.fk_statut),
+      pagada: n(f.paye) === 1,
+      codigoCierre: texto(f.close_code),
+      notaCierre: texto(f.close_note),
+      fecha: texto(f.fecha),
+      vencimiento: texto(f.vencimiento),
+      condicionPago: n(f.fk_cond_reglement) > 0 ? (texto(f.condicion) ?? '') : '',
+      modoPago: n(f.fk_mode_reglement) > 0 ? (texto(f.modo) ?? '') : '',
+      cuenta: n(f.fk_account) > 0 ? (texto(f.cuenta) ?? '') : '',
+      proyecto: n(f.fk_projet) > 0 ? (texto(f.proyecto) ?? '') : '',
+      facturaOrigen: n(f.fk_facture_source) > 0 ? (texto(f.origen) ?? '') : '',
+      autoliquidacionIva: n(f.vat_reverse_charge) === 1,
+      incoterms:
+        `${n(f.fk_incoterms) > 0 ? (texto(f.incoterm) ?? '') : ''} ${texto(f.location_incoterms) ?? ''}`.trim(),
+      modoTransporte: n(f.fk_transport_mode) > 0 ? (texto(f.transporte) ?? '') : '',
+      moneda: texto(f.multicurrency_code),
+      tasaMoneda: texto(f.multicurrency_tx),
+      modeloPdf: texto(f.model_pdf),
+      notaPublica: texto(f.note_public),
+      notaPrivada: texto(f.note_private),
+      totalSinIva: texto(f.total_ht),
+      totalIva: texto(f.total_tva),
+      totalConIva: texto(f.total_ttc),
+      extras: await this.filaExtra(tx, 'facture_fourn_extrafields', id, listas),
+      lineas: lineas.map((l) => ({
+        id: n(l.rowid),
+        rang: n(l.rang),
+        refProducto: texto(l.prod_ref),
+        nombreProducto: texto(l.prod_label),
+        descripcion: texto(l.description),
+        cantidad: texto(l.qty),
+        precio: texto(l.pu_ht),
+        descuento: texto(l.remise_percent),
+        iva: texto(l.tva_tx),
+        totalSinIva: texto(l.total_ht),
+        totalConIva: texto(l.total_ttc),
+        extras: extrasLineas.get(n(l.rowid)) ?? null,
+      })),
+      pagos: pagos.map((p) => ({
+        id: n(p.rowid),
+        ref: texto(p.ref) ?? '',
+        fecha: texto(p.fecha),
+        monto: texto(p.amount) ?? '0',
+        modo: texto(p.modo),
+      })),
+      descuentos: descuentos.map((d) => ({
+        id: n(d.rowid),
+        monto: texto(d.amount_ttc) ?? '0',
+        descripcion: texto(d.description),
+        aplicado: n(d.aplicado) === id,
+      })),
+      movimientosStock: stock.map((m) => ({
+        id: n(m.rowid),
+        producto: texto(m.prod),
+        bodega: texto(m.bodega),
+        valor: texto(m.value) ?? '0',
+        lote: texto(m.batch),
+      })),
+      notasCredito: notas.map((o) => ({
+        id: n(o.rowid),
+        ref: texto(o.ref) ?? '',
+        total: texto(o.total_ttc) ?? '0',
+      })),
+      vinculos: vinculos.map((v) => {
+        const esOrigen = n(v.fk_source) === id && texto(v.sourcetype) === 'invoice_supplier';
+        return {
+          id: n(v.rowid),
+          texto: esOrigen
+            ? `${texto(v.targettype) ?? ''} #${n(v.fk_target)}`
+            : `${texto(v.sourcetype) ?? ''} #${n(v.fk_source)}`,
+        };
+      }),
+      correos: correos.map((c) => ({
+        id: n(c.id),
+        fecha: texto(c.fecha),
+        para: texto(c.email_to),
+        copia: texto(c.email_tocc),
+        asunto: texto(c.email_subject),
+      })),
+      enlaces: enlaces.map((e) => ({
+        id: n(e.rowid),
+        url: texto(e.url) ?? '',
+        etiqueta: texto(e.label) ?? '',
+      })),
+    };
+  }
+}
