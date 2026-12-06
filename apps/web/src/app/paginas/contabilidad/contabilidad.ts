@@ -1,0 +1,45 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTabsModule } from '@angular/material/tabs';
+import { RegistrosContables } from './registros-contables';
+
+/**
+ * Contabilidad (reemplaza el menú Contabilidad de integros). Se migra pestaña por pestaña; las que
+ * faltan siguen en el ERP actual. Permiso integros.contabilidad.read (el menú).
+ */
+@Component({
+  selector: 'erp-contabilidad',
+  imports: [MatIconModule, MatTabsModule, RegistrosContables],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header class="cabecera">
+      <h1><mat-icon>calculate</mat-icon> Contabilidad</h1>
+    </header>
+    <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false">
+      <mat-tab label="Registros contables">
+        <ng-template matTabContent><erp-registros-contables /></ng-template>
+      </mat-tab>
+    </mat-tab-group>
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .cabecera h1 {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0;
+      font-size: 1.5rem;
+    }
+    .cabecera mat-icon {
+      color: var(--mat-sys-primary);
+    }
+    mat-tab-group ::ng-deep .mat-mdc-tab-body-content {
+      padding-top: 1rem;
+    }
+  `,
+})
+export class ContabilidadPagina {}

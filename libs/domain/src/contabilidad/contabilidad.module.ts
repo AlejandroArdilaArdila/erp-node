@@ -11,6 +11,8 @@ import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
 import { RadianRepositorio } from './radian.repositorio.js';
 import { PeriodosCerradosService } from './periodos-cerrados.service.js';
 import { RadianService } from './radian.service.js';
+import { RegistrosContablesRepositorio } from './registros-contables.repositorio.js';
+import { RegistrosContablesService } from './registros-contables.service.js';
 import { RevisionCierreRepositorio } from './revision-cierre.repositorio.js';
 import { RevisionCierreService } from './revision-cierre.service.js';
 import { SimulacionCierreService } from './simulacion-cierre.service.js';
@@ -39,8 +41,11 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     PeriodosCerradosService,
     CierreAutomaticoService,
     TrabajosBloqueosService,
+    RegistrosContablesRepositorio,
+    RegistrosContablesService,
   ],
   exports: [
+    RegistrosContablesService,
     BloqueosPeriodosService,
     OperacionBloqueosService,
     TardiosService,

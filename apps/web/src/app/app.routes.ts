@@ -16,6 +16,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/compras/compras-sugeridas').then((m) => m.ComprasSugeridas),
   bancos: () => import('./paginas/bancos/listado-bancos').then((m) => m.ListadoBancos),
   egresos: () => import('./paginas/egresos/egresos').then((m) => m.EgresosPagina),
+  contabilidad: () =>
+    import('./paginas/contabilidad/contabilidad').then((m) => m.ContabilidadPagina),
   promociones: () =>
     import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
   stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),

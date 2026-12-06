@@ -46,3 +46,10 @@ export {
   type RangoCerrado,
   rangoQueCubre,
 } from './periodos-cerrados.service.js';
+export {
+  type CuentaLibro,
+  type RegistroContable,
+  TIPOS_DOCUMENTO_LIBRO,
+  type TotalesLibro,
+} from './registros-contables.repositorio.js';
+export { anioFiscal, RegistrosContablesService } from './registros-contables.service.js';
