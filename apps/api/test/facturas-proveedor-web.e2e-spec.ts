@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import {
+  AnulacionNotaCreditoService,
   EgresosProveedorService,
   FacturasProveedorEdicionService,
   FacturasProveedorLineaService,
@@ -49,6 +50,10 @@ const edicion = {
   crearNotaCredito: vi.fn(async () => ({ id: 90, ref: '(PROV90)' })),
   anularConNotaCredito: vi.fn(async () => ({ id: 91, ref: '(PROV91)', parcial: false })),
 };
+const anulacionNota = {
+  puedeAnular: vi.fn(() => true),
+  anular: vi.fn(async () => ({ ok: true, ref: 'SA2612-0001' })),
+};
 const porLinea = {
   buscarLineas: vi.fn(async () => [{ id: 234, nombre: 'Lácteos' }]),
   proveedores: vi.fn(async () => [{ id: 136, nombre: 'Prov' }]),
@@ -86,6 +91,7 @@ describe('Facturas de proveedor web (e2e)', () => {
         [FacturasProveedorValidacionService, validacion],
         [FacturasProveedorLineaService, porLinea],
         [EgresosProveedorService, egresos],
+        [AnulacionNotaCreditoService, anulacionNota],
       ],
     });
   });
@@ -128,6 +134,7 @@ describe('Facturas de proveedor web (e2e)', () => {
         validar: false,
         pagar: false,
         anularEgreso: false,
+        anularNota: false,
       },
     });
     await con(http().get('/api/web/compras/facturas/abc'), LECTOR).expect(400);
@@ -200,6 +207,15 @@ describe('Facturas de proveedor web (e2e)', () => {
       expect.any(Function),
     );
     await con(http().post('/api/web/compras/facturas/nota-credito'), SIN).send(cuerpo).expect(403);
+    await con(http().post('/api/web/compras/facturas/90/anular-nota'), LECTOR)
+      .send({ motivo: 'abandon' })
+      .expect(201, { ok: true, ref: 'SA2612-0001' });
+    expect(anulacionNota.anular).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      90,
+      { motivo: 'abandon' },
+      expect.any(Function),
+    );
     await con(http().post('/api/web/compras/facturas/52/anular-con-nota'), LECTOR).expect(201, {
       id: 91,
       ref: '(PROV91)',

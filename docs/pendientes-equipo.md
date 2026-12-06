@@ -2368,8 +2368,8 @@ documento soporte.
 | CIIU de la nota de anulación | Vacío: el reteICA se liquidaba con el CIIU principal del proveedor.                                                                           | Hereda el de la factura.                                                       |
 | Nota aplicada de más         | El egreso no revisaba que la nota alcanzara ni que las notas no pasaran las facturas.                                                         | 409 si pasa su saldo; 400 si las notas pasan las facturas.                     |
 
-Pendiente: la nota de una factura abandonada (se valida en Dolibarr), anular la nota y la nota de
-ajuste del documento soporte.
+Pendiente: la nota de una factura abandonada (se valida en Dolibarr) y la nota de ajuste del
+documento soporte.
 
 ### Aplicación web: Compras → Notas crédito de proveedor, etapa 4 (aplicarlas en el pago)
 
@@ -2384,6 +2384,26 @@ ajuste del documento soporte.
   pagos y la anulación del primero): cero diferencias en el egreso, su detalle, el asiento, el
   banco y el estado de la factura y la nota. Integros además crea pagos de Dolibarr al validar
   (erp-node no, decisión 2026-12-04).
+
+### Aplicación web: Compras → Notas crédito de proveedor, etapa 5 (anular la nota)
+
+- **Anular nota crédito** (X) en la ficha de una nota validada o aplicada (`confirm_canceled` de
+  integros con una nota): pide el motivo (mal proveedor u otro) y un comentario.
+- No se anula si un comprobante de egreso activo la aplica: el intento queda al inicio de su nota
+  privada (con su auditoría) y responde 409. Tampoco la que reversa una factura anulada, la de un mes
+  cerrado ni si hoy está cerrado.
+- Al anular: desvincula los pagos de Dolibarr que tenga (cruces de integros), registra el asiento
+  contrario con fecha de hoy (como factura y como nota crédito), deja el contexto al inicio de la
+  nota privada y la marca abandonada con su motivo, con el evento "Factura … cancelada" y la
+  auditoría. Todo en una transacción.
+- Sin script SQL ni permisos nuevos (los de anular egresos).
+- Comparador `sql/diagnostico/comparar-anular-nota-credito-proveedor.mts`: cero diferencias en
+  notas, asientos, eventos y auditoría.
+
+| Corrige integros    | Antes                                                                                           | erp-node                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Anular dos veces    | No revisaba el estado: una nota ya anulada se volvía a anular y duplicaba el asiento contrario. | 409: solo notas validadas o aplicadas.        |
+| Egresos y anulación | Revisaba los egresos antes de abrir la transacción.                                             | Se revisan otra vez dentro de la transacción. |
 
 ### Avisos a los POS: API key del receptor cifrada
 

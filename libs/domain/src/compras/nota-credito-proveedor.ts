@@ -125,3 +125,19 @@ export function errorTopeNota(
     ? `La nota crédito ($ ${total.toString()} sin IVA) pasa lo que queda por acreditar de la factura ($ ${disponible.toString()}).`
     : null;
 }
+
+/** dol_print_date(…, 'dayhour') en es_CO: dd/mm/aaaa hh:mm AM|PM (de "AAAA-MM-DD HH:MM:SS"). */
+export function fechaHoraDolibarr(f: string): string {
+  const h = Number(f.slice(11, 13));
+  return `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)} ${String(h % 12 || 12).padStart(2, '0')}:${f.slice(14, 16)} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** price() de Dolibarr en es_CO: miles con punto, decimales con coma solo si los hay. */
+export function precioDolibarr(v: string): string {
+  const d = Decimal.desdeTexto(v).redondear(2);
+  const negativo = Decimal.CERO.mayorQue(d);
+  const [ent = '0', dec = '00'] = d.absoluto().toString().split('.');
+  const miles = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const decimales = dec.padEnd(2, '0');
+  return `${negativo ? '-' : ''}${miles}${decimales === '00' ? '' : `,${decimales}`}`;
+}

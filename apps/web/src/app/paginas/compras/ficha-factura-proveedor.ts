@@ -48,6 +48,7 @@ import {
   type DatosLineaFactura,
   DialogoCabeceraFactura,
   DialogoLineaFactura,
+  DialogoAnularNota,
   DialogoNotaCredito,
 } from './dialogos-factura-proveedor';
 import { decimalCorto } from './numeros-compra';
@@ -69,7 +70,7 @@ type Linea = FichaFacturaProveedor['lineas'][number];
  *
  * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
  * botón Anular en la tabla de pagos); D nota crédito de la factura; X anular la factura con nota
- * crédito; V validar el borrador (factura o nota crédito).
+ * crédito (en una nota crédito, anularla); V validar el borrador (factura o nota crédito).
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -123,7 +124,8 @@ type Linea = FichaFacturaProveedor['lineas'][number];
           f.acciones.validar ||
           f.acciones.pagar ||
           f.acciones.notaCredito ||
-          f.acciones.anularConNota
+          f.acciones.anularConNota ||
+          f.acciones.anularNota
         ) {
           <div acciones style="display: flex; gap: 0.5rem">
             @if (f.acciones.notaCredito) {
@@ -146,6 +148,18 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                 [disabled]="ocupado()"
               >
                 <mat-icon>cancel</mat-icon> Anular con nota crédito
+              </button>
+            }
+            @if (f.acciones.anularNota) {
+              <button
+                mat-stroked-button
+                style="color: var(--mat-sys-error)"
+                erpAtajo="X"
+                erpAtajoEtiqueta="Anular la nota crédito"
+                (click)="anularNota(f)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>cancel</mat-icon> Anular nota crédito
               </button>
             }
             @if (f.acciones.pagar) {
@@ -1132,6 +1146,35 @@ export class FichaFacturaProveedorComponente {
       this.abrir.emit(r.id);
     } catch (e) {
       this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** Anular la nota crédito: el motivo en un diálogo; el asiento contrario queda con fecha de hoy. */
+  protected async anularNota(f: FichaFacturaProveedor): Promise<void> {
+    const d = await firstValueFrom(
+      this.dialogo
+        .open<
+          DialogoAnularNota,
+          { ref: string },
+          { motivo: 'badsupplier' | 'abandon'; comentario: string }
+        >(DialogoAnularNota, { data: { ref: f.ref }, width: '36rem', maxWidth: '95vw' })
+        .afterClosed(),
+    );
+    if (!d) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.anularNota(f.id, d);
+      this.aviso.open(`Nota crédito ${r.ref} anulada.`, 'Cerrar', { duration: 6000 });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      const msg = mensajeDeError(e);
+      // El intento bloqueado queda en la nota privada: se recarga para verlo (sin perder el error).
+      await this.cargar(f.id);
+      this.error.set(msg);
     } finally {
       this.ocupado.set(false);
     }

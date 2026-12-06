@@ -232,7 +232,7 @@ if ($e['op'] === 'notacredito') {
 		'vencimiento' => 'setdate_lim_reglement', 'condicion' => 'setconditions', 'modo' => 'setmode',
 		'cuenta' => 'setbankaccount', 'notas' => 'setnote_public', 'borrar' => 'confirm_delete',
 		'linea' => 'addline', 'editarlinea' => 'updateline', 'quitarlinea' => 'confirm_deleteline',
-		'retenciones' => 'recalcular_retenciones', 'ciiu' => 'update_extras')[$e['op']] ?? '';
+		'retenciones' => 'recalcular_retenciones', 'ciiu' => 'update_extras', 'anularnota' => 'confirm_canceled')[$e['op']] ?? '';
 	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/productos.lib.php';
 	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/price.lib.php';
 	require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.product.class.php';
@@ -450,6 +450,80 @@ if ($e['op'] === 'notacredito') {
 		if ($r['status'] != 1) { $db->rollback(); $falla($r['msg']); }
 		$db->commit();
 		$salida['nota'] = (int) $r['nc_id'];
+	} elseif ($e['op'] === 'anularnota') {
+		// fourn/card.php action=confirm_canceled con una nota crédito (CASO 1 y lo común): egresos
+		// activos, factura de origen anulada, mes cerrado, hoy abierto, pagos de Dolibarr, asiento
+		// contrario de hoy, nota privada y setCanceled.
+		require_once DOL_DOCUMENT_ROOT.'/custom/integros/services/asientos_contables.services.php';
+		require_once DOL_DOCUMENT_ROOT.'/libsIntegros/php/periodo_bloqueo.lib.php';
+		$object->fetch($object->id);
+		$id = (int) $object->id;
+		$close_code = (string) $e['motivo'];
+		$close_note = (string) ($e['comentario'] ?? '');
+		$db->begin();
+		$resEgNC = $db->query("SELECT ce.ref, ce.rowid FROM ".MAIN_DB_PREFIX."integros_comprobantes_egresos_detail ced
+			INNER JOIN ".MAIN_DB_PREFIX."integros_comprobantes_egresos ce ON ce.rowid = ced.fk_egreso
+			WHERE ced.fk_facture = ".$id." AND ce.estado != 20 GROUP BY ce.rowid");
+		if ($resEgNC && $db->num_rows($resEgNC) > 0) {
+			$egRefsNC = [];
+			while ($o = $db->fetch_object($resEgNC)) $egRefsNC[] = $o->ref.' (ID:'.$o->rowid.')';
+			$nota = "=== INTENTO DE ANULACIÓN BLOQUEADO ".dol_print_date(dol_now(), 'dayhour')." por ".$user->login.' (ID:'.$user->id.')'." ===\n";
+			$nota .= "Motivo: La nota crédito tiene egreso(s) activos vinculados. Anúlelos antes de anular esta nota crédito.\n";
+			$nota .= "[EGRESOS VINCULADOS AL MOMENTO DEL INTENTO]\n";
+			foreach ($egRefsNC as $r) $nota .= "  - ".$r."\n";
+			$nota .= "================================\n";
+			$db->query("UPDATE ".MAIN_DB_PREFIX."facture_fourn SET note_private = '".$db->escape($nota.($object->note_private ?? ''))."' WHERE rowid = ".$id);
+			$db->commit();
+			$falla('No se puede anular la nota crédito: tiene egreso(s) vinculado(s) activos: '.implode(', ', $egRefsNC).'. Anúlelos primero. El intento quedó registrado en la nota privada.');
+		}
+		$docTypes = array('supplier_invoice', 'credit_note_supplier');
+		if ($object->fk_facture_source > 0) {
+			$o = $db->getRow("SELECT ref, fk_statut, close_code FROM ".MAIN_DB_PREFIX."facture_fourn WHERE rowid = ".((int) $object->fk_facture_source));
+			if ($o && ((int) $o->fk_statut === 3 || in_array((string) $o->close_code, array('abandon', 'badsupplier'), true))) {
+				$db->rollback();
+				$falla('No se puede anular esta nota crédito: es la que reversa la factura anulada '.$o->ref.'. Si quedó mal, usa "Modificar" para corregirla.');
+			}
+		}
+		if (integrosPeriodoAsientoCerrado($docTypes, $id)) {
+			$m = integrosPeriodoValidarDocumento($docTypes, $id, 'anular esta nota crédito', null, 'fourn/confirm_canceled');
+			$db->rollback();
+			$falla($m ?: 'El mes de este documento está cerrado: no se puede anular.');
+		}
+		$hoy = dol_print_date(dol_now(), '%Y-%m-%d');
+		if (integrosPeriodoBloqueado($hoy, 'credit_note_supplier')) {
+			$db->rollback();
+			$falla(integrosPeriodoMensaje($hoy, 'credit_note_supplier', 'anular este documento con fecha de hoy'));
+		}
+		$pagosInfo = [];
+		$res = $db->query("SELECT p.ref, p.rowid, p.datep, pff.amount FROM ".MAIN_DB_PREFIX."paiementfourn_facturefourn pff
+			INNER JOIN ".MAIN_DB_PREFIX."paiementfourn p ON p.rowid = pff.fk_paiementfourn WHERE pff.fk_facturefourn = ".$id);
+		while ($res && ($o = $db->fetch_object($res))) {
+			$pagosInfo[] = $o->ref.' (ID:'.$o->rowid.') - Monto: '.price($o->amount).' - Fecha: '.dol_print_date($db->jdate($o->datep), 'day');
+		}
+		$db->query("DELETE FROM ".MAIN_DB_PREFIX."paiementfourn_facturefourn WHERE fk_facturefourn = ".$id);
+		$db->query("UPDATE ".MAIN_DB_PREFIX."facture_fourn SET paye = 0 WHERE rowid = ".$id);
+		foreach ($docTypes as $dt) {
+			$r = AsientosContablesServices::registrarAsientoContrario($dt, $id);
+			if ($r['status'] != 1) { $db->rollback(); $falla($r['msg']); }
+		}
+		$nota = "=== NOTA CRÉDITO ANULADA ".dol_print_date(dol_now(), 'dayhour')." por ".$user->login.' (ID:'.$user->id.')'." ===\n";
+		$nota .= "Motivo de cierre: ".$close_code.($close_note ? ' — '.$close_note : '')."\n";
+		if ($pagosInfo) {
+			$nota .= "[PAGOS DESVINCULADOS]\n";
+			foreach ($pagosInfo as $p) $nota .= "  - ".$p."\n";
+		} else {
+			$nota .= "[SIN PAGOS VINCULADOS]\n";
+		}
+		$res = $db->query("SELECT ce.ref, ce.rowid FROM ".MAIN_DB_PREFIX."integros_comprobantes_egresos_detail ced
+			INNER JOIN ".MAIN_DB_PREFIX."integros_comprobantes_egresos ce ON ce.rowid = ced.fk_egreso WHERE ced.fk_facture = ".$id." GROUP BY ce.rowid");
+		if ($res && $db->num_rows($res) > 0) {
+			$nota .= "[EGRESOS VINCULADOS DIRECTAMENTE A ESTE DOCUMENTO]\n";
+			while ($o = $db->fetch_object($res)) $nota .= "  - ".$o->ref." (ID:".$o->rowid.")\n";
+		}
+		$nota .= "================================\n";
+		$db->query("UPDATE ".MAIN_DB_PREFIX."facture_fourn SET note_private = '".$db->escape($nota.($object->note_private ?? ''))."' WHERE rowid = ".$id);
+		if ($object->setCanceled($user, $close_code, $close_note) < 0) { $db->rollback(); $falla(''); }
+		$db->commit();
 	} elseif ($e['op'] === 'retenciones') {
 		if ($object->status != FactureFournisseur::STATUS_DRAFT) $falla('Solo se pueden recalcular las retenciones de una factura en borrador.');
 		$r = calcularRetencionesFactura($object);

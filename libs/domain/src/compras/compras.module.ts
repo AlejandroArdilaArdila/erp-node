@@ -19,6 +19,7 @@ import { EgresosLibresService } from './egresos-libres.service.js';
 import { EgresosProveedorRepositorio } from './egresos-proveedor.repositorio.js';
 import { EgresosProveedorService } from './egresos-proveedor.service.js';
 import { FacturasProveedorValidacionService } from './facturas-proveedor-validacion.service.js';
+import { AnulacionNotaCreditoService } from './anulacion-nota-credito.service.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
 import { OrdenesCompraEdicionRepositorio } from './ordenes-compra-edicion.repositorio.js';
@@ -54,6 +55,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     EfectosValidacionCompraService,
     FacturasProveedorValidacionRepositorio,
     FacturasProveedorValidacionService,
+    AnulacionNotaCreditoService,
     FacturasProveedorLineaService,
     EgresosProveedorRepositorio,
     EgresosProveedorService,
@@ -79,6 +81,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     FacturasProveedorEdicionService,
     FacturasProveedorService,
     FacturasProveedorValidacionService,
+    AnulacionNotaCreditoService,
     FacturasProveedorLineaService,
     EgresosProveedorService,
     EgresosLibresService,

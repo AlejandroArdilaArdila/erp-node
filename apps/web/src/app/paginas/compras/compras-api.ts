@@ -49,6 +49,8 @@ export interface AccionesFacturaProveedor {
   pagar: boolean;
   /** Anular sus egresos validados (permiso de pagar; el servidor rechaza los que tienen cruces). */
   anularEgreso: boolean;
+  /** Anular la nota crédito validada (confirm_canceled de integros). */
+  anularNota: boolean;
 }
 
 /** Factura del proveedor con saldo, para el pago con egreso. */
@@ -478,6 +480,16 @@ export class ComprasApi {
 
   propuestaNotaCredito(id: number): Promise<PropuestaNotaCredito> {
     return firstValueFrom(this.http.get<PropuestaNotaCredito>(`${BASE}/${id}/nota-credito`));
+  }
+
+  /** Anular la nota crédito: asiento contrario de hoy y abandonada con su motivo. */
+  anularNota(
+    id: number,
+    d: { motivo: 'badsupplier' | 'abandon'; comentario: string },
+  ): Promise<{ ok: true; ref: string }> {
+    return firstValueFrom(
+      this.http.post<{ ok: true; ref: string }>(`${BASE}/${id}/anular-nota`, d),
+    );
   }
 
   /** "Anular" de integros: la nota de anulación en borrador por lo que falta devolver. */

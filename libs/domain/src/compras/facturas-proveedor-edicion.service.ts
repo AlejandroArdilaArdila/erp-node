@@ -37,7 +37,12 @@ import {
   precioAjustadoATtcEntero,
   precioEditadoATtcEntero,
 } from './lineas-factura-proveedor.js';
-import { acreditadoPorClave, errorTopeNota, restantePorLinea } from './nota-credito-proveedor.js';
+import {
+  acreditadoPorClave,
+  errorTopeNota,
+  fechaHoraDolibarr,
+  restantePorLinea,
+} from './nota-credito-proveedor.js';
 import { RetencionesCompraRepositorio } from './retenciones-compra.repositorio.js';
 import { RetencionesCompraService } from './retenciones-compra.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
@@ -855,10 +860,7 @@ export class FacturasProveedorEdicionService {
         },
       );
       if (origen && anulacion) {
-        // dol_print_date(dol_now(), 'dayhour') en es_CO: dd/mm/aaaa hh:mm AM|PM.
-        const f = formatearFechaHora(this.reloj.ahora());
-        const h = Number(f.slice(11, 13));
-        const cuando = `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)} ${String(h % 12 || 12).padStart(2, '0')}:${f.slice(14, 16)} ${h < 12 ? 'AM' : 'PM'}`;
+        const cuando = fechaHoraDolibarr(formatearFechaHora(this.reloj.ahora()));
         await this.repositorio.anteponerNotaPrivada(
           tx,
           origen.id,
@@ -2011,6 +2013,49 @@ export class FacturasProveedorEdicionService {
       const titulo = `La factura ${f.ref} cambió a pagada`;
       idEvento = await this.repositorio.registrarEvento(tx, {
         codigo: 'AC_BILL_SUPPLIER_PAYED',
+        etiqueta: titulo,
+        nota: titulo,
+        idFactura: f.id,
+        idTercero: f.idTercero,
+        idUsuario: actor.id,
+        entidad: actor.entity,
+        ahora,
+      });
+    }
+    const cambios = diferencias(antes, await this.foto(tx, f.id, actor.entity));
+    if (cambios.length === 0) return;
+    await this.repositorio.registrarAuditoria(tx, {
+      idFactura: f.id,
+      idEvento,
+      idUsuario: actor.id,
+      ahora,
+      cambios: JSON.stringify(cambios),
+    });
+  }
+
+  /**
+   * Evento de agenda BILL_SUPPLIER_CANCELED ("Factura … cancelada") y auditoría de un documento
+   * anulado (setCanceled).
+   */
+  async auditarAnulada(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    f: { id: number; ref: string; idTercero: number },
+    antes: FotoFactura,
+    ahora: string,
+  ): Promise<void> {
+    const cfg = await this.constantes.valores([
+      'MAIN_MODULE_AGENDA',
+      'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_CANCELED',
+    ]);
+    let idEvento = 0;
+    if (
+      activa(cfg.get('MAIN_MODULE_AGENDA')) &&
+      activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_CANCELED'))
+    ) {
+      const titulo = `Factura ${f.ref} cancelada`;
+      idEvento = await this.repositorio.registrarEvento(tx, {
+        codigo: 'AC_BILL_SUPPLIER_CANCELED',
         etiqueta: titulo,
         nota: titulo,
         idFactura: f.id,

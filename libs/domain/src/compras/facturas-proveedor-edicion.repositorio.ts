@@ -159,6 +159,8 @@ export interface FacturaOrigenNota {
   ciiu: string;
   almacen: string | null;
   centroCostos: string | null;
+  /** close_code (la factura anulada lo conserva). */
+  codigoCierre: string | null;
 }
 
 /** Línea de la factura de origen con lo que la nota crédito copia. */
@@ -509,7 +511,7 @@ export class FacturasProveedorEdicionRepositorio {
     const [f] = await filas(
       tx,
       sql`SELECT f.rowid, f.ref, f.ref_supplier, f.type, f.fk_statut, f.fk_soc, f.fk_cond_reglement,
-                 f.fk_mode_reglement, f.fk_account, f.fk_projet,
+                 f.fk_mode_reglement, f.fk_account, f.fk_projet, f.close_code,
                  CAST(f.total_ht AS DECIMAL(24,8)) AS total_ht,
                  fe.cuenta_cobro, fe.ciiu_aplicado, fe.fk_almacen_compra, fe.fk_centro_costos
           FROM ${t('facture_fourn')} f
@@ -533,6 +535,7 @@ export class FacturasProveedorEdicionRepositorio {
       ciiu: (texto(f.ciiu_aplicado) ?? '').trim(),
       almacen: texto(f.fk_almacen_compra),
       centroCostos: texto(f.fk_centro_costos),
+      codigoCierre: texto(f.close_code),
     };
   }
 
@@ -596,6 +599,92 @@ export class FacturasProveedorEdicionRepositorio {
       cantidad: texto(l.qty) ?? '0',
       totalSinIva: texto(l.total_ht) ?? '0',
     }));
+  }
+
+  // ── Anular una nota crédito (confirm_canceled) ──────────────────────────────────────────
+
+  /** Egresos que tienen el documento en su detalle (todos, o solo los no anulados). */
+  async egresosDelDocumento(tx: LegacyTx, id: number, soloActivos: boolean) {
+    const r = await filas(
+      tx,
+      sql`SELECT ce.rowid, ce.ref FROM ${t('integros_comprobantes_egresos_detail')} ced
+          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = ced.fk_egreso
+          WHERE ced.fk_facture = ${id} ${soloActivos ? sql`AND ce.estado != 20` : sql``}
+          GROUP BY ce.rowid, ce.ref ORDER BY ce.rowid`,
+    );
+    return r.map((f) => ({ id: n(f.rowid), ref: texto(f.ref) ?? '' }));
+  }
+
+  /** Pagos de Dolibarr del documento (los cruces que hizo integros). */
+  async pagosDolibarr(tx: LegacyTx, id: number) {
+    const r = await filas(
+      tx,
+      sql`SELECT p.rowid, p.ref, ${FECHA('p.datep')} AS fecha, pff.amount
+          FROM ${t('paiementfourn_facturefourn')} pff
+          INNER JOIN ${t('paiementfourn')} p ON p.rowid = pff.fk_paiementfourn
+          WHERE pff.fk_facturefourn = ${id} ORDER BY pff.rowid`,
+    );
+    return r.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      fecha: texto(f.fecha),
+      monto: texto(f.amount) ?? '0',
+    }));
+  }
+
+  /** Desvincula los pagos de Dolibarr del documento (el pago queda) y lo deja sin pagar. */
+  async desvincularPagos(tx: LegacyTx, id: number): Promise<void> {
+    await tx.execute(
+      sql`DELETE FROM ${t('paiementfourn_facturefourn')} WHERE fk_facturefourn = ${id}`,
+    );
+    await tx.execute(sql`UPDATE ${t('facture_fourn')} SET paye = 0 WHERE rowid = ${id}`);
+  }
+
+  /** Fechas del asiento del documento (como factura y como nota crédito). */
+  async fechasAsientoDocumento(tx: LegacyTx, id: number): Promise<string[]> {
+    const r = await filas(
+      tx,
+      sql`SELECT DISTINCT ${FECHA('doc_date')} AS fecha FROM ${t('integros_accounting_bookkeeping')}
+          WHERE doc_type IN ('supplier_invoice', 'credit_note_supplier') AND piece_num = ${id}`,
+    );
+    return r.map((f) => texto(f.fecha) ?? '').filter((f) => f !== '');
+  }
+
+  /**
+   * registrarAsientoContrario: el asiento del documento otra vez con débito y crédito cruzados,
+   * fecha de hoy y "Anulación: " delante de la descripción.
+   */
+  async asientoContrario(
+    tx: LegacyTx,
+    docType: 'supplier_invoice' | 'credit_note_supplier',
+    id: number,
+    c: { hoy: string; idUsuario: number; ahora: string },
+  ): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_accounting_bookkeeping')} (entity, piece_num, doc_date, doc_type, doc_ref,
+        fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet, detalle, cantidad, tipo_tercero, fk_tercero,
+        thirdparty_code, subledger_account, subledger_label, numero_compte, label_compte, label_operation,
+        base, debit, credit, montant, sens, date_lim_reglement, fk_user_author, date_creation, tms, fk_user,
+        code_journal, journal_label, fk_centro_costos, fecha_documento)
+      SELECT entity, piece_num, ${c.hoy}, doc_type, doc_ref, fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet,
+        detalle, cantidad, tipo_tercero, fk_tercero, thirdparty_code, subledger_account, subledger_label,
+        numero_compte, label_compte, LEFT(CONCAT('Anulación: ', COALESCE(label_operation, '')), 255), base,
+        credit, debit, montant, CASE sens WHEN 'D' THEN 'C' WHEN 'C' THEN 'D' ELSE sens END,
+        date_lim_reglement, ${c.idUsuario}, ${c.ahora}, ${c.ahora}, ${c.idUsuario}, code_journal, journal_label,
+        fk_centro_costos, ${c.hoy}
+      FROM ${t('integros_accounting_bookkeeping')}
+      WHERE doc_type = ${docType} AND piece_num = ${id} ORDER BY rowid`);
+  }
+
+  /** FactureFournisseur::setCanceled: abandonada con su motivo; suelta los descuentos ligados. */
+  async cancelar(tx: LegacyTx, id: number, motivo: string, comentario: string): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('facture_fourn')} SET fk_statut = 3, close_code = ${motivo}
+        ${comentario !== '' ? sql`, close_note = ${comentario}` : sql``}
+      WHERE rowid = ${id}`);
+    await tx.execute(sql`
+      UPDATE ${t('societe_remise_except')} SET fk_invoice_supplier = NULL
+      WHERE fk_invoice_supplier = ${id}`);
   }
 
   /** Notas crédito creadas con "Anular" para la factura (integrosAnulacionNCsDeFactura). */

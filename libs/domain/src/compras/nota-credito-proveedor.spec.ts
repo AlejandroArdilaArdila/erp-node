@@ -3,7 +3,9 @@ import {
   acreditadoPorClave,
   claveLineaNota,
   excesosNota,
+  fechaHoraDolibarr,
   type LineaOrigen,
+  precioDolibarr,
   restantePorLinea,
 } from './nota-credito-proveedor.js';
 
@@ -63,5 +65,14 @@ describe('notas crédito de proveedor: lo que queda por acreditar', () => {
       '3',
       '4',
     ]);
+  });
+
+  it('formatos de integros: dayhour con AM/PM y price() de es_CO', () => {
+    expect(fechaHoraDolibarr('2026-12-06 00:07:00')).toBe('06/12/2026 12:07 AM');
+    expect(fechaHoraDolibarr('2026-12-06 12:30:00')).toBe('06/12/2026 12:30 PM');
+    expect(fechaHoraDolibarr('2026-12-06 21:44:00')).toBe('06/12/2026 09:44 PM');
+    expect(precioDolibarr('4341876.27000000')).toBe('4.341.876,27');
+    expect(precioDolibarr('-1000')).toBe('-1.000');
+    expect(precioDolibarr('999.5')).toBe('999,50');
   });
 });

@@ -727,6 +727,80 @@ export class DialogoFacturaSinOrden {
   }
 }
 
+// ── Anular una nota crédito ──
+
+/**
+ * Anular la nota crédito (diálogo "canceled" de integros): el motivo (mal proveedor u otro) y un
+ * comentario. Teclas: C confirma (también Ctrl+S).
+ */
+@Component({
+  selector: 'erp-dialogo-anular-nota',
+  imports: [
+    Atajo,
+    FormsModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(keydown)': 'teclado($event)' },
+  template: `
+    <h2 mat-dialog-title>Anular la nota crédito {{ d.ref }}</h2>
+    <mat-dialog-content>
+      <p class="ayuda">
+        Se registra el asiento contrario con fecha de hoy (la nota y su asiento quedan) y la nota
+        queda anulada; no se puede si algún comprobante de egreso la aplica.
+      </p>
+      <mat-form-field class="ancho">
+        <mat-label>Motivo</mat-label>
+        <mat-select cdkFocusInitial [(ngModel)]="motivo">
+          <mat-option value="badsupplier">Mal proveedor (no se le pagará)</mat-option>
+          <mat-option value="abandon">Otro motivo</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field class="ancho">
+        <mat-label>Comentario</mat-label>
+        <input matInput maxlength="2000" [(ngModel)]="comentario" />
+      </mat-form-field>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancelar</button>
+      <button
+        mat-flat-button
+        erpAtajo="C"
+        erpAtajoEtiqueta="Anular la nota crédito"
+        (click)="aceptar()"
+        [disabled]="!motivo"
+      >
+        Anular
+      </button>
+    </mat-dialog-actions>
+  `,
+  styles: ESTILOS,
+})
+export class DialogoAnularNota {
+  protected readonly d = inject<{ ref: string }>(MAT_DIALOG_DATA);
+  private readonly ref = inject(
+    MatDialogRef<DialogoAnularNota, { motivo: 'badsupplier' | 'abandon'; comentario: string }>,
+  );
+  protected motivo: 'badsupplier' | 'abandon' | null = null;
+  protected comentario = '';
+
+  protected teclado(e: KeyboardEvent): void {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      this.aceptar();
+    }
+  }
+
+  protected aceptar(): void {
+    if (!this.motivo) return;
+    this.ref.close({ motivo: this.motivo, comentario: this.comentario.trim() });
+  }
+}
+
 // ── Nota crédito de una factura ──
 
 /**

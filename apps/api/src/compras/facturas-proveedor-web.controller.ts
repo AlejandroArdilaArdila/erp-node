@@ -31,6 +31,7 @@ import {
   FacturasProveedorValidacionService,
   type ResultadoValidacion,
   type TienePermisoCompras,
+  AnulacionNotaCreditoService,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
@@ -51,6 +52,7 @@ export class FacturasProveedorWebController {
     private readonly validacion: FacturasProveedorValidacionService,
     private readonly porLinea: FacturasProveedorLineaService,
     private readonly egresos: EgresosProveedorService,
+    private readonly anulacionNota: AnulacionNotaCreditoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -235,6 +237,25 @@ export class FacturasProveedorWebController {
     return this.edicion.crearNotaCredito(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post(':id/anular-nota')
+  @ApiOperation({
+    summary:
+      'Anular la nota crédito (confirm_canceled de integros): asiento contrario de hoy, pagos de Dolibarr desvinculados, nota privada y abandonada con su motivo',
+  })
+  @ApiBody({ schema: { example: { motivo: 'abandon', comentario: 'Se registró dos veces' } } })
+  @ApiResponse({
+    status: 409,
+    description:
+      '{ error } tiene egresos activos, reversa una factura anulada o su mes (u hoy) está cerrado',
+  })
+  async anularNota(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.anulacionNota.anular(actor, id, cuerpo, await this.tiene(actor));
+  }
+
   @Post(':id/anular-con-nota')
   @ApiOperation({
     summary:
@@ -280,6 +301,7 @@ export class FacturasProveedorWebController {
         validar: boolean;
         pagar: boolean;
         anularEgreso: boolean;
+        anularNota: boolean;
       };
     }
   > {
@@ -292,9 +314,21 @@ export class FacturasProveedorWebController {
       (await this.validacion.puedeValidar(actor, tiene));
     const pagar = this.egresos.puedePagar(actor, f, tiene);
     const anularEgreso = this.egresos.puedeAnular(actor, tiene);
+    // Anular la nota crédito validada o aplicada (el servidor revisa egresos y periodos).
+    const anularNota =
+      f.tipo === 'nota_credito' &&
+      f.estado !== 'borrador' &&
+      f.estado !== 'abandonada' &&
+      this.anulacionNota.puedeAnular(actor, tiene);
     return {
       ...f,
-      acciones: { ...this.edicion.acciones(actor, f, tiene), validar, pagar, anularEgreso },
+      acciones: {
+        ...this.edicion.acciones(actor, f, tiene),
+        validar,
+        pagar,
+        anularEgreso,
+        anularNota,
+      },
     };
   }
 
