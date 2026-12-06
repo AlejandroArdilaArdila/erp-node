@@ -57,7 +57,8 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
 import { PedidoLineaOrden } from './pedido-linea-orden';
 import { PagoEgresoProveedor } from './pago-egreso-proveedor';
 import { Atajo } from '../../nucleo/atajos/atajo';
-import type { EgresoRegistrado } from './compras-api';
+import type { EgresoRegistrado, ResolucionSoporte } from './compras-api';
+import { type DatosValidarSoporte, ValidarDocumentoSoporte } from './validar-documento-soporte';
 
 export type PestanaFactura = 'factura' | 'productos' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
 type Linea = FichaFacturaProveedor['lineas'][number];
@@ -1440,6 +1441,7 @@ export class FichaFacturaProveedorComponente {
    * nada hecho y se muestra el motivo.
    */
   protected async validar(f: FichaFacturaProveedor): Promise<void> {
+    if (f.tipo === 'soporte') return this.validarSoporte(f);
     const nota = f.tipo === 'nota_credito';
     const ok = await confirmar(this.dialogo, {
       titulo: nota ? 'Validar la nota crédito' : 'Validar la factura',
@@ -1456,6 +1458,54 @@ export class FichaFacturaProveedorComponente {
       const r = await this.api.validar(f.id);
       const avisos = r.avisos.length > 0 ? ` Aviso: ${r.avisos.join(' ')}` : '';
       this.aviso.open(`${nota ? 'Nota crédito' : 'Factura'} ${r.ref} validada.${avisos}`, 'Cerrar', { duration: 8000 });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /**
+   * Validar un documento soporte: se elige la resolución de la DIAN (con la ref que dará cada una);
+   * sin ninguna vigente no se puede (la empresa no está habilitada o la resolución venció).
+   */
+  private async validarSoporte(f: FichaFacturaProveedor): Promise<void> {
+    this.error.set(null);
+    let resoluciones: ResolucionSoporte[];
+    try {
+      resoluciones = await this.api.resolucionesSoporte(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    }
+    if (resoluciones.length === 0) {
+      this.error.set(
+        'No hay una resolución de documento soporte activa y vigente para asignar el consecutivo. Configure una en Facturación electrónica > Documento soporte.',
+      );
+      return;
+    }
+    const idResolucion = await firstValueFrom(
+      this.dialogo
+        .open<ValidarDocumentoSoporte, DatosValidarSoporte, number>(ValidarDocumentoSoporte, {
+          data: {
+            mensaje: `¿Validar ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''} de ${f.tercero ?? 'este proveedor'} por ${this.pesos(f.total)}?`,
+            resoluciones,
+          },
+          width: '32rem',
+        })
+        .afterClosed(),
+    );
+    if (!idResolucion) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.api.validar(f.id, idResolucion);
+      const avisos = r.avisos.length > 0 ? ` Aviso: ${r.avisos.join(' ')}` : '';
+      const dian = r.dian?.listo ? ' Quedó listo para enviarse a la DIAN.' : '';
+      this.aviso.open(`Documento soporte ${r.ref} validado.${dian}${avisos}`, 'Cerrar', {
+        duration: 10000,
+      });
       this.cambiada.emit();
       await this.cargar(f.id);
     } catch (e) {

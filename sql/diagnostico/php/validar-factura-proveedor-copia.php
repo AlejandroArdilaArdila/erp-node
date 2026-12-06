@@ -5,8 +5,10 @@
  * orden: centro de costos, estado, IVA contra la plantilla, activos fijos, datos del tercero,
  * flete, validate() (consecutivo y triggers de BILL_SUPPLIER_VALIDATE: agenda, EWM, integros y
  * Precios), personalized_update_price, configuración de retención, retenciones y el asiento
- * contable (createAsientosContables2; la nota crédito con credit_note_supplier y el tipo 5). Sin
- * cuenta de cobro (DIAN) ni los cruces de la nota de anulación o de factura abandonada.
+ * contable (createAsientosContables2; la nota crédito con credit_note_supplier y el tipo 5). La
+ * cuenta de cobro (documento soporte) con la resolución de ENTRADA.resolucion (getNextRefCC), el
+ * tipo de documento 3 y SEND_FACTURE_DIAN por el procedimiento (GENERAR_JSON_SP = SP); sin los
+ * cruces de la factura abandonada.
  *
  *   COPIA=mercaboy_prueba_validar_php DOCUMENTOS=/tmp/.../documentos-prueba-validar \
  *     ENTRADA='{"usuario":1,"id":123}' php83 validar-factura-proveedor-copia.php
@@ -91,10 +93,19 @@ if ($fleteGeneral > 0) {
 	$diff = round($fleteGeneral - ($o ? (float) $o->suma_flete : 0), 2);
 	if ($diff !== 0.0) $falla($diff > 0 ? 'Distribución de flete incompleta' : 'Distribución de flete excede el total');
 }
-if (intval($object->array_options['options_cuenta_cobro'] ?? 0) == 1) $falla('Cuenta de cobro: fuera del banco');
+$esCC = intval($object->array_options['options_cuenta_cobro'] ?? 0) == 1;
+$resolucionId = (int) ($e['resolucion'] ?? 0);
+if ($esCC && $resolucionId <= 0) $falla('Debe seleccionar la resolución de documento soporte a utilizar para validar la cuenta de cobro.');
 
 $db->begin();
 try {
+	if ($esCC) {
+		$numref = getNextRefCC(1, $object->type, $resolucionId);
+		if (!is_string($numref) || $numref === '') {
+			throw new Exception('No hay una resolución de documento soporte activa y vigente para asignar el consecutivo. Configure una en Facturación electrónica > Documento soporte.');
+		}
+		if (substr($object->ref, 1, 4) == 'PROV') $object->ref = $numref;
+	}
 	$result = $object->validate($user, '', 0, 0);
 	if ($result < 0) throw new Exception($object->error ?: implode(' ', (array) $object->errors) ?: 'Error al validar la factura');
 	if ($result == 0) throw new Exception('La factura no estaba en borrador');
@@ -113,12 +124,20 @@ try {
 	$clasif = (int) $tercero->array_options['options_clasificacion_tributaria'];
 	// Nota crédito (type 2): credit_note_supplier con el tipo de documento 5, como la ficha.
 	$esNota = (int) $objectUpdate->type === FactureFournisseur::TYPE_CREDIT_NOTE;
-	$asientos = new AsientosContablesServices($esNota ? 'credit_note_supplier' : 'supplier_invoice', $esNota ? 5 : 1, $clasif, $objectUpdate->mode_reglement_id, 'Validación de factura de proveedor');
+	$idDoc = $esCC ? ($esNota ? 12 : 3) : ($esNota ? 5 : 1);
+	$asientos = new AsientosContablesServices($esNota ? 'credit_note_supplier' : 'supplier_invoice', $idDoc, $clasif, $objectUpdate->mode_reglement_id, 'Validación de factura de proveedor');
 	$res = $asientos->createAsientosContables2($id);
 	if ($res['status'] == 0) {
 		$msg = $res['msg'] ?: 'Error al crear asientos contables';
 		if (!empty($res['valores'])) $msg .= ' '.$res['valores'];
 		throw new Exception($msg);
+	}
+	if ($esCC) {
+		// SEND_FACTURE_DIAN → generarJsonDianSP (con status distinto de 1 la ficha deshace todo).
+		$sp = $esNota ? 'sp_pos_dian_armar_json_nc_cuenta_cobro_interna' : 'sp_pos_dian_armar_json_cuenta_cobro_interna';
+		if (!$db->query("CALL ".$sp."(".$id.", true, @s, @m, @c, @q)")) throw new Exception('Error al ejecutar '.$sp.': '.$db->lasterror());
+		$o = $db->fetch_object($db->query('SELECT @s AS s, @m AS m'));
+		if ((int) $o->s != 1) throw new Exception('La factura no pudo ser registrada en la DIAN. Intente nuevamente. ('.$o->m.')');
 	}
 	$db->commit();
 } catch (Throwable $ex) {

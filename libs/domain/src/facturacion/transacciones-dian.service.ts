@@ -33,6 +33,19 @@ export class TransaccionesDianService {
   ) {}
 
   /**
+   * Arma el JSON DIAN del documento soporte (type 0) o de su nota de ajuste (type 2) con la
+   * resolución con que se numeró, la hora de Bogotá y el usuario que valida
+   * (documento-soporte-json.ts). status 1: armado; 0: ya validado por la DIAN; 2: error.
+   */
+  armarJsonDocumentoSoporte(
+    idFactura: number,
+    nota: boolean,
+    datos: { idResolucion: number | null; idUsuario: number; ahora: string },
+  ) {
+    return this.repositorio.armarJsonDocumentoSoporte(idFactura, { regenerar: 1, nota, ...datos });
+  }
+
+  /**
    * Portado de FacturacionService::actualizarTransaccionDian (apipos): arma de
    * nuevo el JSON DIAN de la factura (o de la nota crédito) con su
    * procedimiento; con idFactura 0, de todas las transacciones pendientes.

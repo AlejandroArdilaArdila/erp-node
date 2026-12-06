@@ -54,6 +54,10 @@ function crear(
     lineasNota?: Array<Record<string, unknown>>;
     cruce?: unknown;
     notasFactura?: Array<{ id: number; ref: string; estado: number; idProveedor: number }>;
+    /** Documento soporte (cuenta_cobro = 1) y la clasificación tributaria del proveedor. */
+    soporte?: boolean;
+    clasificacion?: string;
+    json?: { status: number; message: string } | Error;
   } = {},
 ) {
   const factura: FacturaBloqueada = {
@@ -77,14 +81,16 @@ function crear(
       return Promise.resolve(valor);
     };
   const repositorio = {
-    extrasCabecera: vi
-      .fn()
-      .mockResolvedValue({ flete: opciones.flete ?? 0, cuentaCobro: false, multicurrencyTx: '1' }),
+    extrasCabecera: vi.fn().mockResolvedValue({
+      flete: opciones.flete ?? 0,
+      cuentaCobro: opciones.soporte ?? false,
+      multicurrencyTx: '1',
+    }),
     lineas: vi.fn().mockResolvedValue([lineaBase]),
     tercero: vi.fn().mockResolvedValue({
       identificacion: '900',
       tipoIdentificacion: 'NIT',
-      clasificacion: '2',
+      clasificacion: opciones.clasificacion ?? '2',
       pais: 70,
       ciudad: '169',
       ciudadExtranjera: null,
@@ -92,6 +98,7 @@ function crear(
       reteIva: '3',
     }),
     paisColombia: vi.fn().mockResolvedValue(70),
+    nombreClasificacion: vi.fn().mockResolvedValue('Responsable IVA'),
     activarActivosFijos: vi.fn(marca('activos')),
     siguienteRef: vi.fn().mockResolvedValue('SI2611-0041'),
     refExiste: vi.fn().mockResolvedValue(false),
@@ -177,6 +184,18 @@ function crear(
         : opciones.cruce,
     ),
   };
+  const soporte = {
+    siguiente: vi.fn(async (_tx: unknown, _n: boolean, _e: number, id: number | null) => ({
+      ref: 'DS12',
+      resolucion: { id: id ?? 4, prefijo: 'DS' },
+    })),
+  };
+  const dian = {
+    armarJsonDocumentoSoporte: vi.fn(async () => {
+      if (opciones.json instanceof Error) throw opciones.json;
+      return { cude: 'c', qr: 'q', ...(opciones.json ?? { status: 1, message: 'armado' }) };
+    }),
+  };
   const servicio = new FacturasProveedorValidacionService(
     repositorio as never,
     edicion as never,
@@ -192,8 +211,12 @@ function crear(
     { ahora: () => new Date(2026, 11, 5, 10, 30) },
     egresos as never,
     edicionServicio as never,
+    soporte as never,
+    dian as never,
   );
   return {
+    soporte,
+    dian,
     servicio,
     repositorio,
     edicion,
@@ -289,6 +312,96 @@ describe('FacturasProveedorValidacionService', () => {
       'SI2611-0041',
       1,
     );
+  });
+
+  describe('documento soporte', () => {
+    const ADMIN = { ...USUARIO, admin: true };
+
+    it('numera con la resolución elegida, asiento tipo 3 y deja el JSON para la DIAN después de confirmar', async () => {
+      const { servicio, soporte, dian, asiento, repositorio, transacciones } = crear({
+        soporte: true,
+        clasificacion: '3',
+      });
+      const r = await servicio.validar(USUARIO, 82, TODOS, { resolucion: 5 });
+      expect(r).toMatchObject({ ok: true, ref: 'DS12', dian: { listo: true } });
+      expect(soporte.siguiente).toHaveBeenCalledWith('TX', false, 1, 5);
+      expect(repositorio.siguienteRef).not.toHaveBeenCalled();
+      expect(repositorio.marcarValidada).toHaveBeenCalledWith('TX', 82, 'DS12', 7, '2026-12-05');
+      expect(asiento.contabilizar).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({ tipoDoc: 3, docType: 'supplier_invoice' }),
+        'Validación de factura de proveedor',
+      );
+      // Hora de Bogotá, resolución por id y el usuario que valida (correcciones).
+      expect(dian.armarJsonDocumentoSoporte).toHaveBeenCalledWith(82, false, {
+        idResolucion: 5,
+        idUsuario: 7,
+        ahora: '2026-12-05 10:30:00',
+      });
+      expect(dian.armarJsonDocumentoSoporte.mock.invocationCallOrder[0]).toBeGreaterThan(
+        transacciones.ejecutarConBloqueo.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('proveedor obligado a facturar (responsable de IVA): rechazado, salvo administrador con aviso', async () => {
+      const { servicio, repositorio } = crear({ soporte: true, clasificacion: '2' });
+      await expect(servicio.validar(USUARIO, 82, TODOS, {})).rejects.toMatchObject(
+        error(/solo para proveedores no obligados.*"Responsable IVA"/),
+      );
+      expect(repositorio.marcarValidada).not.toHaveBeenCalled();
+      const admin = crear({ soporte: true, clasificacion: '2' });
+      const r = await admin.servicio.validar(ADMIN, 82, TODOS, {});
+      expect(r.avisos.join(' ')).toMatch(/usted es administrador/);
+    });
+
+    it('del exterior sí puede, aunque su clasificación diga otra cosa', async () => {
+      const { servicio, repositorio } = crear({ soporte: true, clasificacion: '2' });
+      repositorio.tercero.mockResolvedValueOnce({
+        identificacion: '900',
+        tipoIdentificacion: 'NIT',
+        clasificacion: '2',
+        pais: 11,
+        ciudad: null,
+        ciudadExtranjera: 'Miami',
+        ciiu: '1011',
+        reteIva: '3',
+      });
+      await expect(servicio.validar(USUARIO, 82, TODOS, {})).resolves.toMatchObject({ ok: true });
+    });
+
+    it('si el JSON no se arma, queda validado y avisa', async () => {
+      const { servicio } = crear({
+        soporte: true,
+        clasificacion: '9',
+        json: { status: 2, message: 'Error SQL [42000]: x' },
+      });
+      const r = await servicio.validar(USUARIO, 82, TODOS, {});
+      expect(r.dian).toEqual({ listo: false, mensaje: 'Error SQL [42000]: x' });
+      expect(r.avisos.join(' ')).toMatch(/no quedó listo para la DIAN/);
+      const caida = crear({ soporte: true, clasificacion: '9', json: new Error('sin conexión') });
+      await expect(caida.servicio.validar(USUARIO, 82, TODOS, {})).resolves.toMatchObject({
+        dian: { listo: false },
+      });
+    });
+
+    it('la nota de ajuste sigue en Dolibarr; una entrada inválida se rechaza', async () => {
+      const { servicio } = crear({
+        soporte: true,
+        clasificacion: '3',
+        factura: { tipo: 2, idOrigen: 50 },
+      });
+      await expect(servicio.validar(USUARIO, 82, TODOS, {})).rejects.toMatchObject(
+        error(/notas de ajuste/),
+      );
+      await expect(servicio.validar(USUARIO, 82, TODOS, { resolucion: 'x' })).rejects.toBeDefined();
+    });
+
+    it('una factura normal no toca la DIAN', async () => {
+      const { servicio, dian } = crear();
+      await servicio.validar(USUARIO, 82, TODOS);
+      expect(dian.armarJsonDocumentoSoporte).not.toHaveBeenCalled();
+    });
   });
 
   it('ya validada', async () => {

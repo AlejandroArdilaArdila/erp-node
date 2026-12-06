@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
+import { FacturacionModule } from '@erp/domain/facturacion';
 import { InventarioModule } from '@erp/domain/inventario';
 import { AlcanceComprasService } from './alcance-compras.service.js';
 import { AsientoCompraRepositorio } from './asiento-compra.repositorio.js';
@@ -22,6 +23,8 @@ import { FacturasProveedorValidacionService } from './facturas-proveedor-validac
 import { AnulacionNotaCreditoService } from './anulacion-nota-credito.service.js';
 import { AbandonoFacturaProveedorService } from './abandono-factura-proveedor.service.js';
 import { ConfiguracionComprasSugeridasService } from './configuracion-compras-sugeridas.service.js';
+import { DocumentoSoporteRepositorio } from './documento-soporte.repositorio.js';
+import { DocumentoSoporteService } from './documento-soporte.service.js';
 import { ExcelComprasSugeridasService } from './excel-compras-sugeridas.service.js';
 import { FormulasComprasSugeridasService } from './formulas-compras-sugeridas.service.js';
 import { HistorialComprasSugeridasRepositorio } from './historial-compras-sugeridas.repositorio.js';
@@ -48,7 +51,13 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
  * Órdenes: PDF institucional (formato de integros). Compras sugeridas: el cálculo de qué comprar según el consumo y las órdenes que se crean desde ahí.
  */
 @Module({
-  imports: [ConfiguracionModule, ContabilidadModule, DocumentosModule, InventarioModule],
+  imports: [
+    ConfiguracionModule,
+    ContabilidadModule,
+    DocumentosModule,
+    FacturacionModule,
+    InventarioModule,
+  ],
   providers: [
     AlcanceComprasService,
     AsientoCompraRepositorio,
@@ -67,6 +76,8 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     FormulasComprasSugeridasService,
     HistorialComprasSugeridasRepositorio,
     HistorialComprasSugeridasService,
+    DocumentoSoporteRepositorio,
+    DocumentoSoporteService,
     ExcelComprasSugeridasService,
     FacturasProveedorLineaService,
     EgresosProveedorRepositorio,

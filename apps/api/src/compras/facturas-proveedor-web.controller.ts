@@ -336,10 +336,11 @@ export class FacturasProveedorWebController {
   > {
     const tiene = await this.tiene(actor);
     const f = await this.facturas.ficha(actor, id, tiene);
-    // Validar: borrador de factura o nota crédito (las cuentas de cobro siguen en Dolibarr).
+    // Validar: borrador de factura, nota crédito o documento soporte (este con una resolución DIAN
+    // vigente, que el diálogo pide; su nota de ajuste responde que sigue en Dolibarr).
     const validar =
       f.estado === 'borrador' &&
-      (f.tipo === 'factura' || f.tipo === 'nota_credito') &&
+      (f.tipo === 'factura' || f.tipo === 'nota_credito' || f.tipo === 'soporte') &&
       (await this.validacion.puedeValidar(actor, tiene));
     const pagar = this.egresos.puedePagar(actor, f, tiene);
     const anularEgreso = this.egresos.puedeAnular(actor, tiene);
@@ -564,8 +565,21 @@ export class FacturasProveedorWebController {
   async validar(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
   ): Promise<ResultadoValidacion> {
-    return this.validacion.validar(actor, id, await this.tiene(actor));
+    return this.validacion.validar(actor, id, await this.tiene(actor), cuerpo);
+  }
+
+  @Get(':id/resoluciones-soporte')
+  @ApiOperation({
+    summary:
+      'Documento soporte: resoluciones DIAN vigentes con la ref que daría cada una (selector del diálogo de validar)',
+  })
+  async resolucionesSoporte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.validacion.resolucionesSoporte(actor, id, await this.tiene(actor));
   }
 
   @Get(':id/movimientos-contables')

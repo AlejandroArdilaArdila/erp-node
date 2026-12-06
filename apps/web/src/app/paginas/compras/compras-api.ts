@@ -133,6 +133,20 @@ export interface ResultadoValidacionFactura {
   ok: true;
   ref: string;
   avisos: string[];
+  /** Documento soporte: si quedó listo para la DIAN. */
+  dian?: { listo: boolean; mensaje: string };
+}
+
+/** Resolución de documento soporte vigente, con la ref que daría. */
+export interface ResolucionSoporte {
+  id: number;
+  prefijo: string;
+  resolucion: string;
+  desde: number;
+  hasta: number;
+  fechaDesde: string;
+  fechaHasta: string;
+  siguiente: string;
 }
 
 /** Línea nueva de una factura de proveedor (sin producto: línea libre con descripción). */
@@ -600,9 +614,18 @@ export class ComprasApi {
     return firstValueFrom(this.http.post<{ ok: true }>(`${BASE}/${id}/retenciones`, {}));
   }
 
-  validar(id: number): Promise<ResultadoValidacionFactura> {
+  validar(id: number, resolucion?: number): Promise<ResultadoValidacionFactura> {
     return firstValueFrom(
-      this.http.post<ResultadoValidacionFactura>(`${BASE}/${id}/validar`, {}),
+      this.http.post<ResultadoValidacionFactura>(
+        `${BASE}/${id}/validar`,
+        resolucion === undefined ? {} : { resolucion },
+      ),
+    );
+  }
+
+  resolucionesSoporte(id: number): Promise<ResolucionSoporte[]> {
+    return firstValueFrom(
+      this.http.get<ResolucionSoporte[]>(`${BASE}/${id}/resoluciones-soporte`),
     );
   }
 

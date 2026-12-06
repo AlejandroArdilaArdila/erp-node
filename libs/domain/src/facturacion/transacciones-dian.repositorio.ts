@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConsultasPdoLegado, PREFIJO_LEGADO as P } from '@erp/database';
+import {
+  armarJsonDocumentoSoporte,
+  type OpcionesJsonDocumentoSoporte,
+} from './documento-soporte-json.js';
 import { armarJsonNotaCreditoDian } from './venta-pos-json-dian-nc.js';
 import { armarJsonFacturaDian } from './venta-pos-json-dian.js';
 
@@ -36,6 +40,24 @@ export class TransaccionesDianRepositorio {
         : await armarJsonFacturaDian(s, idFactura, regenerarCufe ? 1 : 0);
       await s.confirmar();
       return { status, message, [notaCredito ? 'cude' : 'cufe']: clave, qr };
+    });
+  }
+
+  /**
+   * JSON DIAN del documento soporte o de su nota de ajuste (antes CALL
+   * sp_pos_dian_armar_json_cuenta_cobro_interna / _nc_), con candado por documento y sus
+   * escrituras en una transacción.
+   */
+  armarJsonDocumentoSoporte(
+    idFactura: number,
+    opciones: OpcionesJsonDocumentoSoporte,
+  ): Promise<{ status: number; message: string; cude: string | null; qr: string | null }> {
+    return this.consultas.sesion(async (s) => {
+      await s.bloquear(`dian-json-ds:${idFactura}`, 15);
+      await s.iniciar();
+      const [status, message, cude, qr] = await armarJsonDocumentoSoporte(s, idFactura, opciones);
+      await s.confirmar();
+      return { status, message, cude, qr };
     });
   }
 

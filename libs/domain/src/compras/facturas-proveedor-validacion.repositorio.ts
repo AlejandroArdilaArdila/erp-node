@@ -180,6 +180,16 @@ export class FacturasProveedorValidacionRepositorio {
     return !!f;
   }
 
+  /** Etiqueta de una clasificación tributaria (llx_c_clasificacion_tributaria). */
+  async nombreClasificacion(tx: LegacyTx, codigo: string): Promise<string | null> {
+    if (codigo === '') return null;
+    const [f] = await filas(
+      tx,
+      sql`SELECT label FROM ${t('c_clasificacion_tributaria')} WHERE rowid = ${codigo} LIMIT 1`,
+    );
+    return f ? texto(f.label) : null;
+  }
+
   async paisColombia(tx: LegacyTx): Promise<number> {
     const [f] = await filas(tx, sql`SELECT rowid FROM ${t('c_country')} WHERE code = 'CO' LIMIT 1`);
     return n(f?.rowid);

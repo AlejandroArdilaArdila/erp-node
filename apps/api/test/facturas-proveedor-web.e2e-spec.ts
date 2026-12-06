@@ -252,8 +252,11 @@ describe('Facturas de proveedor web (e2e)', () => {
     expect(edicion.crearNotaCredito).toHaveBeenCalledTimes(1);
   });
 
-  it('validar: la ruta pasa actor, id y verificador al servicio', async () => {
-    await con(http().post('/api/web/compras/facturas/82/validar'), LECTOR).expect(200, {
+  it('validar: la ruta pasa actor, id, verificador y el cuerpo (resolución del documento soporte)', async () => {
+    await con(
+      http().post('/api/web/compras/facturas/82/validar').send({ resolucion: 3 }),
+      LECTOR,
+    ).expect(200, {
       ok: true,
       ref: 'SI2612-0001',
       avisos: [],
@@ -262,6 +265,7 @@ describe('Facturas de proveedor web (e2e)', () => {
       expect.objectContaining({ id: 5 }),
       82,
       expect.any(Function),
+      { resolucion: 3 },
     );
     await con(http().post('/api/web/compras/facturas/82/validar'), SIN).expect(403);
     expect(validacion.validar).toHaveBeenCalledTimes(1);

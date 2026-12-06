@@ -2516,6 +2516,39 @@ Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola); la p
 | Empresa          | `getFormulas` no filtraba por empresa.                                   | Solo los de la empresa.                           |
 | Etiquetas        | "Mensual (×1)" con código `x30`; "Semanal (×3 sem)" sin decir el factor. | Etiquetas con los meses de rotación que se piden. |
 
+### Aplicación web: Compras → Documento soporte (cuenta de cobro), etapas DS1 a DS3
+
+Se porta **apagado**: solo se usa con una resolución de documento soporte activa y vigente
+(mercaboy no tiene, no está habilitada). La marca sigue siendo el extrafield `cuenta_cobro`.
+
+- **DS1, consecutivo** (`DocumentoSoporteService`, getNextRefCC): prefijo + (último usado + 1),
+  desde el "desde" de la resolución y nunca más allá del "hasta". Comparador
+  `comparar-ref-documento-soporte.mts`: cero diferencias (8 casos).
+- **DS2, JSON DIAN** (`facturacion/documento-soporte-json.ts`): port de
+  `sp_pos_dian_armar_json_cuenta_cobro_interna` y `_nc_` con las mismas expresiones SQL.
+  Comparador `comparar-json-documento-soporte.mts` contra los procedimientos: 43 documentos ×
+  (regenerar y reusar), transacción DIAN y consecutivo de la resolución: cero diferencias.
+- **DS3, validar**: botón Validar en el borrador marcado; diálogo con las resoluciones vigentes y la
+  ref que dará cada una (V valida). Retenciones y asiento con el tipo de documento 3; al confirmar
+  arma el JSON y queda "sin enviar" para la cola de la DIAN. Comparador
+  `comparar-validar-documento-soporte.mts` contra la ficha de integros (5 documentos, dos
+  resoluciones, una agotada, un responsable de IVA): cero diferencias. Mercaboy no tiene plantillas
+  tipo 3 con IVA: el comparador copia las de compra como tipo 3 en sus copias.
+- La nota de ajuste (type 2) sigue respondiendo 409 → Dolibarr (etapa DS5).
+- **Requiere `sql/2026-12-06_documento-soporte.sql`** (INSERT/UPDATE en la transacción DIAN de
+  cuentas de cobro y en `llx_facturacione_resolucion_cuenta_cobro_dian`, el registro de depuración y
+  las funciones `fn_dian_*`, `getDVCompat`, `fn_dolibarr_decrypt` y `fn_pais_nombre_es`).
+
+| Corrige integros        | Antes                                                                                                    | erp-node                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Resolución del JSON     | El procedimiento la buscaba por el prefijo de la ref (o tomaba cualquiera activa).                       | La que se eligió al numerar (por id).                                                                                           |
+| Hora de emisión         | `NOW()` de MySQL (UTC) con "-05:00" pegado: de 7 p. m. a medianoche, fecha y hora de mañana.             | Hora de Bogotá; "hoy" de la vigencia de la resolución también.                                                                  |
+| Consecutivo             | Sin candado: dos validaciones a la vez podían tomar el mismo número; `LIKE` mezclaba prefijos (DS, DSE). | Con el candado de la numeración de compras; solo refs del prefijo seguido de dígitos, de la empresa.                            |
+| Usuario del consecutivo | `fk_user` quedaba en 0.                                                                                  | El usuario que valida.                                                                                                          |
+| Registro de depuración  | Guardaba el PIN, el código de seguridad y la clave del certificado.                                      | Ocultos.                                                                                                                        |
+| JSON que falla          | Deshacía toda la validación.                                                                             | Va después de confirmar; si falla, el documento queda validado y se avisa (se arma de nuevo al enviar).                         |
+| Proveedor               | Cualquier proveedor.                                                                                     | Solo no obligados a facturar (no responsable de IVA, régimen simple, del exterior); un administrador puede validarlo con aviso. |
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

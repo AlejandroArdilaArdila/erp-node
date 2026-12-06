@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -10,9 +11,15 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { PeriodosCerradosService } from '@erp/domain/contabilidad';
 import { DocumentosService } from '@erp/domain/documentos';
+import { TransaccionesDianService } from '@erp/domain/facturacion';
 import { formatearFechaHora, Reloj } from '@erp/shared';
+import { z } from 'zod';
 import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
 import { AsientoCompraService } from './asiento-compra.service.js';
+import {
+  DocumentoSoporteService,
+  type OpcionResolucionSoporte,
+} from './documento-soporte.service.js';
 import { EfectosValidacionCompraService } from './efectos-validacion-compra.service.js';
 import { EgresosProveedorService } from './egresos-proveedor.service.js';
 import {
@@ -54,6 +61,20 @@ const CONSTANTES_NO_SOPORTADAS = [
   'SOCIETE_ACCOUNTANCY_CODE_SUPPLIER_INVOICE_MANDATORY',
 ] as const;
 
+/**
+ * Clasificaciones tributarias (llx_c_clasificacion_tributaria) de quien no está obligado a facturar
+ * electrónicamente: a ellos se les hace el documento soporte (no responsable de IVA, régimen
+ * simple, régimen simple no responsable y tercero del exterior).
+ */
+const CLASIFICACIONES_NO_OBLIGADO = new Set(['3', '5', '6', '9']);
+
+const ENTRADA_VALIDAR = z
+  .object({
+    /** Documento soporte: la resolución de la DIAN con que se numera (rowid). */
+    resolucion: z.number().int().positive().nullable().optional(),
+  })
+  .strict();
+
 const activa = (v: string | undefined) => !['', '0'].includes((v ?? '').trim());
 /** getDolGlobalInt: el entero del valor (0 si no hay). */
 const entero = (v: string | undefined) => Number.parseInt((v ?? '').trim(), 10) || 0;
@@ -63,6 +84,8 @@ export interface ResultadoValidacion {
   ref: string;
   /** Avisos de validInfoTercero (no impiden validar) y del cruce de la nota de anulación. */
   avisos: string[];
+  /** Documento soporte: el JSON para la DIAN quedó listo para enviar (cola). */
+  dian?: { listo: boolean; mensaje: string };
   /** Nota de anulación: el comprobante de egreso con que se cruzó con su factura. */
   cruce?: { idEgreso: number; ref: string };
 }
@@ -99,7 +122,28 @@ export class FacturasProveedorValidacionService {
     private readonly reloj: Reloj,
     private readonly egresos: EgresosProveedorService,
     private readonly edicionServicio: FacturasProveedorEdicionService,
+    private readonly soporte: DocumentoSoporteService,
+    private readonly dian: TransaccionesDianService,
   ) {}
+
+  /**
+   * Las resoluciones de documento soporte (o de nota de ajuste) que se pueden usar hoy, con la ref
+   * que daría cada una: el selector del diálogo de validar (fourn/card.php de integros).
+   */
+  async resolucionesSoporte(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+  ): Promise<OpcionResolucionSoporte[]> {
+    const alcance = await this.alcances.alcance(actor, tiene);
+    if (!(await this.consulta.ficha(id, alcance))) {
+      throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    }
+    return this.transacciones.ejecutar(async (tx) => {
+      const f = await this.edicion.facturaOrigenNota(tx, id, actor.entity);
+      return this.soporte.opciones(tx, f?.tipo === 2, actor.entity);
+    });
+  }
 
   /** $usercanvalidate de la ficha de integros. */
   async puedeValidar(actor: UsuarioAutenticado, tiene: TienePermisoCompras): Promise<boolean> {
@@ -115,7 +159,12 @@ export class FacturasProveedorValidacionService {
     actor: UsuarioAutenticado,
     id: number,
     tiene: TienePermisoCompras,
+    entrada: unknown = {},
   ): Promise<ResultadoValidacion> {
+    const e = ENTRADA_VALIDAR.safeParse(entrada ?? {});
+    if (!e.success) {
+      throw new BadRequestException({ error: e.error.issues[0]?.message ?? 'Datos inválidos.' });
+    }
     if (!(await this.puedeValidar(actor, tiene))) {
       throw new ForbiddenException({
         error: 'No tiene permiso para validar facturas de proveedor.',
@@ -130,6 +179,8 @@ export class FacturasProveedorValidacionService {
     let refVieja = '';
     /** Nota de anulación: la factura con que se cruza al terminar. */
     let anulacion: { idFactura: number; ref: string; idProveedor: number } | null = null;
+    /** Documento soporte: la resolución con que se numeró (para el JSON de la DIAN). */
+    let soporte: { idResolucion: number | null; nota: boolean } | null = null;
 
     const r = await this.transacciones.ejecutarConBloqueo(CANDADO_NUMERACION, async (tx) => {
       const f = await this.edicion.bloquear(tx, id, actor.entity);
@@ -143,8 +194,11 @@ export class FacturasProveedorValidacionService {
         });
       }
       refVieja = f.ref;
-      const n = await this.validarBorrador(tx, actor, f, cfg, ahora);
+      const n = await this.validarBorrador(tx, actor, f, cfg, ahora, undefined, {
+        idResolucion: e.data.resolucion ?? null,
+      });
       anulacion = n.anulacion;
+      soporte = n.soporte;
       const resultado: ResultadoValidacion = { ok: true, ref: n.ref, avisos: n.avisos };
       return resultado;
     });
@@ -175,6 +229,34 @@ export class FacturasProveedorValidacionService {
           (e as { response?: { error?: string } }).response?.error ?? (e as Error).message;
         r.avisos.push(
           `La nota crédito se validó, pero no se pudo cruzar con la factura ${a.ref}: ${msg}`,
+        );
+      }
+    }
+
+    // SEND_FACTURE_DIAN de integros (GENERAR_JSON_SP = SP): el JSON del documento soporte para la
+    // cola de la DIAN. Corrige integros: va después de confirmar la validación, en su propia
+    // transacción (integros lo armaba dentro y, si fallaba, deshacía toda la validación); si falla,
+    // el documento queda validado y se avisa (se vuelve a armar al reenviarlo).
+    if (soporte) {
+      const s: { idResolucion: number | null; nota: boolean } = soporte;
+      try {
+        const j = await this.dian.armarJsonDocumentoSoporte(id, s.nota, {
+          idResolucion: s.idResolucion,
+          idUsuario: actor.id,
+          ahora,
+        });
+        r.dian = { listo: j.status === 1, mensaje: j.message };
+        if (j.status !== 1) {
+          r.avisos.push(
+            `El documento soporte se validó, pero no quedó listo para la DIAN: ${j.message}`,
+          );
+        }
+      } catch (err) {
+        const msg = (err as Error).message;
+        this.logger.error(`JSON DIAN del documento soporte ${id}: ${msg}`);
+        r.dian = { listo: false, mensaje: msg };
+        r.avisos.push(
+          'El documento soporte se validó, pero no quedó listo para la DIAN: vuelva a enviarlo desde la ficha.',
         );
       }
     }
@@ -333,26 +415,29 @@ export class FacturasProveedorValidacionService {
     cfg: Awaited<ReturnType<FacturasProveedorValidacionService['configuracion']>>,
     ahora: string,
     descripcion = 'Validación de factura de proveedor',
+    opcionesSoporte: { idResolucion: number | null } = { idResolucion: null },
   ): Promise<{
     ref: string;
     avisos: string[];
     anulacion: { idFactura: number; ref: string; idProveedor: number } | null;
+    /** Documento soporte: la resolución con que se numeró (null si no lo es). */
+    soporte: { idResolucion: number | null; nota: boolean } | null;
     /** El evento de agenda de la validación (0 sin agenda). */
     idEvento: number;
   }> {
     const id = f.id;
     const nota = f.tipo === 2;
-    // getTipoFactura y el tipo de asiento: compra (1) o nota crédito (5, credit_note_supplier).
-    const tipoDoc = nota ? 5 : 1;
-    const docType = nota ? ('credit_note_supplier' as const) : ('supplier_invoice' as const);
     const extras = await this.repositorio.extrasCabecera(tx, id);
-    if (extras.cuentaCobro) {
+    const soporte = extras.cuentaCobro;
+    if (soporte && nota) {
       throw new ConflictException({
-        error: nota
-          ? 'Las notas de ajuste del documento soporte se validan por ahora en Dolibarr.'
-          : 'Las cuentas de cobro (documento soporte) se validan por ahora en Dolibarr.',
+        error: 'Las notas de ajuste del documento soporte se validan por ahora en Dolibarr.',
       });
     }
+    // getTipoFactura y el tipo de asiento: compra (1), documento soporte (3, supplier_invoice) o
+    // nota crédito (5, credit_note_supplier).
+    const tipoDoc = nota ? 5 : soporte ? 3 : 1;
+    const docType = nota ? ('credit_note_supplier' as const) : ('supplier_invoice' as const);
     const anulacion = nota ? await this.revisarNota(tx, f, actor.entity) : null;
     const lineas = await this.repositorio.lineas(tx, id);
     const tercero = await this.repositorio.tercero(tx, f.idProveedor);
@@ -395,6 +480,11 @@ export class FacturasProveedorValidacionService {
       await this.repositorio.paisColombia(tx),
     );
     if (errorTercero) throw new ConflictException({ error: errorTercero, avisos });
+    if (soporte) {
+      const aviso = await this.revisarProveedorSoporte(tx, tercero, f.idProveedor);
+      if (aviso && !actor.admin) throw new ConflictException({ error: aviso });
+      if (aviso) avisos.push(`${aviso} Se validó porque usted es administrador.`);
+    }
 
     const flete = errorFlete(
       extras.flete,
@@ -432,7 +522,18 @@ export class FacturasProveedorValidacionService {
     );
 
     let ref = f.ref;
-    if (esProvisional(f.ref)) {
+    let idResolucion: number | null = null;
+    if (soporte) {
+      // getNextRefCC con la resolución elegida en el diálogo (candado de la numeración tomado).
+      const s = await this.soporte.siguiente(tx, false, actor.entity, opcionesSoporte.idResolucion);
+      idResolucion = s.resolucion.id;
+      if (esProvisional(f.ref)) ref = s.ref;
+      if (ref !== f.ref && (await this.repositorio.refExiste(tx, ref, actor.entity))) {
+        throw new ConflictException({
+          error: `La numeración dio ${ref}, que ya existe: revise las facturas de proveedor.`,
+        });
+      }
+    } else if (esProvisional(f.ref)) {
       ref = await this.repositorio.siguienteRef(
         tx,
         prefijoCactus(f.tipo),
@@ -507,7 +608,13 @@ export class FacturasProveedorValidacionService {
       },
       descripcion,
     );
-    return { ref, avisos, anulacion, idEvento };
+    return {
+      ref,
+      avisos,
+      anulacion,
+      idEvento,
+      soporte: soporte ? { idResolucion, nota } : null,
+    };
   }
 
   /**
@@ -541,6 +648,23 @@ export class FacturasProveedorValidacionService {
     const error = errorTopeNota(origen, otras, lineas, o.totalSinIva);
     if (error) throw new ConflictException({ error });
     return deAnulacion ? { idFactura: o.id, ref: o.ref, idProveedor: f.idProveedor } : null;
+  }
+
+  /**
+   * Documento soporte: solo para proveedores no obligados a facturar electrónicamente (decisión del
+   * usuario; integros no lo revisaba). Devuelve el motivo si el proveedor sí está obligado.
+   */
+  private async revisarProveedorSoporte(
+    tx: LegacyTx,
+    tercero: Awaited<ReturnType<FacturasProveedorValidacionRepositorio['tercero']>>,
+    idProveedor: number,
+  ): Promise<string | null> {
+    const clasificacion = (tercero?.clasificacion ?? '').trim();
+    const exterior =
+      (tercero?.pais ?? 0) > 0 && tercero!.pais !== (await this.repositorio.paisColombia(tx));
+    if (exterior || CLASIFICACIONES_NO_OBLIGADO.has(clasificacion)) return null;
+    const nombre = await this.repositorio.nombreClasificacion(tx, clasificacion);
+    return `El documento soporte es solo para proveedores no obligados a facturar electrónicamente (no responsables de IVA, régimen simple o del exterior), y el proveedor #${idProveedor} es ${nombre ? `"${nombre}"` : 'sin clasificación tributaria'}: pídale su factura electrónica.`;
   }
 
   private async configuracion() {
