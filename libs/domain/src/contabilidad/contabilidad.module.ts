@@ -9,6 +9,10 @@ import { CierreAutomaticoService } from './cierre-automatico.service.js';
 import { InformesCierreRepositorio } from './informes-cierre.repositorio.js';
 import { InformacionTributariaRepositorio } from './informacion-tributaria.repositorio.js';
 import { InformacionTributariaService } from './informacion-tributaria.service.js';
+import { PlantillasContablesRepositorio } from './plantillas-contables.repositorio.js';
+import { PlantillasContablesService } from './plantillas-contables.service.js';
+import { PucRepositorio } from './puc.repositorio.js';
+import { PucService } from './puc.service.js';
 import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
 import { RadianRepositorio } from './radian.repositorio.js';
 import { PeriodosCerradosService } from './periodos-cerrados.service.js';
@@ -47,8 +51,14 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RegistrosContablesService,
     InformacionTributariaRepositorio,
     InformacionTributariaService,
+    PucRepositorio,
+    PucService,
+    PlantillasContablesRepositorio,
+    PlantillasContablesService,
   ],
   exports: [
+    PucService,
+    PlantillasContablesService,
     InformacionTributariaService,
     RegistrosContablesService,
     BloqueosPeriodosService,

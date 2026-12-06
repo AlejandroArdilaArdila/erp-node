@@ -65,3 +65,13 @@ export {
   InformacionTributariaService,
   type PantallaTributaria,
 } from './informacion-tributaria.service.js';
+export type { CatalogosPuc, CuentaPuc, CuentaPucFila } from './puc.repositorio.js';
+export { PucService } from './puc.service.js';
+export type {
+  CatalogosPlantilla,
+  HistorialPlantillaFila,
+  LineaPlantilla,
+  Plantilla,
+  PlantillaFila,
+} from './plantillas-contables.repositorio.js';
+export { PlantillasContablesService } from './plantillas-contables.service.js';

@@ -14,5 +14,14 @@ GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_c_actividad_economica_ica` TO 'e
 GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_retenciones_conf` TO 'erp_node'@'127.0.0.1';
 GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_c_reteica_ciudad` TO 'erp_node'@'127.0.0.1';
 
+-- Plan de cuentas (Configuración › Plan de cuentas): crear, editar, inactivar y eliminar cuentas.
+-- La auditoría (módulo puc) usa llx_integros_auditoria_cambios (ya tiene permiso).
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_cuentas_contables` TO 'erp_node'@'127.0.0.1';
+
+-- Plantillas contables (Configuración › Plantillas contables): plantillas, sus líneas y su historial.
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_integros_plantillas_contables` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_integros_plantillas_contables_cuentas` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT ON `mercaboy`.`llx_integros_plantillas_historial` TO 'erp_node'@'127.0.0.1';
+
 -- Verificación
 SHOW GRANTS FOR 'erp_node'@'127.0.0.1';

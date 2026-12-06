@@ -3,6 +3,8 @@ import { AuthModule } from '@erp/domain/auth';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { BloqueosPeriodosWebController } from './bloqueos-periodos-web.controller.js';
 import { InformacionTributariaWebController } from './informacion-tributaria-web.controller.js';
+import { PlantillasContablesWebController } from './plantillas-contables-web.controller.js';
+import { PucWebController } from './puc-web.controller.js';
 import { RegistrosContablesWebController } from './registros-contables-web.controller.js';
 
 @Module({
@@ -11,6 +13,8 @@ import { RegistrosContablesWebController } from './registros-contables-web.contr
     BloqueosPeriodosWebController,
     RegistrosContablesWebController,
     InformacionTributariaWebController,
+    PucWebController,
+    PlantillasContablesWebController,
   ],
 })
 export class ContabilidadHttpModule {}

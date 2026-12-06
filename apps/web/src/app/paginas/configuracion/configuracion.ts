@@ -5,12 +5,14 @@ import { SesionService } from '../../nucleo/sesion.service';
 import { BloqueosPeriodos } from './bloqueos-periodos';
 import { ConfiguracionGeneral } from './configuracion-general';
 import { InformacionTributaria } from './informacion-tributaria';
+import { PlanCuentas } from './plan-cuentas';
+import { PlantillasContables } from './plantillas-contables';
 
 /**
  * Configuración de integros (reemplaza las pestañas de custom/integros/admin y
  * src/configuracion). Se migra pestaña por pestaña; las que faltan siguen en el ERP actual. Cada
- * pestaña se muestra con su permiso: General solo al administrador; Información tributaria con
- * integros.configuracion.write; Bloqueos de periodos a quien
+ * pestaña se muestra con su permiso: General solo al administrador; Información tributaria, Plan de
+ * cuentas y Plantillas contables con integros.configuracion.write; Bloqueos de periodos a quien
  * puede verlos (integros.bloqueoperiodos.leer), como en integros.
  */
 @Component({
@@ -21,6 +23,8 @@ import { InformacionTributaria } from './informacion-tributaria';
     BloqueosPeriodos,
     ConfiguracionGeneral,
     InformacionTributaria,
+    PlanCuentas,
+    PlantillasContables,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -36,6 +40,12 @@ import { InformacionTributaria } from './informacion-tributaria';
       @if (configuraContabilidad()) {
         <mat-tab label="Información tributaria">
           <ng-template matTabContent><erp-informacion-tributaria /></ng-template>
+        </mat-tab>
+        <mat-tab label="Plan de cuentas">
+          <ng-template matTabContent><erp-plan-cuentas /></ng-template>
+        </mat-tab>
+        <mat-tab label="Plantillas contables">
+          <ng-template matTabContent><erp-plantillas-contables /></ng-template>
         </mat-tab>
       }
       @if (veBloqueos()) {
