@@ -38,6 +38,8 @@ export {
 } from './historial-compras-sugeridas.service.js';
 export type { ResumenAnalisis } from './historial-compras-sugeridas.repositorio.js';
 export { type EgresoLibreRegistrado, EgresosLibresService } from './egresos-libres.service.js';
+export type { EgresoFila, LineaAsientoEgreso } from './egresos-listado.repositorio.js';
+export { type EgresoFicha, EgresosListadoService } from './egresos-listado.service.js';
 export { type EgresoRegistrado, EgresosProveedorService } from './egresos-proveedor.service.js';
 export {
   FacturasProveedorValidacionService,

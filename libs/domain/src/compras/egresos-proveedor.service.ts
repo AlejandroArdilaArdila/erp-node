@@ -882,6 +882,20 @@ export class EgresosProveedorService {
       if (!eg) throw new NotFoundException({ error: 'El comprobante de egreso no existe.' });
       if (eg.estado === 20)
         throw new ConflictException({ error: 'Este documento ya está anulado.' });
+      // Borrador (los deja integros): sin asiento, banco ni pagos; anularlo solo cambia el estado,
+      // de cualquier tipo, salvo que lo gestione otro módulo (Nómina, viáticos).
+      if (eg.estado === 0 && revisar) {
+        const motivo = await revisar(tx, eg);
+        if (motivo) throw new ConflictException({ error: motivo });
+        await this.repositorio.marcarAnulado(tx, idEgreso, actor.id, ahora);
+        await this.repositorio.auditoriaEgreso(tx, {
+          idEgreso,
+          idUsuario: actor.id,
+          ahora,
+          cambios: [{ campo: 'estado', etiqueta: 'Estado', antes: 'Borrador', despues: 'Anulado' }],
+        });
+        return { idEgreso, ref: eg.ref, reabiertas: [], mensaje: 'Borrador anulado.' };
+      }
       if (eg.estado !== 10) {
         throw new ConflictException({ error: `El egreso ${eg.ref} no está validado.` });
       }

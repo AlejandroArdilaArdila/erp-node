@@ -300,6 +300,32 @@ describe('EgresosProveedorService.anular', () => {
     await expect(servicio.anular(USUARIO, 0, PAGAR)).rejects.toMatchObject(error(/inválido/));
   });
 
+  it('borrador desde Egresos (con revisión de origen): de cualquier tipo, solo cambia el estado', async () => {
+    const { servicio, repositorio, orden } = crear({
+      egreso: egreso({ estado: 0, tipo: 1, complejo: true, ref: '(PROV9)' }),
+    });
+    const revisar = vi.fn().mockResolvedValue(null);
+    const r = await servicio.anularEgreso(USUARIO, 200, [2, 3], revisar);
+    expect(r).toEqual({
+      idEgreso: 200,
+      ref: '(PROV9)',
+      reabiertas: [],
+      mensaje: 'Borrador anulado.',
+    });
+    expect(orden).toEqual(['egreso', 'anulado']);
+    expect(repositorio.borrarAsiento).not.toHaveBeenCalled();
+    expect(repositorio.lineasBanco).not.toHaveBeenCalled();
+    expect(repositorio.auditoriaEgreso.mock.calls[0]?.[1].cambios).toEqual([
+      { campo: 'estado', etiqueta: 'Estado', antes: 'Borrador', despues: 'Anulado' },
+    ]);
+
+    const b = crear({ egreso: egreso({ estado: 0, tipo: 3 }) });
+    await expect(
+      b.servicio.anularEgreso(USUARIO, 200, [2, 3], vi.fn().mockResolvedValue('Lo generó Nómina.')),
+    ).rejects.toMatchObject(error(/Nómina/));
+    expect(b.repositorio.marcarAnulado).not.toHaveBeenCalled();
+  });
+
   it('mensaje de conciliado sin extracto: el mes de la fecha', () => {
     expect(
       mensajeConciliado(

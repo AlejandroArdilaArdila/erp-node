@@ -17,7 +17,11 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { EgresosLibresService, type TienePermisoCompras } from '@erp/domain/compras';
+import {
+  EgresosLibresService,
+  EgresosListadoService,
+  type TienePermisoCompras,
+} from '@erp/domain/compras';
 
 /**
  * Comprobantes de egreso libres (tipo 3) de la aplicación web: el dinero sale de una o varias
@@ -31,6 +35,7 @@ import { EgresosLibresService, type TienePermisoCompras } from '@erp/domain/comp
 export class EgresosWebController {
   constructor(
     private readonly libres: EgresosLibresService,
+    private readonly listado: EgresosListadoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -44,6 +49,15 @@ export class EgresosWebController {
   @ApiOperation({ summary: 'Últimos comprobantes de egreso (?q= ref, tercero u observación)' })
   async recientes(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q: string = '') {
     return this.libres.recientes(actor, q, await this.tiene(actor));
+  }
+
+  @Post('consulta')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Listado con grilla del servidor (filtros, orden, página) y total del valor filtrado',
+  })
+  consulta(@Body() cuerpo: unknown) {
+    return this.listado.consultar(cuerpo);
   }
 
   @Get('libre/opciones')
@@ -144,12 +158,21 @@ export class EgresosWebController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Anular un egreso libre o un anticipo (no los de Nómina o Gastos y viáticos, ni un anticipo aplicado)',
+      'Anular un egreso libre o un anticipo validado, o un borrador de cualquier tipo (no los de Nómina o Gastos y viáticos, ni un anticipo aplicado)',
   })
   async anular(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('idEgreso', ParseIntPipe) idEgreso: number,
   ) {
     return this.libres.anular(actor, idEgreso, await this.tiene(actor));
+  }
+
+  /** Al final: las rutas fijas (terceros, cuentas, anticipos…) se declaran antes. */
+  @Get(':idEgreso')
+  @ApiOperation({
+    summary: 'Ficha del egreso: medios de pago, facturas, líneas, asiento y bloqueo por origen',
+  })
+  ficha(@Param('idEgreso', ParseIntPipe) idEgreso: number) {
+    return this.listado.ficha(idEgreso);
   }
 }

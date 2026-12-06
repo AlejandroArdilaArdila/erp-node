@@ -336,6 +336,11 @@ export class EgresosLibresRepositorio {
     }));
   }
 
+  /** origen() fuera de una transacción (ficha de solo lectura). */
+  origenDe(idEgreso: number): Promise<string | null> {
+    return this.origen(this.db, idEgreso);
+  }
+
   /** Mensaje si el egreso lo generó Nómina o Gastos y viáticos (null si no). */
   async origen(ej: LegacyEjecutor, idEgreso: number): Promise<string | null> {
     const existentes = new Set(
