@@ -90,3 +90,5 @@ export {
   type DefinicionExtrafield,
 } from './campos-extra.js';
 export { traduccionDolibarr } from './traducciones-dolibarr.js';
+export type { LineaAsientoRecibo, ReciboDetalle, ReciboFila } from './recibos-caja.repositorio.js';
+export { RecibosCajaService } from './recibos-caja.service.js';

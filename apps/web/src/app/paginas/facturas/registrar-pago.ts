@@ -17,6 +17,8 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { FacturasApi, type OpcionesPago, type PagoRegistrado } from './facturas-api';
 
 const VALOR = /^\d{1,15}([.,]\d{1,2})?$/;
@@ -48,10 +50,12 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    InputMoneda,
+    Atajo,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="pago" aria-label="Registrar pago">
+    <section class="pago" aria-label="Registrar pago" (keydown.control.s)="atajoRegistrar($event)">
       <h3>Registrar pago</h3>
       @if (error(); as e) {
         <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
@@ -88,7 +92,7 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
                     <input
                       class="valor"
                       [class.mal]="l.marcada && !valida(l)"
-                      inputmode="decimal"
+                      erpMoneda
                       [disabled]="!l.marcada"
                       [ngModel]="l.valor"
                       (ngModelChange)="cambiarValor(i, $event)"
@@ -100,7 +104,7 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
                       <input
                         class="valor"
                         [class.mal]="l.marcada && !descuentoValido(l)"
-                        inputmode="decimal"
+                        erpMoneda
                         placeholder="0"
                         [disabled]="!l.marcada"
                         [ngModel]="l.descuento"
@@ -125,7 +129,12 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
           <div class="fila">
             <mat-form-field>
               <mat-label>Entra el dinero en</mat-label>
-              <mat-select [ngModel]="idCuenta()" (ngModelChange)="idCuenta.set($event)">
+              <mat-select
+                erpAtajo="E"
+                erpAtajoEtiqueta="Cuenta donde entra el dinero"
+                [ngModel]="idCuenta()"
+                (ngModelChange)="idCuenta.set($event)"
+              >
                 @for (c of o.cuentas; track c.id) {
                   <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
                     {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
@@ -135,7 +144,12 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
             </mat-form-field>
             <mat-form-field>
               <mat-label>Modo de pago</mat-label>
-              <mat-select [ngModel]="modo()" (ngModelChange)="modo.set($event)">
+              <mat-select
+                erpAtajo="M"
+                erpAtajoEtiqueta="Modo de pago"
+                [ngModel]="modo()"
+                (ngModelChange)="modo.set($event)"
+              >
                 @for (m of o.modos; track m.id) {
                   <mat-option [value]="m.codigo">{{ m.nombre }}</mat-option>
                 }
@@ -182,7 +196,13 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
           </mat-form-field>
           <div class="botones">
             <button mat-button (click)="cancelar.emit()">Cancelar</button>
-            <button mat-flat-button (click)="registrar()" [disabled]="!listo() || ocupado()">
+            <button
+              mat-flat-button
+              erpAtajo="G"
+              erpAtajoEtiqueta="Registrar el pago"
+              (click)="registrar()"
+              [disabled]="!listo() || ocupado()"
+            >
               <mat-icon>payments</mat-icon> Registrar pago de {{ pesos(total()) }}
             </button>
           </div>
@@ -266,8 +286,8 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
 export class RegistrarPago implements OnInit {
   private readonly api = inject(FacturasApi);
   readonly idTercero = input.required<number>();
-  /** Factura desde la que se abre: queda marcada con su pendiente. */
-  readonly idFactura = input.required<number>();
+  /** Factura desde la que se abre: queda marcada con su pendiente (null: desde Recibos, ninguna). */
+  readonly idFactura = input<number | null>(null);
   readonly registrado = output<PagoRegistrado>();
   readonly cancelar = output<void>();
 
@@ -320,6 +340,11 @@ export class RegistrarPago implements OnInit {
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
+  }
+
+  protected atajoRegistrar(ev: Event): void {
+    ev.preventDefault();
+    if (this.listo() && !this.ocupado()) void this.registrar();
   }
 
   protected valida(l: Linea): boolean {

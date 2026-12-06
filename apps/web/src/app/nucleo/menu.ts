@@ -166,6 +166,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'INTEGROS',
       },
       {
+        clave: 'recibos',
+        titulo: 'Recibos de caja',
+        icono: 'move_to_inbox',
+        permiso: 'integros.recibos.write',
+        dolibarr: 'INTEGROS',
+      },
+      {
         clave: 'contabilidad',
         titulo: 'Contabilidad',
         icono: 'calculate',
