@@ -2368,8 +2368,9 @@ documento soporte.
 | CIIU de la nota de anulación | Vacío: el reteICA se liquidaba con el CIIU principal del proveedor.                                                                           | Hereda el de la factura.                                                       |
 | Nota aplicada de más         | El egreso no revisaba que la nota alcanzara ni que las notas no pasaran las facturas.                                                         | 409 si pasa su saldo; 400 si las notas pasan las facturas.                     |
 
-Pendiente: la nota de una factura abandonada (se valida en Dolibarr) y la nota de ajuste del
-documento soporte.
+Pendiente: la nota de ajuste del documento soporte. La nota de una factura abandonada sigue en
+Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" viejo de integros
+(confirm_canceled de una factura de compra), que erp-node no porta; mercaboy no tiene ninguna.
 
 ### Aplicación web: Compras → Notas crédito de proveedor, etapa 4 (aplicarlas en el pago)
 
