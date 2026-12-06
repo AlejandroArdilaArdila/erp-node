@@ -2516,7 +2516,7 @@ Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola); la p
 | Empresa          | `getFormulas` no filtraba por empresa.                                   | Solo los de la empresa.                           |
 | Etiquetas        | "Mensual (×1)" con código `x30`; "Semanal (×3 sem)" sin decir el factor. | Etiquetas con los meses de rotación que se piden. |
 
-### Aplicación web: Compras → Documento soporte (cuenta de cobro), etapas DS1 a DS5
+### Aplicación web: Compras → Documento soporte (cuenta de cobro), etapas DS1 a DS6
 
 Se porta **apagado**: solo se usa con una resolución de documento soporte activa y vigente
 (mercaboy no tiene, no está habilitada). La marca sigue siendo el extrafield `cuenta_cobro`.
@@ -2552,24 +2552,34 @@ Se porta **apagado**: solo se usa con una resolución de documento soporte activ
   de ajuste no se anula desde erp-node. Comparador `comparar-validar-nota-ajuste.mts` contra la
   ficha de integros (3 notas, una sin plantillas tipo 12 en erp-node): cero diferencias, salvo la
   esperada de EWM (integros registra la nota en la bodega inicial). Sin script SQL nuevo.
+- **DS6, PDF y correo**: botón "PDF" (F) en el documento soporte y en su nota de ajuste
+  (`GET /web/compras/facturas/:id/pdf-soporte`, diseño de `pdf_wapp_documento_soporte`: título,
+  número, CUDS con enlace a la DIAN, autorización de la resolución, QR, emisor y proveedor, líneas,
+  totales y pie), en cualquier estado (en borrador dice "No validado"), sin guardarlo. Botón "Correo"
+  (C) en el validado: diálogo con el correo del proveedor, asunto y mensaje; sale con el PDF adjunto
+  por la configuración de correo de Dolibarr y deja el evento `AC_BILL_SUPPLIER_SENTBYMAIL` (con la
+  agenda activa). Sonda `probar-pdf-documento-soporte.mts` (facturador y SMTP falsos): aprobada. Sin
+  script SQL nuevo.
 - **Requiere `sql/2026-12-06_documento-soporte.sql`** (INSERT/UPDATE en la transacción DIAN de
   cuentas de cobro y en `llx_facturacione_resolucion_cuenta_cobro_dian`, el registro de depuración y
   las funciones `fn_dian_*`, `getDVCompat`, `fn_dolibarr_decrypt` y `fn_pais_nombre_es`).
 
-| Corrige integros           | Antes                                                                                                            | erp-node                                                                                                                        |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Resolución del JSON        | El procedimiento la buscaba por el prefijo de la ref (o tomaba cualquiera activa).                               | La que se eligió al numerar (por id).                                                                                           |
-| Hora de emisión            | `NOW()` de MySQL (UTC) con "-05:00" pegado: de 7 p. m. a medianoche, fecha y hora de mañana.                     | Hora de Bogotá; "hoy" de la vigencia de la resolución también.                                                                  |
-| Consecutivo                | Sin candado: dos validaciones a la vez podían tomar el mismo número; `LIKE` mezclaba prefijos (DS, DSE).         | Con el candado de la numeración de compras; solo refs del prefijo seguido de dígitos, de la empresa.                            |
-| Usuario del consecutivo    | `fk_user` quedaba en 0.                                                                                          | El usuario que valida.                                                                                                          |
-| Registro de depuración     | Guardaba el PIN, el código de seguridad y la clave del certificado.                                              | Ocultos.                                                                                                                        |
-| JSON que falla             | Deshacía toda la validación.                                                                                     | Va después de confirmar; si falla, el documento queda validado y se avisa (se arma de nuevo al enviar).                         |
-| Proveedor                  | Cualquier proveedor.                                                                                             | Solo no obligados a facturar (no responsable de IVA, régimen simple, del exterior); un administrador puede validarlo con aviso. |
-| Envío manual y cola        | El botón de la ficha y el envío automático podían mandar el mismo documento dos veces.                           | Comparten el candado del documento: si la cola lo está enviando, el botón avisa y no lo repite.                                 |
-| Ya aceptado                | Se podía rearmar y reenviar (la DIAN respondía "documento procesado anteriormente").                             | No se rearma ni se reenvía.                                                                                                     |
-| Marca de la nota de ajuste | Se marcaba a mano en el formulario: sin marcarla quedaba como nota crédito de compra (sin DIAN, asiento tipo 5). | La nota de un documento soporte hereda la marca; una nota crédito corriente no puede corregir un documento soporte.             |
-| Plantilla tipo 12          | Sin cuentas de nota de ajuste en la plantilla, la validación fallaba.                                            | Usa las de nota crédito (tipo 5) y avisa qué plantillas configurar (decisión del usuario).                                      |
-| Origen no aceptado         | Validaba la nota de ajuste de un documento soporte que la DIAN no había aceptado, sin avisar.                    | Valida y avisa: la DIAN la rechazará hasta que acepte el documento soporte.                                                     |
+| Corrige integros           | Antes                                                                                                                  | erp-node                                                                                                                        |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Resolución del JSON        | El procedimiento la buscaba por el prefijo de la ref (o tomaba cualquiera activa).                                     | La que se eligió al numerar (por id).                                                                                           |
+| Hora de emisión            | `NOW()` de MySQL (UTC) con "-05:00" pegado: de 7 p. m. a medianoche, fecha y hora de mañana.                           | Hora de Bogotá; "hoy" de la vigencia de la resolución también.                                                                  |
+| Consecutivo                | Sin candado: dos validaciones a la vez podían tomar el mismo número; `LIKE` mezclaba prefijos (DS, DSE).               | Con el candado de la numeración de compras; solo refs del prefijo seguido de dígitos, de la empresa.                            |
+| Usuario del consecutivo    | `fk_user` quedaba en 0.                                                                                                | El usuario que valida.                                                                                                          |
+| Registro de depuración     | Guardaba el PIN, el código de seguridad y la clave del certificado.                                                    | Ocultos.                                                                                                                        |
+| JSON que falla             | Deshacía toda la validación.                                                                                           | Va después de confirmar; si falla, el documento queda validado y se avisa (se arma de nuevo al enviar).                         |
+| Proveedor                  | Cualquier proveedor.                                                                                                   | Solo no obligados a facturar (no responsable de IVA, régimen simple, del exterior); un administrador puede validarlo con aviso. |
+| Envío manual y cola        | El botón de la ficha y el envío automático podían mandar el mismo documento dos veces.                                 | Comparten el candado del documento: si la cola lo está enviando, el botón avisa y no lo repite.                                 |
+| Ya aceptado                | Se podía rearmar y reenviar (la DIAN respondía "documento procesado anteriormente").                                   | No se rearma ni se reenvía.                                                                                                     |
+| Marca de la nota de ajuste | Se marcaba a mano en el formulario: sin marcarla quedaba como nota crédito de compra (sin DIAN, asiento tipo 5).       | La nota de un documento soporte hereda la marca; una nota crédito corriente no puede corregir un documento soporte.             |
+| Plantilla tipo 12          | Sin cuentas de nota de ajuste en la plantilla, la validación fallaba.                                                  | Usa las de nota crédito (tipo 5) y avisa qué plantillas configurar (decisión del usuario).                                      |
+| Origen no aceptado         | Validaba la nota de ajuste de un documento soporte que la DIAN no había aceptado, sin avisar.                          | Valida y avisa: la DIAN la rechazará hasta que acepte el documento soporte.                                                     |
+| PDF de la nota de ajuste   | Se titulaba "Nota Crédito", mostraba el CUDS del documento soporte y buscaba la "factura asociada" entre las de venta. | "Nota de ajuste del documento soporte" con su propio CUDS, el documento soporte que corrige y su CUDS.                          |
+| Totales del PDF            | Mostraba el total ya sin retenciones debajo del IVA: no cuadraba con el subtotal.                                      | Las retenciones van en renglones aparte y el total a pagar cuadra.                                                              |
 
 ### Avisos a los POS: API key del receptor cifrada
 

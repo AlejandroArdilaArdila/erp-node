@@ -34,6 +34,7 @@ import {
   AbandonoFacturaProveedorService,
   AnulacionNotaCreditoService,
   EnvioDocumentoSoporteService,
+  DocumentoSoportePdfService,
   esDocumentoSoporte,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
@@ -59,6 +60,7 @@ export class FacturasProveedorWebController {
     private readonly abandono: AbandonoFacturaProveedorService,
     private readonly sesiones: SesionWebService,
     private readonly envioSoporte: EnvioDocumentoSoporteService,
+    private readonly pdfSoporte: DocumentoSoportePdfService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoCompras> {
@@ -583,6 +585,47 @@ export class FacturasProveedorWebController {
     @Body() cuerpo: unknown,
   ): Promise<ResultadoValidacion> {
     return this.validacion.validar(actor, id, await this.tiene(actor), cuerpo);
+  }
+
+  @Get(':id/pdf-soporte')
+  @ApiOperation({
+    summary:
+      'PDF del documento soporte o de su nota de ajuste (formato de integros, con CUDS y QR); en borrador dice "No validado"',
+  })
+  @ApiResponse({ status: 409, description: '{ error } no es un documento soporte' })
+  async pdfDocumentoSoporte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<StreamableFile> {
+    const r = await this.pdfSoporte.pdf(actor, id, await this.tiene(actor));
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
+  }
+
+  @Get(':id/correo-soporte')
+  @ApiOperation({ summary: 'Destinatario (correo del proveedor) y asunto propuestos' })
+  async propuestaCorreoSoporte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.pdfSoporte.propuestaCorreo(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/correo-soporte')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Enviar por correo el documento soporte validado (o su nota de ajuste) con el PDF',
+  })
+  @ApiBody({ schema: { example: { para: 'proveedor@correo.com', asunto: '', mensaje: '' } } })
+  @ApiResponse({ status: 409, description: '{ error } borrador, correo inválido o sin configurar' })
+  async correoSoporte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.pdfSoporte.enviarCorreo(actor, id, cuerpo, await this.tiene(actor));
   }
 
   @Post(':id/enviar-dian')

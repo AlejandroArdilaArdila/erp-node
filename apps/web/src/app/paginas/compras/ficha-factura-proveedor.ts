@@ -59,6 +59,11 @@ import { PagoEgresoProveedor } from './pago-egreso-proveedor';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import type { EgresoRegistrado, ResolucionSoporte } from './compras-api';
 import { type DatosValidarSoporte, ValidarDocumentoSoporte } from './validar-documento-soporte';
+import {
+  CorreoDocumentoSoporte,
+  type CorreoSoporte,
+  type DatosCorreoSoporte,
+} from './correo-documento-soporte';
 
 export type PestanaFactura = 'factura' | 'productos' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
 type Linea = FichaFacturaProveedor['lineas'][number];
@@ -78,7 +83,7 @@ const nombreSoporte = (f: { tipo: string }): string =>
  * botón Anular en la tabla de pagos); D nota crédito de la factura; X anular la factura con nota
  * crédito (en una nota crédito, anularla); V validar el borrador (factura, nota crédito o documento soporte); B abandonar
  * la factura (borra su asiento); E reabrir la abandonada; T transmitir el documento soporte a la
- * DIAN.
+ * DIAN; F su PDF y C enviarlo por correo.
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -136,9 +141,34 @@ const nombreSoporte = (f: { tipo: string }): string =>
           f.acciones.anularConNota ||
           f.acciones.anularNota ||
           f.acciones.abandonar ||
-          f.acciones.reabrir
+          f.acciones.reabrir ||
+          f.tipo === 'soporte' ||
+          f.tipo === 'nota_ajuste'
         ) {
           <div acciones style="display: flex; gap: 0.5rem">
+            @if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
+              <a
+                mat-stroked-button
+                erpAtajo="F"
+                erpAtajoEtiqueta="PDF del documento"
+                [href]="'/api/web/compras/facturas/' + f.id + '/pdf-soporte'"
+                target="_blank"
+                rel="noopener"
+              >
+                <mat-icon>picture_as_pdf</mat-icon> PDF
+              </a>
+              @if (f.estado !== 'borrador' && f.estado !== 'abandonada') {
+                <button
+                  mat-stroked-button
+                  erpAtajo="C"
+                  erpAtajoEtiqueta="Enviar el documento por correo"
+                  (click)="enviarCorreo(f)"
+                  [disabled]="ocupado()"
+                >
+                  <mat-icon>mail</mat-icon> Correo
+                </button>
+              }
+            }
             @if (f.acciones.notaCredito) {
               <button
                 mat-stroked-button
@@ -1527,6 +1557,36 @@ export class FichaFacturaProveedorComponente {
         { duration: 10000 },
       );
       this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** Enviar por correo el documento soporte (o su nota de ajuste) con su PDF. */
+  protected async enviarCorreo(f: FichaFacturaProveedor): Promise<void> {
+    this.error.set(null);
+    let propuesta: { para: string; asunto: string };
+    try {
+      propuesta = await this.api.propuestaCorreoSoporte(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    }
+    const datos = await firstValueFrom(
+      this.dialogo
+        .open<CorreoDocumentoSoporte, DatosCorreoSoporte, CorreoSoporte>(CorreoDocumentoSoporte, {
+          data: { documento: `${nombreSoporte(f)} ${f.ref}`, ...propuesta },
+        })
+        .afterClosed(),
+    );
+    if (!datos) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.api.enviarCorreoSoporte(f.id, datos);
+      this.aviso.open(`Correo enviado a ${r.para}.`, 'Cerrar', { duration: 6000 });
       await this.cargar(f.id);
     } catch (e) {
       this.error.set(mensajeDeError(e));

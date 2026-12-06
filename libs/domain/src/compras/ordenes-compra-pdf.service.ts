@@ -1,5 +1,3 @@
-import { readFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
@@ -12,6 +10,7 @@ import {
   dibujarOrdenCompra,
   type OpcionesPdfOrden,
 } from './orden-compra-pdf.js';
+import { logoEmpresaPdf } from './logo-empresa-pdf.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
 import { OrdenesCompraService } from './ordenes-compra.service.js';
 
@@ -143,24 +142,7 @@ export class OrdenesCompraPdfService {
     return { datos, opciones };
   }
 
-  /**
-   * Logo como integros_pdf_resolveLogoPath: la miniatura (logos/thumbs/<LOGO_SMALL>) salvo
-   * MAIN_PDF_USE_LARGE_LOGO; solo si la empresa tiene logo y es PNG o JPEG.
-   */
-  private async logo(logo: string, miniatura: string | null): Promise<Buffer | null> {
-    const raiz = this.config.dolibarrDocumentsRoot.replace(/\/+$/, '');
-    if (logo === '' || raiz === '') return null;
-    const ruta =
-      miniatura === null
-        ? join(raiz, 'mycompany', 'logos', basename(logo))
-        : join(raiz, 'mycompany', 'logos', 'thumbs', basename(miniatura));
-    try {
-      const datos = await readFile(ruta);
-      const png = datos.subarray(0, 4).toString('hex') === '89504e47';
-      const jpg = datos.subarray(0, 2).toString('hex') === 'ffd8';
-      return png || jpg ? datos : null;
-    } catch {
-      return null;
-    }
+  private logo(logo: string, miniatura: string | null): Promise<Buffer | null> {
+    return logoEmpresaPdf(this.config.dolibarrDocumentsRoot, logo, miniatura);
   }
 }

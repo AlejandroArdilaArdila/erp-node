@@ -37,6 +37,7 @@ import { OrdenesCompraEdicionService } from './ordenes-compra-edicion.service.js
 import { OrdenesCompraLineaRepositorio } from './ordenes-compra-linea.repositorio.js';
 import { OrdenesCompraLineaService } from './ordenes-compra-linea.service.js';
 import { OrdenesCompraPdfService } from './ordenes-compra-pdf.service.js';
+import { DocumentoSoportePdfService } from './documento-soporte-pdf.service.js';
 import { OrdenesCompraRecepcionRepositorio } from './ordenes-compra-recepcion.repositorio.js';
 import { OrdenesCompraRecepcionService } from './ordenes-compra-recepcion.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
@@ -93,6 +94,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     OrdenesCompraLineaRepositorio,
     OrdenesCompraLineaService,
     OrdenesCompraPdfService,
+    DocumentoSoportePdfService,
     OrdenesCompraRecepcionRepositorio,
     OrdenesCompraRecepcionService,
     OrdenesCompraRepositorio,
@@ -119,6 +121,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     OrdenesCompraEdicionService,
     OrdenesCompraLineaService,
     OrdenesCompraPdfService,
+    DocumentoSoportePdfService,
     OrdenesCompraRecepcionService,
     OrdenesCompraService,
   ],

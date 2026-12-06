@@ -642,6 +642,22 @@ export class ComprasApi {
     );
   }
 
+  /** Destinatario (correo del proveedor) y asunto propuestos para el correo del documento soporte. */
+  propuestaCorreoSoporte(id: number): Promise<{ para: string; asunto: string }> {
+    return firstValueFrom(
+      this.http.get<{ para: string; asunto: string }>(`${BASE}/${id}/correo-soporte`),
+    );
+  }
+
+  enviarCorreoSoporte(
+    id: number,
+    correo: { para: string; asunto: string; mensaje: string },
+  ): Promise<{ ok: true; para: string }> {
+    return firstValueFrom(
+      this.http.post<{ ok: true; para: string }>(`${BASE}/${id}/correo-soporte`, correo),
+    );
+  }
+
   resolucionesSoporte(id: number): Promise<ResolucionSoporte[]> {
     return firstValueFrom(
       this.http.get<ResolucionSoporte[]>(`${BASE}/${id}/resoluciones-soporte`),

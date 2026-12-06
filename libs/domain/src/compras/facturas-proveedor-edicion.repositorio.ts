@@ -207,6 +207,8 @@ export interface EventoFactura {
   idUsuario: number;
   entidad: number;
   ahora: string;
+  /** Envío por correo (AC_BILL_SUPPLIER_SENTBYMAIL): remitente, destinatarios y asunto. */
+  correo?: { de: string; para: string; asunto: string };
 }
 
 /**
@@ -1357,6 +1359,12 @@ export class FacturasProveedorEdicionRepositorio {
       FROM ${t('c_actioncomm')} ca WHERE ca.code = 'AC_OTH_AUTO'`);
     const idEvento = (r as unknown as { insertId: number }).insertId;
     if (!idEvento) return 0;
+    if (e.correo) {
+      await tx.execute(
+        sql`UPDATE ${t('actioncomm')} SET email_from = ${e.correo.de}, email_to = ${e.correo.para},
+              email_subject = ${e.correo.asunto.slice(0, 255)} WHERE id = ${idEvento}`,
+      );
+    }
     await tx.execute(
       sql`UPDATE ${t('actioncomm')} SET ref = ${String(idEvento)} WHERE id = ${idEvento}`,
     );

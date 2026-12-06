@@ -581,6 +581,98 @@ export class FacturasProveedorRepositorio {
     } as const;
   }
 
+  /** Nombre de una clasificación tributaria (llx_c_clasificacion_tributaria). */
+  async nombreClasificacion(codigo: number): Promise<string | null> {
+    const [f] = await this.filas(
+      sql`SELECT label FROM ${t('c_clasificacion_tributaria')} WHERE code = ${codigo} LIMIT 1`,
+    );
+    return f ? texto(f.label) : null;
+  }
+
+  /**
+   * Lo que el PDF del documento soporte (o de su nota de ajuste) necesita además de la ficha: el
+   * proveedor (dirección, contacto y clasificación tributaria), los códigos de pago, la última
+   * transacción DIAN (CUDS, QR y fecha), la resolución con que se numeró y el CUDS del documento
+   * soporte que corrige la nota.
+   */
+  async datosPdfSoporte(id: number) {
+    const [f] = await this.filas(
+      sql`SELECT s.nom, s.siren, s.address, s.zip, s.town, s.phone, s.email,
+                 ct.label AS clasificacion, cp.code AS cond_code, cp.libelle AS cond_libelle,
+                 cp.libelle_facture AS cond_documento, mp.code AS modo_code, mp.libelle AS modo_libelle,
+                 f.fk_facture_source, f.multicurrency_code
+          FROM ${t('facture_fourn')} f
+          JOIN ${t('societe')} s ON s.rowid = f.fk_soc
+          LEFT JOIN ${t('societe_extrafields')} se ON se.fk_object = s.rowid
+          LEFT JOIN ${t('c_clasificacion_tributaria')} ct ON ct.code = se.clasificacion_tributaria
+          LEFT JOIN ${t('c_payment_term')} cp ON cp.rowid = f.fk_cond_reglement
+          LEFT JOIN ${t('c_paiement')} mp ON mp.id = f.fk_mode_reglement
+          WHERE f.rowid = ${id}`,
+    );
+    if (!f) return null;
+    const transaccion = async (idFactura: number) => {
+      const [x] = await this.filas(
+        sql`SELECT COALESCE(NULLIF(cufe, ''), cude) AS cuds, qr,
+                   ${sql.raw(FECHA_HORA('date_creation'))} AS fecha
+            FROM ${t('facturacione_config_cuenta_cobro_transaccion_dian')}
+            WHERE fk_factura = ${idFactura} ORDER BY rowid DESC LIMIT 1`,
+      );
+      return x ? { cuds: texto(x.cuds), qr: texto(x.qr), fecha: texto(x.fecha) } : null;
+    };
+    const origen = n(f.fk_facture_source) || null;
+    const [propia, deOrigen, [r]] = await Promise.all([
+      transaccion(id),
+      origen === null ? Promise.resolve(null) : transaccion(origen),
+      // La resolución del consecutivo (de documento soporte o de nota, según la transacción).
+      this.filas(
+        sql`SELECT COALESCE(rc.resolucion, rn.resolucion) AS resolucion,
+                   COALESCE(rc.prefijo, rn.prefijo) AS prefijo,
+                   COALESCE(rc.de, rn.de) AS de, COALESCE(rc.a, rn.a) AS a,
+                   DATE_FORMAT(COALESCE(rc.fecha_desde, rn.fecha_desde), '%Y-%m-%d') AS desde,
+                   DATE_FORMAT(COALESCE(rc.fecha_hasta, rn.fecha_hasta), '%Y-%m-%d') AS hasta
+            FROM ${t('facturacione_resolucion_cuenta_cobro_dian')} v
+            JOIN ${t('facture_fourn')} ff ON ff.rowid = v.fk_facture
+            LEFT JOIN ${t('facturacione_config_cuenta_cobro')} rc
+                   ON ff.type <> 2 AND rc.rowid = v.fk_config_resolution
+            LEFT JOIN ${t('facturacione_config_creditnote_cuenta_cobro')} rn
+                   ON ff.type = 2 AND rn.rowid = v.fk_config_resolution
+            WHERE v.fk_facture = ${id} ORDER BY v.rowid DESC LIMIT 1`,
+      ),
+    ]);
+    return {
+      proveedor: {
+        nombre: texto(f.nom) ?? '',
+        nit: texto(f.siren),
+        direccion: texto(f.address),
+        codigoPostal: texto(f.zip),
+        ciudad: texto(f.town),
+        telefono: texto(f.phone),
+        correo: texto(f.email),
+        clasificacion: texto(f.clasificacion),
+      },
+      condicion: {
+        codigo: texto(f.cond_code),
+        nombre: texto(f.cond_libelle),
+        documento: texto(f.cond_documento),
+      },
+      modo: { codigo: texto(f.modo_code), nombre: texto(f.modo_libelle) },
+      moneda: texto(f.multicurrency_code),
+      dian: propia,
+      origen: deOrigen,
+      resolucion:
+        r && texto(r.resolucion) !== null
+          ? {
+              numero: texto(r.resolucion) ?? '',
+              prefijo: texto(r.prefijo) ?? '',
+              desde: texto(r.de) ?? '',
+              hasta: texto(r.a) ?? '',
+              fechaDesde: texto(r.desde) ?? '',
+              fechaHasta: texto(r.hasta) ?? '',
+            }
+          : null,
+    };
+  }
+
   /**
    * Asiento registrado de la factura en el libro de integros (doc_type supplier_invoice). Integros
    * lo recalcula al vuelo con las plantillas; aquí se muestra lo que de verdad quedó en el libro.
