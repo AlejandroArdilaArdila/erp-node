@@ -522,13 +522,161 @@ describe('EgresosProveedorService', () => {
     expect(repositorio.crearEgreso).not.toHaveBeenCalled();
   });
 
+  describe('notas crédito en el egreso', () => {
+    const NOTA = (extra: Record<string, unknown> = {}) =>
+      factura(60, { ref: 'SA60', tipo: 2, total: '-300.00000000', subtotal: '-250', ...extra });
+
+    it('restan del pago: el banco por el neto, la nota al crédito de su cuenta por pagar y queda aplicada', async () => {
+      const { servicio, repositorio } = crear({ facturas: [factura(52), NOTA()] });
+      const r = await servicio.registrar(
+        USUARIO,
+        {
+          ...PAGO,
+          facturas: [
+            { id: 52, valor: '1000' },
+            { id: 60, valor: '300' },
+          ],
+          medios: [{ idCuenta: 5, valor: '700' }],
+        },
+        PAGAR,
+      );
+      expect(r.pagadas).toEqual([52, 60]);
+      expect(repositorio.crearEgreso).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({ total: '700' }),
+      );
+      expect(repositorio.detalleEgreso).toHaveBeenCalledWith('TX', 200, 60, '300');
+      const movs = repositorio.asiento.mock.calls[0][1].movimientos;
+      expect(movs.map((m) => [m.cuenta, m.naturaleza, m.valor])).toEqual(
+        expect.arrayContaining([
+          ['11100505', 'C', '700'],
+          ['22050101', 'D', '1000'],
+          ['22050101', 'C', '300'],
+        ]),
+      );
+    });
+
+    it('corrige integros: la nota no se aplica por más de su saldo', async () => {
+      const { servicio, repositorio } = crear({
+        facturas: [factura(52), NOTA({ pagado: '200' })],
+      });
+      await expect(
+        servicio.registrar(
+          USUARIO,
+          {
+            ...PAGO,
+            facturas: [
+              { id: 52, valor: '1000' },
+              { id: 60, valor: '300' },
+            ],
+            medios: [{ idCuenta: 5, valor: '700' }],
+          },
+          PAGAR,
+        ),
+      ).rejects.toMatchObject(error(/SA60 le quedan \$ 100 por aplicar/));
+      expect(repositorio.crearEgreso).not.toHaveBeenCalled();
+    });
+
+    it('las notas no pasan las facturas; una nota aplicada del todo no se vuelve a usar', async () => {
+      let c = crear({ facturas: [factura(52), NOTA({ total: '-2000' })] });
+      await expect(
+        c.servicio.registrar(
+          USUARIO,
+          {
+            ...PAGO,
+            facturas: [
+              { id: 52, valor: '1000' },
+              { id: 60, valor: '1500' },
+            ],
+          },
+          PAGAR,
+        ),
+      ).rejects.toMatchObject(error(/notas crédito pasan el valor de las facturas/));
+      c = crear({ facturas: [factura(52), NOTA({ estado: 2, pagada: true })] });
+      await expect(
+        c.servicio.registrar(
+          USUARIO,
+          {
+            ...PAGO,
+            facturas: [
+              { id: 52, valor: '1000' },
+              { id: 60, valor: '300' },
+            ],
+            medios: [{ idCuenta: 5, valor: '700' }],
+          },
+          PAGAR,
+        ),
+      ).rejects.toMatchObject(error(/SA60 no está validada o ya se aplicó/));
+    });
+
+    it('cruce sin dinero: egreso por $0 con la factura y la nota, sin bancos, ambas pagadas', async () => {
+      const { servicio, repositorio } = crear({
+        facturas: [factura(52, { total: '300' }), NOTA()],
+      });
+      const r = await servicio.cruzarNotaConFactura(USUARIO, {
+        idProveedor: 139,
+        idFactura: 52,
+        idNota: 60,
+        valor: '300',
+        fecha: '2026-12-05',
+        observacion: 'Cruce',
+      });
+      expect(r?.pagadas).toEqual([52, 60]);
+      expect(repositorio.crearEgreso).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({ total: '0' }),
+      );
+      expect(repositorio.metodoEgreso).not.toHaveBeenCalled();
+      expect(repositorio.lineaBanco).not.toHaveBeenCalled();
+      const movs = repositorio.asiento.mock.calls[0][1].movimientos;
+      expect(movs.map((m) => [m.cuenta, m.naturaleza, m.valor])).toEqual([
+        ['22050101', 'D', '300'],
+        ['22050101', 'C', '300'],
+      ]);
+    });
+  });
+
+  it('cruce sin valor: lo menor entre la nota y la factura; con la factura ya pagada, nada', async () => {
+    let c = crear({
+      facturas: [
+        factura(52, { total: '500' }),
+        factura(60, { ref: 'SA60', tipo: 2, total: '-800' }),
+      ],
+    });
+    await c.servicio.cruzarNotaConFactura(USUARIO, {
+      idProveedor: 139,
+      idFactura: 52,
+      idNota: 60,
+      fecha: '2026-12-05',
+      observacion: 'Cruce',
+    });
+    expect(c.repositorio.detalleEgreso).toHaveBeenCalledWith('TX', 200, 52, '500');
+    expect(c.repositorio.detalleEgreso).toHaveBeenCalledWith('TX', 200, 60, '500');
+    c = crear({
+      facturas: [
+        factura(52, { estado: 2, pagada: true }),
+        factura(60, { ref: 'SA60', tipo: 2, total: '-800' }),
+      ],
+    });
+    await expect(
+      c.servicio.cruzarNotaConFactura(USUARIO, {
+        idProveedor: 139,
+        idFactura: 52,
+        idNota: 60,
+        fecha: '2026-12-05',
+        observacion: 'Cruce',
+      }),
+    ).resolves.toBeNull();
+    expect(c.repositorio.crearEgreso).not.toHaveBeenCalled();
+  });
+
   it('revisa factura, proveedor, estado y tipo antes de escribir', async () => {
     const casos: Array<[ReturnType<typeof factura>[], RegExp]> = [
       [[factura(52)], /#53 no existe/],
       [[factura(52), factura(53, { idTercero: 1 })], /SI53 no es del proveedor/],
       [[factura(52), factura(53, { pagada: true })], /SI53 no está pendiente/],
       [[factura(52), factura(53, { estado: 0 })], /SI53 no está pendiente/],
-      [[factura(52), factura(53, { tipo: 2 })], /SI53 no es una factura estándar/],
+      [[factura(52), factura(53, { tipo: 3 })], /SI53 no es una factura estándar/],
     ];
     for (const [facturas, patron] of casos) {
       const { servicio, repositorio } = crear({ facturas });

@@ -14,6 +14,7 @@ import { formatearFechaHora, Reloj } from '@erp/shared';
 import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
 import { AsientoCompraService } from './asiento-compra.service.js';
 import { EfectosValidacionCompraService } from './efectos-validacion-compra.service.js';
+import { EgresosProveedorService } from './egresos-proveedor.service.js';
 import { FacturasProveedorEdicionRepositorio } from './facturas-proveedor-edicion.repositorio.js';
 import { FacturasProveedorValidacionRepositorio } from './facturas-proveedor-validacion.repositorio.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
@@ -55,8 +56,10 @@ const entero = (v: string | undefined) => Number.parseInt((v ?? '').trim(), 10) 
 export interface ResultadoValidacion {
   ok: true;
   ref: string;
-  /** Avisos de validInfoTercero (no impiden validar). */
+  /** Avisos de validInfoTercero (no impiden validar) y del cruce de la nota de anulación. */
   avisos: string[];
+  /** Nota de anulación: el comprobante de egreso con que se cruzó con su factura. */
+  cruce?: { idEgreso: number; ref: string };
 }
 
 /**
@@ -89,6 +92,7 @@ export class FacturasProveedorValidacionService {
     private readonly periodos: PeriodosCerradosService,
     private readonly documentos: DocumentosService,
     private readonly reloj: Reloj,
+    private readonly egresos: EgresosProveedorService,
   ) {}
 
   /** $usercanvalidate de la ficha de integros. */
@@ -118,6 +122,8 @@ export class FacturasProveedorValidacionService {
     const cfg = await this.configuracion();
     const ahora = formatearFechaHora(this.reloj.ahora());
     let refVieja = '';
+    /** Nota de anulación: la factura con que se cruza al terminar. */
+    let anulacion: { idFactura: number; ref: string; idProveedor: number } | null = null;
 
     const r = await this.transacciones.ejecutarConBloqueo(CANDADO_NUMERACION, async (tx) => {
       const f = await this.edicion.bloquear(tx, id, actor.entity);
@@ -142,7 +148,7 @@ export class FacturasProveedorValidacionService {
             : 'Las cuentas de cobro (documento soporte) se validan por ahora en Dolibarr.',
         });
       }
-      if (nota) await this.revisarNota(tx, f, actor.entity);
+      if (nota) anulacion = await this.revisarNota(tx, f, actor.entity);
       const lineas = await this.repositorio.lineas(tx, id);
       const tercero = await this.repositorio.tercero(tx, f.idProveedor);
 
@@ -291,8 +297,39 @@ export class FacturasProveedorValidacionService {
         plantillasDescuento: cfg.plantillasDescuento,
         sinDecimales: cfg.sinDecimales,
       });
-      return { ok: true as const, ref, avisos };
+      const resultado: ResultadoValidacion = { ok: true, ref, avisos };
+      return resultado;
     });
+
+    // integrosAnulacionNCCruzar, después de validar (si falla, la nota queda validada y se avisa).
+    // Corrige integros: el cruce es un comprobante de egreso por $0 con asiento (decisión del
+    // usuario), no dos pagos de Dolibarr sin asiento.
+    if (anulacion) {
+      const a: { idFactura: number; ref: string; idProveedor: number } = anulacion;
+      try {
+        const c = await this.egresos.cruzarNotaConFactura(actor, {
+          idProveedor: a.idProveedor,
+          idFactura: a.idFactura,
+          idNota: id,
+          fecha: ahora.slice(0, 10),
+          observacion: `Cruce de la nota crédito ${r.ref} con la factura ${a.ref} (anulación).`,
+        });
+        if (c) {
+          r.cruce = { idEgreso: c.idEgreso, ref: c.ref };
+          r.avisos.push(`Nota crédito cruzada con la factura ${a.ref} en el egreso ${c.ref}.`);
+        } else {
+          r.avisos.push(
+            'La factura ya no tiene saldo pendiente: la nota crédito queda como saldo a favor.',
+          );
+        }
+      } catch (e) {
+        const msg =
+          (e as { response?: { error?: string } }).response?.error ?? (e as Error).message;
+        r.avisos.push(
+          `La nota crédito se validó, pero no se pudo cruzar con la factura ${a.ref}: ${msg}`,
+        );
+      }
+    }
 
     if (refVieja !== r.ref) {
       try {
@@ -317,22 +354,17 @@ export class FacturasProveedorValidacionService {
 
   /**
    * Nota crédito: con factura de origen, que siga validada o pagada y que la nota quepa en lo que
-   * queda por acreditar (contra las otras notas ya validadas). La nota creada con "Anular" de
-   * integros y la de una factura abandonada se cruzan con su factura al validar (pendiente): se
-   * validan en Dolibarr.
+   * queda por acreditar (contra las otras notas ya validadas). La de una factura abandonada se cruza
+   * con ella al validar (pendiente): se valida en Dolibarr. Devuelve la factura de una nota de
+   * anulación ("Anular" de integros o de erp-node), que se cruza con ella al terminar.
    */
   private async revisarNota(
     tx: LegacyTx,
-    f: { id: number; idOrigen: number | null },
+    f: { id: number; idOrigen: number | null; idProveedor: number },
     entidad: number,
-  ): Promise<void> {
-    if (await this.repositorio.esNotaDeAnulacion(tx, f.id)) {
-      throw new ConflictException({
-        error:
-          'Es una nota crédito de anulación: se cruza con su factura al validar y por ahora se valida en Dolibarr.',
-      });
-    }
-    if (f.idOrigen === null) return;
+  ): Promise<{ idFactura: number; ref: string; idProveedor: number } | null> {
+    const deAnulacion = await this.repositorio.esNotaDeAnulacion(tx, f.id);
+    if (f.idOrigen === null) return null;
     const o = await this.edicion.facturaOrigenNota(tx, f.idOrigen, entidad);
     if (!o) throw new ConflictException({ error: 'La factura de origen de la nota no existe.' });
     if (o.estado === 3) {
@@ -350,6 +382,7 @@ export class FacturasProveedorValidacionService {
     ]);
     const error = errorTopeNota(origen, otras, lineas, o.totalSinIva);
     if (error) throw new ConflictException({ error });
+    return deAnulacion ? { idFactura: o.id, ref: o.ref, idProveedor: f.idProveedor } : null;
   }
 
   private async configuracion() {

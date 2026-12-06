@@ -68,8 +68,8 @@ type Linea = FichaFacturaProveedor['lineas'][number];
  * RADIAN), asiento registrado, documentos y eventos.
  *
  * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
- * botón Anular en la tabla de pagos); D nota crédito de la factura; V validar el borrador (factura o
- * nota crédito).
+ * botón Anular en la tabla de pagos); D nota crédito de la factura; X anular la factura con nota
+ * crédito; V validar el borrador (factura o nota crédito).
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -122,7 +122,8 @@ type Linea = FichaFacturaProveedor['lineas'][number];
           f.acciones.eliminar ||
           f.acciones.validar ||
           f.acciones.pagar ||
-          f.acciones.notaCredito
+          f.acciones.notaCredito ||
+          f.acciones.anularConNota
         ) {
           <div acciones style="display: flex; gap: 0.5rem">
             @if (f.acciones.notaCredito) {
@@ -134,6 +135,17 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                 [disabled]="ocupado()"
               >
                 <mat-icon>undo</mat-icon> Nota crédito
+              </button>
+            }
+            @if (f.acciones.anularConNota) {
+              <button
+                mat-stroked-button
+                erpAtajo="X"
+                erpAtajoEtiqueta="Anular con nota crédito"
+                (click)="anularConNota(f)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>cancel</mat-icon> Anular con nota crédito
               </button>
             }
             @if (f.acciones.pagar) {
@@ -1085,6 +1097,37 @@ export class FichaFacturaProveedorComponente {
     try {
       const r = await this.api.crearNotaCredito(datos);
       this.aviso.open(`Nota crédito ${r.ref} creada en borrador.`, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      this.abrir.emit(r.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /**
+   * "Anular" de integros: la nota crédito de anulación en borrador por lo que falta devolver; se
+   * abre para revisarla y validarla (al validarla se cruza con la factura por lo pendiente).
+   */
+  protected async anularConNota(f: FichaFacturaProveedor): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Anular la factura con nota crédito',
+      mensaje: `¿Anular ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''}? Se crea una nota crédito en borrador por lo que falta devolver de la factura. La factura y sus asientos no se tocan: al validar la nota, esta revierte la compra y se cruza con la factura por lo que tenga pendiente.`,
+      aceptar: 'Crear la nota de anulación',
+      peligro: true,
+      icono: 'cancel',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.anularConNota(f.id);
+      this.aviso.open(
+        `Nota crédito ${r.ref} creada en borrador ${r.parcial ? 'por lo que faltaba devolver' : 'por el total'}. Valídela para cruzarla con la factura.`,
+        'Cerrar',
+        { duration: 8000 },
+      );
       this.cambiada.emit();
       this.abrir.emit(r.id);
     } catch (e) {

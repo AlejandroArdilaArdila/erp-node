@@ -315,6 +315,19 @@ Comparador `sql/diagnostico/comparar-anticipos-proveedor.mts`:
 
 Esperado: los pagos de Dolibarr que integros crea al aplicar y el enlace de la línea de banco.
 
+## Notas crédito en el egreso y egreso de cruce
+
+`POST /api/web/compras/facturas/pago` acepta notas crédito de proveedor en `facturas` (tipo 2,
+validadas y con saldo): el valor de la nota resta del pago (los medios y anticipos suman lo de las
+facturas menos lo de las notas), su fila de detalle lleva el valor aplicado (positivo, como integros)
+y el asiento la pone al crédito de su cuenta por pagar (la del asiento de la nota, amarrada como
+`credit_note_supplier`). La nota queda pagada cuando se aplica del todo. Lo pagado de una nota es lo
+aplicado (`PAGADO_FACTURA_PROVEEDOR`); lo que queda, su valor absoluto menos eso.
+
+`cruzarNotaConFactura` arma el egreso de cruce (sin bancos, valor $0) que usa la validación de la nota
+de anulación (ver `docs/pendientes-equipo.md`, notas crédito de proveedor etapa 3). Un egreso con
+notas se anula como los demás pagos y las notas vuelven a tener saldo.
+
 ## Anular (compras etapa 4b)
 
 integros (`api_contabilidad anularPago` y `_revertirEfectosPago`, diferenciador 1):

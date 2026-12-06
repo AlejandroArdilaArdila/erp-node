@@ -138,6 +138,8 @@ export interface CabeceraFacturaNueva {
   tipo?: 0 | 2;
   /** fk_facture_source: la factura que corrige la nota crédito. */
   idOrigen?: number | null;
+  /** subtype (0 por omisión; la nota de anulación de integros lo deja en NULL). */
+  subtipo?: number | null;
 }
 
 /** Factura de origen de una nota crédito (bloqueada). */
@@ -486,7 +488,7 @@ export class FacturasProveedorEdicionRepositorio {
         fk_account, note_private, note_public, fk_user_author, date_lim_reglement, fk_incoterms,
         location_incoterms, fk_multicurrency, multicurrency_code, multicurrency_tx, fk_facture_source,
         fk_fac_rec_source)
-      VALUES ('(PROV)', ${c.refProveedor}, '', ${c.entidad}, ${String(c.tipo ?? 0)}, 0, ${c.etiqueta}, ${c.idProveedor},
+      VALUES ('(PROV)', ${c.refProveedor}, '', ${c.entidad}, ${String(c.tipo ?? 0)}, ${c.subtipo === undefined ? 0 : c.subtipo}, ${c.etiqueta}, ${c.idProveedor},
         ${c.ahora}, ${c.fecha}, NULL, 0, ${c.proyecto}, ${c.condicionPago}, ${c.modoPago},
         ${c.cuenta}, ${c.notaPrivada}, ${c.notaPublica}, ${c.idUsuario}, ${c.vencimiento}, 0,
         '', 0, ${c.moneda}, ${c.tasaMoneda}, ${c.idOrigen ?? null}, NULL)`);
@@ -594,6 +596,32 @@ export class FacturasProveedorEdicionRepositorio {
       cantidad: texto(l.qty) ?? '0',
       totalSinIva: texto(l.total_ht) ?? '0',
     }));
+  }
+
+  /** Notas crédito creadas con "Anular" para la factura (integrosAnulacionNCsDeFactura). */
+  async notasDeAnulacion(tx: LegacyTx, idFactura: number) {
+    const r = await filas(
+      tx,
+      sql`SELECT f.rowid, f.ref, f.fk_statut FROM ${t('element_element')} ee
+          INNER JOIN ${t('facture_fourn')} f ON f.rowid = ee.fk_target
+          WHERE ee.sourcetype = 'integros_anulacion' AND ee.fk_source = ${idFactura}
+            AND ee.targettype = 'invoice_supplier'`,
+    );
+    return r.map((f) => ({ id: n(f.rowid), ref: texto(f.ref) ?? '', estado: n(f.fk_statut) }));
+  }
+
+  /** add_object_linked('integros_anulacion', factura) desde la nota. */
+  async vincularAnulacion(tx: LegacyTx, idFactura: number, idNota: number): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('element_element')} (fk_source, sourcetype, fk_target, targettype)
+      VALUES (${idFactura}, 'integros_anulacion', ${idNota}, 'invoice_supplier')`);
+  }
+
+  /** Antepone un texto a la nota privada de la factura. */
+  async anteponerNotaPrivada(tx: LegacyTx, id: number, texto: string): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('facture_fourn')} SET note_private = CONCAT(${texto}, COALESCE(note_private, ''))
+      WHERE rowid = ${id}`);
   }
 
   /** Líneas de una nota crédito (para su tope). */
@@ -742,7 +770,8 @@ export class FacturasProveedorEdicionRepositorio {
     id: number,
     e: {
       almacen: string | null;
-      centroCostos: string | null;
+      /** undefined: no se escribe (queda el DEFAULT de la columna). */
+      centroCostos: string | null | undefined;
       ciiu: string;
       /** Extrafields del formulario de creación: los que no se fijan aquí van en NULL. */
       enFormulario: string[];
@@ -755,6 +784,7 @@ export class FacturasProveedorEdicionRepositorio {
       ['fk_centro_costos', e.centroCostos],
       ['ciiu_aplicado', e.ciiu],
     ]);
+    if (e.centroCostos === undefined) valores.delete('fk_centro_costos');
     if (e.almacen !== null) valores.set('fk_almacen_compra', e.almacen);
     for (const nombre of e.enFormulario) {
       if (/^[a-z0-9_]+$/.test(nombre) && !valores.has(nombre)) valores.set(nombre, null);

@@ -126,4 +126,13 @@ try {
 	$falla($ex->getMessage());
 }
 $object->fetch($id);
-echo json_encode(array('ok' => true, 'ref' => $object->ref, 'avisos' => $avisos)), "\n";
+// Nota de anulación: integrosAnulacionNCCruzar (cruce con la factura por lo pendiente).
+$cruce = null;
+if ((int) $object->type === FactureFournisseur::TYPE_CREDIT_NOTE) {
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/anular_abandonar_factura_fourn.lib.php';
+	$db->begin();
+	$cruce = integrosAnulacionNCCruzar($db, $user, $object);
+	if ($cruce !== null && ($cruce['status'] ?? 0) != 1) $db->rollback(); else $db->commit();
+	$object->fetch($id);
+}
+echo json_encode(array('ok' => true, 'ref' => $object->ref, 'avisos' => $avisos, 'cruce' => $cruce ? strip_tags((string) $cruce['msg']) : null)), "\n";

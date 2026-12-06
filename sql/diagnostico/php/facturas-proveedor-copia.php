@@ -441,6 +441,15 @@ if ($e['op'] === 'notacredito') {
 			$falla($error);
 		}
 		$db->commit();
+	} elseif ($e['op'] === 'anular') {
+		// fourn/card.php action=confirm_anular_nc_fourn: integrosAnularFacturaFourn en una transacción.
+		require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/anular_abandonar_factura_fourn.lib.php';
+		$object->fetch($object->id);
+		$db->begin();
+		$r = integrosAnularFacturaFourn($db, $user, $object);
+		if ($r['status'] != 1) { $db->rollback(); $falla($r['msg']); }
+		$db->commit();
+		$salida['nota'] = (int) $r['nc_id'];
 	} elseif ($e['op'] === 'retenciones') {
 		if ($object->status != FactureFournisseur::STATUS_DRAFT) $falla('Solo se pueden recalcular las retenciones de una factura en borrador.');
 		$r = calcularRetencionesFactura($object);

@@ -47,6 +47,7 @@ const edicion = {
   borrar: vi.fn(async () => ({ ok: true, ref: '(PROV82)' })),
   propuestaNotaCredito: vi.fn(async () => ({ idOrigen: 52, lineas: [] })),
   crearNotaCredito: vi.fn(async () => ({ id: 90, ref: '(PROV90)' })),
+  anularConNotaCredito: vi.fn(async () => ({ id: 91, ref: '(PROV91)', parcial: false })),
 };
 const porLinea = {
   buscarLineas: vi.fn(async () => [{ id: 234, nombre: 'Lácteos' }]),
@@ -199,6 +200,16 @@ describe('Facturas de proveedor web (e2e)', () => {
       expect.any(Function),
     );
     await con(http().post('/api/web/compras/facturas/nota-credito'), SIN).send(cuerpo).expect(403);
+    await con(http().post('/api/web/compras/facturas/52/anular-con-nota'), LECTOR).expect(201, {
+      id: 91,
+      ref: '(PROV91)',
+      parcial: false,
+    });
+    expect(edicion.anularConNotaCredito).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      52,
+      expect.any(Function),
+    );
     expect(edicion.crearNotaCredito).toHaveBeenCalledTimes(1);
   });
 

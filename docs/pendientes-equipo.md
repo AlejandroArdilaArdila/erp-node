@@ -2339,6 +2339,39 @@ documento soporte.
 | Validar más de lo facturado | Se validaba una nota aunque la factura ya estuviera acreditada (y el asiento se sumaba).                           | 409: no pasa lo que queda por acreditar (contra las validadas). |
 | Línea libre                 | El asiento omitía las líneas sin producto (`JOIN product`): fallaba por partida doble o "no cuenta con productos". | Mensaje claro: la línea no tiene plantilla contable.            |
 
+### Aplicación web: Compras → Notas crédito de proveedor, etapa 3 (anular con nota y cruce)
+
+- **Anular con nota crédito** (X) en la ficha de una factura de compra validada o pagada ("Anular" de
+  integros, `integrosAnularFacturaFourn`): crea la nota en borrador por lo que falta devolver (todas
+  las líneas menos lo de sus otras notas), con ref. `NC-<ref. del proveedor>-<id>` (con un sello de
+  fecha y hora si ya hubo otra), fecha de hoy, la condición, el modo, la cuenta, el proyecto y el
+  almacén de la factura, vinculada como nota de anulación (`integros_anulacion`) y anotada al inicio
+  de la nota privada de la factura. Se abre la nota para revisarla y validarla.
+- Al **validar la nota de anulación**, después del commit, se cruza con su factura por lo menor entre
+  la nota y lo pendiente de la factura (`integrosAnulacionNCCruzar`). Si la factura ya no tiene
+  saldo, la nota queda como saldo a favor; si el cruce falla, la nota queda validada y se avisa (como
+  integros).
+- El cruce es un **comprobante de egreso por $0** (decisión del usuario): la factura y la nota en su
+  detalle, sin bancos, y su asiento (la cuenta por pagar de la factura al débito y la de la nota al
+  crédito). Las dos quedan pagadas. Se anula como cualquier egreso de pago y las dos se reabren.
+- El pago a proveedor (`POST .../facturas/pago`) acepta notas crédito en `facturas`: restan del
+  valor, no pasan su saldo y quedan pagadas al aplicarse del todo. La pantalla de pago aún no las
+  ofrece (siguiente etapa).
+- Sin script SQL ni permisos nuevos.
+- Comparador `sql/diagnostico/comparar-anular-con-nota-proveedor.mts` (anular SI2610-0020 por el
+  total y SI2611-0002 con 2 unidades ya devueltas, validar y cruzar, anular con la nota en borrador y
+  ya anulada del todo): cero diferencias en facturas, notas, líneas, vínculos y asientos.
+
+| Corrige integros             | Antes                                                                                                                                         | erp-node                                                                       |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Cruce sin asiento            | Dos pagos de Dolibarr (`paiementfourn`, −monto a la nota y +monto a la factura) sin asiento: el saldo por documento amarrado quedaba abierto. | Comprobante de egreso por $0 con su asiento amarrado a la factura y a la nota. |
+| Lo ya devuelto               | Solo contaba las notas validadas.                                                                                                             | Cuentan también las notas en borrador.                                         |
+| CIIU de la nota de anulación | Vacío: el reteICA se liquidaba con el CIIU principal del proveedor.                                                                           | Hereda el de la factura.                                                       |
+| Nota aplicada de más         | El egreso no revisaba que la nota alcanzara ni que las notas no pasaran las facturas.                                                         | 409 si pasa su saldo; 400 si las notas pasan las facturas.                     |
+
+Pendiente: aplicar notas crédito desde la pantalla de pago, la nota de una factura abandonada (se
+valida en Dolibarr), anular la nota y la nota de ajuste del documento soporte.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

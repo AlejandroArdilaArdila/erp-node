@@ -314,6 +314,8 @@ export interface AccionesFacturaProveedor {
   lineas: boolean;
   /** Crear una nota crédito de la factura (de compra, validada o pagada). */
   notaCredito: boolean;
+  /** Anular con nota crédito ("Anular" de integros): la misma condición que notaCredito. */
+  anularConNota: boolean;
 }
 
 /** La orden admite factura: aprobada o más (no cancelada ni rechazada) y sin marcar facturada. */
@@ -374,6 +376,8 @@ export class FacturasProveedorEdicionService {
           f.tipo === 'soporte' ||
           f.tipo === 'nota_credito'),
       notaCredito:
+        crear && f.tipo === 'factura' && f.estado !== 'borrador' && f.estado !== 'abandonada',
+      anularConNota:
         crear && f.tipo === 'factura' && f.estado !== 'borrador' && f.estado !== 'abandonada',
       eliminar:
         borrador &&
@@ -709,7 +713,89 @@ export class FacturasProveedorEdicionService {
     tiene: TienePermisoCompras,
   ): Promise<{ id: number; ref: string }> {
     this.exigirCrear(actor, tiene);
-    const { idOrigen, idProveedor, lineas, ...e } = validar(esquemaNotaCredito, entrada);
+    return this.crearNota(actor, validar(esquemaNotaCredito, entrada), tiene, null);
+  }
+
+  /**
+   * "Anular" de integros (anular_abandonar_factura_fourn.lib.php, integrosAnularFacturaFourn): la
+   * nota crédito en borrador por lo que falta devolver de la factura (todas sus líneas menos lo de
+   * sus otras notas), con la ref. "NC-<ref. del proveedor>-<id>", fecha de hoy, la condición, el
+   * modo de pago, la cuenta y el proyecto de la factura, vinculada como nota de anulación
+   * (`integros_anulacion`) y anotada en la nota privada de la factura. Al validarla se cruza con la
+   * factura por lo pendiente (egreso de cruce por $0).
+   *
+   * Corrige integros: lo ya devuelto cuenta también las notas en borrador (no solo las validadas).
+   */
+  async anularConNotaCredito(
+    actor: UsuarioAutenticado,
+    idFactura: number,
+    tiene: TienePermisoCompras,
+  ): Promise<{ id: number; ref: string; parcial: boolean }> {
+    this.exigirCrear(actor, tiene);
+    await this.facturaVisible(actor, idFactura, tiene);
+    const datos = await this.transacciones.ejecutar(async (tx) => {
+      const o = await this.origenNota(tx, idFactura, actor.entity);
+      const previas = await this.repositorio.notasDeAnulacion(tx, o.id);
+      const borrador = previas.find((x) => x.estado === 0);
+      if (borrador) {
+        throw new ConflictException({
+          error: `Ya tiene la nota crédito de anulación ${borrador.ref} en borrador: valídela o elimínela.`,
+        });
+      }
+      const lineas = (await this.repositorio.lineasOrigenNota(tx, o.id)).filter(
+        (l) => l.tipo !== 9,
+      );
+      const restante = restantePorLinea(
+        lineas,
+        acreditadoPorClave(await this.repositorio.lineasDeNotas(tx, o.id, null)),
+      );
+      const elegidas = lineas
+        .map((l) => ({ idLinea: l.id, cantidad: (restante.get(l.id) ?? Decimal.CERO).toString() }))
+        .filter((l) => Decimal.desdeTexto(l.cantidad).mayorQue(Decimal.CERO));
+      if (elegidas.length === 0) {
+        throw new ConflictException({
+          error: `La factura ${o.ref} ya está anulada por completo con notas crédito.`,
+        });
+      }
+      const parcial = lineas.some(
+        (l) =>
+          (restante.get(l.id) ?? Decimal.CERO).restar(Decimal.desdeValorPhp(l.cantidad)).aNumero() <
+          0,
+      );
+      return { o, elegidas, previas: previas.length > 0, parcial };
+    });
+    const ahora = this.reloj.ahora();
+    const sello = formatearFechaHora(ahora).replace(/[-: ]/g, '').slice(2, 14);
+    const r = await this.crearNota(
+      actor,
+      {
+        idOrigen: datos.o.id,
+        idProveedor: null,
+        refProveedor: `NC-${datos.o.refProveedor}-${datos.o.id}${datos.previas ? `-${sello}` : ''}`,
+        etiqueta: '',
+        fecha: formatearFechaHora(ahora).slice(0, 10),
+        vencimiento: null,
+        condicionPago: datos.o.condicionPago,
+        modoPago: datos.o.modoPago,
+        cuenta: datos.o.cuenta,
+        notaPublica: '',
+        notaPrivada: `Nota crédito de anulación de ${datos.o.ref}.`,
+        ciiu: null,
+        lineas: datos.elegidas,
+      },
+      tiene,
+      { parcial: datos.parcial },
+    );
+    return { ...r, parcial: datos.parcial };
+  }
+
+  private async crearNota(
+    actor: UsuarioAutenticado,
+    datos: z.infer<typeof esquemaNotaCredito>,
+    tiene: TienePermisoCompras,
+    anulacion: { parcial: boolean } | null,
+  ): Promise<{ id: number; ref: string }> {
+    const { idOrigen, idProveedor, lineas, ...e } = datos;
     const hoy = formatearFechaHora(this.reloj.ahora()).slice(0, 10);
     if (e.fecha > hoy) {
       throw new BadRequestException({ error: 'La fecha de la nota crédito no puede ser futura.' });
@@ -755,17 +841,32 @@ export class FacturasProveedorEdicionService {
           proyecto: origen?.proyecto ?? null,
           moneda,
           tasa: '1',
-          almacen: null,
+          // integrosAnularFacturaFourn copia el almacén de compra de la factura.
+          almacen: anulacion ? (origen?.almacen ?? null) : null,
           almacenRegla: false,
           centroCostos: null,
           ahora,
           cfg,
-          notaCredito: { idOrigen: origen?.id ?? null },
+          notaCredito: { idOrigen: origen?.id ?? null, anulacion: anulacion !== null },
           despues: async (id) => {
             if (origen) await this.copiarLineasNota(tx, id, origen.id, lineas, moneda);
+            if (origen && anulacion) await this.repositorio.vincularAnulacion(tx, origen.id, id);
           },
         },
       );
+      if (origen && anulacion) {
+        // dol_print_date(dol_now(), 'dayhour') en es_CO: dd/mm/aaaa hh:mm AM|PM.
+        const f = formatearFechaHora(this.reloj.ahora());
+        const h = Number(f.slice(11, 13));
+        const cuando = `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(0, 4)} ${String(h % 12 || 12).padStart(2, '0')}:${f.slice(14, 16)} ${h < 12 ? 'AM' : 'PM'}`;
+        await this.repositorio.anteponerNotaPrivada(
+          tx,
+          origen.id,
+          `=== ANULACIÓN CON NOTA CRÉDITO ${cuando} por ${actor.login} (ID:${actor.id}) ===\n` +
+            `Se creó la nota crédito ${r.ref} en borrador ${anulacion.parcial ? 'por lo que faltaba devolver' : 'por el total'}.\n` +
+            '================================\n',
+        );
+      }
       if (origen) {
         await this.repositorio.sumarImpuestosAdicionales(tx, r.id);
         await this.revisarTopeNota(tx, r.id, origen.id, origen.totalSinIva);
@@ -940,8 +1041,11 @@ export class FacturasProveedorEdicionService {
       ahora: string;
       cfg: Map<string, string>;
       despues: (id: number) => Promise<void>;
-      /** Nota crédito: tipo 2 y la factura que corrige (o null). */
-      notaCredito?: { idOrigen: number | null };
+      /**
+       * Nota crédito: tipo 2 y la factura que corrige (o null). La de anulación se crea como
+       * integrosAnularFacturaFourn: sin formulario (los extrafields con su DEFAULT) y subtype NULL.
+       */
+      notaCredito?: { idOrigen: number | null; anulacion?: boolean };
     },
   ): Promise<{ id: number; ref: string }> {
     const usada = await this.repositorio.refProveedorUsada(
@@ -981,6 +1085,7 @@ export class FacturasProveedorEdicionService {
       idUsuario: actor.id,
       ahora: d.ahora,
       ...(d.notaCredito ? { tipo: 2 as const, idOrigen: d.notaCredito.idOrigen } : {}),
+      ...(d.notaCredito?.anulacion ? { subtipo: null } : {}),
     });
     await d.despues(id);
     await this.repositorio.recalcularTotales(tx, id, actor.id);
@@ -991,11 +1096,12 @@ export class FacturasProveedorEdicionService {
       .filter((x) => x.visible && !x.calculado)
       .map((x) => x.nombre)
       .filter((nombre) => nombre !== 'fk_almacen_compra' || d.almacenRegla);
+    const anulacion = d.notaCredito?.anulacion === true;
     await this.repositorio.insertarExtras(tx, id, {
       almacen: d.almacen,
-      centroCostos: d.centroCostos,
+      centroCostos: anulacion ? undefined : d.centroCostos,
       ciiu: ciiu ?? '',
-      enFormulario,
+      enFormulario: anulacion ? [] : enFormulario,
     });
     await this.auditar(tx, actor, id, null, d.ahora, d.cfg);
     return { id, ref };

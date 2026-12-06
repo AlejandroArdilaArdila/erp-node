@@ -293,7 +293,61 @@ export class EgresosProveedorService {
     if (!r.success) {
       throw new BadRequestException({ error: r.error.issues[0]?.message ?? 'Datos inválidos.' });
     }
-    const e = r.data;
+    return this.registrarEgreso(actor, r.data);
+  }
+
+  /**
+   * Cruce de una nota crédito con su factura sin dinero (decisión del usuario 2026-12-06: en vez de
+   * los dos pagos de Dolibarr sin asiento de integros, cruzarNotaCreditoConFacturaDirecto): un
+   * comprobante de egreso por $0 con la factura y la nota en el detalle y su asiento (la cuenta por
+   * pagar de la factura al débito y la de la nota al crédito). Lo llama la validación de la nota de
+   * anulación, sin el permiso de pagar (como integros).
+   */
+  async cruzarNotaConFactura(
+    actor: UsuarioAutenticado,
+    c: {
+      idProveedor: number;
+      idFactura: number;
+      idNota: number;
+      /** Sin valor: lo menor entre lo que queda de la nota y lo pendiente de la factura. */
+      valor?: string;
+      fecha: string;
+      observacion: string;
+    },
+  ): Promise<EgresoRegistrado | null> {
+    let valor = c.valor;
+    if (valor === undefined) {
+      // integrosAnulacionNCCruzar: solo con la factura validada sin pagar; el resto de la nota
+      // queda como saldo a favor.
+      const docs = await this.transacciones.ejecutar((tx) =>
+        this.repositorio.facturas(tx, [c.idFactura, c.idNota], actor.entity, false),
+      );
+      const f = docs.find((d) => d.id === c.idFactura);
+      const n = docs.find((d) => d.id === c.idNota);
+      if (!f || !n || f.estado !== 1 || f.pagada || n.estado !== 1 || n.pagada) return null;
+      const a = pendiente(f);
+      const b = pendiente(n);
+      const monto = a.mayorQue(b) ? b : a;
+      if (!monto.mayorQue(Decimal.CERO)) return null;
+      valor = monto.toString();
+    }
+    return this.registrarEgreso(actor, {
+      idProveedor: c.idProveedor,
+      fecha: c.fecha,
+      observacion: c.observacion,
+      facturas: [
+        { id: c.idFactura, valor },
+        { id: c.idNota, valor },
+      ],
+      medios: [],
+      anticipos: [],
+    });
+  }
+
+  private async registrarEgreso(
+    actor: UsuarioAutenticado,
+    e: z.infer<typeof esquema>,
+  ): Promise<EgresoRegistrado> {
     const ids = e.facturas.map((f) => f.id);
     if (new Set(ids).size !== ids.length) {
       throw new BadRequestException({ error: 'Una factura está repetida en el egreso.' });
@@ -304,31 +358,40 @@ export class EgresosProveedorService {
     }
     const suma = (xs: Array<{ valor: string }>) =>
       xs.reduce((s, x) => s.sumar(Decimal.desdeTexto(x.valor)), Decimal.CERO);
-    const total = suma(e.facturas);
     const totalMedios = suma(e.medios);
     const totalAnticipos = suma(e.anticipos);
-    if (e.medios.length === 0 && e.anticipos.length === 0) {
-      throw new BadRequestException({ error: 'No hay métodos de pago asignados.' });
-    }
     const idsAnticipos = e.anticipos.map((a) => a.id);
     if (new Set(idsAnticipos).size !== idsAnticipos.length) {
       throw new BadRequestException({ error: 'Un anticipo está repetido en el egreso.' });
     }
-    // Lo que se paga = lo que sale de los bancos + los anticipos que se aplican.
-    if (
-      total
-        .restar(totalMedios)
-        .restar(totalAnticipos)
-        .absoluto()
-        .mayorQue(Decimal.desdeTexto('0.01'))
-    ) {
-      throw new BadRequestException({
-        error:
-          e.anticipos.length === 0
-            ? `La suma de métodos ($${formatoEn(totalMedios)}) debe ser igual al valor del egreso ($${formatoEn(total)}).`
-            : `La suma de métodos y anticipos ($${formatoEn(totalMedios.sumar(totalAnticipos))}) debe ser igual al valor de las facturas ($${formatoEn(total)}).`,
-      });
-    }
+    /**
+     * Lo que se paga = lo que sale de los bancos + los anticipos que se aplican, donde lo que se
+     * paga son las facturas menos las notas crédito (se sabe al leerlas: dentro de la transacción).
+     */
+    const cuadre = (total: Decimal) => {
+      if (Decimal.CERO.mayorQue(total)) {
+        throw new BadRequestException({
+          error: `Las notas crédito pasan el valor de las facturas ($${formatoEn(total.absoluto())} de más).`,
+        });
+      }
+      if (e.medios.length === 0 && e.anticipos.length === 0 && total.mayorQue(Decimal.CERO)) {
+        throw new BadRequestException({ error: 'No hay métodos de pago asignados.' });
+      }
+      if (
+        total
+          .restar(totalMedios)
+          .restar(totalAnticipos)
+          .absoluto()
+          .mayorQue(Decimal.desdeTexto('0.01'))
+      ) {
+        throw new BadRequestException({
+          error:
+            e.anticipos.length === 0
+              ? `La suma de métodos ($${formatoEn(totalMedios)}) debe ser igual al valor del egreso ($${formatoEn(total)}).`
+              : `La suma de métodos y anticipos ($${formatoEn(totalMedios.sumar(totalAnticipos))}) debe ser igual al valor de las facturas ($${formatoEn(total)}).`,
+        });
+      }
+    };
 
     // Periodo cerrado por contabilidad: se corta antes de escribir (guardarPago de integros).
     const cerrado = await this.periodos.validarFecha(
@@ -390,15 +453,34 @@ export class EgresosProveedorService {
             error: `La factura ${f.ref} no es del proveedor del egreso.`,
           });
         }
+        const nota = f.tipo === 2;
         if (f.estado !== 1 || f.pagada) {
-          throw new ConflictException({ error: `La factura ${f.ref} no está pendiente de pago.` });
-        }
-        if (f.tipo !== 0) {
           throw new ConflictException({
-            error: `La factura ${f.ref} no es una factura estándar: las notas crédito y anticipos se pagan por ahora en integros.`,
+            error: nota
+              ? `La nota crédito ${f.ref} no está validada o ya se aplicó del todo.`
+              : `La factura ${f.ref} no está pendiente de pago.`,
+          });
+        }
+        if (f.tipo !== 0 && !nota) {
+          throw new ConflictException({
+            error: `La factura ${f.ref} no es una factura estándar: los anticipos y facturas de reemplazo se pagan por ahora en integros.`,
           });
         }
         const falta = pendiente(f);
+        // Corrige integros: la nota no se aplica por más de su saldo (integros no lo revisaba).
+        if (nota) {
+          if (p.descuento) {
+            throw new BadRequestException({
+              error: `La nota crédito ${f.ref} no lleva descuento por pronto pago.`,
+            });
+          }
+          if (Decimal.desdeTexto(p.valor).mayorQue(falta)) {
+            throw new ConflictException({
+              error: `A la nota crédito ${f.ref} le quedan ${dineroEgreso(falta.toString())} por aplicar: no se puede aplicar ${dineroEgreso(p.valor)}.`,
+            });
+          }
+          continue;
+        }
         // Con descuento, valor + ajuste debe ser lo pendiente (se revisa con el ajuste, en el paso 3).
         if (!p.descuento && Decimal.desdeTexto(p.valor).mayorQue(falta)) {
           throw new ConflictException({
@@ -406,6 +488,15 @@ export class EgresosProveedorService {
           });
         }
       }
+      cuadre(
+        e.facturas.reduce(
+          (s, p) =>
+            porId.get(p.id)?.tipo === 2
+              ? s.restar(Decimal.desdeTexto(p.valor))
+              : s.sumar(Decimal.desdeTexto(p.valor)),
+          Decimal.CERO,
+        ),
+      );
       const proveedor = await this.repositorio.proveedor(tx, e.idProveedor);
       if (!proveedor) throw new NotFoundException({ error: 'El proveedor no existe.' });
 
@@ -986,8 +1077,12 @@ export class EgresosProveedorService {
 }
 
 /** Lo que le falta a la factura (total sin retenciones − egresos validados y descuentos). */
+/** Lo pendiente de una factura; de una nota crédito (total negativo), lo que queda por aplicar. */
 function pendiente(f: FacturaParaPagar): Decimal {
-  return Decimal.desdeTexto(f.total).restar(Decimal.desdeTexto(f.pagado)).redondear(2);
+  const total = Decimal.desdeTexto(f.total);
+  return (f.tipo === 2 ? total.absoluto() : total)
+    .restar(Decimal.desdeTexto(f.pagado))
+    .redondear(2);
 }
 
 const MESES = [

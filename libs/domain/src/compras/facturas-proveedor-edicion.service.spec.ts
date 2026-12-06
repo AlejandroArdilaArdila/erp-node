@@ -126,6 +126,7 @@ function crear(
     origen?: Record<string, unknown> | null;
     otrasNotas?: Array<Record<string, unknown>>;
     lineasNota?: Array<Record<string, unknown>>;
+    anulaciones?: Array<{ id: number; ref: string; estado: number }>;
   } = {},
 ) {
   const orden = opciones.orden === null ? null : { ...ORDEN, ...opciones.orden };
@@ -289,6 +290,9 @@ function crear(
     lineasDeNotas: vi.fn().mockResolvedValue(opciones.otrasNotas ?? []),
     lineasDeNota: vi.fn().mockResolvedValue(opciones.lineasNota ?? []),
     copiarExtrasLineaNota: vi.fn(),
+    notasDeAnulacion: vi.fn().mockResolvedValue(opciones.anulaciones ?? []),
+    vincularAnulacion: vi.fn(),
+    anteponerNotaPrivada: vi.fn(),
     lineasDeProductos: vi.fn().mockResolvedValue([
       {
         id: 301,
@@ -373,22 +377,31 @@ describe('FacturasProveedorEdicionService', () => {
         eliminar: true,
         lineas: true,
         notaCredito: false,
+        anularConNota: false,
       });
       expect(servicio.acciones(USUARIO, { estado: 'borrador', ref: 'FP-1' }, CREAR)).toEqual({
         editar: true,
         eliminar: false,
         lineas: true,
         notaCredito: false,
+        anularConNota: false,
       });
       expect(servicio.acciones(USUARIO, { estado: 'validada', ref: '(PROV1)' }, CREAR)).toEqual({
         editar: false,
         eliminar: false,
         lineas: false,
         notaCredito: false,
+        anularConNota: false,
       });
       expect(
         servicio.acciones(USUARIO, { estado: 'borrador', ref: '(PROV1)' }, () => false),
-      ).toEqual({ editar: false, eliminar: false, lineas: false, notaCredito: false });
+      ).toEqual({
+        editar: false,
+        eliminar: false,
+        lineas: false,
+        notaCredito: false,
+        anularConNota: false,
+      });
     });
   });
 
@@ -1450,6 +1463,89 @@ describe('FacturasProveedorEdicionService', () => {
       await expect(
         servicio.editarLinea(USUARIO, 82, 301, { cantidad: '11' }, CREAR),
       ).rejects.toMatchObject(error(/la factura solo tiene 10 por acreditar y la nota lleva 11/));
+    });
+
+    it('anular con nota crédito: lo que falta de cada línea, ref. NC-, vínculo y nota privada', async () => {
+      const { servicio, repositorio } = crear({
+        otrasNotas: [
+          {
+            idProducto: 15,
+            descripcion: 'Gelatina',
+            precio: '-20000',
+            cantidad: '4',
+            totalSinIva: '-80000',
+          },
+        ],
+      });
+      const r = await servicio.anularConNotaCredito(USUARIO, 50, CREAR);
+      expect(r).toEqual({ id: 82, ref: '(PROV82)', parcial: true });
+      expect(repositorio.crear).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({
+          tipo: 2,
+          idOrigen: 50,
+          refProveedor: 'NC-FV-50-50',
+          fecha: '2026-12-05',
+          condicionPago: 3,
+          notaPrivada: 'Nota crédito de anulación de SI2612-0007.',
+        }),
+      );
+      expect(repositorio.insertarLinea).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({ idProducto: 15, cantidad: '6' }),
+      );
+      expect(repositorio.insertarLinea).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({ descripcion: 'Flete', cantidad: '1' }),
+      );
+      expect(repositorio.vincularAnulacion).toHaveBeenCalledWith('TX', 50, 82);
+      expect(repositorio.anteponerNotaPrivada).toHaveBeenCalledWith(
+        'TX',
+        50,
+        expect.stringMatching(
+          /^=== ANULACIÓN CON NOTA CRÉDITO 05\/12\/2026 10:00 AM por c \(ID:7\) ===\nSe creó la nota crédito \(PROV82\) en borrador por lo que faltaba devolver\./,
+        ),
+      );
+    });
+
+    it('anular: con otra de anulación en borrador o ya anulada del todo, 409; con previas, ref. con sello', async () => {
+      await expect(
+        crear({
+          anulaciones: [{ id: 70, ref: '(PROV70)', estado: 0 }],
+        }).servicio.anularConNotaCredito(USUARIO, 50, CREAR),
+      ).rejects.toMatchObject(
+        error(/Ya tiene la nota crédito de anulación \(PROV70\) en borrador/),
+      );
+      await expect(
+        crear({
+          otrasNotas: [
+            {
+              idProducto: 15,
+              descripcion: 'Gelatina',
+              precio: '-20000',
+              cantidad: '10',
+              totalSinIva: '-200000',
+            },
+            {
+              idProducto: null,
+              descripcion: 'Flete',
+              precio: '-10000',
+              cantidad: '1',
+              totalSinIva: '-10000',
+            },
+          ],
+        }).servicio.anularConNotaCredito(USUARIO, 50, CREAR),
+      ).rejects.toMatchObject(error(/ya está anulada por completo/));
+      const { servicio, repositorio } = crear({
+        anulaciones: [{ id: 70, ref: 'SA2612-0001', estado: 1 }],
+      });
+      await servicio.anularConNotaCredito(USUARIO, 50, CREAR);
+      expect(repositorio.crear).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({ refProveedor: 'NC-FV-50-50-261205100000' }),
+      );
     });
 
     it('la grilla por línea no es para notas crédito', async () => {

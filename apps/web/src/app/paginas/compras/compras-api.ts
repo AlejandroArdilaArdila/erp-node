@@ -41,6 +41,8 @@ export interface AccionesFacturaProveedor {
   lineas: boolean;
   /** Crear una nota crédito de la factura (de compra, validada o pagada). */
   notaCredito: boolean;
+  /** Anular con nota crédito ("Anular" de integros). */
+  anularConNota: boolean;
   /** Validar el borrador (factura estándar, con permiso de validar). */
   validar: boolean;
   /** Pagar con comprobante de egreso (validada con saldo, con permiso). */
@@ -464,6 +466,16 @@ export class ComprasApi {
 
   propuestaNotaCredito(id: number): Promise<PropuestaNotaCredito> {
     return firstValueFrom(this.http.get<PropuestaNotaCredito>(`${BASE}/${id}/nota-credito`));
+  }
+
+  /** "Anular" de integros: la nota de anulación en borrador por lo que falta devolver. */
+  anularConNota(id: number): Promise<{ id: number; ref: string; parcial: boolean }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string; parcial: boolean }>(
+        `${BASE}/${id}/anular-con-nota`,
+        {},
+      ),
+    );
   }
 
   crearNotaCredito(n: NotaCreditoNueva): Promise<{ id: number; ref: string }> {

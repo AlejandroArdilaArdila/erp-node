@@ -372,24 +372,28 @@ const fotoFinal = (filas: Filas, sinPagos = false) => {
 for (const esc of escenarios) {
   const antesPhp = await marcas(dbPhp);
   const antesErp = await marcas(dbErpPool);
-  const r = spawnSync('php83', ['sql/diagnostico/php/egreso-proveedor-copia.php'], {
-    env: {
-      ...env,
-      COPIA: COPIA_PHP,
-      DOCUMENTOS: DOCS_PHP,
-      ENTRADA: JSON.stringify({
-        usuario: 1,
-        socid: esc.proveedor,
-        facturas: Object.fromEntries(esc.facturas.map((f) => [f.id, f.valor])),
-        descuentos: Object.fromEntries(
-          esc.facturas.filter((f) => f.descuento).map((f) => [f.id, f.descuento]),
-        ),
-        metodos: esc.medios.map((m) => ({ metodoId: m.idCuenta, valor: m.valor })),
-        fecha: esc.fecha ?? HOY,
-        observacion: esc.observacion,
-      }),
+  const r = spawnSync(
+    'php83',
+    ['-d', 'date.timezone=America/Bogota', 'sql/diagnostico/php/egreso-proveedor-copia.php'],
+    {
+      env: {
+        ...env,
+        COPIA: COPIA_PHP,
+        DOCUMENTOS: DOCS_PHP,
+        ENTRADA: JSON.stringify({
+          usuario: 1,
+          socid: esc.proveedor,
+          facturas: Object.fromEntries(esc.facturas.map((f) => [f.id, f.valor])),
+          descuentos: Object.fromEntries(
+            esc.facturas.filter((f) => f.descuento).map((f) => [f.id, f.descuento]),
+          ),
+          metodos: esc.medios.map((m) => ({ metodoId: m.idCuenta, valor: m.valor })),
+          fecha: esc.fecha ?? HOY,
+          observacion: esc.observacion,
+        }),
+      },
     },
-  });
+  );
   const salidaPhp = r.stdout.toString().trim().split('\n').pop() ?? r.stderr.toString();
   let salidaErp: unknown;
   try {
@@ -505,14 +509,18 @@ for (const esc of escenarios) {
 
 // ---------------------------------------------------------------- anular (etapa 4b)
 const anularPhp = (id: number) => {
-  const r = spawnSync('php83', ['sql/diagnostico/php/egreso-proveedor-copia.php'], {
-    env: {
-      ...env,
-      COPIA: COPIA_PHP,
-      DOCUMENTOS: DOCS_PHP,
-      ENTRADA: JSON.stringify({ usuario: 1, anular: id }),
+  const r = spawnSync(
+    'php83',
+    ['-d', 'date.timezone=America/Bogota', 'sql/diagnostico/php/egreso-proveedor-copia.php'],
+    {
+      env: {
+        ...env,
+        COPIA: COPIA_PHP,
+        DOCUMENTOS: DOCS_PHP,
+        ENTRADA: JSON.stringify({ usuario: 1, anular: id }),
+      },
     },
-  });
+  );
   return r.stdout.toString().trim().split('\n').pop() ?? r.stderr.toString();
 };
 const anularErp = async (id: number) => {

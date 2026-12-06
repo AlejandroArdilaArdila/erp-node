@@ -52,6 +52,7 @@ function crear(
     origen?: Record<string, unknown> | null;
     otras?: Array<Record<string, unknown>>;
     lineasNota?: Array<Record<string, unknown>>;
+    cruce?: unknown;
   } = {},
 ) {
   const factura: FacturaBloqueada = {
@@ -152,6 +153,13 @@ function crear(
     validarFecha: vi.fn().mockResolvedValue(opciones.periodo ?? null),
   };
   const documentos = { renombrarCarpeta: vi.fn() };
+  const egresos = {
+    cruzarNotaConFactura: vi.fn(async () =>
+      opciones.cruce === undefined
+        ? { idEgreso: 300, ref: 'CE1226-0000101', pagadas: [50, 82] }
+        : opciones.cruce,
+    ),
+  };
   const servicio = new FacturasProveedorValidacionService(
     repositorio as never,
     edicion as never,
@@ -165,6 +173,7 @@ function crear(
     periodos as never,
     documentos as never,
     { ahora: () => new Date(2026, 11, 5, 10, 30) },
+    egresos as never,
   );
   return {
     servicio,
@@ -177,6 +186,7 @@ function crear(
     orden,
     transacciones,
     periodos,
+    egresos,
   };
 }
 
@@ -339,10 +349,46 @@ describe('FacturasProveedorValidacionService', () => {
       expect(asiento.contabilizar).not.toHaveBeenCalled();
     });
 
-    it('la de anulación y la de una factura abandonada se cruzan: a Dolibarr', async () => {
-      await expect(
-        crear({ factura: NOTA, anulacion: true }).servicio.validar(USUARIO, 82, TODOS),
-      ).rejects.toMatchObject(error(/nota crédito de anulación/));
+    it('la de anulación se cruza con su factura después de validar (egreso de cruce)', async () => {
+      const { servicio, egresos } = crear({ factura: NOTA, anulacion: true });
+      const r = await servicio.validar(USUARIO, 82, TODOS);
+      expect(egresos.cruzarNotaConFactura).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 7 }),
+        expect.objectContaining({
+          idFactura: 50,
+          idNota: 82,
+          idProveedor: 136,
+          fecha: '2026-12-05',
+        }),
+      );
+      expect(r.cruce).toEqual({ idEgreso: 300, ref: 'CE1226-0000101' });
+      expect(r.avisos.join(' ')).toMatch(
+        /cruzada con la factura SI2611-0007 en el egreso CE1226-0000101/,
+      );
+    });
+
+    it('sin saldo en la factura o si el cruce falla: la nota queda validada y se avisa', async () => {
+      let c = crear({ factura: NOTA, anulacion: true, cruce: null });
+      let r = await c.servicio.validar(USUARIO, 82, TODOS);
+      expect(r.avisos.join(' ')).toMatch(/saldo a favor/);
+      c = crear({ factura: NOTA, anulacion: true });
+      c.egresos.cruzarNotaConFactura.mockRejectedValueOnce({
+        response: { error: 'periodo cerrado' },
+      });
+      r = await c.servicio.validar(USUARIO, 82, TODOS);
+      expect(r.ok).toBe(true);
+      expect(r.avisos.join(' ')).toMatch(
+        /no se pudo cruzar con la factura SI2611-0007: periodo cerrado/,
+      );
+    });
+
+    it('una nota que no es de anulación no se cruza', async () => {
+      const { servicio, egresos } = crear({ factura: NOTA });
+      await servicio.validar(USUARIO, 82, TODOS);
+      expect(egresos.cruzarNotaConFactura).not.toHaveBeenCalled();
+    });
+
+    it('la de una factura abandonada se cruza con ella: a Dolibarr', async () => {
       await expect(
         crear({ factura: NOTA, origen: { estado: 3 } }).servicio.validar(USUARIO, 82, TODOS),
       ).rejects.toMatchObject(error(/está abandonada/));

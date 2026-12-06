@@ -235,6 +235,23 @@ export class FacturasProveedorWebController {
     return this.edicion.crearNotaCredito(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post(':id/anular-con-nota')
+  @ApiOperation({
+    summary:
+      'Anular la factura con nota crédito ("Anular" de integros): la nota en borrador por lo que falta devolver, vinculada como de anulación; al validarla se cruza con la factura',
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      '{ error } no es una factura de compra validada, ya tiene una nota de anulación en borrador o ya está anulada por completo',
+  })
+  async anularConNota(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.anularConNotaCredito(actor, id, await this.tiene(actor));
+  }
+
   @Get(':id/nota-credito')
   @ApiOperation({
     summary:
