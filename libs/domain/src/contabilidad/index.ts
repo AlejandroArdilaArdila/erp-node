@@ -53,3 +53,15 @@ export {
   type TotalesLibro,
 } from './registros-contables.repositorio.js';
 export { anioFiscal, RegistrosContablesService } from './registros-contables.service.js';
+export type {
+  ActividadIca,
+  Ciiu,
+  ConceptoRetencion,
+  ReteicaCiudad,
+  Smmlv,
+  Uvt,
+} from './informacion-tributaria.repositorio.js';
+export {
+  InformacionTributariaService,
+  type PantallaTributaria,
+} from './informacion-tributaria.service.js';

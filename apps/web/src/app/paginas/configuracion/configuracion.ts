@@ -4,16 +4,24 @@ import { MatTabsModule } from '@angular/material/tabs';
 import { SesionService } from '../../nucleo/sesion.service';
 import { BloqueosPeriodos } from './bloqueos-periodos';
 import { ConfiguracionGeneral } from './configuracion-general';
+import { InformacionTributaria } from './informacion-tributaria';
 
 /**
  * Configuración de integros (reemplaza las pestañas de custom/integros/admin y
  * src/configuracion). Se migra pestaña por pestaña; las que faltan siguen en el ERP actual. Cada
- * pestaña se muestra con su permiso: General solo al administrador; Bloqueos de periodos a quien
+ * pestaña se muestra con su permiso: General solo al administrador; Información tributaria con
+ * integros.configuracion.write; Bloqueos de periodos a quien
  * puede verlos (integros.bloqueoperiodos.leer), como en integros.
  */
 @Component({
   selector: 'erp-configuracion',
-  imports: [MatIconModule, MatTabsModule, BloqueosPeriodos, ConfiguracionGeneral],
+  imports: [
+    MatIconModule,
+    MatTabsModule,
+    BloqueosPeriodos,
+    ConfiguracionGeneral,
+    InformacionTributaria,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -23,6 +31,11 @@ import { ConfiguracionGeneral } from './configuracion-general';
       @if (esAdmin()) {
         <mat-tab label="General">
           <ng-template matTabContent><erp-configuracion-general /></ng-template>
+        </mat-tab>
+      }
+      @if (configuraContabilidad()) {
+        <mat-tab label="Información tributaria">
+          <ng-template matTabContent><erp-informacion-tributaria /></ng-template>
         </mat-tab>
       }
       @if (veBloqueos()) {
@@ -56,5 +69,8 @@ import { ConfiguracionGeneral } from './configuracion-general';
 export class ConfiguracionPagina {
   private readonly sesion = inject(SesionService);
   protected readonly esAdmin = computed(() => this.sesion.tiene('admin'));
+  protected readonly configuraContabilidad = computed(() =>
+    this.sesion.tiene('integros.configuracion.write'),
+  );
   protected readonly veBloqueos = computed(() => this.sesion.tiene('integros.bloqueoperiodos.leer'));
 }
