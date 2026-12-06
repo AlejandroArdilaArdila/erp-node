@@ -83,8 +83,11 @@ type Linea = FacturaAPagar &
  *
  * Teclado: G registra (también Ctrl+S), M agrega otro medio de pago, K va a la cuenta, A a los
  * anticipos, N a las notas crédito, S aplica el descuento de la orden, H a la fecha, O a las
- * observaciones, Esc cancela; Enter en un valor o descuento pasa al siguiente (toque de Shift
- * muestra las letras). Letras que no chocan con las de la ficha de la factura.
+ * observaciones, L al valor a pagar, J al descuento, Esc cancela; Enter en un valor o descuento
+ * pasa al siguiente; flechas arriba/abajo recorren la columna (en facturas sin marcar, la casilla:
+ * Espacio la marca y salta a su valor) e izquierda/derecha alternan casilla, descuento y valor.
+ * Al abrir, el foco queda en el valor a pagar. Toque de Shift muestra las letras; no chocan con
+ * las de la ficha de la factura.
  */
 @Component({
   selector: 'erp-pago-egreso-proveedor',
@@ -183,8 +186,11 @@ type Linea = FacturaAPagar &
                 <tr [class]="'v-' + (l.estadoVence ?? 'sin')">
                   <td>
                     <mat-checkbox
+                      data-tabla="f"
+                      data-col="c"
+                      [attr.data-fila]="i"
                       [checked]="l.marcada"
-                      (change)="marcar(i, $event.checked)"
+                      (change)="marcar(i, $event.checked); alMarcar(i, $event.checked)"
                       [attr.aria-label]="'Pagar ' + l.ref"
                     />
                   </td>
@@ -217,6 +223,11 @@ type Linea = FacturaAPagar &
                       <input
                         class="valor"
                         data-valor
+                        data-tabla="f"
+                        data-col="d"
+                        [attr.data-fila]="i"
+                        erpAtajo="J"
+                        erpAtajoEtiqueta="Descuento (antes de IVA)"
                         erpMoneda
                         [class.mal]="l.marcada && !!l.descuento.trim() && l.ajuste === null"
                         [disabled]="!l.marcada"
@@ -234,6 +245,11 @@ type Linea = FacturaAPagar &
                     <input
                       class="valor"
                       data-valor
+                      data-tabla="f"
+                      data-col="v"
+                      [attr.data-fila]="i"
+                      erpAtajo="L"
+                      erpAtajoEtiqueta="Valor a pagar"
                       erpMoneda
                       [class.mal]="l.marcada && !valida(l)"
                       [disabled]="!l.marcada || l.ajuste !== null"
@@ -275,6 +291,9 @@ type Linea = FacturaAPagar &
                         <input
                           class="valor"
                           data-valor
+                          data-tabla="a"
+                          data-col="v"
+                          [attr.data-fila]="i"
                           erpMoneda
                           erpAtajo="A"
                           erpAtajoEtiqueta="Aplicar anticipos"
@@ -288,6 +307,9 @@ type Linea = FacturaAPagar &
                         <input
                           class="valor"
                           data-valor
+                          data-tabla="a"
+                          data-col="v"
+                          [attr.data-fila]="i"
                           erpMoneda
                           [class.mal]="!anticipoBien(a)"
                           [ngModel]="a.valor"
@@ -340,6 +362,9 @@ type Linea = FacturaAPagar &
                         <input
                           class="valor"
                           data-valor
+                          data-tabla="n"
+                          data-col="v"
+                          [attr.data-fila]="i"
                           erpMoneda
                           erpAtajo="N"
                           erpAtajoEtiqueta="Aplicar notas crédito"
@@ -353,6 +378,9 @@ type Linea = FacturaAPagar &
                         <input
                           class="valor"
                           data-valor
+                          data-tabla="n"
+                          data-col="v"
+                          [attr.data-fila]="i"
                           erpMoneda
                           [class.mal]="!anticipoBien(n)"
                           [ngModel]="n.valor"
@@ -429,6 +457,9 @@ type Linea = FacturaAPagar &
                         <input
                           class="valor"
                           data-valor
+                          data-tabla="m"
+                          data-col="v"
+                          [attr.data-fila]="i"
                           erpMoneda
                           [class.mal]="!m.valor.trim()"
                           [disabled]="medios().length === 1"
@@ -769,6 +800,12 @@ export class PagoEgresoProveedor implements OnInit {
         })),
       );
       this.sincronizar();
+      // Foco en el valor a pagar de la factura desde la que se abrió (o de la primera marcada).
+      const i = Math.max(
+        0,
+        this.lineas().findIndex((l) => l.marcada),
+      );
+      setTimeout(() => this.enfocar('f', i, 'v'));
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
@@ -831,6 +868,58 @@ export class PagoEgresoProveedor implements OnInit {
       ),
     );
     this.sincronizar();
+  }
+
+  /** Al marcar una factura (clic o Espacio) el foco pasa a su valor a pagar. */
+  protected alMarcar(i: number, si: boolean): void {
+    if (si) setTimeout(() => this.enfocar('f', i, 'v'));
+  }
+
+  /** Celda de una tabla (f facturas, a anticipos, n notas, m medios) por fila y columna. */
+  private celda(tabla: string, fila: number, col: string): HTMLElement | null {
+    return this.elemento.nativeElement.querySelector<HTMLElement>(
+      `[data-tabla="${tabla}"][data-fila="${fila}"][data-col="${col}"]`,
+    );
+  }
+
+  /** Pone el foco en la celda si se puede (la casilla, en su input); true si lo logró. */
+  private enfocar(tabla: string, fila: number, col: string): boolean {
+    const el = this.celda(tabla, fila, col);
+    const destino = el instanceof HTMLInputElement ? el : el?.querySelector('input');
+    if (!destino || destino.disabled) return false;
+    destino.focus();
+    if (destino.type !== 'checkbox') destino.select();
+    return true;
+  }
+
+  /**
+   * Flechas en las tablas: arriba/abajo, la misma columna en otra fila (en facturas, si la fila no
+   * está marcada, su casilla); izquierda/derecha, entre casilla, descuento y valor a pagar.
+   */
+  private flechas(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+    const origen = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-tabla]');
+    const tabla = origen?.dataset['tabla'];
+    const col = origen?.dataset['col'];
+    const fila = Number(origen?.dataset['fila']);
+    if (!tabla || !col || !Number.isInteger(fila)) return false;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      const paso = e.key === 'ArrowUp' ? -1 : 1;
+      for (let f = fila + paso; this.celda(tabla, f, 'c') || this.celda(tabla, f, col); f += paso) {
+        if (this.enfocar(tabla, f, col)) return true;
+        if (tabla === 'f' && this.enfocar(tabla, f, 'c')) return true;
+      }
+      return true;
+    }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tabla === 'f') {
+      const cols = ['c', 'd', 'v'];
+      const paso = e.key === 'ArrowLeft' ? -1 : 1;
+      for (let c = cols.indexOf(col) + paso; c >= 0 && c < cols.length; c += paso) {
+        if (this.enfocar(tabla, fila, cols[c] as string)) return true;
+      }
+      return true;
+    }
+    return false;
   }
 
   protected cambiarValor(i: number, valor: string): void {
@@ -910,7 +999,7 @@ export class PagoEgresoProveedor implements OnInit {
     this.sincronizar();
   }
 
-  /** Ctrl+S registra, Esc cancela, Enter en un valor pasa al siguiente. */
+  /** Ctrl+S registra, Esc cancela, Enter en un valor pasa al siguiente, flechas en las tablas. */
   protected teclado(e: KeyboardEvent): void {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
@@ -920,6 +1009,10 @@ export class PagoEgresoProveedor implements OnInit {
     if (e.key === 'Escape') {
       e.preventDefault();
       this.cancelar.emit();
+      return;
+    }
+    if (e.key.startsWith('Arrow') && this.flechas(e)) {
+      e.preventDefault();
       return;
     }
     const origen = e.target as HTMLElement | null;
