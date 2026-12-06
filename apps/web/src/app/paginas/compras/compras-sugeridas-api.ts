@@ -97,6 +97,10 @@ export interface FilaCompraSugerida {
 export interface OpcionesComprasSugeridas {
   periodos: Array<{ codigo: PeriodoCompras; etiqueta: string }>;
   fuente: { codigo: string; etiqueta: string; conIva: boolean };
+  /** Las fuentes del precio de compra que se pueden elegir. */
+  fuentes: Array<{ codigo: string; etiqueta: string; conIva: boolean; descripcion: string }>;
+  /** Puede cambiar la configuración de la grilla (quien crea órdenes de compra). */
+  puedeConfigurar: boolean;
   tipoMargen: 'rentabilidad' | 'utilidad';
   /** El precio negociado se escribe con IVA. */
   negociadoConIva: boolean;
@@ -154,6 +158,16 @@ const BASE = '/api/web/compras/sugeridas';
 @Injectable({ providedIn: 'root' })
 export class ComprasSugeridasApi {
   private readonly http = inject(HttpClient);
+
+  /** Fuente del precio y si el negociado va con IVA, para todos (solo lo que cambia). */
+  guardarConfiguracion(c: {
+    fuente?: string;
+    negociadoConIva?: boolean;
+  }): Promise<{ fuente: string; negociadoConIva: boolean }> {
+    return firstValueFrom(
+      this.http.post<{ fuente: string; negociadoConIva: boolean }>(`${BASE}/configuracion`, c),
+    );
+  }
 
   opciones(): Promise<OpcionesComprasSugeridas> {
     return firstValueFrom(this.http.get<OpcionesComprasSugeridas>(`${BASE}/opciones`));

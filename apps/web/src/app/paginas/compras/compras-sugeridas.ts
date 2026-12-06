@@ -33,7 +33,7 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
-import { map } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
@@ -45,6 +45,10 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { FichaProductoPestanas } from '../productos/ficha-producto-pestanas';
+import {
+  type ConfiguracionGrilla,
+  ConfiguracionComprasSugeridas,
+} from './configuracion-compras-sugeridas';
 import {
   ComprasSugeridasApi,
   type FilaCompraSugerida,
@@ -163,6 +167,17 @@ const cantidad = (n: number | null | undefined) =>
         >
           <mat-icon>sell</mat-icon> {{ o.fuente.etiqueta }}
         </span>
+        @if (o.puedeConfigurar) {
+          <button
+            mat-icon-button
+            erpAtajo="G"
+            erpAtajoEtiqueta="Configuración (precio de compra y negociado)"
+            matTooltip="Configuración: precio de compra a usar y precio negociado con IVA"
+            (click)="configurar()"
+          >
+            <mat-icon>settings</mat-icon>
+          </button>
+        }
       }
     </header>
 
@@ -1141,6 +1156,37 @@ export class ComprasSugeridas implements OnInit {
 
   protected aplicar(): void {
     this.c.volverAPrimeraPagina(this.grilla());
+  }
+
+  /**
+   * Configuración de la grilla para todos: la fuente del precio de compra recalcula la grilla; si
+   * cambia el IVA del negociado se borran los precios ya escritos (como integros).
+   */
+  protected async configurar(): Promise<void> {
+    const o = this.op();
+    if (!o) return;
+    const cambios = await firstValueFrom(
+      this.dialogo
+        .open<
+          ConfiguracionComprasSugeridas,
+          Pick<OpcionesComprasSugeridas, 'fuentes' | 'negociadoConIva'> & { fuente: string },
+          Partial<ConfiguracionGrilla>
+        >(ConfiguracionComprasSugeridas, {
+          data: { fuentes: o.fuentes, negociadoConIva: o.negociadoConIva, fuente: o.fuente.codigo },
+          width: '40rem',
+          maxWidth: '95vw',
+        })
+        .afterClosed(),
+    );
+    if (!cambios || Object.keys(cambios).length === 0) return;
+    try {
+      await this.api.guardarConfiguracion(cambios);
+      if (cambios.negociadoConIva !== undefined) this.negociados.set(new Map());
+      this.op.set(await this.api.opciones());
+      void this.c.cargar();
+    } catch (e) {
+      this.errorOpciones.set(mensajeDeError(e));
+    }
   }
 
   /** El rango se aplica con las dos fechas, o se quita cuando las dos están vacías. */

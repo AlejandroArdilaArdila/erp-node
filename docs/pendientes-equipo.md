@@ -2424,6 +2424,19 @@ Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" vie
   noviembre cerrado, una nota, reabrir y reabrir otra vez): cero diferencias; borra sus copias al
   terminar.
 
+### Aplicación web: Compras → Compras sugeridas, etapa 3a (configuración de la grilla)
+
+- Engranaje (G) junto a la fuente del precio, para quien crea órdenes de compra o administradores:
+  la fuente del precio de compra (`INTEGROS_COMPRAS_SUGERIDAS_PRECIO`, con la descripción de cada
+  opción) y si el precio negociado se escribe con IVA (`INTEGROS_COMPRAS_SUGERIDAS_NEG_CON_IVA`),
+  para todos los usuarios de la empresa (`POST /api/web/compras/sugeridas/configuracion`). Cambiar el
+  IVA del negociado borra los precios ya escritos, como integros.
+- Auditoría `compras_sugeridas_config` (pestaña precio) como integros, solo si algo cambió.
+- Sin script SQL (erp_node ya puede escribir `llx_const` y la auditoría). Sonda
+  `sql/diagnostico/probar-configuracion-sugeridas.mts` con los permisos de producción: bien.
+- Siguen en integros (etapas 3b-3d): editar las fórmulas por proveedor, el historial de análisis y
+  el Excel por proveedor.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

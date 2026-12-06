@@ -36,13 +36,41 @@ const PERIODOS: Record<
   month: { ventana: 90, divisor: 3, reciente: 45, critico: 30, alerta: 60, unidad: 30 },
 };
 
-/** FUENTES_PRECIO_COMPRA de integros: etiqueta y si se muestra con IVA. */
-const FUENTES: Record<FuentePrecioCompra, { etiqueta: string; conIva: boolean }> = {
-  pmp: { etiqueta: 'Costo promedio (PMP)', conIva: false },
-  ultima_factura: { etiqueta: 'Última factura de compra', conIva: true },
-  ultimo_proveedor: { etiqueta: 'Último precio de proveedor', conIva: true },
-  mejor_proveedor: { etiqueta: 'Mejor precio de proveedor', conIva: true },
-  costo: { etiqueta: 'Precio de costo de la ficha', conIva: false },
+/** FUENTES_PRECIO_COMPRA de integros: etiqueta, descripción y si se muestra con IVA. */
+export const FUENTES: Record<
+  FuentePrecioCompra,
+  { etiqueta: string; conIva: boolean; descripcion: string }
+> = {
+  pmp: {
+    etiqueta: 'Costo promedio (PMP)',
+    conIva: false,
+    descripcion:
+      'Costo promedio ponderado del producto (campo PMP de la ficha). Dolibarr lo recalcula con cada entrada de inventario por compra, promediando el costo de lo que ya había con el de lo que entra. Es el costo real de lo que tienes en bodega. Ya incluye los impuestos especiales (ICUI, IBUA, ICL, ADV, impuesto al consumo, otros) y el flete de las compras.',
+  },
+  ultima_factura: {
+    etiqueta: 'Última factura de compra',
+    conIva: true,
+    descripcion:
+      'Precio unitario de la línea más reciente del producto en una factura de compra validada: el total de la línea (ya con su descuento) más sus impuestos especiales (ICUI, IBUA, ICL, ADV, impuesto al consumo, otros) y su flete, dividido por la cantidad. Es lo último que realmente se pagó. Se muestra con IVA.',
+  },
+  ultimo_proveedor: {
+    etiqueta: 'Último precio de proveedor',
+    conIva: true,
+    descripcion:
+      'El precio de compra registrado más recientemente en la pestaña "Precios de proveedor" del producto, de cualquier proveedor, más los impuestos especiales por unidad (ICUI, IBUA, ICL, ADV, impuesto al consumo, otros) guardados en ese precio. Se muestra con IVA.',
+  },
+  mejor_proveedor: {
+    etiqueta: 'Mejor precio de proveedor',
+    conIva: true,
+    descripcion:
+      'El precio unitario más bajo entre todos los proveedores registrados en "Precios de proveedor" del producto, más los impuestos especiales por unidad (ICUI, IBUA, ICL, ADV, impuesto al consumo, otros) de ese precio. Se muestra con IVA.',
+  },
+  costo: {
+    etiqueta: 'Precio de costo de la ficha',
+    conIva: false,
+    descripcion:
+      'El campo "Precio de costo" que se escribe a mano en la ficha del producto, más los impuestos especiales activos de la ficha (ICUI, IBUA, ICL, ADV, impuesto al consumo, otros).',
+  },
 };
 
 /** Días máximos de un rango personalizado (el cálculo recorre los movimientos del rango). */
@@ -72,6 +100,15 @@ export interface AlmacenCompras {
 export interface OpcionesComprasSugeridas {
   periodos: Array<{ codigo: PeriodoComprasSugeridas; etiqueta: string }>;
   fuente: { codigo: FuentePrecioCompra; etiqueta: string; conIva: boolean };
+  /** Las fuentes del precio de compra que se pueden elegir (configuración de la grilla). */
+  fuentes: Array<{
+    codigo: FuentePrecioCompra;
+    etiqueta: string;
+    conIva: boolean;
+    descripcion: string;
+  }>;
+  /** Puede cambiar la fuente del precio y si el negociado va con IVA (quien crea órdenes). */
+  puedeConfigurar: boolean;
   tipoMargen: 'rentabilidad' | 'utilidad';
   /** El precio negociado al crear órdenes se escribe con IVA (INTEGROS_COMPRAS_SUGERIDAS_NEG_CON_IVA). */
   negociadoConIva: boolean;
@@ -106,8 +143,9 @@ type Arbol = Awaited<ReturnType<AlmacenesService['todosConEstado']>>;
 
 /**
  * Compras sugeridas (integros src/commande/comprasSugeridas.php y su API): qué comprar según el
- * consumo de cada producto. Esta etapa calcula y lista; crear órdenes, fórmulas, historial y
- * exportar a Excel siguen en integros.
+ * consumo de cada producto. Calcula y lista (crear órdenes: ComprasSugeridasOrdenesService;
+ * configuración de la grilla: ConfiguracionComprasSugeridasService). Editar fórmulas, el historial
+ * y el Excel por proveedor siguen en integros.
  */
 @Injectable()
 export class ComprasSugeridasService {
@@ -288,7 +326,14 @@ export class ComprasSugeridasService {
         { codigo: '15d', etiqueta: 'Quincenal' },
         { codigo: 'month', etiqueta: 'Mensual' },
       ],
-      fuente: { codigo: cfg.fuente, ...FUENTES[cfg.fuente] },
+      fuente: {
+        codigo: cfg.fuente,
+        etiqueta: FUENTES[cfg.fuente].etiqueta,
+        conIva: FUENTES[cfg.fuente].conIva,
+      },
+      fuentes: FUENTES_PRECIO_COMPRA.map((codigo) => ({ codigo, ...FUENTES[codigo] })),
+      puedeConfigurar:
+        actor.admin || tiene('fournisseur.commande.creer') || tiene('supplier_order.creer'),
       tipoMargen: cfg.tipoMargen,
       negociadoConIva: cfg.negociadoConIva,
       almacenes: {

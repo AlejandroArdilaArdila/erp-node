@@ -5,6 +5,7 @@ import {
   type ConsultaGrilla,
   LEGACY_DB,
   type LegacyDb,
+  type LegacyEjecutor,
   type LegacyTx,
   ordenGrilla,
   PREFIJO_LEGADO,
@@ -254,6 +255,44 @@ export class ComprasSugeridasRepositorio {
   private async filas(consulta: SQL): Promise<Fila[]> {
     const [r] = await this.db.execute(consulta);
     return r as unknown as Fila[];
+  }
+
+  /** Constantes de la entidad leídas dentro de la transacción (la foto de la auditoría). */
+  async constantesEntidad(
+    tx: LegacyEjecutor,
+    entidad: number,
+    nombres: string[],
+  ): Promise<Map<string, string>> {
+    const [r] = await tx.execute(
+      sql`SELECT name, value FROM ${t('const')} WHERE entity = ${entidad} AND name IN (${sql.join(
+        nombres.map((x) => sql`${x}`),
+        sql`, `,
+      )})`,
+    );
+    return new Map(
+      (r as unknown as Fila[]).map((f) => [
+        typeof f.name === 'string' ? f.name : '',
+        typeof f.value === 'string' ? f.value : '',
+      ]),
+    );
+  }
+
+  /** integrosAuditoriaAgregar de compras_sugeridas_config (pestaña precio, sin evento). */
+  async auditoriaConfiguracion(
+    tx: LegacyEjecutor,
+    a: {
+      entidad: number;
+      idUsuario: number;
+      ahora: string;
+      cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }>;
+    },
+  ): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
+        fk_actioncomm, fk_user, datec, cambios)
+      VALUES ('compras_sugeridas_config', '/custom/integros/src/commande/comprasSugeridas.php#configuracion',
+        'compras_sugeridas_config', ${a.entidad}, NULL, ${a.idUsuario}, ${a.ahora},
+        ${JSON.stringify(a.cambios)})`);
   }
 
   /**

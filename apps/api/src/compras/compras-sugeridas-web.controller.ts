@@ -10,6 +10,7 @@ import {
 import {
   ComprasSugeridasOrdenesService,
   ComprasSugeridasService,
+  ConfiguracionComprasSugeridasService,
   type OpcionesComprasSugeridas,
   type ResultadoComprasSugeridas,
   type ResultadoOrdenSugerida,
@@ -28,6 +29,7 @@ export class ComprasSugeridasWebController {
   constructor(
     private readonly sugeridas: ComprasSugeridasService,
     private readonly ordenes: ComprasSugeridasOrdenesService,
+    private readonly configuracion: ConfiguracionComprasSugeridasService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -43,6 +45,18 @@ export class ComprasSugeridasWebController {
   })
   async opciones(@UsuarioActual() actor: UsuarioAutenticado): Promise<OpcionesComprasSugeridas> {
     return this.sugeridas.opciones(actor, await this.tiene(actor));
+  }
+
+  @Post('configuracion')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Configuración de la grilla para todos: fuente del precio de compra y si el precio negociado va con IVA',
+  })
+  @ApiBody({ schema: { example: { fuente: 'ultima_factura', negociadoConIva: true } } })
+  @ApiResponse({ status: 403, description: '{ error } sin permiso de crear órdenes de compra' })
+  async guardarConfiguracion(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.configuracion.guardar(actor, cuerpo, await this.tiene(actor));
   }
 
   @Post('consulta')
