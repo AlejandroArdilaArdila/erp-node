@@ -23,9 +23,9 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
 | Parte | Estado | Commit | Notas |
 | --- | --- | --- | --- |
 | Registros contables | Publicado | afffda8 | Contabilidad › Registros contables: por movimiento y por cuenta, año fiscal, filtros, exportar. Totales iguales a SUM directo (8.611 movimientos de 2026, débito = crédito = 3.538.669.647,91). |
-| Información tributaria | Hecho, sin publicar (falta GRANT) | c368682 (rama `tanda-contabilidad`) | Configuración › Información tributaria: periodicidad, UVT, salario mínimo, CIIU, actividades ICA, conceptos de retención, ReteICA por ciudad. Sonda con permisos de producción OK (`sql/diagnostico/probar-informacion-tributaria.mts`). |
-| Plan de cuentas (PUC) | Hecho, sin publicar (falta GRANT) | e32c8ac (rama `tanda-contabilidad`) | Configuración › Plan de cuentas: listado, crear, editar, activar/inactivar, eliminar, con auditoría. Sonda OK (`probar-puc.mts`); lecturas verificadas con el usuario de producción. |
-| Plantillas contables | Hecho, sin publicar (falta GRANT) | e32c8ac (rama `tanda-contabilidad`) | Configuración › Plantillas contables: listado, líneas, clonar, eliminar, historial. Sonda OK (`probar-plantillas.mts`); lecturas verificadas con el usuario de producción. |
+| Información tributaria | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («Configuración: información tributaria…») | Configuración › Información tributaria: periodicidad, UVT, salario mínimo, CIIU, actividades ICA, conceptos de retención, ReteICA por ciudad. Sonda con permisos de producción OK (`sql/diagnostico/probar-informacion-tributaria.mts`). |
+| Plan de cuentas (PUC) | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plan de cuentas: listado, crear, editar, activar/inactivar, eliminar, con auditoría. Sonda OK (`probar-puc.mts`); lecturas verificadas con el usuario de producción. |
+| Plantillas contables | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plantillas contables: listado, líneas, clonar, eliminar, historial. Sonda OK (`probar-plantillas.mts`); lecturas verificadas con el usuario de producción. |
 | Cuentas por defecto | No se porta | — | En integros no tiene efecto en ningún cálculo (ver decisiones). |
 
 ### Decisiones tomadas
@@ -70,7 +70,8 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
 
 ### Sin publicar
 
-Lo que depende del script vive en la rama `tanda-contabilidad` (encima de `feat/tablero-inicio`),
+Lo que depende del script vive en la rama `tanda-contabilidad` (encima de `feat/tablero-inicio`;
+se rebasa con cada cambio de la bitácora, por eso se cita por título y no por hash),
 para que publicar lo de solo lectura no arrastre pantallas que fallarían sin permisos. Cuando el
 script esté corrido: unir la rama, correr `npm run check` y publicar.
 
