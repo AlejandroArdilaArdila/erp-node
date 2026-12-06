@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -19,6 +20,9 @@ export type LadoPanel = 'derecha' | 'izquierda';
 
 const CLAVE = 'erp.panel-lateral';
 
+/** Clase de los diálogos (MatDialog) mostrados como panel lateral: ver styles.scss. */
+export const PANEL_DIALOGO = 'erp-dialogo-panel';
+
 /**
  * Preferencias del panel de fichas de ESTE navegador (lado y maximizado): son de comodidad, no
  * datos del negocio, así que van en localStorage (sin tokens ni datos sensibles, ver README).
@@ -29,6 +33,9 @@ export class PreferenciasPanel {
   readonly maximizado = signal(false);
 
   constructor() {
+    // Los diálogos (fuera de esta vista, en el overlay) se ubican al mismo lado con esta clase.
+    const raiz = inject(DOCUMENT).documentElement;
+    effect(() => raiz.classList.toggle('paneles-izquierda', this.lado() === 'izquierda'));
     try {
       const p = JSON.parse(localStorage.getItem(CLAVE) ?? '{}') as {
         lado?: unknown;
@@ -83,7 +90,7 @@ export class PreferenciasPanel {
   host: {
     '[class.izquierda]': 'prefs.lado() === "izquierda"',
     '[class.maximizado]': 'prefs.maximizado()',
-    '(document:keydown.escape)': 'cerrar.emit()',
+    '(document:keydown.escape)': 'escape($event)',
   },
   template: `
     <div class="fondo" (click)="cerrar.emit()" aria-hidden="true"></div>
@@ -261,7 +268,18 @@ export class PanelLateral {
   readonly cerrar = output<void>();
 
   protected readonly prefs = inject(PreferenciasPanel);
+  private readonly doc = inject(DOCUMENT);
   private readonly panel = viewChild.required<ElementRef<HTMLElement>>('panel');
+
+  /**
+   * Esc cierra el panel, salvo si ya lo atendió otro (un formulario adentro que cancela, un
+   * selector abierto) o si hay un diálogo encima: ese se cierra primero.
+   */
+  protected escape(e: Event): void {
+    if (e.defaultPrevented) return;
+    if (this.doc.querySelector('.cdk-overlay-container .mat-mdc-dialog-container')) return;
+    this.cerrar.emit();
+  }
 
   constructor() {
     // Al abrir, el foco pasa al panel (lectores de pantalla y teclado empiezan ahí). Al cerrar

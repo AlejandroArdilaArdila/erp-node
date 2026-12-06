@@ -15,6 +15,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
+import { PANEL_DIALOGO } from './panel-lateral';
 
 /** Cómo se puede ver un archivo en el navegador (los mismos tipos que la API entrega en línea). */
 export type TipoVistaPrevia = 'imagen' | 'pdf' | 'texto';
@@ -133,8 +134,8 @@ export interface DatosVistaPrevia {
     :host {
       display: flex;
       flex-direction: column;
-      width: min(1100px, 92vw);
-      height: 88vh;
+      width: 100%;
+      height: 100%;
     }
     header {
       display: flex;
@@ -247,6 +248,6 @@ export function abrirVistaPrevia(dialogo: MatDialog, datos: DatosVistaPrevia): v
     data: datos,
     maxWidth: '96vw',
     autoFocus: false,
-    panelClass: 'dialogo-vista-previa',
+    panelClass: [PANEL_DIALOGO, 'dialogo-vista-previa'],
   });
 }
