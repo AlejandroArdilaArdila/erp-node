@@ -45,6 +45,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { FichaProductoPestanas } from '../productos/ficha-producto-pestanas';
+import { FormulasComprasSugeridas } from './formulas-compras-sugeridas';
 import {
   type ConfiguracionGrilla,
   ConfiguracionComprasSugeridas,
@@ -145,6 +146,7 @@ const cantidad = (n: number | null | undefined) =>
     VistaGrilla,
     PanelLateral,
     FichaProductoPestanas,
+      FormulasComprasSugeridas,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -167,6 +169,14 @@ const cantidad = (n: number | null | undefined) =>
         >
           <mat-icon>sell</mat-icon> {{ o.fuente.etiqueta }}
         </span>
+        <button
+          mat-stroked-button
+          erpAtajo="F"
+          erpAtajoEtiqueta="Fórmulas de pedido por proveedor"
+          (click)="formulasAbiertas.set(true)"
+        >
+          <mat-icon>functions</mat-icon> Fórmulas
+        </button>
         @if (o.puedeConfigurar) {
           <button
             mat-icon-button
@@ -831,6 +841,18 @@ const cantidad = (n: number | null | undefined) =>
         <erp-ficha-producto-pestanas [id]="f" (cambiado)="c.cargar()" />
       </erp-panel-lateral>
     }
+    @if (formulasAbiertas()) {
+      <erp-panel-lateral
+        titulo="Fórmulas de pedido"
+        subtitulo="Por proveedor"
+        (cerrar)="formulasAbiertas.set(false)"
+      >
+        <erp-formulas-compras-sugeridas
+          [puedeEditar]="op()?.puedeConfigurar ?? false"
+          (cambiado)="c.cargar()"
+        />
+      </erp-panel-lateral>
+    }
   `,
   styles: `
     :host {
@@ -1157,6 +1179,9 @@ export class ComprasSugeridas implements OnInit {
   protected aplicar(): void {
     this.c.volverAPrimeraPagina(this.grilla());
   }
+
+  /** Panel de fórmulas de pedido por proveedor. */
+  protected readonly formulasAbiertas = signal(false);
 
   /**
    * Configuración de la grilla para todos: la fuente del precio de compra recalcula la grilla; si

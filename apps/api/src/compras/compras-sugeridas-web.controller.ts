@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
@@ -11,6 +11,7 @@ import {
   ComprasSugeridasOrdenesService,
   ComprasSugeridasService,
   ConfiguracionComprasSugeridasService,
+  FormulasComprasSugeridasService,
   type OpcionesComprasSugeridas,
   type ResultadoComprasSugeridas,
   type ResultadoOrdenSugerida,
@@ -30,6 +31,7 @@ export class ComprasSugeridasWebController {
     private readonly sugeridas: ComprasSugeridasService,
     private readonly ordenes: ComprasSugeridasOrdenesService,
     private readonly configuracion: ConfiguracionComprasSugeridasService,
+    private readonly formulas: FormulasComprasSugeridasService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -45,6 +47,27 @@ export class ComprasSugeridasWebController {
   })
   async opciones(@UsuarioActual() actor: UsuarioAutenticado): Promise<OpcionesComprasSugeridas> {
     return this.sugeridas.opciones(actor, await this.tiene(actor));
+  }
+
+  @Get('formulas')
+  @ApiOperation({
+    summary:
+      'Proveedores con precio de proveedor y su fórmula de pedido (?q= busca por nombre o código)',
+  })
+  async listarFormulas(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q?: string) {
+    return this.formulas.listar(actor, q);
+  }
+
+  @Post('formulas')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Fórmula de pedido de uno o varios proveedores ("" la quita); una auditoría por proveedor',
+  })
+  @ApiBody({ schema: { example: { proveedores: [137, 139], formula: 'x1.5' } } })
+  @ApiResponse({ status: 403, description: '{ error } sin permiso de crear órdenes de compra' })
+  async guardarFormulas(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.formulas.guardar(actor, cuerpo, await this.tiene(actor));
   }
 
   @Post('configuracion')

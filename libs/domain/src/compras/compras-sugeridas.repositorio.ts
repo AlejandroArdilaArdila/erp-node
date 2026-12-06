@@ -277,7 +277,10 @@ export class ComprasSugeridasRepositorio {
     );
   }
 
-  /** integrosAuditoriaAgregar de compras_sugeridas_config (pestaña precio, sin evento). */
+  /**
+   * integrosAuditoriaAgregar de compras_sugeridas_config (sin evento): pestaña precio
+   * (#configuracion) o formulas (#formulas).
+   */
   async auditoriaConfiguracion(
     tx: LegacyEjecutor,
     a: {
@@ -285,14 +288,76 @@ export class ComprasSugeridasRepositorio {
       idUsuario: number;
       ahora: string;
       cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }>;
+      pestana?: 'configuracion' | 'formulas';
     },
   ): Promise<void> {
+    const card = `/custom/integros/src/commande/comprasSugeridas.php#${a.pestana ?? 'configuracion'}`;
     await tx.execute(sql`
       INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
         fk_actioncomm, fk_user, datec, cambios)
-      VALUES ('compras_sugeridas_config', '/custom/integros/src/commande/comprasSugeridas.php#configuracion',
+      VALUES ('compras_sugeridas_config', ${card},
         'compras_sugeridas_config', ${a.entidad}, NULL, ${a.idUsuario}, ${a.ahora},
         ${JSON.stringify(a.cambios)})`);
+  }
+
+  // ── Fórmulas de pedido por proveedor (informes_proveedor_formula) ──────────────────────
+
+  /**
+   * getFormulas: proveedores activos con precio de proveedor y su fórmula, por nombre, de la empresa
+   * (corrige integros: no filtraba por empresa).
+   */
+  async proveedoresConFormula(entidad: number, q: string) {
+    const r = await this.filas(sql`
+      SELECT s.rowid AS id, s.nom AS nombre, s.code_fournisseur AS codigo, COALESCE(ipf.formula, '') AS formula,
+             (SELECT COUNT(DISTINCT pfp.fk_product) FROM ${t('product_fournisseur_price')} pfp
+               WHERE pfp.fk_soc = s.rowid) AS productos
+      FROM ${t('societe')} s
+      LEFT JOIN ${t('informes_proveedor_formula')} ipf ON ipf.fk_soc = s.rowid
+      WHERE s.fournisseur = 1 AND s.entity = ${entidad}
+        AND EXISTS (SELECT 1 FROM ${t('product_fournisseur_price')} p2 WHERE p2.fk_soc = s.rowid)
+        ${q === '' ? sql`` : sql`AND (s.nom LIKE ${`%${q}%`} OR s.code_fournisseur LIKE ${`%${q}%`})`}
+      ORDER BY s.nom
+      LIMIT 1000`);
+    return r.map((f) => ({
+      id: Number(f.id),
+      nombre: typeof f.nombre === 'string' ? f.nombre : '',
+      codigo: typeof f.codigo === 'string' && f.codigo !== '' ? f.codigo : null,
+      formula: typeof f.formula === 'string' ? f.formula : '',
+      productos: Number(f.productos ?? 0),
+    }));
+  }
+
+  /** Los proveedores de la empresa con su nombre y fórmula actual (bloqueados por id). */
+  async proveedoresParaFormula(tx: LegacyEjecutor, ids: number[], entidad: number) {
+    if (ids.length === 0) return [];
+    const [r] = await tx.execute(sql`
+      SELECT s.rowid AS id, s.nom AS nombre, s.fournisseur, COALESCE(ipf.formula, '') AS formula
+      FROM ${t('societe')} s
+      LEFT JOIN ${t('informes_proveedor_formula')} ipf ON ipf.fk_soc = s.rowid
+      WHERE s.rowid IN (${sql.join(
+        ids.map((x) => sql`${x}`),
+        sql`, `,
+      )}) AND s.entity = ${entidad}
+      ORDER BY s.rowid FOR UPDATE`);
+    return (r as unknown as Fila[]).map((f) => ({
+      id: Number(f.id),
+      nombre: typeof f.nombre === 'string' ? f.nombre : '',
+      proveedor: Number(f.fournisseur) === 1,
+      formula: typeof f.formula === 'string' ? f.formula : '',
+    }));
+  }
+
+  /** saveFormula: '' la borra ("Sin configurar"); si no, la crea o la cambia. */
+  async guardarFormula(tx: LegacyEjecutor, idProveedor: number, formula: string): Promise<void> {
+    if (formula === '') {
+      await tx.execute(
+        sql`DELETE FROM ${t('informes_proveedor_formula')} WHERE fk_soc = ${idProveedor}`,
+      );
+      return;
+    }
+    await tx.execute(sql`
+      INSERT INTO ${t('informes_proveedor_formula')} (fk_soc, formula) VALUES (${idProveedor}, ${formula})
+      ON DUPLICATE KEY UPDATE formula = ${formula}`);
   }
 
   /**

@@ -73,6 +73,15 @@ execFileSync(
   ],
   { env: mysqlEnv },
 );
+// Mercaboy ya tiene productos marcados con líneas (p. ej. PRUEBA): se vacían en la copia para que el
+// filtro por categoría de proveedor sea el de integros (lo marcado suma productos a propósito).
+execFileSync(
+  'mysql',
+  [...mysqlArgs, COPIA, '-e', 'DELETE FROM llx_erp_categorie_proveedor_producto'],
+  {
+    env: mysqlEnv,
+  },
+);
 
 const pool = createPool({
   socketPath: '/var/lib/mysql/mysql.sock',
@@ -231,9 +240,16 @@ async function caso(nombre: string, entradaPhp: object, p: Parametros): Promise<
   if (malas.length > 15) console.log(`    … y ${malas.length - 15} más`);
 }
 
+// "Hoy" de integros sale del MySQL del servidor (UTC): erp-node calcula con la hora local. Para
+// comparar el cálculo se le da a erp-node el mismo reloj (de noche en Colombia ya es otro día en UTC).
+const [{ ahoraDb }] = (await q(
+  "SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s') AS ahoraDb",
+)) as Array<{
+  ahoraDb: string;
+}>;
 const base = (extra: Partial<Parametros> = {}): Parametros => ({
   entidad: 1,
-  ahora: formatearFechaHora(new Date()),
+  ahora: ahoraDb,
   periodo: { tipo: 'fijo', ventana: 56, divisor: 8, reciente: 28, critico: 7, alerta: 14 },
   ramas: [{ idAlmacen: 0, etiqueta: null, bodegas: null }],
   fuente: 'pmp',
@@ -382,6 +398,27 @@ await caso(
   },
   base({ ocultarDescodificados: true }),
 );
+
+// Fórmulas de pedido por proveedor (etapa 3b; mercaboy no tiene ninguna): las cuatro, sembradas
+// en los proveedores con más productos.
+const provFormula = (await q(
+  `SELECT fk_soc AS id FROM llx_product_fournisseur_price GROUP BY fk_soc ORDER BY COUNT(*) DESC LIMIT 4`,
+)) as Array<{ id: number }>;
+const codigos = ['x30', 'x1.5', '/4x3', '/4x2.5'];
+for (const [i, p] of provFormula.entries()) {
+  await q(
+    `INSERT INTO llx_informes_proveedor_formula (fk_soc, formula) VALUES (${Number(p.id)}, '${codigos[i]}')
+     ON DUPLICATE KEY UPDATE formula = VALUES(formula)`,
+  );
+}
+for (const per of ['week', 'month'] as const) {
+  await caso(
+    `fórmulas de ${provFormula.length} proveedores, período ${per}`,
+    { usuario, fuente: 'pmp', tipoMargen: 'rentabilidad', datos: { periodo: per } },
+    base({ periodo: FIJOS[per] }),
+  );
+}
+await q('DELETE FROM llx_informes_proveedor_formula');
 
 console.log(
   diferencias === 0

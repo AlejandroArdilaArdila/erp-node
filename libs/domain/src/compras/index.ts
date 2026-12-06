@@ -17,6 +17,11 @@ export { FacturasProveedorLineaService } from './facturas-proveedor-linea.servic
 export { AnulacionNotaCreditoService } from './anulacion-nota-credito.service.js';
 export { AbandonoFacturaProveedorService } from './abandono-factura-proveedor.service.js';
 export { ConfiguracionComprasSugeridasService } from './configuracion-compras-sugeridas.service.js';
+export {
+  FORMULAS_PEDIDO,
+  FormulasComprasSugeridasService,
+  type ProveedorFormula,
+} from './formulas-compras-sugeridas.service.js';
 export { type EgresoLibreRegistrado, EgresosLibresService } from './egresos-libres.service.js';
 export { type EgresoRegistrado, EgresosProveedorService } from './egresos-proveedor.service.js';
 export {

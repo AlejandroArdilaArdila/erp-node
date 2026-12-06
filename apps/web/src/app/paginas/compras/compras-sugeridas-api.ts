@@ -94,6 +94,22 @@ export interface FilaCompraSugerida {
   }> | null;
 }
 
+/** Fórmula de pedido (código de integros) con su factor sobre la rotación mensual. */
+export interface FormulaPedido {
+  codigo: string;
+  etiqueta: string;
+  factor: string;
+}
+
+export interface ProveedorFormula {
+  id: number;
+  nombre: string;
+  codigo: string | null;
+  /** '' sin configurar. */
+  formula: string;
+  productos: number;
+}
+
 export interface OpcionesComprasSugeridas {
   periodos: Array<{ codigo: PeriodoCompras; etiqueta: string }>;
   fuente: { codigo: string; etiqueta: string; conIva: boolean };
@@ -158,6 +174,21 @@ const BASE = '/api/web/compras/sugeridas';
 @Injectable({ providedIn: 'root' })
 export class ComprasSugeridasApi {
   private readonly http = inject(HttpClient);
+
+  formulas(q: string): Promise<{ formulas: FormulaPedido[]; proveedores: ProveedorFormula[] }> {
+    return firstValueFrom(
+      this.http.get<{ formulas: FormulaPedido[]; proveedores: ProveedorFormula[] }>(
+        `${BASE}/formulas`,
+        { params: q ? { q } : {} },
+      ),
+    );
+  }
+
+  guardarFormulas(proveedores: number[], formula: string): Promise<{ guardados: number }> {
+    return firstValueFrom(
+      this.http.post<{ guardados: number }>(`${BASE}/formulas`, { proveedores, formula }),
+    );
+  }
 
   /** Fuente del precio y si el negociado va con IVA, para todos (solo lo que cambia). */
   guardarConfiguracion(c: {

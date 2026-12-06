@@ -2437,6 +2437,29 @@ Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" vie
 - Siguen en integros (etapas 3b-3d): editar las fórmulas por proveedor, el historial de análisis y
   el Excel por proveedor.
 
+### Aplicación web: Compras → Compras sugeridas, etapa 3b (fórmulas por proveedor)
+
+- Botón **Fórmulas** (F) en Compras sugeridas: panel con los proveedores que tienen precios de
+  proveedor, cuántos productos y su fórmula de pedido. Cambiar la de una fila la guarda; "Aplicar a
+  los elegidos" (E, T elige todos) la pone en varios. La grilla se recalcula.
+- Los 4 códigos de integros (la tabla `llx_informes_proveedor_formula` se comparte mientras
+  convivan), con etiquetas que dicen el factor: mensual (×1), mes y medio (×1,5), 3 semanas
+  (×0,75) y 2,5 semanas (×0,625). La auditoría usa las etiquetas de integros, una fila por
+  proveedor (`compras_sugeridas_config`, pestaña formulas).
+- **Requiere `sql/2026-12-06_compras-sugeridas-formulas.sql`** (GRANT INSERT, UPDATE, DELETE en
+  `llx_informes_proveedor_formula`).
+- Comparadores: `comparar-formulas-sugeridas.mts` (guardar, cambiar, varios, quitar, sin cambio y un
+  cliente) y el cálculo con las 4 fórmulas sembradas en `comparar-compras-sugeridas.mts`: cero
+  diferencias. Ese comparador ahora le da a erp-node el reloj del MySQL (integros calcula "hoy" en
+  UTC) y vacía las líneas marcadas en productos de su copia.
+
+| Corrige integros | Antes                                                                    | erp-node                                          |
+| ---------------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
+| Permisos         | `saveFormula` no revisaba permisos.                                      | Quien crea órdenes de compra o un administrador.  |
+| Tercero          | Guardaba la fórmula de cualquier id (un cliente, uno que no existe).     | 409 si no es un proveedor de la empresa.          |
+| Empresa          | `getFormulas` no filtraba por empresa.                                   | Solo los de la empresa.                           |
+| Etiquetas        | "Mensual (×1)" con código `x30`; "Semanal (×3 sem)" sin decir el factor. | Etiquetas con los meses de rotación que se piden. |
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
