@@ -83,9 +83,10 @@ type Linea = FacturaAPagar &
  *
  * Teclado: G registra (también Ctrl+S), M agrega otro medio de pago, K va a la cuenta, A a los
  * anticipos, N a las notas crédito, S aplica el descuento de la orden, H a la fecha, O a las
- * observaciones, L al valor a pagar, J al descuento, Esc cancela; Enter en un valor o descuento
- * pasa al siguiente; flechas arriba/abajo recorren la columna (en facturas sin marcar, la casilla:
- * Espacio la marca y salta a su valor) e izquierda/derecha alternan casilla, descuento y valor.
+ * observaciones, L al valor a pagar, J al descuento, R usa el primer anticipo, W la primera nota
+ * crédito, Y quita el último medio de pago, Q o Esc cancela; Enter en un valor o descuento
+ * pasa al siguiente; flechas arriba/abajo recorren la columna e izquierda/derecha alternan
+ * descuento y valor a pagar. Escribir un valor a pagar marca la factura y borrarlo la desmarca.
  * Al abrir, el foco queda en el valor a pagar. Toque de Shift muestra las letras; no chocan con
  * las de la ficha de la factura.
  */
@@ -230,7 +231,6 @@ type Linea = FacturaAPagar &
                         erpAtajoEtiqueta="Descuento (antes de IVA)"
                         erpMoneda
                         [class.mal]="l.marcada && !!l.descuento.trim() && l.ajuste === null"
-                        [disabled]="!l.marcada"
                         [ngModel]="l.descuento"
                         (ngModelChange)="escribirDescuento(i, $event)"
                         (change)="calcularDescuento(i)"
@@ -252,7 +252,7 @@ type Linea = FacturaAPagar &
                       erpAtajoEtiqueta="Valor a pagar"
                       erpMoneda
                       [class.mal]="l.marcada && !valida(l)"
-                      [disabled]="!l.marcada || l.ajuste !== null"
+                      [disabled]="l.ajuste !== null"
                       [ngModel]="l.valor"
                       (ngModelChange)="cambiarValor(i, $event)"
                       [attr.aria-label]="'Valor a pagar de ' + l.ref"
@@ -321,6 +321,8 @@ type Linea = FacturaAPagar &
                       <button
                         mat-button
                         type="button"
+                        [erpAtajo]="primero ? 'R' : ''"
+                        erpAtajoEtiqueta="Usar el anticipo"
                         (click)="usarAnticipo(i)"
                         [attr.aria-label]="'Usar el anticipo ' + a.ref"
                       >
@@ -392,6 +394,8 @@ type Linea = FacturaAPagar &
                       <button
                         mat-button
                         type="button"
+                        [erpAtajo]="primero ? 'W' : ''"
+                        erpAtajoEtiqueta="Usar la nota crédito"
                         (click)="usarNota(i)"
                         [attr.aria-label]="'Usar la nota crédito ' + n.ref"
                       >
@@ -416,7 +420,11 @@ type Linea = FacturaAPagar &
                   </tr>
                 </thead>
                 <tbody>
-                  @for (m of medios(); track $index; let i = $index; let primero = $first) {
+                  @for (
+                    m of medios();
+                    track $index;
+                    let i = $index, primero = $first, ultimo = $last
+                  ) {
                     <tr>
                       <td class="celda-cuenta">
                         @if (primero) {
@@ -472,6 +480,8 @@ type Linea = FacturaAPagar &
                         @if (medios().length > 1 || conAnticipos()) {
                           <button
                             mat-icon-button
+                            [erpAtajo]="ultimo ? 'Y' : ''"
+                            erpAtajoEtiqueta="Quitar el último medio de pago"
                             (click)="quitarMedio(i)"
                             [attr.aria-label]="'Quitar el medio de pago ' + (i + 1)"
                           >
@@ -539,7 +549,18 @@ type Linea = FacturaAPagar &
           </div>
 
           <div class="botones">
-            <button mat-button (click)="cancelar.emit()">Cancelar</button>
+            <span class="teclas">
+              Shift muestra las letras · G registrar (Ctrl+S) · L valor a pagar · J descuento ·
+              ↑↓ filas · ←→ descuento/valor · Enter siguiente · Q o Esc cancelar
+            </span>
+            <button
+              mat-button
+              erpAtajo="Q"
+              erpAtajoEtiqueta="Cancelar el pago (Esc)"
+              (click)="cancelar.emit()"
+            >
+              Cancelar
+            </button>
             <button
               mat-flat-button
               erpAtajo="G"
@@ -718,7 +739,13 @@ type Linea = FacturaAPagar &
     .botones {
       display: flex;
       justify-content: flex-end;
+      align-items: center;
       gap: 0.5rem;
+    }
+    .teclas {
+      flex: 1;
+      font-size: 0.78rem;
+      color: var(--mat-sys-on-surface-variant);
     }
   `,
 })
@@ -861,10 +888,15 @@ export class PagoEgresoProveedor implements OnInit {
     if (totalAnticipos(this.creditos()) >= totalAPagar(this.lineas())) this.medios.set([]);
   }
 
+  /** Marcar pone el pendiente (si no había valor); desmarcar borra valor y descuento. */
   protected marcar(i: number, si: boolean): void {
     this.lineas.update((ls) =>
       ls.map((l, j) =>
-        j === i ? { ...l, marcada: si, valor: si && !l.valor ? l.pendiente : l.valor } : l,
+        j !== i
+          ? l
+          : si
+            ? { ...l, marcada: true, valor: l.valor || l.pendiente }
+            : { ...l, marcada: false, valor: '', descuento: '', ajuste: null },
       ),
     );
     this.sincronizar();
@@ -893,8 +925,8 @@ export class PagoEgresoProveedor implements OnInit {
   }
 
   /**
-   * Flechas en las tablas: arriba/abajo, la misma columna en otra fila (en facturas, si la fila no
-   * está marcada, su casilla); izquierda/derecha, entre casilla, descuento y valor a pagar.
+   * Flechas en las tablas: arriba/abajo, la misma columna en otra fila; izquierda/derecha (en
+   * facturas), entre descuento y valor a pagar. El foco queda siempre en las cajas.
    */
   private flechas(e: KeyboardEvent): boolean {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
@@ -905,14 +937,13 @@ export class PagoEgresoProveedor implements OnInit {
     if (!tabla || !col || !Number.isInteger(fila)) return false;
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       const paso = e.key === 'ArrowUp' ? -1 : 1;
-      for (let f = fila + paso; this.celda(tabla, f, 'c') || this.celda(tabla, f, col); f += paso) {
+      for (let f = fila + paso; this.celda(tabla, f, col); f += paso) {
         if (this.enfocar(tabla, f, col)) return true;
-        if (tabla === 'f' && this.enfocar(tabla, f, 'c')) return true;
       }
       return true;
     }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tabla === 'f') {
-      const cols = ['c', 'd', 'v'];
+      const cols = ['d', 'v'];
       const paso = e.key === 'ArrowLeft' ? -1 : 1;
       for (let c = cols.indexOf(col) + paso; c >= 0 && c < cols.length; c += paso) {
         if (this.enfocar(tabla, fila, cols[c] as string)) return true;
@@ -922,8 +953,11 @@ export class PagoEgresoProveedor implements OnInit {
     return false;
   }
 
+  /** Escribir un valor marca la factura; borrarlo la desmarca. */
   protected cambiarValor(i: number, valor: string): void {
-    this.lineas.update((ls) => ls.map((l, j) => (j === i ? { ...l, valor } : l)));
+    this.lineas.update((ls) =>
+      ls.map((l, j) => (j === i ? { ...l, valor, marcada: valor.trim() !== '' } : l)),
+    );
     this.sincronizar();
   }
 
@@ -939,7 +973,14 @@ export class PagoEgresoProveedor implements OnInit {
 
   /** Cambiar el descuento invalida el cálculo anterior (se recalcula al salir del campo). */
   protected escribirDescuento(i: number, descuento: string): void {
-    this.lineas.update((ls) => ls.map((l, j) => (j === i ? { ...l, descuento, ajuste: null } : l)));
+    // Escribir un descuento marca la factura (el valor se calcula al salir del campo).
+    this.lineas.update((ls) =>
+      ls.map((l, j) =>
+        j === i
+          ? { ...l, descuento, ajuste: null, marcada: l.marcada || descuento.trim() !== '' }
+          : l,
+      ),
+    );
   }
 
   /** El servidor calcula lo que baja el descuento; el valor a pagar queda en lo que salda la factura. */
