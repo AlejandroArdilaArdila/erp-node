@@ -11,6 +11,8 @@ import { InformacionTributariaRepositorio } from './informacion-tributaria.repos
 import { InformacionTributariaService } from './informacion-tributaria.service.js';
 import { PlantillasContablesRepositorio } from './plantillas-contables.repositorio.js';
 import { PlantillasContablesService } from './plantillas-contables.service.js';
+import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
+import { NotasContablesService } from './notas-contables.service.js';
 import { PucRepositorio } from './puc.repositorio.js';
 import { PucService } from './puc.service.js';
 import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
@@ -55,8 +57,11 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     PucService,
     PlantillasContablesRepositorio,
     PlantillasContablesService,
+    NotasContablesRepositorio,
+    NotasContablesService,
   ],
   exports: [
+    NotasContablesService,
     PucService,
     PlantillasContablesService,
     InformacionTributariaService,

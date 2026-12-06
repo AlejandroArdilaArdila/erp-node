@@ -1,15 +1,18 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
+import { SesionService } from '../../nucleo/sesion.service';
+import { NotasContables } from './notas-contables';
 import { RegistrosContables } from './registros-contables';
 
 /**
  * Contabilidad (reemplaza el menú Contabilidad de integros). Se migra pestaña por pestaña; las que
- * faltan siguen en el ERP actual. Permiso integros.contabilidad.read (el menú).
+ * faltan siguen en el ERP actual. Permiso integros.contabilidad.read (el menú); Notas contables con
+ * integros.notas.write.
  */
 @Component({
   selector: 'erp-contabilidad',
-  imports: [MatIconModule, MatTabsModule, RegistrosContables],
+  imports: [MatIconModule, MatTabsModule, NotasContables, RegistrosContables],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -19,6 +22,11 @@ import { RegistrosContables } from './registros-contables';
       <mat-tab label="Registros contables">
         <ng-template matTabContent><erp-registros-contables /></ng-template>
       </mat-tab>
+      @if (verNotas()) {
+        <mat-tab label="Notas contables">
+          <ng-template matTabContent><erp-notas-contables /></ng-template>
+        </mat-tab>
+      }
     </mat-tab-group>
   `,
   styles: `
@@ -42,4 +50,7 @@ import { RegistrosContables } from './registros-contables';
     }
   `,
 })
-export class ContabilidadPagina {}
+export class ContabilidadPagina {
+  private readonly sesion = inject(SesionService);
+  protected readonly verNotas = computed(() => this.sesion.tiene('integros.notas.write'));
+}

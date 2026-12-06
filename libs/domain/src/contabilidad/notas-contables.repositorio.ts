@@ -1,0 +1,539 @@
+import { randomBytes } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import {
+  type CampoGrilla,
+  condicionesGrilla,
+  type ConsultaGrilla,
+  LEGACY_DB,
+  type LegacyDb,
+  type LegacyEjecutor,
+  ordenGrilla,
+  PREFIJO_LEGADO,
+} from '@erp/database';
+import { type SQL, sql } from 'drizzle-orm';
+import {
+  type AsientoPorCuenta,
+  DOC_TYPE_NOTA,
+  type LineaNota,
+  separarCantidad,
+} from './notas-contables.reglas.js';
+
+const P = PREFIJO_LEGADO;
+const t = (nombre: string) => sql.raw(`${P}${nombre}`);
+type Fila = Record<string, unknown>;
+const texto = (v: unknown): string =>
+  v === null || v === undefined ? '' : typeof v === 'string' ? v : `${v as number}`;
+const nulo = (v: unknown): string | null =>
+  v === null || v === undefined || v === '' ? null : texto(v);
+const n = (v: unknown) => Number(v ?? 0);
+/** DOUBLE de la base → texto decimal con 2 decimales (sin ruido de coma flotante). */
+const monto = (v: unknown) => (Math.round(Number(v ?? 0) * 100) / 100).toFixed(2);
+const nombreUsuario = (alias: string) =>
+  `NULLIF(TRIM(CONCAT(COALESCE(${alias}.firstname, ''), ' ', COALESCE(${alias}.lastname, ''))), '')`;
+const fechaValida = (v: unknown): string | null => {
+  const s = nulo(v);
+  return s && !s.startsWith('0000') ? s : null;
+};
+
+/** Columnas del listado (como getListNotasContablesSF). */
+export const CAMPOS_NOTA = {
+  ref: { sql: 'nc.ref', tipo: 'texto' },
+  estado: { sql: 'nc.estado', tipo: 'lista', valores: ['0', '10', '20'] },
+  fecha: { sql: 'DATE(nc.fecha_recibido)', tipo: 'fecha' },
+  origen: {
+    sql: "COALESCE(nc.tipo_nota, '')",
+    tipo: 'lista',
+    valores: ['', 'cierre_fiscal', 'consolidacion_retenciones'],
+  },
+  observacion: { sql: 'nc.observacion', tipo: 'texto' },
+  total: {
+    sql: `(SELECT COALESCE(SUM(m.debito), 0) FROM ${P}integros_nota_contable_movimientos m WHERE m.fk_nota_contable = nc.rowid)`,
+    tipo: 'numero',
+  },
+  creador: { sql: nombreUsuario('uc'), tipo: 'texto' },
+  fechaCreacion: { sql: 'DATE(nc.date_creation)', tipo: 'fecha' },
+  modificador: { sql: nombreUsuario('um'), tipo: 'texto' },
+  fechaModificacion: { sql: 'DATE(nc.date_modif)', tipo: 'fecha' },
+} satisfies Record<string, CampoGrilla>;
+export type CampoNota = keyof typeof CAMPOS_NOTA;
+
+export interface NotaFila {
+  id: number;
+  ref: string;
+  estado: number;
+  fecha: string | null;
+  origen: string | null;
+  observacion: string;
+  total: string;
+  creador: string | null;
+  fechaCreacion: string | null;
+  modificador: string | null;
+  fechaModificacion: string | null;
+}
+
+export interface CabeceraNota extends NotaFila {
+  idTipoNota: number | null;
+  tipoNotaEtiqueta: string | null;
+  periodoInicio: string | null;
+  periodoFin: string | null;
+}
+
+/** Lo que impide gestionar la nota desde aquí (lo hace integros). */
+export interface VinculosNota {
+  conciliacion: number;
+  pagos: number;
+  anticipos: number;
+  cruces: number;
+  banco: number;
+}
+
+const DESDE = sql.raw(`${P}integros_notas_contables nc
+  LEFT JOIN ${P}user uc ON uc.rowid = nc.fk_user_creat
+  LEFT JOIN ${P}user um ON um.rowid = nc.fk_user_modif`);
+
+const COLUMNAS =
+  sql.raw(`nc.rowid, nc.ref, nc.estado, DATE(nc.fecha_recibido) AS fecha, nc.tipo_nota,
+  nc.observacion, ${CAMPOS_NOTA.total.sql} AS total, ${CAMPOS_NOTA.creador.sql} AS creador,
+  nc.date_creation, ${CAMPOS_NOTA.modificador.sql} AS modificador, nc.date_modif`);
+
+function aFila(f: Fila): NotaFila {
+  return {
+    id: n(f.rowid),
+    ref: texto(f.ref),
+    estado: n(f.estado),
+    fecha: fechaValida(f.fecha),
+    origen: nulo(f.tipo_nota),
+    observacion: texto(f.observacion),
+    total: monto(f.total),
+    creador: nulo(f.creador),
+    fechaCreacion: fechaValida(f.date_creation),
+    modificador: nulo(f.modificador),
+    fechaModificacion: fechaValida(f.date_modif),
+  };
+}
+
+/** linea_uid de integros: 'l' + 16 hexadecimales. */
+const nuevoUid = () => `l${randomBytes(8).toString('hex')}`;
+
+/**
+ * Notas contables (llx_integros_notas_contables y _movimientos) y su asiento en
+ * llx_integros_accounting_bookkeeping (doc_type nota_contable, piece_num = id de la nota).
+ */
+@Injectable()
+export class NotasContablesRepositorio {
+  constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+
+  private async filas(consulta: SQL, ej: LegacyEjecutor | LegacyDb = this.db): Promise<Fila[]> {
+    const [r] = await ej.execute(consulta);
+    return r as unknown as Fila[];
+  }
+
+  async consultar(c: ConsultaGrilla<CampoNota>): Promise<{ filas: NotaFila[]; total: number }> {
+    const where = condicionesGrilla(CAMPOS_NOTA, c.filtros);
+    const [conteo, filas] = await Promise.all([
+      this.filas(sql`SELECT COUNT(*) AS total FROM ${DESDE} WHERE ${where}`),
+      this.filas(
+        sql`SELECT ${COLUMNAS} FROM ${DESDE} WHERE ${where}
+            ORDER BY ${ordenGrilla(CAMPOS_NOTA, c.orden, sql`nc.rowid DESC`, 'nc.rowid')}
+            LIMIT ${c.cantidad} OFFSET ${c.desde}`,
+      ),
+    ]);
+    return { total: n(conteo[0]?.total), filas: filas.map(aFila) };
+  }
+
+  /** Cabecera; con `bloquear`, FOR UPDATE (dentro de una transacción). */
+  async cabecera(
+    id: number,
+    ej: LegacyEjecutor | LegacyDb = this.db,
+    bloquear = false,
+  ): Promise<CabeceraNota | null> {
+    const [f] = await this.filas(
+      sql`SELECT ${COLUMNAS}, nc.fk_tipo_nota, tn.label AS tipo_label, nc.periodo_inicio,
+                 nc.periodo_fin
+          FROM ${DESDE} LEFT JOIN ${t('c_integros_tipos_nota_contable')} tn ON tn.rowid = nc.fk_tipo_nota
+          WHERE nc.rowid = ${id} ${bloquear ? sql`FOR UPDATE OF nc` : sql``}`,
+      ej,
+    );
+    if (!f) return null;
+    return {
+      ...aFila(f),
+      idTipoNota: n(f.fk_tipo_nota) > 0 ? n(f.fk_tipo_nota) : null,
+      tipoNotaEtiqueta: nulo(f.tipo_label),
+      periodoInicio: fechaValida(f.periodo_inicio),
+      periodoFin: fechaValida(f.periodo_fin),
+    };
+  }
+
+  async lineas(id: number, ej: LegacyEjecutor | LegacyDb = this.db): Promise<LineaNota[]> {
+    const f = await this.filas(
+      sql`SELECT m.fk_cuenta_contable, cc.nombre AS cuenta_nombre, m.tipo_tercero, m.fk_soc,
+                 CASE WHEN m.tipo_tercero = 3 THEN ${sql.raw(nombreUsuario('u'))} ELSE s.nom END AS tercero,
+                 m.fk_centro_costos, ce.titulo AS centro, m.base, m.detalle, m.descripcion, m.debito,
+                 m.credito
+          FROM ${t('integros_nota_contable_movimientos')} m
+          LEFT JOIN ${t('cuentas_contables')} cc ON cc.codigo = m.fk_cuenta_contable
+          LEFT JOIN ${t('societe')} s ON m.tipo_tercero <> 3 AND s.rowid = m.fk_soc
+          LEFT JOIN ${t('user')} u ON m.tipo_tercero = 3 AND u.rowid = m.fk_soc
+          LEFT JOIN ${t('integros_centros_costos')} ce ON ce.rowid = m.fk_centro_costos
+          WHERE m.fk_nota_contable = ${id} ORDER BY m.rowid`,
+      ej,
+    );
+    return f.map((o) => {
+      const tipo = n(o.tipo_tercero);
+      return {
+        cuenta: texto(o.fk_cuenta_contable),
+        nombreCuenta: nulo(o.cuenta_nombre),
+        tipoTercero: tipo === 3 ? 3 : tipo === 0 ? 0 : 2,
+        idTercero: n(o.fk_soc),
+        tercero: nulo(o.tercero),
+        idCentroCostos: n(o.fk_centro_costos) > 0 ? n(o.fk_centro_costos) : null,
+        centroCostos: nulo(o.centro),
+        base: monto(o.base),
+        detalle: texto(o.detalle),
+        descripcion: texto(o.descripcion),
+        debito: monto(o.debito),
+        credito: monto(o.credito),
+      };
+    });
+  }
+
+  /** Cuentas del PUC por código: nombre, si está activa y si tiene subcuentas. */
+  async cuentas(
+    codigos: string[],
+  ): Promise<Map<string, { nombre: string; activa: boolean; conHijas: boolean }>> {
+    if (codigos.length === 0) return new Map();
+    const f = await this.filas(
+      sql`SELECT cc.codigo, cc.nombre, cc.estado,
+                 EXISTS(SELECT 1 FROM ${t('cuentas_contables')} h WHERE h.fk_cuenta_padre = cc.codigo) AS hijas
+          FROM ${t('cuentas_contables')} cc
+          WHERE cc.codigo IN (${sql.join(
+            codigos.map((c) => sql`${c}`),
+            sql`, `,
+          )})`,
+    );
+    return new Map(
+      f.map((o) => [
+        texto(o.codigo),
+        { nombre: texto(o.nombre), activa: n(o.estado) === 1, conHijas: n(o.hijas) === 1 },
+      ]),
+    );
+  }
+
+  /** Cuentas contables que son de una cuenta bancaria abierta (generan movimiento de banco). */
+  async cuentasDeBancos(codigos: string[]): Promise<Map<string, string>> {
+    if (codigos.length === 0) return new Map();
+    const f = await this.filas(
+      sql`SELECT account_number, label FROM ${t('bank_account')}
+          WHERE clos = 0 AND account_number IN (${sql.join(
+            codigos.map((c) => sql`${c}`),
+            sql`, `,
+          )})`,
+    );
+    return new Map(f.map((o) => [texto(o.account_number), texto(o.label)]));
+  }
+
+  async buscarCuentas(q: string): Promise<Array<{ codigo: string; nombre: string }>> {
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const f = await this.filas(
+      sql`SELECT cc.codigo, cc.nombre FROM ${t('cuentas_contables')} cc
+          WHERE cc.estado = 1 AND (cc.codigo LIKE ${`${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`}
+                                   OR cc.nombre LIKE ${like})
+            AND NOT EXISTS (SELECT 1 FROM ${t('cuentas_contables')} h WHERE h.fk_cuenta_padre = cc.codigo)
+          ORDER BY cc.codigo LIMIT 30`,
+    );
+    return f.map((o) => ({ codigo: texto(o.codigo), nombre: texto(o.nombre) }));
+  }
+
+  /** Terceros (societe, tipo 2) y empleados (user, tipo 3) por nombre o documento. */
+  async buscarTerceros(
+    q: string,
+  ): Promise<Array<{ tipo: 2 | 3; id: number; nombre: string; documento: string | null }>> {
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const [socs, users] = await Promise.all([
+      this.filas(
+        sql`SELECT rowid, nom, siren FROM ${t('societe')}
+            WHERE status = 1 AND (nom LIKE ${like} OR siren LIKE ${like}) ORDER BY nom LIMIT 20`,
+      ),
+      this.filas(
+        sql`SELECT u.rowid, ${sql.raw(nombreUsuario('u'))} AS nom, u.login FROM ${t('user')} u
+            WHERE u.statut = 1 AND (CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, '')) LIKE ${like}
+                                    OR u.login LIKE ${like})
+            ORDER BY nom LIMIT 10`,
+      ),
+    ]);
+    return [
+      ...socs.map((o) => ({
+        tipo: 2 as const,
+        id: n(o.rowid),
+        nombre: texto(o.nom),
+        documento: nulo(o.siren),
+      })),
+      ...users.map((o) => ({
+        tipo: 3 as const,
+        id: n(o.rowid),
+        nombre: texto(o.nom) || texto(o.login),
+        documento: null,
+      })),
+    ];
+  }
+
+  async terceroExiste(tipo: 2 | 3, id: number): Promise<boolean> {
+    const [f] = await this.filas(
+      tipo === 3
+        ? sql`SELECT 1 AS si FROM ${t('user')} WHERE rowid = ${id}`
+        : sql`SELECT 1 AS si FROM ${t('societe')} WHERE rowid = ${id}`,
+    );
+    return !!f;
+  }
+
+  async centros(): Promise<Array<{ id: number; nombre: string }>> {
+    const f = await this.filas(
+      sql`SELECT rowid, titulo FROM ${t('integros_centros_costos')} ORDER BY titulo`,
+    );
+    return f.map((o) => ({ id: n(o.rowid), nombre: texto(o.titulo) }));
+  }
+
+  async centroExiste(id: number): Promise<boolean> {
+    const [f] = await this.filas(
+      sql`SELECT 1 AS si FROM ${t('integros_centros_costos')} WHERE rowid = ${id}`,
+    );
+    return !!f;
+  }
+
+  /** code_client de los terceros (subledger_account del asiento). */
+  async codigosCliente(ids: number[], ej: LegacyEjecutor): Promise<Map<number, string>> {
+    if (ids.length === 0) return new Map();
+    const f = await this.filas(
+      sql`SELECT rowid, code_client FROM ${t('societe')} WHERE rowid IN (${sql.join(
+        ids.map((i) => sql`${i}`),
+        sql`, `,
+      )})`,
+      ej,
+    );
+    return new Map(f.map((o) => [n(o.rowid), texto(o.code_client)]));
+  }
+
+  async insertarNota(
+    tx: LegacyEjecutor,
+    a: { fecha: string; observacion: string; idUsuario: number; ahora: string },
+  ): Promise<number> {
+    const [r] = await tx.execute(
+      sql`INSERT INTO ${t('integros_notas_contables')} (ref, entity, observacion, estado, fecha_recibido,
+            fk_user_creat, date_creation, fk_user_modif, date_modif)
+          VALUES ('(PROV)', 1, ${a.observacion}, 0, ${`${a.fecha} 00:00:00`}, ${a.idUsuario}, ${a.ahora},
+                  ${a.idUsuario}, ${a.ahora})`,
+    );
+    const id = n((r as unknown as { insertId: number }).insertId);
+    await tx.execute(
+      sql`UPDATE ${t('integros_notas_contables')} SET ref = ${`(PROV${id})`} WHERE rowid = ${id}`,
+    );
+    return id;
+  }
+
+  async actualizarNota(
+    tx: LegacyEjecutor,
+    id: number,
+    a: { fecha: string; observacion: string; idUsuario: number; ahora: string },
+  ): Promise<void> {
+    await tx.execute(
+      sql`UPDATE ${t('integros_notas_contables')}
+          SET observacion = ${a.observacion}, fecha_recibido = ${`${a.fecha} 00:00:00`},
+              fk_user_modif = ${a.idUsuario}, date_modif = ${a.ahora}
+          WHERE rowid = ${id}`,
+    );
+  }
+
+  /** Reemplaza las líneas (como integros: borra e inserta). */
+  async reemplazarLineas(tx: LegacyEjecutor, id: number, lineas: LineaNota[]): Promise<void> {
+    await tx.execute(
+      sql`DELETE FROM ${t('integros_nota_contable_movimientos')} WHERE fk_nota_contable = ${id}`,
+    );
+    if (lineas.length === 0) return;
+    await tx.execute(
+      sql`INSERT INTO ${t('integros_nota_contable_movimientos')} (fk_soc, tipo_tercero, fk_nota_contable,
+            linea_uid, entity, fk_cuenta_contable, detalle, fk_centro_costos, base, descripcion, debito, credito)
+          VALUES ${sql.join(
+            lineas.map(
+              (l) =>
+                sql`(${l.tipoTercero === 0 ? 0 : l.idTercero}, ${l.tipoTercero}, ${id}, ${nuevoUid()}, 1,
+                     ${l.cuenta}, ${l.detalle}, ${l.idCentroCostos}, ${l.base}, ${l.descripcion},
+                     ${l.debito}, ${l.credito})`,
+            ),
+            sql`, `,
+          )}`,
+    );
+  }
+
+  async cambiarEstado(
+    tx: LegacyEjecutor,
+    id: number,
+    a: { estado: 0 | 10 | 20; idUsuario: number; ahora: string; ref?: string },
+  ): Promise<void> {
+    await tx.execute(
+      sql`UPDATE ${t('integros_notas_contables')}
+          SET ${a.ref === undefined ? sql`` : sql`ref = ${a.ref},`} estado = ${a.estado},
+              fk_user_modif = ${a.idUsuario}, date_modif = ${a.ahora}
+          WHERE rowid = ${id}`,
+    );
+  }
+
+  /** Refs que encajan con el patrón LIKE de la máscara (para el consecutivo). */
+  async refsNota(tx: LegacyEjecutor, patronLike: string): Promise<string[]> {
+    const f = await this.filas(
+      sql`SELECT ref FROM ${t('integros_notas_contables')} WHERE ref LIKE ${patronLike}`,
+      tx,
+    );
+    return f.map((o) => texto(o.ref));
+  }
+
+  /** Lo que la nota tiene enlazado y que esta aplicación aún no sabe revertir. */
+  async vinculos(tx: LegacyEjecutor, id: number): Promise<VinculosNota> {
+    const [f] = await this.filas(
+      sql`SELECT
+            (SELECT COUNT(*) FROM ${t('integros_conciliacion_nota')} WHERE fk_nota_contable = ${id}) AS conciliacion,
+            (SELECT COUNT(*) FROM ${t('integros_paiement_rel')} WHERE tipo_documento = 2 AND fk_documento = ${id}) AS pagos,
+            (SELECT COUNT(*) FROM ${t('integros_nota_contable_anticipos')} WHERE fk_nota_contable = ${id}) AS anticipos,
+            (SELECT COUNT(*) FROM ${t('integros_nota_contable_cruces')} WHERE fk_nota_contable = ${id}) AS cruces,
+            (SELECT COUNT(*) FROM ${t('bank_url')} WHERE type = 'nota_contable' AND url_id = ${id}) AS banco`,
+      tx,
+    );
+    return {
+      conciliacion: n(f?.conciliacion),
+      pagos: n(f?.pagos),
+      anticipos: n(f?.anticipos),
+      cruces: n(f?.cruces),
+      banco: n(f?.banco),
+    };
+  }
+
+  /** setAsientosContables con doc_type nota_contable (diario y columnas como integros). */
+  async asiento(
+    tx: LegacyEjecutor,
+    a: {
+      idNota: number;
+      ref: string;
+      fecha: string;
+      fechaDocumento: string;
+      observacion: string;
+      idUsuario: number;
+      lineas: LineaNota[];
+      codigosCliente: Map<number, string>;
+    },
+  ): Promise<void> {
+    const filas = a.lineas.filter((l) => Number(l.debito) > 0 || Number(l.credito) > 0);
+    if (filas.length === 0) return;
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_accounting_bookkeeping')} (entity, piece_num, doc_date, doc_type, doc_ref,
+        fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet, detalle, cantidad, tipo_tercero, fk_tercero,
+        thirdparty_code, subledger_account, subledger_label, numero_compte, label_compte, label_operation,
+        base, debit, credit, montant, sens, date_lim_reglement, fk_user_author, date_creation, tms, fk_user,
+        code_journal, journal_label, fk_centro_costos, fecha_documento)
+      VALUES ${sql.join(
+        filas.map((l) => {
+          const { detalle, cantidad } = separarCantidad(l.detalle);
+          const credito = Number(l.credito) > 0;
+          const subcuenta =
+            l.tipoTercero === 2 ? a.codigosCliente.get(l.idTercero) || 'N/A' : 'N/A';
+          const etiqueta = (l.descripcion.trim() || a.observacion).slice(0, 255);
+          return sql`(1, ${a.idNota}, ${a.fecha}, ${DOC_TYPE_NOTA}, ${a.ref}, ${a.idNota}, NULL, NULL, 0,
+            ${detalle}, ${cantidad}, ${l.tipoTercero}, ${l.tipoTercero === 0 ? 0 : l.idTercero}, '0',
+            ${subcuenta}, NULL, ${l.cuenta}, ${l.nombreCuenta ?? 'SIN CUENTA'}, ${etiqueta},
+            ${l.base}, ${credito ? 0 : l.debito}, ${credito ? l.credito : 0}, NULL, ${credito ? 'C' : 'D'},
+            CURRENT_TIMESTAMP, ${a.idUsuario}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ${a.idUsuario}, 'AC',
+            'Diario de compras - compras y devoluciones', ${l.idCentroCostos}, ${a.fechaDocumento})`;
+        }),
+        sql`, `,
+      )}`);
+  }
+
+  async fechasAsiento(tx: LegacyEjecutor, id: number): Promise<string[]> {
+    const f = await this.filas(
+      sql`SELECT DISTINCT DATE_FORMAT(doc_date, '%Y-%m-%d') AS fecha
+          FROM ${t('integros_accounting_bookkeeping')}
+          WHERE doc_type = ${DOC_TYPE_NOTA} AND piece_num = ${id}`,
+      tx,
+    );
+    return f.map((o) => texto(o.fecha));
+  }
+
+  async borrarAsiento(tx: LegacyEjecutor, id: number): Promise<void> {
+    await tx.execute(
+      sql`DELETE FROM ${t('integros_accounting_bookkeeping')}
+          WHERE doc_type = ${DOC_TYPE_NOTA} AND piece_num = ${id}`,
+    );
+  }
+
+  /** registrarAsientoContrario: copia con débito y crédito cambiados y fecha de hoy. */
+  async asientoContrario(
+    tx: LegacyEjecutor,
+    id: number,
+    hoy: string,
+    idUsuario: number,
+    ahora: string,
+  ): Promise<void> {
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_accounting_bookkeeping')} (entity, piece_num, doc_date, doc_type, doc_ref,
+        fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet, detalle, cantidad, tipo_tercero, fk_tercero,
+        thirdparty_code, subledger_account, subledger_label, numero_compte, label_compte, label_operation,
+        base, debit, credit, montant, sens, date_lim_reglement, fk_user_author, date_creation, tms, fk_user,
+        code_journal, journal_label, fk_centro_costos, fecha_documento)
+      SELECT entity, piece_num, ${hoy}, doc_type, doc_ref, fk_doc, doc_amarre_ref, doc_amarre_type, fk_docdet,
+        detalle, cantidad, tipo_tercero, fk_tercero, thirdparty_code, subledger_account, subledger_label,
+        numero_compte, label_compte, LEFT(CONCAT('Anulación: ', COALESCE(label_operation, '')), 255), base,
+        credit, debit, montant, CASE sens WHEN 'D' THEN 'C' WHEN 'C' THEN 'D' ELSE sens END,
+        date_lim_reglement, ${idUsuario}, ${ahora}, ${ahora}, ${idUsuario}, code_journal, journal_label,
+        fk_centro_costos, ${hoy}
+      FROM ${t('integros_accounting_bookkeeping')}
+      WHERE doc_type = ${DOC_TYPE_NOTA} AND piece_num = ${id} ORDER BY rowid`);
+  }
+
+  /** Movimientos de inventario contabilizados con la nota vuelven a quedar sin contabilizar. */
+  async liberarInventario(tx: LegacyEjecutor, id: number): Promise<void> {
+    await tx.execute(
+      sql`UPDATE ${t('stock_mouvement_extrafields')}
+          SET contabilizado = 0, fk_nota_contable = NULL WHERE fk_nota_contable = ${id}`,
+    );
+  }
+
+  async asientosPorCuenta(
+    id: number,
+    ej: LegacyEjecutor | LegacyDb = this.db,
+  ): Promise<AsientoPorCuenta[]> {
+    const f = await this.filas(
+      sql`SELECT numero_compte, label_compte, SUM(debit) AS d, SUM(credit) AS c, COUNT(*) AS lineas
+          FROM ${t('integros_accounting_bookkeeping')}
+          WHERE doc_type = ${DOC_TYPE_NOTA} AND piece_num = ${id}
+          GROUP BY numero_compte, label_compte ORDER BY numero_compte`,
+      ej,
+    );
+    return f.map((o) => ({
+      cuenta: texto(o.numero_compte),
+      nombre: texto(o.label_compte),
+      debito: monto(o.d),
+      credito: monto(o.c),
+      lineas: n(o.lineas),
+    }));
+  }
+
+  /** Auditoría global (integrosAuditoriaTabsIniciar('notas_contables', ...)). */
+  async registrarAuditoria(
+    tx: LegacyEjecutor,
+    a: {
+      id: number;
+      idUsuario: number;
+      ahora: string;
+      pestana: 'ficha' | 'lista';
+      cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }>;
+    },
+  ): Promise<void> {
+    const card =
+      a.pestana === 'ficha'
+        ? '/custom/integros/src/contabilidad/notasContables_form.php'
+        : '/custom/integros/src/contabilidad/contabilidad_list.php#notas';
+    await tx.execute(sql`
+      INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
+        fk_actioncomm, fk_user, datec, cambios)
+      VALUES ('notas_contables', ${card}, 'integros_nota_contable', ${a.id},
+        NULL, ${a.idUsuario}, ${a.ahora}, ${JSON.stringify(a.cambios)})`);
+  }
+}

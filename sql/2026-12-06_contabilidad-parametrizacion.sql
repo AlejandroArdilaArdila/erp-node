@@ -23,5 +23,11 @@ GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_integros_plantillas_contables` T
 GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_integros_plantillas_contables_cuentas` TO 'erp_node'@'127.0.0.1';
 GRANT INSERT ON `mercaboy`.`llx_integros_plantillas_historial` TO 'erp_node'@'127.0.0.1';
 
+-- Notas contables (Contabilidad › Notas contables): borradores, validar, modificar, anular y clonar.
+-- El asiento usa llx_integros_accounting_bookkeeping y anular libera llx_stock_mouvement_extrafields
+-- (ya tienen permiso).
+GRANT INSERT, UPDATE ON `mercaboy`.`llx_integros_notas_contables` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, DELETE ON `mercaboy`.`llx_integros_nota_contable_movimientos` TO 'erp_node'@'127.0.0.1';
+
 -- Verificación
 SHOW GRANTS FOR 'erp_node'@'127.0.0.1';
