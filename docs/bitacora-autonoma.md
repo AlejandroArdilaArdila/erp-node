@@ -27,6 +27,7 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
 | Plan de cuentas (PUC)  | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plan de cuentas: listado, crear, editar, activar/inactivar, eliminar, con auditoría. Sonda OK (`probar-puc.mts`); lecturas verificadas con el usuario de producción.                                                                        |
 | Plantillas contables   | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plantillas contables: listado, líneas, clonar, eliminar, historial. Sonda OK (`probar-plantillas.mts`); lecturas verificadas con el usuario de producción.                                                                                  |
 | Notas contables        | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): notas contables»)               | Contabilidad › Notas contables: listado, borrador con movimientos, validar (consecutivo y asiento), modificar, anular (asiento contrario si el mes está cerrado), clonar. Sonda OK (`probar-notas.mts`); lecturas verificadas con el usuario de producción. |
+| Comprobantes de egreso | Publicado                         | «Egresos: listado con grilla del servidor, ficha y anular borradores»           | Finanzas › Comprobantes de egreso: listado de todos los tipos con filtros y total, ficha con asiento, pago a proveedor, anular libres, anticipos, pagos simples y borradores. Lecturas verificadas con el usuario de producción.                            |
 | Cuentas por defecto    | No se porta                       | —                                                                               | En integros no tiene efecto en ningún cálculo (ver decisiones).                                                                                                                                                                                             |
 
 ### Decisiones tomadas
@@ -68,6 +69,15 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
   bajo candado con el mes y año de la nota (integros usaba el día en que se validaba). Validar
   guarda antes el borrador. `armarConsecutivo` pasó a `@erp/dolibarr` para que contabilidad lo use
   sin importar facturación.
+- **Comprobantes de egreso**: el listado muestra y filtra el tipo Libre (integros lo pintaba como
+  "Anticipo"). "Gestionar otros" en esta tanda: pago a proveedor desde Egresos (el mismo formulario
+  de compras) y anular borradores de cualquier tipo que dejó integros (no tienen banco ni asiento:
+  solo cambian a anulado, con auditoría; los de Nómina y viáticos siguen bloqueados). Quedan en
+  integros: validar o editar borradores, pagos con notas contables, saldos iniciales o cruces,
+  anular egresos con esos cruces, el reembolso de nota crédito a cliente, y el PDF, correo y
+  soportes. Observación: los anticipos que aplica erp-node no escriben `paiement_rel`, por lo que
+  integros los sigue viendo con saldo completo; mientras convivan los dos sistemas, aplicar
+  anticipos solo desde uno de ellos.
 - **Cuentas por defecto**: no se porta; en integros la pantalla guarda valores que ningún cálculo
   usa. Si se necesitan, las cuentas salen de las plantillas y del PUC.
 - **Observación de datos**: en mercaboy los grupos de cuenta (c_accounting_category) se ven
