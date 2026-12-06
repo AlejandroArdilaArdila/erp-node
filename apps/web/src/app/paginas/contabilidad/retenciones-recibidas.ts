@@ -1,0 +1,931 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  type OnInit,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTabsModule } from '@angular/material/tabs';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { CertificadoRetencion, type SugerenciaCertificado } from './certificado-retencion';
+import { pesosLibro } from './contabilidad-api';
+import {
+  type Agrupar,
+  type Certificado,
+  ESTADOS_CONCILIACION,
+  ESTADOS_MANUALES,
+  type FilaConciliacion,
+  type MovimientoRetencion,
+  RetencionesApi,
+  TIPOS_RETENCION,
+} from './retenciones-api';
+
+/** Fila de la grilla: los montos como número para ordenar y filtrar. */
+type FilaVista = Omit<
+  FilaConciliacion,
+  'registrado' | 'certificado' | 'diferencia' | 'consolidado' | 'disponible'
+> & {
+  registrado: number;
+  certificado: number;
+  diferencia: number;
+  consolidado: number;
+  disponible: number;
+  original: FilaConciliacion;
+};
+type CertVista = Omit<Certificado, 'base' | 'valor'> & {
+  base: number;
+  valor: number;
+  original: Certificado;
+};
+
+type Panel =
+  | { modo: 'fila'; fila: FilaConciliacion }
+  | {
+      modo: 'certificado';
+      certificado: Certificado | null;
+      sugerencia: SugerenciaCertificado | null;
+      volver: FilaConciliacion | null;
+    };
+
+/** Último día del periodo de la fila (para sugerir el certificado). */
+function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: string } {
+  const b = /^(\d{4})-([BC])(\d)$/.exec(periodo);
+  if (b) {
+    const meses = b[2] === 'B' ? 2 : 4;
+    const ini = (Number(b[3]) - 1) * meses + 1;
+    const fin = ini + meses - 1;
+    const ultimo = new Date(Date.UTC(Number(b[1]), fin, 0)).getUTCDate();
+    const m = (x: number) => String(x).padStart(2, '0');
+    return { desde: `${b[1]}-${m(ini)}-01`, hasta: `${b[1]}-${m(fin)}-${ultimo}` };
+  }
+  const a = /^\d{4}$/.test(periodo) ? periodo : String(anio - 1);
+  return { desde: `${a}-01-01`, hasta: `${a}-12-31` };
+}
+
+/**
+ * Retenciones que me practicaron (reemplaza la conciliación y los certificados de
+ * retencionesRecibidas.php de integros): lo registrado en la contabilidad contra los certificados
+ * de los agentes retenedores, por agente, tipo, municipio y periodo. La consolidación, el ajuste,
+ * el cargue desde Excel, las solicitudes y las tarjetas siguen en integros.
+ */
+@Component({
+  selector: 'erp-retenciones-recibidas',
+  imports: [
+    Atajo,
+    BarraGrilla,
+    CertificadoRetencion,
+    FiltroColumnaComponente,
+    FormsModule,
+    GridModule,
+    MatButtonModule,
+    MatButtonToggleModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatSelectModule,
+    MatTabsModule,
+    PanelLateral,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="barra">
+      <mat-form-field class="corto" subscriptSizing="dynamic">
+        <mat-label>Año</mat-label>
+        <mat-select erpAtajo="A" [ngModel]="anio()" (ngModelChange)="anio.set($event); cargar()">
+          @for (a of anios(); track a) {
+            <mat-option [value]="a">{{ a }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field subscriptSizing="dynamic">
+        <mat-label>Tipo</mat-label>
+        <mat-select erpAtajo="T" [ngModel]="tipo()" (ngModelChange)="tipo.set($event); cargar()">
+          <mat-option value="">Todos</mat-option>
+          @for (t of tipos; track t[0]) {
+            <mat-option [value]="t[0]">{{ t[1] }}</mat-option>
+          }
+        </mat-select>
+      </mat-form-field>
+      <mat-button-toggle-group
+        [value]="agrupar()"
+        (change)="agrupar.set($event.value); cargar()"
+        aria-label="Agrupar"
+      >
+        <mat-button-toggle value="periodo" erpAtajo="P">Por periodo</mat-button-toggle>
+        <mat-button-toggle value="anio" erpAtajo="Ñ">Año completo</mat-button-toggle>
+      </mat-button-toggle-group>
+      <span class="tenue">IVA {{ periodicidad().iva }}, ICA {{ periodicidad().ica }}, renta anual.</span>
+      <span class="espacio"></span>
+      @if (puedeGestionar()) {
+        <button mat-flat-button erpAtajo="N" (click)="nuevoCertificado(null)">
+          <mat-icon>note_add</mat-icon> Registrar certificado
+        </button>
+      }
+    </div>
+
+    @if (error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+
+    <div class="resumen">
+      @for (t of tarjetas(); track t.titulo) {
+        <button
+          type="button"
+          class="tarjeta"
+          [class.activa]="t.estado !== '' && t.estado === filtroEstado()"
+          [disabled]="t.estado === ''"
+          (click)="alternarEstado(t.estado)"
+        >
+          <span>{{ t.titulo }}</span>
+          <b class="num">{{ t.valor }}</b>
+        </button>
+      }
+    </div>
+
+    <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false" class="pestanas">
+      <mat-tab label="Conciliación">
+        <ng-template matTabContent>
+        <div class="contenedor-grilla" [class.cargando]="cargando()">
+          <ejs-grid
+            erpVistaGrilla="retenciones-conciliacion"
+            #vista="vistaGrilla"
+            [dataSource]="filasVista()"
+            locale="es"
+            height="100%"
+            [allowPaging]="true"
+            [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+            (recordClick)="abrirFila($event)"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vista"
+                [filtrosActivos]="filtros.filtros().size"
+                [exportable]="true"
+                [ocupado]="cargando()"
+                (excel)="exportar(vista, 'excel')"
+                (csv)="exportar(vista, 'csv')"
+                (recargar)="cargar()"
+                (quitarFiltros)="filtros.limpiar(); filtroEstado.set('')"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column field="tercero" headerText="Agente retenedor" width="230">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="nit" headerText="NIT" width="120">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="tipo" headerText="Tipo" width="120">
+                <ng-template #template let-f>{{ textoTipo(f.tipo) }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="tipo"
+                    tipo="lista"
+                    [filtros]="filtros"
+                    [opciones]="opcionesTipo"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="municipio" headerText="Municipio" width="160">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="municipio" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="periodoTexto" headerText="Periodo" width="160">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="periodoTexto" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              @for (c of columnasMonto; track c[0]) {
+                <e-column [field]="c[0]" [headerText]="c[1]" width="130" textAlign="Right">
+                  <ng-template #template let-f>{{ pesos(f[c[0]]) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna [campo]="c[0]" tipo="numero" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+              }
+              <e-column field="estado" headerText="Estado" width="190">
+                <ng-template #template let-f>
+                  <span class="estado" [class]="'estado e-' + f.estado" [title]="f.nota">{{
+                    textoEstado(f.estado)
+                  }}</span>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="estado"
+                    tipo="lista"
+                    [filtros]="filtros"
+                    [opciones]="opcionesEstado"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="solicitado" headerText="Certificado pedido" width="140">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="solicitado" tipo="fecha" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+        </div>
+        </ng-template>
+      </mat-tab>
+      <mat-tab label="Certificados recibidos">
+        <ng-template matTabContent>
+        <div class="contenedor-grilla" [class.cargando]="cargando()">
+          <ejs-grid
+            erpVistaGrilla="retenciones-certificados"
+            #vistaC="vistaGrilla"
+            [dataSource]="certificadosVista()"
+            locale="es"
+            height="100%"
+            [allowPaging]="true"
+            [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+            (recordClick)="abrirCertificado($event)"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vistaC"
+                [filtrosActivos]="filtrosC.filtros().size"
+                [exportable]="true"
+                [ocupado]="cargando()"
+                (excel)="exportarCert(vistaC, 'excel')"
+                (csv)="exportarCert(vistaC, 'csv')"
+                (recargar)="cargar()"
+                (quitarFiltros)="filtrosC.limpiar()"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column field="tercero" headerText="Agente retenedor" width="230">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="nit" headerText="NIT" width="120">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="tipo" headerText="Tipo" width="120">
+                <ng-template #template let-f>{{ textoTipo(f.tipo) }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="tipo"
+                    tipo="lista"
+                    [filtros]="filtrosC"
+                    [opciones]="opcionesTipo"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="municipio" headerText="Municipio" width="150">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="municipio" tipo="texto" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="fechaDesde" headerText="Desde" width="115">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="fechaDesde" tipo="fecha" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="fechaHasta" headerText="Hasta" width="115">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="fechaHasta" tipo="fecha" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="base" headerText="Base" width="130" textAlign="Right">
+                <ng-template #template let-f>{{ pesos(f.base) }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="base" tipo="numero" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="valor" headerText="Valor retenido" width="130" textAlign="Right">
+                <ng-template #template let-f>{{ pesos(f.valor) }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="valor" tipo="numero" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="numero" headerText="Número" width="120">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="numero" tipo="texto" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="fechaRecibido" headerText="Recibido" width="115">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="fechaRecibido" tipo="fecha" [filtros]="filtrosC" />
+                </ng-template>
+              </e-column>
+              <e-column field="archivo" headerText="Soporte" width="90" textAlign="Center" [allowFiltering]="false">
+                <ng-template #template let-f>
+                  @if (f.archivo) {
+                    <mat-icon class="clip" [title]="f.archivo">attach_file</mat-icon>
+                  }
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+        </div>
+        </ng-template>
+      </mat-tab>
+    </mat-tab-group>
+
+    @if (panel(); as p) {
+      <erp-panel-lateral
+        [titulo]="tituloPanel()"
+        [subtitulo]="p.modo === 'fila' ? 'Retención que me practicaron' : 'Certificado de retención'"
+        (cerrar)="cerrarPanel()"
+      >
+        @if (p.modo === 'fila') {
+          @if (errorPanel(); as e) {
+            <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+          }
+          <div class="cifras">
+            <div><span>Periodo</span><b>{{ p.fila.periodoTexto }}</b></div>
+            <div><span>Tipo</span><b>{{ textoTipo(p.fila.tipo) }}</b></div>
+            @if (p.fila.municipio) {
+              <div><span>Municipio</span><b>{{ p.fila.municipio }}</b></div>
+            }
+            <div><span>Registrado</span><b class="num">{{ pesos(p.fila.registrado) }}</b></div>
+            <div><span>Certificado</span><b class="num">{{ pesos(p.fila.certificado) }}</b></div>
+            <div><span>Diferencia</span><b class="num">{{ pesos(p.fila.diferencia) }}</b></div>
+            <div><span>Consolidado</span><b class="num">{{ pesos(p.fila.consolidado) }}</b></div>
+            <div>
+              <span>Estado</span
+              ><b
+                ><span class="estado" [class]="'estado e-' + p.fila.estado">{{
+                  textoEstado(p.fila.estado)
+                }}</span></b
+              >
+            </div>
+          </div>
+
+          @if (puedeGestionar()) {
+            <div class="acciones">
+              <button mat-flat-button erpAtajo="N" (click)="nuevoCertificado(p.fila)">
+                <mat-icon>note_add</mat-icon> Registrar certificado
+              </button>
+            </div>
+            @if (p.fila.estadoAuto !== 'conciliada' && p.fila.idTercero > 0) {
+              <section class="bloque-estado">
+                <h3>Estado manual</h3>
+                @if (p.fila.marcable) {
+                  <div class="fila-estado">
+                    <mat-form-field subscriptSizing="dynamic">
+                      <mat-label>Estado</mat-label>
+                      <mat-select erpAtajo="E" [(ngModel)]="estadoManual">
+                        <mat-option value="">Automático ({{ textoEstado(p.fila.estadoAuto) }})</mat-option>
+                        @for (e of estadosManuales; track e) {
+                          <mat-option [value]="e">{{ textoEstado(e) }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                    <mat-form-field class="nota" subscriptSizing="dynamic">
+                      <mat-label>Nota</mat-label>
+                      <input matInput erpAtajo="O" maxlength="5000" [(ngModel)]="notaEstado" />
+                    </mat-form-field>
+                    <button mat-stroked-button erpAtajo="G" [disabled]="ocupado()" (click)="guardarEstado(p.fila)">
+                      <mat-icon>flag</mat-icon> Guardar estado
+                    </button>
+                  </div>
+                } @else {
+                  <p class="tenue">
+                    Esta fila agrupa varios periodos: marque el estado en la vista por periodo.
+                  </p>
+                }
+              </section>
+            }
+          }
+
+          <h3>Movimientos contables</h3>
+          @if (movimientos().length === 0) {
+            <p class="tenue">Sin movimientos en la contabilidad.</p>
+          } @else {
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Documento</th>
+                  <th>Cuenta</th>
+                  <th>Detalle</th>
+                  <th class="num">Base</th>
+                  <th class="num">Valor</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (m of movimientos(); track m.id) {
+                  <tr>
+                    <td>{{ m.fecha }}</td>
+                    <td>{{ m.docRef }}</td>
+                    <td>{{ m.cuenta }} <small class="tenue">{{ m.nombreCuenta }}</small></td>
+                    <td>{{ m.detalle }}</td>
+                    <td class="num">{{ pesos(m.base) }}</td>
+                    <td class="num">{{ pesos(m.valor) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          <h3>Certificados</h3>
+          @if (certificadosFila().length === 0) {
+            <p class="tenue">Sin certificados para esta fila.</p>
+          } @else {
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Periodo</th>
+                  <th>Número</th>
+                  <th>Recibido</th>
+                  <th class="num">Base</th>
+                  <th class="num">Valor</th>
+                  <th>Soporte</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of certificadosFila(); track c.id) {
+                  <tr class="clic" tabindex="0" (click)="editar(c, p.fila)" (keydown.enter)="editar(c, p.fila)">
+                    <td>{{ c.fechaDesde }} a {{ c.fechaHasta }}</td>
+                    <td>{{ c.numero }}</td>
+                    <td>{{ c.fechaRecibido }}</td>
+                    <td class="num">{{ pesos(c.base) }}</td>
+                    <td class="num">{{ pesos(c.valor) }}</td>
+                    <td>
+                      @if (c.archivo) {
+                        <mat-icon class="clip" [title]="c.archivo">attach_file</mat-icon>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        } @else {
+          @if (p.volver; as v) {
+            <button mat-button erpAtajo="R" (click)="abrir(v)">
+              <mat-icon>arrow_back</mat-icon> Volver a la fila
+            </button>
+          }
+          <erp-certificado-retencion
+            [certificado]="p.certificado"
+            [sugerencia]="p.sugerencia"
+            [editable]="puedeGestionar()"
+            (guardado)="certificadoGuardado()"
+            (eliminado)="certificadoGuardado()"
+          />
+        }
+      </erp-panel-lateral>
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      height: calc(100dvh - var(--alto-barra, 56px) - 9rem);
+      min-height: 30rem;
+    }
+    .barra {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+    .corto {
+      width: 7rem;
+    }
+    .espacio {
+      flex: 1;
+    }
+    .tenue {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .error {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1rem;
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+    .resumen {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .tarjeta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.15rem;
+      min-width: 10rem;
+      padding: 0.5rem 0.75rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      background: var(--mat-sys-surface-container-low);
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .tarjeta:disabled {
+      cursor: default;
+    }
+    .tarjeta span {
+      font-size: 0.8rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .tarjeta.activa {
+      border-color: var(--mat-sys-primary);
+      background: var(--mat-sys-primary-container);
+    }
+    .pestanas {
+      flex: 1;
+      min-height: 0;
+    }
+    .pestanas ::ng-deep .mat-mdc-tab-body-wrapper {
+      flex: 1;
+    }
+    .contenedor-grilla {
+      height: calc(100dvh - var(--alto-barra, 56px) - 22rem);
+      min-height: 20rem;
+      padding-top: 0.5rem;
+      transition: opacity 0.15s;
+    }
+    .contenedor-grilla.cargando {
+      opacity: 0.6;
+    }
+    ejs-grid ::ng-deep .e-row {
+      cursor: pointer;
+    }
+    .estado {
+      padding: 0.1rem 0.5rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: var(--mat-sys-surface-container-high);
+    }
+    .e-conciliada,
+    .e-soportada_factura,
+    .e-aceptada {
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
+    }
+    .e-diferencia,
+    .e-sin_certificado {
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+    .e-reclamada,
+    .e-certificada_sin_registrar {
+      background: var(--mat-sys-tertiary-container);
+      color: var(--mat-sys-on-tertiary-container);
+    }
+    .clip {
+      font-size: 1.1rem;
+      height: 1.1rem;
+      width: 1.1rem;
+      vertical-align: middle;
+    }
+    .cifras {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+      gap: 0.5rem 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .cifras div {
+      display: flex;
+      flex-direction: column;
+    }
+    .cifras span {
+      font-size: 0.8rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .acciones,
+    .fila-estado {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .nota {
+      flex: 1;
+      min-width: 12rem;
+    }
+    .bloque-estado {
+      margin-top: 0.75rem;
+    }
+    h3 {
+      margin: 1rem 0 0.5rem;
+      font-size: 1rem;
+    }
+    .tabla {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.875rem;
+    }
+    .tabla th,
+    .tabla td {
+      text-align: left;
+      padding: 0.3rem 0.4rem;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+    }
+    .num,
+    .tabla .num {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .tabla tr.clic {
+      cursor: pointer;
+    }
+    .tabla tr.clic:hover,
+    .tabla tr.clic:focus {
+      background: var(--mat-sys-surface-container);
+    }
+  `,
+})
+export class RetencionesRecibidas implements OnInit {
+  private readonly api = inject(RetencionesApi);
+  private readonly sesion = inject(SesionService);
+
+  protected readonly puedeGestionar = computed(() =>
+    this.sesion.tiene('integros.retencionesrecibidas.gestionar'),
+  );
+  protected readonly tipos = Object.entries(TIPOS_RETENCION);
+  protected readonly estadosManuales = ESTADOS_MANUALES;
+  protected readonly opcionesTipo: OpcionFiltro[] = this.tipos.map(([valor, texto]) => ({
+    valor,
+    texto,
+  }));
+  protected readonly opcionesEstado: OpcionFiltro[] = Object.entries(ESTADOS_CONCILIACION).map(
+    ([valor, texto]) => ({ valor, texto }),
+  );
+  protected readonly columnasMonto: Array<[keyof FilaVista & string, string]> = [
+    ['registrado', 'Registrado'],
+    ['certificado', 'Certificado'],
+    ['diferencia', 'Diferencia'],
+    ['consolidado', 'Consolidado'],
+    ['disponible', 'Por consolidar'],
+  ];
+
+  protected readonly anios = signal<number[]>([]);
+  protected readonly anio = signal(new Date().getFullYear());
+  protected readonly tipo = signal('');
+  protected readonly agrupar = signal<Agrupar>('periodo');
+  protected readonly periodicidad = signal({ iva: 'bimestral', ica: 'bimestral' });
+  protected readonly cargando = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected readonly filas = signal<FilaConciliacion[]>([]);
+  protected readonly certificados = signal<Certificado[]>([]);
+  protected readonly filtroEstado = signal('');
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly filtrosC = new FiltrosGrilla();
+
+  protected readonly panel = signal<Panel | null>(null);
+  protected readonly errorPanel = signal<string | null>(null);
+  protected readonly ocupado = signal(false);
+  protected readonly movimientos = signal<MovimientoRetencion[]>([]);
+  protected readonly certificadosFila = signal<Certificado[]>([]);
+  protected estadoManual = '';
+  protected notaEstado = '';
+
+  protected readonly filasVista = computed<FilaVista[]>(() => {
+    const est = this.filtroEstado();
+    return this.filas()
+      .filter((f) => !est || f.estado === est)
+      .map((f) => ({
+        ...f,
+        registrado: Number(f.registrado),
+        certificado: Number(f.certificado),
+        diferencia: Number(f.diferencia),
+        consolidado: Number(f.consolidado),
+        disponible: Number(f.disponible),
+        original: f,
+      }))
+      .filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>));
+  });
+
+  protected readonly certificadosVista = computed<CertVista[]>(() =>
+    this.certificados()
+      .map((c) => ({ ...c, base: Number(c.base), valor: Number(c.valor), original: c }))
+      .filter((c) => this.filtrosC.cumple(c as unknown as Record<string, unknown>)),
+  );
+
+  protected readonly tarjetas = computed(() => {
+    const f = this.filas();
+    const suma = (k: 'registrado' | 'certificado', p: (x: FilaConciliacion) => boolean = () => true) =>
+      f.filter(p).reduce((a, x) => a + Number(x[k]), 0);
+    const cuenta = (e: string) => f.filter((x) => x.estado === e).length;
+    return [
+      { estado: '', titulo: 'Registrado', valor: pesosLibro(suma('registrado')) },
+      { estado: '', titulo: 'Certificado', valor: pesosLibro(suma('certificado')) },
+      { estado: 'conciliada', titulo: 'Conciliadas', valor: String(cuenta('conciliada')) },
+      {
+        estado: 'sin_certificado',
+        titulo: 'Sin certificado',
+        valor: `${cuenta('sin_certificado')} · ${pesosLibro(suma('registrado', (x) => x.estado === 'sin_certificado'))}`,
+      },
+      { estado: 'diferencia', titulo: 'Con diferencia', valor: String(cuenta('diferencia')) },
+      {
+        estado: 'certificada_sin_registrar',
+        titulo: 'Certificadas sin registrar',
+        valor: String(cuenta('certificada_sin_registrar')),
+      },
+    ];
+  });
+
+  protected readonly tituloPanel = computed(() => {
+    const p = this.panel();
+    if (!p) return '';
+    if (p.modo === 'fila') return p.fila.tercero;
+    return p.certificado ? `${p.certificado.tercero}` : 'Nuevo certificado';
+  });
+
+  protected readonly pesos = pesosLibro;
+  protected textoTipo(t: string): string {
+    return TIPOS_RETENCION[t as keyof typeof TIPOS_RETENCION] ?? t;
+  }
+  protected textoEstado(e: string): string {
+    return ESTADOS_CONCILIACION[e] ?? e;
+  }
+
+  async ngOnInit(): Promise<void> {
+    try {
+      const r = await this.api.inicio();
+      this.anios.set(r.anios);
+      this.periodicidad.set(r.periodicidad);
+      if (r.anios.length && !r.anios.includes(this.anio())) this.anio.set(r.anios[0]!);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+    await this.cargar();
+  }
+
+  protected async cargar(): Promise<void> {
+    this.cargando.set(true);
+    this.error.set(null);
+    try {
+      const [filas, certs] = await Promise.all([
+        this.api.conciliacion(this.anio(), this.agrupar(), this.tipo()),
+        this.api.certificados(this.anio()),
+      ]);
+      this.filas.set(filas);
+      this.certificados.set(certs);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.cargando.set(false);
+    }
+  }
+
+  protected alternarEstado(e: string): void {
+    this.filtroEstado.set(e === this.filtroEstado() ? '' : e);
+  }
+
+  protected abrirFila(e: RecordClickEventArgs): void {
+    const f = (e.rowData as FilaVista | undefined)?.original;
+    if (f) void this.abrir(f);
+  }
+
+  protected async abrir(f: FilaConciliacion): Promise<void> {
+    this.panel.set({ modo: 'fila', fila: f });
+    this.errorPanel.set(null);
+    this.estadoManual = f.estado === f.estadoAuto ? '' : f.estado;
+    this.notaEstado = f.nota;
+    this.movimientos.set([]);
+    this.certificadosFila.set([]);
+    try {
+      const d = await this.api.detalle(this.anio(), this.agrupar(), f);
+      this.movimientos.set(d.movimientos);
+      this.certificadosFila.set(d.certificados);
+    } catch (e) {
+      this.errorPanel.set(mensajeDeError(e));
+    }
+  }
+
+  protected abrirCertificado(e: RecordClickEventArgs): void {
+    const c = (e.rowData as CertVista | undefined)?.original;
+    if (c) this.panel.set({ modo: 'certificado', certificado: c, sugerencia: null, volver: null });
+  }
+
+  protected editar(c: Certificado, volver: FilaConciliacion): void {
+    this.panel.set({ modo: 'certificado', certificado: c, sugerencia: null, volver });
+  }
+
+  protected nuevoCertificado(f: FilaConciliacion | null): void {
+    let sugerencia: SugerenciaCertificado | null = null;
+    if (f) {
+      const r = rangoPeriodo(f.periodo, this.anio());
+      const falta = Number(f.registrado) - Number(f.certificado);
+      sugerencia = {
+        idTercero: f.idTercero,
+        tercero: f.tercero,
+        tipo: f.tipo,
+        idCiudad: f.idCiudad,
+        municipio: f.idCiudad ? f.municipio : '',
+        fechaDesde: r.desde,
+        fechaHasta: r.hasta,
+        valor: falta > 0 ? falta.toFixed(2) : '',
+        base: '',
+      };
+    }
+    this.panel.set({ modo: 'certificado', certificado: null, sugerencia, volver: f });
+  }
+
+  protected cerrarPanel(): void {
+    this.panel.set(null);
+  }
+
+  protected async certificadoGuardado(): Promise<void> {
+    const p = this.panel();
+    await this.cargar();
+    const volver = p?.modo === 'certificado' ? p.volver : null;
+    const fila = volver ? this.filas().find((x) => x.clave === volver.clave) : null;
+    if (fila) await this.abrir(fila);
+    else this.panel.set(null);
+  }
+
+  protected async guardarEstado(f: FilaConciliacion): Promise<void> {
+    this.ocupado.set(true);
+    this.errorPanel.set(null);
+    try {
+      await this.api.marcarEstado(f, this.agrupar(), this.estadoManual, this.notaEstado);
+      await this.cargar();
+      const fila = this.filas().find((x) => x.clave === f.clave);
+      if (fila) this.panel.set({ modo: 'fila', fila });
+    } catch (e) {
+      this.errorPanel.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasVista().map(({ original: _o, ...f }) => ({
+        ...f,
+        tipo: this.textoTipo(f.tipo),
+        estado: this.textoEstado(f.estado),
+      })),
+      'retenciones-conciliacion',
+    );
+  }
+
+  protected exportarCert(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.certificadosVista().map(({ original: _o, ...c }) => ({
+        ...c,
+        tipo: this.textoTipo(c.tipo),
+      })),
+      'retenciones-certificados',
+    );
+  }
+}

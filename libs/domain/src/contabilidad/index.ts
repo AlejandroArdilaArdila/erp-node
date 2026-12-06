@@ -84,4 +84,10 @@ export {
   type VistaPreviaCierre,
 } from './cierre-fiscal.service.js';
 export type { CierreFila } from './cierre-fiscal.repositorio.js';
+export {
+  type DetalleRetencion,
+  RetencionesRecibidasService,
+} from './retenciones-recibidas.service.js';
+export type { Certificado } from './retenciones-recibidas.repositorio.js';
+export type { FilaConciliacion, Periodicidad } from './retenciones-recibidas.reglas.js';
 export type { LineaCierre, ResumenCierre } from './cierre-fiscal.reglas.js';

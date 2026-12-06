@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { DocumentosModule } from '@erp/domain/documentos';
 import { InformesModule } from '@erp/domain/informes';
 import { ActaCierreService } from './acta-cierre.service.js';
 import { BloqueosPeriodosRepositorio } from './bloqueos-periodos.repositorio.js';
@@ -11,6 +12,8 @@ import { InformacionTributariaRepositorio } from './informacion-tributaria.repos
 import { InformacionTributariaService } from './informacion-tributaria.service.js';
 import { PlantillasContablesRepositorio } from './plantillas-contables.repositorio.js';
 import { PlantillasContablesService } from './plantillas-contables.service.js';
+import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.repositorio.js';
+import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
 import { CierreFiscalRepositorio } from './cierre-fiscal.repositorio.js';
 import { CierreFiscalService } from './cierre-fiscal.service.js';
 import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
@@ -35,7 +38,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
  * se cuentan sus controles (triggers) y se lee para las fotos y la revisión del cierre.
  */
 @Module({
-  imports: [AuthModule, ConfiguracionModule, InformesModule],
+  imports: [AuthModule, ConfiguracionModule, DocumentosModule, InformesModule],
   providers: [
     BloqueosPeriodosRepositorio,
     BloqueosPeriodosService,
@@ -63,9 +66,12 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     NotasContablesService,
     CierreFiscalRepositorio,
     CierreFiscalService,
+    RetencionesRecibidasRepositorio,
+    RetencionesRecibidasService,
   ],
   exports: [
     CierreFiscalService,
+    RetencionesRecibidasService,
     NotasContablesService,
     PucService,
     PlantillasContablesService,

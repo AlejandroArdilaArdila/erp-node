@@ -5,6 +5,7 @@ import { BloqueosPeriodosWebController } from './bloqueos-periodos-web.controlle
 import { InformacionTributariaWebController } from './informacion-tributaria-web.controller.js';
 import { PlantillasContablesWebController } from './plantillas-contables-web.controller.js';
 import { CierreFiscalWebController } from './cierre-fiscal-web.controller.js';
+import { RetencionesRecibidasWebController } from './retenciones-recibidas-web.controller.js';
 import { NotasContablesWebController } from './notas-contables-web.controller.js';
 import { PucWebController } from './puc-web.controller.js';
 import { RegistrosContablesWebController } from './registros-contables-web.controller.js';
@@ -19,6 +20,7 @@ import { RegistrosContablesWebController } from './registros-contables-web.contr
     PlantillasContablesWebController,
     NotasContablesWebController,
     CierreFiscalWebController,
+    RetencionesRecibidasWebController,
   ],
 })
 export class ContabilidadHttpModule {}

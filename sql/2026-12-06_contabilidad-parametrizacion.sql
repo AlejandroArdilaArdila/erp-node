@@ -29,5 +29,12 @@ GRANT INSERT ON `mercaboy`.`llx_integros_plantillas_historial` TO 'erp_node'@'12
 GRANT INSERT, UPDATE ON `mercaboy`.`llx_integros_notas_contables` TO 'erp_node'@'127.0.0.1';
 GRANT INSERT, DELETE ON `mercaboy`.`llx_integros_nota_contable_movimientos` TO 'erp_node'@'127.0.0.1';
 
+-- Retenciones que me practicaron (Contabilidad › Retenciones que me practicaron): certificados de
+-- los agentes retenedores y el estado manual de la conciliación. Los soportes van en
+-- documents/integros/retenciones_certificados/<id> con su índice en llx_ecm_files (ya tiene
+-- permiso); la consolidación y las solicitudes solo se leen.
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_integros_ret_certificado` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_integros_ret_conciliacion_estado` TO 'erp_node'@'127.0.0.1';
+
 -- Verificación
 SHOW GRANTS FOR 'erp_node'@'127.0.0.1';
