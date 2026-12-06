@@ -110,6 +110,16 @@ function crear(
         })),
     ),
     anticiposConSaldo: vi.fn(async () => []),
+    notasDeProveedor: vi.fn(async () => [
+      {
+        ...factura(60, { ref: 'SA60', tipo: 2, total: '-300.00000000', pagado: '100' }),
+        origen: 'SI52',
+      },
+      {
+        ...factura(61, { ref: 'SA61', tipo: 2, total: '-50.00000000', pagado: '50' }),
+        origen: null,
+      },
+    ]),
     aplicarAnticipo: vi.fn(),
     movimientoEgreso: vi.fn<(tx: unknown, m: Record<string, unknown>) => Promise<void>>(),
   };
@@ -761,6 +771,18 @@ describe('EgresosProveedorService', () => {
       expect.objectContaining({ id: 6, conCuentaContable: false }),
     ]);
     expect(r).toMatchObject({ motivo: null, hoy: '2026-12-05' });
+    // Notas crédito con saldo (lo que queda por aplicar); la aplicada del todo no sale.
+    expect(r.notas).toEqual([
+      {
+        id: 60,
+        ref: 'SA60',
+        refProveedor: null,
+        fecha: '2026-12-01',
+        origen: 'SI52',
+        total: '300',
+        saldo: '200',
+      },
+    ]);
   });
 
   it('puedePagar: validada con saldo, factura o soporte, con permiso', () => {

@@ -76,6 +76,10 @@ if (!empty($e['anular'])) {
 
 // 1. Guardar (egresos_form.php action=save → guardarPago).
 $servicio = new ContabilidadPagos($db);
+// Notas crédito ("notas": {"<id>": "<valor>"}): van en el detalle con las facturas (valor positivo,
+// el formulario les pone data-sign -1) y el valor del egreso es lo que sale de los bancos.
+$notas = $e['notas'] ?? array();
+foreach ($notas as $idNota => $v) $e['facturas'][$idNota] = $v;
 $total = 0;
 foreach ($e['facturas'] as $v) $total += (float) $v;
 $_POST['fact'] = $e['facturas'];
@@ -100,7 +104,7 @@ foreach (($e['descuentos'] ?? array()) as $idFac => $descuento) {
 // de los bancos (egresos_form: valorRecibido = suma de los métodos).
 $anticipos = $e['anticipos'] ?? array();
 $valor = $total;
-if (!empty($anticipos)) {
+if (!empty($anticipos) || !empty($notas)) {
 	$valor = 0;
 	foreach ($e['metodos'] as $m) $valor += (float) $m['valor'];
 }

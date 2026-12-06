@@ -78,6 +78,17 @@ export interface OpcionesPagoEgreso {
   descuento: boolean;
   /** Anticipos del proveedor con saldo (para aplicarlos en el pago). */
   anticipos: Array<{ id: number; ref: string; fecha: string | null; total: string; saldo: string }>;
+  /** Notas crédito del proveedor con saldo (restan del pago). */
+  notas?: Array<{
+    id: number;
+    ref: string;
+    refProveedor: string | null;
+    fecha: string | null;
+    /** Ref. de la factura que corrige. */
+    origen: string | null;
+    total: string;
+    saldo: string;
+  }>;
 }
 
 /** Lo que el descuento le baja a la factura (con IVA y retenciones) y lo que falta pagar. */
@@ -88,6 +99,7 @@ export interface DescuentoPagoEgreso {
 
 export interface PagoEgreso {
   idProveedor: number;
+  /** Facturas y notas crédito (estas restan) con lo que se paga o aplica de cada una. */
   facturas: Array<{ id: number; valor: string; descuento?: string }>;
   medios: Array<{ idCuenta: number; valor: string }>;
   anticipos?: Array<{ id: number; valor: string }>;

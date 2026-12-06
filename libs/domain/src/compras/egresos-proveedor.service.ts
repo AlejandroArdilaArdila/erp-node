@@ -201,7 +201,21 @@ export class EgresosProveedorService {
     ]);
     const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
     const anticipos = idProveedor > 0 ? await this.repositorio.anticiposConSaldo(idProveedor) : [];
+    const notas =
+      idProveedor > 0 ? await this.repositorio.notasDeProveedor(idProveedor, actor.entity) : [];
     return {
+      /** Notas crédito validadas del proveedor con saldo, para aplicarlas en el pago (restan). */
+      notas: notas
+        .map((n) => ({
+          id: n.id,
+          ref: n.ref,
+          refProveedor: n.refProveedor,
+          fecha: n.fecha,
+          origen: n.origen,
+          total: Decimal.desdeTexto(n.total).absoluto().redondear(2).toString(),
+          saldo: pendiente(n).toString(),
+        }))
+        .filter((n) => Decimal.desdeTexto(n.saldo).mayorQue(Decimal.CERO)),
       /** Anticipos del proveedor con saldo, para aplicarlos en el pago. */
       anticipos: anticipos.map((a) => ({
         id: a.id,

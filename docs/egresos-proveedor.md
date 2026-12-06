@@ -324,6 +324,9 @@ y el asiento la pone al crédito de su cuenta por pagar (la del asiento de la no
 `credit_note_supplier`). La nota queda pagada cuando se aplica del todo. Lo pagado de una nota es lo
 aplicado (`PAGADO_FACTURA_PROVEEDOR`); lo que queda, su valor absoluto menos eso.
 
+En la pantalla de pago las notas salen en "Notas crédito del proveedor" (C), con valor o "Usar", y
+cuentan en el cuadre como los anticipos (`GET .../pago/opciones` las devuelve en `notas`).
+
 `cruzarNotaConFactura` arma el egreso de cruce (sin bancos, valor $0) que usa la validación de la nota
 de anulación (ver `docs/pendientes-equipo.md`, notas crédito de proveedor etapa 3). Un egreso con
 notas se anula como los demás pagos y las notas vuelven a tener saldo.

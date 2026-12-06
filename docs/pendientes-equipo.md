@@ -2355,8 +2355,7 @@ documento soporte.
   detalle, sin bancos, y su asiento (la cuenta por pagar de la factura al débito y la de la nota al
   crédito). Las dos quedan pagadas. Se anula como cualquier egreso de pago y las dos se reabren.
 - El pago a proveedor (`POST .../facturas/pago`) acepta notas crédito en `facturas`: restan del
-  valor, no pasan su saldo y quedan pagadas al aplicarse del todo. La pantalla de pago aún no las
-  ofrece (siguiente etapa).
+  valor, no pasan su saldo y quedan pagadas al aplicarse del todo (pantalla: etapa 4).
 - Sin script SQL ni permisos nuevos.
 - Comparador `sql/diagnostico/comparar-anular-con-nota-proveedor.mts` (anular SI2610-0020 por el
   total y SI2611-0002 con 2 unidades ya devueltas, validar y cruzar, anular con la nota en borrador y
@@ -2369,8 +2368,22 @@ documento soporte.
 | CIIU de la nota de anulación | Vacío: el reteICA se liquidaba con el CIIU principal del proveedor.                                                                           | Hereda el de la factura.                                                       |
 | Nota aplicada de más         | El egreso no revisaba que la nota alcanzara ni que las notas no pasaran las facturas.                                                         | 409 si pasa su saldo; 400 si las notas pasan las facturas.                     |
 
-Pendiente: aplicar notas crédito desde la pantalla de pago, la nota de una factura abandonada (se
-valida en Dolibarr), anular la nota y la nota de ajuste del documento soporte.
+Pendiente: la nota de una factura abandonada (se valida en Dolibarr), anular la nota y la nota de
+ajuste del documento soporte.
+
+### Aplicación web: Compras → Notas crédito de proveedor, etapa 4 (aplicarlas en el pago)
+
+- El formulario de pago (ficha de la factura y "Pagar a proveedor") muestra **Notas crédito del
+  proveedor** (C) con su factura de origen y su saldo: se escribe cuánto aplicar o **Usar** (lo que
+  alcance para lo que falta). Restan de lo que sale de los bancos, igual que los anticipos; si cubren
+  todo, no sale dinero.
+- `GET .../pago/opciones` devuelve `notas` (validadas, sin aplicar del todo).
+- Anular un egreso con notas las deja otra vez con saldo (y pendientes si estaban aplicadas del
+  todo), como las facturas.
+- Comparador `sql/diagnostico/comparar-notas-en-egreso-proveedor.mts` (una nota aplicada en dos
+  pagos y la anulación del primero): cero diferencias en el egreso, su detalle, el asiento, el
+  banco y el estado de la factura y la nota. Integros además crea pagos de Dolibarr al validar
+  (erp-node no, decisión 2026-12-04).
 
 ### Avisos a los POS: API key del receptor cifrada
 

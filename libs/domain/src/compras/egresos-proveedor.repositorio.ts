@@ -158,6 +158,28 @@ export class EgresosProveedorRepositorio {
     return filas.map((f) => this.mapearFactura(f));
   }
 
+  /**
+   * Notas crédito validadas del proveedor con saldo por aplicar (las pagadas ya se aplicaron del
+   * todo), con la ref. de la factura que corrigen.
+   */
+  async notasDeProveedor(
+    idProveedor: number,
+    entidad: number,
+  ): Promise<Array<FacturaParaPagar & { origen: string | null }>> {
+    const filas = await this.filas(
+      this.db,
+      sql`SELECT ${this.columnasFactura()},
+                 (SELECT o.ref FROM ${t('facture_fourn')} o WHERE o.rowid = f.fk_facture_source) AS origen
+          FROM ${t('facture_fourn')} f
+          LEFT JOIN ${t('facture_fourn_extrafields')} ef ON ef.fk_object = f.rowid
+          WHERE f.fk_soc = ${idProveedor} AND f.entity IN (0, ${entidad})
+            AND f.fk_statut = 1 AND f.paye = 0 AND f.type = 2
+          ORDER BY f.datef, f.ref
+          LIMIT 100`,
+    );
+    return filas.map((f) => ({ ...this.mapearFactura(f), origen: texto(f.origen) }));
+  }
+
   async proveedor(ej: LegacyEjecutor, id: number) {
     const [f] = await this.filas(
       ej,

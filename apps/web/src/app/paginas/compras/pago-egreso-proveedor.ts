@@ -39,6 +39,8 @@ import {
 } from './pago-egreso-logica';
 
 type Anticipo = AnticipoAAplicar & { ref: string; fecha: string | null };
+/** Nota crédito del proveedor: resta del pago como un anticipo (saldo, valor aplicado). */
+type Nota = Anticipo & { refProveedor: string | null; origen: string | null };
 
 type Linea = FacturaAPagar &
   Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor' | 'vencimiento'> & {
@@ -61,7 +63,11 @@ type Linea = FacturaAPagar &
  * Anticipos del proveedor con saldo: se aplican escribiendo el valor o con "Usar" (lo que alcance para
  * lo que falta); si cubren todo, no sale dinero de los bancos.
  *
- * Teclado: G registra (también Ctrl+S), M agrega otro medio de pago, A va a los anticipos, Esc cancela; Enter en un
+ * Notas crédito del proveedor con saldo (integros las lista con las facturas, en negativo): restan del
+ * pago igual que los anticipos (valor o "Usar"); si cubren todo, no sale dinero de los bancos.
+ *
+ * Teclado: G registra (también Ctrl+S), M agrega otro medio de pago, A va a los anticipos, C a las
+ * notas crédito, Esc cancela; Enter en un
  * valor o descuento pasa al siguiente (toque de Shift muestra las letras).
  */
 @Component({
@@ -210,6 +216,71 @@ type Linea = FacturaAPagar &
                         type="button"
                         (click)="usarAnticipo(i)"
                         [attr.aria-label]="'Usar el anticipo ' + a.ref"
+                      >
+                        Usar
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          @if (notas().length > 0) {
+            <h4>Notas crédito del proveedor</h4>
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Nota crédito</th>
+                  <th>Factura</th>
+                  <th>Fecha</th>
+                  <th class="num">Saldo</th>
+                  <th class="num">Aplicar</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (n of notas(); track n.id; let i = $index; let primero = $first) {
+                  <tr>
+                    <td>
+                      {{ n.ref }}
+                      @if (n.refProveedor) {
+                        <span class="pista">{{ n.refProveedor }}</span>
+                      }
+                    </td>
+                    <td>{{ n.origen ?? '—' }}</td>
+                    <td>{{ n.fecha ?? '—' }}</td>
+                    <td class="num">{{ pesos(n.saldo) }}</td>
+                    <td class="num">
+                      @if (primero) {
+                        <input
+                          class="valor"
+                          data-valor
+                          erpAtajo="C"
+                          erpAtajoEtiqueta="Aplicar notas crédito"
+                          inputmode="decimal"
+                          [class.mal]="!anticipoBien(n)"
+                          [ngModel]="n.valor"
+                          (ngModelChange)="cambiarNota(i, $event)"
+                          (dblclick)="usarNota(i)"
+                          [attr.aria-label]="'Aplicar de la nota crédito ' + n.ref"
+                        />
+                      } @else {
+                        <input
+                          class="valor"
+                          data-valor
+                          inputmode="decimal"
+                          [class.mal]="!anticipoBien(n)"
+                          [ngModel]="n.valor"
+                          (ngModelChange)="cambiarNota(i, $event)"
+                          (dblclick)="usarNota(i)"
+                          [attr.aria-label]="'Aplicar de la nota crédito ' + n.ref"
+                        />
+                      }
+                      <button
+                        mat-button
+                        type="button"
+                        (click)="usarNota(i)"
+                        [attr.aria-label]="'Usar la nota crédito ' + n.ref"
                       >
                         Usar
                       </button>
@@ -414,13 +485,16 @@ export class PagoEgresoProveedor implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly total = computed(() => textoCentavos(totalAPagar(this.lineas())));
   protected readonly anticipos = signal<Anticipo[]>([]);
-  protected readonly conAnticipos = computed(() => totalAnticipos(this.anticipos()) > 0);
+  protected readonly notas = signal<Nota[]>([]);
+  /** Lo que no sale de los bancos: anticipos y notas crédito (cuentan igual en el cuadre). */
+  private readonly creditos = computed(() => [...this.anticipos(), ...this.notas()]);
+  protected readonly conAnticipos = computed(() => totalAnticipos(this.creditos()) > 0);
   protected readonly falta = computed(() =>
-    porRepartir(this.lineas(), this.medios(), this.anticipos()),
+    porRepartir(this.lineas(), this.medios(), this.creditos()),
   );
   protected readonly listo = computed(
     () =>
-      pagoListo(this.lineas(), this.medios(), this.fecha(), this.anticipos()) &&
+      pagoListo(this.lineas(), this.medios(), this.fecha(), this.creditos()) &&
       // Un descuento escrito tiene que estar calculado (el valor queda en lo que salda la factura).
       this.lineas().every((l) => !l.marcada || !l.descuento.trim() || l.ajuste !== null),
   );
@@ -448,6 +522,17 @@ export class PagoEgresoProveedor implements OnInit {
       this.anticipos.set(
         (o.anticipos ?? []).map((a) => ({ id: a.id, ref: a.ref, fecha: a.fecha, saldo: a.saldo, valor: '' })),
       );
+      this.notas.set(
+        (o.notas ?? []).map((n) => ({
+          id: n.id,
+          ref: n.ref,
+          refProveedor: n.refProveedor,
+          origen: n.origen,
+          fecha: n.fecha,
+          saldo: n.saldo,
+          valor: '',
+        })),
+      );
       this.sincronizar();
     } catch (e) {
       this.error.set(mensajeDeError(e));
@@ -458,10 +543,10 @@ export class PagoEgresoProveedor implements OnInit {
     return valorValido(l);
   }
 
-  /** Con un solo medio de pago, su valor es el total a pagar menos los anticipos aplicados. */
+  /** Con un solo medio de pago, su valor es el total a pagar menos anticipos y notas aplicados. */
   private sincronizar(): void {
     if (this.medios().length !== 1) return;
-    const resto = totalAPagar(this.lineas()) - totalAnticipos(this.anticipos());
+    const resto = totalAPagar(this.lineas()) - totalAnticipos(this.creditos());
     this.medios.update(([m]) => [{ ...m, valor: resto <= 0 ? '' : textoCentavos(resto) }]);
   }
 
@@ -478,13 +563,30 @@ export class PagoEgresoProveedor implements OnInit {
   protected usarAnticipo(i: number): void {
     const a = this.anticipos()[i];
     if (!a) return;
-    const otros = totalAnticipos(this.anticipos().filter((_, j) => j !== i));
+    const otros = totalAnticipos(this.creditos().filter((x) => x !== a));
     const falta = totalAPagar(this.lineas()) - otros;
     const saldo = Math.round(Number(a.saldo) * 100);
     const usar = Math.max(0, Math.min(saldo, falta));
     this.cambiarAnticipo(i, usar > 0 ? textoCentavos(usar) : '');
-    // Si los anticipos cubren todo, no sale dinero de los bancos.
-    if (totalAnticipos(this.anticipos()) >= totalAPagar(this.lineas())) this.medios.set([]);
+    // Si anticipos y notas cubren todo, no sale dinero de los bancos.
+    if (totalAnticipos(this.creditos()) >= totalAPagar(this.lineas())) this.medios.set([]);
+  }
+
+  protected cambiarNota(i: number, valor: string): void {
+    this.notas.update((ns) => ns.map((n, j) => (j === i ? { ...n, valor } : n)));
+    this.sincronizar();
+  }
+
+  /** "Usar": aplica lo que alcance de la nota para lo que falta (sin pasar de su saldo). */
+  protected usarNota(i: number): void {
+    const n = this.notas()[i];
+    if (!n) return;
+    const otros = totalAnticipos(this.creditos().filter((x) => x !== n));
+    const falta = totalAPagar(this.lineas()) - otros;
+    const saldo = Math.round(Number(n.saldo) * 100);
+    const usar = Math.max(0, Math.min(saldo, falta));
+    this.cambiarNota(i, usar > 0 ? textoCentavos(usar) : '');
+    if (totalAnticipos(this.creditos()) >= totalAPagar(this.lineas())) this.medios.set([]);
   }
 
   protected marcar(i: number, si: boolean): void {
@@ -598,7 +700,13 @@ export class PagoEgresoProveedor implements OnInit {
             id: l.id,
             valor: l.valor.trim().replace(',', '.'),
             ...(l.ajuste !== null ? { descuento: l.descuento.trim().replace(',', '.') } : {}),
-          })),
+          }))
+          // Las notas crédito van con las facturas: el servidor las resta.
+          .concat(
+            this.notas()
+              .filter((n) => n.valor.trim() !== '')
+              .map((n) => ({ id: n.id, valor: n.valor.trim().replace(',', '.') })),
+          ),
         medios: this.medios().map((m) => ({
           idCuenta: m.idCuenta as number,
           valor: m.valor.trim().replace(',', '.'),
