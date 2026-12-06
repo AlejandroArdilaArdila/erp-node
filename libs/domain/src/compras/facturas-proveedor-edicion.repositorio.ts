@@ -570,15 +570,21 @@ export class FacturasProveedorEdicionRepositorio {
 
   /**
    * Líneas de las notas crédito de una factura que no están abandonadas (borrador, validadas o
-   * pagadas), sin la nota \`excluir\`; y la suma de sus totales sin IVA en valor absoluto.
+   * pagadas; o solo validadas y pagadas), sin la nota \`excluir\`.
    */
-  async lineasDeNotas(tx: LegacyTx, idOrigen: number, excluir: number | null) {
+  async lineasDeNotas(
+    tx: LegacyTx,
+    idOrigen: number,
+    excluir: number | null,
+    soloValidadas = false,
+  ) {
     const r = await filas(
       tx,
       sql`SELECT d.fk_product, d.description, d.pu_ht, d.qty, d.total_ht
           FROM ${t('facture_fourn_det')} d
           INNER JOIN ${t('facture_fourn')} nc ON nc.rowid = d.fk_facture_fourn
-          WHERE nc.fk_facture_source = ${idOrigen} AND nc.type = 2 AND nc.fk_statut IN (0, 1, 2)
+          WHERE nc.fk_facture_source = ${idOrigen} AND nc.type = 2
+            AND nc.fk_statut IN ${soloValidadas ? sql`(1, 2)` : sql`(0, 1, 2)`}
             ${excluir === null ? sql`` : sql`AND nc.rowid <> ${excluir}`}`,
     );
     return r.map((l) => ({

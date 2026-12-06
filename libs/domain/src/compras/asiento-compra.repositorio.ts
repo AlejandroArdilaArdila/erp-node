@@ -16,7 +16,8 @@ async function filas(tx: LegacyTx, consulta: SQL): Promise<Fila[]> {
   return r as unknown as Fila[];
 }
 
-const DOC_TYPE = 'supplier_invoice';
+/** doc_type del libro: la factura o la nota crédito de proveedor. */
+export type DocTypeCompra = 'supplier_invoice' | 'credit_note_supplier';
 
 /** Lecturas y escrituras del asiento contable de compra (etapa 3b). */
 @Injectable()
@@ -147,12 +148,16 @@ export class AsientoCompraRepositorio {
   }
 
   /** Fechas del asiento que ya tiene la factura (validarAsientoActualAbierto). */
-  async fechasAsiento(tx: LegacyTx, id: number): Promise<Array<{ fecha: string; ref: string }>> {
+  async fechasAsiento(
+    tx: LegacyTx,
+    id: number,
+    docType: DocTypeCompra = 'supplier_invoice',
+  ): Promise<Array<{ fecha: string; ref: string }>> {
     const r = await filas(
       tx,
       sql`SELECT DISTINCT CAST(doc_date AS CHAR) AS doc_date, doc_ref
           FROM ${t('integros_accounting_bookkeeping')}
-          WHERE doc_type = ${DOC_TYPE} AND piece_num = ${id}`,
+          WHERE doc_type = ${docType} AND piece_num = ${id}`,
     );
     return r.map((f) => ({
       fecha: (texto(f.doc_date) ?? '').slice(0, 10),
@@ -161,10 +166,14 @@ export class AsientoCompraRepositorio {
   }
 
   /** eliminarMovimientoAnterior. */
-  async borrarAsiento(tx: LegacyTx, id: number): Promise<void> {
+  async borrarAsiento(
+    tx: LegacyTx,
+    id: number,
+    docType: DocTypeCompra = 'supplier_invoice',
+  ): Promise<void> {
     await tx.execute(
       sql`DELETE FROM ${t('integros_accounting_bookkeeping')}
-          WHERE doc_type = ${DOC_TYPE} AND piece_num = ${id}`,
+          WHERE doc_type = ${docType} AND piece_num = ${id}`,
     );
   }
 
@@ -177,6 +186,7 @@ export class AsientoCompraRepositorio {
       fechaDocumento: string;
       idUsuario: number;
       descripcion: string;
+      docType?: DocTypeCompra;
     },
   ): Promise<void> {
     const conValor = movimientos.filter((m) => m.valor > 0);
@@ -189,7 +199,9 @@ export class AsientoCompraRepositorio {
         code_journal, journal_label, fk_centro_costos, fecha_documento)
       VALUES ${sql.join(
         conValor.map(
-          (m) => sql`(1, ${m.idFactura || 0}, ${c.fecha}, ${DOC_TYPE}, ${m.refFactura || null},
+          (
+            m,
+          ) => sql`(1, ${m.idFactura || 0}, ${c.fecha}, ${c.docType ?? 'supplier_invoice'}, ${m.refFactura || null},
             ${m.idFactura || null}, NULL, NULL, 0, NULL, NULL, 1, ${m.idTercero || 0}, '0',
             ${m.codigoProveedor && m.codigoProveedor !== '0' ? m.codigoProveedor : 'N/A'}, NULL, ${m.cuenta.trim() !== '' ? m.cuenta : '000000'},
             ${m.etiquetaCuenta || 'SIN CUENTA'}, ${c.descripcion}, ${m.base || 0},

@@ -734,7 +734,7 @@ export class DialogoFacturaSinOrden {
  * factura): la cabecera y, por línea, cuánto acreditar (propone lo que queda: la factura menos sus
  * otras notas). Con todo en 0 la nota queda vacía y las líneas se agregan en la ficha.
  *
- * Teclas: T todo lo que queda, V vacía (todo en 0), C crear (también Ctrl+S); Enter pasa a la
+ * Teclas: T todo lo que queda, L limpiar (todo en 0: nota vacía), C crear (también Ctrl+S); Enter pasa a la
  * siguiente cantidad.
  */
 @Component({
@@ -794,7 +794,7 @@ export class DialogoFacturaSinOrden {
         <button mat-stroked-button erpAtajo="T" erpAtajoEtiqueta="Todo lo que queda" (click)="todo()">
           Todo lo que queda
         </button>
-        <button mat-stroked-button erpAtajo="V" erpAtajoEtiqueta="Nota vacía" (click)="vacia()">
+        <button mat-stroked-button erpAtajo="L" erpAtajoEtiqueta="Limpiar (nota vacía)" (click)="vacia()">
           Vacía
         </button>
       </div>

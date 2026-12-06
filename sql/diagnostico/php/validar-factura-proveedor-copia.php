@@ -5,8 +5,8 @@
  * orden: centro de costos, estado, IVA contra la plantilla, activos fijos, datos del tercero,
  * flete, validate() (consecutivo y triggers de BILL_SUPPLIER_VALIDATE: agenda, EWM, integros y
  * Precios), personalized_update_price, configuración de retención, retenciones y el asiento
- * contable (createAsientosContables2). Sin cuenta de cobro (DIAN) ni nota crédito (etapa 3c): la
- * entrada es una factura estándar.
+ * contable (createAsientosContables2; la nota crédito con credit_note_supplier y el tipo 5). Sin
+ * cuenta de cobro (DIAN) ni los cruces de la nota de anulación o de factura abandonada.
  *
  *   COPIA=mercaboy_prueba_validar_php DOCUMENTOS=/tmp/.../documentos-prueba-validar \
  *     ENTRADA='{"usuario":1,"id":123}' php83 validar-factura-proveedor-copia.php
@@ -111,7 +111,9 @@ try {
 	$tercero = new Societe($db);
 	$tercero->fetch($objectUpdate->socid);
 	$clasif = (int) $tercero->array_options['options_clasificacion_tributaria'];
-	$asientos = new AsientosContablesServices('supplier_invoice', 1, $clasif, $objectUpdate->mode_reglement_id, 'Validación de factura de proveedor');
+	// Nota crédito (type 2): credit_note_supplier con el tipo de documento 5, como la ficha.
+	$esNota = (int) $objectUpdate->type === FactureFournisseur::TYPE_CREDIT_NOTE;
+	$asientos = new AsientosContablesServices($esNota ? 'credit_note_supplier' : 'supplier_invoice', $esNota ? 5 : 1, $clasif, $objectUpdate->mode_reglement_id, 'Validación de factura de proveedor');
 	$res = $asientos->createAsientosContables2($id);
 	if ($res['status'] == 0) {
 		$msg = $res['msg'] ?: 'Error al crear asientos contables';

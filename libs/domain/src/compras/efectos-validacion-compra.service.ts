@@ -57,6 +57,9 @@ export class EfectosValidacionCompraService {
     lineas: LineaValidar[],
     c: ContextoEfectos,
   ): Promise<void> {
+    // Corrige integros: la nota crédito no es un ingreso de mercancía ni una compra con precio
+    // nuevo (integros la registraba en la bodega inicial de EWM y proponía precios con ella).
+    if (f.tipo === 2) return;
     if (c.ewm) await this.ewm(tx, f, lineas, c);
     await this.integros(tx, f, lineas, c);
     if (c.precios) await this.precios(tx, f, lineas, c);

@@ -268,10 +268,10 @@ export class FacturasProveedorWebController {
   > {
     const tiene = await this.tiene(actor);
     const f = await this.facturas.ficha(actor, id, tiene);
-    // Validar: borrador estándar (las cuentas de cobro y notas crédito siguen en Dolibarr).
+    // Validar: borrador de factura o nota crédito (las cuentas de cobro siguen en Dolibarr).
     const validar =
       f.estado === 'borrador' &&
-      f.tipo === 'factura' &&
+      (f.tipo === 'factura' || f.tipo === 'nota_credito') &&
       (await this.validacion.puedeValidar(actor, tiene));
     const pagar = this.egresos.puedePagar(actor, f, tiene);
     const anularEgreso = this.egresos.puedeAnular(actor, tiene);

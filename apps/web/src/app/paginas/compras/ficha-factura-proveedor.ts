@@ -68,7 +68,8 @@ type Linea = FichaFacturaProveedor['lineas'][number];
  * RADIAN), asiento registrado, documentos y eventos.
  *
  * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
- * botón Anular en la tabla de pagos); D nota crédito de la factura.
+ * botón Anular en la tabla de pagos); D nota crédito de la factura; V validar el borrador (factura o
+ * nota crédito).
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -147,7 +148,13 @@ type Linea = FichaFacturaProveedor['lineas'][number];
               </button>
             }
             @if (f.acciones.validar) {
-              <button mat-flat-button (click)="validar(f)" [disabled]="ocupado()">
+              <button
+                mat-flat-button
+                erpAtajo="V"
+                erpAtajoEtiqueta="Validar"
+                (click)="validar(f)"
+                [disabled]="ocupado()"
+              >
                 <mat-icon>check_circle</mat-icon> Validar
               </button>
             }
@@ -1257,9 +1264,12 @@ export class FichaFacturaProveedorComponente {
    * nada hecho y se muestra el motivo.
    */
   protected async validar(f: FichaFacturaProveedor): Promise<void> {
+    const nota = f.tipo === 'nota_credito';
     const ok = await confirmar(this.dialogo, {
-      titulo: 'Validar la factura',
-      mensaje: `¿Validar ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''} de ${f.tercero ?? 'este proveedor'} por ${this.pesos(f.total)}? Se asigna el consecutivo, se actualizan los precios de compra y se registra el asiento contable.`,
+      titulo: nota ? 'Validar la nota crédito' : 'Validar la factura',
+      mensaje: nota
+        ? `¿Validar ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''} de ${f.tercero ?? 'este proveedor'} por ${this.pesos(f.total)}? Se asigna el consecutivo (SA) y se registra el asiento contable de la nota (no cambia precios de compra ni inventario).`
+        : `¿Validar ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''} de ${f.tercero ?? 'este proveedor'} por ${this.pesos(f.total)}? Se asigna el consecutivo, se actualizan los precios de compra y se registra el asiento contable.`,
       aceptar: 'Validar',
       icono: 'check_circle',
     });
@@ -1269,7 +1279,7 @@ export class FichaFacturaProveedorComponente {
     try {
       const r = await this.api.validar(f.id);
       const avisos = r.avisos.length > 0 ? ` Aviso: ${r.avisos.join(' ')}` : '';
-      this.aviso.open(`Factura ${r.ref} validada.${avisos}`, 'Cerrar', { duration: 8000 });
+      this.aviso.open(`${nota ? 'Nota crédito' : 'Factura'} ${r.ref} validada.${avisos}`, 'Cerrar', { duration: 8000 });
       this.cambiada.emit();
       await this.cargar(f.id);
     } catch (e) {

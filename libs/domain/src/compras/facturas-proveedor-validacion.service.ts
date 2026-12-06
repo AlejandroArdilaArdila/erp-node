@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { TransaccionesLegado } from '@erp/database';
+import { type LegacyTx, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { PeriodosCerradosService } from '@erp/domain/contabilidad';
@@ -18,6 +18,7 @@ import { FacturasProveedorEdicionRepositorio } from './facturas-proveedor-edicio
 import { FacturasProveedorValidacionRepositorio } from './facturas-proveedor-validacion.repositorio.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
 import { errorIvaPlantilla } from './lineas-factura-proveedor.js';
+import { errorTopeNota } from './nota-credito-proveedor.js';
 import { RetencionesCompraService } from './retenciones-compra.service.js';
 import {
   aammFactura,
@@ -124,17 +125,24 @@ export class FacturasProveedorValidacionService {
       if (f.estado !== 0) {
         throw new ConflictException({ error: 'La solicitud ya se encuentra validada' });
       }
-      if (f.tipo !== 0) {
+      if (f.tipo !== 0 && f.tipo !== 2) {
         throw new ConflictException({
-          error: 'Las notas crédito y anticipos se validan por ahora en Dolibarr.',
+          error: 'Los anticipos y facturas de reemplazo se validan por ahora en Dolibarr.',
         });
       }
+      const nota = f.tipo === 2;
+      // getTipoFactura y el tipo de asiento: compra (1) o nota crédito (5, credit_note_supplier).
+      const tipoDoc = nota ? 5 : 1;
+      const docType = nota ? ('credit_note_supplier' as const) : ('supplier_invoice' as const);
       const extras = await this.repositorio.extrasCabecera(tx, id);
       if (extras.cuentaCobro) {
         throw new ConflictException({
-          error: 'Las cuentas de cobro (documento soporte) se validan por ahora en Dolibarr.',
+          error: nota
+            ? 'Las notas de ajuste del documento soporte se validan por ahora en Dolibarr.'
+            : 'Las cuentas de cobro (documento soporte) se validan por ahora en Dolibarr.',
         });
       }
+      if (nota) await this.revisarNota(tx, f, actor.entity);
       const lineas = await this.repositorio.lineas(tx, id);
       const tercero = await this.repositorio.tercero(tx, f.idProveedor);
 
@@ -153,7 +161,7 @@ export class FacturasProveedorValidacionService {
           msg =
             'El tercero del documento no cuenta con una clasificación tributaria asignada. Configúrela antes de agregar productos.';
         } else {
-          const p = await this.edicion.ivaPlantilla(tx, l.idProducto!, 1, clasificacion);
+          const p = await this.edicion.ivaPlantilla(tx, l.idProducto!, tipoDoc, clasificacion);
           msg = p
             ? errorIvaPlantilla(p, String(iva))
             : 'No se encontró el producto para validar el IVA de su plantilla contable.';
@@ -188,8 +196,8 @@ export class FacturasProveedorValidacionService {
         const cerrado = await this.periodos.validarFecha(
           actor.entity,
           f.fecha,
-          'supplier_invoice',
-          `validar esta factura con fecha del ${f.fecha.slice(8, 10)}/${f.fecha.slice(5, 7)}/${f.fecha.slice(0, 4)}`,
+          docType,
+          `validar esta ${nota ? 'nota crédito' : 'factura'} con fecha del ${f.fecha.slice(8, 10)}/${f.fecha.slice(5, 7)}/${f.fecha.slice(0, 4)}`,
           { idUsuario: actor.id, origen: 'BILL_SUPPLIER_VALIDATE', idDoc: id, docRef: f.ref },
         );
         if (cerrado) throw new ConflictException({ error: cerrado });
@@ -203,7 +211,7 @@ export class FacturasProveedorValidacionService {
       }
       if (lineas.length === 0) {
         throw new ConflictException({
-          error: `La factura ${f.ref} no tiene líneas: agregue al menos una antes de validarla.`,
+          error: `La ${nota ? 'nota crédito' : 'factura'} ${f.ref} no tiene líneas: agregue al menos una antes de validarla.`,
         });
       }
 
@@ -265,7 +273,7 @@ export class FacturasProveedorValidacionService {
         const productos = [
           ...new Set(lineas.map((l) => l.idProducto).filter((x): x is number => (x ?? 0) > 0)),
         ];
-        const sin = await this.repositorio.retencionPropiaSinCuenta(tx, productos, 1);
+        const sin = await this.repositorio.retencionPropiaSinCuenta(tx, productos, tipoDoc);
         if (sin) {
           throw new ConflictException({
             error: `El producto [${sin.ref}] tiene retención en la fuente propia (${Math.round(sin.tarifa * 10000) / 10000}%, ${Math.round(sin.base * 10000) / 10000} UVT) pero su plantilla contable no tiene cuenta de Retefuente (grupo 11) para este tipo de documento. Agregue la cuenta a la plantilla antes de validar.`,
@@ -277,7 +285,8 @@ export class FacturasProveedorValidacionService {
         entidad: actor.entity,
         idUsuario: actor.id,
         clasificacion,
-        tipoDoc: 1,
+        tipoDoc,
+        docType,
         hoy: ahora.slice(0, 10),
         plantillasDescuento: cfg.plantillasDescuento,
         sinDecimales: cfg.sinDecimales,
@@ -304,6 +313,43 @@ export class FacturasProveedorValidacionService {
       }
     }
     return r;
+  }
+
+  /**
+   * Nota crédito: con factura de origen, que siga validada o pagada y que la nota quepa en lo que
+   * queda por acreditar (contra las otras notas ya validadas). La nota creada con "Anular" de
+   * integros y la de una factura abandonada se cruzan con su factura al validar (pendiente): se
+   * validan en Dolibarr.
+   */
+  private async revisarNota(
+    tx: LegacyTx,
+    f: { id: number; idOrigen: number | null },
+    entidad: number,
+  ): Promise<void> {
+    if (await this.repositorio.esNotaDeAnulacion(tx, f.id)) {
+      throw new ConflictException({
+        error:
+          'Es una nota crédito de anulación: se cruza con su factura al validar y por ahora se valida en Dolibarr.',
+      });
+    }
+    if (f.idOrigen === null) return;
+    const o = await this.edicion.facturaOrigenNota(tx, f.idOrigen, entidad);
+    if (!o) throw new ConflictException({ error: 'La factura de origen de la nota no existe.' });
+    if (o.estado === 3) {
+      throw new ConflictException({
+        error: `La factura de origen ${o.ref} está abandonada: la nota se cruza con ella al validar y por ahora se valida en Dolibarr.`,
+      });
+    }
+    if (o.estado !== 1 && o.estado !== 2) {
+      throw new ConflictException({ error: `La factura de origen ${o.ref} no está validada.` });
+    }
+    const [origen, otras, lineas] = await Promise.all([
+      this.edicion.lineasOrigenNota(tx, o.id),
+      this.edicion.lineasDeNotas(tx, o.id, f.id, true),
+      this.edicion.lineasDeNota(tx, f.id),
+    ]);
+    const error = errorTopeNota(origen, otras, lineas, o.totalSinIva);
+    if (error) throw new ConflictException({ error });
   }
 
   private async configuracion() {

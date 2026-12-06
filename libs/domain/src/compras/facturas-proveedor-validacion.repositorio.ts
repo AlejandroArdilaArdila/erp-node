@@ -169,6 +169,17 @@ export class FacturasProveedorValidacionRepositorio {
   }
 
   /** getCountry('CO', '3'): rowid de Colombia en llx_c_country. */
+  /** La nota crédito la creó "Anular" de integros (vínculo integros_anulacion con su factura). */
+  async esNotaDeAnulacion(tx: LegacyTx, id: number): Promise<boolean> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT 1 AS si FROM ${t('element_element')}
+          WHERE sourcetype = 'integros_anulacion' AND fk_target = ${id}
+            AND targettype = 'invoice_supplier' LIMIT 1`,
+    );
+    return !!f;
+  }
+
   async paisColombia(tx: LegacyTx): Promise<number> {
     const [f] = await filas(tx, sql`SELECT rowid FROM ${t('c_country')} WHERE code = 'CO' LIMIT 1`);
     return n(f?.rowid);

@@ -319,14 +319,32 @@ describe('AsientoCompraService', () => {
   it('borra el anterior e inserta con la fecha contable y la del documento', async () => {
     const { servicio, repositorio } = crear();
     await servicio.contabilizar('TX' as never, 82, CONTEXTO);
-    expect(repositorio.borrarAsiento).toHaveBeenCalledWith('TX', 82);
+    expect(repositorio.borrarAsiento).toHaveBeenCalledWith('TX', 82, 'supplier_invoice');
     expect(repositorio.cuentasPlantilla).toHaveBeenCalledWith('TX', 10, 1, 2);
     expect(repositorio.insertarAsiento).toHaveBeenCalledWith('TX', expect.any(Array), {
       fecha: '2026-12-01',
       fechaDocumento: '2026-11-20',
       idUsuario: 7,
       descripcion: 'Validación de factura de proveedor',
+      docType: 'supplier_invoice',
     });
+  });
+
+  it('nota crédito: doc_type credit_note_supplier y la plantilla del tipo de documento 5', async () => {
+    const { servicio, repositorio } = crear();
+    await servicio.contabilizar('TX' as never, 82, {
+      ...CONTEXTO,
+      tipoDoc: 5,
+      docType: 'credit_note_supplier',
+    });
+    expect(repositorio.fechasAsiento).toHaveBeenCalledWith('TX', 82, 'credit_note_supplier');
+    expect(repositorio.borrarAsiento).toHaveBeenCalledWith('TX', 82, 'credit_note_supplier');
+    expect(repositorio.cuentasPlantilla).toHaveBeenCalledWith('TX', 10, 5, 2);
+    expect(repositorio.insertarAsiento).toHaveBeenCalledWith(
+      'TX',
+      expect.any(Array),
+      expect.objectContaining({ docType: 'credit_note_supplier' }),
+    );
   });
 
   it('asiento anterior en un periodo cerrado: no se recontabiliza', async () => {

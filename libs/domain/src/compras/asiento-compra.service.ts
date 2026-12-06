@@ -7,17 +7,17 @@ import {
   movimientosCompra,
   plantillaDescuento,
 } from './asiento-compra.js';
-import { AsientoCompraRepositorio } from './asiento-compra.repositorio.js';
-
-const DOC_TYPE = 'supplier_invoice';
+import { AsientoCompraRepositorio, type DocTypeCompra } from './asiento-compra.repositorio.js';
 
 export interface ContextoAsientoCompra {
   entidad: number;
   idUsuario: number;
   /** Clasificación tributaria del proveedor (tipo_contribuyente de la plantilla). */
   clasificacion: number;
-  /** getTipoFactura: 1 compra, 3 cuenta de cobro. */
+  /** getTipoFactura: 1 compra, 3 cuenta de cobro, 5 nota crédito. */
   tipoDoc: number;
+  /** credit_note_supplier para la nota crédito (por omisión supplier_invoice). */
+  docType?: DocTypeCompra;
   /** Fecha local de hoy (sin fecha de factura). */
   hoy: string;
   plantillasDescuento: { exento: number; cinco: number; diecinueve: number };
@@ -45,6 +45,7 @@ export class AsientoCompraService {
     c: ContextoAsientoCompra,
     descripcion = 'Validación de factura de proveedor',
   ): Promise<void> {
+    const DOC_TYPE = c.docType ?? 'supplier_invoice';
     const fallar = (error: string): never => {
       throw new ConflictException({ error });
     };
@@ -55,7 +56,7 @@ export class AsientoCompraService {
       docRef,
     });
 
-    for (const a of await this.repositorio.fechasAsiento(tx, id)) {
+    for (const a of await this.repositorio.fechasAsiento(tx, id, DOC_TYPE)) {
       const cerrado = await this.periodos.validarFecha(
         c.entidad,
         a.fecha,
@@ -66,7 +67,7 @@ export class AsientoCompraService {
       if (cerrado) fallar(cerrado);
     }
     try {
-      await this.repositorio.borrarAsiento(tx, id);
+      await this.repositorio.borrarAsiento(tx, id, DOC_TYPE);
     } catch (e) {
       fallar(
         (await this.periodos.mensajeDesdeError(c.entidad, e)) ??
@@ -120,6 +121,7 @@ export class AsientoCompraService {
         fechaDocumento,
         idUsuario: c.idUsuario,
         descripcion,
+        docType: DOC_TYPE,
       });
     } catch (e) {
       fallar(

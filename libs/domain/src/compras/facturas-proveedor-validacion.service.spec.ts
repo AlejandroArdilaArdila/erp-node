@@ -48,6 +48,10 @@ function crear(
     flete?: number;
     iva?: { ivaCuenta: string | null };
     periodo?: string | null;
+    anulacion?: boolean;
+    origen?: Record<string, unknown> | null;
+    otras?: Array<Record<string, unknown>>;
+    lineasNota?: Array<Record<string, unknown>>;
   } = {},
 ) {
   const factura: FacturaBloqueada = {
@@ -91,6 +95,7 @@ function crear(
     refExiste: vi.fn().mockResolvedValue(false),
     marcarValidada: vi.fn(marca('validada', true)),
     retencionPropiaSinCuenta: vi.fn().mockResolvedValue(null),
+    esNotaDeAnulacion: vi.fn().mockResolvedValue(opciones.anulacion ?? false),
   };
   const edicion = {
     bloquear: vi.fn().mockResolvedValue(factura),
@@ -104,6 +109,30 @@ function crear(
     registrarEvento: vi.fn(marca('evento', 1)),
     recalcularTotales: vi.fn(marca('totales')),
     sumarImpuestosAdicionales: vi.fn(marca('impuestos')),
+    facturaOrigenNota: vi
+      .fn()
+      .mockResolvedValue(
+        opciones.origen === null
+          ? null
+          : { id: 50, ref: 'SI2611-0007', estado: 1, totalSinIva: '100000', ...opciones.origen },
+      ),
+    lineasOrigenNota: vi
+      .fn()
+      .mockResolvedValue([
+        { id: 501, idProducto: 40, descripcion: 'P40', precio: '10000', cantidad: '10', tipo: 0 },
+      ]),
+    lineasDeNotas: vi.fn().mockResolvedValue(opciones.otras ?? []),
+    lineasDeNota: vi.fn().mockResolvedValue(
+      opciones.lineasNota ?? [
+        {
+          idProducto: 40,
+          descripcion: 'P40',
+          precio: '-10000',
+          cantidad: '2',
+          totalSinIva: '-20000',
+        },
+      ],
+    ),
   };
   const efectos = { aplicar: vi.fn(marca('efectos')) };
   const asiento = { contabilizar: vi.fn(marca('asiento')) };
@@ -147,6 +176,7 @@ function crear(
     documentos,
     orden,
     transacciones,
+    periodos,
   };
 }
 
@@ -215,6 +245,7 @@ describe('FacturasProveedorValidacionService', () => {
       idUsuario: 7,
       clasificacion: 2,
       tipoDoc: 1,
+      docType: 'supplier_invoice',
       hoy: '2026-12-05',
       plantillasDescuento: { exento: 0, cinco: 0, diecinueve: 0 },
       sinDecimales: false,
@@ -256,9 +287,77 @@ describe('FacturasProveedorValidacionService', () => {
     expect(repositorio.activarActivosFijos).not.toHaveBeenCalled();
   });
 
-  it('nota crédito, numeración distinta o config no soportada: a Dolibarr', async () => {
+  describe('nota crédito', () => {
+    const NOTA = { tipo: 2, idOrigen: 50, ref: '(PROV90)' };
+
+    it('valida con SA, la plantilla 5, el asiento credit_note_supplier y sin efectos de compra', async () => {
+      const { servicio, repositorio, edicion, efectos, asiento, periodos } = crear({
+        factura: NOTA,
+      });
+      await servicio.validar(USUARIO, 82, TODOS);
+      expect(repositorio.siguienteRef).toHaveBeenCalledWith('TX', 'SA', '2611', 1);
+      expect(edicion.ivaPlantilla).toHaveBeenCalledWith('TX', 40, 5, 2);
+      expect(periodos.validarFecha).toHaveBeenCalledWith(
+        1,
+        '2026-11-20',
+        'credit_note_supplier',
+        expect.stringContaining('nota crédito'),
+        expect.anything(),
+      );
+      // Los efectos los decide el servicio de efectos (que no hace nada con tipo 2).
+      expect(efectos.aplicar).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({ tipo: 2 }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(asiento.contabilizar).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({ tipoDoc: 5, docType: 'credit_note_supplier' }),
+      );
+      // El tope cuenta solo las otras notas ya validadas.
+      expect(edicion.lineasDeNotas).toHaveBeenCalledWith('TX', 50, 82, true);
+    });
+
+    it('no pasa lo que queda por acreditar de la factura', async () => {
+      const { servicio, asiento } = crear({
+        factura: NOTA,
+        otras: [
+          {
+            idProducto: 40,
+            descripcion: 'P40',
+            precio: '-10000',
+            cantidad: '9',
+            totalSinIva: '-90000',
+          },
+        ],
+      });
+      await expect(servicio.validar(USUARIO, 82, TODOS)).rejects.toMatchObject(
+        error(/solo tiene 1 por acreditar y la nota lleva 2/),
+      );
+      expect(asiento.contabilizar).not.toHaveBeenCalled();
+    });
+
+    it('la de anulación y la de una factura abandonada se cruzan: a Dolibarr', async () => {
+      await expect(
+        crear({ factura: NOTA, anulacion: true }).servicio.validar(USUARIO, 82, TODOS),
+      ).rejects.toMatchObject(error(/nota crédito de anulación/));
+      await expect(
+        crear({ factura: NOTA, origen: { estado: 3 } }).servicio.validar(USUARIO, 82, TODOS),
+      ).rejects.toMatchObject(error(/está abandonada/));
+    });
+
+    it('sin factura de origen no revisa tope', async () => {
+      const { servicio, edicion } = crear({ factura: { ...NOTA, idOrigen: null } });
+      await servicio.validar(USUARIO, 82, TODOS);
+      expect(edicion.facturaOrigenNota).not.toHaveBeenCalled();
+    });
+  });
+
+  it('anticipo, numeración distinta o config no soportada: a Dolibarr', async () => {
     const casos: Array<Parameters<typeof crear>[0]> = [
-      { factura: { tipo: 2 } },
+      { factura: { tipo: 3 } },
       { constantes: { INVOICE_SUPPLIER_ADDON_NUMBER: 'mod_facture_fournisseur_tulip' } },
       { constantes: { PRECIOS_MASCARA_COMPRA_POR_ALMACEN: '1' } },
       { constantes: { MAIN_MODULE_INTEGROSPRESTA: '1' } },

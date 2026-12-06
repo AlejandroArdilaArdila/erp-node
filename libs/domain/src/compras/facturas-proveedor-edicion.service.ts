@@ -37,7 +37,7 @@ import {
   precioAjustadoATtcEntero,
   precioEditadoATtcEntero,
 } from './lineas-factura-proveedor.js';
-import { acreditadoPorClave, excesosNota, restantePorLinea } from './nota-credito-proveedor.js';
+import { acreditadoPorClave, errorTopeNota, restantePorLinea } from './nota-credito-proveedor.js';
 import { RetencionesCompraRepositorio } from './retenciones-compra.repositorio.js';
 import { RetencionesCompraService } from './retenciones-compra.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
@@ -904,21 +904,8 @@ export class FacturasProveedorEdicionService {
       this.repositorio.lineasDeNotas(tx, idOrigen, idNota),
       this.repositorio.lineasDeNota(tx, idNota),
     ]);
-    const [exceso] = excesosNota(origen, acreditadoPorClave(otras), nota);
-    if (exceso) {
-      throw new ConflictException({
-        error: `${exceso.descripcion}: la factura solo tiene ${exceso.disponible.toString()} por acreditar y la nota lleva ${exceso.pedido.toString()}.`,
-      });
-    }
-    const suma = (xs: Array<{ totalSinIva: string }>) =>
-      xs.reduce((a, x) => a.sumar(Decimal.desdeValorPhp(x.totalSinIva).absoluto()), Decimal.CERO);
-    const disponible = Decimal.desdeValorPhp(totalOrigen).restar(suma(otras));
-    const total = suma(nota);
-    if (total.redondear(2).mayorQue(disponible.redondear(2))) {
-      throw new ConflictException({
-        error: `La nota crédito ($ ${total.redondear(2).toString()} sin IVA) pasa lo que queda por acreditar de la factura ($ ${disponible.redondear(2).toString()}).`,
-      });
-    }
+    const error = errorTopeNota(origen, otras, nota, totalOrigen);
+    if (error) throw new ConflictException({ error });
   }
 
   private async proveedorParaCrear(

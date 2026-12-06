@@ -2318,6 +2318,27 @@ Pendiente: validar (etapa 2), anular una factura con nota crédito y su cruce (e
 en el comprobante de egreso y anular ese egreso (etapas 4c-NC), anular la nota y la nota de ajuste del
 documento soporte.
 
+### Aplicación web: Compras → Notas crédito de proveedor, etapa 2 (validar)
+
+- **Validar** (V) en la ficha de la nota crédito en borrador: consecutivo `SA` (cactus), IVA de las
+  líneas contra la plantilla de nota crédito (tipo de documento 5), datos del tercero, periodo
+  cerrado con `credit_note_supplier`, retenciones como nota crédito y el asiento
+  `credit_note_supplier` (la plantilla tipo 5 decide débito y crédito; diario AC), todo en una
+  transacción.
+- Sin script SQL ni permisos nuevos (los de validar facturas).
+- Comparador `sql/diagnostico/comparar-validar-nota-credito-proveedor.mts` (nota con las 8 líneas de
+  una factura con retefuente, nota sin origen, sin líneas, con línea libre y una que pasa el tope):
+  cero diferencias; asiento idéntico.
+- Responden 409 y se validan en Dolibarr: la nota creada con "Anular" de integros y la de una factura
+  abandonada (integros las cruza con la factura al validar: etapa 3), y la nota de ajuste del
+  documento soporte.
+
+| Corrige integros            | Antes                                                                                                              | erp-node                                                        |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| EWM y Precios               | Los triggers no miraban el tipo: la nota entraba a la bodega inicial de EWM y proponía precios.                    | La nota no es un ingreso de mercancía ni una compra: nada.      |
+| Validar más de lo facturado | Se validaba una nota aunque la factura ya estuviera acreditada (y el asiento se sumaba).                           | 409: no pasa lo que queda por acreditar (contra las validadas). |
+| Línea libre                 | El asiento omitía las líneas sin producto (`JOIN product`): fallaba por partida doble o "no cuenta con productos". | Mensaje claro: la línea no tiene plantilla contable.            |
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

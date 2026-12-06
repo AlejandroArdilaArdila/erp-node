@@ -101,3 +101,27 @@ export function excesosNota(
   }
   return r;
 }
+
+/**
+ * El tope de una nota crédito con factura de origen: por producto (o línea libre) no más de lo que
+ * la factura tiene menos lo de sus otras notas, y en total no más que su total sin IVA menos las
+ * otras notas. null si cabe, o el mensaje.
+ */
+export function errorTopeNota(
+  origen: LineaOrigen[],
+  otras: Array<LineaNota & { totalSinIva: string }>,
+  nota: Array<LineaNota & { totalSinIva: string }>,
+  totalOrigen: string,
+): string | null {
+  const [exceso] = excesosNota(origen, acreditadoPorClave(otras), nota);
+  if (exceso) {
+    return `${exceso.descripcion}: la factura solo tiene ${exceso.disponible.toString()} por acreditar y la nota lleva ${exceso.pedido.toString()}.`;
+  }
+  const suma = (xs: Array<{ totalSinIva: string }>) =>
+    xs.reduce((a, x) => a.sumar(Decimal.desdeValorPhp(x.totalSinIva).absoluto()), Decimal.CERO);
+  const disponible = Decimal.desdeValorPhp(totalOrigen).restar(suma(otras)).redondear(2);
+  const total = suma(nota).redondear(2);
+  return total.mayorQue(disponible)
+    ? `La nota crédito ($ ${total.toString()} sin IVA) pasa lo que queda por acreditar de la factura ($ ${disponible.toString()}).`
+    : null;
+}
