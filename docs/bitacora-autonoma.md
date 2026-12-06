@@ -23,7 +23,10 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
 | Parte | Estado | Commit | Notas |
 | --- | --- | --- | --- |
 | Registros contables | Publicado | afffda8 | Contabilidad › Registros contables: por movimiento y por cuenta, año fiscal, filtros, exportar. Totales iguales a SUM directo (8.611 movimientos de 2026, débito = crédito = 3.538.669.647,91). |
-| Información tributaria | Hecho, sin publicar (falta GRANT) | b059c0c (rama `tanda-contabilidad`) | Configuración › Información tributaria: periodicidad, UVT, salario mínimo, CIIU, actividades ICA, conceptos de retención, ReteICA por ciudad. Sonda con permisos de producción OK (`sql/diagnostico/probar-informacion-tributaria.mts`). |
+| Información tributaria | Hecho, sin publicar (falta GRANT) | c368682 (rama `tanda-contabilidad`) | Configuración › Información tributaria: periodicidad, UVT, salario mínimo, CIIU, actividades ICA, conceptos de retención, ReteICA por ciudad. Sonda con permisos de producción OK (`sql/diagnostico/probar-informacion-tributaria.mts`). |
+| Plan de cuentas (PUC) | Hecho, sin publicar (falta GRANT) | e32c8ac (rama `tanda-contabilidad`) | Configuración › Plan de cuentas: listado, crear, editar, activar/inactivar, eliminar, con auditoría. Sonda OK (`probar-puc.mts`); lecturas verificadas con el usuario de producción. |
+| Plantillas contables | Hecho, sin publicar (falta GRANT) | e32c8ac (rama `tanda-contabilidad`) | Configuración › Plantillas contables: listado, líneas, clonar, eliminar, historial. Sonda OK (`probar-plantillas.mts`); lecturas verificadas con el usuario de producción. |
+| Cuentas por defecto | No se porta | — | En integros no tiene efecto en ningún cálculo (ver decisiones). |
 
 ### Decisiones tomadas
 
@@ -40,12 +43,30 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
   borraba sin revisar). El total del SMMLV lo calcula el servidor. Las cuentas de los conceptos de
   retención se pueden editar en el formulario (integros las tenía comentadas y no había otra forma
   de ponerlas) y entran en la auditoría. La pestaña "Impuestos" (oculta en integros) no se porta.
+- **Plan de cuentas**: base y porcentaje se muestran siempre (integros los ataba a ids fijos de
+  grupo, distintos en cada empresa). Se aceptan códigos de 10 dígitos (la importación de integros
+  ya los permitía). No se cambia el código de una cuenta en uso ni se borra una cuenta con hijas o
+  usada en bancos, actividades, retenciones o parámetros (integros solo miraba movimientos y
+  plantillas y dejaba referencias rotas): se ofrece inactivarla. La importación desde Excel del PUC
+  queda para después (sigue en integros).
+- **Plantillas contables**: clonar copia la forma de pago de cada línea (integros la perdía: 186 de
+  365 líneas en la plantilla más usada la tienen); editar una línea no la deja igual a otra; agregar
+  una línea para varios tipos de contribuyente es todo o nada; la cuenta debe existir en el PUC, salvo
+  al editar una línea que ya tenía una cuenta inexistente (hay 18 líneas así en mercaboy, con 4
+  cuentas); el detalle del historial se recorta para que quepa (integros perdía la fila al eliminar
+  plantillas grandes); los cambios de líneas también marcan quién y cuándo modificó la plantilla.
+  Editar una línea cambia un solo tipo de contribuyente (para otro, se agrega).
+- **Cuentas por defecto**: no se porta; en integros la pantalla guarda valores que ningún cálculo
+  usa. Si se necesitan, las cuentas salen de las plantillas y del PUC.
+- **Observación de datos**: en mercaboy los grupos de cuenta (c_accounting_category) se ven
+  extraños (p. ej. CAJA con "Imp Bebidas azucaradas"); integros muestra lo mismo, es tema de datos.
 
 ### Scripts SQL pendientes de correr (usuario)
 
 - `sql/2026-12-06_contabilidad-parametrizacion.sql` (en la rama `tanda-contabilidad`): GRANT de
-  escritura sobre las tablas de la información tributaria (y, a medida que avance la tanda, del
-  PUC, plantillas, notas y retenciones recibidas). Es un solo script acumulado e idempotente.
+  escritura sobre las tablas de la información tributaria, el PUC (`llx_cuentas_contables`) y las
+  plantillas contables (con su historial); a medida que avance la tanda, notas y retenciones
+  recibidas. Es un solo script acumulado e idempotente.
 
 ### Sin publicar
 
@@ -54,3 +75,5 @@ para que publicar lo de solo lectura no arrastre pantallas que fallarían sin pe
 script esté corrido: unir la rama, correr `npm run check` y publicar.
 
 - Información tributaria.
+- Plan de cuentas.
+- Plantillas contables.
