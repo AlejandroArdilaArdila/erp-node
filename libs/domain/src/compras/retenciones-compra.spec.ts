@@ -178,4 +178,54 @@ describe('retenciones de la factura de proveedor (calcularRetencionesFactura de 
     expect(r.ok && r.valor.cabecera.retefuente).toBe('25000');
     expect(r.ok && r.valor.totalConIva).toBe('1165001');
   });
+
+  describe('nota crédito (tipo de documento 5)', () => {
+    const nota = (notaCredito: EntradaRetenciones['notaCredito'], ht = '-300000') =>
+      base({
+        totalSinIva: ht,
+        totalIva: '-57000',
+        lineas: [linea(1, 10, ht, '-57000')],
+        grupos: [
+          { grupo: 11, productos: new Set([10]) },
+          { grupo: 10, productos: new Set([10]) },
+          { grupo: 9, productos: new Set([10]) },
+        ],
+        retefuente: new Map([
+          [10, { tipo: 'ok', cuenta: 'C', porcentaje: '0.025', base: '520000' }],
+        ]),
+        reteiva: { ok: true, valor: { id: 3, porcentaje: '15', base: '0' } },
+        notaCredito,
+      });
+
+    it('con factura de origen: practica (en negativo) las retenciones que la factura practicó', () => {
+      const r = calcularRetenciones(
+        nota({ origen: { retefuente: true, reteiva: false, reteica: true } }),
+      );
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      // Bajo la base mínima, pero la factura retuvo.
+      expect(r.valor.cabecera.retefuente).toBe('-7500');
+      expect(r.valor.lineas.get(1)).toMatchObject({ retefuente: '-7500', cuentaRetefuente: 'C' });
+      // La factura no retuvo IVA: la nota tampoco, aunque la base mínima sea 0.
+      expect(r.valor.cabecera.reteiva).toBe('0');
+      expect(r.valor.cabecera.reteica).toBe('-1242');
+      // -357.000 menos retenciones negativas.
+      expect(r.valor.totalConIva).toBe('-348258');
+    });
+
+    it('sin factura de origen: el valor absoluto contra la base mínima', () => {
+      const bajo = calcularRetenciones(nota({ origen: null }));
+      expect(bajo.ok && bajo.valor.cabecera.retefuente).toBe('0');
+      // La base de reteIVA es 0: |−300.000| la alcanza.
+      expect(bajo.ok && bajo.valor.cabecera.reteiva).toBe('-8550');
+      const alto = calcularRetenciones(nota({ origen: null }, '-600000'));
+      expect(alto.ok && alto.valor.cabecera.retefuente).toBe('-15000');
+    });
+
+    it('una factura (sin nota crédito) con totales negativos no retiene', () => {
+      const r = calcularRetenciones(nota(undefined));
+      expect(r.ok && r.valor.cabecera.retefuente).toBe('0');
+      expect(r.ok && r.valor.cabecera.reteiva).toBe('0');
+    });
+  });
 });

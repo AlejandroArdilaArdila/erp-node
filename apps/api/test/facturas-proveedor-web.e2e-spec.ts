@@ -45,6 +45,8 @@ const edicion = {
   datosEdicion: vi.fn(async () => ({ valores: {}, condiciones: [], modos: [], cuentas: [] })),
   editarCabecera: vi.fn(async () => ({ id: 82, ref: '(PROV82)' })),
   borrar: vi.fn(async () => ({ ok: true, ref: '(PROV82)' })),
+  propuestaNotaCredito: vi.fn(async () => ({ idOrigen: 52, lineas: [] })),
+  crearNotaCredito: vi.fn(async () => ({ id: 90, ref: '(PROV90)' })),
 };
 const porLinea = {
   buscarLineas: vi.fn(async () => [{ id: 234, nombre: 'Lácteos' }]),
@@ -175,6 +177,29 @@ describe('Facturas de proveedor web (e2e)', () => {
     // Sin fournisseur.facture.lire no llega al servicio.
     await con(http().delete('/api/web/compras/facturas/82'), SIN).expect(403);
     expect(edicion.borrar).toHaveBeenCalledTimes(1);
+  });
+
+  it('nota crédito: propuesta de la factura y crear (la ruta no la captura :id)', async () => {
+    await con(http().get('/api/web/compras/facturas/52/nota-credito'), LECTOR).expect(200, {
+      idOrigen: 52,
+      lineas: [],
+    });
+    expect(edicion.propuestaNotaCredito).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      52,
+      expect.any(Function),
+    );
+    const cuerpo = { idOrigen: 52, refProveedor: 'NC-1', fecha: '2026-12-06', lineas: [] };
+    await con(http().post('/api/web/compras/facturas/nota-credito'), LECTOR)
+      .send(cuerpo)
+      .expect(201, { id: 90, ref: '(PROV90)' });
+    expect(edicion.crearNotaCredito).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      cuerpo,
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/facturas/nota-credito'), SIN).send(cuerpo).expect(403);
+    expect(edicion.crearNotaCredito).toHaveBeenCalledTimes(1);
   });
 
   it('validar: la ruta pasa actor, id y verificador al servicio', async () => {

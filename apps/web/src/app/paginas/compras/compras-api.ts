@@ -37,8 +37,10 @@ export interface FacturaProveedorFila {
 export interface AccionesFacturaProveedor {
   editar: boolean;
   eliminar: boolean;
-  /** Agregar, cambiar y quitar líneas y recalcular las retenciones (borrador estándar). */
+  /** Agregar, cambiar y quitar líneas y recalcular las retenciones (borrador estándar o nota crédito). */
   lineas: boolean;
+  /** Crear una nota crédito de la factura (de compra, validada o pagada). */
+  notaCredito: boolean;
   /** Validar el borrador (factura estándar, con permiso de validar). */
   validar: boolean;
   /** Pagar con comprobante de egreso (validada con saldo, con permiso). */
@@ -208,6 +210,33 @@ export type FacturaSinOrden = Omit<FacturaDesdeOrden, 'lineas'> & {
   idProveedor: number;
   /** Línea (categoría de proveedor) con que se eligió el proveedor: la grilla de la ficha la usa. */
   idLinea?: number | null;
+};
+
+/** `GET :id/nota-credito`: la nota crédito de una factura, con lo que queda por acreditar. */
+export interface PropuestaNotaCredito extends OpcionesPagoFactura {
+  idOrigen: number;
+  ref: string;
+  refProveedor: string;
+  idProveedor: number;
+  proveedor: string;
+  cabecera: PropuestaFacturaOrden['cabecera'];
+  lineas: Array<{
+    idLinea: number;
+    ref: string | null;
+    producto: string;
+    cantidad: string;
+    restante: string;
+    precio: string;
+    descuento: string;
+    iva: string;
+  }>;
+}
+
+/** Nota crédito nueva: de una factura (idOrigen, con líneas) o sin origen (idProveedor, vacía). */
+export type NotaCreditoNueva = Omit<FacturaDesdeOrden, 'lineas'> & {
+  idOrigen?: number | null;
+  idProveedor?: number | null;
+  lineas?: Array<{ idLinea: number; cantidad: string }>;
 };
 
 export interface FichaFacturaProveedor extends FacturaProveedorFila {
@@ -431,6 +460,14 @@ export class ComprasApi {
 
   crear(f: FacturaSinOrden): Promise<{ id: number; ref: string }> {
     return firstValueFrom(this.http.post<{ id: number; ref: string }>(BASE, f));
+  }
+
+  propuestaNotaCredito(id: number): Promise<PropuestaNotaCredito> {
+    return firstValueFrom(this.http.get<PropuestaNotaCredito>(`${BASE}/${id}/nota-credito`));
+  }
+
+  crearNotaCredito(n: NotaCreditoNueva): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(this.http.post<{ id: number; ref: string }>(`${BASE}/nota-credito`, n));
   }
 
   lineasProveedor(q: string): Promise<LineaProveedor[]> {

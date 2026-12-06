@@ -77,7 +77,71 @@ $fecha = function ($iso) {
 };
 $salida = array('ok' => true);
 
-if ($e['op'] === 'crear') {
+if ($e['op'] === 'notacredito') {
+	// fourn/card.php action=add con type=2: cabecera, CIIU y, con factura de origen y
+	// invoiceAvoirWithLines, copia de todas sus líneas negadas + update_price + retenciones.
+	$db->begin();
+	$object->socid = (int) $e['proveedor'];
+	$extrafields->setOptionalsFromPost(null, $object);
+	$object->array_options['options_ciiu_aplicado'] = resolverCiiuAplicado(getCiiuOpcionesTercero($db, $object->socid), '', (string) ($e['ciiu'] ?? ''));
+	$object->ref_supplier = (string) $e['refProveedor'];
+	$object->subtype = '';
+	$object->label = (string) ($e['etiqueta'] ?? '');
+	$object->libelle = $object->label;
+	$object->date = $fecha($e['fecha']);
+	$object->date_echeance = empty($e['vencimiento']) ? '' : $fecha($e['vencimiento']);
+	$object->note_public = (string) ($e['notaPublica'] ?? '');
+	$object->note_private = (string) ($e['notaPrivada'] ?? '');
+	$object->cond_reglement_id = (string) ($e['condicionPago'] ?? '');
+	$object->mode_reglement_id = (string) ($e['modoPago'] ?? '');
+	$object->fk_account = (int) ($e['cuenta'] ?? 0);
+	$object->vat_reverse_charge = 0;
+	$object->fk_project = null;
+	$object->fk_incoterms = 0;
+	$object->location_incoterms = '';
+	$object->multicurrency_code = '';
+	$object->multicurrency_tx = 0.0;
+	$object->transport_mode_id = 0;
+	$sourceinvoice = (int) ($e['origen'] ?? 0);
+	$object->fk_facture_source = $sourceinvoice > 0 ? $sourceinvoice : '';
+	$object->type = FactureFournisseur::TYPE_CREDIT_NOTE;
+	$id = $object->create($user);
+	if ($id <= 0) { $db->rollback(); $falla(''); }
+	if (!empty($e['conLineas'])) {
+		require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/productos.lib.php';
+		$facture_source = new FactureFournisseur($db);
+		if ($facture_source->fetch($object->fk_facture_source) > 0) {
+			$fk_parent_line = 0;
+			foreach ($facture_source->lines as $line) {
+				if (($line->product_type != 9 && empty($line->fk_parent_line)) || $line->product_type == 9) $fk_parent_line = 0;
+				$line->fk_facture_fourn = $object->id;
+				$line->fk_parent_line = $fk_parent_line;
+				$line->subprice = -$line->subprice;
+				$line->pa_ht = -$line->pa_ht;
+				$line->total_ht = -$line->total_ht;
+				$line->total_tva = -$line->total_tva;
+				$line->total_ttc = -$line->total_ttc;
+				$line->total_localtax1 = -$line->total_localtax1;
+				$line->total_localtax2 = -$line->total_localtax2;
+				foreach (['options_icui', 'options_ibua', 'options_icl', 'options_adv', 'options_impuesto_consumo', 'options_otros_impuestos'] as $taxKey) {
+					if (isset($line->array_options[$taxKey]) && (float) $line->array_options[$taxKey] != 0) {
+						$line->array_options[$taxKey] = -(float) $line->array_options[$taxKey];
+					}
+				}
+				$result = $line->insert();
+				$object->lines[] = $line;
+				if ($result > 0 && $line->product_type == 9) $fk_parent_line = $result;
+			}
+			$object->update_price(1);
+			$db->query("INSERT IGNORE INTO ".MAIN_DB_PREFIX."facture_fourn_extrafields (fk_object) VALUES (".((int) $object->id).")");
+			$nc = new FactureFournisseur($db);
+			$nc->fetch($object->id);
+			$salida['retenciones'] = calcularRetencionesFactura($nc);
+		}
+	}
+	$db->commit();
+	$salida['id'] = $id;
+} elseif ($e['op'] === 'crear') {
 	// Sin 'orden': action=add sin origin (proveedor elegido en el formulario, sin líneas).
 	$sinOrden = empty($e['orden']);
 	$orden = new CommandeFournisseur($db);

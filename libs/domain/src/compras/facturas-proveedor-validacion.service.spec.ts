@@ -56,6 +56,7 @@ function crear(
     refProveedor: 'FV-1',
     estado: 0,
     tipo: 0,
+    idOrigen: null,
     idProveedor: 136,
     fecha: '2026-11-20',
     vencimiento: null,

@@ -53,6 +53,12 @@ export interface EntradaRetenciones {
   /** Concepto de reteIVA del proveedor (null: no tiene; no se calcula). */
   reteiva: Resultado<{ id: number; porcentaje: string; base: string }> | null;
   reteica: EntradaReteica;
+  /**
+   * Nota crédito (tipo de documento 5). Con factura de origen, cada retención se practica si la
+   * factura la practicó (validarRetenciones: su valor > 0); sin origen, si el valor absoluto llega a
+   * la base mínima.
+   */
+  notaCredito?: { origen: { retefuente: boolean; reteiva: boolean; reteica: boolean } | null };
 }
 
 export interface EntradaReteica {
@@ -120,6 +126,11 @@ export function calcularRetenciones(e: EntradaRetenciones): Resultado<SalidaRete
   const calculados = new Set<Grupo>();
   const totalSinIva = d(e.totalSinIva);
   const conProducto = e.lineas.filter((l) => l.idProducto);
+  const nc = e.notaCredito;
+  /** ¿Se practica la retención? base ≥ mínima, o lo que diga la nota crédito. */
+  const alcanza = (base: Decimal, minima: Decimal, campo: 'retefuente' | 'reteiva' | 'reteica') =>
+    !minima.mayorQue(base) ||
+    (nc !== undefined && (nc.origen ? nc.origen[campo] : !minima.mayorQue(base.absoluto())));
 
   for (const { grupo, productos } of e.grupos) {
     if (grupo === 11) {
@@ -155,7 +166,7 @@ export function calcularRetenciones(e: EntradaRetenciones): Resultado<SalidaRete
       }
       let total = Decimal.CERO;
       for (const [cuenta, c] of porCuenta) {
-        if (c.minima.mayorQue(c.base)) continue;
+        if (!alcanza(c.base, c.minima, 'retefuente')) continue;
         for (const l of c.lineas) {
           const valor = l.tarifa.multiplicar(l.ht).redondear(decimales);
           const r = lineas.get(l.id)!;
@@ -167,7 +178,7 @@ export function calcularRetenciones(e: EntradaRetenciones): Resultado<SalidaRete
       cabecera.retefuente = total.redondear(decimales).toString();
     } else if (grupo === 9) {
       if (!e.aplica.reteica) continue;
-      const r = reteica(e.reteica, totalSinIva);
+      const r = reteica(e.reteica, totalSinIva, (base, minima) => alcanza(base, minima, 'reteica'));
       if (!r.ok) return r;
       calculados.add(9);
       cabecera.reteicaCiudad = r.valor.ciudad;
@@ -188,7 +199,7 @@ export function calcularRetenciones(e: EntradaRetenciones): Resultado<SalidaRete
       if (!e.reteiva.ok) return e.reteiva;
       calculados.add(10);
       const c = e.reteiva.valor;
-      if (d(c.base).mayorQue(totalSinIva)) continue;
+      if (!alcanza(totalSinIva, d(c.base), 'reteiva')) continue;
       const porcentaje = d(c.porcentaje);
       for (const l of conProducto) {
         const x = lineas.get(l.id)!;
@@ -224,6 +235,7 @@ export function calcularRetenciones(e: EntradaRetenciones): Resultado<SalidaRete
 function reteica(
   r: EntradaReteica,
   base: Decimal,
+  alcanza: (base: Decimal, minima: Decimal) => boolean,
 ): Resultado<{ ciudad: number | null; tarifa: Decimal | null; actividad: number | null }> {
   const ciudad = r.ciudad && r.ciudad.ok ? r.ciudad.valor : null;
   if (!ciudad && !r.omitirMismaCiudad && !(r.ciudadEmpresa > 0 && r.ciudadTercero > 0)) {
@@ -246,7 +258,7 @@ function reteica(
     if (ciudad.base !== null) minima = d(ciudad.base);
   }
   const id = ciudad?.id ?? null;
-  if (minima.mayorQue(base))
+  if (!alcanza(base, minima))
     return { ok: true, valor: { ciudad: id, tarifa: null, actividad: null } };
   return { ok: true, valor: { ciudad: id, tarifa, actividad: r.actividad.valor.id } };
 }

@@ -16,6 +16,8 @@ async function filas(tx: LegacyTx, consulta: SQL): Promise<Fila[]> {
 
 export interface FacturaRetenciones {
   tipo: number;
+  /** fk_facture_source (la factura que corrige una nota crédito). */
+  idOrigen: number | null;
   idProveedor: number;
   totalSinIva: string;
   totalIva: string;
@@ -54,7 +56,7 @@ export class RetencionesCompraRepositorio {
   async factura(tx: LegacyTx, id: number): Promise<FacturaRetenciones | null> {
     const [f] = await filas(
       tx,
-      sql`SELECT f.type, f.fk_soc, f.total_ht, f.total_tva, fe.ciiu_aplicado, fe.cuenta_cobro
+      sql`SELECT f.type, f.fk_facture_source, f.fk_soc, f.total_ht, f.total_tva, fe.ciiu_aplicado, fe.cuenta_cobro
           FROM ${t('facture_fourn')} f
           LEFT JOIN ${t('facture_fourn_extrafields')} fe ON fe.fk_object = f.rowid
           WHERE f.rowid = ${id}`,
@@ -69,6 +71,7 @@ export class RetencionesCompraRepositorio {
     );
     return {
       tipo: n(f.type),
+      idOrigen: n(f.fk_facture_source) || null,
       idProveedor: n(f.fk_soc),
       totalSinIva: texto(f.total_ht) ?? '0',
       totalIva: texto(f.total_tva) ?? '0',
@@ -82,6 +85,23 @@ export class RetencionesCompraRepositorio {
         totalConIva: texto(l.total_ttc) ?? '0',
         regalo: n(l.es_regalo) === 1,
       })),
+    };
+  }
+
+  /** validarRetenciones de integros: qué retenciones practicó la factura de origen (valor > 0). */
+  async retencionesOrigen(
+    tx: LegacyTx,
+    id: number,
+  ): Promise<{ retefuente: boolean; reteiva: boolean; reteica: boolean }> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT retefuente, reteiva, reteica FROM ${t('facture_fourn_extrafields')}
+          WHERE fk_object = ${id}`,
+    );
+    return {
+      retefuente: Number(f?.retefuente ?? 0) > 0,
+      reteiva: Number(f?.reteiva ?? 0) > 0,
+      reteica: Number(f?.reteica ?? 0) > 0,
     };
   }
 

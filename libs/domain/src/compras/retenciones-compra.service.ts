@@ -57,9 +57,9 @@ export class RetencionesCompraService {
     if (!p?.clasificacion)
       fallar('El tercero no cuenta con una clasificación tributaria asignada.');
     const proveedor = p!;
-    // getTipoFactura: compra (1) o cuenta de cobro (3). Las notas crédito no llegan aquí.
-    if (f.tipo !== 0) fallar('No esta asociado el tipo de documento de factura.');
-    const tipoDoc = f.cuentaCobro ? 3 : 1;
+    // getTipoFactura: compra (1), cuenta de cobro (3) o nota crédito (5).
+    if (f.tipo !== 0 && f.tipo !== 2) fallar('No esta asociado el tipo de documento de factura.');
+    const tipoDoc = f.tipo === 2 ? 5 : f.cuentaCobro ? 3 : 1;
 
     const productos = [...new Set(f.lineas.map((l) => l.idProducto).filter((x) => x !== null))];
     const excluidos = await this.repositorio.gruposExcluidos(
@@ -188,6 +188,15 @@ export class RetencionesCompraService {
       retefuente,
       reteiva,
       reteica,
+      notaCredito:
+        f.tipo === 2
+          ? {
+              origen:
+                f.idOrigen === null
+                  ? null
+                  : await this.repositorio.retencionesOrigen(tx, f.idOrigen),
+            }
+          : undefined,
     });
     if (!r.ok) fallar(r.mensaje || 'Ocurrió un error al calcular las retenciones.');
     if (r.ok) await this.repositorio.guardar(tx, id, r.valor);

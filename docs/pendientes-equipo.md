@@ -2078,7 +2078,7 @@ Pendiente o distinto:
 
 - Etapa 3b (hecha, ver abajo): asiento contable de compra, ruta HTTP y botón Validar.
 - Etapa 3c: cuenta de cobro (documento soporte y DIAN), notas crédito (series y cruce con la factura
-  anulada) y anticipos.
+  anulada; el borrador ya está, ver "Notas crédito de proveedor") y anticipos.
 - Responden 409 y se validan en Dolibarr: otra numeración distinta de cactus, numeración por almacén
   (`PRECIOS_MASCARA_COMPRA_POR_ALMACEN`), stock al validar la factura (pide bodega), campos del
   tercero obligatorios por configuración (`SOCIETE_*_INVOICE_MANDATORY`) y el módulo integrospresta
@@ -2283,6 +2283,40 @@ Detalle y comparador: `docs/egresos-proveedor.md`, "Anticipos a proveedores".
 | ANTICIPO-GENERADO            | Una línea a la cuenta de anticipos creaba un anticipo suelto que quedaba huérfano al anular el pago.          | No se genera: la línea se rechaza ("use Nuevo anticipo").         |
 | Regla de facturas pendientes | Solo en el navegador, y contaba los anticipos con saldo como pendientes.                                      | No aplica (decisión del usuario).                                 |
 | Cuenta de anticipos          | No revisaba que existiera ni fuera de movimiento.                                                             | 409 si no está en el PUC, está inactiva o tiene subcuentas.       |
+
+### Aplicación web: Compras → Notas crédito de proveedor, etapa 1 (borrador)
+
+- **Nota crédito** (D) en la ficha de una factura de compra validada o pagada: por línea, cuánto
+  acreditar (propone lo que queda: la factura menos sus otras notas); con todo en 0 queda vacía.
+- **Nueva nota crédito** (R) en el listado: sin factura de origen, con el proveedor; queda vacía.
+- Las líneas de la nota en borrador se agregan, cambian y quitan en su tabla (el precio se escribe en
+  positivo y se guarda negativo, como Dolibarr); la grilla por línea es solo de facturas.
+- Sin script SQL ni permisos nuevos. Validar la nota (consecutivo SA, asiento con la plantilla de
+  nota crédito) es la etapa 2; hasta entonces se valida en Dolibarr.
+- Comparador `sql/diagnostico/comparar-notas-credito-proveedor.mts` (factura de mercaboy con
+  retefuente, 8 líneas): cero diferencias.
+
+Decisiones del usuario (2026-12-06): la nota sin factura de origen se permite; no mueve inventario;
+no se porta "convertir en descuento"; el cruce sin dinero (anular una factura con nota) será un
+comprobante de egreso de cruce por $0 con su asiento, no pagos de Dolibarr.
+
+| Corrige integros                     | Antes                                                                                                              | erp-node                                                                            |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Acreditar de más                     | "Crear nota crédito" copiaba la factura completa aunque ya tuviera notas: varias notas sumaban más que la factura. | Por producto (o línea libre) no más de lo que queda, y en total no más que su base. |
+| Lo ya acreditado                     | Solo "Anular" lo contaba, y solo con las notas validadas.                                                          | Cuentan también las notas en borrador (no las abandonadas).                         |
+| Factura de origen                    | El servidor no revisaba que fuera una factura de compra validada del mismo proveedor.                              | 409 si no lo es; el documento soporte (nota de ajuste DIAN) sigue en Dolibarr.      |
+| Precio ajustado al TTC entero        | En la nota, el ajuste guardaba la línea en positivo: restaba a la nota en vez de sumar.                            | La línea queda negativa.                                                            |
+| Multimoneda de las líneas copiadas   | `multicurrency_subprice` y los totales en multimoneda quedaban positivos (y así la cabecera).                      | Negados como el resto.                                                              |
+| Impuestos adicionales de la cabecera | Con las líneas copiadas, la cabecera no sumaba sus impuestos adicionales negados.                                  | Los suma.                                                                           |
+| Retenciones con línea libre          | (ya documentado en facturas) no se recalculaban al agregar una línea libre.                                        | Se recalculan.                                                                      |
+
+Retenciones de la nota (tipo de documento 5, como integros): con factura de origen se practica cada
+retención que la factura practicó (aunque la nota no llegue a la base mínima); sin origen, el valor
+absoluto contra la base mínima. Los valores quedan negativos y el total neto también.
+
+Pendiente: validar (etapa 2), anular una factura con nota crédito y su cruce (etapa 3), aplicar la nota
+en el comprobante de egreso y anular ese egreso (etapas 4c-NC), anular la nota y la nota de ajuste del
+documento soporte.
 
 ### Avisos a los POS: API key del receptor cifrada
 

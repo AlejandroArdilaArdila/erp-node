@@ -211,6 +211,43 @@ export class FacturasProveedorWebController {
     return this.edicion.crear(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post('nota-credito')
+  @ApiOperation({
+    summary:
+      'Crear la nota crédito en borrador: de una factura (idOrigen, copiando las líneas elegidas con su cantidad) o sin origen (idProveedor, vacía)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        idOrigen: 512,
+        refProveedor: 'NC-1234',
+        fecha: '2026-12-06',
+        lineas: [{ idLinea: 2210, cantidad: '2' }],
+      },
+    },
+  })
+  @ApiResponse({
+    status: 409,
+    description:
+      '{ error } la factura no está validada, es documento soporte o la nota pasa lo que queda por acreditar',
+  })
+  async crearNotaCredito(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.edicion.crearNotaCredito(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Get(':id/nota-credito')
+  @ApiOperation({
+    summary:
+      'Formulario de la nota crédito de una factura: cabecera propuesta y, por línea, lo que queda por acreditar',
+  })
+  @ApiResponse({ status: 409, description: '{ error } la factura no admite nota crédito' })
+  async propuestaNotaCredito(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.propuestaNotaCredito(actor, id, await this.tiene(actor));
+  }
+
   @Get(':id')
   @ApiOperation({
     summary:

@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { Router } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
 
@@ -17,7 +18,10 @@ import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-factura-proveedor [id]="n" />
+        <erp-ficha-factura-proveedor
+          [id]="n"
+          (abrir)="router.navigate(['/v/facturas-proveedor', $event])"
+        />
       } @else {
         <p>Factura no válida.</p>
       }
@@ -48,6 +52,7 @@ import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
   `,
 })
 export class VentanaFacturaProveedor {
+  protected readonly router = inject(Router);
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
   protected readonly idNumero = computed(() => {

@@ -117,6 +117,15 @@ const opciones = (m: Record<string | number, string>) =>
         >
           <mat-icon>payments</mat-icon> Pagar a proveedor
         </button>
+        <button
+          mat-stroked-button
+          erpAtajo="R"
+          erpAtajoEtiqueta="Nueva nota crédito"
+          (click)="nueva(true)"
+          [disabled]="creando()"
+        >
+          <mat-icon>undo</mat-icon> Nueva nota crédito
+        </button>
         <button mat-flat-button erpAtajo="N" (click)="nueva()" [disabled]="creando()">
           <mat-icon>note_add</mat-icon> Nueva factura
         </button>
@@ -361,6 +370,7 @@ const opciones = (m: Record<string | number, string>) =>
           (cargada)="nombreAbierto.set($event)"
           (cambiada)="c.cargar()"
           (eliminada)="eliminada()"
+          (abrir)="abrirFicha($event)"
         />
       </erp-panel-lateral>
     }
@@ -553,19 +563,44 @@ export class ListadoFacturasProveedor implements OnInit {
   /** Pestaña con que abre la ficha de la factura recién creada (las demás, en Factura). */
   protected readonly pestanaNueva = signal<PestanaFactura | null>(null);
 
-  /** Factura sin orden: el diálogo con la cabecera; creada, se abre su ficha para las líneas. */
-  protected async nueva(): Promise<void> {
+  /** La nota crédito recién creada desde la ficha de su factura. */
+  protected abrirFicha(id: number): void {
+    this.pestanaNueva.set(null);
+    void this.c.cargar();
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: id } });
+  }
+
+  /**
+   * Factura sin orden (o nota crédito sin factura de origen): el diálogo con la cabecera; creada,
+   * se abre su ficha para las líneas.
+   */
+  protected async nueva(notaCredito = false): Promise<void> {
     const datos = await firstValueFrom(
       this.dialogo
-        .open<DialogoFacturaSinOrden, void, FacturaSinOrden>(DialogoFacturaSinOrden, {
-          width: '46rem',
-          maxWidth: '95vw',
-        })
+        .open<DialogoFacturaSinOrden, { notaCredito: boolean }, FacturaSinOrden>(
+          DialogoFacturaSinOrden,
+          { data: { notaCredito }, width: '46rem', maxWidth: '95vw' },
+        )
         .afterClosed(),
     );
     if (!datos) return;
     this.creando.set(true);
     this.c.error.set(null);
+    if (notaCredito) {
+      try {
+        const { idLinea: _l, vencimiento: _v, ...cabecera } = datos;
+        const r = await this.api.crearNotaCredito(cabecera);
+        this.aviso.open(`Nota crédito ${r.ref} creada. Agregue sus líneas.`, 'Cerrar', {
+          duration: 5000,
+        });
+        this.abrirFicha(r.id);
+      } catch (e) {
+        this.c.error.set(mensajeDeError(e));
+      } finally {
+        this.creando.set(false);
+      }
+      return;
+    }
     try {
       const r = await this.api.crear(datos);
       this.aviso.open(`${r.ref} creada. Agregue los productos en la grilla.`, 'Cerrar', {

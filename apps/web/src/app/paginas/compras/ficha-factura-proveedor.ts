@@ -37,7 +37,9 @@ import {
   ESTADOS_FACTURA_PROVEEDOR,
   type FichaFacturaProveedor,
   type LineaNuevaFactura,
+  type NotaCreditoNueva,
   type ProductoCompra,
+  type PropuestaNotaCredito,
   TIPOS_DOLIBARR,
   TIPOS_FACTURA_PROVEEDOR,
 } from './compras-api';
@@ -46,6 +48,7 @@ import {
   type DatosLineaFactura,
   DialogoCabeceraFactura,
   DialogoLineaFactura,
+  DialogoNotaCredito,
 } from './dialogos-factura-proveedor';
 import { decimalCorto } from './numeros-compra';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
@@ -65,7 +68,7 @@ type Linea = FichaFacturaProveedor['lineas'][number];
  * RADIAN), asiento registrado, documentos y eventos.
  *
  * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
- * botón Anular en la tabla de pagos).
+ * botón Anular en la tabla de pagos); D nota crédito de la factura.
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -113,8 +116,25 @@ type Linea = FichaFacturaProveedor['lineas'][number];
         @if (f.radian) {
           <span class="chip" data-dian="aceptado">En RADIAN</span>
         }
-        @if (f.acciones.editar || f.acciones.eliminar || f.acciones.validar || f.acciones.pagar) {
+        @if (
+          f.acciones.editar ||
+          f.acciones.eliminar ||
+          f.acciones.validar ||
+          f.acciones.pagar ||
+          f.acciones.notaCredito
+        ) {
           <div acciones style="display: flex; gap: 0.5rem">
+            @if (f.acciones.notaCredito) {
+              <button
+                mat-stroked-button
+                erpAtajo="D"
+                erpAtajoEtiqueta="Nota crédito de la factura"
+                (click)="notaCredito(f)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>undo</mat-icon> Nota crédito
+              </button>
+            }
             @if (f.acciones.pagar) {
               <button
                 mat-flat-button
@@ -977,6 +997,8 @@ export class FichaFacturaProveedorComponente {
   readonly cambiada = output<void>();
   /** El borrador se eliminó. */
   readonly eliminada = output<void>();
+  /** Abrir otra factura (la nota crédito recién creada). */
+  readonly abrir = output<number>();
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
   protected readonly ocupado = signal(false);
@@ -1027,6 +1049,42 @@ export class FichaFacturaProveedorComponente {
     this.totalVirtual.set(null);
     this.cambiada.emit();
     await this.cargar(id);
+  }
+
+  /** Nota crédito de la factura: el diálogo con lo que queda por acreditar; creada, se abre. */
+  protected async notaCredito(f: FichaFacturaProveedor): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    let propuesta: PropuestaNotaCredito;
+    try {
+      propuesta = await this.api.propuestaNotaCredito(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const datos = await firstValueFrom(
+      this.dialogo
+        .open<DialogoNotaCredito, PropuestaNotaCredito, NotaCreditoNueva>(DialogoNotaCredito, {
+          data: propuesta,
+          width: '56rem',
+          maxWidth: '95vw',
+        })
+        .afterClosed(),
+    );
+    if (!datos) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.api.crearNotaCredito(datos);
+      this.aviso.open(`Nota crédito ${r.ref} creada en borrador.`, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      this.abrir.emit(r.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   protected async editarCabecera(f: FichaFacturaProveedor): Promise<void> {
@@ -1144,7 +1202,8 @@ export class FichaFacturaProveedorComponente {
       nueva: false,
       libre: !x.idProducto,
       cantidad: decimalCorto(x.cantidad),
-      precio: decimalCorto(x.precio),
+      // En la nota crédito el precio se guarda negativo y se escribe en positivo.
+      precio: decimalCorto(f.tipo === 'nota_credito' ? x.precio.replace(/^-/, '') : x.precio),
       descuento: +x.descuento ? decimalCorto(x.descuento) : '',
       iva: decimalCorto(x.iva),
       descripcion: x.descripcion ?? '',
@@ -1343,7 +1402,8 @@ export class FichaFacturaProveedorComponente {
   protected pestanas(): Array<{ id: PestanaFactura; texto: string }> {
     return [
       { id: 'factura', texto: 'Factura' },
-      ...(this.f()?.acciones.lineas
+      // La grilla por línea es de facturas (la nota crédito cambia sus líneas en la tabla).
+      ...(this.f()?.acciones.lineas && this.f()?.tipo !== 'nota_credito'
         ? [{ id: 'productos' as const, texto: 'Productos por línea' }]
         : []),
       { id: 'movimientos', texto: 'Movimientos contables' },

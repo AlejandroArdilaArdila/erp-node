@@ -1,0 +1,103 @@
+import { Decimal } from '@erp/shared';
+
+/**
+ * Notas crédito de proveedor (FactureFournisseur tipo 2): lo que falta por acreditar de cada línea
+ * de la factura de origen (integrosAnularFacturaFournLineasRestantes de integros,
+ * custom/integros/lib/anular_abandonar_factura_fourn.lib.php).
+ *
+ * Una línea de la factura se reconoce en sus notas por el producto o, si es libre, por la
+ * descripción y el precio sin IVA a 2 decimales (en valor absoluto: en la nota es negativo). Lo
+ * acreditado de una clave se reparte entre las líneas de la factura en su orden.
+ *
+ * Corrige integros: cuentan también las notas en borrador (integros solo las validadas, y además
+ * solo lo revisaba al anular: "Crear nota crédito" copiaba la factura completa aunque ya estuviera
+ * acreditada, y varias notas podían sumar más que la factura).
+ */
+
+export interface LineaOrigen {
+  id: number;
+  idProducto: number | null;
+  descripcion: string;
+  /** pu_ht. */
+  precio: string;
+  cantidad: string;
+  /** product_type (9: título o subtotal, no se acredita). */
+  tipo: number;
+}
+
+export interface LineaNota {
+  idProducto: number | null;
+  descripcion: string;
+  precio: string;
+  cantidad: string;
+}
+
+export function claveLineaNota(l: {
+  idProducto: number | null;
+  descripcion: string;
+  precio: string;
+}) {
+  return l.idProducto
+    ? `p${l.idProducto}`
+    : `d${l.descripcion.trim()}|${Decimal.desdeTexto(l.precio).absoluto().redondear(2).toString()}`;
+}
+
+/** Lo acreditado por clave: suma de las cantidades de las líneas de las notas. */
+export function acreditadoPorClave(lineas: LineaNota[]): Map<string, Decimal> {
+  const r = new Map<string, Decimal>();
+  for (const l of lineas) {
+    const k = claveLineaNota(l);
+    r.set(k, (r.get(k) ?? Decimal.CERO).sumar(Decimal.desdeTexto(l.cantidad).absoluto()));
+  }
+  return r;
+}
+
+/** Por línea de la factura (sin títulos): la cantidad que aún se puede acreditar. */
+export function restantePorLinea(
+  origen: LineaOrigen[],
+  acreditado: Map<string, Decimal>,
+): Map<number, Decimal> {
+  const queda = new Map(acreditado);
+  const r = new Map<number, Decimal>();
+  for (const l of origen) {
+    if (l.tipo === 9) continue;
+    const k = claveLineaNota(l);
+    const cantidad = Decimal.desdeTexto(l.cantidad);
+    const ya = queda.get(k) ?? Decimal.CERO;
+    const usa = ya.mayorQue(cantidad) ? cantidad : ya;
+    queda.set(k, ya.restar(usa));
+    r.set(l.id, cantidad.restar(usa));
+  }
+  return r;
+}
+
+/**
+ * Las líneas de una nota que pasan lo que queda por acreditar de la factura: por clave, la cantidad
+ * de la nota contra lo que la factura tiene de esa clave menos lo de las demás notas. Las claves
+ * que la factura no tiene no se limitan (integros deja agregar cualquier producto a la nota).
+ */
+export function excesosNota(
+  origen: LineaOrigen[],
+  otras: Map<string, Decimal>,
+  nota: LineaNota[],
+): Array<{ descripcion: string; disponible: Decimal; pedido: Decimal }> {
+  const enFactura = new Map<string, Decimal>();
+  for (const l of origen) {
+    if (l.tipo === 9) continue;
+    const k = claveLineaNota(l);
+    enFactura.set(k, (enFactura.get(k) ?? Decimal.CERO).sumar(Decimal.desdeTexto(l.cantidad)));
+  }
+  const pedido = acreditadoPorClave(nota);
+  const r: Array<{ descripcion: string; disponible: Decimal; pedido: Decimal }> = [];
+  for (const [k, cantidad] of pedido) {
+    const total = enFactura.get(k);
+    if (total === undefined) continue;
+    let disponible = total.restar(otras.get(k) ?? Decimal.CERO);
+    if (Decimal.CERO.mayorQue(disponible)) disponible = Decimal.CERO;
+    if (cantidad.mayorQue(disponible)) {
+      const l = nota.find((x) => claveLineaNota(x) === k)!;
+      r.push({ descripcion: l.descripcion, disponible, pedido: cantidad });
+    }
+  }
+  return r;
+}

@@ -37,6 +37,7 @@ import {
   precioAjustadoATtcEntero,
   precioEditadoATtcEntero,
 } from './lineas-factura-proveedor.js';
+import { acreditadoPorClave, excesosNota, restantePorLinea } from './nota-credito-proveedor.js';
 import { RetencionesCompraRepositorio } from './retenciones-compra.repositorio.js';
 import { RetencionesCompraService } from './retenciones-compra.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
@@ -118,6 +119,42 @@ const esquemaCrearSinOrden = z
   })
   .strict();
 type CabeceraNueva = Omit<z.infer<typeof esquemaCrearSinOrden>, 'idProveedor' | 'idLinea'>;
+/**
+ * Nota crédito (integros: action=add con type=2): de una factura (fac_avoir), copiando las líneas
+ * elegidas con su cantidad, o sin factura de origen (con el proveedor) y vacía.
+ */
+const esquemaNotaCredito = z
+  .object({
+    idOrigen: idOpcional,
+    idProveedor: idOpcional,
+    ...camposCabecera,
+    etiqueta: camposCabecera.etiqueta.default(''),
+    notaPublica: camposCabecera.notaPublica.default(''),
+    notaPrivada: camposCabecera.notaPrivada.default(''),
+    ciiu: z.string().trim().max(8).nullish(),
+    lineas: z
+      .array(
+        z
+          .object({
+            idLinea: z.number().int().positive(),
+            cantidad: z
+              .union([z.string(), z.number()])
+              .transform((v) => String(v).trim().replace(',', '.'))
+              .refine((v) => DECIMAL.test(v), 'Cantidad: número inválido')
+              .refine((v) => Number(v) > 0, 'La cantidad debe ser mayor que cero'),
+          })
+          .strict(),
+      )
+      .max(MAX_LINEAS, `Máximo ${MAX_LINEAS} líneas`)
+      .default([]),
+  })
+  .strict()
+  .refine((e) => e.idOrigen !== null || e.idProveedor !== null, {
+    message: 'Elija la factura que corrige o el proveedor',
+  })
+  .refine((e) => e.idOrigen !== null || e.lineas.length === 0, {
+    message: 'Sin factura de origen la nota crédito se crea vacía',
+  });
 const esquemaCabecera = z
   .object({
     ...camposCabecera,
@@ -236,6 +273,31 @@ export interface PropuestaFacturaSinOrden {
   cuentas: Array<{ id: number; nombre: string }>;
 }
 
+/** `GET :id/nota-credito`: el formulario de la nota crédito de una factura. */
+export interface PropuestaNotaCredito {
+  idOrigen: number;
+  ref: string;
+  refProveedor: string;
+  idProveedor: number;
+  proveedor: string;
+  cabecera: PropuestaFacturaOrden['cabecera'];
+  lineas: Array<{
+    idLinea: number;
+    ref: string | null;
+    producto: string;
+    cantidad: string;
+    /** Lo que aún se puede acreditar (la factura menos sus otras notas crédito). */
+    restante: string;
+    /** Precio sin IVA (positivo). */
+    precio: string;
+    descuento: string;
+    iva: string;
+  }>;
+  condiciones: Array<{ id: number; nombre: string }>;
+  modos: Array<{ id: number; nombre: string }>;
+  cuentas: Array<{ id: number; nombre: string }>;
+}
+
 /** Producto de la grilla por línea: cantidad (0 lo quita), precio sin IVA e IVA del producto. */
 export interface LineaPedidoFactura {
   idProducto: number;
@@ -248,8 +310,10 @@ export interface LineaPedidoFactura {
 export interface AccionesFacturaProveedor {
   editar: boolean;
   eliminar: boolean;
-  /** Agregar, cambiar y quitar líneas y recalcular retenciones (borrador estándar). */
+  /** Agregar, cambiar y quitar líneas y recalcular retenciones (borrador estándar o nota crédito). */
   lineas: boolean;
+  /** Crear una nota crédito de la factura (de compra, validada o pagada). */
+  notaCredito: boolean;
 }
 
 /** La orden admite factura: aprobada o más (no cancelada ni rechazada) y sin marcar facturada. */
@@ -303,7 +367,14 @@ export class FacturasProveedorEdicionService {
     return {
       editar: borrador && crear,
       lineas:
-        borrador && crear && (f.tipo === undefined || f.tipo === 'factura' || f.tipo === 'soporte'),
+        borrador &&
+        crear &&
+        (f.tipo === undefined ||
+          f.tipo === 'factura' ||
+          f.tipo === 'soporte' ||
+          f.tipo === 'nota_credito'),
+      notaCredito:
+        crear && f.tipo === 'factura' && f.estado !== 'borrador' && f.estado !== 'abandonada',
       eliminar:
         borrador &&
         (actor.admin || tiene('fournisseur.facture.supprimer') || (crear && provisional)),
@@ -572,6 +643,284 @@ export class FacturasProveedorEdicionService {
     });
   }
 
+  // ── Notas crédito (compras 3c) ─────────────────────────────────────────────────────────
+
+  /** Formulario "Nota crédito" de una factura: la cabecera propuesta y lo que queda por acreditar. */
+  async propuestaNotaCredito(
+    actor: UsuarioAutenticado,
+    idOrigen: number,
+    tiene: TienePermisoCompras,
+  ): Promise<PropuestaNotaCredito> {
+    this.exigirCrear(actor, tiene);
+    await this.facturaVisible(actor, idOrigen, tiene);
+    return this.transacciones.ejecutar(async (tx) => {
+      const o = await this.origenNota(tx, idOrigen, actor.entity);
+      const proveedor = await this.repositorio.proveedor(tx, o.idProveedor);
+      const lineas = await this.repositorio.lineasOrigenNota(tx, o.id);
+      const restante = restantePorLinea(
+        lineas,
+        acreditadoPorClave(await this.repositorio.lineasDeNotas(tx, o.id, null)),
+      );
+      return {
+        idOrigen: o.id,
+        ref: o.ref,
+        refProveedor: o.refProveedor,
+        idProveedor: o.idProveedor,
+        proveedor: proveedor?.nombre ?? '',
+        cabecera: {
+          refProveedor: '',
+          fecha: formatearFechaHora(this.reloj.ahora()).slice(0, 10),
+          condicionPago: o.condicionPago,
+          modoPago: o.modoPago,
+          cuenta: o.cuenta,
+        },
+        lineas: lineas
+          .filter((l) => l.tipo !== 9)
+          .map((l) => ({
+            idLinea: l.id,
+            ref: l.refProveedor,
+            producto: l.etiqueta ?? l.descripcion,
+            cantidad: Decimal.desdeValorPhp(l.cantidad).toString(),
+            restante: (restante.get(l.id) ?? Decimal.CERO).toString(),
+            precio: Decimal.desdeValorPhp(l.precio).absoluto().toString(),
+            descuento: Decimal.desdeValorPhp(l.descuento).toString(),
+            iva: Decimal.desdeValorPhp(l.iva).toString(),
+          })),
+        ...(await this.repositorio.opcionesPago(tx, actor.entity)),
+      };
+    });
+  }
+
+  /**
+   * action=add con type=2 (integros fourn/card.php): la nota crédito en borrador. Con factura de
+   * origen copia las líneas elegidas con la cantidad indicada (invoiceAvoirWithLines: precio y
+   * totales negados, impuestos adicionales negados) y hereda su CIIU, almacén y centro de costos;
+   * sin origen queda vacía (se le agregan líneas en la ficha). Calcula las retenciones como nota
+   * crédito (tipo de documento 5).
+   *
+   * Corrige integros: no se acredita más de lo que queda de cada línea ni más que el total sin IVA
+   * de la factura (contando las demás notas, también las en borrador); la factura de origen debe
+   * ser una factura de compra validada del mismo proveedor (integros no lo revisaba en el
+   * servidor); el documento soporte (nota de ajuste ante la DIAN) sigue en Dolibarr.
+   */
+  async crearNotaCredito(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<{ id: number; ref: string }> {
+    this.exigirCrear(actor, tiene);
+    const { idOrigen, idProveedor, lineas, ...e } = validar(esquemaNotaCredito, entrada);
+    const hoy = formatearFechaHora(this.reloj.ahora()).slice(0, 10);
+    if (e.fecha > hoy) {
+      throw new BadRequestException({ error: 'La fecha de la nota crédito no puede ser futura.' });
+    }
+    if (idOrigen !== null) await this.facturaVisible(actor, idOrigen, tiene);
+    const [cfg, alcance, { moneda, cfg: cfgLineas }] = await Promise.all([
+      this.constantes.valores([
+        'MAIN_MONNAIE',
+        'MAIN_INFO_COSTCENTER',
+        'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_MODIFY',
+        'MAIN_MODULE_AGENDA',
+      ]),
+      this.alcances.alcance(actor, tiene),
+      this.configuracionLineas(),
+    ]);
+    if (await this.alcances.comprasPorAlmacen()) {
+      throw new ConflictException({
+        error: 'Con compras por almacén, la nota crédito se crea por ahora en Dolibarr.',
+      });
+    }
+    if (activa(cfg.get('MAIN_INFO_COSTCENTER'))) {
+      throw new ConflictException({
+        error: 'Con centros de costos, la nota crédito se crea por ahora en Dolibarr.',
+      });
+    }
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const origen = idOrigen === null ? null : await this.origenNota(tx, idOrigen, actor.entity);
+      if (origen && idProveedor !== null && idProveedor !== origen.idProveedor) {
+        throw new BadRequestException({ error: 'La factura de origen es de otro proveedor.' });
+      }
+      const proveedor = await this.proveedorParaCrear(
+        tx,
+        origen?.idProveedor ?? idProveedor!,
+        alcance,
+      );
+      const r = await this.crearBorrador(
+        tx,
+        actor,
+        { ...e, ciiu: e.ciiu ?? origen?.ciiu ?? null },
+        {
+          proveedor,
+          proyecto: origen?.proyecto ?? null,
+          moneda,
+          tasa: '1',
+          almacen: null,
+          almacenRegla: false,
+          centroCostos: null,
+          ahora,
+          cfg,
+          notaCredito: { idOrigen: origen?.id ?? null },
+          despues: async (id) => {
+            if (origen) await this.copiarLineasNota(tx, id, origen.id, lineas, moneda);
+          },
+        },
+      );
+      if (origen) {
+        await this.repositorio.sumarImpuestosAdicionales(tx, r.id);
+        await this.revisarTopeNota(tx, r.id, origen.id, origen.totalSinIva);
+        await this.retenciones.recalcular(tx, r.id, actor.entity, cfgLineas);
+      }
+      // Sin origen la nota nace vacía: las retenciones se calculan al agregarle líneas.
+      return r;
+    });
+  }
+
+  /** La factura que corrige una nota crédito: de compra, validada o pagada, y no documento soporte. */
+  private async origenNota(tx: LegacyTx, id: number, entidad: number) {
+    const o = await this.repositorio.facturaOrigenNota(tx, id, entidad);
+    if (!o) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    if (o.tipo !== 0) {
+      throw new ConflictException({
+        error: `${o.ref} no es una factura de compra: no admite nota crédito.`,
+      });
+    }
+    if (o.estado !== 1 && o.estado !== 2) {
+      throw new ConflictException({
+        error: `La factura ${o.ref} no está validada: no admite nota crédito.`,
+      });
+    }
+    if (o.cuentaCobro) {
+      throw new ConflictException({
+        error:
+          'Es un documento soporte electrónico: su nota de ajuste se hace por ahora en Dolibarr.',
+      });
+    }
+    return o;
+  }
+
+  /** invoiceAvoirWithLines con las cantidades elegidas (sin pasar lo que queda de cada línea). */
+  private async copiarLineasNota(
+    tx: LegacyTx,
+    idNota: number,
+    idOrigen: number,
+    elegidas: Array<{ idLinea: number; cantidad: string }>,
+    moneda: string,
+  ): Promise<void> {
+    const lineas = await this.repositorio.lineasOrigenNota(tx, idOrigen);
+    const restante = restantePorLinea(
+      lineas,
+      acreditadoPorClave(await this.repositorio.lineasDeNotas(tx, idOrigen, idNota)),
+    );
+    const porId = new Map(lineas.map((l) => [l.id, l]));
+    const vistas = new Set<number>();
+    const neg = (v: Decimal | string) =>
+      Decimal.CERO.restar(typeof v === 'string' ? Decimal.desdeValorPhp(v) : v).toString();
+    let rang = 0;
+    // En el orden de la factura.
+    const orden = [...elegidas].sort(
+      (a, b) =>
+        lineas.findIndex((l) => l.id === a.idLinea) - lineas.findIndex((l) => l.id === b.idLinea),
+    );
+    for (const x of orden) {
+      const l = porId.get(x.idLinea);
+      if (!l || l.tipo === 9) {
+        throw new BadRequestException({ error: 'Una de las líneas no es de la factura.' });
+      }
+      if (vistas.has(l.id)) {
+        throw new BadRequestException({ error: 'Una línea de la factura está repetida.' });
+      }
+      vistas.add(l.id);
+      const cantidad = Decimal.desdeTexto(x.cantidad);
+      const queda = restante.get(l.id) ?? Decimal.CERO;
+      const nombre = l.etiqueta ?? l.descripcion;
+      if (cantidad.mayorQue(queda)) {
+        throw new ConflictException({
+          error: `${nombre}: quedan ${queda.toString()} por acreditar y pidió ${cantidad.toString()}.`,
+        });
+      }
+      const total = Decimal.desdeValorPhp(l.cantidad);
+      const completa = !total.mayorQue(cantidad) && !cantidad.mayorQue(total);
+      const precio = Decimal.desdeValorPhp(l.precio).absoluto();
+      const t = completa
+        ? null
+        : calcularTotalesLinea({
+            cantidad,
+            precio,
+            descuento: Decimal.desdeValorPhp(l.descuento),
+            iva: Decimal.desdeValorPhp(l.iva),
+            base: 'HT',
+          });
+      const totalSinIva = t
+        ? neg(t.totalSinIva)
+        : neg(Decimal.desdeValorPhp(l.totalSinIva).absoluto());
+      const totalIva = t ? neg(t.totalIva) : neg(Decimal.desdeValorPhp(l.totalIva).absoluto());
+      const totalConIva = t
+        ? neg(t.totalConIva)
+        : neg(Decimal.desdeValorPhp(l.totalConIva).absoluto());
+      const idLinea = await this.repositorio.insertarLinea(tx, idNota, {
+        descripcion: l.descripcion,
+        refProveedor: l.refProveedor,
+        cantidad: cantidad.toString(),
+        iva: Decimal.desdeValorPhp(l.iva).toString(),
+        idProducto: l.idProducto,
+        tipo: l.tipo,
+        descuento: Decimal.desdeValorPhp(l.descuento).toString(),
+        precio: neg(precio),
+        precioConIva: Decimal.desdeTexto(totalConIva).dividir(cantidad).toString(),
+        fechaInicio: l.fechaInicio,
+        fechaFin: l.fechaFin,
+        rang: ++rang,
+        codigoEspecial: l.codigoEspecial,
+        infoBits: l.infoBits,
+        totalSinIva,
+        totalIva,
+        totalConIva,
+        unidad: l.unidad,
+        moneda,
+        etiqueta: l.etiqueta,
+      });
+      await this.repositorio.copiarExtrasLineaNota(
+        tx,
+        l.id,
+        idLinea,
+        cantidad.dividir(total).toString(),
+      );
+    }
+  }
+
+  /**
+   * Tope de una nota crédito con factura de origen: por producto (o línea libre), no más cantidad
+   * de la que la factura tiene menos lo de sus otras notas; y en total, no más que su total sin IVA.
+   */
+  private async revisarTopeNota(
+    tx: LegacyTx,
+    idNota: number,
+    idOrigen: number,
+    totalOrigen: string,
+  ): Promise<void> {
+    const [origen, otras, nota] = await Promise.all([
+      this.repositorio.lineasOrigenNota(tx, idOrigen),
+      this.repositorio.lineasDeNotas(tx, idOrigen, idNota),
+      this.repositorio.lineasDeNota(tx, idNota),
+    ]);
+    const [exceso] = excesosNota(origen, acreditadoPorClave(otras), nota);
+    if (exceso) {
+      throw new ConflictException({
+        error: `${exceso.descripcion}: la factura solo tiene ${exceso.disponible.toString()} por acreditar y la nota lleva ${exceso.pedido.toString()}.`,
+      });
+    }
+    const suma = (xs: Array<{ totalSinIva: string }>) =>
+      xs.reduce((a, x) => a.sumar(Decimal.desdeValorPhp(x.totalSinIva).absoluto()), Decimal.CERO);
+    const disponible = Decimal.desdeValorPhp(totalOrigen).restar(suma(otras));
+    const total = suma(nota);
+    if (total.redondear(2).mayorQue(disponible.redondear(2))) {
+      throw new ConflictException({
+        error: `La nota crédito ($ ${total.redondear(2).toString()} sin IVA) pasa lo que queda por acreditar de la factura ($ ${disponible.redondear(2).toString()}).`,
+      });
+    }
+  }
+
   private async proveedorParaCrear(
     tx: LegacyTx,
     id: number,
@@ -604,6 +953,8 @@ export class FacturasProveedorEdicionService {
       ahora: string;
       cfg: Map<string, string>;
       despues: (id: number) => Promise<void>;
+      /** Nota crédito: tipo 2 y la factura que corrige (o null). */
+      notaCredito?: { idOrigen: number | null };
     },
   ): Promise<{ id: number; ref: string }> {
     const usada = await this.repositorio.refProveedorUsada(
@@ -619,7 +970,10 @@ export class FacturasProveedorEdicionService {
       });
     }
     const pago = await this.pagos(tx, e, actor.entity);
-    const vencimiento = await this.vencimiento(tx, e.fecha, e.vencimiento ?? null, pago.condicion);
+    // La nota crédito no calcula vencimiento (integros guarda solo el que se escriba).
+    const vencimiento = d.notaCredito
+      ? (e.vencimiento ?? null)
+      : await this.vencimiento(tx, e.fecha, e.vencimiento ?? null, pago.condicion);
     const ciius = await this.ciius(tx, d.proveedor);
     const ciiu = e.ciiu && ciius.includes(e.ciiu) ? e.ciiu : ciius.length === 1 ? ciius[0] : '';
     const { id, ref } = await this.repositorio.crear(tx, {
@@ -639,6 +993,7 @@ export class FacturasProveedorEdicionService {
       entidad: actor.entity,
       idUsuario: actor.id,
       ahora: d.ahora,
+      ...(d.notaCredito ? { tipo: 2 as const, idOrigen: d.notaCredito.idOrigen } : {}),
     });
     await d.despues(id);
     await this.repositorio.recalcularTotales(tx, id, actor.id);
@@ -884,7 +1239,7 @@ export class FacturasProveedorEdicionService {
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
     return this.transacciones.ejecutar(async (tx) => {
-      const f = await this.borradorParaLineas(tx, id, actor.entity);
+      const f = await this.borradorParaLineas(tx, id, actor.entity, true);
       const antes = await this.foto(tx, id, actor.entity);
       const { cantidad: n, rangMax } = await this.repositorio.contarLineas(tx, id);
       if (n >= MAX_LINEAS) {
@@ -896,8 +1251,10 @@ export class FacturasProveedorEdicionService {
         margen,
         moneda,
         rang: rangMax + 1,
+        nota: f.tipo === 2,
       });
       await this.repositorio.recalcularTotales(tx, id, null);
+      await this.topeSiNota(tx, f, actor.entity);
       await this.retenciones.recalcular(tx, id, actor.entity, cfg);
       await this.auditar(tx, actor, id, antes, ahora, cfg);
       return { idLinea };
@@ -925,9 +1282,14 @@ export class FacturasProveedorEdicionService {
       iva: string;
       descripcion: string;
     },
-    c: { margen: number; moneda: string; rang: number },
+    c: { margen: number; moneda: string; rang: number; nota?: boolean },
   ): Promise<number> {
     const { margen, moneda } = c;
+    // Nota crédito (addline con type=2): se calcula con el precio positivo y se guarda negado.
+    const signo = (v: Decimal | string) =>
+      c.nota
+        ? Decimal.CERO.restar(typeof v === 'string' ? Decimal.desdeTexto(v) : v).toString()
+        : v.toString();
     const precio = Decimal.desdeTexto(e.precio).redondear(5).toString();
     let descripcion = e.descripcion;
     let refProveedor: string | null = null;
@@ -965,16 +1327,16 @@ export class FacturasProveedorEdicionService {
       idProducto: e.idProducto,
       tipo,
       descuento: Decimal.desdeTexto(e.descuento).toString(),
-      precio,
-      precioConIva: totales.totalConIva.dividir(Decimal.desdeTexto(e.cantidad)).toString(),
+      precio: signo(precio),
+      precioConIva: signo(totales.totalConIva.dividir(Decimal.desdeTexto(e.cantidad))),
       fechaInicio: null,
       fechaFin: null,
       rang: c.rang,
       codigoEspecial: 0,
       infoBits: 0,
-      totalSinIva: totales.totalSinIva.toString(),
-      totalIva: totales.totalIva.toString(),
-      totalConIva: totales.totalConIva.toString(),
+      totalSinIva: signo(totales.totalSinIva),
+      totalIva: signo(totales.totalIva),
+      totalConIva: signo(totales.totalConIva),
       unidad,
       moneda,
     });
@@ -990,14 +1352,14 @@ export class FacturasProveedorEdicionService {
           iva: Decimal.desdeTexto(e.iva),
           base: 'HT',
         });
-        await this.repositorio.ajustarPrecioLinea(tx, idLinea, ajustado, {
-          totalSinIva: t.totalSinIva.toString(),
-          totalIva: t.totalIva.toString(),
-          totalConIva: t.totalConIva.toString(),
+        await this.repositorio.ajustarPrecioLinea(tx, idLinea, signo(ajustado), {
+          totalSinIva: signo(t.totalSinIva),
+          totalIva: signo(t.totalIva),
+          totalConIva: signo(t.totalConIva),
         });
       } else if ((ajustado.split('.')[1]?.length ?? 0) > 5) {
         // Línea libre: solo el precio, y solo si tiene más decimales de los que se guardan.
-        await this.repositorio.ajustarPrecioLinea(tx, idLinea, ajustado, null);
+        await this.repositorio.ajustarPrecioLinea(tx, idLinea, signo(ajustado), null);
       }
     }
     if (precioAnterior !== null) await this.repositorio.precioAnterior(tx, idLinea, precioAnterior);
@@ -1018,19 +1380,31 @@ export class FacturasProveedorEdicionService {
     const { cfg, margen } = await this.configuracionLineas();
     const ahora = formatearFechaHora(this.reloj.ahora());
     return this.transacciones.ejecutar(async (tx) => {
-      const f = await this.borradorParaLineas(tx, id, actor.entity);
+      const f = await this.borradorParaLineas(tx, id, actor.entity, true);
       const l = await this.repositorio.lineaFactura(tx, id, idLinea);
       if (!l) throw new NotFoundException({ error: 'La línea no existe.' });
       const antes = await this.foto(tx, id, actor.entity);
+      const precio = Decimal.desdeValorPhp(l.precio);
       const v = {
         cantidad: e.cantidad ?? Decimal.desdeValorPhp(l.cantidad).toString(),
-        precio: e.precio ?? Decimal.desdeValorPhp(l.precio).toString(),
+        // En la nota crédito el precio guardado es negativo: se edita en positivo.
+        precio: e.precio ?? (f.tipo === 2 ? precio.absoluto() : precio).toString(),
         descuento: e.descuento ?? Decimal.desdeValorPhp(l.descuento).toString(),
         iva: e.iva ?? Decimal.desdeValorPhp(l.iva).toString(),
         descripcion: e.descripcion !== undefined ? e.descripcion.trim() : l.descripcion,
       };
-      await this.actualizarValoresLinea(tx, id, f.idProveedor, actor.entity, l, v, margen);
+      await this.actualizarValoresLinea(
+        tx,
+        id,
+        f.idProveedor,
+        actor.entity,
+        l,
+        v,
+        margen,
+        f.tipo === 2,
+      );
       await this.repositorio.recalcularTotales(tx, id, null);
+      await this.topeSiNota(tx, f, actor.entity);
       await this.repositorio.sumarImpuestosAdicionales(tx, id);
       await this.retenciones.recalcular(tx, id, actor.entity, cfg);
       await this.auditar(tx, actor, id, antes, ahora, cfg);
@@ -1051,7 +1425,9 @@ export class FacturasProveedorEdicionService {
     l: { id: number; idProducto: number | null; iva: string },
     v: { cantidad: string; precio: string; descuento: string; iva: string; descripcion: string },
     margen: number,
+    nota = false,
   ): Promise<void> {
+    const signo = (x: Decimal) => (nota ? Decimal.CERO.restar(x) : x).toString();
     if (!Decimal.desdeTexto(v.cantidad).mayorQue(Decimal.CERO)) {
       throw new BadRequestException({ error: 'La cantidad debe ser mayor que cero' });
     }
@@ -1072,14 +1448,14 @@ export class FacturasProveedorEdicionService {
     await this.repositorio.actualizarLinea(tx, l.id, {
       descripcion: v.descripcion,
       cantidad: Decimal.desdeTexto(v.cantidad).toString(),
-      precio: t.precioSinIva.toString(),
+      precio: signo(t.precioSinIva),
       // Corrige integros: pu_ttc con el precio nuevo (integros dejaba el anterior).
-      precioConIva: t.totalConIva.dividir(Decimal.desdeTexto(v.cantidad)).toString(),
+      precioConIva: signo(t.totalConIva.dividir(Decimal.desdeTexto(v.cantidad))),
       descuento: Decimal.desdeTexto(v.descuento).toString(),
       iva: Decimal.desdeTexto(v.iva).toString(),
-      totalSinIva: t.totalSinIva.toString(),
-      totalIva: t.totalIva.toString(),
-      totalConIva: t.totalConIva.toString(),
+      totalSinIva: signo(t.totalSinIva),
+      totalIva: signo(t.totalIva),
+      totalConIva: signo(t.totalConIva),
     });
     if (l.idProducto) {
       const p = await this.repositorio.productoFactura(tx, l.idProducto, idProveedor, entidad);
@@ -1213,7 +1589,7 @@ export class FacturasProveedorEdicionService {
     const { cfg } = await this.configuracionLineas();
     const ahora = formatearFechaHora(this.reloj.ahora());
     return this.transacciones.ejecutar(async (tx) => {
-      await this.borradorParaLineas(tx, id, actor.entity);
+      await this.borradorParaLineas(tx, id, actor.entity, true);
       const antes = await this.foto(tx, id, actor.entity);
       if (!(await this.repositorio.borrarLinea(tx, id, idLinea))) {
         throw new NotFoundException({ error: 'La línea no existe.' });
@@ -1237,12 +1613,23 @@ export class FacturasProveedorEdicionService {
     const { cfg } = await this.configuracionLineas();
     const ahora = formatearFechaHora(this.reloj.ahora());
     return this.transacciones.ejecutar(async (tx) => {
-      await this.borradorParaLineas(tx, id, actor.entity);
+      await this.borradorParaLineas(tx, id, actor.entity, true);
       const antes = await this.foto(tx, id, actor.entity);
       await this.retenciones.recalcular(tx, id, actor.entity, cfg);
       await this.auditar(tx, actor, id, antes, ahora, cfg);
       return { ok: true };
     });
+  }
+
+  /** Después de cambiar las líneas de una nota crédito con factura de origen: su tope. */
+  private async topeSiNota(
+    tx: LegacyTx,
+    f: { id: number; tipo: number; idOrigen: number | null },
+    entidad: number,
+  ): Promise<void> {
+    if (f.tipo !== 2 || f.idOrigen === null) return;
+    const o = await this.repositorio.facturaOrigenNota(tx, f.idOrigen, entidad);
+    if (o) await this.revisarTopeNota(tx, f.id, o.id, o.totalSinIva);
   }
 
   private async configuracionLineas() {
@@ -1263,8 +1650,11 @@ export class FacturasProveedorEdicionService {
     };
   }
 
-  /** La factura bloqueada, en borrador y estándar (las notas crédito siguen en Dolibarr). */
-  private async borradorParaLineas(tx: LegacyTx, id: number, entidad: number) {
+  /**
+   * La factura bloqueada, en borrador y estándar, o nota crédito si \`notas\` (la grilla por línea
+   * es solo de facturas).
+   */
+  private async borradorParaLineas(tx: LegacyTx, id: number, entidad: number, notas = false) {
     const f = await this.repositorio.bloquear(tx, id, entidad);
     if (!f) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
     if (f.estado !== 0) {
@@ -1272,9 +1662,12 @@ export class FacturasProveedorEdicionService {
         error: `La factura ${f.ref} no está en borrador: sus líneas ya no se cambian.`,
       });
     }
-    if (f.tipo !== 0) {
+    if (f.tipo !== 0 && !(notas && f.tipo === 2)) {
       throw new ConflictException({
-        error: 'Las líneas de las notas crédito y anticipos se cambian por ahora en Dolibarr.',
+        error:
+          f.tipo === 2
+            ? 'Las líneas de una nota crédito se cambian en su tabla, no en la grilla por línea.'
+            : 'Las líneas de los anticipos y facturas de reemplazo se cambian por ahora en Dolibarr.',
       });
     }
     return f;
@@ -1293,7 +1686,7 @@ export class FacturasProveedorEdicionService {
     const plantilla = await this.repositorio.ivaPlantilla(
       tx,
       idProducto,
-      f!.cuentaCobro ? 3 : 1,
+      f!.tipo === 2 ? 5 : f!.cuentaCobro ? 3 : 1,
       p.clasificacion,
     );
     if (!plantilla) {

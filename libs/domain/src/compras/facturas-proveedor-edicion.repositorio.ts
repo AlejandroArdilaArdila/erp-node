@@ -85,6 +85,8 @@ export interface FacturaBloqueada {
   estado: number;
   /** 0 estándar, 1 reemplazo, 2 nota crédito, 3 anticipo. */
   tipo: number;
+  /** fk_facture_source (nota crédito). */
+  idOrigen: number | null;
   idProveedor: number;
   fecha: string | null;
   vencimiento: string | null;
@@ -111,6 +113,8 @@ export interface LineaFacturaGuardar {
   totalConIva: string;
   unidad: number | null;
   moneda: string;
+  /** label (la nota crédito copia el nombre del producto, como SupplierInvoiceLine::insert). */
+  etiqueta?: string | null;
 }
 
 export interface CabeceraFacturaNueva {
@@ -130,6 +134,51 @@ export interface CabeceraFacturaNueva {
   entidad: number;
   idUsuario: number;
   ahora: string;
+  /** 2: nota crédito (por omisión 0, estándar). */
+  tipo?: 0 | 2;
+  /** fk_facture_source: la factura que corrige la nota crédito. */
+  idOrigen?: number | null;
+}
+
+/** Factura de origen de una nota crédito (bloqueada). */
+export interface FacturaOrigenNota {
+  id: number;
+  ref: string;
+  refProveedor: string;
+  tipo: number;
+  estado: number;
+  idProveedor: number;
+  condicionPago: number | null;
+  modoPago: number | null;
+  cuenta: number | null;
+  proyecto: number | null;
+  totalSinIva: string;
+  cuentaCobro: boolean;
+  ciiu: string;
+  almacen: string | null;
+  centroCostos: string | null;
+}
+
+/** Línea de la factura de origen con lo que la nota crédito copia. */
+export interface LineaOrigenNota {
+  id: number;
+  idProducto: number | null;
+  etiqueta: string | null;
+  descripcion: string;
+  refProveedor: string | null;
+  cantidad: string;
+  iva: string;
+  tipo: number;
+  descuento: string;
+  precio: string;
+  fechaInicio: string | null;
+  fechaFin: string | null;
+  codigoEspecial: number;
+  infoBits: number;
+  totalSinIva: string;
+  totalIva: string;
+  totalConIva: string;
+  unidad: number | null;
 }
 
 /** Lo que cambia la cabecera (solo las columnas presentes). */
@@ -437,14 +486,179 @@ export class FacturasProveedorEdicionRepositorio {
         fk_account, note_private, note_public, fk_user_author, date_lim_reglement, fk_incoterms,
         location_incoterms, fk_multicurrency, multicurrency_code, multicurrency_tx, fk_facture_source,
         fk_fac_rec_source)
-      VALUES ('(PROV)', ${c.refProveedor}, '', ${c.entidad}, '0', 0, ${c.etiqueta}, ${c.idProveedor},
+      VALUES ('(PROV)', ${c.refProveedor}, '', ${c.entidad}, ${String(c.tipo ?? 0)}, 0, ${c.etiqueta}, ${c.idProveedor},
         ${c.ahora}, ${c.fecha}, NULL, 0, ${c.proyecto}, ${c.condicionPago}, ${c.modoPago},
         ${c.cuenta}, ${c.notaPrivada}, ${c.notaPublica}, ${c.idUsuario}, ${c.vencimiento}, 0,
-        '', 0, ${c.moneda}, ${c.tasaMoneda}, NULL, NULL)`);
+        '', 0, ${c.moneda}, ${c.tasaMoneda}, ${c.idOrigen ?? null}, NULL)`);
     const id = (r as unknown as { insertId: number }).insertId;
     const ref = `(PROV${id})`;
     await tx.execute(sql`UPDATE ${t('facture_fourn')} SET ref = ${ref} WHERE rowid = ${id}`);
     return { id, ref };
+  }
+
+  // ── Notas crédito ───────────────────────────────────────────────────────────────────────
+
+  /** La factura que corrige una nota crédito, bloqueada (con su CIIU, almacén y centro de costos). */
+  async facturaOrigenNota(
+    tx: LegacyTx,
+    id: number,
+    entidad: number,
+  ): Promise<FacturaOrigenNota | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT f.rowid, f.ref, f.ref_supplier, f.type, f.fk_statut, f.fk_soc, f.fk_cond_reglement,
+                 f.fk_mode_reglement, f.fk_account, f.fk_projet,
+                 CAST(f.total_ht AS DECIMAL(24,8)) AS total_ht,
+                 fe.cuenta_cobro, fe.ciiu_aplicado, fe.fk_almacen_compra, fe.fk_centro_costos
+          FROM ${t('facture_fourn')} f
+          LEFT JOIN ${t('facture_fourn_extrafields')} fe ON fe.fk_object = f.rowid
+          WHERE f.rowid = ${id} AND f.entity = ${entidad} FOR UPDATE`,
+    );
+    if (!f) return null;
+    return {
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      refProveedor: texto(f.ref_supplier) ?? '',
+      tipo: n(f.type),
+      estado: n(f.fk_statut),
+      idProveedor: n(f.fk_soc),
+      condicionPago: n(f.fk_cond_reglement) || null,
+      modoPago: n(f.fk_mode_reglement) || null,
+      cuenta: n(f.fk_account) || null,
+      proyecto: n(f.fk_projet) || null,
+      totalSinIva: texto(f.total_ht) ?? '0',
+      cuentaCobro: n(f.cuenta_cobro) === 1,
+      ciiu: (texto(f.ciiu_aplicado) ?? '').trim(),
+      almacen: texto(f.fk_almacen_compra),
+      centroCostos: texto(f.fk_centro_costos),
+    };
+  }
+
+  /** Líneas de la factura de origen (fetch_lines), en su orden. */
+  async lineasOrigenNota(tx: LegacyTx, id: number): Promise<LineaOrigenNota[]> {
+    const r = await filas(
+      tx,
+      sql`SELECT d.rowid, d.fk_product, COALESCE(p.label, d.label) AS etiqueta, d.description, d.ref,
+                 d.qty, d.tva_tx, d.product_type, d.remise_percent, d.pu_ht,
+                 ${FECHA('d.date_start')} AS fecha_inicio, ${FECHA('d.date_end')} AS fecha_fin,
+                 d.special_code, d.info_bits, d.total_ht, d.tva, d.total_ttc, d.fk_unit
+          FROM ${t('facture_fourn_det')} d
+          LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
+          WHERE d.fk_facture_fourn = ${id} ORDER BY d.rang, d.rowid`,
+    );
+    return r.map((l) => ({
+      id: n(l.rowid),
+      idProducto: n(l.fk_product) || null,
+      etiqueta: texto(l.etiqueta),
+      descripcion: texto(l.description) ?? '',
+      refProveedor: texto(l.ref),
+      cantidad: texto(l.qty) ?? '0',
+      iva: texto(l.tva_tx) ?? '0',
+      tipo: n(l.product_type),
+      descuento: texto(l.remise_percent) ?? '0',
+      precio: texto(l.pu_ht) ?? '0',
+      fechaInicio: texto(l.fecha_inicio),
+      fechaFin: texto(l.fecha_fin),
+      codigoEspecial: n(l.special_code),
+      infoBits: n(l.info_bits),
+      totalSinIva: texto(l.total_ht) ?? '0',
+      totalIva: texto(l.tva) ?? '0',
+      totalConIva: texto(l.total_ttc) ?? '0',
+      unidad: n(l.fk_unit) || null,
+    }));
+  }
+
+  /**
+   * Líneas de las notas crédito de una factura que no están abandonadas (borrador, validadas o
+   * pagadas), sin la nota \`excluir\`; y la suma de sus totales sin IVA en valor absoluto.
+   */
+  async lineasDeNotas(tx: LegacyTx, idOrigen: number, excluir: number | null) {
+    const r = await filas(
+      tx,
+      sql`SELECT d.fk_product, d.description, d.pu_ht, d.qty, d.total_ht
+          FROM ${t('facture_fourn_det')} d
+          INNER JOIN ${t('facture_fourn')} nc ON nc.rowid = d.fk_facture_fourn
+          WHERE nc.fk_facture_source = ${idOrigen} AND nc.type = 2 AND nc.fk_statut IN (0, 1, 2)
+            ${excluir === null ? sql`` : sql`AND nc.rowid <> ${excluir}`}`,
+    );
+    return r.map((l) => ({
+      idProducto: n(l.fk_product) || null,
+      descripcion: texto(l.description) ?? '',
+      precio: texto(l.pu_ht) ?? '0',
+      cantidad: texto(l.qty) ?? '0',
+      totalSinIva: texto(l.total_ht) ?? '0',
+    }));
+  }
+
+  /** Líneas de una nota crédito (para su tope). */
+  async lineasDeNota(tx: LegacyTx, id: number) {
+    const r = await filas(
+      tx,
+      sql`SELECT fk_product, description, pu_ht, qty, total_ht FROM ${t('facture_fourn_det')}
+          WHERE fk_facture_fourn = ${id} AND product_type <> 9`,
+    );
+    return r.map((l) => ({
+      idProducto: n(l.fk_product) || null,
+      descripcion: texto(l.description) ?? '',
+      precio: texto(l.pu_ht) ?? '0',
+      cantidad: texto(l.qty) ?? '0',
+      totalSinIva: texto(l.total_ht) ?? '0',
+    }));
+  }
+
+  /** Extrafields de una línea copiados a la nota con los impuestos adicionales negados y prorrateados. */
+  async copiarExtrasLineaNota(
+    tx: LegacyTx,
+    idOrigen: number,
+    idNueva: number,
+    factor: string,
+  ): Promise<void> {
+    const [e] = await filas(
+      tx,
+      sql`SELECT * FROM ${t('facture_fourn_det_extrafields')} WHERE fk_object = ${idOrigen}`,
+    );
+    const impuestos = new Set([
+      'icui',
+      'ibua',
+      'icl',
+      'adv',
+      'impuesto_consumo',
+      'otros_impuestos',
+    ]);
+    // Las retenciones de la línea las recalcula la nota.
+    const fuera = new Set([
+      'rowid',
+      'tms',
+      'fk_object',
+      'import_key',
+      'retefuente',
+      'ica',
+      'reteiva',
+      'ventilation_retefuente',
+      'ventilation_reteica',
+      'ventilation_reteiva',
+    ]);
+    const valores = new Map<string, SQL>();
+    for (const [c, v] of Object.entries(e ?? {})) {
+      if (fuera.has(c) || !/^[a-z0-9_]+$/.test(c)) continue;
+      valores.set(
+        c,
+        impuestos.has(c)
+          ? sql`ROUND(-1 * ${texto(v) ?? '0'} * ${factor}, 2)`
+          : sql`${v as string | number | null}`,
+      );
+    }
+    for (const c of impuestos) if (!valores.has(c)) valores.set(c, sql`0`);
+    const columnas = [...valores.keys()];
+    await tx.execute(sql`
+      INSERT INTO ${t('facture_fourn_det_extrafields')} (fk_object, ${sql.join(
+        columnas.map((c) => sql.identifier(c)),
+        sql`, `,
+      )})
+      VALUES (${idNueva}, ${sql.join(
+        columnas.map((c) => valores.get(c)!),
+        sql`, `,
+      )})`);
   }
 
   /** add_object_linked('order_supplier', id): el vínculo orden → factura. */
@@ -464,7 +678,7 @@ export class FacturasProveedorEdicionRepositorio {
         info_bits, total_ht, tva, total_ttc, total_localtax1, total_localtax2, fk_unit,
         fk_multicurrency, multicurrency_code, multicurrency_subprice, multicurrency_total_ht,
         multicurrency_total_tva, multicurrency_total_ttc)
-      VALUES (${idFactura}, NULL, NULL, ${l.descripcion}, ${l.refProveedor ?? ''}, ${l.cantidad},
+      VALUES (${idFactura}, NULL, ${l.etiqueta ?? null}, ${l.descripcion}, ${l.refProveedor ?? ''}, ${l.cantidad},
         '', ${l.iva}, 0, 0, '0', '0',
         ${l.idProducto}, ${l.tipo}, ${l.descuento}, NULL, ${l.precio}, ${l.precioConIva},
         ${l.fechaInicio}, ${l.fechaFin}, 0, ${l.rang}, ${l.codigoEspecial},
@@ -853,7 +1067,7 @@ export class FacturasProveedorEdicionRepositorio {
   async bloquear(tx: LegacyTx, id: number, entidad: number): Promise<FacturaBloqueada | null> {
     const [f] = await filas(
       tx,
-      sql`SELECT rowid, ref, ref_supplier, fk_statut, type, fk_soc, ${FECHA('datef')} AS fecha,
+      sql`SELECT rowid, ref, ref_supplier, fk_statut, type, fk_facture_source, fk_soc, ${FECHA('datef')} AS fecha,
                  ${FECHA('date_lim_reglement')} AS vencimiento, fk_cond_reglement
           FROM ${t('facture_fourn')} WHERE rowid = ${id} AND entity = ${entidad} FOR UPDATE`,
     );
@@ -864,6 +1078,7 @@ export class FacturasProveedorEdicionRepositorio {
       refProveedor: texto(f.ref_supplier),
       estado: n(f.fk_statut),
       tipo: n(f.type),
+      idOrigen: n(f.fk_facture_source) || null,
       idProveedor: n(f.fk_soc),
       fecha: texto(f.fecha),
       vencimiento: texto(f.vencimiento),
