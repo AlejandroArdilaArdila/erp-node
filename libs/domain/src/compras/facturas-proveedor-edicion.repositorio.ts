@@ -676,6 +676,73 @@ export class FacturasProveedorEdicionRepositorio {
       WHERE doc_type = ${docType} AND piece_num = ${id} ORDER BY rowid`);
   }
 
+  /** FactureFournisseur::setDraft (sin stock): la factura vuelve a borrador. */
+  async pasarABorrador(tx: LegacyTx, id: number): Promise<void> {
+    await tx.execute(sql`UPDATE ${t('facture_fourn')} SET fk_statut = 0 WHERE rowid = ${id}`);
+  }
+
+  /** Reabrir: sin motivo de cierre y sin pagar. */
+  async limpiarCierre(tx: LegacyTx, id: number): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('facture_fourn')} SET close_code = NULL, close_note = NULL, paye = 0
+      WHERE rowid = ${id}`);
+  }
+
+  /** Todas las notas crédito que apuntan a la factura (fk_facture_source). */
+  async notasDeFactura(tx: LegacyTx, id: number) {
+    const r = await filas(
+      tx,
+      sql`SELECT rowid, ref, fk_statut, fk_soc FROM ${t('facture_fourn')}
+          WHERE fk_facture_source = ${id} AND type = 2 ORDER BY rowid`,
+    );
+    return r.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      estado: n(f.fk_statut),
+      idProveedor: n(f.fk_soc),
+    }));
+  }
+
+  /** La factura de reemplazo (type 1) que apunta a la factura, si hay. */
+  async reemplazoDe(tx: LegacyTx, id: number): Promise<string | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT ref FROM ${t('facture_fourn')} WHERE fk_facture_source = ${id} AND type = 1 LIMIT 1`,
+    );
+    return f ? texto(f.ref) : null;
+  }
+
+  /** Estado de cierre y extrafield cuenta_cobro de la factura. */
+  async cierreFactura(tx: LegacyTx, id: number) {
+    const [f] = await filas(
+      tx,
+      sql`SELECT f.close_code, f.paye, fe.cuenta_cobro FROM ${t('facture_fourn')} f
+          LEFT JOIN ${t('facture_fourn_extrafields')} fe ON fe.fk_object = f.rowid WHERE f.rowid = ${id}`,
+    );
+    return {
+      codigoCierre: texto(f?.close_code),
+      pagada: n(f?.paye) === 1,
+      cuentaCobro: n(f?.cuenta_cobro) === 1,
+    };
+  }
+
+  /** Fechas del asiento de la factura (solo supplier_invoice). */
+  async fechasAsientoFactura(tx: LegacyTx, id: number): Promise<string[]> {
+    const r = await filas(
+      tx,
+      sql`SELECT DISTINCT ${FECHA('doc_date')} AS fecha FROM ${t('integros_accounting_bookkeeping')}
+          WHERE doc_type = 'supplier_invoice' AND piece_num = ${id}`,
+    );
+    return r.map((f) => texto(f.fecha) ?? '').filter((f) => f !== '');
+  }
+
+  /** eliminarMovimientoAnterior('supplier_invoice'). */
+  async borrarAsientoFactura(tx: LegacyTx, id: number): Promise<void> {
+    await tx.execute(sql`
+      DELETE FROM ${t('integros_accounting_bookkeeping')}
+      WHERE doc_type = 'supplier_invoice' AND piece_num = ${id}`);
+  }
+
   /** FactureFournisseur::setCanceled: abandonada con su motivo; suelta los descuentos ligados. */
   async cancelar(tx: LegacyTx, id: number, motivo: string, comentario: string): Promise<void> {
     await tx.execute(sql`

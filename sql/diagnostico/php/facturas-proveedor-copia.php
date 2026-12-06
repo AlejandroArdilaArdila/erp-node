@@ -232,7 +232,7 @@ if ($e['op'] === 'notacredito') {
 		'vencimiento' => 'setdate_lim_reglement', 'condicion' => 'setconditions', 'modo' => 'setmode',
 		'cuenta' => 'setbankaccount', 'notas' => 'setnote_public', 'borrar' => 'confirm_delete',
 		'linea' => 'addline', 'editarlinea' => 'updateline', 'quitarlinea' => 'confirm_deleteline',
-		'retenciones' => 'recalcular_retenciones', 'ciiu' => 'update_extras', 'anularnota' => 'confirm_canceled')[$e['op']] ?? '';
+		'retenciones' => 'recalcular_retenciones', 'ciiu' => 'update_extras', 'anularnota' => 'confirm_canceled', 'abandonar' => 'confirm_abandonar_fourn', 'reabrir' => 'confirm_reopen_fourn')[$e['op']] ?? '';
 	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/productos.lib.php';
 	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/price.lib.php';
 	require_once DOL_DOCUMENT_ROOT.'/fourn/class/fournisseur.product.class.php';
@@ -450,6 +450,19 @@ if ($e['op'] === 'notacredito') {
 		if ($r['status'] != 1) { $db->rollback(); $falla($r['msg']); }
 		$db->commit();
 		$salida['nota'] = (int) $r['nc_id'];
+	} elseif ($e['op'] === 'abandonar' || $e['op'] === 'reabrir') {
+		// fourn/card.php confirm_abandonar_fourn / confirm_reopen_fourn en una transacción.
+		require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/anular_abandonar_factura_fourn.lib.php';
+		$object->fetch($object->id);
+		$object->fetch_optionals();
+		$db->begin();
+		$avisos = array();
+		$r = $e['op'] === 'abandonar'
+			? integrosAbandonarFacturaFourn($db, $user, $object, (string) $e['motivo'], (string) ($e['comentario'] ?? ''), $avisos)
+			: integrosReabrirFacturaFourn($db, $user, $object, $avisos);
+		if ($r['status'] != 1) { $db->rollback(); $falla($r['msg']); }
+		$db->commit();
+		$salida['avisos'] = $avisos;
 	} elseif ($e['op'] === 'anularnota') {
 		// fourn/card.php action=confirm_canceled con una nota crédito (CASO 1 y lo común): egresos
 		// activos, factura de origen anulada, mes cerrado, hoy abierto, pagos de Dolibarr, asiento

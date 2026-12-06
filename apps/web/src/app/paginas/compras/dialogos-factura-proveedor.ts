@@ -727,7 +727,14 @@ export class DialogoFacturaSinOrden {
   }
 }
 
-// ── Anular una nota crédito ──
+// ── Anular una nota crédito (y abandonar una factura: el mismo diálogo de motivo) ──
+
+export interface DatosMotivoCierre {
+  ref: string;
+  titulo?: string;
+  ayuda?: string;
+  boton?: string;
+}
 
 /**
  * Anular la nota crédito (diálogo "canceled" de integros): el motivo (mal proveedor u otro) y un
@@ -747,11 +754,13 @@ export class DialogoFacturaSinOrden {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown)': 'teclado($event)' },
   template: `
-    <h2 mat-dialog-title>Anular la nota crédito {{ d.ref }}</h2>
+    <h2 mat-dialog-title>{{ d.titulo ?? 'Anular la nota crédito ' + d.ref }}</h2>
     <mat-dialog-content>
       <p class="ayuda">
-        Se registra el asiento contrario con fecha de hoy (la nota y su asiento quedan) y la nota
-        queda anulada; no se puede si algún comprobante de egreso la aplica.
+        {{
+          d.ayuda ??
+            'Se registra el asiento contrario con fecha de hoy (la nota y su asiento quedan) y la nota queda anulada; no se puede si algún comprobante de egreso la aplica.'
+        }}
       </p>
       <mat-form-field class="ancho">
         <mat-label>Motivo</mat-label>
@@ -770,18 +779,18 @@ export class DialogoFacturaSinOrden {
       <button
         mat-flat-button
         erpAtajo="C"
-        erpAtajoEtiqueta="Anular la nota crédito"
+        [erpAtajoEtiqueta]="d.boton ?? 'Anular la nota crédito'"
         (click)="aceptar()"
         [disabled]="!motivo"
       >
-        Anular
+        {{ d.boton ?? 'Anular' }}
       </button>
     </mat-dialog-actions>
   `,
   styles: ESTILOS,
 })
 export class DialogoAnularNota {
-  protected readonly d = inject<{ ref: string }>(MAT_DIALOG_DATA);
+  protected readonly d = inject<DatosMotivoCierre>(MAT_DIALOG_DATA);
   private readonly ref = inject(
     MatDialogRef<DialogoAnularNota, { motivo: 'badsupplier' | 'abandon'; comentario: string }>,
   );

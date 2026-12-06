@@ -31,6 +31,7 @@ import {
   FacturasProveedorValidacionService,
   type ResultadoValidacion,
   type TienePermisoCompras,
+  AbandonoFacturaProveedorService,
   AnulacionNotaCreditoService,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
@@ -53,6 +54,7 @@ export class FacturasProveedorWebController {
     private readonly porLinea: FacturasProveedorLineaService,
     private readonly egresos: EgresosProveedorService,
     private readonly anulacionNota: AnulacionNotaCreditoService,
+    private readonly abandono: AbandonoFacturaProveedorService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -237,6 +239,31 @@ export class FacturasProveedorWebController {
     return this.edicion.crearNotaCredito(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post(':id/abandonar')
+  @ApiOperation({
+    summary:
+      'Abandonar la factura ("Abandonar" de integros): borra su asiento y la deja abandonada con su motivo; sin pagos, egresos ni notas crédito',
+  })
+  @ApiBody({ schema: { example: { motivo: 'abandon', comentario: 'Factura duplicada' } } })
+  @ApiResponse({ status: 409, description: '{ error } con los motivos de integros' })
+  async abandonar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.abandono.abandonar(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/reabrir')
+  @ApiOperation({
+    summary:
+      'Reabrir la factura abandonada ("Reabrir" de integros): la valida de nuevo (borra la nota de anulación en borrador)',
+  })
+  @ApiResponse({ status: 409, description: '{ error } con los motivos de integros' })
+  async reabrir(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.validacion.reabrir(actor, id, await this.tiene(actor));
+  }
+
   @Post(':id/anular-nota')
   @ApiOperation({
     summary:
@@ -302,6 +329,8 @@ export class FacturasProveedorWebController {
         pagar: boolean;
         anularEgreso: boolean;
         anularNota: boolean;
+        abandonar: boolean;
+        reabrir: boolean;
       };
     }
   > {
@@ -320,6 +349,13 @@ export class FacturasProveedorWebController {
       f.estado !== 'borrador' &&
       f.estado !== 'abandonada' &&
       this.anulacionNota.puedeAnular(actor, tiene);
+    // Abandonar: factura de compra validada sin pagar; reabrir: la abandonada (el servidor revisa).
+    const abandonar =
+      f.tipo === 'factura' && f.estado === 'pendiente' && this.abandono.puede(actor, tiene);
+    const reabrir =
+      f.tipo === 'factura' &&
+      f.estado === 'abandonada' &&
+      (await this.validacion.puedeValidar(actor, tiene));
     return {
       ...f,
       acciones: {
@@ -328,6 +364,8 @@ export class FacturasProveedorWebController {
         pagar,
         anularEgreso,
         anularNota,
+        abandonar,
+        reabrir,
       },
     };
   }

@@ -48,6 +48,7 @@ import {
   type DatosLineaFactura,
   DialogoCabeceraFactura,
   DialogoLineaFactura,
+  type DatosMotivoCierre,
   DialogoAnularNota,
   DialogoNotaCredito,
 } from './dialogos-factura-proveedor';
@@ -70,7 +71,8 @@ type Linea = FichaFacturaProveedor['lineas'][number];
  *
  * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
  * botón Anular en la tabla de pagos); D nota crédito de la factura; X anular la factura con nota
- * crédito (en una nota crédito, anularla); V validar el borrador (factura o nota crédito).
+ * crédito (en una nota crédito, anularla); V validar el borrador (factura o nota crédito); B abandonar
+ * la factura (borra su asiento); E reabrir la abandonada.
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -125,7 +127,9 @@ type Linea = FichaFacturaProveedor['lineas'][number];
           f.acciones.pagar ||
           f.acciones.notaCredito ||
           f.acciones.anularConNota ||
-          f.acciones.anularNota
+          f.acciones.anularNota ||
+          f.acciones.abandonar ||
+          f.acciones.reabrir
         ) {
           <div acciones style="display: flex; gap: 0.5rem">
             @if (f.acciones.notaCredito) {
@@ -160,6 +164,28 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                 [disabled]="ocupado()"
               >
                 <mat-icon>cancel</mat-icon> Anular nota crédito
+              </button>
+            }
+            @if (f.acciones.abandonar) {
+              <button
+                mat-stroked-button
+                erpAtajo="B"
+                erpAtajoEtiqueta="Abandonar la factura"
+                (click)="abandonar(f)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>block</mat-icon> Abandonar
+              </button>
+            }
+            @if (f.acciones.reabrir) {
+              <button
+                mat-flat-button
+                erpAtajo="E"
+                erpAtajoEtiqueta="Reabrir la factura"
+                (click)="reabrir(f)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>restore</mat-icon> Reabrir
               </button>
             }
             @if (f.acciones.pagar) {
@@ -1144,6 +1170,70 @@ export class FichaFacturaProveedorComponente {
       );
       this.cambiada.emit();
       this.abrir.emit(r.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** Abandonar ("Abandonar" de integros): el motivo en un diálogo; se borra su asiento. */
+  protected async abandonar(f: FichaFacturaProveedor): Promise<void> {
+    const d = await firstValueFrom(
+      this.dialogo
+        .open<
+          DialogoAnularNota,
+          DatosMotivoCierre,
+          { motivo: 'badsupplier' | 'abandon'; comentario: string }
+        >(DialogoAnularNota, {
+          data: {
+            ref: f.ref,
+            titulo: `Abandonar la factura ${f.ref}`,
+            ayuda:
+              'Se borra su asiento contable y la factura queda abandonada (sin pagos, egresos ni notas crédito). "Reabrir" la valida de nuevo. Si ya tuvo movimiento, use "Anular con nota crédito".',
+            boton: 'Abandonar',
+          },
+          width: '36rem',
+          maxWidth: '95vw',
+        })
+        .afterClosed(),
+    );
+    if (!d) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.abandonar(f.id, d);
+      this.aviso.open(`Factura ${r.ref} abandonada: se borró su asiento.`, 'Cerrar', {
+        duration: 6000,
+      });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** Reabrir la factura abandonada: se valida de nuevo (asiento, retenciones). */
+  protected async reabrir(f: FichaFacturaProveedor): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Reabrir la factura',
+      mensaje: `¿Reabrir ${f.ref}? Se valida de nuevo, como la primera vez: retenciones y asiento con la fecha de la factura (y se elimina la nota crédito de anulación que siga en borrador). Los pagos que se desvincularon al anularla no se recuperan.`,
+      aceptar: 'Reabrir',
+      icono: 'restore',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.reabrir(f.id);
+      const avisos = r.avisos.length > 0 ? ` Aviso: ${r.avisos.join(' ')}` : '';
+      this.aviso.open(`Factura ${r.ref} reabierta y validada.${avisos}`, 'Cerrar', {
+        duration: 8000,
+      });
+      this.cambiada.emit();
+      await this.cargar(f.id);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     } finally {

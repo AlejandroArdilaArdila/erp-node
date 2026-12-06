@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import {
+  AbandonoFacturaProveedorService,
   AnulacionNotaCreditoService,
   EgresosProveedorService,
   FacturasProveedorEdicionService,
@@ -50,6 +51,10 @@ const edicion = {
   crearNotaCredito: vi.fn(async () => ({ id: 90, ref: '(PROV90)' })),
   anularConNotaCredito: vi.fn(async () => ({ id: 91, ref: '(PROV91)', parcial: false })),
 };
+const abandono = {
+  puede: vi.fn(() => true),
+  abandonar: vi.fn(async () => ({ ok: true, ref: 'SI2610-0036' })),
+};
 const anulacionNota = {
   puedeAnular: vi.fn(() => true),
   anular: vi.fn(async () => ({ ok: true, ref: 'SA2612-0001' })),
@@ -64,6 +69,7 @@ const porLinea = {
 const validacion = {
   puedeValidar: vi.fn(async () => true),
   validar: vi.fn(async () => ({ ok: true, ref: 'SI2612-0001', avisos: [] })),
+  reabrir: vi.fn(async () => ({ ok: true, ref: 'SI2610-0036', avisos: [] })),
 };
 
 const egresos = {
@@ -92,6 +98,7 @@ describe('Facturas de proveedor web (e2e)', () => {
         [FacturasProveedorLineaService, porLinea],
         [EgresosProveedorService, egresos],
         [AnulacionNotaCreditoService, anulacionNota],
+        [AbandonoFacturaProveedorService, abandono],
       ],
     });
   });
@@ -135,6 +142,8 @@ describe('Facturas de proveedor web (e2e)', () => {
         pagar: false,
         anularEgreso: false,
         anularNota: false,
+        abandonar: false,
+        reabrir: false,
       },
     });
     await con(http().get('/api/web/compras/facturas/abc'), LECTOR).expect(400);
@@ -207,6 +216,20 @@ describe('Facturas de proveedor web (e2e)', () => {
       expect.any(Function),
     );
     await con(http().post('/api/web/compras/facturas/nota-credito'), SIN).send(cuerpo).expect(403);
+    await con(http().post('/api/web/compras/facturas/52/abandonar'), LECTOR)
+      .send({ motivo: 'abandon' })
+      .expect(201, { ok: true, ref: 'SI2610-0036' });
+    expect(abandono.abandonar).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      52,
+      { motivo: 'abandon' },
+      expect.any(Function),
+    );
+    await con(http().post('/api/web/compras/facturas/52/reabrir'), LECTOR).expect(201, {
+      ok: true,
+      ref: 'SI2610-0036',
+      avisos: [],
+    });
     await con(http().post('/api/web/compras/facturas/90/anular-nota'), LECTOR)
       .send({ motivo: 'abandon' })
       .expect(201, { ok: true, ref: 'SA2612-0001' });

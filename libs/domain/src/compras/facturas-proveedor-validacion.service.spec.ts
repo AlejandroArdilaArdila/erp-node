@@ -53,6 +53,7 @@ function crear(
     otras?: Array<Record<string, unknown>>;
     lineasNota?: Array<Record<string, unknown>>;
     cruce?: unknown;
+    notasFactura?: Array<{ id: number; ref: string; estado: number; idProveedor: number }>;
   } = {},
 ) {
   const factura: FacturaBloqueada = {
@@ -98,7 +99,23 @@ function crear(
     retencionPropiaSinCuenta: vi.fn().mockResolvedValue(null),
     esNotaDeAnulacion: vi.fn().mockResolvedValue(opciones.anulacion ?? false),
   };
+  const edicionServicio = {
+    fotoAuditoria: vi.fn().mockResolvedValue({}),
+    borrarEnTx: vi.fn(marca('borrar-nota')),
+    eventoABorrador: vi.fn(marca('evento-borrador')),
+    auditarConEvento: vi.fn(marca('auditoria')),
+  };
   const edicion = {
+    cierreFactura: vi
+      .fn()
+      .mockResolvedValue({ codigoCierre: 'abandon', pagada: false, cuentaCobro: false }),
+    notasDeFactura: vi.fn().mockResolvedValue(opciones.notasFactura ?? []),
+    reemplazoDe: vi.fn().mockResolvedValue(null),
+    fechasAsientoDocumento: vi.fn().mockResolvedValue([]),
+    pasarABorrador: vi.fn(marca('borrador')),
+    borrarAsientoFactura: vi.fn(marca('borrar-asiento')),
+    limpiarCierre: vi.fn(marca('limpiar')),
+    anteponerNotaPrivada: vi.fn(marca('nota')),
     bloquear: vi.fn().mockResolvedValue(factura),
     ivaPlantilla: vi.fn().mockResolvedValue({
       ref: 'P40',
@@ -174,6 +191,7 @@ function crear(
     documentos as never,
     { ahora: () => new Date(2026, 11, 5, 10, 30) },
     egresos as never,
+    edicionServicio as never,
   );
   return {
     servicio,
@@ -187,6 +205,7 @@ function crear(
     transacciones,
     periodos,
     egresos,
+    edicionServicio,
   };
 }
 
@@ -250,16 +269,21 @@ describe('FacturasProveedorValidacionService', () => {
       'retenciones',
       'asiento',
     ]);
-    expect(asiento.contabilizar).toHaveBeenCalledWith('TX', 82, {
-      entidad: 1,
-      idUsuario: 7,
-      clasificacion: 2,
-      tipoDoc: 1,
-      docType: 'supplier_invoice',
-      hoy: '2026-12-05',
-      plantillasDescuento: { exento: 0, cinco: 0, diecinueve: 0 },
-      sinDecimales: false,
-    });
+    expect(asiento.contabilizar).toHaveBeenCalledWith(
+      'TX',
+      82,
+      {
+        entidad: 1,
+        idUsuario: 7,
+        clasificacion: 2,
+        tipoDoc: 1,
+        docType: 'supplier_invoice',
+        hoy: '2026-12-05',
+        plantillasDescuento: { exento: 0, cinco: 0, diecinueve: 0 },
+        sinDecimales: false,
+      },
+      'Validación de factura de proveedor',
+    );
     expect(documentos.renombrarCarpeta).toHaveBeenCalledWith(
       expect.objectContaining({ subcarpeta: '(PROV82)', modulo: 'fournisseur/facture/2/8' }),
       'SI2611-0041',
@@ -325,6 +349,7 @@ describe('FacturasProveedorValidacionService', () => {
         'TX',
         82,
         expect.objectContaining({ tipoDoc: 5, docType: 'credit_note_supplier' }),
+        'Validación de factura de proveedor',
       );
       // El tope cuenta solo las otras notas ya validadas.
       expect(edicion.lineasDeNotas).toHaveBeenCalledWith('TX', 50, 82, true);
@@ -419,5 +444,72 @@ describe('FacturasProveedorValidacionService', () => {
     await expect(
       servicio.validar(USUARIO, 82, (p) => p === 'fournisseur.facture.creer'),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  describe('reabrir (integrosReabrirFacturaFourn)', () => {
+    it('borra la nota de anulación en borrador, borrador sin asiento y se valida de nuevo', async () => {
+      const abandonada = { estado: 3, ref: 'SI2611-0041' };
+      const c = crear({
+        factura: abandonada,
+        notasFactura: [{ id: 90, ref: '(PROV90)', estado: 0, idProveedor: 136 }],
+      });
+      // Después de pasar a borrador, la factura bloqueada está en borrador.
+      c.edicion.bloquear.mockResolvedValueOnce({
+        id: 82,
+        ref: 'SI2611-0041',
+        estado: 3,
+        tipo: 0,
+        idOrigen: null,
+        idProveedor: 136,
+        fecha: '2026-11-20',
+        vencimiento: null,
+        condicionPago: null,
+        refProveedor: 'FV-1',
+      });
+      c.edicion.bloquear.mockResolvedValueOnce({
+        id: 82,
+        ref: 'SI2611-0041',
+        estado: 0,
+        tipo: 0,
+        idOrigen: null,
+        idProveedor: 136,
+        fecha: '2026-11-20',
+        vencimiento: null,
+        condicionPago: null,
+        refProveedor: 'FV-1',
+      });
+      const r = await c.servicio.reabrir(USUARIO, 82, TODOS);
+      expect(r.ref).toBe('SI2611-0041');
+      expect(c.orden.slice(0, 4)).toEqual([
+        'borrar-nota',
+        'borrador',
+        'evento-borrador',
+        'borrar-asiento',
+      ]);
+      expect(c.orden).toContain('limpiar');
+      expect(c.orden.slice(-2)).toEqual(['nota', 'auditoria']);
+      // Mismo consecutivo (no es provisional) y asiento de reapertura.
+      expect(c.repositorio.siguienteRef).not.toHaveBeenCalled();
+      expect(c.asiento.contabilizar).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.anything(),
+        'Reapertura de factura de proveedor',
+      );
+    });
+
+    it('solo la factura de compra abandonada, sin notas que ya la reversan', async () => {
+      await expect(crear().servicio.reabrir(USUARIO, 82, TODOS)).rejects.toMatchObject(
+        error(/Solo se puede reabrir una factura anulada/),
+      );
+      await expect(
+        crear({
+          factura: { estado: 3 },
+          notasFactura: [{ id: 90, ref: 'SA2612-0001', estado: 1, idProveedor: 136 }],
+        }).servicio.reabrir(USUARIO, 82, TODOS),
+      ).rejects.toMatchObject(
+        error(/La nota crédito SA2612-0001 \(validada\) ya reversa esta factura/),
+      );
+    });
   });
 });

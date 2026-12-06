@@ -15,11 +15,16 @@ import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compr
 import { AsientoCompraService } from './asiento-compra.service.js';
 import { EfectosValidacionCompraService } from './efectos-validacion-compra.service.js';
 import { EgresosProveedorService } from './egresos-proveedor.service.js';
-import { FacturasProveedorEdicionRepositorio } from './facturas-proveedor-edicion.repositorio.js';
+import {
+  type FacturaBloqueada,
+  FacturasProveedorEdicionRepositorio,
+} from './facturas-proveedor-edicion.repositorio.js';
 import { FacturasProveedorValidacionRepositorio } from './facturas-proveedor-validacion.repositorio.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
 import { errorIvaPlantilla } from './lineas-factura-proveedor.js';
-import { errorTopeNota } from './nota-credito-proveedor.js';
+import { abandonoNoSoportado, CONSTANTES_ABANDONO } from './abandono-factura-proveedor.service.js';
+import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.service.js';
+import { errorTopeNota, fechaHoraDolibarr } from './nota-credito-proveedor.js';
 import { RetencionesCompraService } from './retenciones-compra.service.js';
 import {
   aammFactura,
@@ -93,6 +98,7 @@ export class FacturasProveedorValidacionService {
     private readonly documentos: DocumentosService,
     private readonly reloj: Reloj,
     private readonly egresos: EgresosProveedorService,
+    private readonly edicionServicio: FacturasProveedorEdicionService,
   ) {}
 
   /** $usercanvalidate de la ficha de integros. */
@@ -136,168 +142,10 @@ export class FacturasProveedorValidacionService {
           error: 'Los anticipos y facturas de reemplazo se validan por ahora en Dolibarr.',
         });
       }
-      const nota = f.tipo === 2;
-      // getTipoFactura y el tipo de asiento: compra (1) o nota crédito (5, credit_note_supplier).
-      const tipoDoc = nota ? 5 : 1;
-      const docType = nota ? ('credit_note_supplier' as const) : ('supplier_invoice' as const);
-      const extras = await this.repositorio.extrasCabecera(tx, id);
-      if (extras.cuentaCobro) {
-        throw new ConflictException({
-          error: nota
-            ? 'Las notas de ajuste del documento soporte se validan por ahora en Dolibarr.'
-            : 'Las cuentas de cobro (documento soporte) se validan por ahora en Dolibarr.',
-        });
-      }
-      if (nota) anulacion = await this.revisarNota(tx, f, actor.entity);
-      const lineas = await this.repositorio.lineas(tx, id);
-      const tercero = await this.repositorio.tercero(tx, f.idProveedor);
-
-      // validarIvaPlantillaLineasFactura: cada producto con su IVA, una vez.
-      const clasificacion = Math.trunc(Number(tercero?.clasificacion ?? 0)) || 0;
-      const erroresIva: string[] = [];
-      const revisados = new Set<string>();
-      for (const l of lineas) {
-        if (!((l.idProducto ?? 0) > 0)) continue;
-        const iva = Math.round(Number(l.ivaTasa) * 10000) / 10000;
-        const clave = `${l.idProducto}|${iva}`;
-        if (revisados.has(clave)) continue;
-        revisados.add(clave);
-        let msg: string | null;
-        if (clasificacion <= 0) {
-          msg =
-            'El tercero del documento no cuenta con una clasificación tributaria asignada. Configúrela antes de agregar productos.';
-        } else {
-          const p = await this.edicion.ivaPlantilla(tx, l.idProducto!, tipoDoc, clasificacion);
-          msg = p
-            ? errorIvaPlantilla(p, String(iva))
-            : 'No se encontró el producto para validar el IVA de su plantilla contable.';
-        }
-        if (msg) {
-          const ref = l.refProducto ?? '';
-          const etiqueta = l.etiquetaProducto ?? '';
-          erroresIva.push(`Línea ${ref}${etiqueta !== '' ? ` - ${etiqueta}` : ''}: ${msg}`);
-        }
-      }
-      if (erroresIva.length > 0) {
-        throw new ConflictException({
-          error: `No se puede validar la factura porque el IVA de algunas líneas no corresponde a la plantilla contable del producto. ${erroresIva.join(' ')}`,
-        });
-      }
-
-      const { error: errorTercero, avisos } = revisarTercero(
-        tercero,
-        f.idProveedor,
-        await this.repositorio.paisColombia(tx),
-      );
-      if (errorTercero) throw new ConflictException({ error: errorTercero, avisos });
-
-      const flete = errorFlete(
-        extras.flete,
-        lineas.map((l) => l.fleteLinea),
-      );
-      if (flete) throw new ConflictException({ error: flete });
-
-      if (!f.fecha) throw new ConflictException({ error: 'La factura no tiene fecha.' });
-      if (cfg.modoPeriodo === 'rechazar') {
-        const cerrado = await this.periodos.validarFecha(
-          actor.entity,
-          f.fecha,
-          docType,
-          `validar esta ${nota ? 'nota crédito' : 'factura'} con fecha del ${f.fecha.slice(8, 10)}/${f.fecha.slice(5, 7)}/${f.fecha.slice(0, 4)}`,
-          { idUsuario: actor.id, origen: 'BILL_SUPPLIER_VALIDATE', idDoc: id, docRef: f.ref },
-        );
-        if (cerrado) throw new ConflictException({ error: cerrado });
-      }
-
-      // FactureFournisseur::validate
-      if (esRefCopia(f.refProveedor)) {
-        throw new ConflictException({
-          error: 'La ref. del proveedor tiene un formato incorrecto: quite el texto "Copia de".',
-        });
-      }
-      if (lineas.length === 0) {
-        throw new ConflictException({
-          error: `La ${nota ? 'nota crédito' : 'factura'} ${f.ref} no tiene líneas: agregue al menos una antes de validarla.`,
-        });
-      }
-
-      await this.repositorio.activarActivosFijos(
-        tx,
-        lineas.map((l) => l.activoFijo).filter((x): x is number => x !== null),
-      );
-
       refVieja = f.ref;
-      let ref = f.ref;
-      if (esProvisional(f.ref)) {
-        ref = await this.repositorio.siguienteRef(
-          tx,
-          prefijoCactus(f.tipo),
-          aammFactura(f.fecha),
-          actor.entity,
-        );
-        if (await this.repositorio.refExiste(tx, ref, actor.entity)) {
-          throw new ConflictException({
-            error: `La numeración dio ${ref}, que ya existe: revise las facturas de proveedor.`,
-          });
-        }
-      }
-      if (!(await this.repositorio.marcarValidada(tx, id, ref, actor.id, ahora.slice(0, 10)))) {
-        throw new ConflictException({ error: 'La solicitud ya se encuentra validada' });
-      }
-
-      // Triggers de BILL_SUPPLIER_VALIDATE: agenda, EWM, integros y Precios.
-      if (cfg.agenda) {
-        await this.edicion.registrarEvento(tx, {
-          codigo: 'AC_BILL_SUPPLIER_VALIDATE',
-          etiqueta: `Factura ${ref} validada`,
-          nota: `Factura ${ref} validada`,
-          idFactura: id,
-          idTercero: f.idProveedor,
-          idUsuario: actor.id,
-          entidad: actor.entity,
-          ahora,
-        });
-      }
-      await this.efectos.aplicar(
-        tx,
-        { id, idProveedor: f.idProveedor, tipo: f.tipo, tasaMoneda: extras.multicurrencyTx },
-        lineas,
-        {
-          idUsuario: actor.id,
-          entidad: actor.entity,
-          ahora,
-          tipoMargen: cfg.tipoMargen,
-          ewm: cfg.ewm,
-          precios: cfg.precios,
-        },
-      );
-
-      // personalized_update_price, validarConfiguracionRetencionProductos y calcularRetencionesFactura.
-      await this.edicion.recalcularTotales(tx, id, null);
-      await this.edicion.sumarImpuestosAdicionales(tx, id);
-      if (cfg.modoRetencion !== 'general') {
-        const productos = [
-          ...new Set(lineas.map((l) => l.idProducto).filter((x): x is number => (x ?? 0) > 0)),
-        ];
-        const sin = await this.repositorio.retencionPropiaSinCuenta(tx, productos, tipoDoc);
-        if (sin) {
-          throw new ConflictException({
-            error: `El producto [${sin.ref}] tiene retención en la fuente propia (${Math.round(sin.tarifa * 10000) / 10000}%, ${Math.round(sin.base * 10000) / 10000} UVT) pero su plantilla contable no tiene cuenta de Retefuente (grupo 11) para este tipo de documento. Agregue la cuenta a la plantilla antes de validar.`,
-          });
-        }
-      }
-      await this.retenciones.recalcular(tx, id, actor.entity, cfg.retenciones);
-      await this.asiento.contabilizar(tx, id, {
-        entidad: actor.entity,
-        idUsuario: actor.id,
-        clasificacion,
-        tipoDoc,
-        docType,
-        hoy: ahora.slice(0, 10),
-        plantillasDescuento: cfg.plantillasDescuento,
-        sinDecimales: cfg.sinDecimales,
-      });
-      const resultado: ResultadoValidacion = { ok: true, ref, avisos };
+      const n = await this.validarBorrador(tx, actor, f, cfg, ahora);
+      anulacion = n.anulacion;
+      const resultado: ResultadoValidacion = { ok: true, ref: n.ref, avisos: n.avisos };
       return resultado;
     });
 
@@ -350,6 +198,316 @@ export class FacturasProveedorValidacionService {
       }
     }
     return r;
+  }
+
+  /**
+   * "Reabrir" de integros (custom/integros/lib/reabrir_factura_fourn.lib.php): la factura abandonada
+   * se valida de nuevo como la primera vez. Se elimina la nota crédito de anulación que siga en
+   * borrador; pasa a borrador (evento), se borra su asiento, se quita el motivo de cierre y se valida
+   * (mismo consecutivo, triggers, retenciones y asiento "Reapertura de factura de proveedor"). Los
+   * pagos que se desvincularon no se recuperan. Todo en una transacción.
+   */
+  async reabrir(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+  ): Promise<ResultadoValidacion> {
+    if (!(await this.puedeValidar(actor, tiene))) {
+      throw new ForbiddenException({
+        error: 'No tiene permiso para validar facturas de proveedor.',
+      });
+    }
+    const alcance = await this.alcances.alcance(actor, tiene);
+    if (!(await this.consulta.ficha(id, alcance))) {
+      throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    }
+    if (abandonoNoSoportado(await this.constantes.valores([...CONSTANTES_ABANDONO]))) {
+      throw new ConflictException({
+        error:
+          'Con stock al validar la factura o el módulo de contabilidad de Dolibarr, la factura se reabre por ahora en Dolibarr.',
+      });
+    }
+    const cfg = await this.configuracion();
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutarConBloqueo(CANDADO_NUMERACION, async (tx) => {
+      const f = await this.edicion.bloquear(tx, id, actor.entity);
+      if (!f) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+      const cierre = await this.edicion.cierreFactura(tx, id);
+      const notas = await this.edicion.notasDeFactura(tx, id);
+      // integrosReabrirFacturaFournBloqueos
+      let bloqueos: string[] = [];
+      if (f.estado !== 3) bloqueos = ['Solo se puede reabrir una factura anulada.'];
+      else if (f.tipo !== 0) {
+        bloqueos = ['Solo se pueden reabrir facturas de compra, no notas crédito ni anticipos.'];
+      } else {
+        if (cierre.codigoCierre === 'replaced') bloqueos.push('Fue reemplazada por otra factura.');
+        const reemplazo = await this.edicion.reemplazoDe(tx, id);
+        if (reemplazo) bloqueos.push(`Fue reemplazada por la factura ${reemplazo}.`);
+        if (cierre.cuentaCobro) {
+          bloqueos.push('Es un documento soporte electrónico: ya se reportó a la DIAN.');
+        }
+        for (const n of notas) {
+          if (n.estado === 0) continue;
+          const estado = ({ 1: 'validada', 2: 'pagada', 3: 'anulada' } as Record<number, string>)[
+            n.estado
+          ];
+          bloqueos.push(
+            `La nota crédito ${n.ref} (${estado ?? 'validada'}) ya reversa esta factura en contabilidad y stock.`,
+          );
+        }
+      }
+      if (bloqueos.length > 0) {
+        throw new ConflictException({ error: `No se puede reabrir: ${bloqueos.join(' ')}` });
+      }
+      // setDraft: el trigger de integros revisa que el asiento no esté en un mes cerrado.
+      const intento = {
+        idUsuario: actor.id,
+        origen: 'BILL_SUPPLIER_UNVALIDATE',
+        idDoc: id,
+        docRef: f.ref,
+      };
+      for (const fecha of await this.edicion.fechasAsientoDocumento(tx, id)) {
+        for (const dt of ['supplier_invoice', 'credit_note_supplier']) {
+          const cerrado = await this.periodos.validarFecha(
+            actor.entity,
+            fecha,
+            dt,
+            'pasar esta factura a borrador',
+            intento,
+          );
+          if (cerrado) throw new ConflictException({ error: cerrado });
+        }
+      }
+      const antes = await this.edicionServicio.fotoAuditoria(tx, id, actor.entity);
+      // 1. La nota crédito automática de "Anular", aún en borrador.
+      for (const n of notas) {
+        await this.edicionServicio.borrarEnTx(
+          tx,
+          actor,
+          { id: n.id, idProveedor: n.idProveedor },
+          ahora,
+        );
+      }
+      // 2. Como "Modificar": borrador sin asiento y sin motivo de cierre.
+      await this.edicion.pasarABorrador(tx, id);
+      await this.edicionServicio.eventoABorrador(
+        tx,
+        actor,
+        { id, ref: f.ref, idTercero: f.idProveedor },
+        ahora,
+      );
+      await this.edicion.borrarAsientoFactura(tx, id);
+      await this.edicion.limpiarCierre(tx, id);
+      // 3. Como "Validar", con el asiento de reapertura.
+      const borrador = await this.edicion.bloquear(tx, id, actor.entity);
+      const n = await this.validarBorrador(
+        tx,
+        actor,
+        borrador!,
+        cfg,
+        ahora,
+        'Reapertura de factura de proveedor',
+      );
+      await this.edicion.anteponerNotaPrivada(
+        tx,
+        id,
+        `=== FACTURA REABIERTA ${fechaHoraDolibarr(ahora)} por ${actor.login} (ID:${actor.id}) ===\n` +
+          'Se validó de nuevo: stock (no aplica), retenciones y asientos. Los pagos desvinculados al anular no se recuperan.\n' +
+          '================================\n',
+      );
+      // La auditoría de la ficha: el cambio completo, con el evento de la validación.
+      await this.edicionServicio.auditarConEvento(tx, actor, id, antes, ahora, n.idEvento);
+      const resultado: ResultadoValidacion = { ok: true, ref: n.ref, avisos: n.avisos };
+      return resultado;
+    });
+  }
+
+  /**
+   * El núcleo de confirm_valid sobre la factura ya bloqueada y en borrador (validar y reabrir):
+   * revisiones, consecutivo, triggers de BILL_SUPPLIER_VALIDATE, totales, retenciones y asiento.
+   */
+  private async validarBorrador(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    f: FacturaBloqueada,
+    cfg: Awaited<ReturnType<FacturasProveedorValidacionService['configuracion']>>,
+    ahora: string,
+    descripcion = 'Validación de factura de proveedor',
+  ): Promise<{
+    ref: string;
+    avisos: string[];
+    anulacion: { idFactura: number; ref: string; idProveedor: number } | null;
+    /** El evento de agenda de la validación (0 sin agenda). */
+    idEvento: number;
+  }> {
+    const id = f.id;
+    const nota = f.tipo === 2;
+    // getTipoFactura y el tipo de asiento: compra (1) o nota crédito (5, credit_note_supplier).
+    const tipoDoc = nota ? 5 : 1;
+    const docType = nota ? ('credit_note_supplier' as const) : ('supplier_invoice' as const);
+    const extras = await this.repositorio.extrasCabecera(tx, id);
+    if (extras.cuentaCobro) {
+      throw new ConflictException({
+        error: nota
+          ? 'Las notas de ajuste del documento soporte se validan por ahora en Dolibarr.'
+          : 'Las cuentas de cobro (documento soporte) se validan por ahora en Dolibarr.',
+      });
+    }
+    const anulacion = nota ? await this.revisarNota(tx, f, actor.entity) : null;
+    const lineas = await this.repositorio.lineas(tx, id);
+    const tercero = await this.repositorio.tercero(tx, f.idProveedor);
+
+    // validarIvaPlantillaLineasFactura: cada producto con su IVA, una vez.
+    const clasificacion = Math.trunc(Number(tercero?.clasificacion ?? 0)) || 0;
+    const erroresIva: string[] = [];
+    const revisados = new Set<string>();
+    for (const l of lineas) {
+      if (!((l.idProducto ?? 0) > 0)) continue;
+      const iva = Math.round(Number(l.ivaTasa) * 10000) / 10000;
+      const clave = `${l.idProducto}|${iva}`;
+      if (revisados.has(clave)) continue;
+      revisados.add(clave);
+      let msg: string | null;
+      if (clasificacion <= 0) {
+        msg =
+          'El tercero del documento no cuenta con una clasificación tributaria asignada. Configúrela antes de agregar productos.';
+      } else {
+        const p = await this.edicion.ivaPlantilla(tx, l.idProducto!, tipoDoc, clasificacion);
+        msg = p
+          ? errorIvaPlantilla(p, String(iva))
+          : 'No se encontró el producto para validar el IVA de su plantilla contable.';
+      }
+      if (msg) {
+        const ref = l.refProducto ?? '';
+        const etiqueta = l.etiquetaProducto ?? '';
+        erroresIva.push(`Línea ${ref}${etiqueta !== '' ? ` - ${etiqueta}` : ''}: ${msg}`);
+      }
+    }
+    if (erroresIva.length > 0) {
+      throw new ConflictException({
+        error: `No se puede validar la factura porque el IVA de algunas líneas no corresponde a la plantilla contable del producto. ${erroresIva.join(' ')}`,
+      });
+    }
+
+    const { error: errorTercero, avisos } = revisarTercero(
+      tercero,
+      f.idProveedor,
+      await this.repositorio.paisColombia(tx),
+    );
+    if (errorTercero) throw new ConflictException({ error: errorTercero, avisos });
+
+    const flete = errorFlete(
+      extras.flete,
+      lineas.map((l) => l.fleteLinea),
+    );
+    if (flete) throw new ConflictException({ error: flete });
+
+    if (!f.fecha) throw new ConflictException({ error: 'La factura no tiene fecha.' });
+    if (cfg.modoPeriodo === 'rechazar') {
+      const cerrado = await this.periodos.validarFecha(
+        actor.entity,
+        f.fecha,
+        docType,
+        `validar esta ${nota ? 'nota crédito' : 'factura'} con fecha del ${f.fecha.slice(8, 10)}/${f.fecha.slice(5, 7)}/${f.fecha.slice(0, 4)}`,
+        { idUsuario: actor.id, origen: 'BILL_SUPPLIER_VALIDATE', idDoc: id, docRef: f.ref },
+      );
+      if (cerrado) throw new ConflictException({ error: cerrado });
+    }
+
+    // FactureFournisseur::validate
+    if (esRefCopia(f.refProveedor)) {
+      throw new ConflictException({
+        error: 'La ref. del proveedor tiene un formato incorrecto: quite el texto "Copia de".',
+      });
+    }
+    if (lineas.length === 0) {
+      throw new ConflictException({
+        error: `La ${nota ? 'nota crédito' : 'factura'} ${f.ref} no tiene líneas: agregue al menos una antes de validarla.`,
+      });
+    }
+
+    await this.repositorio.activarActivosFijos(
+      tx,
+      lineas.map((l) => l.activoFijo).filter((x): x is number => x !== null),
+    );
+
+    let ref = f.ref;
+    if (esProvisional(f.ref)) {
+      ref = await this.repositorio.siguienteRef(
+        tx,
+        prefijoCactus(f.tipo),
+        aammFactura(f.fecha),
+        actor.entity,
+      );
+      if (await this.repositorio.refExiste(tx, ref, actor.entity)) {
+        throw new ConflictException({
+          error: `La numeración dio ${ref}, que ya existe: revise las facturas de proveedor.`,
+        });
+      }
+    }
+    if (!(await this.repositorio.marcarValidada(tx, id, ref, actor.id, ahora.slice(0, 10)))) {
+      throw new ConflictException({ error: 'La solicitud ya se encuentra validada' });
+    }
+
+    // Triggers de BILL_SUPPLIER_VALIDATE: agenda, EWM, integros y Precios.
+    let idEvento = 0;
+    if (cfg.agenda) {
+      idEvento = await this.edicion.registrarEvento(tx, {
+        codigo: 'AC_BILL_SUPPLIER_VALIDATE',
+        etiqueta: `Factura ${ref} validada`,
+        nota: `Factura ${ref} validada`,
+        idFactura: id,
+        idTercero: f.idProveedor,
+        idUsuario: actor.id,
+        entidad: actor.entity,
+        ahora,
+      });
+    }
+    await this.efectos.aplicar(
+      tx,
+      { id, idProveedor: f.idProveedor, tipo: f.tipo, tasaMoneda: extras.multicurrencyTx },
+      lineas,
+      {
+        idUsuario: actor.id,
+        entidad: actor.entity,
+        ahora,
+        tipoMargen: cfg.tipoMargen,
+        ewm: cfg.ewm,
+        precios: cfg.precios,
+      },
+    );
+
+    // personalized_update_price, validarConfiguracionRetencionProductos y calcularRetencionesFactura.
+    await this.edicion.recalcularTotales(tx, id, null);
+    await this.edicion.sumarImpuestosAdicionales(tx, id);
+    if (cfg.modoRetencion !== 'general') {
+      const productos = [
+        ...new Set(lineas.map((l) => l.idProducto).filter((x): x is number => (x ?? 0) > 0)),
+      ];
+      const sin = await this.repositorio.retencionPropiaSinCuenta(tx, productos, tipoDoc);
+      if (sin) {
+        throw new ConflictException({
+          error: `El producto [${sin.ref}] tiene retención en la fuente propia (${Math.round(sin.tarifa * 10000) / 10000}%, ${Math.round(sin.base * 10000) / 10000} UVT) pero su plantilla contable no tiene cuenta de Retefuente (grupo 11) para este tipo de documento. Agregue la cuenta a la plantilla antes de validar.`,
+        });
+      }
+    }
+    await this.retenciones.recalcular(tx, id, actor.entity, cfg.retenciones);
+    await this.asiento.contabilizar(
+      tx,
+      id,
+      {
+        entidad: actor.entity,
+        idUsuario: actor.id,
+        clasificacion,
+        tipoDoc,
+        docType,
+        hoy: ahora.slice(0, 10),
+        plantillasDescuento: cfg.plantillasDescuento,
+        sinDecimales: cfg.sinDecimales,
+      },
+      descripcion,
+    );
+    return { ref, avisos, anulacion, idEvento };
   }
 
   /**

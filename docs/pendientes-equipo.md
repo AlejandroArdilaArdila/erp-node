@@ -2405,6 +2405,24 @@ documento soporte.
 | Anular dos veces    | No revisaba el estado: una nota ya anulada se volvía a anular y duplicaba el asiento contrario. | 409: solo notas validadas o aplicadas.        |
 | Egresos y anulación | Revisaba los egresos antes de abrir la transacción.                                             | Se revisan otra vez dentro de la transacción. |
 
+### Aplicación web: Compras → Abandonar y reabrir una factura de proveedor
+
+- **Abandonar** (B) en la ficha de una factura de compra validada sin pagar ("Abandonar" de integros,
+  `integrosAbandonarFacturaFourn`): pide el motivo; no se puede con pagos, egresos activos, notas
+  crédito (que no estén anuladas), documento soporte ni con su mes cerrado (los motivos de integros,
+  todos en un mensaje). La pasa a borrador (evento "volver al estado de borrador"), borra su asiento,
+  la deja abandonada con su motivo (evento "cancelada" y auditoría) y lo anota en la nota privada.
+- **Reabrir** (E) la abandonada (`integrosReabrirFacturaFourn`): elimina la nota de anulación que
+  siga en borrador, la pasa a borrador sin asiento ni motivo y la valida de nuevo con la validación
+  de erp-node (mismo consecutivo, triggers, retenciones y asiento "Reapertura de factura de
+  proveedor"), con su nota privada y auditoría. No si la reemplazó otra factura, si es documento
+  soporte o si una nota validada ya la reversa.
+- Con stock al validar la factura o el módulo de contabilidad de Dolibarr responden 409 y se hacen en
+  Dolibarr (mercaboy no usa ninguno). Sin script SQL ni permisos nuevos.
+- Comparador `sql/diagnostico/comparar-abandonar-factura-proveedor.mts` (abandonar, con nota, con
+  noviembre cerrado, una nota, reabrir y reabrir otra vez): cero diferencias; borra sus copias al
+  terminar.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

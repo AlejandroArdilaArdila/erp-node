@@ -51,6 +51,10 @@ export interface AccionesFacturaProveedor {
   anularEgreso: boolean;
   /** Anular la nota crédito validada (confirm_canceled de integros). */
   anularNota: boolean;
+  /** Abandonar la factura de compra validada sin pagar ("Abandonar" de integros). */
+  abandonar: boolean;
+  /** Reabrir la factura abandonada (se valida de nuevo). */
+  reabrir: boolean;
 }
 
 /** Factura del proveedor con saldo, para el pago con egreso. */
@@ -480,6 +484,21 @@ export class ComprasApi {
 
   propuestaNotaCredito(id: number): Promise<PropuestaNotaCredito> {
     return firstValueFrom(this.http.get<PropuestaNotaCredito>(`${BASE}/${id}/nota-credito`));
+  }
+
+  /** Abandonar la factura: borra su asiento y queda abandonada con su motivo. */
+  abandonar(
+    id: number,
+    d: { motivo: 'badsupplier' | 'abandon'; comentario: string },
+  ): Promise<{ ok: true; ref: string }> {
+    return firstValueFrom(this.http.post<{ ok: true; ref: string }>(`${BASE}/${id}/abandonar`, d));
+  }
+
+  /** Reabrir la factura abandonada: se valida de nuevo. */
+  reabrir(id: number): Promise<{ ok: true; ref: string; avisos: string[] }> {
+    return firstValueFrom(
+      this.http.post<{ ok: true; ref: string; avisos: string[] }>(`${BASE}/${id}/reabrir`, {}),
+    );
   }
 
   /** Anular la nota crédito: asiento contrario de hoy y abandonada con su motivo. */

@@ -1241,36 +1241,7 @@ export class FacturasProveedorEdicionService {
       if (!puede) {
         throw new ForbiddenException({ error: 'No tiene permiso para eliminar esta factura.' });
       }
-      const antes = await this.foto(tx, id, actor.entity);
-      let idEvento = 0;
-      if (
-        activa(cfg.get('MAIN_MODULE_AGENDA')) &&
-        activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_DELETE'))
-      ) {
-        idEvento = await this.repositorio.registrarEvento(tx, {
-          codigo: 'AC_BILL_SUPPLIER_DELETE',
-          etiqueta: 'Factura de proveedor eliminada',
-          nota: 'Factura de proveedor eliminada',
-          idFactura: id,
-          idTercero: f.idProveedor,
-          idUsuario: actor.id,
-          entidad: actor.entity,
-          ahora,
-        });
-      }
-      if (!(await this.repositorio.borrar(tx, id))) {
-        throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
-      }
-      const cambios = diferencias(antes, new Map() as FotoFactura);
-      if (cambios.length > 0) {
-        await this.repositorio.registrarAuditoria(tx, {
-          idFactura: id,
-          idEvento,
-          idUsuario: actor.id,
-          ahora,
-          cambios: JSON.stringify(cambios),
-        });
-      }
+      await this.borrarEnTx(tx, actor, { id, idProveedor: f.idProveedor }, ahora, cfg);
       return f.ref;
     });
     const nivel1 = id % 10;
@@ -1289,6 +1260,87 @@ export class FacturasProveedorEdicionService {
       this.logger.warn(`No se borró la carpeta de documentos de ${ref}: ${(err as Error).message}`);
     }
     return { ok: true, ref };
+  }
+
+  /**
+   * FactureFournisseur::delete de un borrador ya bloqueado: evento BILL_SUPPLIER_DELETE, el borrado
+   * y la auditoría (lo que tenía). Lo usa también "Reabrir" con la nota de anulación en borrador.
+   */
+  async borrarEnTx(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    f: { id: number; idProveedor: number },
+    ahora: string,
+    cfg?: Map<string, string>,
+  ): Promise<void> {
+    const c =
+      cfg ??
+      (await this.constantes.valores([
+        'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_DELETE',
+        'MAIN_MODULE_AGENDA',
+      ]));
+    const antes = await this.foto(tx, f.id, actor.entity);
+    let idEvento = 0;
+    if (
+      activa(c.get('MAIN_MODULE_AGENDA')) &&
+      activa(c.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_DELETE'))
+    ) {
+      idEvento = await this.repositorio.registrarEvento(tx, {
+        codigo: 'AC_BILL_SUPPLIER_DELETE',
+        etiqueta: 'Factura de proveedor eliminada',
+        nota: 'Factura de proveedor eliminada',
+        idFactura: f.id,
+        idTercero: f.idProveedor,
+        idUsuario: actor.id,
+        entidad: actor.entity,
+        ahora,
+      });
+    }
+    if (!(await this.repositorio.borrar(tx, f.id))) {
+      throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
+    }
+    const cambios = diferencias(antes, new Map() as FotoFactura);
+    if (cambios.length > 0) {
+      await this.repositorio.registrarAuditoria(tx, {
+        idFactura: f.id,
+        idEvento,
+        idUsuario: actor.id,
+        ahora,
+        cambios: JSON.stringify(cambios),
+      });
+    }
+  }
+
+  /**
+   * Evento de agenda BILL_SUPPLIER_UNVALIDATE ("Factura … volver al estado de borrador") de setDraft.
+   */
+  async eventoABorrador(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    f: { id: number; ref: string; idTercero: number },
+    ahora: string,
+  ): Promise<void> {
+    const cfg = await this.constantes.valores([
+      'MAIN_MODULE_AGENDA',
+      'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_UNVALIDATE',
+    ]);
+    if (
+      !activa(cfg.get('MAIN_MODULE_AGENDA')) ||
+      !activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_UNVALIDATE'))
+    ) {
+      return;
+    }
+    const titulo = `Factura ${f.ref} volver al estado de borrador`;
+    await this.repositorio.registrarEvento(tx, {
+      codigo: 'AC_BILL_SUPPLIER_UNVALIDATE',
+      etiqueta: titulo,
+      nota: titulo,
+      idFactura: f.id,
+      idTercero: f.idTercero,
+      idUsuario: actor.id,
+      entidad: actor.entity,
+      ahora,
+    });
   }
 
   // ── Líneas y retenciones (etapa 2b) ────────────────────────────────────────────────────
@@ -2069,6 +2121,26 @@ export class FacturasProveedorEdicionService {
     if (cambios.length === 0) return;
     await this.repositorio.registrarAuditoria(tx, {
       idFactura: f.id,
+      idEvento,
+      idUsuario: actor.id,
+      ahora,
+      cambios: JSON.stringify(cambios),
+    });
+  }
+
+  /** Auditoría (foto de antes contra la de ahora) ligada a un evento ya registrado. */
+  async auditarConEvento(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    id: number,
+    antes: FotoFactura,
+    ahora: string,
+    idEvento: number,
+  ): Promise<void> {
+    const cambios = diferencias(antes, await this.foto(tx, id, actor.entity));
+    if (cambios.length === 0) return;
+    await this.repositorio.registrarAuditoria(tx, {
+      idFactura: id,
       idEvento,
       idUsuario: actor.id,
       ahora,
