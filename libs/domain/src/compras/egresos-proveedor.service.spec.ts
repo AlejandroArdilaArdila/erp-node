@@ -1,5 +1,9 @@
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { dineroEgreso, EgresosProveedorService } from './egresos-proveedor.service.js';
+import {
+  descuentoDeOrden,
+  dineroEgreso,
+  EgresosProveedorService,
+} from './egresos-proveedor.service.js';
 
 const USUARIO: UsuarioAutenticado = { id: 7, login: 'c', nombre: 'C', admin: false, entity: 1 };
 const PAGAR = (p: string) => p === 'fournisseur.facture.creer';
@@ -110,6 +114,10 @@ function crear(
         })),
     ),
     anticiposConSaldo: vi.fn(async () => []),
+    descuentosDeOrdenes: vi.fn(
+      async () =>
+        new Map([[52, [{ ref: 'OC9', porcentaje: '5.0000', nota: 'Descuento 5% pronto pago' }]]]),
+    ),
     notasDeProveedor: vi.fn(async () => [
       {
         ...factura(60, { ref: 'SA60', tipo: 2, total: '-300.00000000', pagado: '100' }),
@@ -764,7 +772,17 @@ describe('EgresosProveedorService', () => {
     const { servicio } = crear();
     const r = await servicio.opciones(USUARIO, 139, PAGAR);
     expect(r.facturas).toEqual([
-      expect.objectContaining({ id: 52, total: '1000', pagado: '400', pendiente: '600' }),
+      expect.objectContaining({
+        id: 52,
+        total: '1000',
+        pagado: '400',
+        pendiente: '600',
+        // Descuento global de la orden: se avisa y se sugiere sobre el subtotal.
+        descuentoOrden: {
+          ordenes: [{ ref: 'OC9', porcentaje: '5', nota: 'Descuento 5% pronto pago' }],
+          sugerido: expect.any(String),
+        },
+      }),
     ]);
     expect(r.cuentas).toEqual([
       expect.objectContaining({ id: 5, conCuentaContable: true }),
@@ -783,6 +801,19 @@ describe('EgresosProveedorService', () => {
         saldo: '200',
       },
     ]);
+  });
+
+  it('descuentoDeOrden: sugiere subtotal × % solo si todas las órdenes tienen el mismo %', () => {
+    expect(descuentoDeOrden('1000', [])).toBeNull();
+    expect(
+      descuentoDeOrden('84033.61', [{ ref: 'OC1', porcentaje: '3.5000', nota: null }]),
+    ).toEqual({ ordenes: [{ ref: 'OC1', porcentaje: '3.5', nota: null }], sugerido: '2941.18' });
+    expect(
+      descuentoDeOrden('1000', [
+        { ref: 'OC1', porcentaje: '3', nota: null },
+        { ref: 'OC2', porcentaje: '5', nota: null },
+      ])?.sugerido,
+    ).toBeNull();
   });
 
   it('puedePagar: validada con saldo, factura o soporte, con permiso', () => {

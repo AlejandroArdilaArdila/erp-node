@@ -23,6 +23,7 @@ import {
 import { type LineaDescuento, lineasDescuentoProveedor } from './descuento-egreso.js';
 import {
   type CuentaBancariaEgreso,
+  type DescuentoDeOrden,
   EgresosProveedorRepositorio,
   type FacturaParaPagar,
 } from './egresos-proveedor.repositorio.js';
@@ -203,6 +204,7 @@ export class EgresosProveedorService {
     const anticipos = idProveedor > 0 ? await this.repositorio.anticiposConSaldo(idProveedor) : [];
     const notas =
       idProveedor > 0 ? await this.repositorio.notasDeProveedor(idProveedor, actor.entity) : [];
+    const descuentosOrden = await this.repositorio.descuentosDeOrdenes(facturas.map((f) => f.id));
     return {
       /** Notas crédito validadas del proveedor con saldo, para aplicarlas en el pago (restan). */
       notas: notas
@@ -236,6 +238,7 @@ export class EgresosProveedorService {
           total: Decimal.desdeTexto(f.total).redondear(2).toString(),
           pagado: Decimal.desdeTexto(f.pagado).redondear(2).toString(),
           pendiente: pendiente(f).toString(),
+          descuentoOrden: descuentoDeOrden(f.subtotal, descuentosOrden.get(f.id) ?? []),
         }))
         .filter((f) => Decimal.desdeTexto(f.pendiente).mayorQue(Decimal.CERO)),
       cuentas: cuentas.map((c) => ({
@@ -1141,4 +1144,33 @@ export function mensajeConciliado(
     'Si el documento mueve varios bancos, basta con que uno esté conciliado para que se bloquee. ' +
     `Qué hacer: abra el movimiento ${l.id} de ${l.banco}, desmarque la conciliación y vuelva a anular el egreso; después concilie otra vez el movimiento.`
   );
+}
+
+/**
+ * Descuento global de las órdenes de compra de la factura para avisarlo en el egreso: las órdenes con
+ * su % y nota, y el descuento sugerido antes de IVA (subtotal × %) si todas tienen el mismo %.
+ * Null: la factura no viene de una orden con descuento.
+ */
+export function descuentoDeOrden(
+  subtotal: string,
+  ordenes: DescuentoDeOrden[],
+): { ordenes: DescuentoDeOrden[]; sugerido: string | null } | null {
+  if (ordenes.length === 0) return null;
+  const pcts = new Set(ordenes.map((o) => Decimal.desdeTexto(o.porcentaje).toString()));
+  const [pct] = [...pcts];
+  const sugerido =
+    pcts.size === 1 && pct !== undefined
+      ? Decimal.desdeTexto(subtotal)
+          .absoluto()
+          .multiplicar(Decimal.desdeTexto(pct))
+          .dividir(Decimal.desdeTexto('100'))
+          .redondear(2)
+      : null;
+  return {
+    ordenes: ordenes.map((o) => ({
+      ...o,
+      porcentaje: Decimal.desdeTexto(o.porcentaje).toString(),
+    })),
+    sugerido: sugerido && sugerido.mayorQue(Decimal.CERO) ? sugerido.toString() : null,
+  };
 }

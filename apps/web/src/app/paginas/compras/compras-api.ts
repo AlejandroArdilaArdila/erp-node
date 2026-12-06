@@ -77,6 +77,14 @@ export interface FacturaPendienteEgreso {
   total: string;
   pagado: string;
   pendiente: string;
+  /**
+   * Descuento global de las órdenes de compra de la factura: no cambió el costo, se aplica en el
+   * egreso. Sugerido: descuento antes de IVA (subtotal × %); null si las órdenes tienen % distintos.
+   */
+  descuentoOrden?: {
+    ordenes: Array<{ ref: string; porcentaje: string; nota: string | null }>;
+    sugerido: string | null;
+  } | null;
 }
 
 export interface OpcionesPagoEgreso {

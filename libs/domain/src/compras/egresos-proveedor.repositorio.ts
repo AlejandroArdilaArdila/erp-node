@@ -19,6 +19,13 @@ const lista = (ids: number[]) =>
 const MISMA_CUENTA = (a: SQL, b: SQL) =>
   sql`CONVERT(${a} USING utf8mb4) COLLATE utf8mb4_general_ci = CONVERT(${b} USING utf8mb4) COLLATE utf8mb4_general_ci`;
 
+/** Descuento global % de una orden de compra vinculada a la factura (se aplica en el egreso). */
+export interface DescuentoDeOrden {
+  ref: string;
+  porcentaje: string;
+  nota: string | null;
+}
+
 export interface FacturaParaPagar {
   id: number;
   ref: string;
@@ -156,6 +163,38 @@ export class EgresosProveedorRepositorio {
           LIMIT 300`,
     );
     return filas.map((f) => this.mapearFactura(f));
+  }
+
+  /**
+   * Descuento global % de las órdenes de compra vinculadas a cada factura (columna propia
+   * erp_descuento_global: no cambia los totales ni el costo, se aplica en el egreso), con la nota
+   * pública de la orden. Una factura pendiente no lo tiene tomado: el descuento salda la factura.
+   */
+  async descuentosDeOrdenes(idsFacturas: number[]): Promise<Map<number, DescuentoDeOrden[]>> {
+    const salida = new Map<number, DescuentoDeOrden[]>();
+    if (idsFacturas.length === 0) return salida;
+    const filas = await this.filas(
+      this.db,
+      sql`SELECT ee.fk_target AS factura, o.ref, CAST(o.erp_descuento_global AS CHAR) AS porcentaje,
+                 o.note_public
+          FROM ${t('element_element')} ee
+          JOIN ${t('commande_fournisseur')} o ON o.rowid = ee.fk_source
+          WHERE ee.sourcetype = 'order_supplier' AND ee.targettype = 'invoice_supplier'
+            AND ee.fk_target IN (${lista(idsFacturas)}) AND o.erp_descuento_global > 0
+          ORDER BY ee.fk_target, o.ref`,
+    );
+    for (const f of filas) {
+      const id = n(f.factura);
+      salida.set(id, [
+        ...(salida.get(id) ?? []),
+        {
+          ref: texto(f.ref) ?? '',
+          porcentaje: texto(f.porcentaje) ?? '0',
+          nota: texto(f.note_public),
+        },
+      ]);
+    }
+    return salida;
   }
 
   /**

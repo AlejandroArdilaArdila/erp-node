@@ -94,3 +94,19 @@ export function pagoListo(
     porRepartir(facturas, medios, anticipos) === 0
   );
 }
+
+/** Color del vencimiento: vencida (hoy o antes), por vencer (5 días o menos) o al día. */
+export type EstadoVencimiento = 'vencida' | 'por-vencer' | 'al-dia';
+
+/** Días de `hoy` a `vence` (fechas AAAA-MM-DD; negativo: ya pasó). */
+export function diasParaVencer(vence: string, hoy: string): number {
+  const dia = (f: string) => Date.UTC(+f.slice(0, 4), +f.slice(5, 7) - 1, +f.slice(8, 10));
+  return Math.round((dia(vence) - dia(hoy)) / 86_400_000);
+}
+
+/** Sin fecha de vencimiento: null (sin color). */
+export function estadoVencimiento(vence: string | null, hoy: string): EstadoVencimiento | null {
+  if (!vence || !/^\d{4}-\d{2}-\d{2}/.test(vence)) return null;
+  const dias = diasParaVencer(vence, hoy);
+  return dias <= 0 ? 'vencida' : dias <= 5 ? 'por-vencer' : 'al-dia';
+}

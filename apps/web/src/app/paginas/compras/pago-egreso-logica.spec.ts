@@ -1,6 +1,8 @@
 import {
   anticipoValido,
   centavos,
+  diasParaVencer,
+  estadoVencimiento,
   pagoListo,
   porRepartir,
   textoCentavos,
@@ -82,5 +84,21 @@ describe('pago con egreso', () => {
     expect(pagoListo([f(1, '400', '400')], [], '2026-12-05', [a('')])).toBe(false);
     expect(pagoListo(facturas, [{ idCuenta: 5, valor: '400' }], '2026-12-05', [a('600', '600.00')])).toBe(true);
     expect(pagoListo(facturas, [{ idCuenta: 5, valor: '400' }], '2026-12-05', [a('600')])).toBe(false);
+  });
+});
+
+describe('vencimiento', () => {
+  it('rojo si vence hoy o ya pasó, naranja a 5 días o menos, verde si falta más', () => {
+    expect(estadoVencimiento('2026-12-01', '2026-12-06')).toBe('vencida');
+    expect(estadoVencimiento('2026-12-06', '2026-12-06')).toBe('vencida');
+    expect(estadoVencimiento('2026-12-07', '2026-12-06')).toBe('por-vencer');
+    expect(estadoVencimiento('2026-12-11', '2026-12-06')).toBe('por-vencer');
+    expect(estadoVencimiento('2026-12-12', '2026-12-06')).toBe('al-dia');
+    expect(estadoVencimiento(null, '2026-12-06')).toBeNull();
+  });
+
+  it('cuenta días de calendario, también entre meses y años', () => {
+    expect(diasParaVencer('2027-01-02', '2026-12-30')).toBe(3);
+    expect(diasParaVencer('2026-11-30', '2026-12-01')).toBe(-1);
   });
 });
