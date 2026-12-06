@@ -20,13 +20,14 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
 
 ### Avance
 
-| Parte                  | Estado                            | Commit                                                                          | Notas                                                                                                                                                                                                                                    |
-| ---------------------- | --------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Registros contables    | Publicado                         | afffda8                                                                         | Contabilidad › Registros contables: por movimiento y por cuenta, año fiscal, filtros, exportar. Totales iguales a SUM directo (8.611 movimientos de 2026, débito = crédito = 3.538.669.647,91).                                          |
-| Información tributaria | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («Configuración: información tributaria…»)            | Configuración › Información tributaria: periodicidad, UVT, salario mínimo, CIIU, actividades ICA, conceptos de retención, ReteICA por ciudad. Sonda con permisos de producción OK (`sql/diagnostico/probar-informacion-tributaria.mts`). |
-| Plan de cuentas (PUC)  | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plan de cuentas: listado, crear, editar, activar/inactivar, eliminar, con auditoría. Sonda OK (`probar-puc.mts`); lecturas verificadas con el usuario de producción.                                                     |
-| Plantillas contables   | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plantillas contables: listado, líneas, clonar, eliminar, historial. Sonda OK (`probar-plantillas.mts`); lecturas verificadas con el usuario de producción.                                                               |
-| Cuentas por defecto    | No se porta                       | —                                                                               | En integros no tiene efecto en ningún cálculo (ver decisiones).                                                                                                                                                                          |
+| Parte                  | Estado                            | Commit                                                                          | Notas                                                                                                                                                                                                                                                       |
+| ---------------------- | --------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Registros contables    | Publicado                         | afffda8                                                                         | Contabilidad › Registros contables: por movimiento y por cuenta, año fiscal, filtros, exportar. Totales iguales a SUM directo (8.611 movimientos de 2026, débito = crédito = 3.538.669.647,91).                                                             |
+| Información tributaria | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («Configuración: información tributaria…»)            | Configuración › Información tributaria: periodicidad, UVT, salario mínimo, CIIU, actividades ICA, conceptos de retención, ReteICA por ciudad. Sonda con permisos de producción OK (`sql/diagnostico/probar-informacion-tributaria.mts`).                    |
+| Plan de cuentas (PUC)  | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plan de cuentas: listado, crear, editar, activar/inactivar, eliminar, con auditoría. Sonda OK (`probar-puc.mts`); lecturas verificadas con el usuario de producción.                                                                        |
+| Plantillas contables   | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plantillas contables: listado, líneas, clonar, eliminar, historial. Sonda OK (`probar-plantillas.mts`); lecturas verificadas con el usuario de producción.                                                                                  |
+| Notas contables        | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): notas contables»)               | Contabilidad › Notas contables: listado, borrador con movimientos, validar (consecutivo y asiento), modificar, anular (asiento contrario si el mes está cerrado), clonar. Sonda OK (`probar-notas.mts`); lecturas verificadas con el usuario de producción. |
+| Cuentas por defecto    | No se porta                       | —                                                                               | En integros no tiene efecto en ningún cálculo (ver decisiones).                                                                                                                                                                                             |
 
 ### Decisiones tomadas
 
@@ -56,6 +57,17 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
   cuentas); el detalle del historial se recorta para que quepa (integros perdía la fila al eliminar
   plantillas grandes); los cambios de líneas también marcan quién y cuándo modificó la plantilla.
   Editar una línea cambia un solo tipo de contribuyente (para otro, se agrega).
+- **Notas contables**: primera versión sin movimientos de banco, cruces con facturas y anticipos,
+  cargue desde Excel, soportes ni tipos de nota con numeración propia; una nota que los usaría
+  (cuenta de un banco) o que ya los tiene se rechaza con un mensaje y se gestiona en integros. Las
+  de cierre fiscal o consolidación de retenciones se ven pero se gestionan desde su origen.
+  Correcciones: solo se guarda y se valida un borrador (integros reescribía validadas y revalidaba
+  anuladas); una anulada no vuelve a borrador; la partida doble es exacta (integros ajustaba en
+  silencio hasta $2); no hay débito y crédito en la misma línea; tercero, detalle y descripción
+  obligatorios en el servidor; la cuenta debe estar activa y ser auxiliar; el consecutivo se toma
+  bajo candado con el mes y año de la nota (integros usaba el día en que se validaba). Validar
+  guarda antes el borrador. `armarConsecutivo` pasó a `@erp/dolibarr` para que contabilidad lo use
+  sin importar facturación.
 - **Cuentas por defecto**: no se porta; en integros la pantalla guarda valores que ningún cálculo
   usa. Si se necesitan, las cuentas salen de las plantillas y del PUC.
 - **Observación de datos**: en mercaboy los grupos de cuenta (c_accounting_category) se ven
@@ -65,8 +77,8 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
 
 - `sql/2026-12-06_contabilidad-parametrizacion.sql` (en la rama `tanda-contabilidad`): GRANT de
   escritura sobre las tablas de la información tributaria, el PUC (`llx_cuentas_contables`) y las
-  plantillas contables (con su historial); a medida que avance la tanda, notas y retenciones
-  recibidas. Es un solo script acumulado e idempotente.
+  plantillas contables (con su historial) y las notas contables (con sus movimientos); a medida
+  que avance la tanda, retenciones recibidas. Es un solo script acumulado e idempotente.
 
 ### Sin publicar
 
@@ -78,3 +90,4 @@ script esté corrido: unir la rama, correr `npm run check` y publicar.
 - Información tributaria.
 - Plan de cuentas.
 - Plantillas contables.
+- Notas contables.
