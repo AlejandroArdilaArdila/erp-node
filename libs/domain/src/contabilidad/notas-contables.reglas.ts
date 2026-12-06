@@ -194,3 +194,19 @@ export function fotoNota(
   }
   return f;
 }
+
+/** Quién genera una nota con origen (tipo_nota): cada uno la gestiona desde su pantalla. */
+export function origenNota(origen: string): string {
+  switch (origen) {
+    case 'cierre_fiscal':
+      return 'el cierre fiscal (Contabilidad › Cierre fiscal)';
+    case 'consolidacion_retenciones':
+      return 'la consolidación de retenciones que le practicaron';
+    case 'ajuste_retenciones':
+      return 'el ajuste de retenciones que le practicaron';
+    case 'liquidacion_tarjetas':
+      return 'la liquidación de tarjetas';
+    default:
+      return `otro proceso (${origen})`;
+  }
+}

@@ -2,17 +2,18 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { SesionService } from '../../nucleo/sesion.service';
+import { CierreFiscal } from './cierre-fiscal';
 import { NotasContables } from './notas-contables';
 import { RegistrosContables } from './registros-contables';
 
 /**
  * Contabilidad (reemplaza el menú Contabilidad de integros). Se migra pestaña por pestaña; las que
  * faltan siguen en el ERP actual. Permiso integros.contabilidad.read (el menú); Notas contables con
- * integros.notas.write.
+ * integros.notas.write; Cierre fiscal se ve con el del menú y se genera con integros.cierreFiscal.write.
  */
 @Component({
   selector: 'erp-contabilidad',
-  imports: [MatIconModule, MatTabsModule, NotasContables, RegistrosContables],
+  imports: [CierreFiscal, MatIconModule, MatTabsModule, NotasContables, RegistrosContables],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -27,6 +28,9 @@ import { RegistrosContables } from './registros-contables';
           <ng-template matTabContent><erp-notas-contables /></ng-template>
         </mat-tab>
       }
+      <mat-tab label="Cierre fiscal">
+        <ng-template matTabContent><erp-cierre-fiscal /></ng-template>
+      </mat-tab>
     </mat-tab-group>
   `,
   styles: `

@@ -315,12 +315,12 @@ export class NotasContablesRepositorio {
 
   async insertarNota(
     tx: LegacyEjecutor,
-    a: { fecha: string; observacion: string; idUsuario: number; ahora: string },
+    a: { fecha: string; observacion: string; idUsuario: number; ahora: string; entidad: number },
   ): Promise<number> {
     const [r] = await tx.execute(
       sql`INSERT INTO ${t('integros_notas_contables')} (ref, entity, observacion, estado, fecha_recibido,
             fk_user_creat, date_creation, fk_user_modif, date_modif)
-          VALUES ('(PROV)', 1, ${a.observacion}, 0, ${`${a.fecha} 00:00:00`}, ${a.idUsuario}, ${a.ahora},
+          VALUES ('(PROV)', ${a.entidad}, ${a.observacion}, 0, ${`${a.fecha} 00:00:00`}, ${a.idUsuario}, ${a.ahora},
                   ${a.idUsuario}, ${a.ahora})`,
     );
     const id = n((r as unknown as { insertId: number }).insertId);
@@ -344,7 +344,12 @@ export class NotasContablesRepositorio {
   }
 
   /** Reemplaza las líneas (como integros: borra e inserta). */
-  async reemplazarLineas(tx: LegacyEjecutor, id: number, lineas: LineaNota[]): Promise<void> {
+  async reemplazarLineas(
+    tx: LegacyEjecutor,
+    id: number,
+    lineas: LineaNota[],
+    entidad: number,
+  ): Promise<void> {
     await tx.execute(
       sql`DELETE FROM ${t('integros_nota_contable_movimientos')} WHERE fk_nota_contable = ${id}`,
     );
@@ -355,7 +360,7 @@ export class NotasContablesRepositorio {
           VALUES ${sql.join(
             lineas.map(
               (l) =>
-                sql`(${l.tipoTercero === 0 ? 0 : l.idTercero}, ${l.tipoTercero}, ${id}, ${nuevoUid()}, 1,
+                sql`(${l.tipoTercero === 0 ? 0 : l.idTercero}, ${l.tipoTercero}, ${id}, ${nuevoUid()}, ${entidad},
                      ${l.cuenta}, ${l.detalle}, ${l.idCentroCostos}, ${l.base}, ${l.descripcion},
                      ${l.debito}, ${l.credito})`,
             ),
@@ -411,6 +416,7 @@ export class NotasContablesRepositorio {
     tx: LegacyEjecutor,
     a: {
       idNota: number;
+      entidad: number;
       ref: string;
       fecha: string;
       fechaDocumento: string;
@@ -435,7 +441,7 @@ export class NotasContablesRepositorio {
           const subcuenta =
             l.tipoTercero === 2 ? a.codigosCliente.get(l.idTercero) || 'N/A' : 'N/A';
           const etiqueta = (l.descripcion.trim() || a.observacion).slice(0, 255);
-          return sql`(1, ${a.idNota}, ${a.fecha}, ${DOC_TYPE_NOTA}, ${a.ref}, ${a.idNota}, NULL, NULL, 0,
+          return sql`(${a.entidad}, ${a.idNota}, ${a.fecha}, ${DOC_TYPE_NOTA}, ${a.ref}, ${a.idNota}, NULL, NULL, 0,
             ${detalle}, ${cantidad}, ${l.tipoTercero}, ${l.tipoTercero === 0 ? 0 : l.idTercero}, '0',
             ${subcuenta}, NULL, ${l.cuenta}, ${l.nombreCuenta ?? 'SIN CUENTA'}, ${etiqueta},
             ${l.base}, ${credito ? 0 : l.debito}, ${credito ? l.credito : 0}, NULL, ${credito ? 'C' : 'D'},

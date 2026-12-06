@@ -78,3 +78,10 @@ export { PlantillasContablesService } from './plantillas-contables.service.js';
 export type { LineaNota, Totales } from './notas-contables.reglas.js';
 export type { CabeceraNota, NotaFila } from './notas-contables.repositorio.js';
 export { type Nota, NotasContablesService } from './notas-contables.service.js';
+export {
+  CierreFiscalService,
+  type CuentaResultado,
+  type VistaPreviaCierre,
+} from './cierre-fiscal.service.js';
+export type { CierreFila } from './cierre-fiscal.repositorio.js';
+export type { LineaCierre, ResumenCierre } from './cierre-fiscal.reglas.js';

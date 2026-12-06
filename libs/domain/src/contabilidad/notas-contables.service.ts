@@ -17,6 +17,7 @@ import {
   errorPartidaDobleNota,
   fotoNota,
   type LineaNota,
+  origenNota,
   textoPlano,
   totalesNota,
   type Totales,
@@ -154,14 +155,16 @@ export class NotasContablesService {
     return { ...c, lineas, totales: totalesNota(lineas) };
   }
 
-  private async empresa(): Promise<string> {
+  /** Nombre de la empresa (la línea de tercero 0 en la auditoría). */
+  async empresa(): Promise<string> {
     return (
       (await this.constantes.valores(['MAIN_INFO_SOCIETE_NOM'])).get('MAIN_INFO_SOCIETE_NOM') ??
       'Empresa'
     );
   }
 
-  private async foto(tx: LegacyEjecutor, id: number, empresa: string) {
+  /** Foto de la nota para la auditoría (integrosNotaContableTabsFoto). */
+  async foto(tx: LegacyEjecutor, id: number, empresa: string) {
     const c = await this.repositorio.cabecera(id, tx);
     return fotoNota(
       c && {
@@ -262,7 +265,7 @@ export class NotasContablesService {
     if (!c) throw new NotFoundException({ error: 'La nota contable no existe.' });
     if (c.origen) {
       throw new ConflictException({
-        error: `La nota ${c.ref} la generó ${c.origen === 'cierre_fiscal' ? 'el cierre fiscal' : 'la consolidación de retenciones'}: se gestiona desde allí.`,
+        error: `La nota ${c.ref} la generó ${origenNota(c.origen)}: se gestiona desde allí.`,
       });
     }
     const v = await this.repositorio.vinculos(tx, id);
@@ -295,7 +298,13 @@ export class NotasContablesService {
     if (cerrado) throw new ConflictException({ error: cerrado });
     const ahora = formatearFechaHora(this.reloj.ahora());
     const empresa = await this.empresa();
-    const datos = { fecha: d.fecha, observacion: d.observacion, idUsuario: actor.id, ahora };
+    const datos = {
+      fecha: d.fecha,
+      observacion: d.observacion,
+      idUsuario: actor.id,
+      ahora,
+      entidad: actor.entity,
+    };
     const idNota = await this.transacciones.ejecutar(async (tx) => {
       let idNota: number;
       let antes = fotoNota(null, [], [], empresa);
@@ -312,7 +321,7 @@ export class NotasContablesService {
         idNota = id;
         await this.repositorio.actualizarNota(tx, id, datos);
       }
-      await this.repositorio.reemplazarLineas(tx, idNota, lineas);
+      await this.repositorio.reemplazarLineas(tx, idNota, lineas, actor.entity);
       const cambios = diferencias(antes, await this.foto(tx, idNota, empresa));
       if (cambios.length > 0) {
         await this.repositorio.registrarAuditoria(tx, {
@@ -402,6 +411,7 @@ export class NotasContablesService {
         await this.repositorio.borrarAsiento(tx, id);
         await this.repositorio.asiento(tx, {
           idNota: id,
+          entidad: actor.entity,
           ref,
           fecha: `${contable.fecha} 00:00:00`,
           fechaDocumento: `${contable.original ?? contable.fecha} 00:00:00`,
@@ -424,7 +434,8 @@ export class NotasContablesService {
     return this.ficha(id);
   }
 
-  private async auditar(
+  /** Registra en la auditoría lo que cambió la nota desde `antes`. */
+  async auditar(
     tx: LegacyEjecutor,
     actor: UsuarioAutenticado,
     id: number,
@@ -556,8 +567,9 @@ export class NotasContablesService {
         observacion: c.observacion,
         idUsuario: actor.id,
         ahora,
+        entidad: actor.entity,
       });
-      await this.repositorio.reemplazarLineas(tx, nuevo, lineas);
+      await this.repositorio.reemplazarLineas(tx, nuevo, lineas, actor.entity);
       await this.auditar(
         tx,
         actor,
