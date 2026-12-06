@@ -834,10 +834,15 @@ export class DialogoAnularNota {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown)': 'teclado($event)' },
   template: `
-    <h2 mat-dialog-title>Nota crédito de {{ p.ref }}</h2>
+    <h2 mat-dialog-title>{{ p.soporte ? 'Nota de ajuste' : 'Nota crédito' }} de {{ p.ref }}</h2>
     <mat-dialog-content>
       <p class="ayuda">
-        {{ p.proveedor }} · factura del proveedor {{ p.refProveedor }}. La nota queda en borrador
+        {{ p.proveedor }} · factura del proveedor {{ p.refProveedor }}.
+        @if (p.soporte) {
+          Es la nota de ajuste del documento soporte ante la DIAN: al validarla se numera con la
+          resolución de notas de ajuste.
+        }
+        La nota queda en borrador
         con lo que escriba en cada línea (lo que queda por acreditar descuenta las otras notas de la
         factura); con todo en 0 queda vacía.
       </p>
@@ -925,11 +930,11 @@ export class DialogoAnularNota {
       <button
         mat-flat-button
         erpAtajo="C"
-        erpAtajoEtiqueta="Crear la nota crédito"
+        [erpAtajoEtiqueta]="p.soporte ? 'Crear la nota de ajuste' : 'Crear la nota crédito'"
         (click)="aceptar()"
         [disabled]="!listo()"
       >
-        Crear nota crédito
+        {{ p.soporte ? 'Crear nota de ajuste' : 'Crear nota crédito' }}
       </button>
     </mat-dialog-actions>
   `,

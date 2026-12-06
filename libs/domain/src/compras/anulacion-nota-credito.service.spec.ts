@@ -15,10 +15,13 @@ function crear(
     todos?: Array<{ id: number; ref: string }>;
     pagos?: Array<{ id: number; ref: string; fecha: string | null; monto: string }>;
     cerrado?: (fecha: string) => string | null;
+    /** Nota de ajuste de documento soporte. */
+    ajuste?: boolean;
   } = {},
 ) {
   const notas: string[] = [];
   const repositorio = {
+    cierreFactura: vi.fn().mockResolvedValue({ cuentaCobro: o.ajuste ?? false }),
     bloquear: vi.fn().mockResolvedValue(
       o.nota === null
         ? null
@@ -179,6 +182,9 @@ describe('AnulacionNotaCreditoService (confirm_canceled de integros con una nota
     await expect(
       crear({ nota: { estado: 3 } }).servicio.anular(USUARIO, 90, { motivo: 'abandon' }, CREAR),
     ).rejects.toMatchObject(error(/ya está anulada/));
+    await expect(
+      crear({ ajuste: true }).servicio.anular(USUARIO, 90, { motivo: 'abandon' }, CREAR),
+    ).rejects.toMatchObject(error(/nota de ajuste de documento soporte/));
     await expect(
       crear().servicio.anular(USUARIO, 90, { motivo: 'otro' }, CREAR),
     ).rejects.toMatchObject(error(/motivo/));

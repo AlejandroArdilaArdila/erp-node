@@ -6,7 +6,7 @@ import type { TendenciaCompra, UrgenciaCompra } from './compras-sugeridas-api';
 
 export type EstadoFacturaProveedor = 'borrador' | 'pendiente' | 'parcial' | 'pagada' | 'abandonada';
 export type TipoFacturaProveedor =
-  'factura' | 'soporte' | 'reemplazo' | 'nota_credito' | 'anticipo';
+  'factura' | 'soporte' | 'reemplazo' | 'nota_credito' | 'nota_ajuste' | 'anticipo';
 
 /** Fila de `POST /api/web/compras/facturas/consulta`. Montos: texto decimal. */
 export interface FacturaProveedorFila {
@@ -260,6 +260,8 @@ export type FacturaSinOrden = Omit<FacturaDesdeOrden, 'lineas'> & {
 export interface PropuestaNotaCredito extends OpcionesPagoFactura {
   idOrigen: number;
   ref: string;
+  /** El origen es un documento soporte: la nota es su nota de ajuste ante la DIAN. */
+  soporte: boolean;
   refProveedor: string;
   idProveedor: number;
   proveedor: string;
@@ -437,6 +439,7 @@ export const TIPOS_FACTURA_PROVEEDOR: Record<TipoFacturaProveedor, string> = {
   soporte: 'Documento soporte',
   reemplazo: 'Reemplazo',
   nota_credito: 'Nota crédito',
+  nota_ajuste: 'Nota de ajuste (DS)',
   anticipo: 'Anticipo',
 };
 /** Tipo de Dolibarr (documentos relacionados). */

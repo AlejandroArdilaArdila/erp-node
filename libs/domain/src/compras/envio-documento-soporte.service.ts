@@ -7,7 +7,7 @@ import type { TienePermisoCompras } from './alcance-compras.service.js';
 import { FacturasProveedorEdicionRepositorio } from './facturas-proveedor-edicion.repositorio.js';
 import { FacturasProveedorValidacionService } from './facturas-proveedor-validacion.service.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
-import { FacturasProveedorService } from './facturas-proveedor.service.js';
+import { esDocumentoSoporte, FacturasProveedorService } from './facturas-proveedor.service.js';
 
 export interface ResultadoEnvioSoporte {
   ok: true;
@@ -51,7 +51,7 @@ export class EnvioDocumentoSoporteService {
       });
     }
     const f = await this.facturas.factura(actor, id, tiene);
-    if (f.tipo !== 'soporte') {
+    if (!esDocumentoSoporte(f.tipo)) {
       throw new ConflictException({ error: `${f.ref} no es un documento soporte.` });
     }
     if (f.estado === 'borrador' || f.estado === 'abandonada') {

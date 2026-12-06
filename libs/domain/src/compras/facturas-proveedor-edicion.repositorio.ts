@@ -931,6 +931,8 @@ export class FacturasProveedorEdicionRepositorio {
       ciiu: string;
       /** Extrafields del formulario de creación: los que no se fijan aquí van en NULL. */
       enFormulario: string[];
+      /** Nota de ajuste de un documento soporte: extrafield cuenta_cobro = 1. */
+      cuentaCobro?: boolean;
     },
   ): Promise<void> {
     const valores = new Map<string, unknown>([
@@ -942,6 +944,7 @@ export class FacturasProveedorEdicionRepositorio {
     ]);
     if (e.centroCostos === undefined) valores.delete('fk_centro_costos');
     if (e.almacen !== null) valores.set('fk_almacen_compra', e.almacen);
+    if (e.cuentaCobro) valores.set('cuenta_cobro', 1);
     for (const nombre of e.enFormulario) {
       if (/^[a-z0-9_]+$/.test(nombre) && !valores.has(nombre)) valores.set(nombre, null);
     }

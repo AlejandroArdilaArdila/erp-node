@@ -429,14 +429,10 @@ export class FacturasProveedorValidacionService {
     const nota = f.tipo === 2;
     const extras = await this.repositorio.extrasCabecera(tx, id);
     const soporte = extras.cuentaCobro;
-    if (soporte && nota) {
-      throw new ConflictException({
-        error: 'Las notas de ajuste del documento soporte se validan por ahora en Dolibarr.',
-      });
-    }
-    // getTipoFactura y el tipo de asiento: compra (1), documento soporte (3, supplier_invoice) o
-    // nota crédito (5, credit_note_supplier).
+    // getTipoFactura (IVA de la plantilla y retenciones): compra (1), documento soporte (3) o nota
+    // crédito (5, también la nota de ajuste). El asiento de la nota de ajuste usa el tipo 12.
     const tipoDoc = nota ? 5 : soporte ? 3 : 1;
+    const notaAjuste = soporte && nota;
     const docType = nota ? ('credit_note_supplier' as const) : ('supplier_invoice' as const);
     const anulacion = nota ? await this.revisarNota(tx, f, actor.entity) : null;
     const lineas = await this.repositorio.lineas(tx, id);
@@ -480,7 +476,8 @@ export class FacturasProveedorValidacionService {
       await this.repositorio.paisColombia(tx),
     );
     if (errorTercero) throw new ConflictException({ error: errorTercero, avisos });
-    if (soporte) {
+    if (nota) await this.revisarNotaAjuste(tx, f, actor.entity, notaAjuste, avisos);
+    if (soporte && !nota) {
       const aviso = await this.revisarProveedorSoporte(tx, tercero, f.idProveedor);
       if (aviso && !actor.admin) throw new ConflictException({ error: aviso });
       if (aviso) avisos.push(`${aviso} Se validó porque usted es administrador.`);
@@ -524,8 +521,9 @@ export class FacturasProveedorValidacionService {
     let ref = f.ref;
     let idResolucion: number | null = null;
     if (soporte) {
-      // getNextRefCC con la resolución elegida en el diálogo (candado de la numeración tomado).
-      const s = await this.soporte.siguiente(tx, false, actor.entity, opcionesSoporte.idResolucion);
+      // getNextRefCC con la resolución elegida en el diálogo (candado de la numeración tomado); la
+      // nota de ajuste con las resoluciones de nota.
+      const s = await this.soporte.siguiente(tx, nota, actor.entity, opcionesSoporte.idResolucion);
       idResolucion = s.resolucion.id;
       if (esProvisional(f.ref)) ref = s.ref;
       if (ref !== f.ref && (await this.repositorio.refExiste(tx, ref, actor.entity))) {
@@ -593,14 +591,17 @@ export class FacturasProveedorValidacionService {
       }
     }
     await this.retenciones.recalcular(tx, id, actor.entity, cfg.retenciones);
-    await this.asiento.contabilizar(
+    const { plantillasRespaldo } = await this.asiento.contabilizar(
       tx,
       id,
       {
         entidad: actor.entity,
         idUsuario: actor.id,
         clasificacion,
-        tipoDoc,
+        // createAsientosContables2 con idDoc 12 para la nota de ajuste; sin cuentas tipo 12 en la
+        // plantilla, las de nota crédito (5) con aviso (decisión del usuario; integros fallaba).
+        tipoDoc: notaAjuste ? 12 : tipoDoc,
+        ...(notaAjuste ? { tipoDocRespaldo: 5 } : {}),
         docType,
         hoy: ahora.slice(0, 10),
         plantillasDescuento: cfg.plantillasDescuento,
@@ -608,6 +609,12 @@ export class FacturasProveedorValidacionService {
       },
       descripcion,
     );
+    if (plantillasRespaldo.length > 0) {
+      const varias = plantillasRespaldo.length > 1;
+      avisos.push(
+        `${varias ? 'Las plantillas contables' : 'La plantilla contable'} #${plantillasRespaldo.join(', #')} no ${varias ? 'tienen' : 'tiene'} cuentas para la nota de ajuste del documento soporte: se contabilizó con las de nota crédito. Configúrelas en la plantilla.`,
+      );
+    }
     return {
       ref,
       avisos,
@@ -648,6 +655,44 @@ export class FacturasProveedorValidacionService {
     const error = errorTopeNota(origen, otras, lineas, o.totalSinIva);
     if (error) throw new ConflictException({ error });
     return deAnulacion ? { idFactura: o.id, ref: o.ref, idProveedor: f.idProveedor } : null;
+  }
+
+  /**
+   * La nota de ajuste corrige un documento soporte (la DIAN la referencia por su CUDE) y una nota
+   * crédito corriente no puede corregirlo (integros no lo revisaba: la marca se ponía a mano). Si el
+   * documento soporte aún no fue aceptado por la DIAN, se avisa: la nota se rechazará hasta entonces.
+   */
+  private async revisarNotaAjuste(
+    tx: LegacyTx,
+    f: { idOrigen: number | null },
+    entidad: number,
+    notaAjuste: boolean,
+    avisos: string[],
+  ): Promise<void> {
+    const o =
+      f.idOrigen === null ? null : await this.edicion.facturaOrigenNota(tx, f.idOrigen, entidad);
+    if (notaAjuste && !o) {
+      throw new ConflictException({
+        error:
+          'La nota de ajuste necesita el documento soporte que corrige: créela desde la ficha del documento soporte.',
+      });
+    }
+    if (!o) return;
+    if (notaAjuste && !o.cuentaCobro) {
+      throw new ConflictException({
+        error: `${o.ref} no es un documento soporte: esta nota no puede ser nota de ajuste.`,
+      });
+    }
+    if (!notaAjuste && o.cuentaCobro) {
+      throw new ConflictException({
+        error: `${o.ref} es un documento soporte: se corrige con su nota de ajuste, no con una nota crédito.`,
+      });
+    }
+    if (notaAjuste && (await this.consulta.documentoSoporte(o.id))?.estado !== 'aceptado') {
+      avisos.push(
+        `El documento soporte ${o.ref} todavía no ha sido aceptado por la DIAN: la nota de ajuste se rechazará hasta que lo sea.`,
+      );
+    }
   }
 
   /**

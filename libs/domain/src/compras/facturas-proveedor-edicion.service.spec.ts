@@ -1232,15 +1232,14 @@ describe('FacturasProveedorEdicionService', () => {
       expect(a('pagada')).toBe(true);
       expect(a('borrador')).toBe(false);
       expect(a('abandonada')).toBe(false);
-      expect(a('pendiente', 'soporte')).toBe(false);
+      // En el documento soporte, su nota de ajuste.
+      expect(a('pendiente', 'soporte')).toBe(true);
       expect(a('pendiente', 'nota_credito')).toBe(false);
-      expect(
-        servicio.acciones(
-          USUARIO,
-          { estado: 'borrador', ref: '(PROV1)', tipo: 'nota_credito' },
-          CREAR,
-        ).lineas,
-      ).toBe(true);
+      for (const tipo of ['nota_credito', 'nota_ajuste']) {
+        expect(
+          servicio.acciones(USUARIO, { estado: 'borrador', ref: '(PROV1)', tipo }, CREAR).lineas,
+        ).toBe(true);
+      }
     });
 
     it('propuesta: lo que queda por acreditar de cada línea, con las otras notas', async () => {
@@ -1358,16 +1357,26 @@ describe('FacturasProveedorEdicionService', () => {
       );
     });
 
-    it('la factura de origen: validada, de compra, no documento soporte, del mismo proveedor', async () => {
+    it('nota de un documento soporte: es su nota de ajuste (hereda la marca cuenta_cobro)', async () => {
+      const { servicio, repositorio } = crear({ origen: { cuentaCobro: true } });
+      await servicio.crearNotaCredito(USUARIO, NOTA, CREAR);
+      expect(repositorio.insertarExtras).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({ cuentaCobro: true }),
+      );
+      await expect(
+        crear({ origen: { cuentaCobro: true } }).servicio.anularConNotaCredito(USUARIO, 50, CREAR),
+      ).rejects.toMatchObject(error(/nota de ajuste ante la DIAN/));
+    });
+
+    it('la factura de origen: validada, de compra, del mismo proveedor', async () => {
       await expect(
         crear({ origen: { estado: 0 } }).servicio.crearNotaCredito(USUARIO, NOTA, CREAR),
       ).rejects.toMatchObject(error(/no está validada/));
       await expect(
         crear({ origen: { tipo: 2 } }).servicio.crearNotaCredito(USUARIO, NOTA, CREAR),
       ).rejects.toMatchObject(error(/no es una factura de compra/));
-      await expect(
-        crear({ origen: { cuentaCobro: true } }).servicio.crearNotaCredito(USUARIO, NOTA, CREAR),
-      ).rejects.toMatchObject(error(/documento soporte/));
       await expect(
         crear().servicio.crearNotaCredito(USUARIO, { ...NOTA, idProveedor: 99 }, CREAR),
       ).rejects.toMatchObject(error(/otro proveedor/));

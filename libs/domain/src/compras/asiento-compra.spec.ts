@@ -298,7 +298,7 @@ describe('AsientoCompraService', () => {
       fechasAsiento: vi.fn().mockResolvedValue(o.fechas ?? []),
       borrarAsiento: vi.fn(),
       lineas: vi.fn().mockResolvedValue([linea()]),
-      cuentasPlantilla: vi.fn(async (_tx: unknown, p: number) =>
+      cuentasPlantilla: vi.fn(async (_tx: unknown, p: number, _tipo = 0) =>
         p === 10 ? PLANTILLA_10 : p === 167 ? PLANTILLA_167 : [],
       ),
       cuentaReteicaCiudad: vi.fn().mockResolvedValue(null),
@@ -315,6 +315,28 @@ describe('AsientoCompraService', () => {
     const servicio = new AsientoCompraService(repositorio, periodos as never);
     return { servicio, repositorio, periodos };
   }
+
+  it('tipo de respaldo: las plantillas sin cuentas del tipo principal usan las del respaldo', async () => {
+    const { servicio, repositorio } = crear();
+    // Plantilla 10 sin cuentas tipo 12: toma las de nota crédito (5); la 167 tampoco tiene.
+    repositorio.cuentasPlantilla.mockImplementation(
+      async (_tx: unknown, p: number, tipo: number) =>
+        tipo === 12 ? [] : p === 10 ? PLANTILLA_10 : p === 167 ? PLANTILLA_167 : [],
+    );
+    const r = await servicio.contabilizar('TX' as never, 82, {
+      ...CONTEXTO,
+      tipoDoc: 12,
+      tipoDocRespaldo: 5,
+    });
+    expect(r.plantillasRespaldo).toContain(10);
+    expect(repositorio.cuentasPlantilla).toHaveBeenCalledWith('TX', 10, 5, 2);
+    expect(repositorio.insertarAsiento).toHaveBeenCalled();
+    // Sin respaldo no se busca otro tipo.
+    const sin = crear();
+    await expect(sin.servicio.contabilizar('TX' as never, 82, CONTEXTO)).resolves.toEqual({
+      plantillasRespaldo: [],
+    });
+  });
 
   it('borra el anterior e inserta con la fecha contable y la del documento', async () => {
     const { servicio, repositorio } = crear();

@@ -51,8 +51,12 @@ const ESTADO = `(CASE
   WHEN ${PAGADO_FACTURA_PROVEEDOR} <> 0 THEN 'parcial'
   ELSE 'pendiente' END)`;
 
-/** Tipo como lo muestra integros: el documento soporte (cuenta de cobro) aparte de la factura. */
+/**
+ * Tipo como lo muestra integros: el documento soporte (cuenta de cobro) aparte de la factura, y su
+ * nota de ajuste aparte de la nota crédito (integros las mostraba a las dos como "Cuenta cobro").
+ */
 const TIPO = `(CASE
+  WHEN ef.cuenta_cobro = 1 AND f.type = 2 THEN 'nota_ajuste'
   WHEN ef.cuenta_cobro = 1 THEN 'soporte'
   WHEN f.type = 1 THEN 'reemplazo'
   WHEN f.type = 2 THEN 'nota_credito'
@@ -69,7 +73,7 @@ export const CAMPOS_FACTURA_PROVEEDOR = {
   tipo: {
     sql: TIPO,
     tipo: 'lista',
-    valores: ['factura', 'soporte', 'reemplazo', 'nota_credito', 'anticipo'],
+    valores: ['factura', 'soporte', 'reemplazo', 'nota_credito', 'nota_ajuste', 'anticipo'],
   },
   etiqueta: { sql: 'f.libelle', tipo: 'texto' },
   fecha: { sql: 'f.datef', tipo: 'fecha' },
@@ -194,7 +198,7 @@ export function condicionAlcance(a: AlcanceFacturasProveedor, doc = 'f', extra =
 
 export type EstadoFacturaProveedor = 'borrador' | 'pendiente' | 'parcial' | 'pagada' | 'abandonada';
 export type TipoFacturaProveedor =
-  'factura' | 'soporte' | 'reemplazo' | 'nota_credito' | 'anticipo';
+  'factura' | 'soporte' | 'reemplazo' | 'nota_credito' | 'nota_ajuste' | 'anticipo';
 
 export interface FacturaProveedorFila {
   id: number;

@@ -58,6 +58,10 @@ function crear(
     soporte?: boolean;
     clasificacion?: string;
     json?: { status: number; message: string } | Error;
+    /** Plantillas que el asiento contabilizó con el tipo de respaldo. */
+    respaldo?: number[];
+    /** Estado DIAN del documento soporte de origen (nota de ajuste). */
+    dianOrigen?: 'aceptado' | 'pendiente' | null;
   } = {},
 ) {
   const factura: FacturaBloqueada = {
@@ -160,7 +164,9 @@ function crear(
     ),
   };
   const efectos = { aplicar: vi.fn(marca('efectos')) };
-  const asiento = { contabilizar: vi.fn(marca('asiento')) };
+  const asiento = {
+    contabilizar: vi.fn(marca('asiento', { plantillasRespaldo: opciones.respaldo ?? [] })),
+  };
   const retenciones = {
     constantesEmpresa: vi.fn().mockResolvedValue(new Map()),
     recalcular: vi.fn(marca('retenciones')),
@@ -199,7 +205,14 @@ function crear(
   const servicio = new FacturasProveedorValidacionService(
     repositorio as never,
     edicion as never,
-    { ficha: vi.fn().mockResolvedValue({ id: 82 }) } as never,
+    {
+      ficha: vi.fn().mockResolvedValue({ id: 82 }),
+      documentoSoporte: vi
+        .fn()
+        .mockResolvedValue(
+          opciones.dianOrigen === null ? null : { estado: opciones.dianOrigen ?? 'aceptado' },
+        ),
+    } as never,
     efectos as never,
     retenciones as never,
     asiento as never,
@@ -385,16 +398,73 @@ describe('FacturasProveedorValidacionService', () => {
       });
     });
 
-    it('la nota de ajuste sigue en Dolibarr; una entrada inválida se rechaza', async () => {
+    it('una entrada inválida se rechaza', async () => {
+      const { servicio } = crear({ soporte: true, clasificacion: '3' });
+      await expect(servicio.validar(USUARIO, 82, TODOS, { resolucion: 'x' })).rejects.toBeDefined();
+    });
+
+    it('nota de ajuste: resolución de nota, retenciones tipo 5, asiento tipo 12 con respaldo 5 y JSON de nota', async () => {
+      const { servicio, soporte, dian, asiento } = crear({
+        soporte: true,
+        // Proveedor responsable de IVA: la nota no repite la revisión del documento soporte.
+        clasificacion: '2',
+        factura: { tipo: 2, idOrigen: 50 },
+        origen: { cuentaCobro: true },
+      });
+      const r = await servicio.validar(USUARIO, 82, TODOS, { resolucion: 9 });
+      expect(r).toMatchObject({ ok: true, ref: 'DS12' });
+      expect(r.avisos.join(' ')).not.toMatch(/DIAN|plantilla/);
+      expect(soporte.siguiente).toHaveBeenCalledWith('TX', true, 1, 9);
+      expect(asiento.contabilizar).toHaveBeenCalledWith(
+        'TX',
+        82,
+        expect.objectContaining({
+          tipoDoc: 12,
+          tipoDocRespaldo: 5,
+          docType: 'credit_note_supplier',
+        }),
+        'Validación de factura de proveedor',
+      );
+      expect(dian.armarJsonDocumentoSoporte).toHaveBeenCalledWith(82, true, expect.anything());
+    });
+
+    it('nota de ajuste: avisos de plantilla de respaldo y de documento soporte no aceptado', async () => {
       const { servicio } = crear({
         soporte: true,
         clasificacion: '3',
         factura: { tipo: 2, idOrigen: 50 },
+        origen: { cuentaCobro: true },
+        respaldo: [7, 8],
+        dianOrigen: 'pendiente',
       });
-      await expect(servicio.validar(USUARIO, 82, TODOS, {})).rejects.toMatchObject(
-        error(/notas de ajuste/),
+      const r = await servicio.validar(USUARIO, 82, TODOS, { resolucion: 9 });
+      expect(r.avisos.join(' ')).toMatch(/todavía no ha sido aceptado por la DIAN/);
+      expect(r.avisos.join(' ')).toMatch(
+        /Las plantillas contables #7, #8 no tienen cuentas para la nota de ajuste/,
       );
-      await expect(servicio.validar(USUARIO, 82, TODOS, { resolucion: 'x' })).rejects.toBeDefined();
+    });
+
+    it('nota de ajuste sin documento soporte de origen, o nota crédito de un documento soporte: 409', async () => {
+      const sinOrigen = crear({ soporte: true, factura: { tipo: 2, idOrigen: null } });
+      await expect(sinOrigen.servicio.validar(USUARIO, 82, TODOS, {})).rejects.toMatchObject(
+        error(/necesita el documento soporte/),
+      );
+      const origenComun = crear({
+        soporte: true,
+        factura: { tipo: 2, idOrigen: 50 },
+        origen: { cuentaCobro: false },
+      });
+      await expect(origenComun.servicio.validar(USUARIO, 82, TODOS, {})).rejects.toMatchObject(
+        error(/no es un documento soporte/),
+      );
+      const notaComun = crear({
+        factura: { tipo: 2, idOrigen: 50 },
+        origen: { cuentaCobro: true },
+      });
+      await expect(notaComun.servicio.validar(USUARIO, 82, TODOS)).rejects.toMatchObject(
+        error(/se corrige con su nota de ajuste/),
+      );
+      expect(notaComun.repositorio.marcarValidada).not.toHaveBeenCalled();
     });
 
     it('una factura normal no toca la DIAN', async () => {

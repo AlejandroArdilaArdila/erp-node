@@ -63,6 +63,10 @@ import { type DatosValidarSoporte, ValidarDocumentoSoporte } from './validar-doc
 export type PestanaFactura = 'factura' | 'productos' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
 type Linea = FichaFacturaProveedor['lineas'][number];
 
+
+/** "el documento soporte" o "la nota de ajuste", para los mensajes. */
+const nombreSoporte = (f: { tipo: string }): string =>
+  f.tipo === 'nota_ajuste' ? 'la nota de ajuste' : 'el documento soporte';
 /**
  * Ficha de una factura de proveedor en consulta (custom/integros/fourn/card.php en lectura):
  * resumen y cabecera fijos (proveedor, fechas, condiciones, almacén e importes con lo pagado),
@@ -139,11 +143,16 @@ type Linea = FichaFacturaProveedor['lineas'][number];
               <button
                 mat-stroked-button
                 erpAtajo="D"
-                erpAtajoEtiqueta="Nota crédito de la factura"
+                [erpAtajoEtiqueta]="
+                  f.tipo === 'soporte'
+                    ? 'Nota de ajuste del documento soporte'
+                    : 'Nota crédito de la factura'
+                "
                 (click)="notaCredito(f)"
                 [disabled]="ocupado()"
               >
-                <mat-icon>undo</mat-icon> Nota crédito
+                <mat-icon>undo</mat-icon>
+                {{ f.tipo === 'soporte' ? 'Nota de ajuste' : 'Nota crédito' }}
               </button>
             }
             @if (f.acciones.anularConNota) {
@@ -217,7 +226,7 @@ type Linea = FichaFacturaProveedor['lineas'][number];
               <button
                 mat-flat-button
                 erpAtajo="T"
-                erpAtajoEtiqueta="Transmitir el documento soporte a la DIAN"
+                erpAtajoEtiqueta="Transmitir el documento a la DIAN"
                 (click)="enviarDian(f)"
                 [disabled]="ocupado()"
               >
@@ -715,7 +724,10 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                       : 'schedule'
                 }}</mat-icon>
                 <div>
-                  <strong>Documento soporte {{ estadoDian[d.estado].toLowerCase() }}</strong>
+                  <strong
+                    >{{ f.tipo === 'nota_ajuste' ? 'Nota de ajuste' : 'Documento soporte' }}
+                    {{ estadoDian[d.estado].toLowerCase() }}</strong
+                  >
                   @if (d.mensaje || d.descripcion) {
                     <span>{{ d.mensaje ?? d.descripcion }}</span>
                   }
@@ -731,8 +743,11 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                 <dt>Registrado</dt>
                 <dd>{{ fecha(d.fecha) }}</dd>
               </dl>
-            } @else if (f.tipo === 'soporte') {
-              <p class="vacio">El documento soporte todavía no se ha enviado a la DIAN.</p>
+            } @else if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
+              <p class="vacio">
+                {{ f.tipo === 'nota_ajuste' ? 'La nota de ajuste' : 'El documento soporte' }}
+                todavía no se ha enviado a la DIAN.
+              </p>
             } @else {
               @if (f.radian; as r) {
                 <div class="dian" data-dian="aceptado">
@@ -1150,7 +1165,11 @@ export class FichaFacturaProveedorComponente {
     this.ocupado.set(true);
     try {
       const r = await this.api.crearNotaCredito(datos);
-      this.aviso.open(`Nota crédito ${r.ref} creada en borrador.`, 'Cerrar', { duration: 5000 });
+      this.aviso.open(
+        `${propuesta.soporte ? 'Nota de ajuste' : 'Nota crédito'} ${r.ref} creada en borrador.`,
+        'Cerrar',
+        { duration: 5000 },
+      );
       this.cambiada.emit();
       this.abrir.emit(r.id);
     } catch (e) {
@@ -1400,7 +1419,11 @@ export class FichaFacturaProveedorComponente {
       libre: !x.idProducto,
       cantidad: decimalCorto(x.cantidad),
       // En la nota crédito el precio se guarda negativo y se escribe en positivo.
-      precio: decimalCorto(f.tipo === 'nota_credito' ? x.precio.replace(/^-/, '') : x.precio),
+      precio: decimalCorto(
+        f.tipo === 'nota_credito' || f.tipo === 'nota_ajuste'
+          ? x.precio.replace(/^-/, '')
+          : x.precio,
+      ),
       descuento: +x.descuento ? decimalCorto(x.descuento) : '',
       iva: decimalCorto(x.iva),
       descripcion: x.descripcion ?? '',
@@ -1454,7 +1477,7 @@ export class FichaFacturaProveedorComponente {
    * nada hecho y se muestra el motivo.
    */
   protected async validar(f: FichaFacturaProveedor): Promise<void> {
-    if (f.tipo === 'soporte') return this.validarSoporte(f);
+    if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') return this.validarSoporte(f);
     const nota = f.tipo === 'nota_credito';
     const ok = await confirmar(this.dialogo, {
       titulo: nota ? 'Validar la nota crédito' : 'Validar la factura',
@@ -1487,7 +1510,7 @@ export class FichaFacturaProveedorComponente {
   protected async enviarDian(f: FichaFacturaProveedor): Promise<void> {
     const ok = await confirmar(this.dialogo, {
       titulo: 'Enviar a la DIAN',
-      mensaje: `¿Enviar ahora el documento soporte ${f.ref} a la DIAN?${f.soporte?.estado === 'rechazado' ? ' Fue rechazado: se prepara de nuevo con la fecha de hoy.' : ''}`,
+      mensaje: `¿Enviar ahora ${nombreSoporte(f)} ${f.ref} a la DIAN?${f.soporte?.estado === 'rechazado' ? ' Fue rechazado: se prepara de nuevo con la fecha de hoy.' : ''}`,
       aceptar: 'Enviar',
       icono: 'send',
     });
@@ -1498,7 +1521,7 @@ export class FichaFacturaProveedorComponente {
       const r = await this.api.enviarDian(f.id);
       this.aviso.open(
         r.aceptado
-          ? `La DIAN aceptó el documento soporte ${f.ref}.`
+          ? `La DIAN aceptó ${nombreSoporte(f)} ${f.ref}.`
           : `${r.resultado}: ${r.mensaje}`,
         'Cerrar',
         { duration: 10000 },
@@ -1527,7 +1550,9 @@ export class FichaFacturaProveedorComponente {
     }
     if (resoluciones.length === 0) {
       this.error.set(
-        'No hay una resolución de documento soporte activa y vigente para asignar el consecutivo. Configure una en Facturación electrónica > Documento soporte.',
+        f.tipo === 'nota_ajuste'
+          ? 'No hay una resolución de notas de ajuste del documento soporte activa y vigente para asignar el consecutivo. Configure una en Facturación electrónica > Documento soporte.'
+          : 'No hay una resolución de documento soporte activa y vigente para asignar el consecutivo. Configure una en Facturación electrónica > Documento soporte.',
       );
       return;
     }
@@ -1537,6 +1562,7 @@ export class FichaFacturaProveedorComponente {
           data: {
             mensaje: `¿Validar ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''} de ${f.tercero ?? 'este proveedor'} por ${this.pesos(f.total)}?`,
             resoluciones,
+            nota: f.tipo === 'nota_ajuste',
           },
           width: '32rem',
         })
@@ -1548,7 +1574,9 @@ export class FichaFacturaProveedorComponente {
       const r = await this.api.validar(f.id, idResolucion);
       const avisos = r.avisos.length > 0 ? ` Aviso: ${r.avisos.join(' ')}` : '';
       const dian = r.dian?.listo ? ' Quedó listo para enviarse a la DIAN.' : '';
-      this.aviso.open(`Documento soporte ${r.ref} validado.${dian}${avisos}`, 'Cerrar', {
+      const nombre = f.tipo === 'nota_ajuste' ? 'Nota de ajuste' : 'Documento soporte';
+      const genero = f.tipo === 'nota_ajuste' ? 'validada' : 'validado';
+      this.aviso.open(`${nombre} ${r.ref} ${genero}.${dian}${avisos}`, 'Cerrar', {
         duration: 10000,
       });
       this.cambiada.emit();
@@ -1684,7 +1712,9 @@ export class FichaFacturaProveedorComponente {
     return [
       { id: 'factura', texto: 'Factura' },
       // La grilla por línea es de facturas (la nota crédito cambia sus líneas en la tabla).
-      ...(this.f()?.acciones.lineas && this.f()?.tipo !== 'nota_credito'
+      ...(this.f()?.acciones.lineas &&
+      this.f()?.tipo !== 'nota_credito' &&
+      this.f()?.tipo !== 'nota_ajuste'
         ? [{ id: 'productos' as const, texto: 'Productos por línea' }]
         : []),
       { id: 'movimientos', texto: 'Movimientos contables' },

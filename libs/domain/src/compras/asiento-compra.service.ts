@@ -16,6 +16,11 @@ export interface ContextoAsientoCompra {
   clasificacion: number;
   /** getTipoFactura: 1 compra, 3 cuenta de cobro, 5 nota crédito. */
   tipoDoc: number;
+  /**
+   * Tipo de documento de respaldo para las plantillas que no tienen cuentas del principal (la nota
+   * de ajuste del documento soporte, 12, usa las de nota crédito, 5; decisión del usuario).
+   */
+  tipoDocRespaldo?: number;
   /** credit_note_supplier para la nota crédito (por omisión supplier_invoice). */
   docType?: DocTypeCompra;
   /** Fecha local de hoy (sin fecha de factura). */
@@ -44,7 +49,7 @@ export class AsientoCompraService {
     id: number,
     c: ContextoAsientoCompra,
     descripcion = 'Validación de factura de proveedor',
-  ): Promise<void> {
+  ): Promise<{ plantillasRespaldo: number[] }> {
     const DOC_TYPE = c.docType ?? 'supplier_invoice';
     const fallar = (error: string): never => {
       throw new ConflictException({ error });
@@ -84,8 +89,14 @@ export class AsientoCompraService {
       plantillas.add(descuento(0));
     }
     const cuentas = new Map<number, CuentaPlantilla[]>();
+    const plantillasRespaldo: number[] = [];
     for (const p of plantillas) {
-      cuentas.set(p, await this.repositorio.cuentasPlantilla(tx, p, c.tipoDoc, c.clasificacion));
+      let cs = await this.repositorio.cuentasPlantilla(tx, p, c.tipoDoc, c.clasificacion);
+      if (cs.length === 0 && c.tipoDocRespaldo !== undefined) {
+        cs = await this.repositorio.cuentasPlantilla(tx, p, c.tipoDocRespaldo, c.clasificacion);
+        if (cs.length > 0) plantillasRespaldo.push(p);
+      }
+      cuentas.set(p, cs);
     }
     const r = movimientosCompra(id, lineas, {
       plantillaDescuento: descuento,
@@ -129,5 +140,6 @@ export class AsientoCompraService {
           'Ocurrió un error al guardar los asientos contables.',
       );
     }
+    return { plantillasRespaldo };
   }
 }

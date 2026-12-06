@@ -211,6 +211,11 @@ export class AnulacionNotaCreditoService {
         error: `${n.ref} no es una nota crédito: las facturas se anulan con "Anular con nota crédito".`,
       });
     }
+    if ((await this.repositorio.cierreFactura(tx, id)).cuentaCobro) {
+      throw new ConflictException({
+        error: `${n.ref} es una nota de ajuste de documento soporte ya reportada a la DIAN: no se anula desde aquí.`,
+      });
+    }
     if (n.estado !== 1 && n.estado !== 2) {
       throw new ConflictException({
         error:

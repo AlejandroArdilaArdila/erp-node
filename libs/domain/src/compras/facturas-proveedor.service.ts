@@ -17,6 +17,10 @@ import {
   SELECCION_ADICIONAL_PROVEEDOR,
 } from './facturas-proveedor.repositorio.js';
 
+/** Documento soporte o su nota de ajuste: documentos que la empresa emite a la DIAN. */
+export const esDocumentoSoporte = (tipo: string): boolean =>
+  tipo === 'soporte' || tipo === 'nota_ajuste';
+
 export type { TienePermisoCompras };
 
 /** Columna del listado además de las de siempre (fija o campo extra). */
@@ -203,9 +207,9 @@ export class FacturasProveedorService {
       this.repositorio.creditosAplicados(id),
       this.repositorio.relacionadas(id, actor.entity),
       this.repositorio.ordenesOrigen(id),
-      f.tipo === 'soporte' ? this.repositorio.documentoSoporte(id) : Promise.resolve(null),
+      esDocumentoSoporte(f.tipo) ? this.repositorio.documentoSoporte(id) : Promise.resolve(null),
       // El documento soporte lo emite la empresa: no llega en el listado de la DIAN como compra.
-      f.tipo === 'soporte'
+      esDocumentoSoporte(f.tipo)
         ? Promise.resolve(null)
         : this.radian.documentoDeCompra({
             cufe: f.cufe,

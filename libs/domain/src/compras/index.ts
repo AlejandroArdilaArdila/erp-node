@@ -3,6 +3,7 @@ export { ComprasModule } from './compras.module.js';
 export {
   type ColumnaListadoCompras,
   type FichaFacturaProveedorWeb,
+  esDocumentoSoporte,
   FacturasProveedorService,
   type TienePermisoCompras,
 } from './facturas-proveedor.service.js';

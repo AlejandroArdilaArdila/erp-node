@@ -34,6 +34,7 @@ import {
   AbandonoFacturaProveedorService,
   AnulacionNotaCreditoService,
   EnvioDocumentoSoporteService,
+  esDocumentoSoporte,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
@@ -339,11 +340,14 @@ export class FacturasProveedorWebController {
   > {
     const tiene = await this.tiene(actor);
     const f = await this.facturas.ficha(actor, id, tiene);
-    // Validar: borrador de factura, nota crédito o documento soporte (este con una resolución DIAN
-    // vigente, que el diálogo pide; su nota de ajuste responde que sigue en Dolibarr).
+    // Validar: borrador de factura, nota crédito, documento soporte o su nota de ajuste (estos dos
+    // con una resolución DIAN vigente, que el diálogo pide).
     const validar =
       f.estado === 'borrador' &&
-      (f.tipo === 'factura' || f.tipo === 'nota_credito' || f.tipo === 'soporte') &&
+      (f.tipo === 'factura' ||
+        f.tipo === 'nota_credito' ||
+        f.tipo === 'soporte' ||
+        f.tipo === 'nota_ajuste') &&
       (await this.validacion.puedeValidar(actor, tiene));
     const pagar = this.egresos.puedePagar(actor, f, tiene);
     const anularEgreso = this.egresos.puedeAnular(actor, tiene);
@@ -360,9 +364,9 @@ export class FacturasProveedorWebController {
       f.tipo === 'factura' &&
       f.estado === 'abandonada' &&
       (await this.validacion.puedeValidar(actor, tiene));
-    // Enviar a la DIAN: documento soporte validado que la DIAN no ha aceptado.
+    // Enviar a la DIAN: documento soporte (o nota de ajuste) validado que la DIAN no ha aceptado.
     const enviarDian =
-      f.tipo === 'soporte' &&
+      esDocumentoSoporte(f.tipo) &&
       f.estado !== 'borrador' &&
       f.estado !== 'abandonada' &&
       f.soporte?.estado !== 'aceptado' &&

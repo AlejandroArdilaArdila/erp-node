@@ -282,6 +282,8 @@ export interface PropuestaFacturaSinOrden {
 export interface PropuestaNotaCredito {
   idOrigen: number;
   ref: string;
+  /** El origen es un documento soporte: la nota es su nota de ajuste ante la DIAN. */
+  soporte: boolean;
   refProveedor: string;
   idProveedor: number;
   proveedor: string;
@@ -379,9 +381,14 @@ export class FacturasProveedorEdicionService {
         (f.tipo === undefined ||
           f.tipo === 'factura' ||
           f.tipo === 'soporte' ||
-          f.tipo === 'nota_credito'),
+          f.tipo === 'nota_credito' ||
+          f.tipo === 'nota_ajuste'),
+      // En un documento soporte, su nota de ajuste.
       notaCredito:
-        crear && f.tipo === 'factura' && f.estado !== 'borrador' && f.estado !== 'abandonada',
+        crear &&
+        (f.tipo === 'factura' || f.tipo === 'soporte') &&
+        f.estado !== 'borrador' &&
+        f.estado !== 'abandonada',
       anularConNota:
         crear && f.tipo === 'factura' && f.estado !== 'borrador' && f.estado !== 'abandonada',
       eliminar:
@@ -663,7 +670,7 @@ export class FacturasProveedorEdicionService {
     this.exigirCrear(actor, tiene);
     await this.facturaVisible(actor, idOrigen, tiene);
     return this.transacciones.ejecutar(async (tx) => {
-      const o = await this.origenNota(tx, idOrigen, actor.entity);
+      const o = await this.origenNota(tx, idOrigen, actor.entity, true);
       const proveedor = await this.repositorio.proveedor(tx, o.idProveedor);
       const lineas = await this.repositorio.lineasOrigenNota(tx, o.id);
       const restante = restantePorLinea(
@@ -673,6 +680,7 @@ export class FacturasProveedorEdicionService {
       return {
         idOrigen: o.id,
         ref: o.ref,
+        soporte: o.cuentaCobro,
         refProveedor: o.refProveedor,
         idProveedor: o.idProveedor,
         proveedor: proveedor?.nombre ?? '',
@@ -828,7 +836,10 @@ export class FacturasProveedorEdicionService {
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
     return this.transacciones.ejecutar(async (tx) => {
-      const origen = idOrigen === null ? null : await this.origenNota(tx, idOrigen, actor.entity);
+      const origen =
+        idOrigen === null
+          ? null
+          : await this.origenNota(tx, idOrigen, actor.entity, anulacion === null);
       if (origen && idProveedor !== null && idProveedor !== origen.idProveedor) {
         throw new BadRequestException({ error: 'La factura de origen es de otro proveedor.' });
       }
@@ -852,7 +863,13 @@ export class FacturasProveedorEdicionService {
           centroCostos: null,
           ahora,
           cfg,
-          notaCredito: { idOrigen: origen?.id ?? null, anulacion: anulacion !== null },
+          notaCredito: {
+            idOrigen: origen?.id ?? null,
+            anulacion: anulacion !== null,
+            // La nota de un documento soporte es su nota de ajuste: hereda la marca (en integros
+            // se marcaba a mano en el formulario; sin ella se contabilizaba como nota de compra).
+            soporte: origen?.cuentaCobro === true,
+          },
           despues: async (id) => {
             if (origen) await this.copiarLineasNota(tx, id, origen.id, lineas, moneda);
             if (origen && anulacion) await this.repositorio.vincularAnulacion(tx, origen.id, id);
@@ -879,8 +896,11 @@ export class FacturasProveedorEdicionService {
     });
   }
 
-  /** La factura que corrige una nota crédito: de compra, validada o pagada, y no documento soporte. */
-  private async origenNota(tx: LegacyTx, id: number, entidad: number) {
+  /**
+   * La factura que corrige una nota crédito: de compra, validada o pagada. Un documento soporte
+   * solo admite su nota de ajuste (no la nota de anulación de "Anular", como integros).
+   */
+  private async origenNota(tx: LegacyTx, id: number, entidad: number, permitirSoporte = false) {
     const o = await this.repositorio.facturaOrigenNota(tx, id, entidad);
     if (!o) throw new NotFoundException({ error: 'La factura de proveedor no existe.' });
     if (o.tipo !== 0) {
@@ -893,10 +913,10 @@ export class FacturasProveedorEdicionService {
         error: `La factura ${o.ref} no está validada: no admite nota crédito.`,
       });
     }
-    if (o.cuentaCobro) {
+    if (o.cuentaCobro && !permitirSoporte) {
       throw new ConflictException({
         error:
-          'Es un documento soporte electrónico: su nota de ajuste se hace por ahora en Dolibarr.',
+          'Es un documento soporte electrónico: se anula con su nota de ajuste ante la DIAN, no con este botón.',
       });
     }
     return o;
@@ -1047,7 +1067,7 @@ export class FacturasProveedorEdicionService {
        * Nota crédito: tipo 2 y la factura que corrige (o null). La de anulación se crea como
        * integrosAnularFacturaFourn: sin formulario (los extrafields con su DEFAULT) y subtype NULL.
        */
-      notaCredito?: { idOrigen: number | null; anulacion?: boolean };
+      notaCredito?: { idOrigen: number | null; anulacion?: boolean; soporte?: boolean };
     },
   ): Promise<{ id: number; ref: string }> {
     const usada = await this.repositorio.refProveedorUsada(
@@ -1104,6 +1124,7 @@ export class FacturasProveedorEdicionService {
       centroCostos: anulacion ? undefined : d.centroCostos,
       ciiu: ciiu ?? '',
       enFormulario: anulacion ? [] : enFormulario,
+      ...(d.notaCredito?.soporte ? { cuentaCobro: true } : {}),
     });
     await this.auditar(tx, actor, id, null, d.ahora, d.cfg);
     return { id, ref };

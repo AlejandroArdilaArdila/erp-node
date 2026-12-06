@@ -11,6 +11,8 @@ export interface DatosValidarSoporte {
   /** "¿Validar DS-… de … por $…?" */
   mensaje: string;
   resoluciones: ResolucionSoporte[];
+  /** Nota de ajuste del documento soporte (resoluciones de nota). */
+  nota?: boolean;
 }
 
 /**
@@ -23,7 +25,10 @@ export interface DatosValidarSoporte {
   imports: [Atajo, FormsModule, MatButtonModule, MatDialogModule, MatIconModule, MatRadioModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <h2 mat-dialog-title><mat-icon>check_circle</mat-icon> Validar el documento soporte</h2>
+    <h2 mat-dialog-title>
+      <mat-icon>check_circle</mat-icon> Validar
+      {{ d.nota ? 'la nota de ajuste' : 'el documento soporte' }}
+    </h2>
     <mat-dialog-content>
       <p>{{ d.mensaje }}</p>
       <p class="ayuda">
