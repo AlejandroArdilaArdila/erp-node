@@ -2437,6 +2437,62 @@ Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" vie
 - Siguen en integros (etapas 3b-3d): editar las fórmulas por proveedor, el historial de análisis y
   el Excel por proveedor.
 
+### Aplicación web: Compras → Compras sugeridas, etapa 3d (Excel por proveedor)
+
+- **Excel por proveedor** (L): diálogo para elegir hasta 20 proveedores (con precios de proveedor) y
+  descargar `analisis_compras_AAAAMMDD.xlsx` con una hoja por proveedor
+  (`POST /api/web/compras/sugeridas/excel`). Cada hoja: fecha y proveedor, la fórmula y su cálculo,
+  los grupos "ANÁLISIS …" y "PRECIOS", y por producto ítem, nombre, rotación mensual, promedio del
+  período, proyección, inventario, **en camino**, pedido, costo, venta y margen; filas amarillas en
+  quiebre o crítico, grises sin historia; margen en rojo bajo 5 % y en verde desde 15 %; total.
+- Los productos son los de la grilla cuyo mejor precio es de ese proveedor, con los mismos
+  parámetros (período, fechas, almacenes, categorías, solo pendientes); no aplica los filtros de
+  columna. El cálculo ahora devuelve la **proyección** (lo que se quiere tener), y en cada fila
+  Proyección − Inventario − En camino = Pedido (salvo al sumar varias sedes, donde el sobrante de
+  una no compensa el faltante de otra).
+- El generador de Excel compartido (`libs/shared/src/archivos/xlsx.ts`) admite ahora estilos a la
+  medida (fondo, color, negrita, tamaño, formatos `#,##0`, `#,##0.00` y `0.00%`, alineación, borde)
+  y combinar rangos de columnas; los estilos fijos de los demás informes no cambian.
+- Sin script SQL. Probado: `sql/diagnostico/probar-excel-sugeridas.mts` (solo lectura) genera el
+  libro y PhpSpreadsheet lo lee con sus estilos; el comparador del cálculo revisa la proyección.
+
+| Corrige integros | Antes                                                                                              | erp-node                                     |
+| ---------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Cálculo          | Siempre el global: ignoraba almacenes, "solo pendientes" y lo que viene en camino.                 | El de la grilla, con la columna "En camino". |
+| Proyección       | `ceil(CEIL(rotación) × factor)` y sin fórmula el stock sugerido: Proyección − Inventario ≠ Pedido. | La misma del pedido: cuadra.                 |
+| Decimales        | Cortaba los decimales (`(int)`).                                                                   | Los conserva.                                |
+| Proveedores      | Máximo 5; aceptaba cualquier id.                                                                   | Hasta 20, con precios de proveedor.          |
+| Encabezados      | Texto rotado 90°.                                                                                  | Horizontal, ajustado (decisión del usuario). |
+
+### Aplicación web: Compras → Compras sugeridas, etapa 3c (historial de análisis)
+
+- **Guardar análisis** (N): pide notas opcionales y recalcula en el servidor lo que muestra la
+  grilla, con todos sus filtros (también los de columna), en `llx_informes_compras_historial`:
+  conteos por urgencia y el detalle de cada producto (las claves de integros más en camino, almacén
+  y proveedor), con los filtros con que se calculó.
+- **Historial** (I): panel con los análisis, del más reciente (busca por notas o usuario), y su
+  detalle: filtros, conteos y productos (busca y "solo pendientes"). Los guardados por integros se
+  ven sin filtros. **Eliminar** (X) solo quien lo guardó o un administrador.
+- Auditoría `compras_sugeridas_historial` como integros al guardar y al eliminar.
+- Rutas: `GET|POST /api/web/compras/sugeridas/historial`, `GET|DELETE …/historial/:id`.
+- **Requiere `sql/2026-12-06_compras-sugeridas-historial.sql`** (GRANT INSERT, DELETE en
+  `llx_informes_compras_historial`).
+- Comparador `sql/diagnostico/comparar-historial-sugeridas.mts` (semanal con notas, mensual solo
+  pendientes, quincenal con categoría; guardar y eliminar): cero diferencias en la fila, el detalle y
+  la auditoría (la sugerencia resta lo que viene en camino, como la grilla).
+
+| Corrige integros | Antes                                                                     | erp-node                                        |
+| ---------------- | ------------------------------------------------------------------------- | ----------------------------------------------- |
+| Ver el detalle   | Se guardaba y ninguna pantalla lo mostraba.                               | Panel con filtros y productos.                  |
+| Reproducir       | No guardaba almacenes, categorías ni "solo pendientes".                   | Los guarda en el detalle (misma tabla).         |
+| Eliminar         | Cualquiera borraba el análisis de otro; listar y borrar sin permisos.     | Quien lo guardó o un administrador.             |
+| Proveedor        | Guardaba el proveedor elegido para la orden, que no filtraba el análisis. | Vacío ("Todos"): la grilla no filtra proveedor. |
+| Hora             | `tms` con la hora UTC del MySQL; la pantalla la mostraba 5 horas corrida. | Hora local (los de integros quedan en UTC).     |
+| Avisos           | "¡Análisis guardado!" aunque la API fallara.                              | Muestra el error.                               |
+
+Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola); la pestaña "Historial de
+órdenes" de integros todavía no se muestra en erp-node.
+
 ### Aplicación web: Compras → Compras sugeridas, etapa 3b (fórmulas por proveedor)
 
 - Botón **Fórmulas** (F) en Compras sugeridas: panel con los proveedores que tienen precios de

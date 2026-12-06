@@ -18,10 +18,20 @@ export { AnulacionNotaCreditoService } from './anulacion-nota-credito.service.js
 export { AbandonoFacturaProveedorService } from './abandono-factura-proveedor.service.js';
 export { ConfiguracionComprasSugeridasService } from './configuracion-compras-sugeridas.service.js';
 export {
+  ExcelComprasSugeridasService,
+  MAX_PROVEEDORES_EXCEL,
+} from './excel-compras-sugeridas.service.js';
+export {
   FORMULAS_PEDIDO,
   FormulasComprasSugeridasService,
   type ProveedorFormula,
 } from './formulas-compras-sugeridas.service.js';
+export {
+  type DetalleAnalisis,
+  HistorialComprasSugeridasService,
+  type ProductoAnalisis,
+} from './historial-compras-sugeridas.service.js';
+export type { ResumenAnalisis } from './historial-compras-sugeridas.repositorio.js';
 export { type EgresoLibreRegistrado, EgresosLibresService } from './egresos-libres.service.js';
 export { type EgresoRegistrado, EgresosProveedorService } from './egresos-proveedor.service.js';
 export {

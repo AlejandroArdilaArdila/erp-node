@@ -24,9 +24,28 @@ const ESTILOS: Record<EstiloXlsx, number> = {
   derecha: 7,
 };
 
+/**
+ * Estilo a la medida de una celda (además de los fijos de EstiloXlsx). Colores en hexadecimal RGB
+ * sin '#' (p. ej. 'D03030').
+ */
+export interface EstiloCeldaXlsx {
+  negrita?: boolean;
+  /** Tamaño de letra en puntos (10 por defecto). */
+  tamano?: number;
+  color?: string;
+  fondo?: string;
+  /** entero: #,##0; decimal: #,##0.00; porcentaje: 0.00% (el valor va en fracción). */
+  formato?: 'entero' | 'decimal' | 'porcentaje';
+  horizontal?: 'izquierda' | 'centro' | 'derecha';
+  vertical?: 'centro';
+  ajustar?: boolean;
+  /** Borde fino gris en los cuatro lados. */
+  borde?: boolean;
+}
+
 export interface CeldaXlsx {
   v: string | number | null;
-  estilo?: EstiloXlsx;
+  estilo?: EstiloXlsx | EstiloCeldaXlsx;
 }
 
 export interface FilaXlsx {
@@ -35,6 +54,8 @@ export interface FilaXlsx {
   alto?: number;
   /** Combina las celdas de la fila desde la primera columna hasta esta (0 = A). */
   combinarHasta?: number;
+  /** Rangos de columnas a combinar en la fila ([desde, hasta], 0 = A). */
+  combinar?: Array<[number, number]>;
 }
 
 export interface HojaXlsx {
@@ -72,6 +93,70 @@ function nombreHoja(nombre: string): string {
   return nombre.replace(/[[\]:*?/\\]/g, ' ').slice(0, 31) || 'Hoja';
 }
 
+/** Los estilos a la medida del libro: índice de cellXfs de cada uno (después de los 8 fijos). */
+class RegistroEstilos {
+  private readonly indices = new Map<string, number>();
+  readonly lista: EstiloCeldaXlsx[] = [];
+
+  indice(e: EstiloXlsx | EstiloCeldaXlsx | undefined): number {
+    if (e === undefined) return 0;
+    if (typeof e === 'string') return ESTILOS[e];
+    const clave = JSON.stringify(e, Object.keys(e).sort());
+    let i = this.indices.get(clave);
+    if (i === undefined) {
+      i = 8 + this.lista.length;
+      this.lista.push(e);
+      this.indices.set(clave, i);
+    }
+    return i;
+  }
+
+  /** Las fuentes, rellenos, bordes y cellXfs extra (se suman a los fijos de ESTILOS_XML). */
+  xml(): { fuentes: string[]; rellenos: string[]; xfs: string[] } {
+    const fuentes: string[] = [];
+    const rellenos: string[] = [];
+    const xfs: string[] = [];
+    const formatos = { entero: 3, decimal: 4, porcentaje: 10 } as const;
+    const horizontal = { izquierda: 'left', centro: 'center', derecha: 'right' } as const;
+    for (const e of this.lista) {
+      const font = 4 + fuentes.length;
+      fuentes.push(
+        `<font>${e.negrita ? '<b/>' : ''}<sz val="${e.tamano ?? 10}"/>` +
+          `${e.color ? `<color rgb="FF${e.color.toUpperCase()}"/>` : ''}<name val="Arial"/></font>`,
+      );
+      let fill = 0;
+      if (e.fondo) {
+        fill = 3 + rellenos.length;
+        rellenos.push(
+          `<fill><patternFill patternType="solid"><fgColor rgb="FF${e.fondo.toUpperCase()}"/><bgColor indexed="64"/></patternFill></fill>`,
+        );
+      }
+      const numFmt = e.formato ? formatos[e.formato] : 0;
+      const alinea =
+        e.horizontal || e.vertical || e.ajustar
+          ? `<alignment${e.horizontal ? ` horizontal="${horizontal[e.horizontal]}"` : ''}` +
+            `${e.vertical ? ' vertical="center"' : ''}${e.ajustar ? ' wrapText="1"' : ''}/>`
+          : '';
+      xfs.push(
+        `<xf numFmtId="${numFmt}" fontId="${font}" fillId="${fill}" borderId="${e.borde ? 1 : 0}" xfId="0"` +
+          ` applyFont="1"${fill ? ' applyFill="1"' : ''}${numFmt ? ' applyNumberFormat="1"' : ''}` +
+          `${e.borde ? ' applyBorder="1"' : ''}${alinea ? ` applyAlignment="1">${alinea}</xf>` : '/>'}`,
+      );
+    }
+    return { fuentes, rellenos, xfs };
+  }
+}
+
+function estilosXml(registro: RegistroEstilos): string {
+  const { fuentes, rellenos, xfs } = registro.xml();
+  return ESTILOS_XML.replace('<fonts count="4">', `<fonts count="${4 + fuentes.length}">`)
+    .replace('</fonts>', `${fuentes.join('')}</fonts>`)
+    .replace('<fills count="3">', `<fills count="${3 + rellenos.length}">`)
+    .replace('</fills>', `${rellenos.join('')}</fills>`)
+    .replace('<cellXfs count="8">', `<cellXfs count="${8 + xfs.length}">`)
+    .replace('</cellXfs>', `${xfs.join('')}</cellXfs>`);
+}
+
 const ESTILOS_XML =
   XML +
   '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
@@ -101,7 +186,7 @@ const ESTILOS_XML =
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
   '</styleSheet>';
 
-function hojaXml(h: HojaXlsx): string {
+function hojaXml(h: HojaXlsx, registro: RegistroEstilos): string {
   const partes: string[] = [
     XML,
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">',
@@ -127,7 +212,7 @@ function hojaXml(h: HojaXlsx): string {
     partes.push(`<row r="${r}"${alto}>`);
     f.celdas.forEach((c, j) => {
       const ref = `${letraColumna(j)}${r}`;
-      const s = ESTILOS[c.estilo ?? 'normal'];
+      const s = registro.indice(c.estilo);
       const estilo = s ? ` s="${s}"` : '';
       if (c.v === null || c.v === '') partes.push(`<c r="${ref}"${estilo}/>`);
       else if (typeof c.v === 'number' && Number.isFinite(c.v)) {
@@ -142,6 +227,9 @@ function hojaXml(h: HojaXlsx): string {
     partes.push('</row>');
     if (f.combinarHasta && f.combinarHasta > 0) {
       combinadas.push(`A${r}:${letraColumna(f.combinarHasta)}${r}`);
+    }
+    for (const [desde, hasta] of f.combinar ?? []) {
+      if (hasta > desde) combinadas.push(`${letraColumna(desde)}${r}:${letraColumna(hasta)}${r}`);
     }
   });
   partes.push('</sheetData>');
@@ -160,6 +248,8 @@ function hojaXml(h: HojaXlsx): string {
  */
 export function crearXlsx(hojas: readonly HojaXlsx[]): Buffer {
   const nombres = hojas.map((h) => nombreHoja(h.nombre));
+  const registro = new RegistroEstilos();
+  const hojasXml = hojas.map((h) => hojaXml(h, registro));
   const archivos = [
     {
       nombre: '[Content_Types].xml',
@@ -210,8 +300,8 @@ export function crearXlsx(hojas: readonly HojaXlsx[]): Buffer {
         `<Relationship Id="rId${hojas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
         '</Relationships>',
     },
-    { nombre: 'xl/styles.xml', xml: ESTILOS_XML },
-    ...hojas.map((h, i) => ({ nombre: `xl/worksheets/sheet${i + 1}.xml`, xml: hojaXml(h) })),
+    { nombre: 'xl/styles.xml', xml: estilosXml(registro) },
+    ...hojasXml.map((xml, i) => ({ nombre: `xl/worksheets/sheet${i + 1}.xml`, xml })),
   ];
   return crearZip(archivos.map((a) => ({ nombre: a.nombre, datos: Buffer.from(a.xml, 'utf8') })));
 }

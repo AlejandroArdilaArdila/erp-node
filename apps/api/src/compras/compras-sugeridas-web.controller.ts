@@ -1,4 +1,16 @@
-import { Body, Controller, Get, HttpCode, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  StreamableFile,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
@@ -11,7 +23,9 @@ import {
   ComprasSugeridasOrdenesService,
   ComprasSugeridasService,
   ConfiguracionComprasSugeridasService,
+  ExcelComprasSugeridasService,
   FormulasComprasSugeridasService,
+  HistorialComprasSugeridasService,
   type OpcionesComprasSugeridas,
   type ResultadoComprasSugeridas,
   type ResultadoOrdenSugerida,
@@ -32,6 +46,8 @@ export class ComprasSugeridasWebController {
     private readonly ordenes: ComprasSugeridasOrdenesService,
     private readonly configuracion: ConfiguracionComprasSugeridasService,
     private readonly formulas: FormulasComprasSugeridasService,
+    private readonly historial: HistorialComprasSugeridasService,
+    private readonly excel: ExcelComprasSugeridasService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -68,6 +84,73 @@ export class ComprasSugeridasWebController {
   @ApiResponse({ status: 403, description: '{ error } sin permiso de crear órdenes de compra' })
   async guardarFormulas(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.formulas.guardar(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Post('excel')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Excel por proveedor: una hoja por proveedor (hasta 20) con los productos cuyo mejor precio es suyo',
+  })
+  @ApiBody({ schema: { example: { proveedores: [137, 139], parametros: { periodo: 'week' } } } })
+  async excelPorProveedor(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<StreamableFile> {
+    const a = await this.excel.generar(actor, cuerpo, await this.tiene(actor));
+    return new StreamableFile(a.contenido, {
+      type: a.tipo,
+      disposition: `attachment; filename="${a.nombre}"`,
+      length: a.contenido.length,
+    });
+  }
+
+  @Get('historial')
+  @ApiOperation({
+    summary: 'Análisis guardados, del más reciente (?q= notas o usuario, ?desde=&cantidad=)',
+  })
+  async listarHistorial(
+    @Query('q') q?: string,
+    @Query('desde') desde?: string,
+    @Query('cantidad') cantidad?: string,
+  ) {
+    return this.historial.listar(q, desde, cantidad);
+  }
+
+  @Get('historial/:id')
+  @ApiOperation({ summary: 'Un análisis guardado: filtros y productos' })
+  async verHistorial(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.historial.ver(actor, id);
+  }
+
+  @Post('historial')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Guardar el análisis actual: recalcula con los mismos filtros de la grilla y lo guarda con sus notas',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        notas: 'Revisión semanal',
+        consulta: { filtros: [], orden: null, parametros: { periodo: 'week', almacenes: [] } },
+      },
+    },
+  })
+  async guardarHistorial(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.historial.guardar(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Delete('historial/:id')
+  @ApiOperation({ summary: 'Eliminar un análisis (quien lo guardó o un administrador)' })
+  async borrarHistorial(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.historial.borrar(actor, id);
   }
 
   @Post('configuracion')

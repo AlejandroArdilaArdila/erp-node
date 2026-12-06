@@ -17,6 +17,7 @@ import {
 } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -45,7 +46,9 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { FichaProductoPestanas } from '../productos/ficha-producto-pestanas';
+import { ExcelComprasSugeridas } from './excel-compras-sugeridas';
 import { FormulasComprasSugeridas } from './formulas-compras-sugeridas';
+import { HistorialComprasSugeridas, NotasAnalisis } from './historial-compras-sugeridas';
 import {
   type ConfiguracionGrilla,
   ConfiguracionComprasSugeridas,
@@ -147,6 +150,7 @@ const cantidad = (n: number | null | undefined) =>
     PanelLateral,
     FichaProductoPestanas,
       FormulasComprasSugeridas,
+      HistorialComprasSugeridas,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -169,6 +173,33 @@ const cantidad = (n: number | null | undefined) =>
         >
           <mat-icon>sell</mat-icon> {{ o.fuente.etiqueta }}
         </span>
+        <button
+          mat-stroked-button
+          erpAtajo="N"
+          erpAtajoEtiqueta="Guardar análisis en el historial"
+          matTooltip="Guarda lo que muestra la grilla (con sus filtros) en el historial"
+          (click)="guardarAnalisis()"
+          [disabled]="guardandoAnalisis() || !c.datos().count"
+        >
+          <mat-icon>save</mat-icon> Guardar análisis
+        </button>
+        <button
+          mat-stroked-button
+          erpAtajo="L"
+          erpAtajoEtiqueta="Excel por proveedor"
+          matTooltip="Un libro con una hoja por proveedor (hasta 20), con los filtros actuales"
+          (click)="excelPorProveedor()"
+        >
+          <mat-icon>table_view</mat-icon> Excel por proveedor
+        </button>
+        <button
+          mat-stroked-button
+          erpAtajo="I"
+          erpAtajoEtiqueta="Historial de análisis"
+          (click)="historialAbierto.set(true)"
+        >
+          <mat-icon>history</mat-icon> Historial
+        </button>
         <button
           mat-stroked-button
           erpAtajo="F"
@@ -841,6 +872,15 @@ const cantidad = (n: number | null | undefined) =>
         <erp-ficha-producto-pestanas [id]="f" (cambiado)="c.cargar()" />
       </erp-panel-lateral>
     }
+    @if (historialAbierto()) {
+      <erp-panel-lateral
+        titulo="Historial de análisis"
+        subtitulo="Compras sugeridas"
+        (cerrar)="historialAbierto.set(false)"
+      >
+        <erp-historial-compras-sugeridas />
+      </erp-panel-lateral>
+    }
     @if (formulasAbiertas()) {
       <erp-panel-lateral
         titulo="Fórmulas de pedido"
@@ -1063,6 +1103,7 @@ export class ComprasSugeridas implements OnInit {
   private readonly router = inject(Router);
   private readonly ordenesApi = inject(OrdenesCompraApi);
   private readonly dialogo = inject(MatDialog);
+  private readonly avisoAnalisis = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 
@@ -1182,6 +1223,41 @@ export class ComprasSugeridas implements OnInit {
 
   /** Panel de fórmulas de pedido por proveedor. */
   protected readonly formulasAbiertas = signal(false);
+  /** Excel por proveedor con los parámetros actuales de la grilla. */
+  protected excelPorProveedor(): void {
+    this.dialogo.open(ExcelComprasSugeridas, {
+      data: this.parametros(),
+      width: '34rem',
+      maxWidth: '95vw',
+    });
+  }
+
+  /** Panel del historial de análisis. */
+  protected readonly historialAbierto = signal(false);
+  protected readonly guardandoAnalisis = signal(false);
+  private readonly historial = viewChild(HistorialComprasSugeridas);
+
+  /** "Guardar análisis": recalcula en el servidor con los filtros actuales y lo deja en el historial. */
+  protected async guardarAnalisis(): Promise<void> {
+    const notas = await firstValueFrom(
+      this.dialogo
+        .open<NotasAnalisis, void, string>(NotasAnalisis, { width: '32rem', maxWidth: '95vw' })
+        .afterClosed(),
+    );
+    if (notas === undefined) return;
+    this.guardandoAnalisis.set(true);
+    try {
+      const r = await this.api.guardarAnalisis(notas, this.c.consultaActual(), this.parametros());
+      this.avisoAnalisis.open(`Análisis guardado en el historial (${r.total} productos).`, 'Cerrar', {
+        duration: 5000,
+      });
+      this.historial()?.recargar();
+    } catch (e) {
+      this.c.error.set(mensajeDeError(e));
+    } finally {
+      this.guardandoAnalisis.set(false);
+    }
+  }
 
   /**
    * Configuración de la grilla para todos: la fuente del precio de compra recalcula la grilla; si

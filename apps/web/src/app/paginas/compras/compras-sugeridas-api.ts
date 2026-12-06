@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
@@ -110,6 +110,47 @@ export interface ProveedorFormula {
   productos: number;
 }
 
+/** Un análisis guardado en el historial. */
+export interface ResumenAnalisis {
+  id: number;
+  fecha: string;
+  idUsuario: number;
+  usuario: string | null;
+  proveedor: string | null;
+  periodo: string;
+  fechaInicio: string | null;
+  fechaFin: string | null;
+  total: number;
+  quiebre: number;
+  critico: number;
+  alerta: number;
+  ok: number;
+  notas: string;
+}
+
+export interface DetalleAnalisis extends ResumenAnalisis {
+  filtros: {
+    fuente: string;
+    almacenes: string[];
+    categoriasProducto: string[];
+    categoriasProveedor: string[];
+    soloPendientes: boolean;
+    columnas: unknown[];
+  } | null;
+  productos: Array<{
+    ref: string;
+    nombre: string;
+    stock: string;
+    suger: string;
+    urgencia: string;
+    margen: string | null;
+    enCamino?: string;
+    almacen?: string | null;
+    proveedor?: string | null;
+  }>;
+  puedeBorrar: boolean;
+}
+
 export interface OpcionesComprasSugeridas {
   periodos: Array<{ codigo: PeriodoCompras; etiqueta: string }>;
   fuente: { codigo: string; etiqueta: string; conIva: boolean };
@@ -188,6 +229,73 @@ export class ComprasSugeridasApi {
     return firstValueFrom(
       this.http.post<{ guardados: number }>(`${BASE}/formulas`, { proveedores, formula }),
     );
+  }
+
+  historial(
+    q: string,
+    desde: number,
+  ): Promise<{ filas: ResumenAnalisis[]; total: number }> {
+    return firstValueFrom(
+      this.http.get<{ filas: ResumenAnalisis[]; total: number }>(`${BASE}/historial`, {
+        params: { q, desde, cantidad: 50 },
+      }),
+    );
+  }
+
+  analisis(id: number): Promise<DetalleAnalisis> {
+    return firstValueFrom(this.http.get<DetalleAnalisis>(`${BASE}/historial/${id}`));
+  }
+
+  guardarAnalisis(
+    notas: string,
+    consulta: ConsultaServidor,
+    parametros: ParametrosComprasSugeridas,
+  ): Promise<{ id: number; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; total: number }>(`${BASE}/historial`, {
+        notas,
+        consulta: { ...consulta, parametros },
+      }),
+    );
+  }
+
+  borrarAnalisis(id: number): Promise<{ ok: true }> {
+    return firstValueFrom(this.http.delete<{ ok: true }>(`${BASE}/historial/${id}`));
+  }
+
+  /** Excel por proveedor: descarga el libro (con error, el mensaje del servidor). */
+  async excelPorProveedor(
+    proveedores: number[],
+    parametros: ParametrosComprasSugeridas,
+  ): Promise<void> {
+    try {
+      const r = await firstValueFrom(
+        this.http.post(
+          `${BASE}/excel`,
+          { proveedores, parametros },
+          { responseType: 'blob', observe: 'response' },
+        ),
+      );
+      const nombre =
+        /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ??
+        'analisis_compras.xlsx';
+      const enlace = document.createElement('a');
+      enlace.href = URL.createObjectURL(r.body ?? new Blob());
+      enlace.download = nombre;
+      enlace.click();
+      setTimeout(() => URL.revokeObjectURL(enlace.href), 10_000);
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.error instanceof Blob) {
+        let cuerpo: unknown = null;
+        try {
+          cuerpo = JSON.parse(await e.error.text());
+        } catch {
+          // sin JSON: mensaje genérico
+        }
+        throw new HttpErrorResponse({ error: cuerpo, status: e.status, statusText: e.statusText });
+      }
+      throw e;
+    }
   }
 
   /** Fuente del precio y si el negociado va con IVA, para todos (solo lo que cambia). */

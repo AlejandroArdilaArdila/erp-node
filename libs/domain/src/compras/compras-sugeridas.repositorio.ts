@@ -149,6 +149,7 @@ export const CAMPOS_COMPRA_SUGERIDA = {
   ref: { sql: 't.codigo_producto', tipo: 'texto' },
   producto: { sql: 't.nombre_producto', tipo: 'texto' },
   proveedor: { sql: 't.proveedor', tipo: 'texto' },
+  idProveedor: { sql: 't.proveedor_id', tipo: 'numero' },
   refProveedor: { sql: 't.ref_fourn', tipo: 'texto' },
   almacen: { sql: 't.almacen_label', tipo: 'texto' },
   diasStock: { sql: 't.dias_stock', tipo: 'numero' },
@@ -219,6 +220,11 @@ export interface FilaCompraSugerida {
   /** Pedido en órdenes abiertas (validadas a recibidas en parte) y aún no recibido. */
   enCamino: string;
   sugerencia: string;
+  /**
+   * Lo que se quiere tener: rotación mensual × factor de la fórmula del proveedor, o el stock
+   * deseado (o el sugerido). sugerencia = máx(proyección − stock − en camino, 0).
+   */
+  proyeccion: string;
   tendencia: Tendencia;
   formula: string | null;
   ultimaVenta: string | null;
@@ -753,6 +759,7 @@ export class ComprasSugeridasRepositorio {
         COALESCE(${sql.raw(formula)}, '') AS formula_tipo,
         CEIL(v.promedio_mensual) AS promedio_mensual_periodo,
         GREATEST(${sql.raw(base)} - v.stock_actual - v.en_camino, 0) AS sugerencia,
+        ${sql.raw(base)} AS proyeccion,
         CEIL(v.promedio_ventas) AS promedio_periodo,
         CEIL(v.total_ventas) AS ventas_totales
       FROM (${ramas}) v
@@ -780,6 +787,7 @@ export class ComprasSugeridasRepositorio {
         MIN(s.urgencia_orden) AS urgencia_orden, MAX(s.ultima_venta) AS ultima_venta,
         MIN(s.dias_sin_venta) AS dias_sin_venta, MAX(s.stock_deseado) AS stock_deseado,
         SUM(s.en_camino) AS en_camino, SUM(s.sugerencia) AS sugerencia,
+        SUM(s.proyeccion) AS proyeccion,
         MAX(s.formula_tipo) AS formula_tipo, MAX(s.ultimo_precio) AS ultimo_precio,
         MAX(s.ultimo_precio_base) AS ultimo_precio_base,
         MAX(s.ultimo_precio_descuento) AS ultimo_precio_descuento,
@@ -824,6 +832,7 @@ export class ComprasSugeridasRepositorio {
             ${sql.raw(decimales('t.stock_deseado'))} AS stock_deseado,
             ${sql.raw(decimales('t.en_camino'))} AS en_camino,
             ${sql.raw(decimales('t.sugerencia'))} AS sugerencia,
+            ${sql.raw(decimales('t.proyeccion'))} AS proyeccion,
             t.tendencia, t.formula_tipo,
             DATE_FORMAT(t.ultima_venta, '%Y-%m-%d %H:%i:%s') AS ultima_venta, t.dias_sin_venta,
             ${sql.raw(decimales('t.ultimo_precio'))} AS ultimo_precio,
@@ -908,6 +917,7 @@ function aFila(f: Fila): FilaCompraSugerida {
     stockDeseado: limpiarDecimal(f.stock_deseado),
     enCamino: limpiarDecimal(f.en_camino),
     sugerencia: limpiarDecimal(f.sugerencia),
+    proyeccion: limpiarDecimal(f.proyeccion),
     tendencia: TENDENCIA_DE[texto(f.tendencia) ?? ''] ?? 'estable',
     formula: texto(f.formula_tipo),
     ultimaVenta: texto(f.ultima_venta),

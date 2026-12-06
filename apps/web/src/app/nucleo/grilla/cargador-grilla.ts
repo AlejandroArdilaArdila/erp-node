@@ -45,6 +45,11 @@ export class CargadorGrilla<F, G> {
     }
   }
 
+  /** Los filtros y el orden actuales (sin página), p. ej. para recalcular todo en el servidor. */
+  consultaActual(): ConsultaServidor {
+    return this.consulta({ ...this.ultimoEstado, skip: 0, take: 500 });
+  }
+
   /** Filtros cambiados: desde la primera página. */
   volverAPrimeraPagina(grilla: GridComponent | undefined): void {
     if (grilla && grilla.pageSettings.currentPage !== 1) grilla.goToPage(1);

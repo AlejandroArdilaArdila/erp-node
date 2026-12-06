@@ -221,6 +221,16 @@ async function caso(nombre: string, entradaPhp: object, p: Parametros): Promise<
       }
       malas.push(`${k} ${campo}: integros ${JSON.stringify(x)} · erp ${JSON.stringify(y)}`);
     }
+    // Proyección (etapa 3d, Excel por proveedor): cuadra con la sugerencia.
+    const desdeProyeccion = Math.max(
+      Number(b.proyeccion) - Number(b.stock) - Number(b.enCamino),
+      0,
+    );
+    if (!igualNum(desdeProyeccion, b.sugerencia)) {
+      malas.push(
+        `${k} proyección ${b.proyeccion} − stock ${b.stock} − en camino ${b.enCamino} ≠ sugerencia ${b.sugerencia}`,
+      );
+    }
     // Sugerencia: la de integros menos lo que ya está en camino (corrección).
     const sugPhp = Number(a.sugerencia);
     const esperada = Math.max(sugPhp - camino, 0);

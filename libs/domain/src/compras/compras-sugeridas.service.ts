@@ -144,8 +144,9 @@ type Arbol = Awaited<ReturnType<AlmacenesService['todosConEstado']>>;
 /**
  * Compras sugeridas (integros src/commande/comprasSugeridas.php y su API): qué comprar según el
  * consumo de cada producto. Calcula y lista (crear órdenes: ComprasSugeridasOrdenesService;
- * configuración de la grilla: ConfiguracionComprasSugeridasService). Editar fórmulas, el historial
- * y el Excel por proveedor siguen en integros.
+ * configuración de la grilla: ConfiguracionComprasSugeridasService; fórmulas:
+ * FormulasComprasSugeridasService; historial: HistorialComprasSugeridasService; Excel por
+ * proveedor: ExcelComprasSugeridasService).
  */
 @Injectable()
 export class ComprasSugeridasService {

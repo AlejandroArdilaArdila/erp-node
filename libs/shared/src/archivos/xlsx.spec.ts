@@ -83,4 +83,40 @@ describe('xlsx', () => {
       .toString();
     expect(xml).toContain('name="Saldos  por cuenta  2026  con u"');
   });
+
+  it('estilos a la medida: se reutilizan, van después de los fijos y combinan rangos', () => {
+    const rojo = { negrita: true, color: 'FFFFFF', fondo: 'D03030', horizontal: 'centro' } as const;
+    const libro = crearXlsx([
+      {
+        nombre: 'A',
+        filas: [
+          {
+            celdas: [{ v: 'x' }, { v: 'GRUPO', estilo: rojo }, { v: null, estilo: rojo }],
+            combinar: [[1, 2]],
+          },
+          {
+            celdas: [
+              { v: 0.125, estilo: { formato: 'porcentaje', color: 'C00000' } },
+              { v: 'n', estilo: 'negrita' },
+            ],
+          },
+        ],
+      },
+    ]);
+    const archivos = new Map(leerZip(libro).map((e) => [e.nombre, e.leer().toString('utf8')]));
+    const estilos = archivos.get('xl/styles.xml')!;
+    expect(estilos).toContain('<cellXfs count="10">');
+    expect(estilos).toContain('<fgColor rgb="FFD03030"/>');
+    expect(estilos).toContain('<xf numFmtId="10" fontId="5" fillId="0"');
+    const hoja = archivos.get('xl/worksheets/sheet1.xml')!;
+    expect(hoja).toContain('<c r="B1" s="8"');
+    expect(hoja).toContain('<c r="C1" s="8"/>');
+    expect(hoja).toContain('<c r="A2" s="9"><v>0.125</v>');
+    expect(hoja).toContain('<c r="B2" s="3"');
+    expect(hoja).toContain('<mergeCell ref="B1:C1"/>');
+    expect(leerPrimeraHojaXlsx(libro)).toEqual([
+      ['x', 'GRUPO', null],
+      [0.125, 'n', null],
+    ]);
+  });
 });

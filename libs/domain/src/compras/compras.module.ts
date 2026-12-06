@@ -22,7 +22,10 @@ import { FacturasProveedorValidacionService } from './facturas-proveedor-validac
 import { AnulacionNotaCreditoService } from './anulacion-nota-credito.service.js';
 import { AbandonoFacturaProveedorService } from './abandono-factura-proveedor.service.js';
 import { ConfiguracionComprasSugeridasService } from './configuracion-compras-sugeridas.service.js';
+import { ExcelComprasSugeridasService } from './excel-compras-sugeridas.service.js';
 import { FormulasComprasSugeridasService } from './formulas-compras-sugeridas.service.js';
+import { HistorialComprasSugeridasRepositorio } from './historial-compras-sugeridas.repositorio.js';
+import { HistorialComprasSugeridasService } from './historial-compras-sugeridas.service.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
 import { OrdenesCompraEdicionRepositorio } from './ordenes-compra-edicion.repositorio.js';
@@ -62,6 +65,9 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     AbandonoFacturaProveedorService,
     ConfiguracionComprasSugeridasService,
     FormulasComprasSugeridasService,
+    HistorialComprasSugeridasRepositorio,
+    HistorialComprasSugeridasService,
+    ExcelComprasSugeridasService,
     FacturasProveedorLineaService,
     EgresosProveedorRepositorio,
     EgresosProveedorService,
@@ -91,6 +97,8 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     AbandonoFacturaProveedorService,
     ConfiguracionComprasSugeridasService,
     FormulasComprasSugeridasService,
+    HistorialComprasSugeridasService,
+    ExcelComprasSugeridasService,
     FacturasProveedorLineaService,
     EgresosProveedorService,
     EgresosLibresService,
