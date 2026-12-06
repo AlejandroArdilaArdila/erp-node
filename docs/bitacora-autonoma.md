@@ -28,6 +28,7 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
 | Plantillas contables   | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): plan de cuentas y plantillas…») | Configuración › Plantillas contables: listado, líneas, clonar, eliminar, historial. Sonda OK (`probar-plantillas.mts`); lecturas verificadas con el usuario de producción.                                                                                  |
 | Notas contables        | Hecho, sin publicar (falta GRANT) | rama `tanda-contabilidad` («feat(contabilidad): notas contables»)               | Contabilidad › Notas contables: listado, borrador con movimientos, validar (consecutivo y asiento), modificar, anular (asiento contrario si el mes está cerrado), clonar. Sonda OK (`probar-notas.mts`); lecturas verificadas con el usuario de producción. |
 | Comprobantes de egreso | Publicado                         | «Egresos: listado con grilla del servidor, ficha y anular borradores»           | Finanzas › Comprobantes de egreso: listado de todos los tipos con filtros y total, ficha con asiento, pago a proveedor, anular libres, anticipos, pagos simples y borradores. Lecturas verificadas con el usuario de producción.                            |
+| Recibos de caja        | Publicado                         | «Recibos de caja: listado, ficha, cobrar a un cliente y anular borradores»      | Finanzas › Recibos de caja: listado con filtros y total, ficha con asiento, cobrar a un cliente (Registrar pago de la factura de venta) y anular borradores. Lecturas verificadas con el usuario de producción.                                             |
 | Cuentas por defecto    | No se porta                       | —                                                                               | En integros no tiene efecto en ningún cálculo (ver decisiones).                                                                                                                                                                                             |
 
 ### Decisiones tomadas
@@ -78,6 +79,15 @@ caja (integrados a las facturas de venta), cierre fiscal y retenciones que me pr
   soportes. Observación: los anticipos que aplica erp-node no escriben `paiement_rel`, por lo que
   integros los sigue viendo con saldo completo; mientras convivan los dos sistemas, aplicar
   anticipos solo desde uno de ellos.
+- **Recibos de caja**: la integración con las facturas de venta es el "Registrar pago" que ya
+  existía (deja pago, recibo y asiento); desde Recibos se cobra a un cliente con ese mismo
+  formulario, que ahora no exige factura de origen, usa máscara de moneda y tiene atajos. Se anulan
+  aquí solo los borradores; anular o modificar recibos validados, anticipos, recibos libres,
+  retenciones como líneas, PDF y correo siguen en integros. **Atención (usuario):** el cobro en
+  producción necesita `INTEGROS_LICENCIA_NIT` en `tenants/mercaboy.env` (hoy no está, así que
+  Registrar pago responde que la contabilidad no está habilitada); y no conviene anular en integros
+  recibos de erp-node con descuento por pronto pago: integros solo revierte el cruce y deja vivos el
+  pago principal y su banco.
 - **Cuentas por defecto**: no se porta; en integros la pantalla guarda valores que ningún cálculo
   usa. Si se necesitan, las cuentas salen de las plantillas y del PUC.
 - **Observación de datos**: en mercaboy los grupos de cuenta (c_accounting_category) se ven
