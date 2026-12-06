@@ -39,6 +39,7 @@ import {
   textoCentavos,
   totalAnticipos,
   totalAPagar,
+  totalMedios,
   valorValido,
 } from './pago-egreso-logica';
 
@@ -378,57 +379,88 @@ type Linea = FacturaAPagar &
           <div class="pie">
             <div class="medios">
               <h4>Sale el dinero de</h4>
-              @for (m of medios(); track $index; let i = $index; let primero = $first) {
-                <div class="medio">
-                  <mat-form-field>
-                    <mat-label>Cuenta</mat-label>
-                    @if (primero) {
-                      <mat-select
-                        erpAtajo="K"
-                        erpAtajoEtiqueta="Cuenta de donde sale el dinero"
-                        [ngModel]="m.idCuenta"
-                        (ngModelChange)="cambiarCuenta(i, $event)"
-                      >
-                        @for (c of o.cuentas; track c.id) {
-                          <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
-                            {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
-                          </mat-option>
+              <table class="tabla medios-tabla">
+                <thead>
+                  <tr>
+                    <th>Cuenta</th>
+                    <th class="num">Valor</th>
+                    <th class="accion"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of medios(); track $index; let i = $index; let primero = $first) {
+                    <tr>
+                      <td class="celda-cuenta">
+                        @if (primero) {
+                          <mat-select
+                            class="selector"
+                            erpAtajo="K"
+                            erpAtajoEtiqueta="Cuenta de donde sale el dinero"
+                            placeholder="Elija la cuenta"
+                            [class.mal]="m.idCuenta === null"
+                            [ngModel]="m.idCuenta"
+                            (ngModelChange)="cambiarCuenta(i, $event)"
+                            [attr.aria-label]="'Cuenta del medio de pago ' + (i + 1)"
+                          >
+                            @for (c of o.cuentas; track c.id) {
+                              <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
+                                {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
+                              </mat-option>
+                            }
+                          </mat-select>
+                        } @else {
+                          <mat-select
+                            class="selector"
+                            placeholder="Elija la cuenta"
+                            [class.mal]="m.idCuenta === null"
+                            [ngModel]="m.idCuenta"
+                            (ngModelChange)="cambiarCuenta(i, $event)"
+                            [attr.aria-label]="'Cuenta del medio de pago ' + (i + 1)"
+                          >
+                            @for (c of o.cuentas; track c.id) {
+                              <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
+                                {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
+                              </mat-option>
+                            }
+                          </mat-select>
                         }
-                      </mat-select>
-                    } @else {
-                      <mat-select
-                        [ngModel]="m.idCuenta"
-                        (ngModelChange)="cambiarCuenta(i, $event)"
-                      >
-                        @for (c of o.cuentas; track c.id) {
-                          <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
-                            {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
-                          </mat-option>
+                      </td>
+                      <td class="num">
+                        <input
+                          class="valor"
+                          data-valor
+                          erpMoneda
+                          [class.mal]="!m.valor.trim()"
+                          [disabled]="medios().length === 1"
+                          [ngModel]="m.valor"
+                          (ngModelChange)="cambiarValorMedio(i, $event)"
+                          [attr.aria-label]="'Valor del medio de pago ' + (i + 1)"
+                        />
+                      </td>
+                      <td class="accion">
+                        @if (medios().length > 1 || conAnticipos()) {
+                          <button
+                            mat-icon-button
+                            (click)="quitarMedio(i)"
+                            [attr.aria-label]="'Quitar el medio de pago ' + (i + 1)"
+                          >
+                            <mat-icon>close</mat-icon>
+                          </button>
                         }
-                      </mat-select>
-                    }
-                  </mat-form-field>
-                  <input
-                    class="valor"
-                    data-valor
-                    erpMoneda
-                    [class.mal]="!m.valor.trim()"
-                    [disabled]="medios().length === 1"
-                    [ngModel]="m.valor"
-                    (ngModelChange)="cambiarValorMedio(i, $event)"
-                    [attr.aria-label]="'Valor del medio de pago ' + (i + 1)"
-                  />
-                  @if (medios().length > 1 || conAnticipos()) {
-                    <button
-                      mat-icon-button
-                      (click)="quitarMedio(i)"
-                      [attr.aria-label]="'Quitar el medio de pago ' + (i + 1)"
-                    >
-                      <mat-icon>close</mat-icon>
-                    </button>
+                      </td>
+                    </tr>
                   }
-                </div>
-              }
+                </tbody>
+                @if (medios().length > 1) {
+                  <tfoot>
+                    <tr>
+                      <td>Total de los medios</td>
+                      <td class="num">{{ pesos(texto(totalDeMedios())) }}</td>
+                      <td class="accion"></td>
+                    </tr>
+                  </tfoot>
+                }
+              </table>
               <div class="fila-medios">
                 <button
                   mat-stroked-button
@@ -554,15 +586,37 @@ type Linea = FacturaAPagar &
     .valor.mal {
       border-color: var(--mat-sys-error);
     }
-    .medio,
     .fila-medios {
       display: flex;
       align-items: center;
       gap: 0.75rem;
     }
-    .medio mat-form-field {
-      flex: 1;
-      min-width: 14rem;
+    /* Medios de pago en tabla: cuenta y valor en la misma fila, compactos como las demás tablas. */
+    .medios-tabla td {
+      vertical-align: middle;
+    }
+    .medios-tabla .celda-cuenta {
+      width: 100%;
+    }
+    .medios-tabla .accion {
+      width: 2.5rem;
+      padding: 0;
+      text-align: center;
+    }
+    .medios-tabla .accion button {
+      --mat-icon-button-state-layer-size: 2rem;
+      width: 2rem;
+      height: 2rem;
+      padding: 0.25rem;
+    }
+    .selector {
+      display: block;
+      padding: 0.25rem 0.4rem;
+      border: 1px solid var(--mat-sys-outline);
+      background: var(--mat-sys-surface);
+    }
+    .selector.mal {
+      border-color: var(--mat-sys-error);
     }
     .fila-medios {
       margin-bottom: 0.75rem;
@@ -666,6 +720,7 @@ export class PagoEgresoProveedor implements OnInit {
   protected readonly notas = signal<Nota[]>([]);
   /** Lo que no sale de los bancos: anticipos y notas crédito (cuentan igual en el cuadre). */
   private readonly creditos = computed(() => [...this.anticipos(), ...this.notas()]);
+  protected readonly totalDeMedios = computed(() => totalMedios(this.medios()));
   protected readonly conAnticipos = computed(() => totalAnticipos(this.creditos()) > 0);
   protected readonly falta = computed(() =>
     porRepartir(this.lineas(), this.medios(), this.creditos()),
