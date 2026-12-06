@@ -264,6 +264,17 @@ export type FacturaSinOrden = Omit<FacturaDesdeOrden, 'lineas'> & {
   idLinea?: number | null;
 };
 
+/** Factura que admite nota crédito (origen elegible desde el listado). */
+export interface OrigenNota {
+  id: number;
+  ref: string;
+  refProveedor: string | null;
+  fecha: string | null;
+  total: string;
+  /** Documento soporte: la nota será su nota de ajuste. */
+  soporte: boolean;
+}
+
 /** `GET :id/nota-credito`: la nota crédito de una factura, con lo que queda por acreditar. */
 export interface PropuestaNotaCredito extends OpcionesPagoFactura {
   idOrigen: number;
@@ -515,6 +526,15 @@ export class ComprasApi {
 
   crear(f: FacturaSinOrden): Promise<{ id: number; ref: string }> {
     return firstValueFrom(this.http.post<{ id: number; ref: string }>(BASE, f));
+  }
+
+  /** Facturas del proveedor que admiten nota crédito (para elegir el origen). */
+  origenesNota(idProveedor: number): Promise<OrigenNota[]> {
+    return firstValueFrom(
+      this.http.get<OrigenNota[]>(`${BASE}/nota-credito/origenes`, {
+        params: { proveedor: idProveedor },
+      }),
+    );
   }
 
   propuestaNotaCredito(id: number): Promise<PropuestaNotaCredito> {

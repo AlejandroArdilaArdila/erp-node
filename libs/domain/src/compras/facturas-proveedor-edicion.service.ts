@@ -661,6 +661,12 @@ export class FacturasProveedorEdicionService {
 
   // ── Notas crédito (compras 3c) ─────────────────────────────────────────────────────────
 
+  /** Facturas del proveedor que admiten nota crédito: para elegir el origen desde el listado. */
+  async origenesNota(actor: UsuarioAutenticado, idProveedor: number, tiene: TienePermisoCompras) {
+    this.exigirCrear(actor, tiene);
+    return this.consulta.origenesNota(idProveedor, await this.alcances.alcance(actor, tiene));
+  }
+
   /** Formulario "Nota crédito" de una factura: la cabecera propuesta y lo que queda por acreditar. */
   async propuestaNotaCredito(
     actor: UsuarioAutenticado,

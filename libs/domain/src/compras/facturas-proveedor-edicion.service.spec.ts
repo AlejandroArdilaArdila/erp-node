@@ -342,7 +342,20 @@ function crear(
   };
   const servicio = new FacturasProveedorEdicionService(
     repositorio as never,
-    { ficha: vi.fn().mockResolvedValue(factura ? { id: 82 } : null) } as never,
+    {
+      ficha: vi.fn().mockResolvedValue(factura ? { id: 82 } : null),
+      origenesNota: vi.fn(async (idProveedor: number) => [
+        {
+          id: 50,
+          ref: 'SI50',
+          refProveedor: 'FV-9',
+          fecha: '2026-12-01',
+          total: '100.00',
+          soporte: false,
+          idProveedor,
+        },
+      ]),
+    } as never,
     ordenes as never,
     { ejecutar: async (fn: (t: unknown) => unknown) => fn('TX') } as never,
     constantes as never,
@@ -1240,6 +1253,16 @@ describe('FacturasProveedorEdicionService', () => {
           servicio.acciones(USUARIO, { estado: 'borrador', ref: '(PROV1)', tipo }, CREAR).lineas,
         ).toBe(true);
       }
+    });
+
+    it('orígenes: las facturas del proveedor, solo con permiso de crear', async () => {
+      const { servicio } = crear();
+      await expect(servicio.origenesNota(USUARIO, 136, CREAR)).resolves.toEqual([
+        expect.objectContaining({ id: 50, ref: 'SI50', idProveedor: 136 }),
+      ]);
+      await expect(servicio.origenesNota(USUARIO, 136, () => false)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     });
 
     it('propuesta: lo que queda por acreditar de cada línea, con las otras notas', async () => {

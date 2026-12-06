@@ -45,7 +45,7 @@ import {
   ORDENABLES_FACTURA_PROVEEDOR,
   TIPOS_FACTURA_PROVEEDOR,
 } from './compras-api';
-import { DialogoFacturaSinOrden } from './dialogos-factura-proveedor';
+import { crearNotaDeFactura, DialogoFacturaSinOrden } from './dialogos-factura-proveedor';
 import { FichaFacturaProveedorComponente, type PestanaFactura } from './ficha-factura-proveedor';
 import { PagoAProveedor } from './pago-a-proveedor';
 
@@ -577,7 +577,11 @@ export class ListadoFacturasProveedor implements OnInit {
   protected async nueva(notaCredito = false): Promise<void> {
     const datos = await firstValueFrom(
       this.dialogo
-        .open<DialogoFacturaSinOrden, { notaCredito: boolean }, FacturaSinOrden>(
+        .open<
+          DialogoFacturaSinOrden,
+          { notaCredito: boolean },
+          FacturaSinOrden | { idOrigen: number }
+        >(
           DialogoFacturaSinOrden,
           { data: { notaCredito }, width: '46rem', maxWidth: '95vw' },
         )
@@ -586,6 +590,25 @@ export class ListadoFacturasProveedor implements OnInit {
     if (!datos) return;
     this.creando.set(true);
     this.c.error.set(null);
+    if ('idOrigen' in datos) {
+      // Nota de una factura: el panel para elegir sus productos (completa o parcial).
+      try {
+        const r = await crearNotaDeFactura(this.dialogo, this.api, datos.idOrigen);
+        if (r) {
+          this.aviso.open(
+            `${r.soporte ? 'Nota de ajuste' : 'Nota crédito'} ${r.ref} creada en borrador.`,
+            'Cerrar',
+            { duration: 5000 },
+          );
+          this.abrirFicha(r.id);
+        }
+      } catch (e) {
+        this.c.error.set(mensajeDeError(e));
+      } finally {
+        this.creando.set(false);
+      }
+      return;
+    }
     if (notaCredito) {
       try {
         const { idLinea: _l, vencimiento: _v, ...cabecera } = datos;

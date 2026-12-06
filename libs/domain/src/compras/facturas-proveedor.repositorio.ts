@@ -362,6 +362,42 @@ export class FacturasProveedorRepositorio {
     };
   }
 
+  /**
+   * Facturas del proveedor que admiten nota crédito (de compra o documento soporte, validadas o
+   * pagadas; no las anuladas), las más recientes primero: para elegir el origen al crear la nota.
+   */
+  async origenesNota(
+    idProveedor: number,
+    alcance: AlcanceFacturasProveedor,
+  ): Promise<
+    Array<{
+      id: number;
+      ref: string;
+      refProveedor: string | null;
+      fecha: string | null;
+      total: string;
+      soporte: boolean;
+    }>
+  > {
+    const r = await this.filas(
+      sql`SELECT f.rowid, f.ref, f.ref_supplier, DATE_FORMAT(f.datef, '%Y-%m-%d') AS fecha,
+                 CAST(f.total_ttc AS DECIMAL(24,2)) AS total, ef.cuenta_cobro
+          FROM ${DESDE}
+          WHERE f.fk_soc = ${idProveedor} AND f.type = 0 AND f.fk_statut IN (1, 2)
+            AND ${condicionAlcance(alcance)}
+          ORDER BY f.datef DESC, f.rowid DESC
+          LIMIT 100`,
+    );
+    return r.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      refProveedor: texto(f.ref_supplier),
+      fecha: texto(f.fecha),
+      total: texto(f.total) ?? '0',
+      soporte: n(f.cuenta_cobro) === 1,
+    }));
+  }
+
   async ficha(
     id: number,
     alcance: AlcanceFacturasProveedor,

@@ -37,9 +37,7 @@ import {
   ESTADOS_FACTURA_PROVEEDOR,
   type FichaFacturaProveedor,
   type LineaNuevaFactura,
-  type NotaCreditoNueva,
   type ProductoCompra,
-  type PropuestaNotaCredito,
   TIPOS_DOLIBARR,
   TIPOS_FACTURA_PROVEEDOR,
 } from './compras-api';
@@ -50,7 +48,7 @@ import {
   DialogoLineaFactura,
   type DatosMotivoCierre,
   DialogoAnularNota,
-  DialogoNotaCredito,
+  crearNotaDeFactura,
 } from './dialogos-factura-proveedor';
 import { decimalCorto } from './numeros-compra';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
@@ -1169,34 +1167,15 @@ export class FichaFacturaProveedorComponente {
     await this.cargar(id);
   }
 
-  /** Nota crédito de la factura: el diálogo con lo que queda por acreditar; creada, se abre. */
+  /** Nota crédito de la factura: el panel para elegir los productos; creada, se abre. */
   protected async notaCredito(f: FichaFacturaProveedor): Promise<void> {
     this.ocupado.set(true);
     this.error.set(null);
-    let propuesta: PropuestaNotaCredito;
     try {
-      propuesta = await this.api.propuestaNotaCredito(f.id);
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-      return;
-    } finally {
-      this.ocupado.set(false);
-    }
-    const datos = await firstValueFrom(
-      this.dialogo
-        .open<DialogoNotaCredito, PropuestaNotaCredito, NotaCreditoNueva>(DialogoNotaCredito, {
-          data: propuesta,
-          width: '56rem',
-          maxWidth: '95vw',
-        })
-        .afterClosed(),
-    );
-    if (!datos) return;
-    this.ocupado.set(true);
-    try {
-      const r = await this.api.crearNotaCredito(datos);
+      const r = await crearNotaDeFactura(this.dialogo, this.api, f.id);
+      if (!r) return;
       this.aviso.open(
-        `${propuesta.soporte ? 'Nota de ajuste' : 'Nota crédito'} ${r.ref} creada en borrador.`,
+        `${r.soporte ? 'Nota de ajuste' : 'Nota crédito'} ${r.ref} creada en borrador.`,
         'Cerrar',
         { duration: 5000 },
       );

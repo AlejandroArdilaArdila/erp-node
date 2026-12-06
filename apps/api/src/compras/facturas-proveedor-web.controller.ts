@@ -220,6 +220,18 @@ export class FacturasProveedorWebController {
     return this.edicion.crear(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Get('nota-credito/origenes')
+  @ApiOperation({
+    summary:
+      'Facturas del proveedor (?proveedor=) que admiten nota crédito: validadas o pagadas, las más recientes primero',
+  })
+  async origenesNota(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('proveedor', ParseIntPipe) proveedor: number,
+  ) {
+    return this.edicion.origenesNota(actor, proveedor, await this.tiene(actor));
+  }
+
   @Post('nota-credito')
   @ApiOperation({
     summary:

@@ -3,13 +3,21 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
-import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import {
+  MAT_DIALOG_DATA,
+  type MatDialog,
+  MatDialogModule,
+  MatDialogRef,
+} from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -23,6 +31,7 @@ import {
   type LineaNuevaFactura,
   type LineaProveedor,
   type NotaCreditoNueva,
+  type OrigenNota,
   type PropuestaFacturaSinOrden,
   type PropuestaNotaCredito,
   type ProveedorCompra,
@@ -37,6 +46,14 @@ const hoy = (): string => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+
+/** Pesos de un valor (solo para mostrar). */
+const pesosNota = new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
 
 const ESTILOS = `
   .ayuda {
@@ -341,8 +358,9 @@ export class DialogoFacturaDesdeOrden {
     <mat-dialog-content>
       @if (nota) {
         <p class="ayuda">
-          Sin factura de origen (para corregir una factura use "Nota crédito" en su ficha). La nota
-          queda en borrador; los productos se agregan después en su tabla de líneas.
+          Elija el proveedor y la factura que corrige para seleccionar sus productos (nota completa
+          o parcial). Sin factura de origen la nota queda vacía y los productos se agregan en su
+          ficha.
         </p>
       } @else {
         <p class="ayuda">
@@ -456,6 +474,55 @@ export class DialogoFacturaDesdeOrden {
           }
         </mat-form-field>
       }
+      @if (nota && p()) {
+        <h3 class="seccion">Factura que corrige</h3>
+        @if (origenes(); as lista) {
+          @if (lista.length === 0) {
+            <p class="ayuda">El proveedor no tiene facturas validadas: la nota se crea sin origen.</p>
+          } @else {
+            <table class="origenes">
+              <thead>
+                <tr>
+                  <th>Factura</th>
+                  <th>Ref. del proveedor</th>
+                  <th>Fecha</th>
+                  <th class="num">Total</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (o of lista; track o.id; let primero = $first) {
+                  <tr (click)="elegirOrigen(o)">
+                    <td>
+                      {{ o.ref }}
+                      @if (o.soporte) {
+                        <span class="pista">documento soporte</span>
+                      }
+                    </td>
+                    <td>{{ o.refProveedor ?? '—' }}</td>
+                    <td>{{ o.fecha ?? '—' }}</td>
+                    <td class="num">{{ pesos(o.total) }}</td>
+                    <td class="num">
+                      <button
+                        mat-stroked-button
+                        data-origen
+                        [erpAtajo]="primero ? 'F' : ''"
+                        erpAtajoEtiqueta="Elegir productos de la factura"
+                        (click)="$event.stopPropagation(); elegirOrigen(o)"
+                      >
+                        Elegir productos
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        } @else {
+          <p class="ayuda">Buscando las facturas del proveedor…</p>
+        }
+        <h3 class="seccion">O sin factura de origen (nota vacía)</h3>
+      }
       @if (p(); as p) {
         <div class="rejilla">
           <mat-form-field>
@@ -554,6 +621,41 @@ export class DialogoFacturaDesdeOrden {
     .mal {
       color: var(--mat-sys-error);
     }
+    .seccion {
+      margin: 0.75rem 0 0.4rem;
+      font: var(--mat-sys-title-small);
+    }
+    .origenes {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 0.5rem;
+    }
+    .origenes th,
+    .origenes td {
+      padding: 0.25rem 0.5rem;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+      text-align: left;
+    }
+    .origenes th {
+      font: var(--mat-sys-label-medium);
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .origenes tbody tr {
+      cursor: pointer;
+    }
+    .origenes tbody tr:hover td {
+      background: var(--mat-sys-surface-container);
+    }
+    .origenes .num {
+      text-align: right;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .pista {
+      margin-left: 0.4rem;
+      font-size: 0.8rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
     .opcion {
       display: flex;
       flex-direction: column;
@@ -566,11 +668,20 @@ export class DialogoFacturaDesdeOrden {
 })
 export class DialogoFacturaSinOrden {
   private readonly api = inject(ComprasApi);
+  private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef);
   /** Nota crédito sin factura de origen (sin línea ni vencimiento). */
   protected readonly nota =
     inject<{ notaCredito?: boolean } | null>(MAT_DIALOG_DATA, { optional: true })?.notaCredito ??
     false;
-  private readonly ref = inject(MatDialogRef<DialogoFacturaSinOrden, FacturaSinOrden>);
+  private readonly ref = inject(
+    MatDialogRef<DialogoFacturaSinOrden, FacturaSinOrden | { idOrigen: number }>,
+  );
+  /** Nota crédito: facturas del proveedor que puede corregir (null: buscando). */
+  protected readonly origenes = signal<OrigenNota[] | null>(null);
+  protected pesos(v: string): string {
+    const n = Number(v);
+    return Number.isFinite(n) ? pesosNota.format(n) : v;
+  }
   protected readonly maximo = hoy();
   protected readonly buscar = signal('');
   protected readonly candidatos = signal<ProveedorCompra[]>([]);
@@ -694,6 +805,16 @@ export class DialogoFacturaSinOrden {
       this.ciiu = p.ciius[0] ?? null;
       this.fecha.set(p.cabecera.fecha);
       this.p.set(p);
+      if (this.nota) {
+        this.origenes.set(null);
+        const lista = await this.api.origenesNota(x.id);
+        if (n !== this.peticion) return;
+        this.origenes.set(lista);
+        // Con facturas, el foco va a la primera para elegir sus productos.
+        setTimeout(() =>
+          this.elemento.nativeElement.querySelector<HTMLElement>('[data-origen]')?.focus(),
+        );
+      }
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
@@ -706,6 +827,11 @@ export class DialogoFacturaSinOrden {
       !!this.fecha() &&
       this.fecha() <= this.maximo,
   );
+
+  /** Corregir esa factura: se cierra y se abre el panel de sus productos. */
+  protected elegirOrigen(o: OrigenNota): void {
+    this.ref.close({ idOrigen: o.id });
+  }
 
   protected aceptar(): void {
     const p = this.p();
@@ -812,13 +938,17 @@ export class DialogoAnularNota {
 
 // ── Nota crédito de una factura ──
 
+
 /**
  * Nota crédito de una factura de proveedor (integros: "Crear nota crédito" con las líneas de la
- * factura): la cabecera y, por línea, cuánto acreditar (propone lo que queda: la factura menos sus
- * otras notas). Con todo en 0 la nota queda vacía y las líneas se agregan en la ficha.
+ * factura): la cabecera y los productos que se acreditan. Por producto, la casilla lo acredita
+ * completo (lo que queda: la factura menos sus otras notas) y la cantidad se puede bajar para una
+ * devolución parcial. Abajo, el valor que se acredita y si la nota es completa o parcial. Sin
+ * productos la nota queda vacía y las líneas se agregan en la ficha.
  *
- * Teclas: T todo lo que queda, L limpiar (todo en 0: nota vacía), C crear (también Ctrl+S); Enter pasa a la
- * siguiente cantidad.
+ * Teclas: T toda la factura, L limpiar, P al primer producto, C crear (también Ctrl+S); en las
+ * cantidades, flechas arriba/abajo cambian de producto y Enter pasa al siguiente; en una casilla,
+ * Espacio la marca y salta a su cantidad.
  */
 @Component({
   selector: 'erp-dialogo-nota-credito',
@@ -826,6 +956,7 @@ export class DialogoAnularNota {
     Atajo,
     FormsModule,
     MatButtonModule,
+    MatCheckboxModule,
     MatDialogModule,
     MatFormFieldModule,
     MatInputModule,
@@ -842,9 +973,8 @@ export class DialogoAnularNota {
           Es la nota de ajuste del documento soporte ante la DIAN: al validarla se numera con la
           resolución de notas de ajuste.
         }
-        La nota queda en borrador
-        con lo que escriba en cada línea (lo que queda por acreditar descuenta las otras notas de la
-        factura); con todo en 0 queda vacía.
+        Marque los productos que devuelve: la casilla acredita todo lo que queda del producto y
+        puede bajar la cantidad para una devolución parcial.
       </p>
       <div class="rejilla">
         <mat-form-field>
@@ -854,6 +984,8 @@ export class DialogoAnularNota {
             required
             maxlength="255"
             cdkFocusInitial
+            erpAtajo="R"
+            erpAtajoEtiqueta="Ref. de la nota del proveedor"
             [ngModel]="refProveedor()"
             (ngModelChange)="refProveedor.set($event)"
           />
@@ -864,6 +996,8 @@ export class DialogoAnularNota {
             matInput
             type="date"
             required
+            erpAtajo="F"
+            erpAtajoEtiqueta="Fecha de la nota"
             [max]="maximo"
             [ngModel]="fecha()"
             (ngModelChange)="fecha.set($event)"
@@ -874,45 +1008,82 @@ export class DialogoAnularNota {
         </mat-form-field>
         <mat-form-field>
           <mat-label>Etiqueta</mat-label>
-          <input matInput maxlength="255" [(ngModel)]="etiqueta" />
+          <input matInput maxlength="255" erpAtajo="E" [(ngModel)]="etiqueta" />
         </mat-form-field>
       </div>
 
       <div class="botones-lineas">
-        <button mat-stroked-button erpAtajo="T" erpAtajoEtiqueta="Todo lo que queda" (click)="todo()">
-          Todo lo que queda
+        <button
+          mat-stroked-button
+          erpAtajo="T"
+          erpAtajoEtiqueta="Toda la factura (todo lo que queda)"
+          (click)="todo()"
+        >
+          Toda la factura
         </button>
-        <button mat-stroked-button erpAtajo="L" erpAtajoEtiqueta="Limpiar (nota vacía)" (click)="vacia()">
-          Vacía
+        <button
+          mat-stroked-button
+          erpAtajo="L"
+          erpAtajoEtiqueta="Limpiar (ningún producto)"
+          (click)="vacia()"
+        >
+          Ninguno
         </button>
+        <span class="alcance" [class]="'alcance ' + alcance().clase">{{ alcance().texto }}</span>
       </div>
       <table class="lineas">
         <thead>
           <tr>
+            <th class="marca">
+              <mat-checkbox
+                [checked]="alcance().clase === 'completa'"
+                [indeterminate]="alcance().clase === 'parcial'"
+                [disabled]="!hayRestante"
+                (change)="$event.checked ? todo() : vacia()"
+                aria-label="Todos los productos"
+              />
+            </th>
             <th>Producto</th>
             <th class="num">Facturado</th>
             <th class="num">Queda</th>
             <th class="num">Precio</th>
             <th class="num">A acreditar</th>
+            <th class="num">Valor</th>
           </tr>
         </thead>
         <tbody>
-          @for (l of p.lineas; track l.idLinea; let i = $index) {
-            <tr [class.elegida]="+aDecimal(cantidades()[i] || '0') > 0">
+          @for (l of p.lineas; track l.idLinea; let i = $index; let primero = $first) {
+            <tr [class.elegida]="elegida(i)" [class.agotada]="+l.restante <= 0">
+              <td class="marca">
+                <mat-checkbox
+                  data-marca
+                  [attr.data-fila]="i"
+                  [checked]="elegida(i)"
+                  [disabled]="+l.restante <= 0"
+                  (change)="marcar(i, $event.checked)"
+                  [attr.aria-label]="'Acreditar ' + l.producto"
+                />
+              </td>
               <td>
                 @if (l.ref) {
                   <strong>{{ l.ref }}</strong>
                 }
                 {{ l.producto }}
+                @if (+l.restante <= 0) {
+                  <span class="pista">ya acreditado</span>
+                }
               </td>
               <td class="num">{{ corto(l.cantidad) }}</td>
               <td class="num">{{ corto(l.restante) }}</td>
-              <td class="num">{{ corto(l.precio) }}</td>
+              <td class="num">{{ pesos(l.precio) }}</td>
               <td class="num">
                 <input
                   class="cantidad"
                   inputmode="decimal"
                   data-cantidad
+                  [attr.data-fila]="i"
+                  [erpAtajo]="primero ? 'P' : ''"
+                  erpAtajoEtiqueta="Cantidad del primer producto"
                   [attr.aria-label]="'A acreditar de ' + l.producto"
                   [class.invalida]="!cantidadValida(i)"
                   [disabled]="+l.restante <= 0"
@@ -920,13 +1091,31 @@ export class DialogoAnularNota {
                   (ngModelChange)="cambiar(i, $event)"
                 />
               </td>
+              <td class="num">{{ valorLinea(i) > 0 ? pesos(valorLinea(i)) : '' }}</td>
             </tr>
           }
         </tbody>
+        <tfoot>
+          <tr>
+            <td colspan="6">Subtotal sin IVA</td>
+            <td class="num">{{ pesos(totales().subtotal) }}</td>
+          </tr>
+          <tr>
+            <td colspan="6">IVA</td>
+            <td class="num">{{ pesos(totales().iva) }}</td>
+          </tr>
+          <tr class="total">
+            <td colspan="6">
+              Total a acreditar
+              <span class="pista">(antes de retenciones; se recalculan al crearla)</span>
+            </td>
+            <td class="num">{{ pesos(totales().total) }}</td>
+          </tr>
+        </tfoot>
       </table>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
-      <button mat-button mat-dialog-close>Cancelar</button>
+      <button mat-button mat-dialog-close erpAtajo="Q" erpAtajoEtiqueta="Cancelar">Cancelar</button>
       <button
         mat-flat-button
         erpAtajo="C"
@@ -935,6 +1124,9 @@ export class DialogoAnularNota {
         [disabled]="!listo()"
       >
         {{ p.soporte ? 'Crear nota de ajuste' : 'Crear nota crédito' }}
+        @if (totales().total > 0) {
+          por {{ pesos(totales().total) }}
+        }
       </button>
     </mat-dialog-actions>
   `,
@@ -943,8 +1135,26 @@ export class DialogoAnularNota {
     `
     .botones-lineas {
       display: flex;
+      align-items: center;
       gap: 0.5rem;
       margin: 0.25rem 0;
+    }
+    .alcance {
+      margin-left: auto;
+      padding: 0.15rem 0.6rem;
+      font-weight: 600;
+    }
+    .alcance.completa {
+      color: #1b5e20;
+      background: #e8f5e9;
+    }
+    .alcance.parcial {
+      color: #8a4b00;
+      background: #fff3e0;
+    }
+    .alcance.vacia {
+      color: var(--mat-sys-on-surface-variant);
+      background: var(--mat-sys-surface-container);
     }
     .lineas {
       width: 100%;
@@ -953,7 +1163,7 @@ export class DialogoAnularNota {
     }
     .lineas th,
     .lineas td {
-      padding: 0.35rem 0.5rem;
+      padding: 0.3rem 0.5rem;
       border-bottom: 1px solid var(--mat-sys-outline-variant);
       text-align: left;
     }
@@ -964,9 +1174,33 @@ export class DialogoAnularNota {
     .lineas .num {
       text-align: right;
       white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .lineas .marca {
+      width: 2.5rem;
+      padding: 0;
     }
     .lineas tr.elegida td {
       background: color-mix(in srgb, var(--erp-exito) 15%, var(--mat-sys-surface));
+    }
+    .lineas tr.agotada td {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .lineas tfoot td {
+      border-bottom: 0;
+      text-align: right;
+      padding-top: 0.2rem;
+      padding-bottom: 0.2rem;
+    }
+    .lineas tfoot tr.total td {
+      font-weight: 700;
+      border-top: 1px solid var(--mat-sys-outline);
+    }
+    .pista {
+      margin-left: 0.4rem;
+      font-size: 0.8rem;
+      font-weight: 400;
+      color: var(--mat-sys-on-surface-variant);
     }
     .cantidad {
       width: 6rem;
@@ -985,13 +1219,29 @@ export class DialogoAnularNota {
 export class DialogoNotaCredito {
   protected readonly p = inject<PropuestaNotaCredito>(MAT_DIALOG_DATA);
   private readonly ref = inject(MatDialogRef<DialogoNotaCredito, NotaCreditoNueva>);
+  private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly maximo = hoy();
-  protected readonly aDecimal = aDecimal;
   protected readonly corto = decimalCorto;
   protected readonly refProveedor = signal('');
   protected readonly fecha = signal(this.p.cabecera.fecha);
   protected etiqueta = '';
   protected readonly cantidades = signal(this.p.lineas.map(() => ''));
+  protected readonly hayRestante = this.p.lineas.some((l) => +l.restante > 0);
+
+  protected pesos(v: string | number): string {
+    const n = Number(v);
+    return Number.isFinite(n) ? pesosNota.format(n) : String(v);
+  }
+
+  /** Cantidad escrita como número (0 si vacía o inválida). */
+  private cantidad(i: number): number {
+    const t = (this.cantidades()[i] ?? '').trim();
+    return t && decimalValido(t) ? Number(aDecimal(t)) : 0;
+  }
+
+  protected elegida(i: number): boolean {
+    return this.cantidad(i) > 0;
+  }
 
   protected cantidadValida(i: number): boolean {
     const t = (this.cantidades()[i] ?? '').trim();
@@ -1000,8 +1250,53 @@ export class DialogoNotaCredito {
     return +aDecimal(t) <= +(this.p.lineas[i]?.restante ?? 0);
   }
 
+  /** Valor sin IVA de lo que se acredita del producto (precio con su descuento). */
+  protected valorLinea(i: number): number {
+    const l = this.p.lineas[i];
+    if (!l) return 0;
+    return this.cantidad(i) * Number(l.precio) * (1 - Number(l.descuento) / 100);
+  }
+
+  protected readonly totales = computed(() => {
+    this.cantidades();
+    let subtotal = 0;
+    let iva = 0;
+    this.p.lineas.forEach((l, i) => {
+      const v = this.valorLinea(i);
+      subtotal += v;
+      iva += (v * Number(l.iva)) / 100;
+    });
+    const r = (x: number) => Math.round(x * 100) / 100;
+    return { subtotal: r(subtotal), iva: r(iva), total: r(subtotal + iva) };
+  });
+
+  /** Completa: todo lo que queda de cada producto; parcial: algo; vacía: nada. */
+  protected readonly alcance = computed(() => {
+    this.cantidades();
+    const conRestante = this.p.lineas
+      .map((l, i) => ({ l, i }))
+      .filter(({ l }) => +l.restante > 0);
+    const algo = conRestante.some(({ i }) => this.cantidad(i) > 0);
+    const todo =
+      conRestante.length > 0 &&
+      conRestante.every(({ l, i }) => Math.abs(this.cantidad(i) - Number(l.restante)) < 1e-9);
+    return !algo
+      ? { clase: 'vacia', texto: 'Sin productos: la nota queda vacía' }
+      : todo
+        ? { clase: 'completa', texto: 'Nota completa: acredita todo lo que queda de la factura' }
+        : { clase: 'parcial', texto: 'Nota parcial' };
+  });
+
   protected cambiar(i: number, valor: string): void {
     this.cantidades.update((c) => c.map((v, j) => (j === i ? valor : v)));
+  }
+
+  /** La casilla acredita todo lo que queda del producto; desmarcarla lo quita. */
+  protected marcar(i: number, si: boolean): void {
+    const l = this.p.lineas[i];
+    if (!l) return;
+    this.cambiar(i, si && +l.restante > 0 ? decimalCorto(l.restante) : '');
+    if (si) setTimeout(() => this.enfocarCantidad(i));
   }
 
   protected todo(): void {
@@ -1010,6 +1305,16 @@ export class DialogoNotaCredito {
 
   protected vacia(): void {
     this.cantidades.set(this.p.lineas.map(() => ''));
+  }
+
+  private enfocarCantidad(i: number): boolean {
+    const el = this.elemento.nativeElement.querySelector<HTMLInputElement>(
+      `input[data-cantidad][data-fila="${i}"]`,
+    );
+    if (!el || el.disabled) return false;
+    el.focus();
+    el.select();
+    return true;
   }
 
   protected readonly elegidas = computed(() =>
@@ -1027,20 +1332,34 @@ export class DialogoNotaCredito {
       this.p.lineas.every((_, i) => this.cantidadValida(i)),
   );
 
-  /** Ctrl+S crea; Enter en una cantidad pasa a la siguiente. */
+  /** Ctrl+S crea; Enter o flechas arriba/abajo en una cantidad pasan a otro producto. */
   protected teclado(e: KeyboardEvent): void {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
       this.aceptar();
       return;
     }
-    const el = e.target as HTMLElement | null;
-    if (e.key === 'Enter' && el?.hasAttribute('data-cantidad')) {
+    const el = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-fila]');
+    if (!el || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const fila = Number(el.dataset['fila']);
+    const paso =
+      e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' || (e.key === 'Enter' && el.hasAttribute('data-cantidad')) ? 1 : 0;
+    if (paso !== 0) {
       e.preventDefault();
-      const todas = [
-        ...(el.closest('table')?.querySelectorAll<HTMLInputElement>('input[data-cantidad]') ?? []),
-      ].filter((x) => !x.disabled);
-      todas[todas.indexOf(el as HTMLInputElement) + 1]?.focus();
+      for (let f = fila + paso; f >= 0 && f < this.p.lineas.length; f += paso) {
+        if (this.enfocarCantidad(f)) return;
+      }
+      return;
+    }
+    // Izquierda/derecha: entre la casilla y la cantidad del producto.
+    if (e.key === 'ArrowLeft' && el.hasAttribute('data-cantidad')) {
+      e.preventDefault();
+      this.elemento.nativeElement
+        .querySelector<HTMLInputElement>(`[data-marca][data-fila="${fila}"] input`)
+        ?.focus();
+    } else if (e.key === 'ArrowRight' && el.hasAttribute('data-marca')) {
+      e.preventDefault();
+      this.enfocarCantidad(fila);
     }
   }
 
@@ -1057,6 +1376,29 @@ export class DialogoNotaCredito {
       lineas: this.elegidas(),
     });
   }
+}
+
+/**
+ * Nota crédito de una factura: pide lo que queda por acreditar, abre el panel para elegir los
+ * productos y la crea. null: el usuario canceló. Los errores del servidor se lanzan.
+ */
+export async function crearNotaDeFactura(
+  dialogo: MatDialog,
+  api: ComprasApi,
+  idFactura: number,
+): Promise<{ id: number; ref: string; soporte: boolean } | null> {
+  const propuesta = await api.propuestaNotaCredito(idFactura);
+  const datos = await firstValueFrom(
+    dialogo
+      .open<DialogoNotaCredito, PropuestaNotaCredito, NotaCreditoNueva>(DialogoNotaCredito, {
+        data: propuesta,
+        width: '60rem',
+      })
+      .afterClosed(),
+  );
+  if (!datos) return null;
+  const r = await api.crearNotaCredito(datos);
+  return { ...r, soporte: propuesta.soporte };
 }
 
 // ── Cabecera del borrador ──
