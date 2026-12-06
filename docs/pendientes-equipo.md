@@ -2516,7 +2516,7 @@ Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola); la p
 | Empresa          | `getFormulas` no filtraba por empresa.                                   | Solo los de la empresa.                           |
 | Etiquetas        | "Mensual (×1)" con código `x30`; "Semanal (×3 sem)" sin decir el factor. | Etiquetas con los meses de rotación que se piden. |
 
-### Aplicación web: Compras → Documento soporte (cuenta de cobro), etapas DS1 a DS3
+### Aplicación web: Compras → Documento soporte (cuenta de cobro), etapas DS1 a DS4
 
 Se porta **apagado**: solo se usa con una resolución de documento soporte activa y vigente
 (mercaboy no tiene, no está habilitada). La marca sigue siendo el extrafield `cuenta_cobro`.
@@ -2534,6 +2534,15 @@ Se porta **apagado**: solo se usa con una resolución de documento soporte activ
   `comparar-validar-documento-soporte.mts` contra la ficha de integros (5 documentos, dos
   resoluciones, una agotada, un responsable de IVA): cero diferencias. Mercaboy no tiene plantillas
   tipo 3 con IVA: el comparador copia las de compra como tipo 3 en sus copias.
+- **DS4, enviar a la DIAN** (`EnvioDocumentoSoporteService`, `POST /web/compras/facturas/:id/enviar-dian`,
+  botón "Enviar a la DIAN", atajo T): si nunca se armó o la DIAN lo rechazó, arma el JSON de nuevo
+  (resolución de su consecutivo, hora de Bogotá) y lo envía ya por la cola de la DIAN
+  (`ColaDianService.enviarSoporte`, endpoint `enviofacturaDs`). Con la cola encendida, también sale
+  solo pasado el minuto de gracia. Sonda `probar-envio-documento-soporte.mts` con facturador falso:
+  aceptado, ya aceptado, rechazado y reenviado, por la cola, botón y cola a la vez (sale una sola
+  vez) y sin JSON. No requiere script nuevo (usa los de envío y cola DIAN).
+- Nota: la cola recorre las tablas en orden (facturas, POS, cuentas de cobro) hasta 20 por vuelta;
+  con muchos pendientes de venta, el documento soporte espera a las vueltas siguientes (el botón no).
 - La nota de ajuste (type 2) sigue respondiendo 409 → Dolibarr (etapa DS5).
 - **Requiere `sql/2026-12-06_documento-soporte.sql`** (INSERT/UPDATE en la transacción DIAN de
   cuentas de cobro y en `llx_facturacione_resolucion_cuenta_cobro_dian`, el registro de depuración y
@@ -2548,6 +2557,8 @@ Se porta **apagado**: solo se usa con una resolución de documento soporte activ
 | Registro de depuración  | Guardaba el PIN, el código de seguridad y la clave del certificado.                                      | Ocultos.                                                                                                                        |
 | JSON que falla          | Deshacía toda la validación.                                                                             | Va después de confirmar; si falla, el documento queda validado y se avisa (se arma de nuevo al enviar).                         |
 | Proveedor               | Cualquier proveedor.                                                                                     | Solo no obligados a facturar (no responsable de IVA, régimen simple, del exterior); un administrador puede validarlo con aviso. |
+| Envío manual y cola     | El botón de la ficha y el envío automático podían mandar el mismo documento dos veces.                   | Comparten el candado del documento: si la cola lo está enviando, el botón avisa y no lo repite.                                 |
+| Ya aceptado             | Se podía rearmar y reenviar (la DIAN respondía "documento procesado anteriormente").                     | No se rearma ni se reenvía.                                                                                                     |
 
 ### Avisos a los POS: API key del receptor cifrada
 

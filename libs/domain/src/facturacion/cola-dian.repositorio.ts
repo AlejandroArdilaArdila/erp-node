@@ -78,6 +78,33 @@ export class ColaDianRepositorio {
   }
 
   /**
+   * La transacción pendiente (estado < 0) del documento soporte de una factura de proveedor, con su
+   * control, sin esperar turno: el envío manual desde la ficha.
+   */
+  async pendienteSoporte(s: SesionLegado, idFactura: number): Promise<CandidatoDian | null> {
+    const tabla = 'llx_facturacione_config_cuenta_cobro_transaccion_dian' as const;
+    const [f] = await s.filas(
+      `SELECT t.rowid, t.type_code, t.id_dian, t.fk_factura, c.estado AS c_estado, c.intentos AS c_intentos
+         FROM ${tabla} t
+         LEFT JOIN llx_erp_envio_dian c ON c.tabla = ? AND c.fk_transaccion = t.rowid
+        WHERE t.fk_factura = ? AND t.estado < 0
+        ORDER BY t.rowid DESC LIMIT 1`,
+      [tabla, idFactura],
+    );
+    if (!f) return null;
+    return {
+      tabla,
+      rowid: Number(f.rowid),
+      typeCode: txt(f.type_code),
+      jsonDian: '',
+      idDian: txt(f.id_dian),
+      fkFactura: Number(f.fk_factura ?? 0),
+      controlEstado: f.c_estado === null || f.c_estado === undefined ? null : Number(f.c_estado),
+      controlIntentos: Number(f.c_intentos ?? 0),
+    };
+  }
+
+  /**
    * La transacción, solo si sigue pendiente (relectura con el candado del documento tomado:
    * Dolibarr pudo enviarla a mano entre la consulta de candidatos y el candado).
    */

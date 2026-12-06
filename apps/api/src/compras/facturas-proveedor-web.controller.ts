@@ -33,6 +33,7 @@ import {
   type TienePermisoCompras,
   AbandonoFacturaProveedorService,
   AnulacionNotaCreditoService,
+  EnvioDocumentoSoporteService,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
@@ -56,6 +57,7 @@ export class FacturasProveedorWebController {
     private readonly anulacionNota: AnulacionNotaCreditoService,
     private readonly abandono: AbandonoFacturaProveedorService,
     private readonly sesiones: SesionWebService,
+    private readonly envioSoporte: EnvioDocumentoSoporteService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoCompras> {
@@ -331,6 +333,7 @@ export class FacturasProveedorWebController {
         anularNota: boolean;
         abandonar: boolean;
         reabrir: boolean;
+        enviarDian: boolean;
       };
     }
   > {
@@ -357,10 +360,18 @@ export class FacturasProveedorWebController {
       f.tipo === 'factura' &&
       f.estado === 'abandonada' &&
       (await this.validacion.puedeValidar(actor, tiene));
+    // Enviar a la DIAN: documento soporte validado que la DIAN no ha aceptado.
+    const enviarDian =
+      f.tipo === 'soporte' &&
+      f.estado !== 'borrador' &&
+      f.estado !== 'abandonada' &&
+      f.soporte?.estado !== 'aceptado' &&
+      (await this.validacion.puedeValidar(actor, tiene));
     return {
       ...f,
       acciones: {
         ...this.edicion.acciones(actor, f, tiene),
+        enviarDian,
         validar,
         pagar,
         anularEgreso,
@@ -568,6 +579,23 @@ export class FacturasProveedorWebController {
     @Body() cuerpo: unknown,
   ): Promise<ResultadoValidacion> {
     return this.validacion.validar(actor, id, await this.tiene(actor), cuerpo);
+  }
+
+  @Post(':id/enviar-dian')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Documento soporte validado: enviarlo ya a la DIAN (lo rearma si nunca se armó o fue rechazado)',
+  })
+  @ApiResponse({
+    status: 409,
+    description: '{ error } ya aceptado, no es soporte, no se pudo armar…',
+  })
+  async enviarDian(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.envioSoporte.enviar(actor, id, await this.tiene(actor));
   }
 
   @Get(':id/resoluciones-soporte')

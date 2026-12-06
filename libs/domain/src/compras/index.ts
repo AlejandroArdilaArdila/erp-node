@@ -15,6 +15,10 @@ export {
 } from './facturas-proveedor-edicion.service.js';
 export { FacturasProveedorLineaService } from './facturas-proveedor-linea.service.js';
 export { AnulacionNotaCreditoService } from './anulacion-nota-credito.service.js';
+export {
+  EnvioDocumentoSoporteService,
+  type ResultadoEnvioSoporte,
+} from './envio-documento-soporte.service.js';
 export { AbandonoFacturaProveedorService } from './abandono-factura-proveedor.service.js';
 export { ConfiguracionComprasSugeridasService } from './configuracion-compras-sugeridas.service.js';
 export {

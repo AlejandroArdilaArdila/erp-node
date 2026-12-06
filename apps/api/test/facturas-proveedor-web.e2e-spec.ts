@@ -144,6 +144,7 @@ describe('Facturas de proveedor web (e2e)', () => {
         anularNota: false,
         abandonar: false,
         reabrir: false,
+        enviarDian: false,
       },
     });
     await con(http().get('/api/web/compras/facturas/abc'), LECTOR).expect(400);

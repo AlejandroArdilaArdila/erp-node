@@ -122,6 +122,7 @@ import { VentaPosService } from './venta-pos.service.js';
     NotasCreditoService,
     ListadoFacturasService,
     TransaccionesDianService,
+    ColaDianService,
     DocumentoDianService,
     EnvioFacturaService,
     EnvioDianService,

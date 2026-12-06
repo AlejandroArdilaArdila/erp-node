@@ -45,6 +45,8 @@ const PAUSA_INICIAL_MS = 5 * 60_000;
 const PAUSA_MAXIMA_MS = 60 * 60_000;
 /** Candado de la cola: con varias instancias de erp-node, una sola la procesa. */
 const CANDADO_COLA = 'cola-dian';
+/** Candado del envío de un documento soporte (la cola y el botón de la ficha). */
+export const candadoDocumentoSoporte = (idFactura: number) => `envio-soporte:${idFactura}`;
 
 /** Resultados definitivos: el documento ya no está pendiente en Dolibarr. */
 const DEFINITIVOS = new Set(['Aceptado', 'Procesado anteriormente', 'Rechazado']);
@@ -179,13 +181,15 @@ export class ColaDianService implements OnApplicationBootstrap, OnApplicationShu
     c: CandidatoDian,
     corrida: CorridaDian,
   ): Promise<ResultadoDocumento | null> {
-    const candado = c.tabla === TABLA_CUENTA_COBRO ? null : candadoTareaFactura(c.fkFactura);
-    if (candado) {
-      try {
-        await s.bloquear(candado, 0);
-      } catch {
-        return null; // la venta o la cola H3 la está procesando: la próxima vuelta
-      }
+    // El documento soporte lleva el candado de su envío manual desde la ficha (enviarSoporte).
+    const candado =
+      c.tabla === TABLA_CUENTA_COBRO
+        ? candadoDocumentoSoporte(c.fkFactura)
+        : candadoTareaFactura(c.fkFactura);
+    try {
+      await s.bloquear(candado, 0);
+    } catch {
+      return null; // la venta, la cola H3 o el envío manual lo está procesando: la próxima vuelta
     }
     try {
       const t = await this.repositorio.vigente(s, c.tabla, c.rowid);
@@ -208,8 +212,26 @@ export class ColaDianService implements OnApplicationBootstrap, OnApplicationShu
       }
       return r;
     } finally {
-      if (candado) await s.soltar(candado);
+      await s.soltar(candado);
     }
+  }
+
+  /**
+   * Enviar ya el documento soporte de una factura de proveedor (botón de la ficha; integros:
+   * send_dian_cuenta_cobro.js): el mismo trámite de la cola sobre su transacción pendiente, con el
+   * candado del documento (la cola toma el mismo, así nunca sale dos veces) y el intento queda en el
+   * control de la cola. null si no tiene nada pendiente o la cola lo está enviando.
+   */
+  async enviarSoporte(
+    idFactura: number,
+  ): Promise<ResultadoDocumento | { errorFatal: string } | { modoPrueba: true } | null> {
+    return this.consultas.sesion(async (s) => {
+      const c = await this.repositorio.pendienteSoporte(s, idFactura);
+      if (!c) return null;
+      const corrida = await this.envio.abrirCorrida();
+      if (!('cfg' in corrida)) return corrida;
+      return this.procesar(s, c, corrida);
+    });
   }
 
   /** Constancia de la corrida; nunca frena la cola. */

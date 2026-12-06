@@ -72,8 +72,9 @@ type Linea = FichaFacturaProveedor['lineas'][number];
  *
  * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
  * botón Anular en la tabla de pagos); D nota crédito de la factura; X anular la factura con nota
- * crédito (en una nota crédito, anularla); V validar el borrador (factura o nota crédito); B abandonar
- * la factura (borra su asiento); E reabrir la abandonada.
+ * crédito (en una nota crédito, anularla); V validar el borrador (factura, nota crédito o documento soporte); B abandonar
+ * la factura (borra su asiento); E reabrir la abandonada; T transmitir el documento soporte a la
+ * DIAN.
  */
 @Component({
   selector: 'erp-ficha-factura-proveedor',
@@ -125,6 +126,7 @@ type Linea = FichaFacturaProveedor['lineas'][number];
           f.acciones.editar ||
           f.acciones.eliminar ||
           f.acciones.validar ||
+          f.acciones.enviarDian ||
           f.acciones.pagar ||
           f.acciones.notaCredito ||
           f.acciones.anularConNota ||
@@ -209,6 +211,17 @@ type Linea = FichaFacturaProveedor['lineas'][number];
                 [disabled]="ocupado()"
               >
                 <mat-icon>check_circle</mat-icon> Validar
+              </button>
+            }
+            @if (f.acciones.enviarDian) {
+              <button
+                mat-flat-button
+                erpAtajo="T"
+                erpAtajoEtiqueta="Transmitir el documento soporte a la DIAN"
+                (click)="enviarDian(f)"
+                [disabled]="ocupado()"
+              >
+                <mat-icon>send</mat-icon> Enviar a la DIAN
               </button>
             }
             @if (f.acciones.editar) {
@@ -1458,6 +1471,38 @@ export class FichaFacturaProveedorComponente {
       const r = await this.api.validar(f.id);
       const avisos = r.avisos.length > 0 ? ` Aviso: ${r.avisos.join(' ')}` : '';
       this.aviso.open(`${nota ? 'Nota crédito' : 'Factura'} ${r.ref} validada.${avisos}`, 'Cerrar', { duration: 8000 });
+      this.cambiada.emit();
+      await this.cargar(f.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /**
+   * Enviar ya el documento soporte a la DIAN (si nunca se armó o fue rechazado, se arma de nuevo).
+   * La respuesta de la DIAN queda en la pestaña DIAN.
+   */
+  protected async enviarDian(f: FichaFacturaProveedor): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Enviar a la DIAN',
+      mensaje: `¿Enviar ahora el documento soporte ${f.ref} a la DIAN?${f.soporte?.estado === 'rechazado' ? ' Fue rechazado: se prepara de nuevo con la fecha de hoy.' : ''}`,
+      aceptar: 'Enviar',
+      icono: 'send',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.enviarDian(f.id);
+      this.aviso.open(
+        r.aceptado
+          ? `La DIAN aceptó el documento soporte ${f.ref}.`
+          : `${r.resultado}: ${r.mensaje}`,
+        'Cerrar',
+        { duration: 10000 },
+      );
       this.cambiada.emit();
       await this.cargar(f.id);
     } catch (e) {

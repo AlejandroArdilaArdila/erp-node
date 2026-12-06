@@ -55,6 +55,8 @@ const res = (o: Partial<ResultadoDocumento> = {}): ResultadoDocumento => ({
   ...o,
 });
 
+const CC = 'llx_facturacione_config_cuenta_cobro_transaccion_dian' as const;
+
 function armar(opciones: {
   candidatos?: CandidatoDian[];
   corrida?: CorridaDian | { errorFatal: string } | { modoPrueba: true };
@@ -83,6 +85,13 @@ function armar(opciones: {
       ),
     ),
     registrar: vi.fn(() => Promise.resolve()),
+    pendienteSoporte: vi.fn(() =>
+      Promise.resolve(
+        opciones.candidatos?.length === 0
+          ? null
+          : (opciones.candidatos?.[0] ?? cand({ tabla: CC })),
+      ),
+    ),
     constanciaCorrida: vi.fn(() => Promise.resolve()),
   };
   const resultados = [...(opciones.resultados ?? [])];
@@ -181,12 +190,18 @@ describe('ColaDianService.procesarPendientes', () => {
     expect((await prueba.servicio.procesarPendientes()).motivo).toBe('modo prueba');
   });
 
-  it('cuentas de cobro no toman el candado de facturas de venta', async () => {
-    const { servicio, sesion } = armar({
-      candidatos: [cand({ tabla: 'llx_facturacione_config_cuenta_cobro_transaccion_dian' })],
-    });
+  it('cuentas de cobro toman el candado del documento soporte, no el de facturas de venta', async () => {
+    const { servicio, sesion } = armar({ candidatos: [cand({ tabla: CC })] });
     await servicio.procesarPendientes();
-    expect(sesion.bloquear).toHaveBeenCalledTimes(1); // solo el de la cola
+    expect(sesion.bloquear).toHaveBeenCalledWith('envio-soporte:10', 0);
+    expect(sesion.bloquear).not.toHaveBeenCalledWith('tarea-factura:10', 0);
+    // Con el envío manual en curso, la cola lo salta.
+    const ocupado = armar({
+      candidatos: [cand({ tabla: CC })],
+      candadosOcupados: ['envio-soporte:10'],
+    });
+    expect((await ocupado.servicio.procesarPendientes()).procesados).toBe(0);
+    expect(ocupado.envio.enviarUno).not.toHaveBeenCalled();
   });
 
   it('constancia de la corrida cuando procesó documentos', async () => {
@@ -197,6 +212,30 @@ describe('ColaDianService.procesarPendientes', () => {
       expect.objectContaining({ procesados: 1, enviados: 1, candidatos: 1 }),
       '2026-11-30 09:00:00',
     );
+  });
+});
+
+describe('ColaDianService.enviarSoporte (botón de la ficha)', () => {
+  it('envía ya su pendiente, con el candado del documento, y registra el intento', async () => {
+    const { servicio, envio, repo, sesion } = armar({ candidatos: [cand({ tabla: CC })] });
+    const r = await servicio.enviarSoporte(10);
+    expect(r).toMatchObject({ status: 1, resultado: 'Aceptado' });
+    expect(repo.pendienteSoporte).toHaveBeenCalledWith(sesion, 10);
+    expect(sesion.bloquear).toHaveBeenCalledWith('envio-soporte:10', 0);
+    expect(envio.enviarUno).toHaveBeenCalledTimes(1);
+    expect(repo.registrar).toHaveBeenCalledTimes(1);
+  });
+
+  it('sin pendiente, con la cola enviándolo o sin corrida', async () => {
+    expect(await armar({ candidatos: [] }).servicio.enviarSoporte(10)).toBeNull();
+    const ocupado = armar({
+      candidatos: [cand({ tabla: CC })],
+      candadosOcupados: ['envio-soporte:10'],
+    });
+    expect(await ocupado.servicio.enviarSoporte(10)).toBeNull();
+    const prueba = armar({ candidatos: [cand({ tabla: CC })], corrida: { modoPrueba: true } });
+    expect(await prueba.servicio.enviarSoporte(10)).toEqual({ modoPrueba: true });
+    expect(prueba.envio.enviarUno).not.toHaveBeenCalled();
   });
 });
 

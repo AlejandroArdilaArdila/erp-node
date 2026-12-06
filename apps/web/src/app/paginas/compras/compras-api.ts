@@ -55,6 +55,16 @@ export interface AccionesFacturaProveedor {
   abandonar: boolean;
   /** Reabrir la factura abandonada (se valida de nuevo). */
   reabrir: boolean;
+  /** Documento soporte validado que la DIAN no ha aceptado: enviarlo ya. */
+  enviarDian: boolean;
+}
+
+/** Respuesta de "Enviar a la DIAN" del documento soporte. */
+export interface ResultadoEnvioSoporte {
+  ok: true;
+  aceptado: boolean;
+  resultado: string;
+  mensaje: string;
 }
 
 /** Factura del proveedor con saldo, para el pago con egreso. */
@@ -620,6 +630,12 @@ export class ComprasApi {
         `${BASE}/${id}/validar`,
         resolucion === undefined ? {} : { resolucion },
       ),
+    );
+  }
+
+  enviarDian(id: number): Promise<ResultadoEnvioSoporte> {
+    return firstValueFrom(
+      this.http.post<ResultadoEnvioSoporte>(`${BASE}/${id}/enviar-dian`, {}),
     );
   }
 

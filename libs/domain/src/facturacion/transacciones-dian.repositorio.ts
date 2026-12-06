@@ -55,7 +55,20 @@ export class TransaccionesDianRepositorio {
     return this.consultas.sesion(async (s) => {
       await s.bloquear(`dian-json-ds:${idFactura}`, 15);
       await s.iniciar();
-      const [status, message, cude, qr] = await armarJsonDocumentoSoporte(s, idFactura, opciones);
+      // Al rearmarlo (reenvío), la resolución con que se numeró: la de su consecutivo.
+      let idResolucion = opciones.idResolucion ?? null;
+      if (idResolucion === null) {
+        const [v] = await s.filas(
+          `SELECT fk_config_resolution AS r FROM ${P}facturacione_resolucion_cuenta_cobro_dian
+            WHERE fk_facture = ? ORDER BY rowid DESC LIMIT 1`,
+          [idFactura],
+        );
+        idResolucion = v?.r === null || v?.r === undefined ? null : Number(v.r);
+      }
+      const [status, message, cude, qr] = await armarJsonDocumentoSoporte(s, idFactura, {
+        ...opciones,
+        idResolucion,
+      });
       await s.confirmar();
       return { status, message, cude, qr };
     });

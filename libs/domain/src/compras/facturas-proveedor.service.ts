@@ -181,7 +181,7 @@ export class FacturasProveedorService {
   }
 
   /** La factura si el usuario puede verla; si no (o no existe), 404 sin decir cuál de los dos. */
-  private async factura(
+  async factura(
     actor: UsuarioAutenticado,
     id: number,
     tiene: TienePermisoCompras,
