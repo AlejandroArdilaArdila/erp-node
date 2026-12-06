@@ -23,6 +23,7 @@ const PUC: Record<string, { grupo: number; hoja?: boolean; activa?: boolean }> =
   '22050101': { grupo: 12 },
   '5120': { grupo: 6, hoja: false },
   '51209901': { grupo: 6, activa: false },
+  '13300501': { grupo: 12 },
 };
 
 const factura = (id: number, extra: Record<string, unknown> = {}) => ({
@@ -45,7 +46,11 @@ const factura = (id: number, extra: Record<string, unknown> = {}) => ({
 });
 
 function crear(
-  o: { bancos?: Record<string, Array<{ id: number; nombre: string; caja: boolean }>> } = {},
+  o: {
+    bancos?: Record<string, Array<{ id: number; nombre: string; caja: boolean }>>;
+    cuentaAnticipo?: string;
+    motivoAnticipo?: string | null;
+  } = {},
 ) {
   const libres = {
     tercero: vi.fn(async (_tx: unknown, tipo: number, id: number) =>
@@ -117,6 +122,7 @@ function crear(
       ) => Promise<number>
     >(),
     marcarPagada: vi.fn(),
+    motivoAnticipoNoAnulable: vi.fn(async () => o.motivoAnticipo ?? null),
     auditoriaEgreso:
       vi.fn<
         (tx: unknown, a: { cambios: Array<{ campo: string; despues: string }> }) => Promise<void>
@@ -145,7 +151,10 @@ function crear(
     } as never,
     {
       valores: async () =>
-        new Map([['INTEGROS_COMPROBANTEEGRESOS_MASCARA', 'CE{mm}{yy}-{0000000}']]),
+        new Map([
+          ['INTEGROS_COMPROBANTEEGRESOS_MASCARA', 'CE{mm}{yy}-{0000000}'],
+          ['INTEGROS_CUENTA_ANTICIPO_EGRESO', o.cuentaAnticipo ?? '13300501'],
+        ]),
     } as never,
     periodos as never,
     { ahora: () => new Date(2026, 11, 5, 10, 30, 0) },
@@ -427,11 +436,98 @@ describe('EgresosLibresService.registrar', () => {
   it('anular: tipo 3 con el bloqueo de Nómina y viáticos', async () => {
     const { servicio, egresos, libres } = crear();
     await servicio.anular(USUARIO, 50, PUEDE);
-    expect(egresos.anularEgreso).toHaveBeenCalledWith(USUARIO, 50, 3, expect.any(Function));
+    expect(egresos.anularEgreso).toHaveBeenCalledWith(USUARIO, 50, [2, 3], expect.any(Function));
     const revisar = (egresos.anularEgreso.mock.calls[0] as unknown[])[3] as (
       tx: unknown,
+      eg: { tipo: number; ref: string },
     ) => Promise<unknown>;
-    await revisar('TX');
+    await revisar('TX', { tipo: 3, ref: 'CE1' });
     expect(libres.origen).toHaveBeenCalledWith('TX', 50);
+  });
+
+  it('anticipo: tipo 2 validado, débito a la cuenta de anticipos, banco por medio y auditoría', async () => {
+    const { servicio, repositorio } = crear();
+    const r = await servicio.registrarAnticipo(
+      USUARIO,
+      {
+        idProveedor: 139,
+        fecha: '2026-12-05',
+        observacion: 'Anticipo pedido',
+        medios: [{ idCuenta: 5, valor: '400' }],
+      },
+      PUEDE,
+    );
+    expect(r).toEqual({ idEgreso: 300, ref: 'CE1226-0000100', pagadas: [] });
+    expect(repositorio.crearEgreso).toHaveBeenCalledWith(
+      'TX',
+      expect.objectContaining({ tipo: 2, tipoTercero: 2, total: '400' }),
+    );
+    const movs = repositorio.asiento.mock.calls[0]?.[1].movimientos ?? [];
+    expect(movs.map((m) => [m.cuenta, m.naturaleza, m.valor, m.subcuenta])).toEqual([
+      ['11100505', 'C', '400', null],
+      ['13300501', 'D', '400', 'PROV9'],
+    ]);
+    expect(repositorio.lineaBanco.mock.calls[0]?.[1]).toMatchObject({
+      idCuenta: 5,
+      etiqueta: 'Anticipo pedido',
+    });
+    const cambios = repositorio.auditoriaEgreso.mock.calls[0]?.[1].cambios ?? [];
+    expect(cambios.find((c) => c.campo === 'tipo')?.despues).toBe('Anticipo');
+  });
+
+  it('anticipo: sin cuenta configurada (mensaje de integros) o sin medios: no escribe', async () => {
+    const a = crear({ cuentaAnticipo: '' });
+    await expect(
+      a.servicio.registrarAnticipo(
+        USUARIO,
+        { idProveedor: 139, fecha: '2026-12-05', medios: [{ idCuenta: 5, valor: '1' }] },
+        PUEDE,
+      ),
+    ).rejects.toMatchObject(
+      error(
+        /^Debe configurar la cuenta contable de anticipo de Egreso en Configuración > Integros antes de continuar\.$/,
+      ),
+    );
+    const b = crear();
+    await expect(
+      b.servicio.registrarAnticipo(
+        USUARIO,
+        { idProveedor: 139, fecha: '2026-12-05', medios: [] },
+        PUEDE,
+      ),
+    ).rejects.toMatchObject(error(/^No hay métodos de pago asignados\.$/));
+    expect(a.repositorio.crearEgreso).not.toHaveBeenCalled();
+    expect(b.repositorio.crearEgreso).not.toHaveBeenCalled();
+  });
+
+  it('egreso libre: una línea a la cuenta de anticipos se rechaza (use Nuevo anticipo)', async () => {
+    const { servicio, repositorio } = crear();
+    await expect(
+      servicio.registrar(
+        USUARIO,
+        {
+          ...BASE,
+          medios: [{ idCuenta: 5, valor: '10' }],
+          lineas: [{ cuenta: '13300501', detalle: 'x', descripcion: 'x', debito: '10' }],
+        },
+        PUEDE,
+      ),
+    ).rejects.toMatchObject(error(/para un anticipo use "Nuevo anticipo"/));
+    expect(repositorio.crearEgreso).not.toHaveBeenCalled();
+  });
+
+  it('anular un anticipo aplicado: el motivo del repositorio (decisión: bloquearlo)', async () => {
+    const { servicio, egresos, repositorio } = crear({
+      motivoAnticipo: 'El anticipo CE1 está aplicado en el egreso CE2: anúlelos primero.',
+    });
+    await servicio.anular(USUARIO, 60, PUEDE);
+    const revisar = (egresos.anularEgreso.mock.calls[0] as unknown[])[3] as (
+      tx: unknown,
+      eg: { tipo: number; ref: string },
+    ) => Promise<unknown>;
+    await expect(revisar('TX', { tipo: 2, ref: 'CE1' })).resolves.toBe(
+      'El anticipo CE1 está aplicado en el egreso CE2: anúlelos primero.',
+    );
+    expect(repositorio.motivoAnticipoNoAnulable).toHaveBeenCalledWith('TX', 60, 'CE1');
   });
 });

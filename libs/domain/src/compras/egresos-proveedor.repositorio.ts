@@ -50,6 +50,29 @@ export interface CuentaBancariaEgreso {
   contable: { codigo: string; nombre: string | null; grupo: number | null } | null;
 }
 
+/**
+ * Saldo de un anticipo a proveedor (egreso tipo 2, alias `a`): su valor menos lo aplicado por egresos
+ * validados (integros_comprobantes_egresos_anticipos) y por notas contables ('aplica'). Corrige
+ * integros: contaba lo consumido con integros_paiement_rel, que no dice qué anticipo se usó (dos
+ * anticipos en un egreso quedaban consumidos dos veces).
+ */
+export const SALDO_ANTICIPO_PROVEEDOR = `(a.amount
+  - COALESCE((SELECT SUM(cea.amount) FROM ${P}integros_comprobantes_egresos_anticipos cea
+      JOIN ${P}integros_comprobantes_egresos ap ON ap.rowid = cea.fk_egreso
+      WHERE cea.fk_anticipo = a.rowid AND ap.estado = 10 AND ap.rowid <> a.rowid), 0)
+  - COALESCE((SELECT SUM(nca.monto) FROM ${P}integros_nota_contable_anticipos nca
+      WHERE nca.fk_anticipo = a.rowid AND nca.proveedor = 1 AND nca.accion = 'aplica'), 0))`;
+
+export interface AnticipoProveedor {
+  id: number;
+  ref: string;
+  fecha: string | null;
+  idTercero: number;
+  total: string;
+  saldo: string;
+  observacion: string | null;
+}
+
 /** Acceso del pago de facturas de proveedor con comprobante de egreso de integros. */
 @Injectable()
 export class EgresosProveedorRepositorio {
@@ -306,8 +329,8 @@ export class EgresosProveedorRepositorio {
       fecha: string;
       idUsuario: number;
       ahora: string;
-      /** 1 pago (por defecto), 3 libre. */
-      tipo?: 1 | 3;
+      /** 1 pago (por defecto), 2 anticipo, 3 libre. */
+      tipo?: 1 | 2 | 3;
       /** tipo_fk_soc: 1 cliente, 2 proveedor (por defecto), 3 usuario. */
       tipoTercero?: 1 | 2 | 3;
     },
@@ -549,6 +572,126 @@ export class EgresosProveedorRepositorio {
     );
   }
 
+  // ── Anticipos a proveedores (4c) ───────────────────────────────────────────────────────
+
+  private consultaAnticipos(condicion: SQL, bloquear = false) {
+    return sql`SELECT a.rowid, a.ref, DATE_FORMAT(a.fecha_recibido, '%Y-%m-%d') AS fecha, a.fk_soc,
+                      CAST(a.amount AS DECIMAL(24,8)) AS amount, a.observacion,
+                      CAST(${sql.raw(SALDO_ANTICIPO_PROVEEDOR)} AS DECIMAL(24,8)) AS saldo
+               FROM ${t('integros_comprobantes_egresos')} a
+               WHERE a.tipo = 2 AND a.estado = 10 AND a.tipo_fk_soc = 2
+                 -- Los anticipos de viáticos son de empleados (gastosviaticos_solicitud_viaticos).
+                 AND NOT EXISTS (SELECT 1 FROM ${t('gastosviaticos_solicitud_viaticos')} v WHERE v.fk_egreso = a.rowid)
+                 AND ${condicion}
+               ORDER BY a.fecha_recibido, a.rowid
+               ${bloquear ? sql`FOR UPDATE` : sql``}`;
+  }
+
+  private mapearAnticipo(f: Fila): AnticipoProveedor {
+    return {
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      fecha: texto(f.fecha),
+      idTercero: n(f.fk_soc),
+      total: texto(f.amount) ?? '0',
+      saldo: texto(f.saldo) ?? '0',
+      observacion: texto(f.observacion),
+    };
+  }
+
+  /** Anticipos validados del proveedor con saldo (del más antiguo al más reciente). */
+  async anticiposConSaldo(idProveedor: number): Promise<AnticipoProveedor[]> {
+    const filas = await this.filas(this.db, this.consultaAnticipos(sql`a.fk_soc = ${idProveedor}`));
+    return filas.map((f) => this.mapearAnticipo(f)).filter((a) => Number(a.saldo) > 0.004);
+  }
+
+  /** Anticipos por id, bloqueados (FOR UPDATE, por id) mientras se aplican. */
+  async anticiposPorId(tx: LegacyEjecutor, ids: number[]): Promise<AnticipoProveedor[]> {
+    if (ids.length === 0) return [];
+    const orden = [...ids].sort((a, b) => a - b);
+    await this.filas(
+      tx,
+      sql`SELECT rowid FROM ${t('integros_comprobantes_egresos')} WHERE rowid IN (${lista(orden)})
+          ORDER BY rowid FOR UPDATE`,
+    );
+    const filas = await this.filas(tx, this.consultaAnticipos(sql`a.rowid IN (${lista(orden)})`));
+    return filas.map((f) => this.mapearAnticipo(f));
+  }
+
+  /** Qué anticipo aplica el egreso (integros_comprobantes_egresos_anticipos). */
+  async aplicarAnticipo(
+    tx: LegacyEjecutor,
+    a: { idEgreso: number; idAnticipo: number; valor: string; idUsuario: number; ahora: string },
+  ): Promise<void> {
+    await tx.execute(
+      sql`INSERT INTO ${t('integros_comprobantes_egresos_anticipos')} (fk_egreso, fk_anticipo, amount,
+            date_creation, fk_user_creat)
+          VALUES (${a.idEgreso}, ${a.idAnticipo}, ${a.valor}, ${a.ahora}, ${a.idUsuario})`,
+    );
+  }
+
+  /**
+   * Por qué no se puede anular un anticipo: aplicado en egresos validados o en notas contables, o
+   * creado por una nota o por un pago (ANTICIPO-GENERADO). Null si se puede.
+   */
+  async motivoAnticipoNoAnulable(
+    tx: LegacyEjecutor,
+    id: number,
+    ref: string,
+  ): Promise<string | null> {
+    const aplicado = await this.filas(
+      tx,
+      sql`SELECT ap.ref FROM ${t('integros_comprobantes_egresos_anticipos')} cea
+          JOIN ${t('integros_comprobantes_egresos')} ap ON ap.rowid = cea.fk_egreso
+          WHERE cea.fk_anticipo = ${id} AND ap.estado = 10 AND ap.rowid <> ${id}
+          ORDER BY ap.rowid`,
+    );
+    if (aplicado.length > 0) {
+      return `El anticipo ${ref} está aplicado en ${aplicado.length === 1 ? 'el egreso' : 'los egresos'} ${aplicado
+        .map((f) => texto(f.ref))
+        .join(', ')}: anúlelos primero.`;
+    }
+    const notas = await this.filas(
+      tx,
+      sql`SELECT nca.accion, nc.ref FROM ${t('integros_nota_contable_anticipos')} nca
+          JOIN ${t('integros_notas_contables')} nc ON nc.rowid = nca.fk_nota_contable
+          WHERE nca.fk_anticipo = ${id} AND nca.proveedor = 1 ORDER BY nca.rowid`,
+    );
+    const crea = notas.find((f) => texto(f.accion) === 'crea');
+    if (crea) {
+      return `Este anticipo lo creó la nota contable ${texto(crea.ref) ?? ''}: para cambiarlo o quitarlo, modifica esa nota.`;
+    }
+    if (notas.length > 0) {
+      return `El anticipo ${ref} está aplicado en la nota contable ${texto(notas[0]?.ref) ?? ''}: modifique esa nota primero.`;
+    }
+    const [g] = await this.filas(
+      tx,
+      sql`SELECT ap.ref FROM ${t('integros_comprobantes_egresos_anticipos')} cea
+          JOIN ${t('integros_comprobantes_egresos')} ap ON ap.rowid = cea.fk_egreso
+          JOIN ${t('integros_comprobantes_egresos')} a ON a.rowid = cea.fk_anticipo
+          WHERE cea.fk_anticipo = ${id} AND a.observacion = CONCAT('ANTICIPO-GENERADO-', ap.ref) LIMIT 1`,
+    );
+    if (g)
+      return `El anticipo ${ref} lo generó el egreso ${texto(g.ref) ?? ''}: anúlelo en integros.`;
+    return null;
+  }
+
+  /** Anticipos que aplicó un egreso (para la auditoría al anularlo). */
+  async anticiposDelEgreso(tx: LegacyEjecutor, idEgreso: number) {
+    const filas = await this.filas(
+      tx,
+      sql`SELECT cea.fk_anticipo, CAST(cea.amount AS DECIMAL(24,8)) AS amount, a.ref
+          FROM ${t('integros_comprobantes_egresos_anticipos')} cea
+          LEFT JOIN ${t('integros_comprobantes_egresos')} a ON a.rowid = cea.fk_anticipo
+          WHERE cea.fk_egreso = ${idEgreso} ORDER BY cea.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.fk_anticipo),
+      ref: texto(f.ref) ?? '',
+      valor: texto(f.amount) ?? '0',
+    }));
+  }
+
   // ── Anular ──────────────────────────────────────────────────────────────────────────────
 
   /** El egreso bloqueado (FOR UPDATE), con lo que impide anularlo desde erp-node. */
@@ -573,7 +716,12 @@ export class EgresosProveedorRepositorio {
                   COALESCE(m.fk_doc, 0) = 0
                   OR (m.tipo_detalle = 'supplier_invoice' AND COALESCE(m.credito, 0) = 0)
                 )) AS movimientos,
-            (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_anticipos')} a WHERE a.fk_egreso = ${id}) AS anticipos,
+            -- Aplicar anticipos no impide anular (vuelven a tener saldo); haber GENERADO uno sí (integros:
+            -- una línea a la cuenta de anticipos en un pago crea "ANTICIPO-GENERADO-<ref>").
+            (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_anticipos')} a
+              JOIN ${t('integros_comprobantes_egresos')} g ON g.rowid = a.fk_anticipo
+              WHERE a.fk_egreso = ${id} AND g.observacion = CONCAT('ANTICIPO-GENERADO-',
+                (SELECT x.ref FROM ${t('integros_comprobantes_egresos')} x WHERE x.rowid = ${id}))) AS anticipos,
             (SELECT COUNT(*) FROM ${t('integros_comprobantes_egresos_detail')} d
               WHERE d.fk_egreso = ${id} AND COALESCE(d.fk_facture, 0) = 0) AS otros,
             (SELECT COUNT(*) FROM ${t('integros_paiement_rel')} r

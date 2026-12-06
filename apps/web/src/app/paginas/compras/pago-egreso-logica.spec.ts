@@ -1,4 +1,5 @@
 import {
+  anticipoValido,
   centavos,
   pagoListo,
   porRepartir,
@@ -67,5 +68,19 @@ describe('pago con egreso', () => {
     expect(pagoListo([f(1, '100', '100', false)], [{ idCuenta: 5, valor: '100' }], '2026-12-05')).toBe(
       false,
     );
+  });
+
+  it('anticipos: dentro del saldo, cuentan en el cuadre y permiten pagar sin medios', () => {
+    const facturas = [f(1, '1000', '1000')];
+    const a = (valor: string, saldo = '500') => ({ id: 60, saldo, valor });
+    expect(anticipoValido(a(''))).toBe(true);
+    expect(anticipoValido(a('500'))).toBe(true);
+    expect(anticipoValido(a('500.01'))).toBe(false);
+    expect(porRepartir(facturas, [{ idCuenta: 5, valor: '600' }], [a('400')])).toBe(0);
+    expect(pagoListo(facturas, [{ idCuenta: 5, valor: '600' }], '2026-12-05', [a('400')])).toBe(true);
+    expect(pagoListo([f(1, '400', '400')], [], '2026-12-05', [a('400')])).toBe(true);
+    expect(pagoListo([f(1, '400', '400')], [], '2026-12-05', [a('')])).toBe(false);
+    expect(pagoListo(facturas, [{ idCuenta: 5, valor: '400' }], '2026-12-05', [a('600', '600.00')])).toBe(true);
+    expect(pagoListo(facturas, [{ idCuenta: 5, valor: '400' }], '2026-12-05', [a('600')])).toBe(false);
   });
 });

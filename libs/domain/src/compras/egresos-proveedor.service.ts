@@ -67,8 +67,19 @@ const esquema = z
           })
           .strict(),
       )
-      .min(1, 'No hay métodos de pago asignados.')
       .max(10, 'Máximo 10 medios de pago'),
+    /** Anticipos del proveedor que se aplican (4c): lo que no sale de los bancos. */
+    anticipos: z
+      .array(
+        z
+          .object({
+            id: z.number().int().positive(),
+            valor: valor('El valor de cada anticipo aplicado debe ser mayor que cero'),
+          })
+          .strict(),
+      )
+      .max(20, 'Máximo 20 anticipos por egreso')
+      .default([]),
     fecha: z.string().regex(FECHA, 'Fecha inválida'),
     observacion: z
       .string()
@@ -189,7 +200,16 @@ export class EgresosProveedorService {
       ]),
     ]);
     const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
+    const anticipos = idProveedor > 0 ? await this.repositorio.anticiposConSaldo(idProveedor) : [];
     return {
+      /** Anticipos del proveedor con saldo, para aplicarlos en el pago. */
+      anticipos: anticipos.map((a) => ({
+        id: a.id,
+        ref: a.ref,
+        fecha: a.fecha,
+        total: Decimal.desdeTexto(a.total).redondear(2).toString(),
+        saldo: Decimal.desdeTexto(a.saldo).redondear(2).toString(),
+      })),
       /** Hay cuenta de descuento por pronto pago configurada. */
       descuento: (cfg.get('INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR') ?? '').trim() !== '',
       facturas: facturas
@@ -286,9 +306,27 @@ export class EgresosProveedorService {
       xs.reduce((s, x) => s.sumar(Decimal.desdeTexto(x.valor)), Decimal.CERO);
     const total = suma(e.facturas);
     const totalMedios = suma(e.medios);
-    if (total.restar(totalMedios).absoluto().mayorQue(Decimal.desdeTexto('0.01'))) {
+    const totalAnticipos = suma(e.anticipos);
+    if (e.medios.length === 0 && e.anticipos.length === 0) {
+      throw new BadRequestException({ error: 'No hay métodos de pago asignados.' });
+    }
+    const idsAnticipos = e.anticipos.map((a) => a.id);
+    if (new Set(idsAnticipos).size !== idsAnticipos.length) {
+      throw new BadRequestException({ error: 'Un anticipo está repetido en el egreso.' });
+    }
+    // Lo que se paga = lo que sale de los bancos + los anticipos que se aplican.
+    if (
+      total
+        .restar(totalMedios)
+        .restar(totalAnticipos)
+        .absoluto()
+        .mayorQue(Decimal.desdeTexto('0.01'))
+    ) {
       throw new BadRequestException({
-        error: `La suma de métodos ($${formatoEn(totalMedios)}) debe ser igual al valor del egreso ($${formatoEn(total)}).`,
+        error:
+          e.anticipos.length === 0
+            ? `La suma de métodos ($${formatoEn(totalMedios)}) debe ser igual al valor del egreso ($${formatoEn(total)}).`
+            : `La suma de métodos y anticipos ($${formatoEn(totalMedios.sumar(totalAnticipos))}) debe ser igual al valor de las facturas ($${formatoEn(total)}).`,
       });
     }
 
@@ -306,7 +344,15 @@ export class EgresosProveedorService {
       'INTEGROS_COMPROBANTEEGRESOS_MASCARA',
       'PREDEFINED_PAYMENT_MODE',
       'INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR',
+      'INTEGROS_CUENTA_ANTICIPO_EGRESO',
     ]);
+    const cuentaAnticipo = (cfg.get('INTEGROS_CUENTA_ANTICIPO_EGRESO') ?? '').trim();
+    if (e.anticipos.length > 0 && (cuentaAnticipo === '' || cuentaAnticipo === '-1')) {
+      throw new ConflictException({
+        error:
+          'Debe configurar la cuenta contable de anticipo de Egreso en Configuración > Integros antes de continuar.',
+      });
+    }
     const cuentaDescuento = (cfg.get('INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR') ?? '').trim();
     const conDescuento = e.facturas.some((f) => f.descuento);
     if (conDescuento && cuentaDescuento === '') {
@@ -388,6 +434,32 @@ export class EgresosProveedorService {
         Number(cfg.get('PREDEFINED_PAYMENT_MODE') ?? 0),
       );
 
+      // 2b. Anticipos que se aplican (bloqueados por id): del proveedor, validados y con saldo.
+      // Corrige integros: no revisaba de quién era el anticipo ni que alcanzara su saldo.
+      const anticipos = new Map(
+        (await this.repositorio.anticiposPorId(tx, idsAnticipos)).map((a) => [a.id, a]),
+      );
+      for (const x of e.anticipos) {
+        const a = anticipos.get(x.id);
+        if (!a || a.idTercero !== e.idProveedor) {
+          throw new ConflictException({
+            error: `El anticipo #${x.id} no existe, no está validado o no es del proveedor.`,
+          });
+        }
+        if (Decimal.desdeTexto(x.valor).mayorQue(Decimal.desdeTexto(a.saldo).redondear(2))) {
+          throw new ConflictException({
+            error: `El anticipo ${a.ref} tiene un saldo de ${dineroEgreso(a.saldo)}: no se puede aplicar ${dineroEgreso(x.valor)}.`,
+          });
+        }
+      }
+      const pucAnticipo =
+        e.anticipos.length > 0 ? await this.repositorio.cuentaPuc(tx, cuentaAnticipo) : null;
+      if (e.anticipos.length > 0 && !pucAnticipo) {
+        throw new ConflictException({
+          error: `La cuenta de anticipos a proveedores (${cuentaAnticipo}) no existe en el plan de cuentas.`,
+        });
+      }
+
       // 3. Cuenta por pagar de cada factura (antes de escribir nada).
       const facturasAsiento: FacturaEgreso[] = [];
       for (const p of e.facturas) {
@@ -460,13 +532,23 @@ export class EgresosProveedorService {
       for (const id of ids) antes.set(id, await this.edicion.fotoAuditoria(tx, id, actor.entity));
       const idEgreso = await this.repositorio.crearEgreso(tx, {
         idProveedor: e.idProveedor,
-        total: total.toString(),
+        // Como integros: el valor del egreso es lo que sale de los bancos (sin los anticipos).
+        total: totalMedios.toString(),
         observacion: e.observacion,
         fecha: fechaEgreso,
         idUsuario: actor.id,
         ahora,
       });
       for (const p of e.facturas) await this.repositorio.detalleEgreso(tx, idEgreso, p.id, p.valor);
+      for (const x of e.anticipos) {
+        await this.repositorio.aplicarAnticipo(tx, {
+          idEgreso,
+          idAnticipo: x.id,
+          valor: x.valor,
+          idUsuario: actor.id,
+          ahora,
+        });
+      }
       for (const m of e.medios) {
         await this.repositorio.metodoEgreso(tx, {
           idEgreso,
@@ -503,6 +585,17 @@ export class EgresosProveedorService {
         }),
         facturas: facturasAsiento,
         libres,
+        aplicados:
+          pucAnticipo && e.anticipos.length > 0
+            ? {
+                cuenta: pucAnticipo,
+                anticipos: e.anticipos.map((x) => ({
+                  id: x.id,
+                  ref: anticipos.get(x.id)?.ref ?? '',
+                  valor: x.valor,
+                })),
+              }
+            : null,
       });
       const partida = errorPartidaDobleEgreso(movimientos);
       if (partida) throw new ConflictException({ error: partida });
@@ -579,7 +672,7 @@ export class EgresosProveedorService {
         'Tercero',
         proveedor.nombre.trim() ? `Proveedor: ${proveedor.nombre.trim()}` : '',
       );
-      poner('amount', 'Valor a pagar', dineroEgreso(total.toString()));
+      poner('amount', 'Valor a pagar', dineroEgreso(totalMedios.toString()));
       poner('observacion', 'Observaciones', e.observacion);
       poner('fk_user_creat', 'Creado por', actor.login);
       for (const p of e.facturas) {
@@ -594,6 +687,14 @@ export class EgresosProveedorService {
           `metodo_${m.idCuenta}`,
           `Método de pago: ${cuentas.get(m.idCuenta)?.nombre || `#${m.idCuenta}`}`,
           dineroEgreso(m.valor),
+        );
+      }
+      for (const x of e.anticipos) {
+        const refAnticipo = anticipos.get(x.id)?.ref;
+        poner(
+          `anticipo_${x.id}`,
+          `Anticipo aplicado ${refAnticipo || `#${x.id}`}`,
+          dineroEgreso(x.valor),
         );
       }
       // Líneas contables (integrosPagosTabsFoto: clave cuenta + orden, en el orden en que se guardan).
@@ -643,19 +744,21 @@ export class EgresosProveedorService {
     tiene: TienePermisoCompras,
   ): Promise<EgresoAnulado> {
     this.exigir(actor, tiene);
-    return this.anularEgreso(actor, idEgreso, 1);
+    return this.anularEgreso(actor, idEgreso, [1]);
   }
 
   /**
-   * Anulación común al pago a proveedor (tipo 1) y al egreso libre (tipo 3; EgresosLibresService
-   * revisa el permiso y pasa en `revisar` el bloqueo de Nómina y viáticos).
+   * Anulación común al pago a proveedor (tipo 1), al anticipo (tipo 2) y al egreso libre (tipo 3;
+   * EgresosLibresService revisa el permiso y pasa en `revisar` el bloqueo de Nómina, viáticos y
+   * anticipos aplicados).
    */
   async anularEgreso(
     actor: UsuarioAutenticado,
     idEgreso: number,
-    tipo: 1 | 3,
+    tipos: Array<1 | 2 | 3>,
     revisar?: (
       tx: Parameters<Parameters<TransaccionesLegado['ejecutar']>[0]>[0],
+      egreso: { tipo: number; ref: string },
     ) => Promise<string | null>,
   ): Promise<EgresoAnulado> {
     if (!Number.isInteger(idEgreso) || idEgreso <= 0) {
@@ -674,22 +777,23 @@ export class EgresosProveedorService {
       if (eg.estado !== 10) {
         throw new ConflictException({ error: `El egreso ${eg.ref} no está validado.` });
       }
-      if (tipo === 3 && eg.tipo !== 3) {
-        throw new ConflictException({ error: `El egreso ${eg.ref} no es un egreso libre.` });
-      }
-      if (
-        (tipo === 1 && (eg.tipo !== 1 || eg.tipoTercero !== 2)) ||
-        eg.complejo ||
-        eg.idPagoEncabezado > 0
-      ) {
+      const deProveedor = tipos.includes(1);
+      const noSimple = `El egreso ${eg.ref} no es un pago simple de facturas de proveedor (tiene anticipos, cruces, notas crédito o líneas libres): anúlelo en integros.`;
+      if (!tipos.includes(eg.tipo as 1 | 2 | 3)) {
         throw new ConflictException({
-          error:
-            tipo === 1
-              ? `El egreso ${eg.ref} no es un pago simple de facturas de proveedor (tiene anticipos, cruces, notas crédito o líneas libres): anúlelo en integros.`
-              : `El egreso ${eg.ref} tiene anticipos, cruces o notas crédito: anúlelo en integros.`,
+          error: deProveedor
+            ? noSimple
+            : `El egreso ${eg.ref} es un pago de facturas: anúlelo desde la factura.`,
         });
       }
-      const motivo = revisar ? await revisar(tx) : null;
+      if ((eg.tipo === 1 && eg.tipoTercero !== 2) || eg.complejo || eg.idPagoEncabezado > 0) {
+        throw new ConflictException({
+          error: deProveedor
+            ? noSimple
+            : `El egreso ${eg.ref} tiene anticipos, cruces o notas crédito: anúlelo en integros.`,
+        });
+      }
+      const motivo = revisar ? await revisar(tx, eg) : null;
       if (motivo) throw new ConflictException({ error: motivo });
       const detalle = await this.repositorio.facturasDelEgreso(tx, idEgreso);
       const ids = [...new Set(detalle.map((d) => d.id))].sort((a, b) => a - b);
@@ -808,6 +912,16 @@ export class EgresosProveedorService {
       const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> = [
         { campo: 'estado', etiqueta: 'Estado', antes: 'Validado', despues: 'Anulado' },
       ];
+      // Los anticipos que aplicaba vuelven a tener saldo (sus filas quedan, como en integros: dejan
+      // de contar porque el egreso queda anulado).
+      for (const a of await this.repositorio.anticiposDelEgreso(tx, idEgreso)) {
+        cambios.push({
+          campo: `anticipo_${a.id}`,
+          etiqueta: `Anticipo aplicado ${a.ref || `#${a.id}`}`,
+          antes: dineroEgreso(a.valor),
+          despues: '',
+        });
+      }
       const refFactura = new Map(facturasAntes.map((f) => [f.id, f.ref]));
       const porPago = new Map<string, { etiqueta: string; monto: Decimal }>();
       for (const p of pagos) {

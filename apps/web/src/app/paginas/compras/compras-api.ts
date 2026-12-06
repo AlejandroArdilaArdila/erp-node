@@ -72,6 +72,8 @@ export interface OpcionesPagoEgreso {
   hoy: string;
   /** Hay cuenta configurada para el descuento por pronto pago. */
   descuento: boolean;
+  /** Anticipos del proveedor con saldo (para aplicarlos en el pago). */
+  anticipos: Array<{ id: number; ref: string; fecha: string | null; total: string; saldo: string }>;
 }
 
 /** Lo que el descuento le baja a la factura (con IVA y retenciones) y lo que falta pagar. */
@@ -84,6 +86,7 @@ export interface PagoEgreso {
   idProveedor: number;
   facturas: Array<{ id: number; valor: string; descuento?: string }>;
   medios: Array<{ idCuenta: number; valor: string }>;
+  anticipos?: Array<{ id: number; valor: string }>;
   fecha: string;
   observacion: string;
 }

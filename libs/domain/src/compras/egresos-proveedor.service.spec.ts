@@ -96,6 +96,21 @@ function crear(
         : { codigo, nombre: `Cuenta ${codigo}`, grupo: codigo.startsWith('22') ? 12 : 5 },
     ),
     asientoFactura: vi.fn().mockResolvedValue(opciones.asientoFactura ?? []),
+    anticiposPorId: vi.fn(async (_tx: unknown, ids: number[]) =>
+      ids
+        .filter((id) => id !== 999)
+        .map((id) => ({
+          id,
+          ref: `CE-A${id}`,
+          fecha: '2026-12-01',
+          idTercero: id === 61 ? 140 : 139,
+          total: '500.00000000',
+          saldo: id === 62 ? '100.00000000' : '500.00000000',
+          observacion: null,
+        })),
+    ),
+    anticiposConSaldo: vi.fn(async () => []),
+    aplicarAnticipo: vi.fn(),
     movimientoEgreso: vi.fn<(tx: unknown, m: Record<string, unknown>) => Promise<void>>(),
   };
   const edicion = {
@@ -109,6 +124,7 @@ function crear(
           ['INTEGROS_COMPROBANTEEGRESOS_MASCARA', opciones.mascara ?? 'CE{mm}{yy}-{0000000}'],
           ['PREDEFINED_PAYMENT_MODE', '23'],
           ['INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR', opciones.cuentaDescuento ?? ''],
+          ['INTEGROS_CUENTA_ANTICIPO_EGRESO', '13300501'],
         ]),
     ),
   };
@@ -385,6 +401,83 @@ describe('EgresosProveedorService', () => {
         await expect(servicio.registrar(USUARIO, PAGO_DESCUENTO, PAGAR)).rejects.toMatchObject(
           error(patron),
         );
+        expect(repositorio.crearEgreso).not.toHaveBeenCalled();
+      }
+    });
+  });
+
+  describe('anticipos aplicados', () => {
+    const CON_ANTICIPO = {
+      ...PAGO,
+      facturas: [{ id: 52, valor: '1000' }],
+      medios: [{ idCuenta: 5, valor: '600' }],
+      anticipos: [{ id: 60, valor: '400' }],
+    };
+
+    it('banco + anticipo: valor del egreso = banco, fila del anticipo y crédito a su cuenta', async () => {
+      const { servicio, repositorio } = crear({ facturas: [factura(52)] });
+      const r = await servicio.registrar(USUARIO, CON_ANTICIPO, PAGAR);
+      expect(r.pagadas).toEqual([52]);
+      expect(repositorio.crearEgreso).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({ total: '600' }),
+      );
+      expect(repositorio.detalleEgreso).toHaveBeenCalledWith('TX', 200, 52, '1000');
+      expect(repositorio.aplicarAnticipo).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({ idEgreso: 200, idAnticipo: 60, valor: '400' }),
+      );
+      const movs = repositorio.asiento.mock.calls[0]?.[1].movimientos ?? [];
+      expect(movs.map((m) => [m.cuenta, m.naturaleza, m.valor])).toEqual([
+        ['11100505', 'C', '600'],
+        ['22050101', 'D', '1000'],
+        ['13300501', 'C', '400'],
+      ]);
+      expect(movs[2]).toMatchObject({
+        fkDoc: 60,
+        amarreRef: 'CE-A60',
+        amarreTipo: 'anticipo_aplicado',
+      });
+      expect(repositorio.lineaBanco).toHaveBeenCalledTimes(1);
+    });
+
+    it('solo con anticipo (sin salida de banco)', async () => {
+      const { servicio, repositorio } = crear({ facturas: [factura(52, { total: '400' })] });
+      await servicio.registrar(
+        USUARIO,
+        {
+          ...CON_ANTICIPO,
+          facturas: [{ id: 52, valor: '400' }],
+          medios: [],
+          anticipos: [{ id: 60, valor: '400' }],
+        },
+        PAGAR,
+      );
+      expect(repositorio.lineaBanco).not.toHaveBeenCalled();
+      expect(repositorio.crearEgreso).toHaveBeenCalledWith(
+        'TX',
+        expect.objectContaining({ total: '0' }),
+      );
+    });
+
+    it('cuadre, saldo, proveedor y anticipo inexistente (regresión: integros no lo revisaba)', async () => {
+      const casos: Array<[Record<string, unknown>, RegExp]> = [
+        [
+          { anticipos: [{ id: 60, valor: '300' }] },
+          /^La suma de métodos y anticipos \(\$900\.00\) debe ser igual al valor de las facturas \(\$1,000\.00\)\.$/,
+        ],
+        [
+          { medios: [{ idCuenta: 5, valor: '900' }], anticipos: [{ id: 62, valor: '100.01' }] },
+          /^El anticipo CE-A62 tiene un saldo de \$ 100: no se puede aplicar \$ 100,01\.$/,
+        ],
+        [{ anticipos: [{ id: 61, valor: '400' }] }, /no es del proveedor/],
+        [{ anticipos: [{ id: 999, valor: '400' }] }, /no existe/],
+      ];
+      for (const [extra, patron] of casos) {
+        const { servicio, repositorio } = crear({ facturas: [factura(52)] });
+        await expect(
+          servicio.registrar(USUARIO, { ...CON_ANTICIPO, ...extra }, PAGAR),
+        ).rejects.toMatchObject(error(patron));
         expect(repositorio.crearEgreso).not.toHaveBeenCalled();
       }
     });

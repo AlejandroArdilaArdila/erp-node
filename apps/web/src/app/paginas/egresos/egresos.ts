@@ -18,6 +18,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { AnticipoForm } from './anticipo-form';
 import { EgresoLibreForm } from './egreso-libre-form';
 import { type EgresoLibreRegistrado, type EgresoReciente, EgresosApi } from './egresos-api';
 
@@ -38,11 +39,15 @@ const ESTADOS: Record<EgresoReciente['estado'], string> = {
  * generó Nómina o Gastos y viáticos se anulan desde su módulo; el servidor lo dice). Los pagos de
  * facturas de proveedor se hacen y se anulan desde la factura.
  *
- * Teclas: N nuevo egreso libre; B buscar.
+ * "Nuevo anticipo" (a proveedor) y su anulación, mientras no esté aplicado; la lista muestra el saldo
+ * de cada anticipo.
+ *
+ * Teclas: N nuevo egreso libre; T nuevo anticipo; B buscar.
  */
 @Component({
   selector: 'erp-egresos',
   imports: [
+    AnticipoForm,
     Atajo,
     EgresoLibreForm,
     FormsModule,
@@ -69,7 +74,10 @@ const ESTADOS: Record<EgresoReciente['estado'], string> = {
         />
       </mat-form-field>
       <span class="espacio"></span>
-      <button mat-flat-button erpAtajo="N" (click)="nuevo.set(true)">
+      <button mat-stroked-button erpAtajo="T" erpAtajoEtiqueta="Nuevo anticipo" (click)="abrir('anticipo')">
+        <mat-icon>savings</mat-icon> Nuevo anticipo
+      </button>
+      <button mat-flat-button erpAtajo="N" (click)="abrir('libre')">
         <mat-icon>add</mat-icon> Nuevo egreso libre
       </button>
     </header>
@@ -100,10 +108,15 @@ const ESTADOS: Record<EgresoReciente['estado'], string> = {
             <td>{{ tipos[e.tipo] }}</td>
             <td>{{ e.tercero ?? '—' }}</td>
             <td class="obs">{{ e.observacion }}</td>
-            <td class="num">{{ pesos(e.valor) }}</td>
+            <td class="num">
+              {{ pesos(e.valor) }}
+              @if (e.saldo !== null) {
+                <span class="pista">saldo {{ pesos(e.saldo) }}</span>
+              }
+            </td>
             <td>{{ estados[e.estado] }}</td>
             <td>
-              @if (e.tipo === 'libre' && e.estado === 'validado') {
+              @if ((e.tipo === 'libre' || e.tipo === 'anticipo') && e.estado === 'validado') {
                 <button mat-button (click)="anular(e)" [disabled]="ocupado()">
                   <mat-icon>block</mat-icon> Anular
                 </button>
@@ -118,9 +131,14 @@ const ESTADOS: Record<EgresoReciente['estado'], string> = {
       </tbody>
     </table>
 
-    @if (nuevo()) {
-      <erp-panel-lateral titulo="Nuevo egreso libre" subtitulo="Comprobante de egreso" (cerrar)="nuevo.set(false)">
-        <erp-egreso-libre-form (registrado)="alRegistrar($event)" (cancelar)="nuevo.set(false)" />
+    @if (nuevo() === 'libre') {
+      <erp-panel-lateral titulo="Nuevo egreso libre" subtitulo="Comprobante de egreso" (cerrar)="nuevo.set(null)">
+        <erp-egreso-libre-form (registrado)="alRegistrar($event)" (cancelar)="nuevo.set(null)" />
+      </erp-panel-lateral>
+    }
+    @if (nuevo() === 'anticipo') {
+      <erp-panel-lateral titulo="Nuevo anticipo" subtitulo="Anticipo a proveedor" (cerrar)="nuevo.set(null)">
+        <erp-anticipo-form (registrado)="alRegistrar($event)" (cancelar)="nuevo.set(null)" />
       </erp-panel-lateral>
     }
   `,
@@ -186,6 +204,11 @@ const ESTADOS: Record<EgresoReciente['estado'], string> = {
     .vacio {
       color: var(--mat-sys-on-surface-variant);
     }
+    .pista {
+      display: block;
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.75rem;
+    }
   `,
 })
 export class EgresosPagina implements OnInit {
@@ -201,7 +224,11 @@ export class EgresosPagina implements OnInit {
   protected readonly cargando = signal(false);
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly nuevo = signal(false);
+  protected readonly nuevo = signal<'libre' | 'anticipo' | null>(null);
+
+  protected abrir(que: 'libre' | 'anticipo'): void {
+    this.nuevo.set(que);
+  }
   private espera: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
 
@@ -232,7 +259,7 @@ export class EgresosPagina implements OnInit {
   }
 
   protected alRegistrar(r: EgresoLibreRegistrado): void {
-    this.nuevo.set(false);
+    this.nuevo.set(null);
     const n = r.pagadas.length;
     this.aviso.open(
       `Comprobante de egreso ${r.ref} registrado.${n > 0 ? ` ${n === 1 ? 'Una factura quedó pagada' : `${n} facturas quedaron pagadas`}.` : ''}`,

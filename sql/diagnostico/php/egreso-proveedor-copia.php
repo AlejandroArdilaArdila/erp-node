@@ -96,9 +96,17 @@ foreach (($e['descuentos'] ?? array()) as $idFac => $descuento) {
 		$libres[] = $l;
 	}
 }
+// Anticipos aplicados ("anticipos": {"<id>": "<valor>"}): el valor del egreso es solo lo que sale
+// de los bancos (egresos_form: valorRecibido = suma de los métodos).
+$anticipos = $e['anticipos'] ?? array();
+$valor = $total;
+if (!empty($anticipos)) {
+	$valor = 0;
+	foreach ($e['metodos'] as $m) $valor += (float) $m['valor'];
+}
 $guardado = $servicio->guardarPago(
-	1, (int) $e['socid'], 1, $total, (string) $e['observacion'], (string) $e['fecha'], null, 0, false,
-	null, array(), $e['facturas'], $libres, 2, array(), null, $e['metodos'], array()
+	1, (int) $e['socid'], 1, $valor, (string) $e['observacion'], (string) $e['fecha'], null, 0, false,
+	null, array(), $e['facturas'], $libres, 2, array(), null, $e['metodos'], $anticipos
 );
 if ((int) ($guardado['status'] ?? 1) !== 0) {
 	echo json_encode(array('ok' => false, 'paso' => 'guardar', 'r' => $guardado)), "\n";

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LEGACY_DB, type LegacyDb, type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
+import { SALDO_ANTICIPO_PROVEEDOR } from './egresos-proveedor.repositorio.js';
 
 const P = PREFIJO_LEGADO;
 const t = (nombre: string) => sql.raw(`${P}${nombre}`);
@@ -309,7 +310,10 @@ export class EgresosLibresRepositorio {
                  e.fk_soc, CAST(e.amount AS DECIMAL(24,2)) AS amount, e.estado, e.observacion,
                  CASE WHEN e.tipo_fk_soc = 3
                       THEN TRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, '')))
-                      ELSE s.nom END AS tercero
+                      ELSE s.nom END AS tercero,
+                 CASE WHEN e.tipo = 2 AND e.estado = 10
+                      THEN CAST(${sql.raw(SALDO_ANTICIPO_PROVEEDOR.replace(/\ba\.(amount|rowid)\b/g, 'e.$1'))} AS DECIMAL(24,2))
+                      ELSE NULL END AS saldo
           FROM ${t('integros_comprobantes_egresos')} e
           LEFT JOIN ${t('societe')} s ON s.rowid = e.fk_soc AND e.tipo_fk_soc <> 3
           LEFT JOIN ${t('user')} u ON u.rowid = e.fk_soc AND e.tipo_fk_soc = 3
@@ -327,6 +331,8 @@ export class EgresosLibresRepositorio {
       valor: texto(f.amount) ?? '0.00',
       estado: n(f.estado) === 10 ? 'validado' : n(f.estado) === 20 ? 'anulado' : 'borrador',
       observacion: texto(f.observacion),
+      /** Saldo por aplicar (solo anticipos validados). */
+      saldo: texto(f.saldo),
     }));
   }
 

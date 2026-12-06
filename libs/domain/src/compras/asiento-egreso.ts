@@ -114,6 +114,19 @@ export function movimientosEgreso(e: {
   libres?: LibreEgreso[];
   /** code_client del tercero si es cliente (tipo_fk_soc 1): integros lo pone en los bancos. */
   subcuentaBancos?: string | null;
+  /**
+   * Egreso de anticipo (tipo 2): DÉBITO a INTEGROS_CUENTA_ANTICIPO_EGRESO por el valor, con grupo 12
+   * y nombre "ANTICIPO A PROVEEDORES" fijos como integros (asientos_contables l.1844-1862).
+   */
+  anticipo?: { cuenta: string; valor: string } | null;
+  /**
+   * Anticipos que aplica el pago: CRÉDITO a la cuenta de anticipos (nombre y grupo del PUC), amarrado
+   * al anticipo (`anticipo_aplicado`), después de las facturas (l.1797-1842).
+   */
+  aplicados?: {
+    cuenta: { codigo: string; nombre: string | null; grupo: number | null };
+    anticipos: Array<{ id: number; ref: string; valor: string }>;
+  } | null;
 }): MovimientoEgreso[] {
   const filas: MovimientoEgreso[] = [];
   const codigo = e.codigoTercero && e.codigoTercero.trim() !== '' ? e.codigoTercero : null;
@@ -152,6 +165,37 @@ export function movimientosEgreso(e: {
         centroCostos: f.centroCostos,
       });
     }
+  }
+  if (e.anticipo) {
+    filas.push({
+      grupo: '12',
+      cuenta: e.anticipo.cuenta,
+      nombre: 'ANTICIPO A PROVEEDORES',
+      valor: e.anticipo.valor,
+      naturaleza: 'D',
+      fkDoc: e.idEgreso,
+      amarreRef: null,
+      amarreTipo: null,
+      subcuenta: codigo,
+      base: '0',
+      centroCostos: null,
+    });
+  }
+  for (const a of e.aplicados?.anticipos ?? []) {
+    const c = e.aplicados?.cuenta;
+    filas.push({
+      grupo: c?.grupo === null || c?.grupo === undefined ? '12' : String(c.grupo),
+      cuenta: c?.codigo ?? '',
+      nombre: c?.nombre || 'ANTICIPO A PROVEEDORES',
+      valor: a.valor,
+      naturaleza: 'C',
+      fkDoc: a.id,
+      amarreRef: a.ref,
+      amarreTipo: 'anticipo_aplicado',
+      subcuenta: codigo,
+      base: '0',
+      centroCostos: null,
+    });
   }
   for (const l of e.libres ?? []) {
     const credito = Decimal.desdeTexto(l.credito).mayorQue(Decimal.CERO);

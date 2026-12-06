@@ -112,10 +112,39 @@ export class EgresosWebController {
     return this.libres.registrar(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post('anticipo')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Registrar un anticipo a proveedor (egreso tipo 2 validado: asiento y banco)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        idProveedor: 139,
+        fecha: '2026-12-05',
+        observacion: 'Anticipo pedido de diciembre',
+        medios: [{ idCuenta: 5, valor: '500000' }],
+      },
+    },
+  })
+  async anticipo(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.libres.registrarAnticipo(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Get('anticipos')
+  @ApiOperation({ summary: 'Anticipos del proveedor con saldo (?proveedor=)' })
+  async anticipos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('proveedor', ParseIntPipe) proveedor: number,
+  ) {
+    return this.libres.anticiposConSaldo(actor, proveedor, await this.tiene(actor));
+  }
+
   @Post(':idEgreso/anular')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Anular un egreso libre (no los que generó Nómina o Gastos y viáticos)',
+    summary:
+      'Anular un egreso libre o un anticipo (no los de Nómina o Gastos y viáticos, ni un anticipo aplicado)',
   })
   async anular(
     @UsuarioActual() actor: UsuarioAutenticado,

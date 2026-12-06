@@ -16,6 +16,15 @@ export interface EgresoReciente {
   valor: string;
   estado: 'borrador' | 'validado' | 'anulado';
   observacion: string | null;
+  /** Saldo por aplicar (solo anticipos validados). */
+  saldo: string | null;
+}
+
+export interface AnticipoNuevo {
+  idProveedor: number;
+  fecha: string;
+  observacion: string;
+  medios: Array<{ idCuenta: number; valor: string }>;
 }
 
 export interface OpcionesEgresoLibre {
@@ -109,6 +118,10 @@ export class EgresosApi {
 
   registrar(e: EgresoLibre): Promise<EgresoLibreRegistrado> {
     return firstValueFrom(this.http.post<EgresoLibreRegistrado>(`${BASE}/libre`, e));
+  }
+
+  registrarAnticipo(a: AnticipoNuevo): Promise<EgresoLibreRegistrado> {
+    return firstValueFrom(this.http.post<EgresoLibreRegistrado>(`${BASE}/anticipo`, a));
   }
 
   anular(id: number): Promise<EgresoAnulado> {

@@ -25,6 +25,8 @@ const sesiones = {
 };
 const libres = {
   recientes: vi.fn(async () => []),
+  registrarAnticipo: vi.fn(async () => ({ idEgreso: 301, ref: 'CE1226-0000101', pagadas: [] })),
+  anticiposConSaldo: vi.fn(async () => []),
   opciones: vi.fn(async () => ({
     cuentas: [],
     bancosPorCuenta: {},
@@ -102,5 +104,25 @@ describe('Comprobantes de egreso web (e2e)', () => {
       300,
       expect.any(Function),
     );
+  });
+
+  it('anticipo: registrar y consultar los que tienen saldo', async () => {
+    const cuerpo = {
+      idProveedor: 139,
+      fecha: '2026-12-05',
+      medios: [{ idCuenta: 5, valor: '500' }],
+    };
+    await con(http().post('/api/web/egresos/anticipo'), CON)
+      .send(cuerpo)
+      .expect(200, { idEgreso: 301, ref: 'CE1226-0000101', pagadas: [] });
+    expect(libres.registrarAnticipo).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      cuerpo,
+      expect.any(Function),
+    );
+    await con(http().get('/api/web/egresos/anticipos?proveedor=139'), CON).expect(200, []);
+    await con(http().get('/api/web/egresos/anticipos?proveedor=x'), CON).expect(400);
+    await con(http().post('/api/web/egresos/anticipo'), SIN).send(cuerpo).expect(403);
+    expect(libres.registrarAnticipo).toHaveBeenCalledTimes(1);
   });
 });

@@ -2268,6 +2268,22 @@ script SQL nuevo (los permisos de 4a/4b alcanzan).
 | Terceros                           | La pantalla solo dejaba proveedores.                                                               | Proveedor, cliente o empleado.                         |
 | Banco de una cuenta compartida     | Se pedía al validar; el banco elegido no se revisaba contra la cuenta.                             | Se pide al registrar y debe ser de esa cuenta.         |
 
+### Aplicación web: Anticipos a proveedores (etapa 4c)
+
+Nuevo anticipo en Comprobantes de egreso y sección "Anticipos del proveedor" en el formulario de pago.
+Antes de publicar: correr `sql/2026-12-05_anticipos-proveedor.sql` (subcuenta 13300501, constante
+`INTEGROS_CUENTA_ANTICIPO_EGRESO` y GRANT INSERT en `llx_integros_comprobantes_egresos_anticipos`).
+Detalle y comparador: `docs/egresos-proveedor.md`, "Anticipos a proveedores".
+
+| Corrige integros             | Antes                                                                                                         | erp-node                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| Saldo del anticipo           | Contado con los pagos de Dolibarr, que no dicen qué anticipo se usó: dos en un egreso se consumían dos veces. | Con la relación de cada anticipo (egresos validados) y las notas. |
+| Aplicar sin revisar          | El servidor no revisaba que el anticipo fuera del proveedor, validado ni que alcanzara su saldo.              | 409 con el saldo; anticipos bloqueados por id.                    |
+| Anular un anticipo aplicado  | Se podía: la cuenta de anticipos del proveedor quedaba negativa.                                              | 409 hasta anular los egresos que lo aplicaron.                    |
+| ANTICIPO-GENERADO            | Una línea a la cuenta de anticipos creaba un anticipo suelto que quedaba huérfano al anular el pago.          | No se genera: la línea se rechaza ("use Nuevo anticipo").         |
+| Regla de facturas pendientes | Solo en el navegador, y contaba los anticipos con saldo como pendientes.                                      | No aplica (decisión del usuario).                                 |
+| Cuenta de anticipos          | No revisaba que existiera ni fuera de movimiento.                                                             | 409 si no está en el PUC, está inactiva o tiene subcuentas.       |
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

@@ -1,6 +1,7 @@
 <?php
 /**
- * Banco de pruebas (solo para copias): comprobante de egreso LIBRE (tipo 3) como egresos_form.php
+ * Banco de pruebas (solo para copias): comprobante de egreso LIBRE (tipo 3) o ANTICIPO ("tipo": 2)
+ * como egresos_form.php
  * con "Libre": ContabilidadPagos::guardarPago(1, tercero, 3, …, líneas libres, tipo_fk_soc, …,
  * métodos) y luego api_contabilidad validarPago (diferenciador 1). Con "anular" lo anula como el
  * botón de la pantalla (POST /anularPago: respeta el bloqueo de Nómina y viáticos).
@@ -79,8 +80,9 @@ if (!empty($e['anular'])) {
 }
 
 $servicio = new ContabilidadPagos($db);
+// "tipo": 3 libre (por defecto) o 2 anticipo (sin líneas).
 $guardado = $servicio->guardarPago(
-	1, (int) $e['socid'], 3, (float) $e['valor'], (string) $e['observacion'], (string) $e['fecha'], null, 0, false,
+	1, (int) $e['socid'], (int) ($e['tipo'] ?? 3), (float) $e['valor'], (string) $e['observacion'], (string) $e['fecha'], null, 0, false,
 	null, array(), array(), $e['lineas'], (string) $e['tipo_fk_soc'], array(), null, $e['metodos'], array()
 );
 if ((int) ($guardado['status'] ?? 1) !== 0) {

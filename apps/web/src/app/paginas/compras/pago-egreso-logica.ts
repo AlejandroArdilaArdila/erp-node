@@ -17,6 +17,13 @@ export interface MedioDePago {
   valor: string;
 }
 
+/** Anticipo del proveedor que se aplica en el pago (vacío: no se aplica). */
+export interface AnticipoAAplicar {
+  id: number;
+  saldo: string;
+  valor: string;
+}
+
 /** Centavos de un valor escrito ("1.234,5" no: solo 1234,5 o 1234.5); null si no es válido. */
 export function centavos(v: string): number | null {
   const t = v.trim();
@@ -45,21 +52,45 @@ export function totalMedios(medios: MedioDePago[]): number {
   return medios.reduce((s, m) => s + (centavos(m.valor) ?? 0), 0);
 }
 
-/** Lo que falta (positivo) o sobra (negativo) por repartir entre los medios de pago. */
-export const porRepartir = (facturas: FacturaAPagar[], medios: MedioDePago[]): number =>
-  totalAPagar(facturas) - totalMedios(medios);
+/** Lo aplicado de anticipos (los vacíos no cuentan). */
+export function totalAnticipos(anticipos: AnticipoAAplicar[]): number {
+  return anticipos.reduce((s, a) => s + (a.valor.trim() === '' ? 0 : (centavos(a.valor) ?? 0)), 0);
+}
 
-/** ¿Se puede registrar? Facturas válidas, medios con cuenta (sin repetir) que suman lo pagado. */
-export function pagoListo(facturas: FacturaAPagar[], medios: MedioDePago[], fecha: string) {
+/** Un anticipo vacío no se aplica; si tiene valor, mayor que cero y no más de su saldo. */
+export function anticipoValido(a: AnticipoAAplicar): boolean {
+  if (a.valor.trim() === '') return true;
+  const c = centavos(a.valor);
+  return c !== null && c > 0 && c <= (centavos(a.saldo) ?? 0);
+}
+
+/** Lo que falta (positivo) o sobra (negativo) por repartir entre los medios de pago. */
+export const porRepartir = (
+  facturas: FacturaAPagar[],
+  medios: MedioDePago[],
+  anticipos: AnticipoAAplicar[] = [],
+): number => totalAPagar(facturas) - totalMedios(medios) - totalAnticipos(anticipos);
+
+/**
+ * ¿Se puede registrar? Facturas válidas; medios con cuenta (sin repetir) y anticipos dentro de su
+ * saldo que suman lo pagado. Sin medios solo si los anticipos lo cubren todo.
+ */
+export function pagoListo(
+  facturas: FacturaAPagar[],
+  medios: MedioDePago[],
+  fecha: string,
+  anticipos: AnticipoAAplicar[] = [],
+) {
   const marcadas = facturas.filter((f) => f.marcada);
   const cuentas = medios.map((m) => m.idCuenta);
   return (
     /^\d{4}-\d{2}-\d{2}$/.test(fecha) &&
     marcadas.length > 0 &&
     marcadas.every(valorValido) &&
-    medios.length > 0 &&
+    (medios.length > 0 || totalAnticipos(anticipos) > 0) &&
     medios.every((m) => m.idCuenta !== null && (centavos(m.valor) ?? 0) > 0) &&
     new Set(cuentas).size === cuentas.length &&
-    porRepartir(facturas, medios) === 0
+    anticipos.every(anticipoValido) &&
+    porRepartir(facturas, medios, anticipos) === 0
   );
 }

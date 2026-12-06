@@ -26,14 +26,19 @@ import {
   type OpcionesPagoEgreso,
 } from './compras-api';
 import {
+  type AnticipoAAplicar,
+  anticipoValido,
   type FacturaAPagar,
   type MedioDePago,
   pagoListo,
   porRepartir,
   textoCentavos,
+  totalAnticipos,
   totalAPagar,
   valorValido,
 } from './pago-egreso-logica';
+
+type Anticipo = AnticipoAAplicar & { ref: string; fecha: string | null };
 
 type Linea = FacturaAPagar &
   Pick<FacturaPendienteEgreso, 'ref' | 'refProveedor' | 'vencimiento'> & {
@@ -53,7 +58,10 @@ type Linea = FacturaAPagar &
  * Descuento por pronto pago (si hay cuenta configurada): se escribe antes de IVA; el servidor dice
  * cuánto le baja a la factura con IVA y retenciones y el valor a pagar queda en lo que la salda.
  *
- * Teclado: G registra (también Ctrl+S), M agrega otro medio de pago, Esc cancela; Enter en un
+ * Anticipos del proveedor con saldo: se aplican escribiendo el valor o con "Usar" (lo que alcance para
+ * lo que falta); si cubren todo, no sale dinero de los bancos.
+ *
+ * Teclado: G registra (también Ctrl+S), M agrega otro medio de pago, A va a los anticipos, Esc cancela; Enter en un
  * valor o descuento pasa al siguiente (toque de Shift muestra las letras).
  */
 @Component({
@@ -154,6 +162,64 @@ type Linea = FacturaAPagar &
             </tfoot>
           </table>
 
+          @if (anticipos().length > 0) {
+            <h4>Anticipos del proveedor</h4>
+            <table class="tabla">
+              <thead>
+                <tr>
+                  <th>Anticipo</th>
+                  <th>Fecha</th>
+                  <th class="num">Saldo</th>
+                  <th class="num">Aplicar</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (a of anticipos(); track a.id; let i = $index; let primero = $first) {
+                  <tr>
+                    <td>{{ a.ref }}</td>
+                    <td>{{ a.fecha ?? '—' }}</td>
+                    <td class="num">{{ pesos(a.saldo) }}</td>
+                    <td class="num">
+                      @if (primero) {
+                        <input
+                          class="valor"
+                          data-valor
+                          erpAtajo="A"
+                          erpAtajoEtiqueta="Aplicar anticipos"
+                          inputmode="decimal"
+                          [class.mal]="!anticipoBien(a)"
+                          [ngModel]="a.valor"
+                          (ngModelChange)="cambiarAnticipo(i, $event)"
+                          (dblclick)="usarAnticipo(i)"
+                          [attr.aria-label]="'Aplicar del anticipo ' + a.ref"
+                        />
+                      } @else {
+                        <input
+                          class="valor"
+                          data-valor
+                          inputmode="decimal"
+                          [class.mal]="!anticipoBien(a)"
+                          [ngModel]="a.valor"
+                          (ngModelChange)="cambiarAnticipo(i, $event)"
+                          (dblclick)="usarAnticipo(i)"
+                          [attr.aria-label]="'Aplicar del anticipo ' + a.ref"
+                        />
+                      }
+                      <button
+                        mat-button
+                        type="button"
+                        (click)="usarAnticipo(i)"
+                        [attr.aria-label]="'Usar el anticipo ' + a.ref"
+                      >
+                        Usar
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
           <h4>Sale el dinero de</h4>
           @for (m of medios(); track $index; let i = $index) {
             <div class="medio">
@@ -177,7 +243,7 @@ type Linea = FacturaAPagar &
                 (ngModelChange)="cambiarValorMedio(i, $event)"
                 [attr.aria-label]="'Valor del medio de pago ' + (i + 1)"
               />
-              @if (medios().length > 1) {
+              @if (medios().length > 1 || conAnticipos()) {
                 <button
                   mat-icon-button
                   (click)="quitarMedio(i)"
@@ -347,10 +413,14 @@ export class PagoEgresoProveedor implements OnInit {
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly total = computed(() => textoCentavos(totalAPagar(this.lineas())));
-  protected readonly falta = computed(() => porRepartir(this.lineas(), this.medios()));
+  protected readonly anticipos = signal<Anticipo[]>([]);
+  protected readonly conAnticipos = computed(() => totalAnticipos(this.anticipos()) > 0);
+  protected readonly falta = computed(() =>
+    porRepartir(this.lineas(), this.medios(), this.anticipos()),
+  );
   protected readonly listo = computed(
     () =>
-      pagoListo(this.lineas(), this.medios(), this.fecha()) &&
+      pagoListo(this.lineas(), this.medios(), this.fecha(), this.anticipos()) &&
       // Un descuento escrito tiene que estar calculado (el valor queda en lo que salda la factura).
       this.lineas().every((l) => !l.marcada || !l.descuento.trim() || l.ajuste !== null),
   );
@@ -375,6 +445,9 @@ export class PagoEgresoProveedor implements OnInit {
       );
       const primera = o.cuentas.find((c) => c.conCuentaContable);
       this.medios.set([{ idCuenta: primera?.id ?? null, valor: '' }]);
+      this.anticipos.set(
+        (o.anticipos ?? []).map((a) => ({ id: a.id, ref: a.ref, fecha: a.fecha, saldo: a.saldo, valor: '' })),
+      );
       this.sincronizar();
     } catch (e) {
       this.error.set(mensajeDeError(e));
@@ -385,11 +458,33 @@ export class PagoEgresoProveedor implements OnInit {
     return valorValido(l);
   }
 
-  /** Con un solo medio de pago, su valor es el total a pagar. */
+  /** Con un solo medio de pago, su valor es el total a pagar menos los anticipos aplicados. */
   private sincronizar(): void {
     if (this.medios().length !== 1) return;
-    const total = this.total();
-    this.medios.update(([m]) => [{ ...m, valor: total === '0.00' ? '' : total }]);
+    const resto = totalAPagar(this.lineas()) - totalAnticipos(this.anticipos());
+    this.medios.update(([m]) => [{ ...m, valor: resto <= 0 ? '' : textoCentavos(resto) }]);
+  }
+
+  protected anticipoBien(a: Anticipo): boolean {
+    return anticipoValido(a);
+  }
+
+  protected cambiarAnticipo(i: number, valor: string): void {
+    this.anticipos.update((as) => as.map((a, j) => (j === i ? { ...a, valor } : a)));
+    this.sincronizar();
+  }
+
+  /** "Usar": aplica lo que alcance del anticipo para lo que falta (sin pasar de su saldo). */
+  protected usarAnticipo(i: number): void {
+    const a = this.anticipos()[i];
+    if (!a) return;
+    const otros = totalAnticipos(this.anticipos().filter((_, j) => j !== i));
+    const falta = totalAPagar(this.lineas()) - otros;
+    const saldo = Math.round(Number(a.saldo) * 100);
+    const usar = Math.max(0, Math.min(saldo, falta));
+    this.cambiarAnticipo(i, usar > 0 ? textoCentavos(usar) : '');
+    // Si los anticipos cubren todo, no sale dinero de los bancos.
+    if (totalAnticipos(this.anticipos()) >= totalAPagar(this.lineas())) this.medios.set([]);
   }
 
   protected marcar(i: number, si: boolean): void {
@@ -508,6 +603,9 @@ export class PagoEgresoProveedor implements OnInit {
           idCuenta: m.idCuenta as number,
           valor: m.valor.trim().replace(',', '.'),
         })),
+        anticipos: this.anticipos()
+          .filter((a) => a.valor.trim() !== '')
+          .map((a) => ({ id: a.id, valor: a.valor.trim().replace(',', '.') })),
         fecha: this.fecha(),
         observacion: this.observacion().trim(),
       });

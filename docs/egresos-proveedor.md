@@ -252,6 +252,69 @@ el enlace de la línea de banco (integros apunta a la lista de nómina y no enla
 línea por cuenta en vez de "cuadres", el pago de Dolibarr del cruce, y el descuadre de $1 que
 integros registra y erp-node rechaza.
 
+## Anticipos a proveedores (tipo 2, compras etapa 4c)
+
+En integros el anticipo es un egreso tipo 2 (`egresos_form.php` con "Anticipo"): el dinero sale de
+los bancos y queda al débito de `INTEGROS_CUENTA_ANTICIPO_EGRESO`. Se aplica después en el formulario
+de pago (tabla de anticipos): la relación queda en `integros_comprobantes_egresos_anticipos` y el
+asiento del pago acredita la cuenta de anticipos. En mercaboy nunca se usó y la cuenta no estaba
+configurada.
+
+Decisiones del usuario (2026-12-05):
+
+- cuenta **13300501** "Anticipos a proveedores" (bajo 133005), creada y configurada con
+  `sql/2026-12-05_anticipos-proveedor.sql` (también da el permiso de INSERT en la relación);
+- se puede dar un anticipo aunque el proveedor tenga facturas pendientes (integros lo impedía solo en
+  el navegador);
+- **no** se genera un anticipo desde una línea a la cuenta de anticipos ("ANTICIPO-GENERADO" de
+  integros): esa línea se rechaza en el egreso libre ("use Nuevo anticipo");
+- un anticipo **aplicado no se anula** (integros lo dejaba y la cuenta del proveedor quedaba
+  negativa): primero se anulan los egresos que lo aplicaron.
+
+Crear (`EgresosLibresService.registrarAnticipo`, `POST /api/web/egresos/anticipo`): proveedor,
+fecha, observación y medios de pago. Egreso tipo 2 validado; asiento: bancos al crédito y débito a la
+cuenta de anticipos (grupo 12 y nombre "ANTICIPO A PROVEEDORES" fijos, como integros); una línea de
+banco por medio.
+
+Aplicar (`POST /api/web/compras/facturas/pago` con `anticipos: [{ id, valor }]`):
+
+- lo que se paga = lo que sale de los bancos + los anticipos; se puede pagar solo con anticipos;
+- el valor del egreso es lo que sale de los bancos (como integros) y el detalle de cada factura, todo
+  lo que se le abona (así lo pagado no cambia de fórmula);
+- cada anticipo: del proveedor, validado y sin pasar de su **saldo**; bloqueado por id;
+- asiento: crédito a la cuenta de anticipos por cada uno, amarrado al anticipo (`anticipo_aplicado`).
+
+Saldo (`SALDO_ANTICIPO_PROVEEDOR`): valor − lo aplicado por egresos validados (relación de cada
+anticipo) − lo aplicado por notas contables. Corrige integros, que lo contaba con los pagos de
+Dolibarr (dos anticipos en un egreso quedaban consumidos dos veces).
+
+Anular: el anticipo sin aplicar, como el egreso libre; el egreso que aplicó anticipos se anula normal
+y los anticipos vuelven a tener saldo.
+
+Pantallas:
+
+- **Comprobantes de egreso**: **Nuevo anticipo** (T) con proveedor (P), medios (M), G o Ctrl+S; la
+  lista muestra el saldo de cada anticipo y deja anularlo.
+- **Formulario de pago**: "Anticipos del proveedor" con su saldo; se escribe cuánto aplicar o
+  **Usar** (lo que alcance para lo que falta; si cubren todo, no sale dinero de los bancos). A va a los
+  anticipos.
+
+Comparador `sql/diagnostico/comparar-anticipos-proveedor.mts`:
+
+| Escenario                                    | Resultado                      |
+| -------------------------------------------- | ------------------------------ |
+| Anticipo con un medio                        | cero diferencias               |
+| Anticipo con dos medios                      | cero diferencias               |
+| Anticipo a otro proveedor (Efectivo)         | cero diferencias               |
+| Pago con anticipo y banco (salda la factura) | cero diferencias               |
+| Pago solo con dos anticipos (abono parcial)  | cero diferencias               |
+| Anular el pago que aplicó un anticipo        | cero diferencias, saldo vuelve |
+| Anular un anticipo sin aplicar               | cero diferencias               |
+| Anular un anticipo aplicado                  | integros sí, erp-node 409      |
+| Sobre-aplicar un anticipo                    | erp-node 409                   |
+
+Esperado: los pagos de Dolibarr que integros crea al aplicar y el enlace de la línea de banco.
+
 ## Anular (compras etapa 4b)
 
 integros (`api_contabilidad anularPago` y `_revertirEfectosPago`, diferenciador 1):
@@ -303,5 +366,5 @@ línea contraria apunta al egreso y no a la nómina.
 
 ## Pendiente
 
-- **4c**: hechos pagar varias facturas desde el listado y el descuento por pronto pago; faltan
-  anticipos, notas crédito y egresos libres.
+- **4c**: hechos pagar varias facturas desde el listado, el descuento por pronto pago, los egresos
+  libres y los anticipos; faltan las notas crédito (con la creación de notas crédito, compras 3c).

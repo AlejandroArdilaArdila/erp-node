@@ -89,6 +89,7 @@ function crear(
       .mockResolvedValue(o.lineas ?? [linea(301), linea(302, { idCuenta: 6, monto: '-250.5' })]),
     pagosDolibarr: vi.fn().mockResolvedValue(o.pagos ?? []),
     borrarPagoDolibarr: vi.fn(paso('borrarPago', o.borrados ?? 1)),
+    anticiposDelEgreso: vi.fn().mockResolvedValue([]),
     borrarRelacionesPago: vi.fn(paso('borrarRel')),
     borrarLineaBanco: vi.fn(paso('borrarBanco')),
     reversarLineaBanco: vi.fn(paso('reversarBanco')),

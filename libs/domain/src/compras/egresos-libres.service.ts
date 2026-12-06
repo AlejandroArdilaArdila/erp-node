@@ -115,6 +115,39 @@ export interface EgresoLibreRegistrado {
   pagadas: number[];
 }
 
+const esquemaAnticipo = z
+  .object({
+    idProveedor: z.number({ error: 'Elija el proveedor' }).int().positive(),
+    fecha: z.string().regex(FECHA, 'Fecha inválida'),
+    observacion: z
+      .string()
+      .trim()
+      .max(2000)
+      .nullish()
+      .transform((v) => v ?? ''),
+    medios: z
+      .array(
+        z
+          .object({
+            idCuenta: z
+              .number({ error: 'Elija la cuenta de donde sale el dinero' })
+              .int()
+              .positive(),
+            valor: dinero('Valor de medio de pago inválido').refine(
+              (v) => Number(v) > 0,
+              'El valor de cada medio de pago debe ser mayor que cero',
+            ),
+          })
+          .strict(),
+      )
+      .min(1, 'No hay métodos de pago asignados.')
+      .max(10, 'Máximo 10 medios de pago'),
+  })
+  .strict();
+
+const SIN_CUENTA_ANTICIPO =
+  'Debe configurar la cuenta contable de anticipo de Egreso en Configuración > Integros antes de continuar.';
+
 /** Línea ya revisada, con su cuenta del PUC y su banco (si mueve uno). */
 interface LineaRevisada {
   cuenta: CuentaLibre;
@@ -273,11 +306,23 @@ export class EgresosLibresService {
       { idUsuario: actor.id, origen: 'egresos-libres' },
     );
     if (cerrado) throw new ConflictException({ error: cerrado });
-    const cfg = await this.constantes.valores(['INTEGROS_COMPROBANTEEGRESOS_MASCARA']);
+    const cfg = await this.constantes.valores([
+      'INTEGROS_COMPROBANTEEGRESOS_MASCARA',
+      'INTEGROS_CUENTA_ANTICIPO_EGRESO',
+    ]);
     const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
     if (mascara === '') {
       throw new ConflictException({
         error: 'Por favor configure la MASCARA de numeración en el módulo.',
+      });
+    }
+    // Decisión del usuario: un anticipo se hace con "Nuevo anticipo", no con una línea a su cuenta
+    // (integros generaba un anticipo suelto, "ANTICIPO-GENERADO", que quedaba huérfano al anular).
+    const cuentaAnticipo = (cfg.get('INTEGROS_CUENTA_ANTICIPO_EGRESO') ?? '').trim();
+    const aAnticipo = lineas.findIndex((l) => cuentaAnticipo !== '' && l.cuenta === cuentaAnticipo);
+    if (aAnticipo >= 0) {
+      throw new ConflictException({
+        error: `Línea ${aAnticipo + 1}: la cuenta ${cuentaAnticipo} es la de anticipos a proveedores; para un anticipo use "Nuevo anticipo".`,
       });
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
@@ -596,6 +641,214 @@ export class EgresosLibresService {
   }
 
   /**
+   * Anticipo a proveedor (egreso tipo 2: guardarPago tipo 2 y validarPago): el dinero sale de los
+   * bancos y queda como anticipo (débito a INTEGROS_CUENTA_ANTICIPO_EGRESO) para aplicarlo después al
+   * pagar sus facturas. Sin líneas contables ni la regla de integros "no si hay facturas pendientes"
+   * (decisiones del usuario, 2026-12-05).
+   */
+  async registrarAnticipo(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<EgresoLibreRegistrado> {
+    this.exigir(actor, tiene);
+    const r = esquemaAnticipo.safeParse(entrada);
+    if (!r.success) {
+      throw new BadRequestException({ error: r.error.issues[0]?.message ?? 'Datos inválidos.' });
+    }
+    const e = r.data;
+    const idsCuentas = e.medios.map((m) => m.idCuenta);
+    if (new Set(idsCuentas).size !== idsCuentas.length) {
+      throw new BadRequestException({ error: 'Una cuenta está repetida en los medios de pago.' });
+    }
+    const valor = e.medios.reduce((s, m) => s.sumar(Decimal.desdeTexto(m.valor)), CERO);
+
+    const cerrado = await this.periodos.validarFecha(
+      actor.entity,
+      e.fecha,
+      DOC_TYPE,
+      'crear un documento con esa fecha',
+      { idUsuario: actor.id, origen: 'anticipos-proveedor' },
+    );
+    if (cerrado) throw new ConflictException({ error: cerrado });
+    const cfg = await this.constantes.valores([
+      'INTEGROS_COMPROBANTEEGRESOS_MASCARA',
+      'INTEGROS_CUENTA_ANTICIPO_EGRESO',
+    ]);
+    const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
+    if (mascara === '') {
+      throw new ConflictException({
+        error: 'Por favor configure la MASCARA de numeración en el módulo.',
+      });
+    }
+    const cuentaAnticipo = (cfg.get('INTEGROS_CUENTA_ANTICIPO_EGRESO') ?? '').trim();
+    if (cuentaAnticipo === '' || cuentaAnticipo === '-1') {
+      throw new ConflictException({ error: SIN_CUENTA_ANTICIPO });
+    }
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const prueba = armarConsecutivo(mascara, ahora.slice(0, 10), []);
+    if (!prueba) {
+      throw new ConflictException({
+        error: `La máscara de numeración ${mascara} no la maneja aún la aplicación web: registre el anticipo en integros.`,
+      });
+    }
+
+    return this.transacciones.ejecutarConBloqueo('egresos-consecutivo', async (tx) => {
+      const proveedor = await this.libres.tercero(tx, 2, e.idProveedor);
+      if (!proveedor)
+        throw new NotFoundException({ error: 'El proveedor no existe o está inactivo.' });
+      // Corrige integros: no revisaba que la cuenta de anticipos existiera ni fuera de movimiento.
+      const puc = (await this.libres.cuentas(tx, [cuentaAnticipo])).get(cuentaAnticipo);
+      if (!puc || !puc.activa || !puc.hoja) {
+        throw new ConflictException({
+          error: `La cuenta de anticipos a proveedores (${cuentaAnticipo}) no existe en el plan de cuentas, está inactiva o tiene subcuentas.`,
+        });
+      }
+      const cuentasBanco = new Map(
+        (await this.repositorio.cuentasBancariasPorId(tx, idsCuentas, actor.entity)).map((c) => [
+          c.id,
+          c,
+        ]),
+      );
+      for (const m of e.medios) {
+        const c = cuentasBanco.get(m.idCuenta);
+        if (!c || c.cerrada) {
+          throw new BadRequestException({
+            error: 'La cuenta de donde sale el dinero no existe o está cerrada.',
+          });
+        }
+        if (!c.contable) {
+          throw new ConflictException({
+            error: `La cuenta ${c.nombre} no tiene cuenta contable (${c.numeroCuenta || 'vacía'}): configúrela antes de usarla.`,
+          });
+        }
+      }
+
+      const idEgreso = await this.repositorio.crearEgreso(tx, {
+        idProveedor: e.idProveedor,
+        total: valor.toString(),
+        observacion: e.observacion,
+        fecha: `${e.fecha} 00:00:00`,
+        idUsuario: actor.id,
+        ahora,
+        tipo: 2,
+        tipoTercero: 2,
+      });
+      for (const m of e.medios) {
+        await this.repositorio.metodoEgreso(tx, {
+          idEgreso,
+          idCuenta: m.idCuenta,
+          valor: m.valor,
+          cuentaContable: cuentasBanco.get(m.idCuenta)?.numeroCuenta ?? null,
+        });
+      }
+      const existentes = await this.repositorio.refsEgreso(tx, prueba.like);
+      const ref = (armarConsecutivo(mascara, ahora.slice(0, 10), existentes) ?? prueba).ref;
+      await this.repositorio.validarEgreso(tx, { id: idEgreso, ref, idUsuario: actor.id, ahora });
+
+      const movimientos = movimientosEgreso({
+        idEgreso,
+        codigoTercero: proveedor.codigo,
+        medios: e.medios.map((m) => {
+          const c = cuentasBanco.get(m.idCuenta)?.contable;
+          return {
+            cuenta: c?.codigo ?? '',
+            nombre: c?.nombre ?? null,
+            grupo: c?.grupo ?? null,
+            valor: m.valor,
+          };
+        }),
+        facturas: [],
+        anticipo: { cuenta: cuentaAnticipo, valor: valor.toString() },
+      });
+      const partida = errorPartidaDobleEgreso(movimientos);
+      if (partida) throw new ConflictException({ error: partida });
+      const fecha = await this.periodos.fechaParaContabilizar(tx, actor.entity, e.fecha, DOC_TYPE, {
+        idUsuario: actor.id,
+        origen: 'anticipos-proveedor',
+        idDoc: idEgreso,
+        docRef: ref,
+      });
+      if ('error' in fecha) throw new ConflictException({ error: fecha.error });
+      try {
+        await this.repositorio.asiento(tx, {
+          idEgreso,
+          ref,
+          fecha: `${fecha.fecha} 00:00:00`,
+          fechaDocumento: `${fecha.original ?? fecha.fecha} 00:00:00`,
+          idProveedor: e.idProveedor,
+          descripcion: e.observacion,
+          idUsuario: actor.id,
+          movimientos,
+          tipoTercero: 2,
+        });
+      } catch (err) {
+        const msg = await this.periodos.mensajeDesdeError(
+          actor.entity,
+          err,
+          'contabilizar este documento',
+        );
+        if (msg) throw new ConflictException({ error: msg });
+        throw err;
+      }
+
+      // Banco (crearLineaBancoComprobante): una línea por medio, enlazada al egreso y al proveedor.
+      const etiqueta =
+        e.observacion.trim() !== '' ? e.observacion.trim().slice(0, 250) : `Egreso ${ref}`;
+      for (const m of e.medios) {
+        const c = cuentasBanco.get(m.idCuenta);
+        await this.repositorio.lineaBanco(tx, {
+          idEgreso,
+          ref,
+          idCuenta: m.idCuenta,
+          fecha: e.fecha,
+          valor: m.valor,
+          codigoModo: c?.caja ? 'LIQ' : 'VIR',
+          idProveedor: e.idProveedor,
+          nombreProveedor: proveedor.nombre,
+          idUsuario: actor.id,
+          ahora,
+          etiqueta,
+          tipoTercero: 2,
+        });
+      }
+
+      const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> =
+        [];
+      const poner = (campo: string, et: string, v: string) => {
+        if (v !== '') cambios.push({ campo, etiqueta: et, antes: '', despues: v });
+      };
+      poner('ref', 'Referencia', ref);
+      poner('estado', 'Estado', 'Validado');
+      poner('fecha_recibido', 'Fecha de elaboración', e.fecha);
+      poner('tipo', 'Tipo', 'Anticipo');
+      poner('fk_soc', 'Tercero', proveedor.nombre ? `Proveedor: ${proveedor.nombre}` : '');
+      poner('amount', 'Valor a pagar', dineroEgreso(valor.toString()));
+      poner('observacion', 'Observaciones', e.observacion);
+      poner('fk_user_creat', 'Creado por', actor.login);
+      for (const m of e.medios) {
+        poner(
+          `metodo_${m.idCuenta}`,
+          `Método de pago: ${cuentasBanco.get(m.idCuenta)?.nombre || `#${m.idCuenta}`}`,
+          dineroEgreso(m.valor),
+        );
+      }
+      await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });
+      return { idEgreso, ref, pagadas: [] };
+    });
+  }
+
+  /** Anticipos del proveedor con saldo (para aplicarlos al pagar sus facturas). */
+  async anticiposConSaldo(
+    actor: UsuarioAutenticado,
+    idProveedor: number,
+    tiene: TienePermisoCompras,
+  ) {
+    this.exigir(actor, tiene);
+    return this.repositorio.anticiposConSaldo(idProveedor);
+  }
+
+  /**
    * Línea amarrada a una factura de proveedor (procesarCrucesLineasComprobante): al débito de su
    * cuenta por pagar principal, del mismo proveedor del egreso, factura validada con saldo.
    */
@@ -640,14 +893,22 @@ export class EgresosLibresService {
     }
   }
 
-  /** Anular (api_contabilidad anularPago): no los que generó Nómina o Gastos y viáticos. */
+  /**
+   * Anular un egreso libre o un anticipo (api_contabilidad anularPago): no los que generó Nómina o
+   * Gastos y viáticos; un anticipo, tampoco si ya está aplicado (decisión del usuario: integros lo
+   * dejaba y la cuenta de anticipos del proveedor quedaba negativa).
+   */
   async anular(
     actor: UsuarioAutenticado,
     idEgreso: number,
     tiene: TienePermisoCompras,
   ): Promise<EgresoAnulado> {
     this.exigir(actor, tiene);
-    return this.egresos.anularEgreso(actor, idEgreso, 3, (tx) => this.libres.origen(tx, idEgreso));
+    return this.egresos.anularEgreso(actor, idEgreso, [2, 3], async (tx, eg) => {
+      const origen = await this.libres.origen(tx, idEgreso);
+      if (origen || eg.tipo !== 2) return origen;
+      return this.repositorio.motivoAnticipoNoAnulable(tx, idEgreso, eg.ref);
+    });
   }
 }
 
