@@ -2719,6 +2719,17 @@ Pedido del 2026-12-07. Cambios que se notan:
 | Ficha de factura de compra    | Líneas sin paginar                                    | Paginan desde 50 líneas.                                                                              |
 | Ventana /v/facturas-proveedor | Grillas sin estilos de Syncfusion (aviso de licencia) | Corregido: la ficha carga Syncfusion y la directiva de vista lo hace como respaldo.                   |
 
+### Aplicación web: Ventas → Recibos de caja desde la ficha de la factura
+
+Pedido del 2026-12-07. Pestaña **Recibos de caja** en la ficha de la factura de venta (permiso
+`integros.recibos.write`): los recibos que abonan la factura (`integros_recibo_caja_detail`), en
+cualquier estado, con lo que cada uno aplicó a esa factura; clic o Enter abre la ficha del recibo
+debajo (anular borradores con X), doble clic o Ctrl+Enter la abre en `/v/recibos/:id`. **P** registra
+un pago (crea su recibo, como «Registrar pago»). Ruta `GET /api/web/recibos/de-factura/:id`.
+
+Sigue en integros: anular o modificar recibos **validados** (revierte banco, pagos y asiento, con el
+cierre de periodos), PDF y correo del recibo.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
