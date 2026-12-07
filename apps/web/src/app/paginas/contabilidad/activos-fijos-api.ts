@@ -161,3 +161,75 @@ export class ActivosFijosApi {
     );
   }
 }
+
+/** Registros que se asocian a un activo fijo. */
+export type TipoRegistro = 'inmuebles' | 'vehiculos' | 'polizas';
+
+export interface RegistroActivo {
+  id: number;
+  tipo: TipoRegistro;
+  ref: string;
+  estado: number;
+  descripcion: string | null;
+  notaria: string | null;
+  direccion: string | null;
+  marca: string | null;
+  modelo: number | null;
+  cilindraje: string | null;
+  color: string | null;
+  numeroMatricula: string | null;
+  fechaMatricula: string | null;
+  fechaLicencia: string | null;
+  aseguradora: string | null;
+  montoAsegurado: string | null;
+  fechaInicial: string | null;
+  fechaFinal: string | null;
+}
+
+export interface RegistroActivoFila extends RegistroActivo {
+  fechaCreacion: string | null;
+  creador: string | null;
+  modificador: string | null;
+  activos: number;
+  estadoTexto: string;
+  vigencia: string;
+}
+
+export interface FichaRegistroActivo {
+  registro: RegistroActivo;
+  activos: Array<{ id: number; ref: string; label: string }>;
+}
+
+const RUTA_REGISTRO: Record<TipoRegistro, string> = {
+  inmuebles: '/api/web/contabilidad/activos-inmuebles',
+  vehiculos: '/api/web/contabilidad/activos-vehiculos',
+  polizas: '/api/web/contabilidad/activos-polizas',
+};
+
+@Injectable({ providedIn: 'root' })
+export class RegistrosActivosApi {
+  private readonly http = inject(HttpClient);
+
+  lista(tipo: TipoRegistro): Promise<RegistroActivoFila[]> {
+    return firstValueFrom(this.http.get<RegistroActivoFila[]>(RUTA_REGISTRO[tipo]));
+  }
+
+  ficha(tipo: TipoRegistro, id: number): Promise<FichaRegistroActivo> {
+    return firstValueFrom(this.http.get<FichaRegistroActivo>(`${RUTA_REGISTRO[tipo]}/${id}`));
+  }
+
+  guardar(
+    tipo: TipoRegistro,
+    id: number | null,
+    cuerpo: Record<string, unknown>,
+  ): Promise<FichaRegistroActivo & { mensaje: string }> {
+    return firstValueFrom(
+      id === null
+        ? this.http.post<FichaRegistroActivo & { mensaje: string }>(RUTA_REGISTRO[tipo], cuerpo)
+        : this.http.put<FichaRegistroActivo & { mensaje: string }>(
+            `${RUTA_REGISTRO[tipo]}/${id}`,
+            cuerpo,
+          ),
+    );
+  }
+}

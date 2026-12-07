@@ -93,6 +93,12 @@ export {
   type FichaActivoFijo,
 } from './activos-fijos.service.js';
 export {
+  ActivosRegistrosService,
+  type FichaRegistroActivo,
+  type RegistroActivoVista,
+} from './activos-registros.service.js';
+export { TIPOS_REGISTRO, type TipoRegistro } from './activos-registros.reglas.js';
+export {
   type ActivoDepreciacion,
   type AnioDepreciacion,
   type CronogramaActivo,
