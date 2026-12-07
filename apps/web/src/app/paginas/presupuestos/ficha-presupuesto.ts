@@ -475,7 +475,7 @@ const ESTADO_FACTURA: Record<number, string> = {
         }
       }
       <p class="tenue">
-        Cerrar (firmado o no firmado), facturar, el PDF y el correo siguen en Dolibarr (Comercial ›
+        La factura desde el presupuesto, el PDF y el correo siguen en Dolibarr (Comercial ›
         Presupuestos).
       </p>
     } @else if (!error()) {
