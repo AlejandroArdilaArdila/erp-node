@@ -2785,8 +2785,10 @@ El producto de cada código se busca en este orden: homologación de integros
 referencia del producto y código de barras. El servidor vuelve a leer el archivo al crear (no confía
 en lo que manda el navegador). Sin GRANT nuevo: el CUFE se guarda en `facture_fourn_extrafields`,
 que ya se escribía; sonda `sql/diagnostico/probar-cargue-xml-compra.mts` con los permisos de
-producción. El XML se lee con un lector propio y mínimo (`xml-ubl.ts`: sin DOCTYPE ni entidades
-externas, ZIP con tope al descomprimir) porque la instalación de una librería XML quedó sin aprobar.
+producción. El XML se lee con fast-xml-parser (`xml-ubl.ts`, desde el 2026-12-07; antes un lector
+propio): se valida que esté bien formado y se rechaza el DOCTYPE, así no hay entidades declaradas ni
+externas. El ZIP se sigue leyendo con zlib de Node y un tope al descomprimir (fflate no permite
+limitar lo que infla un ZIP malicioso).
 
 Corrige integros (`cargar_facturas.lib.php`, `api_factura` `setProdFactures`):
 
