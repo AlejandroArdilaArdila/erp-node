@@ -2641,8 +2641,8 @@ Corrige integros:
   válido da un error claro en lugar de enviar sin remitente; el correo sale fuera de la
   transacción y luego se registra.
 
-Las solicitudes quedan ocultas (`verSolicitudes = false`) hasta correr
-`sql/2026-12-07_retenciones-solicitudes.sql` (rama `retenciones-solicitudes`).
+Las solicitudes necesitan `sql/2026-12-07_retenciones-solicitudes.sql` (GRANT INSERT en
+`llx_integros_ret_solicitud`).
 
 ### Avisos a los POS: API key del receptor cifrada
 

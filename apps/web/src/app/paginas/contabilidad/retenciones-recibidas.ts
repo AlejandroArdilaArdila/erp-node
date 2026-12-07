@@ -1017,11 +1017,8 @@ export class RetencionesRecibidas implements OnInit {
     ['disponible', 'Por consolidar'],
   ];
 
-  /**
-   * Solicitudes por correo: se activan cuando el usuario de la base tiene el permiso de
-   * sql/2026-12-07_retenciones-solicitudes.sql (sin él, el correo saldría y su registro fallaría).
-   */
-  protected readonly verSolicitudes = false;
+  /** Solicitudes por correo (requieren sql/2026-12-07_retenciones-solicitudes.sql). */
+  protected readonly verSolicitudes = true;
 
   /** Pestaña visible (0 conciliación, 1 certificados, 2 consolidar, 3 solicitudes). */
   protected readonly pestana = signal(0);
