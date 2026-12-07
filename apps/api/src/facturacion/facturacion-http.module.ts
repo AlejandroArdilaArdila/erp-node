@@ -11,6 +11,7 @@ import { DianController } from './dian.controller.js';
 import { FacturaPublicaController } from './factura-publica.controller.js';
 import { FacturasWebController } from './facturas-web.controller.js';
 import { RecibosCajaWebController } from './recibos-caja-web.controller.js';
+import { PresupuestosWebController } from './presupuestos-web.controller.js';
 import { FacturasPosController } from './facturas-pos.controller.js';
 import { FuentesFacturacion } from './fuentes-facturacion.js';
 import { PedidosPosController } from './pedidos-pos.controller.js';
@@ -28,6 +29,7 @@ import { VentaPosController } from './venta-pos.controller.js';
   controllers: [
     FacturasWebController,
     RecibosCajaWebController,
+    PresupuestosWebController,
     VentaPosController,
     CotizacionesController,
     PedidosPosController,

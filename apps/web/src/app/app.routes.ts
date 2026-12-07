@@ -17,6 +17,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   bancos: () => import('./paginas/bancos/listado-bancos').then((m) => m.ListadoBancos),
   egresos: () => import('./paginas/egresos/egresos').then((m) => m.EgresosPagina),
   recibos: () => import('./paginas/recibos/recibos').then((m) => m.RecibosPagina),
+  presupuestos: () =>
+    import('./paginas/presupuestos/presupuestos').then((m) => m.PresupuestosPagina),
   precios: () => import('./paginas/precios/cambios-precio').then((m) => m.CambiosPrecio),
   contabilidad: () =>
     import('./paginas/contabilidad/contabilidad').then((m) => m.ContabilidadPagina),
@@ -80,6 +82,14 @@ export const routes: Routes = [
         data: { permiso: 'facture.lire' },
         loadComponent: () =>
           import('./paginas/facturas/ventana-factura').then((m) => m.VentanaFactura),
+      },
+      {
+        path: 'presupuestos/:id',
+        title: 'Presupuesto · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'propale.lire' },
+        loadComponent: () =>
+          import('./paginas/presupuestos/ventana-presupuesto').then((m) => m.VentanaPresupuesto),
       },
       {
         path: 'recibos/:id',

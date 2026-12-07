@@ -2,6 +2,8 @@ import { VentasProductosRepositorio } from './ventas-productos.repositorio.js';
 import { VentasProductosService } from './ventas-productos.service.js';
 import { PagosFacturasRepositorio } from './pagos-facturas.repositorio.js';
 import { PagosFacturasService } from './pagos-facturas.service.js';
+import { PresupuestosRepositorio } from './presupuestos.repositorio.js';
+import { PresupuestosService } from './presupuestos.service.js';
 import { RecibosCajaRepositorio } from './recibos-caja.repositorio.js';
 import { RecibosCajaService } from './recibos-caja.service.js';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
@@ -98,6 +100,8 @@ import { VentaPosService } from './venta-pos.service.js';
     PagosFacturasService,
     RecibosCajaRepositorio,
     RecibosCajaService,
+    PresupuestosRepositorio,
+    PresupuestosService,
     VentasProductosRepositorio,
     VentasProductosService,
     EnvioFacturaService,
@@ -114,6 +118,7 @@ import { VentaPosService } from './venta-pos.service.js';
     CostosFacturaWebService,
     PagosFacturasService,
     RecibosCajaService,
+    PresupuestosService,
     VentasProductosService,
     ResumenClienteService,
     ResumenProveedorService,
