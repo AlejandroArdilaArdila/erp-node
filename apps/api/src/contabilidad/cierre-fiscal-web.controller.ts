@@ -8,6 +8,7 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -17,7 +18,7 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { CierreFiscalService } from '@erp/domain/contabilidad';
+import { CierreFiscalService, NotaContablePdfService } from '@erp/domain/contabilidad';
 
 /**
  * Cierre fiscal en la aplicación web (reemplaza cierreFiscal.php y api_cierrefiscal de integros).
@@ -29,7 +30,10 @@ import { CierreFiscalService } from '@erp/domain/contabilidad';
 @UseGuards(SesionWebGuard)
 @PermisoWeb('integros.contabilidad.read')
 export class CierreFiscalWebController {
-  constructor(private readonly cierre: CierreFiscalService) {}
+  constructor(
+    private readonly cierre: CierreFiscalService,
+    private readonly pdfs: NotaContablePdfService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Cuentas de resultado, periodo sugerido e historial' })
@@ -83,5 +87,22 @@ export class CierreFiscalWebController {
   @ApiResponse({ status: 409, description: '{ error } periodo 13 cerrado' })
   anular(@UsuarioActual() a: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.cierre.anular(a, id);
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({
+    summary:
+      'PDF del cierre fiscal (la nota de cierre) (el de integros): ?papel=LETTER|LEGAL&copias=1|2&cuenta=1|0&detalle=0|1',
+  })
+  @ApiResponse({ status: 404, description: '{ error } no existe' })
+  async pdf(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() consulta: Record<string, string>,
+  ): Promise<StreamableFile> {
+    const r = await this.pdfs.pdf(id, consulta, true);
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
   }
 }
