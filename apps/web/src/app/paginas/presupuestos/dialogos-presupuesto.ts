@@ -210,14 +210,15 @@ export interface DatosLineaPresupuesto {
           <input
             matInput
             inputmode="decimal"
-            [placeholder]="d.precioVenta ?? ''"
             [ngModel]="precio()"
             (ngModelChange)="precio.set($event)"
           />
           @if (!precioValido()) {
             <mat-hint class="mal">Precio no válido</mat-hint>
           } @else if (!precio().trim()) {
-            <mat-hint>{{ d.nueva ? 'Vacío: el precio de venta' : 'Vacío: el actual' }}</mat-hint>
+            <mat-hint>{{
+              d.nueva ? 'Vacío: el de venta (' + (d.precioVenta ?? '0') + ')' : 'Vacío: el actual'
+            }}</mat-hint>
           }
         </mat-form-field>
         <mat-form-field>
@@ -274,7 +275,7 @@ export interface DatosLineaPresupuesto {
     .rejilla {
       display: grid;
       grid-template-columns: repeat(2, minmax(10rem, 1fr));
-      gap: 0 1rem;
+      gap: 0.75rem 1rem;
       min-width: min(26rem, 80vw);
     }
     .casillas {
