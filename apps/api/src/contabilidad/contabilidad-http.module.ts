@@ -7,6 +7,7 @@ import { PlantillasContablesWebController } from './plantillas-contables-web.con
 import { CierreFiscalWebController } from './cierre-fiscal-web.controller.js';
 import { RetencionesConsolidacionWebController } from './retenciones-consolidacion-web.controller.js';
 import { RetencionesGestionWebController } from './retenciones-gestion-web.controller.js';
+import { RetencionesTarjetasWebController } from './retenciones-tarjetas-web.controller.js';
 import { RetencionesRecibidasWebController } from './retenciones-recibidas-web.controller.js';
 import { NotasContablesWebController } from './notas-contables-web.controller.js';
 import { PucWebController } from './puc-web.controller.js';
@@ -24,6 +25,7 @@ import { RegistrosContablesWebController } from './registros-contables-web.contr
     CierreFiscalWebController,
     RetencionesConsolidacionWebController,
     RetencionesGestionWebController,
+    RetencionesTarjetasWebController,
     RetencionesRecibidasWebController,
   ],
 })

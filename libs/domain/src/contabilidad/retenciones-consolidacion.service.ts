@@ -46,12 +46,14 @@ const ORIGEN = 'retenciones-consolidacion-web';
 const C = {
   sinCertificado: 'INTEGROS_RET_SIN_CERTIFICADO',
   icaSiguientes: 'INTEGROS_RET_ICA_PERIODOS_SIGUIENTES',
+  tarjetas: 'INTEGROS_RET_TARJETAS',
   cuenta: (t: TipoRetencion) => `INTEGROS_RET_CUENTA_${t.toUpperCase()}`,
   tercero: (t: TipoRetencion) => `INTEGROS_RET_TERCERO_${t.toUpperCase()}`,
 };
 const NOMBRES_CONFIG = [
   C.sinCertificado,
   C.icaSiguientes,
+  C.tarjetas,
   ...TIPOS_RETENCION.flatMap((t) => [C.cuenta(t), C.tercero(t)]),
 ];
 
@@ -122,6 +124,8 @@ const ESQUEMA_CONFIG = z
       .max(12, { error: 'Entre 0 y 12' }),
     cuentas: z.object({ renta: cuentaOpcional, iva: cuentaOpcional, ica: cuentaOpcional }).strict(),
     terceros: z.object({ renta: idOpcional, iva: idOpcional, ica: idOpcional }).strict(),
+    /** INTEGROS_RET_TARJETAS: liquidaciones de tarjetas (sin el campo no se cambia). */
+    tarjetas: z.boolean({ error: 'Valor inválido' }).optional(),
   })
   .strict();
 
@@ -144,6 +148,8 @@ const fechaReal = (f: string) => {
 export interface ConfigConsolidacion {
   sinCertificado: SinCertificado;
   icaPeriodosSiguientes: number;
+  /** Retenciones de tarjetas encendidas (INTEGROS_RET_TARJETAS). */
+  tarjetas: boolean;
   cuentas: Record<TipoRetencion, { codigo: string; nombre: string | null } | null>;
   terceros: Record<TipoRetencion, { id: number; nombre: string; nit: string } | null>;
 }
@@ -216,6 +222,7 @@ export class RetencionesConsolidacionService {
         ? (sin as SinCertificado)
         : 'avisar',
       icaPeriodosSiguientes: Number.isFinite(ica) ? Math.max(0, Math.min(12, ica)) : 2,
+      tarjetas: (Number.parseInt(v.get(C.tarjetas) ?? '', 10) || 0) !== 0,
       cuentas,
       terceros: ters,
     };
@@ -254,6 +261,9 @@ export class RetencionesConsolidacionService {
       const e = actor.entity;
       await this.constantes.guardar(tx, C.sinCertificado, d.sinCertificado, e);
       await this.constantes.guardar(tx, C.icaSiguientes, String(d.icaPeriodosSiguientes), e);
+      if (d.tarjetas !== undefined) {
+        await this.constantes.guardar(tx, C.tarjetas, d.tarjetas ? '1' : '0', e);
+      }
       for (const t of TIPOS_RETENCION) {
         await this.constantes.guardar(tx, C.cuenta(t), d.cuentas[t], e);
         await this.constantes.guardar(

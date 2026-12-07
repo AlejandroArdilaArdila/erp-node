@@ -36,6 +36,7 @@ import { CertificadoRetencion, type SugerenciaCertificado } from './certificado-
 import { ConsolidacionRetenciones } from './consolidacion-retenciones';
 import { pesosLibro } from './contabilidad-api';
 import { SolicitudCertificados } from './solicitud-certificados';
+import { TarjetasRetenciones } from './tarjetas-retenciones';
 import {
   type Agrupar,
   type Certificado,
@@ -44,6 +45,7 @@ import {
   type FilaConciliacion,
   type MovimientoRetencion,
   RetencionesApi,
+  ConsolidacionRetencionesApi,
   RetencionesGestionApi,
   type SolicitudCertificados as Solicitud,
   TIPOS_RETENCION,
@@ -112,8 +114,9 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
  * las retenciones en una declaración (`ConsolidacionRetenciones`). Desde el panel de una fila con
  * diferencia se genera la nota de ajuste (J, `AjusteRetencion`) y desde la barra se cargan
  * certificados de un Excel o CSV (X, `CargueCertificados`) o se piden por correo a los agentes (S,
- * `SolicitudCertificados`; la pestaña Solicitudes es el historial). La liquidación de tarjetas sigue
- * en integros.
+ * `SolicitudCertificados`; la pestaña Solicitudes es el historial). Con las retenciones de tarjetas
+ * encendidas (configuración de la consolidación), la pestaña Tarjetas carga las liquidaciones de las
+ * redes (`TarjetasRetenciones`).
  *
  * El panel de una fila muestra sus movimientos contables y sus certificados en dos grillas
  * (`retenciones-detalle-movimientos`, `retenciones-detalle-certificados`) con las teclas de toda
@@ -142,13 +145,14 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
     MatTabsModule,
     PanelLateral,
     SolicitudCertificados,
+    TarjetasRetenciones,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <!-- La pestaña Consolidar tiene su propia barra (y sus letras A, T, P, N). -->
-    @if (pestana() !== 2) {
+    <!-- Las pestañas Consolidar y Tarjetas tienen su propia barra (y sus letras). -->
+    @if (pestana() !== 2 && pestana() !== indiceTarjetas) {
       <div class="barra">
         <mat-form-field class="corto" subscriptSizing="dynamic">
           <mat-label>Año</mat-label>
@@ -447,7 +451,11 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
       </mat-tab>
       <mat-tab label="Consolidar">
         <ng-template matTabContent>
-          <erp-consolidacion-retenciones class="consolidacion" [aniosDisponibles]="anios()" />
+          <erp-consolidacion-retenciones
+            class="consolidacion"
+            [aniosDisponibles]="anios()"
+            (configCambiada)="verTarjetas.set($event.tarjetas)"
+          />
         </ng-template>
       </mat-tab>
       @if (verSolicitudes) {
@@ -513,7 +521,12 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
                       <erp-filtro-columna campo="filas" tipo="numero" [filtros]="filtrosS" />
                     </ng-template>
                   </e-column>
-                  <e-column field="total" headerText="Valor registrado" width="140" textAlign="Right">
+                  <e-column
+                    field="total"
+                    headerText="Valor registrado"
+                    width="140"
+                    textAlign="Right"
+                  >
                     <ng-template #template let-s>{{ pesos(s.original.total) }}</ng-template>
                     <ng-template #filterTemplate>
                       <erp-filtro-columna campo="total" tipo="numero" [filtros]="filtrosS" />
@@ -547,6 +560,13 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
                 </e-columns>
               </ejs-grid>
             </div>
+          </ng-template>
+        </mat-tab>
+      }
+      @if (verTarjetas()) {
+        <mat-tab label="Tarjetas">
+          <ng-template matTabContent>
+            <erp-tarjetas-retenciones class="consolidacion" [aniosDisponibles]="anios()" />
           </ng-template>
         </mat-tab>
       }
@@ -996,6 +1016,7 @@ export class RetencionesRecibidas implements OnInit {
   private readonly api = inject(RetencionesApi);
   private readonly sesion = inject(SesionService);
   private readonly gestion = inject(RetencionesGestionApi);
+  private readonly consolidacion = inject(ConsolidacionRetencionesApi);
 
   protected readonly puedeGestionar = computed(() =>
     this.sesion.tiene('integros.retencionesrecibidas.gestionar'),
@@ -1022,6 +1043,9 @@ export class RetencionesRecibidas implements OnInit {
 
   /** Pestaña visible (0 conciliación, 1 certificados, 2 consolidar, 3 solicitudes). */
   protected readonly pestana = signal(0);
+  /** Retenciones de tarjetas encendidas (INTEGROS_RET_TARJETAS): muestra la pestaña Tarjetas. */
+  protected readonly verTarjetas = signal(false);
+  protected readonly indiceTarjetas = this.verSolicitudes ? 4 : 3;
   protected readonly anios = signal<number[]>([]);
   protected readonly anio = signal(new Date().getFullYear());
   protected readonly tipo = signal('');
@@ -1174,6 +1198,10 @@ export class RetencionesRecibidas implements OnInit {
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
+    void this.consolidacion
+      .config()
+      .then((c) => this.verTarjetas.set(c.tarjetas))
+      .catch(() => undefined);
     await this.cargar();
   }
 

@@ -230,6 +230,8 @@ export const TEXTO_SOPORTE: Record<string, string> = {
 export interface ConfigConsolidacion {
   sinCertificado: SinCertificado;
   icaPeriodosSiguientes: number;
+  /** Retenciones de tarjetas encendidas (pestaña Tarjetas). */
+  tarjetas: boolean;
   cuentas: Record<TipoRetencion, { codigo: string; nombre: string | null } | null>;
   terceros: Record<TipoRetencion, { id: number; nombre: string; nit: string } | null>;
 }
@@ -237,6 +239,7 @@ export interface ConfigConsolidacion {
 export interface EntradaConfigConsolidacion {
   sinCertificado: SinCertificado;
   icaPeriodosSiguientes: number;
+  tarjetas: boolean;
   cuentas: Record<TipoRetencion, string>;
   terceros: Record<TipoRetencion, number>;
 }
@@ -520,5 +523,219 @@ export class RetencionesGestionApi {
     return firstValueFrom(
       this.http.get<SolicitudCertificados[]>(`${BASE}/solicitudes`, { params: { anio } }),
     );
+  }
+}
+
+// ── Retenciones de tarjetas ──
+
+const BASE_TARJ = '/api/web/contabilidad/retenciones/tarjetas';
+
+/** Campos de la liquidación, en el orden en que se mapean, con su nombre para el usuario. */
+export const CAMPOS_TARJETA = {
+  fecha: 'Fecha del abono',
+  bruto: 'Valor bruto (venta)',
+  comision: 'Comisión',
+  iva_comision: 'IVA de la comisión',
+  retefuente: 'Retención en la fuente',
+  reteiva: 'ReteIVA',
+  reteica: 'ReteICA',
+  iva_ventas: 'IVA de las ventas (base ReteIVA)',
+  neto: 'Neto abonado',
+  referencia: 'Referencia',
+} as const;
+export type CampoTarjeta = keyof typeof CAMPOS_TARJETA;
+export type MapeoTarjeta = Partial<Record<CampoTarjeta, number>>;
+
+export interface MontosTarjeta {
+  bruto: string;
+  comision: string;
+  iva_comision: string;
+  retefuente: string;
+  reteiva: string;
+  reteica: string;
+  iva_ventas: string;
+  neto: string;
+}
+
+export type CampoCuentaRed =
+  | 'cuentaPuente'
+  | 'cuentaBanco'
+  | 'cuentaComision'
+  | 'cuentaIvaComision'
+  | 'cuentaRetefuente'
+  | 'cuentaReteiva'
+  | 'cuentaReteica';
+
+export interface RedTarjeta {
+  id: number;
+  nombre: string;
+  idTercero: number;
+  tercero: string;
+  nit: string;
+  cuentaPuente: string;
+  cuentaBanco: string;
+  idBancoBanco: number | null;
+  idBancoPuente: number | null;
+  cuentaComision: string;
+  cuentaIvaComision: string;
+  cuentaRetefuente: string;
+  cuentaReteiva: string;
+  cuentaReteica: string;
+  idCiudadIca: number | null;
+  agrupar: 'mes' | 'dia';
+  activo: boolean;
+  tieneMapeo: boolean;
+  municipio: string;
+  bancoAbono: string;
+  bancoPuente: string;
+  saldoPuente: string;
+  nombres: Partial<Record<CampoCuentaRed, string>>;
+}
+
+export interface EntradaRed {
+  nombre: string;
+  idTercero: number;
+  idBancoBanco: number;
+  idBancoPuente: number;
+  cuentaPuente: string;
+  cuentaComision: string;
+  cuentaIvaComision: string;
+  cuentaRetefuente: string;
+  cuentaReteiva: string;
+  cuentaReteica: string;
+  idCiudadIca: number;
+  agrupar: 'mes' | 'dia';
+  activo: boolean;
+}
+
+export interface LecturaLiquidacion {
+  columnas: Array<{ col: number; texto: string }>;
+  muestra: Array<Record<string, string>>;
+  mapeo: MapeoTarjeta;
+  filaEncabezado: number;
+}
+
+export interface FilaLiquidacion extends MontosTarjeta {
+  fila: number;
+  fecha: string;
+  referencia: string;
+  estado: 'ok' | 'error';
+  mensaje: string;
+}
+
+export interface GrupoLiquidacion extends MontosTarjeta {
+  clave: string;
+  fecha: string;
+  filas: number;
+  bloqueado: string;
+}
+
+export interface RevisionLiquidacion {
+  filas: FilaLiquidacion[];
+  notas: GrupoLiquidacion[];
+  totales: MontosTarjeta;
+  desde: string | null;
+  hasta: string | null;
+  ok: number;
+  error: number;
+  repetido: string;
+}
+
+export interface CargueTarjeta extends MontosTarjeta {
+  id: number;
+  idRed: number;
+  red: string;
+  archivo: string | null;
+  fechaDesde: string | null;
+  fechaHasta: string | null;
+  filas: number;
+  estado: 'contabilizado' | 'pendiente' | 'anulado';
+  nota: string | null;
+  creado: string;
+  usuario: string;
+  notas: Array<{ id: number; ref: string }>;
+}
+
+/** Redes y liquidaciones de tarjetas (`/api/web/contabilidad/retenciones/tarjetas`). */
+@Injectable({ providedIn: 'root' })
+export class RetencionesTarjetasApi {
+  private readonly http = inject(HttpClient);
+
+  redes(): Promise<RedTarjeta[]> {
+    return firstValueFrom(this.http.get<RedTarjeta[]>(`${BASE_TARJ}/redes`));
+  }
+
+  bancos(): Promise<Array<{ id: number; label: string; cuenta: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ id: number; label: string; cuenta: string }>>(`${BASE_TARJ}/bancos`),
+    );
+  }
+
+  guardarRed(id: number | null, d: EntradaRed): Promise<{ id: number }> {
+    return firstValueFrom(
+      id === null
+        ? this.http.post<{ id: number }>(`${BASE_TARJ}/redes`, d)
+        : this.http.put<{ id: number }>(`${BASE_TARJ}/redes/${id}`, d),
+    );
+  }
+
+  eliminarRed(id: number): Promise<{ desactivada: boolean }> {
+    return firstValueFrom(this.http.delete<{ desactivada: boolean }>(`${BASE_TARJ}/redes/${id}`));
+  }
+
+  leer(idRed: number, archivo: File): Promise<LecturaLiquidacion> {
+    const form = new FormData();
+    form.append('archivo', archivo, archivo.name);
+    form.append('idRed', String(idRed));
+    return firstValueFrom(this.http.post<LecturaLiquidacion>(`${BASE_TARJ}/leer`, form));
+  }
+
+  revisar(
+    idRed: number,
+    archivo: File,
+    mapeo: MapeoTarjeta,
+    o: { confirmar?: boolean; forzar?: boolean; nota?: string } = {},
+  ): Promise<RevisionLiquidacion | { id: number; notas: string[]; aviso: string | null }> {
+    const form = new FormData();
+    form.append('archivo', archivo, archivo.name);
+    form.append('idRed', String(idRed));
+    form.append('mapeo', JSON.stringify(mapeo));
+    if (o.confirmar) form.append('confirmar', '1');
+    if (o.forzar) form.append('forzar', '1');
+    if (o.nota) form.append('nota', o.nota);
+    return firstValueFrom(
+      this.http.post<RevisionLiquidacion | { id: number; notas: string[]; aviso: string | null }>(
+        `${BASE_TARJ}/revisar`,
+        form,
+      ),
+    );
+  }
+
+  pendiente(
+    idRed: number,
+    archivo: File,
+    d: { fechaDesde: string; fechaHasta: string; nota: string },
+  ): Promise<{ id: number }> {
+    const form = new FormData();
+    form.append('archivo', archivo, archivo.name);
+    form.append('idRed', String(idRed));
+    form.append('fechaDesde', d.fechaDesde);
+    form.append('fechaHasta', d.fechaHasta);
+    form.append('nota', d.nota);
+    return firstValueFrom(this.http.post<{ id: number }>(`${BASE_TARJ}/pendientes`, form));
+  }
+
+  cargues(anio: number): Promise<CargueTarjeta[]> {
+    return firstValueFrom(
+      this.http.get<CargueTarjeta[]>(`${BASE_TARJ}/cargues`, { params: { anio } }),
+    );
+  }
+
+  urlArchivo(id: number): string {
+    return `${BASE_TARJ}/cargues/${id}/archivo?ver=1`;
+  }
+
+  anular(id: number): Promise<void> {
+    return firstValueFrom(this.http.post<void>(`${BASE_TARJ}/cargues/${id}/anular`, {}));
   }
 }
