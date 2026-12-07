@@ -471,7 +471,10 @@ async function correrIntegros(c: Caso): Promise<Resultado> {
     );
   }
   const res = salida.respuesta;
-  if (env.DEPURAR) console.log(`      integros: ${JSON.stringify((salida as { depuracion?: unknown }).depuracion)}`);
+  if (env.DEPURAR)
+    console.log(
+      `      integros: ${JSON.stringify((salida as { depuracion?: unknown }).depuracion)}`,
+    );
   const error =
     !salida.revision || String(salida.revision.estado) !== '0'
       ? `revisión: ${JSON.stringify(salida.revision?.estado ?? salida.salida)}`
@@ -606,7 +609,8 @@ try {
         `SELECT COUNT(*) AS movidas FROM zz_puc_base z JOIN llx_cuentas_contables cc ON cc.codigo = z.codigo
          WHERE cc.rowid <> z.rowid`,
       );
-      if (Number(o!.movidas) > 0) d.push(`erp-node cambió el rowid de ${String(o!.movidas)} cuentas`);
+      if (Number(o!.movidas) > 0)
+        d.push(`erp-node cambió el rowid de ${String(o!.movidas)} cuentas`);
     }
     const marca = d.length === 0 ? 'igual    ' : c.esperada ? 'ESPERADA ' : 'DIFERENTE';
     console.log(
