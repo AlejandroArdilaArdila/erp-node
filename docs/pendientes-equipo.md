@@ -2824,10 +2824,44 @@ Las «cotizaciones» del POS no son presupuestos de Dolibarr: son facturas en bo
 en `facture_extrafields` (ya portadas en `cotizaciones.service.ts` para apipos). En mercaboy
 `llx_propal` está vacía hoy.
 
-Pendiente (etapa B, necesita GRANT de INSERT/UPDATE/DELETE sobre `llx_propal`, `llx_propaldet`,
-`llx_propal_extrafields` y `llx_element_element`): crear y editar el borrador, líneas, validar
-(numeración `mod_propale_marbre`), cerrar firmado o no firmado, crear la factura desde el
-presupuesto, PDF (`cyan`) y correo. Mientras tanto se hacen en Dolibarr.
+Etapa B (abajo): crear y editar el borrador, líneas, validar, volver a borrador y eliminar.
+Pendiente (etapa C): cerrar firmado o no firmado (en integros, firmar crea el pedido de venta y
+envía correos), clasificar facturado, reabrir, crear la factura desde el presupuesto, PDF (`cyan`)
+y correo. Mientras tanto se hacen en Dolibarr.
+
+### Aplicación web: Ventas → Presupuestos (etapa B: crear y editar)
+
+Pedido del 2026-12-07 («sigue con la etapa B de presupuestos»). Imita la ficha de cotizaciones de
+integros (`custom/integros/src/cotizaciones/card.php`, que reemplaza a `comm/propal/card.php`) con
+su auditoría (`llx_integros_auditoria_cambios` y los eventos «Cotización X …» de la agenda).
+
+- **Nuevo presupuesto (N)** en el listado: cliente (B), fecha, días de validez
+  (`PROPALE_VALIDITY_DURATION`), entrega, ref. del cliente, condiciones (las del cliente) y notas;
+  G o Ctrl+S crean el borrador y el panel pasa a su ficha.
+- **Ficha:** A agrega un producto (precio de venta, o el escrito con o sin IVA; descuento en % o
+  en pesos sin IVA; IVA; descripción), ✎/✕ cambian o quitan líneas, M modifica la cabecera (validado:
+  solo ref. del cliente y notas), D valida (`mod_propale_marbre`, PR<aamm>-<nnnn>), B vuelve a
+  borrador (conserva la ref.), X elimina. En los diálogos, G o Ctrl+S guardan.
+- Rutas bajo `/api/web/presupuestos`: `GET opciones|clientes|productos`, `POST /`, `PATCH :id`,
+  `DELETE :id`, `POST|PATCH|DELETE :id/lineas[/:idLinea]`, `POST :id/validar|borrador`. Permisos:
+  `propale.creer` (validar también, sin permisos avanzados), eliminar en borrador con `creer` o
+  siempre con `propale.supprimer`.
+- **Script:** `sql/2026-12-07_presupuestos-escrituras.sql` (INSERT/UPDATE/DELETE en `llx_propal` y
+  `llx_propaldet`; DELETE en sus extrafields, `llx_element_contact` y `llx_categorie_propal`).
+- Comparador `sql/diagnostico/comparar-presupuestos.mts` (banco `php/presupuestos-copia.php`): 26
+  operaciones, cero diferencias; tres ESPERADAS (las correcciones de abajo).
+
+| Tema                         | integros                                                                                                            | erp-node                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Precio mínimo al editar      | La revisión se hace antes de definir `$price_base_type`: nunca aplica y deja bajar una línea por debajo del mínimo. | **Corrige:** la misma revisión que al agregar (`CantBeLessThanMinPrice[InclTax]`). |
+| Editar sin cambiar el precio | La línea digitada con IVA pasa a precio sin IVA (`subprice_ttc` = 0) y el total puede moverse unos centavos.        | **Corrige:** conserva el precio con IVA de la línea.                               |
+| Validar sin líneas           | Valida un presupuesto vacío.                                                                                        | **Corrige:** pide al menos una línea.                                              |
+| Eliminar con documentos      | Elimina aunque ya haya facturas o pedidos creados desde él (se pierde el vínculo).                                  | **Corrige:** no lo elimina.                                                        |
+| Volver a borrador            | «Modificar» desde validado.                                                                                         | Igual (desde validado; reabrir uno cerrado es de la etapa C).                      |
+| Descuento en pesos           | `prepararDescuento` con el precio sin IVA del formulario.                                                           | Igual; con precio con IVA se rechaza (integros lo ignoraba en silencio).           |
+| Líneas libres                | Rechazadas en mercaboy (`MAIN_DISABLE_FREE_LINES`).                                                                 | No se ofrecen.                                                                     |
+| PDF                          | Se regenera en cada acción (`MAIN_DISABLE_PDF_AUTOUPDATE` apagado) y la auditoría registra el archivo.              | Sin PDF todavía (etapa C): no hay entradas `archivo_` en la auditoría.             |
+| Otros                        | Contactos, cambiar de cliente, clonar, proyecto, disponibilidad, origen, almacén de venta.                          | Siguen en Dolibarr.                                                                |
 
 ### Aplicación web: Ventas → Nota crédito desde la ficha de la factura
 

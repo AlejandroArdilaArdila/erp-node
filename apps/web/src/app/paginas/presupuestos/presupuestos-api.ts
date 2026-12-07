@@ -55,6 +55,8 @@ export interface LineaPresupuesto {
   servicio: boolean;
   cantidad: string;
   precio: string;
+  /** Precio con IVA digitado; null si la línea se digitó sin IVA. */
+  precioConIva: string | null;
   descuento: string;
   iva: string;
   totalSinIva: string;
@@ -62,15 +64,92 @@ export interface LineaPresupuesto {
   total: string;
 }
 
+export interface AccionesPresupuesto {
+  editar: boolean;
+  editarNotas: boolean;
+  validar: boolean;
+  aBorrador: boolean;
+  borrar: boolean;
+}
+
 export interface PresupuestoFicha extends PresupuestoFila {
+  idCondicionPago: number | null;
   condicionPago: string | null;
+  idModoPago: number | null;
   modoPago: string | null;
+  acciones: AccionesPresupuesto;
   notaPublica: string | null;
   notaPrivada: string | null;
   validador: string | null;
   cerrador: string | null;
   lineas: LineaPresupuesto[];
   facturas: Array<{ id: number; ref: string; estado: number; total: string }>;
+}
+
+export interface OpcionesPresupuesto {
+  condiciones: Array<{ id: number; nombre: string }>;
+  modos: Array<{ id: number; nombre: string }>;
+  diasValidez: number;
+}
+
+export interface ClientePresupuesto {
+  id: number;
+  nombre: string;
+  alias: string | null;
+  documento: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+}
+
+export interface ProductoPresupuesto {
+  id: number;
+  ref: string;
+  nombre: string;
+  codigoBarras: string | null;
+  servicio: boolean;
+  iva: string;
+  precio: string;
+  precioConIva: string;
+  base: 'HT' | 'TTC';
+}
+
+export interface NuevoPresupuesto {
+  idCliente: number;
+  fecha: string;
+  diasValidez?: number | null;
+  entrega?: string | null;
+  refCliente?: string | null;
+  condicionPago?: number | null;
+  modoPago?: number | null;
+  notaPublica?: string | null;
+  notaPrivada?: string | null;
+}
+
+export interface CabeceraPresupuesto {
+  fecha: string;
+  finValidez: string | null;
+  entrega: string | null;
+  refCliente: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+  notaPublica: string | null;
+  notaPrivada: string | null;
+}
+
+export interface LineaPresupuestoEntrada {
+  cantidad?: string;
+  precio?: string | null;
+  precioIncluyeIva?: boolean;
+  descuento?: string | null;
+  descuentoMonto?: string | null;
+  iva?: string | null;
+  descripcion?: string | null;
+}
+
+export interface ResultadoPresupuesto {
+  id: number;
+  ref: string;
+  estado: 'borrador' | 'validado';
 }
 
 /** Columnas por las que el servidor ordena (CAMPOS_PRESUPUESTO). */
@@ -110,5 +189,54 @@ export class PresupuestosApi {
 
   ficha(id: number): Promise<PresupuestoFicha> {
     return firstValueFrom(this.http.get<PresupuestoFicha>(`${BASE}/${id}`));
+  }
+
+  opciones(): Promise<OpcionesPresupuesto> {
+    return firstValueFrom(this.http.get<OpcionesPresupuesto>(`${BASE}/opciones`));
+  }
+
+  clientes(q: string): Promise<ClientePresupuesto[]> {
+    return firstValueFrom(this.http.get<ClientePresupuesto[]>(`${BASE}/clientes`, { params: { q } }));
+  }
+
+  productos(q: string): Promise<ProductoPresupuesto[]> {
+    return firstValueFrom(
+      this.http.get<ProductoPresupuesto[]>(`${BASE}/productos`, { params: { q } }),
+    );
+  }
+
+  crear(p: NuevoPresupuesto): Promise<ResultadoPresupuesto> {
+    return firstValueFrom(this.http.post<ResultadoPresupuesto>(BASE, p));
+  }
+
+  editar(id: number, c: Partial<CabeceraPresupuesto>): Promise<ResultadoPresupuesto> {
+    return firstValueFrom(this.http.patch<ResultadoPresupuesto>(`${BASE}/${id}`, c));
+  }
+
+  borrar(id: number): Promise<{ ok: true; ref: string }> {
+    return firstValueFrom(this.http.delete<{ ok: true; ref: string }>(`${BASE}/${id}`));
+  }
+
+  agregarLinea(
+    id: number,
+    l: LineaPresupuestoEntrada & { idProducto: number },
+  ): Promise<{ idLinea: number }> {
+    return firstValueFrom(this.http.post<{ idLinea: number }>(`${BASE}/${id}/lineas`, l));
+  }
+
+  editarLinea(id: number, idLinea: number, l: LineaPresupuestoEntrada): Promise<unknown> {
+    return firstValueFrom(this.http.patch(`${BASE}/${id}/lineas/${idLinea}`, l));
+  }
+
+  borrarLinea(id: number, idLinea: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${BASE}/${id}/lineas/${idLinea}`));
+  }
+
+  validar(id: number): Promise<ResultadoPresupuesto> {
+    return firstValueFrom(this.http.post<ResultadoPresupuesto>(`${BASE}/${id}/validar`, {}));
+  }
+
+  aBorrador(id: number): Promise<ResultadoPresupuesto> {
+    return firstValueFrom(this.http.post<ResultadoPresupuesto>(`${BASE}/${id}/borrador`, {}));
   }
 }
