@@ -92,3 +92,10 @@ export {
 export { traduccionDolibarr } from './traducciones-dolibarr.js';
 export type { LineaAsientoRecibo, ReciboDetalle, ReciboFila } from './recibos-caja.repositorio.js';
 export { RecibosCajaService } from './recibos-caja.service.js';
+export type {
+  EstadoPresupuesto,
+  LineaPresupuesto,
+  PresupuestoDetalle,
+  PresupuestoFila,
+} from './presupuestos.repositorio.js';
+export { PresupuestosService } from './presupuestos.service.js';

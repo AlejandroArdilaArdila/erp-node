@@ -2807,6 +2807,26 @@ IBUA…), descuentos y cargos de cabecera (fletes) y retenciones del XML (se avi
 en la ficha), facturas en otra moneda, compras por almacén, centros de costos y adjuntar el XML a la
 factura.
 
+### Aplicación web: Ventas → Presupuestos (etapa A: listado y ficha)
+
+Pedido del 2026-12-07 («ventas: presupuestos / cotizaciones»). **Ventas › Presupuestos** (antes «en
+migración»; `comm/propal/list.php` y `card.php` de Dolibarr): listado del servidor con filtros por
+columna, totales sin y con IVA de lo filtrado y exportar; los validados con la fecha de validez ya
+pasada se marcan «vencido». Clic o Enter abre la ficha en el panel (cabecera, líneas en grilla,
+facturas creadas desde el presupuesto, notas); doble clic o Ctrl+Enter, en `/v/presupuestos/:id`.
+Rutas `POST /api/web/presupuestos/consulta` y `GET /api/web/presupuestos/:id`, permiso «Leer
+presupuestos» (`propale.lire`); sin «ver todos los clientes» (`societe.client.voir`), solo los de
+los clientes del comercial, como Dolibarr. Solo lectura: sin GRANT.
+
+Las «cotizaciones» del POS no son presupuestos de Dolibarr: son facturas en borrador con sus campos
+en `facture_extrafields` (ya portadas en `cotizaciones.service.ts` para apipos). En mercaboy
+`llx_propal` está vacía hoy.
+
+Pendiente (etapa B, necesita GRANT de INSERT/UPDATE/DELETE sobre `llx_propal`, `llx_propaldet`,
+`llx_propal_extrafields` y `llx_element_element`): crear y editar el borrador, líneas, validar
+(numeración `mod_propale_marbre`), cerrar firmado o no firmado, crear la factura desde el
+presupuesto, PDF (`cyan`) y correo. Mientras tanto se hacen en Dolibarr.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

@@ -1,0 +1,344 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  ResizeService,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import { formatoPesos } from '../terceros/formato-tercero';
+import { FichaPresupuesto } from './ficha-presupuesto';
+import {
+  CODIGO_ESTADO,
+  ESTADOS_PRESUPUESTO,
+  ORDENABLES_PRESUPUESTO,
+  type PresupuestoFila,
+  PresupuestosApi,
+} from './presupuestos-api';
+
+type FilaGrilla = Omit<PresupuestoFila, 'totalSinIva' | 'iva' | 'total'> & {
+  totalSinIva: number;
+  iva: number;
+  total: number;
+  estadoTexto: string;
+};
+
+const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map(([k, texto]) => ({
+  valor: CODIGO_ESTADO[k as keyof typeof CODIGO_ESTADO],
+  texto,
+}));
+
+/**
+ * Ventas › Presupuestos (comm/propal/list.php): listado del servidor con filtros por columna, totales
+ * de lo filtrado y exportar. Clic o Enter abre la ficha en el panel; doble clic o Ctrl+Enter, en su
+ * ventana (/v/presupuestos/:id). Sin «ver todos los clientes» (societe.client.voir), solo los
+ * presupuestos de los clientes del comercial, como Dolibarr. Crear, editar, validar, cerrar y
+ * facturar siguen en Dolibarr.
+ */
+@Component({
+  selector: 'erp-presupuestos',
+  imports: [
+    BarraGrilla,
+    ClicFila,
+    FichaPresupuesto,
+    FiltroColumnaComponente,
+    GridModule,
+    MatIconModule,
+    PanelLateral,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService, ResizeService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header class="cabecera">
+      <h1><mat-icon>request_quote</mat-icon> Presupuestos</h1>
+      <span class="total">{{ c.datos().count }} presupuestos</span>
+      <span class="espacio"></span>
+    </header>
+    @if (c.error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    <div class="contenedor-grilla" [class.cargando]="c.cargando()">
+      <ejs-grid
+        #grilla
+        erpVistaGrilla="presupuestos"
+        #vista="vistaGrilla"
+        [dataSource]="c.datos()"
+        locale="es"
+        height="100%"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+        [allowSorting]="true"
+        [allowMultiSorting]="false"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+        [urlFila]="urlPresupuesto"
+        (clicFila)="abrir($event)"
+        (rowDataBound)="marcarFila($event)"
+        (dataStateChange)="c.cargar($event)"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="c.filtros.filtros().size"
+            [ocupado]="c.exportando()"
+            (excel)="exportar('excel')"
+            (csv)="exportar('csv')"
+            (recargar)="c.cargar()"
+            (quitarFiltros)="c.filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column
+            field="id"
+            [isPrimaryKey]="true"
+            [visible]="false"
+            [showInColumnChooser]="false"
+          />
+          <e-column field="ref" headerText="Ref." width="140">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="refCliente" headerText="Ref. del cliente" width="150">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="refCliente" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="tercero" headerText="Cliente" width="240">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="nit" headerText="NIT" width="130" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="nit" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="fecha" headerText="Fecha" width="120">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="finValidez" headerText="Válido hasta" width="130">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="finValidez" tipo="fecha" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="entrega" headerText="Entrega" width="120" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="entrega" tipo="fecha" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="totalSinIva" headerText="Total sin IVA" width="150" textAlign="Right">
+            <ng-template #template let-f>{{ pesos(f.totalSinIva) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="totalSinIva" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="iva" headerText="IVA" width="130" textAlign="Right" [visible]="false">
+            <ng-template #template let-f>{{ pesos(f.iva) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="iva" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="total" headerText="Total" width="150" textAlign="Right">
+            <ng-template #template let-f>{{ pesos(f.total) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="total" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="estadoTexto" headerText="Estado" width="160">
+            <ng-template #template let-f
+              >{{ f.estadoTexto }}{{ f.vencido ? ' · vencido' : '' }}</ng-template
+            >
+            <ng-template #filterTemplate>
+              <erp-filtro-columna
+                campo="estado"
+                tipo="lista"
+                [filtros]="c.filtros"
+                [opciones]="estadosFiltro"
+              />
+            </ng-template>
+          </e-column>
+          <e-column field="autor" headerText="Creado por" width="170" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="autor" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="fechaValidacion" headerText="Validado" width="150" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="fechaValidacion" tipo="fecha" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="fechaCierre" headerText="Cerrado" width="150" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="fechaCierre" tipo="fecha" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
+    </div>
+    <div class="pie">
+      <span>Total de lo filtrado</span>
+      <span>Sin IVA</span>
+      <strong class="cifra">{{ pesos(sinIva()) }}</strong>
+      <span>Con IVA</span>
+      <strong class="cifra">{{ pesos(conIva()) }}</strong>
+    </div>
+
+    @if (abierto(); as a) {
+      <erp-panel-lateral
+        [titulo]="a.ref + (a.tercero ? ' · ' + a.tercero : '')"
+        subtitulo="Presupuesto"
+        [urlVentana]="'/v/presupuestos/' + a.id"
+        (cerrar)="abierto.set(null)"
+      >
+        <erp-ficha-presupuesto [id]="a.id" />
+      </erp-panel-lateral>
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      padding: 1rem 1.5rem;
+      height: calc(100vh - 6rem);
+      box-sizing: border-box;
+    }
+    .cabecera {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .cabecera h1 {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0;
+      font-size: 1.4rem;
+    }
+    .total {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .espacio {
+      flex: 1;
+    }
+    .contenedor-grilla {
+      flex: 1;
+      min-height: 0;
+      transition: opacity 0.15s;
+    }
+    .contenedor-grilla.cargando {
+      opacity: 0.6;
+    }
+    .pie {
+      display: flex;
+      justify-content: flex-end;
+      align-items: baseline;
+      gap: 0.75rem;
+      white-space: nowrap;
+    }
+    .cifra {
+      font-variant-numeric: tabular-nums;
+    }
+    .error {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1rem;
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+    :host ::ng-deep .e-row.vencido td {
+      color: var(--mat-sys-error);
+    }
+  `,
+})
+export class PresupuestosPagina {
+  private readonly api = inject(PresupuestosApi);
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly vista = viewChild<VistaGrilla>('vista');
+
+  protected readonly pesos = (v: string | number): string => formatoPesos(String(v));
+  protected readonly estadosFiltro = ESTADOS_FILTRO;
+  protected readonly sinIva = signal('0');
+  protected readonly conIva = signal('0');
+  protected readonly abierto = signal<{ id: number; ref: string; tercero: string | null } | null>(
+    null,
+  );
+
+  protected readonly c = new CargadorGrilla<PresupuestoFila, FilaGrilla>(
+    async (q) => {
+      const r = await this.api.consultar(q);
+      this.sinIva.set(r.sinIva);
+      this.conIva.set(r.conIva);
+      return r;
+    },
+    (f) => ({
+      ...f,
+      totalSinIva: Number(f.totalSinIva),
+      iva: Number(f.iva),
+      total: Number(f.total),
+      estadoTexto: ESTADOS_PRESUPUESTO[f.estado],
+    }),
+    ORDENABLES_PRESUPUESTO,
+  );
+
+  protected readonly urlPresupuesto = (f: FilaGrilla): string => `/v/presupuestos/${f.id}`;
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    effect(() => {
+      this.c.filtros.filtros();
+      untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
+    });
+  }
+
+  protected abrir(e: RecordClickEventArgs): void {
+    const f = e.rowData as FilaGrilla | undefined;
+    if (f) this.abierto.set({ id: f.id, ref: f.ref, tercero: f.tercero });
+  }
+
+  protected marcarFila(a: RowDataBoundEventArgs): void {
+    if ((a.data as FilaGrilla | undefined)?.vencido) a.row?.classList.add('vencido');
+  }
+
+  protected exportar(formato: 'excel' | 'csv'): Promise<void> {
+    return this.c.exportar(this.vista(), formato, 'presupuestos', (f) => ({
+      ...f,
+      estado: ESTADOS_PRESUPUESTO[f.estado],
+      vencido: f.vencido ? 'Sí' : 'No',
+    }));
+  }
+}
