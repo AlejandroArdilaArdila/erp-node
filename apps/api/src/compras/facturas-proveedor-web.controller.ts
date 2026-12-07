@@ -11,9 +11,12 @@ import {
   Put,
   Query,
   StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
   SesionWebGuard,
@@ -36,6 +39,7 @@ import {
   EnvioDocumentoSoporteService,
   DocumentoSoportePdfService,
   esDocumentoSoporte,
+  ImportacionXmlCompraService,
 } from '@erp/domain/compras';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
@@ -61,6 +65,7 @@ export class FacturasProveedorWebController {
     private readonly sesiones: SesionWebService,
     private readonly envioSoporte: EnvioDocumentoSoporteService,
     private readonly pdfSoporte: DocumentoSoportePdfService,
+    private readonly importacionXml: ImportacionXmlCompraService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoCompras> {
@@ -184,6 +189,36 @@ export class FacturasProveedorWebController {
     @Param('idEgreso', ParseIntPipe) idEgreso: number,
   ) {
     return this.egresos.anular(actor, idEgreso, await this.tiene(actor));
+  }
+
+  @Post('xml/leer')
+  @HttpCode(200)
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Leer el XML (o ZIP) de la DIAN: proveedor por NIT, duplicadas y producto de cada línea (no crea nada)',
+  })
+  async leerXml(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @UploadedFile() archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+  ) {
+    return this.importacionXml.leer(actor, archivo, await this.tiene(actor));
+  }
+
+  @Post('xml/crear')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Crear el borrador desde el XML: el mismo archivo y "elecciones" (JSON: lineas[{indice, idProducto, tipo, incluir}])',
+  })
+  async crearDesdeXml(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @UploadedFile() archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+    @Body('elecciones') elecciones: unknown,
+  ) {
+    return this.importacionXml.crear(actor, archivo, elecciones, await this.tiene(actor));
   }
 
   @Get('nueva')

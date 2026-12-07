@@ -33,6 +33,7 @@ import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { CargueXmlFactura } from './cargue-xml-factura';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
@@ -84,7 +85,7 @@ const opciones = (m: Record<string | number, string>) =>
  * clic → ficha en el panel lateral. "Nueva factura" crea el borrador sin orden y abre su ficha;
  * "Pagar a proveedor" abre el pago con comprobante de egreso de varias facturas del proveedor.
  *
- * Teclas: N nueva factura; A pagar a proveedor.
+ * Teclas: N nueva factura; X cargar el XML de la DIAN; A pagar a proveedor.
  */
 @Component({
   selector: 'erp-listado-facturas-proveedor',
@@ -98,6 +99,7 @@ const opciones = (m: Record<string | number, string>) =>
     FiltroColumnaComponente,
     VistaGrilla,
     PanelLateral,
+    CargueXmlFactura,
     FichaFacturaProveedorComponente,
     PagoAProveedor,
   ],
@@ -125,6 +127,14 @@ const opciones = (m: Record<string | number, string>) =>
           [disabled]="creando()"
         >
           <mat-icon>undo</mat-icon> Nueva nota crédito
+        </button>
+        <button
+          mat-stroked-button
+          erpAtajo="X"
+          erpAtajoEtiqueta="Cargar el XML de la DIAN"
+          (click)="cargarXml()"
+        >
+          <mat-icon>upload_file</mat-icon> Cargar XML
         </button>
         <button mat-flat-button erpAtajo="N" (click)="nueva()" [disabled]="creando()">
           <mat-icon>note_add</mat-icon> Nueva factura
@@ -355,6 +365,15 @@ const opciones = (m: Record<string | number, string>) =>
         (cerrar)="pagando.set(false)"
       >
         <erp-pago-a-proveedor (registrado)="alPagar($event)" (cancelar)="pagando.set(false)" />
+      </erp-panel-lateral>
+    }
+    @if (cargandoXml()) {
+      <erp-panel-lateral
+        titulo="Cargar factura desde el XML"
+        subtitulo="Factura electrónica del proveedor (DIAN)"
+        (cerrar)="cargandoXml.set(false)"
+      >
+        <erp-cargue-xml-factura (creada)="alCargarXml($event)" />
       </erp-panel-lateral>
     }
     @if (ficha(); as f) {
@@ -645,6 +664,7 @@ export class ListadoFacturasProveedor implements OnInit {
 
   protected pagar(): void {
     if (this.ficha() !== null) this.cerrar();
+    this.cargandoXml.set(false);
     this.pagando.set(true);
   }
 
@@ -657,6 +677,26 @@ export class ListadoFacturasProveedor implements OnInit {
       { duration: 8000 },
     );
     void this.c.cargar();
+  }
+
+  /** Cargue desde el XML: cierra la ficha abierta para no tener dos paneles. */
+  protected readonly cargandoXml = signal(false);
+
+  protected cargarXml(): void {
+    if (this.ficha() !== null) this.cerrar();
+    this.pagando.set(false);
+    this.cargandoXml.set(true);
+  }
+
+  protected alCargarXml(r: { id: number; ref: string; avisos: string[] }): void {
+    this.cargandoXml.set(false);
+    this.aviso.open(
+      `Borrador ${r.ref} creado desde el XML.${r.avisos.length ? ` ${r.avisos.join(' ')}` : ''}`,
+      'Cerrar',
+      { duration: r.avisos.length ? 15000 : 6000 },
+    );
+    void this.c.cargar();
+    this.abrirFicha(r.id);
   }
 
   protected eliminada(): void {

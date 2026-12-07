@@ -2767,6 +2767,46 @@ Precios del producto), el editor de impuestos especiales de la fila (las filas c
 editados se rechazan con aviso), la impresión masiva de etiquetas, el redondeo masivo, varios
 niveles de precio y precio por almacén.
 
+### Aplicación web: Compras → Cargar la factura de proveedor desde el XML de la DIAN
+
+Pedido del 2026-12-07 («importar factura de proveedor desde XML DIAN»). En **Compras › Facturas de
+proveedor**, **Cargar XML (X)** abre un panel: se sube el XML (AttachedDocument o Invoice suelto) o
+el ZIP que entrega la DIAN, se ve la cabecera (proveedor buscado por NIT, número, fechas, CUFE,
+totales), lo que bloquea el cargue y los avisos, y la grilla de líneas con el producto encontrado.
+Clic o Enter en una línea: elegir otro producto (P), dejarla como línea libre (B), marcarla como
+servicio o no cargarla (Q). **Crear borrador (G o Ctrl+S)** crea la factura sin orden con la
+cabecera del XML (condición, modo de pago y cuenta del proveedor), agrega las líneas con las mismas
+reglas de «Agregar línea» de la ficha, guarda CUFE y QR, y abre la ficha para revisarla y validarla.
+Rutas `POST /api/web/compras/facturas/xml/leer` y `xml/crear` (multipart: `archivo` y
+`elecciones`).
+
+El producto de cada código se busca en este orden: homologación de integros
+(`llx_productos_homologados`, con el NIT), referencia del proveedor en sus precios de compra,
+referencia del producto y código de barras. El servidor vuelve a leer el archivo al crear (no confía
+en lo que manda el navegador). Sin GRANT nuevo: el CUFE se guarda en `facture_fourn_extrafields`,
+que ya se escribía; sonda `sql/diagnostico/probar-cargue-xml-compra.mts` con los permisos de
+producción. El XML se lee con un lector propio y mínimo (`xml-ubl.ts`: sin DOCTYPE ni entidades
+externas, ZIP con tope al descomprimir) porque la instalación de una librería XML quedó sin aprobar.
+
+Corrige integros (`cargar_facturas.lib.php`, `api_factura` `setProdFactures`):
+
+- No revisaba ningún permiso; ahora exige crear facturas de proveedor.
+- Duplicada solo por número del proveedor; ahora también por CUFE.
+- El proveedor se buscaba con `siren LIKE '%nit'` (otro NIT que termine igual servía) y con SQL sin
+  escapar; ahora el NIT se compara exacto (con o sin dígito de verificación) y con parámetros. Si no
+  existe, se pide crearlo (integros insertaba un tercero incompleto).
+- Del ZIP tomaba el último XML aunque no fuera la factura; solo admitía AttachedDocument; sumaba
+  solo el primer TaxTotal de IVA; dividía por cero con una línea sin cantidad; montos en `float`.
+- Si una línea falla (p. ej. producto sin plantilla contable) se borra el borrador: no queda una
+  factura a medias, y el mensaje dice qué línea del XML falló.
+- Emparejaba también por nombre del producto (no es único); ahora no.
+
+Sin portar (se hacen en integros): crear productos nuevos desde el cargue, guardar la homologación
+(necesita GRANT sobre `llx_productos_homologados`), repartir impuestos distintos del IVA (INC, ICL,
+IBUA…), descuentos y cargos de cabecera (fletes) y retenciones del XML (se avisan para completarlos
+en la ficha), facturas en otra moneda, compras por almacén, centros de costos y adjuntar el XML a la
+factura.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

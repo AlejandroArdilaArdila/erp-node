@@ -476,6 +476,67 @@ export const ESTADOS_FACTURA_PROVEEDOR: Record<EstadoFacturaProveedor, string> =
   abandonada: 'Abandonada',
 };
 
+
+/** Producto emparejado con una línea del XML de la DIAN y de dónde salió. */
+export interface ProductoEmparejadoXml {
+  id: number;
+  ref: string;
+  nombre: string;
+  iva: string;
+  tipo: number;
+  fuente: 'homologacion' | 'proveedor' | 'referencia' | 'codigo_barras';
+}
+
+/** Línea del XML (montos en texto decimal) con el producto propuesto. */
+export interface LineaXmlCompra {
+  indice: number;
+  codigo: string;
+  descripcion: string;
+  cantidad: string;
+  precio: string;
+  descuento: string;
+  iva: string;
+  neto: string;
+  otrosImpuestos: string;
+  regalo: boolean;
+  producto: ProductoEmparejadoXml | null;
+}
+
+/** `POST /api/web/compras/facturas/xml/leer`. */
+export interface LecturaXmlCompra {
+  factura: {
+    numero: string;
+    fecha: string;
+    vencimiento: string | null;
+    cufe: string | null;
+    moneda: string;
+    nit: string;
+    proveedor: string;
+    totales: {
+      neto: string;
+      sinImpuestos: string;
+      iva: string;
+      otrosImpuestos: string;
+      retenciones: string;
+      descuentoCabecera: string;
+      cargos: string;
+      aPagar: string;
+    };
+  };
+  lineas: LineaXmlCompra[];
+  proveedor: { id: number; nombre: string; esProveedor: boolean; activo: boolean } | null;
+  duplicadas: Array<{ id: number; ref: string }>;
+  bloqueos: string[];
+  avisos: string[];
+}
+
+export interface EleccionLineaXml {
+  indice: number;
+  idProducto: number | null;
+  tipo: 0 | 1;
+  incluir: boolean;
+}
+
 const BASE = '/api/web/compras/facturas';
 
 @Injectable({ providedIn: 'root' })
@@ -489,6 +550,29 @@ export class ComprasApi {
   consultar(c: ConsultaServidor): Promise<{ filas: FacturaProveedorFila[]; total: number }> {
     return firstValueFrom(
       this.http.post<{ filas: FacturaProveedorFila[]; total: number }>(`${BASE}/consulta`, c),
+    );
+  }
+
+  /** Lee el XML o ZIP de la DIAN (no crea nada). */
+  leerXml(archivo: File): Promise<LecturaXmlCompra> {
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    return firstValueFrom(this.http.post<LecturaXmlCompra>(`${BASE}/xml/leer`, datos));
+  }
+
+  /** Crea el borrador desde el mismo archivo con lo elegido por línea. */
+  crearDesdeXml(
+    archivo: File,
+    lineas: EleccionLineaXml[],
+  ): Promise<{ id: number; ref: string; lineas: number; avisos: string[] }> {
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    datos.append('elecciones', JSON.stringify({ lineas }));
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string; lineas: number; avisos: string[] }>(
+        `${BASE}/xml/crear`,
+        datos,
+      ),
     );
   }
 
