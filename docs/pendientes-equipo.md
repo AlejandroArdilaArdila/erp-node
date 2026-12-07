@@ -2719,6 +2719,28 @@ Pedido del 2026-12-07. Cambios que se notan:
 | Ficha de factura de compra    | Líneas sin paginar                                    | Paginan desde 50 líneas.                                                                              |
 | Ventana /v/facturas-proveedor | Grillas sin estilos de Syncfusion (aviso de licencia) | Corregido: la ficha carga Syncfusion y la directiva de vista lo hace como respaldo.                   |
 
+### Aplicación web: Ventas → Nota crédito desde la ficha de la factura
+
+Pedido del 2026-12-07. Botón **Nota crédito (D)** en la ficha de la factura de venta (validada o
+pagada, permiso `facture.creer`): cantidades por línea (O devuelve todo lo que queda), bodega que
+recibe la mercancía (B, si `INTEGROS_STOCK_DECREASE_ON_INVOICE`), motivo (M); G o Ctrl+S crean la
+nota ya validada. Script: `sql/2026-12-07_notas-credito-venta.sql`.
+
+| Tema                        | integros                                                                                                                              | erp-node                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Flujo                       | Borrador con todas las líneas, se ajusta y se valida aparte (elige la resolución).                                                    | Un paso: se eligen las cantidades y se crea validada; la resolución es la de notas crédito que corresponde al prefijo de la factura (como la nota del POS).          |
+| Cantidades                  | Acepta devolver más de lo facturado.                                                                                                  | **Corrige:** por producto, no más de lo facturado menos lo ya devuelto en notas validadas.                                                                           |
+| Línea parcial               | Impuestos especiales (ICUI, IBUA…) quedan los de la línea completa.                                                                   | **Corrige:** en proporción a la cantidad devuelta. La línea se recalcula con calcul_price_total y su descuento; la completa copia los totales de la factura negados. |
+| Consecutivo                 | getNextRefposNew sin candado.                                                                                                         | Contador por prefijo con candado (H1, igual que la nota del POS).                                                                                                    |
+| Envío a la DIAN             | `envioInicialDian` transmite en la misma petición.                                                                                    | Se arma el JSON después del commit y lo transmite el envío programado (como las notas del POS).                                                                      |
+| Cruce con la factura        | Flujo B: si la nota es igual a lo pendiente, dos pagos sin banco; si la factura ya estaba pagada, reembolso por la única cuenta real. | Igual en el cruce. Factura ya pagada: **no** se reembolsa sola; se avisa para reembolsar desde la nota (integros hace lo mismo cuando no puede decidir la cuenta).   |
+| Retenciones, lotes y series | calcularRetencionesFactura en la nota; pide las series al validar.                                                                    | **Sin portar:** con retenciones o productos con lote/serie se pide hacerla en integros.                                                                              |
+
+**Permisos (producción):** `erp_node` no tiene EXECUTE sobre `fn_pos_dian_line_ht_from_ttc`,
+`fn_dian_detalle_linea`, `fn_dian_texto_plano` ni `fn_pos_tva_valida`, que usa el armado del JSON de
+la DIAN de las notas **y de la venta nativa del POS**. El script las concede. Revisar si alguna venta
+o nota del POS nativa quedó sin JSON.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

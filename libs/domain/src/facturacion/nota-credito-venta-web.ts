@@ -600,11 +600,7 @@ async function numerar(
   }
   const cfg = await configNumeracion(s, tipoNumeracion, 2, resolucionId);
   if (!cfg.ok) rechazar(cfg.mensaje ?? 'No hay numeración de notas crédito configurada.');
-  const n = await tomarConsecutivo(
-    s,
-    (cfg).cfg,
-    id,
-  );
+  const n = await tomarConsecutivo(s, cfg.cfg, id);
   if (!n.ok) rechazar(n.mensaje ?? 'No se pudo tomar el consecutivo de la nota crédito.');
   return (n as { ok: true; ref: string }).ref;
 }

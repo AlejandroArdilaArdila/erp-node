@@ -79,7 +79,8 @@ const ok = (nombre: string, cond: boolean, detalle = '') => {
 };
 
 // ── Escenarios en la copia ────────────────────────────────────────────────
-const facturas = sql(`SELECT f.rowid FROM llx_facture f JOIN llx_facture_extrafields fe ON fe.fk_object = f.rowid
+const facturas =
+  sql(`SELECT f.rowid FROM llx_facture f JOIN llx_facture_extrafields fe ON fe.fk_object = f.rowid
   WHERE f.type = 0 AND f.fk_statut = 2 AND fe.tipo_fac = '1' AND IFNULL(fe.retefuente,0) = 0 AND IFNULL(fe.reteiva,0) = 0
     AND IFNULL(fe.reteica,0) = 0
     AND EXISTS (SELECT 1 FROM llx_integros_accounting_bookkeeping b WHERE b.doc_type = 'customer_invoice' AND b.piece_num = f.rowid)
@@ -97,7 +98,9 @@ const lineasPagada = sql(
 const [l1, l2] = lineasPagada;
 sql(`UPDATE llx_facturedet SET remise_percent = 10 WHERE rowid = ${l2[0]}`);
 
-const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA, ['sql/2026-12-07_notas-credito-venta.sql']);
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA, [
+  'sql/2026-12-07_notas-credito-venta.sql',
+]);
 limitadoUsuario = limitado.usuario;
 const pool = createPool({
   socketPath: '/var/lib/mysql/mysql.sock',
@@ -125,7 +128,8 @@ try {
   const op = await servicio.opciones(actor, fPend);
   ok('N1 opciones sin bloqueo', op.bloqueo === null, String(op.bloqueo));
   const bodega = op.bodega ?? op.bodegas[0]?.id ?? 0;
-  const stockAntes = sql(`SELECT fd.fk_product, IFNULL((SELECT reel FROM llx_product_stock ps WHERE ps.fk_product = fd.fk_product
+  const stockAntes =
+    sql(`SELECT fd.fk_product, IFNULL((SELECT reel FROM llx_product_stock ps WHERE ps.fk_product = fd.fk_product
       AND ps.fk_entrepot = ${bodega}), 0), fd.qty FROM llx_facturedet fd WHERE fd.fk_facture = ${fPend} AND fd.product_type = 0
       AND fd.fk_product IS NOT NULL ORDER BY fd.rowid LIMIT 5`);
   const n1 = await servicio.crear(
@@ -162,7 +166,9 @@ try {
     sumas.set(grupo(c), (sumas.get(grupo(c)) ?? 0) + Number(f) + Number(n));
   }
   const descuadre = [...sumas].filter(([, v]) => Math.abs(v) > 0.005);
-  const cartera = netos.filter(([c]) => c.startsWith('1305')).reduce((a, [, , n]) => a + Number(n), 0);
+  const cartera = netos
+    .filter(([c]) => c.startsWith('1305'))
+    .reduce((a, [, , n]) => a + Number(n), 0);
   ok('N1 asiento deshace la venta (por grupo)', descuadre.length === 0, JSON.stringify(descuadre));
   ok('N1 cartera = −total', Math.abs(cartera + Number(totF)) < 0.005, String(cartera));
   ok('N1 cruzada', n1.cruce === 'cruzada', n1.cruce);
@@ -174,7 +180,8 @@ try {
   ok(
     'N1 dos pagos sin banco',
     valor(`SELECT COUNT(*) FROM llx_paiement p JOIN llx_paiement_facture pf ON pf.fk_paiement = p.rowid
-            WHERE pf.fk_facture IN (${fPend}, ${n1.idNota}) AND p.fk_bank = 0 AND p.note LIKE 'CRUCE-%'`) === '2',
+            WHERE pf.fk_facture IN (${fPend}, ${n1.idNota}) AND p.fk_bank = 0 AND p.note LIKE 'CRUCE-%'`) ===
+      '2',
   );
   ok(
     'N1 vínculo de cruce',
@@ -185,7 +192,11 @@ try {
     const malos = stockAntes.filter(
       ([p, antes, q]) =>
         Math.abs(
-          Number(valor(`SELECT reel FROM llx_product_stock WHERE fk_product = ${p} AND fk_entrepot = ${bodega}`)) -
+          Number(
+            valor(
+              `SELECT reel FROM llx_product_stock WHERE fk_product = ${p} AND fk_entrepot = ${bodega}`,
+            ),
+          ) -
             (Number(antes) + Number(q)),
         ) > 0.0001,
     );
@@ -259,7 +270,11 @@ try {
       servicio.crear(
         actor,
         fPagada,
-        { lineas: [{ idLinea: Number(l1[0]), cantidad: String(Number(l1[1]) + 1) }], bodega: 0, motivo: 'Sonda exceso' },
+        {
+          lineas: [{ idLinea: Number(l1[0]), cantidad: String(Number(l1[1]) + 1) }],
+          bodega: 0,
+          motivo: 'Sonda exceso',
+        },
         true,
       ),
     'quedan',
