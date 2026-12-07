@@ -2897,8 +2897,42 @@ cyan) y el envío por correo; **C3** la factura desde el presupuesto.
 | Correo al cerrar              | `notificarRespuestaCotizacion` solo envía cuando el cliente firma en la página pública.                                             | Igual: cerrar desde la ficha no envía correo.                                                            |
 | Stock al crear el pedido      | Con `STOCK_MUST_BE_ENOUGH_FOR_ORDER` revisa el stock antes de crear el pedido (apagado en mercaboy).                                | Con esa opción encendida pide firmar en Dolibarr.                                                        |
 | Factura de anticipo al firmar | Solo con la opción oculta `PROPOSAL_SUGGEST_DOWN_PAYMENT_INVOICE_CREATION` (apagada).                                               | No se ofrece; la factura desde el presupuesto es la etapa C3.                                            |
-| PDF                           | Cerrar regenera el PDF.                                                                                                             | Sin PDF todavía (etapa C2).                                                                              |
+| PDF                           | Cerrar regenera el PDF.                                                                                                             | No regenera nada: el PDF se genera al pedirlo (etapa C2).                                                |
 | Anular                        | «Anular presupuesto» desde validado.                                                                                                | Sigue en Dolibarr.                                                                                       |
+
+### Aplicación web: Ventas → Presupuestos (etapa C2: PDF y correo)
+
+Pedido del 2026-12-07 («sigue con la etapa C2 de presupuestos»).
+
+- **PDF** (`GET /api/web/presupuestos/:id/pdf`, P en la ficha): modelo `cotizacion_simple` de integros
+  (`pdf_cotizacion_simple`), elegido por el usuario en lugar del `cyan` configurado. Tiene la misma caja,
+  columnas, totales y condiciones (`integros_pdf_variablesDocumento`), firma del comercial, logo,
+  imagen del formato y la marca de agua de borrador. El comparador confronta el contenido con el PHP real.
+- **Correo** (`GET`/`POST :id/correo`, E en la ficha, solo validado o firmado; permiso
+  `propal_advance.send` con permisos avanzados):
+  - Tiene remitente, cliente y contactos, otros correos, copia, plantilla (`propal_send`, la
+    predeterminada o ninguna), asunto, mensaje y PDF adjunto.
+  - Reemplaza las variables de Dolibarr y las de integros (`__ONLINE_SIGN_URL__`, `__TOTAL_TTC_FMT__`,
+    `__PROPAL_LINES_TABLE__`…).
+  - Registra el evento `AC_PROPAL_SENTBYMAIL` con su auditoría, igual que `PROPAL_SENTBYMAIL`.
+  - El correo sale fuera de la transacción. Si falla no se registra nada.
+- **Variable nueva** `DOLIBARR_URL_PUBLICA`: la raíz pública de Dolibarr para el enlace de firma en
+  línea. Dolibarr y erp-node están en hosts distintos. Ya quedó en el `.env` de producción.
+- El comparador suma 5 operaciones: la nota pública con variables, el PDF en borrador y validado,
+  enviar al cliente y a un contacto con copia y PDF, y enviar firmado a un correo escrito sin PDF.
+  Da cero diferencias con los permisos de producción. No hace falta un GRANT nuevo.
+
+| Tema                              | integros                                                     | erp-node                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contactos destinatarios           | Acepta cualquier id de contacto que llegue en el formulario. | **Corrige integros:** solo contactos del cliente del presupuesto (prueba de regresión).                                                         |
+| Descripción de la línea en el PDF | Junta en una línea los saltos de la descripción.             | **Corrige integros:** conserva los saltos, sin líneas vacías (prueba de regresión).                                                             |
+| Hora en la auditoría              | `dol_print_date(..., 'dayhour')`: 12 horas con AM/PM.        | **Corrige erp-node:** la auditoría de presupuestos y de facturas de proveedor mostraba 24 horas; ahora usa AM/PM (prueba con vectores del PHP). |
+| PDF guardado                      | Se genera y se guarda en `documents/propale/<ref>/`.         | Se genera al pedirlo y no se guarda. La pestaña Documentos de Dolibarr no lo muestra hasta que se regenere allá.                                |
+| Modelo                            | `cyan` (el configurado).                                     | `cotizacion_simple`, por decisión del usuario.                                                                                                  |
+| Variables no soportadas           | Quedan en el texto sin aviso.                                | Se avisan en el formulario y quedan sin reemplazar.                                                                                             |
+| Editor del mensaje                | CKEditor.                                                    | Vista previa y edición del HTML como texto.                                                                                                     |
+| Remitente                         | Usuario, empresa, robot, alias y otros correos configurados. | Solo usuario, empresa y robot.                                                                                                                  |
+| Texto HTML en el PDF              | TCPDF dibuja el HTML de las notas.                           | Se dibuja como texto plano, con párrafos y saltos.                                                                                              |
 
 ### Aplicación web: Ventas → Nota crédito desde la ficha de la factura
 

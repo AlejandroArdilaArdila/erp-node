@@ -22,6 +22,10 @@
  *   facturada  action=classifybilled      classifyBilled
  *   reabrir    action=confirm_reopen      reopen(1)
  *   borrar     action=confirm_delete      delete
+ *   pdf        builddoc (cotizacion_simple) contenido del PDF antes de dibujarlo (no escribe)
+ *   enviar     action=presend + send      asunto y mensaje de la plantilla (presend) y lo que
+ *                                         actions_sendmails.inc.php hace tras enviar: el trigger
+ *                                         PROPAL_SENTBYMAIL (el correo no sale)
  *
  *   COPIA=mercaboy_prueba_presup_php DOCUMENTOS=/tmp/.../documentos-prueba-presup \
  *     ENTRADA='{"op":"crear","usuario":1,"cliente":137,...}' php83 presupuestos-copia.php
@@ -75,6 +79,77 @@ $fecha = function ($t) {
 	return empty($t) ? '' : dol_mktime(12, 0, 0, (int) substr($t, 5, 2), (int) substr($t, 8, 2), (int) substr($t, 0, 4));
 };
 $usermustrespectpricemin = ((getDolGlobalString('MAIN_USE_ADVANCED_PERMS') && !$user->hasRight('produit', 'ignore_price_min_advance')) || !getDolGlobalString('MAIN_USE_ADVANCED_PERMS'));
+
+if ($e['op'] === 'pdf') {
+	require_once DOL_DOCUMENT_ROOT.'/core/modules/propale/doc/pdf_cotizacion_simple.modules.php';
+	/** Expone lo que el formato calcula antes de dibujar. */
+	class ContenidoCotizacionSimple extends pdf_cotizacion_simple
+	{
+		public static function parrafos($html)
+		{
+			$t = preg_replace('/<br\s*\/?>/i', "\n", (string) $html);
+			$t = preg_replace('/<\/(p|li|div|tr|h[1-6])>/i', "\n\n", $t);
+			$t = html_entity_decode(strip_tags($t), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+			$salida = array();
+			foreach (preg_split('/\n\s*\n/', $t) as $p) {
+				$p = trim(implode("\n", array_map('trim', explode("\n", $p))));
+				if ($p !== '') $salida[] = $p;
+			}
+			return $salida;
+		}
+		public function contenido($object, $outputlangs)
+		{
+			$object->fetch_thirdparty();
+			$this->usaMultimoneda = false;
+			$em = $this->emetteur;
+			$empresa = array($em->name);
+			if ($em->idprof1) $empresa[] = 'NIT '.$em->idprof1;
+			if ($em->address) $empresa[] = str_replace(array("\r\n", "\n"), ' ', $em->address);
+			if ($em->phone) $empresa[] = 'Tel: '.$em->phone;
+			$ciudad = trim($em->town.($em->country ? ' - '.$em->country : ''), ' -');
+			if ($ciudad) $empresa[] = $ciudad;
+			$tp = $object->thirdparty;
+			$caja = array(
+				array('Para :', (string) $tp->name),
+				array('Nit :', (string) $tp->idprof1),
+				array('Fecha :', dol_print_date($object->date, '%Y-%m-%d', false, $outputlangs, true)),
+			);
+			if (!empty($object->fin_validite)) $caja[] = array('Válida hasta :', dol_print_date($object->fin_validite, '%Y-%m-%d', false, $outputlangs, true));
+			$filas = array();
+			$item = 0;
+			foreach ($object->lines as $line) {
+				if ((int) $line->special_code === 104777) continue;
+				$filas[] = array_map('strval', $this->buildLineRow($line, ++$item));
+			}
+			$totales = array();
+			foreach ($this->calcularTotales($object) as $t) $totales[] = array($t[0], $this->fmt($t[1]));
+			$cierreCrudo = getDolGlobalString('INTEGROS_FMT_COTIZACION_CIERRE');
+			$cond = $this->condicionesHtml($object, $outputlangs, (string) $object->note_public.$cierreCrudo);
+			$nota = trim((string) $object->note_public) !== '' ? integros_pdf_sustituir((string) $object->note_public, $object, $outputlangs) : '';
+			if (trim(dol_string_nohtmltag($nota)) !== '') {
+				$cond .= '<p>'.(dol_textishtml($nota) ? $nota : dol_nl2br(dol_escape_htmltag($nota, 0, 1))).'</p>';
+			}
+			$cierre = integros_pdf_getTextoFormato('cotizacion', 'cierre', $object, $outputlangs);
+			if ($cierre !== '') $cond .= $cierre;
+			$intro = integros_pdf_getTextoFormato('cotizacion', 'intro', $object, $outputlangs);
+			$firma = $this->firmaComercial($object);
+			return array(
+				'empresa' => $empresa,
+				'caja' => $caja,
+				'moneda' => $this->textoMoneda($object),
+				'intro' => implode("\n\n", self::parrafos($intro)),
+				'filas' => $filas,
+				'totales' => $totales,
+				'condiciones' => self::parrafos($cond),
+				'firma' => $firma === '' ? array() : array_values(array_filter(array_map('trim', explode("\n", html_entity_decode(strip_tags(preg_replace('/<br\s*\/?>/i', "\n", $firma)), ENT_QUOTES | ENT_HTML5, 'UTF-8'))), 'strlen')),
+			);
+		}
+	}
+	if ($o->fetch((int) $e['id']) <= 0) $falla('No existe');
+	$modelo = new ContenidoCotizacionSimple($db);
+	echo json_encode(array('ok' => true, 'contenido' => $modelo->contenido($o, $langs)), JSON_UNESCAPED_UNICODE), "\n";
+	exit(0);
+}
 
 if ($e['op'] === 'crear') {
 	$o->socid = (int) $e['cliente'];
@@ -275,6 +350,68 @@ if ($e['op'] === 'crear') {
 	} elseif ($e['op'] === 'reabrir') {
 		if (!in_array((int) $o->status, array(2, 3, 4, -1), true)) { $db->rollback(); $falla('Nada que reabrir'); }
 		if ($o->reopen($user, Propal::STATUS_VALIDATED) < 0) { $db->rollback(); $falla(''); }
+	} elseif ($e['op'] === 'enviar') {
+		// Botón «Enviar correo» de la ficha: validado o firmado (o PROPOSAL_SENDBYEMAIL_FOR_ALL_STATUS)
+		if (!in_array((int) $o->status, array(1, 2), true) && !getDolGlobalString('PROPOSAL_SENDBYEMAIL_FOR_ALL_STATUS')) { $db->rollback(); $falla('Solo se envía validado o firmado'); }
+		require_once DOL_DOCUMENT_ROOT.'/core/class/html.formmail.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/class/CMailFile.class.php';
+		// presend: plantilla por defecto y sus variables (card_presend.tpl.php + FormMail::get_form)
+		$formmail = new FormMail($db);
+		$plantilla = $formmail->getEMailTemplate($db, 'propal_send', $user, $langs, 0, 1, '', 1);
+		$topic = is_object($plantilla) && $plantilla->topic ? $plantilla->topic : $langs->transnoentities('SendPropalRef', '__REF__');
+		$message = is_object($plantilla) && $plantilla->content ? $plantilla->content : '';
+		$sub = getCommonSubstitutionArray($langs, 0, null, $o);
+		complete_substitutions_array($sub, $langs, $o, array('mode' => 'formemail'));
+		$sub['__SENDEREMAIL_SIGNATURE__'] = $user->signature;
+		$subject = make_substitutions($topic, $sub);
+		$message = make_substitutions($message, $sub);
+		// actions_sendmails.inc.php (fromtype user, receiver, sendto, sendtocc)
+		$thirdparty = $o->thirdparty;
+		$email_from = dol_string_nospecial($user->getFullName($langs), ' ', array(",")).' <'.$user->email.'>';
+		$tmparray = array();
+		if (trim($e['paraLibre'] ?? '')) $tmparray[] = trim($e['paraLibre']);
+		$sendtoid = array();
+		foreach (($e['destinatarios'] ?? array()) as $val) {
+			if ($val === 'thirdparty') {
+				if (!empty($thirdparty->email)) $tmparray[] = dol_string_nospecial($thirdparty->getFullName($langs), ' ', array(",")).' <'.$thirdparty->email.'>';
+			} else {
+				$tmparray[] = $thirdparty->contact_get_property((int) $val, 'email');
+				$sendtoid[] = (int) $val;
+			}
+		}
+		$sendto = implode(',', $tmparray);
+		$sendtocc = trim($e['copia'] ?? '');
+		$sendtobcc = getDolGlobalString('MAIN_MAIL_AUTOCOPY_PROPOSAL_TO');
+		$actionmsg2 = $langs->transnoentities('MailSentByTo', CMailFile::getValidAddress($email_from, 4, 0, 1), CMailFile::getValidAddress($sendto, 4, 0, 1));
+		$sub2 = getCommonSubstitutionArray($langs, 0, null, $o);
+		$sub2['__SENDEREMAIL_SIGNATURE__'] = $user->signature;
+		$sub2['__EMAIL__'] = $sendto;
+		complete_substitutions_array($sub2, $langs, $o, array('mode' => 'formemail'));
+		$subject = make_substitutions($subject, $sub2);
+		$message = make_substitutions($message, $sub2);
+		$nombre = dol_sanitizeFileName($o->ref).'.pdf';
+		$trackid = 'pro'.$o->id;
+		if (!empty($e['adjuntar'])) $_SESSION['listofnames-'.$trackid] = $nombre;
+		$mailfile = new CMailFile($subject, $sendto, $email_from, $message, array(), array(), array(), $sendtocc, $sendtobcc, 0, -1, '', '', $trackid, '', 'standard', '');
+		$o->socid = $o->socid;
+		$o->sendtoid = $sendtoid;
+		$o->actiontypecode = 'AC_OTH_AUTO';
+		$o->actionmsg = $message;
+		$o->actionmsg2 = $actionmsg2;
+		if (getDolGlobalString('MAIN_MAIL_REPLACE_EVENT_TITLE_BY_EMAIL_SUBJECT')) $o->actionmsg2 = $subject;
+		$o->trackid = $trackid;
+		$o->fk_element = $o->id;
+		$o->elementtype = $o->element;
+		$o->context['email_msgid'] = $mailfile->msgid;
+		$o->email_msgid = $mailfile->msgid;
+		$o->email_from = $email_from;
+		$o->email_subject = $subject;
+		$o->email_to = $sendto;
+		$o->email_tocc = $sendtocc;
+		$o->email_tobcc = $sendtobcc;
+		if ($o->call_trigger('PROPAL_SENTBYMAIL', $user) < 0) { $db->rollback(); $falla(''); }
+		$salida['asunto'] = $subject;
+		$salida['mensaje'] = $message;
 	} elseif ($e['op'] === 'borrar') {
 		$db->commit();
 		if ($o->delete($user) <= 0) $falla('');

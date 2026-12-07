@@ -32,6 +32,14 @@ const { PresupuestosEdicionRepositorio } =
   await import('../../libs/domain/src/facturacion/presupuestos-edicion.repositorio.js');
 const { PresupuestosEdicionService } =
   await import('../../libs/domain/src/facturacion/presupuestos-edicion.service.js');
+const { PresupuestosService } =
+  await import('../../libs/domain/src/facturacion/presupuestos.service.js');
+const { PresupuestosDocumentoRepositorio } =
+  await import('../../libs/domain/src/facturacion/presupuestos-documento.repositorio.js');
+const { PresupuestosDocumentoService } =
+  await import('../../libs/domain/src/facturacion/presupuestos-documento.service.js');
+const { contenidoPresupuesto } =
+  await import('../../libs/domain/src/facturacion/presupuesto-pdf.js');
 const { PedidoDesdePresupuestoRepositorio } =
   await import('../../libs/domain/src/pedidos/pedido-desde-presupuesto.repositorio.js');
 const { PedidoDesdePresupuestoService } =
@@ -132,6 +140,29 @@ const conMinimo = Number(
   )[0]!.id,
 );
 
+// Correo: el usuario 1 con correo y firma, el cliente con correo y un contacto suyo con correo.
+for (const db of [dbPhp, dbErpPool]) {
+  await q(
+    db,
+    "UPDATE llx_user SET email = 'admin@prueba.co', signature = '<p>Firma <b>Admin</b></p>' WHERE rowid = 1",
+  );
+  await q(db, "UPDATE llx_societe SET email = 'cliente@prueba.co' WHERE rowid = ?", [cliente]);
+  await q(
+    db,
+    `INSERT INTO llx_socpeople (datec, fk_soc, entity, lastname, firstname, email, statut, fk_user_creat)
+     VALUES (NOW(), ?, 1, 'Pérez, Gómez', 'Ana', 'ana@prueba.co', 1, 1)`,
+    [cliente],
+  );
+}
+const contacto = Number(
+  (await q(dbPhp, 'SELECT MAX(rowid) AS id FROM llx_socpeople WHERE fk_soc = ?', [cliente]))[0]!.id,
+);
+// URL pública de Dolibarr (la de su conf.php): la usa el enlace de aprobación del correo.
+const urlPublica = execFileSync('php83', [
+  '-r',
+  'include "/var/www/erp-mercaboy/erp/htdocs/conf/conf.php"; echo $dolibarr_main_url_root;',
+]).toString();
+
 interface Op {
   nombre: string;
   op:
@@ -151,6 +182,8 @@ interface Op {
     | 'cerrar'
     | 'facturada'
     | 'reabrir'
+    | 'pdf'
+    | 'enviar'
     | 'borrar';
   datos?: Record<string, unknown>;
   /** Índice de la línea (0, 1…) en el orden en que se agregaron. */
@@ -249,7 +282,22 @@ const OPS: Op[] = [
   { nombre: 'condición de pago', op: 'condicion', datos: { condicionPago: 2 } },
   { nombre: 'modo de pago', op: 'modo', datos: { modoPago: 2 } },
   { nombre: 'nota privada', op: 'notas', datos: { notaPrivada: 'priv' } },
+  {
+    nombre: 'nota pública con variables',
+    op: 'notas',
+    datos: {
+      notaPublica:
+        '<p>Gracias por <strong>su</strong> interés &amp; confianza.</p><p>Pago: __CONDICION_PAGO__</p><p>Envío: __METODO_ENVIO__</p>',
+    },
+  },
+  { nombre: 'PDF en borrador', op: 'pdf' },
   { nombre: 'validar', op: 'validar' },
+  { nombre: 'PDF validado', op: 'pdf' },
+  {
+    nombre: 'enviar al cliente y a un contacto, con copia y el PDF',
+    op: 'enviar',
+    datos: { destinatarios: ['thirdparty', 'contacto'], copia: 'copia@prueba.co', adjuntar: true },
+  },
   { nombre: 'ref. del cliente validado', op: 'refcliente', datos: { refCliente: 'OC-2' } },
   { nombre: 'nota pública validado', op: 'notas', datos: { notaPublica: 'Chao' } },
   { nombre: 'volver a borrador', op: 'borrador' },
@@ -264,6 +312,11 @@ const OPS: Op[] = [
   { nombre: 'cerrar no firmado', op: 'cerrar', datos: { estado: 3, nota: 'Muy caro' } },
   { nombre: 'reabrir desde no firmado', op: 'reabrir' },
   { nombre: 'cerrar firmado otra vez (ya tiene pedido)', op: 'cerrar', datos: { estado: 2 } },
+  {
+    nombre: 'enviar firmado a un correo escrito, sin PDF',
+    op: 'enviar',
+    datos: { destinatarios: [], paraLibre: 'otro@prueba.co', adjuntar: false },
+  },
   {
     nombre: 'borrar',
     op: 'borrar',
@@ -284,16 +337,31 @@ const php = (o: Op) => {
     ...o.datos,
   };
   if (o.linea !== undefined) entrada.linea = lineas.php[o.linea];
-  const r = spawnSync('php83', ['sql/diagnostico/php/presupuestos-copia.php'], {
-    env: { ...env, COPIA: COPIA_PHP, DOCUMENTOS: DOCS_PHP, ENTRADA: JSON.stringify(entrada) },
-  });
+  if (Array.isArray(entrada.destinatarios)) {
+    entrada.destinatarios = (entrada.destinatarios as string[]).map((d) =>
+      d === 'contacto' ? contacto : d,
+    );
+  }
+  const r = spawnSync(
+    'php83',
+    ['-d', 'date.timezone=America/Bogota', 'sql/diagnostico/php/presupuestos-copia.php'],
+    {
+      env: { ...env, COPIA: COPIA_PHP, DOCUMENTOS: DOCS_PHP, ENTRADA: JSON.stringify(entrada) },
+    },
+  );
   if (r.status !== 0) throw new Error(`PHP: ${r.stderr.toString()}`);
   const s = JSON.parse(r.stdout.toString().trim().split('\n').pop() ?? '{}') as {
     ok: boolean;
     error?: string;
     id?: number;
     idLinea?: number;
+    contenido?: unknown;
+    asunto?: string;
+    mensaje?: string;
   };
+  if (o.op === 'pdf' && s.ok) return `contenido ${normalizarPdf(s.contenido)}`;
+  if (o.op === 'enviar' && s.ok)
+    return `aceptada\n${normalizarCorreo(s.asunto ?? '', s.mensaje ?? '')}`;
   if (o.op === 'crear' && s.ok) ids.php = s.id ?? 0;
   if (o.op === 'linea' && s.ok) lineas.php.push(s.idLinea ?? 0);
   // La ficha muestra el mensaje en HTML: se compara el texto que ve el usuario.
@@ -321,8 +389,62 @@ const pedidos = new PedidoDesdePresupuestoService(
   new PedidoDesdePresupuestoRepositorio(),
   constantes,
 );
+const configCorreo = new AppConfig({
+  get: (k: string) =>
+    k === 'DOL_DOCUMENTS_ROOT' ? DOCS_ERP : k === 'DOLIBARR_URL_PUBLICA' ? urlPublica : env[k],
+} as never);
+let enviado: Record<string, unknown> | null = null;
+const correoFalso = {
+  transporte: () => ({
+    sendMail: (m: Record<string, unknown>) => {
+      enviado = m;
+      return Promise.resolve({ messageId: m.messageId });
+    },
+  }),
+};
+const documento = new PresupuestosDocumentoService(
+  new PresupuestosService(new PresupuestosRepositorio(dbErp)),
+  new PresupuestosDocumentoRepositorio(dbErp),
+  servicio,
+  constantes,
+  correoFalso as never,
+  configCorreo,
+);
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const todo = () => true;
+
+/** Texto plano del PDF para comparar (párrafos unidos y sin espacios de más). */
+const plano = (t: string) =>
+  t
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '')
+    .join('\n');
+function normalizarPdf(c: unknown): string {
+  const x = c as Record<string, unknown>;
+  return JSON.stringify({
+    ...x,
+    // Corrección: integros junta en una línea los saltos de la descripción (dol_string_nohtmltag
+    // con removelinefeed); erp-node los conserva. Se compara el texto.
+    filas: (x.filas as string[][]).map((f) =>
+      f.map((celda, j) =>
+        j === 2
+          ? celda.replace(
+              /^([^\n]*\n)([\s\S]*)$/,
+              (_, a: string, b: string) => a + b.replace(/\s*\n\s*/g, ' '),
+            )
+          : celda,
+      ),
+    ),
+    intro: plano(String(x.intro ?? '')),
+    condiciones: plano((x.condiciones as string[]).join('\n')),
+  });
+}
+/** La clave del enlace de firma no se imprime: se cambia por su hash corto. */
+const sinClave = (t: string) =>
+  t.replace(/securekey=([0-9a-f]+)/g, (_, k: string) => `securekey=<${k.length}:${k.slice(-4)}>`);
+const normalizarCorreo = (asunto: string, mensaje: string) =>
+  sinClave(`asunto: ${asunto}\nmensaje: ${mensaje}`);
 const erp = async (o: Op) => {
   try {
     const d = o.datos ?? {};
@@ -377,7 +499,31 @@ const erp = async (o: Op) => {
       await servicio.cerrar(admin, ids.erp, { estado, nota: d.nota }, todo, pedidos);
     } else if (o.op === 'facturada') await servicio.clasificarFacturado(admin, ids.erp, todo);
     else if (o.op === 'reabrir') await servicio.reabrir(admin, ids.erp, todo);
-    else await servicio.borrar(admin, ids.erp, todo);
+    else if (o.op === 'pdf') {
+      const { datos } = await documento.datosPdf(admin, ids.erp, todo);
+      return `contenido ${normalizarPdf(contenidoPresupuesto(datos))}`;
+    } else if (o.op === 'enviar') {
+      const f = await documento.formularioCorreo(admin, ids.erp, null, todo);
+      enviado = null;
+      await documento.enviarCorreo(
+        admin,
+        ids.erp,
+        {
+          remitente: 'user',
+          destinatarios: ((d.destinatarios as string[]) ?? []).map((x) =>
+            x === 'contacto' ? contacto : x,
+          ),
+          paraLibre: d.paraLibre ?? '',
+          copia: d.copia ?? '',
+          asunto: f.asunto,
+          mensaje: f.mensaje,
+          adjuntar: d.adjuntar,
+        },
+        todo,
+      );
+      const m = enviado as Record<string, unknown> | null;
+      return `aceptada\n${normalizarCorreo(String(m?.subject ?? ''), String(m?.html ?? m?.text ?? ''))}`;
+    } else await servicio.borrar(admin, ids.erp, todo);
     return 'aceptada';
   } catch (e) {
     return `rechazada: ${(e as { response?: { error?: string } }).response?.error ?? String((e as { cause?: unknown }).cause ?? e)}`;
@@ -416,7 +562,12 @@ const estado = async (
     ...f,
     eventos: f.eventos.map((e) => ({ ...e, id: rel(e.id), ref: rel(e.ref) })),
     recursos: f.recursos.map((r) => ({ ...r, fk_actioncomm: rel(r.fk_actioncomm) })),
-    auditoria: f.auditoria.map((a) => ({ ...a, fk_actioncomm: rel(a.fk_actioncomm) })),
+    auditoria: f.auditoria.map((a) => ({
+      ...a,
+      fk_actioncomm: rel(a.fk_actioncomm),
+      // correo_<id del evento>: relativo, como los demás ids de evento.
+      cambios: String(a.cambios).replace(/correo_(\d+)/g, (_, n: string) => `correo_${rel(n)}`),
+    })),
   };
 };
 const estadoCrudo = async (
@@ -467,12 +618,24 @@ const estadoCrudo = async (
   eventos: await q(
     db,
     `SELECT id, ref, code, fk_action, label, note, fk_soc, fk_user_author, fk_user_action, elementtype,
-            fk_element, percent FROM llx_actioncomm WHERE id > ? ORDER BY id`,
+            fk_element, percent, fk_contact, email_from, email_to, email_tocc, email_tobcc,
+            email_subject, email_msgid FROM llx_actioncomm WHERE id > ? ORDER BY id`,
     [desde.evento],
+  ).then((filas) =>
+    filas.map((f) => ({
+      ...f,
+      note: typeof f.note === 'string' ? sinClave(f.note) : f.note,
+      // uniqid de CMailFile: cambia en cada envío.
+      email_msgid:
+        typeof f.email_msgid === 'string'
+          ? f.email_msgid.replace(/^[0-9a-f]{13}\d\.\d{8}/, 'uniqid')
+          : f.email_msgid,
+    })),
   ),
   recursos: await q(
     db,
-    'SELECT fk_actioncomm, element_type, fk_element FROM llx_actioncomm_resources WHERE fk_actioncomm > ?',
+    `SELECT fk_actioncomm, element_type, fk_element, answer_status, mandatory, transparency
+     FROM llx_actioncomm_resources WHERE fk_actioncomm > ? ORDER BY fk_actioncomm, element_type, fk_element`,
     [desde.evento],
   ),
   auditoria: await q(

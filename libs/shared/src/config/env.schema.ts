@@ -63,6 +63,10 @@ export const esquemaEnv = z
     // que DOLIBARR_URL de apipos. Vacía = el mismo esquema y host de la petición.
     DOLIBARR_URL: z.string().default(''),
 
+    // URL pública del ERP (Dolibarr), $dolibarr_main_url_root de su conf.php: los enlaces que
+    // salen en los correos (aprobación en línea de presupuestos). Vacía = DOLIBARR_URL.
+    DOLIBARR_URL_PUBLICA: z.string().default(''),
+
     // Servidor de eventos WSS del POS (WSS_URL de apipos): avisos como "bold_pago".
     WSS_URL: z.string().default('http://127.0.0.1:3036'),
     // Venta POS orquestada en TypeScript (VentaPosNativa) en vez de sp_pos_validar_factura_pos.

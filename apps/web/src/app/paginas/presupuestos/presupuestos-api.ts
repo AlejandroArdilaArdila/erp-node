@@ -177,6 +177,31 @@ export const ORDENABLES_PRESUPUESTO = [
   'fechaCierre',
 ] as const;
 
+/** Formulario del correo del presupuesto (GET :id/correo). */
+export interface FormularioCorreoPresupuesto {
+  remitentes: Array<{ tipo: 'user' | 'company' | 'robot'; etiqueta: string }>;
+  remitente: 'user' | 'company' | 'robot' | null;
+  destinatarios: Array<{ id: 'thirdparty' | number; etiqueta: string }>;
+  seleccionados: Array<'thirdparty' | number>;
+  plantillas: Array<{ id: number; etiqueta: string }>;
+  plantilla: number | null;
+  asunto: string;
+  mensaje: string;
+  adjunto: string | null;
+  sinReemplazar: string[];
+}
+
+export interface EnvioCorreoPresupuesto {
+  remitente: 'user' | 'company' | 'robot';
+  destinatarios: Array<'thirdparty' | number>;
+  paraLibre: string;
+  copia: string;
+  asunto: string;
+  mensaje: string;
+  adjuntar: boolean;
+  plantilla: number | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class PresupuestosApi {
   private readonly http = inject(HttpClient);
@@ -258,5 +283,18 @@ export class PresupuestosApi {
 
   reabrir(id: number): Promise<ResultadoPresupuesto> {
     return firstValueFrom(this.http.post<ResultadoPresupuesto>(`${BASE}/${id}/reabrir`, {}));
+  }
+
+  formularioCorreo(id: number, plantilla: number | null = null): Promise<FormularioCorreoPresupuesto> {
+    return firstValueFrom(
+      this.http.get<FormularioCorreoPresupuesto>(`${BASE}/${id}/correo`, {
+        // null: la predeterminada; 0: sin plantilla.
+        params: plantilla === null ? {} : { plantilla },
+      }),
+    );
+  }
+
+  enviarCorreo(id: number, c: EnvioCorreoPresupuesto): Promise<{ ok: true; para: string }> {
+    return firstValueFrom(this.http.post<{ ok: true; para: string }>(`${BASE}/${id}/correo`, c));
   }
 }

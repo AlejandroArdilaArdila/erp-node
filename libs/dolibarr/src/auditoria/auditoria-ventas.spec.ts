@@ -3,6 +3,7 @@ import {
   fotoExtrasAuditoria,
   opcionesSelectExtra,
   tituloVentas,
+  fechaHoraAuditoria,
 } from './auditoria-ventas.js';
 
 // Vectores de la base real (llx_extrafields.param) y del motor de integros (ventas_tabs_cambios.lib.php).
@@ -71,4 +72,18 @@ describe('título del evento', () => {
       }),
     ).toBe('enviada por correo');
   });
+});
+
+describe('fechaHoraAuditoria', () => {
+  // Corrige erp-node: dol_print_date($v, 'dayhour') en es_CO usa reloj de 12 horas con AM/PM
+  // (vectores del PHP real con date.timezone=America/Bogota).
+  it.each([
+    ['2026-12-07 09:05:00', '07/12/2026 09:05 AM'],
+    ['2026-12-07 15:41:00', '07/12/2026 03:41 PM'],
+    ['2026-12-07 00:10:00', '07/12/2026 12:10 AM'],
+    ['2026-12-07 12:00:00', '07/12/2026 12:00 PM'],
+  ])('%s → %s', (v, esperado) => {
+    expect(fechaHoraAuditoria(v)).toBe(esperado);
+  });
+  it('sin fecha, vacío', () => expect(fechaHoraAuditoria(null)).toBe(''));
 });

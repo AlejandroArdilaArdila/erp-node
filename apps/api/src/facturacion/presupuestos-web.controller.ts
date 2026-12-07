@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -20,6 +21,7 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  PresupuestosDocumentoService,
   PresupuestosEdicionService,
   PresupuestosService,
   type TienePermisoFactura,
@@ -29,8 +31,9 @@ import { PedidoDesdePresupuestoService } from '@erp/domain/pedidos';
 /**
  * Presupuestos de la aplicación web: listado, ficha, edición del borrador (crear, líneas, validar,
  * volver a borrador, eliminar) y cierre (firmado con su pedido de venta, no firmado, facturado,
- * reabrir). Permiso de Dolibarr «Leer presupuestos»; cada escritura exige además el suyo. La factura
- * desde el presupuesto, el PDF y el correo siguen en integros.
+ * reabrir), PDF (formato cotizacion_simple) y envío por correo. Permiso de Dolibarr «Leer
+ * presupuestos»; cada escritura exige además el suyo. La factura desde el presupuesto sigue en
+ * integros.
  */
 @ApiTags('Web: presupuestos')
 @Controller('web/presupuestos')
@@ -42,6 +45,7 @@ export class PresupuestosWebController {
     private readonly edicion: PresupuestosEdicionService,
     private readonly sesiones: SesionWebService,
     private readonly pedidos: PedidoDesdePresupuestoService,
+    private readonly documento: PresupuestosDocumentoService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoFactura> {
@@ -190,5 +194,56 @@ export class PresupuestosWebController {
   @ApiOperation({ summary: 'Reabrir (vuelve a validado)' })
   async reabrir(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.edicion.reabrir(actor, id, await this.tiene(actor));
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({ summary: 'PDF del presupuesto (formato cotizacion_simple de integros)' })
+  async pdf(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<StreamableFile> {
+    const r = await this.documento.pdf(actor, id, await this.tiene(actor));
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
+  }
+
+  @Get(':id/correo')
+  @ApiOperation({
+    summary:
+      'Formulario del correo: remitentes, destinatarios, plantilla (la por defecto o ?plantilla=id) con sus variables reemplazadas',
+  })
+  async formularioCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('plantilla') plantilla?: string,
+  ) {
+    const elegida = plantilla && /^\d+$/.test(plantilla) ? Number(plantilla) : null;
+    return this.documento.formularioCorreo(actor, id, elegida, await this.tiene(actor));
+  }
+
+  @Post(':id/correo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Enviar el presupuesto por correo (con el PDF si se pide)' })
+  @ApiBody({
+    schema: {
+      example: {
+        remitente: 'user',
+        destinatarios: ['thirdparty', 12],
+        paraLibre: '',
+        copia: '',
+        asunto: 'Propuesta comercial PR2612-0001',
+        mensaje: '<p>…</p>',
+        adjuntar: true,
+      },
+    },
+  })
+  async enviarCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.documento.enviarCorreo(actor, id, cuerpo, await this.tiene(actor));
   }
 }

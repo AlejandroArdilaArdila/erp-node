@@ -50,8 +50,10 @@ import {
   DialogoCierrePresupuesto,
   DialogoLineaPresupuesto,
 } from './dialogos-presupuesto';
+import { CorreoPresupuesto, type DatosCorreoPresupuesto } from './correo-presupuesto';
 import {
   type CabeceraPresupuesto,
+  type FormularioCorreoPresupuesto,
   ESTADOS_PRESUPUESTO,
   type LineaPresupuesto,
   type LineaPresupuestoEntrada,
@@ -90,12 +92,13 @@ const ESTADO_FACTURA: Record<number, string> = {
  * desde él. En borrador se agregan, cambian y quitan líneas; se cambia la cabecera, se valida, se
  * vuelve a borrador y se elimina. Validado se cierra como firmado (crea el pedido de venta) o no
  * firmado; firmado se clasifica facturado; cerrado se reabre. Doble clic o Ctrl+Enter en una línea
- * abre el producto; en una factura, la factura. La factura desde el presupuesto, el PDF y el correo
- * siguen en integros.
+ * abre el producto; en una factura, la factura. El PDF (formato cotizacion_simple) se ve y el
+ * presupuesto validado o firmado se envía por correo; la factura desde el presupuesto sigue en
+ * integros.
  *
  * Atajos (Shift muestra las letras): A agregar producto, M modificar la cabecera, D validar,
- * B volver a borrador, F cerrar (firmado o no), Z clasificar facturado, O reabrir, X eliminar; en
- * los diálogos, G (o Ctrl+S) guarda.
+ * B volver a borrador, F cerrar (firmado o no), Z clasificar facturado, O reabrir, P ver el PDF,
+ * E enviar por correo, X eliminar; en los diálogos, G (o Ctrl+S) guarda (en el del correo, envía).
  */
 @Component({
   selector: 'erp-ficha-presupuesto',
@@ -169,6 +172,27 @@ const ESTADO_FACTURA: Record<number, string> = {
         @if (p.acciones.reabrir) {
           <button mat-stroked-button erpAtajo="O" (click)="reabrir(p)" [disabled]="ocupado()">
             <mat-icon>lock_open</mat-icon> Reabrir
+          </button>
+        }
+        <a
+          mat-stroked-button
+          erpAtajo="P"
+          erpAtajoEtiqueta="Ver el PDF"
+          [href]="'/api/web/presupuestos/' + p.id + '/pdf'"
+          target="_blank"
+          rel="noopener"
+        >
+          <mat-icon>picture_as_pdf</mat-icon> PDF
+        </a>
+        @if (p.estado === 'validado' || p.estado === 'firmado') {
+          <button
+            mat-stroked-button
+            erpAtajo="E"
+            erpAtajoEtiqueta="Enviar por correo"
+            (click)="enviarCorreo(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>mail</mat-icon> Enviar correo
           </button>
         }
         @if (p.acciones.borrar) {
@@ -475,8 +499,7 @@ const ESTADO_FACTURA: Record<number, string> = {
         }
       }
       <p class="tenue">
-        La factura desde el presupuesto, el PDF y el correo siguen en Dolibarr (Comercial ›
-        Presupuestos).
+        La factura desde el presupuesto sigue en Dolibarr (Comercial › Presupuestos).
       </p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
@@ -773,6 +796,32 @@ export class FichaPresupuesto {
           : `${p.ref}: no firmado.`;
     });
     if (mensaje) this.aviso.open(mensaje, 'Cerrar', { duration: 8000 });
+  }
+
+  /** Enviar por correo: el servidor arma el formulario (plantilla y variables) y registra el envío. */
+  protected async enviarCorreo(p: PresupuestoFicha): Promise<void> {
+    this.error.set(null);
+    this.ocupado.set(true);
+    let formulario: FormularioCorreoPresupuesto;
+    try {
+      formulario = await this.api.formularioCorreo(p.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const r = await firstValueFrom(
+      this.dialogo
+        .open<CorreoPresupuesto, DatosCorreoPresupuesto, { para: string }>(CorreoPresupuesto, {
+          data: { id: p.id, ref: p.ref, formulario },
+          width: '60rem',
+        })
+        .afterClosed(),
+    );
+    if (!r) return;
+    this.aviso.open(`${p.ref}: correo enviado a ${r.para}.`, 'Cerrar', { duration: 8000 });
+    await this.recargar();
   }
 
   protected async clasificarFacturado(p: PresupuestoFicha): Promise<void> {

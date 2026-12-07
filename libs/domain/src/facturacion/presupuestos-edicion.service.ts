@@ -26,12 +26,15 @@ import {
 } from './presupuesto-auditoria.js';
 import {
   type CampoCabecera,
+  type EventoPresupuesto,
   type LineaPresupuestoGuardar,
   type PresupuestoBloqueado,
   PresupuestosEdicionRepositorio,
   type ProductoPresupuesto,
 } from './presupuestos-edicion.repositorio.js';
 import { PresupuestosRepositorio } from './presupuestos.repositorio.js';
+
+type EventoCorreo = EventoPresupuesto['correo'];
 
 /** Un número a la vez: el consecutivo de marbre sale de MAX(ref). */
 const CANDADO_NUMERACION = 'presupuestos-numeracion';
@@ -975,6 +978,51 @@ export class PresupuestosEdicionService {
       }
       await this.auditar(tx, actor, id, antes, ahora, 'ficha');
       return this.resultado({ ...p, estado: 1 });
+    });
+  }
+
+  /**
+   * Después de enviar el presupuesto por correo (fuera de la transacción): el evento
+   * AC_PROPAL_SENTBYMAIL que deja actions_sendmails.inc.php con el trigger de la agenda, y la
+   * auditoría de integros («enviada por correo»), ligada a ese evento.
+   */
+  async registrarEnvio(
+    actor: UsuarioAutenticado,
+    id: number,
+    envio: {
+      etiqueta: string;
+      nota: string;
+      idTercero: number;
+      correo: NonNullable<EventoCorreo>;
+    },
+  ): Promise<void> {
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const cfg = await this.constantes.valores([
+      'MAIN_MODULE_AGENDA',
+      'MAIN_AGENDA_ACTIONAUTO_PROPAL_SENTBYMAIL',
+    ]);
+    await this.transacciones.ejecutar(async (tx) => {
+      const antes = await this.foto(tx, id, actor.entity);
+      const idEvento =
+        activa(cfg.get('MAIN_MODULE_AGENDA')) &&
+        activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_PROPAL_SENTBYMAIL'))
+          ? await this.repositorio.registrarEvento(tx, {
+              codigo: 'AC_PROPAL_SENTBYMAIL',
+              etiqueta: envio.etiqueta,
+              // ActionComm::create: dol_htmlcleanlastbr(trim($note)).
+              nota: envio.nota
+                .trim()
+                .replace(/&nbsp;$/i, '')
+                .replace(/(<br>|<br(\s[\sa-zA-Z_="]*)?\/?>|\n|\r)+$/i, ''),
+              idPresupuesto: id,
+              idTercero: envio.idTercero,
+              idUsuario: actor.id,
+              entidad: actor.entity,
+              ahora,
+              correo: envio.correo,
+            })
+          : 0;
+      await this.auditar(tx, actor, id, antes, ahora, 'ficha', idEvento);
     });
   }
 
