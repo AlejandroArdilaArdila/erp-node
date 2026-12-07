@@ -41,6 +41,7 @@ import { ListadoFacturasService } from './listado-facturas.service.js';
 import { TransaccionesDianRepositorio } from './transacciones-dian.repositorio.js';
 import { TransaccionesDianService } from './transacciones-dian.service.js';
 import { NotasCreditoService } from './notas-credito.service.js';
+import { NotasCreditoWebService } from './notas-credito-web.service.js';
 import { DomiciliosRepositorio } from './domicilios.repositorio.js';
 import { DomiciliosService } from './domicilios.service.js';
 import { TransaccionesDatafonoRepositorio } from './transacciones-datafono.repositorio.js';
@@ -81,6 +82,7 @@ import { VentaPosService } from './venta-pos.service.js';
     DetalleFacturaRepositorio,
     DetalleFacturaService,
     NotasCreditoService,
+    NotasCreditoWebService,
     ListadoFacturasRepositorio,
     ListadoFacturasService,
     TransaccionesDianRepositorio,
@@ -130,6 +132,7 @@ import { VentaPosService } from './venta-pos.service.js';
     TransaccionesDatafonoService,
     DetalleFacturaService,
     NotasCreditoService,
+    NotasCreditoWebService,
     ListadoFacturasService,
     TransaccionesDianService,
     ColaDianService,

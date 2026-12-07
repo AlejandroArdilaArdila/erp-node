@@ -45,7 +45,9 @@ import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
 import { RecibosFactura } from './recibos-factura';
+import { NotaCreditoFactura } from './nota-credito-factura';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import type { NotaCreditoRegistrada } from './facturas-api';
 
 export type PestanaFacturaVenta =
   | 'factura'
@@ -105,6 +107,7 @@ interface FilaPago {
     EventosFicha,
     RegistrarPago,
     RecibosFactura,
+    NotaCreditoFactura,
     Atajo,
     ResumenFicha,
     PestanaMovimientosFactura,
@@ -139,6 +142,16 @@ interface FilaPago {
           <span class="chip" data-dian="rechazada">Sin contabilizar</span>
         }
         <ng-container acciones>
+          @if (puedeNotaCredito(f)) {
+            <button
+              mat-stroked-button
+              erpAtajo="D"
+              erpAtajoEtiqueta="Nota crédito de la factura"
+              (click)="abrirNota()"
+            >
+              <mat-icon>undo</mat-icon> Nota crédito
+            </button>
+          }
           @if (f.estado !== 'borrador') {
             <a
               mat-flat-button
@@ -246,6 +259,13 @@ interface FilaPago {
       <mat-tab-nav-panel #panel class="panel">
         @switch (pestana()) {
           @case ('factura') {
+            @if (notando()) {
+              <erp-nota-credito-factura
+                [idFactura]="f.id"
+                (creada)="notaCreada($event)"
+                (cancelar)="notando.set(false)"
+              />
+            }
             <ejs-grid
               erpVistaGrilla="factura-lineas"
               #vistaLineas="vistaGrilla"
@@ -813,6 +833,8 @@ export class FichaFacturaComponente {
   protected readonly pesos = formatoPesos;
   protected readonly f = signal<FichaFactura | null>(null);
   protected readonly pagando = signal(false);
+  /** Panel de la nota crédito abierto (arriba de la pestaña Factura). */
+  protected readonly notando = signal(false);
   private readonly aviso = inject(MatSnackBar);
   /** Se registró un pago (para refrescar el listado). */
   readonly pago = output<void>();
@@ -909,6 +931,7 @@ export class FichaFacturaComponente {
       const id = this.id();
       untracked(() => {
         this.pestana.set('factura');
+        this.notando.set(false);
         void this.cargar(id);
       });
     });
@@ -961,6 +984,28 @@ export class FichaFacturaComponente {
         ? [{ id: 'eventos' as const, texto: 'Eventos' }]
         : []),
     ];
+  }
+
+  protected puedeNotaCredito(f: FichaFactura): boolean {
+    return (
+      f.tipo === 0 &&
+      (f.estado === 'pendiente' || f.estado === 'parcial' || f.estado === 'pagada') &&
+      this.sesion.tiene('facture.creer')
+    );
+  }
+
+  protected abrirNota(): void {
+    this.pestana.set('factura');
+    this.notando.set(true);
+  }
+
+  protected async notaCreada(r: NotaCreditoRegistrada): Promise<void> {
+    this.notando.set(false);
+    this.aviso.open([`Nota crédito ${r.ref} creada.`, ...r.avisos].join(' '), 'Cerrar', {
+      duration: 10000,
+    });
+    await this.cargar(this.id());
+    this.pago.emit();
   }
 
   protected puedePagar(f: FichaFactura): boolean {

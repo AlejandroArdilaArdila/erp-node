@@ -36,6 +36,11 @@ export {
   type PuntosParaDetalle,
 } from './detalle-factura.service.js';
 export { NotasCreditoService } from './notas-credito.service.js';
+export {
+  type NotaCreditoWebRegistrada,
+  NotasCreditoWebService,
+  type OpcionesNotaCreditoWeb,
+} from './notas-credito-web.service.js';
 export { type FuentesListadoFacturas, ListadoFacturasService } from './listado-facturas.service.js';
 export { ColaDianService } from './cola-dian.service.js';
 export { TransaccionesDianService } from './transacciones-dian.service.js';
