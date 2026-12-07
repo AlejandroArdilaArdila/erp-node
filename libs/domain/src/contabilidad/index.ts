@@ -124,3 +124,11 @@ export {
 } from './retenciones-tarjetas.service.js';
 export type { CargueTarjeta } from './retenciones-tarjetas.repositorio.js';
 export type { LineaCierre, ResumenCierre } from './cierre-fiscal.reglas.js';
+export {
+  type EstadoLogPuc,
+  MAX_FILAS_PUC,
+  PucImportacionService,
+  type ResultadoImportacionPuc,
+  type RevisionImportacionPuc,
+} from './puc-importacion.service.js';
+export type { RevisionAuxiliar } from './puc-importacion.reglas.js';
