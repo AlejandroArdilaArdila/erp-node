@@ -84,6 +84,14 @@ export {
   type VistaPreviaCierre,
 } from './cierre-fiscal.service.js';
 export type { CierreFila } from './cierre-fiscal.repositorio.js';
+export type { PeriodoDepreciacion } from './depreciaciones.reglas.js';
+export {
+  type ActivoDepreciacion,
+  type AnioDepreciacion,
+  type CronogramaActivo,
+  DepreciacionesService,
+  type ResumenDepreciacion,
+} from './depreciaciones.service.js';
 export {
   type DetalleRetencion,
   RetencionesRecibidasService,

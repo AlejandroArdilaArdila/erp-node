@@ -2707,6 +2707,58 @@ B bruto, C comisión, I IVA de la comisión, E retefuente, W ReteIVA, K ReteICA,
 N neto, U referencia; V revisar, T nota, Z cargarla aunque parezca repetida, G o Ctrl+S generar.
 Pendiente: R red, O archivo, D desde, H hasta, T nota, G guardar. Detalle: X anular o descartar.
 
+### Aplicación web: Cierre fiscal → Depreciaciones
+
+Pedido del 2026-12-07: la pestaña Depreciaciones del cierre fiscal (cierreFiscal.js y los endpoints
+`depreciacion-*` de api_cierrefiscal) pasa a la web, como pestaña «Depreciaciones» junto a «Cierre
+fiscal». Tres vistas: cuotas por activo que terminan hasta el 31/12 del año, historial por año y
+historial por activo de un año. Al abrir un activo, el panel lateral muestra su cronograma del año:
+se contabiliza la primera cuota pendiente (asiento `depreciacion_activo` con fecha del último día de
+la cuota, doc_ref `PTE-AA-PP-NNNN`, gasto al débito con el centro de costo del activo si
+MAIN_INFO_COSTCENTER, depreciación acumulada al crédito), se revierte la última contabilizada (borra
+su asiento) y, en los activos por producción, se registran las unidades de cada período. Si la cuota
+que sigue cae en otro año, el panel ofrece ir a ese año. Los activos fijos y sus cronogramas se
+siguen creando en integros. No se portaron «contabilizar el año» ni «revertir el año»
+(`depreciacion-contabilizar` y `depreciacion-revertir`): la pantalla de integros no los usaba.
+
+Correcciones frente a integros (con test):
+
+- Permiso `integros.cierreFiscal.write` para contabilizar, revertir y registrar unidades (integros no
+  revisaba permisos). El cronograma, las cuotas y las unidades solo de activos de la entidad.
+- Las cuotas se contabilizan en orden también en la API (integros solo lo imponía en la pantalla) y
+  se revierten de la última hacia atrás.
+- Las cuotas del activo se bloquean (FOR UPDATE) y el cambio de estado es condicionado: dos usuarios
+  a la vez no duplican el asiento (integros podía contabilizar dos veces la misma cuota).
+- Periodo cerrado: se rechaza con el mensaje del cierre al contabilizar y al revertir (integros solo
+  tenía el error del trigger).
+- Las cuentas de gasto y de depreciación acumulada del activo deben estar configuradas y existir en
+  el plan de cuentas.
+- Unidades de producción: solo en activos por producción (integros las aceptaba en cualquier método y
+  pisaba su cronograma); exige las del período anterior (sin ellas integros tomaba 0 como valor en
+  libros inicial); no cambia un período si hay posteriores contabilizados; la cuota no baja el valor
+  en libros por debajo del salvamento (integros dejaba la depreciación completa y solo topaba el
+  valor final, y el asiento iba por más); recalcula en cadena los períodos siguientes que ya tenían
+  unidades. Montos en decimal exacto.
+- La entidad del asiento y del registro de unidades es la del usuario (integros escribía 1 en el
+  asiento y 0 en las unidades y en el cronograma, porque ActivosFijos no carga su entidad sin
+  multicompany; por eso las consultas filtran por la entidad del activo, no la del cronograma).
+- Auditoría (módulo activos_fijos, pestaña «Cierre fiscal - Depreciación»): se registra la parte de
+  la foto del activo que cambia (cronograma, períodos contabilizados, unidades y asientos), con los
+  mismos campos y textos que integros.
+
+Comparado con integros en copias (`sql/diagnostico/comparar-depreciaciones.mts`, erp-node con el
+usuario limitado; crea tres activos —línea recta con centro de costo, por producción y suma de
+dígitos que cruza de año— y su cronograma con integros): vista previa, contabilizar (asientos con
+todas sus columnas, estados y auditoría), revertir (mensaje de «hay posteriores» y la última),
+unidades (cronograma y `llx_integros_depreciacion_unidades`), contabilizar sin unidades, historial
+del año, por años y cronograma del activo: todo idéntico salvo las correcciones de arriba. Permisos
+nuevos en `sql/2026-12-07_depreciaciones.sql` (UPDATE en `llx_integros_depreciacion_cronograma`,
+INSERT en `llx_integros_depreciacion_unidades`).
+
+Letras: Q cuotas hasta el año, Y historial por año, V historial por activo, A año, B buscar; Enter
+en una fila abre el activo (o el año). En el panel: K contabilizar la cuota que sigue, R revertir la
+última, U unidades, D descripción, S guardar unidades (también Ctrl+S).
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
