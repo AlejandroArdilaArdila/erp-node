@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 import { MatIconModule } from '@angular/material/icon';
 import { MatTabsModule } from '@angular/material/tabs';
 import { SesionService } from '../../nucleo/sesion.service';
+import { ActivosFijos } from './activos-fijos';
 import { CierreFiscal } from './cierre-fiscal';
 import { NotasContables } from './notas-contables';
 import { RegistrosContables } from './registros-contables';
@@ -11,11 +12,12 @@ import { RetencionesRecibidas } from './retenciones-recibidas';
  * Contabilidad (reemplaza el menú Contabilidad de integros). Se migra pestaña por pestaña; las que
  * faltan siguen en el ERP actual. Permiso integros.contabilidad.read (el menú); Notas contables con
  * integros.notas.write; Cierre fiscal se ve con el del menú y se genera con integros.cierreFiscal.write; Retenciones que
- * me practicaron con integros.retencionesrecibidas.leer.
+ * me practicaron con integros.retencionesrecibidas.leer; Activos fijos con integros.activosfijos.read
+ * (crear y editar con integros.activosfijos.write).
  */
 @Component({
   selector: 'erp-contabilidad',
-  imports: [CierreFiscal, MatIconModule, MatTabsModule, NotasContables, RegistrosContables, RetencionesRecibidas],
+  imports: [ActivosFijos, CierreFiscal, MatIconModule, MatTabsModule, NotasContables, RegistrosContables, RetencionesRecibidas],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -33,6 +35,11 @@ import { RetencionesRecibidas } from './retenciones-recibidas';
       @if (verRetenciones()) {
         <mat-tab label="Retenciones que me practicaron">
           <ng-template matTabContent><erp-retenciones-recibidas /></ng-template>
+        </mat-tab>
+      }
+      @if (verActivos()) {
+        <mat-tab label="Activos fijos">
+          <ng-template matTabContent><erp-activos-fijos /></ng-template>
         </mat-tab>
       }
       <mat-tab label="Cierre fiscal">
@@ -64,6 +71,7 @@ import { RetencionesRecibidas } from './retenciones-recibidas';
 export class ContabilidadPagina {
   private readonly sesion = inject(SesionService);
   protected readonly verNotas = computed(() => this.sesion.tiene('integros.notas.write'));
+  protected readonly verActivos = computed(() => this.sesion.tiene('integros.activosfijos.read'));
   protected readonly verRetenciones = computed(() =>
     this.sesion.tiene('integros.retencionesrecibidas.leer'),
   );

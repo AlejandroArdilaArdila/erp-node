@@ -87,6 +87,12 @@ export {
 export type { CierreFila } from './cierre-fiscal.repositorio.js';
 export type { PeriodoDepreciacion } from './depreciaciones.reglas.js';
 export {
+  type ActivoFijoVista,
+  ActivosFijosService,
+  type CatalogosActivoFijo,
+  type FichaActivoFijo,
+} from './activos-fijos.service.js';
+export {
   type ActivoDepreciacion,
   type AnioDepreciacion,
   type CronogramaActivo,

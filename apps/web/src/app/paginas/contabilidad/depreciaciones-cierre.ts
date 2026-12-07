@@ -72,7 +72,7 @@ const num = (v: string | null): number => (v === null ? 0 : Number(v));
  * Historial Dep.): cuotas por activo hasta el 31/12 del año, historial por año y por activo, y en
  * el panel lateral el cronograma del activo en el año, donde se contabiliza la primera cuota
  * pendiente (K), se revierte la última contabilizada (R) y, en los activos por producción, se
- * registran las unidades (U, Ctrl+S guarda). Los activos y sus cronogramas se crean en integros.
+ * registran las unidades (U, Ctrl+S guarda). Los activos y sus cronogramas se crean en la pestaña Activos fijos.
  */
 @Component({
   selector: 'erp-depreciaciones-cierre',
@@ -133,7 +133,7 @@ const num = (v: string | null): number => (v === null ? 0 : Number(v));
 
     @if (vista() === 'anios') {
       @if (aniosVista().length === 0 && !ocupado() && filtrosA.filtros().size === 0) {
-        <p class="tenue">No hay cronogramas de depreciación. Los activos fijos se crean en integros.</p>
+        <p class="tenue">No hay cronogramas de depreciación. Los activos fijos se crean en Contabilidad › Activos fijos.</p>
       } @else {
         <ejs-grid
           erpVistaGrilla="depreciaciones-anios"
@@ -238,7 +238,7 @@ const num = (v: string | null): number => (v === null ? 0 : Number(v));
               ? 'No hay cuotas de depreciación hasta el ' + anio() + '.'
               : 'No hay cuotas de depreciación en ' + anio() + '.'
           }}
-          Los activos fijos y sus cronogramas se crean en integros.
+          Los activos fijos y sus cronogramas se crean en Contabilidad › Activos fijos.
         </p>
       } @else {
         <!-- Una grilla (y una vista guardada) por modo: el @for la rehace al cambiar. -->

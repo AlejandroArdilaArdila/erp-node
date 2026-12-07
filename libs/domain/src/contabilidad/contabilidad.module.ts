@@ -23,6 +23,8 @@ import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.reposit
 import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
 import { CierreFiscalRepositorio } from './cierre-fiscal.repositorio.js';
 import { CierreFiscalService } from './cierre-fiscal.service.js';
+import { ActivosFijosRepositorio } from './activos-fijos.repositorio.js';
+import { ActivosFijosService } from './activos-fijos.service.js';
 import { DepreciacionesRepositorio } from './depreciaciones.repositorio.js';
 import { DepreciacionesService } from './depreciaciones.service.js';
 import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
@@ -85,6 +87,8 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     CierreFiscalService,
     DepreciacionesRepositorio,
     DepreciacionesService,
+    ActivosFijosRepositorio,
+    ActivosFijosService,
     RetencionesRecibidasRepositorio,
     RetencionesRecibidasService,
     RetencionesConsolidacionRepositorio,
@@ -96,6 +100,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RetencionesTarjetasService,
   ],
   exports: [
+    ActivosFijosService,
     CierreFiscalService,
     DepreciacionesService,
     RetencionesRecibidasService,
