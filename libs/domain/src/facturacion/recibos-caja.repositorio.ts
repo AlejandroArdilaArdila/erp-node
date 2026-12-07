@@ -178,6 +178,23 @@ export class RecibosCajaRepositorio {
     };
   }
 
+  /**
+   * Recibos que abonan una factura (integros_recibo_caja_detail), en cualquier estado, con lo que
+   * cada uno aplicó a esa factura. Los borradores que deja integros no tienen pago todavía.
+   */
+  async deFactura(idFactura: number): Promise<Array<ReciboFila & { aplicado: string }>> {
+    const filas = await this.filas(
+      sql`SELECT ${COLUMNAS}, d.aplicado
+          FROM ${DESDE}
+          JOIN (SELECT fk_recibo_caja, CAST(SUM(amount) AS DECIMAL(24,2)) AS aplicado
+                  FROM ${t('integros_recibo_caja_detail')}
+                 WHERE fk_facture = ${idFactura} GROUP BY fk_recibo_caja) d
+            ON d.fk_recibo_caja = e.rowid
+          ORDER BY e.fecha_recibido, e.rowid`,
+    );
+    return filas.map((f) => ({ ...aFila(f), aplicado: monto(f.aplicado) }));
+  }
+
   async ficha(id: number): Promise<ReciboDetalle | null> {
     const [f] = await this.filas(sql`SELECT ${COLUMNAS} FROM ${DESDE} WHERE e.rowid = ${id}`);
     if (!f) return null;

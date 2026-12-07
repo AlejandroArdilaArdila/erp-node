@@ -44,9 +44,17 @@ import { type DocumentoRelacionado, DocumentosRelacionados } from './documentos-
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
+import { RecibosFactura } from './recibos-factura';
+import { Atajo } from '../../nucleo/atajos/atajo';
 
 export type PestanaFacturaVenta =
-  'factura' | 'movimientos' | 'costos' | 'dian' | 'documentos' | 'eventos';
+  | 'factura'
+  | 'recibos'
+  | 'movimientos'
+  | 'costos'
+  | 'dian'
+  | 'documentos'
+  | 'eventos';
 
 /** Línea de la grilla: el texto del producto y los números solo para ordenar y filtrar. */
 type FilaLinea = FichaFactura['lineas'][number] & {
@@ -96,6 +104,8 @@ interface FilaPago {
     DocumentosFicha,
     EventosFicha,
     RegistrarPago,
+    RecibosFactura,
+    Atajo,
     ResumenFicha,
     PestanaMovimientosFactura,
     PestanaCostosFactura,
@@ -369,7 +379,12 @@ interface FilaPago {
 
             <h3>Pagos</h3>
             @if (puedePagar(f) && !pagando()) {
-              <button mat-stroked-button (click)="pagando.set(true)">
+              <button
+                mat-stroked-button
+                erpAtajo="P"
+                erpAtajoEtiqueta="Registrar pago (recibo de caja)"
+                (click)="pagando.set(true)"
+              >
                 <mat-icon>payments</mat-icon> Registrar pago
               </button>
             }
@@ -502,6 +517,14 @@ interface FilaPago {
                 <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
               }
             </dl>
+          }
+          @case ('recibos') {
+            <erp-recibos-factura
+              [idFactura]="f.id"
+              [puedePagar]="puedePagar(f)"
+              (pagar)="pestana.set('factura'); pagando.set(true)"
+              (cambiado)="recargar()"
+            />
           }
           @case ('movimientos') {
             <erp-movimientos-factura [idFactura]="f.id" />
@@ -925,6 +948,9 @@ export class FichaFacturaComponente {
   protected pestanas(): Array<{ id: PestanaFacturaVenta; texto: string }> {
     return [
       { id: 'factura', texto: 'Factura' },
+      ...(this.sesion.tiene('integros.recibos.write')
+        ? [{ id: 'recibos' as const, texto: 'Recibos de caja' }]
+        : []),
       { id: 'movimientos', texto: 'Movimientos contables' },
       ...(this.sesion.tiene('integros.costosfactura.read')
         ? [{ id: 'costos' as const, texto: 'Costos y utilidad' }]

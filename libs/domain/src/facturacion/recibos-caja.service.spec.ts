@@ -9,6 +9,7 @@ function crear(recibo: { ref: string; estado: number } | null) {
     consultar: vi.fn().mockResolvedValue({ filas: [], total: 0, valorTotal: '0.00' }),
     ficha: vi.fn().mockResolvedValue(null),
     clientes: vi.fn().mockResolvedValue([]),
+    deFactura: vi.fn().mockResolvedValue([{ id: 3, aplicado: '100.00' }]),
     paraAnular: vi.fn().mockResolvedValue(recibo),
     marcarAnulado: vi.fn(),
     auditoria: vi.fn(),
@@ -41,6 +42,12 @@ describe('RecibosCajaService', () => {
     await expect(s.ficha(9)).rejects.toMatchObject(error(/no existe/));
     expect(await s.clientes('a')).toEqual([]);
     expect(repo.clientes).not.toHaveBeenCalled();
+  });
+
+  it('recibos de una factura', async () => {
+    const { s, repo } = crear(null);
+    expect(await s.deFactura(41)).toEqual([{ id: 3, aplicado: '100.00' }]);
+    expect(repo.deFactura).toHaveBeenCalledWith(41);
   });
 
   it('anular borrador: estado y auditoría', async () => {

@@ -81,6 +81,14 @@ export const routes: Routes = [
           import('./paginas/facturas/ventana-factura').then((m) => m.VentanaFactura),
       },
       {
+        path: 'recibos/:id',
+        title: 'Recibo de caja · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'integros.recibos.write' },
+        loadComponent: () =>
+          import('./paginas/recibos/ventana-recibo').then((m) => m.VentanaRecibo),
+      },
+      {
         path: 'facturas-proveedor/:id',
         title: 'Factura de proveedor · Integros ERP',
         canActivate: [permisoGuard],
