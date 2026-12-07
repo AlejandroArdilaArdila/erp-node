@@ -1,4 +1,5 @@
 import { PromocionesWebController } from './promociones-web.controller.js';
+import { CambiosPrecioWebController } from './cambios-precio-web.controller.js';
 import { ProductosWebController } from './productos-web.controller.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
@@ -15,6 +16,7 @@ import { ProductosController } from './productos.controller.js';
     ProductosClienteController,
     ProductosWebController,
     PromocionesWebController,
+    CambiosPrecioWebController,
   ],
 })
 export class ProductosHttpModule {}

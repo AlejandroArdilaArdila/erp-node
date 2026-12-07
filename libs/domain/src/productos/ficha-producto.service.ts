@@ -525,7 +525,8 @@ export class FichaProductoService {
 
   // ── Precios (custom/precios/product/price.php) ───────────────────────────────────────────
 
-  private async reglasPrecio() {
+  /** Reglas de precio de la instalación (también para la lista de cambios de precio). */
+  async reglasPrecio() {
     const v = await this.constantes.valores([
       'PRODUIT_MULTIPRICES',
       'PRODUIT_CUSTOMER_PRICES_BY_QTY_MULTIPRICES',
@@ -605,7 +606,29 @@ export class FichaProductoService {
     id: number,
     entrada: unknown,
   ): Promise<ProductoFicha> {
-    const d = validar(esquemaPrecio, entrada);
+    await this.aplicarPrecio(actor, id, validar(esquemaPrecio, entrada), {});
+    return this.ficha(actor, id);
+  }
+
+  /**
+   * Núcleo de cambiarPrecio, también para confirmar un cambio de la lista de precios
+   * (CambiosPrecioService): `antes` corre en la transacción con el producto ya bloqueado y `despues`
+   * con el precio y el mínimo que quedaron (aunque no cambien). Sin `historial` no se agrega fila a
+   * la lista de precios de integros (la confirmación ya es esa fila). Con `minimoActual`, sin mínimo
+   * se conserva el del producto si no supera el precio (confirmPriceUpdate de integros).
+   */
+  async aplicarPrecio(
+    actor: UsuarioAutenticado,
+    id: number,
+    d: { precioVenta: string; precioMinimo: string | null; margen: string | null },
+    o: {
+      antes?: (tx: LegacyEjecutor) => Promise<void>;
+      despues?: (tx: LegacyEjecutor, precio: string, minimo: string) => Promise<void>;
+      historial?: boolean;
+      minimoActual?: boolean;
+      pantalla?: string;
+    },
+  ): Promise<{ cambio: boolean }> {
     const reglas = await this.reglasPrecio();
     if (reglas.noSoportado) throw new ConflictException({ error: reglas.noSoportado });
     if (
@@ -618,25 +641,37 @@ export class FichaProductoService {
       });
     }
     const ttc = redondearPrecioConIva(d.precioVenta, reglas.redondeo);
-    // Sin mínimo, el mínimo es el mismo precio (price.php de integros).
-    const minimo =
-      d.precioMinimo === null ? ttc : redondearPrecioConIva(d.precioMinimo, reglas.redondeo);
-    if (Decimal.desdeTexto(minimo).mayorQue(Decimal.desdeTexto(ttc))) {
-      throw new BadRequestException({
-        error: `El precio mínimo ($ ${pesosPos(minimo)}) no puede superar el precio de venta ($ ${pesosPos(ttc)}).`,
-      });
-    }
     const ahora = formatearFechaHora(this.reloj.ahora());
     const r = await this.transacciones.ejecutar(async (tx) => {
       await this.repositorio.bloquear(tx, id);
       const antes = await this.repositorio.ficha(tx, id, actor.entity);
       if (!antes) throw new NotFoundException({ error: 'El producto no existe.' });
+      if (o.antes) await o.antes(tx);
+      // Sin mínimo, el mínimo es el mismo precio (price.php de integros); al confirmar un cambio de
+      // la lista, el que ya tenía el producto mientras no supere el precio nuevo.
+      const minimo =
+        d.precioMinimo !== null
+          ? redondearPrecioConIva(d.precioMinimo, reglas.redondeo)
+          : o.minimoActual &&
+              antes.precioMinimo !== null &&
+              Decimal.desdeTexto(antes.precioMinimo).mayorQue(Decimal.CERO) &&
+              !Decimal.desdeTexto(antes.precioMinimo).mayorQue(Decimal.desdeTexto(ttc))
+            ? antes.precioMinimo
+            : ttc;
+      if (Decimal.desdeTexto(minimo).mayorQue(Decimal.desdeTexto(ttc))) {
+        throw new BadRequestException({
+          error: `El precio mínimo ($ ${pesosPos(minimo)}) no puede superar el precio de venta ($ ${pesosPos(ttc)}).`,
+        });
+      }
       const igual = (a: string | null, b: string) =>
         !Decimal.desdeTexto(a ?? '0')
           .restar(Decimal.desdeTexto(b))
           .absoluto()
           .mayorQue(Decimal.CERO);
-      if (igual(antes.precioVenta, ttc) && igual(antes.precioMinimo, minimo)) return null;
+      if (igual(antes.precioVenta, ttc) && igual(antes.precioMinimo, minimo)) {
+        if (o.despues) await o.despues(tx, ttc, minimo);
+        return null;
+      }
       await this.repositorio.fijarPrecio(tx, {
         id,
         precio: precioDesdeConIva(ttc, minimo, antes.iva),
@@ -645,6 +680,7 @@ export class FichaProductoService {
         ahora,
         entity: actor.entity,
         margen: d.margen,
+        historial: o.historial ?? true,
       });
       const cambios = [
         {
@@ -670,7 +706,10 @@ export class FichaProductoService {
         ? await this.repositorio.registrarEvento(tx, {
             codigo: 'AC_PRODUCT_PRICE_MODIFY',
             titulo: `Precio del producto ${antes.ref} modificado`,
-            nota: [`Producto ${antes.ref} - ${antes.nombre}`, 'Pestaña: Precios (aplicación web)']
+            nota: [
+              `Producto ${antes.ref} - ${antes.nombre}`,
+              o.pantalla ?? 'Pestaña: Precios (aplicación web)',
+            ]
               .concat(cambios.map((c) => `${c.etiqueta}: ${c.antes || '—'} → ${c.despues}`))
               .join('\n'),
             idProducto: id,
@@ -690,10 +729,11 @@ export class FichaProductoService {
       if (antes.ecommerce || (await this.repositorio.enEcommerce(tx, id))) {
         await this.repositorio.marcarEcommerce(tx, id, antes.ref, { precio: true });
       }
+      if (o.despues) await o.despues(tx, ttc, minimo);
       return antes;
     });
     if (r) this.avisarPos('precio', id, r.ref, r.nombre, actor.entity);
-    return this.ficha(actor, id);
+    return { cambio: r !== null };
   }
 
   /**
