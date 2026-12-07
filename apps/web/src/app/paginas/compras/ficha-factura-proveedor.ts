@@ -27,6 +27,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   FilterService,
   GridModule,
+  PageService,
   type RowDataBoundEventArgs,
   SortService,
   ToolbarService,
@@ -40,6 +41,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { DocumentosFicha, EventosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
   type CabeceraFacturaProveedor,
@@ -66,6 +68,11 @@ import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-provee
 import { PedidoLineaOrden } from './pedido-linea-orden';
 import { PagoEgresoProveedor } from './pago-egreso-proveedor';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import {
+  type DocumentoRelacionado,
+  DocumentosRelacionados,
+} from '../facturas/documentos-relacionados';
 import type { EgresoRegistrado, ResolucionSoporte } from './compras-api';
 import { type DatosValidarSoporte, ValidarDocumentoSoporte } from './validar-documento-soporte';
 import {
@@ -103,6 +110,8 @@ const nombreSoporte = (f: { tipo: string }): string =>
   selector: 'erp-ficha-factura-proveedor',
   imports: [
     BarraGrilla,
+    ClicFila,
+    DocumentosRelacionados,
     FiltroColumnaComponente,
     GridModule,
     VistaGrilla,
@@ -123,7 +132,7 @@ const nombreSoporte = (f: { tipo: string }): string =>
     PagoEgresoProveedor,
     Atajo,
   ],
-  providers: [SortService, FilterService, ToolbarService],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
   template: `
@@ -511,6 +520,8 @@ const nombreSoporte = (f: { tipo: string }): string =>
               #vistaL="vistaGrilla"
               [dataSource]="filasLineas()"
               locale="es"
+              [allowPaging]="f.lineas.length > 50"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
               [allowSorting]="true"
               [allowFiltering]="true"
               [filterSettings]="{
@@ -523,6 +534,7 @@ const nombreSoporte = (f: { tipo: string }): string =>
               [showColumnChooser]="true"
               gridLines="Both"
               [enableHover]="true"
+              [urlFila]="urlProducto"
             >
               <ng-template #toolbarTemplate>
                 <erp-barra-grilla
@@ -833,22 +845,10 @@ const nombreSoporte = (f: { tipo: string }): string =>
 
             @if (f.relacionadas.length > 0 || f.ordenes.length > 0) {
               <h3>Documentos relacionados</h3>
-              <ul class="relacionadas">
-                @for (o of f.ordenes; track o.id) {
-                  <li>
-                    Orden de compra {{ o.ref }} del {{ fecha(o.fecha) }} por {{ pesos(o.total) }}
-                  </li>
-                }
-                @for (r of f.relacionadas; track r.id) {
-                  <li>
-                    {{ tiposDolibarr[r.tipo] ?? 'Factura' }}
-                    <a [href]="'/v/facturas-proveedor/' + r.id" target="_blank" rel="noopener">{{
-                      r.ref
-                    }}</a>
-                    del {{ fecha(r.fecha) }} por {{ pesos(r.total) }}
-                  </li>
-                }
-              </ul>
+              <erp-documentos-relacionados
+                clave="compras-ficha-factura-relacionadas"
+                [documentos]="relacionadas()"
+              />
             }
 
             <h3>Información</h3>
@@ -1143,6 +1143,10 @@ const nombreSoporte = (f: { tipo: string }): string =>
       overflow: auto;
       padding: 0.75rem 0 1rem;
     }
+    /* Las grillas y bloques no se encogen: el panel se desplaza. */
+    .panel > * {
+      flex-shrink: 0;
+    }
     h3 {
       margin: 1.25rem 0 0.5rem;
       font-size: 0.85rem;
@@ -1194,10 +1198,6 @@ const nombreSoporte = (f: { tipo: string }): string =>
     .codigo {
       font-family: monospace;
       word-break: break-all;
-    }
-    .relacionadas {
-      margin: 0;
-      padding-left: 1.2rem;
     }
     .vacio {
       color: var(--mat-sys-on-surface-variant);
@@ -1275,6 +1275,34 @@ export class FichaFacturaProveedorComponente {
   // Grillas de líneas y pagos: montos como número solo para ordenar y filtrar.
   protected readonly filtrosL = new FiltrosGrilla();
   protected readonly filtrosP = new FiltrosGrilla();
+  /** Doble clic o Ctrl+Enter en una línea: abre su producto. */
+  protected readonly urlProducto = (l: { idProducto: number | null }): string | null =>
+    l.idProducto ? `/v/productos/${l.idProducto}` : null;
+
+  /** Órdenes de compra de la factura y documentos hechos sobre ella (notas crédito…). */
+  protected readonly relacionadas = computed<DocumentoRelacionado[]>(() => {
+    const f = this.f();
+    if (!f) return [];
+    return [
+      ...f.ordenes.map((o) => ({
+        clave: `o${o.id}`,
+        documento: 'Orden de compra',
+        ref: o.ref,
+        url: `/v/ordenes-compra/${o.id}`,
+        fecha: o.fecha,
+        total: o.total,
+      })),
+      ...f.relacionadas.map((r) => ({
+        clave: `f${r.id}`,
+        documento: this.tiposDolibarr[r.tipo] ?? 'Factura',
+        ref: r.ref,
+        url: `/v/facturas-proveedor/${r.id}`,
+        fecha: r.fecha,
+        total: r.total,
+      })),
+    ];
+  });
+
   protected readonly filasLineas = computed(() =>
     (this.f()?.lineas ?? [])
       .map((l) => ({
@@ -1333,6 +1361,9 @@ export class FichaFacturaProveedorComponente {
   );
 
   constructor() {
+    // Licencia y estilos de Syncfusion antes de crear las grillas (la ventana /v/ no pasa por el
+    // listado, que era quien los cargaba).
+    inject(Syncfusion).preparar();
     inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
     effect(() => {
       const id = this.id();

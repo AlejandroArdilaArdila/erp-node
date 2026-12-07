@@ -16,6 +16,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -47,6 +48,7 @@ const sumar = (xs: string[]): string =>
   selector: 'erp-movimientos-factura',
   imports: [
     BarraGrilla,
+    ClicFila,
     FiltroColumnaComponente,
     GridModule,
     MatIconModule,
@@ -110,6 +112,7 @@ const sumar = (xs: string[]): string =>
           [showColumnChooser]="true"
           gridLines="Both"
           [enableHover]="true"
+          [urlFila]="urlTercero"
         >
           <ng-template #toolbarTemplate>
             <erp-barra-grilla
@@ -255,6 +258,10 @@ export class PestanaMovimientosFactura implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly pesos = pesosContables;
   protected readonly filtros = new FiltrosGrilla();
+  /** Doble clic o Ctrl+Enter en un movimiento: abre su tercero. */
+  protected readonly urlTercero = (x: { idTercero: number | null }): string | null =>
+    x.idTercero ? `/v/terceros/${x.idTercero}` : null;
+
   protected readonly filas = computed<FilaMovimiento[]>(() =>
     (this.m()?.movimientos ?? [])
       .map((x) => ({ ...x, debitoN: Number(x.debito), creditoN: Number(x.credito) }))
