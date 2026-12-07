@@ -293,3 +293,5 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
   - Configurar `INTEGROS_ACTIVOSFIJOS_MASCARA`: mercaboy no la tiene y sin ella no se crean activos, ni en integros.
   - Borrar `mercaboy_prueba_capturas`.
 - **Siguen en integros:** inmuebles, vehículos y pólizas.
+
+**Activos fijos publicados (2026-12-07):** el usuario corrió `sql/2026-12-07_activos-fijos.sql` (verificado en information_schema). Rama `activos-fijos` unida (0230491); API recargada (health ok) y web publicada. Falta que el usuario configure `INTEGROS_ACTIVOSFIJOS_MASCARA` para poder crear activos.
