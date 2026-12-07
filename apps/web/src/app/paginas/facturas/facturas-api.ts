@@ -203,6 +203,46 @@ export interface PagoRegistrado {
   avisos: string[];
 }
 
+/** Línea de la factura para la nota crédito, con lo ya devuelto. */
+export interface LineaNotaCredito {
+  id: number;
+  idProducto: number | null;
+  tipoProducto: number;
+  ref: string | null;
+  etiqueta: string | null;
+  descripcion: string | null;
+  cantidad: string;
+  subprecio: string;
+  descuento: string;
+  iva: string;
+  totalSinIva: string;
+  totalIva: string;
+  totalConIva: string;
+  devuelta: string;
+  conLote: boolean;
+}
+
+export interface OpcionesNotaCredito {
+  bloqueo: string | null;
+  lineas: LineaNotaCredito[];
+  bodegas: Array<{ id: number; nombre: string }>;
+  bodega: number | null;
+  pendiente: string;
+  notas: string;
+  total: string;
+  devuelveInventario: boolean;
+}
+
+export interface NotaCreditoRegistrada {
+  idNota: number;
+  ref: string;
+  total: string;
+  estadoAsiento: number;
+  mensajeAsiento: string | null;
+  cruce: 'cruzada' | 'saldo_a_favor' | 'reembolso_pendiente';
+  avisos: string[];
+}
+
 /** Un movimiento del asiento contable de la factura. */
 export interface MovimientoContable {
   cuenta: string;
@@ -387,6 +427,17 @@ export class FacturasApi {
 
   eliminarTipoCosto(id: number): Promise<unknown> {
     return firstValueFrom(this.http.delete(`${BASE}/costos/tipos/${id}`));
+  }
+
+  opcionesNotaCredito(id: number): Promise<OpcionesNotaCredito> {
+    return firstValueFrom(this.http.get<OpcionesNotaCredito>(`${BASE}/${id}/nota-credito`));
+  }
+
+  crearNotaCredito(
+    id: number,
+    n: { lineas: Array<{ idLinea: number; cantidad: string }>; bodega: number; motivo: string },
+  ): Promise<NotaCreditoRegistrada> {
+    return firstValueFrom(this.http.post<NotaCreditoRegistrada>(`${BASE}/${id}/nota-credito`, n));
   }
 
   opcionesPago(idTercero: number): Promise<OpcionesPago> {
