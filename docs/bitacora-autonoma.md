@@ -259,3 +259,14 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
   - Pone la ref y la fecha de la segunda copia en su propia cabecera.
 - **Comparador:** `comparar-nota-contable-pdf.mts` corre el `Documentos` real con un TCPDF que anota cada celda. Compara 8 casos, entre ellos un cierre de 320 líneas en 11 páginas, el borrador y las dos copias. Da cero diferencias.
 - **Verificación:** el check pasó (3381 unitarias y 351 e2e). La copia se borró. La API se recargó, `health/ready` responde OK y la web está publicada.
+
+**Importar y exportar el PUC en Excel publicado (2026-12-07):**
+- **Rama:** `puc-importacion` (7e689ac), unida en `88eef2d`. No hace falta GRANT: `cuentas_contables` y la auditoría ya tenían INSERT, UPDATE y DELETE.
+- **Qué hace:** porta el asistente de `puc_conf.php` y `api_integrosconf::cargarArchivo`. En el plan de cuentas, X exporta y M abre el asistente.
+  - Solo auxiliares: revisa el archivo, crea los padres que faltan (D), ajusta tarifa y base y, si se marca, cambia los nombres.
+  - Reemplazo completo con la plantilla de 15 columnas, tras confirmar.
+- **Error real de integros:** en mercaboy el `TRUNCATE` del reemplazo falla por la llave de `llx_formatos_exogenas` y, como no lo revisa, duplica todo el plan. erp-node reemplaza dentro de la transacción y conserva los rowid.
+- **Corrige integros:** lo documentado en pendientes, entre otras cosas que el servidor revisa de nuevo y que el reemplazo no deja sin cuenta lo que está en uso.
+- **Comparador:** `comparar-puc-importacion.mts` corre el código real de integros con 6 casos. Da cero diferencias.
+- **Verificación:** el check pasó (3400 unitarias y 351 e2e). Se probó en la copia de capturas: revisar, crear dos padres e importar. La API se recargó, `health/ready` responde OK y la web está publicada.
+- **Pendiente:** el usuario debe borrar la copia `mercaboy_prueba_capturas`, porque el clasificador no dejó hacer el DROP.
