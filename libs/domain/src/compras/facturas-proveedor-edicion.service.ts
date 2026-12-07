@@ -1874,7 +1874,7 @@ export class FacturasProveedorEdicionService {
 
   // ── Internos ────────────────────────────────────────────────────────────────────────────
 
-  private puedeCrear(actor: UsuarioAutenticado, tiene: TienePermisoCompras): boolean {
+  puedeCrear(actor: UsuarioAutenticado, tiene: TienePermisoCompras): boolean {
     return actor.admin || tiene('fournisseur.facture.creer') || tiene('supplier_invoice.creer');
   }
 

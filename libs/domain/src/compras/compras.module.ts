@@ -1,3 +1,5 @@
+import { ImportacionXmlCompraRepositorio } from './importacion-xml-compra.repositorio.js';
+import { ImportacionXmlCompraService } from './importacion-xml-compra.service.js';
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
@@ -63,6 +65,8 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     InventarioModule,
   ],
   providers: [
+    ImportacionXmlCompraRepositorio,
+    ImportacionXmlCompraService,
     AlcanceComprasService,
     AsientoCompraRepositorio,
     AsientoCompraService,
@@ -107,6 +111,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     RetencionesCompraService,
   ],
   exports: [
+    ImportacionXmlCompraService,
     ComprasSugeridasOrdenesService,
     ComprasSugeridasService,
     FacturasProveedorEdicionService,

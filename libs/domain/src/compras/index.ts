@@ -93,3 +93,9 @@ export type {
   Tendencia,
   Urgencia,
 } from './compras-sugeridas.repositorio.js';
+export {
+  ImportacionXmlCompraService,
+  type LecturaXmlCompra,
+  type LineaXmlPropuesta,
+} from './importacion-xml-compra.service.js';
+export type { FacturaXmlDian, LineaXmlDian } from './factura-xml-dian.js';
