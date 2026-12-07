@@ -211,3 +211,20 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 **Presupuestos etapa C1 (2026-12-07):** la etapa C se partió en C1 (cerrar, facturado, reabrir), C2 (PDF cyan y correo) y C3 (factura desde el presupuesto). Rama `presupuestos-cierre` (0f3926a, b44fb4c), **sin unir**: espera que el usuario corra `sql/2026-12-07_presupuestos-cierre.sql` (INSERT en `llx_commande_extrafields`; lo demás ya estaba concedido). En la ficha: F cierra como firmado o no firmado con nota (firmado marca al tercero como cliente y crea el pedido de venta como el trigger `propalCloseSigned` de integros, con su auditoría; no crea otro si ya tiene), Z clasifica facturado, O reabre. Sin correo (integros solo avisa en la firma pública). Corrige integros: si el pedido no se crea, el cierre no se hace (integros lo deja firmado con un aviso en la nota). El pedido vive en el dominio pedidos (`PedidoDesdePresupuestoService`) y el controlador se lo pasa al cierre, para no crear un ciclo entre módulos; las piezas comunes de la auditoría de ventas pasaron a `@erp/dolibarr`. Comparador con permisos de producción + script: 32 operaciones, cero diferencias (incluye pedido, líneas, extras, vínculo y tercero). Check 3300/351 OK; probado en el banco (cerrar firmado → pedido (PROV1)). Copias y worktree borrados. Al correr el script: unir, `npm run build`, recargar pm2 y publicar la web.
 
 **Presupuestos etapa C1 publicada (2026-12-07):** el usuario corrió `sql/2026-12-07_presupuestos-cierre.sql` (GRANT verificado); unión `3a5c02c` sin conflictos, check 3300/351 OK, comparador `comparar-presupuestos.mts` con permisos de producción: cero diferencias. Copias borradas, API recargada y web publicada. Pendientes: C2 (PDF cyan y correo) y C3 (factura desde el presupuesto).
+
+**Presupuestos etapa C2 publicada (2026-12-07):**
+- **Rama:** `presupuestos-pdf-correo` (0dff282), unida en `37d3de1`. No hacía falta un GRANT nuevo.
+- **PDF:** P en la ficha. Usa el modelo `cotizacion_simple`, que eligió el usuario en lugar de cyan.
+- **Correo:** E en la ficha, solo para validado o firmado.
+  - Usa la plantilla `propal_send` con las variables de Dolibarr y de integros. Esto incluye el enlace de firma en línea, que lleva el `securekey` (nunca se muestra).
+  - Lleva el PDF adjunto.
+  - Registra el evento `AC_PROPAL_SENTBYMAIL` y la auditoría.
+  - El correo sale fuera de la transacción.
+- **Variable nueva `DOLIBARR_URL_PUBLICA`:** tomada del `conf.php` de Dolibarr sin mostrarla. Quedó en `.env` y en `tenants/mercaboy.env`, que es el que lee el proceso de producción.
+- **Corrige integros:**
+  - Solo acepta contactos del cliente.
+  - Conserva los saltos de la descripción en el PDF.
+- **Corrige erp-node:** la hora de la auditoría ahora sale con AM/PM, como `dayhour`. Esto vale para presupuestos y facturas de proveedor.
+- **Comparador:** 37 operaciones con permisos de producción y cero diferencias. Compara el contenido del PDF, el asunto y el mensaje del correo, el evento con sus `email_*` y recursos, y la auditoría.
+- **Verificación:** el check pasó (3329 unitarias y 351 e2e). Las copias se borraron. La API se recargó, `health/ready` responde OK y la web está publicada.
+- **Queda pendiente:** la etapa C3 (la factura desde el presupuesto).
