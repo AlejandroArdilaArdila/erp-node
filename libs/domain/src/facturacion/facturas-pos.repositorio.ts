@@ -5,6 +5,7 @@ import {
   facturasExtrafields,
   LEGACY_DB,
   type LegacyDb,
+  PREFIJO_LEGADO,
 } from '@erp/database';
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 
@@ -27,6 +28,17 @@ export interface FiltroFacturasPos {
   idApertura: number;
   tipos?: number[];
   estados?: number[];
+}
+
+/** Factura de una apertura para la lista de aperturas y cierres. */
+export interface FacturaDeApertura {
+  idApertura: number;
+  tipo: number;
+  /** total_ttc como decimal exacto en texto. */
+  total: string;
+  metodoPago: string | null;
+  /** Tiene el evento AC_MP_EDIT (medio de pago editado después de la venta). */
+  medioEditado: boolean;
 }
 
 /** Cuenta bancaria (método de pago del POS). */
@@ -73,6 +85,36 @@ export class FacturasPosRepositorio {
       .orderBy(asc(facturas.dateValid), asc(facturas.rowid));
     // total_ttc NULL cuenta como 0, como (float) null en PHP.
     return filas.map((f) => ({ ...f, total: f.total ?? '0' }));
+  }
+
+  /**
+   * Facturas validadas o pagadas (estándar y notas crédito) de las aperturas, con la marca de
+   * medio de pago editado (integros_mp_sql_editado).
+   */
+  async deAperturas(ids: number[]): Promise<FacturaDeApertura[]> {
+    if (ids.length === 0) return [];
+    const [filas] = await this.db.execute(sql`
+      SELECT fe.fk_apertura AS idApertura, f.type AS tipo,
+             CAST(COALESCE(f.total_ttc, 0) AS DECIMAL(24,8)) AS total,
+             CAST(fe.metodoPago AS CHAR) AS metodoPago,
+             EXISTS (SELECT 1 FROM ${sql.raw(`${PREFIJO_LEGADO}actioncomm`)} ac
+                      WHERE ac.fk_element = f.rowid AND ac.elementtype = 'invoice'
+                        AND ac.code = 'AC_MP_EDIT') AS medioEditado
+        FROM ${sql.raw(`${PREFIJO_LEGADO}facture`)} f
+        JOIN ${sql.raw(`${PREFIJO_LEGADO}facture_extrafields`)} fe ON fe.fk_object = f.rowid
+       WHERE fe.fk_apertura IN (${sql.join(
+         ids.map((id) => sql`${id}`),
+         sql`, `,
+       )})
+         AND f.type IN (0, 2) AND f.fk_statut IN (1, 2)
+       ORDER BY f.rowid`);
+    return (filas as unknown as Array<Record<string, unknown>>).map((o) => ({
+      idApertura: Number(o.idApertura),
+      tipo: Number(o.tipo),
+      total: String(o.total as string | number),
+      metodoPago: (o.metodoPago as string | null) ?? null,
+      medioEditado: Number(o.medioEditado) === 1,
+    }));
   }
 
   /** Cuentas bancarias abiertas (clos = 0). */

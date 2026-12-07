@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import {
   type CuentaBancaria,
+  type FacturaDeApertura,
   type FacturaPos,
   type FiltroFacturasPos,
   FacturasPosRepositorio,
 } from './facturas-pos.repositorio.js';
 
-export type { CuentaBancaria, FacturaPos, FiltroFacturasPos };
+export type { CuentaBancaria, FacturaDeApertura, FacturaPos, FiltroFacturasPos };
 
 /** Consultas de facturas del POS para otros dominios (caja, informes). */
 @Injectable()
@@ -21,6 +22,11 @@ export class FacturasPosService {
   /** Facturas vendidas en una apertura de caja (opcionalmente por tipo y estado). */
   deApertura(filtro: FiltroFacturasPos): Promise<FacturaPos[]> {
     return this.facturas.deApertura(filtro);
+  }
+
+  /** Facturas validadas o pagadas (estándar y notas crédito) de varias aperturas. */
+  deAperturas(ids: number[]): Promise<FacturaDeApertura[]> {
+    return this.facturas.deAperturas(ids);
   }
 
   /** Métodos de pago del POS (cuentas bancarias abiertas): id → nombre. */

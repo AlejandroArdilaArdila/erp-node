@@ -1,3 +1,4 @@
+import { AperturasWebController } from './aperturas-web.controller.js';
 import { TerminalUsuarioWebController } from './terminal-usuario-web.controller.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
@@ -16,6 +17,7 @@ import { PosController } from './pos.controller.js';
     EntradasSalidasController,
     TerminalUsuarioWebController,
     ConfiguracionPosWebController,
+    AperturasWebController,
   ],
 })
 export class PosModule {}
