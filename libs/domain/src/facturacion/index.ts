@@ -109,3 +109,7 @@ export {
   PresupuestosEdicionService,
   type ResultadoPresupuesto,
 } from './presupuestos-edicion.service.js';
+export {
+  type FormularioCorreoPresupuesto,
+  PresupuestosDocumentoService,
+} from './presupuestos-documento.service.js';

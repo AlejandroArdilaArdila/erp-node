@@ -8,7 +8,7 @@
  * tiene, son los mismos antes y después (salvo al eliminarla: ver docs/pendientes-equipo.md).
  */
 
-import { dolStringNoHtmlTag } from '@erp/dolibarr';
+import { dolStringNoHtmlTag, fechaHoraAuditoria } from '@erp/dolibarr';
 
 export type FotoFactura = Map<string, { etiqueta: string; valor: string }>;
 
@@ -162,11 +162,8 @@ export function fechaAuditoria(v: string | null | undefined): string {
 }
 
 /** dol_print_date(…, 'dayhour'): DD/MM/AAAA HH:MM. */
-const fechaHora = (v: string | null) => {
-  if (!v) return '';
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(v);
-  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : fechaAuditoria(v);
-};
+/** dol_print_date($v, 'dayhour'): reloj de 12 horas con AM/PM. */
+const fechaHora = fechaHoraAuditoria;
 
 /** integrosAuditoriaTexto: trim(dol_string_nohtmltag($v)), texto plano en una línea. */
 export function textoAuditoria(v: string | null | undefined): string {

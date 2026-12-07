@@ -115,7 +115,11 @@ export function fechaAuditoria(v: string | null | undefined): string {
 export const fechaHoraAuditoria = (v: string | null) => {
   if (!v) return '';
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(v);
-  return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : fechaAuditoria(v);
+  if (!m) return fechaAuditoria(v);
+  // FormatDateHourShort de es_CO: %d/%m/%Y %I:%M %p (reloj de 12 horas).
+  const h = Number(m[4]);
+  const h12 = String(h % 12 === 0 ? 12 : h % 12).padStart(2, '0');
+  return `${m[3]}/${m[2]}/${m[1]} ${h12}:${m[5]} ${h < 12 ? 'AM' : 'PM'}`;
 };
 
 /** integrosAuditoriaTexto: trim(dol_string_nohtmltag($v)), texto plano en una línea. */

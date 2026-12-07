@@ -123,6 +123,19 @@ export interface EventoPresupuesto {
   idUsuario: number;
   entidad: number;
   ahora: string;
+  /** AC_OTH_AUTO (por defecto) o AC_EMAIL (el envío por correo marca el evento como hecho). */
+  tipo?: string;
+  /** Envío por correo (AC_PROPAL_SENTBYMAIL): campos email_* y contactos destinatarios. */
+  correo?: {
+    msgid: string;
+    de: string;
+    para: string;
+    copia: string;
+    copiaOculta: string;
+    asunto: string;
+    /** Contactos (socpeople) a los que se envió: fk_contact si es uno y recursos del evento. */
+    contactos: number[];
+  };
 }
 
 /** Columnas de la cabecera que se cambian una por una (los lápices de la ficha). */
@@ -521,16 +534,34 @@ export class PresupuestosEdicionRepositorio {
       SELECT '(PROV)', ${e.entidad}, ${e.ahora}, ${e.ahora}, ca.id, ${e.codigo}, ${e.ahora}, ${e.idUsuario},
         ${e.idUsuario}, ${e.idTercero}, NULL, 0, 0, 0, 'default', 0, -1, '', 0,
         ${e.etiqueta.slice(0, 255)}, ${e.nota}, 0, 0, ${e.idPresupuesto}, 'propal'
-      FROM ${t('c_actioncomm')} ca WHERE ca.code = 'AC_OTH_AUTO'`);
+      FROM ${t('c_actioncomm')} ca WHERE ca.code = ${e.tipo ?? 'AC_OTH_AUTO'}`);
     const idEvento = (r as unknown as { insertId: number }).insertId;
     if (!idEvento) return 0;
     await tx.execute(
       sql`UPDATE ${t('actioncomm')} SET ref = ${String(idEvento)} WHERE id = ${idEvento}`,
     );
+    const c = e.correo;
+    if (c) {
+      const vacio = (v: string) => (v === '' ? null : v);
+      await tx.execute(
+        sql`UPDATE ${t('actioncomm')} SET email_msgid = ${vacio(c.msgid)}, email_from = ${vacio(c.de)},
+              email_subject = ${vacio(c.asunto.slice(0, 255))}, email_to = ${vacio(c.para)},
+              email_tocc = ${vacio(c.copia)}, email_tobcc = ${vacio(c.copiaOculta)},
+              fk_contact = ${c.contactos.length === 1 ? c.contactos[0] : null},
+              percent = ${e.tipo === 'AC_EMAIL' ? 100 : -1}
+            WHERE id = ${idEvento}`,
+      );
+    }
     await tx.execute(sql`
       INSERT INTO ${t('actioncomm_resources')} (fk_actioncomm, element_type, fk_element, answer_status,
         mandatory, transparency)
       VALUES (${idEvento}, 'user', ${e.idUsuario}, 0, 0, 0)`);
+    for (const contacto of [...new Set(c?.contactos ?? [])]) {
+      await tx.execute(sql`
+        INSERT INTO ${t('actioncomm_resources')} (fk_actioncomm, element_type, fk_element, answer_status,
+          mandatory, transparency)
+        VALUES (${idEvento}, 'socpeople', ${contacto}, 0, 0, 0)`);
+    }
     return idEvento;
   }
 
