@@ -15,8 +15,12 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import { GridModule, ToolbarService } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { textoCentavos } from '../compras/pago-egreso-logica';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
@@ -68,21 +72,30 @@ const lineaVacia = (): Linea => ({
  * banco. Una línea en la cuenta contable de un banco mueve ese banco (traslado); una línea al débito
  * de la cuenta por pagar de una factura del proveedor la cruza.
  *
+ * Las líneas contables van en una grilla editable (clave de vista `egreso-libre-lineas`, con
+ * columnas configurables y exportar; sin filtros ni orden porque son las líneas que se escriben).
+ *
  * Teclado: T va al tercero, L agrega una línea, M otro medio de pago, G registra (también Ctrl+S),
- * Esc cancela; Enter en un campo pasa al siguiente (toque de Shift muestra las letras).
+ * Esc cancela; Enter en un campo pasa al siguiente; en las casillas de las líneas (salvo la cuenta,
+ * cuyas flechas son del autocompletado) ↑ ↓ van a la misma casilla de la línea vecina (toque de
+ * Shift muestra las letras).
  */
 @Component({
   selector: 'erp-egreso-libre-form',
   imports: [
     Atajo,
+    BarraGrilla,
     FormsModule,
+    GridModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    VistaGrilla,
   ],
+  providers: [ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown)': 'teclado($event)' },
   template: `
@@ -130,7 +143,13 @@ const lineaVacia = (): Linea => ({
           </mat-form-field>
           <mat-form-field>
             <mat-label>Fecha</mat-label>
-            <input matInput data-campo type="date" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" />
+            <input
+              matInput
+              data-campo
+              type="date"
+              [ngModel]="fecha()"
+              (ngModelChange)="fecha.set($event)"
+            />
           </mat-form-field>
         </div>
         <mat-form-field class="completo">
@@ -145,36 +164,49 @@ const lineaVacia = (): Linea => ({
         </mat-form-field>
 
         <h4>Líneas contables</h4>
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Cuenta</th>
-              <th>Detalle</th>
-              <th>Descripción</th>
-              <th class="num">Débito</th>
-              <th class="num">Crédito</th>
-              <th class="num">Base</th>
-              <th>Banco / factura</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (l of lineas(); track $index; let i = $index) {
-              <tr>
-                <td>
+        <ejs-grid
+          erpVistaGrilla="egreso-libre-lineas"
+          #vista="vistaGrilla"
+          [dataSource]="filas()"
+          locale="es"
+          [allowSorting]="false"
+          [allowFiltering]="false"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          (dataBound)="alPintar()"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="0"
+              [exportable]="true"
+              [ocupado]="ocupado()"
+              (excel)="exportar(vista, 'excel')"
+              (csv)="exportar(vista, 'csv')"
+              (recargar)="recargarOpciones()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="cuenta" headerText="Cuenta" width="200">
+              <ng-template #template let-x>
+                @if (linea(x.indice); as l) {
                   <input
                     class="campo cuenta"
                     data-campo
                     [class.mal]="!l.cuenta"
                     [ngModel]="l.cuenta"
-                    (ngModelChange)="escribirCuenta(i, $event)"
+                    (ngModelChange)="escribirCuenta(x.indice, $event)"
                     [matAutocomplete]="autoCuenta"
-                    [attr.aria-label]="'Cuenta de la línea ' + (i + 1)"
+                    (keydown)="teclaCelda($event)"
+                    [attr.aria-label]="'Cuenta de la línea ' + (x.indice + 1)"
                     autocomplete="off"
                   />
                   <mat-autocomplete
                     #autoCuenta="matAutocomplete"
-                    (optionSelected)="elegirCuenta(i, $event.option.value)"
+                    (optionSelected)="elegirCuenta(x.indice, $event.option.value)"
                   >
                     @for (c of cuentasBuscadas(); track c.codigo) {
                       <mat-option [value]="c">{{ c.codigo }} {{ c.nombre }}</mat-option>
@@ -183,70 +215,100 @@ const lineaVacia = (): Linea => ({
                   @if (l.nombreCuenta) {
                     <span class="pista">{{ l.nombreCuenta }}</span>
                   }
-                </td>
-                <td>
+                }
+              </ng-template>
+            </e-column>
+            <e-column field="detalle" headerText="Detalle" width="180">
+              <ng-template #template let-x>
+                @if (linea(x.indice); as l) {
                   <input
-                    class="campo"
+                    class="campo detalle"
                     data-campo
                     maxlength="128"
                     [class.mal]="!l.detalle.trim()"
                     [ngModel]="l.detalle"
-                    (ngModelChange)="cambiar(i, { detalle: $event })"
-                    [attr.aria-label]="'Detalle de la línea ' + (i + 1)"
+                    (ngModelChange)="cambiar(x.indice, { detalle: $event })"
+                    (keydown)="teclaCelda($event)"
+                    [attr.aria-label]="'Detalle de la línea ' + (x.indice + 1)"
                   />
-                </td>
-                <td>
+                }
+              </ng-template>
+            </e-column>
+            <e-column field="descripcion" headerText="Descripción" width="180">
+              <ng-template #template let-x>
+                @if (linea(x.indice); as l) {
                   <input
-                    class="campo"
+                    class="campo descripcion"
                     data-campo
                     maxlength="128"
                     [class.mal]="!l.descripcion.trim()"
                     [ngModel]="l.descripcion"
-                    (ngModelChange)="cambiar(i, { descripcion: $event })"
-                    [attr.aria-label]="'Descripción de la línea ' + (i + 1)"
+                    (ngModelChange)="cambiar(x.indice, { descripcion: $event })"
+                    (keydown)="teclaCelda($event)"
+                    [attr.aria-label]="'Descripción de la línea ' + (x.indice + 1)"
                   />
-                </td>
-                <td class="num">
+                }
+              </ng-template>
+            </e-column>
+            <e-column field="debito" headerText="Débito" width="150" textAlign="Right">
+              <ng-template #template let-x>
+                @if (linea(x.indice); as l) {
                   <input
-                    class="campo valor"
+                    class="campo valor debito"
                     data-campo
                     inputmode="decimal"
                     [class.mal]="!valida(l)"
                     [ngModel]="l.debito"
-                    (ngModelChange)="cambiar(i, { debito: $event })"
-                    [attr.aria-label]="'Débito de la línea ' + (i + 1)"
+                    (ngModelChange)="cambiar(x.indice, { debito: $event })"
+                    (keydown)="teclaCelda($event)"
+                    [attr.aria-label]="'Débito de la línea ' + (x.indice + 1)"
                   />
-                </td>
-                <td class="num">
+                }
+              </ng-template>
+            </e-column>
+            <e-column field="credito" headerText="Crédito" width="150" textAlign="Right">
+              <ng-template #template let-x>
+                @if (linea(x.indice); as l) {
                   <input
-                    class="campo valor"
+                    class="campo valor credito"
                     data-campo
                     inputmode="decimal"
                     [class.mal]="!valida(l)"
                     [disabled]="l.idFactura !== null"
                     [ngModel]="l.credito"
-                    (ngModelChange)="cambiar(i, { credito: $event })"
-                    [attr.aria-label]="'Crédito de la línea ' + (i + 1)"
+                    (ngModelChange)="cambiar(x.indice, { credito: $event })"
+                    (keydown)="teclaCelda($event)"
+                    [attr.aria-label]="'Crédito de la línea ' + (x.indice + 1)"
                   />
-                </td>
-                <td class="num">
+                }
+              </ng-template>
+            </e-column>
+            <e-column field="base" headerText="Base" width="150" textAlign="Right">
+              <ng-template #template let-x>
+                @if (linea(x.indice); as l) {
                   <input
-                    class="campo valor"
+                    class="campo valor base"
                     data-campo
                     inputmode="decimal"
                     [ngModel]="l.base"
-                    (ngModelChange)="cambiar(i, { base: $event })"
-                    [attr.aria-label]="'Base de la línea ' + (i + 1)"
+                    (ngModelChange)="cambiar(x.indice, { base: $event })"
+                    (keydown)="teclaCelda($event)"
+                    [attr.aria-label]="'Base de la línea ' + (x.indice + 1)"
                   />
-                </td>
-                <td>
+                }
+              </ng-template>
+            </e-column>
+            <e-column field="banco" headerText="Banco / factura" width="200">
+              <ng-template #template let-x>
+                @if (linea(x.indice); as l) {
                   @if (bancos(l.cuenta).length > 1) {
                     <select
                       class="campo"
                       [class.mal]="l.idCuentaBancaria === null"
                       [ngModel]="l.idCuentaBancaria"
-                      (ngModelChange)="cambiar(i, { idCuentaBancaria: $event })"
-                      [attr.aria-label]="'Banco de la línea ' + (i + 1)"
+                      (ngModelChange)="cambiar(x.indice, { idCuentaBancaria: $event })"
+                      (keydown)="teclaCelda($event)"
+                      [attr.aria-label]="'Banco de la línea ' + (x.indice + 1)"
                     >
                       <option [ngValue]="null">¿Qué banco?</option>
                       @for (b of bancos(l.cuenta); track b.id) {
@@ -259,8 +321,9 @@ const lineaVacia = (): Linea => ({
                     <select
                       class="campo"
                       [ngModel]="l.idFactura"
-                      (ngModelChange)="elegirFactura(i, $event)"
-                      [attr.aria-label]="'Factura que cruza la línea ' + (i + 1)"
+                      (ngModelChange)="elegirFactura(x.indice, $event)"
+                      (keydown)="teclaCelda($event)"
+                      [attr.aria-label]="'Factura que cruza la línea ' + (x.indice + 1)"
                     >
                       <option [ngValue]="null">Sin factura</option>
                       @for (f of facturas(); track f.id) {
@@ -268,34 +331,46 @@ const lineaVacia = (): Linea => ({
                       }
                     </select>
                   }
-                </td>
-                <td>
-                  @if (lineas().length > 1) {
-                    <button
-                      mat-icon-button
-                      (click)="quitarLinea(i)"
-                      [attr.aria-label]="'Quitar la línea ' + (i + 1)"
-                    >
-                      <mat-icon>close</mat-icon>
-                    </button>
-                  }
-                </td>
-              </tr>
-            }
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colspan="3">
-                Débitos {{ pesos(texto(debitos())) }} · créditos (con los bancos)
-                {{ pesos(texto(creditos())) }}
-              </td>
-              <td colspan="5" [class.mal-texto]="dif() !== 0">
-                {{ dif() === 0 ? 'Cuadra' : 'Diferencia ' + pesos(texto(dif())) }}
-              </td>
-            </tr>
-          </tfoot>
-        </table>
-        <button mat-stroked-button erpAtajo="L" erpAtajoEtiqueta="Otra línea" (click)="agregarLinea()">
+                }
+              </ng-template>
+            </e-column>
+            <e-column
+              headerText=""
+              width="64"
+              textAlign="Center"
+              [allowReordering]="false"
+              [showInColumnChooser]="false"
+            >
+              <ng-template #template let-x>
+                @if (lineas().length > 1) {
+                  <button
+                    mat-icon-button
+                    (click)="quitarLinea(x.indice)"
+                    (keydown)="teclaCelda($event)"
+                    [attr.aria-label]="'Quitar la línea ' + (x.indice + 1)"
+                  >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                }
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
+        <div class="totales">
+          <span>
+            Débitos {{ pesos(texto(debitos())) }} · créditos (con los bancos)
+            {{ pesos(texto(creditos())) }}
+          </span>
+          <strong [class.mal-texto]="dif() !== 0">
+            {{ dif() === 0 ? 'Cuadra' : 'Diferencia ' + pesos(texto(dif())) }}
+          </strong>
+        </div>
+        <button
+          mat-stroked-button
+          erpAtajo="L"
+          erpAtajoEtiqueta="Otra línea"
+          (click)="agregarLinea()"
+        >
           <mat-icon>add</mat-icon> Línea
         </button>
 
@@ -304,7 +379,10 @@ const lineaVacia = (): Linea => ({
           <div class="medio">
             <mat-form-field>
               <mat-label>Cuenta</mat-label>
-              <mat-select [ngModel]="m.idCuenta" (ngModelChange)="cambiarMedio(i, { idCuenta: $event })">
+              <mat-select
+                [ngModel]="m.idCuenta"
+                (ngModelChange)="cambiarMedio(i, { idCuenta: $event })"
+              >
                 @for (c of o.cuentas; track c.id) {
                   <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
                     {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
@@ -320,14 +398,23 @@ const lineaVacia = (): Linea => ({
               (ngModelChange)="cambiarMedio(i, { valor: $event })"
               [attr.aria-label]="'Valor del medio de pago ' + (i + 1)"
             />
-            <button mat-icon-button (click)="quitarMedio(i)" [attr.aria-label]="'Quitar el medio ' + (i + 1)">
+            <button
+              mat-icon-button
+              (click)="quitarMedio(i)"
+              [attr.aria-label]="'Quitar el medio ' + (i + 1)"
+            >
               <mat-icon>close</mat-icon>
             </button>
           </div>
         } @empty {
           <p class="pista">Sin salida de dinero (solo líneas contables).</p>
         }
-        <button mat-stroked-button erpAtajo="M" erpAtajoEtiqueta="Otro medio de pago" (click)="agregarMedio()">
+        <button
+          mat-stroked-button
+          erpAtajo="M"
+          erpAtajoEtiqueta="Otro medio de pago"
+          (click)="agregarMedio()"
+        >
           <mat-icon>add</mat-icon> Medio de pago
         </button>
 
@@ -377,26 +464,18 @@ const lineaVacia = (): Linea => ({
     .completo {
       width: 100%;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 0.4rem 1.5rem;
+      padding: 0.5rem 0.6rem;
       margin-bottom: 0.5rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.25rem 0.4rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-      vertical-align: top;
-    }
-    .tabla thead th,
-    .tabla tfoot td {
       background: var(--mat-sys-surface-container-high);
-      font-weight: 600;
+      font-variant-numeric: tabular-nums;
     }
-    .num {
-      text-align: right;
+    ejs-grid ::ng-deep td.e-rowcell {
+      vertical-align: top;
     }
     .campo {
       width: 100%;
@@ -453,6 +532,13 @@ export class EgresoLibreForm implements OnInit {
   protected readonly observacion = signal('');
   protected readonly lineas = signal<Linea[]>([lineaVacia()]);
   protected readonly medios = signal<MedioLibre[]>([]);
+  /** Cuántas líneas hay: la grilla solo se vuelve a pintar al agregar o quitar (no al escribir). */
+  private readonly cantidad = computed(() => this.lineas().length);
+  /** Filas de la grilla: solo la posición; lo escrito se lee de `lineas`. */
+  protected readonly filas = computed(() =>
+    Array.from({ length: this.cantidad() }, (_, indice) => ({ indice })),
+  );
+  private enfocarAlPintar = false;
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly debitos = computed(() => totalDebitos(this.lineas()));
@@ -467,6 +553,10 @@ export class EgresoLibreForm implements OnInit {
   private espera: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
 
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
   async ngOnInit(): Promise<void> {
     try {
       const o = await this.api.opciones();
@@ -477,6 +567,19 @@ export class EgresoLibreForm implements OnInit {
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
+  }
+
+  /** Vuelve a pedir las cuentas y bancos (sin tocar lo escrito). */
+  protected async recargarOpciones(): Promise<void> {
+    try {
+      this.op.set(await this.api.opciones());
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected linea(i: number): Linea | undefined {
+    return this.lineas()[i];
   }
 
   protected readonly nombreTercero = (x: TerceroEgreso | string | null): string =>
@@ -558,7 +661,12 @@ export class EgresoLibreForm implements OnInit {
     this.cambiar(
       i,
       f
-        ? { idFactura: f.id, detalle: f.ref, debito: this.lineas()[i]?.debito || f.pendiente, credito: '' }
+        ? {
+            idFactura: f.id,
+            detalle: f.ref,
+            debito: this.lineas()[i]?.debito || f.pendiente,
+            credito: '',
+          }
         : { idFactura: null },
     );
   }
@@ -573,8 +681,15 @@ export class EgresoLibreForm implements OnInit {
     const nueva = { ...lineaVacia(), descripcion: this.lineas().at(-1)?.descripcion ?? '' };
     if (d < 0) nueva.debito = textoCentavos(-d);
     if (d > 0) nueva.credito = textoCentavos(d);
+    this.enfocarAlPintar = true;
     this.lineas.update((ls) => [...ls, nueva]);
-    this.enfocarUltimo('.cuenta');
+  }
+
+  /** Al pintar la grilla tras agregar una línea, el foco va a la cuenta de la nueva. */
+  protected alPintar(): void {
+    if (!this.enfocarAlPintar) return;
+    this.enfocarAlPintar = false;
+    this.enfocarUltimo('input.cuenta');
   }
 
   protected quitarLinea(i: number): void {
@@ -589,7 +704,10 @@ export class EgresoLibreForm implements OnInit {
     const usadas = new Set(this.medios().map((m) => m.idCuenta));
     const libre = this.op()?.cuentas.find((c) => c.conCuentaContable && !usadas.has(c.id));
     const d = this.dif();
-    this.medios.update((ms) => [...ms, { idCuenta: libre?.id ?? null, valor: d > 0 ? textoCentavos(d) : '' }]);
+    this.medios.update((ms) => [
+      ...ms,
+      { idCuenta: libre?.id ?? null, valor: d > 0 ? textoCentavos(d) : '' },
+    ]);
   }
 
   protected quitarMedio(i: number): void {
@@ -617,13 +735,67 @@ export class EgresoLibreForm implements OnInit {
     }
     const origen = e.target as HTMLElement | null;
     // Enter en el autocompletado elige la opción; en los demás campos, pasa al siguiente.
-    if (e.key === 'Enter' && origen?.hasAttribute('data-campo') && !origen.getAttribute('aria-activedescendant')) {
+    if (
+      e.key === 'Enter' &&
+      origen?.hasAttribute('data-campo') &&
+      !origen.getAttribute('aria-activedescendant')
+    ) {
       e.preventDefault();
-      const campos = [...this.elemento.nativeElement.querySelectorAll<HTMLInputElement>('[data-campo]')].filter(
-        (x) => !x.disabled,
-      );
+      const campos = [
+        ...this.elemento.nativeElement.querySelectorAll<HTMLInputElement>('[data-campo]'),
+      ].filter((x) => !x.disabled);
       campos[campos.indexOf(origen as HTMLInputElement) + 1]?.focus();
     }
+  }
+
+  /**
+   * Teclas en las casillas de la grilla: las del formulario (Ctrl+S, Esc, Enter) y ↑ ↓ entre
+   * líneas. No llegan a la grilla de Syncfusion, que se llevaría el foco a sus celdas.
+   */
+  protected teclaCelda(e: KeyboardEvent): void {
+    e.stopPropagation();
+    // Ya la atendió el autocompletado (elegir con Enter, cerrar con Esc, moverse por las opciones).
+    if (e.defaultPrevented) return;
+    this.teclado(e);
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    const actual = e.target as HTMLElement;
+    if (!(actual instanceof HTMLInputElement) || actual.classList.contains('cuenta')) return;
+    const clase = ['detalle', 'descripcion', 'debito', 'credito', 'base'].find((c) =>
+      actual.classList.contains(c),
+    );
+    const grilla = actual.closest('ejs-grid');
+    if (!clase || !grilla) return;
+    const todas = [...grilla.querySelectorAll<HTMLInputElement>(`input.campo.${clase}`)].filter(
+      (x) => !x.disabled,
+    );
+    const destino = todas[todas.indexOf(actual) + (e.key === 'ArrowDown' ? 1 : -1)];
+    if (!destino) return;
+    e.preventDefault();
+    destino.focus();
+    destino.select();
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const facturas = new Map(this.facturas().map((f) => [f.id, f.ref]));
+    void vista.exportar(
+      formato,
+      this.lineas().map((l) => ({
+        cuenta: l.nombreCuenta ? `${l.cuenta} ${l.nombreCuenta}` : l.cuenta,
+        detalle: l.detalle,
+        descripcion: l.descripcion,
+        debito: l.debito,
+        credito: l.credito,
+        base: l.base,
+        banco:
+          (l.idCuentaBancaria !== null
+            ? this.bancos(l.cuenta).find((b) => b.id === l.idCuentaBancaria)?.nombre
+            : l.idFactura !== null
+              ? facturas.get(l.idFactura)
+              : this.bancos(l.cuenta)[0]?.nombre) ?? '',
+      })),
+      'egreso-libre-lineas',
+    );
   }
 
   protected async registrar(): Promise<void> {

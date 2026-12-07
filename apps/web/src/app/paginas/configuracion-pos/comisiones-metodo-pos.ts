@@ -19,8 +19,24 @@ import { MatSelectModule } from '@angular/material/select';
 import { type MatSlideToggleChange, MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { firstValueFrom } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 
@@ -37,6 +53,22 @@ interface Comision {
   pedirPin: boolean;
   activo: boolean;
 }
+type SiNo = 'Sí' | 'No';
+/**
+ * Fila de la grilla: textos para filtrar, ordenar y exportar. Porcentaje y monto fijo van como
+ * número solo para ordenar y filtrar; se muestran desde el texto exacto de la comisión original.
+ */
+interface FilaComision {
+  id: number;
+  metodo: string;
+  servicio: string;
+  porcentaje: number;
+  montoFijo: number;
+  automatica: SiNo;
+  pin: SiNo;
+  estado: SiNo;
+  original: Comision;
+}
 interface Pantalla {
   comisiones: Comision[];
   metodos: Array<{ id: number; code: string; metodo: string }>;
@@ -52,11 +84,20 @@ const VENTA_EJEMPLO = 100000;
  * Comisión por método de pago (reemplaza integrospos/admin/comisionMetodo.php): cuando el cliente paga
  * con el método elegido, el POS agrega a la venta el servicio con total × porcentaje + monto fijo.
  * Formulario a la izquierda y lista a la derecha; los cambios llegan a las cajas al instante.
+ *
+ * Grilla `pos-comisiones-metodo` (barra, filtros por columna, vista y exportar). Clic o Enter en
+ * una fila la edita en el formulario. Atajos: N método de pago, A agregar / guardar, X cancelar la
+ * edición (además los de la grilla: F, G, E, V, R, L, C, T).
  */
 @Component({
   selector: 'erp-comisiones-metodo-pos',
   imports: [
+    Atajo,
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
@@ -66,7 +107,9 @@ const VENTA_EJEMPLO = 100000;
     MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (ocupado()) {
@@ -85,8 +128,8 @@ const VENTA_EJEMPLO = 100000;
     </p>
     @if (cargado() && metodos().length === 0) {
       <p class="error" role="alert">
-        <mat-icon>warning</mat-icon> No hay métodos de pago con la etiqueta POS. Asigne la
-        categoría POS a las cuentas bancarias que se usan como método de pago en el POS.
+        <mat-icon>warning</mat-icon> No hay métodos de pago con la etiqueta POS. Asigne la categoría
+        POS a las cuentas bancarias que se usan como método de pago en el POS.
       </p>
     }
     @if (error(); as e) {
@@ -97,10 +140,11 @@ const VENTA_EJEMPLO = 100000;
         <h3>{{ editando() ? 'Editar comisión' : 'Agregar comisión' }}</h3>
         <mat-form-field>
           <mat-label>Método de pago</mat-label>
-          <mat-select name="metodo" [(ngModel)]="fkAccount" required>
+          <mat-select name="metodo" erpAtajo="N" [(ngModel)]="fkAccount" required>
             @for (m of metodos(); track m.id) {
               <mat-option [value]="m.id"
-                >{{ m.metodo }}{{ m.code && m.code !== m.metodo ? ' (' + m.code + ')' : '' }}</mat-option
+                >{{ m.metodo
+                }}{{ m.code && m.code !== m.metodo ? ' (' + m.code + ')' : '' }}</mat-option
               >
             }
           </mat-select>
@@ -161,9 +205,9 @@ const VENTA_EJEMPLO = 100000;
         }
         <div class="botones">
           @if (editando()) {
-            <button mat-button type="button" (click)="limpiar()">Cancelar</button>
+            <button mat-button type="button" erpAtajo="X" (click)="limpiar()">Cancelar</button>
           }
-          <button mat-flat-button type="submit" [disabled]="ocupado()">
+          <button mat-flat-button type="submit" erpAtajo="A" [disabled]="ocupado()">
             <mat-icon>save</mat-icon> {{ editando() ? 'Guardar cambios' : 'Agregar' }}
           </button>
         </div>
@@ -171,63 +215,153 @@ const VENTA_EJEMPLO = 100000;
 
       <div class="tarjeta lista">
         <h3>Comisiones configuradas</h3>
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Método de pago</th>
-              <th>Servicio</th>
-              <th class="moneda">Porcentaje</th>
-              <th class="moneda">Monto fijo</th>
-              <th>Automática</th>
-              <th>Pedir PIN</th>
-              <th>Activa</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (c of comisiones(); track c.id) {
-              <tr [class.inactiva]="!c.activo" [class.seleccionada]="editando() === c.id">
-                <td>{{ c.metodo || '#' + c.idMetodo }}</td>
-                <td>{{ c.servicio }}</td>
-                <td class="moneda">{{ c.porcentaje }} %</td>
-                <td class="moneda">{{ pesos(c.montoFijo) }}</td>
-                <td>
-                  <mat-slide-toggle
-                    [checked]="c.agregarAutomatico"
-                    (change)="cambiar(c, 'agregarAutomatico', $event)"
-                    aria-label="Agregar automáticamente"
-                  />
-                </td>
-                <td>
-                  <mat-slide-toggle
-                    [checked]="c.pedirPin"
-                    (change)="cambiar(c, 'pedirPin', $event)"
-                    aria-label="Pedir PIN"
-                  />
-                </td>
-                <td>
-                  <mat-slide-toggle
-                    [checked]="c.activo"
-                    (change)="cambiar(c, 'activo', $event)"
-                    aria-label="Activa"
-                  />
-                </td>
-                <td class="acciones">
-                  <button mat-icon-button matTooltip="Editar" (click)="editar(c)">
-                    <mat-icon>edit</mat-icon>
-                  </button>
-                  <button mat-icon-button matTooltip="Eliminar" (click)="eliminar(c)">
-                    <mat-icon>delete</mat-icon>
-                  </button>
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="8" class="vacio">No hay comisiones configuradas.</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <ejs-grid
+          erpVistaGrilla="pos-comisiones-metodo"
+          #vista="vistaGrilla"
+          [dataSource]="filas()"
+          locale="es"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          [urlFila]="sinVentana"
+          (clicFila)="alClicFila($event)"
+          (rowDataBound)="marcarFila($event)"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtros.filtros().size"
+              [ocupado]="ocupado()"
+              (excel)="exportar(vista, 'excel')"
+              (csv)="exportar(vista, 'csv')"
+              (recargar)="cargar()"
+              (quitarFiltros)="filtros.limpiar()"
+            />
+          </ng-template>
+          <ng-template #emptyRecordTemplate>
+            <span class="vacio">{{
+              comisiones().length
+                ? 'Ninguna comisión cumple los filtros.'
+                : 'No hay comisiones configuradas.'
+            }}</span>
+          </ng-template>
+          <e-columns>
+            <e-column field="metodo" headerText="Método de pago" width="180">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="metodo" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="servicio" headerText="Servicio" width="200">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="servicio" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="porcentaje"
+              headerText="Porcentaje"
+              width="115"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>{{ f.original.porcentaje }} %</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="porcentaje" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="montoFijo"
+              headerText="Monto fijo"
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>{{ pesos(f.original.montoFijo) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="montoFijo" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="automatica" headerText="Automática" width="115">
+              <ng-template #template let-f>
+                <mat-slide-toggle
+                  [checked]="f.original.agregarAutomatico"
+                  (change)="cambiar(f.original, 'agregarAutomatico', $event)"
+                  aria-label="Agregar automáticamente"
+                />
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="automatica"
+                  tipo="lista"
+                  [filtros]="filtros"
+                  [opciones]="opcionesSiNo"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="pin" headerText="Pedir PIN" width="115">
+              <ng-template #template let-f>
+                <mat-slide-toggle
+                  [checked]="f.original.pedirPin"
+                  (change)="cambiar(f.original, 'pedirPin', $event)"
+                  aria-label="Pedir PIN"
+                />
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="pin"
+                  tipo="lista"
+                  [filtros]="filtros"
+                  [opciones]="opcionesSiNo"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="estado" headerText="Activa" width="115">
+              <ng-template #template let-f>
+                <mat-slide-toggle
+                  [checked]="f.original.activo"
+                  (change)="cambiar(f.original, 'activo', $event)"
+                  aria-label="Activa"
+                />
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="estado"
+                  tipo="lista"
+                  [filtros]="filtros"
+                  [opciones]="opcionesSiNo"
+                />
+              </ng-template>
+            </e-column>
+            <e-column headerText="" width="110" [allowFiltering]="false" [allowSorting]="false">
+              <ng-template #template let-f>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Editar"
+                  (click)="editar(f.original)"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  matTooltip="Eliminar"
+                  (click)="eliminar(f.original)"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
       </div>
     </div>
   `,
@@ -294,38 +428,15 @@ const VENTA_EJEMPLO = 100000;
       gap: 0.5rem;
     }
     .lista {
-      overflow-x: auto;
+      min-width: 0;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-      background: var(--mat-sys-surface);
+    ejs-grid ::ng-deep .e-row {
+      cursor: pointer;
     }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.5rem;
-      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .tabla .moneda {
-      text-align: right;
-    }
-    .acciones {
-      width: 1%;
-      white-space: nowrap;
-    }
-    .inactiva td {
+    ejs-grid ::ng-deep .e-row.inactiva .e-rowcell {
       color: var(--mat-sys-on-surface-variant);
     }
-    .seleccionada td {
-      background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent);
-    }
     .vacio {
-      text-align: center !important;
       color: var(--mat-sys-on-surface-variant);
     }
   `,
@@ -361,13 +472,68 @@ export class ComisionesMetodoPos implements OnInit {
     return String(Math.round(((VENTA_EJEMPLO * p) / 100 + m) * 100) / 100);
   });
 
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly opcionesSiNo: OpcionFiltro[] = [
+    { valor: 'Sí', texto: 'Sí' },
+    { valor: 'No', texto: 'No' },
+  ];
+  protected readonly filas = computed<FilaComision[]>(() => {
+    const siNo = (b: boolean): SiNo => (b ? 'Sí' : 'No');
+    return this.comisiones()
+      .map((c) => ({
+        id: c.id,
+        metodo: c.metodo || `#${c.idMetodo}`,
+        servicio: c.servicio,
+        porcentaje: Number(c.porcentaje),
+        montoFijo: Number(c.montoFijo),
+        automatica: siNo(c.agregarAutomatico),
+        pin: siNo(c.pedirPin),
+        estado: siNo(c.activo),
+        original: c,
+      }))
+      .filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>));
+  });
+  /** Las comisiones no tienen ventana propia: el doble clic también edita. */
+  protected readonly sinVentana = (): string | null => null;
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
   async ngOnInit(): Promise<void> {
+    await this.cargar();
+    this.cargado.set(true);
+  }
+
+  protected async cargar(): Promise<void> {
     try {
       this.poner(await firstValueFrom(this.http.get<Pantalla>(BASE)));
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
-    this.cargado.set(true);
+  }
+
+  protected alClicFila(e: RecordClickEventArgs): void {
+    const f = e.rowData as FilaComision | undefined;
+    if (f) this.editar(f.original);
+  }
+
+  protected marcarFila(a: RowDataBoundEventArgs): void {
+    const f = a.data as FilaComision | undefined;
+    if (f && !f.original.activo) a.row?.classList.add('inactiva');
+  }
+
+  /** Exporta los textos exactos (porcentaje y monto como los guarda la base). */
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filas().map(({ original: o, ...f }) => ({
+        ...f,
+        porcentaje: o.porcentaje,
+        montoFijo: o.montoFijo,
+      })),
+      'pos-comisiones-metodo',
+    );
   }
 
   private poner(p: Pantalla): void {
@@ -450,7 +616,9 @@ export class ComisionesMetodoPos implements OnInit {
       peligro: true,
     });
     if (!si) return;
-    const ok = await this.hacer(() => firstValueFrom(this.http.delete<Pantalla>(`${BASE}/${c.id}`)));
+    const ok = await this.hacer(() =>
+      firstValueFrom(this.http.delete<Pantalla>(`${BASE}/${c.id}`)),
+    );
     if (ok && this.editando() === c.id) this.limpiar();
   }
 }

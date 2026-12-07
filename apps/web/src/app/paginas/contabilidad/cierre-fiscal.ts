@@ -5,6 +5,7 @@ import {
   inject,
   type OnInit,
   signal,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
@@ -13,36 +14,74 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  type RowDataBoundEventArgs,
+  type RowSelectEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import {
   type CierreFila,
   CierreFiscalApi,
   type CuentaResultado,
+  type LineaCierre,
   type VistaPreviaCierre,
 } from './cierre-fiscal-api';
 import { pesosLibro } from './contabilidad-api';
 
 const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'Anulado' };
 
+/** Fila de la vista previa: montos como número para ordenar y filtrar (se muestra `original`). */
+type LineaVista = Omit<LineaCierre, 'debito' | 'credito'> & {
+  debito: number;
+  credito: number;
+  terceroTexto: string;
+  claseTexto: string;
+  /** La línea que lleva el resultado a la cuenta de utilidad o pérdida. */
+  esResultado: boolean;
+  original: LineaCierre;
+};
+type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
+
 /**
  * Cierre fiscal (reemplaza cierreFiscal.php de integros, sin la pestaña de depreciaciones): cuentas
  * de utilidad y pérdida, vista previa de las clases 4 a 7 por cuenta y tercero, generar la nota de
  * cierre (periodo 13 si la empresa cierra periodos) e historial con anular. Lectura con
  * integros.contabilidad.read; escribir con integros.cierreFiscal.write.
+ *
+ * Vista previa e historial son grillas (`cierre-fiscal-vista-previa`, `cierre-fiscal-historial`).
+ * En el historial, ↑/↓ con el foco en la grilla eligen el cierre y X anula el seleccionado. Las
+ * grillas traen sus teclas (F filtrar, G ir a la grilla, C columnas, T vista), pero en esta página
+ * F (fecha de la nota) y G (generar cierre) siguen siendo de sus campos, que se registran antes.
  */
 @Component({
   selector: 'erp-cierre-fiscal',
   imports: [
     Atajo,
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error(); as e) {
@@ -100,12 +139,7 @@ const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'An
           <mat-hint>{{ nombrePerdida() }}</mat-hint>
         </mat-form-field>
         @if (puedeEscribir()) {
-          <button
-            mat-stroked-button
-            erpAtajo="K"
-            [disabled]="ocupado()"
-            (click)="guardarCuentas()"
-          >
+          <button mat-stroked-button erpAtajo="K" [disabled]="ocupado()" (click)="guardarCuentas()">
             <mat-icon>save</mat-icon> Guardar cuentas
           </button>
         }
@@ -146,12 +180,7 @@ const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'An
         </mat-form-field>
       </div>
       <div class="fila">
-        <button
-          mat-stroked-button
-          erpAtajo="P"
-          [disabled]="ocupado()"
-          (click)="verPrevia()"
-        >
+        <button mat-stroked-button erpAtajo="P" [disabled]="ocupado()" (click)="verPrevia()">
           <mat-icon>preview</mat-icon> Vista previa
         </button>
         @if (puedeEscribir()) {
@@ -169,11 +198,19 @@ const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'An
 
     @if (previa(); as p) {
       <section class="bloque">
-        <h2>Vista previa ({{ p.lineas.length }} {{ p.lineas.length === 1 ? 'línea' : 'líneas' }})</h2>
+        <h2>
+          Vista previa ({{ p.lineas.length }} {{ p.lineas.length === 1 ? 'línea' : 'líneas' }})
+        </h2>
         <div class="resumen">
-          <div><span>Ingresos</span><b class="num">{{ pesos(p.resumen.ingresos) }}</b></div>
-          <div><span>Gastos</span><b class="num">{{ pesos(p.resumen.gastos) }}</b></div>
-          <div><span>Costos</span><b class="num">{{ pesos(p.resumen.costos) }}</b></div>
+          <div>
+            <span>Ingresos</span><b class="num">{{ pesos(p.resumen.ingresos) }}</b>
+          </div>
+          <div>
+            <span>Gastos</span><b class="num">{{ pesos(p.resumen.gastos) }}</b>
+          </div>
+          <div>
+            <span>Costos</span><b class="num">{{ pesos(p.resumen.costos) }}</b>
+          </div>
           <div [class.perdida]="p.resumen.tipo === 'perdida'">
             <span>{{ p.resumen.tipo === 'perdida' ? 'Pérdida' : 'Utilidad' }}</span>
             <b class="num">{{ pesos(p.resumen.resultado) }}</b>
@@ -188,48 +225,87 @@ const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'An
         @if (p.lineas.length === 0) {
           <p class="tenue">No hay saldos en las clases 4 a 7 para el periodo.</p>
         } @else {
-          <div class="tabla">
-            <table class="lineas">
-              <thead>
-                <tr>
-                  <th>Cuenta</th>
-                  <th>Nombre</th>
-                  <th>Tercero</th>
-                  <th>Clase</th>
-                  <th class="num">Débito</th>
-                  <th class="num">Crédito</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (l of p.lineas; track $index) {
-                  <tr>
-                    <td>{{ l.cuenta }}</td>
-                    <td>{{ l.nombreCuenta }}</td>
-                    <td>{{ l.tipoTercero === 0 ? '—' : l.tercero }}</td>
-                    <td>{{ l.clase }}</td>
-                    <td class="num">{{ cero(l.debito) ? '' : pesos(l.debito) }}</td>
-                    <td class="num">{{ cero(l.credito) ? '' : pesos(l.credito) }}</td>
-                  </tr>
-                }
-                @if (p.resultado; as r) {
-                  <tr class="resultado">
-                    <td>{{ r.cuenta }}</td>
-                    <td>{{ r.nombreCuenta }}</td>
-                    <td>—</td>
-                    <td>{{ p.resumen.tipo === 'perdida' ? 'Pérdida' : 'Utilidad' }}</td>
-                    <td class="num">{{ cero(r.debito) ? '' : pesos(r.debito) }}</td>
-                    <td class="num">{{ cero(r.credito) ? '' : pesos(r.credito) }}</td>
-                  </tr>
-                }
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="4">Totales</td>
-                  <td class="num">{{ pesos(totales().debito) }}</td>
-                  <td class="num">{{ pesos(totales().credito) }}</td>
-                </tr>
-              </tfoot>
-            </table>
+          <ejs-grid
+            erpVistaGrilla="cierre-fiscal-vista-previa"
+            #vistaP="vistaGrilla"
+            [dataSource]="previaVista()"
+            locale="es"
+            [allowPaging]="previaVista().length > 100"
+            [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+            (rowDataBound)="marcarResultado($event)"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vistaP"
+                [filtrosActivos]="filtrosP.filtros().size"
+                [exportable]="true"
+                [ocupado]="ocupado()"
+                (excel)="exportarPrevia(vistaP, 'excel')"
+                (csv)="exportarPrevia(vistaP, 'csv')"
+                (recargar)="verPrevia()"
+                (quitarFiltros)="filtrosP.limpiar()"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column field="cuenta" headerText="Cuenta" width="120">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosP" />
+                </ng-template>
+              </e-column>
+              <e-column field="nombreCuenta" headerText="Nombre" width="240">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="nombreCuenta" tipo="texto" [filtros]="filtrosP" />
+                </ng-template>
+              </e-column>
+              <e-column field="terceroTexto" headerText="Tercero" width="220">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="terceroTexto" tipo="texto" [filtros]="filtrosP" />
+                </ng-template>
+              </e-column>
+              <e-column field="claseTexto" headerText="Clase" width="110">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="claseTexto"
+                    tipo="lista"
+                    [filtros]="filtrosP"
+                    [opciones]="opcionesClase"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="debito" headerText="Débito" width="140" textAlign="Right">
+                <ng-template #template let-l>{{
+                  cero(l.original.debito) ? '' : pesos(l.original.debito)
+                }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="debito" tipo="numero" [filtros]="filtrosP" />
+                </ng-template>
+              </e-column>
+              <e-column field="credito" headerText="Crédito" width="140" textAlign="Right">
+                <ng-template #template let-l>{{
+                  cero(l.original.credito) ? '' : pesos(l.original.credito)
+                }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="credito" tipo="numero" [filtros]="filtrosP" />
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+          <div class="totales">
+            <span>Totales del asiento</span>
+            <span class="monto"><small>Débito</small> {{ pesos(totales().debito) }}</span>
+            <span class="monto"><small>Crédito</small> {{ pesos(totales().credito) }}</span>
           </div>
         }
       </section>
@@ -240,42 +316,99 @@ const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'An
       @if (historial().length === 0) {
         <p class="tenue">Aún no hay cierres fiscales.</p>
       } @else {
-        <div class="tabla">
-          <table
-            class="lineas historial"
-            tabindex="0"
-            aria-label="Historial de cierres (flechas para elegir, X para anular)"
-            (keydown.arrowdown)="mover(1, $event)"
-            (keydown.arrowup)="mover(-1, $event)"
-          >
-            <thead>
-              <tr>
-                <th>Nota</th>
-                <th>Periodo</th>
-                <th>Fecha</th>
-                <th>Estado</th>
-                <th>Usuario</th>
-                <th class="num">Filas del asiento</th>
-                <th>Observación</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (h of historial(); track h.id; let i = $index) {
-                <tr [class.sel]="i === sel()" (click)="sel.set(i)">
-                  <td>{{ h.ref }}</td>
-                  <td>{{ h.desde }} a {{ h.hasta }}</td>
-                  <td>{{ h.fecha }}</td>
-                  <td>
-                    <span class="chip" [class]="'chip e' + h.estado">{{ estado(h.estado) }}</span>
-                  </td>
-                  <td>{{ h.usuario }}</td>
-                  <td class="num">{{ h.filasAsiento }}</td>
-                  <td>{{ h.observacion }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <ejs-grid
+          #grillaHistorial
+          erpVistaGrilla="cierre-fiscal-historial"
+          #vistaH="vistaGrilla"
+          aria-label="Historial de cierres (flechas para elegir, X para anular)"
+          [dataSource]="historialVista()"
+          locale="es"
+          [allowPaging]="historialVista().length > 50"
+          [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100] }"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          (rowSelected)="alSeleccionar($event)"
+          (dataBound)="reseleccionar()"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vistaH"
+              [filtrosActivos]="filtrosH.filtros().size"
+              [exportable]="true"
+              [ocupado]="ocupado()"
+              (excel)="exportarHistorial(vistaH, 'excel')"
+              (csv)="exportarHistorial(vistaH, 'csv')"
+              (recargar)="recargarHistorial()"
+              (quitarFiltros)="filtrosH.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column
+              field="id"
+              [isPrimaryKey]="true"
+              [visible]="false"
+              [showInColumnChooser]="false"
+            />
+            <e-column field="ref" headerText="Nota" width="140">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtrosH" />
+              </ng-template>
+            </e-column>
+            <e-column field="periodo" headerText="Periodo" width="200">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="periodo" tipo="texto" [filtros]="filtrosH" />
+              </ng-template>
+            </e-column>
+            <e-column field="fecha" headerText="Fecha" width="120">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosH" />
+              </ng-template>
+            </e-column>
+            <e-column field="estadoTexto" headerText="Estado" width="120">
+              <ng-template #template let-h>
+                <span class="chip" [class]="'chip e' + h.estado">{{ h.estadoTexto }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="estadoTexto"
+                  tipo="lista"
+                  [filtros]="filtrosH"
+                  [opciones]="opcionesEstado"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="usuario" headerText="Usuario" width="150">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtrosH" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="filasAsiento"
+              headerText="Filas del asiento"
+              width="130"
+              textAlign="Right"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="filasAsiento" tipo="numero" [filtros]="filtrosH" />
+              </ng-template>
+            </e-column>
+            <e-column field="observacion" headerText="Observación" width="280">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="observacion" tipo="texto" [filtros]="filtrosH" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
         @if (puedeEscribir()) {
           <div class="fila">
             <button
@@ -348,36 +481,33 @@ const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'An
     .resumen .perdida b {
       color: var(--mat-sys-error);
     }
-    .tabla {
-      overflow-x: auto;
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      gap: 2rem;
+      padding: 0.4rem 0.5rem;
+      font-weight: 600;
+      background: var(--mat-sys-surface-container);
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-top: 0;
     }
-    .lineas {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
+    .totales .monto {
+      min-width: 10rem;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
-    .lineas th,
-    .lineas td {
-      text-align: left;
-      padding: 0.3rem 0.4rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
+    .totales small {
+      font-weight: 400;
+      color: var(--mat-sys-on-surface-variant);
     }
-    .lineas .num {
+    .num {
       text-align: right;
       white-space: nowrap;
     }
-    .lineas tfoot td {
-      font-weight: 600;
-    }
-    .resultado td {
+    ejs-grid ::ng-deep .e-row.resultado td.e-rowcell {
       font-weight: 600;
       background: var(--mat-sys-surface-container);
-    }
-    .historial tbody tr {
-      cursor: pointer;
-    }
-    .historial tr.sel td {
-      background: var(--mat-sys-secondary-container);
     }
     .chip {
       padding: 0.15rem 0.6rem;
@@ -438,11 +568,59 @@ export class CierreFiscal implements OnInit {
 
   protected readonly previa = signal<VistaPreviaCierre | null>(null);
   protected readonly historial = signal<CierreFila[]>([]);
-  protected readonly sel = signal(0);
+  /** Id del cierre seleccionado en la grilla del historial (null: ninguno). */
+  protected readonly sel = signal<number | null>(null);
+  private readonly seleccionado = computed(
+    () => this.historial().find((h) => h.id === this.sel()) ?? null,
+  );
   protected readonly anulable = computed(() => {
-    const h = this.historial()[this.sel()];
+    const h = this.seleccionado();
     return !!h && h.estado !== 20;
   });
+  private readonly grillaHistorial = viewChild<GridComponent>('grillaHistorial');
+
+  protected readonly filtrosP = new FiltrosGrilla();
+  protected readonly filtrosH = new FiltrosGrilla();
+  protected readonly opcionesClase: OpcionFiltro[] = [
+    'Ingreso',
+    'Gasto',
+    'Costo',
+    'Utilidad',
+    'Pérdida',
+  ].map((t) => ({ valor: t, texto: t }));
+  protected readonly opcionesEstado: OpcionFiltro[] = Object.values(ESTADOS).map((t) => ({
+    valor: t,
+    texto: t,
+  }));
+
+  /** Líneas de la vista previa y, al final, la del resultado. */
+  protected readonly previaVista = computed<LineaVista[]>(() => {
+    const p = this.previa();
+    if (!p) return [];
+    const aVista = (l: LineaCierre, esResultado: boolean): LineaVista => ({
+      ...l,
+      debito: Number(l.debito),
+      credito: Number(l.credito),
+      terceroTexto: esResultado || l.tipoTercero === 0 ? '—' : l.tercero,
+      claseTexto: esResultado ? (p.resumen.tipo === 'perdida' ? 'Pérdida' : 'Utilidad') : l.clase,
+      esResultado,
+      original: l,
+    });
+    return [
+      ...p.lineas.map((l) => aVista(l, false)),
+      ...(p.resultado ? [aVista(p.resultado, true)] : []),
+    ].filter((l) => this.filtrosP.cumple(l as unknown as Record<string, unknown>));
+  });
+
+  protected readonly historialVista = computed<CierreVista[]>(() =>
+    this.historial()
+      .map((h) => ({
+        ...h,
+        periodo: `${h.desde ?? ''} a ${h.hasta ?? ''}`,
+        estadoTexto: this.estado(h.estado),
+      }))
+      .filter((h) => this.filtrosH.cumple(h as unknown as Record<string, unknown>)),
+  );
   protected readonly totales = computed(() => {
     const p = this.previa();
     let d = 0n;
@@ -455,6 +633,10 @@ export class CierreFiscal implements OnInit {
   });
 
   private busqueda = 0;
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
 
   protected readonly pesos = pesosLibro;
   protected cero(v: string): boolean {
@@ -548,20 +730,53 @@ export class CierreFiscal implements OnInit {
         observacion: this.observacion,
       });
       this.historial.set(await this.api.historial());
-      this.sel.set(0);
+      this.sel.set(null);
       this.previa.set(null);
       this.aviso.set(`Cierre fiscal ${r.ref} generado con ${r.lineas} líneas.`);
     });
   }
 
-  protected mover(delta: number, ev: Event): void {
-    ev.preventDefault();
-    const n = this.historial().length;
-    this.sel.set(Math.min(n - 1, Math.max(0, this.sel() + delta)));
+  protected marcarResultado(e: RowDataBoundEventArgs): void {
+    if ((e.data as LineaVista | undefined)?.esResultado) e.row?.classList.add('resultado');
+  }
+
+  /** La fila elegida (clic o ↑/↓, que maneja VistaGrilla) es la que anula X. */
+  protected alSeleccionar(e: RowSelectEventArgs): void {
+    const h = e.data as CierreVista | CierreVista[] | undefined;
+    const fila = Array.isArray(h) ? h[0] : h;
+    if (fila) this.sel.set(fila.id);
+  }
+
+  /**
+   * Al repintar (tras anular o recargar) vuelve a seleccionar el mismo cierre; si ya no está,
+   * VistaGrilla selecciona la primera fila.
+   */
+  protected reseleccionar(): void {
+    const g = this.grillaHistorial();
+    const id = this.sel();
+    if (!g || id === null) return;
+    const i = (g.getCurrentViewRecords() as CierreVista[]).findIndex((h) => h.id === id);
+    if (i >= 0) g.selectRow(i);
+  }
+
+  protected recargarHistorial(): Promise<void> {
+    return this.hacer(async () => this.historial.set(await this.api.historial()));
+  }
+
+  protected exportarPrevia(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.previaVista().map(({ original: _o, ...l }) => l),
+      'cierre-fiscal-vista-previa',
+    );
+  }
+
+  protected exportarHistorial(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(formato, this.historialVista(), 'cierre-fiscal-historial');
   }
 
   protected async anular(): Promise<void> {
-    const h = this.historial()[this.sel()];
+    const h = this.seleccionado();
     if (!h || h.estado === 20) return;
     const ok = await confirmar(this.dialogo, {
       titulo: 'Anular cierre fiscal',

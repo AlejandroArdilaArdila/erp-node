@@ -1,6 +1,17 @@
-import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 
 export interface Hallazgo {
   codigo: string;
@@ -27,11 +38,21 @@ const MONEDA = new Intl.NumberFormat('es-CO', {
 
 /**
  * Revisión de un periodo antes de cerrarlo: lo que impide el cierre (rojo) y los avisos que
- * quedan en el acta (ámbar), cada uno con su detalle desplegable.
+ * quedan en el acta (ámbar), cada uno con su detalle desplegable: una grilla de solo lectura
+ * (filtro por columna, ordenar, vista configurable y exportar; una vista por código de hallazgo).
+ * Atajos de la grilla: G ir a ella, F filtrar, C columnas, T vista.
  */
 @Component({
   selector: 'erp-revision-cierre',
-  imports: [MatButtonModule, MatIconModule],
+  imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let r = revision();
@@ -57,25 +78,64 @@ const MONEDA = new Intl.NumberFormat('es-CO', {
           </button>
           @if (abierto() === h.codigo) {
             <p class="descripcion">{{ h.descripcion }}</p>
-            <div class="desplazable">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    @for (c of columnas(h); track c[0]) {
-                      <th [class.num]="esDinero(c[0])">{{ c[1] }}</th>
+            <div class="grilla">
+              <ejs-grid
+                [erpVistaGrilla]="'revision-cierre-' + h.codigo"
+                #vista="vistaGrilla"
+                [dataSource]="filasDe(h)"
+                locale="es"
+                [allowPaging]="h.filas.length > 50"
+                [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vista"
+                    [filtrosActivos]="filtros.filtros().size"
+                    [exportable]="true"
+                    (excel)="exportar(vista, h, 'excel')"
+                    (csv)="exportar(vista, h, 'csv')"
+                    (recargar)="filtros.limpiar(); recargar.emit()"
+                    (quitarFiltros)="filtros.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  @for (c of columnas(h); track c[0]) {
+                    @if (esDinero(c[0])) {
+                      <e-column
+                        [field]="c[0]"
+                        [headerText]="c[1]"
+                        width="150"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-f>{{ valor(c[0], f[c[0]]) }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna [campo]="c[0]" tipo="numero" [filtros]="filtros" />
+                        </ng-template>
+                      </e-column>
+                    } @else {
+                      <e-column [field]="c[0]" [headerText]="c[1]" width="170">
+                        <ng-template #template let-f>{{ valor(c[0], f[c[0]]) }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna [campo]="c[0]" tipo="texto" [filtros]="filtros" />
+                        </ng-template>
+                      </e-column>
                     }
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (f of h.filas; track $index) {
-                    <tr>
-                      @for (c of columnas(h); track c[0]) {
-                        <td [class.num]="esDinero(c[0])">{{ valor(c[0], f[c[0]]) }}</td>
-                      }
-                    </tr>
                   }
-                </tbody>
-              </table>
+                </e-columns>
+              </ejs-grid>
             </div>
             @if (h.filas.length < h.cantidad) {
               <p class="corte">Se muestran {{ h.filas.length }} de {{ h.cantidad }}.</p>
@@ -133,26 +193,8 @@ const MONEDA = new Intl.NumberFormat('es-CO', {
       font-size: 0.85rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .desplazable {
-      max-height: 18rem;
-      overflow: auto;
+    .grilla {
       margin: 0 0.75rem 0.5rem;
-    }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.8rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.2rem 0.4rem;
-      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-      text-align: left;
-    }
-    .tabla thead th {
-      position: sticky;
-      top: 0;
-      background: var(--mat-sys-surface-container-high);
     }
     .num {
       text-align: right !important;
@@ -163,10 +205,59 @@ const MONEDA = new Intl.NumberFormat('es-CO', {
 })
 export class RevisionCierre {
   readonly revision = input.required<Revision>();
+  /**
+   * Botón Recargar de la grilla de un hallazgo: la revisión la trae quien usa este componente,
+   * que puede volver a pedirla aquí (si no lo escucha, Recargar solo quita los filtros).
+   */
+  readonly recargar = output();
   protected readonly abierto = signal<string | null>(null);
+  /** Filtros de la grilla del hallazgo abierto (solo hay uno abierto a la vez). */
+  protected readonly filtros = new FiltrosGrilla();
 
   protected alternar(codigo: string): void {
+    this.filtros.limpiar();
     this.abierto.update((a) => (a === codigo ? null : codigo));
+  }
+
+  /**
+   * Filas del hallazgo con los filtros: el dinero como número (para ordenar y filtrar; se muestra
+   * con `valor`). Memorizado por hallazgo y filtros para no pasarle otra lista a la grilla en cada
+   * revisión de cambios.
+   */
+  private cache: {
+    h: Hallazgo;
+    filtros: unknown;
+    filas: Array<Record<string, unknown>>;
+  } | null = null;
+
+  protected filasDe(h: Hallazgo): Array<Record<string, unknown>> {
+    const filtros = this.filtros.filtros();
+    if (this.cache?.h === h && this.cache.filtros === filtros) return this.cache.filas;
+    const filas = h.filas
+      .map((f) => {
+        const r: Record<string, unknown> = { ...f };
+        for (const k of Object.keys(h.columnas)) {
+          if (DINERO.has(k) && f[k] !== null && f[k] !== undefined && f[k] !== '') {
+            r[k] = Number(f[k]);
+          }
+        }
+        return r;
+      })
+      .filter((f) => this.filtros.cumple(f));
+    this.cache = { h, filtros, filas };
+    return filas;
+  }
+
+  /** Exporta las filas filtradas con el texto que se ve (fechas dd/mm/aaaa); dinero como número. */
+  protected exportar(vista: VistaGrilla, h: Hallazgo, formato: 'excel' | 'csv'): void {
+    const filas = this.filasDe(h).map((f) => {
+      const r: Record<string, unknown> = {};
+      for (const k of Object.keys(h.columnas)) {
+        r[k] = DINERO.has(k) ? f[k] : this.valor(k, f[k]);
+      }
+      return r;
+    });
+    void vista.exportar(formato, filas, `revision-cierre-${h.codigo}`);
   }
 
   protected columnas(h: Hallazgo): Array<[string, string]> {

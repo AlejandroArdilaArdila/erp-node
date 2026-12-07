@@ -4,8 +4,11 @@ import {
   computed,
   DestroyRef,
   ElementRef,
+  effect,
   inject,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -22,6 +25,19 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import {
+  FilterService,
+  GridComponent,
+  GridModule,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import {
   type CabeceraFacturaProveedor,
   type CambiosLineaFactura,
@@ -71,15 +87,38 @@ const ESTILOS = `
   }
 `;
 
+/** Módulos y servicios de las grillas de los diálogos. */
+const GRILLA = [BarraGrilla, FiltroColumnaComponente, GridModule, VistaGrilla] as const;
+const SERVICIOS_GRILLA = [SortService, FilterService, ToolbarService];
+
+/**
+ * Pinta `elegida` en las filas de una grilla cuya cantidad (por el índice `i` de la fila) es mayor
+ * que cero. Las filas no se repintan al escribir: se marca a mano al cambiar las cantidades.
+ */
+function resaltarFilas(grilla: GridComponent | undefined, elegida: (i: number) => boolean): void {
+  if (!grilla) return;
+  for (const tr of grilla.getRows()) {
+    const celda = tr.querySelector('td.e-rowcell');
+    const fila = celda
+      ? (grilla.getRowInfo(celda).rowData as { i?: number } | undefined)
+      : undefined;
+    if (fila?.i !== undefined) tr.classList.toggle('elegida', elegida(fila.i));
+  }
+}
+
 // ── Crear la factura desde la orden ──
 
 /**
  * Factura de proveedor desde la orden: cabecera y, por línea, la cantidad a facturar (propone lo
  * recibido aún sin facturar). Devuelve lo que se envía al servidor, o nada si se cancela.
+ *
+ * Las líneas van en una grilla (clave `compras-factura-desde-orden-lineas`) con filtros, exportar
+ * y vista; dentro de la casilla las teclas son de la casilla (no mueven la grilla).
  */
 @Component({
   selector: 'erp-dialogo-factura-desde-orden',
   imports: [
+    ...GRILLA,
     FormsModule,
     MatButtonModule,
     MatDialogModule,
@@ -87,6 +126,7 @@ const ESTILOS = `
     MatInputModule,
     MatSelectModule,
   ],
+  providers: SERVICIOS_GRILLA,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>Factura de proveedor desde {{ p.ref }}</h2>
@@ -173,42 +213,103 @@ const ESTILOS = `
         </mat-form-field>
       </div>
 
-      <table class="lineas">
-        <thead>
-          <tr>
-            <th>Producto</th>
-            <th class="num">Pedido</th>
-            <th class="num">Recibido</th>
-            <th class="num">Facturado</th>
-            <th class="num">A facturar</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (l of p.lineas; track l.idLinea; let i = $index) {
-            <tr [class.elegida]="+aDecimal(cantidades()[i] || '0') > 0">
-              <td>
-                @if (l.ref) {
-                  <strong>{{ l.ref }}</strong>
-                }
-                {{ l.producto }}
-              </td>
-              <td class="num">{{ corto(l.pedido) }}</td>
-              <td class="num">{{ corto(l.recibido) }}</td>
-              <td class="num">{{ corto(l.facturado) }}</td>
-              <td class="num">
-                <input
-                  class="cantidad"
-                  inputmode="decimal"
-                  [attr.aria-label]="'A facturar de ' + l.producto"
-                  [class.invalida]="!cantidadValida(cantidades()[i])"
-                  [ngModel]="cantidades()[i]"
-                  (ngModelChange)="cambiar(i, $event)"
-                />
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      <ejs-grid
+        erpVistaGrilla="compras-factura-desde-orden-lineas"
+        #vista="vistaGrilla"
+        [dataSource]="filasGrilla()"
+        locale="es"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+        class="lineas"
+        (dataBound)="resaltar()"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="false"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="filtros.limpiar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="productoTexto" headerText="Producto" width="280">
+            <ng-template #template let-f>
+              @if (f.ref) {
+                <strong>{{ f.ref }}</strong>
+              }
+              {{ f.producto }}
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="productoTexto" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="pedidoN" headerText="Pedido" width="100" textAlign="Right" type="number">
+            <ng-template #template let-f>{{ corto(f.pedido) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="pedidoN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="recibidoN"
+            headerText="Recibido"
+            width="100"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-f>{{ corto(f.recibido) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="recibidoN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="facturadoN"
+            headerText="Facturado"
+            width="100"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-f>{{ corto(f.facturado) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="facturadoN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="cantidad"
+            headerText="A facturar"
+            width="130"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>
+              <input
+                class="cantidad"
+                inputmode="decimal"
+                [attr.aria-label]="'A facturar de ' + f.producto"
+                [class.invalida]="!cantidadValida(cantidades()[f.i])"
+                [ngModel]="cantidades()[f.i]"
+                (ngModelChange)="cambiar(f.i, $event)"
+                (keydown)="$event.stopPropagation()"
+                (click)="$event.stopPropagation()"
+              />
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
       @if (elegidas().length === 0) {
         <p class="ayuda">Escriba la cantidad a facturar de al menos una línea.</p>
       }
@@ -231,25 +332,9 @@ const ESTILOS = `
     ESTILOS +
     `
     .lineas {
-      width: 100%;
-      border-collapse: collapse;
       margin: 0.5rem 0 1rem;
     }
-    .lineas th,
-    .lineas td {
-      padding: 0.35rem 0.5rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .lineas th {
-      font: var(--mat-sys-label-medium);
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .lineas .num {
-      text-align: right;
-      white-space: nowrap;
-    }
-    .lineas tr.elegida td {
+    .lineas ::ng-deep tr.elegida td.e-rowcell {
       background: color-mix(in srgb, var(--erp-exito) 15%, var(--mat-sys-surface));
     }
     .cantidad {
@@ -295,6 +380,42 @@ export class DialogoFacturaDesdeOrden {
     this.cantidades.update((c) => c.map((v, j) => (j === i ? valor : v)));
   }
 
+  protected readonly filtros = new FiltrosGrilla();
+  private readonly grilla = viewChild(GridComponent);
+  /** Filas de la grilla (fijas; la cantidad se lee de `cantidades` por el índice `i`). */
+  protected readonly filasGrilla = computed(() =>
+    this.p.lineas
+      .map((l, i) => ({
+        ...l,
+        i,
+        productoTexto: `${l.ref ?? ''} ${l.producto}`.trim(),
+        pedidoN: Number(l.pedido),
+        recibidoN: Number(l.recibido),
+        facturadoN: Number(l.facturado),
+      }))
+      .filter((l) => this.filtros.cumple(l as unknown as Record<string, unknown>)),
+  );
+
+  constructor() {
+    effect(() => {
+      this.cantidades();
+      untracked(() => this.resaltar());
+    });
+  }
+
+  /** Fila resaltada si tiene cantidad a facturar. */
+  protected resaltar(): void {
+    resaltarFilas(this.grilla(), (i) => +aDecimal(this.cantidades()[i] || '0') > 0);
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasGrilla().map((l) => ({ ...l, cantidad: this.cantidades()[l.i] ?? '' })),
+      `factura-desde-${this.p.ref}`,
+    );
+  }
+
   protected readonly elegidas = computed(() =>
     this.p.lineas
       .map((l, i) => ({ idLinea: l.idLinea, cantidad: (this.cantidades()[i] ?? '').trim() }))
@@ -336,10 +457,17 @@ export class DialogoFacturaDesdeOrden {
  * condición, el modo de pago y la cuenta del proveedor propuestos. Como en la orden de compra, el
  * proveedor se elige por su línea (categoría de proveedor, por nombre o código) o se busca
  * directamente. Los productos se agregan después en la grilla de la ficha (la misma de la orden).
+ *
+ * En la nota crédito, las facturas que puede corregir van en una grilla (clave
+ * `compras-nota-credito-origenes`): clic o Enter en una fila (o su botón) elige sus productos.
+ * Teclas: L línea, P proveedor, E elegir los productos de la primera factura (era F, que ahora es
+ * "Filtrar" de la grilla), C crear.
  */
 @Component({
   selector: 'erp-dialogo-factura-sin-orden',
   imports: [
+    ...GRILLA,
+    ClicFila,
     Atajo,
     FormsModule,
     MatAutocompleteModule,
@@ -350,6 +478,7 @@ export class DialogoFacturaDesdeOrden {
     MatInputModule,
     MatSelectModule,
   ],
+  providers: SERVICIOS_GRILLA,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>
@@ -369,51 +498,51 @@ export class DialogoFacturaDesdeOrden {
         </p>
       }
       @if (!nota) {
-      <mat-form-field class="ancho">
-        <mat-label>Línea (categoría de proveedor)</mat-label>
-        <mat-icon matIconPrefix>category</mat-icon>
-        <input
-          matInput
-          cdkFocusInitial
-          erpAtajo="L"
-          erpAtajoEtiqueta="Línea"
-          [ngModel]="textoLinea()"
-          (ngModelChange)="buscarLinea($event)"
-          [matAutocomplete]="autoLinea"
-          placeholder="Nombre o código rápido de la línea"
-          autocomplete="off"
-        />
-        @if (linea()) {
-          <button
-            mat-icon-button
-            matIconSuffix
-            (click)="quitarLinea()"
-            aria-label="Quitar la línea"
-            type="button"
-          >
-            <mat-icon>close</mat-icon>
-          </button>
-        }
-        <mat-autocomplete
-          #autoLinea="matAutocomplete"
-          [displayWith]="nombreLinea"
-          (optionSelected)="elegirLinea($event.option.value)"
-        >
-          @for (l of lineasEncontradas(); track l.id) {
-            <mat-option [value]="l">
-              <span class="opcion">
-                <span>{{ l.codigo ? l.codigo + ' · ' : '' }}{{ l.nombre }}</span>
-                <small>{{ l.proveedores }} proveedores</small>
-              </span>
-            </mat-option>
-          } @empty {
-            @if (textoLinea().trim().length >= 1 && !linea()) {
-              <mat-option disabled>Sin líneas con ese nombre o código</mat-option>
-            }
+        <mat-form-field class="ancho">
+          <mat-label>Línea (categoría de proveedor)</mat-label>
+          <mat-icon matIconPrefix>category</mat-icon>
+          <input
+            matInput
+            cdkFocusInitial
+            erpAtajo="L"
+            erpAtajoEtiqueta="Línea"
+            [ngModel]="textoLinea()"
+            (ngModelChange)="buscarLinea($event)"
+            [matAutocomplete]="autoLinea"
+            placeholder="Nombre o código rápido de la línea"
+            autocomplete="off"
+          />
+          @if (linea()) {
+            <button
+              mat-icon-button
+              matIconSuffix
+              (click)="quitarLinea()"
+              aria-label="Quitar la línea"
+              type="button"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
           }
-        </mat-autocomplete>
-        <mat-hint>Opcional: con línea, la grilla de la ficha lista sus productos</mat-hint>
-      </mat-form-field>
+          <mat-autocomplete
+            #autoLinea="matAutocomplete"
+            [displayWith]="nombreLinea"
+            (optionSelected)="elegirLinea($event.option.value)"
+          >
+            @for (l of lineasEncontradas(); track l.id) {
+              <mat-option [value]="l">
+                <span class="opcion">
+                  <span>{{ l.codigo ? l.codigo + ' · ' : '' }}{{ l.nombre }}</span>
+                  <small>{{ l.proveedores }} proveedores</small>
+                </span>
+              </mat-option>
+            } @empty {
+              @if (textoLinea().trim().length >= 1 && !linea()) {
+                <mat-option disabled>Sin líneas con ese nombre o código</mat-option>
+              }
+            }
+          </mat-autocomplete>
+          <mat-hint>Opcional: con línea, la grilla de la ficha lista sus productos</mat-hint>
+        </mat-form-field>
       }
       @if (linea(); as l) {
         <mat-form-field class="ancho">
@@ -478,45 +607,103 @@ export class DialogoFacturaDesdeOrden {
         <h3 class="seccion">Factura que corrige</h3>
         @if (origenes(); as lista) {
           @if (lista.length === 0) {
-            <p class="ayuda">El proveedor no tiene facturas validadas: la nota se crea sin origen.</p>
+            <p class="ayuda">
+              El proveedor no tiene facturas validadas: la nota se crea sin origen.
+            </p>
           } @else {
-            <table class="origenes">
-              <thead>
-                <tr>
-                  <th>Factura</th>
-                  <th>Ref. del proveedor</th>
-                  <th>Fecha</th>
-                  <th class="num">Total</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (o of lista; track o.id; let primero = $first) {
-                  <tr (click)="elegirOrigen(o)">
-                    <td>
-                      {{ o.ref }}
-                      @if (o.soporte) {
-                        <span class="pista">documento soporte</span>
-                      }
-                    </td>
-                    <td>{{ o.refProveedor ?? '—' }}</td>
-                    <td>{{ o.fecha ?? '—' }}</td>
-                    <td class="num">{{ pesos(o.total) }}</td>
-                    <td class="num">
-                      <button
-                        mat-stroked-button
-                        data-origen
-                        [erpAtajo]="primero ? 'F' : ''"
-                        erpAtajoEtiqueta="Elegir productos de la factura"
-                        (click)="$event.stopPropagation(); elegirOrigen(o)"
-                      >
-                        Elegir productos
-                      </button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              erpVistaGrilla="compras-nota-credito-origenes"
+              #vistaO="vistaGrilla"
+              [dataSource]="filasOrigenes()"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+              class="origenes"
+              [urlFila]="sinVentana"
+              (clicFila)="elegirOrigen($any($event.rowData).original)"
+              (dataBound)="alPintarOrigenes()"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaO"
+                  [filtrosActivos]="filtrosO.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="origenes() === null"
+                  (excel)="exportarOrigenes(vistaO, 'excel')"
+                  (csv)="exportarOrigenes(vistaO, 'csv')"
+                  (recargar)="recargarOrigenes()"
+                  (quitarFiltros)="filtrosO.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="factura" headerText="Factura" width="200">
+                  <ng-template #template let-f>
+                    {{ f.ref }}
+                    @if (f.soporte) {
+                      <span class="pista">documento soporte</span>
+                    }
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="factura" tipo="texto" [filtros]="filtrosO" />
+                  </ng-template>
+                </e-column>
+                <e-column field="refProveedor" headerText="Ref. del proveedor" width="160">
+                  <ng-template #template let-f>{{ f.refProveedor ?? '—' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="refProveedor" tipo="texto" [filtros]="filtrosO" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fecha" headerText="Fecha" width="120">
+                  <ng-template #template let-f>{{ f.fecha ?? '—' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosO" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="totalN"
+                  headerText="Total"
+                  width="140"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ pesos(f.total) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosO" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="elegir"
+                  headerText="Elegir"
+                  width="170"
+                  textAlign="Center"
+                  [allowFiltering]="false"
+                  [allowSorting]="false"
+                >
+                  <ng-template #template let-f>
+                    <button
+                      mat-stroked-button
+                      data-origen
+                      [erpAtajo]="f.primero ? 'E' : ''"
+                      erpAtajoEtiqueta="Elegir productos de la factura"
+                      (click)="$event.stopPropagation(); elegirOrigen(f.original)"
+                      (keydown)="$event.stopPropagation()"
+                    >
+                      Elegir productos
+                    </button>
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
         } @else {
           <p class="ayuda">Buscando las facturas del proveedor…</p>
@@ -626,30 +813,10 @@ export class DialogoFacturaDesdeOrden {
       font: var(--mat-sys-title-small);
     }
     .origenes {
-      width: 100%;
-      border-collapse: collapse;
       margin-bottom: 0.5rem;
     }
-    .origenes th,
-    .origenes td {
-      padding: 0.25rem 0.5rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .origenes th {
-      font: var(--mat-sys-label-medium);
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .origenes tbody tr {
+    .origenes ::ng-deep .e-row {
       cursor: pointer;
-    }
-    .origenes tbody tr:hover td {
-      background: var(--mat-sys-surface-container);
-    }
-    .origenes .num {
-      text-align: right;
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
     }
     .pista {
       margin-left: 0.4rem;
@@ -678,6 +845,22 @@ export class DialogoFacturaSinOrden {
   );
   /** Nota crédito: facturas del proveedor que puede corregir (null: buscando). */
   protected readonly origenes = signal<OrigenNota[] | null>(null);
+  protected readonly filtrosO = new FiltrosGrilla();
+  /** Las facturas de origen no se abren en otra ventana: doble clic también las elige. */
+  protected readonly sinVentana = (): string | null => null;
+  protected readonly filasOrigenes = computed(() =>
+    (this.origenes() ?? [])
+      .map((o) => ({
+        ...o,
+        factura: o.soporte ? `${o.ref} documento soporte` : o.ref,
+        totalN: Number(o.total),
+        original: o,
+      }))
+      .filter((o) => this.filtrosO.cumple(o as unknown as Record<string, unknown>))
+      .map((o, i) => ({ ...o, primero: i === 0 })),
+  );
+  /** Al llegar las facturas de origen, el foco va a la primera (cuando la grilla las pinta). */
+  private enfocarOrigen = false;
   protected pesos(v: string): string {
     const n = Number(v);
     return Number.isFinite(n) ? pesosNota.format(n) : v;
@@ -809,11 +992,9 @@ export class DialogoFacturaSinOrden {
         this.origenes.set(null);
         const lista = await this.api.origenesNota(x.id);
         if (n !== this.peticion) return;
+        // Con facturas, el foco va a la primera para elegir sus productos (alPintarOrigenes).
+        this.enfocarOrigen = true;
         this.origenes.set(lista);
-        // Con facturas, el foco va a la primera para elegir sus productos.
-        setTimeout(() =>
-          this.elemento.nativeElement.querySelector<HTMLElement>('[data-origen]')?.focus(),
-        );
       }
     } catch (e) {
       this.error.set(mensajeDeError(e));
@@ -831,6 +1012,36 @@ export class DialogoFacturaSinOrden {
   /** Corregir esa factura: se cierra y se abre el panel de sus productos. */
   protected elegirOrigen(o: OrigenNota): void {
     this.ref.close({ idOrigen: o.id });
+  }
+
+  protected alPintarOrigenes(): void {
+    if (!this.enfocarOrigen) return;
+    this.enfocarOrigen = false;
+    // Después de la grilla (que al pintar deja el foco en su primera fila).
+    setTimeout(() =>
+      this.elemento.nativeElement.querySelector<HTMLElement>('[data-origen]')?.focus(),
+    );
+  }
+
+  /** Botón Recargar de la grilla de orígenes. */
+  protected async recargarOrigenes(): Promise<void> {
+    const p = this.p();
+    if (!p) return;
+    const n = this.peticion;
+    try {
+      const lista = await this.api.origenesNota(p.idProveedor);
+      if (n === this.peticion) this.origenes.set(lista);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected exportarOrigenes(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasOrigenes().map(({ original: _o, primero: _p, ...o }) => o),
+      'facturas-a-corregir',
+    );
   }
 
   protected aceptar(): void {
@@ -938,7 +1149,6 @@ export class DialogoAnularNota {
 
 // ── Nota crédito de una factura ──
 
-
 /**
  * Nota crédito de una factura de proveedor (integros: "Crear nota crédito" con las líneas de la
  * factura): la cabecera y los productos que se acreditan. Por producto, la casilla lo acredita
@@ -949,10 +1159,15 @@ export class DialogoAnularNota {
  * Teclas: T toda la factura, L limpiar, P al primer producto, C crear (también Ctrl+S); en las
  * cantidades, flechas arriba/abajo cambian de producto y Enter pasa al siguiente; en una casilla,
  * Espacio la marca y salta a su cantidad.
+ *
+ * Los productos van en una grilla (clave `compras-nota-credito-lineas`) con filtros, exportar y
+ * vista; las flechas siguen el orden en pantalla. T y C de la barra de la grilla ceden ante las del
+ * diálogo; F (filtrar) y G (ir a las filas) son de la grilla. Los totales van bajo la grilla.
  */
 @Component({
   selector: 'erp-dialogo-nota-credito',
   imports: [
+    ...GRILLA,
     Atajo,
     FormsModule,
     MatButtonModule,
@@ -963,6 +1178,7 @@ export class DialogoAnularNota {
     MatSelectModule,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: SERVICIOS_GRILLA,
   host: { '(keydown)': 'teclado($event)' },
   template: `
     <h2 mat-dialog-title>{{ p.soporte ? 'Nota de ajuste' : 'Nota crédito' }} de {{ p.ref }}</h2>
@@ -1031,88 +1247,167 @@ export class DialogoAnularNota {
         </button>
         <span class="alcance" [class]="'alcance ' + alcance().clase">{{ alcance().texto }}</span>
       </div>
-      <table class="lineas">
-        <thead>
-          <tr>
-            <th class="marca">
+      <ejs-grid
+        erpVistaGrilla="compras-nota-credito-lineas"
+        #vista="vistaGrilla"
+        [dataSource]="filasGrilla()"
+        locale="es"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+        class="lineas"
+        (rowDataBound)="marcarAgotada($event)"
+        (dataBound)="resaltar()"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="false"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="filtros.limpiar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column
+            field="marca"
+            headerText="Acreditar"
+            width="70"
+            textAlign="Center"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+            [showInColumnChooser]="false"
+          >
+            <ng-template #headerTemplate>
               <mat-checkbox
                 [checked]="alcance().clase === 'completa'"
                 [indeterminate]="alcance().clase === 'parcial'"
                 [disabled]="!hayRestante"
                 (change)="$event.checked ? todo() : vacia()"
+                (keydown)="tecladoCelda($event)"
                 aria-label="Todos los productos"
               />
-            </th>
-            <th>Producto</th>
-            <th class="num">Facturado</th>
-            <th class="num">Queda</th>
-            <th class="num">Precio</th>
-            <th class="num">A acreditar</th>
-            <th class="num">Valor</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (l of p.lineas; track l.idLinea; let i = $index; let primero = $first) {
-            <tr [class.elegida]="elegida(i)" [class.agotada]="+l.restante <= 0">
-              <td class="marca">
-                <mat-checkbox
-                  data-marca
-                  [attr.data-fila]="i"
-                  [checked]="elegida(i)"
-                  [disabled]="+l.restante <= 0"
-                  (change)="marcar(i, $event.checked)"
-                  [attr.aria-label]="'Acreditar ' + l.producto"
-                />
-              </td>
-              <td>
-                @if (l.ref) {
-                  <strong>{{ l.ref }}</strong>
-                }
-                {{ l.producto }}
-                @if (+l.restante <= 0) {
-                  <span class="pista">ya acreditado</span>
-                }
-              </td>
-              <td class="num">{{ corto(l.cantidad) }}</td>
-              <td class="num">{{ corto(l.restante) }}</td>
-              <td class="num">{{ pesos(l.precio) }}</td>
-              <td class="num">
-                <input
-                  class="cantidad"
-                  inputmode="decimal"
-                  data-cantidad
-                  [attr.data-fila]="i"
-                  [erpAtajo]="primero ? 'P' : ''"
-                  erpAtajoEtiqueta="Cantidad del primer producto"
-                  [attr.aria-label]="'A acreditar de ' + l.producto"
-                  [class.invalida]="!cantidadValida(i)"
-                  [disabled]="+l.restante <= 0"
-                  [ngModel]="cantidades()[i]"
-                  (ngModelChange)="cambiar(i, $event)"
-                />
-              </td>
-              <td class="num">{{ valorLinea(i) > 0 ? pesos(valorLinea(i)) : '' }}</td>
-            </tr>
-          }
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colspan="6">Subtotal sin IVA</td>
-            <td class="num">{{ pesos(totales().subtotal) }}</td>
-          </tr>
-          <tr>
-            <td colspan="6">IVA</td>
-            <td class="num">{{ pesos(totales().iva) }}</td>
-          </tr>
-          <tr class="total">
-            <td colspan="6">
-              Total a acreditar
-              <span class="pista">(antes de retenciones; se recalculan al crearla)</span>
-            </td>
-            <td class="num">{{ pesos(totales().total) }}</td>
-          </tr>
-        </tfoot>
-      </table>
+            </ng-template>
+            <ng-template #template let-f>
+              <mat-checkbox
+                data-marca
+                [attr.data-fila]="f.i"
+                [checked]="elegida(f.i)"
+                [disabled]="f.agotada"
+                (change)="marcar(f.i, $event.checked)"
+                (keydown)="tecladoCelda($event)"
+                (click)="$event.stopPropagation()"
+                [attr.aria-label]="'Acreditar ' + f.producto"
+              />
+            </ng-template>
+          </e-column>
+          <e-column field="productoTexto" headerText="Producto" width="260">
+            <ng-template #template let-f>
+              @if (f.ref) {
+                <strong>{{ f.ref }}</strong>
+              }
+              {{ f.producto }}
+              @if (f.agotada) {
+                <span class="pista">ya acreditado</span>
+              }
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="productoTexto" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="cantidadN"
+            headerText="Facturado"
+            width="100"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-f>{{ corto(f.cantidad) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="restanteN"
+            headerText="Queda"
+            width="100"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-f>{{ corto(f.restante) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="restanteN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="precioN" headerText="Precio" width="130" textAlign="Right" type="number">
+            <ng-template #template let-f>{{ pesos(f.precio) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="aAcreditar"
+            headerText="A acreditar"
+            width="130"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>
+              <input
+                class="cantidad"
+                inputmode="decimal"
+                data-cantidad
+                [attr.data-fila]="f.i"
+                [erpAtajo]="f.i === 0 ? 'P' : ''"
+                erpAtajoEtiqueta="Cantidad del primer producto"
+                [attr.aria-label]="'A acreditar de ' + f.producto"
+                [class.invalida]="!cantidadValida(f.i)"
+                [disabled]="f.agotada"
+                [ngModel]="cantidades()[f.i]"
+                (ngModelChange)="cambiar(f.i, $event)"
+                (keydown)="tecladoCelda($event)"
+                (click)="$event.stopPropagation()"
+              />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="valor"
+            headerText="Valor"
+            width="140"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>{{
+              valorLinea(f.i) > 0 ? pesos(valorLinea(f.i)) : ''
+            }}</ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
+      <dl class="totales">
+        <dt>Subtotal sin IVA</dt>
+        <dd>{{ pesos(totales().subtotal) }}</dd>
+        <dt>IVA</dt>
+        <dd>{{ pesos(totales().iva) }}</dd>
+        <dt class="total">
+          Total a acreditar
+          <span class="pista">(antes de retenciones; se recalculan al crearla)</span>
+        </dt>
+        <dd class="total">{{ pesos(totales().total) }}</dd>
+      </dl>
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button mat-dialog-close erpAtajo="Q" erpAtajoEtiqueta="Cancelar">Cancelar</button>
@@ -1157,42 +1452,33 @@ export class DialogoAnularNota {
       background: var(--mat-sys-surface-container);
     }
     .lineas {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 0.5rem 0 1rem;
+      margin: 0.5rem 0 0.25rem;
     }
-    .lineas th,
-    .lineas td {
-      padding: 0.3rem 0.5rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .lineas th {
-      font: var(--mat-sys-label-medium);
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .lineas .num {
-      text-align: right;
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-    .lineas .marca {
-      width: 2.5rem;
-      padding: 0;
-    }
-    .lineas tr.elegida td {
+    .lineas ::ng-deep tr.elegida td.e-rowcell {
       background: color-mix(in srgb, var(--erp-exito) 15%, var(--mat-sys-surface));
     }
-    .lineas tr.agotada td {
+    .lineas ::ng-deep tr.agotada td.e-rowcell {
       color: var(--mat-sys-on-surface-variant);
     }
-    .lineas tfoot td {
-      border-bottom: 0;
-      text-align: right;
-      padding-top: 0.2rem;
-      padding-bottom: 0.2rem;
+    /* Totales bajo la grilla, a la derecha. */
+    .totales {
+      display: grid;
+      grid-template-columns: auto auto;
+      justify-content: end;
+      gap: 0.2rem 1.5rem;
+      margin: 0 0 1rem;
+      font-variant-numeric: tabular-nums;
     }
-    .lineas tfoot tr.total td {
+    .totales dt {
+      text-align: right;
+    }
+    .totales dd {
+      margin: 0;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .totales .total {
+      padding-top: 0.2rem;
       font-weight: 700;
       border-top: 1px solid var(--mat-sys-outline);
     }
@@ -1227,6 +1513,57 @@ export class DialogoNotaCredito {
   protected etiqueta = '';
   protected readonly cantidades = signal(this.p.lineas.map(() => ''));
   protected readonly hayRestante = this.p.lineas.some((l) => +l.restante > 0);
+  protected readonly filtros = new FiltrosGrilla();
+  private readonly grilla = viewChild(GridComponent);
+  /** Filas de la grilla (fijas; la cantidad se lee de `cantidades` por el índice `i`). */
+  protected readonly filasGrilla = computed(() =>
+    this.p.lineas
+      .map((l, i) => ({
+        ...l,
+        i,
+        productoTexto: `${l.ref ?? ''} ${l.producto}`.trim(),
+        cantidadN: Number(l.cantidad),
+        restanteN: Number(l.restante),
+        precioN: Number(l.precio),
+        agotada: +l.restante <= 0,
+      }))
+      .filter((l) => this.filtros.cumple(l as unknown as Record<string, unknown>)),
+  );
+
+  constructor() {
+    effect(() => {
+      this.cantidades();
+      untracked(() => this.resaltar());
+    });
+  }
+
+  /** Fila resaltada si se acredita algo del producto. */
+  protected resaltar(): void {
+    resaltarFilas(this.grilla(), (i) => this.elegida(i));
+  }
+
+  /** Producto ya acreditado del todo: la fila en gris. */
+  protected marcarAgotada(e: RowDataBoundEventArgs): void {
+    if ((e.data as { agotada?: boolean } | undefined)?.agotada) e.row?.classList.add('agotada');
+  }
+
+  /** Teclas en una casilla de la grilla: no llegan a la grilla (se llevaría el foco). */
+  protected tecladoCelda(e: KeyboardEvent): void {
+    e.stopPropagation();
+    this.teclado(e);
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasGrilla().map((l) => ({
+        ...l,
+        aAcreditar: this.cantidades()[l.i] ?? '',
+        valor: this.valorLinea(l.i) || '',
+      })),
+      `nota-credito-${this.p.ref}`,
+    );
+  }
 
   protected pesos(v: string | number): string {
     const n = Number(v);
@@ -1273,9 +1610,7 @@ export class DialogoNotaCredito {
   /** Completa: todo lo que queda de cada producto; parcial: algo; vacía: nada. */
   protected readonly alcance = computed(() => {
     this.cantidades();
-    const conRestante = this.p.lineas
-      .map((l, i) => ({ l, i }))
-      .filter(({ l }) => +l.restante > 0);
+    const conRestante = this.p.lineas.map((l, i) => ({ l, i })).filter(({ l }) => +l.restante > 0);
     const algo = conRestante.some(({ i }) => this.cantidad(i) > 0);
     const todo =
       conRestante.length > 0 &&
@@ -1300,7 +1635,9 @@ export class DialogoNotaCredito {
   }
 
   protected todo(): void {
-    this.cantidades.set(this.p.lineas.map((l) => (+l.restante > 0 ? decimalCorto(l.restante) : '')));
+    this.cantidades.set(
+      this.p.lineas.map((l) => (+l.restante > 0 ? decimalCorto(l.restante) : '')),
+    );
   }
 
   protected vacia(): void {
@@ -1343,11 +1680,19 @@ export class DialogoNotaCredito {
     if (!el || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     const fila = Number(el.dataset['fila']);
     const paso =
-      e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' || (e.key === 'Enter' && el.hasAttribute('data-cantidad')) ? 1 : 0;
+      e.key === 'ArrowUp'
+        ? -1
+        : e.key === 'ArrowDown' || (e.key === 'Enter' && el.hasAttribute('data-cantidad'))
+          ? 1
+          : 0;
     if (paso !== 0) {
       e.preventDefault();
-      for (let f = fila + paso; f >= 0 && f < this.p.lineas.length; f += paso) {
-        if (this.enfocarCantidad(f)) return;
+      // Las filas en el orden en pantalla (la grilla puede estar ordenada o filtrada).
+      const orden = [
+        ...this.elemento.nativeElement.querySelectorAll<HTMLElement>('input[data-cantidad]'),
+      ].map((x) => Number(x.dataset['fila']));
+      for (let f = orden.indexOf(fila) + paso; f >= 0 && f < orden.length; f += paso) {
+        if (this.enfocarCantidad(orden[f] as number)) return;
       }
       return;
     }
@@ -1575,7 +1920,14 @@ export interface DatosLineaFactura {
 /** Cantidad, precio sin IVA, descuento, IVA y descripción de una línea de la factura. */
 @Component({
   selector: 'erp-dialogo-linea-factura',
-  imports: [FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule, MatSelectModule],
+  imports: [
+    FormsModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>{{ d.titulo }}</h2>

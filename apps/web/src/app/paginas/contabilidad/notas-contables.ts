@@ -3,7 +3,6 @@ import {
   Component,
   computed,
   effect,
-  ElementRef,
   inject,
   type OnInit,
   signal,
@@ -34,6 +33,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { PanelLateral } from '../../nucleo/panel-lateral';
@@ -43,6 +43,7 @@ import { pesosLibro } from './contabilidad-api';
 import {
   type CatalogosNota,
   ESTADOS_NOTA,
+  type LineaNota,
   type Nota,
   type NotaFila,
   NotasApi,
@@ -70,6 +71,29 @@ class Aviso extends Error {}
 
 /** Columnas del editor que se recorren con ↑/↓. */
 type Columna = 'detalle' | 'descripcion' | 'base' | 'debito' | 'credito';
+/** Cualquier control de una fila del editor (para sus teclas). */
+type ControlFila = Columna | 'cuenta' | 'tercero' | 'centro' | 'quitar';
+const VERTICALES: readonly string[] = ['detalle', 'descripcion', 'base', 'debito', 'credito'];
+
+/**
+ * Fila de la grilla del editor: envuelve el movimiento en edición (`l`, el mismo objeto de
+ * `lineas`, que es lo que se guarda); `id` estable para enfocar sus casillas y `n` su número.
+ */
+interface FilaEditor {
+  id: number;
+  n: number;
+  l: FormLineaNota;
+}
+
+/** Fila de la grilla de solo lectura: montos como número para ordenar y filtrar. */
+type FilaLectura = Omit<LineaNota, 'base' | 'debito' | 'credito' | 'tercero'> & {
+  n: number;
+  tercero: string;
+  base: number;
+  debito: number;
+  credito: number;
+  original: LineaNota;
+};
 
 const hoy = () => new Date().toLocaleDateString('sv');
 
@@ -80,6 +104,12 @@ const hoy = () => new Date().toLocaleDateString('sv');
  * totales y diferencia al vuelo); validar le da el consecutivo y la contabiliza. Atajos: N nueva.
  * En el panel: A agregar movimiento, G o Ctrl+S guardar, V validar, M modificar, X anular,
  * C clonar; ↑/↓ entre movimientos y Ctrl+Supr quita el movimiento; Esc cierra.
+ *
+ * Los movimientos son una grilla: editable en un borrador (`notas-contables-movimientos-edicion`,
+ * casillas en las celdas; dentro de una casilla las teclas son de la casilla, no de la grilla) o de
+ * solo lectura (`notas-contables-movimientos`). Traen las teclas de toda grilla (F filtrar,
+ * G ir a la grilla, C columnas, T vista), pero en el panel G (guardar) y C (clonar) son de sus
+ * botones; quedan F y T.
  *
  * Aún no (se hacen en integros): notas que mueven bancos, cruces con facturas y anticipos, cargue
  * desde Excel y soportes. Permiso integros.notas.write.
@@ -271,7 +301,12 @@ const hoy = () => new Date().toLocaleDateString('sv');
                   <button mat-stroked-button erpAtajo="A" (click)="agregar()">
                     <mat-icon>add</mat-icon> Agregar movimiento
                   </button>
-                  <button mat-stroked-button erpAtajo="G" [disabled]="ocupado()" (click)="guardar()">
+                  <button
+                    mat-stroked-button
+                    erpAtajo="G"
+                    [disabled]="ocupado()"
+                    (click)="guardar()"
+                  >
                     <mat-icon>save</mat-icon> Guardar borrador
                   </button>
                   <button
@@ -318,74 +353,102 @@ const hoy = () => new Date().toLocaleDateString('sv');
               </div>
             </section>
 
-            <div class="tabla">
-              <table #tabla class="lineas">
-                <thead>
-                  <tr>
-                    <th class="n">#</th>
-                    <th class="cuenta">Cuenta</th>
-                    <th class="tercero">Tercero</th>
-                    <th class="texto">Detalle</th>
-                    <th class="texto">Descripción</th>
-                    @if (catalogos()?.centrosActivos) {
-                      <th class="texto">Centro de costos</th>
-                    }
-                    <th class="num base">Base</th>
-                    <th class="num monto">Débito</th>
-                    <th class="num monto">Crédito</th>
-                    @if (editable()) {
-                      <th class="quitar"></th>
-                    }
-                  </tr>
-                </thead>
-                <tbody>
-                  @if (editable()) {
-                    @for (l of lineas(); track l; let i = $index) {
-                      <tr (keydown.control.delete)="quitar(i, $event)">
-                        <td class="n">{{ i + 1 }}</td>
-                        <td class="cuenta">
+            @if (editable()) {
+              <!-- Se vuelve a crear al cambiar de nota o de estado: así sus teclas (C columnas…)
+                   se registran después de las del panel (C clonar) y no les ganan. -->
+              @for (k of [claveEditor()]; track k) {
+                <div class="tabla">
+                  <ejs-grid
+                    #grillaEditor
+                    erpVistaGrilla="notas-contables-movimientos-edicion"
+                    #vistaE="vistaGrilla"
+                    [dataSource]="lineasVista()"
+                    locale="es"
+                    [allowSorting]="true"
+                    [allowFiltering]="true"
+                    [filterSettings]="{
+                      type: 'FilterBar',
+                      showFilterBarOperator: false,
+                      showFilterBarStatus: false,
+                    }"
+                    [allowResizing]="true"
+                    [allowReordering]="true"
+                    [showColumnChooser]="true"
+                    gridLines="Both"
+                    (dataBound)="alPintarEditor()"
+                  >
+                    <ng-template #toolbarTemplate>
+                      <erp-barra-grilla
+                        [vista]="vistaE"
+                        [filtrosActivos]="filtrosL.filtros().size"
+                        [exportable]="true"
+                        (excel)="exportarLineas(vistaE, 'excel')"
+                        (csv)="exportarLineas(vistaE, 'csv')"
+                        (recargar)="recargarNota()"
+                        (quitarFiltros)="filtrosL.limpiar()"
+                      />
+                    </ng-template>
+                    <e-columns>
+                      <e-column
+                        field="n"
+                        headerText="#"
+                        width="48"
+                        textAlign="Right"
+                        [allowFiltering]="false"
+                      />
+                      <e-column field="l.cuenta" headerText="Cuenta" width="130">
+                        <ng-template #template let-f>
                           <input
                             class="celda"
-                            [attr.data-fila]="i"
+                            [attr.data-fila]="f.id"
                             data-col="cuenta"
                             inputmode="numeric"
-                            [attr.aria-label]="'Cuenta del movimiento ' + (i + 1)"
-                            [ngModel]="l.cuenta"
-                            (ngModelChange)="escribirCuenta(l, $event)"
+                            [attr.aria-label]="'Cuenta del movimiento ' + f.n"
+                            [ngModel]="f.l.cuenta"
+                            (ngModelChange)="escribirCuenta(f.l, $event)"
                             (focus)="cuentas.set([]); seleccionar($event)"
+                            (keydown)="teclaCelda($event, f.l, 'cuenta')"
+                            (click)="$event.stopPropagation()"
                             [matAutocomplete]="acCuenta"
                           />
                           <mat-autocomplete
                             #acCuenta="matAutocomplete"
                             [displayWith]="mostrarCuenta"
                             panelWidth="26rem"
-                            (optionSelected)="elegirCuenta(l, $event.option.value)"
+                            (optionSelected)="elegirCuenta(f.l, $event.option.value)"
                           >
                             @for (x of cuentas(); track x.codigo) {
                               <mat-option [value]="x">{{ x.codigo }} · {{ x.nombre }}</mat-option>
                             }
                           </mat-autocomplete>
-                          @if (l.nombreCuenta) {
-                            <small class="tenue">{{ l.nombreCuenta }}</small>
+                          @if (f.l.nombreCuenta) {
+                            <small class="tenue">{{ f.l.nombreCuenta }}</small>
                           }
-                        </td>
-                        <td class="tercero">
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column field="l.tercero" headerText="Tercero" width="160">
+                        <ng-template #template let-f>
                           <input
                             class="celda"
-                            [attr.data-fila]="i"
+                            [attr.data-fila]="f.id"
                             data-col="tercero"
-                            [attr.aria-label]="'Tercero del movimiento ' + (i + 1)"
-                            [class.mal]="l.tipoTercero !== 0 && l.idTercero === 0"
-                            [ngModel]="l.tercero"
-                            (ngModelChange)="escribirTercero(l, $event)"
+                            [attr.aria-label]="'Tercero del movimiento ' + f.n"
+                            [class.mal]="f.l.tipoTercero !== 0 && f.l.idTercero === 0"
+                            [ngModel]="f.l.tercero"
+                            (ngModelChange)="escribirTercero(f.l, $event)"
                             (focus)="terceros.set([]); seleccionar($event)"
+                            (keydown)="teclaCelda($event, f.l, 'tercero')"
+                            (click)="$event.stopPropagation()"
                             [matAutocomplete]="acTercero"
                           />
                           <mat-autocomplete
                             #acTercero="matAutocomplete"
                             [displayWith]="mostrarTercero"
                             panelWidth="26rem"
-                            (optionSelected)="elegirTercero(l, $event.option.value)"
+                            (optionSelected)="elegirTercero(f.l, $event.option.value)"
                           >
                             <mat-option [value]="null">{{ empresa() }} (la empresa)</mat-option>
                             @for (x of terceros(); track x.tipo + '-' + x.id) {
@@ -397,135 +460,282 @@ const hoy = () => new Date().toLocaleDateString('sv');
                               </mat-option>
                             }
                           </mat-autocomplete>
-                        </td>
-                        <td>
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column field="l.detalle" headerText="Detalle" width="140">
+                        <ng-template #template let-f>
                           <input
                             class="celda"
                             maxlength="128"
-                            [attr.data-fila]="i"
+                            [attr.data-fila]="f.id"
                             data-col="detalle"
-                            [attr.aria-label]="'Detalle del movimiento ' + (i + 1)"
-                            [(ngModel)]="l.detalle"
-                            (keydown.arrowdown)="mover($event, i + 1, 'detalle')"
-                            (keydown.arrowup)="mover($event, i - 1, 'detalle')"
+                            [attr.aria-label]="'Detalle del movimiento ' + f.n"
+                            [(ngModel)]="f.l.detalle"
+                            (keydown)="teclaCelda($event, f.l, 'detalle')"
+                            (click)="$event.stopPropagation()"
                           />
-                        </td>
-                        <td>
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="detalle" tipo="texto" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column field="l.descripcion" headerText="Descripción" width="140">
+                        <ng-template #template let-f>
                           <input
                             class="celda"
                             maxlength="128"
-                            [attr.data-fila]="i"
+                            [attr.data-fila]="f.id"
                             data-col="descripcion"
-                            [attr.aria-label]="'Descripción del movimiento ' + (i + 1)"
-                            [(ngModel)]="l.descripcion"
-                            (keydown.arrowdown)="mover($event, i + 1, 'descripcion')"
-                            (keydown.arrowup)="mover($event, i - 1, 'descripcion')"
+                            [attr.aria-label]="'Descripción del movimiento ' + f.n"
+                            [(ngModel)]="f.l.descripcion"
+                            (keydown)="teclaCelda($event, f.l, 'descripcion')"
+                            (click)="$event.stopPropagation()"
                           />
-                        </td>
-                        @if (catalogos()?.centrosActivos) {
-                          <td>
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna
+                            campo="descripcion"
+                            tipo="texto"
+                            [filtros]="filtrosL"
+                          />
+                        </ng-template>
+                      </e-column>
+                      @if (catalogos()?.centrosActivos) {
+                        <e-column
+                          field="l.idCentroCostos"
+                          headerText="Centro de costos"
+                          width="150"
+                        >
+                          <ng-template #template let-f>
                             <select
                               class="celda"
-                              [attr.aria-label]="'Centro de costos del movimiento ' + (i + 1)"
-                              [(ngModel)]="l.idCentroCostos"
+                              [attr.aria-label]="'Centro de costos del movimiento ' + f.n"
+                              [(ngModel)]="f.l.idCentroCostos"
+                              (keydown)="teclaCelda($event, f.l, 'centro')"
+                              (click)="$event.stopPropagation()"
                             >
                               <option value="">—</option>
                               @for (x of catalogos()?.centros ?? []; track x.id) {
                                 <option [value]="'' + x.id">{{ x.nombre }}</option>
                               }
                             </select>
-                          </td>
-                        }
-                        <td class="num">
+                          </ng-template>
+                          <ng-template #filterTemplate>
+                            <erp-filtro-columna
+                              campo="centroCostos"
+                              tipo="texto"
+                              [filtros]="filtrosL"
+                            />
+                          </ng-template>
+                        </e-column>
+                      }
+                      <e-column
+                        field="l.base"
+                        headerText="Base"
+                        width="110"
+                        textAlign="Right"
+                        [sortComparer]="compararMonto"
+                      >
+                        <ng-template #template let-f>
                           <input
                             class="celda"
                             erpMoneda
-                            [attr.data-fila]="i"
+                            [attr.data-fila]="f.id"
                             data-col="base"
-                            [attr.aria-label]="'Base del movimiento ' + (i + 1)"
-                            [(ngModel)]="l.base"
-                            (keydown.arrowdown)="mover($event, i + 1, 'base')"
-                            (keydown.arrowup)="mover($event, i - 1, 'base')"
+                            [attr.aria-label]="'Base del movimiento ' + f.n"
+                            [(ngModel)]="f.l.base"
+                            (keydown)="teclaCelda($event, f.l, 'base')"
+                            (click)="$event.stopPropagation()"
                           />
-                        </td>
-                        <td class="num">
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="base" tipo="numero" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column
+                        field="l.debito"
+                        headerText="Débito"
+                        width="130"
+                        textAlign="Right"
+                        [sortComparer]="compararMonto"
+                      >
+                        <ng-template #template let-f>
                           <input
                             class="celda"
                             erpMoneda
-                            [attr.data-fila]="i"
+                            [attr.data-fila]="f.id"
                             data-col="debito"
-                            [attr.aria-label]="'Débito del movimiento ' + (i + 1)"
-                            [ngModel]="l.debito"
-                            (ngModelChange)="l.debito = $event; recalcular()"
-                            (keydown.arrowdown)="mover($event, i + 1, 'debito')"
-                            (keydown.arrowup)="mover($event, i - 1, 'debito')"
+                            [attr.aria-label]="'Débito del movimiento ' + f.n"
+                            [ngModel]="f.l.debito"
+                            (ngModelChange)="f.l.debito = $event; recalcular()"
+                            (keydown)="teclaCelda($event, f.l, 'debito')"
+                            (click)="$event.stopPropagation()"
                           />
-                        </td>
-                        <td class="num">
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="debito" tipo="numero" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column
+                        field="l.credito"
+                        headerText="Crédito"
+                        width="130"
+                        textAlign="Right"
+                        [sortComparer]="compararMonto"
+                      >
+                        <ng-template #template let-f>
                           <input
                             class="celda"
                             erpMoneda
-                            [attr.data-fila]="i"
+                            [attr.data-fila]="f.id"
                             data-col="credito"
-                            [attr.aria-label]="'Crédito del movimiento ' + (i + 1)"
-                            [ngModel]="l.credito"
-                            (ngModelChange)="l.credito = $event; recalcular()"
-                            (keydown.arrowdown)="mover($event, i + 1, 'credito')"
-                            (keydown.arrowup)="mover($event, i - 1, 'credito')"
-                            (keydown.enter)="enterEnCredito(i)"
+                            [attr.aria-label]="'Crédito del movimiento ' + f.n"
+                            [ngModel]="f.l.credito"
+                            (ngModelChange)="f.l.credito = $event; recalcular()"
+                            (keydown)="teclaCelda($event, f.l, 'credito')"
+                            (click)="$event.stopPropagation()"
                           />
-                        </td>
-                        <td>
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="credito" tipo="numero" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column
+                        headerText=""
+                        width="52"
+                        textAlign="Center"
+                        [allowFiltering]="false"
+                        [allowSorting]="false"
+                        [showInColumnChooser]="false"
+                      >
+                        <ng-template #template let-f>
                           <button
                             mat-icon-button
                             type="button"
+                            class="quitar"
                             matTooltip="Quitar movimiento (Ctrl+Supr)"
-                            [attr.aria-label]="'Quitar el movimiento ' + (i + 1)"
-                            (click)="quitar(i)"
+                            [attr.aria-label]="'Quitar el movimiento ' + f.n"
+                            (keydown)="teclaCelda($event, f.l, 'quitar')"
+                            (click)="$event.stopPropagation(); quitar(f.l)"
                           >
                             <mat-icon>close</mat-icon>
                           </button>
-                        </td>
-                      </tr>
+                        </ng-template>
+                      </e-column>
+                    </e-columns>
+                  </ejs-grid>
+                </div>
+              }
+            } @else if ((nota()?.lineas ?? []).length === 0) {
+              <p class="tenue">La nota no tiene movimientos.</p>
+            } @else {
+              <div class="tabla">
+                <ejs-grid
+                  erpVistaGrilla="notas-contables-movimientos"
+                  #vistaL="vistaGrilla"
+                  [dataSource]="lineasLectura()"
+                  locale="es"
+                  [allowPaging]="lineasLectura().length > 100"
+                  [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaL"
+                      [filtrosActivos]="filtrosL.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="ocupado()"
+                      (excel)="exportarLineas(vistaL, 'excel')"
+                      (csv)="exportarLineas(vistaL, 'csv')"
+                      (recargar)="recargarNota()"
+                      (quitarFiltros)="filtrosL.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column
+                      field="n"
+                      headerText="#"
+                      width="48"
+                      textAlign="Right"
+                      [allowFiltering]="false"
+                    />
+                    <e-column field="cuenta" headerText="Cuenta" width="150">
+                      <ng-template #template let-f>
+                        {{ f.cuenta }}
+                        <small class="tenue">{{ f.nombreCuenta ?? '' }}</small>
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="tercero" headerText="Tercero" width="170">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="detalle" headerText="Detalle" width="150">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="detalle" tipo="texto" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="descripcion" headerText="Descripción" width="150">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="descripcion" tipo="texto" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    @if (catalogos()?.centrosActivos) {
+                      <e-column field="centroCostos" headerText="Centro de costos" width="150">
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna
+                            campo="centroCostos"
+                            tipo="texto"
+                            [filtros]="filtrosL"
+                          />
+                        </ng-template>
+                      </e-column>
                     }
-                  } @else {
-                    @for (l of nota()?.lineas ?? []; track $index; let i = $index) {
-                      <tr>
-                        <td class="n">{{ i + 1 }}</td>
-                        <td class="cuenta">
-                          {{ l.cuenta }}
-                          <small class="tenue">{{ l.nombreCuenta ?? '' }}</small>
-                        </td>
-                        <td class="tercero">
-                          {{ l.tipoTercero === 0 ? empresa() : (l.tercero ?? '#' + l.idTercero) }}
-                        </td>
-                        <td>{{ l.detalle }}</td>
-                        <td>{{ l.descripcion }}</td>
-                        @if (catalogos()?.centrosActivos) {
-                          <td>{{ l.centroCostos ?? '' }}</td>
-                        }
-                        <td class="num">{{ montoONada(l.base) }}</td>
-                        <td class="num">{{ montoONada(l.debito) }}</td>
-                        <td class="num">{{ montoONada(l.credito) }}</td>
-                      </tr>
-                    } @empty {
-                      <tr>
-                        <td colspan="9" class="tenue">La nota no tiene movimientos.</td>
-                      </tr>
-                    }
-                  }
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td [attr.colspan]="catalogos()?.centrosActivos ? 7 : 6" class="num">Totales</td>
-                    <td class="num">{{ pesos(totales().debito) }}</td>
-                    <td class="num">{{ pesos(totales().credito) }}</td>
-                    @if (editable()) {
-                      <td></td>
-                    }
-                  </tr>
-                </tfoot>
-              </table>
+                    <e-column field="base" headerText="Base" width="120" textAlign="Right">
+                      <ng-template #template let-f>{{ montoONada(f.original.base) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="base" tipo="numero" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="debito" headerText="Débito" width="140" textAlign="Right">
+                      <ng-template #template let-f>{{ montoONada(f.original.debito) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="debito" tipo="numero" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="credito" headerText="Crédito" width="140" textAlign="Right">
+                      <ng-template #template let-f>{{
+                        montoONada(f.original.credito)
+                      }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="credito" tipo="numero" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+              </div>
+            }
+            <div class="totales">
+              <span>Totales</span>
+              <span class="monto"><small>Débito</small> {{ pesos(totales().debito) }}</span>
+              <span class="monto"><small>Crédito</small> {{ pesos(totales().credito) }}</span>
             </div>
             <p class="diferencia" [class.descuadre]="!totales().cuadra">
               @if (totales().cuadra) {
@@ -625,72 +835,38 @@ const hoy = () => new Date().toLocaleDateString('sv');
     }
     .tabla {
       margin-top: 0.75rem;
-      overflow-x: auto;
     }
-    .lineas {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .lineas th,
-    .lineas td {
-      text-align: left;
-      padding: 0.25rem 0.35rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
+    .tabla ::ng-deep td.e-rowcell {
       vertical-align: top;
     }
-    .lineas th {
-      background: var(--mat-sys-surface-container-high);
-      white-space: nowrap;
+    .tabla small {
+      display: block;
+      font-size: 0.72rem;
     }
-    .lineas .num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-    .lineas .n {
-      width: 2rem;
-      color: var(--mat-sys-on-surface-variant);
-    }
-    /* Anchos fijos: caben en el panel de 800 px sin barra horizontal (maximizado, más aire). */
-    .lineas {
-      table-layout: fixed;
-      min-width: 46rem;
-    }
-    .lineas th.n {
-      width: 1.75rem;
-    }
-    .lineas th.cuenta {
-      width: 13%;
-    }
-    .lineas th.tercero {
-      width: 16%;
-    }
-    .lineas th.base {
-      width: 9%;
-    }
-    .lineas th.monto {
-      width: 15.5%;
-    }
-    .lineas th.quitar {
-      width: 2.5rem;
-    }
-    .lineas td {
-      overflow-wrap: break-word;
-    }
-    .lineas td button {
+    .quitar {
       width: 2rem;
       height: 2rem;
       padding: 0.25rem;
     }
-    .lineas small {
-      display: block;
-      font-size: 0.72rem;
-      overflow-wrap: normal;
-    }
-    .lineas tfoot td {
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      gap: 2rem;
+      padding: 0.4rem 0.5rem;
       font-weight: 600;
       background: var(--mat-sys-surface-container);
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-top: 0;
+    }
+    .totales .monto {
+      min-width: 10rem;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .totales small {
+      font-weight: 400;
+      color: var(--mat-sys-on-surface-variant);
     }
     .celda {
       width: 100%;
@@ -729,7 +905,7 @@ export class NotasContables implements OnInit {
   private readonly dialogo = inject(MatDialog);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
-  private readonly tabla = viewChild<ElementRef<HTMLTableElement>>('tabla');
+  private readonly grillaEditor = viewChild<GridComponent>('grillaEditor');
 
   protected readonly estados = ESTADOS_NOTA;
   protected readonly origenes = ORIGENES_NOTA;
@@ -763,6 +939,13 @@ export class NotasContables implements OnInit {
   protected readonly ocupado = signal(false);
   /** Se incrementa al cambiar un monto para recalcular los totales. */
   private readonly version = signal(0);
+  /** Filtros de la grilla de movimientos (editable o de solo lectura). */
+  protected readonly filtrosL = new FiltrosGrilla();
+  /** Id estable de cada movimiento en edición (para enfocar sus casillas tras repintar). */
+  private readonly ids = new WeakMap<FormLineaNota, number>();
+  private siguienteId = 0;
+  /** Casilla a enfocar cuando la grilla termine de pintar (tras agregar o quitar). */
+  private pendiente: { l: FormLineaNota; col: ControlFila } | null = null;
   protected fecha = hoy();
   protected observacion = '';
 
@@ -780,6 +963,46 @@ export class NotasContables implements OnInit {
           cuadra: centavos(this.nota()?.totales.diferencia.replace('-', '') ?? '0') === 0n,
         };
   });
+  /** Cambia con la nota y su estado: la grilla del editor se vuelve a crear (ver plantilla). */
+  protected readonly claveEditor = computed(
+    () => `${this.nuevo() ? 'nueva' : (this.nota()?.id ?? '')}-${this.nota()?.estado ?? ''}`,
+  );
+
+  /**
+   * Filas del editor. Solo cambia al agregar, quitar o cargar movimientos (no al escribir): cada
+   * cambio repinta la grilla entera y se llevaría la casilla con el foco.
+   */
+  protected readonly lineasVista = computed<FilaEditor[]>(() =>
+    this.lineas()
+      .map((l, i) => ({ id: this.idDe(l), n: i + 1, l }))
+      .filter((f) =>
+        this.filtrosL.cumple({
+          cuenta: f.l.cuenta,
+          tercero: f.l.tercero,
+          detalle: f.l.detalle,
+          descripcion: f.l.descripcion,
+          centroCostos: this.nombreCentro(f.l.idCentroCostos),
+          base: f.l.base,
+          debito: f.l.debito,
+          credito: f.l.credito,
+        }),
+      ),
+  );
+
+  protected readonly lineasLectura = computed<FilaLectura[]>(() =>
+    (this.nota()?.lineas ?? [])
+      .map((l, i) => ({
+        ...l,
+        n: i + 1,
+        tercero: l.tipoTercero === 0 ? this.empresa() : (l.tercero ?? '#' + l.idTercero),
+        base: Number(l.base),
+        debito: Number(l.debito),
+        credito: Number(l.credito),
+        original: l,
+      }))
+      .filter((f) => this.filtrosL.cumple(f as unknown as Record<string, unknown>)),
+  );
+
   protected readonly titulo = computed(() =>
     this.nuevo() ? 'Nueva nota contable' : (this.nota()?.ref ?? 'Nota contable'),
   );
@@ -799,6 +1022,26 @@ export class NotasContables implements OnInit {
       this.c.error.set(mensajeDeError(e));
     }
   }
+
+  private idDe(l: FormLineaNota): number {
+    let id = this.ids.get(l);
+    if (id === undefined) {
+      id = ++this.siguienteId;
+      this.ids.set(l, id);
+    }
+    return id;
+  }
+
+  private nombreCentro(id: string): string {
+    return this.catalogos()?.centros.find((c) => String(c.id) === id)?.nombre ?? '';
+  }
+
+  /** Orden de las columnas de dinero del editor (texto decimal, vacío = 0). */
+  protected readonly compararMonto = (a: unknown, b: unknown): number => {
+    const x = centavos(String(a ?? ''));
+    const y = centavos(String(b ?? ''));
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
 
   protected montoONada(v: string): string {
     return centavos(v) === 0n ? '' : pesosLibro(v);
@@ -865,6 +1108,7 @@ export class NotasContables implements OnInit {
   }
 
   protected cerrarPanel(): void {
+    this.filtrosL.limpiar();
     this.abierto.set(false);
     this.nuevo.set(false);
     this.nota.set(null);
@@ -887,37 +1131,108 @@ export class NotasContables implements OnInit {
 
   protected agregar(): void {
     const ultima = this.lineas().at(-1);
-    this.lineas.update((ls) => [...ls, lineaVacia(this.empresa(), ultima)]);
-    const i = this.lineas().length - 1;
-    setTimeout(() =>
-      this.tabla()
-        ?.nativeElement.querySelector<HTMLElement>(`[data-fila="${i}"][data-col="cuenta"]`)
-        ?.focus(),
-    );
+    const nueva = lineaVacia(this.empresa(), ultima);
+    this.lineas.update((ls) => [...ls, nueva]);
+    this.enfocarAlPintar(nueva, 'cuenta');
   }
 
-  protected enterEnCredito(i: number): void {
-    if (i === this.lineas().length - 1) this.agregar();
+  protected enterEnCredito(l: FormLineaNota): void {
+    if (l === this.lineas().at(-1)) this.agregar();
   }
 
-  protected quitar(i: number, ev?: Event): void {
+  protected quitar(l: FormLineaNota, ev?: Event): void {
     ev?.preventDefault();
-    this.lineas.update((ls) => ls.filter((_, j) => j !== i));
+    const i = this.lineas().indexOf(l);
+    if (i < 0) return;
+    this.lineas.update((ls) => ls.filter((x) => x !== l));
     if (this.lineas().length === 0) this.lineas.set([lineaVacia(this.empresa())]);
     this.recalcular();
-    const destino = Math.min(i, this.lineas().length - 1);
-    setTimeout(() =>
-      this.tabla()
-        ?.nativeElement.querySelector<HTMLElement>(`[data-fila="${destino}"][data-col="cuenta"]`)
-        ?.focus(),
-    );
+    const destino = this.lineas()[Math.min(i, this.lineas().length - 1)];
+    if (destino) this.enfocarAlPintar(destino, 'cuenta');
   }
 
-  protected mover(ev: Event, i: number, col: Columna): void {
+  /**
+   * Cambiar las filas repinta la grilla (asíncrono): la casilla se enfoca cuando termina de pintar
+   * (`alPintarEditor`); si no repinta (el movimiento no cambió de lugar), un poco después.
+   */
+  private enfocarAlPintar(l: FormLineaNota, col: ControlFila): void {
+    this.pendiente = { l, col };
+    setTimeout(() => this.alPintarEditor(), 50);
+  }
+
+  protected alPintarEditor(): void {
+    const p = this.pendiente;
+    if (!p) return;
+    setTimeout(() => {
+      const el = this.grillaEditor()?.element.querySelector<HTMLElement>(
+        `[data-fila="${this.idDe(p.l)}"][data-col="${p.col}"]`,
+      );
+      if (!el) return;
+      this.pendiente = null;
+      el.focus();
+    });
+  }
+
+  /** ↑/↓: la casilla de la misma columna en la fila de arriba o de abajo (orden en pantalla). */
+  protected mover(ev: Event, paso: 1 | -1, col: Columna): void {
     ev.preventDefault();
-    this.tabla()
-      ?.nativeElement.querySelector<HTMLElement>(`[data-fila="${i}"][data-col="${col}"]`)
-      ?.focus();
+    const raiz = this.grillaEditor()?.element;
+    if (!raiz) return;
+    const todas = [...raiz.querySelectorAll<HTMLElement>(`.e-content [data-col="${col}"]`)];
+    todas[todas.indexOf(ev.target as HTMLElement) + paso]?.focus();
+  }
+
+  /**
+   * Teclas en una casilla del editor. Son de la casilla y no de la grilla (Syncfusion movería el
+   * foco con las flechas, Enter, Tab…), salvo Esc, que cierra el autocompletar o el panel. Se
+   * atienden aquí las que antes llegaban a la fila o al editor: Ctrl+S guarda, Ctrl+Supr quita el
+   * movimiento, ↑/↓ cambian de movimiento (salvo en cuenta y tercero, donde recorren las opciones)
+   * y Enter en el crédito del último agrega otro.
+   */
+  protected teclaCelda(ev: KeyboardEvent, l: FormLineaNota, col: ControlFila): void {
+    if (ev.key === 'Escape') return;
+    ev.stopPropagation();
+    const soloCtrl = ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey;
+    if (soloCtrl && ev.key.toLowerCase() === 's') {
+      this.atajoGuardar(ev);
+      return;
+    }
+    if (soloCtrl && ev.key === 'Delete') {
+      this.quitar(l, ev);
+      return;
+    }
+    if (ev.ctrlKey || ev.altKey || ev.shiftKey || ev.metaKey) return;
+    if (VERTICALES.includes(col) && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+      this.mover(ev, ev.key === 'ArrowDown' ? 1 : -1, col as Columna);
+    } else if (col === 'credito' && ev.key === 'Enter') {
+      this.enterEnCredito(l);
+    }
+  }
+
+  /** Recargar de la barra de la grilla: vuelve a leer la nota (descarta lo no guardado). */
+  protected async recargarNota(): Promise<void> {
+    const n = this.nota();
+    if (n) await this.abrir(n.id);
+  }
+
+  protected exportarLineas(vista: VistaGrilla, formato: 'excel' | 'csv'): Promise<void> {
+    const filas = this.editable()
+      ? // Los campos de la grilla son `l.cuenta`, `l.debito`…: Syncfusion los lee anidados.
+        this.lineasVista().map(({ n, l }) => ({
+          n,
+          l: {
+            cuenta: l.cuenta,
+            tercero: l.tercero,
+            detalle: l.detalle,
+            descripcion: l.descripcion,
+            idCentroCostos: this.nombreCentro(l.idCentroCostos),
+            base: l.base ? Number(l.base) : null,
+            debito: l.debito ? Number(l.debito) : null,
+            credito: l.credito ? Number(l.credito) : null,
+          },
+        }))
+      : this.lineasLectura().map(({ original: _o, ...f }) => f);
+    return vista.exportar(formato, filas, `nota-${this.nota()?.ref ?? 'nueva'}`);
   }
 
   protected readonly mostrarCuenta = (x: string | { codigo: string } | null): string =>
@@ -949,7 +1264,8 @@ export class NotasContables implements OnInit {
   protected elegirCuenta(l: FormLineaNota, x: { codigo: string; nombre: string }): void {
     l.cuenta = x.codigo;
     l.nombreCuenta = x.nombre;
-    this.lineas.update((ls) => [...ls]);
+    // Sin copiar la lista: repintaría la grilla y se perdería el foco de la casilla.
+    this.recalcular();
   }
 
   protected escribirTercero(l: FormLineaNota, texto: string | TerceroNota | null): void {
@@ -984,7 +1300,7 @@ export class NotasContables implements OnInit {
       l.idTercero = x.id;
       l.tercero = x.nombre;
     }
-    this.lineas.update((ls) => [...ls]);
+    this.recalcular();
   }
 
   /** Revisión en el navegador antes de enviar (el servidor revisa todo de nuevo). */
@@ -1004,7 +1320,7 @@ export class NotasContables implements OnInit {
       }
       if (!l.detalle.trim()) throw new Aviso(`${donde}: escriba el detalle.`);
       if (!l.descripcion.trim()) throw new Aviso(`${donde}: escriba la descripción.`);
-      if ((centavos(l.debito) > 0n) === (centavos(l.credito) > 0n)) {
+      if (centavos(l.debito) > 0n === centavos(l.credito) > 0n) {
         throw new Aviso(`${donde}: escriba un valor en débito o en crédito (solo uno).`);
       }
     }

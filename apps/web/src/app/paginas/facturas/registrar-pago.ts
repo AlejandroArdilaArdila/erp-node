@@ -15,10 +15,22 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
-import { mensajeDeError } from '../../nucleo/sesion.service';
-import { formatoPesos } from '../terceros/formato-tercero';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
+import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import { formatoPesos } from '../terceros/formato-tercero';
 import { FacturasApi, type OpcionesPago, type PagoRegistrado } from './facturas-api';
 
 const VALOR = /^\d{1,15}([.,]\d{1,2})?$/;
@@ -32,17 +44,45 @@ interface Linea {
   descuento: string;
 }
 
+const VACIA: Linea = { id: 0, ref: '', pendiente: '0', marcada: false, valor: '', descuento: '' };
+
 const num = (v: string) => Number(v.trim().replace(',', '.'));
+
+/** Factura en la grilla (sin lo que se escribe, que vive en `lineas`): números para ordenar y filtrar. */
+interface FilaFactura {
+  /** Posición en `lineas`. */
+  indice: number;
+  id: number;
+  ref: string;
+  fechaIso: string | null;
+  venceIso: string | null;
+  total: string;
+  totalN: number;
+  pendiente: string;
+  pendienteN: number;
+}
+
+/** Casillas editables de la grilla, en el orden de las columnas (para ← →). */
+const CASILLAS = ['celda-pago', 'celda-descuento'] as const;
 
 /**
  * Registrar un pago (custom/integros/facture/paiement.php, pago normal): facturas pendientes del
  * cliente con lo que se paga de cada una, cuenta donde entra el dinero, modo, fecha, número y nota.
  * Deja el pago, su recibo de caja y su asiento como integros. Descuento por pronto pago por factura
  * (si está configurada su cuenta): el valor a pagar se ajusta a lo pendiente menos el descuento.
+ *
+ * Las facturas van en una grilla (clave de vista `pago-facturas`) con filtros, exportar y las
+ * casillas de valor y descuento. Teclado en las casillas: ↑ ↓ y Enter (Mayús+Enter sube) pasan a la
+ * misma casilla de la fila vecina; ← → al inicio o al final del texto, a la otra casilla de la fila;
+ * Ctrl+S registra. Letras fijas: E cuenta donde entra el dinero, M modo de pago, G registrar.
  */
 @Component({
   selector: 'erp-registrar-pago',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
+    VistaGrilla,
     FormsModule,
     MatButtonModule,
     MatCheckboxModule,
@@ -53,6 +93,7 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
     InputMoneda,
     Atajo,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="pago" aria-label="Registrar pago" (keydown.control.s)="atajoRegistrar($event)">
@@ -64,68 +105,164 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
         @if (!o.contabilidadActiva) {
           <p class="aviso"><mat-icon>info</mat-icon> {{ o.motivo }}</p>
         } @else {
-          <table class="tabla">
-            <thead>
-              <tr>
-                <th></th>
-                <th>Factura</th>
-                <th class="num">Pendiente</th>
-                <th class="num">Valor a pagar</th>
-                @if (o.descuentoDisponible) {
-                  <th class="num">Descuento</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (l of lineas(); track l.id; let i = $index) {
-                <tr>
-                  <td>
-                    <mat-checkbox
-                      [checked]="l.marcada"
-                      (change)="marcar(i, $event.checked)"
-                      [attr.aria-label]="'Pagar ' + l.ref"
-                    />
-                  </td>
-                  <td>{{ l.ref }}</td>
-                  <td class="num">{{ pesos(l.pendiente) }}</td>
-                  <td class="num">
-                    <input
-                      class="valor"
-                      [class.mal]="l.marcada && !valida(l)"
-                      erpMoneda
-                      [disabled]="!l.marcada"
-                      [ngModel]="l.valor"
-                      (ngModelChange)="cambiarValor(i, $event)"
-                      [attr.aria-label]="'Valor a pagar de ' + l.ref"
-                    />
-                  </td>
+          <ejs-grid
+            erpVistaGrilla="pago-facturas"
+            #vista="vistaGrilla"
+            [dataSource]="filas()"
+            locale="es"
+            [allowPaging]="o.facturas.length > 50"
+            [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vista"
+                [filtrosActivos]="filtros.filtros().size"
+                [exportable]="true"
+                [ocupado]="ocupado()"
+                (excel)="exportar(vista, 'excel')"
+                (csv)="exportar(vista, 'csv')"
+                (recargar)="cargar()"
+                (quitarFiltros)="filtros.limpiar()"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column
+                field="id"
+                [isPrimaryKey]="true"
+                [visible]="false"
+                [showInColumnChooser]="false"
+              />
+              <e-column
+                field="marcada"
+                headerText="Pagar"
+                width="80"
+                textAlign="Center"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-x>
+                  <mat-checkbox
+                    [checked]="linea(x.indice).marcada"
+                    (change)="marcar(x.indice, $event.checked)"
+                    (keydown)="teclaCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    [attr.aria-label]="'Pagar ' + x.ref"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="ref" headerText="Factura" width="160">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="fechaIso" headerText="Fecha" width="120">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="fechaIso" tipo="fecha" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="venceIso" headerText="Vence" width="120">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="venceIso" tipo="fecha" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="totalN"
+                headerText="Total"
+                width="140"
+                textAlign="Right"
+                type="number"
+                [visible]="false"
+              >
+                <ng-template #template let-x>{{ pesos(x.total) }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="pendienteN"
+                headerText="Pendiente"
+                width="140"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-x>{{ pesos(x.pendiente) }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="pendienteN" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="valor"
+                headerText="Valor a pagar"
+                width="160"
+                textAlign="Right"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-x>
+                  <input
+                    class="valor celda-pago"
+                    [class.mal]="linea(x.indice).marcada && !valida(linea(x.indice))"
+                    erpMoneda
+                    [disabled]="!linea(x.indice).marcada"
+                    [ngModel]="linea(x.indice).valor"
+                    (ngModelChange)="cambiarValor(x.indice, $event)"
+                    (keydown)="teclaCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    [attr.aria-label]="'Valor a pagar de ' + x.ref"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="descuento"
+                headerText="Descuento"
+                width="160"
+                textAlign="Right"
+                [visible]="o.descuentoDisponible"
+                [showInColumnChooser]="o.descuentoDisponible"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-x>
                   @if (o.descuentoDisponible) {
-                    <td class="num">
-                      <input
-                        class="valor"
-                        [class.mal]="l.marcada && !descuentoValido(l)"
-                        erpMoneda
-                        placeholder="0"
-                        [disabled]="!l.marcada"
-                        [ngModel]="l.descuento"
-                        (ngModelChange)="cambiarDescuento(i, $event)"
-                        [attr.aria-label]="'Descuento de ' + l.ref"
-                      />
-                    </td>
+                    <input
+                      class="valor celda-descuento"
+                      [class.mal]="linea(x.indice).marcada && !descuentoValido(linea(x.indice))"
+                      erpMoneda
+                      placeholder="0"
+                      [disabled]="!linea(x.indice).marcada"
+                      [ngModel]="linea(x.indice).descuento"
+                      (ngModelChange)="cambiarDescuento(x.indice, $event)"
+                      (keydown)="teclaCelda($event)"
+                      (click)="$event.stopPropagation()"
+                      [attr.aria-label]="'Descuento de ' + x.ref"
+                    />
                   }
-                </tr>
-              }
-            </tbody>
-            <tfoot>
-              <tr>
-                <td colspan="3">Total</td>
-                <td class="num">{{ pesos(total()) }}</td>
-                @if (o.descuentoDisponible) {
-                  <td class="num">{{ pesos(totalDescuento()) }}</td>
-                }
-              </tr>
-            </tfoot>
-          </table>
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+          <div class="totales">
+            <span
+              >Total a pagar <strong>{{ pesos(total()) }}</strong></span
+            >
+            @if (o.descuentoDisponible) {
+              <span
+                >Descuento <strong>{{ pesos(totalDescuento()) }}</strong></span
+              >
+            }
+          </div>
           <div class="fila">
             <mat-form-field>
               <mat-label>Entra el dinero en</mat-label>
@@ -231,26 +368,15 @@ const num = (v: string) => Number(v.trim().replace(',', '.'));
     .aviso {
       color: #7a4a00;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      gap: 1.5rem;
+      padding: 0.5rem 0.6rem;
       margin-bottom: 0.75rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th,
-    .tabla tfoot td {
       background: var(--mat-sys-surface-container-high);
-      font-weight: 600;
-    }
-    .num {
-      text-align: right;
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     .valor {
       width: 9rem;
@@ -302,6 +428,26 @@ export class RegistrarPago implements OnInit {
   protected readonly concepto = signal('');
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly filtros = new FiltrosGrilla();
+  /**
+   * Filas de la grilla: solo cambian al cargar o al filtrar (no al escribir: así la grilla no se
+   * vuelve a pintar y la casilla no pierde el foco); lo escrito se lee de `lineas` por su índice.
+   */
+  protected readonly filas = computed<FilaFactura[]>(() =>
+    (this.op()?.facturas ?? [])
+      .map((f, indice) => ({
+        indice,
+        id: f.id,
+        ref: f.ref,
+        fechaIso: f.fecha ? f.fecha.slice(0, 10) : null,
+        venceIso: f.vence ? f.vence.slice(0, 10) : null,
+        total: f.total,
+        totalN: Number(f.total),
+        pendiente: f.pendiente,
+        pendienteN: Number(f.pendiente),
+      }))
+      .filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>)),
+  );
   protected readonly total = computed(() =>
     this.lineas()
       .filter((l) => l.marcada && this.valida(l))
@@ -323,23 +469,102 @@ export class RegistrarPago implements OnInit {
       this.lineas().every((l) => !l.marcada || (this.valida(l) && this.descuentoValido(l))),
   );
 
-  async ngOnInit(): Promise<void> {
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
+  ngOnInit(): void {
+    void this.cargar();
+  }
+
+  /** Carga las facturas pendientes; al recargar conserva lo escrito en las que siguen pendientes. */
+  protected async cargar(): Promise<void> {
+    this.error.set(null);
     try {
       const o = await this.api.opcionesPago(this.idTercero());
-      this.op.set(o);
+      const antes = new Map(this.lineas().map((l) => [l.id, l]));
       this.lineas.set(
-        o.facturas.map((f) => ({
-          id: f.id,
-          ref: f.ref,
-          pendiente: f.pendiente,
-          marcada: f.id === this.idFactura(),
-          valor: f.id === this.idFactura() ? f.pendiente : '',
-          descuento: '',
-        })),
+        o.facturas.map((f) => {
+          const previa = antes.get(f.id);
+          if (previa) return { ...previa, ref: f.ref, pendiente: f.pendiente };
+          return {
+            id: f.id,
+            ref: f.ref,
+            pendiente: f.pendiente,
+            marcada: f.id === this.idFactura(),
+            valor: f.id === this.idFactura() ? f.pendiente : '',
+            descuento: '',
+          };
+        }),
       );
+      this.op.set(o);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
+  }
+
+  /** Lo escrito para la factura en la posición `i`. */
+  protected linea(i: number): Linea {
+    return this.lineas()[i] ?? VACIA;
+  }
+
+  /**
+   * Teclas en las casillas de la grilla: Ctrl+S registra; ↑ ↓ Enter y ← → (al borde del texto)
+   * mueven entre casillas. Las demás teclas son de la casilla: no llegan a la grilla de Syncfusion
+   * (que se llevaría el foco a sus celdas).
+   */
+  protected teclaCelda(e: KeyboardEvent): void {
+    e.stopPropagation();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
+      this.atajoRegistrar(e);
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const actual = e.target as HTMLElement;
+    if (!(actual instanceof HTMLInputElement) || actual.type === 'checkbox') return;
+    const clase = CASILLAS.find((c) => actual.classList.contains(c));
+    if (!clase) return;
+    const grilla = actual.closest('ejs-grid');
+    if (!grilla) return;
+    let destino: HTMLInputElement | null = null;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter') {
+      const paso = e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey) ? -1 : 1;
+      const todas = [...grilla.querySelectorAll<HTMLInputElement>(`input.${clase}`)].filter(
+        (x) => !x.disabled,
+      );
+      destino = todas[todas.indexOf(actual) + paso] ?? null;
+      if (e.key === 'Enter') e.preventDefault();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const izquierda = e.key === 'ArrowLeft';
+      const borde = izquierda
+        ? actual.selectionStart === 0 && actual.selectionEnd === 0
+        : actual.selectionStart === actual.value.length;
+      if (!borde) return;
+      const fila = [
+        ...(actual.closest('tr')?.querySelectorAll<HTMLInputElement>('input') ?? []),
+      ].filter((x) => CASILLAS.some((c) => x.classList.contains(c)) && !x.disabled);
+      destino = fila[fila.indexOf(actual) + (izquierda ? -1 : 1)] ?? null;
+    }
+    if (!destino) return;
+    e.preventDefault();
+    destino.focus();
+    destino.select();
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filas().map((f) => {
+        const l = this.linea(f.indice);
+        return {
+          ...f,
+          marcada: l.marcada ? 'Sí' : 'No',
+          valor: l.marcada ? l.valor : '',
+          descuento: l.marcada ? l.descuento : '',
+        };
+      }),
+      'pago-facturas',
+    );
   }
 
   protected atajoRegistrar(ev: Event): void {

@@ -9,6 +9,7 @@ import {
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -25,8 +26,22 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  GridComponent,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import {
   CategoriasApi,
   type ClaveTipoCategoria,
@@ -35,16 +50,45 @@ import {
 } from './categorias-api';
 
 const POR_PAGINA = 50;
+/** Lo más que devuelve el servidor por petición (al exportar se pide por bloques). */
+const MAXIMO_SERVIDOR = 200;
+
+/** Fila de la grilla. */
+interface FilaElemento {
+  id: number;
+  texto: string;
+  detalle: string;
+  estado: 'Activo' | 'Inactivo';
+  original: ElementoCategoria;
+}
+const aFila = (e: ElementoCategoria): FilaElemento => ({
+  id: e.id,
+  texto: e.texto,
+  detalle: e.detalle ?? '',
+  estado: e.activo ? 'Activo' : 'Inactivo',
+  original: e,
+});
 
 /**
  * Elementos de una categoría (reemplaza la lista de categories/viewcat.php): buscar, agregar varios
  * a la vez (con búsqueda de los que aún no están) y quitar los seleccionados. Agregar o quitar
  * exige categorie.creer y el permiso del módulo del elemento (`vincular`).
+ *
+ * Grilla `categoria-elementos` paginada en el servidor (hasta 200 por página). El servidor solo
+ * busca por texto o detalle: la búsqueda es el campo "Buscar en la categoría" (no hay filtro por
+ * columna ni orden; el servidor ordena por nombre). Clic o Enter en una fila la marca o desmarca
+ * (si se puede quitar); doble clic o Ctrl+Enter abre la ficha en una ventana nueva. Exportar trae
+ * todos los elementos con la búsqueda aplicada. Atajos: B buscar en la categoría, Q quitar los
+ * marcados (además los de la grilla: G, E, V, R, L, C, T).
  */
 @Component({
   selector: 'erp-elementos-categoria',
   imports: [
+    Atajo,
+    BarraGrilla,
+    ClicFila,
     FormsModule,
+    GridModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatCheckboxModule,
@@ -54,13 +98,15 @@ const POR_PAGINA = 50;
     MatInputModule,
     MatProgressBarModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
       <mat-progress-bar mode="indeterminate" />
     }
-    @if (error(); as e) {
+    @if (error() ?? c.error(); as e) {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
 
@@ -123,101 +169,110 @@ const POR_PAGINA = 50;
       <mat-form-field class="filtro" subscriptSizing="dynamic">
         <mat-icon matIconPrefix>search</mat-icon>
         <mat-label>Buscar en la categoría</mat-label>
-        <input matInput [ngModel]="buscar()" (ngModelChange)="filtrar($event)" />
+        <input matInput erpAtajo="B" [ngModel]="buscar()" (ngModelChange)="filtrar($event)" />
       </mat-form-field>
       <span class="total">{{ total() }} {{ total() === 1 ? 'elemento' : 'elementos' }}</span>
       <span class="espacio"></span>
       @if (vincular() && seleccion().size > 0) {
-        <button mat-stroked-button class="peligro" (click)="quitar()" [disabled]="ocupado()">
+        <button
+          mat-stroked-button
+          class="peligro"
+          erpAtajo="Q"
+          (click)="quitar()"
+          [disabled]="ocupado()"
+        >
           <mat-icon>playlist_remove</mat-icon> Quitar ({{ seleccion().size }})
         </button>
       }
     </div>
 
-    @if (elementos().length === 0 && !cargando()) {
-      <p class="vacio">
-        <mat-icon>inventory_2</mat-icon>
-        {{ buscar() ? 'Nada coincide con la búsqueda.' : 'La categoría no tiene elementos.' }}
-      </p>
-    } @else {
-      <table class="tabla">
-        <thead>
-          <tr>
-            @if (vincular()) {
-              <th class="marca">
-                <mat-checkbox
-                  [checked]="todosMarcados()"
-                  [indeterminate]="seleccion().size > 0 && !todosMarcados()"
-                  (change)="marcarTodos($event.checked)"
-                  aria-label="Seleccionar la página"
-                />
-              </th>
+    <ejs-grid
+      #grilla
+      erpVistaGrilla="categoria-elementos"
+      #vista="vistaGrilla"
+      [dataSource]="c.datos()"
+      locale="es"
+      [allowPaging]="true"
+      [pageSettings]="{ pageSize: porPagina, pageSizes: [25, 50, 100, 200] }"
+      [allowSorting]="false"
+      [allowFiltering]="false"
+      [allowResizing]="true"
+      [allowReordering]="true"
+      [showColumnChooser]="true"
+      gridLines="Both"
+      [enableHover]="true"
+      (dataStateChange)="c.cargar($event)"
+      [urlFila]="urlFila"
+      (clicFila)="alClicFila($event)"
+    >
+      <ng-template #toolbarTemplate>
+        <erp-barra-grilla
+          [vista]="vista"
+          [filtrosActivos]="buscar() ? 1 : 0"
+          [ocupado]="exportando()"
+          ayudaExcel="Exportar a Excel (todos los elementos, con la búsqueda aplicada)"
+          (excel)="exportar(vista, 'excel')"
+          (csv)="exportar(vista, 'csv')"
+          (recargar)="c.cargar()"
+          (quitarFiltros)="filtrar('')"
+        />
+      </ng-template>
+      <ng-template #emptyRecordTemplate>
+        <span class="vacio">
+          <mat-icon>inventory_2</mat-icon>
+          {{ buscar() ? 'Nada coincide con la búsqueda.' : 'La categoría no tiene elementos.' }}
+        </span>
+      </ng-template>
+      <e-columns>
+        @if (vincular()) {
+          <e-column headerText="Marcar" width="56" textAlign="Center">
+            <ng-template #headerTemplate>
+              <mat-checkbox
+                [checked]="todosMarcados()"
+                [indeterminate]="seleccion().size > 0 && !todosMarcados()"
+                (change)="marcarTodos($event.checked)"
+                aria-label="Seleccionar la página"
+              />
+            </ng-template>
+            <ng-template #template let-e>
+              <mat-checkbox
+                [checked]="seleccion().has(e.id)"
+                (change)="marcar(e.id, $event.checked)"
+                (click)="$event.stopPropagation()"
+                [attr.aria-label]="'Seleccionar ' + e.texto"
+              />
+            </ng-template>
+          </e-column>
+        }
+        <e-column field="texto" [headerText]="titulo()" width="280" />
+        <e-column field="detalle" headerText="Detalle" width="240">
+          <ng-template #template let-e>
+            <span class="tenue">{{ e.detalle }}</span>
+          </ng-template>
+        </e-column>
+        <e-column field="estado" headerText="Estado" width="110">
+          <ng-template #template let-e>
+            <span class="insignia" [class.activo]="e.original.activo">{{ e.estado }}</span>
+          </ng-template>
+        </e-column>
+        <e-column headerText="Abrir" width="80" textAlign="Center">
+          <ng-template #template let-e>
+            @if (url(e.id); as u) {
+              <a
+                mat-icon-button
+                [href]="u"
+                target="_blank"
+                rel="noopener"
+                matTooltip="Abrir la ficha en una ventana nueva"
+                [attr.aria-label]="'Abrir ' + e.texto"
+              >
+                <mat-icon>open_in_new</mat-icon>
+              </a>
             }
-            <th>{{ titulo() }}</th>
-            <th>Detalle</th>
-            <th class="estado">Estado</th>
-            <th class="abrir"><span class="oculto">Abrir</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (e of elementos(); track e.id) {
-            <tr [class.marcada]="seleccion().has(e.id)">
-              @if (vincular()) {
-                <td class="marca">
-                  <mat-checkbox
-                    [checked]="seleccion().has(e.id)"
-                    (change)="marcar(e.id, $event.checked)"
-                    [attr.aria-label]="'Seleccionar ' + e.texto"
-                  />
-                </td>
-              }
-              <td>{{ e.texto }}</td>
-              <td class="tenue">{{ e.detalle ?? '' }}</td>
-              <td class="estado">
-                <span class="insignia" [class.activo]="e.activo">{{
-                  e.activo ? 'Activo' : 'Inactivo'
-                }}</span>
-              </td>
-              <td class="abrir">
-                @if (url(e.id); as u) {
-                  <a
-                    mat-icon-button
-                    [href]="u"
-                    target="_blank"
-                    rel="noopener"
-                    matTooltip="Abrir la ficha en una ventana nueva"
-                    [attr.aria-label]="'Abrir ' + e.texto"
-                  >
-                    <mat-icon>open_in_new</mat-icon>
-                  </a>
-                }
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
-      @if (total() > porPagina) {
-        <div class="paginas">
-          <span>{{ desde() + 1 }}–{{ hasta() }} de {{ total() }}</span>
-          <button
-            mat-icon-button
-            (click)="irA(desde() - porPagina)"
-            [disabled]="desde() === 0"
-            aria-label="Página anterior"
-          >
-            <mat-icon>chevron_left</mat-icon>
-          </button>
-          <button
-            mat-icon-button
-            (click)="irA(desde() + porPagina)"
-            [disabled]="hasta() >= total()"
-            aria-label="Página siguiente"
-          >
-            <mat-icon>chevron_right</mat-icon>
-          </button>
-        </div>
-      }
-    }
+          </ng-template>
+        </e-column>
+      </e-columns>
+    </ejs-grid>
   `,
   styles: `
     :host {
@@ -270,41 +325,13 @@ const POR_PAGINA = 50;
       color: var(--mat-sys-error);
     }
     .vacio {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 0.5rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.75rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-      font-weight: 600;
-    }
-    .tabla tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
-    }
-    .tabla tbody tr.marcada {
+    ejs-grid ::ng-deep .e-row:has(.mat-mdc-checkbox-checked) .e-rowcell {
       background: var(--mat-sys-secondary-container);
-    }
-    .tabla .marca,
-    .tabla .abrir {
-      width: 1%;
-      padding: 0 0.25rem;
-      text-align: center;
-    }
-    .tabla .estado {
-      width: 1%;
-      white-space: nowrap;
     }
     .tenue {
       color: var(--mat-sys-on-surface-variant);
@@ -318,21 +345,6 @@ const POR_PAGINA = 50;
     .insignia.activo {
       background: var(--erp-exito-fondo);
       color: var(--erp-exito);
-    }
-    .oculto {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
-    }
-    .paginas {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 0.25rem;
-      margin-top: 0.5rem;
-      color: var(--mat-sys-on-surface-variant);
     }
   `,
 })
@@ -352,11 +364,18 @@ export class ElementosCategoria {
   protected readonly porPagina = POR_PAGINA;
   /** Al elegir una opción el campo queda vacío (lo elegido pasa a la lista). */
   protected readonly sinTexto = () => '';
-  protected readonly elementos = signal<ElementoCategoria[]>([]);
-  protected readonly total = signal(0);
-  protected readonly desde = signal(0);
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  /** Página actual de la grilla (la pide al servidor con la búsqueda). */
+  protected readonly c = new CargadorGrilla<ElementoCategoria, FilaElemento>(
+    (q) => this.pedir(q),
+    aFila,
+    [],
+  );
+  protected readonly elementos = computed(() => this.c.datos().result.map((f) => f.original));
+  protected readonly total = computed(() => this.c.datos().count);
+  protected readonly exportando = signal(false);
   protected readonly buscar = signal('');
-  protected readonly cargando = signal(false);
+  protected readonly cargando = this.c.cargando;
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly seleccion = signal<ReadonlySet<number>>(new Set());
@@ -364,25 +383,23 @@ export class ElementosCategoria {
   protected readonly candidatos = signal<ElementoCategoria[]>([]);
   protected readonly porAgregar = signal<ElementoCategoria[]>([]);
   protected readonly porAgregarIds = computed(() => new Set(this.porAgregar().map((c) => c.id)));
-  protected readonly hasta = computed(() => Math.min(this.total(), this.desde() + POR_PAGINA));
   protected readonly todosMarcados = computed(
     () => this.elementos().length > 0 && this.elementos().every((e) => this.seleccion().has(e.id)),
   );
 
-  /** Solo se pinta la respuesta de la última petición. */
-  private peticion = 0;
+  /** Solo se pinta la respuesta de la última petición de candidatos. */
   private peticionCandidatos = 0;
   private espera: ReturnType<typeof setTimeout> | undefined;
   private esperaCandidatos: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
+    inject(Syncfusion).preparar();
     effect(() => {
       this.idCategoria();
       untracked(() => {
-        this.desde.set(0);
         this.seleccion.set(new Set());
         this.porAgregar.set([]);
-        void this.cargar();
+        this.irAPrimeraPagina();
       });
     });
     inject(DestroyRef).onDestroy(() => {
@@ -395,40 +412,66 @@ export class ElementosCategoria {
     return urlFichaElemento(this.tipo(), id);
   }
 
+  /** Doble clic o Ctrl+Enter: la ficha del elemento en una ventana nueva (si la web la tiene). */
+  protected readonly urlFila = (f: FilaElemento): string | null => this.url(f.id);
+
+  /** Clic o Enter en la fila: la marca o desmarca para quitarla. */
+  protected alClicFila(e: RecordClickEventArgs): void {
+    const f = e.rowData as FilaElemento | undefined;
+    if (f && this.vincular()) this.marcar(f.id, !this.seleccion().has(f.id));
+  }
+
   protected filtrar(texto: string): void {
     this.buscar.set(texto);
     clearTimeout(this.espera);
-    this.espera = setTimeout(() => {
-      this.desde.set(0);
-      void this.cargar();
-    }, 300);
+    this.espera = setTimeout(() => this.irAPrimeraPagina(), 300);
   }
 
-  protected irA(desde: number): void {
-    this.desde.set(Math.max(0, desde));
-    void this.cargar();
+  private irAPrimeraPagina(): void {
+    this.c.volverAPrimeraPagina(this.grilla());
+  }
+
+  /** Página de la grilla → API (búsqueda por texto o detalle, sin filtros por columna). */
+  private async pedir(q: ConsultaServidor): Promise<{ filas: ElementoCategoria[]; total: number }> {
+    const r = await this.api.elementos(this.idCategoria(), {
+      buscar: this.buscar().trim(),
+      desde: q.desde,
+      cantidad: Math.min(q.cantidad, MAXIMO_SERVIDOR),
+    });
+    // La selección se conserva solo para lo que sigue en pantalla.
+    const visibles = new Set(r.elementos.map((e) => e.id));
+    this.seleccion.update((s) => new Set([...s].filter((x) => visibles.has(x))));
+    return { filas: r.elementos, total: r.total };
   }
 
   private async cargar(): Promise<void> {
-    const numero = ++this.peticion;
-    this.cargando.set(true);
+    await this.c.cargar();
+  }
+
+  /** Todos los elementos con la búsqueda aplicada, por bloques de 200 (lo que da el servidor). */
+  protected async exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): Promise<void> {
+    this.exportando.set(true);
+    this.error.set(null);
     try {
-      const r = await this.api.elementos(this.idCategoria(), {
-        buscar: this.buscar().trim(),
-        desde: this.desde(),
-        cantidad: POR_PAGINA,
-      });
-      if (numero !== this.peticion) return;
-      this.error.set(null);
-      this.elementos.set(r.elementos);
-      this.total.set(r.total);
-      // La selección se conserva solo para lo que sigue en pantalla.
-      const visibles = new Set(r.elementos.map((e) => e.id));
-      this.seleccion.update((s) => new Set([...s].filter((x) => visibles.has(x))));
+      const filas: ElementoCategoria[] = [];
+      for (let desde = 0; ; desde += MAXIMO_SERVIDOR) {
+        const r = await this.api.elementos(this.idCategoria(), {
+          buscar: this.buscar().trim(),
+          desde,
+          cantidad: MAXIMO_SERVIDOR,
+        });
+        filas.push(...r.elementos);
+        if (filas.length >= r.total || r.elementos.length === 0 || filas.length >= 50_000) break;
+      }
+      await vista.exportar(
+        formato,
+        filas.map((e) => ({ texto: e.texto, detalle: e.detalle ?? '', estado: aFila(e).estado })),
+        'categoria-elementos',
+      );
     } catch (e) {
-      if (numero === this.peticion) this.error.set(mensajeDeError(e));
+      this.error.set(mensajeDeError(e));
     } finally {
-      if (numero === this.peticion) this.cargando.set(false);
+      this.exportando.set(false);
     }
   }
 

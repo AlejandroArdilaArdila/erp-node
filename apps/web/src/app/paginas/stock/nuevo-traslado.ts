@@ -7,6 +7,7 @@ import {
   type OnInit,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -20,8 +21,20 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { type BodegaCorta, type ProductoTraslado, StockApi } from './stock-api';
 
 interface Linea extends ProductoTraslado {
@@ -35,18 +48,29 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
  * (abiertas o solo para movimientos internos), productos con existencias en el origen (búsqueda
  * por referencia, nombre o código de barras) y cantidad de cada uno. El servidor vuelve a revisar
  * las existencias con los productos bloqueados.
+ *
+ * Los productos van en una grilla (filtro por columna, ordenar, vista, exportar; "Recargar" vuelve
+ * a leer las existencias en el origen) con la cantidad editable en la fila. Teclado en las
+ * cantidades: ↓/Enter la de abajo, ↑/Mayús+Enter la de arriba; Ctrl+S traslada (pide confirmar).
+ * Atajos: A agregar producto (además de los de la grilla: F, G, C, T, E, V, R y L).
  */
 @Component({
   selector: 'erp-nuevo-traslado',
   imports: [
+    Atajo,
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    VistaGrilla,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error(); as e) {
@@ -96,6 +120,8 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
       <mat-icon matIconPrefix>add</mat-icon>
       <input
         matInput
+        erpAtajo="A"
+        erpAtajoEtiqueta="Agregar producto"
         [ngModel]="buscar()"
         (ngModelChange)="buscarProductos($event)"
         [matAutocomplete]="auto"
@@ -127,52 +153,114 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
     </mat-form-field>
 
     @if (lineas().length > 0) {
-      <table class="tabla">
-        <thead>
-          <tr>
-            <th>Producto</th>
-            <th class="num">En origen</th>
-            <th class="num">Cantidad</th>
-            <th class="quitar"><span class="oculto">Quitar</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (l of lineas(); track l.id; let i = $index) {
-            <tr>
-              <td>
-                <strong>{{ l.ref }}</strong> {{ l.nombre }}
-              </td>
-              <td class="num">{{ numero(l.existencia) }}</td>
-              <td class="num">
+      <ejs-grid
+        erpVistaGrilla="stock-nuevo-traslado"
+        #vista="vistaGrilla"
+        [dataSource]="visibles()"
+        locale="es"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="ocupado()"
+            ayudaExcel="Exportar a Excel los productos del traslado (con los filtros aplicados)"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="recargarExistencias()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="id" [isPrimaryKey]="true" [visible]="false" />
+          <e-column field="busqueda" headerText="Producto" width="300">
+            <ng-template #template let-x>
+              <strong>{{ x.ref }}</strong> {{ x.nombre }}
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="existenciaN"
+            headerText="En origen"
+            width="120"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-x>{{ numero(x.existencia) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="existenciaN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="cantidad"
+            headerText="Cantidad"
+            width="170"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-x>
+              @if (linea(x.id); as l) {
                 <input
-                  class="cantidad"
+                  class="cantidad celda"
                   [class.mal]="!valida(l)"
                   inputmode="decimal"
                   [ngModel]="l.cantidad"
-                  (ngModelChange)="cambiarCantidad(i, $event)"
+                  (ngModelChange)="cambiarCantidad(x.id, $event)"
+                  (keydown)="teclaCelda($event)"
+                  (click)="$event.stopPropagation()"
                   [attr.aria-label]="'Cantidad de ' + l.ref"
                 />
                 @if (excede(l)) {
                   <small class="mal">Supera las existencias</small>
                 }
-              </td>
-              <td class="quitar">
-                <button mat-icon-button (click)="quitar(i)" [attr.aria-label]="'Quitar ' + l.ref">
-                  <mat-icon>close</mat-icon>
-                </button>
-              </td>
-            </tr>
-          }
-        </tbody>
-        <tfoot>
-          <tr>
-            <td>{{ lineas().length }} productos</td>
-            <td></td>
-            <td class="num">{{ numero(String(totalUnidades())) }}</td>
-            <td></td>
-          </tr>
-        </tfoot>
-      </table>
+              }
+            </ng-template>
+          </e-column>
+          <e-column
+            headerText=""
+            width="64"
+            textAlign="Center"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+            [allowReordering]="false"
+            [showInColumnChooser]="false"
+          >
+            <ng-template #template let-x>
+              <button
+                mat-icon-button
+                type="button"
+                (click)="quitar(x.id)"
+                (keydown)="$event.stopPropagation()"
+                [attr.aria-label]="'Quitar ' + x.ref"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
+      <div class="totales">
+        <span>{{ lineas().length }} productos</span>
+        <span
+          >Unidades <strong class="num">{{ numero(String(totalUnidades())) }}</strong></span
+        >
+      </div>
     }
 
     <mat-form-field class="ancho-total nota">
@@ -236,30 +324,18 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
     .opcion small {
       color: var(--mat-sys-on-surface-variant);
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      gap: 1.5rem;
+      padding: 0.35rem 0.6rem;
       border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th,
-    .tabla tfoot td {
+      border-top: 0;
       background: var(--mat-sys-surface-container-high);
       font-weight: 600;
     }
-    .tabla .num {
-      text-align: right;
+    .num {
       font-variant-numeric: tabular-nums;
-    }
-    .tabla .quitar {
-      width: 1%;
-      padding: 0;
-      text-align: center;
     }
     .cantidad {
       width: 7rem;
@@ -276,13 +352,6 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
     small.mal {
       display: block;
       color: var(--mat-sys-error);
-    }
-    .oculto {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
     }
     .pie {
       position: sticky;
@@ -315,6 +384,31 @@ export class NuevoTraslado implements OnInit {
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly errores = signal<string[]>([]);
+  /** Línea por producto, siempre al día (la grilla no se redibuja al escribir la cantidad). */
+  private readonly porId = computed(() => new Map(this.lineas().map((l) => [l.id, l])));
+  protected readonly filtros = new FiltrosGrilla();
+  /** Sube al recargar las existencias: la grilla recibe otra lista. */
+  private readonly version = signal(0);
+  /**
+   * Solo cambia con los productos (agregar o quitar) o al recargar: escribir una cantidad no le
+   * cambia la lista a la grilla (se redibujaría entera y la casilla perdería el foco).
+   */
+  private readonly estructura = computed(
+    () =>
+      `${this.version()}|${this.lineas()
+        .map((l) => l.id)
+        .join(',')}`,
+  );
+  protected readonly visibles = computed(() => {
+    this.estructura();
+    return untracked(this.lineas)
+      .map((l) => ({
+        ...l,
+        busqueda: `${l.ref} ${l.nombre ?? ''}`.trim(),
+        existenciaN: Number(l.existencia),
+      }))
+      .filter((l) => this.filtros.cumple(l as unknown as Record<string, unknown>));
+  });
   protected readonly enLista = computed(() => new Set(this.lineas().map((l) => l.id)));
   protected readonly totalUnidades = computed(() =>
     this.lineas().reduce((s, l) => s + (Number(l.cantidad.replace(',', '.')) || 0), 0),
@@ -331,6 +425,7 @@ export class NuevoTraslado implements OnInit {
   private peticion = 0;
 
   constructor() {
+    inject(Syncfusion).preparar();
     inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
   }
 
@@ -411,12 +506,78 @@ export class NuevoTraslado implements OnInit {
     this.candidatos.set([]);
   }
 
-  protected cambiarCantidad(i: number, cantidad: string): void {
-    this.lineas.update((l) => l.map((x, j) => (j === i ? { ...x, cantidad } : x)));
+  protected linea(id: number): Linea | undefined {
+    return this.porId().get(id);
   }
 
-  protected quitar(i: number): void {
-    this.lineas.update((l) => l.filter((_, j) => j !== i));
+  protected cambiarCantidad(id: number, cantidad: string): void {
+    this.lineas.update((l) => l.map((x) => (x.id === id ? { ...x, cantidad } : x)));
+  }
+
+  protected quitar(id: number): void {
+    this.lineas.update((l) => l.filter((x) => x.id !== id));
+  }
+
+  /**
+   * Teclado en las cantidades: ↓/Enter la de abajo, ↑/Mayús+Enter la de arriba (en el orden de la
+   * grilla). Ctrl+S traslada. Las demás teclas son de la casilla (la grilla de Syncfusion no las
+   * recibe; Esc sí sigue su curso).
+   */
+  protected teclaCelda(e: KeyboardEvent): void {
+    if (e.key !== 'Escape') e.stopPropagation();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      void this.trasladar();
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) return;
+    const actual = e.target as HTMLInputElement;
+    const raiz = actual.closest('ejs-grid');
+    const todas = [...(raiz?.querySelectorAll<HTMLInputElement>('input.celda') ?? [])];
+    const i = todas.indexOf(actual);
+    const arriba = e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey);
+    const destino = i < 0 ? undefined : todas[i + (arriba ? -1 : 1)];
+    if (!destino) return;
+    e.preventDefault();
+    destino.focus();
+    destino.select();
+  }
+
+  /** Vuelve a leer las existencias en el origen de los productos de la lista. */
+  protected async recargarExistencias(): Promise<void> {
+    const origen = this.origen();
+    if (origen === null || this.lineas().length === 0) return;
+    this.ocupado.set(true);
+    try {
+      const actuales = await Promise.all(
+        this.lineas().map(async (l) => {
+          const r = await this.api.productosTraslado(origen, l.ref);
+          return [l.id, r.find((p) => p.id === l.id)?.existencia ?? '0'] as const;
+        }),
+      );
+      const existencias = new Map(actuales);
+      this.lineas.update((ls) =>
+        ls.map((l) => ({ ...l, existencia: existencias.get(l.id) ?? l.existencia })),
+      );
+      this.version.update((n) => n + 1);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.visibles().map((x) => ({
+        busqueda: x.busqueda,
+        existenciaN: x.existencia,
+        cantidad: this.linea(x.id)?.cantidad ?? x.cantidad,
+      })),
+      'stock-nuevo-traslado',
+    );
   }
 
   protected async trasladar(): Promise<void> {

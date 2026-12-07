@@ -134,3 +134,35 @@ contables, cierre fiscal y retenciones que me practicaron. Las rutas nuevas resp
 `CODLICENCE` activo de integros (el NIT de la empresa, `MAIN_INFO_SIREN`); el valor guardado no
 coincide, así que Registrar pago y el cobro de Recibos de caja siguen sin contabilidad. Corregirlo
 y reiniciar `erp-node-mercaboy`.
+
+## Tanda 2 (2026-12-07): tablas Syncfusion y retenciones fase 2
+
+Pedido: toda tabla con la grilla Syncfusion y su paquete completo (presentación, filtros, atajos de
+teclado); después, retenciones que me practicaron fase 2.
+
+### Avance
+
+| Parte                             | Estado                   | Notas                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tablas Syncfusion                 | Publicado                | 46 pantallas convertidas; ningún `<table>` queda en `apps/web`. Cambios de letras y de comportamiento en `docs/pendientes-equipo.md` («todas las tablas con la grilla Syncfusion»). Revisadas 28 pantallas en el banco de capturas sin errores ni saltos de página.                                                   |
+| Retenciones: consolidar (fase 2a) | Rama `retenciones-fase2` | Contabilidad › Retenciones › Consolidar: configuración (cuentas y terceros destino, manejo sin certificado, periodos de ICA), disponibles por declaración, consolidar con nota contable validada y asiento, historial, detalle y anular. Sonda OK en copia (`probar-retenciones-consolidacion.mts`). Espera el GRANT. |
+| Retenciones: fase 2b              | Pendiente                | Ajuste, cargue desde Excel, solicitudes de certificados por correo y tarjetas siguen en integros.                                                                                                                                                                                                                     |
+
+### Decisiones tomadas
+
+- **Grillas**: con una grilla en pantalla se selecciona sola la primera fila solo si está visible y
+  fuera de un panel lateral (Syncfusion enfocaba la fila y la página saltaba; en un panel el foco
+  inicial es del formulario). Las teclas de grilla no se disparan escribiendo en un select o combo.
+- **Consolidación (corrige integros)**: montos exactos en centavos (integros sumaba en float); lo
+  disponible se relee dentro de la transacción bajo el candado del consecutivo de notas, así dos
+  consolidaciones simultáneas no usan la misma retención; la nota se marca
+  `consolidacion_retenciones` antes del asiento, para que el asiento no vuelva a contarse como
+  registrado; la fecha no puede ser anterior al periodo declarado; la cuenta destino debe ser
+  auxiliar y activa y el tercero existir; las líneas por debajo de 0,50 no se ofrecen; anular anula
+  la nota (con asiento contrario si el mes está cerrado) y libera los montos. Con máscara de
+  consecutivo por tipo de nota se pide consolidar en integros (no se adivina la máscara).
+
+### Scripts SQL
+
+- `sql/2026-12-07_retenciones-consolidacion.sql`: **pendiente de correr por el usuario**. Al
+  correrlo se une `retenciones-fase2` y se publica.

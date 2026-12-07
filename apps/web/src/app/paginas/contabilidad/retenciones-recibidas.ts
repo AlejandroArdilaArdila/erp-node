@@ -24,6 +24,7 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -59,6 +60,12 @@ type CertVista = Omit<Certificado, 'base' | 'valor'> & {
   valor: number;
   original: Certificado;
 };
+type MovVista = Omit<MovimientoRetencion, 'base' | 'valor'> & {
+  base: number;
+  valor: number;
+  original: MovimientoRetencion;
+};
+type CertFilaVista = CertVista & { periodo: string };
 
 type Panel =
   | { modo: 'fila'; fila: FilaConciliacion }
@@ -89,6 +96,11 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
  * retencionesRecibidas.php de integros): lo registrado en la contabilidad contra los certificados
  * de los agentes retenedores, por agente, tipo, municipio y periodo. La consolidación, el ajuste,
  * el cargue desde Excel, las solicitudes y las tarjetas siguen en integros.
+ *
+ * El panel de una fila muestra sus movimientos contables y sus certificados en dos grillas
+ * (`retenciones-detalle-movimientos`, `retenciones-detalle-certificados`) con las teclas de toda
+ * grilla (F filtrar, G ir a la grilla, C columnas, T vista; en el panel gana G «Guardar estado»).
+ * Clic o Enter en un certificado lo abre para editarlo.
  */
 @Component({
   selector: 'erp-retenciones-recibidas',
@@ -96,6 +108,7 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
     Atajo,
     BarraGrilla,
     CertificadoRetencion,
+    ClicFila,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -112,269 +125,285 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="barra">
-      <mat-form-field class="corto" subscriptSizing="dynamic">
-        <mat-label>Año</mat-label>
-        <mat-select erpAtajo="A" [ngModel]="anio()" (ngModelChange)="anio.set($event); cargar()">
-          @for (a of anios(); track a) {
-            <mat-option [value]="a">{{ a }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-      <mat-form-field subscriptSizing="dynamic">
-        <mat-label>Tipo</mat-label>
-        <mat-select erpAtajo="T" [ngModel]="tipo()" (ngModelChange)="tipo.set($event); cargar()">
-          <mat-option value="">Todos</mat-option>
-          @for (t of tipos; track t[0]) {
-            <mat-option [value]="t[0]">{{ t[1] }}</mat-option>
-          }
-        </mat-select>
-      </mat-form-field>
-      <mat-button-toggle-group
-        [value]="agrupar()"
-        (change)="agrupar.set($event.value); cargar()"
-        aria-label="Agrupar"
-      >
-        <mat-button-toggle value="periodo" erpAtajo="P">Por periodo</mat-button-toggle>
-        <mat-button-toggle value="anio" erpAtajo="Ñ">Año completo</mat-button-toggle>
-      </mat-button-toggle-group>
-      <span class="tenue">IVA {{ periodicidad().iva }}, ICA {{ periodicidad().ica }}, renta anual.</span>
-      <span class="espacio"></span>
-      @if (puedeGestionar()) {
-        <button mat-flat-button erpAtajo="N" (click)="nuevoCertificado(null)">
-          <mat-icon>note_add</mat-icon> Registrar certificado
-        </button>
-      }
-    </div>
+    <!-- La pestaña Consolidar tiene su propia barra (y sus letras A, T, P, N). -->
+    @if (pestana() !== 2) {
+      <div class="barra">
+        <mat-form-field class="corto" subscriptSizing="dynamic">
+          <mat-label>Año</mat-label>
+          <mat-select erpAtajo="A" [ngModel]="anio()" (ngModelChange)="anio.set($event); cargar()">
+            @for (a of anios(); track a) {
+              <mat-option [value]="a">{{ a }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>Tipo</mat-label>
+          <mat-select erpAtajo="T" [ngModel]="tipo()" (ngModelChange)="tipo.set($event); cargar()">
+            <mat-option value="">Todos</mat-option>
+            @for (t of tipos; track t[0]) {
+              <mat-option [value]="t[0]">{{ t[1] }}</mat-option>
+            }
+          </mat-select>
+        </mat-form-field>
+        <mat-button-toggle-group
+          [value]="agrupar()"
+          (change)="agrupar.set($event.value); cargar()"
+          aria-label="Agrupar"
+        >
+          <mat-button-toggle value="periodo" erpAtajo="P">Por periodo</mat-button-toggle>
+          <mat-button-toggle value="anio" erpAtajo="Ñ">Año completo</mat-button-toggle>
+        </mat-button-toggle-group>
+        <span class="tenue"
+          >IVA {{ periodicidad().iva }}, ICA {{ periodicidad().ica }}, renta anual.</span
+        >
+        <span class="espacio"></span>
+        @if (puedeGestionar()) {
+          <button mat-flat-button erpAtajo="N" (click)="nuevoCertificado(null)">
+            <mat-icon>note_add</mat-icon> Registrar certificado
+          </button>
+        }
+      </div>
 
+      <div class="resumen">
+        @for (t of tarjetas(); track t.titulo) {
+          <button
+            type="button"
+            class="tarjeta"
+            [class.activa]="t.estado !== '' && t.estado === filtroEstado()"
+            [disabled]="t.estado === ''"
+            (click)="alternarEstado(t.estado)"
+          >
+            <span>{{ t.titulo }}</span>
+            <b class="num">{{ t.valor }}</b>
+          </button>
+        }
+      </div>
+    }
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
 
-    <div class="resumen">
-      @for (t of tarjetas(); track t.titulo) {
-        <button
-          type="button"
-          class="tarjeta"
-          [class.activa]="t.estado !== '' && t.estado === filtroEstado()"
-          [disabled]="t.estado === ''"
-          (click)="alternarEstado(t.estado)"
-        >
-          <span>{{ t.titulo }}</span>
-          <b class="num">{{ t.valor }}</b>
-        </button>
-      }
-    </div>
-
-    <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false" class="pestanas">
+    <mat-tab-group
+      animationDuration="0ms"
+      mat-stretch-tabs="false"
+      class="pestanas"
+      [selectedIndex]="pestana()"
+      (selectedIndexChange)="pestana.set($event)"
+    >
       <mat-tab label="Conciliación">
         <ng-template matTabContent>
-        <div class="contenedor-grilla" [class.cargando]="cargando()">
-          <ejs-grid
-            erpVistaGrilla="retenciones-conciliacion"
-            #vista="vistaGrilla"
-            [dataSource]="filasVista()"
-            locale="es"
-            height="100%"
-            [allowPaging]="true"
-            [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
-            [allowSorting]="true"
-            [allowFiltering]="true"
-            [filterSettings]="{
-              type: 'FilterBar',
-              showFilterBarOperator: false,
-              showFilterBarStatus: false,
-            }"
-            [allowResizing]="true"
-            [allowReordering]="true"
-            [showColumnChooser]="true"
-            gridLines="Both"
-            [enableHover]="true"
-            (recordClick)="abrirFila($event)"
-          >
-            <ng-template #toolbarTemplate>
-              <erp-barra-grilla
-                [vista]="vista"
-                [filtrosActivos]="filtros.filtros().size"
-                [exportable]="true"
-                [ocupado]="cargando()"
-                (excel)="exportar(vista, 'excel')"
-                (csv)="exportar(vista, 'csv')"
-                (recargar)="cargar()"
-                (quitarFiltros)="filtros.limpiar(); filtroEstado.set('')"
-              />
-            </ng-template>
-            <e-columns>
-              <e-column field="tercero" headerText="Agente retenedor" width="230">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-              <e-column field="nit" headerText="NIT" width="120">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-              <e-column field="tipo" headerText="Tipo" width="120">
-                <ng-template #template let-f>{{ textoTipo(f.tipo) }}</ng-template>
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna
-                    campo="tipo"
-                    tipo="lista"
-                    [filtros]="filtros"
-                    [opciones]="opcionesTipo"
-                  />
-                </ng-template>
-              </e-column>
-              <e-column field="municipio" headerText="Municipio" width="160">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="municipio" tipo="texto" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-              <e-column field="periodoTexto" headerText="Periodo" width="160">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="periodoTexto" tipo="texto" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-              @for (c of columnasMonto; track c[0]) {
-                <e-column [field]="c[0]" [headerText]="c[1]" width="130" textAlign="Right">
-                  <ng-template #template let-f>{{ pesos(f[c[0]]) }}</ng-template>
+          <div class="contenedor-grilla" [class.cargando]="cargando()">
+            <ejs-grid
+              erpVistaGrilla="retenciones-conciliacion"
+              #vista="vistaGrilla"
+              [dataSource]="filasVista()"
+              locale="es"
+              height="100%"
+              [allowPaging]="true"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+              (recordClick)="abrirFila($event)"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vista"
+                  [filtrosActivos]="filtros.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="cargando()"
+                  (excel)="exportar(vista, 'excel')"
+                  (csv)="exportar(vista, 'csv')"
+                  (recargar)="cargar()"
+                  (quitarFiltros)="filtros.limpiar(); filtroEstado.set('')"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="tercero" headerText="Agente retenedor" width="230">
                   <ng-template #filterTemplate>
-                    <erp-filtro-columna [campo]="c[0]" tipo="numero" [filtros]="filtros" />
+                    <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtros" />
                   </ng-template>
                 </e-column>
-              }
-              <e-column field="estado" headerText="Estado" width="190">
-                <ng-template #template let-f>
-                  <span class="estado" [class]="'estado e-' + f.estado" [title]="f.nota">{{
-                    textoEstado(f.estado)
-                  }}</span>
-                </ng-template>
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna
-                    campo="estado"
-                    tipo="lista"
-                    [filtros]="filtros"
-                    [opciones]="opcionesEstado"
-                  />
-                </ng-template>
-              </e-column>
-              <e-column field="solicitado" headerText="Certificado pedido" width="140">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="solicitado" tipo="fecha" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-            </e-columns>
-          </ejs-grid>
-        </div>
+                <e-column field="nit" headerText="NIT" width="120">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="tipo" headerText="Tipo" width="120">
+                  <ng-template #template let-f>{{ textoTipo(f.tipo) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="tipo"
+                      tipo="lista"
+                      [filtros]="filtros"
+                      [opciones]="opcionesTipo"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column field="municipio" headerText="Municipio" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="municipio" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="periodoTexto" headerText="Periodo" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="periodoTexto" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                @for (c of columnasMonto; track c[0]) {
+                  <e-column [field]="c[0]" [headerText]="c[1]" width="130" textAlign="Right">
+                    <ng-template #template let-f>{{ pesos(f[c[0]]) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna [campo]="c[0]" tipo="numero" [filtros]="filtros" />
+                    </ng-template>
+                  </e-column>
+                }
+                <e-column field="estado" headerText="Estado" width="190">
+                  <ng-template #template let-f>
+                    <span class="estado" [class]="'estado e-' + f.estado" [title]="f.nota">{{
+                      textoEstado(f.estado)
+                    }}</span>
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="estado"
+                      tipo="lista"
+                      [filtros]="filtros"
+                      [opciones]="opcionesEstado"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column field="solicitado" headerText="Certificado pedido" width="140">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="solicitado" tipo="fecha" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
+          </div>
         </ng-template>
       </mat-tab>
       <mat-tab label="Certificados recibidos">
         <ng-template matTabContent>
-        <div class="contenedor-grilla" [class.cargando]="cargando()">
-          <ejs-grid
-            erpVistaGrilla="retenciones-certificados"
-            #vistaC="vistaGrilla"
-            [dataSource]="certificadosVista()"
-            locale="es"
-            height="100%"
-            [allowPaging]="true"
-            [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
-            [allowSorting]="true"
-            [allowFiltering]="true"
-            [filterSettings]="{
-              type: 'FilterBar',
-              showFilterBarOperator: false,
-              showFilterBarStatus: false,
-            }"
-            [allowResizing]="true"
-            [allowReordering]="true"
-            [showColumnChooser]="true"
-            gridLines="Both"
-            [enableHover]="true"
-            (recordClick)="abrirCertificado($event)"
-          >
-            <ng-template #toolbarTemplate>
-              <erp-barra-grilla
-                [vista]="vistaC"
-                [filtrosActivos]="filtrosC.filtros().size"
-                [exportable]="true"
-                [ocupado]="cargando()"
-                (excel)="exportarCert(vistaC, 'excel')"
-                (csv)="exportarCert(vistaC, 'csv')"
-                (recargar)="cargar()"
-                (quitarFiltros)="filtrosC.limpiar()"
-              />
-            </ng-template>
-            <e-columns>
-              <e-column field="tercero" headerText="Agente retenedor" width="230">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="nit" headerText="NIT" width="120">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="tipo" headerText="Tipo" width="120">
-                <ng-template #template let-f>{{ textoTipo(f.tipo) }}</ng-template>
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna
-                    campo="tipo"
-                    tipo="lista"
-                    [filtros]="filtrosC"
-                    [opciones]="opcionesTipo"
-                  />
-                </ng-template>
-              </e-column>
-              <e-column field="municipio" headerText="Municipio" width="150">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="municipio" tipo="texto" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="fechaDesde" headerText="Desde" width="115">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="fechaDesde" tipo="fecha" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="fechaHasta" headerText="Hasta" width="115">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="fechaHasta" tipo="fecha" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="base" headerText="Base" width="130" textAlign="Right">
-                <ng-template #template let-f>{{ pesos(f.base) }}</ng-template>
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="base" tipo="numero" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="valor" headerText="Valor retenido" width="130" textAlign="Right">
-                <ng-template #template let-f>{{ pesos(f.valor) }}</ng-template>
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="valor" tipo="numero" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="numero" headerText="Número" width="120">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="numero" tipo="texto" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="fechaRecibido" headerText="Recibido" width="115">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="fechaRecibido" tipo="fecha" [filtros]="filtrosC" />
-                </ng-template>
-              </e-column>
-              <e-column field="archivo" headerText="Soporte" width="90" textAlign="Center" [allowFiltering]="false">
-                <ng-template #template let-f>
-                  @if (f.archivo) {
-                    <mat-icon class="clip" [title]="f.archivo">attach_file</mat-icon>
-                  }
-                </ng-template>
-              </e-column>
-            </e-columns>
-          </ejs-grid>
-        </div>
+          <div class="contenedor-grilla" [class.cargando]="cargando()">
+            <ejs-grid
+              erpVistaGrilla="retenciones-certificados"
+              #vistaC="vistaGrilla"
+              [dataSource]="certificadosVista()"
+              locale="es"
+              height="100%"
+              [allowPaging]="true"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+              (recordClick)="abrirCertificado($event)"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaC"
+                  [filtrosActivos]="filtrosC.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="cargando()"
+                  (excel)="exportarCert(vistaC, 'excel')"
+                  (csv)="exportarCert(vistaC, 'csv')"
+                  (recargar)="cargar()"
+                  (quitarFiltros)="filtrosC.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="tercero" headerText="Agente retenedor" width="230">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="nit" headerText="NIT" width="120">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="tipo" headerText="Tipo" width="120">
+                  <ng-template #template let-f>{{ textoTipo(f.tipo) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="tipo"
+                      tipo="lista"
+                      [filtros]="filtrosC"
+                      [opciones]="opcionesTipo"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column field="municipio" headerText="Municipio" width="150">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="municipio" tipo="texto" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fechaDesde" headerText="Desde" width="115">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fechaDesde" tipo="fecha" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fechaHasta" headerText="Hasta" width="115">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fechaHasta" tipo="fecha" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="base" headerText="Base" width="130" textAlign="Right">
+                  <ng-template #template let-f>{{ pesos(f.base) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="base" tipo="numero" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="valor" headerText="Valor retenido" width="130" textAlign="Right">
+                  <ng-template #template let-f>{{ pesos(f.valor) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="valor" tipo="numero" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="numero" headerText="Número" width="120">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="numero" tipo="texto" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fechaRecibido" headerText="Recibido" width="115">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fechaRecibido" tipo="fecha" [filtros]="filtrosC" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="archivo"
+                  headerText="Soporte"
+                  width="90"
+                  textAlign="Center"
+                  [allowFiltering]="false"
+                >
+                  <ng-template #template let-f>
+                    @if (f.archivo) {
+                      <mat-icon class="clip" [title]="f.archivo">attach_file</mat-icon>
+                    }
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
+          </div>
         </ng-template>
       </mat-tab>
     </mat-tab-group>
@@ -382,7 +411,9 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
     @if (panel(); as p) {
       <erp-panel-lateral
         [titulo]="tituloPanel()"
-        [subtitulo]="p.modo === 'fila' ? 'Retención que me practicaron' : 'Certificado de retención'"
+        [subtitulo]="
+          p.modo === 'fila' ? 'Retención que me practicaron' : 'Certificado de retención'
+        "
         (cerrar)="cerrarPanel()"
       >
         @if (p.modo === 'fila') {
@@ -390,15 +421,29 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
             <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
           }
           <div class="cifras">
-            <div><span>Periodo</span><b>{{ p.fila.periodoTexto }}</b></div>
-            <div><span>Tipo</span><b>{{ textoTipo(p.fila.tipo) }}</b></div>
+            <div>
+              <span>Periodo</span><b>{{ p.fila.periodoTexto }}</b>
+            </div>
+            <div>
+              <span>Tipo</span><b>{{ textoTipo(p.fila.tipo) }}</b>
+            </div>
             @if (p.fila.municipio) {
-              <div><span>Municipio</span><b>{{ p.fila.municipio }}</b></div>
+              <div>
+                <span>Municipio</span><b>{{ p.fila.municipio }}</b>
+              </div>
             }
-            <div><span>Registrado</span><b class="num">{{ pesos(p.fila.registrado) }}</b></div>
-            <div><span>Certificado</span><b class="num">{{ pesos(p.fila.certificado) }}</b></div>
-            <div><span>Diferencia</span><b class="num">{{ pesos(p.fila.diferencia) }}</b></div>
-            <div><span>Consolidado</span><b class="num">{{ pesos(p.fila.consolidado) }}</b></div>
+            <div>
+              <span>Registrado</span><b class="num">{{ pesos(p.fila.registrado) }}</b>
+            </div>
+            <div>
+              <span>Certificado</span><b class="num">{{ pesos(p.fila.certificado) }}</b>
+            </div>
+            <div>
+              <span>Diferencia</span><b class="num">{{ pesos(p.fila.diferencia) }}</b>
+            </div>
+            <div>
+              <span>Consolidado</span><b class="num">{{ pesos(p.fila.consolidado) }}</b>
+            </div>
             <div>
               <span>Estado</span
               ><b
@@ -423,7 +468,9 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
                     <mat-form-field subscriptSizing="dynamic">
                       <mat-label>Estado</mat-label>
                       <mat-select erpAtajo="E" [(ngModel)]="estadoManual">
-                        <mat-option value="">Automático ({{ textoEstado(p.fila.estadoAuto) }})</mat-option>
+                        <mat-option value=""
+                          >Automático ({{ textoEstado(p.fila.estadoAuto) }})</mat-option
+                        >
                         @for (e of estadosManuales; track e) {
                           <mat-option [value]="e">{{ textoEstado(e) }}</mat-option>
                         }
@@ -433,7 +480,12 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
                       <mat-label>Nota</mat-label>
                       <input matInput erpAtajo="O" maxlength="5000" [(ngModel)]="notaEstado" />
                     </mat-form-field>
-                    <button mat-stroked-button erpAtajo="G" [disabled]="ocupado()" (click)="guardarEstado(p.fila)">
+                    <button
+                      mat-stroked-button
+                      erpAtajo="G"
+                      [disabled]="ocupado()"
+                      (click)="guardarEstado(p.fila)"
+                    >
                       <mat-icon>flag</mat-icon> Guardar estado
                     </button>
                   </div>
@@ -450,64 +502,156 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
           @if (movimientos().length === 0) {
             <p class="tenue">Sin movimientos en la contabilidad.</p>
           } @else {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Documento</th>
-                  <th>Cuenta</th>
-                  <th>Detalle</th>
-                  <th class="num">Base</th>
-                  <th class="num">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (m of movimientos(); track m.id) {
-                  <tr>
-                    <td>{{ m.fecha }}</td>
-                    <td>{{ m.docRef }}</td>
-                    <td>{{ m.cuenta }} <small class="tenue">{{ m.nombreCuenta }}</small></td>
-                    <td>{{ m.detalle }}</td>
-                    <td class="num">{{ pesos(m.base) }}</td>
-                    <td class="num">{{ pesos(m.valor) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              erpVistaGrilla="retenciones-detalle-movimientos"
+              #vistaM="vistaGrilla"
+              [dataSource]="movimientosVista()"
+              locale="es"
+              [allowPaging]="movimientos().length > 50"
+              [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaM"
+                  [filtrosActivos]="filtrosM.filtros().size"
+                  [exportable]="true"
+                  (excel)="exportarMovimientos(vistaM, 'excel')"
+                  (csv)="exportarMovimientos(vistaM, 'csv')"
+                  (recargar)="abrir(p.fila)"
+                  (quitarFiltros)="filtrosM.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="fecha" headerText="Fecha" width="110">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosM" />
+                  </ng-template>
+                </e-column>
+                <e-column field="docRef" headerText="Documento" width="130">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="docRef" tipo="texto" [filtros]="filtrosM" />
+                  </ng-template>
+                </e-column>
+                <e-column field="cuenta" headerText="Cuenta" width="200">
+                  <ng-template #template let-m>
+                    {{ m.cuenta }} <small class="tenue">{{ m.nombreCuenta }}</small>
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosM" />
+                  </ng-template>
+                </e-column>
+                <e-column field="detalle" headerText="Detalle" width="220">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="detalle" tipo="texto" [filtros]="filtrosM" />
+                  </ng-template>
+                </e-column>
+                <e-column field="base" headerText="Base" width="130" textAlign="Right">
+                  <ng-template #template let-m>{{ pesos(m.original.base) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="base" tipo="numero" [filtros]="filtrosM" />
+                  </ng-template>
+                </e-column>
+                <e-column field="valor" headerText="Valor" width="130" textAlign="Right">
+                  <ng-template #template let-m>{{ pesos(m.original.valor) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="valor" tipo="numero" [filtros]="filtrosM" />
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
 
           <h3>Certificados</h3>
           @if (certificadosFila().length === 0) {
             <p class="tenue">Sin certificados para esta fila.</p>
           } @else {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Periodo</th>
-                  <th>Número</th>
-                  <th>Recibido</th>
-                  <th class="num">Base</th>
-                  <th class="num">Valor</th>
-                  <th>Soporte</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (c of certificadosFila(); track c.id) {
-                  <tr class="clic" tabindex="0" (click)="editar(c, p.fila)" (keydown.enter)="editar(c, p.fila)">
-                    <td>{{ c.fechaDesde }} a {{ c.fechaHasta }}</td>
-                    <td>{{ c.numero }}</td>
-                    <td>{{ c.fechaRecibido }}</td>
-                    <td class="num">{{ pesos(c.base) }}</td>
-                    <td class="num">{{ pesos(c.valor) }}</td>
-                    <td>
-                      @if (c.archivo) {
-                        <mat-icon class="clip" [title]="c.archivo">attach_file</mat-icon>
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              class="clicable"
+              erpVistaGrilla="retenciones-detalle-certificados"
+              #vistaCF="vistaGrilla"
+              [dataSource]="certificadosFilaVista()"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+              [urlFila]="sinVentana"
+              (clicFila)="editarDesdeGrilla($event, p.fila)"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaCF"
+                  [filtrosActivos]="filtrosCF.filtros().size"
+                  [exportable]="true"
+                  (excel)="exportarCertFila(vistaCF, 'excel')"
+                  (csv)="exportarCertFila(vistaCF, 'csv')"
+                  (recargar)="abrir(p.fila)"
+                  (quitarFiltros)="filtrosCF.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="periodo" headerText="Periodo" width="190">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="periodo" tipo="texto" [filtros]="filtrosCF" />
+                  </ng-template>
+                </e-column>
+                <e-column field="numero" headerText="Número" width="120">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="numero" tipo="texto" [filtros]="filtrosCF" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fechaRecibido" headerText="Recibido" width="115">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fechaRecibido" tipo="fecha" [filtros]="filtrosCF" />
+                  </ng-template>
+                </e-column>
+                <e-column field="base" headerText="Base" width="130" textAlign="Right">
+                  <ng-template #template let-c>{{ pesos(c.original.base) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="base" tipo="numero" [filtros]="filtrosCF" />
+                  </ng-template>
+                </e-column>
+                <e-column field="valor" headerText="Valor" width="130" textAlign="Right">
+                  <ng-template #template let-c>{{ pesos(c.original.valor) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="valor" tipo="numero" [filtros]="filtrosCF" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="archivo"
+                  headerText="Soporte"
+                  width="90"
+                  textAlign="Center"
+                  [allowFiltering]="false"
+                >
+                  <ng-template #template let-c>
+                    @if (c.archivo) {
+                      <mat-icon class="clip" [title]="c.archivo">attach_file</mat-icon>
+                    }
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
         } @else {
           @if (p.volver; as v) {
@@ -602,7 +746,8 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
     .contenedor-grilla.cargando {
       opacity: 0.6;
     }
-    ejs-grid ::ng-deep .e-row {
+    .contenedor-grilla ejs-grid ::ng-deep .e-row,
+    ejs-grid.clicable ::ng-deep .e-row {
       cursor: pointer;
     }
     .estado {
@@ -665,28 +810,9 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
       margin: 1rem 0 0.5rem;
       font-size: 1rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      text-align: left;
-      padding: 0.3rem 0.4rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-    }
-    .num,
-    .tabla .num {
+    .num {
       text-align: right;
       white-space: nowrap;
-    }
-    .tabla tr.clic {
-      cursor: pointer;
-    }
-    .tabla tr.clic:hover,
-    .tabla tr.clic:focus {
-      background: var(--mat-sys-surface-container);
     }
   `,
 })
@@ -714,6 +840,8 @@ export class RetencionesRecibidas implements OnInit {
     ['disponible', 'Por consolidar'],
   ];
 
+  /** Pestaña visible (0 conciliación, 1 certificados, 2 consolidar). */
+  protected readonly pestana = signal(0);
   protected readonly anios = signal<number[]>([]);
   protected readonly anio = signal(new Date().getFullYear());
   protected readonly tipo = signal('');
@@ -732,6 +860,8 @@ export class RetencionesRecibidas implements OnInit {
   protected readonly ocupado = signal(false);
   protected readonly movimientos = signal<MovimientoRetencion[]>([]);
   protected readonly certificadosFila = signal<Certificado[]>([]);
+  protected readonly filtrosM = new FiltrosGrilla();
+  protected readonly filtrosCF = new FiltrosGrilla();
   protected estadoManual = '';
   protected notaEstado = '';
 
@@ -757,10 +887,35 @@ export class RetencionesRecibidas implements OnInit {
       .filter((c) => this.filtrosC.cumple(c as unknown as Record<string, unknown>)),
   );
 
+  /** Movimientos contables de la fila abierta en el panel. */
+  protected readonly movimientosVista = computed<MovVista[]>(() =>
+    this.movimientos()
+      .map((m) => ({ ...m, base: Number(m.base), valor: Number(m.valor), original: m }))
+      .filter((m) => this.filtrosM.cumple(m as unknown as Record<string, unknown>)),
+  );
+
+  /** Certificados de la fila abierta en el panel. */
+  protected readonly certificadosFilaVista = computed<CertFilaVista[]>(() =>
+    this.certificadosFila()
+      .map((c) => ({
+        ...c,
+        periodo: `${c.fechaDesde} a ${c.fechaHasta}`,
+        base: Number(c.base),
+        valor: Number(c.valor),
+        original: c,
+      }))
+      .filter((c) => this.filtrosCF.cumple(c as unknown as Record<string, unknown>)),
+  );
+
+  /** Los certificados no tienen ventana propia: Ctrl+Enter y doble clic abren el panel. */
+  protected readonly sinVentana = (): string | null => null;
+
   protected readonly tarjetas = computed(() => {
     const f = this.filas();
-    const suma = (k: 'registrado' | 'certificado', p: (x: FilaConciliacion) => boolean = () => true) =>
-      f.filter(p).reduce((a, x) => a + Number(x[k]), 0);
+    const suma = (
+      k: 'registrado' | 'certificado',
+      p: (x: FilaConciliacion) => boolean = () => true,
+    ) => f.filter(p).reduce((a, x) => a + Number(x[k]), 0);
     const cuenta = (e: string) => f.filter((x) => x.estado === e).length;
     return [
       { estado: '', titulo: 'Registrado', valor: pesosLibro(suma('registrado')) },
@@ -840,6 +995,8 @@ export class RetencionesRecibidas implements OnInit {
     this.notaEstado = f.nota;
     this.movimientos.set([]);
     this.certificadosFila.set([]);
+    this.filtrosM.limpiar();
+    this.filtrosCF.limpiar();
     try {
       const d = await this.api.detalle(this.anio(), this.agrupar(), f);
       this.movimientos.set(d.movimientos);
@@ -852,6 +1009,11 @@ export class RetencionesRecibidas implements OnInit {
   protected abrirCertificado(e: RecordClickEventArgs): void {
     const c = (e.rowData as CertVista | undefined)?.original;
     if (c) this.panel.set({ modo: 'certificado', certificado: c, sugerencia: null, volver: null });
+  }
+
+  protected editarDesdeGrilla(e: RecordClickEventArgs, volver: FilaConciliacion): void {
+    const c = (e.rowData as CertFilaVista | undefined)?.original;
+    if (c) this.editar(c, volver);
   }
 
   protected editar(c: Certificado, volver: FilaConciliacion): void {
@@ -926,6 +1088,25 @@ export class RetencionesRecibidas implements OnInit {
         tipo: this.textoTipo(c.tipo),
       })),
       'retenciones-certificados',
+    );
+  }
+
+  protected exportarMovimientos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.movimientosVista().map(({ original: _o, ...m }) => m),
+      'retenciones-movimientos',
+    );
+  }
+
+  protected exportarCertFila(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.certificadosFilaVista().map(({ original: _o, ...c }) => ({
+        ...c,
+        tipo: this.textoTipo(c.tipo),
+      })),
+      'retenciones-certificados-fila',
     );
   }
 }

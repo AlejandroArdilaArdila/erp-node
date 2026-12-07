@@ -2,10 +2,15 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
+  effect,
+  ElementRef,
   inject,
   input,
   output,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -14,7 +19,21 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
@@ -28,6 +47,14 @@ import {
 
 type Linea = FichaPromocion['lineas'][number];
 type LineaDescuento = FichaPromocion['lineasDescuento'][number];
+/** Fila de la grilla: la línea con números para ordenar y filtrar (se muestran los textos). */
+type FilaGrilla = (Linea | LineaDescuento) & { busqueda: string } & Record<string, unknown>;
+
+const aNumero = (v: string | number | null | undefined) =>
+  v === null || v === undefined || v === '' ? null : Number(v);
+
+/** Casillas de la grilla entre las que se navega con el teclado (en orden de columna). */
+const CELDAS = 'input.celda[data-col]:not(:disabled)';
 
 /** Número de la base ("2.00000000") para un input: "2". */
 const limpio = (v: string | number | null | undefined) => {
@@ -41,16 +68,29 @@ const limpio = (v: string | number | null | undefined) => {
  * integros): buscar y agregar, quitar, cantidades, descuento propio y regalos (paso 4) y los
  * productos con descuento de la "Compra X lleva Y con descuento" (paso 5). Cada cambio se guarda al
  * salir del campo; las reglas y los mensajes los pone la API.
+ *
+ * Los productos van en una grilla (claves `promocion-editor-paso4` y `promocion-editor-paso5`;
+ * filtro por columna, ordenar, vista, exportar) con las casillas editables dentro. Teclado en las
+ * casillas: ↓/Enter la de abajo en la misma columna, ↑/Mayús+Enter la de arriba, ←/→ la columna
+ * vecina en la fila (cada salto guarda la casilla que se deja, como antes al salir del campo);
+ * Ctrl+S guarda la casilla con el foco sin salir. Atajos: B buscar productos, Q quitar los
+ * seleccionados (además de los de la grilla: F, G, C, T, E, V, R y L).
  */
 @Component({
   selector: 'erp-editor-productos-promocion',
   imports: [
+    Atajo,
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
     MatButtonModule,
     MatCheckboxModule,
     MatIconModule,
     MatProgressBarModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let p = promocion();
@@ -58,6 +98,8 @@ const limpio = (v: string | number | null | undefined) => {
       <mat-icon>search</mat-icon>
       <input
         type="search"
+        erpAtajo="B"
+        erpAtajoEtiqueta="Buscar productos"
         [placeholder]="
           paso() === 5
             ? 'Buscar productos para darles descuento (referencia, código de barras o nombre)'
@@ -178,7 +220,13 @@ const limpio = (v: string | number | null | undefined) => {
       @if (seleccion().size > 0) {
         <span class="espacio"></span>
         <button mat-button (click)="seleccionarTodos(false)">Deseleccionar</button>
-        <button mat-stroked-button class="peligro" [disabled]="ocupado()" (click)="quitar()">
+        <button
+          mat-stroked-button
+          class="peligro"
+          erpAtajo="Q"
+          [disabled]="ocupado()"
+          (click)="quitar()"
+        >
           <mat-icon>remove_circle_outline</mat-icon> Quitar
         </button>
       }
@@ -187,89 +235,190 @@ const limpio = (v: string | number | null | undefined) => {
       <mat-progress-bar mode="indeterminate" />
     }
 
-    <div class="desliza">
-      <table class="tabla">
-        <thead>
-          <tr>
-            <th class="marca-col">
+    <div class="contenedor-grilla">
+      <ejs-grid
+        #grilla
+        [erpVistaGrilla]="paso() === 5 ? 'promocion-editor-paso5' : 'promocion-editor-paso4'"
+        #vista="vistaGrilla"
+        [dataSource]="visibles()"
+        locale="es"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="ocupado()"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="cambiada.emit()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <ng-template #emptyRecordTemplate>
+          <span class="vacio">{{
+            paso() === 5
+              ? 'Sin productos con descuento. Búsquelos arriba para agregarlos.'
+              : 'Sin productos. Búsquelos arriba para agregarlos.'
+          }}</span>
+        </ng-template>
+        <e-columns>
+          <e-column field="idProducto" [isPrimaryKey]="true" [visible]="false" />
+          <e-column
+            headerText=""
+            width="56"
+            textAlign="Center"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+            [allowReordering]="false"
+            [showInColumnChooser]="false"
+          >
+            <ng-template #headerTemplate>
               <mat-checkbox
                 [checked]="todos()"
                 [indeterminate]="seleccion().size > 0 && !todos()"
                 [disabled]="filas().length === 0"
                 (change)="seleccionarTodos($event.checked)"
+                (keydown)="soloDeLaCasilla($event)"
                 aria-label="Seleccionar todos"
               />
-            </th>
-            <th>Producto</th>
-            <th class="num">Precio</th>
-            @if (paso() === 4) {
-              @if (p.tipo === 3) {
-                <th class="num" title="Unidades que se deben comprar">Qty a comprar</th>
-                <th class="num" title="Unidades que se regalan">Qty de regalo</th>
-                <th class="num" title="Vacío o 0 = sin límite">Qty máx. a regalar</th>
-                <th>Regalos</th>
-              }
-              @if (p.tipoDescuento === 4) {
-                <th class="num">Descuento ($)</th>
-              }
-            } @else {
-              <th class="num">Descuento {{ unidad5() }}</th>
-              <th class="num" title="0 o vacío = sin mínimo">Cant. mín.</th>
-              <th class="num" title="0 o vacío = sin límite">Cant. máx.</th>
-              <th>Pack</th>
-            }
-          </tr>
-        </thead>
-        <tbody>
+            </ng-template>
+            <ng-template #template let-x>
+              <mat-checkbox
+                class="marca-fila"
+                [checked]="seleccion().has(x.idProducto)"
+                (change)="alternar(x.idProducto)"
+                (keydown)="soloDeLaCasilla($event)"
+                [aria-label]="'Seleccionar ' + x.ref"
+              />
+            </ng-template>
+          </e-column>
+          <e-column field="busqueda" headerText="Producto" width="280">
+            <ng-template #template let-x>
+              <strong>{{ x.ref }}</strong> {{ x.nombre }}
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="precioN" headerText="Precio" width="120" textAlign="Right" type="number">
+            <ng-template #template let-x>{{ pesos(x.precio) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
           @if (paso() === 4) {
-            @for (l of p.lineas; track l.idProducto) {
-              <tr [class.marcada]="seleccion().has(l.idProducto)">
-                <td class="marca-col">
-                  <mat-checkbox
-                    [checked]="seleccion().has(l.idProducto)"
-                    (change)="alternar(l.idProducto)"
-                    [aria-label]="'Seleccionar ' + l.ref"
+            @if (p.tipo === 3) {
+              <e-column
+                field="cantidadCompraN"
+                headerText="Qty a comprar"
+                width="120"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-x>
+                  <input
+                    class="celda"
+                    data-col="cantidadCompra"
+                    inputmode="numeric"
+                    title="Unidades que se deben comprar"
+                    [value]="limpio(x.cantidadCompra)"
+                    [attr.aria-label]="'Qty a comprar de ' + x.ref"
+                    (keydown)="teclaCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    (change)="campo(x, 'cantidadCompra', $any($event.target))"
                   />
-                </td>
-                <td>
-                  <strong>{{ l.ref }}</strong> {{ l.nombre }}
-                </td>
-                <td class="num">{{ pesos(l.precio) }}</td>
-                @if (p.tipo === 3) {
-                  <td class="num">
-                    <input
-                      class="celda"
-                      inputmode="numeric"
-                      [value]="limpio(l.cantidadCompra)"
-                      (change)="campo(l, 'cantidadCompra', $any($event.target))"
-                    />
-                  </td>
-                  <td class="num">
-                    <input
-                      class="celda"
-                      inputmode="numeric"
-                      [value]="limpio(l.cantidadRegalo)"
-                      (change)="campo(l, 'cantidadRegalo', $any($event.target))"
-                    />
-                  </td>
-                  <td class="num">
-                    <input
-                      class="celda"
-                      inputmode="numeric"
-                      placeholder="Sin límite"
-                      [value]="limpio(l.cantidadMaximaRegalo)"
-                      (change)="campo(l, 'cantidadMaximaRegalo', $any($event.target))"
-                    />
-                  </td>
-                  <td class="regalos">
-                    @for (r of l.regalos; track r.idProducto) {
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="cantidadCompraN" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="cantidadRegaloN"
+                headerText="Qty de regalo"
+                width="120"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-x>
+                  <input
+                    class="celda"
+                    data-col="cantidadRegalo"
+                    inputmode="numeric"
+                    title="Unidades que se regalan"
+                    [value]="limpio(x.cantidadRegalo)"
+                    [attr.aria-label]="'Qty de regalo de ' + x.ref"
+                    (keydown)="teclaCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    (change)="campo(x, 'cantidadRegalo', $any($event.target))"
+                  />
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="cantidadRegaloN" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="cantidadMaximaRegaloN"
+                headerText="Qty máx. a regalar"
+                width="140"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-x>
+                  <input
+                    class="celda"
+                    data-col="cantidadMaximaRegalo"
+                    inputmode="numeric"
+                    placeholder="Sin límite"
+                    title="Vacío o 0 = sin límite"
+                    [value]="limpio(x.cantidadMaximaRegalo)"
+                    [attr.aria-label]="'Qty máx. a regalar de ' + x.ref"
+                    (keydown)="teclaCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    (change)="campo(x, 'cantidadMaximaRegalo', $any($event.target))"
+                  />
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="cantidadMaximaRegaloN"
+                    tipo="numero"
+                    [filtros]="filtros"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="regalosTexto"
+                headerText="Regalos"
+                width="300"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-x>
+                  <div class="regalos">
+                    @for (r of x.regalos; track r.idProducto) {
                       <div class="regalo">
                         <input
                           class="celda corta"
+                          data-col="regalo"
                           inputmode="numeric"
                           [value]="r.cantidad"
+                          (keydown)="teclaCelda($event)"
+                          (click)="$event.stopPropagation()"
                           (change)="
-                            cantidadRegalo(l, r.idProducto, r.cantidad, $any($event.target))
+                            cantidadRegalo(x, r.idProducto, r.cantidad, $any($event.target))
                           "
                           [attr.aria-label]="'Cantidad de ' + r.ref"
                         />
@@ -279,7 +428,7 @@ const limpio = (v: string | number | null | undefined) => {
                         <button
                           mat-icon-button
                           class="mini"
-                          (click)="quitarRegalo(l, r.idProducto)"
+                          (click)="quitarRegalo(x, r.idProducto)"
                           [disabled]="ocupado()"
                           aria-label="Quitar regalo"
                         >
@@ -289,20 +438,23 @@ const limpio = (v: string | number | null | undefined) => {
                     } @empty {
                       <span class="negativo">Sin regalo</span>
                     }
-                    @if (regaloDe() === l.idProducto) {
+                    @if (regaloDe() === x.idProducto) {
                       <div class="regalo-buscar">
                         <input
                           class="celda larga"
                           type="search"
                           placeholder="Buscar el regalo…"
                           (input)="buscarRegalo($any($event.target).value)"
+                          (keydown)="soloDeLaCasilla($event)"
+                          (click)="$event.stopPropagation()"
                           (keydown.escape)="regaloDe.set(null)"
                           aria-label="Buscar regalo"
                         />
                         @for (r of regalos(); track r.idProducto) {
                           <button
                             class="opcion"
-                            (click)="agregarRegalo(l, r)"
+                            (click)="agregarRegalo(x, r)"
+                            (keydown)="soloDeLaCasilla($event)"
                             [disabled]="ocupado()"
                           >
                             <strong>{{ r.ref }}</strong> {{ r.nombre }}
@@ -310,105 +462,154 @@ const limpio = (v: string | number | null | undefined) => {
                         }
                       </div>
                     } @else {
-                      <button mat-button class="mini-texto" (click)="abrirRegalo(l.idProducto)">
+                      <button mat-button class="mini-texto" (click)="abrirRegalo(x.idProducto)">
                         <mat-icon>add</mat-icon> Regalo
                       </button>
                     }
-                  </td>
-                }
-                @if (p.tipoDescuento === 4) {
-                  <td class="num">
-                    <input
-                      class="celda"
-                      inputmode="decimal"
-                      placeholder="—"
-                      [value]="limpio(l.descuento)"
-                      (change)="campo(l, 'descuento', $any($event.target))"
-                    />
-                  </td>
-                }
-              </tr>
-            } @empty {
-              <tr>
-                <td [attr.colspan]="columnas()" class="vacio">
-                  Sin productos. Búsquelos arriba para agregarlos.
-                </td>
-              </tr>
+                  </div>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="regalosTexto" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+            }
+            @if (p.tipoDescuento === 4) {
+              <e-column
+                field="descuentoN"
+                headerText="Descuento ($)"
+                width="130"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-x>
+                  <input
+                    class="celda"
+                    data-col="descuento"
+                    inputmode="decimal"
+                    placeholder="—"
+                    [value]="limpio(x.descuento)"
+                    [attr.aria-label]="'Descuento de ' + x.ref"
+                    (keydown)="teclaCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    (change)="campo(x, 'descuento', $any($event.target))"
+                  />
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="descuentoN" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
             }
           } @else {
-            @for (l of p.lineasDescuento; track l.idProducto) {
-              <tr [class.marcada]="seleccion().has(l.idProducto)">
-                <td class="marca-col">
-                  <mat-checkbox
-                    [checked]="seleccion().has(l.idProducto)"
-                    (change)="alternar(l.idProducto)"
-                    [aria-label]="'Seleccionar ' + l.ref"
-                  />
-                </td>
-                <td>
-                  <strong>{{ l.ref }}</strong> {{ l.nombre }}
-                </td>
-                <td class="num">{{ pesos(l.precio) }}</td>
-                <td class="num">
-                  <input
-                    class="celda"
-                    inputmode="decimal"
-                    placeholder="Sin descuento"
-                    [class.falta]="!l.descuento"
-                    [value]="limpio(l.descuento)"
-                    (change)="descuento5(l, $any($event.target))"
-                  />
-                </td>
-                <td class="num">
-                  <input
-                    class="celda"
-                    inputmode="decimal"
-                    placeholder="—"
-                    [value]="limpio(l.cantidadMinima)"
-                    (change)="
-                      fila5(
-                        l,
-                        { cantidadMinima: $any($event.target).value || '0' },
-                        $any($event.target),
-                        limpio(l.cantidadMinima)
-                      )
-                    "
-                  />
-                </td>
-                <td class="num">
-                  <input
-                    class="celda"
-                    inputmode="decimal"
-                    placeholder="—"
-                    [value]="limpio(l.cantidadMaxima)"
-                    (change)="
-                      fila5(
-                        l,
-                        { cantidadMaxima: $any($event.target).value || '0' },
-                        $any($event.target),
-                        limpio(l.cantidadMaxima)
-                      )
-                    "
-                  />
-                </td>
-                <td>
-                  <mat-checkbox
-                    [checked]="l.aplicaPack"
-                    (change)="fila5(l, { aplicaPack: $event.checked })"
-                    [aria-label]="'Aplica en pack ' + l.ref"
-                  />
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="7" class="vacio">
-                  Sin productos con descuento. Búsquelos arriba para agregarlos.
-                </td>
-              </tr>
-            }
+            <e-column
+              field="descuentoN"
+              [headerText]="'Descuento ' + unidad5()"
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-x>
+                <input
+                  class="celda"
+                  data-col="descuento"
+                  inputmode="decimal"
+                  placeholder="Sin descuento"
+                  [class.falta]="!x.descuento"
+                  [value]="limpio(x.descuento)"
+                  [attr.aria-label]="'Descuento de ' + x.ref"
+                  (keydown)="teclaCelda($event)"
+                  (click)="$event.stopPropagation()"
+                  (change)="descuento5(x, $any($event.target))"
+                />
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="descuentoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="cantidadMinimaN"
+              headerText="Cant. mín."
+              width="110"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-x>
+                <input
+                  class="celda"
+                  data-col="cantidadMinima"
+                  inputmode="decimal"
+                  placeholder="—"
+                  title="0 o vacío = sin mínimo"
+                  [value]="limpio(x.cantidadMinima)"
+                  [attr.aria-label]="'Cant. mín. de ' + x.ref"
+                  (keydown)="teclaCelda($event)"
+                  (click)="$event.stopPropagation()"
+                  (change)="
+                    fila5(
+                      x,
+                      { cantidadMinima: $any($event.target).value || '0' },
+                      $any($event.target),
+                      limpio(x.cantidadMinima)
+                    )
+                  "
+                />
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="cantidadMinimaN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="cantidadMaximaN"
+              headerText="Cant. máx."
+              width="110"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-x>
+                <input
+                  class="celda"
+                  data-col="cantidadMaxima"
+                  inputmode="decimal"
+                  placeholder="—"
+                  title="0 o vacío = sin límite"
+                  [value]="limpio(x.cantidadMaxima)"
+                  [attr.aria-label]="'Cant. máx. de ' + x.ref"
+                  (keydown)="teclaCelda($event)"
+                  (click)="$event.stopPropagation()"
+                  (change)="
+                    fila5(
+                      x,
+                      { cantidadMaxima: $any($event.target).value || '0' },
+                      $any($event.target),
+                      limpio(x.cantidadMaxima)
+                    )
+                  "
+                />
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="cantidadMaximaN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="pack" headerText="Pack" width="90" textAlign="Center">
+              <ng-template #template let-x>
+                <mat-checkbox
+                  [checked]="x.aplicaPack"
+                  (change)="fila5(x, { aplicaPack: $event.checked })"
+                  (keydown)="soloDeLaCasilla($event)"
+                  [aria-label]="'Aplica en pack ' + x.ref"
+                />
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="pack"
+                  tipo="lista"
+                  [filtros]="filtros"
+                  [opciones]="opcionesSiNo"
+                />
+              </ng-template>
+            </e-column>
           }
-        </tbody>
-      </table>
+        </e-columns>
+      </ejs-grid>
     </div>
   `,
   styles: `
@@ -518,37 +719,12 @@ const limpio = (v: string | number | null | undefined) => {
     .peligro {
       color: var(--mat-sys-error);
     }
-    .desliza {
-      overflow-x: auto;
+    .contenedor-grilla {
+      margin-top: 0.5rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-      vertical-align: middle;
-    }
-    .tabla thead th {
-      position: sticky;
-      top: 0;
-      background: var(--mat-sys-surface-container-high);
-      font-weight: 600;
-      white-space: nowrap;
-    }
-    .tabla tbody tr:hover {
-      background: var(--mat-sys-surface-container-low);
-    }
-    .tabla tr.marcada {
+    /* Fila seleccionada (casilla marcada): resaltada. */
+    ejs-grid ::ng-deep tr.e-row:has(.marca-fila.mat-mdc-checkbox-checked) td.e-rowcell {
       background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent);
-    }
-    .marca-col {
-      width: 2.5rem;
-      padding: 0 0.25rem !important;
     }
     .num {
       text-align: right !important;
@@ -585,7 +761,7 @@ const limpio = (v: string | number | null | undefined) => {
       text-align: left;
     }
     .regalos {
-      min-width: 16rem;
+      white-space: normal;
     }
     .regalo {
       display: flex;
@@ -670,10 +846,180 @@ export class EditorProductosPromocionComponente {
   protected readonly unidad5 = computed(() =>
     this.promocion().tipoDescuento === 3 ? '($)' : '(%)',
   );
-  protected readonly columnas = computed(() => {
-    const p = this.promocion();
-    return 3 + (p.tipo === 3 ? 4 : 0) + (p.tipoDescuento === 4 ? 1 : 0);
+
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly opcionesSiNo: OpcionFiltro[] = [
+    { valor: 'Sí', texto: 'Sí' },
+    { valor: 'No', texto: 'No' },
+  ];
+  /** Filas de la grilla, siempre al día con la ficha. */
+  private readonly filasGrilla = computed<FilaGrilla[]>(() =>
+    this.filas().map((l) => {
+      const x = l as Partial<Linea> & Partial<LineaDescuento> & (Linea | LineaDescuento);
+      return {
+        ...l,
+        busqueda: `${l.ref ?? ''} ${l.nombre ?? ''}`.trim(),
+        precioN: Number(l.precio),
+        descuentoN: aNumero(x.descuento),
+        cantidadCompraN: aNumero(x.cantidadCompra),
+        cantidadRegaloN: aNumero(x.cantidadRegalo),
+        cantidadMaximaRegaloN: aNumero(x.cantidadMaximaRegalo),
+        regalosTexto: (x.regalos ?? []).map((r) => `${r.cantidad} × ${r.ref ?? ''}`).join(', '),
+        cantidadMinimaN: aNumero(x.cantidadMinima),
+        cantidadMaximaN: aNumero(x.cantidadMaxima),
+        pack: x.aplicaPack ? 'Sí' : 'No',
+      } as FilaGrilla;
+    }),
+  );
+  /**
+   * Qué productos hay (y en qué paso): solo si cambia, la grilla recibe otra lista. Guardar una
+   * casilla vuelve a pedir la ficha, pero con los mismos productos la grilla no se redibuja entera
+   * (perdería el foco y la página): las filas que cambiaron se repintan solas (ver repintar).
+   */
+  private readonly estructura = computed(
+    () =>
+      `${this.paso()}|${this.filas()
+        .map((f) => f.idProducto)
+        .join(',')}`,
+  );
+  protected readonly visibles = computed(() => {
+    this.estructura();
+    const conFiltros = this.filtros.filtros().size > 0;
+    const filas = untracked(this.filasGrilla);
+    return conFiltros
+      ? filas.filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>))
+      : [...filas];
   });
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    effect(() => {
+      const filas = this.filasGrilla();
+      untracked(() => this.repintar(filas));
+    });
+    inject(DestroyRef).onDestroy(() => {
+      clearTimeout(this.temporizador);
+      clearTimeout(this.temporizadorRegalo);
+    });
+  }
+
+  /**
+   * Cambia en la lista de la grilla las filas que llegaron distintas y repinta solo esas. Si el foco
+   * estaba en una casilla de una fila repintada, vuelve a la casilla equivalente con lo escrito.
+   */
+  private repintar(nuevas: FilaGrilla[]): void {
+    const lista = untracked(this.visibles);
+    const g = this.grilla();
+    for (const n of nuevas) {
+      const i = lista.findIndex((f) => f.idProducto === n.idProducto);
+      if (i < 0 || lista[i] === n) continue;
+      const igual = JSON.stringify(lista[i]) === JSON.stringify(n);
+      lista[i] = n;
+      if (igual || !g) continue;
+      const tr = g.getRowByIndex(g.getRowIndexByPrimaryKey(n.idProducto)) as
+        HTMLElement | undefined;
+      const activo = document.activeElement;
+      const enFila =
+        tr && activo instanceof HTMLInputElement && tr.contains(activo) ? activo : null;
+      const casillas = enFila ? [...tr!.querySelectorAll<HTMLInputElement>(CELDAS)] : [];
+      const indice = enFila ? casillas.indexOf(enFila) : -1;
+      const escrito = enFila?.value ?? '';
+      g.setRowData(n.idProducto, n);
+      if (indice < 0) continue;
+      // Syncfusion cambia las casillas de la fila (dos veces: la segunda en una microtarea).
+      setTimeout(() => {
+        const fila = g.getRowByIndex(g.getRowIndexByPrimaryKey(n.idProducto)) as
+          HTMLElement | undefined;
+        const casilla = fila?.querySelectorAll<HTMLInputElement>(CELDAS)[indice];
+        if (!casilla || (document.activeElement && document.activeElement !== document.body))
+          return;
+        if (casilla.value !== escrito) {
+          // Lo que se alcanzó a escribir se conserva y se guarda al salir, como antes.
+          casilla.value = escrito;
+          casilla.addEventListener('blur', () => casilla.dispatchEvent(new Event('change')), {
+            once: true,
+          });
+        }
+        casilla.focus();
+        casilla.select();
+      });
+    }
+  }
+
+  /**
+   * Teclado en las casillas: ↓/Enter y ↑/Mayús+Enter en la misma columna, ←/→ a la columna vecina
+   * de la fila. Al salir de la casilla se guarda (su evento change). Ctrl+S guarda sin salir.
+   */
+  protected teclaCelda(e: KeyboardEvent): void {
+    this.soloDeLaCasilla(e);
+    const actual = e.target as HTMLInputElement;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      actual.dispatchEvent(new Event('change'));
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
+    const destino = this.casillaDestino(actual, e);
+    if (!destino && e.key !== 'Enter') return;
+    e.preventDefault();
+    if (!destino) {
+      // Enter en la última: guarda sin moverse.
+      actual.dispatchEvent(new Event('change'));
+      return;
+    }
+    destino.focus();
+    destino.select();
+  }
+
+  /**
+   * La grilla de Syncfusion usa el teclado (Tab, Enter, flechas, espacio) para moverse entre sus
+   * celdas y se llevaría el foco: dentro de un control de la fila las teclas son del control. Esc
+   * sigue su curso (cierra el panel, como antes).
+   */
+  protected soloDeLaCasilla(e: KeyboardEvent): void {
+    if (e.key !== 'Escape') e.stopPropagation();
+  }
+
+  private casillaDestino(actual: HTMLInputElement, e: KeyboardEvent): HTMLInputElement | null {
+    const col = actual.dataset['col'];
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const fila = [...(actual.closest('tr')?.querySelectorAll<HTMLInputElement>(CELDAS) ?? [])];
+      const i = fila.indexOf(actual);
+      return fila[i + (e.key === 'ArrowRight' ? 1 : -1)] ?? null;
+    }
+    const columna = [
+      ...this.host.querySelectorAll<HTMLInputElement>(
+        `input.celda[data-col="${col}"]:not(:disabled)`,
+      ),
+    ];
+    const i = columna.indexOf(actual);
+    const arriba = e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey);
+    return i < 0 ? null : (columna[i + (arriba ? -1 : 1)] ?? null);
+  }
+
+  /** Exporta lo filtrado con los valores tal como llegan de la ficha. */
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const v = (t: unknown) => (t === null || t === undefined ? '' : String(t));
+    void vista.exportar(
+      formato,
+      this.visibles().map((f) => ({
+        busqueda: f.busqueda,
+        precioN: f.precio,
+        cantidadCompraN: v(f['cantidadCompra']),
+        cantidadRegaloN: v(f['cantidadRegalo']),
+        cantidadMaximaRegaloN: v(f['cantidadMaximaRegalo']),
+        regalosTexto: f['regalosTexto'],
+        descuentoN: v(f['descuento']),
+        cantidadMinimaN: v(f['cantidadMinima']),
+        cantidadMaximaN: v(f['cantidadMaxima']),
+        pack: f['pack'],
+      })),
+      `promocion-${this.promocion().codigo ?? this.promocion().id}-paso${this.paso()}`,
+    );
+  }
 
   protected yaEsta(r: ProductoBuscado): boolean {
     return this.paso() === 5 ? r.enPaso5 : r.enPaso4;

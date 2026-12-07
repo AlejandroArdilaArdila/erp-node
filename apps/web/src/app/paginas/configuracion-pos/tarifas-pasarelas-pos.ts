@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
   type OnInit,
   signal,
@@ -15,8 +16,24 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { firstValueFrom } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import {
   calcular,
@@ -40,6 +57,24 @@ interface FilaEdicion {
   nota: string;
 }
 
+/** Fila de la comparativa (los montos son la estimación de la calculadora, no dinero contable). */
+interface FilaComparativa {
+  clave: string;
+  posicion: '' | 'Más barato' | 'Más caro';
+  p: Plataforma;
+  plataforma: string;
+  idMedio: string;
+  medio: string;
+  tarifa: string;
+  cobra: number;
+  pctEf: number;
+  neto: number;
+  sel: boolean;
+}
+type CampoEdicion = 'nombre' | 'grupo' | 'pct' | 'fijo' | 'nota';
+/** Orden de las casillas editables en la fila (← → pasa a la vecina). */
+const COLUMNAS_EDICION: readonly CampoEdicion[] = ['nombre', 'grupo', 'pct', 'fijo', 'nota'];
+
 const BASE = '/api/web/configuracion-pos/tarifas-pasarelas';
 const MONTOS = [20_000, 50_000, 100_000, 355_000, 500_000, 1_000_000, 2_500_000];
 const NOMBRES: Record<Plataforma, string> = { wompi: 'Wompi', bold: 'Bold' };
@@ -55,7 +90,11 @@ const GRUPOS: Array<{ valor: MedioPasarela['grupo']; texto: string }> = [
   { valor: 'transferencia', texto: 'Transferencia' },
   { valor: 'qr', texto: 'QR' },
 ];
-const PARAMETROS: Array<{ clave: keyof Omit<TarifasPasarelas, Plataforma>; texto: string; unidad: string }> = [
+const PARAMETROS: Array<{
+  clave: keyof Omit<TarifasPasarelas, Plataforma>;
+  texto: string;
+  unidad: string;
+}> = [
   { clave: 'iva_comision', texto: 'IVA sobre la comisión', unidad: '%' },
   { clave: 'retefuente', texto: 'Retefuente sobre la venta sin IVA', unidad: '%' },
   { clave: 'reteiva', texto: 'ReteIVA sobre el IVA de la venta', unidad: '%' },
@@ -73,17 +112,32 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
  * Comisiones Wompi / Bold (reemplaza integrospos/admin/comisiones.php): calculadora de lo que cobra
  * la plataforma y lo que le llega al comercio, comparativa de todos los medios, ejemplos por monto
  * y las tarifas editables (se guardan en INTEGROSPOS_TARIFAS_PASARELAS).
+ *
+ * Grillas: `pos-tarifas-comparativa` (clic o Enter en una fila la lleva a la calculadora) y las
+ * editables `pos-tarifas-wompi` y `pos-tarifas-bold`. En las editables, ↑/↓ y Enter (Mayús+Enter
+ * sube) recorren la columna; ←/→ pasan a la casilla vecina de la fila (en los textos, cuando el
+ * cursor está en el borde). Atajos: W agregar medio Wompi, B agregar medio Bold, A guardar tarifas,
+ * Ctrl+S guardar desde cualquier casilla (además los de la grilla: F, G, E, V, R, L, C, T, que van
+ * a la primera grilla visible).
  */
 @Component({
   selector: 'erp-tarifas-pasarelas-pos',
   imports: [
+    Atajo,
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatCheckboxModule,
     MatIconModule,
     MatProgressBarModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
+  host: { '(keydown)': 'atajoGuardar($event)' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (ocupado()) {
@@ -101,9 +155,9 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
               ? 'Tarifas personalizadas del comercio.'
               : 'Tarifas de referencia 2026 (antes de IVA).'
           }}</strong>
-          Las plataformas negocian tarifas según el volumen: verifique las de su contrato en el panel
-          de Wompi o de Bold y ajústelas abajo en "Planes y tarifas". Los cálculos son una estimación:
-          el valor exacto lo da el extracto de la plataforma.
+          Las plataformas negocian tarifas según el volumen: verifique las de su contrato en el
+          panel de Wompi o de Bold y ajústelas abajo en "Planes y tarifas". Los cálculos son una
+          estimación: el valor exacto lo da el extracto de la plataforma.
         </span>
       </p>
 
@@ -123,7 +177,12 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
           </div>
           <div class="chips">
             @for (c of montos; track c) {
-              <button type="button" class="chip" [class.on]="c === monto()" (click)="elegirMonto(c)">
+              <button
+                type="button"
+                class="chip"
+                [class.on]="c === monto()"
+                (click)="elegirMonto(c)"
+              >
                 {{ pesos(c) }}
               </button>
             }
@@ -151,7 +210,9 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
                 [class.on]="m.id === medio()?.id"
                 (click)="idMedio.set(m.id)"
               >
-                <b><mat-icon>{{ iconos[m.grupo] }}</mat-icon> {{ m.nombre }}</b>
+                <b
+                  ><mat-icon>{{ iconos[m.grupo] }}</mat-icon> {{ m.nombre }}</b
+                >
                 <small>{{ tarifa(m) }}</small>
               </button>
             }
@@ -175,21 +236,25 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
             >
           </div>
           <p class="nota">
-            Las retenciones las practica la plataforma solo a ciertos comercios (según su régimen). No
-            son un costo: son anticipos de impuestos que se descuentan en la declaración.
+            Las retenciones las practica la plataforma solo a ciertos comercios (según su régimen).
+            No son un costo: son anticipos de impuestos que se descuentan en la declaración.
           </p>
         </section>
 
         @if (r(); as r) {
           <section class="tarjeta">
-            <h3><mat-icon>receipt_long</mat-icon> {{ nombres[plataforma()] }} · {{ medio()?.nombre }}</h3>
+            <h3>
+              <mat-icon>receipt_long</mat-icon> {{ nombres[plataforma()] }} · {{ medio()?.nombre }}
+            </h3>
             <div class="kpis">
               <div class="kpi cobra">
-                <small>La plataforma cobra</small><strong class="moneda">{{ pesos(r.cobra) }}</strong
+                <small>La plataforma cobra</small
+                ><strong class="moneda">{{ pesos(r.cobra) }}</strong
                 ><em>{{ pct(r.pctEf) }} de la venta</em>
               </div>
               <div class="kpi llega">
-                <small>Le llega al comercio</small><strong class="moneda">{{ pesos(r.neto) }}</strong
+                <small>Le llega al comercio</small
+                ><strong class="moneda">{{ pesos(r.neto) }}</strong
                 ><em>{{ pct(r.pctNeto) }} de la venta</em>
               </div>
             </div>
@@ -204,66 +269,65 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
               ><span><i class="b-iva"></i>IVA comisión</span
               ><span><i class="b-ret"></i>Retenciones / 4x1000</span>
             </div>
-            <table class="desglose">
-              <tr>
-                <td>Valor de la venta</td>
-                <td class="moneda">{{ pesos(r.M) }}</td>
-              </tr>
-              <tr>
-                <td>Comisión ({{ medio()?.pct }} %)</td>
-                <td class="moneda">− {{ pesos(r.porc) }}</td>
-              </tr>
+            <div class="desglose" role="list" aria-label="Desglose de la venta">
+              <div class="renglon" role="listitem">
+                <span>Valor de la venta</span><span class="moneda">{{ pesos(r.M) }}</span>
+              </div>
+              <div class="renglon" role="listitem">
+                <span>Comisión ({{ medio()?.pct }} %)</span
+                ><span class="moneda">− {{ pesos(r.porc) }}</span>
+              </div>
               @if (r.fijo) {
-                <tr class="sub">
-                  <td>Valor fijo por transacción</td>
-                  <td class="moneda">− {{ pesos(r.fijo) }}</td>
-                </tr>
+                <div class="renglon sub" role="listitem">
+                  <span>Valor fijo por transacción</span
+                  ><span class="moneda">− {{ pesos(r.fijo) }}</span>
+                </div>
               }
               @if (o().iva) {
-                <tr>
-                  <td>IVA de la comisión ({{ T.iva_comision }} %)</td>
-                  <td class="moneda">− {{ pesos(r.iva) }}</td>
-                </tr>
+                <div class="renglon" role="listitem">
+                  <span>IVA de la comisión ({{ T.iva_comision }} %)</span
+                  ><span class="moneda">− {{ pesos(r.iva) }}</span>
+                </div>
               }
-              <tr class="total">
-                <td>Costo de la plataforma</td>
-                <td class="moneda">{{ pesos(r.cobra) }}</td>
-              </tr>
+              <div class="renglon total" role="listitem">
+                <span>Costo de la plataforma</span><span class="moneda">{{ pesos(r.cobra) }}</span>
+              </div>
               @if (o().rf) {
-                <tr>
-                  <td>Retefuente {{ T.retefuente }} % (anticipo)</td>
-                  <td class="moneda">− {{ pesos(r.rf) }}</td>
-                </tr>
+                <div class="renglon" role="listitem">
+                  <span>Retefuente {{ T.retefuente }} % (anticipo)</span
+                  ><span class="moneda">− {{ pesos(r.rf) }}</span>
+                </div>
               }
               @if (o().ri) {
-                <tr>
-                  <td>ReteIVA {{ T.reteiva }} % (anticipo)</td>
-                  <td class="moneda">− {{ pesos(r.ri) }}</td>
-                </tr>
+                <div class="renglon" role="listitem">
+                  <span>ReteIVA {{ T.reteiva }} % (anticipo)</span
+                  ><span class="moneda">− {{ pesos(r.ri) }}</span>
+                </div>
               }
               @if (o().rc) {
-                <tr>
-                  <td>ReteICA {{ T.reteica }} ‰ (anticipo)</td>
-                  <td class="moneda">− {{ pesos(r.rc) }}</td>
-                </tr>
+                <div class="renglon" role="listitem">
+                  <span>ReteICA {{ T.reteica }} ‰ (anticipo)</span
+                  ><span class="moneda">− {{ pesos(r.rc) }}</span>
+                </div>
               }
               @if (o().gmf) {
-                <tr>
-                  <td>4x1000 al abonar</td>
-                  <td class="moneda">− {{ pesos(r.gmf) }}</td>
-                </tr>
+                <div class="renglon" role="listitem">
+                  <span>4x1000 al abonar</span><span class="moneda">− {{ pesos(r.gmf) }}</span>
+                </div>
               }
-              <tr class="neto">
-                <td>Le llega al comercio</td>
-                <td class="moneda">{{ pesos(r.neto) }}</td>
-              </tr>
-            </table>
+              <div class="renglon neto" role="listitem">
+                <span>Le llega al comercio</span><span class="moneda">{{ pesos(r.neto) }}</span>
+              </div>
+            </div>
             <p class="formula">
               Comisión = {{ pesos(r.M) }} × {{ medio()?.pct }} % + {{ pesos(r.fijo) }} =
               {{ pesos(r.com) }}
             </p>
             <div class="inverso">
-              <strong><mat-icon>swap_horiz</mat-icon> Al revés: ¿cuánto cobrar para recibir completo?</strong>
+              <strong
+                ><mat-icon>swap_horiz</mat-icon> Al revés: ¿cuánto cobrar para recibir
+                completo?</strong
+              >
               <div>
                 Quiero que me lleguen $
                 <input
@@ -282,54 +346,142 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
       </div>
 
       <section class="tarjeta">
-        <h3><mat-icon>balance</mat-icon> Comparativa de todos los medios para {{ pesos(monto()) }}</h3>
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th></th>
-              <th>Plataforma</th>
-              <th>Medio de pago</th>
-              <th>Tarifa</th>
-              <th class="moneda">Comisión + IVA</th>
-              <th>Costo</th>
-              <th class="moneda">% efectivo</th>
-              <th class="moneda">Le llega</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (c of comparativa(); track c.p + c.m.id; let i = $index; let ultimo = $last) {
-              <tr
-                [class.sel]="c.p === plataforma() && c.m.id === medio()?.id"
-                (click)="elegirPlataforma(c.p); idMedio.set(c.m.id)"
+        <h3>
+          <mat-icon>balance</mat-icon> Comparativa de todos los medios para {{ pesos(monto()) }}
+        </h3>
+        <ejs-grid
+          class="comparativa"
+          erpVistaGrilla="pos-tarifas-comparativa"
+          #vistaC="vistaGrilla"
+          [dataSource]="comparativaVista()"
+          locale="es"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          [urlFila]="sinVentana"
+          (clicFila)="elegirComparativa($event)"
+          (rowDataBound)="marcarComparativa($event)"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vistaC"
+              [filtrosActivos]="filtrosC.filtros().size"
+              [ocupado]="ocupado()"
+              (excel)="exportarComparativa(vistaC, 'excel')"
+              (csv)="exportarComparativa(vistaC, 'csv')"
+              (recargar)="recargar()"
+              (quitarFiltros)="filtrosC.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="posicion" headerText="Posición" width="120">
+              <ng-template #template let-f>
+                @if (f.posicion) {
+                  <span class="etiqueta" [class.mejor]="f.posicion === 'Más barato'">{{
+                    f.posicion
+                  }}</span>
+                }
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="posicion"
+                  tipo="lista"
+                  [filtros]="filtrosC"
+                  [opciones]="opcionesPosicion"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="plataforma" headerText="Plataforma" width="120">
+              <ng-template #template let-f
+                ><span class="etiqueta" [attr.data-p]="f.p">{{ f.plataforma }}</span></ng-template
               >
-                <td>
-                  @if (i === 0) {
-                    <span class="etiqueta mejor">Más barato</span>
-                  } @else if (ultimo) {
-                    <span class="etiqueta peor">Más caro</span>
-                  }
-                </td>
-                <td><span class="etiqueta" [attr.data-p]="c.p">{{ nombres[c.p] }}</span></td>
-                <td>{{ c.m.nombre }}</td>
-                <td>{{ tarifa(c.m) }}</td>
-                <td class="moneda">{{ pesos(c.r.cobra) }}</td>
-                <td>
-                  <div class="mini"><div [style.width.%]="anchoComparativa(c.r.cobra)"></div></div>
-                </td>
-                <td class="moneda">{{ pct(c.r.pctEf) }}</td>
-                <td class="moneda">{{ pesos(c.r.neto) }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="plataforma"
+                  tipo="lista"
+                  [filtros]="filtrosC"
+                  [opciones]="opcionesPlataforma"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="medio" headerText="Medio de pago" width="180">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="medio" tipo="texto" [filtros]="filtrosC" />
+              </ng-template>
+            </e-column>
+            <e-column field="tarifa" headerText="Tarifa" width="150">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="tarifa" tipo="texto" [filtros]="filtrosC" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="cobra"
+              headerText="Comisión + IVA"
+              width="140"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>{{ pesos(f.cobra) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="cobra" tipo="numero" [filtros]="filtrosC" />
+              </ng-template>
+            </e-column>
+            <e-column
+              headerText="Costo"
+              width="130"
+              [allowSorting]="false"
+              [allowFiltering]="false"
+            >
+              <ng-template #template let-f
+                ><div class="mini"><div [style.width.%]="anchoComparativa(f.cobra)"></div></div
+              ></ng-template>
+            </e-column>
+            <e-column
+              field="pctEf"
+              headerText="% efectivo"
+              width="120"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>{{ pct(f.pctEf) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="pctEf" tipo="numero" [filtros]="filtrosC" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="neto"
+              headerText="Le llega"
+              width="140"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>{{ pesos(f.neto) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="neto" tipo="numero" [filtros]="filtrosC" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
         <p class="nota">
-          De menor a mayor costo, con los descuentos marcados arriba. Clic en una fila para verla en la
-          calculadora.
+          De menor a mayor costo, con los descuentos marcados arriba. Clic en una fila para verla en
+          la calculadora.
         </p>
       </section>
 
       <section class="tarjeta">
-        <h3><mat-icon>format_list_numbered</mat-icon> Ejemplos con montos reales: {{ medio()?.nombre }}</h3>
+        <h3>
+          <mat-icon>format_list_numbered</mat-icon> Ejemplos con montos reales:
+          {{ medio()?.nombre }}
+        </h3>
         <div class="ejemplos">
           @for (e of ejemplos(); track e.M) {
             <button type="button" class="ejemplo" (click)="elegirMonto(e.M)">
@@ -340,8 +492,8 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
           }
         </div>
         <p class="nota">
-          El valor fijo pesa más en las ventas pequeñas: por eso el % efectivo baja a medida que sube
-          el monto.
+          El valor fijo pesa más en las ventas pequeñas: por eso el % efectivo baja a medida que
+          sube el monto.
         </p>
       </section>
 
@@ -354,49 +506,186 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
           @for (p of plataformas; track p) {
             <div>
               <span class="etiqueta grande" [attr.data-p]="p">{{ nombres[p] }}</span>
-              <table class="tabla edicion">
-                <thead>
-                  <tr>
-                    <th>Medio de pago</th>
-                    <th>Tipo</th>
-                    <th class="moneda">%</th>
-                    <th class="moneda">Fijo $</th>
-                    <th>Nota</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (f of edicion()[p]; track $index; let i = $index) {
-                    <tr>
-                      <td>
-                        <input class="caja" [name]="p + 'n' + i" maxlength="60" [(ngModel)]="f.nombre" />
-                      </td>
-                      <td>
-                        <select class="caja" [name]="p + 'g' + i" [(ngModel)]="f.grupo">
+              <div
+                class="grilla-edicion"
+                [attr.data-plataforma]="p"
+                (keydown)="evitarEnvio($event)"
+              >
+                <ejs-grid
+                  [erpVistaGrilla]="'pos-tarifas-' + p"
+                  #vistaE="vistaGrilla"
+                  [dataSource]="edicionVista()[p]"
+                  locale="es"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaE"
+                      [filtrosActivos]="filtrosEdicion[p].filtros().size"
+                      [ocupado]="ocupado()"
+                      (excel)="exportarEdicion(vistaE, p, 'excel')"
+                      (csv)="exportarEdicion(vistaE, p, 'csv')"
+                      (recargar)="recargar()"
+                      (quitarFiltros)="filtrosEdicion[p].limpiar()"
+                    />
+                  </ng-template>
+                  <ng-template #emptyRecordTemplate>
+                    <span class="vacio">{{
+                      edicion()[p].length
+                        ? 'Ningún medio de pago cumple los filtros.'
+                        : 'Sin medios de pago: agregue uno.'
+                    }}</span>
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="nombre" headerText="Medio de pago" width="170">
+                      <ng-template #template let-f>
+                        <input
+                          class="caja celda"
+                          data-col="nombre"
+                          maxlength="60"
+                          [value]="f.nombre"
+                          (input)="escribir(f, 'nombre', $event)"
+                          (keydown)="navegar($event)"
+                          (click)="$event.stopPropagation()"
+                          aria-label="Medio de pago"
+                        />
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="nombre"
+                          tipo="texto"
+                          [filtros]="filtrosEdicion[p]"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="grupo" headerText="Tipo" width="140">
+                      <ng-template #template let-f>
+                        <select
+                          class="caja celda"
+                          data-col="grupo"
+                          [value]="f.grupo"
+                          (change)="escribir(f, 'grupo', $event)"
+                          (keydown)="navegar($event)"
+                          (click)="$event.stopPropagation()"
+                          aria-label="Tipo"
+                        >
                           @for (g of grupos; track g.valor) {
-                            <option [value]="g.valor">{{ g.texto }}</option>
+                            <option [value]="g.valor" [selected]="g.valor === f.grupo">
+                              {{ g.texto }}
+                            </option>
                           }
                         </select>
-                      </td>
-                      <td>
-                        <input class="caja corta moneda" [name]="p + 'p' + i" inputmode="decimal" [(ngModel)]="f.pct" />
-                      </td>
-                      <td>
-                        <input class="caja corta moneda" [name]="p + 'f' + i" inputmode="decimal" [(ngModel)]="f.fijo" />
-                      </td>
-                      <td>
-                        <input class="caja" [name]="p + 'o' + i" maxlength="120" [(ngModel)]="f.nota" />
-                      </td>
-                      <td>
-                        <button mat-icon-button type="button" matTooltip="Quitar" (click)="quitar(p, i)">
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="grupo"
+                          tipo="lista"
+                          [filtros]="filtrosEdicion[p]"
+                          [opciones]="opcionesGrupo"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="pct" headerText="%" width="100" textAlign="Right">
+                      <ng-template #template let-f>
+                        <input
+                          class="caja celda moneda"
+                          data-col="pct"
+                          inputmode="decimal"
+                          [value]="f.pct"
+                          (input)="escribir(f, 'pct', $event)"
+                          (keydown)="navegar($event)"
+                          (click)="$event.stopPropagation()"
+                          aria-label="Porcentaje"
+                        />
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="pct"
+                          tipo="numero"
+                          [filtros]="filtrosEdicion[p]"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="fijo" headerText="Fijo $" width="110" textAlign="Right">
+                      <ng-template #template let-f>
+                        <input
+                          class="caja celda moneda"
+                          data-col="fijo"
+                          inputmode="decimal"
+                          [value]="f.fijo"
+                          (input)="escribir(f, 'fijo', $event)"
+                          (keydown)="navegar($event)"
+                          (click)="$event.stopPropagation()"
+                          aria-label="Valor fijo"
+                        />
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="fijo"
+                          tipo="numero"
+                          [filtros]="filtrosEdicion[p]"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="nota" headerText="Nota" width="200">
+                      <ng-template #template let-f>
+                        <input
+                          class="caja celda"
+                          data-col="nota"
+                          maxlength="120"
+                          [value]="f.nota"
+                          (input)="escribir(f, 'nota', $event)"
+                          (keydown)="navegar($event)"
+                          (click)="$event.stopPropagation()"
+                          aria-label="Nota"
+                        />
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="nota"
+                          tipo="texto"
+                          [filtros]="filtrosEdicion[p]"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      headerText=""
+                      width="70"
+                      [allowFiltering]="false"
+                      [allowSorting]="false"
+                    >
+                      <ng-template #template let-f>
+                        <button
+                          mat-icon-button
+                          type="button"
+                          matTooltip="Quitar"
+                          (click)="quitar(p, f)"
+                        >
                           <mat-icon>delete</mat-icon>
                         </button>
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-              <button mat-button type="button" (click)="agregar(p)">
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+              </div>
+              <button
+                mat-button
+                type="button"
+                [erpAtajo]="p === 'wompi' ? 'W' : 'B'"
+                [erpAtajoEtiqueta]="'Agregar medio de pago ' + nombres[p]"
+                (click)="agregar(p)"
+              >
                 <mat-icon>add_circle</mat-icon> Agregar medio de pago
               </button>
             </div>
@@ -408,7 +697,12 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
             <label>
               {{ x.texto }}
               <span>
-                <input class="caja corta moneda" [name]="x.clave" inputmode="decimal" [(ngModel)]="impuestos[x.clave]" />
+                <input
+                  class="caja corta moneda"
+                  [name]="x.clave"
+                  inputmode="decimal"
+                  [(ngModel)]="impuestos[x.clave]"
+                />
                 {{ x.unidad }}
               </span>
             </label>
@@ -420,7 +714,13 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
               <mat-icon>restart_alt</mat-icon> Restaurar tarifas de referencia
             </button>
           }
-          <button mat-flat-button type="submit" [disabled]="ocupado()">
+          <button
+            mat-flat-button
+            type="submit"
+            erpAtajo="A"
+            erpAtajoEtiqueta="Guardar tarifas (Ctrl+S)"
+            [disabled]="ocupado()"
+          >
             <mat-icon>save</mat-icon> Guardar tarifas
           </button>
         </div>
@@ -439,16 +739,17 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
             declaración de renta, IVA e ICA.
           </li>
           <li>
-            <strong>4x1000</strong>: lo cobra el banco al mover el dinero si la cuenta no está marcada
-            como exenta. El QR Bold Pro ya lo incluye en su 1,5 %.
+            <strong>4x1000</strong>: lo cobra el banco al mover el dinero si la cuenta no está
+            marcada como exenta. El QR Bold Pro ya lo incluye en su 1,5 %.
           </li>
           <li>
             <strong>Abonos</strong>: Wompi desembolsa al día hábil siguiente (sin costo a cuentas
-            Bancolombia; a otros bancos puede tener costo). Bold abona al día siguiente; con la cuenta
-            Bold el dinero puede quedar disponible el mismo día.
+            Bancolombia; a otros bancos puede tener costo). Bold abona al día siguiente; con la
+            cuenta Bold el dinero puede quedar disponible el mismo día.
           </li>
           <li>
-            <strong>Datáfono vs. QR</strong>: el QR suele ser varias veces más barato que la tarjeta.
+            <strong>Datáfono vs. QR</strong>: el QR suele ser varias veces más barato que la
+            tarjeta.
           </li>
           <li>
             Las tarjetas internacionales y los planes por volumen tienen tarifas propias: agréguelas
@@ -708,24 +1009,31 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
       vertical-align: -1px;
     }
     .desglose {
-      width: 100%;
-      border-collapse: collapse;
+      display: flex;
+      flex-direction: column;
       font-variant-numeric: tabular-nums;
     }
-    .desglose td {
+    .renglon {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
       padding: 0.3rem 0.2rem;
       border-bottom: 1px dashed var(--mat-sys-outline-variant);
     }
-    .desglose .sub td {
+    .renglon .moneda {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .renglon.sub {
       padding-left: 1rem;
       font-size: 0.85rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .desglose .total td {
+    .renglon.total {
       font-weight: 700;
       border-bottom: 2px solid var(--mat-sys-on-surface);
     }
-    .desglose .neto td {
+    .renglon.neto {
       font-weight: 800;
       font-size: 1.1rem;
       color: #0f6b42;
@@ -765,32 +1073,20 @@ const leerMonto = (s: string) => Number.parseInt(s.replace(/\D/g, ''), 10) || 0;
     .caja.corta {
       width: 6rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-      font-variant-numeric: tabular-nums;
-      background: var(--mat-sys-surface);
+    .caja.celda {
+      padding: 0.15rem 0.35rem;
     }
-    .tabla th,
-    .tabla td {
-      padding: 0.35rem 0.45rem;
-      border-bottom: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-      text-align: left;
-    }
-    .tabla th {
-      font-size: 0.75rem;
-      text-transform: uppercase;
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .tabla .moneda {
-      text-align: right;
-    }
-    .tabla:not(.edicion) tbody tr {
+    .comparativa ::ng-deep .e-row {
       cursor: pointer;
     }
-    .tabla tr.sel td {
+    .grilla-edicion {
+      margin-bottom: 0.25rem;
+    }
+    ejs-grid ::ng-deep .e-row.sel .e-rowcell {
       background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent);
+    }
+    .vacio {
+      color: var(--mat-sys-on-surface-variant);
     }
     .etiqueta {
       display: inline-block;
@@ -878,6 +1174,7 @@ export class TarifasPasarelasPos implements OnInit {
   private readonly http = inject(HttpClient);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
+  private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   protected readonly pesos = pesos;
   protected readonly pct = pct;
@@ -937,12 +1234,189 @@ export class TarifasPasarelasPos implements OnInit {
     return T && m ? MONTOS.map((M) => calcular(T, M, m, this.o())) : [];
   });
 
+  protected readonly filtrosC = new FiltrosGrilla();
+  protected readonly filtrosEdicion: Record<Plataforma, FiltrosGrilla> = {
+    wompi: new FiltrosGrilla(),
+    bold: new FiltrosGrilla(),
+  };
+  protected readonly opcionesPosicion: OpcionFiltro[] = [
+    { valor: 'Más barato', texto: 'Más barato' },
+    { valor: 'Más caro', texto: 'Más caro' },
+  ];
+  protected readonly opcionesPlataforma: OpcionFiltro[] = (['wompi', 'bold'] as const).map((p) => ({
+    valor: NOMBRES[p],
+    texto: NOMBRES[p],
+  }));
+  protected readonly opcionesGrupo: OpcionFiltro[] = GRUPOS.map((g) => ({
+    valor: g.valor,
+    texto: g.texto,
+  }));
+  /** Las filas no tienen ventana propia: el doble clic hace lo mismo que el clic. */
+  protected readonly sinVentana = (): string | null => null;
+
+  protected readonly comparativaVista = computed<FilaComparativa[]>(() => {
+    const lista = this.comparativa();
+    const plataforma = this.plataforma();
+    const idMedio = this.medio()?.id;
+    return lista
+      .map((c, i): FilaComparativa => ({
+        clave: c.p + c.m.id,
+        posicion: i === 0 ? 'Más barato' : i === lista.length - 1 ? 'Más caro' : '',
+        p: c.p,
+        plataforma: NOMBRES[c.p],
+        idMedio: c.m.id,
+        medio: c.m.nombre,
+        tarifa: this.tarifa(c.m),
+        cobra: c.r.cobra,
+        pctEf: c.r.pctEf,
+        neto: c.r.neto,
+        sel: c.p === plataforma && c.m.id === idMedio,
+      }))
+      .filter((f) => this.filtrosC.cumple(f as unknown as Record<string, unknown>));
+  });
+
+  /**
+   * Filas editables que cumplen los filtros: son los mismos objetos de `edicion` (lo que se
+   * escribe en las casillas queda en ellos y es lo que se guarda).
+   */
+  protected readonly edicionVista = computed<Record<Plataforma, FilaEdicion[]>>(() => {
+    const e = this.edicion();
+    const cumple = (p: Plataforma) => (f: FilaEdicion) =>
+      this.filtrosEdicion[p].cumple(f as unknown as Record<string, unknown>);
+    return { wompi: e.wompi.filter(cumple('wompi')), bold: e.bold.filter(cumple('bold')) };
+  });
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
   async ngOnInit(): Promise<void> {
+    await this.recargar();
+  }
+
+  protected async recargar(): Promise<void> {
     try {
       this.poner(await firstValueFrom(this.http.get<Respuesta>(BASE)));
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
+  }
+
+  protected elegirComparativa(e: RecordClickEventArgs): void {
+    const f = e.rowData as FilaComparativa | undefined;
+    if (!f) return;
+    this.elegirPlataforma(f.p);
+    this.idMedio.set(f.idMedio);
+  }
+
+  protected marcarComparativa(a: RowDataBoundEventArgs): void {
+    if ((a.data as FilaComparativa | undefined)?.sel) a.row?.classList.add('sel');
+  }
+
+  protected exportarComparativa(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.comparativaVista().map((f) => ({
+        posicion: f.posicion,
+        plataforma: f.plataforma,
+        medio: f.medio,
+        tarifa: f.tarifa,
+        cobra: Math.round(f.cobra),
+        pctEf: Math.round(f.pctEf * 100) / 100,
+        neto: Math.round(f.neto),
+      })),
+      'pos-tarifas-comparativa',
+    );
+  }
+
+  protected exportarEdicion(vista: VistaGrilla, p: Plataforma, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.edicionVista()[p].map((f) => ({ ...f })),
+      `pos-tarifas-${p}`,
+    );
+  }
+
+  /** Lo escrito en una casilla queda en la fila (se guarda con "Guardar tarifas"). */
+  protected escribir(f: FilaEdicion, campo: CampoEdicion, e: Event): void {
+    const valor = (e.target as HTMLInputElement | HTMLSelectElement).value;
+    if (campo === 'grupo') f.grupo = valor as MedioPasarela['grupo'];
+    else f[campo] = valor;
+  }
+
+  /** Enter en un filtro de las grillas editables no envía el formulario. */
+  protected evitarEnvio(e: KeyboardEvent): void {
+    if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault();
+  }
+
+  /**
+   * Teclado en las casillas editables: ↑/↓ y Enter (Mayús+Enter sube) van a la casilla de la misma
+   * columna en la fila de arriba o de abajo; ←/→ a la casilla vecina de la fila (en los textos,
+   * solo con el cursor en el borde). Ctrl+S guarda.
+   */
+  protected navegar(e: KeyboardEvent): void {
+    // La grilla de Syncfusion usa el teclado para moverse entre sus celdas y se llevaría el foco:
+    // dentro de la casilla las teclas son solo de la casilla.
+    e.stopPropagation();
+    if (this.atajoGuardar(e)) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const actual = e.target as HTMLInputElement | HTMLSelectElement;
+    const col = actual.dataset['col'] as CampoEdicion | undefined;
+    const grilla = actual.closest('.grilla-edicion');
+    if (!col || !grilla) return;
+    let destino: HTMLElement | null | undefined = null;
+    const vertical = (paso: 1 | -1) => {
+      const todas = [...grilla.querySelectorAll<HTMLElement>(`.celda[data-col="${col}"]`)];
+      return todas[todas.indexOf(actual) + paso];
+    };
+    const enFila = (paso: 1 | -1) => {
+      const i = COLUMNAS_EDICION.indexOf(col) + paso;
+      const otra = COLUMNAS_EDICION[i];
+      return otra
+        ? actual.closest('tr')?.querySelector<HTMLElement>(`.celda[data-col="${otra}"]`)
+        : null;
+    };
+    const enBorde = (lado: 'inicio' | 'fin') => {
+      if (!(actual instanceof HTMLInputElement)) return true;
+      const { selectionStart: a, selectionEnd: b, value } = actual;
+      if (a === null || a !== b) return false;
+      return lado === 'inicio' ? a === 0 : a === value.length;
+    };
+    switch (e.key) {
+      case 'Enter':
+        e.preventDefault();
+        destino = vertical(e.shiftKey ? -1 : 1);
+        break;
+      case 'ArrowDown':
+        destino = vertical(1);
+        break;
+      case 'ArrowUp':
+        destino = vertical(-1);
+        break;
+      case 'ArrowRight':
+        if (enBorde('fin')) destino = enFila(1);
+        break;
+      case 'ArrowLeft':
+        if (enBorde('inicio')) destino = enFila(-1);
+        break;
+      default:
+        return;
+    }
+    if (!destino) return;
+    e.preventDefault();
+    destino.focus();
+    if (destino instanceof HTMLInputElement) destino.select();
+  }
+
+  /** Ctrl+S (Cmd+S en Mac): guarda las tarifas sin el "Guardar como" del navegador. */
+  protected atajoGuardar(e: KeyboardEvent): boolean {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') {
+      return false;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (!this.ocupado() && this.T()) void this.guardar();
+    return true;
   }
 
   private poner(r: Respuesta): void {
@@ -957,7 +1431,9 @@ export class TarifasPasarelasPos implements OnInit {
         nota: m.nota ?? '',
       }));
     this.edicion.set({ wompi: filas(r.tarifas.wompi), bold: filas(r.tarifas.bold) });
-    this.impuestos = Object.fromEntries(PARAMETROS.map((x) => [x.clave, String(r.tarifas[x.clave])]));
+    this.impuestos = Object.fromEntries(
+      PARAMETROS.map((x) => [x.clave, String(r.tarifas[x.clave])]),
+    );
   }
 
   protected tarifa(m: MedioPasarela): string {
@@ -994,14 +1470,22 @@ export class TarifasPasarelasPos implements OnInit {
   }
 
   protected agregar(p: Plataforma): void {
+    // Sin filtros, para que la fila nueva se vea; el foco va a su nombre cuando la grilla la pinta.
+    this.filtrosEdicion[p].limpiar();
     this.edicion.update((e) => ({
       ...e,
       [p]: [...e[p], { nombre: '', grupo: 'tarjeta', pct: '0', fijo: '0', nota: '' }],
     }));
+    setTimeout(() => {
+      const nombres = this.elemento.querySelectorAll<HTMLInputElement>(
+        `.grilla-edicion[data-plataforma="${p}"] .celda[data-col="nombre"]`,
+      );
+      nombres[nombres.length - 1]?.focus();
+    }, 100);
   }
 
-  protected quitar(p: Plataforma, i: number): void {
-    this.edicion.update((e) => ({ ...e, [p]: e[p].filter((_, j) => j !== i) }));
+  protected quitar(p: Plataforma, fila: FilaEdicion): void {
+    this.edicion.update((e) => ({ ...e, [p]: e[p].filter((f) => f !== fila) }));
   }
 
   private async hacer(peticion: () => Promise<Respuesta>, mensaje: string): Promise<void> {
@@ -1019,7 +1503,10 @@ export class TarifasPasarelasPos implements OnInit {
 
   protected guardar(): Promise<void> {
     const cuerpo = { ...this.edicion(), ...this.impuestos };
-    return this.hacer(() => firstValueFrom(this.http.put<Respuesta>(BASE, cuerpo)), 'Tarifas guardadas.');
+    return this.hacer(
+      () => firstValueFrom(this.http.put<Respuesta>(BASE, cuerpo)),
+      'Tarifas guardadas.',
+    );
   }
 
   protected async restaurar(): Promise<void> {

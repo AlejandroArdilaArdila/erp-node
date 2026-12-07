@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
   input,
   type OnInit,
@@ -8,8 +9,19 @@ import {
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import { FacturasApi, type MovimientosFactura } from './facturas-api';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import { FacturasApi, type MovimientoContable, type MovimientosFactura } from './facturas-api';
 
 /** Débito y crédito como integros: $36.400,00. */
 function pesosContables(v: string): string {
@@ -17,14 +29,31 @@ function pesosContables(v: string): string {
   return `$${n.toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+/** Fila de la grilla: los montos como número solo para ordenar y filtrar (se muestran los textos). */
+type FilaMovimiento = MovimientoContable & { debitoN: number; creditoN: number };
+
+/** Suma exacta de montos decimales (en centavos enteros). */
+const sumar = (xs: string[]): string =>
+  (xs.reduce((s, v) => s + Math.round(Number(v) * 100), 0) / 100).toFixed(2);
+
 /**
  * Pestaña Movimientos contables de la factura (custom/integros/cuentasContables.php): el asiento
  * registrado o, si la factura no está contabilizada, la vista previa del asiento que se generaría;
- * si la configuración contable no lo permite, el motivo.
+ * si la configuración contable no lo permite, el motivo. Grilla con filtros por columna, exportar y
+ * vista (clave `factura-movimientos`); bajo la grilla, los totales del asiento y, si hay filtros,
+ * los de las filas filtradas.
  */
 @Component({
   selector: 'erp-movimientos-factura',
-  imports: [MatIconModule, MatProgressBarModule],
+  imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
+    MatIconModule,
+    MatProgressBarModule,
+    VistaGrilla,
+  ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
@@ -64,41 +93,107 @@ function pesosContables(v: string): string {
         </p>
       }
       @if (m.movimientos.length > 0) {
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Código</th>
-              <th>Cuenta contable</th>
-              <th>Tercero</th>
-              <th class="num">Débito</th>
-              <th class="num">Crédito</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (x of m.movimientos; track $index) {
-              <tr>
-                <td class="codigo">{{ x.cuenta }}</td>
-                <td>{{ x.nombreCuenta }}</td>
-                <td>
-                  @if (x.idTercero) {
-                    <a [href]="'/v/terceros/' + x.idTercero" target="_blank" rel="noopener">{{
-                      x.tercero
-                    }}</a>
-                  }
-                </td>
-                <td class="num">{{ pesos(x.debito) }}</td>
-                <td class="num">{{ pesos(x.credito) }}</td>
-              </tr>
-            }
-          </tbody>
-          <tfoot>
-            <tr>
-              <th colspan="3">Total</th>
-              <th class="num">{{ pesos(m.totalDebito) }}</th>
-              <th class="num">{{ pesos(m.totalCredito) }}</th>
-            </tr>
-          </tfoot>
-        </table>
+        <ejs-grid
+          erpVistaGrilla="factura-movimientos"
+          #vista="vistaGrilla"
+          [dataSource]="filas()"
+          locale="es"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtros.filtros().size"
+              [exportable]="true"
+              [ocupado]="cargando()"
+              (excel)="exportar(vista, 'excel')"
+              (csv)="exportar(vista, 'csv')"
+              (recargar)="cargar()"
+              (quitarFiltros)="filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="cuenta" headerText="Código" width="120">
+              <ng-template #template let-x
+                ><span class="codigo">{{ x.cuenta }}</span></ng-template
+              >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="nombreCuenta" headerText="Cuenta contable" width="260">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="nombreCuenta" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="tercero" headerText="Tercero" width="220">
+              <ng-template #template let-x>
+                @if (x.idTercero) {
+                  <a [href]="'/v/terceros/' + x.idTercero" target="_blank" rel="noopener">{{
+                    x.tercero
+                  }}</a>
+                }
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="debitoN"
+              headerText="Débito"
+              width="150"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-x>{{ pesos(x.debito) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="debitoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="creditoN"
+              headerText="Crédito"
+              width="150"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-x>{{ pesos(x.credito) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="creditoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
+        <div class="totales">
+          @if (filtros.filtros().size) {
+            <span>Filas filtradas</span>
+            <span
+              >Débito <strong>{{ pesos(totalesFiltrados().debito) }}</strong></span
+            >
+            <span
+              >Crédito <strong>{{ pesos(totalesFiltrados().credito) }}</strong></span
+            >
+            <span class="separador"></span>
+          }
+          <span>Total</span>
+          <span
+            >Débito <strong>{{ pesos(m.totalDebito) }}</strong></span
+          >
+          <span
+            >Crédito <strong>{{ pesos(m.totalCredito) }}</strong></span
+          >
+        </div>
         @if (m.totalDebito !== m.totalCredito) {
           <p class="aviso error"><mat-icon>balance</mat-icon> El asiento no está cuadrado.</p>
         }
@@ -130,28 +225,22 @@ function pesosContables(v: string): string {
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.4rem 0.6rem;
-      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-      text-align: left;
-    }
-    .tabla thead th,
-    .tabla tfoot th {
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.4rem 1.5rem;
+      padding: 0.5rem 0.6rem;
+      margin-bottom: 0.75rem;
       background: var(--mat-sys-surface-container-high);
-    }
-    .tabla tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
-    }
-    .num {
-      text-align: right !important;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
+    }
+    .separador {
+      width: 1px;
+      height: 1.2rem;
+      background: var(--mat-sys-outline-variant);
     }
     .codigo {
       font-variant-numeric: tabular-nums;
@@ -165,9 +254,28 @@ export class PestanaMovimientosFactura implements OnInit {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly pesos = pesosContables;
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly filas = computed<FilaMovimiento[]>(() =>
+    (this.m()?.movimientos ?? [])
+      .map((x) => ({ ...x, debitoN: Number(x.debito), creditoN: Number(x.credito) }))
+      .filter((x) => this.filtros.cumple(x as unknown as Record<string, unknown>)),
+  );
+  protected readonly totalesFiltrados = computed(() => ({
+    debito: sumar(this.filas().map((x) => x.debito)),
+    credito: sumar(this.filas().map((x) => x.credito)),
+  }));
 
-  async ngOnInit(): Promise<void> {
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
+  ngOnInit(): void {
+    void this.cargar();
+  }
+
+  protected async cargar(): Promise<void> {
     this.cargando.set(true);
+    this.error.set(null);
     try {
       this.m.set(await this.api.movimientosContables(this.idFactura()));
     } catch (e) {
@@ -175,5 +283,9 @@ export class PestanaMovimientosFactura implements OnInit {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(formato, this.filas(), 'factura-movimientos');
   }
 }

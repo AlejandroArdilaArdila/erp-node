@@ -16,7 +16,18 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import {
   ComprasSugeridasApi,
@@ -24,31 +35,42 @@ import {
   type ProveedorFormula,
 } from './compras-sugeridas-api';
 
+type FilaFormula = ProveedorFormula & { proveedorTexto: string; elegido: string };
+
 /**
  * Fórmulas de pedido por proveedor (pestaña "Fórmulas" de integros): la sugerencia de los productos
  * cuyo mejor precio es de ese proveedor pasa a ser la rotación mensual × el factor, menos lo que hay
  * y lo que viene. Cambiar la de una fila la guarda; "Aplicar a los elegidos" la pone en varios.
  *
- * Teclas: B buscar; T elegir todos; E la fórmula para los elegidos.
+ * Grilla con filtros por columna, exportar y vista (clave `compras-sugeridas-formulas`). "Elegir
+ * todos" marca los proveedores que cumplen los filtros de la grilla.
+ *
+ * Teclas: B buscar; O elegir todos (era T, que ahora es "Vista" de la barra de la grilla); E la
+ * fórmula para los elegidos; de la grilla: F filtrar, G ir a las filas, C columnas, T vista.
  */
 @Component({
   selector: 'erp-formulas-compras-sugeridas',
   imports: [
     Atajo,
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="formulas" aria-label="Fórmulas de pedido por proveedor">
       <p class="ayuda">
-        Sin fórmula, la sugerencia usa el stock deseado del producto. Con fórmula: rotación mensual ×
-        factor − inventario − lo que viene en órdenes abiertas (aplica a los productos cuyo mejor
+        Sin fórmula, la sugerencia usa el stock deseado del producto. Con fórmula: rotación mensual
+        × factor − inventario − lo que viene en órdenes abiertas (aplica a los productos cuyo mejor
         precio es de ese proveedor).
       </p>
       @if (error(); as e) {
@@ -88,77 +110,127 @@ import {
             (click)="aplicarElegidos()"
             [disabled]="elegidos().size === 0 || masiva() === null || ocupado()"
           >
-            Aplicar a {{ elegidos().size }} {{ elegidos().size === 1 ? 'proveedor' : 'proveedores' }}
+            Aplicar a {{ elegidos().size }}
+            {{ elegidos().size === 1 ? 'proveedor' : 'proveedores' }}
           </button>
         </div>
       }
-      <table class="tabla">
-        <thead>
-          <tr>
-            @if (puedeEditar()) {
-              <th>
+      <ejs-grid
+        erpVistaGrilla="compras-sugeridas-formulas"
+        #vista="vistaGrilla"
+        [dataSource]="filasVista()"
+        locale="es"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="ocupado()"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="cargar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          @if (puedeEditar()) {
+            <e-column
+              field="elegido"
+              headerText="Elegir"
+              width="60"
+              textAlign="Center"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+              [showInColumnChooser]="false"
+            >
+              <ng-template #headerTemplate>
                 <mat-checkbox
-                  erpAtajo="T"
+                  erpAtajo="O"
                   erpAtajoEtiqueta="Elegir todos"
                   [checked]="todos()"
                   [indeterminate]="elegidos().size > 0 && !todos()"
                   (change)="elegirTodos($event.checked)"
                   aria-label="Elegir todos"
                 />
-              </th>
-            }
-            <th>Proveedor</th>
-            <th class="num">Productos</th>
-            <th>Fórmula de pedido</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (p of filas(); track p.id) {
-            <tr>
-              @if (puedeEditar()) {
-                <td>
-                  <mat-checkbox
-                    [checked]="elegidos().has(p.id)"
-                    (change)="elegir(p.id, $event.checked)"
-                    [attr.aria-label]="'Elegir ' + p.nombre"
-                  />
-                </td>
-              }
-              <td>
-                {{ p.nombre }}
-                @if (p.codigo) {
-                  <span class="pista">{{ p.codigo }}</span>
-                }
-              </td>
-              <td class="num">{{ p.productos }}</td>
-              <td>
-                @if (puedeEditar()) {
-                  <select
-                    class="select"
-                    [ngModel]="p.formula"
-                    (ngModelChange)="guardar([p.id], $event)"
-                    [disabled]="ocupado()"
-                    [attr.aria-label]="'Fórmula de ' + p.nombre"
-                  >
-                    <option value="">Sin configurar</option>
-                    @for (f of formulas(); track f.codigo) {
-                      <option [value]="f.codigo">{{ f.etiqueta }}</option>
-                    }
-                  </select>
-                } @else {
-                  {{ etiqueta(p.formula) }}
-                }
-              </td>
-            </tr>
-          } @empty {
-            <tr>
-              <td [attr.colspan]="puedeEditar() ? 4 : 3" class="vacio">
-                Sin proveedores con precios de proveedor.
-              </td>
-            </tr>
+              </ng-template>
+              <ng-template #template let-p>
+                <mat-checkbox
+                  [checked]="elegidos().has(p.id)"
+                  (change)="elegir(p.id, $event.checked)"
+                  (keydown)="$event.stopPropagation()"
+                  [attr.aria-label]="'Elegir ' + p.nombre"
+                />
+              </ng-template>
+            </e-column>
           }
-        </tbody>
-      </table>
+          <e-column field="proveedorTexto" headerText="Proveedor" width="260">
+            <ng-template #template let-p>
+              {{ p.nombre }}
+              @if (p.codigo) {
+                <span class="pista">{{ p.codigo }}</span>
+              }
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="proveedorTexto" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="productos"
+            headerText="Productos"
+            width="110"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="productos" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="formula" headerText="Fórmula de pedido" width="240">
+            <ng-template #template let-p>
+              @if (puedeEditar()) {
+                <select
+                  class="select"
+                  [ngModel]="p.formula"
+                  (ngModelChange)="guardar([p.id], $event)"
+                  (keydown)="$event.stopPropagation()"
+                  [disabled]="ocupado()"
+                  [attr.aria-label]="'Fórmula de ' + p.nombre"
+                >
+                  <option value="">Sin configurar</option>
+                  @for (f of formulas(); track f.codigo) {
+                    <option [value]="f.codigo">{{ f.etiqueta }}</option>
+                  }
+                </select>
+              } @else {
+                {{ etiqueta(p.formula) }}
+              }
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna
+                campo="formula"
+                tipo="lista"
+                [filtros]="filtros"
+                [opciones]="opcionesFormula()"
+              />
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
     </section>
   `,
   styles: `
@@ -187,20 +259,6 @@ import {
       flex: 1;
       min-width: 18rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .num {
-      text-align: right;
-    }
     .pista {
       display: block;
       font-size: 0.75rem;
@@ -212,9 +270,6 @@ import {
       background: var(--mat-sys-surface);
       color: inherit;
       border: 1px solid var(--mat-sys-outline);
-    }
-    .vacio {
-      color: var(--mat-sys-on-surface-variant);
     }
   `,
 })
@@ -231,8 +286,23 @@ export class FormulasComprasSugeridas implements OnInit {
   protected readonly masiva = signal<string | null>(null);
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly filtros = new FiltrosGrilla();
+  /** Filas de la grilla (con los filtros de columna): textos para filtrar y ordenar. */
+  protected readonly filasVista = computed<FilaFormula[]>(() =>
+    this.filas()
+      .map((p) => ({
+        ...p,
+        proveedorTexto: p.codigo ? `${p.nombre} ${p.codigo}` : p.nombre,
+        elegido: '',
+      }))
+      .filter((p) => this.filtros.cumple(p as unknown as Record<string, unknown>)),
+  );
+  protected readonly opcionesFormula = computed<OpcionFiltro[]>(() => [
+    { valor: '', texto: 'Sin configurar' },
+    ...this.formulas().map((f) => ({ valor: f.codigo, texto: f.etiqueta })),
+  ]);
   protected readonly todos = computed(
-    () => this.filas().length > 0 && this.filas().every((p) => this.elegidos().has(p.id)),
+    () => this.filasVista().length > 0 && this.filasVista().every((p) => this.elegidos().has(p.id)),
   );
   private espera: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
@@ -255,7 +325,7 @@ export class FormulasComprasSugeridas implements OnInit {
     this.espera = setTimeout(() => void this.cargar(), 300);
   }
 
-  private async cargar(): Promise<void> {
+  protected async cargar(): Promise<void> {
     const n = ++this.peticion;
     try {
       const r = await this.api.formulas(this.q().trim());
@@ -280,7 +350,18 @@ export class FormulasComprasSugeridas implements OnInit {
   }
 
   protected elegirTodos(si: boolean): void {
-    this.elegidos.set(si ? new Set(this.filas().map((p) => p.id)) : new Set());
+    this.elegidos.set(si ? new Set(this.filasVista().map((p) => p.id)) : new Set());
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasVista().map(({ elegido: _e, ...p }) => ({
+        ...p,
+        formula: this.etiqueta(p.formula),
+      })),
+      'formulas-compras-sugeridas',
+    );
   }
 
   protected aplicarElegidos(): void {

@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  ElementRef,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
@@ -6,6 +14,16 @@ import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/materia
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import type {
   ClasificacionRecibido,
   MetodosPedido,
@@ -70,8 +88,8 @@ export interface DatosPedirOrden {
     <h2 mat-dialog-title>Pedir {{ d.ref }}</h2>
     <mat-dialog-content>
       <p class="ayuda">
-        Registra que la orden se envió a {{ d.proveedor ?? 'el proveedor' }}. Después se recibe
-        la mercancía.
+        Registra que la orden se envió a {{ d.proveedor ?? 'el proveedor' }}. Después se recibe la
+        mercancía.
       </p>
       <div class="rejilla">
         <mat-form-field>
@@ -115,7 +133,8 @@ export class DialogoPedirOrden {
   protected readonly metodo = signal<number | null>(null);
   protected readonly comentario = signal('');
   protected readonly valido = computed(
-    () => /^\d{4}-\d{2}-\d{2}$/.test(this.fecha()) && (!this.d.metodos.obligatorio || !!this.metodo()),
+    () =>
+      /^\d{4}-\d{2}-\d{2}$/.test(this.fecha()) && (!this.d.metodos.obligatorio || !!this.metodo()),
   );
 
   protected aceptar(): void {
@@ -140,8 +159,8 @@ export class DialogoPedirOrden {
     <h2 mat-dialog-title>Cancelar {{ ref }}</h2>
     <mat-dialog-content>
       <p class="ayuda">
-        La orden aprobada queda cancelada sin pedirla. Se puede reabrir después. El motivo queda
-        en los eventos.
+        La orden aprobada queda cancelada sin pedirla. Se puede reabrir después. El motivo queda en
+        los eventos.
       </p>
       <mat-form-field class="ancho">
         <mat-label>Motivo</mat-label>
@@ -188,19 +207,26 @@ interface FilaRecibir {
 
 /**
  * Recibir productos: cantidad y bodega por línea (vienen con lo pendiente y la bodega de la
- * orden). Las líneas en 0 no se reciben.
+ * orden). Las líneas en 0 no se reciben. Las líneas van en una grilla (clave
+ * `compras-orden-recibir`) con filtros, exportar y vista; las casillas guardan su valor aparte de
+ * las filas de la grilla para que escribir no la repinte (no se pierde el foco).
  */
 @Component({
   selector: 'erp-dialogo-recibir-orden',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatCheckboxModule,
     MatDialogModule,
     MatFormFieldModule,
     MatInputModule,
     MatSelectModule,
+    VistaGrilla,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>Recibir {{ d.ref }}</h2>
@@ -209,41 +235,99 @@ interface FilaRecibir {
         @if (d.porRecibir.mueveStock) {
           Lo recibido entra al inventario de la bodega elegida.
         } @else {
-          Se registra lo recibido. El inventario no cambia aquí: entra con la factura del
-          proveedor (o como esté configurada la empresa).
+          Se registra lo recibido. El inventario no cambia aquí: entra con la factura del proveedor
+          (o como esté configurada la empresa).
         }
       </p>
       @if (filas().length === 0) {
         <p>No queda nada por recibir.</p>
       } @else {
-        <table class="tabla-recibir">
-          <thead>
-            <tr>
-              <th>Producto</th>
-              <th class="num">Pendiente</th>
-              <th>Recibe</th>
-              <th>Bodega</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (f of filas(); track f.idLinea; let i = $index) {
-              <tr>
-                <td>{{ f.ref }}</td>
-                <td class="num">{{ f.pendiente }}</td>
-                <td>
+        <div class="contenedor-recibir">
+          <ejs-grid
+            erpVistaGrilla="compras-orden-recibir"
+            #vista="vistaGrilla"
+            [dataSource]="filasGrilla()"
+            locale="es"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+            rowHeight="40"
+            (dataBound)="alPintar()"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vista"
+                [filtrosActivos]="filtros.filtros().size"
+                [exportable]="true"
+                (excel)="exportar(vista, 'excel')"
+                (csv)="exportar(vista, 'csv')"
+                (recargar)="filtros.limpiar()"
+                (quitarFiltros)="filtros.limpiar()"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column field="ref" headerText="Producto" width="200">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="pendienteN"
+                headerText="Pendiente"
+                width="110"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-f>{{ f.pendiente }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="pendienteN" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="cantidad"
+                headerText="Recibe"
+                width="120"
+                textAlign="Right"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-f>
+                  @let e = fila(f.idLinea);
                   <input
                     class="cantidad"
                     inputmode="decimal"
-                    [class.mal]="!cantidadValida(f)"
-                    [ngModel]="f.cantidad"
-                    (ngModelChange)="cambiar(i, { cantidad: $event })"
+                    [attr.cdkFocusInitial]="f.idLinea === primeraLinea ? '' : null"
+                    [class.mal]="!cantidadValida(e)"
+                    [ngModel]="e.cantidad"
+                    (ngModelChange)="cambiar(f.idLinea, { cantidad: $event })"
+                    (keydown)="$event.stopPropagation()"
+                    (click)="$event.stopPropagation()"
                     [attr.aria-label]="'Cantidad recibida de ' + f.ref"
                   />
-                </td>
-                <td>
+                </ng-template>
+              </e-column>
+              <e-column
+                field="idAlmacen"
+                headerText="Bodega"
+                width="200"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-f>
                   <select
-                    [ngModel]="f.idAlmacen"
-                    (ngModelChange)="cambiar(i, { idAlmacen: $event })"
+                    [ngModel]="fila(f.idLinea).idAlmacen"
+                    (ngModelChange)="cambiar(f.idLinea, { idAlmacen: $event })"
+                    (keydown)="$event.stopPropagation()"
+                    (click)="$event.stopPropagation()"
                     [attr.aria-label]="'Bodega de ' + f.ref"
                   >
                     <option [ngValue]="null">Elegir…</option>
@@ -251,11 +335,11 @@ interface FilaRecibir {
                       <option [ngValue]="a.id">{{ a.nombre }}</option>
                     }
                   </select>
-                </td>
-              </tr>
-            }
-          </tbody>
-        </table>
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+        </div>
         <div class="atajos">
           <button mat-button type="button" (click)="todo()">Recibir todo lo pendiente</button>
           <button mat-button type="button" (click)="nada()">Poner en 0</button>
@@ -285,25 +369,18 @@ interface FilaRecibir {
   styles:
     ESTILOS +
     `
-    .tabla-recibir {
+    .contenedor-recibir {
       width: 100%;
-      min-width: min(36rem, 80vw);
-      border-collapse: collapse;
+      min-width: min(44rem, 80vw);
       margin-bottom: 0.5rem;
     }
-    .tabla-recibir th,
-    .tabla-recibir td {
-      text-align: left;
-      padding: 0.25rem 0.5rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-    }
-    .tabla-recibir .num {
-      text-align: right;
-    }
-    .tabla-recibir input,
-    .tabla-recibir select {
+    .contenedor-recibir input,
+    .contenedor-recibir select {
       font: inherit;
       padding: 0.25rem;
+    }
+    .contenedor-recibir select {
+      width: 100%;
     }
     .cantidad {
       width: 6rem;
@@ -332,6 +409,57 @@ export class DialogoRecibirOrden {
   );
   protected readonly comentario = signal('');
   protected readonly cerrar = signal(true);
+  protected readonly filtros = new FiltrosGrilla();
+  /** Filas que pinta la grilla: solo cambian con los filtros (las casillas leen `fila`). */
+  protected readonly filasGrilla = computed(() =>
+    untracked(() => this.filas())
+      .map((f) => ({
+        idLinea: f.idLinea,
+        ref: f.ref,
+        pendiente: f.pendiente,
+        pendienteN: Number(f.pendiente),
+      }))
+      .filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>)),
+  );
+
+  /** Al abrir, el foco va a la primera cantidad (como cuando era una tabla). */
+  protected readonly primeraLinea = this.filas()[0]?.idLinea ?? null;
+  private primeraVez = true;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  protected alPintar(): void {
+    if (!this.primeraVez) return;
+    this.primeraVez = false;
+    // Después de la grilla y del foco inicial del diálogo.
+    setTimeout(() => {
+      const el = this.host.nativeElement.querySelector<HTMLInputElement>('input.cantidad');
+      el?.focus();
+      el?.select();
+    });
+  }
+
+  /** Estado editable de una línea. */
+  protected fila(idLinea: number): FilaRecibir {
+    return this.filas().find((f) => f.idLinea === idLinea) ?? this.filas()[0];
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const visibles = new Set(this.filasGrilla().map((f) => f.idLinea));
+    const bodega = (id: number | null) =>
+      this.d.porRecibir.almacenes.find((a) => a.id === id)?.nombre ?? '';
+    void vista.exportar(
+      formato,
+      this.filas()
+        .filter((f) => visibles.has(f.idLinea))
+        .map((f) => ({
+          ref: f.ref,
+          pendienteN: Number(f.pendiente),
+          cantidad: f.cantidad,
+          idAlmacen: bodega(f.idAlmacen),
+        })),
+      `recibir-${this.d.ref}`,
+    );
+  }
 
   protected cantidadValida(f: FilaRecibir): boolean {
     const t = f.cantidad.trim();
@@ -356,8 +484,8 @@ export class DialogoRecibirOrden {
     return null;
   });
 
-  protected cambiar(i: number, c: Partial<FilaRecibir>): void {
-    this.filas.update((fs) => fs.map((f, j) => (j === i ? { ...f, ...c } : f)));
+  protected cambiar(idLinea: number, c: Partial<FilaRecibir>): void {
+    this.filas.update((fs) => fs.map((f) => (f.idLinea === idLinea ? { ...f, ...c } : f)));
   }
 
   protected todo(): void {
@@ -403,8 +531,8 @@ export class DialogoRecibirOrden {
     <h2 mat-dialog-title>Clasificar la recepción de {{ ref }}</h2>
     <mat-dialog-content>
       <p class="ayuda">
-        Cambia el estado sin registrar cantidades ni mover inventario. Para registrar lo que
-        llegó, use Recibir.
+        Cambia el estado sin registrar cantidades ni mover inventario. Para registrar lo que llegó,
+        use Recibir.
       </p>
       <div class="rejilla">
         <mat-form-field>

@@ -13,16 +13,41 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { confirmar } from '../../nucleo/confirmacion';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { type DetalleTraslado, StockApi } from './stock-api';
 
-/** Traslado interno con sus líneas (existencias de origen y destino antes del traslado y PMP). */
+/**
+ * Traslado interno con sus líneas (existencias de origen y destino antes del traslado y PMP), en
+ * una grilla con filtro por columna, ordenar, vista y exportar (atajos de la grilla F, G, C, T, E,
+ * V, R y L) y los totales debajo.
+ */
 @Component({
   selector: 'erp-detalle-traslado',
-  imports: [MatButtonModule, MatIconModule, MatProgressBarModule],
+  imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    MatProgressBarModule,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
@@ -69,37 +94,103 @@ import { type DetalleTraslado, StockApi } from './stock-api';
           <dd>{{ t.nota }}</dd>
         }
       </dl>
-      <table class="tabla">
-        <thead>
-          <tr>
-            <th>Producto</th>
-            <th class="num">Cantidad</th>
-            <th class="num">En origen (antes)</th>
-            <th class="num">En destino (antes)</th>
-            <th class="num">Costo (PMP)</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (l of t.lineas; track l.idProducto) {
-            <tr>
-              <td>
-                <strong>{{ l.ref }}</strong> {{ l.producto }}
-              </td>
-              <td class="num">{{ numero(l.cantidad) }}</td>
-              <td class="num">{{ numero(l.stockOrigen) }}</td>
-              <td class="num">{{ numero(l.stockDestino) }}</td>
-              <td class="num">{{ pesos(l.pmp) }}</td>
-            </tr>
-          }
-        </tbody>
-        <tfoot>
-          <tr>
-            <td>{{ t.productos }} productos</td>
-            <td class="num">{{ numero(t.unidades) }}</td>
-            <td colspan="3"></td>
-          </tr>
-        </tfoot>
-      </table>
+      <ejs-grid
+        erpVistaGrilla="stock-detalle-traslado"
+        #vista="vistaGrilla"
+        [dataSource]="lineasVista()"
+        locale="es"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="cargando()"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="recargar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="busqueda" headerText="Producto" width="280">
+            <ng-template #template let-l>
+              <strong>{{ l.ref }}</strong> {{ l.producto }}
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="cantidadN"
+            headerText="Cantidad"
+            width="130"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-l>{{ numero(l.cantidad) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="stockOrigenN"
+            headerText="En origen (antes)"
+            width="130"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-l>{{ numero(l.stockOrigen) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="stockOrigenN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="stockDestinoN"
+            headerText="En destino (antes)"
+            width="130"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-l>{{ numero(l.stockDestino) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="stockDestinoN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="pmpN"
+            headerText="Costo (PMP)"
+            width="140"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-l>{{ pesos(l.pmp) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="pmpN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
+      <div class="totales">
+        <span>{{ t.productos }} productos</span>
+        <span
+          >Unidades trasladadas <strong class="num">{{ numero(t.unidades) }}</strong></span
+        >
+      </div>
     }
   `,
   styles: `
@@ -159,24 +250,17 @@ import { type DetalleTraslado, StockApi } from './stock-api';
     .info dd {
       margin: 0;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    .tabla th,
-    .tabla td {
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      gap: 1.5rem;
       padding: 0.35rem 0.6rem;
       border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th,
-    .tabla tfoot td {
+      border-top: 0;
       background: var(--mat-sys-surface-container-high);
       font-weight: 600;
     }
-    .tabla .num {
-      text-align: right;
+    .num {
       font-variant-numeric: tabular-nums;
     }
   `,
@@ -196,8 +280,23 @@ export class DetalleTrasladoComponente {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly pesos = formatoPesos;
+  protected readonly filtros = new FiltrosGrilla();
+  /** Filas de la grilla: números solo para ordenar y filtrar (se muestran los textos exactos). */
+  protected readonly lineasVista = computed(() =>
+    (this.t()?.lineas ?? [])
+      .map((l) => ({
+        ...l,
+        busqueda: `${l.ref ?? ''} ${l.producto ?? ''}`.trim(),
+        cantidadN: Number(l.cantidad),
+        stockOrigenN: Number(l.stockOrigen),
+        stockDestinoN: Number(l.stockDestino),
+        pmpN: Number(l.pmp),
+      }))
+      .filter((l) => this.filtros.cumple(l as unknown as Record<string, unknown>)),
+  );
 
   constructor() {
+    inject(Syncfusion).preparar();
     effect(() => {
       const id = this.id();
       untracked(() => void this.cargar(id));
@@ -245,6 +344,24 @@ export class DetalleTrasladoComponente {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  protected recargar(): void {
+    void this.cargar(this.id());
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.lineasVista().map((l) => ({
+        busqueda: l.busqueda,
+        cantidadN: l.cantidad,
+        stockOrigenN: l.stockOrigen,
+        stockDestinoN: l.stockDestino,
+        pmpN: l.pmp,
+      })),
+      this.t()?.ref ?? 'stock-detalle-traslado',
+    );
   }
 
   protected numero(t: string): string {

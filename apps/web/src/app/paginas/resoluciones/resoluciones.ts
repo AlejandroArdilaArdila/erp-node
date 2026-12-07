@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, inject, type OnInit, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  type OnInit,
+  type Signal,
+  signal,
+} from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -11,7 +19,19 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import {
   type DatosResolucion,
@@ -20,6 +40,14 @@ import {
   ResolucionesApi,
   type TipoResolucion,
 } from './resoluciones-api';
+
+/** Fila de la grilla de un tipo: textos para filtrar y la resolución original para las acciones. */
+type FilaResolucion = Resolucion & {
+  uso: string;
+  claveTecnica: string;
+  estado: string;
+  original: Resolucion;
+};
 
 const VACIA = (): DatosResolucion => ({
   prefijo: '',
@@ -39,10 +67,17 @@ const VACIA = (): DatosResolucion => ({
  * equivalente POS, borrador, documento soporte) y tipo de documento, crear, editar, activar,
  * desactivar y eliminar (si no tiene documentos ni cajas). En los grupos del POS, el interruptor que
  * lo habilita en las cajas y su color.
+ *
+ * Cada tipo es una grilla (clave `resoluciones-tipo-<id>`; filtro por columna, ordenar, vista,
+ * exportar; atajos de la grilla F, G, C, T, E, V, R y L) con editar, activar y eliminar en la
+ * columna de acciones. El formulario de nueva o de edición aparece sobre la grilla de su tipo.
  */
 @Component({
   selector: 'erp-resoluciones',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
     NgTemplateOutlet,
     FormsModule,
     MatButtonModule,
@@ -53,7 +88,9 @@ const VACIA = (): DatosResolucion => ({
     MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -100,98 +137,181 @@ const VACIA = (): DatosResolucion => ({
                 <mat-icon>add</mat-icon> Nueva
               </button>
             </div>
-            @if (editando()?.tipo === t.id && editando()?.id === null) {
+            @if (editando()?.tipo === t.id) {
               <ng-container
                 *ngTemplateOutlet="formulario; context: { $implicit: t }"
               ></ng-container>
             }
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Prefijo</th>
-                  <th>Resolución</th>
-                  <th class="num">Desde</th>
-                  <th class="num">Hasta</th>
-                  @if (t.fechas) {
-                    <th>Vigencia</th>
-                  }
-                  <th>Uso</th>
-                  @if (t.claveTecnica) {
-                    <th>Clave técnica</th>
-                  }
-                  <th>Estado</th>
-                  <th class="acciones"></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (r of t.resoluciones; track r.id) {
-                  <tr [class.inactiva]="!r.activa">
-                    <td>
-                      <strong>{{ r.prefijo }}</strong>
-                    </td>
-                    <td>{{ r.resolucion }}</td>
-                    <td class="num">{{ numero(r.desde) }}</td>
-                    <td class="num">{{ numero(r.hasta) }}</td>
-                    @if (t.fechas) {
-                      <td [class.vencida]="vencida(r)">
+            <ejs-grid
+              [erpVistaGrilla]="'resoluciones-tipo-' + t.id"
+              #vista="vistaGrilla"
+              [dataSource]="filasDe(t.id)"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+              (rowDataBound)="marcarFila($event)"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vista"
+                  [filtrosActivos]="filtrosDe(t.id).filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportar(vista, t, 'excel')"
+                  (csv)="exportar(vista, t, 'csv')"
+                  (recargar)="cargar()"
+                  (quitarFiltros)="filtrosDe(t.id).limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="prefijo" headerText="Prefijo" width="110">
+                  <ng-template #template let-r
+                    ><strong>{{ r.prefijo }}</strong></ng-template
+                  >
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="prefijo" tipo="texto" [filtros]="filtrosDe(t.id)" />
+                  </ng-template>
+                </e-column>
+                <e-column field="resolucion" headerText="Resolución" width="170">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="resolucion"
+                      tipo="texto"
+                      [filtros]="filtrosDe(t.id)"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="desde"
+                  headerText="Desde"
+                  width="110"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-r>{{ numero(r.desde) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="desde" tipo="numero" [filtros]="filtrosDe(t.id)" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="hasta"
+                  headerText="Hasta"
+                  width="110"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-r>{{ numero(r.hasta) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="hasta" tipo="numero" [filtros]="filtrosDe(t.id)" />
+                  </ng-template>
+                </e-column>
+                @if (t.fechas) {
+                  <e-column field="fechaHasta" headerText="Vigencia" width="210">
+                    <ng-template #template let-r>
+                      <span [class.vencida]="vencida(r)">
                         {{ fecha(r.fechaDesde) }} – {{ fecha(r.fechaHasta) }}
                         @if (vencida(r)) {
                           <small>vencida</small>
                         }
-                      </td>
-                    }
-                    <td>{{ r.tipoFactura === 2 ? 'POS' : 'ERP' }}</td>
-                    @if (t.claveTecnica) {
-                      <td>{{ r.tieneClaveTecnica ? 'Registrada' : '—' }}</td>
-                    }
-                    <td>
-                      <span class="chip" [class.activa]="r.activa">{{
-                        r.activa ? 'Activa' : 'Inactiva'
-                      }}</span>
-                    </td>
-                    <td class="acciones">
+                      </span>
+                    </ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna
+                        campo="fechaHasta"
+                        tipo="fecha"
+                        [filtros]="filtrosDe(t.id)"
+                      />
+                    </ng-template>
+                  </e-column>
+                }
+                <e-column field="uso" headerText="Uso" width="90">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="uso"
+                      tipo="lista"
+                      [filtros]="filtrosDe(t.id)"
+                      [opciones]="opcionesUso"
+                    />
+                  </ng-template>
+                </e-column>
+                @if (t.claveTecnica) {
+                  <e-column field="claveTecnica" headerText="Clave técnica" width="130">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna
+                        campo="claveTecnica"
+                        tipo="lista"
+                        [filtros]="filtrosDe(t.id)"
+                        [opciones]="opcionesClave"
+                      />
+                    </ng-template>
+                  </e-column>
+                }
+                <e-column field="estado" headerText="Estado" width="110">
+                  <ng-template #template let-r>
+                    <span class="chip" [class.activa]="r.activa">{{ r.estado }}</span>
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="estado"
+                      tipo="lista"
+                      [filtros]="filtrosDe(t.id)"
+                      [opciones]="opcionesEstado"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  headerText=""
+                  width="150"
+                  textAlign="Center"
+                  [allowFiltering]="false"
+                  [allowSorting]="false"
+                  [allowReordering]="false"
+                  [showInColumnChooser]="false"
+                >
+                  <ng-template #template let-r>
+                    <span class="acciones">
                       <button
                         mat-icon-button
+                        type="button"
                         matTooltip="Editar"
-                        (click)="editar(t, r)"
+                        (click)="editar(t, r.original)"
                         [disabled]="ocupado()"
                       >
                         <mat-icon>edit</mat-icon>
                       </button>
                       <button
                         mat-icon-button
+                        type="button"
                         [matTooltip]="r.activa ? 'Desactivar' : 'Activar'"
-                        (click)="activar(t, r)"
+                        (click)="activar(t, r.original)"
                         [disabled]="ocupado()"
                       >
                         <mat-icon>{{ r.activa ? 'toggle_on' : 'toggle_off' }}</mat-icon>
                       </button>
                       <button
                         mat-icon-button
+                        type="button"
                         matTooltip="Eliminar"
-                        (click)="eliminar(t, r)"
+                        (click)="eliminar(t, r.original)"
                         [disabled]="ocupado()"
                       >
                         <mat-icon>delete</mat-icon>
                       </button>
-                    </td>
-                  </tr>
-                  @if (editando()?.tipo === t.id && editando()?.id === r.id) {
-                    <tr>
-                      <td [attr.colspan]="9" class="en-edicion">
-                        <ng-container
-                          *ngTemplateOutlet="formulario; context: { $implicit: t }"
-                        ></ng-container>
-                      </td>
-                    </tr>
-                  }
-                } @empty {
-                  <tr>
-                    <td colspan="9" class="vacio">Sin resoluciones.</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+                    </span>
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           </div>
         }
       </section>
@@ -362,30 +482,12 @@ const VACIA = (): DatosResolucion => ({
       border: 1px solid var(--mat-sys-outline-variant);
       cursor: pointer;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-      background: var(--mat-sys-surface);
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.35rem 0.6rem;
-      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .num {
-      text-align: right !important;
-      font-variant-numeric: tabular-nums;
-    }
     .acciones {
-      width: 1%;
+      display: inline-flex;
       white-space: nowrap;
     }
-    .inactiva td {
+    /* Resolución inactiva: la fila en tono apagado (rowDataBound). */
+    ejs-grid ::ng-deep .e-row.inactiva .e-rowcell {
       color: var(--mat-sys-on-surface-variant);
     }
     .vencida {
@@ -405,17 +507,11 @@ const VACIA = (): DatosResolucion => ({
       background: var(--erp-exito-fondo);
       color: var(--erp-exito);
     }
-    .vacio {
-      color: var(--mat-sys-on-surface-variant);
-    }
     .formulario {
       padding: 0.75rem;
       margin: 0.4rem 0;
       background: color-mix(in srgb, var(--mat-sys-tertiary) 6%, var(--mat-sys-surface));
       border-left: 3px solid var(--mat-sys-tertiary);
-    }
-    .en-edicion {
-      padding: 0 !important;
     }
     .fila {
       display: flex;
@@ -458,11 +554,80 @@ export class ResolucionesPagina implements OnInit {
   protected d: DatosResolucion = VACIA();
   private readonly hoy = new Date().toLocaleDateString('sv-SE');
 
+  protected readonly opcionesUso: OpcionFiltro[] = [
+    { valor: 'ERP', texto: 'ERP' },
+    { valor: 'POS', texto: 'POS' },
+  ];
+  protected readonly opcionesClave: OpcionFiltro[] = [
+    { valor: 'Registrada', texto: 'Registrada' },
+    { valor: '—', texto: 'Sin registrar' },
+  ];
+  protected readonly opcionesEstado: OpcionFiltro[] = [
+    { valor: 'Activa', texto: 'Activa' },
+    { valor: 'Inactiva', texto: 'Inactiva' },
+  ];
+  /** Filtros y filas de la grilla de cada tipo (se crean al pintarla; el id del tipo es fijo). */
+  private readonly filtrosTipo = new Map<number, FiltrosGrilla>();
+  private readonly filasTipo = new Map<number, Signal<FilaResolucion[]>>();
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
+  protected filtrosDe(idTipo: number): FiltrosGrilla {
+    let f = this.filtrosTipo.get(idTipo);
+    if (!f) {
+      f = new FiltrosGrilla();
+      this.filtrosTipo.set(idTipo, f);
+    }
+    return f;
+  }
+
+  /** Filas del tipo (una lista estable mientras no cambien los datos ni los filtros). */
+  protected filasDe(idTipo: number): FilaResolucion[] {
+    let filas = this.filasTipo.get(idTipo);
+    if (!filas) {
+      const filtros = this.filtrosDe(idTipo);
+      filas = computed(() => {
+        const tipo = this.grupos()
+          .flatMap((g) => g.tipos)
+          .find((t) => t.id === idTipo);
+        return (tipo?.resoluciones ?? [])
+          .map((r) => ({
+            ...r,
+            uso: r.tipoFactura === 2 ? 'POS' : 'ERP',
+            claveTecnica: r.tieneClaveTecnica ? 'Registrada' : '—',
+            estado: r.activa ? 'Activa' : 'Inactiva',
+            original: r,
+          }))
+          .filter((r) => filtros.cumple(r as unknown as Record<string, unknown>));
+      });
+      this.filasTipo.set(idTipo, filas);
+    }
+    return filas();
+  }
+
+  /** Resolución inactiva: fila apagada. */
+  protected marcarFila(e: RowDataBoundEventArgs): void {
+    e.row?.classList.toggle('inactiva', !(e.data as FilaResolucion).activa);
+  }
+
+  protected exportar(vista: VistaGrilla, t: TipoResolucion, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasDe(t.id).map(({ original: _o, ...r }) => ({
+        ...r,
+        fechaHasta: `${r.fechaDesde ?? ''} – ${r.fechaHasta ?? ''}`,
+      })),
+      `resoluciones-${t.nombre}`,
+    );
+  }
+
   async ngOnInit(): Promise<void> {
     await this.cargar();
   }
 
-  private async cargar(): Promise<void> {
+  protected async cargar(): Promise<void> {
     this.ocupado.set(true);
     try {
       const [g, p] = await Promise.all([this.api.listar(), this.api.facturacion()]);

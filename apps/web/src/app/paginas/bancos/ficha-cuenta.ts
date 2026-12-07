@@ -7,20 +7,33 @@ import {
   output,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatPaginatorModule, type PageEvent } from '@angular/material/paginator';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import {
+  FilterService,
+  GridComponent,
+  GridModule,
+  PageService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { DocumentosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { FormularioCuenta } from './formulario-cuenta';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
@@ -33,24 +46,63 @@ import {
 } from './bancos-api';
 
 /**
+ * Fila de la grilla de movimientos: montos como número solo para la columna (se muestran y
+ * exportan desde el texto exacto del movimiento original).
+ */
+interface FilaMovimiento {
+  id: number;
+  fechaValor: string | null;
+  descripcion: string;
+  tercero: string;
+  modo: string;
+  entra: number | null;
+  sale: number | null;
+  saldo: number;
+  conciliado: string;
+  original: MovimientoCuenta;
+}
+
+const aFilaMovimiento = (m: MovimientoCuenta): FilaMovimiento => ({
+  id: m.id,
+  fechaValor: m.fechaValor,
+  descripcion: m.descripcion ?? '',
+  tercero: m.tercero ?? '',
+  modo: m.nombreTipo ?? m.tipo ?? '',
+  entra: +m.monto > 0 ? Number(m.monto) : null,
+  sale: +m.monto < 0 ? -Number(m.monto) : null,
+  saldo: Number(m.saldo),
+  conciliado: m.conciliado ? 'Sí' : '',
+  original: m,
+});
+
+/**
  * Ficha de una cuenta bancaria o caja en consulta (custom/integros/bank/card.php en lectura y sus
  * movimientos): resumen con el saldo, datos de la cuenta, movimientos con saldo acumulado y
  * documentos.
+ *
+ * Movimientos en la grilla `banco-movimientos`, paginada en el servidor (el saldo acumulado lo
+ * calcula el servidor en orden de fecha). El servidor solo filtra por fecha: la columna Fecha tiene
+ * el filtro por rango (reemplaza los campos Desde/Hasta) y las demás columnas no filtran ni ordenan.
+ * Exportar trae todas las páginas con el filtro aplicado.
  */
 @Component({
   selector: 'erp-ficha-cuenta',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatPaginatorModule,
     MatProgressBarModule,
     MatTabsModule,
     DocumentosFicha,
     ResumenFicha,
     FormularioCuenta,
+    VistaGrilla,
   ],
+  providers: [PageService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
   template: `
@@ -213,91 +265,160 @@ import {
           </mat-tab>
 
           <mat-tab [label]="'Movimientos (' + c.movimientos + ')'">
-            <div class="filtros">
-              <mat-form-field subscriptSizing="dynamic">
-                <mat-label>Desde</mat-label>
-                <input
-                  matInput
-                  type="date"
-                  [value]="fechaDesde()"
-                  (change)="cambiarDesde($any($event.target).value)"
-                />
-              </mat-form-field>
-              <mat-form-field subscriptSizing="dynamic">
-                <mat-label>Hasta</mat-label>
-                <input
-                  matInput
-                  type="date"
-                  [value]="fechaHasta()"
-                  (change)="cambiarHasta($any($event.target).value)"
-                />
-              </mat-form-field>
-            </div>
-            @if (cargandoMovimientos()) {
-              <mat-progress-bar mode="indeterminate" />
-            }
-            <div class="desliza">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Descripción</th>
-                    <th>Tercero / pago</th>
-                    <th>Modo</th>
-                    <th class="num">Entra</th>
-                    <th class="num">Sale</th>
-                    <th class="num">Saldo</th>
-                    <th>Conc.</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (m of movimientos(); track m.id) {
-                    <tr>
-                      <td class="fecha">
-                        {{ fecha(m.fechaValor) }}
-                        @if (m.fechaOperacion && m.fechaOperacion !== m.fechaValor) {
-                          <span class="tenue">op. {{ fecha(m.fechaOperacion) }}</span>
+            <ng-template matTabContent>
+              @if (mov.error(); as e) {
+                <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+              }
+              <div class="contenedor-grilla" [class.cargando]="mov.cargando()">
+                <ejs-grid
+                  #grillaMov
+                  erpVistaGrilla="banco-movimientos"
+                  #vista="vistaGrilla"
+                  [dataSource]="mov.datos()"
+                  locale="es"
+                  height="100%"
+                  [allowPaging]="true"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 200, 500] }"
+                  [allowSorting]="false"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                  (dataStateChange)="mov.cargar($event)"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vista"
+                      [filtrosActivos]="mov.filtros.filtros().size"
+                      [ocupado]="mov.exportando()"
+                      ayudaExcel="Exportar a Excel (todas las páginas, con el filtro de fechas)"
+                      (excel)="exportar(vista, 'excel')"
+                      (csv)="exportar(vista, 'csv')"
+                      (recargar)="mov.cargar()"
+                      (quitarFiltros)="mov.filtros.limpiar()"
+                    />
+                  </ng-template>
+                  <ng-template #emptyRecordTemplate>
+                    <span class="tenue"
+                      >Sin movimientos{{
+                        mov.filtros.filtros().size ? ' en esas fechas' : ''
+                      }}.</span
+                    >
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="fechaValor" headerText="Fecha" width="190">
+                      <ng-template #template let-m>
+                        <span class="fecha">
+                          {{ fecha(m.original.fechaValor) }}
+                          @if (
+                            m.original.fechaOperacion &&
+                            m.original.fechaOperacion !== m.original.fechaValor
+                          ) {
+                            <span class="tenue">op. {{ fecha(m.original.fechaOperacion) }}</span>
+                          }
+                        </span>
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="fechaValor"
+                          tipo="fecha"
+                          [filtros]="mov.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="descripcion"
+                      headerText="Descripción"
+                      width="260"
+                      [allowFiltering]="false"
+                    >
+                      <ng-template #template let-m>
+                        {{ m.original.descripcion }}
+                        @if (m.original.numero) {
+                          <span class="tenue"> · N.º {{ m.original.numero }}</span>
                         }
-                      </td>
-                      <td>
-                        {{ m.descripcion }}
-                        @if (m.numero) {
-                          <span class="tenue"> · N.º {{ m.numero }}</span>
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="tercero"
+                      headerText="Tercero / pago"
+                      width="220"
+                      [allowFiltering]="false"
+                    >
+                      <ng-template #template let-m>
+                        @if (m.original.idTercero) {
+                          <a
+                            [href]="'/v/terceros/' + m.original.idTercero"
+                            target="_blank"
+                            rel="noopener"
+                            >{{ m.original.tercero }}</a
+                          >
                         }
-                      </td>
-                      <td>
-                        @if (m.idTercero) {
-                          <a [href]="'/v/terceros/' + m.idTercero" target="_blank" rel="noopener">{{
-                            m.tercero
-                          }}</a>
+                        @if (m.original.pago) {
+                          <span class="tenue"
+                            >{{ m.original.idTercero ? ' · ' : '' }}{{ m.original.pago.ref }}</span
+                          >
                         }
-                        @if (m.pago) {
-                          <span class="tenue">{{ m.idTercero ? ' · ' : '' }}{{ m.pago.ref }}</span>
-                        }
-                      </td>
-                      <td>{{ m.nombreTipo ?? m.tipo }}</td>
-                      <td class="num">{{ +m.monto > 0 ? pesos(m.monto) : '' }}</td>
-                      <td class="num negativo">{{ +m.monto < 0 ? pesos(abs(m.monto)) : '' }}</td>
-                      <td class="num" [class.negativo]="+m.saldo < 0">{{ pesos(m.saldo) }}</td>
-                      <td>{{ m.conciliado ? 'Sí' : '' }}</td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="8" class="vacio">
-                        Sin movimientos{{ fechaDesde() || fechaHasta() ? ' en esas fechas' : '' }}.
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-            <mat-paginator
-              [length]="totalMovimientos()"
-              [pageIndex]="pagina()"
-              [pageSize]="tamano()"
-              [pageSizeOptions]="[50, 100, 200, 500]"
-              (page)="paginar($event)"
-            />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="modo" headerText="Modo" width="140" [allowFiltering]="false" />
+                    <e-column
+                      field="entra"
+                      headerText="Entra"
+                      width="140"
+                      textAlign="Right"
+                      type="number"
+                      [allowFiltering]="false"
+                    >
+                      <ng-template #template let-m>{{
+                        +m.original.monto > 0 ? pesos(m.original.monto) : ''
+                      }}</ng-template>
+                    </e-column>
+                    <e-column
+                      field="sale"
+                      headerText="Sale"
+                      width="140"
+                      textAlign="Right"
+                      type="number"
+                      [allowFiltering]="false"
+                    >
+                      <ng-template #template let-m>
+                        <span class="negativo">{{
+                          +m.original.monto < 0 ? pesos(abs(m.original.monto)) : ''
+                        }}</span>
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="saldo"
+                      headerText="Saldo"
+                      width="150"
+                      textAlign="Right"
+                      type="number"
+                      [allowFiltering]="false"
+                    >
+                      <ng-template #template let-m>
+                        <span [class.negativo]="+m.original.saldo < 0">{{
+                          pesos(m.original.saldo)
+                        }}</span>
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="conciliado"
+                      headerText="Conc."
+                      width="90"
+                      [allowFiltering]="false"
+                    />
+                  </e-columns>
+                </ejs-grid>
+              </div>
+            </ng-template>
           </mat-tab>
 
           <mat-tab label="Documentos">
@@ -370,32 +491,12 @@ import {
     .nota {
       white-space: pre-line;
     }
-    .filtros {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0 1rem;
-      margin-bottom: 0.5rem;
+    .contenedor-grilla {
+      height: max(20rem, calc(100dvh - 24rem));
+      transition: opacity 0.15s;
     }
-    .desliza {
-      overflow-x: auto;
-    }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.35rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-      vertical-align: top;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .tabla tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
+    .contenedor-grilla.cargando {
+      opacity: 0.6;
     }
     .num {
       text-align: right;
@@ -441,27 +542,37 @@ export class FichaCuentaComponente {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected readonly movimientos = signal<MovimientoCuenta[]>([]);
-  protected readonly totalMovimientos = signal(0);
-  protected readonly pagina = signal(0);
-  protected readonly tamano = signal(50);
-  protected readonly fechaDesde = signal('');
-  protected readonly fechaHasta = signal('');
-  protected readonly cargandoMovimientos = signal(false);
-  private movimientosCargados = false;
+  private readonly grillaMov = viewChild<GridComponent>('grillaMov');
+  /** Movimientos de la cuenta: página, tamaño y filtro de fechas van al servidor. */
+  protected readonly mov = new CargadorGrilla<MovimientoCuenta, FilaMovimiento>(
+    (q) => this.pedirMovimientos(q),
+    aFilaMovimiento,
+    [],
+  );
 
   constructor() {
+    inject(Syncfusion).preparar();
     effect(() => {
       const id = this.id();
       untracked(() => void this.cargar(id));
+    });
+    let primera = true;
+    effect(() => {
+      this.mov.filtros.filtros();
+      if (primera) {
+        primera = false;
+        return;
+      }
+      untracked(() => this.mov.volverAPrimeraPagina(this.grillaMov()));
     });
   }
 
   private async cargar(id: number): Promise<void> {
     this.cargando.set(true);
     this.error.set(null);
-    this.movimientosCargados = false;
-    this.movimientos.set([]);
+    this.mov.datos.set({ result: [], count: 0 });
+    this.mov.ultimoEstado = { ...this.mov.ultimoEstado, skip: 0 };
+    this.mov.filtros.limpiar();
     try {
       const c = await this.api.ficha(id);
       this.c.set(c);
@@ -522,48 +633,44 @@ export class FichaCuentaComponente {
     }
   }
 
-  /** Los movimientos se piden al abrir su pestaña. */
+  /**
+   * Los movimientos se piden al abrir su pestaña. La grilla se crea de nuevo en cada visita
+   * (empieza en la primera página), así que se pide la primera página con el filtro actual.
+   */
   protected pestana(e: MatTabChangeEvent): void {
-    if (e.index === 1 && !this.movimientosCargados) void this.cargarMovimientos();
+    if (e.index === 1) void this.mov.cargar({ ...this.mov.ultimoEstado, skip: 0 });
   }
 
-  private async cargarMovimientos(): Promise<void> {
+  /** Consulta de la grilla → API de movimientos (solo página y rango de fechas). */
+  private async pedirMovimientos(
+    q: ConsultaServidor,
+  ): Promise<{ filas: MovimientoCuenta[]; total: number }> {
     const c = this.c();
-    if (!c) return;
-    this.cargandoMovimientos.set(true);
-    try {
-      const r = await this.api.movimientos(c.id, {
-        desde: this.pagina() * this.tamano(),
-        cantidad: this.tamano(),
-        fechaDesde: this.fechaDesde() || undefined,
-        fechaHasta: this.fechaHasta() || undefined,
-      });
-      this.movimientos.set(r.movimientos);
-      this.totalMovimientos.set(r.total);
-      this.movimientosCargados = true;
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-    } finally {
-      this.cargandoMovimientos.set(false);
-    }
+    if (!c) return { filas: [], total: 0 };
+    const fecha = (operador: 'mayorIgual' | 'menorIgual') =>
+      q.filtros.find((f) => f.campo === 'fechaValor' && f.operador === operador)?.valores[0] as
+        string | undefined;
+    const r = await this.api.movimientos(c.id, {
+      desde: q.desde,
+      cantidad: q.cantidad,
+      fechaDesde: fecha('mayorIgual'),
+      fechaHasta: fecha('menorIgual'),
+    });
+    return { filas: r.movimientos, total: r.total };
   }
 
-  protected paginar(e: PageEvent): void {
-    this.pagina.set(e.pageIndex);
-    this.tamano.set(e.pageSize);
-    void this.cargarMovimientos();
-  }
-
-  protected cambiarDesde(v: string): void {
-    this.fechaDesde.set(v);
-    this.pagina.set(0);
-    void this.cargarMovimientos();
-  }
-
-  protected cambiarHasta(v: string): void {
-    this.fechaHasta.set(v);
-    this.pagina.set(0);
-    void this.cargarMovimientos();
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const c = this.c();
+    void this.mov.exportar(vista, formato, `movimientos-${c?.ref ?? 'cuenta'}`, (m) => ({
+      fechaValor: this.fecha(m.fechaValor),
+      descripcion: (m.descripcion ?? '') + (m.numero ? ` · N.º ${m.numero}` : ''),
+      tercero: [m.tercero, m.pago?.ref].filter(Boolean).join(' · '),
+      modo: m.nombreTipo ?? m.tipo ?? '',
+      entra: +m.monto > 0 ? m.monto : '',
+      sale: +m.monto < 0 ? this.abs(m.monto) : '',
+      saldo: m.saldo,
+      conciliado: m.conciliado ? 'Sí' : '',
+    }));
   }
 
   protected abs(t: string): string {

@@ -15,7 +15,19 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import {
@@ -25,13 +37,40 @@ import {
 } from './compras-sugeridas-api';
 
 const PERIODOS: Record<string, string> = { week: 'Semanal', '15d': 'Quincenal', month: 'Mensual' };
-/** Productos que se pintan del detalle (se filtran con el buscador). */
-const MAX_VISIBLES = 300;
+const URGENCIAS: OpcionFiltro[] = ['Quiebre', 'Critico', 'Alerta', 'OK'].map((u) => ({
+  valor: u,
+  texto: u,
+}));
+
+type ProductoAnalisis = DetalleAnalisis['productos'][number];
+type FilaProducto = ProductoAnalisis & {
+  producto: string;
+  stockN: number | null;
+  enCaminoN: number | null;
+  sugerN: number | null;
+  margenN: number | null;
+};
+type FilaAnalisis = ResumenAnalisis & {
+  periodoTexto: string;
+  urgencias: string;
+  original: ResumenAnalisis;
+};
+
+/** Texto numérico a número para ordenar y filtrar (vacío: null). */
+const numero = (v: string | null | undefined): number | null =>
+  v === null || v === undefined || v.trim() === '' ? null : Number(v);
 
 /** "Guardar análisis": notas opcionales. Teclas: Enter o C guarda. */
 @Component({
   selector: 'erp-notas-analisis',
-  imports: [Atajo, FormsModule, MatButtonModule, MatDialogModule, MatFormFieldModule, MatInputModule],
+  imports: [
+    Atajo,
+    FormsModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h2 mat-dialog-title>Guardar análisis</h2>
@@ -54,7 +93,12 @@ const MAX_VISIBLES = 300;
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button mat-dialog-close>Cancelar</button>
-      <button mat-flat-button erpAtajo="C" erpAtajoEtiqueta="Guardar el análisis" (click)="guardar()">
+      <button
+        mat-flat-button
+        erpAtajo="C"
+        erpAtajoEtiqueta="Guardar el análisis"
+        (click)="guardar()"
+      >
         Guardar
       </button>
     </mat-dialog-actions>
@@ -82,20 +126,30 @@ export class NotasAnalisis {
  * guardados, del más reciente, y su detalle (filtros con que se calculó y cada producto; integros
  * no dejaba verlo). Elimina quien lo guardó o un administrador.
  *
- * Teclas: B buscar; Enter en una fila abre el detalle; V volver a la lista; X eliminar el análisis.
+ * La lista y el detalle son grillas con filtros por columna, exportar y vista (claves
+ * `compras-sugeridas-historial` y `compras-sugeridas-historial-detalle`).
+ *
+ * Teclas: B buscar; G ir a las filas (↑ ↓) y Enter abre el detalle (Ctrl+Enter también); V volver
+ * a la lista; X eliminar el análisis; de las grillas: F filtrar, C columnas, T vista.
  */
 @Component({
   selector: 'erp-historial-compras-sugeridas',
   imports: [
     Atajo,
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSlideToggleModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="historial" aria-label="Historial de análisis">
@@ -104,7 +158,12 @@ export class NotasAnalisis {
       }
       @if (detalle(); as d) {
         <div class="fila">
-          <button mat-stroked-button erpAtajo="V" erpAtajoEtiqueta="Volver a la lista" (click)="volver()">
+          <button
+            mat-stroked-button
+            erpAtajo="V"
+            erpAtajoEtiqueta="Volver a la lista"
+            (click)="volver()"
+          >
             <mat-icon>arrow_back</mat-icon> Volver
           </button>
           <span class="espacio"></span>
@@ -173,48 +232,116 @@ export class NotasAnalisis {
               (ngModelChange)="qProducto.set($event)"
             />
           </mat-form-field>
-          <mat-slide-toggle [ngModel]="soloPendientes()" (ngModelChange)="soloPendientes.set($event)">
+          <mat-slide-toggle
+            [ngModel]="soloPendientes()"
+            (ngModelChange)="soloPendientes.set($event)"
+          >
             Solo pendientes
           </mat-slide-toggle>
         </div>
-        <p class="pista">
-          {{ productos().total }} productos
-          @if (productos().total > productos().filas.length) {
-            · se muestran los primeros {{ productos().filas.length }}; busque para ver otros
-          }
-        </p>
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Producto</th>
-              @if (conAlmacen()) {
-                <th>Almacén</th>
-              }
-              <th>Urgencia</th>
-              <th class="num">Stock</th>
-              <th class="num">En camino</th>
-              <th class="num">Sugerencia</th>
-              <th class="num">Margen %</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of productos().filas; track $index) {
-              <tr>
-                <td>
-                  {{ p.nombre }}<span class="pista">{{ p.ref }}</span>
-                </td>
-                @if (conAlmacen()) {
-                  <td>{{ p.almacen ?? '' }}</td>
-                }
-                <td>{{ p.urgencia }}</td>
-                <td class="num">{{ p.stock }}</td>
-                <td class="num">{{ p.enCamino ?? '' }}</td>
-                <td class="num">{{ p.suger }}</td>
-                <td class="num">{{ p.margen ?? '' }}</td>
-              </tr>
+        <p class="pista">{{ productos().length }} productos</p>
+        <ejs-grid
+          erpVistaGrilla="compras-sugeridas-historial-detalle"
+          #vistaD="vistaGrilla"
+          [dataSource]="productos()"
+          locale="es"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vistaD"
+              [filtrosActivos]="filtrosD.filtros().size"
+              [exportable]="true"
+              [ocupado]="ocupado()"
+              (excel)="exportarDetalle(vistaD, 'excel')"
+              (csv)="exportarDetalle(vistaD, 'csv')"
+              (recargar)="abrir(d)"
+              (quitarFiltros)="filtrosD.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="producto" headerText="Producto" width="260">
+              <ng-template #template let-p>
+                {{ p.nombre }}<span class="pista">{{ p.ref }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosD" />
+              </ng-template>
+            </e-column>
+            @if (conAlmacen()) {
+              <e-column field="almacen" headerText="Almacén" width="140">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="almacen" tipo="texto" [filtros]="filtrosD" />
+                </ng-template>
+              </e-column>
             }
-          </tbody>
-        </table>
+            <e-column field="urgencia" headerText="Urgencia" width="110">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="urgencia"
+                  tipo="lista"
+                  [filtros]="filtrosD"
+                  [opciones]="opcionesUrgencia"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="stockN" headerText="Stock" width="100" textAlign="Right" type="number">
+              <ng-template #template let-p>{{ p.stock }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="stockN" tipo="numero" [filtros]="filtrosD" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="enCaminoN"
+              headerText="En camino"
+              width="100"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-p>{{ p.enCamino ?? '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="enCaminoN" tipo="numero" [filtros]="filtrosD" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="sugerN"
+              headerText="Sugerencia"
+              width="110"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-p>{{ p.suger }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="sugerN" tipo="numero" [filtros]="filtrosD" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="margenN"
+              headerText="Margen %"
+              width="100"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-p>{{ p.margen ?? '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="margenN" tipo="numero" [filtros]="filtrosD" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
       } @else {
         <div class="fila">
           <mat-form-field subscriptSizing="dynamic" class="ancho">
@@ -229,40 +356,83 @@ export class NotasAnalisis {
             />
           </mat-form-field>
         </div>
-        <table class="tabla lista">
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Usuario</th>
-              <th>Período</th>
-              <th class="num">Productos</th>
-              <th class="num" matTooltip="Quiebre / Crítico / Alerta / OK">Q / C / A / OK</th>
-              <th>Notas</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (h of filas(); track h.id) {
-              <tr
-                tabindex="0"
-                (click)="abrir(h)"
-                (keydown.enter)="abrir(h)"
-                (keydown.arrowdown)="mover($event, 1)"
-                (keydown.arrowup)="mover($event, -1)"
-              >
-                <td>{{ h.fecha }}</td>
-                <td>{{ h.usuario ?? '' }}</td>
-                <td>{{ periodo(h) }}</td>
-                <td class="num">{{ h.total }}</td>
-                <td class="num">{{ h.quiebre }} / {{ h.critico }} / {{ h.alerta }} / {{ h.ok }}</td>
-                <td>{{ h.notas }}</td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="6" class="vacio">Sin análisis guardados.</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+        <ejs-grid
+          erpVistaGrilla="compras-sugeridas-historial"
+          class="lista"
+          #vista="vistaGrilla"
+          [dataSource]="filasVista()"
+          locale="es"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          [urlFila]="sinVentana"
+          (clicFila)="abrir($any($event.rowData).original)"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtros.filtros().size"
+              [exportable]="true"
+              [ocupado]="ocupado()"
+              (excel)="exportar(vista, 'excel')"
+              (csv)="exportar(vista, 'csv')"
+              (recargar)="cargar()"
+              (quitarFiltros)="filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="fecha" headerText="Fecha" width="160">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="usuario" headerText="Usuario" width="140">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="periodoTexto" headerText="Período" width="240">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="periodoTexto" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="total"
+              headerText="Productos"
+              width="110"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="total" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="urgencias" headerText="Q / C / A / OK" width="140" textAlign="Right">
+              <ng-template #headerTemplate>
+                <span matTooltip="Quiebre / Crítico / Alerta / OK">Q / C / A / OK</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="urgencias" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="notas" headerText="Notas" width="240">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="notas" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
         @if (filas().length < total()) {
           <button mat-button (click)="mas()" [disabled]="ocupado()">
             Ver más ({{ filas().length }} de {{ total() }})
@@ -311,34 +481,12 @@ export class NotasAnalisis {
     .datos dd {
       margin: 0;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .lista tbody tr {
+    .lista ::ng-deep .e-row {
       cursor: pointer;
-    }
-    .lista tbody tr:hover,
-    .lista tbody tr:focus {
-      background: var(--mat-sys-surface-container-high);
-      outline: none;
-    }
-    .num {
-      text-align: right;
     }
     .pista {
       display: block;
       font-size: 0.75rem;
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .vacio {
       color: var(--mat-sys-on-surface-variant);
     }
   `,
@@ -358,16 +506,41 @@ export class HistorialComprasSugeridas implements OnInit {
   protected readonly conAlmacen = computed(
     () => this.detalle()?.productos.some((p) => !!p.almacen) ?? false,
   );
-  protected readonly productos = computed(() => {
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly filtrosD = new FiltrosGrilla();
+  protected readonly opcionesUrgencia = URGENCIAS;
+  /** La lista no tiene ventana propia: doble clic y Ctrl+Enter también abren el detalle. */
+  protected readonly sinVentana = (): string | null => null;
+  protected readonly filasVista = computed<FilaAnalisis[]>(() =>
+    this.filas()
+      .map((h) => ({
+        ...h,
+        periodoTexto: this.periodo(h),
+        urgencias: `${h.quiebre} / ${h.critico} / ${h.alerta} / ${h.ok}`,
+        original: h,
+      }))
+      .filter((h) => this.filtros.cumple(h as unknown as Record<string, unknown>)),
+  );
+  /** Productos del detalle: el buscador, "Solo pendientes" y los filtros de columna. */
+  protected readonly productos = computed<FilaProducto[]>(() => {
     const d = this.detalle();
-    if (!d) return { filas: [], total: 0 };
+    if (!d) return [];
     const q = this.qProducto().trim().toLowerCase();
-    const todas = d.productos.filter(
-      (p) =>
-        (!this.soloPendientes() || ['Quiebre', 'Critico', 'Alerta'].includes(p.urgencia)) &&
-        (q === '' || p.ref.toLowerCase().includes(q) || p.nombre.toLowerCase().includes(q)),
-    );
-    return { filas: todas.slice(0, MAX_VISIBLES), total: todas.length };
+    return d.productos
+      .filter(
+        (p) =>
+          (!this.soloPendientes() || ['Quiebre', 'Critico', 'Alerta'].includes(p.urgencia)) &&
+          (q === '' || p.ref.toLowerCase().includes(q) || p.nombre.toLowerCase().includes(q)),
+      )
+      .map((p) => ({
+        ...p,
+        producto: `${p.nombre} ${p.ref}`,
+        stockN: numero(p.stock),
+        enCaminoN: numero(p.enCamino),
+        sugerN: numero(p.suger),
+        margenN: numero(p.margen),
+      }))
+      .filter((p) => this.filtrosD.cumple(p as unknown as Record<string, unknown>));
   });
   private espera: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
@@ -397,7 +570,7 @@ export class HistorialComprasSugeridas implements OnInit {
     this.espera = setTimeout(() => void this.cargar(), 300);
   }
 
-  private async cargar(desde = 0): Promise<void> {
+  protected async cargar(desde = 0): Promise<void> {
     const n = ++this.peticion;
     try {
       const r = await this.api.historial(this.q().trim(), desde);
@@ -416,11 +589,20 @@ export class HistorialComprasSugeridas implements OnInit {
     this.ocupado.set(false);
   }
 
-  protected mover(e: Event, paso: number): void {
-    e.preventDefault();
-    const fila = e.target as HTMLElement;
-    const otra = paso > 0 ? fila.nextElementSibling : fila.previousElementSibling;
-    if (otra instanceof HTMLElement) otra.focus();
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasVista().map(({ original: _o, ...h }) => h),
+      'historial-compras-sugeridas',
+    );
+  }
+
+  protected exportarDetalle(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.productos().map((p) => ({ ...p, producto: `${p.ref} ${p.nombre}` })),
+      'analisis-compras-sugeridas',
+    );
   }
 
   protected async abrir(h: ResumenAnalisis): Promise<void> {
@@ -429,6 +611,7 @@ export class HistorialComprasSugeridas implements OnInit {
     try {
       this.qProducto.set('');
       this.soloPendientes.set(false);
+      this.filtrosD.limpiar();
       this.detalle.set(await this.api.analisis(h.id));
     } catch (e) {
       this.error.set(mensajeDeError(e));

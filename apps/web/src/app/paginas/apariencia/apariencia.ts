@@ -15,12 +15,30 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { confirmar } from '../../nucleo/confirmacion';
 import { AparienciaService, hexValido, URL_LOGO } from '../../nucleo/apariencia/apariencia.service';
 import { esquemaMaterial, type PaletaInterfaz, sugerirPaleta } from '../../nucleo/apariencia/color';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 
 type Rol = 'primario' | 'secundario' | 'terciario';
+
+/** Filas de muestra de la grilla de la vista previa (no son datos: solo enseñan los colores). */
+const DEMO = [
+  { producto: 'Arroz 500 g', precio: 3500, precioTexto: '$ 3.500' },
+  { producto: 'Aceite 900 ml', precio: 9950, precioTexto: '$ 9.950' },
+  { producto: 'Café 250 g', precio: 12900, precioTexto: '$ 12.900' },
+];
 
 const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
   {
@@ -45,10 +63,17 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
  * Apariencia (solo administradores): sugiere una paleta desde los colores del logo de la empresa
  * (Configuración > Empresa de Dolibarr) y deja elegir cada color. Los cambios se ven en vivo en
  * toda la aplicación; "Guardar para todos" los deja para todos los usuarios.
+ *
+ * La vista previa muestra una grilla de Syncfusion real (`apariencia-vista-previa`, con su barra,
+ * filtros, selección y hover) en lugar de una tabla de maqueta: así se ve exactamente cómo quedan
+ * las grillas de la aplicación con la paleta elegida. Sus filas son de muestra.
  */
 @Component({
   selector: 'erp-apariencia',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
     MatButtonModule,
     MatButtonToggleModule,
     MatCheckboxModule,
@@ -56,7 +81,9 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
     MatIconModule,
     MatProgressBarModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
@@ -180,24 +207,56 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
           <span class="chip secundario">Secundario</span>
           <span class="chip terciario">Terciario</span>
         </div>
-        <table class="demo-tabla">
-          <thead>
-            <tr>
-              <th>Producto</th>
-              <th class="num">Precio</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>Arroz 500 g</td>
-              <td class="num">$ 3.500</td>
-            </tr>
-            <tr class="seleccionada">
-              <td>Aceite 900 ml</td>
-              <td class="num">$ 9.950</td>
-            </tr>
-          </tbody>
-        </table>
+        <ejs-grid
+          class="demo-grilla"
+          erpVistaGrilla="apariencia-vista-previa"
+          #vista="vistaGrilla"
+          [dataSource]="demoVista()"
+          locale="es"
+          [selectedRowIndex]="1"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtrosDemo.filtros().size"
+              (excel)="exportarDemo(vista, 'excel')"
+              (csv)="exportarDemo(vista, 'csv')"
+              (recargar)="filtrosDemo.limpiar()"
+              (quitarFiltros)="filtrosDemo.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="producto" headerText="Producto" width="200">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosDemo" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="precio"
+              headerText="Precio"
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-f>{{ f.precioTexto }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="precio" tipo="numero" [filtros]="filtrosDemo" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
         <p class="tenue">Toda la aplicación (menú, grillas y fichas) ya muestra estos colores.</p>
       </section>
     </div>
@@ -428,27 +487,6 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
       background: var(--mat-sys-tertiary-container);
       color: var(--mat-sys-on-tertiary-container);
     }
-    .demo-tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    .demo-tabla th,
-    .demo-tabla td {
-      padding: 0.4rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .demo-tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .demo-tabla .seleccionada {
-      background: var(--mat-sys-secondary-container);
-      color: var(--mat-sys-on-secondary-container);
-    }
-    .demo-tabla .num {
-      text-align: right;
-    }
     .pie {
       position: sticky;
       bottom: -0.75rem;
@@ -493,8 +531,22 @@ export class AparienciaPagina implements OnDestroy {
     return b ? esquemaMaterial(b) : null;
   });
 
+  protected readonly filtrosDemo = new FiltrosGrilla();
+  protected readonly demoVista = computed(() =>
+    DEMO.filter((f) => this.filtrosDemo.cumple(f as unknown as Record<string, unknown>)),
+  );
+
   constructor() {
+    inject(Syncfusion).preparar();
     void this.iniciar();
+  }
+
+  protected exportarDemo(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.demoVista().map(({ producto, precio }) => ({ producto, precio })),
+      'apariencia-vista-previa',
+    );
   }
 
   ngOnDestroy(): void {

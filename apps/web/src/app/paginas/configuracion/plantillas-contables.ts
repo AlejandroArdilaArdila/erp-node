@@ -3,7 +3,6 @@ import {
   Component,
   computed,
   effect,
-  ElementRef,
   inject,
   type OnInit,
   signal,
@@ -33,7 +32,9 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
-import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
@@ -69,13 +70,24 @@ type Panel =
 
 const NATURALEZA = { D: 'Débito', C: 'Crédito' } as const;
 
+/** Línea en la grilla del panel: los textos de cada columna (para ordenar, filtrar y exportar). */
+type LineaGrilla = LineaPlantilla & {
+  tipoDocumentoTexto: string;
+  tipoContribuyenteTexto: string;
+  cuentaTexto: string;
+  grupoTexto: string;
+  naturalezaTexto: string;
+};
+
 /** Validación hecha en el navegador: su texto se muestra tal cual. */
 class Aviso extends Error {}
 
 /**
  * Plantillas contables (reemplaza plantillas_conf.php y plantillas_form.php): listado del servidor;
  * clic o Enter en una plantilla → panel con su referencia y sus líneas (cuentas por tipo de
- * documento y tipo de contribuyente). Atajos: N nueva, H historial. En el panel: A agregar línea, B buscar, ↑/↓ y Enter en las líneas, C clonar, E eliminar, H historial; en el
+ * documento y tipo de contribuyente). Atajos: N nueva, H historial. En el panel: A agregar línea,
+ * B buscar, la grilla de las líneas (G ir a ella, ↑/↓ y Enter en las líneas, F filtrar), C clonar
+ * (por eso Columnas de la barra de esa grilla queda sin letra), E eliminar, H historial; en el
  * formulario de línea G o Ctrl+S guardar, D débito, R crédito y Q quitar; Esc cierra.
  */
 @Component({
@@ -83,6 +95,7 @@ class Aviso extends Error {}
   imports: [
     Atajo,
     BarraGrilla,
+    ClicFila,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -209,7 +222,14 @@ class Aviso extends Error {}
             <form class="formulario" (ngSubmit)="crear()">
               <mat-form-field>
                 <mat-label>Referencia</mat-label>
-                <input matInput name="ref" required maxlength="128" data-primero [(ngModel)]="ref" />
+                <input
+                  matInput
+                  name="ref"
+                  required
+                  maxlength="128"
+                  data-primero
+                  [(ngModel)]="ref"
+                />
                 <mat-hint>Nombre único de la plantilla, p. ej. «Gravados 19 %».</mat-hint>
               </mat-form-field>
               <div class="acciones">
@@ -339,7 +359,12 @@ class Aviso extends Error {}
                   <div class="fila">
                     <mat-form-field>
                       <mat-label>Tipo de documento</mat-label>
-                      <mat-select name="tipoDocumento" required [(ngModel)]="l.tipoDocumento" data-sub>
+                      <mat-select
+                        name="tipoDocumento"
+                        required
+                        [(ngModel)]="l.tipoDocumento"
+                        data-sub
+                      >
                         @for (o of catalogos()?.tiposDocumento ?? []; track o.id) {
                           <mat-option [value]="'' + o.id">{{ o.nombre }}</mat-option>
                         }
@@ -461,50 +486,110 @@ class Aviso extends Error {}
                   </mat-select>
                 </mat-form-field>
               </div>
-              <table #tablaLineas class="lineas">
-                <thead>
-                  <tr>
-                    <th>Tipo documento</th>
-                    <th>Tipo contribuyente</th>
-                    <th>Cuenta</th>
-                    <th>Rol contable</th>
-                    <th>Naturaleza</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (x of lineasVisibles(); track x.id; let i = $index) {
-                    <tr
-                      tabindex="0"
-                      [attr.data-fila]="i"
-                      [class.activa]="linea()?.id === x.id"
-                      (click)="editarLinea(x)"
-                      (keydown.enter)="editarLinea(x)"
-                      (keydown.arrowdown)="mover($event, i + 1)"
-                      (keydown.arrowup)="mover($event, i - 1)"
+              <!-- La grilla se crea de nuevo al abrir o cerrar un subformulario: así sus atajos
+                   (G ir a la grilla, C columnas) quedan detrás del G guardar del subformulario. -->
+              @for (sub of [linea() !== null || clonarRef() !== null]; track sub) {
+                <ejs-grid
+                  erpVistaGrilla="plantillas-contables-lineas"
+                  #vistaL="vistaGrilla"
+                  [dataSource]="lineasGrilla()"
+                  locale="es"
+                  [allowPaging]="lineasGrilla().length > 50"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 200, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                  [urlFila]="sinVentana"
+                  (clicFila)="clicLinea($event)"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaL"
+                      [filtrosActivos]="filtrosL.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="ocupado()"
+                      (excel)="exportarLineas(vistaL, 'excel')"
+                      (csv)="exportarLineas(vistaL, 'csv')"
+                      (recargar)="recargarPlantilla()"
+                      (quitarFiltros)="filtrosL.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="tipoDocumentoTexto" headerText="Tipo documento" width="170">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="tipoDocumentoTexto"
+                          tipo="texto"
+                          [filtros]="filtrosL"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="tipoContribuyenteTexto"
+                      headerText="Tipo contribuyente"
+                      width="170"
                     >
-                      <td>{{ x.tipoDocumento ?? x.idTipoDocumento }}</td>
-                      <td>{{ x.tipoContribuyente ?? x.idTipoContribuyente }}</td>
-                      <td>
-                        {{ x.cuenta }} · {{ x.nombreCuenta ?? '(no está en el PUC)' }}
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="tipoContribuyenteTexto"
+                          tipo="texto"
+                          [filtros]="filtrosL"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="cuentaTexto" headerText="Cuenta" width="280">
+                      <ng-template #template let-x>
+                        {{ x.cuentaTexto }}
                         @if (x.formaPago) {
                           <span class="tenue"> · {{ x.formaPago }}</span>
                         }
-                      </td>
-                      <td [class.propio]="x.idGrupoOverride !== null">{{ x.grupo ?? '' }}</td>
-                      <td>{{ naturaleza[x.naturaleza] }}</td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="5" class="tenue">
-                        {{ p.lineas.length === 0 ? 'La plantilla no tiene cuentas.' : 'Ninguna cuenta coincide.' }}
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="cuentaTexto" tipo="texto" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="grupoTexto" headerText="Rol contable" width="170">
+                      <ng-template #template let-x>
+                        <span [class.propio]="x.idGrupoOverride !== null">{{ x.grupoTexto }}</span>
+                      </ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna campo="grupoTexto" tipo="texto" [filtros]="filtrosL" />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="naturalezaTexto" headerText="Naturaleza" width="120">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="naturalezaTexto"
+                          tipo="lista"
+                          [filtros]="filtrosL"
+                          [opciones]="opcionesNaturaleza"
+                        />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+              }
+              @if (lineasGrilla().length === 0) {
+                <p class="tenue">
+                  {{
+                    p.lineas.length === 0
+                      ? 'La plantilla no tiene cuentas.'
+                      : 'Ninguna cuenta coincide.'
+                  }}
+                </p>
+              }
               <p class="teclas">
-                A agregar · B buscar · ↑/↓ y Enter en las cuentas · C clonar · H
-                historial · E eliminar · Esc cerrar
+                A agregar · B buscar · G ir a las cuentas, ↑/↓ y Enter en ellas · F filtrar · C
+                clonar · H historial · E eliminar · Esc cerrar
               </p>
             } @else {
               <p class="tenue">Cargando…</p>
@@ -591,30 +676,8 @@ class Aviso extends Error {}
     .peligro {
       color: var(--mat-sys-error);
     }
-    .lineas {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .lineas th,
-    .lineas td {
-      text-align: left;
-      padding: 0.4rem 0.5rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-    }
-    .lineas th {
-      position: sticky;
-      top: 0;
-      background: var(--mat-sys-surface-container-high);
-    }
-    .lineas tbody tr {
+    ejs-grid ::ng-deep .e-row {
       cursor: pointer;
-    }
-    .lineas tbody tr:hover,
-    .lineas tbody tr:focus,
-    .lineas tbody tr.activa {
-      background: var(--mat-sys-secondary-container);
-      outline: none;
     }
     .propio {
       font-weight: 600;
@@ -656,9 +719,15 @@ export class PlantillasContables implements OnInit {
   private readonly sesion = inject(SesionService);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
-  private readonly tablaLineas = viewChild<ElementRef<HTMLTableElement>>('tablaLineas');
 
   protected readonly naturaleza = NATURALEZA;
+  protected readonly opcionesNaturaleza: OpcionFiltro[] = Object.values(NATURALEZA).map((t) => ({
+    valor: t,
+    texto: t,
+  }));
+  protected readonly filtrosL = new FiltrosGrilla();
+  /** Las líneas no tienen ventana propia: Ctrl+Enter y doble clic también las editan. */
+  protected readonly sinVentana = (): string | null => null;
   protected readonly c = new CargadorGrilla<PlantillaFila, PlantillaFila>(
     (q) => this.api.consultar(q),
     (f) => f,
@@ -704,6 +773,19 @@ export class PlantillasContables implements OnInit {
 
   protected readonly lineasVisibles = computed(() =>
     filtrarLineas(this.plantilla()?.lineas ?? [], this.buscarTexto(), this.filtroTipoDoc()),
+  );
+
+  protected readonly lineasGrilla = computed<LineaGrilla[]>(() =>
+    this.lineasVisibles()
+      .map((x) => ({
+        ...x,
+        tipoDocumentoTexto: x.tipoDocumento ?? String(x.idTipoDocumento),
+        tipoContribuyenteTexto: x.tipoContribuyente ?? String(x.idTipoContribuyente),
+        cuentaTexto: `${x.cuenta} · ${x.nombreCuenta ?? '(no está en el PUC)'}`,
+        grupoTexto: x.grupo ?? '',
+        naturalezaTexto: NATURALEZA[x.naturaleza],
+      }))
+      .filter((x) => this.filtrosL.cumple(x as unknown as Record<string, unknown>)),
   );
 
   protected readonly tituloPanel = computed(() => {
@@ -762,6 +844,7 @@ export class PlantillasContables implements OnInit {
     this.clonarRef.set(null);
     this.buscarTexto.set('');
     this.filtroTipoDoc.set('');
+    this.filtrosL.limpiar();
     this.plantilla.set(null);
     this.panel.set({ modo: 'plantilla', id });
     try {
@@ -883,11 +966,24 @@ export class PlantillasContables implements OnInit {
     this.enfocar('[data-sub]');
   }
 
-  protected mover(ev: Event, i: number): void {
-    ev.preventDefault();
-    this.tablaLineas()
-      ?.nativeElement.querySelector<HTMLElement>(`tr[data-fila="${i}"]`)
-      ?.focus();
+  protected clicLinea(e: RecordClickEventArgs): void {
+    const x = e.rowData as LineaGrilla | undefined;
+    if (x) this.editarLinea(x);
+  }
+
+  /** Vuelve a leer la plantilla abierta (botón Recargar de la grilla de sus cuentas). */
+  protected recargarPlantilla(): Promise<void> {
+    const p = this.plantilla();
+    if (!p) return Promise.resolve();
+    return this.hacer(async () => this.mostrar(await this.api.ficha(p.id)));
+  }
+
+  protected exportarLineas(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.lineasGrilla(),
+      `plantilla-${this.plantilla()?.ref ?? 'cuentas'}`,
+    );
   }
 
   protected async buscarCuenta(q: string): Promise<void> {
@@ -989,4 +1085,3 @@ export class PlantillasContables implements OnInit {
     return this.c.exportar(this.vista(), formato, 'plantillas-contables', (f) => f);
   }
 }
-

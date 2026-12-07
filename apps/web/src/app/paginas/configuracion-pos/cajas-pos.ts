@@ -19,8 +19,24 @@ import { MatSelectModule } from '@angular/material/select';
 import { type MatSlideToggleChange, MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { firstValueFrom } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 
 interface Caja {
@@ -37,6 +53,17 @@ interface Caja {
   resolucionPos: number | null;
   resolucionBorrador: number | null;
   almacenes: number[];
+}
+/** Fila de la grilla: textos para filtrar, ordenar y exportar; la caja original para las acciones. */
+interface FilaCaja {
+  rowid: number;
+  code: string;
+  name: string;
+  sucursal: string;
+  almacenes: string;
+  resolucion: string;
+  estado: 'Sí' | 'No';
+  original: Caja;
 }
 interface Opcion {
   id: number;
@@ -88,11 +115,20 @@ const vacio = (): Formulario => ({
 /**
  * Cajas (reemplaza integrospos/admin/cajas.php): registradoras independientes de las terminales, con
  * su sucursal y almacenes, datáfono y resoluciones. El código sale de la máscara de Parámetros.
+ *
+ * Grilla `pos-cajas` (barra, filtros por columna, vista y exportar). Clic o Enter en una fila la
+ * edita en el formulario. Atajos: N nombre, A crear / guardar, X cancelar la edición (además los de
+ * la grilla: F, G, E, V, R, L, C, T).
  */
 @Component({
   selector: 'erp-cajas-pos',
   imports: [
+    Atajo,
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
@@ -102,7 +138,9 @@ const vacio = (): Formulario => ({
     MatSelectModule,
     MatSlideToggleModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (ocupado()) {
@@ -130,7 +168,7 @@ const vacio = (): Formulario => ({
         <div class="fila">
           <mat-form-field class="largo">
             <mat-label>Nombre</mat-label>
-            <input matInput name="name" maxlength="60" required [(ngModel)]="f.name" />
+            <input matInput erpAtajo="N" name="name" maxlength="60" required [(ngModel)]="f.name" />
           </mat-form-field>
           <mat-checkbox name="activo" [(ngModel)]="f.activo">Activa</mat-checkbox>
         </div>
@@ -156,7 +194,9 @@ const vacio = (): Formulario => ({
               }
             </mat-select>
             @if (sucursalSinHijos()) {
-              <mat-hint>La sucursal no tiene almacenes: al guardar se crea su almacén principal.</mat-hint>
+              <mat-hint
+                >La sucursal no tiene almacenes: al guardar se crea su almacén principal.</mat-hint
+              >
             }
           </mat-form-field>
         } @else {
@@ -209,9 +249,9 @@ const vacio = (): Formulario => ({
         }
         <div class="botones">
           @if (editando()) {
-            <button mat-button type="button" (click)="limpiar()">Cancelar</button>
+            <button mat-button type="button" erpAtajo="X" (click)="limpiar()">Cancelar</button>
           }
-          <button mat-flat-button type="submit" [disabled]="ocupado()">
+          <button mat-flat-button type="submit" erpAtajo="A" [disabled]="ocupado()">
             <mat-icon>save</mat-icon> {{ editando() ? 'Guardar cambios' : 'Crear caja' }}
           </button>
         </div>
@@ -219,53 +259,113 @@ const vacio = (): Formulario => ({
 
       <div class="tarjeta lista">
         <h3>Cajas</h3>
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Código</th>
-              <th>Nombre</th>
+        <!-- La grilla se crea con la pantalla cargada: la columna Sucursal depende de ella. -->
+        @if (p()) {
+          <ejs-grid
+            erpVistaGrilla="pos-cajas"
+            #vista="vistaGrilla"
+            [dataSource]="filas()"
+            locale="es"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+            [urlFila]="sinVentana"
+            (clicFila)="alClicFila($event)"
+            (rowDataBound)="marcarFila($event)"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vista"
+                [filtrosActivos]="filtros.filtros().size"
+                [ocupado]="ocupado()"
+                (excel)="exportar(vista, 'excel')"
+                (csv)="exportar(vista, 'csv')"
+                (recargar)="cargar()"
+                (quitarFiltros)="filtros.limpiar()"
+              />
+            </ng-template>
+            <ng-template #emptyRecordTemplate>
+              <span class="vacio">{{
+                (p()?.cajas ?? []).length ? 'Ninguna caja cumple los filtros.' : 'No hay cajas.'
+              }}</span>
+            </ng-template>
+            <e-columns>
+              <e-column field="code" headerText="Código" width="110">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="code" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="name" headerText="Nombre" width="180">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="name" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
               @if (p()?.sucursales) {
-                <th>Sucursal</th>
+                <e-column field="sucursal" headerText="Sucursal" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="sucursal" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
               }
-              <th>Almacenes</th>
-              <th>Resolución POS</th>
-              <th>Activa</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (c of p()?.cajas ?? []; track c.rowid) {
-              <tr [class.inactiva]="!c.activo" [class.seleccionada]="editando() === c.rowid">
-                <td>{{ c.code }}</td>
-                <td>{{ c.name }}</td>
-                @if (p()?.sucursales) {
-                  <td>{{ nombreAlmacen(c.fkWarehouseSucursal) }}</td>
-                }
-                <td>{{ nombresAlmacenes(c.almacenes) }}</td>
-                <td>{{ textoResolucion(c.resolucionPos) }}</td>
-                <td>
+              <e-column field="almacenes" headerText="Almacenes" width="200">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="almacenes" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="resolucion" headerText="Resolución POS" width="200">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="resolucion" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column field="estado" headerText="Activa" width="100">
+                <ng-template #template let-f>
                   <mat-slide-toggle
-                    [checked]="c.activo === 1"
-                    (change)="activar(c, $event)"
-                    aria-label="Activa"
+                    [checked]="f.original.activo === 1"
+                    (change)="activar(f.original, $event)"
+                    [attr.aria-label]="'Activa: ' + f.name"
                   />
-                </td>
-                <td class="acciones">
-                  <button mat-icon-button matTooltip="Editar" (click)="editar(c)">
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="estado"
+                    tipo="lista"
+                    [filtros]="filtros"
+                    [opciones]="opcionesEstado"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column headerText="" width="110" [allowFiltering]="false" [allowSorting]="false">
+                <ng-template #template let-f>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Editar"
+                    (click)="editar(f.original)"
+                  >
                     <mat-icon>edit</mat-icon>
                   </button>
-                  <button mat-icon-button matTooltip="Eliminar" (click)="eliminar(c)">
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Eliminar"
+                    (click)="eliminar(f.original)"
+                  >
                     <mat-icon>delete</mat-icon>
                   </button>
-                </td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="7" class="vacio">No hay cajas.</td>
-              </tr>
-            }
-          </tbody>
-        </table>
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+        }
       </div>
     </div>
   `,
@@ -344,35 +444,15 @@ const vacio = (): Formulario => ({
       gap: 0.5rem;
     }
     .lista {
-      overflow-x: auto;
+      min-width: 0;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-      background: var(--mat-sys-surface);
+    ejs-grid ::ng-deep .e-row {
+      cursor: pointer;
     }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.5rem;
-      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .acciones {
-      width: 1%;
-      white-space: nowrap;
-    }
-    .inactiva td {
+    ejs-grid ::ng-deep .e-row.inactiva .e-rowcell {
       color: var(--mat-sys-on-surface-variant);
     }
-    .seleccionada td {
-      background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent);
-    }
     .vacio {
-      text-align: center !important;
       color: var(--mat-sys-on-surface-variant);
     }
   `,
@@ -403,11 +483,58 @@ export class CajasPos implements OnInit {
     () => this.sucursal() !== null && this.hijos().length === 0,
   );
 
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly opcionesEstado: OpcionFiltro[] = [
+    { valor: 'Sí', texto: 'Activa' },
+    { valor: 'No', texto: 'Inactiva' },
+  ];
+  protected readonly filas = computed<FilaCaja[]>(() =>
+    (this.p()?.cajas ?? [])
+      .map((c) => ({
+        rowid: c.rowid,
+        code: c.code,
+        name: c.name,
+        sucursal: this.nombreAlmacen(c.fkWarehouseSucursal),
+        almacenes: this.nombresAlmacenes(c.almacenes),
+        resolucion: this.textoResolucion(c.resolucionPos),
+        estado: c.activo === 1 ? ('Sí' as const) : ('No' as const),
+        original: c,
+      }))
+      .filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>)),
+  );
+  /** Las cajas no tienen ventana propia: el doble clic también edita. */
+  protected readonly sinVentana = (): string | null => null;
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
   async ngOnInit(): Promise<void> {
     await this.cargar();
   }
 
-  private async cargar(): Promise<void> {
+  protected alClicFila(e: RecordClickEventArgs): void {
+    const f = e.rowData as FilaCaja | undefined;
+    if (f) this.editar(f.original);
+  }
+
+  protected marcarFila(a: RowDataBoundEventArgs): void {
+    const f = a.data as FilaCaja | undefined;
+    if (f && f.original.activo !== 1) a.row?.classList.add('inactiva');
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const conSucursal = !!this.p()?.sucursales;
+    void vista.exportar(
+      formato,
+      this.filas().map(({ original: _o, sucursal, ...f }) =>
+        conSucursal ? { ...f, sucursal } : f,
+      ),
+      'pos-cajas',
+    );
+  }
+
+  protected async cargar(): Promise<void> {
     try {
       this.p.set(await firstValueFrom(this.http.get<Pantalla>(BASE)));
     } catch (e) {

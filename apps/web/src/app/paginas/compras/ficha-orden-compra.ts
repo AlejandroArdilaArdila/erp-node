@@ -24,7 +24,17 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { firstValueFrom } from 'rxjs';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { confirmar } from '../../nucleo/confirmacion';
 import { DocumentosFicha, EventosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
@@ -74,13 +84,24 @@ type Linea = FichaOrdenCompra['lineas'][number];
  * origen, aprobaciones e historial, documentos y eventos. En borrador se editan la cabecera y las
  * líneas; los botones (validar, aprobar, rechazar, volver a borrador, eliminar) son los que el
  * servidor permite según el estado y los permisos.
+ *
+ * Líneas, lo recibido, las recepciones de Dolibarr, las facturas y el historial son grillas con
+ * filtros por columna, exportar y vista (claves `compras-ficha-orden-lineas`,
+ * `compras-ficha-orden-recibido`, `compras-ficha-orden-recepciones`,
+ * `compras-ficha-orden-facturas` y `compras-ficha-orden-historial`). Teclas de las grillas: F
+ * filtrar, G ir a las filas, C columnas, T vista (con varias grillas en pantalla, las de la
+ * primera).
  */
 type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
 
 @Component({
   selector: 'erp-ficha-orden-compra',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
+    VistaGrilla,
     MatAutocompleteModule,
     MatButtonModule,
     MatFormFieldModule,
@@ -94,6 +115,7 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
     PedidoLineaOrden,
     ResumenFicha,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
   template: `
@@ -121,100 +143,92 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
             target="_blank"
             rel="noopener"
             [matTooltip]="
-              o.estado === 'borrador' ? 'Vista previa para revisarla antes de validar' : 'PDF de la orden'
+              o.estado === 'borrador'
+                ? 'Vista previa para revisarla antes de validar'
+                : 'PDF de la orden'
             "
           >
             <mat-icon>picture_as_pdf</mat-icon> PDF
           </a>
-            @if (o.acciones.editar || o.acciones.editarNotas) {
-              <button mat-stroked-button (click)="editarCabecera(o)" [disabled]="ocupado()">
-                <mat-icon>edit</mat-icon> Editar
-              </button>
-            }
-            @if (o.acciones.validarYAprobar) {
-              <button mat-flat-button (click)="validar(o, true)" [disabled]="ocupado()">
-                <mat-icon>done_all</mat-icon> Validar y aprobar
-              </button>
-            }
-            @if (o.acciones.validar && o.acciones.validarYAprobar) {
-              <button mat-stroked-button (click)="validar(o, false)" [disabled]="ocupado()">
-                <mat-icon>check</mat-icon> Solo validar
-              </button>
-            } @else if (o.acciones.validar) {
-              <button mat-flat-button (click)="validar(o, false)" [disabled]="ocupado()">
-                <mat-icon>check</mat-icon> Validar
-              </button>
-            }
-            @if (o.acciones.aprobar) {
-              <button mat-flat-button (click)="aprobar(o, 1)" [disabled]="ocupado()">
-                <mat-icon>thumb_up</mat-icon> Aprobar
-              </button>
-            }
-            @if (o.acciones.aprobar2) {
-              <button mat-flat-button (click)="aprobar(o, 2)" [disabled]="ocupado()">
-                <mat-icon>verified</mat-icon> Segunda aprobación
-              </button>
-            }
-            @if (o.acciones.rechazar) {
-              <button
-                mat-stroked-button
-                class="peligro"
-                (click)="rechazar(o)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>thumb_down</mat-icon> Rechazar
-              </button>
-            }
-            @if (o.acciones.aBorrador) {
-              <button mat-stroked-button (click)="aBorrador(o)" [disabled]="ocupado()">
-                <mat-icon>undo</mat-icon> Volver a borrador
-              </button>
-            }
-            @if (o.acciones.pedir) {
-              <button mat-flat-button (click)="pedir(o)" [disabled]="ocupado()">
-                <mat-icon>send</mat-icon> Pedir al proveedor
-              </button>
-            }
-            @if (o.acciones.recibir) {
-              <button mat-flat-button (click)="recibir(o)" [disabled]="ocupado()">
-                <mat-icon>inventory</mat-icon> Recibir
-              </button>
-            }
-            @if (o.acciones.clasificarRecibido) {
-              <button mat-stroked-button (click)="clasificarRecibido(o)" [disabled]="ocupado()">
-                <mat-icon>fact_check</mat-icon> Clasificar recepción
-              </button>
-            }
-            @if (o.acciones.crearFactura) {
-              <button mat-flat-button (click)="crearFactura(o)" [disabled]="ocupado()">
-                <mat-icon>request_page</mat-icon> Crear factura
-              </button>
-            }
-            @if (o.acciones.clasificarFacturada) {
-              <button mat-stroked-button (click)="clasificarFacturada(o)" [disabled]="ocupado()">
-                <mat-icon>receipt_long</mat-icon> Clasificar facturada
-              </button>
-            }
-            @if (o.acciones.reabrir) {
-              <button mat-stroked-button (click)="reabrir(o)" [disabled]="ocupado()">
-                <mat-icon>lock_open</mat-icon> Reabrir
-              </button>
-            }
-            @if (o.acciones.cancelar) {
-              <button
-                mat-stroked-button
-                class="peligro"
-                (click)="cancelar(o)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>block</mat-icon> Cancelar
-              </button>
-            }
-            @if (o.acciones.borrar) {
-              <button mat-stroked-button class="peligro" (click)="borrar(o)" [disabled]="ocupado()">
-                <mat-icon>delete</mat-icon> Eliminar
-              </button>
-            }
+          @if (o.acciones.editar || o.acciones.editarNotas) {
+            <button mat-stroked-button (click)="editarCabecera(o)" [disabled]="ocupado()">
+              <mat-icon>edit</mat-icon> Editar
+            </button>
+          }
+          @if (o.acciones.validarYAprobar) {
+            <button mat-flat-button (click)="validar(o, true)" [disabled]="ocupado()">
+              <mat-icon>done_all</mat-icon> Validar y aprobar
+            </button>
+          }
+          @if (o.acciones.validar && o.acciones.validarYAprobar) {
+            <button mat-stroked-button (click)="validar(o, false)" [disabled]="ocupado()">
+              <mat-icon>check</mat-icon> Solo validar
+            </button>
+          } @else if (o.acciones.validar) {
+            <button mat-flat-button (click)="validar(o, false)" [disabled]="ocupado()">
+              <mat-icon>check</mat-icon> Validar
+            </button>
+          }
+          @if (o.acciones.aprobar) {
+            <button mat-flat-button (click)="aprobar(o, 1)" [disabled]="ocupado()">
+              <mat-icon>thumb_up</mat-icon> Aprobar
+            </button>
+          }
+          @if (o.acciones.aprobar2) {
+            <button mat-flat-button (click)="aprobar(o, 2)" [disabled]="ocupado()">
+              <mat-icon>verified</mat-icon> Segunda aprobación
+            </button>
+          }
+          @if (o.acciones.rechazar) {
+            <button mat-stroked-button class="peligro" (click)="rechazar(o)" [disabled]="ocupado()">
+              <mat-icon>thumb_down</mat-icon> Rechazar
+            </button>
+          }
+          @if (o.acciones.aBorrador) {
+            <button mat-stroked-button (click)="aBorrador(o)" [disabled]="ocupado()">
+              <mat-icon>undo</mat-icon> Volver a borrador
+            </button>
+          }
+          @if (o.acciones.pedir) {
+            <button mat-flat-button (click)="pedir(o)" [disabled]="ocupado()">
+              <mat-icon>send</mat-icon> Pedir al proveedor
+            </button>
+          }
+          @if (o.acciones.recibir) {
+            <button mat-flat-button (click)="recibir(o)" [disabled]="ocupado()">
+              <mat-icon>inventory</mat-icon> Recibir
+            </button>
+          }
+          @if (o.acciones.clasificarRecibido) {
+            <button mat-stroked-button (click)="clasificarRecibido(o)" [disabled]="ocupado()">
+              <mat-icon>fact_check</mat-icon> Clasificar recepción
+            </button>
+          }
+          @if (o.acciones.crearFactura) {
+            <button mat-flat-button (click)="crearFactura(o)" [disabled]="ocupado()">
+              <mat-icon>request_page</mat-icon> Crear factura
+            </button>
+          }
+          @if (o.acciones.clasificarFacturada) {
+            <button mat-stroked-button (click)="clasificarFacturada(o)" [disabled]="ocupado()">
+              <mat-icon>receipt_long</mat-icon> Clasificar facturada
+            </button>
+          }
+          @if (o.acciones.reabrir) {
+            <button mat-stroked-button (click)="reabrir(o)" [disabled]="ocupado()">
+              <mat-icon>lock_open</mat-icon> Reabrir
+            </button>
+          }
+          @if (o.acciones.cancelar) {
+            <button mat-stroked-button class="peligro" (click)="cancelar(o)" [disabled]="ocupado()">
+              <mat-icon>block</mat-icon> Cancelar
+            </button>
+          }
+          @if (o.acciones.borrar) {
+            <button mat-stroked-button class="peligro" (click)="borrar(o)" [disabled]="ocupado()">
+              <mat-icon>delete</mat-icon> Eliminar
+            </button>
+          }
         </div>
       </erp-resumen-ficha>
       @if (o.acciones.dobleAprobacion && o.estado === 'validada' && o.aprobada && !o.aprobada2) {
@@ -237,7 +251,9 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
               <small>NIT {{ o.documento }}</small>
             }
             @if (o.refProveedor) {
-              <small>· Ref. proveedor <strong>{{ o.refProveedor }}</strong></small>
+              <small
+                >· Ref. proveedor <strong>{{ o.refProveedor }}</strong></small
+              >
             }
           </div>
           <!-- Solo los datos con valor, en una fila: la ficha ocupa menos alto. -->
@@ -362,332 +378,620 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
 
       <mat-tab-nav-panel #panel class="panel">
         @switch (pestana()) {
-        @case ('orden') {
-          @if (o.acciones.editar) {
-            <mat-form-field class="agregar">
-              <mat-label>Agregar producto</mat-label>
-              <mat-icon matIconPrefix>add</mat-icon>
-              <input
-                matInput
-                [ngModel]="buscar()"
-                (ngModelChange)="buscarProductos($event, o.idTercero)"
-                [matAutocomplete]="autoProducto"
-                [disabled]="ocupado()"
-                placeholder="Referencia, nombre, código de barras o ref. del proveedor"
-                autocomplete="off"
-              />
-              <mat-autocomplete
-                #autoProducto="matAutocomplete"
-                [displayWith]="sinTexto"
-                (optionSelected)="agregarLinea(o, $event)"
-              >
-                @for (p of candidatos(); track p.id) {
-                  <mat-option [value]="p">
-                    <span class="opcion">
-                      <span>{{ p.ref }} · {{ p.nombre }}</span>
-                      <small>
-                        @if (p.tarifa; as t) {
-                          Lista del proveedor: {{ pesos(t.precio) }}{{
-                            +t.descuento ? ' − ' + numero(t.descuento) + ' %' : ''
-                          }}{{ +t.cantidadMinima > 1 ? ' desde ' + numero(t.cantidadMinima) : '' }}
-                        } @else {
-                          Sin precio del proveedor
-                        }
-                      </small>
-                    </span>
-                  </mat-option>
-                } @empty {
-                  @if (buscar().trim().length >= 2) {
-                    <mat-option disabled>Sin productos para comprar con ese texto</mat-option>
+          @case ('orden') {
+            @if (o.acciones.editar) {
+              <mat-form-field class="agregar">
+                <mat-label>Agregar producto</mat-label>
+                <mat-icon matIconPrefix>add</mat-icon>
+                <input
+                  matInput
+                  [ngModel]="buscar()"
+                  (ngModelChange)="buscarProductos($event, o.idTercero)"
+                  [matAutocomplete]="autoProducto"
+                  [disabled]="ocupado()"
+                  placeholder="Referencia, nombre, código de barras o ref. del proveedor"
+                  autocomplete="off"
+                />
+                <mat-autocomplete
+                  #autoProducto="matAutocomplete"
+                  [displayWith]="sinTexto"
+                  (optionSelected)="agregarLinea(o, $event)"
+                >
+                  @for (p of candidatos(); track p.id) {
+                    <mat-option [value]="p">
+                      <span class="opcion">
+                        <span>{{ p.ref }} · {{ p.nombre }}</span>
+                        <small>
+                          @if (p.tarifa; as t) {
+                            Lista del proveedor: {{ pesos(t.precio)
+                            }}{{ +t.descuento ? ' − ' + numero(t.descuento) + ' %' : ''
+                            }}{{
+                              +t.cantidadMinima > 1 ? ' desde ' + numero(t.cantidadMinima) : ''
+                            }}
+                          } @else {
+                            Sin precio del proveedor
+                          }
+                        </small>
+                      </span>
+                    </mat-option>
+                  } @empty {
+                    @if (buscar().trim().length >= 2) {
+                      <mat-option disabled>Sin productos para comprar con ese texto</mat-option>
+                    }
                   }
-                }
-              </mat-autocomplete>
-            </mat-form-field>
-          }
-          <table class="tabla">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th class="num">Pedido</th>
-                <th class="num">Recibido</th>
-                <th class="num">Precio</th>
-                <th class="num">Desc. %</th>
-                <th class="num">IVA %</th>
-                <th class="num">Total</th>
-                @if (o.acciones.editar) {
-                  <th class="botones" aria-label="Acciones"></th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (l of o.lineas; track l.id) {
-                <tr>
-                  <td>
-                    @if (l.ref && l.idProducto) {
-                      <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                        ><strong>{{ l.ref }}</strong></a
+                </mat-autocomplete>
+              </mat-form-field>
+            }
+            <ejs-grid
+              erpVistaGrilla="compras-ficha-orden-lineas"
+              #vistaL="vistaGrilla"
+              [dataSource]="filasLineas()"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaL"
+                  [filtrosActivos]="filtrosL.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportarLineas(vistaL, 'excel')"
+                  (csv)="exportarLineas(vistaL, 'csv')"
+                  (recargar)="recargar()"
+                  (quitarFiltros)="filtrosL.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="producto" headerText="Producto" width="320">
+                  <ng-template #template let-f>
+                    @if (f.ref && f.idProducto) {
+                      <a [href]="'/v/productos/' + f.idProducto" target="_blank" rel="noopener"
+                        ><strong>{{ f.ref }}</strong></a
                       >
                     }
-                    {{ l.nombre ?? l.descripcion }}
-                    @for (p of l.precomandas; track $index) {
+                    {{ f.nombre ?? f.descripcion }}
+                    @for (p of f.precomandas; track $index) {
                       <span class="pista"
                         >Precomanda {{ p.ref }}{{ p.cliente ? ' · ' + p.cliente : '' }}:
                         {{ numero(p.cantidad) }}</span
                       >
                     }
-                  </td>
-                  <td class="num">{{ numero(l.cantidad) }}</td>
-                  <td class="num">
-                    @if (!l.servicio) {
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosL" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="cantidadN"
+                  headerText="Pedido"
+                  width="100"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ numero(f.cantidad) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtrosL" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="recibidoN"
+                  headerText="Recibido"
+                  width="100"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>
+                    @if (!f.servicio) {
                       <span
-                        [class.completa]="+l.recibido >= +l.cantidad"
-                        [class.falta]="+l.recibido > 0 && +l.recibido < +l.cantidad"
-                        >{{ numero(l.recibido) }}</span
+                        [class.completa]="+f.recibido >= +f.cantidad"
+                        [class.falta]="+f.recibido > 0 && +f.recibido < +f.cantidad"
+                        >{{ numero(f.recibido) }}</span
                       >
                     }
-                  </td>
-                  <td class="num">{{ pesos(l.precio) }}</td>
-                  <td class="num">{{ +l.descuento ? numero(l.descuento) : '' }}</td>
-                  <td class="num">{{ numero(l.iva) }}</td>
-                  <td class="num">{{ pesos(l.total) }}</td>
-                  @if (o.acciones.editar) {
-                    <td class="botones">
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="recibidoN" tipo="numero" [filtros]="filtrosL" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="precioN"
+                  headerText="Precio"
+                  width="130"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ pesos(f.precio) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtrosL" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="descuentoN"
+                  headerText="Desc. %"
+                  width="90"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{
+                    +f.descuento ? numero(f.descuento) : ''
+                  }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="descuentoN" tipo="numero" [filtros]="filtrosL" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="ivaN"
+                  headerText="IVA %"
+                  width="80"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ numero(f.iva) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtrosL" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="totalN"
+                  headerText="Total"
+                  width="140"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ pesos(f.total) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosL" />
+                  </ng-template>
+                </e-column>
+                @if (o.acciones.editar) {
+                  <e-column
+                    field="acciones"
+                    headerText="Acciones"
+                    width="110"
+                    textAlign="Center"
+                    [allowFiltering]="false"
+                    [allowSorting]="false"
+                  >
+                    <ng-template #template let-f>
                       <button
                         mat-icon-button
-                        (click)="editarLinea(o, l)"
+                        (click)="editarLinea(o, f.original)"
+                        (keydown)="$event.stopPropagation()"
                         [disabled]="ocupado()"
-                        [attr.aria-label]="'Cambiar ' + (l.ref ?? 'la línea')"
+                        [attr.aria-label]="'Cambiar ' + (f.ref ?? 'la línea')"
                         matTooltip="Cambiar"
                       >
                         <mat-icon>edit</mat-icon>
                       </button>
                       <button
                         mat-icon-button
-                        (click)="borrarLinea(o, l)"
+                        (click)="borrarLinea(o, f.original)"
+                        (keydown)="$event.stopPropagation()"
                         [disabled]="ocupado()"
-                        [attr.aria-label]="'Quitar ' + (l.ref ?? 'la línea')"
+                        [attr.aria-label]="'Quitar ' + (f.ref ?? 'la línea')"
                         matTooltip="Quitar"
                       >
                         <mat-icon>close</mat-icon>
                       </button>
-                    </td>
-                  }
-                </tr>
-              } @empty {
-                <tr>
-                  <td [attr.colspan]="o.acciones.editar ? 8 : 7" class="vacio">Sin líneas.</td>
-                </tr>
-              }
-            </tbody>
-          </table>
+                    </ng-template>
+                  </e-column>
+                }
+              </e-columns>
+            </ejs-grid>
 
-          <div class="totales">
-            <dl>
-              <dt>Subtotal</dt>
-              <dd class="moneda">{{ pesos(o.subtotal) }}</dd>
-              <dt>IVA</dt>
-              <dd class="moneda">{{ pesos(o.iva) }}</dd>
-              <dt class="fuerte">Total</dt>
-              <dd class="fuerte moneda">{{ pesos(o.total) }}</dd>
-            </dl>
-          </div>
+            <div class="totales">
+              <dl>
+                <dt>Subtotal</dt>
+                <dd class="moneda">{{ pesos(o.subtotal) }}</dd>
+                <dt>IVA</dt>
+                <dd class="moneda">{{ pesos(o.iva) }}</dd>
+                <dt class="fuerte">Total</dt>
+                <dd class="fuerte moneda">{{ pesos(o.total) }}</dd>
+              </dl>
+            </div>
 
-          <h3>Recibido</h3>
-          @if (o.despachos.length === 0 && o.recepciones.length === 0) {
-            <p class="vacio">Sin mercancía recibida.</p>
-          }
-          @if (o.despachos.length > 0) {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Producto</th>
-                  <th>Bodega</th>
-                  <th>Usuario</th>
-                  <th>Comentario</th>
-                  <th class="num">Unidades</th>
+            <h3>Recibido</h3>
+            @if (o.despachos.length === 0 && o.recepciones.length === 0) {
+              <p class="vacio">Sin mercancía recibida.</p>
+            }
+            @if (o.despachos.length > 0) {
+              <ejs-grid
+                erpVistaGrilla="compras-ficha-orden-recibido"
+                #vistaD="vistaGrilla"
+                [dataSource]="filasDespachos()"
+                locale="es"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vistaD"
+                    [filtrosActivos]="filtrosD.filtros().size"
+                    [exportable]="true"
+                    [ocupado]="ocupado()"
+                    (excel)="exportarDespachos(vistaD, 'excel')"
+                    (csv)="exportarDespachos(vistaD, 'csv')"
+                    (recargar)="recargar()"
+                    (quitarFiltros)="filtrosD.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  <e-column field="fecha" headerText="Fecha" width="150">
+                    <ng-template #template let-f>{{ fecha(f.fecha) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosD" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="producto" headerText="Producto" width="260">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosD" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="bodega" headerText="Bodega" width="150">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="bodega" tipo="texto" [filtros]="filtrosD" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="usuario" headerText="Usuario" width="130">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtrosD" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="comentario" headerText="Comentario" width="220">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="comentario" tipo="texto" [filtros]="filtrosD" />
+                    </ng-template>
+                  </e-column>
+                  <e-column
+                    field="cantidadN"
+                    headerText="Unidades"
+                    width="100"
+                    textAlign="Right"
+                    type="number"
+                  >
+                    <ng-template #template let-f>{{ numero(f.cantidad) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtrosD" />
+                    </ng-template>
+                  </e-column>
                   @if (o.acciones.deshacerRecepcion) {
-                    <th></th>
-                  }
-                </tr>
-              </thead>
-              <tbody>
-                @for (r of o.despachos; track r.id) {
-                  <tr>
-                    <td>{{ fecha(r.fecha) }}</td>
-                    <td>{{ r.ref }} {{ r.nombre }}</td>
-                    <td>{{ r.bodega }}</td>
-                    <td>{{ r.usuario }}</td>
-                    <td>{{ r.comentario }}</td>
-                    <td class="num">{{ numero(r.cantidad) }}</td>
-                    @if (o.acciones.deshacerRecepcion) {
-                      <td class="num">
+                    <e-column
+                      field="acciones"
+                      headerText="Deshacer"
+                      width="90"
+                      textAlign="Center"
+                      [allowFiltering]="false"
+                      [allowSorting]="false"
+                    >
+                      <ng-template #template let-f>
                         <button
                           mat-icon-button
-                          (click)="deshacerRecepcion(o, r)"
+                          (click)="deshacerRecepcion(o, f.original)"
+                          (keydown)="$event.stopPropagation()"
                           [disabled]="ocupado()"
-                          [attr.aria-label]="'Deshacer lo recibido de ' + (r.ref ?? '')"
-                          title="Deshacer lo recibido"
+                          [attr.aria-label]="'Deshacer lo recibido de ' + (f.ref ?? '')"
+                          matTooltip="Deshacer lo recibido"
                         >
                           <mat-icon>undo</mat-icon>
                         </button>
-                      </td>
-                    }
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
-          @if (o.recepciones.length > 0) {
-            <h3>Recepciones de Dolibarr</h3>
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Recepción</th>
-                  <th>Estado</th>
-                  <th>Bodega</th>
-                  <th>Usuario</th>
-                  <th class="num">Unidades</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (r of o.recepciones; track r.id) {
-                  <tr>
-                    <td>{{ fecha(r.fecha) }}</td>
-                    <td>{{ r.ref }}</td>
-                    <td>
-                      <span class="chip" [attr.data-estado]="r.estado">{{
-                        estadoRecepcion[r.estado]
-                      }}</span>
-                    </td>
-                    <td>{{ r.bodegas }}</td>
-                    <td>{{ r.usuario }}</td>
-                    <td class="num">{{ numero(r.cantidad) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
+                      </ng-template>
+                    </e-column>
+                  }
+                </e-columns>
+              </ejs-grid>
+            }
+            @if (o.recepciones.length > 0) {
+              <h3>Recepciones de Dolibarr</h3>
+              <ejs-grid
+                erpVistaGrilla="compras-ficha-orden-recepciones"
+                #vistaR="vistaGrilla"
+                [dataSource]="filasRecepciones()"
+                locale="es"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vistaR"
+                    [filtrosActivos]="filtrosR.filtros().size"
+                    [exportable]="true"
+                    [ocupado]="ocupado()"
+                    (excel)="exportarRecepciones(vistaR, 'excel')"
+                    (csv)="exportarRecepciones(vistaR, 'csv')"
+                    (recargar)="recargar()"
+                    (quitarFiltros)="filtrosR.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  <e-column field="fecha" headerText="Fecha" width="150">
+                    <ng-template #template let-f>{{ fecha(f.fecha) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosR" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="ref" headerText="Recepción" width="140">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtrosR" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="estado" headerText="Estado" width="120">
+                    <ng-template #template let-f
+                      ><span class="chip" [attr.data-estado]="f.estado">{{
+                        estadoRecepcion[f.estado]
+                      }}</span></ng-template
+                    >
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna
+                        campo="estado"
+                        tipo="lista"
+                        [filtros]="filtrosR"
+                        [opciones]="opcionesRecepcion"
+                      />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="bodegas" headerText="Bodega" width="180">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="bodegas" tipo="texto" [filtros]="filtrosR" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="usuario" headerText="Usuario" width="130">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtrosR" />
+                    </ng-template>
+                  </e-column>
+                  <e-column
+                    field="cantidadN"
+                    headerText="Unidades"
+                    width="100"
+                    textAlign="Right"
+                    type="number"
+                  >
+                    <ng-template #template let-f>{{ numero(f.cantidad) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtrosR" />
+                    </ng-template>
+                  </e-column>
+                </e-columns>
+              </ejs-grid>
+            }
 
-          <h3>Facturas</h3>
-          @if (o.facturas.length === 0) {
-            <p class="vacio">Todavía no se ha facturado.</p>
-          } @else {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Factura</th>
-                  <th>Ref. proveedor</th>
-                  <th>Estado</th>
-                  <th class="num">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (f of o.facturas; track f.id) {
-                  <tr>
-                    <td>{{ fecha(f.fecha) }}</td>
-                    <td>
-                      <a [href]="'/v/facturas-proveedor/' + f.id" target="_blank" rel="noopener">{{
+            <h3>Facturas</h3>
+            @if (o.facturas.length === 0) {
+              <p class="vacio">Todavía no se ha facturado.</p>
+            } @else {
+              <ejs-grid
+                erpVistaGrilla="compras-ficha-orden-facturas"
+                #vistaF="vistaGrilla"
+                [dataSource]="filasFacturas()"
+                locale="es"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vistaF"
+                    [filtrosActivos]="filtrosF.filtros().size"
+                    [exportable]="true"
+                    [ocupado]="ocupado()"
+                    (excel)="exportarFacturas(vistaF, 'excel')"
+                    (csv)="exportarFacturas(vistaF, 'csv')"
+                    (recargar)="recargar()"
+                    (quitarFiltros)="filtrosF.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  <e-column field="fecha" headerText="Fecha" width="150">
+                    <ng-template #template let-f>{{ fecha(f.fecha) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosF" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="ref" headerText="Factura" width="150">
+                    <ng-template #template let-f
+                      ><a [href]="'/v/facturas-proveedor/' + f.id" target="_blank" rel="noopener">{{
                         f.ref
-                      }}</a>
-                    </td>
-                    <td>{{ f.refProveedor }}</td>
-                    <td>
-                      <span class="chip" [attr.data-estado]="f.estado">{{
+                      }}</a></ng-template
+                    >
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtrosF" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="refProveedor" headerText="Ref. proveedor" width="150">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="refProveedor" tipo="texto" [filtros]="filtrosF" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="estado" headerText="Estado" width="130">
+                    <ng-template #template let-f
+                      ><span class="chip" [attr.data-estado]="f.estado">{{
                         estadosFactura[f.estado]
-                      }}</span>
-                    </td>
-                    <td class="num">{{ pesos(f.total) }}</td>
-                  </tr>
+                      }}</span></ng-template
+                    >
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna
+                        campo="estado"
+                        tipo="lista"
+                        [filtros]="filtrosF"
+                        [opciones]="opcionesFactura"
+                      />
+                    </ng-template>
+                  </e-column>
+                  <e-column
+                    field="totalN"
+                    headerText="Total"
+                    width="140"
+                    textAlign="Right"
+                    type="number"
+                  >
+                    <ng-template #template let-f>{{ pesos(f.total) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosF" />
+                    </ng-template>
+                  </e-column>
+                </e-columns>
+              </ejs-grid>
+            }
+
+            @if (o.ordenesVenta.length > 0) {
+              <h3>Órdenes de venta de origen</h3>
+              <ul class="relacionadas">
+                @for (v of o.ordenesVenta; track v.id) {
+                  <li>
+                    {{ v.ref }}{{ v.cliente ? ' de ' + v.cliente : '' }} del
+                    {{ fecha(v.fecha) }} por
+                    {{ pesos(v.total) }}
+                  </li>
                 }
-              </tbody>
-            </table>
-          }
+              </ul>
+            }
 
-          @if (o.ordenesVenta.length > 0) {
-            <h3>Órdenes de venta de origen</h3>
-            <ul class="relacionadas">
-              @for (v of o.ordenesVenta; track v.id) {
-                <li>
-                  {{ v.ref }}{{ v.cliente ? ' de ' + v.cliente : '' }} del {{ fecha(v.fecha) }} por
-                  {{ pesos(v.total) }}
-                </li>
+            <h3>Información</h3>
+            <dl class="info">
+              <dt>Creada por</dt>
+              <dd>{{ o.usuario ?? '—' }} · {{ fecha(o.creada) }}</dd>
+              @if (o.validada) {
+                <dt>Validada</dt>
+                <dd>{{ fecha(o.validada) }}{{ o.validadaPor ? ' por ' + o.validadaPor : '' }}</dd>
               }
-            </ul>
+              @if (o.aprobada) {
+                <dt>Aprobada</dt>
+                <dd>{{ fecha(o.aprobada) }}{{ o.aprobadaPor ? ' por ' + o.aprobadaPor : '' }}</dd>
+              }
+              @if (o.aprobada2) {
+                <dt>Segunda aprobación</dt>
+                <dd>
+                  {{ fecha(o.aprobada2) }}{{ o.aprobada2Por ? ' por ' + o.aprobada2Por : '' }}
+                </dd>
+              }
+              @if (o.recibidaEl) {
+                <dt>Recibida</dt>
+                <dd>{{ fecha(o.recibidaEl) }}</dd>
+              }
+              @if (o.notaPublica) {
+                <dt>Nota pública</dt>
+                <dd class="nota">{{ sinHtml(o.notaPublica) }}</dd>
+              }
+              @if (o.notaPrivada) {
+                <dt>Nota privada</dt>
+                <dd class="nota">{{ sinHtml(o.notaPrivada) }}</dd>
+              }
+            </dl>
           }
-
-          <h3>Información</h3>
-          <dl class="info">
-            <dt>Creada por</dt>
-            <dd>{{ o.usuario ?? '—' }} · {{ fecha(o.creada) }}</dd>
-            @if (o.validada) {
-              <dt>Validada</dt>
-              <dd>{{ fecha(o.validada) }}{{ o.validadaPor ? ' por ' + o.validadaPor : '' }}</dd>
-            }
-            @if (o.aprobada) {
-              <dt>Aprobada</dt>
-              <dd>{{ fecha(o.aprobada) }}{{ o.aprobadaPor ? ' por ' + o.aprobadaPor : '' }}</dd>
-            }
-            @if (o.aprobada2) {
-              <dt>Segunda aprobación</dt>
-              <dd>{{ fecha(o.aprobada2) }}{{ o.aprobada2Por ? ' por ' + o.aprobada2Por : '' }}</dd>
-            }
-            @if (o.recibidaEl) {
-              <dt>Recibida</dt>
-              <dd>{{ fecha(o.recibidaEl) }}</dd>
-            }
-            @if (o.notaPublica) {
-              <dt>Nota pública</dt>
-              <dd class="nota">{{ sinHtml(o.notaPublica) }}</dd>
-            }
-            @if (o.notaPrivada) {
-              <dt>Nota privada</dt>
-              <dd class="nota">{{ sinHtml(o.notaPrivada) }}</dd>
-            }
-          </dl>
-        }
-        @case ('pedir') {
-              <erp-pedido-linea-orden
-                [id]="o.id"
-                [idProveedor]="o.idTercero"
-                (guardado)="recargar()"
-                (totalVirtual)="totalVirtual.set($event)"
-              />
-        }
-        @case ('historial') {
+          @case ('pedir') {
+            <erp-pedido-linea-orden
+              [id]="o.id"
+              [idProveedor]="o.idTercero"
+              (guardado)="recargar()"
+              (totalVirtual)="totalVirtual.set($event)"
+            />
+          }
+          @case ('historial') {
             @if (o.historial.length === 0) {
               <p class="vacio">Sin cambios de estado registrados.</p>
             } @else {
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Estado</th>
-                    <th>Usuario</th>
-                    <th>Comentario</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (h of o.historial; track h.id) {
-                    <tr>
-                      <td>{{ fecha(h.fecha) }}</td>
-                      <td>{{ estadosDolibarr[h.estadoDolibarr] ?? h.estadoDolibarr }}</td>
-                      <td>{{ h.usuario }}</td>
-                      <td>{{ h.comentario }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+              <ejs-grid
+                erpVistaGrilla="compras-ficha-orden-historial"
+                #vistaH="vistaGrilla"
+                [dataSource]="filasHistorial()"
+                locale="es"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vistaH"
+                    [filtrosActivos]="filtrosH.filtros().size"
+                    [exportable]="true"
+                    [ocupado]="ocupado()"
+                    (excel)="exportarHistorial(vistaH, 'excel')"
+                    (csv)="exportarHistorial(vistaH, 'csv')"
+                    (recargar)="recargar()"
+                    (quitarFiltros)="filtrosH.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  <e-column field="fecha" headerText="Fecha" width="160">
+                    <ng-template #template let-f>{{ fecha(f.fecha) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosH" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="estadoTexto" headerText="Estado" width="180">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="estadoTexto" tipo="texto" [filtros]="filtrosH" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="usuario" headerText="Usuario" width="150">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtrosH" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="comentario" headerText="Comentario" width="320">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="comentario" tipo="texto" [filtros]="filtrosH" />
+                    </ng-template>
+                  </e-column>
+                </e-columns>
+              </ejs-grid>
             }
-        }
-        @case ('documentos') {
+          }
+          @case ('documentos') {
             <erp-documentos-ficha [base]="'/api/web/compras/ordenes/' + o.id" />
-        }
-        @case ('eventos') {
-              <erp-eventos-ficha [base]="'/api/web/compras/ordenes/' + o.id" />
-        }
+          }
+          @case ('eventos') {
+            <erp-eventos-ficha [base]="'/api/web/compras/ordenes/' + o.id" />
+          }
         }
       </mat-tab-nav-panel>
     }
@@ -720,11 +1024,6 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
     .opcion small {
       display: block;
       color: var(--mat-sys-on-surface-variant);
-    }
-    .tabla .botones {
-      width: 1%;
-      padding: 0;
-      white-space: nowrap;
     }
     .chip {
       padding: 0.1rem 0.55rem;
@@ -878,27 +1177,10 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
       letter-spacing: 0.04em;
       color: var(--mat-sys-on-surface-variant);
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.35rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .tabla tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
-    }
-    .num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
+    .pista {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--mat-sys-on-surface-variant);
     }
     .totales {
       display: flex;
@@ -977,6 +1259,61 @@ export class FichaOrdenCompraComponente {
     cerrada: 'Cerrada',
   };
   protected readonly pesos = (v: string | number) => formatoPesos(String(v));
+  protected readonly opcionesRecepcion: OpcionFiltro[] = Object.entries(this.estadoRecepcion).map(
+    ([valor, texto]) => ({ valor, texto }),
+  );
+  protected readonly opcionesFactura: OpcionFiltro[] = Object.entries(this.estadosFactura).map(
+    ([valor, texto]) => ({ valor, texto }),
+  );
+  // Grillas de la pestaña Orden y del historial: montos como número solo para ordenar y filtrar.
+  protected readonly filtrosL = new FiltrosGrilla();
+  protected readonly filtrosD = new FiltrosGrilla();
+  protected readonly filtrosR = new FiltrosGrilla();
+  protected readonly filtrosF = new FiltrosGrilla();
+  protected readonly filtrosH = new FiltrosGrilla();
+  protected readonly filasLineas = computed(() =>
+    (this.o()?.lineas ?? [])
+      .map((l) => ({
+        ...l,
+        producto: `${l.ref ?? ''} ${l.nombre ?? l.descripcion ?? ''}`.trim(),
+        cantidadN: Number(l.cantidad),
+        recibidoN: l.servicio ? null : Number(l.recibido),
+        precioN: Number(l.precio),
+        descuentoN: Number(l.descuento),
+        ivaN: Number(l.iva),
+        totalN: Number(l.total),
+        original: l,
+      }))
+      .filter((l) => this.filtrosL.cumple(l as unknown as Record<string, unknown>)),
+  );
+  protected readonly filasDespachos = computed(() =>
+    (this.o()?.despachos ?? [])
+      .map((r) => ({
+        ...r,
+        producto: `${r.ref ?? ''} ${r.nombre ?? ''}`.trim(),
+        cantidadN: Number(r.cantidad),
+        original: r,
+      }))
+      .filter((r) => this.filtrosD.cumple(r as unknown as Record<string, unknown>)),
+  );
+  protected readonly filasRecepciones = computed(() =>
+    (this.o()?.recepciones ?? [])
+      .map((r) => ({ ...r, cantidadN: Number(r.cantidad) }))
+      .filter((r) => this.filtrosR.cumple(r as unknown as Record<string, unknown>)),
+  );
+  protected readonly filasFacturas = computed(() =>
+    (this.o()?.facturas ?? [])
+      .map((f) => ({ ...f, totalN: Number(f.total) }))
+      .filter((f) => this.filtrosF.cumple(f as unknown as Record<string, unknown>)),
+  );
+  protected readonly filasHistorial = computed(() =>
+    (this.o()?.historial ?? [])
+      .map((h) => ({
+        ...h,
+        estadoTexto: this.estadosDolibarr[h.estadoDolibarr] ?? String(h.estadoDolibarr),
+      }))
+      .filter((h) => this.filtrosH.cumple(h as unknown as Record<string, unknown>)),
+  );
   /** Total con lo escrito sin guardar en la pestaña de pedido (gris bajo el Total). */
   protected readonly totalVirtual = signal<number | null>(null);
   /** Fuera de la pestaña de pedido lo escrito sin guardar ya se perdió: no se muestra. */
@@ -1023,7 +1360,8 @@ export class FichaOrdenCompraComponente {
     try {
       const o = await this.api.ficha(id);
       // Orden por línea recién creada (sin productos): abre en la grilla para pedir.
-      if (!recarga) this.pestana.set(o.acciones.editar && o.idLinea && !o.lineas.length ? 'pedir' : 'orden');
+      if (!recarga)
+        this.pestana.set(o.acciones.editar && o.idLinea && !o.lineas.length ? 'pedir' : 'orden');
       this.o.set(o);
       this.cargada.emit(`${o.ref} · ${o.tercero ?? ''}`);
     } catch (e) {
@@ -1064,7 +1402,6 @@ export class FichaOrdenCompraComponente {
   private readonly estadoNuevo = (r: ResultadoOrdenCompra): string =>
     `${r.ref}: ${ESTADOS_ORDEN_COMPRA[r.estado].toLowerCase()}.`;
 
-
   protected async validar(o: FichaOrdenCompra, aprobar: boolean): Promise<void> {
     const ok = await confirmar(this.dialogo, {
       titulo: aprobar ? 'Validar y aprobar' : 'Validar la orden',
@@ -1091,9 +1428,11 @@ export class FichaOrdenCompraComponente {
 
   protected async rechazar(o: FichaOrdenCompra): Promise<void> {
     const motivo = await firstValueFrom(
-      this.dialogo.open<DialogoMotivoRechazo, { ref: string }, string>(DialogoMotivoRechazo, {
-        data: { ref: o.ref },
-      }).afterClosed(),
+      this.dialogo
+        .open<DialogoMotivoRechazo, { ref: string }, string>(DialogoMotivoRechazo, {
+          data: { ref: o.ref },
+        })
+        .afterClosed(),
     );
     if (motivo === undefined) return;
     await this.ejecutar(o, () => this.api.rechazar(o.id, motivo || null), `${o.ref} rechazada.`);
@@ -1357,7 +1696,10 @@ export class FichaOrdenCompraComponente {
     );
   }
 
-  protected async agregarLinea(o: FichaOrdenCompra, e: MatAutocompleteSelectedEvent): Promise<void> {
+  protected async agregarLinea(
+    o: FichaOrdenCompra,
+    e: MatAutocompleteSelectedEvent,
+  ): Promise<void> {
     const p = e.option.value as ProductoCompra;
     this.buscar.set('');
     this.candidatos.set([]);
@@ -1406,6 +1748,46 @@ export class FichaOrdenCompraComponente {
     const hoy = new Date();
     const local = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
     return o.entrega < local;
+  }
+
+  private nombreExportar(parte: string): string {
+    return `orden-compra-${this.o()?.ref ?? ''}-${parte}`;
+  }
+
+  protected exportarLineas(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasLineas().map(({ original: _o, precomandas: _p, ...l }) => l),
+      this.nombreExportar('lineas'),
+    );
+  }
+
+  protected exportarDespachos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasDespachos().map(({ original: _o, ...r }) => r),
+      this.nombreExportar('recibido'),
+    );
+  }
+
+  protected exportarRecepciones(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasRecepciones().map((r) => ({ ...r, estado: this.estadoRecepcion[r.estado] })),
+      this.nombreExportar('recepciones'),
+    );
+  }
+
+  protected exportarFacturas(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasFacturas().map((f) => ({ ...f, estado: this.estadosFactura[f.estado] })),
+      this.nombreExportar('facturas'),
+    );
+  }
+
+  protected exportarHistorial(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(formato, this.filasHistorial(), this.nombreExportar('historial'));
   }
 
   protected numero(t: string): string {

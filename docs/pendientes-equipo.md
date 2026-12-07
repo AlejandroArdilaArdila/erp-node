@@ -2581,6 +2581,33 @@ Se porta **apagado**: solo se usa con una resolución de documento soporte activ
 | PDF de la nota de ajuste   | Se titulaba "Nota Crédito", mostraba el CUDS del documento soporte y buscaba la "factura asociada" entre las de venta. | "Nota de ajuste del documento soporte" con su propio CUDS, el documento soporte que corrige y su CUDS.                          |
 | Totales del PDF            | Mostraba el total ya sin retenciones debajo del IVA: no cuadraba con el subtotal.                                      | Las retenciones van en renglones aparte y el total a pagar cuadra.                                                              |
 
+### Aplicación web: todas las tablas con la grilla Syncfusion
+
+Pedido del 2026-12-07: toda tabla de la aplicación es una grilla `ejs-grid` con el paquete completo
+(vista guardable `erpVistaGrilla`, barra con columnas, exportar y restablecer, filtro por columna,
+orden, paginación, flechas y Enter, montos a la derecha). Ya no queda ningún `<table>` en
+`apps/web`; el gráfico del tablero conserva una tabla accesible solo para lectores de pantalla y los
+resúmenes de etiqueta y valor pasaron a listas `dl`.
+
+Cambios que se notan:
+
+| Pantalla                                | Antes                                       | Ahora                                                                        |
+| --------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------------- |
+| Compras sugeridas › fórmulas            | Letra T                                     | Letra O (T es de la vista de la grilla).                                     |
+| Factura de proveedor › Elegir productos | Letra F                                     | Letra E (F es filtrar la grilla).                                            |
+| Historial de compras sugeridas          | Detalle cortado en 300 filas                | Detalle paginado, sin tope.                                                  |
+| Tarifas de pasarelas (POS)              | Enter guardaba                              | Enter navega la grilla; guardar con Ctrl+S o A. Letras nuevas N, A, X, W, B. |
+| Bancos › ficha de cuenta                | Filtro de fechas aparte                     | Paginación en el servidor; la fecha se filtra en su columna.                 |
+| Categorías › elementos                  | Lista completa                              | Paginación en el servidor; B busca, Q quita la búsqueda.                     |
+| Promociones › productos                 | —                                           | Letras B (buscar) y Q (quitar).                                              |
+| Stock › nuevo traslado                  | —                                           | Letra A (agregar).                                                           |
+| Costos de factura, resoluciones         | Formulario de edición dentro de la tabla    | Formulario encima de la grilla.                                              |
+| Ficha de factura de venta               | Registrar pago a medio llenar se conservaba | Se limpia al cambiar de pestaña (las pestañas se cargan al abrirlas).        |
+| Notas contables › editor                | Tabla de movimientos                        | Grilla editable: flechas arriba/abajo dentro de las casillas.                |
+
+Pendiente: la grilla principal de la toma física aún no guarda la vista; los diálogos de Compras
+siguen siendo modales; con varias grillas en una pantalla, las letras F/G/C/T son de la primera.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

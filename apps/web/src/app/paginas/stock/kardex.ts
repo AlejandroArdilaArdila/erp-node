@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   inject,
   input,
@@ -20,21 +21,41 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { type BodegaCorta, type KardexProducto, StockApi, TIPOS_MOVIMIENTO } from './stock-api';
 
 type Producto = { id: number; ref: string; nombre: string | null };
 
+const aNumero = (t: string | null) => (t === null ? null : Number(t));
+
 /**
  * Kárdex de un producto (reemplaza la vista por producto de listMovimientos de integros):
  * movimientos en orden cronológico con entradas, salidas y saldo valorizados por promedio
  * ponderado; lo anterior a "Desde" queda en el saldo inicial. Filtro por bodega opcional.
+ * Los renglones van en una grilla (Fecha y Documento fijos a la izquierda; filtro por columna,
+ * ordenar, vista, exportar; atajos de la grilla F, G, C, T, E, V, R y L); el saldo inicial arriba
+ * y los totales y el saldo final debajo.
  */
 @Component({
   selector: 'erp-kardex',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatFormFieldModule,
@@ -43,7 +64,9 @@ type Producto = { id: number; ref: string; nombre: string | null };
     MatProgressBarModule,
     MatSelectModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="filtros">
@@ -105,110 +128,266 @@ type Producto = { id: number; ref: string; nombre: string | null };
     }
 
     @if (k(); as k) {
-      <div class="contenedor">
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th rowspan="2">Fecha</th>
-              <th rowspan="2">Documento</th>
-              <th rowspan="2">Tipo</th>
-              <th rowspan="2">Descripción</th>
-              <th rowspan="2">Bodega</th>
-              <th colspan="3" class="grupo">Entradas</th>
-              <th colspan="3" class="grupo">Salidas</th>
-              <th colspan="3" class="grupo">Saldo</th>
-              <th rowspan="2">Usuario</th>
-            </tr>
-            <tr>
-              <th class="num">Cant.</th>
-              <th class="num">Costo unit.</th>
-              <th class="num">Total</th>
-              <th class="num">Cant.</th>
-              <th class="num">Costo unit.</th>
-              <th class="num">Total</th>
-              <th class="num">Cant.</th>
-              <th class="num">Costo prom.</th>
-              <th class="num">Valor</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="saldo">
-              <td colspan="11">Saldo inicial{{ desde() ? ' al ' + fechaCorta(desde()) : '' }}</td>
-              <td class="num">{{ numero(k.saldoInicial.cantidad) }}</td>
-              <td class="num">{{ pesos(k.saldoInicial.costo) }}</td>
-              <td class="num">{{ pesos(k.saldoInicial.valor) }}</td>
-              <td></td>
-            </tr>
-            @for (r of k.renglones; track r.id) {
-              <tr>
-                <td class="nowrap">{{ fecha(r.fecha) }}</td>
-                <td class="nowrap">{{ r.documento ?? '' }}</td>
-                <td class="nowrap">{{ tipos[r.tipo] ?? r.tipo }}</td>
-                <td>{{ r.etiqueta ?? '' }}</td>
-                <td class="nowrap">{{ r.bodega ?? '' }}</td>
-                <td class="num entrada">
-                  {{ r.entradaCantidad === null ? '' : numero(r.entradaCantidad) }}
-                </td>
-                <td class="num">
-                  {{ r.entradaCosto === null ? '' : pesos(r.entradaCosto) }}
-                  @if (r.costoEstimado && r.entradaCosto !== null) {
-                    <mat-icon
-                      class="estimado"
-                      matTooltip="Sin costo en el movimiento: se tomó el promedio"
-                      >info</mat-icon
-                    >
-                  }
-                </td>
-                <td class="num">{{ r.entradaTotal === null ? '' : pesos(r.entradaTotal) }}</td>
-                <td class="num salida">
-                  {{ r.salidaCantidad === null ? '' : numero(r.salidaCantidad) }}
-                </td>
-                <td class="num">
-                  {{ r.salidaCosto === null ? '' : pesos(r.salidaCosto) }}
-                  @if (r.costoEstimado && r.salidaCosto !== null) {
-                    <mat-icon
-                      class="estimado"
-                      matTooltip="Sin entradas con costo antes: se tomó el costo promedio del producto"
-                      >info</mat-icon
-                    >
-                  }
-                </td>
-                <td class="num">{{ r.salidaTotal === null ? '' : pesos(r.salidaTotal) }}</td>
-                <td class="num" [class.negativo]="+r.saldoCantidad < 0">
-                  {{ numero(r.saldoCantidad) }}
-                </td>
-                <td class="num">{{ pesos(r.saldoCosto) }}</td>
-                <td class="num">{{ pesos(r.saldoValor) }}</td>
-                <td class="nowrap">{{ r.usuario ?? '' }}</td>
-              </tr>
-            } @empty {
-              <tr>
-                <td colspan="15" class="vacio">Sin movimientos en el período.</td>
-              </tr>
-            }
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colspan="5">Totales del período</td>
-              <td class="num">{{ numero(k.totales.entradaCantidad) }}</td>
-              <td></td>
-              <td class="num">{{ pesos(k.totales.entradaTotal) }}</td>
-              <td class="num">{{ numero(k.totales.salidaCantidad) }}</td>
-              <td></td>
-              <td class="num">{{ pesos(k.totales.salidaTotal) }}</td>
-              <td colspan="4"></td>
-            </tr>
-            <tr class="saldo">
-              <td colspan="11">Saldo final</td>
-              <td class="num" [class.negativo]="+k.saldoFinal.cantidad < 0">
-                {{ numero(k.saldoFinal.cantidad) }}
-              </td>
-              <td class="num">{{ pesos(k.saldoFinal.costo) }}</td>
-              <td class="num">{{ pesos(k.saldoFinal.valor) }}</td>
-              <td></td>
-            </tr>
-          </tfoot>
-        </table>
+      <div class="saldo">
+        <span>Saldo inicial{{ desde() ? ' al ' + fechaCorta(desde()) : '' }}</span>
+        <span
+          >Cant. <strong class="num">{{ numero(k.saldoInicial.cantidad) }}</strong></span
+        >
+        <span
+          >Costo prom. <strong class="num">{{ pesos(k.saldoInicial.costo) }}</strong></span
+        >
+        <span
+          >Valor <strong class="num">{{ pesos(k.saldoInicial.valor) }}</strong></span
+        >
+      </div>
+      <div class="contenedor-grilla">
+        <ejs-grid
+          erpVistaGrilla="stock-kardex"
+          #vista="vistaGrilla"
+          [dataSource]="renglones()"
+          locale="es"
+          height="100%"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtros.filtros().size"
+              [exportable]="true"
+              [ocupado]="cargando()"
+              (excel)="exportar(vista, 'excel')"
+              (csv)="exportar(vista, 'csv')"
+              (recargar)="consultar()"
+              (quitarFiltros)="filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="fecha" headerText="Fecha" width="135" freeze="Left">
+              <ng-template #template let-r>{{ fecha(r.fecha) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="documento" headerText="Documento" width="140" freeze="Left">
+              <ng-template #template let-r>{{ r.documento ?? '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="documento" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="tipo" headerText="Tipo" width="125">
+              <ng-template #template let-r>{{ tipos[r.tipo] ?? r.tipo }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="tipo"
+                  tipo="lista"
+                  [filtros]="filtros"
+                  [opciones]="opcionesTipo"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="etiqueta" headerText="Descripción" width="240">
+              <ng-template #template let-r>{{ r.etiqueta ?? '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="etiqueta" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="bodega" headerText="Bodega" width="130">
+              <ng-template #template let-r>{{ r.bodega ?? '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="bodega" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="entradaCantidadN"
+              headerText="Entrada cant."
+              width="115"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span class="entrada">{{
+                  r.entradaCantidad === null ? '' : numero(r.entradaCantidad)
+                }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="entradaCantidadN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="entradaCostoN"
+              headerText="Entrada costo unit."
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span>{{ r.entradaCosto === null ? '' : pesos(r.entradaCosto) }}</span>
+                @if (r.costoEstimado && r.entradaCosto !== null) {
+                  <mat-icon
+                    class="estimado"
+                    matTooltip="Sin costo en el movimiento: se tomó el promedio"
+                    >info</mat-icon
+                  >
+                }
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="entradaCostoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="entradaTotalN"
+              headerText="Entrada total"
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span>{{ r.entradaTotal === null ? '' : pesos(r.entradaTotal) }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="entradaTotalN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="salidaCantidadN"
+              headerText="Salida cant."
+              width="115"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span class="salida">{{
+                  r.salidaCantidad === null ? '' : numero(r.salidaCantidad)
+                }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="salidaCantidadN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="salidaCostoN"
+              headerText="Salida costo unit."
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span>{{ r.salidaCosto === null ? '' : pesos(r.salidaCosto) }}</span>
+                @if (r.costoEstimado && r.salidaCosto !== null) {
+                  <mat-icon
+                    class="estimado"
+                    matTooltip="Sin entradas con costo antes: se tomó el costo promedio del producto"
+                    >info</mat-icon
+                  >
+                }
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="salidaCostoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="salidaTotalN"
+              headerText="Salida total"
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span>{{ r.salidaTotal === null ? '' : pesos(r.salidaTotal) }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="salidaTotalN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="saldoCantidadN"
+              headerText="Saldo cant."
+              width="115"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span [class.negativo]="r.saldoCantidadN < 0">{{ numero(r.saldoCantidad) }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="saldoCantidadN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="saldoCostoN"
+              headerText="Costo prom."
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span>{{ pesos(r.saldoCosto) }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="saldoCostoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="saldoValorN"
+              headerText="Saldo valor"
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-r>
+                <span>{{ pesos(r.saldoValor) }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="saldoValorN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="usuario" headerText="Usuario" width="130">
+              <ng-template #template let-r>{{ r.usuario ?? '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
+      </div>
+      <div class="saldo">
+        <span>Totales del período</span>
+        <span
+          >Entradas <strong class="num entrada">{{ numero(k.totales.entradaCantidad) }}</strong> ·
+          <strong class="num">{{ pesos(k.totales.entradaTotal) }}</strong></span
+        >
+        <span
+          >Salidas <strong class="num salida">{{ numero(k.totales.salidaCantidad) }}</strong> ·
+          <strong class="num">{{ pesos(k.totales.salidaTotal) }}</strong></span
+        >
+      </div>
+      <div class="saldo">
+        <span>Saldo final</span>
+        <span
+          >Cant.
+          <strong class="num" [class.negativo]="+k.saldoFinal.cantidad < 0">{{
+            numero(k.saldoFinal.cantidad)
+          }}</strong></span
+        >
+        <span
+          >Costo prom. <strong class="num">{{ pesos(k.saldoFinal.costo) }}</strong></span
+        >
+        <span
+          >Valor <strong class="num">{{ pesos(k.saldoFinal.valor) }}</strong></span
+        >
       </div>
     } @else if (!cargando()) {
       <p class="vacio"><mat-icon>receipt_long</mat-icon> Elija un producto para ver su kárdex.</p>
@@ -240,49 +419,28 @@ type Producto = { id: number; ref: string; nombre: string | null };
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
-    .contenedor {
+    .contenedor-grilla {
       flex: 1;
-      min-height: 0;
-      overflow: auto;
-      border: 1px solid var(--mat-sys-outline-variant);
+      min-height: 20rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.85rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.55rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th {
-      position: sticky;
-      top: 0;
+    /* Saldo inicial, totales y saldo final: resumen a la derecha, fuera de la grilla. */
+    .saldo {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0.25rem 1.5rem;
+      padding: 0.4rem 0.6rem;
       background: var(--mat-sys-surface-container-high);
-      font-weight: 600;
+      border: 1px solid var(--mat-sys-outline-variant);
+      font-size: 0.875rem;
     }
-    .tabla thead tr:nth-child(2) th {
-      top: 1.9rem;
-    }
-    .tabla th.grupo {
-      text-align: center;
-    }
-    .tabla tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
-    }
-    .tabla tr.saldo td,
-    .tabla tfoot td {
-      background: var(--mat-sys-surface-container-high);
+    .saldo > span:first-child {
+      margin-right: auto;
       font-weight: 600;
     }
     .num {
       text-align: right;
       font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-    .nowrap {
       white-space: nowrap;
     }
     .entrada {
@@ -325,12 +483,34 @@ export class KardexComponente implements OnInit {
   protected readonly desde = signal<string | null>(null);
   protected readonly hasta = signal<string | null>(null);
   protected readonly k = signal<KardexProducto | null>(null);
+  protected readonly opcionesTipo: OpcionFiltro[] = Object.entries(TIPOS_MOVIMIENTO).map(
+    ([valor, texto]) => ({ valor, texto }),
+  );
+  protected readonly filtros = new FiltrosGrilla();
+  /** Renglones de la grilla: números solo para ordenar y filtrar (se muestran los textos). */
+  protected readonly renglones = computed(() =>
+    (this.k()?.renglones ?? [])
+      .map((r) => ({
+        ...r,
+        entradaCantidadN: aNumero(r.entradaCantidad),
+        entradaCostoN: aNumero(r.entradaCosto),
+        entradaTotalN: aNumero(r.entradaTotal),
+        salidaCantidadN: aNumero(r.salidaCantidad),
+        salidaCostoN: aNumero(r.salidaCosto),
+        salidaTotalN: aNumero(r.salidaTotal),
+        saldoCantidadN: Number(r.saldoCantidad),
+        saldoCostoN: Number(r.saldoCosto),
+        saldoValorN: Number(r.saldoValor),
+      }))
+      .filter((r) => this.filtros.cumple(r as unknown as Record<string, unknown>)),
+  );
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
   private espera: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
 
   constructor() {
+    inject(Syncfusion).preparar();
     inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
   }
 
@@ -389,6 +569,33 @@ export class KardexComponente implements OnInit {
     } finally {
       if (numero === this.peticion) this.cargando.set(false);
     }
+  }
+
+  /** Exporta los renglones filtrados con los textos decimales exactos. */
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const k = this.k();
+    const v = (t: string | null) => t ?? '';
+    void vista.exportar(
+      formato,
+      this.renglones().map((r) => ({
+        fecha: r.fecha,
+        documento: v(r.documento),
+        tipo: this.tipos[r.tipo] ?? String(r.tipo),
+        etiqueta: v(r.etiqueta),
+        bodega: v(r.bodega),
+        entradaCantidadN: v(r.entradaCantidad),
+        entradaCostoN: v(r.entradaCosto),
+        entradaTotalN: v(r.entradaTotal),
+        salidaCantidadN: v(r.salidaCantidad),
+        salidaCostoN: v(r.salidaCosto),
+        salidaTotalN: v(r.salidaTotal),
+        saldoCantidadN: r.saldoCantidad,
+        saldoCostoN: r.saldoCosto,
+        saldoValorN: r.saldoValor,
+        usuario: v(r.usuario),
+      })),
+      k ? `kardex-${k.producto.ref}` : 'stock-kardex',
+    );
   }
 
   protected numero(t: string): string {

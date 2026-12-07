@@ -7,6 +7,7 @@ import {
   type OnInit,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -20,6 +21,16 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
@@ -45,18 +56,28 @@ interface Linea extends ProductoCompra {
  * directamente; condiciones (las del proveedor por defecto), entrega, almacén, descuento global
  * informativo (con observaciones obligatorias) y productos con la tarifa del proveedor. Queda en
  * borrador; con línea, los productos se piden desde la grilla de la ficha ("Pedir por línea").
+ *
+ * Los productos agregados van en una grilla (clave `compras-nueva-orden-lineas`) con filtros,
+ * exportar y vista. Las casillas leen el valor de `lineas` por id: la grilla solo se repinta al
+ * agregar o quitar productos o al filtrar, no al escribir (no se pierde el foco). Dentro de una
+ * casilla las teclas son de la casilla (Tab pasa a la siguiente, como antes).
  */
 @Component({
   selector: 'erp-nueva-orden-compra',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    VistaGrilla,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error(); as e) {
@@ -273,70 +294,154 @@ interface Linea extends ProductoCompra {
     </mat-form-field>
 
     @if (lineas().length > 0) {
-      <table class="tabla">
-        <thead>
-          <tr>
-            <th>Producto</th>
-            <th class="num">Cantidad</th>
-            <th class="num">Precio sin IVA</th>
-            <th class="num">Desc. %</th>
-            <th class="num">IVA %</th>
-            <th class="num">Subtotal aprox.</th>
-            <th class="quitar"><span class="oculto">Quitar</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (l of lineas(); track l.id; let i = $index) {
-            <tr>
-              <td>
-                <strong>{{ l.ref }}</strong> {{ l.nombre }}
-                @if (l.tarifa?.refProveedor) {
-                  <small class="pista">Ref. proveedor {{ l.tarifa?.refProveedor }}</small>
-                }
-              </td>
-              <td class="num">
-                <input
-                  class="celda"
-                  [class.mal]="!decimalValido(l.cantidad, { positivo: true })"
-                  inputmode="decimal"
-                  [ngModel]="l.cantidad"
-                  (ngModelChange)="cambiar(i, { cantidad: $event })"
-                  [attr.aria-label]="'Cantidad de ' + l.ref"
-                />
-              </td>
-              <td class="num">
-                <input
-                  class="celda"
-                  [class.mal]="l.precio.trim() ? !decimalValido(l.precio) : !conTarifa(l)"
-                  inputmode="decimal"
-                  [placeholder]="l.tarifa ? numero(l.tarifa.precio) : 'Precio'"
-                  [ngModel]="l.precio"
-                  (ngModelChange)="cambiar(i, { precio: $event })"
-                  [attr.aria-label]="'Precio de ' + l.ref"
-                />
-              </td>
-              <td class="num">
-                <input
-                  class="celda corta"
-                  [class.mal]="!!l.descuento.trim() && !decimalValido(l.descuento, { maximo: 100 })"
-                  inputmode="decimal"
-                  [placeholder]="l.tarifa ? numero(l.tarifa.descuento) : '0'"
-                  [ngModel]="l.descuento"
-                  (ngModelChange)="cambiar(i, { descuento: $event })"
-                  [attr.aria-label]="'Descuento de ' + l.ref"
-                />
-              </td>
-              <td class="num">{{ numero(l.iva) }}</td>
-              <td class="num">{{ subtotal(l) }}</td>
-              <td class="quitar">
-                <button mat-icon-button (click)="quitar(i)" [attr.aria-label]="'Quitar ' + l.ref">
-                  <mat-icon>close</mat-icon>
-                </button>
-              </td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      <ejs-grid
+        erpVistaGrilla="compras-nueva-orden-lineas"
+        #vista="vistaGrilla"
+        [dataSource]="filasGrilla()"
+        locale="es"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+        rowHeight="44"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="ocupado()"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="filtros.limpiar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="producto" headerText="Producto" width="280">
+            <ng-template #template let-f>
+              <strong>{{ f.ref }}</strong> {{ f.nombre }}
+              @if (f.tarifa?.refProveedor) {
+                <small class="pista">Ref. proveedor {{ f.tarifa?.refProveedor }}</small>
+              }
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="cantidad"
+            headerText="Cantidad"
+            width="130"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>
+              @let l = lineaDe(f);
+              <input
+                class="celda"
+                [class.mal]="!decimalValido(l.cantidad, { positivo: true })"
+                inputmode="decimal"
+                [ngModel]="l.cantidad"
+                (ngModelChange)="cambiar(f.id, { cantidad: $event })"
+                (keydown)="$event.stopPropagation()"
+                (click)="$event.stopPropagation()"
+                [attr.aria-label]="'Cantidad de ' + l.ref"
+              />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="precio"
+            headerText="Precio sin IVA"
+            width="140"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>
+              @let l = lineaDe(f);
+              <input
+                class="celda"
+                [class.mal]="l.precio.trim() ? !decimalValido(l.precio) : !conTarifa(l)"
+                inputmode="decimal"
+                [placeholder]="l.tarifa ? numero(l.tarifa.precio) : 'Precio'"
+                [ngModel]="l.precio"
+                (ngModelChange)="cambiar(f.id, { precio: $event })"
+                (keydown)="$event.stopPropagation()"
+                (click)="$event.stopPropagation()"
+                [attr.aria-label]="'Precio de ' + l.ref"
+              />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="descuento"
+            headerText="Desc. %"
+            width="100"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>
+              @let l = lineaDe(f);
+              <input
+                class="celda corta"
+                [class.mal]="!!l.descuento.trim() && !decimalValido(l.descuento, { maximo: 100 })"
+                inputmode="decimal"
+                [placeholder]="l.tarifa ? numero(l.tarifa.descuento) : '0'"
+                [ngModel]="l.descuento"
+                (ngModelChange)="cambiar(f.id, { descuento: $event })"
+                (keydown)="$event.stopPropagation()"
+                (click)="$event.stopPropagation()"
+                [attr.aria-label]="'Descuento de ' + l.ref"
+              />
+            </ng-template>
+          </e-column>
+          <e-column field="ivaN" headerText="IVA %" width="90" textAlign="Right" type="number">
+            <ng-template #template let-f>{{ numero(f.iva) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="subtotal"
+            headerText="Subtotal aprox."
+            width="140"
+            textAlign="Right"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>{{ subtotal(lineaDe(f)) }}</ng-template>
+          </e-column>
+          <e-column
+            field="quitar"
+            headerText="Quitar"
+            width="70"
+            textAlign="Center"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>
+              <button
+                mat-icon-button
+                (click)="$event.stopPropagation(); quitar(f.id)"
+                (keydown)="$event.stopPropagation()"
+                [attr.aria-label]="'Quitar ' + f.ref"
+              >
+                <mat-icon>close</mat-icon>
+              </button>
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
       @if (sinPrecio().length > 0) {
         <p class="aviso">
           <mat-icon>info</mat-icon> El proveedor no tiene precio para esa cantidad de
@@ -421,31 +526,6 @@ interface Linea extends ProductoCompra {
     .falta {
       color: var(--mat-sys-error);
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-      font-weight: 600;
-    }
-    .tabla .num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-    .tabla .quitar {
-      width: 1%;
-      padding: 0;
-      text-align: center;
-    }
     .celda {
       width: 7rem;
       padding: 0.3rem 0.4rem;
@@ -460,13 +540,6 @@ interface Linea extends ProductoCompra {
     }
     .celda.mal {
       border-color: var(--mat-sys-error);
-    }
-    .oculto {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip: rect(0 0 0 0);
     }
     .pie {
       position: sticky;
@@ -530,6 +603,24 @@ export class NuevaOrdenCompra implements OnInit {
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly enLista = computed(() => new Set(this.lineas().map((l) => l.id)));
+  protected readonly filtros = new FiltrosGrilla();
+  /** Ids de los productos en orden: cambia solo al agregar o quitar (no al escribir). */
+  private readonly ids = computed(() =>
+    this.lineas()
+      .map((l) => l.id)
+      .join(','),
+  );
+  /** Filas de la grilla (lo editable se lee de `lineas` con `linea(id)`). */
+  protected readonly filasGrilla = computed(() => {
+    this.ids();
+    return untracked(() => this.lineas())
+      .map((l) => ({
+        ...l,
+        producto: `${l.ref} ${l.nombre} ${l.tarifa?.refProveedor ?? ''}`.trim(),
+        ivaN: Number(l.iva),
+      }))
+      .filter((l) => this.filtros.cumple(l as unknown as Record<string, unknown>));
+  });
   protected readonly sinPrecio = computed(() =>
     this.lineas()
       .filter((l) => !l.precio.trim() && !this.conTarifa(l))
@@ -744,12 +835,38 @@ export class NuevaOrdenCompra implements OnInit {
     this.candidatos.set([]);
   }
 
-  protected cambiar(i: number, cambio: Partial<Linea>): void {
-    this.lineas.update((l) => l.map((x, j) => (j === i ? { ...x, ...cambio } : x)));
+  /**
+   * Línea con lo escrito (las casillas de la grilla). Si se acaba de quitar, la fila de la grilla
+   * (la grilla la borra enseguida).
+   */
+  protected lineaDe(fila: Linea): Linea {
+    return this.lineas().find((l) => l.id === fila.id) ?? fila;
   }
 
-  protected quitar(i: number): void {
-    this.lineas.update((l) => l.filter((_, j) => j !== i));
+  protected cambiar(id: number, cambio: Partial<Linea>): void {
+    this.lineas.update((l) => l.map((x) => (x.id === id ? { ...x, ...cambio } : x)));
+  }
+
+  protected quitar(id: number): void {
+    this.lineas.update((l) => l.filter((x) => x.id !== id));
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const visibles = new Set(this.filasGrilla().map((l) => l.id));
+    void vista.exportar(
+      formato,
+      this.lineas()
+        .filter((l) => visibles.has(l.id))
+        .map((l) => ({
+          producto: `${l.ref} ${l.nombre}`,
+          cantidad: l.cantidad,
+          precio: l.precio || l.tarifa?.precio || '',
+          descuento: l.descuento || l.tarifa?.descuento || '',
+          ivaN: Number(l.iva),
+          subtotal: this.subtotal(l),
+        })),
+      'nueva-orden-compra',
+    );
   }
 
   protected async crear(): Promise<void> {

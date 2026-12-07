@@ -22,10 +22,25 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { firstValueFrom } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { descargarArchivo, ListadoDian, SimulacionCierre, TardiosCierre } from './informes-cierre';
 import { NuevoBloqueo } from './nuevo-bloqueo';
 
@@ -111,6 +126,27 @@ interface EntradaHistorial {
   detalle: string;
 }
 
+/** Fila de la grilla de periodos: montos como número para ordenar y filtrar (se muestran del texto). */
+type FilaPeriodo = Omit<Periodo, 'totalDebito' | 'totalCredito'> & {
+  totalDebito: number;
+  totalCredito: number;
+  estadoTexto: string;
+  integridadTexto: string;
+  original: Periodo;
+};
+type FilaExcepcion = Excepcion & { naturalezaTexto: string; original: Excepcion };
+type CampoSaldo = 'debitoFoto' | 'creditoFoto' | 'debitoActual' | 'creditoActual' | 'diferencia';
+type FilaSaldo = Record<CampoSaldo, number> & { cuenta: string; original: SaldoCuenta };
+type CampoDocumento = 'debitoAntes' | 'debitoDespues' | 'creditoAntes' | 'creditoDespues';
+type FilaDocumento = Record<CampoDocumento, number | null> & {
+  cambio: string;
+  tipo: string;
+  documento: string;
+  original: DocumentoCambiado;
+};
+const aNumero = (v: string | null): number | null => (v === null ? null : Number(v));
+const INTEGRIDAD = ['Sin verificar', 'Igual a la foto', 'Con diferencias'];
+
 const BASE = '/api/web/contabilidad/bloqueos';
 const NATURALEZAS = [
   { valor: 'debito', texto: 'Débito' },
@@ -141,11 +177,19 @@ function fechaHora(texto: string | null): string {
  * y la configuración (cierre automático, reglas del cierre y cuentas con saldo contrario
  * permitido); el acta del cierre en PDF y su anexo en Excel, la simulación del cierre, los
  * documentos tardíos y la comparación con el listado de la DIAN.
+ *
+ * Grillas (periodos, excepciones y, en el panel, saldos, documentos e historial) con los atajos de
+ * VistaGrilla y BarraGrilla (F filtrar, G ir a la grilla, C columnas, T vista); Enter o clic en un
+ * periodo lo abre en el panel.
  */
 @Component({
   selector: 'erp-bloqueos-periodos',
   imports: [
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatAutocompleteModule,
     MatButtonModule,
     MatButtonToggleModule,
@@ -163,7 +207,9 @@ function fechaHora(texto: string | null): string {
     PanelLateral,
     SimulacionCierre,
     TardiosCierre,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (ocupado()) {
@@ -210,46 +256,109 @@ function fechaHora(texto: string | null): string {
         }
       }
 
-      <table class="tabla">
-        <thead>
-          <tr>
-            <th>Periodo</th>
-            <th>Alcance</th>
-            <th>Estado</th>
-            <th>Bloqueado por</th>
-            <th>Fecha de bloqueo</th>
-            <th class="num">Documentos</th>
-            <th class="num">Débito</th>
-            <th class="num">Crédito</th>
-            <th>Integridad</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (b of p.periodos; track b.id) {
-            <tr class="fila" [class.seleccionada]="abierto()?.id === b.id" (click)="abrir(b)">
-              <td>{{ b.periodo }}</td>
-              <td>{{ b.alcanceTexto }}</td>
-              <td>
-                <span [class]="'chip ' + claseEstado(b)">
-                  <mat-icon>{{ iconoEstado(b) }}</mat-icon> {{ textoEstado(b) }}
-                </span>
-              </td>
-              <td>{{ b.bloqueadoPor || '—' }}</td>
-              <td>{{ fechaHora(b.fechaBloqueo) }}</td>
-              <td class="num">{{ numero(b.documentos) }}</td>
-              <td class="num">{{ moneda(b.totalDebito) }}</td>
-              <td class="num">{{ moneda(b.totalCredito) }}</td>
-              <td>
-                <span [class]="'chip ' + claseIntegridad(b)">{{ textoIntegridad(b) }}</span>
-              </td>
-            </tr>
-          } @empty {
-            <tr>
-              <td colspan="9" class="vacio">Todavía no hay periodos bloqueados.</td>
-            </tr>
-          }
-        </tbody>
-      </table>
+      <ejs-grid
+        erpVistaGrilla="bloqueos-periodos"
+        #vista="vistaGrilla"
+        [dataSource]="periodosVista()"
+        locale="es"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+        [urlFila]="sinVentana"
+        (clicFila)="abrirFila($event)"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtrosPeriodos.filtros().size"
+            [exportable]="true"
+            [ocupado]="ocupado()"
+            (excel)="exportarPeriodos(vista, 'excel')"
+            (csv)="exportarPeriodos(vista, 'csv')"
+            (recargar)="cargar()"
+            (quitarFiltros)="filtrosPeriodos.limpiar()"
+          />
+        </ng-template>
+        <ng-template #emptyRecordTemplate>
+          <span class="vacio">Todavía no hay periodos bloqueados.</span>
+        </ng-template>
+        <e-columns>
+          <e-column field="periodo" headerText="Periodo" width="170">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="periodo" tipo="texto" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="alcanceTexto" headerText="Alcance" width="200">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="alcanceTexto" tipo="texto" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="estadoTexto" headerText="Estado" width="230">
+            <ng-template #template let-f>
+              <span [class]="'chip ' + claseEstado(f.original)">
+                <mat-icon>{{ iconoEstado(f.original) }}</mat-icon> {{ f.estadoTexto }}
+              </span>
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="estadoTexto" tipo="texto" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="bloqueadoPor" headerText="Bloqueado por" width="170">
+            <ng-template #template let-f>{{ f.bloqueadoPor || '—' }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="bloqueadoPor" tipo="texto" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="fechaBloqueo" headerText="Fecha de bloqueo" width="150">
+            <ng-template #template let-f>{{ fechaHora(f.fechaBloqueo) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="fechaBloqueo" tipo="fecha" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="documentos" headerText="Documentos" width="120" textAlign="Right">
+            <ng-template #template let-f>{{ numero(f.documentos) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="documentos" tipo="numero" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="totalDebito" headerText="Débito" width="160" textAlign="Right">
+            <ng-template #template let-f>{{ moneda(f.original.totalDebito) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="totalDebito" tipo="numero" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="totalCredito" headerText="Crédito" width="160" textAlign="Right">
+            <ng-template #template let-f>{{ moneda(f.original.totalCredito) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="totalCredito" tipo="numero" [filtros]="filtrosPeriodos" />
+            </ng-template>
+          </e-column>
+          <e-column field="integridadTexto" headerText="Integridad" width="150">
+            <ng-template #template let-f>
+              <span [class]="'chip ' + claseIntegridad(f.original)">{{ f.integridadTexto }}</span>
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna
+                campo="integridadTexto"
+                tipo="lista"
+                [filtros]="filtrosPeriodos"
+                [opciones]="opcionesIntegridad"
+              />
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
 
       <erp-simulacion-cierre />
       <erp-tardios-cierre [puedeEditar]="puedeBloquear()" [usuarios]="p.usuarios" />
@@ -432,37 +541,97 @@ function fechaHora(texto: string | null): string {
               </button>
             </div>
           </form>
-          <table class="tabla">
-            <thead>
-              <tr>
-                <th>Cuenta o prefijo</th>
-                <th>Saldo permitido</th>
-                <th>Descripción</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (e of p.excepciones; track e.id) {
-                <tr [class.seleccionada]="editandoExcepcion() === e.id">
-                  <td>{{ e.prefijo }}</td>
-                  <td>{{ textoNaturaleza(e.naturaleza) }}</td>
-                  <td>{{ e.descripcion }}</td>
-                  <td class="acciones">
-                    <button mat-icon-button matTooltip="Editar" (click)="editarExcepcion(e)">
-                      <mat-icon>edit</mat-icon>
-                    </button>
-                    <button mat-icon-button matTooltip="Eliminar" (click)="eliminarExcepcion(e)">
-                      <mat-icon>delete</mat-icon>
-                    </button>
-                  </td>
-                </tr>
-              } @empty {
-                <tr>
-                  <td colspan="4" class="vacio">No hay excepciones.</td>
-                </tr>
-              }
-            </tbody>
-          </table>
+          <ejs-grid
+            erpVistaGrilla="bloqueos-periodos-excepciones"
+            #vistaE="vistaGrilla"
+            [dataSource]="excepcionesVista()"
+            locale="es"
+            [allowPaging]="true"
+            [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vistaE"
+                [filtrosActivos]="filtrosExcepciones.filtros().size"
+                [exportable]="true"
+                [ocupado]="ocupado()"
+                (excel)="exportarExcepciones(vistaE, 'excel')"
+                (csv)="exportarExcepciones(vistaE, 'csv')"
+                (recargar)="cargar()"
+                (quitarFiltros)="filtrosExcepciones.limpiar()"
+              />
+            </ng-template>
+            <ng-template #emptyRecordTemplate>
+              <span class="vacio">No hay excepciones.</span>
+            </ng-template>
+            <e-columns>
+              <e-column field="prefijo" headerText="Cuenta o prefijo" width="160">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="prefijo" tipo="texto" [filtros]="filtrosExcepciones" />
+                </ng-template>
+              </e-column>
+              <e-column field="naturalezaTexto" headerText="Saldo permitido" width="180">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="naturaleza"
+                    tipo="lista"
+                    [filtros]="filtrosExcepciones"
+                    [opciones]="opcionesNaturaleza"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="descripcion" headerText="Descripción" width="360">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    campo="descripcion"
+                    tipo="texto"
+                    [filtros]="filtrosExcepciones"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column
+                headerText="Acciones"
+                width="110"
+                textAlign="Center"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-f>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Editar"
+                    [class.activo]="editandoExcepcion() === f.id"
+                    [attr.aria-label]="'Editar la excepción ' + f.prefijo"
+                    (click)="editarExcepcion(f.original)"
+                  >
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Eliminar"
+                    [attr.aria-label]="'Eliminar la excepción ' + f.prefijo"
+                    (click)="eliminarExcepcion(f.original)"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
         </section>
       }
     }
@@ -575,112 +744,215 @@ function fechaHora(texto: string | null): string {
             >
               Solo cuentas con diferencia
             </mat-checkbox>
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Cuenta</th>
-                  <th class="num">Débito foto</th>
-                  <th class="num">Crédito foto</th>
-                  <th class="num">Débito hoy</th>
-                  <th class="num">Crédito hoy</th>
-                  <th class="num">Diferencia</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (s of saldosVisibles(); track s.cuenta) {
-                  <tr [class.cambio]="s.diferencia !== '0'">
-                    <td>{{ s.cuenta }}</td>
-                    <td class="num">{{ moneda(s.debitoFoto) }}</td>
-                    <td class="num">{{ moneda(s.creditoFoto) }}</td>
-                    <td class="num">{{ moneda(s.debitoActual) }}</td>
-                    <td class="num">{{ moneda(s.creditoActual) }}</td>
-                    <td class="num">{{ moneda(s.diferencia) }}</td>
-                  </tr>
-                } @empty {
-                  <tr>
-                    <td colspan="6" class="vacio">
-                      {{ saldos() === null ? 'Cargando…' : 'Sin cuentas que mostrar.' }}
-                    </td>
-                  </tr>
+            <ejs-grid
+              erpVistaGrilla="bloqueos-periodos-saldos"
+              #vistaS="vistaGrilla"
+              [dataSource]="saldosVista()"
+              locale="es"
+              [allowPaging]="true"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+              (rowDataBound)="marcarSaldo($event)"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaS"
+                  [filtrosActivos]="filtrosSaldos.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="saldos() === null"
+                  (excel)="exportarSaldos(vistaS, 'excel')"
+                  (csv)="exportarSaldos(vistaS, 'csv')"
+                  (recargar)="verPestana(b, 'saldos')"
+                  (quitarFiltros)="filtrosSaldos.limpiar()"
+                />
+              </ng-template>
+              <ng-template #emptyRecordTemplate>
+                <span class="vacio">{{
+                  saldos() === null ? 'Cargando…' : 'Sin cuentas que mostrar.'
+                }}</span>
+              </ng-template>
+              <e-columns>
+                <e-column field="cuenta" headerText="Cuenta" width="130">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosSaldos" />
+                  </ng-template>
+                </e-column>
+                @for (c of columnasSaldo; track c[0]) {
+                  <e-column [field]="c[0]" [headerText]="c[1]" width="150" textAlign="Right">
+                    <ng-template #template let-f>{{ moneda(f.original[c[0]]) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna [campo]="c[0]" tipo="numero" [filtros]="filtrosSaldos" />
+                    </ng-template>
+                  </e-column>
                 }
-              </tbody>
-            </table>
+              </e-columns>
+            </ejs-grid>
           }
           @case ('documentos') {
             <p class="ayuda">
               Documentos del periodo que cambiaron, aparecieron o desaparecieron desde la foto del
               bloqueo.
             </p>
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Cambio</th>
-                  <th>Tipo</th>
-                  <th>Documento</th>
-                  <th class="num">Débito antes</th>
-                  <th class="num">Débito hoy</th>
-                  <th class="num">Crédito antes</th>
-                  <th class="num">Crédito hoy</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (d of documentos() ?? []; track d.docType + d.numero) {
-                  <tr>
-                    <td>{{ d.cambio }}</td>
-                    <td>{{ d.tipo }}</td>
-                    <td>{{ d.ref || '#' + d.numero }}</td>
-                    <td class="num">{{ d.debitoAntes === null ? '—' : moneda(d.debitoAntes) }}</td>
-                    <td class="num">
-                      {{ d.debitoDespues === null ? '—' : moneda(d.debitoDespues) }}
-                    </td>
-                    <td class="num">
-                      {{ d.creditoAntes === null ? '—' : moneda(d.creditoAntes) }}
-                    </td>
-                    <td class="num">
-                      {{ d.creditoDespues === null ? '—' : moneda(d.creditoDespues) }}
-                    </td>
-                  </tr>
-                } @empty {
-                  <tr>
-                    <td colspan="7" class="vacio">
-                      {{
-                        documentos() === null
-                          ? 'Cargando…'
-                          : 'Ningún documento cambió desde la foto.'
-                      }}
-                    </td>
-                  </tr>
+            <ejs-grid
+              erpVistaGrilla="bloqueos-periodos-documentos"
+              #vistaD="vistaGrilla"
+              [dataSource]="documentosVista()"
+              locale="es"
+              [allowPaging]="true"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaD"
+                  [filtrosActivos]="filtrosDocumentos.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="documentos() === null"
+                  (excel)="exportarDocumentos(vistaD, 'excel')"
+                  (csv)="exportarDocumentos(vistaD, 'csv')"
+                  (recargar)="verPestana(b, 'documentos')"
+                  (quitarFiltros)="filtrosDocumentos.limpiar()"
+                />
+              </ng-template>
+              <ng-template #emptyRecordTemplate>
+                <span class="vacio">{{
+                  documentos() === null ? 'Cargando…' : 'Ningún documento cambió desde la foto.'
+                }}</span>
+              </ng-template>
+              <e-columns>
+                <e-column field="cambio" headerText="Cambio" width="140">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="cambio" tipo="texto" [filtros]="filtrosDocumentos" />
+                  </ng-template>
+                </e-column>
+                <e-column field="tipo" headerText="Tipo" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="tipo" tipo="texto" [filtros]="filtrosDocumentos" />
+                  </ng-template>
+                </e-column>
+                <e-column field="documento" headerText="Documento" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="documento"
+                      tipo="texto"
+                      [filtros]="filtrosDocumentos"
+                    />
+                  </ng-template>
+                </e-column>
+                @for (c of columnasDocumento; track c[0]) {
+                  <e-column [field]="c[0]" [headerText]="c[1]" width="150" textAlign="Right">
+                    <ng-template #template let-f>{{
+                      f.original[c[0]] === null ? '—' : moneda(f.original[c[0]])
+                    }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna
+                        [campo]="c[0]"
+                        tipo="numero"
+                        [filtros]="filtrosDocumentos"
+                      />
+                    </ng-template>
+                  </e-column>
                 }
-              </tbody>
-            </table>
+              </e-columns>
+            </ejs-grid>
           }
           @case ('historial') {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Acción</th>
-                  <th>Usuario</th>
-                  <th>Documento</th>
-                  <th>Detalle</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (h of historial(); track $index) {
-                  <tr>
-                    <td>{{ fechaHora(h.fecha) }}</td>
-                    <td>{{ h.accion }}</td>
-                    <td>{{ h.usuario || '—' }}</td>
-                    <td>{{ h.documento || '—' }}</td>
-                    <td class="saltos">{{ h.detalle }}</td>
-                  </tr>
-                } @empty {
-                  <tr>
-                    <td colspan="5" class="vacio">Sin movimientos en el historial.</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              erpVistaGrilla="bloqueos-periodos-historial"
+              #vistaH="vistaGrilla"
+              [dataSource]="historialVista()"
+              locale="es"
+              [allowPaging]="true"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              [allowTextWrap]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaH"
+                  [filtrosActivos]="filtrosHistorial.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportarHistorial(vistaH, 'excel')"
+                  (csv)="exportarHistorial(vistaH, 'csv')"
+                  (recargar)="verPestana(b, 'historial')"
+                  (quitarFiltros)="filtrosHistorial.limpiar()"
+                />
+              </ng-template>
+              <ng-template #emptyRecordTemplate>
+                <span class="vacio">Sin movimientos en el historial.</span>
+              </ng-template>
+              <e-columns>
+                <e-column field="fecha" headerText="Fecha" width="140">
+                  <ng-template #template let-f>{{ fechaHora(f.fecha) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosHistorial" />
+                  </ng-template>
+                </e-column>
+                <e-column field="accion" headerText="Acción" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="accion" tipo="texto" [filtros]="filtrosHistorial" />
+                  </ng-template>
+                </e-column>
+                <e-column field="usuario" headerText="Usuario" width="160">
+                  <ng-template #template let-f>{{ f.usuario || '—' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtrosHistorial" />
+                  </ng-template>
+                </e-column>
+                <e-column field="documento" headerText="Documento" width="150">
+                  <ng-template #template let-f>{{ f.documento || '—' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="documento"
+                      tipo="texto"
+                      [filtros]="filtrosHistorial"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column field="detalle" headerText="Detalle" width="360">
+                  <ng-template #template let-f
+                    ><span class="saltos">{{ f.detalle }}</span></ng-template
+                  >
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="detalle" tipo="texto" [filtros]="filtrosHistorial" />
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
           @default {
             <div class="resumen">
@@ -836,39 +1108,16 @@ function fechaHora(texto: string | null): string {
       justify-content: flex-end;
       margin-bottom: 1.25rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-      background: var(--mat-sys-surface);
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.5rem;
-      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-      text-align: left;
-      vertical-align: top;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .fila {
-      cursor: pointer;
-    }
-    .fila:hover td,
-    .seleccionada td {
-      background: color-mix(in srgb, var(--mat-sys-primary) 8%, transparent);
-    }
     .num {
       text-align: right !important;
       font-variant-numeric: tabular-nums;
     }
-    .acciones {
-      width: 1%;
-      white-space: nowrap;
+    .activo {
+      color: var(--mat-sys-primary);
     }
     .vacio {
-      text-align: center !important;
+      display: block;
+      text-align: center;
       color: var(--mat-sys-on-surface-variant);
     }
     .chip {
@@ -960,7 +1209,13 @@ function fechaHora(texto: string | null): string {
     .pestanas {
       margin-bottom: 0.75rem;
     }
-    .cambio td {
+    ejs-grid {
+      width: 100%;
+    }
+    ejs-grid[erpVistaGrilla='bloqueos-periodos'] ::ng-deep .e-row {
+      cursor: pointer;
+    }
+    ejs-grid ::ng-deep .e-row.cambio td.e-rowcell {
       background: color-mix(in srgb, var(--mat-sys-error) 8%, transparent);
     }
   `,
@@ -1006,6 +1261,82 @@ export class BloqueosPeriodos implements OnInit {
   });
   protected readonly naturalezas = NATURALEZAS;
 
+  protected readonly filtrosPeriodos = new FiltrosGrilla();
+  protected readonly filtrosExcepciones = new FiltrosGrilla();
+  protected readonly filtrosSaldos = new FiltrosGrilla();
+  protected readonly filtrosDocumentos = new FiltrosGrilla();
+  protected readonly filtrosHistorial = new FiltrosGrilla();
+  protected readonly opcionesIntegridad: OpcionFiltro[] = INTEGRIDAD.map((t) => ({
+    valor: t,
+    texto: t,
+  }));
+  protected readonly opcionesNaturaleza: OpcionFiltro[] = NATURALEZAS;
+  protected readonly columnasSaldo: Array<[CampoSaldo, string]> = [
+    ['debitoFoto', 'Débito foto'],
+    ['creditoFoto', 'Crédito foto'],
+    ['debitoActual', 'Débito hoy'],
+    ['creditoActual', 'Crédito hoy'],
+    ['diferencia', 'Diferencia'],
+  ];
+  protected readonly columnasDocumento: Array<[CampoDocumento, string]> = [
+    ['debitoAntes', 'Débito antes'],
+    ['debitoDespues', 'Débito hoy'],
+    ['creditoAntes', 'Crédito antes'],
+    ['creditoDespues', 'Crédito hoy'],
+  ];
+  /** Los periodos no tienen ventana propia: el doble clic (o Ctrl+Enter) abre el panel. */
+  protected readonly sinVentana = (): string | null => null;
+
+  protected readonly periodosVista = computed<FilaPeriodo[]>(() =>
+    (this.p()?.periodos ?? [])
+      .map((b) => ({
+        ...b,
+        totalDebito: Number(b.totalDebito),
+        totalCredito: Number(b.totalCredito),
+        estadoTexto: this.textoEstado(b),
+        integridadTexto: this.textoIntegridad(b),
+        original: b,
+      }))
+      .filter((f) => this.filtrosPeriodos.cumple(f as unknown as Record<string, unknown>)),
+  );
+  protected readonly excepcionesVista = computed<FilaExcepcion[]>(() =>
+    (this.p()?.excepciones ?? [])
+      .map((e) => ({ ...e, naturalezaTexto: this.textoNaturaleza(e.naturaleza), original: e }))
+      .filter((f) => this.filtrosExcepciones.cumple(f as unknown as Record<string, unknown>)),
+  );
+  protected readonly saldosVista = computed<FilaSaldo[]>(() =>
+    this.saldosVisibles()
+      .map((s) => ({
+        cuenta: s.cuenta,
+        debitoFoto: Number(s.debitoFoto),
+        creditoFoto: Number(s.creditoFoto),
+        debitoActual: Number(s.debitoActual),
+        creditoActual: Number(s.creditoActual),
+        diferencia: Number(s.diferencia),
+        original: s,
+      }))
+      .filter((f) => this.filtrosSaldos.cumple(f as unknown as Record<string, unknown>)),
+  );
+  protected readonly documentosVista = computed<FilaDocumento[]>(() =>
+    (this.documentos() ?? [])
+      .map((d) => ({
+        cambio: d.cambio,
+        tipo: d.tipo,
+        documento: d.ref || `#${d.numero}`,
+        debitoAntes: aNumero(d.debitoAntes),
+        debitoDespues: aNumero(d.debitoDespues),
+        creditoAntes: aNumero(d.creditoAntes),
+        creditoDespues: aNumero(d.creditoDespues),
+        original: d,
+      }))
+      .filter((f) => this.filtrosDocumentos.cumple(f as unknown as Record<string, unknown>)),
+  );
+  protected readonly historialVista = computed<EntradaHistorial[]>(() =>
+    this.historial().filter((h) =>
+      this.filtrosHistorial.cumple(h as unknown as Record<string, unknown>),
+    ),
+  );
+
   protected cierre: CierreAutomatico = { activo: false, dia: 8, diasAviso: 3, usuarios: [] };
   protected readonly avisar = signal<number[]>([]);
   protected readonly buscaUsuario = signal('');
@@ -1025,11 +1356,15 @@ export class BloqueosPeriodos implements OnInit {
 
   protected readonly fechaHora = fechaHora;
 
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
   async ngOnInit(): Promise<void> {
     await this.cargar();
   }
 
-  private async cargar(): Promise<void> {
+  protected async cargar(): Promise<void> {
     this.ocupado.set(true);
     try {
       const p = await firstValueFrom(this.http.get<Pantalla>(BASE));
@@ -1086,13 +1421,66 @@ export class BloqueosPeriodos implements OnInit {
   }
 
   protected textoIntegridad(b: Periodo): string {
-    if (b.verificacion === 1) return 'Igual a la foto';
-    if (b.verificacion === 2) return 'Con diferencias';
-    return 'Sin verificar';
+    return INTEGRIDAD[b.verificacion === 1 || b.verificacion === 2 ? b.verificacion : 0]!;
   }
 
   protected claseIntegridad(b: Periodo): string {
     return b.verificacion === 1 ? 'exito' : b.verificacion === 2 ? 'error' : 'neutro';
+  }
+
+  protected abrirFila(e: RecordClickEventArgs): void {
+    const b = (e.rowData as FilaPeriodo | undefined)?.original;
+    if (b) void this.abrir(b);
+  }
+
+  /** Saldo con diferencia entre la foto y hoy: la fila se resalta. */
+  protected marcarSaldo(a: RowDataBoundEventArgs): void {
+    const f = a.data as FilaSaldo | undefined;
+    if (f && f.original.diferencia !== '0') a.row?.classList.add('cambio');
+  }
+
+  protected exportarPeriodos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.periodosVista().map(({ original: _o, ...f }) => ({
+        ...f,
+        bloqueadoPor: f.bloqueadoPor || '—',
+        fechaBloqueo: fechaHora(f.fechaBloqueo),
+      })),
+      'bloqueos-periodos',
+    );
+  }
+
+  protected exportarExcepciones(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.excepcionesVista().map(({ original: _o, ...f }) => f),
+      'bloqueos-periodos-excepciones',
+    );
+  }
+
+  protected exportarSaldos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.saldosVista().map(({ original: _o, ...f }) => f),
+      `bloqueos-periodos-saldos-${this.abierto()?.periodo ?? ''}`,
+    );
+  }
+
+  protected exportarDocumentos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.documentosVista().map(({ original: _o, ...f }) => f),
+      `bloqueos-periodos-documentos-${this.abierto()?.periodo ?? ''}`,
+    );
+  }
+
+  protected exportarHistorial(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.historialVista().map((h) => ({ ...h, fecha: fechaHora(h.fecha) })),
+      `bloqueos-periodos-historial-${this.abierto()?.periodo ?? ''}`,
+    );
   }
 
   protected async abrir(b: Periodo): Promise<void> {

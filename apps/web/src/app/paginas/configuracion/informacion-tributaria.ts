@@ -2,11 +2,9 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  ElementRef,
   inject,
   type OnInit,
   signal,
-  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
@@ -17,8 +15,21 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
@@ -42,17 +53,39 @@ interface Edicion {
 }
 
 /**
+ * Fila de la grilla de una sección: `t<i>` el texto de la columna i (como se muestra) y, en las
+ * columnas numéricas, `n<i>` su número (para ordenar y filtrar; null si no es un número).
+ */
+type FilaGrilla = Record<string, string | number | null> & { original: FilaTributaria };
+
+/** Texto con formato es-CO ("1.234,5") → número; null si no lo es. */
+function aNumero(t: string): number | null {
+  const limpio = t
+    .replace(/\./g, '')
+    .replace(',', '.')
+    .replace(/[^\d.-]/g, '');
+  if (!/^-?\d+(\.\d+)?$/.test(limpio)) return null;
+  return Number(limpio);
+}
+
+/**
  * Información tributaria (reemplaza integros_global_conf_tributaria.php): periodicidad de IVA e
  * ICA, UVT, salario mínimo, actividades económicas, actividades ICA, conceptos de retención y
- * ReteICA por ciudad. Cada sección es una tabla; clic o Enter en una fila → el panel para editarla.
- * Atajos: P, U, S, C, I, R, T cambian de sección; N nuevo; B buscar; ↑/↓ entre filas. En el
+ * ReteICA por ciudad. Cada sección es una grilla (filtro por columna, ordenar, vista configurable,
+ * exportar); clic o Enter en una fila → el panel para editarla. Atajos: P, U, S, C, I, R, T cambian
+ * de sección; N nuevo; B buscar; G ir a la grilla y ↑/↓ entre filas; F filtrar. C y T son de las
+ * secciones, así que Columnas y Vista de la barra de la grilla quedan sin letra (clic). En el
  * panel: G guardar (o Ctrl+S), E eliminar, Esc cerrar.
  */
 @Component({
   selector: 'erp-informacion-tributaria',
   imports: [
     Atajo,
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     InputMoneda,
     MatAutocompleteModule,
     MatButtonModule,
@@ -62,7 +95,9 @@ interface Edicion {
     MatInputModule,
     MatSelectModule,
     PanelLateral,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="secciones">
@@ -74,7 +109,9 @@ interface Edicion {
       >
         <mat-button-toggle value="periodicidad" erpAtajo="P">Periodicidad</mat-button-toggle>
         @for (s of secciones; track s.clave) {
-          <mat-button-toggle [value]="s.clave" [erpAtajo]="s.atajo">{{ s.titulo }}</mat-button-toggle>
+          <mat-button-toggle [value]="s.clave" [erpAtajo]="s.atajo">{{
+            s.titulo
+          }}</mat-button-toggle>
         }
       </mat-button-toggle-group>
     </nav>
@@ -133,40 +170,70 @@ interface Edicion {
               <mat-icon>add</mat-icon> Nuevo
             </button>
           </div>
-          <div class="tabla-contenedor">
-            <table class="tabla" #tabla>
-              <thead>
-                <tr>
-                  @for (c of d.columnas; track c.etiqueta) {
-                    <th [class.derecha]="c.derecha">{{ c.etiqueta }}</th>
-                  }
-                </tr>
-              </thead>
-              <tbody>
-                @for (f of visibles(); track f.id; let i = $index) {
-                  <tr
-                    tabindex="0"
-                    [attr.data-fila]="i"
-                    (click)="abrir(d, f)"
-                    (keydown.enter)="abrir(d, f)"
-                    (keydown.arrowdown)="mover($event, i + 1)"
-                    (keydown.arrowup)="mover($event, i - 1)"
-                  >
-                    @for (c of d.columnas; track c.etiqueta) {
-                      <td [class.derecha]="c.derecha">{{ c.valor(f) }}</td>
+          @for (sec of [d]; track sec.clave) {
+            <div class="contenedor-grilla">
+              <ejs-grid
+                [erpVistaGrilla]="'informacion-tributaria-' + sec.clave"
+                #vista="vistaGrilla"
+                [dataSource]="filasGrilla()"
+                locale="es"
+                height="100%"
+                [allowPaging]="true"
+                [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+                [urlFila]="sinVentana"
+                (clicFila)="abrirFila(sec, $event)"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vista"
+                    [filtrosActivos]="filtros.filtros().size"
+                    [exportable]="true"
+                    (excel)="exportar(vista, sec, 'excel')"
+                    (csv)="exportar(vista, sec, 'csv')"
+                    (recargar)="recargar()"
+                    (quitarFiltros)="filtros.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  @for (c of sec.columnas; track c.etiqueta; let i = $index) {
+                    @if (c.derecha) {
+                      <e-column
+                        [field]="'n' + i"
+                        [headerText]="c.etiqueta"
+                        width="150"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-f>{{ f['t' + i] }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna [campo]="'n' + i" tipo="numero" [filtros]="filtros" />
+                        </ng-template>
+                      </e-column>
+                    } @else {
+                      <e-column [field]="'t' + i" [headerText]="c.etiqueta" width="220">
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna [campo]="'t' + i" tipo="texto" [filtros]="filtros" />
+                        </ng-template>
+                      </e-column>
                     }
-                  </tr>
-                } @empty {
-                  <tr class="vacia">
-                    <td [attr.colspan]="d.columnas.length">
-                      {{ buscar ? 'Nada coincide con la búsqueda.' : 'Todavía no hay registros.' }}
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-          <span class="conteo">{{ visibles().length }} de {{ d.filas(p).length }}</span>
+                  }
+                </e-columns>
+              </ejs-grid>
+            </div>
+          }
+          <span class="conteo">{{ filasGrilla().length }} de {{ d.filas(p).length }}</span>
         </section>
       }
     } @else if (!error()) {
@@ -327,45 +394,12 @@ interface Edicion {
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
-    .tabla-contenedor {
-      max-height: calc(100dvh - 22rem);
-      overflow: auto;
-      border: 1px solid var(--mat-sys-outline-variant);
+    .contenedor-grilla {
+      height: calc(100dvh - 22rem);
+      min-height: 20rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-variant-numeric: tabular-nums;
-    }
-    th {
-      position: sticky;
-      top: 0;
-      background: var(--mat-sys-surface-container-high);
-      text-align: left;
-      font-weight: 600;
-    }
-    th,
-    td {
-      padding: 0.45rem 0.75rem;
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
-    }
-    .derecha {
-      text-align: right;
-    }
-    tbody tr:not(.vacia) {
+    ejs-grid ::ng-deep .e-row {
       cursor: pointer;
-    }
-    tbody tr:not(.vacia):hover,
-    tbody tr:focus {
-      background: var(--mat-sys-surface-container);
-      outline: none;
-    }
-    tbody tr:focus {
-      box-shadow: inset 3px 0 0 var(--mat-sys-primary);
-    }
-    .vacia td {
-      color: var(--mat-sys-on-surface-variant);
-      text-align: center;
     }
     .conteo {
       display: block;
@@ -410,7 +444,6 @@ interface Edicion {
 export class InformacionTributaria implements OnInit {
   private readonly api = inject(TributariaApi);
   private readonly dialogo = inject(MatDialog);
-  private readonly tabla = viewChild<ElementRef<HTMLTableElement>>('tabla');
 
   protected readonly secciones = SECCIONES_TRIBUTARIAS;
   protected readonly p = signal<PantallaTributaria | null>(null);
@@ -423,6 +456,9 @@ export class InformacionTributaria implements OnInit {
   protected readonly ciudades = signal<Array<{ id: number; nombre: string }>>([]);
   protected readonly ciudadTexto = signal('');
   private readonly buscarTexto = signal('');
+  protected readonly filtros = new FiltrosGrilla();
+  /** Las filas no tienen ventana propia: Ctrl+Enter y doble clic abren el panel. */
+  protected readonly sinVentana = (): string | null => null;
   protected iva = '1';
   protected ica = '1';
 
@@ -442,6 +478,23 @@ export class InformacionTributaria implements OnInit {
     return d && p ? filtrar(d, d.filas(p), this.buscarTexto()) : [];
   });
 
+  /** Lo buscado y los filtros de las columnas, con los textos y números de cada columna. */
+  protected readonly filasGrilla = computed<FilaGrilla[]>(() => {
+    const d = this.def();
+    if (!d) return [];
+    return this.visibles()
+      .map((f) => {
+        const fila: FilaGrilla = { original: f } as FilaGrilla;
+        d.columnas.forEach((c, i) => {
+          const t = c.valor(f);
+          fila[`t${i}`] = t;
+          if (c.derecha) fila[`n${i}`] = aNumero(t);
+        });
+        return fila;
+      })
+      .filter((f) => this.filtros.cumple(f));
+  });
+
   async ngOnInit(): Promise<void> {
     try {
       this.aplicar(await this.api.pantalla());
@@ -459,6 +512,30 @@ export class InformacionTributaria implements OnInit {
   protected cambiarSeccion(s: string): void {
     this.seccion.set(s);
     this.buscarTexto.set('');
+    this.filtros.limpiar();
+  }
+
+  protected async recargar(): Promise<void> {
+    this.error.set(null);
+    try {
+      this.aplicar(await this.api.pantalla());
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected abrirFila(d: SeccionTributariaDef, e: RecordClickEventArgs): void {
+    const f = (e.rowData as FilaGrilla | undefined)?.original;
+    if (f) this.abrir(d, f);
+  }
+
+  /** Exporta lo filtrado con los textos de las columnas (los números, como número). */
+  protected exportar(vista: VistaGrilla, d: SeccionTributariaDef, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasGrilla().map(({ original: _o, ...f }) => f),
+      `informacion-tributaria-${d.clave}`,
+    );
   }
 
   protected opciones(c: CampoTributario) {
@@ -506,14 +583,6 @@ export class InformacionTributaria implements OnInit {
     setTimeout(() =>
       document.querySelector<HTMLElement>('erp-panel-lateral [data-primero]')?.focus(),
     );
-  }
-
-  /** ↑/↓ entre las filas de la tabla. */
-  protected mover(ev: Event, i: number): void {
-    ev.preventDefault();
-    this.tabla()
-      ?.nativeElement.querySelector<HTMLElement>(`tr[data-fila="${i}"]`)
-      ?.focus();
   }
 
   protected async buscarCuenta(q: string): Promise<void> {

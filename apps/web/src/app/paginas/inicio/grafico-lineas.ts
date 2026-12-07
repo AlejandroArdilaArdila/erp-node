@@ -179,28 +179,27 @@ function tramos(valores: Array<number | null>): number[][] {
         </div>
       </div>
     </div>
-    <div class="solo-lectores">
-      <table>
-        <caption>
-          {{
-            titulo()
-          }}
-        </caption>
-        <tr>
-          <th scope="col">Periodo</th>
+    <!-- Datos del gráfico para lectores de pantalla (invisibles): tabla accesible con roles ARIA,
+         sin tabla HTML ni grilla (la grilla de Syncfusion no se carga en el inicio). -->
+    <div class="solo-lectores" role="table" [attr.aria-label]="titulo()">
+      <div role="rowgroup">
+        <div role="row">
+          <span role="columnheader">Periodo</span>
           @for (s of series(); track s.nombre) {
-            <th scope="col">{{ s.nombre }}</th>
+            <span role="columnheader">{{ s.nombre }}</span>
           }
-        </tr>
+        </div>
+      </div>
+      <div role="rowgroup">
         @for (e of etiquetas(); track $index; let i = $index) {
-          <tr>
-            <th scope="row">{{ etiquetasLargas()[i] ?? e }}</th>
+          <div role="row">
+            <span role="rowheader">{{ etiquetasLargas()[i] ?? e }}</span>
             @for (s of series(); track s.nombre) {
-              <td>{{ s.valores[i] === null ? '—' : formato()(s.valores[i]!) }}</td>
+              <span role="cell">{{ s.valores[i] === null ? '—' : formato()(s.valores[i]!) }}</span>
             }
-          </tr>
+          </div>
         }
-      </table>
+      </div>
     </div>
   `,
   styles: `
@@ -372,8 +371,7 @@ function tramos(valores: Array<number | null>): number[][] {
     .etiquetas span.fin {
       transform: translateX(-100%);
     }
-    /* Visible solo para lectores de pantalla. El contenedor recorta la tabla y su título (un
-       caption se dibuja fuera de la caja de la tabla y se escapaba del recorte). */
+    /* Visible solo para lectores de pantalla (tabla con roles ARIA; su título va en aria-label). */
     .solo-lectores {
       position: absolute;
       width: 1px;

@@ -262,7 +262,7 @@ function mesAnterior(): string {
         </div>
       }
       @if (revision(); as r) {
-        <erp-revision-cierre [revision]="r" />
+        <erp-revision-cierre [revision]="r" (recargar)="revisar()" />
       }
     </form>
   `,

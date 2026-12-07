@@ -8,6 +8,7 @@ import {
   type OnInit,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
@@ -16,7 +17,18 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
+import {
+  FilterService,
+  GridModule,
+  type RowDataBoundEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
@@ -89,12 +101,23 @@ type Linea = FacturaAPagar &
  * descuento y valor a pagar. Escribir un valor a pagar marca la factura y borrarlo la desmarca.
  * Al abrir, el foco queda en el valor a pagar. Toque de Shift muestra las letras; no chocan con
  * las de la ficha de la factura.
+ *
+ * Facturas, anticipos, notas crédito y medios de pago son grillas (claves
+ * `compras-pago-egreso-facturas`, `-anticipos`, `-notas` y `-medios`) con exportar y vista; las
+ * tres primeras con filtros por columna (los medios son solo casillas). Las filas de la grilla no
+ * cambian al escribir (las casillas leen `lineas`, `anticipos`, `notas` y `medios` por índice),
+ * así no se repintan ni pierden el foco. Las flechas siguen el orden en pantalla (con el orden o
+ * los filtros de la grilla). Las letras de la barra de la grilla (F filtrar, C columnas, T vista)
+ * ceden ante las de la ficha cuando coinciden.
  */
 @Component({
   selector: 'erp-pago-egreso-proveedor',
   imports: [
     Atajo,
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     InputMoneda,
     MatButtonModule,
     MatCheckboxModule,
@@ -102,7 +125,9 @@ type Linea = FacturaAPagar &
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    VistaGrilla,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown)': 'teclado($event)' },
   template: `
@@ -169,265 +194,454 @@ type Linea = FacturaAPagar &
             </div>
           }
 
-          <table class="tabla">
-            <thead>
-              <tr>
-                <th></th>
-                <th>Factura</th>
-                <th>Vence</th>
-                <th class="num">Pendiente</th>
-                @if (o.descuento) {
-                  <th class="num">Descuento (antes de IVA)</th>
-                }
-                <th class="num">Valor a pagar</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (l of lineas(); track l.id; let i = $index) {
-                <tr [class]="'v-' + (l.estadoVence ?? 'sin')">
-                  <td>
-                    <mat-checkbox
-                      data-tabla="f"
-                      data-col="c"
-                      [attr.data-fila]="i"
-                      [checked]="l.marcada"
-                      (change)="marcar(i, $event.checked); alMarcar(i, $event.checked)"
-                      [attr.aria-label]="'Pagar ' + l.ref"
-                    />
-                  </td>
-                  <td>
-                    {{ l.ref }}
-                    @if (l.refProveedor) {
-                      <span class="pista">{{ l.refProveedor }}</span>
-                    }
-                    @if (l.descuentoOrden) {
-                      <span class="etiqueta-descuento">
-                        <mat-icon inline>sell</mat-icon> Con descuento
-                      </span>
-                    }
-                  </td>
-                  <td>
-                    @if (l.vencimiento) {
-                      <span [class]="'vence ' + (l.estadoVence ?? '')">
-                        {{ l.vencimiento }}
-                      </span>
-                      @if (l.textoVence) {
-                        <span class="pista">{{ l.textoVence }}</span>
-                      }
-                    } @else {
-                      —
-                    }
-                  </td>
-                  <td class="num">{{ pesos(l.pendiente) }}</td>
-                  @if (o.descuento) {
-                    <td class="num">
-                      <input
-                        class="valor"
-                        data-valor
-                        data-tabla="f"
-                        data-col="d"
-                        [attr.data-fila]="i"
-                        erpAtajo="J"
-                        erpAtajoEtiqueta="Descuento (antes de IVA)"
-                        erpMoneda
-                        [class.mal]="l.marcada && !!l.descuento.trim() && l.ajuste === null"
-                        [ngModel]="l.descuento"
-                        (ngModelChange)="escribirDescuento(i, $event)"
-                        (change)="calcularDescuento(i)"
-                        [attr.aria-label]="'Descuento por pronto pago de ' + l.ref"
-                      />
-                      @if (l.ajuste) {
-                        <span class="pista">baja {{ pesos(l.ajuste) }}</span>
-                      }
-                    </td>
+          <ejs-grid
+            erpVistaGrilla="compras-pago-egreso-facturas"
+            #vistaF="vistaGrilla"
+            [dataSource]="filasF()"
+            locale="es"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+            (rowDataBound)="marcarVencida($event)"
+            (dataBound)="alPintarFacturas()"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vistaF"
+                [filtrosActivos]="filtrosF.filtros().size"
+                [exportable]="true"
+                [ocupado]="ocupado()"
+                (excel)="exportarFacturas(vistaF, 'excel')"
+                (csv)="exportarFacturas(vistaF, 'csv')"
+                (recargar)="filtrosF.limpiar()"
+                (quitarFiltros)="filtrosF.limpiar()"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column
+                field="marcada"
+                headerText="Pagar"
+                width="70"
+                textAlign="Center"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-f>
+                  <mat-checkbox
+                    data-tabla="f"
+                    data-col="c"
+                    [attr.data-fila]="f.i"
+                    [checked]="lineas()[f.i]?.marcada"
+                    (change)="marcar(f.i, $event.checked); alMarcar(f.i, $event.checked)"
+                    (keydown)="tecladoCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    [attr.aria-label]="'Pagar ' + f.ref"
+                  />
+                </ng-template>
+              </e-column>
+              <e-column field="factura" headerText="Factura" width="220">
+                <ng-template #template let-f>
+                  {{ f.ref }}
+                  @if (f.refProveedor) {
+                    <span class="pista">{{ f.refProveedor }}</span>
                   }
-                  <td class="num">
+                  @if (f.descuentoOrden) {
+                    <span class="etiqueta-descuento">
+                      <mat-icon inline>sell</mat-icon> Con descuento
+                    </span>
+                  }
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="factura" tipo="texto" [filtros]="filtrosF" />
+                </ng-template>
+              </e-column>
+              <e-column field="vencimiento" headerText="Vence" width="200">
+                <ng-template #template let-f>
+                  @if (f.vencimiento) {
+                    <span [class]="'vence ' + (f.estadoVence ?? '')">
+                      {{ f.vencimiento }}
+                    </span>
+                    @if (f.textoVence) {
+                      <span class="pista">{{ f.textoVence }}</span>
+                    }
+                  } @else {
+                    —
+                  }
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="vencimiento" tipo="fecha" [filtros]="filtrosF" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="pendienteN"
+                headerText="Pendiente"
+                width="140"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-f>{{ pesos(f.pendiente) }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="pendienteN" tipo="numero" [filtros]="filtrosF" />
+                </ng-template>
+              </e-column>
+              @if (o.descuento) {
+                <e-column
+                  field="descuento"
+                  headerText="Descuento (antes de IVA)"
+                  width="190"
+                  textAlign="Right"
+                  [allowFiltering]="false"
+                  [allowSorting]="false"
+                >
+                  <ng-template #template let-f>
+                    @let l = lineas()[f.i];
                     <input
                       class="valor"
                       data-valor
                       data-tabla="f"
-                      data-col="v"
-                      [attr.data-fila]="i"
-                      erpAtajo="L"
-                      erpAtajoEtiqueta="Valor a pagar"
+                      data-col="d"
+                      [attr.data-fila]="f.i"
+                      erpAtajo="J"
+                      erpAtajoEtiqueta="Descuento (antes de IVA)"
                       erpMoneda
-                      [class.mal]="l.marcada && !valida(l)"
-                      [disabled]="l.ajuste !== null"
-                      [ngModel]="l.valor"
-                      (ngModelChange)="cambiarValor(i, $event)"
-                      [attr.aria-label]="'Valor a pagar de ' + l.ref"
+                      [class.mal]="l.marcada && !!l.descuento.trim() && l.ajuste === null"
+                      [ngModel]="l.descuento"
+                      (ngModelChange)="escribirDescuento(f.i, $event)"
+                      (change)="calcularDescuento(f.i)"
+                      (keydown)="tecladoCelda($event)"
+                      (click)="$event.stopPropagation()"
+                      [attr.aria-label]="'Descuento por pronto pago de ' + f.ref"
                     />
-                  </td>
-                </tr>
+                    @if (l.ajuste) {
+                      <span class="pista">baja {{ pesos(l.ajuste) }}</span>
+                    }
+                  </ng-template>
+                </e-column>
               }
-            </tbody>
-            <tfoot>
-              <tr>
-                <td [attr.colspan]="o.descuento ? 5 : 4">Total a pagar</td>
-                <td class="num">{{ pesos(total()) }}</td>
-              </tr>
-            </tfoot>
-          </table>
+              <e-column
+                field="valor"
+                headerText="Valor a pagar"
+                width="170"
+                textAlign="Right"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-f>
+                  @let l = lineas()[f.i];
+                  <input
+                    class="valor"
+                    data-valor
+                    data-tabla="f"
+                    data-col="v"
+                    [attr.data-fila]="f.i"
+                    erpAtajo="L"
+                    erpAtajoEtiqueta="Valor a pagar"
+                    erpMoneda
+                    [class.mal]="l.marcada && !valida(l)"
+                    [disabled]="l.ajuste !== null"
+                    [ngModel]="l.valor"
+                    (ngModelChange)="cambiarValor(f.i, $event)"
+                    (keydown)="tecladoCelda($event)"
+                    (click)="$event.stopPropagation()"
+                    [attr.aria-label]="'Valor a pagar de ' + f.ref"
+                  />
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
+          <div class="total-fila">
+            <span>Total a pagar</span>
+            <strong>{{ pesos(total()) }}</strong>
+          </div>
 
           @if (anticipos().length > 0) {
             <h4>Anticipos del proveedor</h4>
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Anticipo</th>
-                  <th>Fecha</th>
-                  <th class="num">Saldo</th>
-                  <th class="num">Aplicar</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (a of anticipos(); track a.id; let i = $index; let primero = $first) {
-                  <tr>
-                    <td>{{ a.ref }}</td>
-                    <td>{{ a.fecha ?? '—' }}</td>
-                    <td class="num">{{ pesos(a.saldo) }}</td>
-                    <td class="num">
-                      @if (primero) {
-                        <input
-                          class="valor"
-                          data-valor
-                          data-tabla="a"
-                          data-col="v"
-                          [attr.data-fila]="i"
-                          erpMoneda
-                          erpAtajo="A"
-                          erpAtajoEtiqueta="Aplicar anticipos"
-                          [class.mal]="!anticipoBien(a)"
-                          [ngModel]="a.valor"
-                          (ngModelChange)="cambiarAnticipo(i, $event)"
-                          (dblclick)="usarAnticipo(i)"
-                          [attr.aria-label]="'Aplicar del anticipo ' + a.ref"
-                        />
-                      } @else {
-                        <input
-                          class="valor"
-                          data-valor
-                          data-tabla="a"
-                          data-col="v"
-                          [attr.data-fila]="i"
-                          erpMoneda
-                          [class.mal]="!anticipoBien(a)"
-                          [ngModel]="a.valor"
-                          (ngModelChange)="cambiarAnticipo(i, $event)"
-                          (dblclick)="usarAnticipo(i)"
-                          [attr.aria-label]="'Aplicar del anticipo ' + a.ref"
-                        />
-                      }
-                      <button
-                        mat-button
-                        type="button"
-                        [erpAtajo]="primero ? 'R' : ''"
-                        erpAtajoEtiqueta="Usar el anticipo"
-                        (click)="usarAnticipo(i)"
-                        [attr.aria-label]="'Usar el anticipo ' + a.ref"
-                      >
-                        Usar
-                      </button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              erpVistaGrilla="compras-pago-egreso-anticipos"
+              #vistaA="vistaGrilla"
+              [dataSource]="filasA()"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaA"
+                  [filtrosActivos]="filtrosA.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportarAnticipos(vistaA, 'excel')"
+                  (csv)="exportarAnticipos(vistaA, 'csv')"
+                  (recargar)="filtrosA.limpiar()"
+                  (quitarFiltros)="filtrosA.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="ref" headerText="Anticipo" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtrosA" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fecha" headerText="Fecha" width="130">
+                  <ng-template #template let-f>{{ f.fecha ?? '—' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosA" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="saldoN"
+                  headerText="Saldo"
+                  width="140"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ pesos(f.saldo) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="saldoN" tipo="numero" [filtros]="filtrosA" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="valor"
+                  headerText="Aplicar"
+                  width="230"
+                  textAlign="Right"
+                  [allowFiltering]="false"
+                  [allowSorting]="false"
+                >
+                  <ng-template #template let-f>
+                    @let a = anticipos()[f.i];
+                    @if (f.i === 0) {
+                      <input
+                        class="valor"
+                        data-valor
+                        data-tabla="a"
+                        data-col="v"
+                        [attr.data-fila]="f.i"
+                        erpMoneda
+                        erpAtajo="A"
+                        erpAtajoEtiqueta="Aplicar anticipos"
+                        [class.mal]="!anticipoBien(a)"
+                        [ngModel]="a.valor"
+                        (ngModelChange)="cambiarAnticipo(f.i, $event)"
+                        (dblclick)="usarAnticipo(f.i)"
+                        (keydown)="tecladoCelda($event)"
+                        (click)="$event.stopPropagation()"
+                        [attr.aria-label]="'Aplicar del anticipo ' + f.ref"
+                      />
+                    } @else {
+                      <input
+                        class="valor"
+                        data-valor
+                        data-tabla="a"
+                        data-col="v"
+                        [attr.data-fila]="f.i"
+                        erpMoneda
+                        [class.mal]="!anticipoBien(a)"
+                        [ngModel]="a.valor"
+                        (ngModelChange)="cambiarAnticipo(f.i, $event)"
+                        (dblclick)="usarAnticipo(f.i)"
+                        (keydown)="tecladoCelda($event)"
+                        (click)="$event.stopPropagation()"
+                        [attr.aria-label]="'Aplicar del anticipo ' + f.ref"
+                      />
+                    }
+                    <button
+                      mat-button
+                      type="button"
+                      [erpAtajo]="f.i === 0 ? 'R' : ''"
+                      erpAtajoEtiqueta="Usar el anticipo"
+                      (click)="$event.stopPropagation(); usarAnticipo(f.i)"
+                      (keydown)="tecladoCelda($event)"
+                      [attr.aria-label]="'Usar el anticipo ' + f.ref"
+                    >
+                      Usar
+                    </button>
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
 
           @if (notas().length > 0) {
             <h4>Notas crédito del proveedor</h4>
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Nota crédito</th>
-                  <th>Factura</th>
-                  <th>Fecha</th>
-                  <th class="num">Saldo</th>
-                  <th class="num">Aplicar</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (n of notas(); track n.id; let i = $index; let primero = $first) {
-                  <tr>
-                    <td>
-                      {{ n.ref }}
-                      @if (n.refProveedor) {
-                        <span class="pista">{{ n.refProveedor }}</span>
-                      }
-                    </td>
-                    <td>{{ n.origen ?? '—' }}</td>
-                    <td>{{ n.fecha ?? '—' }}</td>
-                    <td class="num">{{ pesos(n.saldo) }}</td>
-                    <td class="num">
-                      @if (primero) {
-                        <input
-                          class="valor"
-                          data-valor
-                          data-tabla="n"
-                          data-col="v"
-                          [attr.data-fila]="i"
-                          erpMoneda
-                          erpAtajo="N"
-                          erpAtajoEtiqueta="Aplicar notas crédito"
-                          [class.mal]="!anticipoBien(n)"
-                          [ngModel]="n.valor"
-                          (ngModelChange)="cambiarNota(i, $event)"
-                          (dblclick)="usarNota(i)"
-                          [attr.aria-label]="'Aplicar de la nota crédito ' + n.ref"
-                        />
-                      } @else {
-                        <input
-                          class="valor"
-                          data-valor
-                          data-tabla="n"
-                          data-col="v"
-                          [attr.data-fila]="i"
-                          erpMoneda
-                          [class.mal]="!anticipoBien(n)"
-                          [ngModel]="n.valor"
-                          (ngModelChange)="cambiarNota(i, $event)"
-                          (dblclick)="usarNota(i)"
-                          [attr.aria-label]="'Aplicar de la nota crédito ' + n.ref"
-                        />
-                      }
-                      <button
-                        mat-button
-                        type="button"
-                        [erpAtajo]="primero ? 'W' : ''"
-                        erpAtajoEtiqueta="Usar la nota crédito"
-                        (click)="usarNota(i)"
-                        [attr.aria-label]="'Usar la nota crédito ' + n.ref"
-                      >
-                        Usar
-                      </button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              erpVistaGrilla="compras-pago-egreso-notas"
+              #vistaN="vistaGrilla"
+              [dataSource]="filasN()"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaN"
+                  [filtrosActivos]="filtrosN.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportarNotas(vistaN, 'excel')"
+                  (csv)="exportarNotas(vistaN, 'csv')"
+                  (recargar)="filtrosN.limpiar()"
+                  (quitarFiltros)="filtrosN.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="nota" headerText="Nota crédito" width="190">
+                  <ng-template #template let-f>
+                    {{ f.ref }}
+                    @if (f.refProveedor) {
+                      <span class="pista">{{ f.refProveedor }}</span>
+                    }
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="nota" tipo="texto" [filtros]="filtrosN" />
+                  </ng-template>
+                </e-column>
+                <e-column field="origen" headerText="Factura" width="150">
+                  <ng-template #template let-f>{{ f.origen ?? '—' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="origen" tipo="texto" [filtros]="filtrosN" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fecha" headerText="Fecha" width="130">
+                  <ng-template #template let-f>{{ f.fecha ?? '—' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosN" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="saldoN"
+                  headerText="Saldo"
+                  width="140"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ pesos(f.saldo) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="saldoN" tipo="numero" [filtros]="filtrosN" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="valor"
+                  headerText="Aplicar"
+                  width="230"
+                  textAlign="Right"
+                  [allowFiltering]="false"
+                  [allowSorting]="false"
+                >
+                  <ng-template #template let-f>
+                    @let a = notas()[f.i];
+                    @if (f.i === 0) {
+                      <input
+                        class="valor"
+                        data-valor
+                        data-tabla="n"
+                        data-col="v"
+                        [attr.data-fila]="f.i"
+                        erpMoneda
+                        erpAtajo="N"
+                        erpAtajoEtiqueta="Aplicar notas crédito"
+                        [class.mal]="!anticipoBien(a)"
+                        [ngModel]="a.valor"
+                        (ngModelChange)="cambiarNota(f.i, $event)"
+                        (dblclick)="usarNota(f.i)"
+                        (keydown)="tecladoCelda($event)"
+                        (click)="$event.stopPropagation()"
+                        [attr.aria-label]="'Aplicar de la nota crédito ' + f.ref"
+                      />
+                    } @else {
+                      <input
+                        class="valor"
+                        data-valor
+                        data-tabla="n"
+                        data-col="v"
+                        [attr.data-fila]="f.i"
+                        erpMoneda
+                        [class.mal]="!anticipoBien(a)"
+                        [ngModel]="a.valor"
+                        (ngModelChange)="cambiarNota(f.i, $event)"
+                        (dblclick)="usarNota(f.i)"
+                        (keydown)="tecladoCelda($event)"
+                        (click)="$event.stopPropagation()"
+                        [attr.aria-label]="'Aplicar de la nota crédito ' + f.ref"
+                      />
+                    }
+                    <button
+                      mat-button
+                      type="button"
+                      [erpAtajo]="f.i === 0 ? 'W' : ''"
+                      erpAtajoEtiqueta="Usar la nota crédito"
+                      (click)="$event.stopPropagation(); usarNota(f.i)"
+                      (keydown)="tecladoCelda($event)"
+                      [attr.aria-label]="'Usar la nota crédito ' + f.ref"
+                    >
+                      Usar
+                    </button>
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
 
           <div class="pie">
             <div class="medios">
               <h4>Sale el dinero de</h4>
-              <table class="tabla medios-tabla">
-                <thead>
-                  <tr>
-                    <th>Cuenta</th>
-                    <th class="num">Valor</th>
-                    <th class="accion"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (
-                    m of medios();
-                    track $index;
-                    let i = $index, primero = $first, ultimo = $last
-                  ) {
-                    <tr>
-                      <td class="celda-cuenta">
-                        @if (primero) {
+              <ejs-grid
+                erpVistaGrilla="compras-pago-egreso-medios"
+                #vistaM="vistaGrilla"
+                class="medios-grilla"
+                [dataSource]="filasM()"
+                locale="es"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                rowHeight="44"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vistaM"
+                    [exportable]="true"
+                    [ocupado]="ocupado()"
+                    (excel)="exportarMedios(vistaM, 'excel')"
+                    (csv)="exportarMedios(vistaM, 'csv')"
+                    (recargar)="sincronizar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  <e-column field="cuenta" headerText="Cuenta" width="260">
+                    <ng-template #template let-f>
+                      @let m = medios()[f.i];
+                      @if (m) {
+                        @if (f.i === 0) {
                           <mat-select
                             class="selector"
                             erpAtajo="K"
@@ -435,12 +649,15 @@ type Linea = FacturaAPagar &
                             placeholder="Elija la cuenta"
                             [class.mal]="m.idCuenta === null"
                             [ngModel]="m.idCuenta"
-                            (ngModelChange)="cambiarCuenta(i, $event)"
-                            [attr.aria-label]="'Cuenta del medio de pago ' + (i + 1)"
+                            (ngModelChange)="cambiarCuenta(f.i, $event)"
+                            (keydown)="tecladoCelda($event)"
+                            (click)="$event.stopPropagation()"
+                            [attr.aria-label]="'Cuenta del medio de pago ' + (f.i + 1)"
                           >
                             @for (c of o.cuentas; track c.id) {
                               <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
-                                {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
+                                {{ c.nombre
+                                }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
                               </mat-option>
                             }
                           </mat-select>
@@ -450,58 +667,68 @@ type Linea = FacturaAPagar &
                             placeholder="Elija la cuenta"
                             [class.mal]="m.idCuenta === null"
                             [ngModel]="m.idCuenta"
-                            (ngModelChange)="cambiarCuenta(i, $event)"
-                            [attr.aria-label]="'Cuenta del medio de pago ' + (i + 1)"
+                            (ngModelChange)="cambiarCuenta(f.i, $event)"
+                            (keydown)="tecladoCelda($event)"
+                            (click)="$event.stopPropagation()"
+                            [attr.aria-label]="'Cuenta del medio de pago ' + (f.i + 1)"
                           >
                             @for (c of o.cuentas; track c.id) {
                               <mat-option [value]="c.id" [disabled]="!c.conCuentaContable">
-                                {{ c.nombre }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
+                                {{ c.nombre
+                                }}{{ c.conCuentaContable ? '' : ' (sin cuenta contable)' }}
                               </mat-option>
                             }
                           </mat-select>
                         }
-                      </td>
-                      <td class="num">
+                      }
+                    </ng-template>
+                  </e-column>
+                  <e-column field="valor" headerText="Valor" width="170" textAlign="Right">
+                    <ng-template #template let-f>
+                      @let m = medios()[f.i];
+                      @if (m) {
                         <input
                           class="valor"
                           data-valor
                           data-tabla="m"
                           data-col="v"
-                          [attr.data-fila]="i"
+                          [attr.data-fila]="f.i"
                           erpMoneda
                           [class.mal]="!m.valor.trim()"
                           [disabled]="medios().length === 1"
                           [ngModel]="m.valor"
-                          (ngModelChange)="cambiarValorMedio(i, $event)"
-                          [attr.aria-label]="'Valor del medio de pago ' + (i + 1)"
+                          (ngModelChange)="cambiarValorMedio(f.i, $event)"
+                          (keydown)="tecladoCelda($event)"
+                          (click)="$event.stopPropagation()"
+                          [attr.aria-label]="'Valor del medio de pago ' + (f.i + 1)"
                         />
-                      </td>
-                      <td class="accion">
-                        @if (medios().length > 1 || conAnticipos()) {
-                          <button
-                            mat-icon-button
-                            [erpAtajo]="ultimo ? 'Y' : ''"
-                            erpAtajoEtiqueta="Quitar el último medio de pago"
-                            (click)="quitarMedio(i)"
-                            [attr.aria-label]="'Quitar el medio de pago ' + (i + 1)"
-                          >
-                            <mat-icon>close</mat-icon>
-                          </button>
-                        }
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-                @if (medios().length > 1) {
-                  <tfoot>
-                    <tr>
-                      <td>Total de los medios</td>
-                      <td class="num">{{ pesos(texto(totalDeMedios())) }}</td>
-                      <td class="accion"></td>
-                    </tr>
-                  </tfoot>
-                }
-              </table>
+                      }
+                    </ng-template>
+                  </e-column>
+                  <e-column field="quitar" headerText="Quitar" width="70" textAlign="Center">
+                    <ng-template #template let-f>
+                      @if (medios().length > 1 || conAnticipos()) {
+                        <button
+                          mat-icon-button
+                          [erpAtajo]="f.i === medios().length - 1 ? 'Y' : ''"
+                          erpAtajoEtiqueta="Quitar el último medio de pago"
+                          (click)="$event.stopPropagation(); quitarMedio(f.i)"
+                          (keydown)="tecladoCelda($event)"
+                          [attr.aria-label]="'Quitar el medio de pago ' + (f.i + 1)"
+                        >
+                          <mat-icon>close</mat-icon>
+                        </button>
+                      }
+                    </ng-template>
+                  </e-column>
+                </e-columns>
+              </ejs-grid>
+              @if (medios().length > 1) {
+                <div class="total-fila">
+                  <span>Total de los medios</span>
+                  <strong>{{ pesos(texto(totalDeMedios())) }}</strong>
+                </div>
+              }
               <div class="fila-medios">
                 <button
                   mat-stroked-button
@@ -550,8 +777,8 @@ type Linea = FacturaAPagar &
 
           <div class="botones">
             <span class="teclas">
-              Shift muestra las letras · G registrar (Ctrl+S) · L valor a pagar · J descuento ·
-              ↑↓ filas · ←→ descuento/valor · Enter siguiente · Q o Esc cancelar
+              Shift muestra las letras · G registrar (Ctrl+S) · L valor a pagar · J descuento · ↑↓
+              filas · ←→ descuento/valor · Enter siguiente · Q o Esc cancelar
             </span>
             <button
               mat-button
@@ -605,22 +832,18 @@ type Linea = FacturaAPagar &
       color: var(--mat-sys-on-surface-variant);
       font-size: 0.8rem;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
+    ejs-grid {
       margin-bottom: 0.75rem;
     }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th,
-    .tabla tfoot td {
+    .total-fila {
+      display: flex;
+      justify-content: flex-end;
+      gap: 1.5rem;
+      margin: -0.75rem 0 0.75rem;
+      padding: 0.35rem 0.6rem;
       background: var(--mat-sys-surface-container-high);
       font-weight: 600;
+      font-variant-numeric: tabular-nums;
     }
     .num {
       text-align: right;
@@ -643,19 +866,12 @@ type Linea = FacturaAPagar &
       align-items: center;
       gap: 0.75rem;
     }
-    /* Medios de pago en tabla: cuenta y valor en la misma fila, compactos como las demás tablas. */
-    .medios-tabla td {
-      vertical-align: middle;
-    }
-    .medios-tabla .celda-cuenta {
+    /* Medios de pago: cuenta y valor en la misma fila, compactos. */
+    .medios-grilla .selector {
       width: 100%;
+      box-sizing: border-box;
     }
-    .medios-tabla .accion {
-      width: 2.5rem;
-      padding: 0;
-      text-align: center;
-    }
-    .medios-tabla .accion button {
+    .medios-grilla button {
       --mat-icon-button-state-layer-size: 2rem;
       width: 2rem;
       height: 2rem;
@@ -703,7 +919,7 @@ type Linea = FacturaAPagar &
       color: #fff;
       background: var(--mat-sys-error);
     }
-    tr.v-vencida td {
+    ejs-grid ::ng-deep tr.v-vencida td.e-rowcell {
       background: color-mix(in srgb, var(--mat-sys-error) 8%, transparent);
     }
     .descuento-orden {
@@ -776,6 +992,58 @@ export class PagoEgresoProveedor implements OnInit {
       .sort((a, b) => Number(b.marcada) - Number(a.marcada)),
   );
   protected readonly notas = signal<Nota[]>([]);
+  protected readonly filtrosF = new FiltrosGrilla();
+  protected readonly filtrosA = new FiltrosGrilla();
+  protected readonly filtrosN = new FiltrosGrilla();
+  /** Sube al cargar facturas, anticipos y notas: solo entonces cambian las filas de las grillas. */
+  private readonly cargadas = signal(0);
+  /** Factura cuyo valor a pagar recibe el foco cuando la grilla pinta sus filas (-1: ninguna). */
+  private focoInicial = -1;
+  /** Filas de las grillas: datos fijos y el índice `i` en la lista con lo escrito. */
+  protected readonly filasF = computed(() => {
+    this.cargadas();
+    return untracked(() => this.lineas())
+      .map((l, i) => ({
+        i,
+        id: l.id,
+        ref: l.ref,
+        refProveedor: l.refProveedor,
+        factura: `${l.ref} ${l.refProveedor ?? ''}`.trim(),
+        descuentoOrden: l.descuentoOrden,
+        vencimiento: l.vencimiento,
+        estadoVence: l.estadoVence,
+        textoVence: l.textoVence,
+        pendiente: l.pendiente,
+        pendienteN: Number(l.pendiente),
+      }))
+      .filter((f) => this.filtrosF.cumple(f as unknown as Record<string, unknown>));
+  });
+  protected readonly filasA = computed(() => {
+    this.cargadas();
+    return untracked(() => this.anticipos())
+      .map((a, i) => ({ i, ref: a.ref, fecha: a.fecha, saldo: a.saldo, saldoN: Number(a.saldo) }))
+      .filter((f) => this.filtrosA.cumple(f as unknown as Record<string, unknown>));
+  });
+  protected readonly filasN = computed(() => {
+    this.cargadas();
+    return untracked(() => this.notas())
+      .map((n, i) => ({
+        i,
+        ref: n.ref,
+        refProveedor: n.refProveedor,
+        nota: `${n.ref} ${n.refProveedor ?? ''}`.trim(),
+        origen: n.origen,
+        fecha: n.fecha,
+        saldo: n.saldo,
+        saldoN: Number(n.saldo),
+      }))
+      .filter((f) => this.filtrosN.cumple(f as unknown as Record<string, unknown>));
+  });
+  /** Cantidad de medios de pago: la grilla de medios solo se repinta al agregar o quitar. */
+  private readonly cuantosMedios = computed(() => this.medios().length);
+  protected readonly filasM = computed(() =>
+    Array.from({ length: this.cuantosMedios() }, (_, i) => ({ i })),
+  );
   /** Lo que no sale de los bancos: anticipos y notas crédito (cuentan igual en el cuadre). */
   private readonly creditos = computed(() => [...this.anticipos(), ...this.notas()]);
   protected readonly totalDeMedios = computed(() => totalMedios(this.medios()));
@@ -813,7 +1081,13 @@ export class PagoEgresoProveedor implements OnInit {
       const primera = o.cuentas.find((c) => c.conCuentaContable);
       this.medios.set([{ idCuenta: primera?.id ?? null, valor: '' }]);
       this.anticipos.set(
-        (o.anticipos ?? []).map((a) => ({ id: a.id, ref: a.ref, fecha: a.fecha, saldo: a.saldo, valor: '' })),
+        (o.anticipos ?? []).map((a) => ({
+          id: a.id,
+          ref: a.ref,
+          fecha: a.fecha,
+          saldo: a.saldo,
+          valor: '',
+        })),
       );
       this.notas.set(
         (o.notas ?? []).map((n) => ({
@@ -827,12 +1101,13 @@ export class PagoEgresoProveedor implements OnInit {
         })),
       );
       this.sincronizar();
-      // Foco en el valor a pagar de la factura desde la que se abrió (o de la primera marcada).
-      const i = Math.max(
+      // Foco en el valor a pagar de la factura desde la que se abrió (o de la primera marcada),
+      // cuando la grilla pinte sus filas (alPintarFacturas).
+      this.focoInicial = Math.max(
         0,
         this.lineas().findIndex((l) => l.marcada),
       );
-      setTimeout(() => this.enfocar('f', i, 'v'));
+      this.cargadas.update((n) => n + 1);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
@@ -843,7 +1118,7 @@ export class PagoEgresoProveedor implements OnInit {
   }
 
   /** Con un solo medio de pago, su valor es el total a pagar menos anticipos y notas aplicados. */
-  private sincronizar(): void {
+  protected sincronizar(): void {
     if (this.medios().length !== 1) return;
     const resto = totalAPagar(this.lineas()) - totalAnticipos(this.creditos());
     this.medios.update(([m]) => [{ ...m, valor: resto <= 0 ? '' : textoCentavos(resto) }]);
@@ -924,33 +1199,118 @@ export class PagoEgresoProveedor implements OnInit {
     return true;
   }
 
+  /** Pone el foco en una celda ya encontrada (la casilla, en su input); true si lo logró. */
+  private enfocarCelda(el: HTMLElement | null | undefined): boolean {
+    const destino = el instanceof HTMLInputElement ? el : el?.querySelector('input');
+    if (!destino || destino.disabled) return false;
+    destino.focus();
+    if (destino.type !== 'checkbox') destino.select();
+    return true;
+  }
+
   /**
-   * Flechas en las tablas: arriba/abajo, la misma columna en otra fila; izquierda/derecha (en
-   * facturas), entre descuento y valor a pagar. El foco queda siempre en las cajas.
+   * Flechas en las grillas: arriba/abajo, la misma columna en la fila de arriba o de abajo (en el
+   * orden en pantalla); izquierda/derecha (en facturas), entre descuento y valor a pagar. El foco
+   * queda siempre en las cajas.
    */
   private flechas(e: KeyboardEvent): boolean {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
     const origen = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-tabla]');
     const tabla = origen?.dataset['tabla'];
     const col = origen?.dataset['col'];
-    const fila = Number(origen?.dataset['fila']);
-    if (!tabla || !col || !Number.isInteger(fila)) return false;
+    if (!origen || !tabla || !col) return false;
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       const paso = e.key === 'ArrowUp' ? -1 : 1;
-      for (let f = fila + paso; this.celda(tabla, f, col); f += paso) {
-        if (this.enfocar(tabla, f, col)) return true;
+      const columna = [
+        ...this.elemento.nativeElement.querySelectorAll<HTMLElement>(
+          `[data-tabla="${tabla}"][data-col="${col}"]`,
+        ),
+      ];
+      for (let f = columna.indexOf(origen) + paso; f >= 0 && f < columna.length; f += paso) {
+        if (this.enfocarCelda(columna[f])) return true;
       }
       return true;
     }
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && tabla === 'f') {
       const cols = ['d', 'v'];
       const paso = e.key === 'ArrowLeft' ? -1 : 1;
+      const fila = origen.closest('tr');
       for (let c = cols.indexOf(col) + paso; c >= 0 && c < cols.length; c += paso) {
-        if (this.enfocar(tabla, fila, cols[c] as string)) return true;
+        const el = fila?.querySelector<HTMLElement>(`[data-tabla="f"][data-col="${cols[c]}"]`);
+        if (this.enfocarCelda(el)) return true;
       }
       return true;
     }
     return false;
+  }
+
+  /**
+   * Teclas dentro de una casilla de las grillas: no llegan a la grilla (Syncfusion usa flechas,
+   * Enter y Tab para moverse entre sus celdas y se llevaría el foco); las atiende `teclado`.
+   */
+  protected tecladoCelda(e: KeyboardEvent): void {
+    e.stopPropagation();
+    this.teclado(e);
+  }
+
+  /** Factura vencida (hoy o antes): la fila resaltada. */
+  protected marcarVencida(e: RowDataBoundEventArgs): void {
+    const f = e.data as { estadoVence: EstadoVencimiento | null } | undefined;
+    if (f?.estadoVence) e.row?.classList.add(`v-${f.estadoVence}`);
+  }
+
+  /** La primera vez que se pintan las facturas, el foco va al valor a pagar (ver ngOnInit). */
+  protected alPintarFacturas(): void {
+    const i = this.focoInicial;
+    if (i < 0) return;
+    this.focoInicial = -1;
+    // Después de la grilla (que al pintar deja el foco en su primera fila).
+    setTimeout(() => this.enfocar('f', i, 'v'));
+  }
+
+  private filasExportar<T extends { i: number }, F extends object>(
+    filas: T[],
+    datos: F[],
+  ): Array<T & F> {
+    return filas.map((f) => ({ ...f, ...(datos[f.i] as F) }));
+  }
+
+  protected exportarFacturas(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasExportar(this.filasF(), this.lineas()).map(
+        ({ i: _i, descuentoOrden: _d, ...f }) => ({ ...f, marcada: f.marcada ? 'Sí' : '' }),
+      ),
+      'pago-egreso-facturas',
+    );
+  }
+
+  protected exportarAnticipos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasExportar(this.filasA(), this.anticipos()).map(({ i: _i, ...a }) => a),
+      'pago-egreso-anticipos',
+    );
+  }
+
+  protected exportarNotas(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasExportar(this.filasN(), this.notas()).map(({ i: _i, ...n }) => n),
+      'pago-egreso-notas',
+    );
+  }
+
+  protected exportarMedios(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const cuentas = this.op()?.cuentas ?? [];
+    void vista.exportar(
+      formato,
+      this.medios().map((m) => ({
+        cuenta: cuentas.find((c) => c.id === m.idCuenta)?.nombre ?? '',
+        valor: m.valor,
+      })),
+      'pago-egreso-medios',
+    );
   }
 
   /** Escribir un valor marca la factura; borrarlo la desmarca. */
@@ -1030,7 +1390,8 @@ export class PagoEgresoProveedor implements OnInit {
       { idCuenta: libre?.id ?? null, valor: falta > 0 ? textoCentavos(falta) : '' },
     ]);
     setTimeout(() => {
-      const valores = this.elemento.nativeElement.querySelectorAll<HTMLInputElement>('[data-valor]');
+      const valores =
+        this.elemento.nativeElement.querySelectorAll<HTMLInputElement>('[data-valor]');
       valores[valores.length - 1]?.focus();
     });
   }
@@ -1111,12 +1472,17 @@ function vence(
   hoy: string,
 ): { estadoVence: EstadoVencimiento | null; textoVence: string | null } {
   const estado = estadoVencimiento(fecha, hoy);
-  if (!fecha || estado === null || estado === 'al-dia') return { estadoVence: estado, textoVence: null };
+  if (!fecha || estado === null || estado === 'al-dia')
+    return { estadoVence: estado, textoVence: null };
   const dias = diasParaVencer(fecha, hoy);
   const plural = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`;
   return {
     estadoVence: estado,
     textoVence:
-      dias === 0 ? 'Vence hoy' : dias < 0 ? `Vencida hace ${plural(-dias)}` : `Vence en ${plural(dias)}`,
+      dias === 0
+        ? 'Vence hoy'
+        : dias < 0
+          ? `Vencida hace ${plural(-dias)}`
+          : `Vence en ${plural(dias)}`,
   };
 }

@@ -30,7 +30,10 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { rutas } from '../categorias/arbol';
@@ -54,11 +57,14 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
  * Toma física con concepto (reemplaza tomaFisica.php de integros): almacén, número de toma y
  * concepto; productos del almacén con su conteo (se guarda al salir de la casilla o con Enter, que
  * pasa a la siguiente), totales, inicializar (vacía o en cero) y cierre con resumen y observación.
+ * Las mayores diferencias del cierre van en una grilla (filtro por columna, ordenar, vista,
+ * exportar; atajos de la grilla F, G, C, T, E, V, R y L).
  * Es otra toma que la del POS (sin concepto): no se mezclan.
  */
 @Component({
   selector: 'erp-toma-fisica',
   imports: [
+    BarraGrilla,
     FormsModule,
     GridModule,
     MatButtonModule,
@@ -70,6 +76,7 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
     MatSelectModule,
     MatTooltipModule,
     FiltroColumnaComponente,
+    VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -198,30 +205,103 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
             diferencia; los que no contó no se tocan.
           </p>
           @if (r.mayores.length > 0) {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Mayores diferencias</th>
-                  <th class="num">Contado</th>
-                  <th class="num">Existencia</th>
-                  <th class="num">Diferencia</th>
-                  <th class="num">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (m of r.mayores; track m.ref) {
-                  <tr>
-                    <td>
-                      <strong>{{ m.ref }}</strong> {{ m.producto }}
-                    </td>
-                    <td class="num">{{ numero(m.conteo) }}</td>
-                    <td class="num">{{ numero(m.existencia) }}</td>
-                    <td class="num">{{ numero(m.diferencia) }}</td>
-                    <td class="num">{{ pesos(m.valor) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              erpVistaGrilla="stock-toma-mayores-diferencias"
+              #vistaMayores="vistaGrilla"
+              [dataSource]="mayoresVista()"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaMayores"
+                  [filtrosActivos]="filtrosMayores.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportarMayores(vistaMayores, 'excel')"
+                  (csv)="exportarMayores(vistaMayores, 'csv')"
+                  (recargar)="prepararCierre()"
+                  (quitarFiltros)="filtrosMayores.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="busqueda" headerText="Mayores diferencias" width="280">
+                  <ng-template #template let-m>
+                    <strong>{{ m.ref }}</strong> {{ m.producto }}
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtrosMayores" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="conteoN"
+                  headerText="Contado"
+                  width="110"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-m>{{ numero(m.conteo) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="conteoN" tipo="numero" [filtros]="filtrosMayores" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="existenciaN"
+                  headerText="Existencia"
+                  width="110"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-m>{{ numero(m.existencia) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="existenciaN"
+                      tipo="numero"
+                      [filtros]="filtrosMayores"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="diferenciaN"
+                  headerText="Diferencia"
+                  width="110"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-m>{{ numero(m.diferencia) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="diferenciaN"
+                      tipo="numero"
+                      [filtros]="filtrosMayores"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="valorN"
+                  headerText="Valor"
+                  width="130"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-m>{{ pesos(m.valor) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="valorN" tipo="numero" [filtros]="filtrosMayores" />
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
           <mat-form-field class="observacion">
             <mat-label>Observación (opcional)</mat-label>
@@ -417,20 +497,6 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
         justify-content: flex-end;
         gap: 0.5rem;
       }
-      .tabla {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 0.85rem;
-      }
-      .tabla th,
-      .tabla td {
-        padding: 0.3rem 0.6rem;
-        border: 1px solid var(--mat-sys-outline-variant);
-        text-align: left;
-      }
-      .tabla thead th {
-        background: var(--mat-sys-surface-container-high);
-      }
       .num {
         text-align: right;
         font-variant-numeric: tabular-nums;
@@ -487,6 +553,20 @@ export class TomaFisicaComponente implements OnInit {
   protected readonly totales = signal<TotalesToma | null>(null);
   protected readonly cierre = signal<Awaited<ReturnType<StockApi['tomaResumen']>> | null>(null);
   protected readonly observacion = signal('');
+  protected readonly filtrosMayores = new FiltrosGrilla();
+  /** Mayores diferencias del cierre: números solo para ordenar y filtrar (se muestran los textos). */
+  protected readonly mayoresVista = computed(() =>
+    (this.cierre()?.mayores ?? [])
+      .map((m) => ({
+        ...m,
+        busqueda: `${m.ref} ${m.producto ?? ''}`.trim(),
+        conteoN: Number(m.conteo),
+        existenciaN: Number(m.existencia),
+        diferenciaN: Number(m.diferencia),
+        valorN: Number(m.valor),
+      }))
+      .filter((m) => this.filtrosMayores.cumple(m as unknown as Record<string, unknown>)),
+  );
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
 
@@ -680,6 +760,20 @@ export class TomaFisicaComponente implements OnInit {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  protected exportarMayores(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.mayoresVista().map((m) => ({
+        busqueda: m.busqueda,
+        conteoN: m.conteo,
+        existenciaN: m.existencia,
+        diferenciaN: m.diferencia,
+        valorN: m.valor,
+      })),
+      'toma-mayores-diferencias',
+    );
   }
 
   protected async cerrar(): Promise<void> {

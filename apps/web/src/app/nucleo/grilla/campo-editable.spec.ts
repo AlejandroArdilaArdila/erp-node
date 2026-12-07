@@ -15,4 +15,12 @@ describe('teclas de la grilla dentro de un campo editable', () => {
     expect(enCampoEditable($('texto'))).toBe(false);
     expect(enCampoEditable(null)).toBe(false);
   });
+
+  // Un mat-select dentro de una celda: ↑/↓ eligen la opción, no cambian de fila.
+  it('un mat-select o un combobox también es un campo', () => {
+    document.body.innerHTML = `<div class="e-rowcell"><mat-select id="sel"><span id="valor">a</span></mat-select>
+      <div role="combobox" id="combo"></div></div>`;
+    expect(enCampoEditable(document.getElementById('valor'))).toBe(true);
+    expect(enCampoEditable(document.getElementById('combo'))).toBe(true);
+  });
 });

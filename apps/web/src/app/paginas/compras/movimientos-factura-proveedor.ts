@@ -9,19 +9,46 @@ import {
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { ComprasApi, type MovimientoFacturaProveedor } from './compras-api';
 
 const pesos = (v: string) =>
   `$${Number(v).toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+type FilaMovimiento = MovimientoFacturaProveedor & {
+  comprobanteTexto: string;
+  cuentaTexto: string;
+  debitoN: number;
+  creditoN: number;
+};
+
 /**
  * Pestaña Movimientos contables de la factura de proveedor: el asiento que quedó registrado en el
  * libro de integros (integros lo recalcula al vuelo con las plantillas; aquí se ve lo real).
+ * Grilla con filtros por columna, exportar y vista (clave `compras-factura-movimientos`); los
+ * totales de débito y crédito van bajo la grilla y suman las filas filtradas.
  */
 @Component({
   selector: 'erp-movimientos-factura-proveedor',
-  imports: [MatIconModule, MatProgressBarModule],
+  imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
+    MatIconModule,
+    MatProgressBarModule,
+    VistaGrilla,
+  ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
@@ -37,41 +64,100 @@ const pesos = (v: string) =>
         </p>
       } @else {
         <p class="aviso ok"><mat-icon>verified</mat-icon> Asiento registrado en contabilidad.</p>
-        <table class="tabla">
-          <thead>
-            <tr>
-              <th>Comprobante</th>
-              <th>Cuenta</th>
-              <th>Detalle</th>
-              <th>Tercero</th>
-              <th>Centro de costos</th>
-              <th class="num">Débito</th>
-              <th class="num">Crédito</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (x of m; track x.id) {
-              <tr>
-                <td>{{ x.diario }} {{ x.comprobante }}</td>
-                <td>
-                  <strong>{{ x.cuenta }}</strong> {{ x.nombreCuenta }}
-                </td>
-                <td>{{ x.detalle }}</td>
-                <td>{{ x.tercero }}</td>
-                <td>{{ x.centroCostos }}</td>
-                <td class="num">{{ +x.debito ? pesos(x.debito) : '' }}</td>
-                <td class="num">{{ +x.credito ? pesos(x.credito) : '' }}</td>
-              </tr>
-            }
-          </tbody>
-          <tfoot>
-            <tr>
-              <th colspan="5">Totales</th>
-              <th class="num">{{ pesos(totales().debito) }}</th>
-              <th class="num">{{ pesos(totales().credito) }}</th>
-            </tr>
-          </tfoot>
-        </table>
+        <ejs-grid
+          erpVistaGrilla="compras-factura-movimientos"
+          #vista="vistaGrilla"
+          [dataSource]="filas()"
+          locale="es"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="filtros.filtros().size"
+              [exportable]="true"
+              [ocupado]="cargando()"
+              (excel)="exportar(vista, 'excel')"
+              (csv)="exportar(vista, 'csv')"
+              (recargar)="cargar()"
+              (quitarFiltros)="filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="comprobanteTexto" headerText="Comprobante" width="150">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="comprobanteTexto" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="cuentaTexto" headerText="Cuenta" width="260">
+              <ng-template #template let-x>
+                <strong>{{ x.cuenta }}</strong> {{ x.nombreCuenta }}
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="cuentaTexto" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="detalle" headerText="Detalle" width="220">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="detalle" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="tercero" headerText="Tercero" width="200">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="centroCostos" headerText="Centro de costos" width="150">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="centroCostos" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="debitoN"
+              headerText="Débito"
+              width="140"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-x>{{ x.debitoN ? pesos(x.debito) : '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="debitoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="creditoN"
+              headerText="Crédito"
+              width="140"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-x>{{ x.creditoN ? pesos(x.credito) : '' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="creditoN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
+        <div class="totales">
+          <span>Totales{{ filtros.filtros().size ? ' (filas filtradas)' : '' }}</span>
+          <span
+            >Débito <strong>{{ pesos(totales().debito) }}</strong></span
+          >
+          <span
+            >Crédito <strong>{{ pesos(totales().credito) }}</strong></span
+          >
+        </div>
       }
     }
   `,
@@ -92,23 +178,12 @@ const pesos = (v: string) =>
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.35rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th,
-    .tabla tfoot th {
+    .totales {
+      display: flex;
+      justify-content: flex-end;
+      gap: 1.5rem;
+      padding: 0.5rem 0.6rem;
       background: var(--mat-sys-surface-container-high);
-    }
-    .num {
-      text-align: right !important;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -121,20 +196,38 @@ export class PestanaMovimientosFacturaProveedor implements OnInit {
   protected readonly movimientos = signal<MovimientoFacturaProveedor[] | null>(null);
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
-  /** Sumas en centavos enteros (sin errores de coma flotante). */
+  protected readonly filtros = new FiltrosGrilla();
+  /** Filas de la grilla: textos unidos y montos como número solo para ordenar y filtrar. */
+  protected readonly filas = computed<FilaMovimiento[]>(() =>
+    (this.movimientos() ?? [])
+      .map((x) => ({
+        ...x,
+        comprobanteTexto: `${x.diario ?? ''} ${x.comprobante}`.trim(),
+        cuentaTexto: `${x.cuenta} ${x.nombreCuenta ?? ''}`.trim(),
+        debitoN: Number(x.debito),
+        creditoN: Number(x.credito),
+      }))
+      .filter((x) => this.filtros.cumple(x as unknown as Record<string, unknown>)),
+  );
+  /** Sumas de las filas filtradas en centavos enteros (sin errores de coma flotante). */
   protected readonly totales = computed(() => {
     const centavos = (v: string) => Math.round(Number(v) * 100);
     let d = 0;
     let c = 0;
-    for (const x of this.movimientos() ?? []) {
+    for (const x of this.filas()) {
       d += centavos(x.debito);
       c += centavos(x.credito);
     }
     return { debito: (d / 100).toFixed(2), credito: (c / 100).toFixed(2) };
   });
 
-  async ngOnInit(): Promise<void> {
+  ngOnInit(): void {
+    void this.cargar();
+  }
+
+  protected async cargar(): Promise<void> {
     this.cargando.set(true);
+    this.error.set(null);
     try {
       this.movimientos.set(await this.api.movimientos(this.idFactura()));
     } catch (e) {
@@ -142,5 +235,9 @@ export class PestanaMovimientosFacturaProveedor implements OnInit {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(formato, this.filas(), 'movimientos-factura-proveedor');
   }
 }

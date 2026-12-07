@@ -1,4 +1,12 @@
-import { DestroyRef, Directive, ElementRef, inject, input, type OnInit, signal } from '@angular/core';
+import {
+  DestroyRef,
+  Directive,
+  ElementRef,
+  inject,
+  input,
+  type OnInit,
+  signal,
+} from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import type { ContextMenuClickEventArgs, ContextMenuOpenEventArgs } from '@syncfusion/ej2-grids';
 import {
@@ -110,9 +118,9 @@ export class VistaGrilla implements OnInit {
   private registrarAtajos(): () => void {
     const el = this.elemento;
     const primerFiltro = () =>
-      [...el.querySelectorAll<HTMLElement>('.e-filterbar input, .e-filterbar [role="combobox"]')].find(
-        (i) => i.getClientRects().length > 0 && !i.matches(':disabled'),
-      ) ?? null;
+      [
+        ...el.querySelectorAll<HTMLElement>('.e-filterbar input, .e-filterbar [role="combobox"]'),
+      ].find((i) => i.getClientRects().length > 0 && !i.matches(':disabled')) ?? null;
     const quitar = [
       this.atajos.registrar({
         tecla: () => 'F',
@@ -138,7 +146,9 @@ export class VistaGrilla implements OnInit {
       this.atajos.registrarGrilla({
         elemento: el,
         cambiarPagina: (paso) => {
-          const b = el.querySelector<HTMLElement>(paso === 1 ? '.e-pager .e-next' : '.e-pager .e-prev');
+          const b = el.querySelector<HTMLElement>(
+            paso === 1 ? '.e-pager .e-next' : '.e-pager .e-prev',
+          );
           if (b && !b.classList.contains('e-disable')) b.click();
         },
       }),
@@ -153,7 +163,9 @@ export class VistaGrilla implements OnInit {
   /**
    * Cada carga deja seleccionada una fila (la primera, o la última si se llegó subiendo desde la
    * página siguiente), para que Enter y las flechas tengan de dónde partir. La primera carga además
-   * le da el foco, salvo que el usuario ya esté escribiendo en un campo o tenga abierto un panel.
+   * le da el foco, salvo que el usuario ya esté escribiendo en un campo, tenga abierto un panel u
+   * otra grilla tenga el foco. Una grilla cuya primera fila no está en pantalla no selecciona ni
+   * enfoca nada (la página no salta).
    */
   private alCargarFilas(): void {
     const filas = this.grid.getRows();
@@ -163,15 +175,27 @@ export class VistaGrilla implements OnInit {
     this.primeraCarga = false;
     if (!filas.length) return;
     const indice = pedido === 'ultima' ? filas.length - 1 : 0;
-    if (pedido || !this.grid.getSelectedRowIndexes().length) this.grid.selectRow(indice);
+    if (pedido) {
+      this.grid.selectRow(indice);
+      this.enfocarFila(indice);
+      return;
+    }
+    // Solo se selecciona sola una fila que ya está en pantalla: Syncfusion enfoca la fila
+    // seleccionada (sin preventScroll) y, con varias grillas en la pantalla, una más abajo hacía
+    // saltar la página hasta ella. A una grilla fuera de la vista se entra con G o con un clic.
+    // Dentro de un panel, el foco inicial es del formulario (p. ej. la fecha de la nota).
+    if (this.elemento.closest('erp-panel-lateral')) return;
+    const r = (filas[indice] as HTMLElement).getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) return;
+    if (!this.grid.getSelectedRowIndexes().length) this.grid.selectRow(indice);
     const activo = document.activeElement as HTMLElement | null;
     const ocupado =
       !!activo &&
       activo !== document.body &&
       (/^(INPUT|TEXTAREA|SELECT)$/.test(activo.tagName) ||
         activo.isContentEditable ||
-        !!activo.closest('erp-panel-lateral, .cdk-overlay-container'));
-    if (pedido || (primera && !ocupado)) this.enfocarFila(indice);
+        !!activo.closest('erp-panel-lateral, .cdk-overlay-container, .e-grid'));
+    if (primera && !ocupado) this.enfocarFila(indice, false);
   }
 
   /**
@@ -221,14 +245,18 @@ export class VistaGrilla implements OnInit {
   }
 
   /** Foco nativo en la primera celda visible de la fila (sin clic: no abre el panel). */
-  private enfocarFila(indice: number): void {
+  private enfocarFila(indice: number, desplazar = true): void {
     const fila = this.grid.getRows()[indice] as HTMLElement | undefined;
     const celda = [...(fila?.querySelectorAll<HTMLElement>('td.e-rowcell') ?? [])].find(
       (c) => c.getClientRects().length > 0,
     );
     if (!celda) return;
+    if (!desplazar) {
+      const r = celda.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight) return;
+    }
     celda.focus({ preventScroll: true });
-    celda.scrollIntoView({ block: 'nearest' });
+    if (desplazar) celda.scrollIntoView({ block: 'nearest' });
   }
 
   /**

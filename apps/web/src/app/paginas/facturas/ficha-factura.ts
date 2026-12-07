@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   input,
@@ -14,9 +15,21 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { DocumentosFicha, EventosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
   ESTADOS_DIAN,
@@ -30,20 +43,49 @@ import { PestanaCostosFactura } from './costos-factura';
 import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
 
+/** Línea de la grilla: el texto del producto y los números solo para ordenar y filtrar. */
+type FilaLinea = FichaFactura['lineas'][number] & {
+  producto: string;
+  cantidadN: number;
+  precioN: number;
+  descuentoN: number;
+  ivaN: number;
+  totalN: number;
+};
+
+/** Pago o crédito aplicado (fila de la grilla de pagos). */
+interface FilaPago {
+  clave: string;
+  fecha: string | null;
+  fechaIso: string | null;
+  referencia: string;
+  modo: string;
+  cuenta: string;
+  valor: string;
+  valorN: number;
+}
+
 /**
  * Ficha de una factura de venta en consulta (la ficha de integros, compta/facture/card.php, en
  * lectura): resumen y cabecera fijos (cliente, fechas, condiciones e importes con lo pagado),
  * líneas, totales con retenciones e impuestos, pagos, notas crédito, movimientos contables,
  * costos y utilidad, estado DIAN, PDF, documentos y eventos.
+ *
+ * Las líneas y los pagos (con los créditos aplicados) van en grillas con filtros por columna,
+ * exportar y vista (claves `factura-lineas` y `factura-pagos`); los totales, bajo cada grilla.
  */
 @Component({
   selector: 'erp-ficha-factura',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
     MatTabsModule,
     MatTooltipModule,
+    VistaGrilla,
     DocumentosFicha,
     EventosFicha,
     RegistrarPago,
@@ -51,6 +93,7 @@ import { RegistrarPago } from './registrar-pago';
     PestanaMovimientosFactura,
     PestanaCostosFactura,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
   template: `
@@ -170,162 +213,289 @@ import { RegistrarPago } from './registrar-pago';
 
       <mat-tab-group mat-stretch-tabs="false" animationDuration="150ms" class="pestanas">
         <mat-tab label="Factura">
-          <table class="tabla">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th class="num">Cant.</th>
-                <th class="num">Precio</th>
-                <th class="num">Desc. %</th>
-                <th class="num">IVA %</th>
-                <th class="num">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (l of f.lineas; track l.id) {
-                <tr>
-                  <td>
+          <ng-template matTabContent>
+            <ejs-grid
+              erpVistaGrilla="factura-lineas"
+              #vistaLineas="vistaGrilla"
+              [dataSource]="lineasVista()"
+              locale="es"
+              [allowPaging]="f.lineas.length > 50"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaLineas"
+                  [filtrosActivos]="filtrosLineas.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="cargando()"
+                  (excel)="exportarLineas(vistaLineas, 'excel')"
+                  (csv)="exportarLineas(vistaLineas, 'csv')"
+                  (recargar)="recargar()"
+                  (quitarFiltros)="filtrosLineas.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="producto" headerText="Producto" width="320">
+                  <ng-template #template let-l>
                     @if (l.ref) {
                       <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
                         ><strong>{{ l.ref }}</strong></a
                       >
                     }
                     {{ l.nombre ?? l.descripcion }}
-                  </td>
-                  <td class="num">{{ numero(l.cantidad) }}</td>
-                  <td class="num">{{ pesos(l.precio) }}</td>
-                  <td class="num">{{ +l.descuento ? numero(l.descuento) : '' }}</td>
-                  <td class="num">{{ numero(l.iva) }}</td>
-                  <td class="num">{{ pesos(l.total) }}</td>
-                </tr>
-              } @empty {
-                <tr>
-                  <td colspan="6" class="vacio">Sin líneas.</td>
-                </tr>
-              }
-            </tbody>
-          </table>
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosLineas" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="cantidadN"
+                  headerText="Cant."
+                  width="100"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-l>{{ numero(l.cantidad) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtrosLineas" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="precioN"
+                  headerText="Precio"
+                  width="140"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-l>{{ pesos(l.precio) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtrosLineas" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="descuentoN"
+                  headerText="Desc. %"
+                  width="100"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-l>{{
+                    +l.descuento ? numero(l.descuento) : ''
+                  }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="descuentoN"
+                      tipo="numero"
+                      [filtros]="filtrosLineas"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="ivaN"
+                  headerText="IVA %"
+                  width="90"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-l>{{ numero(l.iva) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtrosLineas" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="totalN"
+                  headerText="Total"
+                  width="150"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-l>{{ pesos(l.total) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosLineas" />
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
 
-          <div class="totales">
-            <dl>
-              <dt>Subtotal</dt>
-              <dd class="moneda">{{ pesos(f.subtotal) }}</dd>
-              <dt>IVA</dt>
-              <dd class="moneda">{{ pesos(f.iva) }}</dd>
-              @for (x of extrasValor(f); track x.etiqueta) {
-                <dt>{{ x.etiqueta }}</dt>
-                <dd class="moneda">{{ pesos(x.valor) }}</dd>
+            <div class="totales">
+              <dl>
+                <dt>Subtotal</dt>
+                <dd class="moneda">{{ pesos(f.subtotal) }}</dd>
+                <dt>IVA</dt>
+                <dd class="moneda">{{ pesos(f.iva) }}</dd>
+                @for (x of extrasValor(f); track x.etiqueta) {
+                  <dt>{{ x.etiqueta }}</dt>
+                  <dd class="moneda">{{ pesos(x.valor) }}</dd>
+                }
+                <dt class="fuerte">Total</dt>
+                <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
+              </dl>
+            </div>
+
+            <h3>Pagos</h3>
+            @if (puedePagar(f) && !pagando()) {
+              <button mat-stroked-button (click)="pagando.set(true)">
+                <mat-icon>payments</mat-icon> Registrar pago
+              </button>
+            }
+            @if (pagando()) {
+              <erp-registrar-pago
+                [idTercero]="f.idTercero"
+                [idFactura]="f.id"
+                (registrado)="pagado($event)"
+                (cancelar)="pagando.set(false)"
+              />
+            }
+            @if (f.pagos.length === 0 && f.creditos.length === 0) {
+              <p class="vacio">Sin pagos registrados.</p>
+            } @else {
+              <ejs-grid
+                erpVistaGrilla="factura-pagos"
+                #vistaPagos="vistaGrilla"
+                [dataSource]="pagosVista()"
+                locale="es"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vistaPagos"
+                    [filtrosActivos]="filtrosPagos.filtros().size"
+                    [exportable]="true"
+                    [ocupado]="cargando()"
+                    (excel)="exportarPagos(vistaPagos, 'excel')"
+                    (csv)="exportarPagos(vistaPagos, 'csv')"
+                    (recargar)="recargar()"
+                    (quitarFiltros)="filtrosPagos.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  <e-column field="fechaIso" headerText="Fecha" width="150">
+                    <ng-template #template let-p>{{ p.fecha ? fecha(p.fecha) : '' }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="fechaIso" tipo="fecha" [filtros]="filtrosPagos" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="referencia" headerText="Ref." width="260">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna
+                        campo="referencia"
+                        tipo="texto"
+                        [filtros]="filtrosPagos"
+                      />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="modo" headerText="Modo" width="140">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="modo" tipo="texto" [filtros]="filtrosPagos" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="cuenta" headerText="Cuenta" width="180">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosPagos" />
+                    </ng-template>
+                  </e-column>
+                  <e-column
+                    field="valorN"
+                    headerText="Valor"
+                    width="150"
+                    textAlign="Right"
+                    type="number"
+                  >
+                    <ng-template #template let-p>{{ pesos(p.valor) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="valorN" tipo="numero" [filtros]="filtrosPagos" />
+                    </ng-template>
+                  </e-column>
+                </e-columns>
+              </ejs-grid>
+              <div class="totales">
+                <dl>
+                  <dt class="fuerte">
+                    Total {{ filtrosPagos.filtros().size ? 'filtrado' : 'pagos y créditos' }}
+                  </dt>
+                  <dd class="fuerte moneda">{{ pesos(totalPagos()) }}</dd>
+                </dl>
+              </div>
+            }
+
+            @if (f.relacionadas.length > 0 || f.facturaOrigen) {
+              <h3>Documentos relacionados</h3>
+              <ul class="relacionadas">
+                @if (f.facturaOrigen) {
+                  <li>
+                    Hecha sobre la factura
+                    <a [href]="'/v/facturas/' + f.idFacturaOrigen" target="_blank" rel="noopener">{{
+                      f.facturaOrigen
+                    }}</a>
+                  </li>
+                }
+                @for (r of f.relacionadas; track r.id) {
+                  <li>
+                    {{ tipos[r.tipo] ?? 'Factura' }}
+                    <a [href]="'/v/facturas/' + r.id" target="_blank" rel="noopener">{{ r.ref }}</a>
+                    del {{ fecha(r.fecha) }} por {{ pesos(r.total) }}
+                  </li>
+                }
+              </ul>
+            }
+
+            <h3>Información</h3>
+            <dl class="info">
+              @if (f.extras.ordenCompra) {
+                <dt>Observación OC</dt>
+                <dd>{{ f.extras.ordenCompra }}</dd>
               }
-              <dt class="fuerte">Total</dt>
-              <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
+              <dt>Creada por</dt>
+              <dd>{{ f.usuario ?? '—' }} · {{ fecha(f.creada) }}</dd>
+              @if (f.validada) {
+                <dt>Validada</dt>
+                <dd>{{ fecha(f.validada) }}{{ f.validadaPor ? ' por ' + f.validadaPor : '' }}</dd>
+              }
+              @if (f.extras.comprobanteValidado) {
+                <dt>Comprobante contable</dt>
+                <dd>Validado el {{ fecha(f.extras.comprobanteValidado) }}</dd>
+              }
+              @if (f.extras.errorContable) {
+                <dt>Error contable</dt>
+                <dd class="negativo">{{ f.extras.errorContable }}</dd>
+              }
+              @if (f.extras.notaFacturacion) {
+                <dt>Nota de facturación</dt>
+                <dd>{{ f.extras.notaFacturacion }}</dd>
+              }
+              @if (f.notaPublica) {
+                <dt>Nota pública</dt>
+                <dd class="nota">{{ sinHtml(f.notaPublica) }}</dd>
+              }
+              @if (f.notaPrivada) {
+                <dt>Nota privada</dt>
+                <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
+              }
             </dl>
-          </div>
-
-          <h3>Pagos</h3>
-          @if (puedePagar(f) && !pagando()) {
-            <button mat-stroked-button (click)="pagando.set(true)">
-              <mat-icon>payments</mat-icon> Registrar pago
-            </button>
-          }
-          @if (pagando()) {
-            <erp-registrar-pago
-              [idTercero]="f.idTercero"
-              [idFactura]="f.id"
-              (registrado)="pagado($event)"
-              (cancelar)="pagando.set(false)"
-            />
-          }
-          @if (f.pagos.length === 0 && f.creditos.length === 0) {
-            <p class="vacio">Sin pagos registrados.</p>
-          } @else {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Fecha</th>
-                  <th>Ref.</th>
-                  <th>Modo</th>
-                  <th>Cuenta</th>
-                  <th class="num">Valor</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (p of f.pagos; track p.id) {
-                  <tr>
-                    <td>{{ fecha(p.fecha) }}</td>
-                    <td>{{ p.ref }}{{ p.numero ? ' · ' + p.numero : '' }}</td>
-                    <td>{{ p.modo }}</td>
-                    <td>{{ p.cuenta }}</td>
-                    <td class="num">{{ pesos(p.valor) }}</td>
-                  </tr>
-                }
-                @for (c of f.creditos; track c.id) {
-                  <tr>
-                    <td></td>
-                    <td colspan="3">
-                      {{ c.descripcion ?? 'Crédito aplicado'
-                      }}{{ c.origen ? ' (' + c.origen + ')' : '' }}
-                    </td>
-                    <td class="num">{{ pesos(c.valor) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
-
-          @if (f.relacionadas.length > 0 || f.facturaOrigen) {
-            <h3>Documentos relacionados</h3>
-            <ul class="relacionadas">
-              @if (f.facturaOrigen) {
-                <li>
-                  Hecha sobre la factura
-                  <a [href]="'/v/facturas/' + f.idFacturaOrigen" target="_blank" rel="noopener">{{
-                    f.facturaOrigen
-                  }}</a>
-                </li>
-              }
-              @for (r of f.relacionadas; track r.id) {
-                <li>
-                  {{ tipos[r.tipo] ?? 'Factura' }}
-                  <a [href]="'/v/facturas/' + r.id" target="_blank" rel="noopener">{{ r.ref }}</a>
-                  del {{ fecha(r.fecha) }} por {{ pesos(r.total) }}
-                </li>
-              }
-            </ul>
-          }
-
-          <h3>Información</h3>
-          <dl class="info">
-            @if (f.extras.ordenCompra) {
-              <dt>Observación OC</dt>
-              <dd>{{ f.extras.ordenCompra }}</dd>
-            }
-            <dt>Creada por</dt>
-            <dd>{{ f.usuario ?? '—' }} · {{ fecha(f.creada) }}</dd>
-            @if (f.validada) {
-              <dt>Validada</dt>
-              <dd>{{ fecha(f.validada) }}{{ f.validadaPor ? ' por ' + f.validadaPor : '' }}</dd>
-            }
-            @if (f.extras.comprobanteValidado) {
-              <dt>Comprobante contable</dt>
-              <dd>Validado el {{ fecha(f.extras.comprobanteValidado) }}</dd>
-            }
-            @if (f.extras.errorContable) {
-              <dt>Error contable</dt>
-              <dd class="negativo">{{ f.extras.errorContable }}</dd>
-            }
-            @if (f.extras.notaFacturacion) {
-              <dt>Nota de facturación</dt>
-              <dd>{{ f.extras.notaFacturacion }}</dd>
-            }
-            @if (f.notaPublica) {
-              <dt>Nota pública</dt>
-              <dd class="nota">{{ sinHtml(f.notaPublica) }}</dd>
-            }
-            @if (f.notaPrivada) {
-              <dt>Nota privada</dt>
-              <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
-            }
-          </dl>
+          </ng-template>
         </mat-tab>
 
         <mat-tab label="Movimientos contables">
@@ -522,28 +692,6 @@ import { RegistrarPago } from './registrar-pago';
       letter-spacing: 0.04em;
       color: var(--mat-sys-on-surface-variant);
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.35rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .tabla tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
-    }
-    .num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
     .totales {
       display: flex;
       justify-content: flex-end;
@@ -638,8 +786,60 @@ export class FichaFacturaComponente {
   readonly pago = output<void>();
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly filtrosLineas = new FiltrosGrilla();
+  protected readonly filtrosPagos = new FiltrosGrilla();
+
+  /** Líneas para la grilla: texto del producto y números solo para ordenar y filtrar. */
+  protected readonly lineasVista = computed<FilaLinea[]>(() =>
+    (this.f()?.lineas ?? [])
+      .map((l) => ({
+        ...l,
+        producto: [l.ref, l.nombre ?? l.descripcion].filter(Boolean).join(' '),
+        cantidadN: Number(l.cantidad),
+        precioN: Number(l.precio),
+        descuentoN: Number(l.descuento),
+        ivaN: Number(l.iva),
+        totalN: Number(l.total),
+      }))
+      .filter((l) => this.filtrosLineas.cumple(l as unknown as Record<string, unknown>)),
+  );
+
+  /** Pagos y créditos aplicados en una sola grilla (los créditos sin fecha ni modo). */
+  protected readonly pagosVista = computed<FilaPago[]>(() => {
+    const f = this.f();
+    if (!f) return [];
+    const pagos: FilaPago[] = f.pagos.map((p) => ({
+      clave: `p${p.id}`,
+      fecha: p.fecha,
+      fechaIso: p.fecha ? p.fecha.slice(0, 10) : null,
+      referencia: `${p.ref ?? ''}${p.numero ? ' · ' + p.numero : ''}`,
+      modo: p.modo ?? '',
+      cuenta: p.cuenta ?? '',
+      valor: p.valor,
+      valorN: Number(p.valor),
+    }));
+    const creditos: FilaPago[] = f.creditos.map((c) => ({
+      clave: `c${c.id}`,
+      fecha: null,
+      fechaIso: null,
+      referencia: `${c.descripcion ?? 'Crédito aplicado'}${c.origen ? ' (' + c.origen + ')' : ''}`,
+      modo: '',
+      cuenta: '',
+      valor: c.valor,
+      valorN: Number(c.valor),
+    }));
+    return [...pagos, ...creditos].filter((p) =>
+      this.filtrosPagos.cumple(p as unknown as Record<string, unknown>),
+    );
+  });
+
+  /** Suma de los pagos visibles en centavos enteros (sin errores de coma flotante). */
+  protected readonly totalPagos = computed(() =>
+    (this.pagosVista().reduce((s, p) => s + Math.round(Number(p.valor) * 100), 0) / 100).toFixed(2),
+  );
 
   constructor() {
+    inject(Syncfusion).preparar();
     effect(() => {
       const id = this.id();
       untracked(() => void this.cargar(id));
@@ -658,6 +858,22 @@ export class FichaFacturaComponente {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  protected recargar(): void {
+    void this.cargar(this.id());
+  }
+
+  protected exportarLineas(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(formato, this.lineasVista(), 'factura-lineas');
+  }
+
+  protected exportarPagos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.pagosVista().map((p) => ({ ...p, fechaIso: p.fecha ? this.fecha(p.fecha) : '' })),
+      'factura-pagos',
+    );
   }
 
   protected puedePagar(f: FichaFactura): boolean {

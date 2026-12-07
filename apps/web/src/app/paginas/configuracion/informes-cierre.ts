@@ -3,9 +3,13 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
+  ElementRef,
   inject,
   input,
   signal,
+  viewChild,
+  viewChildren,
   type WritableSignal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -14,11 +18,23 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSelect, MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { firstValueFrom } from 'rxjs';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { type Revision, RevisionCierre } from './revision-cierre';
 
 const BASE = '/api/web/contabilidad/bloqueos';
@@ -92,33 +108,8 @@ const ESTILOS = `
   .controles mat-form-field {
     width: 12rem;
   }
-  .desplazable {
-    overflow-x: auto;
-  }
-  .tabla {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.875rem;
-    background: var(--mat-sys-surface);
-  }
-  .tabla th,
-  .tabla td {
-    padding: 0.3rem 0.5rem;
-    border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
-    text-align: left;
-    vertical-align: middle;
-  }
-  .tabla thead th {
-    background: var(--mat-sys-surface-container-high);
-  }
-  .num {
-    text-align: right !important;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .vacio {
-    text-align: center !important;
-    color: var(--mat-sys-on-surface-variant);
+  ejs-grid {
+    margin-bottom: 0.5rem;
   }
   .excede {
     color: var(--mat-sys-error);
@@ -201,6 +192,18 @@ interface ResumenTardios {
   mesActual: string;
   areas: AreaTardios[];
 }
+/** Fila de la grilla de tardíos: el historial va en h0, h1… (una columna por mes). */
+interface FilaTardios {
+  clave: string;
+  etiqueta: string;
+  promedio: number;
+  sugerido: number;
+  actual: number;
+  umbral: number;
+  responsablesTexto: string;
+  area: AreaTardios;
+  [mes: `h${number}`]: number;
+}
 interface DocumentoTardio {
   area: string;
   tipo: string;
@@ -213,12 +216,17 @@ interface DocumentoTardio {
 /**
  * Documentos tardíos: los de cada mes registrados después de terminado el mes, por área, con el
  * umbral que dispara el aviso al responsable el día del cierre. Se calcula al abrir la sección
- * (recorre el libro de varios meses).
+ * (recorre el libro de varios meses). Grilla con una columna por mes; el umbral y los responsables
+ * se editan en la celda (las teclas dentro del control son del control, no de la grilla). Sin
+ * atajos de letra propios: los de la barra de la grilla (C columnas, T vista, F filtros, G grilla).
  */
 @Component({
   selector: 'erp-tardios-cierre',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
@@ -226,7 +234,9 @@ interface DocumentoTardio {
     MatProgressBarModule,
     MatSelectModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <details (toggle)="alAbrir($event)">
@@ -250,97 +260,180 @@ interface DocumentoTardio {
         @if (error(); as e) {
           <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
         }
-        @if (datos(); as d) {
-          <div class="desplazable">
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Área</th>
-                  @for (m of d.meses; track m) {
-                    <th class="num">{{ textoMes(m) }}</th>
+        @for (d of datosLista(); track d) {
+          <ejs-grid
+            erpVistaGrilla="informes-cierre-tardios"
+            #vista="vistaGrilla"
+            [dataSource]="filas()"
+            locale="es"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vista"
+                [filtrosActivos]="filtros.filtros().size"
+                [exportable]="true"
+                [ocupado]="ocupado()"
+                (excel)="exportar(vista, 'excel')"
+                (csv)="exportar(vista, 'csv')"
+                (recargar)="cargar()"
+                (quitarFiltros)="filtros.limpiar()"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column field="etiqueta" headerText="Área" width="170">
+                <ng-template #template let-f>
+                  <strong>{{ f.etiqueta }}</strong>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="etiqueta" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              @for (m of d.meses; track m; let i = $index) {
+                <e-column
+                  [field]="'h' + i"
+                  [headerText]="textoMes(m)"
+                  width="95"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ numero(f['h' + i]) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna [campo]="'h' + i" tipo="numero" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+              }
+              <e-column
+                field="promedio"
+                headerText="Promedio"
+                width="100"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="promedio" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="sugerido"
+                headerText="Sugerido"
+                width="100"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-f>
+                  <strong>{{ numero(f.sugerido) }}</strong>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="sugerido" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="actual"
+                [headerText]="textoMes(d.mesActual)"
+                width="110"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-f>
+                  @if (f.actual > 0) {
+                    <button
+                      mat-button
+                      type="button"
+                      [class.excede]="f.actual > umbralDe(f.area)"
+                      (keydown)="teclaCelda($event)"
+                      (click)="$event.stopPropagation(); verDetalle(d.mesActual, f.area)"
+                    >
+                      {{ numero(f.actual) }}{{ f.actual > umbralDe(f.area) ? ' ⚠' : '' }}
+                    </button>
+                  } @else {
+                    0
                   }
-                  <th class="num">Promedio</th>
-                  <th class="num">Sugerido</th>
-                  <th class="num">{{ textoMes(d.mesActual) }}</th>
-                  <th>Umbral</th>
-                  <th>Responsables</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (a of d.areas; track a.clave) {
-                  <tr>
-                    <td>
-                      <strong>{{ a.etiqueta }}</strong>
-                    </td>
-                    @for (n of a.historial; track $index) {
-                      <td class="num">{{ numero(n) }}</td>
-                    }
-                    <td class="num">{{ a.promedio }}</td>
-                    <td class="num">
-                      <strong>{{ numero(a.sugerido) }}</strong>
-                    </td>
-                    <td class="num">
-                      @if (a.actual > 0) {
-                        <button
-                          mat-button
-                          type="button"
-                          [class.excede]="a.actual > umbralDe(a)"
-                          (click)="verDetalle(d.mesActual, a)"
-                        >
-                          {{ numero(a.actual) }}{{ a.actual > umbralDe(a) ? ' ⚠' : '' }}
-                        </button>
-                      } @else {
-                        0
-                      }
-                    </td>
-                    <td>
-                      @if (puedeEditar()) {
-                        <div class="umbral">
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            [attr.aria-label]="'Umbral de ' + a.etiqueta"
-                            [placeholder]="'' + a.sugerido"
-                            [ngModel]="umbrales[a.clave]"
-                            (ngModelChange)="umbrales[a.clave] = $event"
-                          />
-                          <button
-                            mat-button
-                            type="button"
-                            matTooltip="Usar el sugerido"
-                            (click)="umbrales[a.clave] = a.sugerido"
-                          >
-                            Sugerido
-                          </button>
-                        </div>
-                      } @else {
-                        {{ numero(a.umbral) }}
-                      }
-                    </td>
-                    <td class="responsables">
-                      @if (puedeEditar()) {
-                        <mat-form-field subscriptSizing="dynamic">
-                          <mat-select
-                            multiple
-                            placeholder="Nadie (sin avisos)"
-                            [attr.aria-label]="'Responsables de ' + a.etiqueta"
-                            [(ngModel)]="responsables[a.clave]"
-                          >
-                            @for (u of usuarios(); track u.id) {
-                              <mat-option [value]="u.id">{{ u.nombre }}</mat-option>
-                            }
-                          </mat-select>
-                        </mat-form-field>
-                      } @else {
-                        {{ nombres(a.responsables) }}
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="actual" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+              <e-column
+                field="umbral"
+                headerText="Umbral"
+                width="190"
+                [allowFiltering]="false"
+                [allowSorting]="false"
+              >
+                <ng-template #template let-f>
+                  @if (puedeEditar()) {
+                    <div class="umbral">
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        [attr.aria-label]="'Umbral de ' + f.etiqueta"
+                        [placeholder]="'' + f.sugerido"
+                        [ngModel]="umbrales[f.clave]"
+                        (ngModelChange)="umbrales[f.clave] = $event"
+                        (keydown)="teclaCelda($event)"
+                        (click)="$event.stopPropagation()"
+                      />
+                      <button
+                        mat-button
+                        type="button"
+                        matTooltip="Usar el sugerido"
+                        (keydown)="teclaCelda($event)"
+                        (click)="$event.stopPropagation(); umbrales[f.clave] = f.sugerido"
+                      >
+                        Sugerido
+                      </button>
+                    </div>
+                  } @else {
+                    {{ numero(f.umbral) }}
+                  }
+                </ng-template>
+              </e-column>
+              <e-column
+                field="responsablesTexto"
+                headerText="Responsables"
+                width="280"
+                [allowFiltering]="!puedeEditar()"
+                [allowSorting]="!puedeEditar()"
+              >
+                <ng-template #template let-f>
+                  @if (puedeEditar()) {
+                    <mat-form-field class="responsables" subscriptSizing="dynamic">
+                      <mat-select
+                        multiple
+                        placeholder="Nadie (sin avisos)"
+                        [attr.aria-label]="'Responsables de ' + f.etiqueta"
+                        [(ngModel)]="responsables[f.clave]"
+                        (keydown)="teclaCelda($event)"
+                        (click)="$event.stopPropagation()"
+                      >
+                        @for (u of usuarios(); track u.id) {
+                          <mat-option [value]="u.id">{{ u.nombre }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  } @else {
+                    {{ f.responsablesTexto }}
+                  }
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="responsablesTexto" tipo="texto" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
+            </e-columns>
+          </ejs-grid>
           @if (puedeEditar()) {
             <div class="botones">
               <button mat-button type="button" (click)="usarSugeridos()">
@@ -358,34 +451,74 @@ interface DocumentoTardio {
                 <mat-icon>close</mat-icon>
               </button>
             </h4>
-            <div class="desplazable">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Tipo</th>
-                    <th>Documento</th>
-                    <th>Fecha</th>
-                    <th>Registrado</th>
-                    <th class="num">Días después</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (f of det.filas; track $index) {
-                    <tr>
-                      <td>{{ f.tipo }}</td>
-                      <td>{{ f.ref }}</td>
-                      <td>{{ fecha(f.fecha) }}</td>
-                      <td>{{ fecha(f.registrado) }}</td>
-                      <td class="num">{{ f.diasDespues }}</td>
-                    </tr>
-                  } @empty {
-                    <tr>
-                      <td colspan="5" class="vacio">Sin documentos.</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+            <ejs-grid
+              erpVistaGrilla="informes-cierre-tardios-detalle"
+              #vistaD="vistaGrilla"
+              [dataSource]="filasDetalle()"
+              locale="es"
+              [allowPaging]="true"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vistaD"
+                  [filtrosActivos]="filtrosD.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportarDetalle(vistaD, 'excel')"
+                  (csv)="exportarDetalle(vistaD, 'csv')"
+                  (recargar)="verDetalle(det.mes, det.area)"
+                  (quitarFiltros)="filtrosD.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="tipo" headerText="Tipo" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="tipo" tipo="texto" [filtros]="filtrosD" />
+                  </ng-template>
+                </e-column>
+                <e-column field="ref" headerText="Documento" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtrosD" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fecha" headerText="Fecha" width="120">
+                  <ng-template #template let-f>{{ fecha(f.fecha) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosD" />
+                  </ng-template>
+                </e-column>
+                <e-column field="registrado" headerText="Registrado" width="150">
+                  <ng-template #template let-f>{{ fecha(f.registrado) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="registrado" tipo="fecha" [filtros]="filtrosD" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="diasDespues"
+                  headerText="Días después"
+                  width="120"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="diasDespues" tipo="numero" [filtros]="filtrosD" />
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
             @if (det.filas.length >= 500) {
               <p class="ayuda">Se muestran los 500 registrados más recientemente.</p>
             }
@@ -412,9 +545,6 @@ interface DocumentoTardio {
         color: inherit;
       }
       .responsables {
-        min-width: 16rem;
-      }
-      .responsables mat-form-field {
         width: 100%;
       }
     `,
@@ -423,17 +553,82 @@ interface DocumentoTardio {
 export class TardiosCierre {
   private readonly http = inject(HttpClient);
   private readonly aviso = inject(MatSnackBar);
+  private readonly selectores = viewChildren(MatSelect);
 
   readonly puedeEditar = input(false);
   readonly usuarios = input<Array<{ id: number; nombre: string }>>([]);
 
   protected mes = mesAnterior();
   protected readonly datos = signal<ResumenTardios | null>(null);
+  /** La grilla se crea de nuevo con cada carga (las columnas de los meses cambian). */
+  protected readonly datosLista = computed(() => {
+    const d = this.datos();
+    return d ? [d] : [];
+  });
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
-  protected readonly detalle = signal<{ titulo: string; filas: DocumentoTardio[] } | null>(null);
+  protected readonly detalle = signal<{
+    titulo: string;
+    mes: string;
+    area: AreaTardios;
+    filas: DocumentoTardio[];
+  } | null>(null);
   protected umbrales: Record<string, number | null> = {};
   protected responsables: Record<string, number[]> = {};
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly filtrosD = new FiltrosGrilla();
+
+  /** Filas de la grilla: el historial como columnas h0, h1… (umbral y responsables, los guardados). */
+  protected readonly filas = computed<FilaTardios[]>(() =>
+    (this.datos()?.areas ?? [])
+      .map((a) => {
+        const f: FilaTardios = {
+          clave: a.clave,
+          etiqueta: a.etiqueta,
+          promedio: a.promedio,
+          sugerido: a.sugerido,
+          actual: a.actual,
+          umbral: a.umbral,
+          responsablesTexto: this.nombres(a.responsables),
+          area: a,
+        };
+        a.historial.forEach((n, i) => (f[`h${i}`] = n));
+        return f;
+      })
+      .filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>)),
+  );
+  protected readonly filasDetalle = computed(() =>
+    (this.detalle()?.filas ?? []).filter((f) =>
+      this.filtrosD.cumple(f as unknown as Record<string, unknown>),
+    ),
+  );
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    // Las flechas en una lista de responsables (mat-select) son de la lista: la grilla
+    // (VistaGrilla) las toma antes, en captura, para cambiar de fila. Se le entregan a la lista.
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const teclado = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+      const el = (e.target as HTMLElement | null)?.closest?.('mat-select');
+      if (!el?.closest('ejs-grid')) return;
+      const lista = this.selectores().find((s) => s._elementRef.nativeElement === el);
+      if (!lista) return;
+      e.stopPropagation();
+      lista._handleKeydown(e);
+    };
+    host.addEventListener('keydown', teclado, true);
+    inject(DestroyRef).onDestroy(() => host.removeEventListener('keydown', teclado, true));
+  }
+
+  /**
+   * Teclas en un control de una celda (umbral, responsables, botones): son del control, no de la
+   * grilla de Syncfusion (que movería el foco entre celdas). Esc sigue su curso.
+   */
+  protected teclaCelda(e: KeyboardEvent): void {
+    if (e.key !== 'Escape') e.stopPropagation();
+  }
 
   protected readonly textoMes = textoMes;
   protected readonly numero = numero;
@@ -486,7 +681,31 @@ export class TardiosCierre {
         }),
       ),
     );
-    if (filas) this.detalle.set({ titulo: `${a.etiqueta}: ${textoMes(mes)}`, filas });
+    if (filas) this.detalle.set({ titulo: `${a.etiqueta}: ${textoMes(mes)}`, mes, area: a, filas });
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filas().map(({ area, ...f }) => ({
+        ...f,
+        umbral: this.umbralDe(area),
+        responsablesTexto: this.nombres(this.responsables[area.clave] ?? area.responsables),
+      })),
+      'documentos-tardios',
+    );
+  }
+
+  protected exportarDetalle(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filasDetalle().map((f) => ({
+        ...f,
+        fecha: fecha(f.fecha),
+        registrado: fecha(f.registrado),
+      })),
+      'documentos-tardios-detalle',
+    );
   }
 
   protected async guardar(): Promise<void> {
@@ -538,22 +757,30 @@ const ESTADOS_RADIAN: Record<EstadoRadian, { texto: string; clase: string }> = {
   rechazada: { texto: 'Rechazada por la DIAN', clase: 'neutro' },
 };
 const SIN_CAUSAR: EstadoRadian[] = ['faltante', 'borrador', 'anulada'];
+/** Fila de la grilla de la DIAN: el total como número para ordenar y filtrar. */
+type FilaDian = DocumentoRadian & { totalN: number; original: DocumentoRadian };
 
 /**
  * Listado de documentos recibidos que descarga la empresa del portal de la DIAN, comparado con
- * las compras causadas del mes. Los que no se causan se marcan como revisados con su motivo.
+ * las compras causadas del mes. Los que no se causan se marcan como revisados con su motivo
+ * (botón «No se causa» de la fila: el motivo se escribe bajo la grilla, con el foco ya ahí).
  */
 @Component({
   selector: 'erp-listado-dian',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatProgressBarModule,
     MatSelectModule,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <details (toggle)="alAbrir($event)">
@@ -608,88 +835,151 @@ const SIN_CAUSAR: EstadoRadian[] = ['faltante', 'borrador', 'anulada'];
               <strong>{{ d.resumen.revisada }}</strong> revisadas ·
               <strong>{{ d.resumen.rechazada }}</strong> rechazadas por la DIAN
             </p>
-            <div class="desplazable">
-              <table class="tabla">
-                <thead>
-                  <tr>
-                    <th>Número</th>
-                    <th>Situación</th>
-                    <th>Tipo</th>
-                    <th>Fecha</th>
-                    <th>NIT</th>
-                    <th>Emisor</th>
-                    <th class="num">Total</th>
-                    <th>En el sistema</th>
-                    @if (puedeEditar()) {
-                      <th></th>
-                    }
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (f of visibles(); track f.id) {
-                    <tr>
-                      <td>{{ f.numero }}</td>
-                      <td>
-                        <span
-                          [class]="'chip ' + estado(f).clase"
-                          [attr.title]="f.motivo_revision || null"
-                          >{{ estado(f).texto }}</span
+            <ejs-grid
+              erpVistaGrilla="informes-cierre-dian"
+              #vista="vistaGrilla"
+              [dataSource]="visibles()"
+              locale="es"
+              [allowPaging]="true"
+              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vista"
+                  [filtrosActivos]="filtros.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportar(vista, 'excel')"
+                  (csv)="exportar(vista, 'csv')"
+                  (recargar)="cargar()"
+                  (quitarFiltros)="filtros.limpiar(); filtro.set('')"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="numero" headerText="Número" width="130">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="numero" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="estado" headerText="Situación" width="190">
+                  <ng-template #template let-f>
+                    <span
+                      [class]="'chip ' + estado(f.original).clase"
+                      [attr.title]="f.motivo_revision || null"
+                      >{{ estado(f.original).texto }}</span
+                    >
+                  </ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna
+                      campo="estado"
+                      tipo="lista"
+                      [filtros]="filtros"
+                      [opciones]="opcionesEstado"
+                    />
+                  </ng-template>
+                </e-column>
+                <e-column field="tipo" headerText="Tipo" width="160">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="tipo" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="fecha" headerText="Fecha" width="115">
+                  <ng-template #template let-f>{{ fecha(f.fecha) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="nit" headerText="NIT" width="120">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="emisor" headerText="Emisor" width="240">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="emisor" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="totalN"
+                  headerText="Total"
+                  width="140"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-f>{{ moneda(f.total) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="factura_ref" headerText="En el sistema" width="150">
+                  <ng-template #template let-f>{{ f.factura_ref || '' }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="factura_ref" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                @if (puedeEditar()) {
+                  <e-column
+                    headerText="Acciones"
+                    width="150"
+                    textAlign="Right"
+                    [allowFiltering]="false"
+                    [allowSorting]="false"
+                  >
+                    <ng-template #template let-f>
+                      @if (f.estado === 'revisada') {
+                        <button
+                          mat-button
+                          type="button"
+                          (keydown)="teclaCelda($event)"
+                          (click)="$event.stopPropagation(); marcar(f.original, false)"
                         >
-                      </td>
-                      <td>{{ f.tipo }}</td>
-                      <td>{{ fecha(f.fecha) }}</td>
-                      <td>{{ f.nit }}</td>
-                      <td>{{ f.emisor }}</td>
-                      <td class="num">{{ moneda(f.total) }}</td>
-                      <td>{{ f.factura_ref || '' }}</td>
-                      @if (puedeEditar()) {
-                        <td class="num">
-                          @if (f.estado === 'revisada') {
-                            <button mat-button type="button" (click)="marcar(f, false)">
-                              Quitar marca
-                            </button>
-                          } @else if (sinCausar(f)) {
-                            <button mat-button type="button" (click)="empezarMarca(f)">
-                              No se causa
-                            </button>
-                          }
-                        </td>
+                          Quitar marca
+                        </button>
+                      } @else if (sinCausar(f.original)) {
+                        <button
+                          mat-button
+                          type="button"
+                          (keydown)="teclaCelda($event)"
+                          (click)="$event.stopPropagation(); empezarMarca(f.original)"
+                        >
+                          No se causa
+                        </button>
                       }
-                    </tr>
-                    @if (marcando()?.id === f.id) {
-                      <tr>
-                        <td [attr.colspan]="puedeEditar() ? 9 : 8">
-                          <form class="marca" (ngSubmit)="marcar(f, true)">
-                            <mat-form-field subscriptSizing="dynamic">
-                              <mat-label>¿Por qué no se causa?</mat-label>
-                              <input
-                                matInput
-                                name="motivo"
-                                required
-                                placeholder="No es de la empresa, duplicada, reclamada al proveedor…"
-                                [(ngModel)]="motivo"
-                              />
-                            </mat-form-field>
-                            <button mat-button type="button" (click)="marcando.set(null)">
-                              Cancelar
-                            </button>
-                            <button mat-flat-button type="submit" [disabled]="ocupado()">
-                              Guardar
-                            </button>
-                          </form>
-                        </td>
-                      </tr>
-                    }
-                  } @empty {
-                    <tr>
-                      <td [attr.colspan]="puedeEditar() ? 9 : 8" class="vacio">
-                        Ningún documento con esa situación.
-                      </td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
+                    </ng-template>
+                  </e-column>
+                }
+              </e-columns>
+            </ejs-grid>
+            @if (marcando(); as m) {
+              <form class="marca" (ngSubmit)="marcar(m, true)">
+                <span class="cual">{{ m.numero }} · {{ m.emisor }}</span>
+                <mat-form-field subscriptSizing="dynamic">
+                  <mat-label>¿Por qué no se causa?</mat-label>
+                  <input
+                    #campoMotivo
+                    matInput
+                    name="motivo"
+                    required
+                    placeholder="No es de la empresa, duplicada, reclamada al proveedor…"
+                    [(ngModel)]="motivo"
+                  />
+                </mat-form-field>
+                <button mat-button type="button" (click)="marcando.set(null)">Cancelar</button>
+                <button mat-flat-button type="submit" [disabled]="ocupado()">Guardar</button>
+              </form>
+            }
           }
         }
       </div>
@@ -707,6 +997,13 @@ const SIN_CAUSAR: EstadoRadian[] = ['faltante', 'borrador', 'anulada'];
         flex-wrap: wrap;
         gap: 0.5rem;
         align-items: center;
+        margin-top: 0.5rem;
+        padding: 0.5rem 0.75rem;
+        background: var(--mat-sys-surface);
+        border: 1px solid var(--mat-sys-primary);
+      }
+      .cual {
+        font-weight: 600;
       }
       .marca mat-form-field {
         flex: 1;
@@ -733,14 +1030,41 @@ export class ListadoDian {
     const r = this.datos()?.resumen;
     return r ? r.faltante + r.borrador + r.anulada : 0;
   });
-  protected readonly visibles = computed(() => {
-    const filas = this.datos()?.filas ?? [];
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly opcionesEstado: OpcionFiltro[] = Object.entries(ESTADOS_RADIAN).map(
+    ([valor, e]) => ({ valor, texto: e.texto }),
+  );
+  private readonly campoMotivo = viewChild<ElementRef<HTMLInputElement>>('campoMotivo');
+  /** Filas de la grilla: la situación elegida arriba y los filtros de las columnas. */
+  protected readonly visibles = computed<FilaDian[]>(() => {
     const f = this.filtro();
-    if (!f) return filas;
-    return filas.filter((d) =>
-      f === 'sin_causar' ? SIN_CAUSAR.includes(d.estado) : d.estado === f,
-    );
+    return (this.datos()?.filas ?? [])
+      .filter((d) => !f || (f === 'sin_causar' ? SIN_CAUSAR.includes(d.estado) : d.estado === f))
+      .map((d) => ({ ...d, totalN: Number(d.total), original: d }))
+      .filter((d) => this.filtros.cumple(d as unknown as Record<string, unknown>));
   });
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
+  /** Teclas en un botón de una celda: son del botón, no de la grilla. Esc sigue su curso. */
+  protected teclaCelda(e: KeyboardEvent): void {
+    if (e.key !== 'Escape') e.stopPropagation();
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.visibles().map(({ original, ...f }) => ({
+        ...f,
+        estado: this.estado(original).texto,
+        fecha: fecha(f.fecha),
+        factura_ref: f.factura_ref ?? '',
+      })),
+      'documentos-dian',
+    );
+  }
 
   protected readonly fecha = fecha;
   protected readonly moneda = moneda;
@@ -785,6 +1109,8 @@ export class ListadoDian {
   protected empezarMarca(f: DocumentoRadian): void {
     this.motivo = '';
     this.marcando.set(f);
+    // El motivo se escribe bajo la grilla: el foco va allá.
+    setTimeout(() => this.campoMotivo()?.nativeElement.focus());
   }
 
   protected async marcar(f: DocumentoRadian, revisado: boolean): Promise<void> {
@@ -838,14 +1164,19 @@ interface Simulacion {
 @Component({
   selector: 'erp-simulacion-cierre',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
     FormsModule,
+    GridModule,
     MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
     MatProgressBarModule,
     RevisionCierre,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <details>
@@ -885,47 +1216,32 @@ interface Simulacion {
             </p>
           }
           <h4>Calendario</h4>
-          <table class="tabla">
-            <tbody>
-              <tr>
-                <td>Termina el mes</td>
-                <td>{{ fecha(d.hasta) }}</td>
-              </tr>
-              <tr>
-                <td>Aviso previo</td>
-                <td>
-                  {{
-                    d.calendario.fechaAviso
-                      ? fecha(d.calendario.fechaAviso) +
-                        ' (' +
-                        d.calendario.avisoDias +
-                        ' días antes)'
-                      : 'Sin aviso'
-                  }}
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  {{ d.calendario.autoActivo ? 'Cierre automático' : 'Día sugerido para cerrar' }}
-                </td>
-                <td>{{ fecha(d.calendario.fechaCierre) }}</td>
-              </tr>
-              <tr>
-                <td>Documentos sin contabilizar de un mes cerrado</td>
-                <td>
-                  {{
-                    d.calendario.modoSinContabilizar === 'rechazar'
-                      ? 'Se rechazan: hay que reabrir'
-                      : 'Se contabilizan en el primer mes abierto'
-                  }}
-                </td>
-              </tr>
-              <tr>
-                <td>Duración máxima de una reapertura</td>
-                <td>{{ d.calendario.reaperturaMaxHoras }} horas</td>
-              </tr>
-            </tbody>
-          </table>
+          <dl class="calendario">
+            <dt>Termina el mes</dt>
+            <dd>{{ fecha(d.hasta) }}</dd>
+            <dt>Aviso previo</dt>
+            <dd>
+              {{
+                d.calendario.fechaAviso
+                  ? fecha(d.calendario.fechaAviso) + ' (' + d.calendario.avisoDias + ' días antes)'
+                  : 'Sin aviso'
+              }}
+            </dd>
+            <dt>
+              {{ d.calendario.autoActivo ? 'Cierre automático' : 'Día sugerido para cerrar' }}
+            </dt>
+            <dd>{{ fecha(d.calendario.fechaCierre) }}</dd>
+            <dt>Documentos sin contabilizar de un mes cerrado</dt>
+            <dd>
+              {{
+                d.calendario.modoSinContabilizar === 'rechazar'
+                  ? 'Se rechazan: hay que reabrir'
+                  : 'Se contabilizan en el primer mes abierto'
+              }}
+            </dd>
+            <dt>Duración máxima de una reapertura</dt>
+            <dd>{{ d.calendario.reaperturaMaxHoras }} horas</dd>
+          </dl>
 
           <h4>Revisión</h4>
           <p class="veredicto" [class.si]="d.revision.puede_cerrar">
@@ -933,7 +1249,7 @@ interface Simulacion {
             Con los datos de hoy, {{ d.periodo }}
             {{ d.revision.puede_cerrar ? 'se podría cerrar.' : 'todavía no se podría cerrar.' }}
           </p>
-          <erp-revision-cierre [revision]="d.revision" />
+          <erp-revision-cierre [revision]="d.revision" (recargar)="simular()" />
 
           <h4>Lo que quedaría en la foto</h4>
           <div class="totales">
@@ -951,26 +1267,73 @@ interface Simulacion {
             </div>
           </div>
           @if (d.saldosTop.length) {
-            <table class="tabla">
-              <thead>
-                <tr>
-                  <th>Cuenta</th>
-                  <th>Nombre</th>
-                  <th class="num">Débito</th>
-                  <th class="num">Crédito</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (s of d.saldosTop; track s.cuenta) {
-                  <tr>
-                    <td>{{ s.cuenta }}</td>
-                    <td>{{ s.nombre }}</td>
-                    <td class="num">{{ moneda(s.debito) }}</td>
-                    <td class="num">{{ moneda(s.credito) }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            <ejs-grid
+              erpVistaGrilla="informes-cierre-simulacion-saldos"
+              #vista="vistaGrilla"
+              [dataSource]="saldos()"
+              locale="es"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vista"
+                  [filtrosActivos]="filtros.filtros().size"
+                  [exportable]="true"
+                  [ocupado]="ocupado()"
+                  (excel)="exportar(vista, 'excel')"
+                  (csv)="exportar(vista, 'csv')"
+                  (recargar)="simular()"
+                  (quitarFiltros)="filtros.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="cuenta" headerText="Cuenta" width="130">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="nombre" headerText="Nombre" width="300">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="debitoN"
+                  headerText="Débito"
+                  width="160"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-s>{{ moneda(s.debito) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="debitoN" tipo="numero" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="creditoN"
+                  headerText="Crédito"
+                  width="160"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-s>{{ moneda(s.credito) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="creditoN" tipo="numero" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
           }
 
           @if (d.casos.length) {
@@ -1019,6 +1382,19 @@ interface Simulacion {
       .veredicto.si {
         color: var(--erp-exito);
       }
+      .calendario {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.3rem 1.5rem;
+        margin: 0;
+        font-size: 0.875rem;
+      }
+      .calendario dt {
+        color: var(--mat-sys-on-surface-variant);
+      }
+      .calendario dd {
+        margin: 0;
+      }
       .totales {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
@@ -1065,9 +1441,25 @@ export class SimulacionCierre {
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
 
+  protected readonly filtros = new FiltrosGrilla();
+  /** Saldos de la foto: débito y crédito como número para ordenar y filtrar. */
+  protected readonly saldos = computed(() =>
+    (this.datos()?.saldosTop ?? [])
+      .map((s) => ({ ...s, debitoN: Number(s.debito), creditoN: Number(s.credito) }))
+      .filter((s) => this.filtros.cumple(s as unknown as Record<string, unknown>)),
+  );
+
   protected readonly fecha = fecha;
   protected readonly numero = numero;
   protected readonly moneda = moneda;
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(formato, this.saldos(), 'simulacion-cierre-saldos');
+  }
 
   protected async simular(): Promise<void> {
     const d = await conCarga(this.ocupado, this.error, () =>

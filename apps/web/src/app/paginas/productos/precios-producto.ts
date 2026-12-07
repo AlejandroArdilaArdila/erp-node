@@ -25,6 +25,17 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { margenDesdePrecio, precioDesdeMargen, redondearPrecio } from './calculo-precio';
@@ -48,6 +59,9 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
 @Component({
   selector: 'erp-precios-producto',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
     ReactiveFormsModule,
     MatButtonModule,
     MatFormFieldModule,
@@ -55,7 +69,9 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
     MatInputModule,
     MatProgressBarModule,
     MatTooltipModule,
+    VistaGrilla,
   ],
+  providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
@@ -172,30 +188,73 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
       @if (d.historial.length === 0) {
         <p class="tenue">Sin cambios de precio registrados.</p>
       } @else {
-        <table class="historial">
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th class="num">Con IVA</th>
-              <th class="num">Sin IVA</th>
-              <th class="num">Mínimo</th>
-              <th class="num">IVA</th>
-              <th>Usuario</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (h of d.historial; track h.id) {
-              <tr>
-                <td>{{ fecha(h.fecha) }}</td>
-                <td class="num">{{ pesos(h.precioVenta) }}</td>
-                <td class="num">{{ pesos(h.precioSinIva) }}</td>
-                <td class="num">{{ h.precioMinimo !== null ? pesos(h.precioMinimo) : '—' }}</td>
-                <td class="num">{{ +h.iva }} %</td>
-                <td>{{ h.autor ?? '—' }}</td>
-              </tr>
+        <ejs-grid
+          erpVistaGrilla="producto-historial-precios"
+          #vistaHistorial="vistaGrilla"
+          [dataSource]="historialVista()"
+          locale="es"
+          [allowSorting]="true"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vistaHistorial"
+              [filtrosActivos]="filtros.filtros().size"
+              [exportable]="true"
+              [ocupado]="cargando()"
+              (excel)="exportar(vistaHistorial, 'excel')"
+              (csv)="exportar(vistaHistorial, 'csv')"
+              (recargar)="recargar()"
+              (quitarFiltros)="filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            <e-column field="fecha" headerText="Fecha" width="150">
+              <ng-template #template let-h>{{ fecha(h.fecha) }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            @for (c of columnasMonto; track c.campo) {
+              <e-column
+                [field]="c.campo"
+                [headerText]="c.titulo"
+                width="140"
+                textAlign="Right"
+                type="number"
+              >
+                <ng-template #template let-h>{{
+                  h[c.texto] !== null ? pesos(h[c.texto]) : '—'
+                }}</ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna [campo]="c.campo" tipo="numero" [filtros]="filtros" />
+                </ng-template>
+              </e-column>
             }
-          </tbody>
-        </table>
+            <e-column field="ivaN" headerText="IVA" width="90" textAlign="Right" type="number">
+              <ng-template #template let-h>{{ +h.iva }} %</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="autor" headerText="Usuario" width="160">
+              <ng-template #template let-h>{{ h.autor ?? '—' }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="autor" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+          </e-columns>
+        </ejs-grid>
         @if (d.historial.length < d.total) {
           <button mat-button (click)="verMas()" [disabled]="cargando()" class="mas">
             Ver más ({{ d.total - d.historial.length }})
@@ -285,28 +344,6 @@ function minimoValido(g: AbstractControl): ValidationErrors | null {
     .tenue {
       color: var(--mat-sys-on-surface-variant);
     }
-    .historial {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-    .historial th,
-    .historial td {
-      padding: 0.4rem 0.75rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .historial thead th {
-      background: var(--mat-sys-surface-container-high);
-      font-weight: 600;
-    }
-    .historial tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
-    }
-    .historial .num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
     .mas {
       margin-top: 0.5rem;
     }
@@ -348,6 +385,25 @@ export class PreciosProducto {
 
   protected readonly pesos = formatoPesos;
 
+  /** Columnas de dinero del historial: número para ordenar y filtrar, texto para mostrar. */
+  protected readonly columnasMonto = [
+    { campo: 'precioVentaN', texto: 'precioVenta', titulo: 'Con IVA' },
+    { campo: 'precioSinIvaN', texto: 'precioSinIva', titulo: 'Sin IVA' },
+    { campo: 'precioMinimoN', texto: 'precioMinimo', titulo: 'Mínimo' },
+  ] as const;
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly historialVista = computed(() =>
+    (this.datos()?.historial ?? [])
+      .map((h) => ({
+        ...h,
+        precioVentaN: Number(h.precioVenta),
+        precioSinIvaN: Number(h.precioSinIva),
+        precioMinimoN: h.precioMinimo === null ? null : Number(h.precioMinimo),
+        ivaN: Number(h.iva),
+      }))
+      .filter((h) => this.filtros.cumple(h as unknown as Record<string, unknown>)),
+  );
+
   /** Margen real del precio vigente. */
   protected readonly margenActual = computed(() => {
     const d = this.datos();
@@ -372,6 +428,7 @@ export class PreciosProducto {
   });
 
   constructor() {
+    inject(Syncfusion).preparar();
     effect(() => {
       const id = this.idProducto();
       untracked(() => void this.cargar(id));
@@ -441,6 +498,26 @@ export class PreciosProducto {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  protected recargar(): void {
+    void this.cargar(this.idProducto());
+  }
+
+  /** Exporta lo filtrado con los montos tal como llegan (texto decimal exacto). */
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.historialVista().map((h) => ({
+        fecha: h.fecha,
+        precioVentaN: h.precioVenta,
+        precioSinIvaN: h.precioSinIva,
+        precioMinimoN: h.precioMinimo ?? '',
+        ivaN: h.iva,
+        autor: h.autor ?? '',
+      })),
+      'producto-historial-precios',
+    );
   }
 
   protected verMas(): void {

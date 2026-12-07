@@ -2,11 +2,13 @@ import { horaAmPm } from '../../nucleo/pestanas-ficha';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   input,
   output,
   signal,
+  type Signal,
   untracked,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -15,7 +17,19 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { firstValueFrom } from 'rxjs';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { type DatosDuplicar, DialogoDuplicar } from './dialogo-duplicar';
 import { descargarExcelPromocion } from './excel-promocion';
 import { type MatTabChangeEvent, MatTabsModule } from '@angular/material/tabs';
@@ -38,15 +52,35 @@ import {
   TIPOS_PROMOCION,
 } from './promociones-api';
 
+/** Grilla de la ficha con filas locales: los filtros de columna se aplican en el navegador. */
+class GrillaLocal<T extends object> {
+  readonly filtros = new FiltrosGrilla();
+  readonly filas: Signal<T[]>;
+  constructor(origen: () => T[]) {
+    this.filas = computed(() =>
+      origen().filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>)),
+    );
+  }
+}
+
+const aNumero = (t: string | null) => (t === null || t === '' ? null : Number(t));
+
 /**
  * Ficha de una promoción (los pasos del asistente de integros en lectura y sus ventanas de
  * productos, clientes que compraron y auditoría) con lanzar, suspender y eliminar (etapa 2) y la
  * configuración de una que no está activa: parámetros (etapa 3) y productos (pasos 4 y 5). Clientes,
  * proveedores y almacenes elegidos (pasos 2 y 3) siguen en Dolibarr.
+ *
+ * Productos, compras y auditoría son grillas (filtro por columna, ordenar, vista, exportar; atajos
+ * de la grilla F, G, C, T, E, V, R y L); los vínculos de producto, factura y cliente abren su ficha
+ * en otra pestaña.
  */
 @Component({
   selector: 'erp-ficha-promocion',
   imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
@@ -55,7 +89,9 @@ import {
     FormularioPromocionComponente,
     EditorProductosPromocionComponente,
     EditorTercerosPromocion,
+    VistaGrilla,
   ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'ficha-fija' },
   template: `
@@ -345,286 +381,871 @@ import {
           </mat-tab>
 
           <mat-tab [label]="'Productos (' + (p.productos + p.productosDescuento) + ')'">
-            <p class="ayuda">
-              Ventas en la vigencia de la promoción (facturas validadas o pagadas creadas entre el
-              inicio y el fin; las notas crédito restan). Utilidad con el último costo de compra.
-            </p>
-            @if (p.lineas.length > 0 || p.lineasDescuento.length === 0) {
-              <h3>{{ p.tipo === 4 ? 'Productos que se compran (paso 4)' : 'Productos' }}</h3>
-              <div class="desliza">
-                <table class="tabla">
-                  <thead>
-                    <tr>
-                      <th>Producto</th>
-                      <th class="num">Precio</th>
-                      @if (p.tipo === 3) {
-                        <th class="num">Compra</th>
-                        <th>Regalo</th>
-                      }
-                      @if (p.tipoDescuento === 4) {
-                        <th class="num">Descuento</th>
-                      }
-                      <th class="num">Costo</th>
-                      <th class="num">Unidades</th>
-                      <th class="num">Vendido</th>
-                      <th class="num">Facturas</th>
-                      <th class="num">Utilidad</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (l of p.lineas; track l.idProducto) {
-                      <tr>
-                        <td>
-                          <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                            ><strong>{{ l.ref }}</strong></a
-                          >
-                          {{ l.nombre }}
-                        </td>
-                        <td class="num">{{ pesos(l.precio) }}</td>
-                        @if (p.tipo === 3) {
-                          <td class="num">{{ l.cantidadCompra ?? '—' }}</td>
-                          <td>
-                            @for (r of l.regalos; track r.idProducto) {
-                              <div>
-                                {{ r.cantidad }} × {{ r.nombre }}
-                                <span class="tenue">({{ numero(r.regaladas) }} regaladas)</span>
-                              </div>
-                            } @empty {
-                              <span class="negativo">Sin regalo</span>
-                            }
-                          </td>
-                        }
-                        @if (p.tipoDescuento === 4) {
-                          <td class="num">{{ l.descuento ? pesos(l.descuento) : '—' }}</td>
-                        }
-                        <td class="num">{{ pesos(l.costo) }}</td>
-                        <td class="num">{{ numero(l.ventas.unidades) }}</td>
-                        <td class="num">{{ pesos(l.ventas.totalSinImpuestos) }}</td>
-                        <td class="num">{{ l.ventas.facturas }}</td>
-                        <td class="num" [class.negativo]="+l.ventas.utilidad < 0">
-                          {{ pesos(l.ventas.utilidad) }}
-                        </td>
-                      </tr>
-                    } @empty {
-                      <tr>
-                        <td colspan="9" class="vacio">Sin productos.</td>
-                      </tr>
+            <ng-template matTabContent>
+              <p class="ayuda">
+                Ventas en la vigencia de la promoción (facturas validadas o pagadas creadas entre el
+                inicio y el fin; las notas crédito restan). Utilidad con el último costo de compra.
+              </p>
+              @if (p.lineas.length > 0 || p.lineasDescuento.length === 0) {
+                <h3>{{ p.tipo === 4 ? 'Productos que se compran (paso 4)' : 'Productos' }}</h3>
+                <ejs-grid
+                  erpVistaGrilla="promocion-productos"
+                  #vistaProductos="vistaGrilla"
+                  [dataSource]="productos.filas()"
+                  locale="es"
+                  [allowPaging]="true"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaProductos"
+                      [filtrosActivos]="productos.filtros.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="cargando()"
+                      (excel)="exportarProductos(vistaProductos, 'excel')"
+                      (csv)="exportarProductos(vistaProductos, 'csv')"
+                      (recargar)="recargar()"
+                      (quitarFiltros)="productos.filtros.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="busqueda" headerText="Producto" width="280">
+                      <ng-template #template let-x
+                        ><a [href]="'/v/productos/' + x.idProducto" target="_blank" rel="noopener"
+                          ><strong>{{ x.ref }}</strong></a
+                        >
+                        {{ x.nombre }}</ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="busqueda"
+                          tipo="texto"
+                          [filtros]="productos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="precioN"
+                      headerText="Precio"
+                      width="120"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ pesos(x.precio) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="precioN"
+                          tipo="numero"
+                          [filtros]="productos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    @if (p.tipo === 3) {
+                      <e-column
+                        field="cantidadCompra"
+                        headerText="Compra"
+                        width="100"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-x>{{ x.cantidadCompra ?? '—' }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna
+                            campo="cantidadCompra"
+                            tipo="numero"
+                            [filtros]="productos.filtros"
+                          />
+                        </ng-template>
+                      </e-column>
                     }
-                  </tbody>
-                </table>
-              </div>
-            }
-            @if (p.lineasDescuento.length > 0) {
-              <h3>Productos con descuento (paso 5)</h3>
-              <div class="desliza">
-                <table class="tabla">
-                  <thead>
-                    <tr>
-                      <th>Producto</th>
-                      <th class="num">Precio</th>
-                      <th class="num">Descuento</th>
-                      <th class="num">Cant. mín.</th>
-                      <th class="num">Cant. máx.</th>
-                      <th>Pack</th>
-                      <th class="num">Costo</th>
-                      <th class="num">Unidades</th>
-                      <th class="num">Vendido</th>
-                      <th class="num">Utilidad</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (l of p.lineasDescuento; track l.idProducto) {
-                      <tr>
-                        <td>
-                          <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                            ><strong>{{ l.ref }}</strong></a
-                          >
-                          {{ l.nombre }}
-                        </td>
-                        <td class="num">{{ pesos(l.precio) }}</td>
-                        <td class="num" [class.negativo]="!l.descuento">
-                          {{
-                            l.descuento
-                              ? l.tipoDescuento === 2
-                                ? pesos(l.descuento)
-                                : numero(l.descuento) + ' %'
-                              : 'Sin descuento'
-                          }}
-                        </td>
-                        <td class="num">{{ l.cantidadMinima ? numero(l.cantidadMinima) : '—' }}</td>
-                        <td class="num">{{ l.cantidadMaxima ? numero(l.cantidadMaxima) : '—' }}</td>
-                        <td>{{ l.aplicaPack ? 'Sí' : 'No' }}</td>
-                        <td class="num">{{ pesos(l.costo) }}</td>
-                        <td class="num">{{ numero(l.ventas.unidades) }}</td>
-                        <td class="num">{{ pesos(l.ventas.totalSinImpuestos) }}</td>
-                        <td class="num" [class.negativo]="+l.ventas.utilidad < 0">
-                          {{ pesos(l.ventas.utilidad) }}
-                        </td>
-                      </tr>
+                    @if (p.tipo === 3) {
+                      <e-column field="regalosTexto" headerText="Regalo" width="240">
+                        <ng-template #template let-x>
+                          @for (r of x.regalos; track r.idProducto) {
+                            <div>
+                              {{ r.cantidad }} × {{ r.nombre }}
+                              <span class="tenue">({{ numero(r.regaladas) }} regaladas)</span>
+                            </div>
+                          } @empty {
+                            <span class="negativo">Sin regalo</span>
+                          }
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna
+                            campo="regalosTexto"
+                            tipo="texto"
+                            [filtros]="productos.filtros"
+                          />
+                        </ng-template>
+                      </e-column>
                     }
-                  </tbody>
-                </table>
-              </div>
-            }
+                    @if (p.tipoDescuento === 4) {
+                      <e-column
+                        field="descuentoN"
+                        headerText="Descuento"
+                        width="120"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-x>{{
+                          x.descuento ? pesos(x.descuento) : '—'
+                        }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna
+                            campo="descuentoN"
+                            tipo="numero"
+                            [filtros]="productos.filtros"
+                          />
+                        </ng-template>
+                      </e-column>
+                    }
+                    <e-column
+                      field="costoN"
+                      headerText="Costo"
+                      width="120"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ pesos(x.costo) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="costoN"
+                          tipo="numero"
+                          [filtros]="productos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="unidadesN"
+                      headerText="Unidades"
+                      width="100"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ numero(x.ventas.unidades) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="unidadesN"
+                          tipo="numero"
+                          [filtros]="productos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="vendidoN"
+                      headerText="Vendido"
+                      width="130"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{
+                        pesos(x.ventas.totalSinImpuestos)
+                      }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="vendidoN"
+                          tipo="numero"
+                          [filtros]="productos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="facturas"
+                      headerText="Facturas"
+                      width="95"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="facturas"
+                          tipo="numero"
+                          [filtros]="productos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="utilidadN"
+                      headerText="Utilidad"
+                      width="130"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x
+                        ><span [class.negativo]="x.utilidadN < 0">{{
+                          pesos(x.ventas.utilidad)
+                        }}</span></ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="utilidadN"
+                          tipo="numero"
+                          [filtros]="productos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+              }
+              @if (p.lineasDescuento.length > 0) {
+                <h3>Productos con descuento (paso 5)</h3>
+                <ejs-grid
+                  erpVistaGrilla="promocion-productos-descuento"
+                  #vistaDescuento="vistaGrilla"
+                  [dataSource]="productosDescuento.filas()"
+                  locale="es"
+                  [allowPaging]="true"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaDescuento"
+                      [filtrosActivos]="productosDescuento.filtros.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="cargando()"
+                      (excel)="exportarDescuento(vistaDescuento, 'excel')"
+                      (csv)="exportarDescuento(vistaDescuento, 'csv')"
+                      (recargar)="recargar()"
+                      (quitarFiltros)="productosDescuento.filtros.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="busqueda" headerText="Producto" width="280">
+                      <ng-template #template let-x
+                        ><a [href]="'/v/productos/' + x.idProducto" target="_blank" rel="noopener"
+                          ><strong>{{ x.ref }}</strong></a
+                        >
+                        {{ x.nombre }}</ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="busqueda"
+                          tipo="texto"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="precioN"
+                      headerText="Precio"
+                      width="120"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ pesos(x.precio) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="precioN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="descuentoN"
+                      headerText="Descuento"
+                      width="130"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x
+                        ><span [class.negativo]="!x.descuento">{{
+                          x.descuento
+                            ? x.tipoDescuento === 2
+                              ? pesos(x.descuento)
+                              : numero(x.descuento) + ' %'
+                            : 'Sin descuento'
+                        }}</span></ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="descuentoN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="cantidadMinimaN"
+                      headerText="Cant. mín."
+                      width="100"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{
+                        x.cantidadMinima ? numero(x.cantidadMinima) : '—'
+                      }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="cantidadMinimaN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="cantidadMaximaN"
+                      headerText="Cant. máx."
+                      width="100"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{
+                        x.cantidadMaxima ? numero(x.cantidadMaxima) : '—'
+                      }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="cantidadMaximaN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="pack" headerText="Pack" width="80">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="pack"
+                          tipo="lista"
+                          [filtros]="productosDescuento.filtros"
+                          [opciones]="opcionesSiNo"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="costoN"
+                      headerText="Costo"
+                      width="120"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ pesos(x.costo) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="costoN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="unidadesN"
+                      headerText="Unidades"
+                      width="100"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ numero(x.ventas.unidades) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="unidadesN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="vendidoN"
+                      headerText="Vendido"
+                      width="130"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{
+                        pesos(x.ventas.totalSinImpuestos)
+                      }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="vendidoN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="utilidadN"
+                      headerText="Utilidad"
+                      width="130"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x
+                        ><span [class.negativo]="x.utilidadN < 0">{{
+                          pesos(x.ventas.utilidad)
+                        }}</span></ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="utilidadN"
+                          tipo="numero"
+                          [filtros]="productosDescuento.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+              }
+            </ng-template>
           </mat-tab>
 
           <mat-tab [label]="'Compras (' + p.compradores + ' clientes)'">
-            @if (compras(); as c) {
-              @if (!c.completo) {
-                <p class="ayuda">Se muestran las 1.000 compras más recientes.</p>
+            <ng-template matTabContent>
+              @if (comprasCargadas(); as c) {
+                @if (!c.completo) {
+                  <p class="ayuda">Se muestran las 1.000 compras más recientes.</p>
+                }
+                <ejs-grid
+                  erpVistaGrilla="promocion-compras"
+                  #vistaCompras="vistaGrilla"
+                  [dataSource]="compras.filas()"
+                  locale="es"
+                  [allowPaging]="true"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaCompras"
+                      [filtrosActivos]="compras.filtros.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="cargando()"
+                      (excel)="exportarCompras(vistaCompras, 'excel')"
+                      (csv)="exportarCompras(vistaCompras, 'csv')"
+                      (recargar)="recargarCompras()"
+                      (quitarFiltros)="compras.filtros.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="fecha" headerText="Fecha" width="165">
+                      <ng-template #template let-x>{{ fecha(x.fecha) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="fecha"
+                          tipo="fecha"
+                          [filtros]="compras.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="factura" headerText="Factura" width="130">
+                      <ng-template #template let-x
+                        ><a [href]="'/v/facturas/' + x.idFactura" target="_blank" rel="noopener">{{
+                          x.factura
+                        }}</a></ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="factura"
+                          tipo="texto"
+                          [filtros]="compras.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="cliente" headerText="Cliente" width="240">
+                      <ng-template #template let-x
+                        ><a [href]="'/v/terceros/' + x.idTercero" target="_blank" rel="noopener">{{
+                          x.tercero
+                        }}</a>
+                        {{ x.documento ? '· ' + x.documento : '' }}</ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="cliente"
+                          tipo="texto"
+                          [filtros]="compras.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="busqueda" headerText="Producto" width="240">
+                      <ng-template #template let-x
+                        ><strong>{{ x.ref }}</strong> {{ x.producto }}</ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="busqueda"
+                          tipo="texto"
+                          [filtros]="compras.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="cantidadN"
+                      headerText="Cant."
+                      width="90"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ numero(x.cantidad) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="cantidadN"
+                          tipo="numero"
+                          [filtros]="compras.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="sinImpuestosN"
+                      headerText="Sin impuestos"
+                      width="130"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ pesos(x.totalSinImpuestos) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="sinImpuestosN"
+                          tipo="numero"
+                          [filtros]="compras.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column
+                      field="totalN"
+                      headerText="Total"
+                      width="130"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-x>{{ pesos(x.total) }}</ng-template>
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="totalN"
+                          tipo="numero"
+                          [filtros]="compras.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+              } @else {
+                <mat-progress-bar mode="indeterminate" />
               }
-              <div class="desliza">
-                <table class="tabla">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Factura</th>
-                      <th>Cliente</th>
-                      <th>Producto</th>
-                      <th class="num">Cant.</th>
-                      <th class="num">Sin impuestos</th>
-                      <th class="num">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (x of c.compras; track $index) {
-                      <tr>
-                        <td>{{ fecha(x.fecha) }}</td>
-                        <td>
-                          <a [href]="'/v/facturas/' + x.idFactura" target="_blank" rel="noopener">{{
-                            x.factura
-                          }}</a>
-                        </td>
-                        <td>
-                          <a [href]="'/v/terceros/' + x.idTercero" target="_blank" rel="noopener">{{
-                            x.tercero
-                          }}</a>
-                          {{ x.documento ? '· ' + x.documento : '' }}
-                        </td>
-                        <td>
-                          <strong>{{ x.ref }}</strong> {{ x.producto }}
-                        </td>
-                        <td class="num">{{ numero(x.cantidad) }}</td>
-                        <td class="num">{{ pesos(x.totalSinImpuestos) }}</td>
-                        <td class="num">{{ pesos(x.total) }}</td>
-                      </tr>
-                    } @empty {
-                      <tr>
-                        <td colspan="7" class="vacio">
-                          Nadie ha comprado estos productos en la vigencia.
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            } @else {
-              <mat-progress-bar mode="indeterminate" />
-            }
+            </ng-template>
           </mat-tab>
 
           <mat-tab label="Auditoría">
-            @if (auditoria(); as a) {
-              <h3>Promoción</h3>
-              <div class="desliza">
-                <table class="tabla">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Usuario</th>
-                      <th>Acción</th>
-                      <th>Campo</th>
-                      <th>Antes</th>
-                      <th>Después</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (x of a.promocion; track $index) {
-                      <tr>
-                        <td>{{ x.fecha }}</td>
-                        <td>{{ x.usuario }}</td>
-                        <td>{{ x.accion }}</td>
-                        <td>{{ x.campo }}</td>
-                        <td>{{ x.antes }}</td>
-                        <td>{{ x.despues }}</td>
-                      </tr>
-                    } @empty {
-                      <tr>
-                        <td colspan="6" class="vacio">Sin cambios registrados.</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              <h3>Clientes, proveedores, categorías y almacenes</h3>
-              <div class="desliza">
-                <table class="tabla">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Usuario</th>
-                      <th>Tipo</th>
-                      <th>Nombre</th>
-                      <th>Acción</th>
-                      <th>Detalle</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (x of a.terceros; track x.id) {
-                      <tr>
-                        <td>{{ x.fecha }}</td>
-                        <td>{{ x.usuario }}</td>
-                        <td>{{ x.tipo }}</td>
-                        <td>{{ x.nombre }} {{ x.documento ? '· ' + x.documento : '' }}</td>
-                        <td>{{ x.accion }}</td>
-                        <td>{{ x.detalle }}</td>
-                      </tr>
-                    } @empty {
-                      <tr>
-                        <td colspan="6" class="vacio">Sin cambios registrados.</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              <h3>Productos</h3>
-              <div class="desliza">
-                <table class="tabla">
-                  <thead>
-                    <tr>
-                      <th>Fecha</th>
-                      <th>Usuario</th>
-                      <th>Producto</th>
-                      <th>Acción</th>
-                      <th>Campo</th>
-                      <th>Antes</th>
-                      <th>Después</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (x of a.productos; track x.id) {
-                      <tr>
-                        <td>{{ x.fecha }}</td>
-                        <td>{{ x.usuario }}</td>
-                        <td>
-                          <strong>{{ x.ref }}</strong> {{ x.producto }}
-                        </td>
-                        <td>{{ x.accion }}</td>
-                        <td>{{ x.campo }}</td>
-                        <td>{{ x.antes }}</td>
-                        <td>{{ x.despues }}</td>
-                      </tr>
-                    } @empty {
-                      <tr>
-                        <td colspan="7" class="vacio">Sin cambios registrados.</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            } @else {
-              <mat-progress-bar mode="indeterminate" />
-            }
+            <ng-template matTabContent>
+              @if (auditoria()) {
+                <h3>Promoción</h3>
+                <ejs-grid
+                  erpVistaGrilla="promocion-auditoria"
+                  #vistaAuditoria="vistaGrilla"
+                  [dataSource]="auditoriaPromocion.filas()"
+                  locale="es"
+                  [allowPaging]="true"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaAuditoria"
+                      [filtrosActivos]="auditoriaPromocion.filtros.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="cargando()"
+                      (excel)="exportarAuditoria(vistaAuditoria, 'excel')"
+                      (csv)="exportarAuditoria(vistaAuditoria, 'csv')"
+                      (recargar)="recargarAuditoria()"
+                      (quitarFiltros)="auditoriaPromocion.filtros.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="fecha" headerText="Fecha" width="160">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="fecha"
+                          tipo="texto"
+                          [filtros]="auditoriaPromocion.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="usuario" headerText="Usuario" width="130">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="usuario"
+                          tipo="texto"
+                          [filtros]="auditoriaPromocion.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="accion" headerText="Acción" width="130">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="accion"
+                          tipo="texto"
+                          [filtros]="auditoriaPromocion.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="campo" headerText="Campo" width="150">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="campo"
+                          tipo="texto"
+                          [filtros]="auditoriaPromocion.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="antes" headerText="Antes" width="200">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="antes"
+                          tipo="texto"
+                          [filtros]="auditoriaPromocion.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="despues" headerText="Después" width="200">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="despues"
+                          tipo="texto"
+                          [filtros]="auditoriaPromocion.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+                <h3>Clientes, proveedores, categorías y almacenes</h3>
+                <ejs-grid
+                  erpVistaGrilla="promocion-auditoria-terceros"
+                  #vistaAudTerceros="vistaGrilla"
+                  [dataSource]="auditoriaTerceros.filas()"
+                  locale="es"
+                  [allowPaging]="true"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaAudTerceros"
+                      [filtrosActivos]="auditoriaTerceros.filtros.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="cargando()"
+                      (excel)="exportarAudTerceros(vistaAudTerceros, 'excel')"
+                      (csv)="exportarAudTerceros(vistaAudTerceros, 'csv')"
+                      (recargar)="recargarAuditoria()"
+                      (quitarFiltros)="auditoriaTerceros.filtros.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="fecha" headerText="Fecha" width="160">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="fecha"
+                          tipo="texto"
+                          [filtros]="auditoriaTerceros.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="usuario" headerText="Usuario" width="130">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="usuario"
+                          tipo="texto"
+                          [filtros]="auditoriaTerceros.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="tipo" headerText="Tipo" width="120">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="tipo"
+                          tipo="texto"
+                          [filtros]="auditoriaTerceros.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="busqueda" headerText="Nombre" width="240">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="busqueda"
+                          tipo="texto"
+                          [filtros]="auditoriaTerceros.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="accion" headerText="Acción" width="130">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="accion"
+                          tipo="texto"
+                          [filtros]="auditoriaTerceros.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="detalle" headerText="Detalle" width="240">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="detalle"
+                          tipo="texto"
+                          [filtros]="auditoriaTerceros.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+                <h3>Productos</h3>
+                <ejs-grid
+                  erpVistaGrilla="promocion-auditoria-productos"
+                  #vistaAudProductos="vistaGrilla"
+                  [dataSource]="auditoriaProductos.filas()"
+                  locale="es"
+                  [allowPaging]="true"
+                  [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                  [allowSorting]="true"
+                  [allowFiltering]="true"
+                  [filterSettings]="{
+                    type: 'FilterBar',
+                    showFilterBarOperator: false,
+                    showFilterBarStatus: false,
+                  }"
+                  [allowResizing]="true"
+                  [allowReordering]="true"
+                  [showColumnChooser]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                >
+                  <ng-template #toolbarTemplate>
+                    <erp-barra-grilla
+                      [vista]="vistaAudProductos"
+                      [filtrosActivos]="auditoriaProductos.filtros.filtros().size"
+                      [exportable]="true"
+                      [ocupado]="cargando()"
+                      (excel)="exportarAudProductos(vistaAudProductos, 'excel')"
+                      (csv)="exportarAudProductos(vistaAudProductos, 'csv')"
+                      (recargar)="recargarAuditoria()"
+                      (quitarFiltros)="auditoriaProductos.filtros.limpiar()"
+                    />
+                  </ng-template>
+                  <e-columns>
+                    <e-column field="fecha" headerText="Fecha" width="160">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="fecha"
+                          tipo="texto"
+                          [filtros]="auditoriaProductos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="usuario" headerText="Usuario" width="130">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="usuario"
+                          tipo="texto"
+                          [filtros]="auditoriaProductos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="busqueda" headerText="Producto" width="240">
+                      <ng-template #template let-x
+                        ><strong>{{ x.ref }}</strong> {{ x.producto }}</ng-template
+                      >
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="busqueda"
+                          tipo="texto"
+                          [filtros]="auditoriaProductos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="accion" headerText="Acción" width="130">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="accion"
+                          tipo="texto"
+                          [filtros]="auditoriaProductos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="campo" headerText="Campo" width="150">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="campo"
+                          tipo="texto"
+                          [filtros]="auditoriaProductos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="antes" headerText="Antes" width="200">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="antes"
+                          tipo="texto"
+                          [filtros]="auditoriaProductos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                    <e-column field="despues" headerText="Después" width="200">
+                      <ng-template #filterTemplate>
+                        <erp-filtro-columna
+                          campo="despues"
+                          tipo="texto"
+                          [filtros]="auditoriaProductos.filtros"
+                        />
+                      </ng-template>
+                    </e-column>
+                  </e-columns>
+                </ejs-grid>
+              } @else {
+                <mat-progress-bar mode="indeterminate" />
+              }
+            </ng-template>
           </mat-tab>
         </mat-tab-group>
       }
@@ -818,27 +1439,6 @@ import {
       font-size: 0.85rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .desliza {
-      overflow-x: auto;
-    }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.35rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-      vertical-align: top;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .tabla tbody tr:nth-child(even) {
-      background: var(--mat-sys-surface-container-lowest);
-    }
     .num {
       text-align: right;
       font-variant-numeric: tabular-nums;
@@ -882,14 +1482,74 @@ export class FichaPromocionComponente {
   protected readonly pesos = formatoPesos;
 
   protected readonly p = signal<FichaPromocion | null>(null);
-  protected readonly compras = signal<{ compras: CompraPromocion[]; completo: boolean } | null>(
-    null,
-  );
+  protected readonly comprasCargadas = signal<{
+    compras: CompraPromocion[];
+    completo: boolean;
+  } | null>(null);
   protected readonly auditoria = signal<AuditoriaPromocion | null>(null);
+
+  protected readonly opcionesSiNo: OpcionFiltro[] = [
+    { valor: 'Sí', texto: 'Sí' },
+    { valor: 'No', texto: 'No' },
+  ];
+  /** Filas de las grillas: números solo para ordenar y filtrar (se muestran los textos exactos). */
+  protected readonly productos = new GrillaLocal(() =>
+    (this.p()?.lineas ?? []).map((l) => ({
+      ...l,
+      busqueda: `${l.ref ?? ''} ${l.nombre ?? ''}`.trim(),
+      precioN: Number(l.precio),
+      regalosTexto: l.regalos.map((r) => `${r.cantidad} × ${r.nombre ?? ''}`).join(', '),
+      descuentoN: aNumero(l.descuento),
+      costoN: Number(l.costo),
+      unidadesN: Number(l.ventas.unidades),
+      vendidoN: Number(l.ventas.totalSinImpuestos),
+      facturas: l.ventas.facturas,
+      utilidadN: Number(l.ventas.utilidad),
+    })),
+  );
+  protected readonly productosDescuento = new GrillaLocal(() =>
+    (this.p()?.lineasDescuento ?? []).map((l) => ({
+      ...l,
+      busqueda: `${l.ref ?? ''} ${l.nombre ?? ''}`.trim(),
+      precioN: Number(l.precio),
+      descuentoN: aNumero(l.descuento),
+      cantidadMinimaN: aNumero(l.cantidadMinima),
+      cantidadMaximaN: aNumero(l.cantidadMaxima),
+      pack: l.aplicaPack ? 'Sí' : 'No',
+      costoN: Number(l.costo),
+      unidadesN: Number(l.ventas.unidades),
+      vendidoN: Number(l.ventas.totalSinImpuestos),
+      utilidadN: Number(l.ventas.utilidad),
+    })),
+  );
+  protected readonly compras = new GrillaLocal(() =>
+    (this.comprasCargadas()?.compras ?? []).map((x) => ({
+      ...x,
+      cliente: `${x.tercero ?? ''}${x.documento ? ' · ' + x.documento : ''}`,
+      busqueda: `${x.ref ?? ''} ${x.producto ?? ''}`.trim(),
+      cantidadN: Number(x.cantidad),
+      sinImpuestosN: Number(x.totalSinImpuestos),
+      totalN: Number(x.total),
+    })),
+  );
+  protected readonly auditoriaPromocion = new GrillaLocal(() => this.auditoria()?.promocion ?? []);
+  protected readonly auditoriaTerceros = new GrillaLocal(() =>
+    (this.auditoria()?.terceros ?? []).map((x) => ({
+      ...x,
+      busqueda: `${x.nombre ?? ''}${x.documento ? ' · ' + x.documento : ''}`,
+    })),
+  );
+  protected readonly auditoriaProductos = new GrillaLocal(() =>
+    (this.auditoria()?.productos ?? []).map((x) => ({
+      ...x,
+      busqueda: `${x.ref ?? ''} ${x.producto ?? ''}`.trim(),
+    })),
+  );
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
 
   constructor() {
+    inject(Syncfusion).preparar();
     effect(() => {
       const id = this.id();
       untracked(() => void this.cargar(id));
@@ -917,7 +1577,7 @@ export class FichaPromocionComponente {
     this.editada = true;
     try {
       this.p.set(await this.api.ficha(this.id()));
-      this.compras.set(null);
+      this.comprasCargadas.set(null);
       this.auditoria.set(null);
     } catch (e) {
       this.error.set(mensajeDeError(e));
@@ -930,7 +1590,7 @@ export class FichaPromocionComponente {
     this.editada = false;
     this.cargando.set(true);
     this.error.set(null);
-    this.compras.set(null);
+    this.comprasCargadas.set(null);
     this.auditoria.set(null);
     try {
       const p = await this.api.ficha(id);
@@ -1084,11 +1744,108 @@ export class FichaPromocionComponente {
     });
   }
 
+  protected recargar(): void {
+    void this.cargar(this.id());
+  }
+
+  protected async recargarCompras(): Promise<void> {
+    try {
+      this.comprasCargadas.set(await this.api.compras(this.id()));
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async recargarAuditoria(): Promise<void> {
+    try {
+      this.auditoria.set(await this.api.auditoria(this.id()));
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  private exportarFilas(vista: VistaGrilla, formato: 'excel' | 'csv', filas: object[]): void {
+    const p = this.p();
+    void vista.exportar(formato, filas, `${vista.clave()}-${p?.codigo ?? this.id()}`);
+  }
+
+  /** Las exportaciones llevan los montos y cantidades como llegan (texto decimal exacto). */
+  protected exportarProductos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    this.exportarFilas(
+      vista,
+      formato,
+      this.productos.filas().map((l) => ({
+        busqueda: l.busqueda,
+        precioN: l.precio,
+        cantidadCompra: l.cantidadCompra ?? '',
+        regalosTexto: l.regalosTexto,
+        descuentoN: l.descuento ?? '',
+        costoN: l.costo,
+        unidadesN: l.ventas.unidades,
+        vendidoN: l.ventas.totalSinImpuestos,
+        facturas: l.facturas,
+        utilidadN: l.ventas.utilidad,
+      })),
+    );
+  }
+
+  protected exportarDescuento(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    this.exportarFilas(
+      vista,
+      formato,
+      this.productosDescuento.filas().map((l) => ({
+        busqueda: l.busqueda,
+        precioN: l.precio,
+        descuentoN: l.descuento
+          ? l.tipoDescuento === 2
+            ? l.descuento
+            : `${l.descuento} %`
+          : 'Sin descuento',
+        cantidadMinimaN: l.cantidadMinima ?? '',
+        cantidadMaximaN: l.cantidadMaxima ?? '',
+        pack: l.pack,
+        costoN: l.costo,
+        unidadesN: l.ventas.unidades,
+        vendidoN: l.ventas.totalSinImpuestos,
+        utilidadN: l.ventas.utilidad,
+      })),
+    );
+  }
+
+  protected exportarCompras(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    this.exportarFilas(
+      vista,
+      formato,
+      this.compras.filas().map((x) => ({
+        fecha: x.fecha ?? '',
+        factura: x.factura,
+        cliente: x.cliente,
+        busqueda: x.busqueda,
+        cantidadN: x.cantidad,
+        sinImpuestosN: x.totalSinImpuestos,
+        totalN: x.total,
+      })),
+    );
+  }
+
+  protected exportarAuditoria(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    this.exportarFilas(vista, formato, this.auditoriaPromocion.filas());
+  }
+
+  protected exportarAudTerceros(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    this.exportarFilas(vista, formato, this.auditoriaTerceros.filas());
+  }
+
+  protected exportarAudProductos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    this.exportarFilas(vista, formato, this.auditoriaProductos.filas());
+  }
+
   /** Compras y auditoría se piden al abrir su pestaña. */
   protected async pestana(e: MatTabChangeEvent): Promise<void> {
     const id = this.id();
     try {
-      if (e.index === 2 && !this.compras()) this.compras.set(await this.api.compras(id));
+      if (e.index === 2 && !this.comprasCargadas())
+        this.comprasCargadas.set(await this.api.compras(id));
       if (e.index === 3 && !this.auditoria()) this.auditoria.set(await this.api.auditoria(id));
     } catch (err) {
       this.error.set(mensajeDeError(err));

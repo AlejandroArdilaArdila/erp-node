@@ -14,15 +14,39 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import {
+  FilterService,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
 import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { type LineaToma, StockApi, type TomaFila } from './stock-api';
 
-/** Toma física cerrada: encabezado, líneas, PDF y anular. */
+/**
+ * Toma física cerrada: encabezado, líneas (grilla con filtro por columna, ordenar, vista y
+ * exportar; atajos de la grilla F, G, C, T, E, V, R y L), PDF y anular.
+ */
 @Component({
   selector: 'erp-detalle-toma',
-  imports: [MatButtonModule, MatIconModule, MatProgressBarModule],
+  imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    MatProgressBarModule,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (cargando()) {
@@ -76,38 +100,113 @@ import { type LineaToma, StockApi, type TomaFila } from './stock-api';
           <dd>{{ t.observacion }}</dd>
         }
       </dl>
-      <table class="tabla">
-        <thead>
-          <tr>
-            <th>Producto</th>
-            <th class="num">Existencia</th>
-            <th class="num">Contado</th>
-            <th class="num">Diferencia</th>
-            @if (conPrecio()) {
-              <th class="num">Precio</th>
-            }
-            <th>Contado por</th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (l of lineas(); track l.idProducto) {
-            <tr>
-              <td>
-                <strong>{{ l.ref }}</strong> {{ l.producto }}
-              </td>
-              <td class="num">{{ numero(l.existencia) }}</td>
-              <td class="num">{{ l.conteo === null ? '' : numero(l.conteo) }}</td>
-              <td class="num" [class.negativo]="+(l.diferencia ?? 0) > 0">
-                {{ l.diferencia === null ? '' : numero(l.diferencia) }}
-              </td>
-              @if (conPrecio()) {
-                <td class="num">{{ l.precio === null ? '' : pesos(l.precio) }}</td>
-              }
-              <td>{{ l.usuario ?? '' }}</td>
-            </tr>
+      <ejs-grid
+        erpVistaGrilla="stock-detalle-toma"
+        #vista="vistaGrilla"
+        [dataSource]="lineasVista()"
+        locale="es"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            [ocupado]="cargando()"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="recargar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="busqueda" headerText="Producto" width="280">
+            <ng-template #template let-l>
+              <strong>{{ l.ref }}</strong> {{ l.producto }}
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="existenciaN"
+            headerText="Existencia"
+            width="110"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-l>{{ numero(l.existencia) }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="existenciaN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="conteoN"
+            headerText="Contado"
+            width="110"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-l>{{
+              l.conteo === null ? '' : numero(l.conteo)
+            }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="conteoN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="diferenciaN"
+            headerText="Diferencia"
+            width="110"
+            textAlign="Right"
+            type="number"
+          >
+            <ng-template #template let-l>
+              <span [class.negativo]="(l.diferenciaN ?? 0) > 0">{{
+                l.diferencia === null ? '' : numero(l.diferencia)
+              }}</span>
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="diferenciaN" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          @if (conPrecio()) {
+            <e-column
+              field="precioN"
+              headerText="Precio"
+              width="130"
+              textAlign="Right"
+              type="number"
+            >
+              <ng-template #template let-l>{{
+                l.precio === null ? '' : pesos(l.precio)
+              }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
           }
-        </tbody>
-      </table>
+          <e-column field="usuario" headerText="Contado por" width="150">
+            <ng-template #template let-l>{{ l.usuario ?? '' }}</ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
     }
   `,
   styles: `
@@ -156,24 +255,6 @@ import { type LineaToma, StockApi, type TomaFila } from './stock-api';
     .info dd {
       margin: 0;
     }
-    .tabla {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.875rem;
-    }
-    .tabla th,
-    .tabla td {
-      padding: 0.3rem 0.6rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      text-align: left;
-    }
-    .tabla thead th {
-      background: var(--mat-sys-surface-container-high);
-    }
-    .num {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
     .negativo {
       color: var(--mat-sys-error);
     }
@@ -195,8 +276,23 @@ export class DetalleTomaComponente {
   protected readonly pesos = formatoPesos;
   protected readonly puedeAnular = computed(() => this.sesion.tiene('integros.tomafisica.anular'));
   protected readonly conPrecio = computed(() => this.lineas().some((l) => l.precio !== null));
+  protected readonly filtros = new FiltrosGrilla();
+  /** Filas de la grilla: números solo para ordenar y filtrar (se muestran los textos exactos). */
+  protected readonly lineasVista = computed(() =>
+    this.lineas()
+      .map((l) => ({
+        ...l,
+        busqueda: `${l.ref} ${l.producto ?? ''}`.trim(),
+        existenciaN: Number(l.existencia),
+        conteoN: l.conteo === null ? null : Number(l.conteo),
+        diferenciaN: l.diferencia === null ? null : Number(l.diferencia),
+        precioN: l.precio === null ? null : Number(l.precio),
+      }))
+      .filter((l) => this.filtros.cumple(l as unknown as Record<string, unknown>)),
+  );
 
   constructor() {
+    inject(Syncfusion).preparar();
     effect(() => {
       const id = this.id();
       untracked(() => void this.cargar(id));
@@ -215,6 +311,26 @@ export class DetalleTomaComponente {
     } finally {
       this.cargando.set(false);
     }
+  }
+
+  protected recargar(): void {
+    void this.cargar(this.id());
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    const t = this.t();
+    void vista.exportar(
+      formato,
+      this.lineasVista().map((l) => ({
+        busqueda: l.busqueda,
+        existenciaN: l.existencia,
+        conteoN: l.conteo ?? '',
+        diferenciaN: l.diferencia ?? '',
+        precioN: l.precio ?? '',
+        usuario: l.usuario ?? '',
+      })),
+      t ? `toma-${t.numeroToma}` : 'stock-detalle-toma',
+    );
   }
 
   protected numero(v: string): string {
