@@ -1,3 +1,4 @@
+import { phpTrim } from '@erp/shared';
 import type { CuentaPuc } from './puc.repositorio.js';
 
 /** Niveles del PUC por cantidad de dígitos: clase, grupo, cuenta, subcuenta, auxiliar (y 10). */
@@ -29,7 +30,8 @@ export function fotoCuenta(
 ): Map<string, { etiqueta: string; valor: string }> {
   const f = new Map<string, { etiqueta: string; valor: string }>();
   const poner = (campo: string, etiqueta: string, valor: string) =>
-    f.set(campo, { etiqueta, valor: valor.trim() });
+    // trim de PHP: conserva el espacio duro (hay nombres del plan que terminan en él).
+    f.set(campo, { etiqueta, valor: phpTrim(valor) });
   poner('codigo', 'Código de la cuenta', c.codigo);
   poner('nombre', 'Nombre de la cuenta', c.nombre);
   poner(

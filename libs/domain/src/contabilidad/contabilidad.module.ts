@@ -29,6 +29,8 @@ import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
 import { NotasContablesService } from './notas-contables.service.js';
 import { NotaContablePdfService } from './nota-contable-pdf.service.js';
 import { NotasGeneradasService } from './notas-generadas.service.js';
+import { PucImportacionRepositorio } from './puc-importacion.repositorio.js';
+import { PucImportacionService } from './puc-importacion.service.js';
 import { PucRepositorio } from './puc.repositorio.js';
 import { PucService } from './puc.service.js';
 import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
@@ -71,6 +73,8 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     InformacionTributariaService,
     PucRepositorio,
     PucService,
+    PucImportacionRepositorio,
+    PucImportacionService,
     PlantillasContablesRepositorio,
     PlantillasContablesService,
     NotasContablesRepositorio,
@@ -103,6 +107,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     NotasContablesService,
     NotaContablePdfService,
     PucService,
+    PucImportacionService,
     PlantillasContablesService,
     InformacionTributariaService,
     RegistrosContablesService,
