@@ -12,3 +12,4 @@ export * from './html/concatenar-descripcion.js';
 export * from './traducciones/dict-es.js';
 export * from './precios/totales-linea.js';
 export * from './numeracion/armar-consecutivo.js';
+export * from './auditoria/auditoria-ventas.js';

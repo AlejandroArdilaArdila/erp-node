@@ -9,6 +9,7 @@ import {
 import { TransaccionesLegado, type LegacyTx } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
+import type { PedidoDesdePresupuestoService } from '@erp/domain/pedidos';
 import { DocumentosService } from '@erp/domain/documentos';
 import { calcularTotalesLinea, dolConcatDesc } from '@erp/dolibarr';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
@@ -267,19 +268,41 @@ export interface AccionesPresupuesto {
   validar: boolean;
   aBorrador: boolean;
   borrar: boolean;
+  cerrar: boolean;
+  clasificarFacturado: boolean;
+  reabrir: boolean;
 }
+
+export type EstadoResultado = 'borrador' | 'validado' | 'firmado' | 'no_firmado' | 'facturado';
+const NOMBRE_ESTADO: Record<number, EstadoResultado> = {
+  0: 'borrador',
+  1: 'validado',
+  2: 'firmado',
+  3: 'no_firmado',
+  4: 'facturado',
+};
 
 export interface ResultadoPresupuesto {
   id: number;
   ref: string;
-  estado: 'borrador' | 'validado';
+  estado: EstadoResultado;
+  /** Pedido de venta creado al firmar. */
+  pedido?: { id: number; ref: string };
 }
+
+/** Lo que el cierre firmado usa del dominio pedidos (lo pasa el controlador: evita un ciclo). */
+export type CreadorPedidos = Pick<PedidoDesdePresupuestoService, 'pedidoDelPresupuesto' | 'crear'>;
+
+const esquemaCierre = z.object({
+  estado: z.enum(['firmado', 'no_firmado'], { message: 'Elija firmado o no firmado.' }),
+  nota: z.string().trim().max(5000, 'Nota: máximo 5000 caracteres').nullish(),
+});
 
 /**
  * Crear y editar presupuestos (cotizaciones) desde la aplicación web, como la ficha de cotizaciones
  * de integros (custom/integros/src/cotizaciones/card.php sobre Propal de Dolibarr 24), con su
- * auditoría (eventos y llx_integros_auditoria_cambios). Cerrar (firmado o no), facturar, reabrir,
- * PDF y correo siguen en integros: firmar crea el pedido de venta y envía correos.
+ * auditoría (eventos y llx_integros_auditoria_cambios). Cerrar firmado crea el pedido de venta
+ * (trigger de integros). La factura desde el presupuesto, el PDF y el correo siguen en integros.
  */
 @Injectable()
 export class PresupuestosEdicionService {
@@ -323,19 +346,37 @@ export class PresupuestosEdicionService {
   /** Botones de la ficha según el estado y los permisos. */
   async acciones(
     actor: UsuarioAutenticado,
-    p: { estado: string; lineas: unknown[] },
+    p: { estado: string; lineas: unknown[]; facturas?: unknown[] },
     tiene: TienePermisoFactura,
   ): Promise<AccionesPresupuesto> {
     const puede = (permiso: string) => actor.admin || tiene(permiso);
     const crear = puede('propale.creer');
     const validar = puede(await this.permisoValidar());
+    const cerrar = puede(await this.permisoCerrar());
+    const cfg = await this.constantes.valores([
+      'PROPOSAL_ARE_NOT_BILLABLE',
+      'WORKFLOW_PROPAL_NEED_INVOICE_TO_BE_CLASSIFIED_BILLED',
+      'PROPAL_REOPEN_UNSIGNED_ONLY',
+    ]);
     const borrador = p.estado === 'borrador';
+    const facturas = p.facturas?.length ?? 0;
     return {
       editar: crear && borrador,
       editarNotas: crear,
       validar: validar && borrador && p.lineas.length > 0,
       aBorrador: crear && p.estado === 'validado',
       borrar: (borrador && crear) || puede('propale.supprimer'),
+      cerrar: cerrar && p.estado === 'validado',
+      clasificarFacturado:
+        cerrar &&
+        p.estado === 'firmado' &&
+        !activa(cfg.get('PROPOSAL_ARE_NOT_BILLABLE')) &&
+        (facturas > 0 || !activa(cfg.get('WORKFLOW_PROPAL_NEED_INVOICE_TO_BE_CLASSIFIED_BILLED'))),
+      reabrir:
+        cerrar &&
+        (activa(cfg.get('PROPAL_REOPEN_UNSIGNED_ONLY'))
+          ? p.estado === 'no_firmado'
+          : ['firmado', 'no_firmado', 'facturado'].includes(p.estado)),
     };
   }
 
@@ -780,6 +821,163 @@ export class PresupuestosEdicionService {
     return { ok: true, ref };
   }
 
+  // ── Cerrar, facturado y reabrir ───────────────────────────────────────────────────────────
+
+  /**
+   * Cerrar como firmado o no firmado (confirm_closeas de la ficha, Propal::closeProposal). Firmado
+   * marca al tercero como cliente y, como el trigger propalCloseSigned de integros, crea el pedido
+   * de venta si el presupuesto todavía no tiene uno. Corrige integros: si el pedido no se puede
+   * crear no queda firmado a medias con un aviso en la nota; no se cierra y se informa el error.
+   * Sin correo: integros solo avisa cuando el cliente firma en la página pública.
+   */
+  async cerrar(
+    actor: UsuarioAutenticado,
+    id: number,
+    entrada: unknown,
+    tiene: TienePermisoFactura,
+    pedidos: CreadorPedidos,
+  ): Promise<ResultadoPresupuesto> {
+    this.exigir(actor, tiene, await this.permisoCerrar(), 'cerrar presupuestos');
+    const r = esquemaCierre.safeParse(entrada);
+    if (!r.success) {
+      throw new BadRequestException({ error: r.error.issues[0]?.message ?? 'Datos inválidos.' });
+    }
+    const firmado = r.data.estado === 'firmado';
+    const cfg = await this.constantes.valores([
+      'STOCK_MUST_BE_ENOUGH_FOR_ORDER',
+      'SOCIETE_DISABLE_PROSPECTSCUSTOMERS',
+    ]);
+    if (firmado && activa(cfg.get('STOCK_MUST_BE_ENOUGH_FOR_ORDER'))) {
+      throw new ConflictException({
+        error:
+          'Con el control de stock al crear pedidos activo, firme el presupuesto en Dolibarr: aquí no se revisa el stock.',
+      });
+    }
+    await this.visible(actor, id, tiene);
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const p = await this.bloquear(tx, id, actor.entity);
+      if (p.estado !== 1) {
+        throw new ConflictException({
+          error: `Solo se cierra un presupuesto validado; ${p.ref} está ${ESTADOS[p.estado] ?? p.estado}.`,
+        });
+      }
+      const antes = await this.foto(tx, id, actor.entity);
+      const nota = dolConcatDesc(
+        (await this.repositorio.notaPrivada(tx, id)) ?? '',
+        r.data.nota ?? '',
+      );
+      const estado = firmado ? 2 : 3;
+      if (
+        !(await this.repositorio.cerrar(tx, id, {
+          estado,
+          notaPrivada: nota,
+          idUsuario: actor.id,
+          ahora,
+        }))
+      ) {
+        throw new ConflictException({
+          error: `El presupuesto ${p.ref} cambió de estado: vuelva a cargarlo.`,
+        });
+      }
+      if (firmado) {
+        await this.repositorio.marcarCliente(
+          tx,
+          p.idTercero,
+          !activa(cfg.get('SOCIETE_DISABLE_PROSPECTSCUSTOMERS')),
+        );
+      }
+      const idEvento = await this.eventoAgenda(
+        tx,
+        actor,
+        firmado ? 'AC_PROPAL_CLOSE_SIGNED' : 'AC_PROPAL_CLOSE_REFUSED',
+        {
+          etiqueta: `Propuesta ${p.ref} ${firmado ? 'firmada' : 'rechazada'}`,
+          id,
+          idTercero: p.idTercero,
+          ahora,
+        },
+      );
+      let pedido: Awaited<ReturnType<CreadorPedidos['crear']>> | null = null;
+      if (firmado && !(await pedidos.pedidoDelPresupuesto(tx, id))) {
+        const origen = await this.repositorio.origenPedido(tx, id, actor.entity);
+        if (!origen) throw new NotFoundException({ error: 'El presupuesto no existe.' });
+        pedido = await pedidos.crear(tx, origen, actor, ahora);
+      }
+      await this.auditar(tx, actor, id, antes, ahora, 'ficha', idEvento);
+      if (pedido) await pedido.auditar();
+      return {
+        ...this.resultado({ ...p, estado }),
+        ...(pedido ? { pedido: { id: pedido.id, ref: pedido.ref } } : {}),
+      };
+    });
+  }
+
+  /** Clasificar facturado (classifybilled, Propal::classifyBilled): solo desde firmado. */
+  async clasificarFacturado(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoFactura,
+  ): Promise<ResultadoPresupuesto> {
+    this.exigir(actor, tiene, await this.permisoCerrar(), 'clasificar presupuestos');
+    await this.visible(actor, id, tiene);
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const p = await this.bloquear(tx, id, actor.entity);
+      if (p.estado !== 2) {
+        throw new ConflictException({
+          error: `Solo se clasifica como facturado un presupuesto firmado; ${p.ref} está ${ESTADOS[p.estado] ?? p.estado}.`,
+        });
+      }
+      const antes = await this.foto(tx, id, actor.entity);
+      if (!(await this.repositorio.clasificarFacturado(tx, id, actor.id, ahora))) {
+        throw new ConflictException({
+          error: `El presupuesto ${p.ref} cambió de estado: vuelva a cargarlo.`,
+        });
+      }
+      const idEvento = await this.eventoAgenda(tx, actor, 'AC_PROPAL_CLASSIFY_BILLED', {
+        etiqueta: `Propuesta ${p.ref} clasificados facturados`,
+        id,
+        idTercero: p.idTercero,
+        ahora,
+      });
+      await this.auditar(tx, actor, id, antes, ahora, 'ficha', idEvento);
+      return this.resultado({ ...p, estado: 4 });
+    });
+  }
+
+  /**
+   * Reabrir (confirm_reopen, Propal::reopen): vuelve a validado desde firmado, no firmado o
+   * facturado. Conserva la firma y la nota; la agenda no tiene evento propio (lo pone la auditoría).
+   */
+  async reabrir(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoFactura,
+  ): Promise<ResultadoPresupuesto> {
+    this.exigir(actor, tiene, await this.permisoCerrar(), 'reabrir presupuestos');
+    const cfg = await this.constantes.valores(['PROPAL_REOPEN_UNSIGNED_ONLY']);
+    const permitidos = activa(cfg.get('PROPAL_REOPEN_UNSIGNED_ONLY')) ? [3] : [2, 3, 4, -1];
+    await this.visible(actor, id, tiene);
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    return this.transacciones.ejecutar(async (tx) => {
+      const p = await this.bloquear(tx, id, actor.entity);
+      if (!permitidos.includes(p.estado)) {
+        throw new ConflictException({
+          error: `El presupuesto ${p.ref} está ${ESTADOS[p.estado] ?? p.estado}: no se puede reabrir.`,
+        });
+      }
+      const antes = await this.foto(tx, id, actor.entity);
+      if (!(await this.repositorio.reabrir(tx, id))) {
+        throw new ConflictException({
+          error: `El presupuesto ${p.ref} cambió de estado: vuelva a cargarlo.`,
+        });
+      }
+      await this.auditar(tx, actor, id, antes, ahora, 'ficha');
+      return this.resultado({ ...p, estado: 1 });
+    });
+  }
+
   // ── Internos ────────────────────────────────────────────────────────────────────────────
 
   private exigir(
@@ -802,6 +1000,14 @@ export class PresupuestosEdicionService {
     const cfg = await this.constantes.valores(['MAIN_USE_ADVANCED_PERMS']);
     return activa(cfg.get('MAIN_USE_ADVANCED_PERMS'))
       ? 'propale.propal_advance.validate'
+      : 'propale.creer';
+  }
+
+  /** $usercanclose de la ficha: «Crear» sin permisos avanzados. */
+  private async permisoCerrar(): Promise<string> {
+    const cfg = await this.constantes.valores(['MAIN_USE_ADVANCED_PERMS']);
+    return activa(cfg.get('MAIN_USE_ADVANCED_PERMS'))
+      ? 'propale.propal_advance.close'
       : 'propale.creer';
   }
 
@@ -829,7 +1035,7 @@ export class PresupuestosEdicionService {
   }
 
   private resultado(p: Pick<PresupuestoBloqueado, 'id' | 'ref' | 'estado'>): ResultadoPresupuesto {
-    return { id: p.id, ref: p.ref, estado: p.estado === 0 ? 'borrador' : 'validado' };
+    return { id: p.id, ref: p.ref, estado: NOMBRE_ESTADO[p.estado] ?? 'validado' };
   }
 
   private async exigirPagos(

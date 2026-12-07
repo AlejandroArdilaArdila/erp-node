@@ -61,7 +61,8 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
  * ventana (/v/presupuestos/:id). Sin «ver todos los clientes» (societe.client.voir), solo los
  * presupuestos de los clientes del comercial, como Dolibarr. «Nuevo presupuesto» (N) abre el
  * formulario en el panel; en la ficha se agregan los productos, se edita, valida, vuelve a borrador
- * y elimina. Cerrar, facturar, PDF y correo siguen en Dolibarr.
+ * y elimina, se cierra (firmado crea el pedido de venta), se clasifica facturado y se reabre. La
+ * factura desde el presupuesto, el PDF y el correo siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-presupuestos',

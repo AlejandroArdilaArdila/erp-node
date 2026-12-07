@@ -24,11 +24,13 @@ import {
   PresupuestosService,
   type TienePermisoFactura,
 } from '@erp/domain/facturacion';
+import { PedidoDesdePresupuestoService } from '@erp/domain/pedidos';
 
 /**
- * Presupuestos de la aplicación web: listado, ficha y edición del borrador (crear, líneas, validar,
- * volver a borrador, eliminar). Permiso de Dolibarr «Leer presupuestos»; cada escritura exige además
- * el suyo. Cerrar, facturar, PDF y correo siguen en integros.
+ * Presupuestos de la aplicación web: listado, ficha, edición del borrador (crear, líneas, validar,
+ * volver a borrador, eliminar) y cierre (firmado con su pedido de venta, no firmado, facturado,
+ * reabrir). Permiso de Dolibarr «Leer presupuestos»; cada escritura exige además el suyo. La factura
+ * desde el presupuesto, el PDF y el correo siguen en integros.
  */
 @ApiTags('Web: presupuestos')
 @Controller('web/presupuestos')
@@ -39,6 +41,7 @@ export class PresupuestosWebController {
     private readonly presupuestos: PresupuestosService,
     private readonly edicion: PresupuestosEdicionService,
     private readonly sesiones: SesionWebService,
+    private readonly pedidos: PedidoDesdePresupuestoService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoFactura> {
@@ -150,5 +153,42 @@ export class PresupuestosWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.edicion.aBorrador(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/cerrar')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Cerrar como firmado (crea el pedido de venta) o no firmado' })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        estado: { type: 'string', enum: ['firmado', 'no_firmado'] },
+        nota: { type: 'string', nullable: true },
+      },
+    },
+  })
+  async cerrar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicion.cerrar(actor, id, cuerpo, await this.tiene(actor), this.pedidos);
+  }
+
+  @Post(':id/facturado')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Clasificar como facturado un presupuesto firmado' })
+  async facturado(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.clasificarFacturado(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/reabrir')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Reabrir (vuelve a validado)' })
+  async reabrir(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.edicion.reabrir(actor, id, await this.tiene(actor));
   }
 }

@@ -42,9 +42,12 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { decimalCorto } from '../compras/numeros-compra';
 import {
+  type CierrePresupuesto,
   type DatosCabeceraPresupuesto,
+  type DatosCierrePresupuesto,
   type DatosLineaPresupuesto,
   DialogoCabeceraPresupuesto,
+  DialogoCierrePresupuesto,
   DialogoLineaPresupuesto,
 } from './dialogos-presupuesto';
 import {
@@ -85,11 +88,14 @@ const ESTADO_FACTURA: Record<number, string> = {
 /**
  * Ficha de un presupuesto (ficha de cotizaciones de integros): cabecera, líneas y facturas creadas
  * desde él. En borrador se agregan, cambian y quitan líneas; se cambia la cabecera, se valida, se
- * vuelve a borrador y se elimina. Doble clic o Ctrl+Enter en una línea abre el producto; en una
- * factura, la factura. Cerrar (firmado o no), facturar, PDF y correo siguen en integros.
+ * vuelve a borrador y se elimina. Validado se cierra como firmado (crea el pedido de venta) o no
+ * firmado; firmado se clasifica facturado; cerrado se reabre. Doble clic o Ctrl+Enter en una línea
+ * abre el producto; en una factura, la factura. La factura desde el presupuesto, el PDF y el correo
+ * siguen en integros.
  *
  * Atajos (Shift muestra las letras): A agregar producto, M modificar la cabecera, D validar,
- * B volver a borrador, X eliminar; en los diálogos, G (o Ctrl+S) guarda.
+ * B volver a borrador, F cerrar (firmado o no), Z clasificar facturado, O reabrir, X eliminar; en
+ * los diálogos, G (o Ctrl+S) guarda.
  */
 @Component({
   selector: 'erp-ficha-presupuesto',
@@ -137,6 +143,32 @@ const ESTADO_FACTURA: Record<number, string> = {
         @if (p.acciones.aBorrador) {
           <button mat-stroked-button erpAtajo="B" (click)="aBorrador(p)" [disabled]="ocupado()">
             <mat-icon>undo</mat-icon> Volver a borrador
+          </button>
+        }
+        @if (p.acciones.cerrar) {
+          <button
+            mat-flat-button
+            erpAtajo="F"
+            erpAtajoEtiqueta="Cerrar (firmado o no firmado)"
+            (click)="cerrar(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>task_alt</mat-icon> Cerrar
+          </button>
+        }
+        @if (p.acciones.clasificarFacturado) {
+          <button
+            mat-stroked-button
+            erpAtajo="Z"
+            (click)="clasificarFacturado(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>receipt_long</mat-icon> Clasificar facturado
+          </button>
+        }
+        @if (p.acciones.reabrir) {
+          <button mat-stroked-button erpAtajo="O" (click)="reabrir(p)" [disabled]="ocupado()">
+            <mat-icon>lock_open</mat-icon> Reabrir
           </button>
         }
         @if (p.acciones.borrar) {
@@ -443,7 +475,7 @@ const ESTADO_FACTURA: Record<number, string> = {
         }
       }
       <p class="tenue">
-        Cerrar (firmado o no firmado), facturar, el PDF y el correo siguen en Dolibarr (Comercial ›
+        La factura desde el presupuesto, el PDF y el correo siguen en Dolibarr (Comercial ›
         Presupuestos).
       </p>
     } @else if (!error()) {
@@ -720,6 +752,49 @@ export class FichaPresupuesto {
     });
     if (!ok) return;
     await this.ejecutar(() => this.api.aBorrador(p.id), `${p.ref} volvió a borrador.`);
+  }
+
+  protected async cerrar(p: PresupuestoFicha): Promise<void> {
+    const c = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCierrePresupuesto, DatosCierrePresupuesto, CierrePresupuesto>(
+          DialogoCierrePresupuesto,
+          { data: { ref: p.ref } },
+        )
+        .afterClosed(),
+    );
+    if (!c) return;
+    let mensaje = '';
+    await this.ejecutar(async () => {
+      const r = await this.api.cerrar(p.id, c);
+      mensaje =
+        c.estado === 'firmado'
+          ? `${p.ref}: firmado.${r.pedido ? ` Se creó el pedido de venta ${r.pedido.ref}.` : ''}`
+          : `${p.ref}: no firmado.`;
+    });
+    if (mensaje) this.aviso.open(mensaje, 'Cerrar', { duration: 8000 });
+  }
+
+  protected async clasificarFacturado(p: PresupuestoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Clasificar facturado',
+      mensaje: `${p.ref} queda como facturado (cerrado). Se puede reabrir después.`,
+      aceptar: 'Clasificar facturado',
+      icono: 'receipt_long',
+    });
+    if (!ok) return;
+    await this.ejecutar(() => this.api.clasificarFacturado(p.id), `${p.ref}: facturado.`);
+  }
+
+  protected async reabrir(p: PresupuestoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Reabrir el presupuesto',
+      mensaje: `${p.ref} vuelve a validado. El pedido de venta que se haya creado no cambia.`,
+      aceptar: 'Reabrir',
+      icono: 'lock_open',
+    });
+    if (!ok) return;
+    await this.ejecutar(() => this.api.reabrir(p.id), `${p.ref} reabierto.`);
   }
 
   protected async borrar(p: PresupuestoFicha): Promise<void> {

@@ -1,3 +1,4 @@
+import { PedidosModule } from '@erp/domain/pedidos';
 import { ResolucionesWebController } from './resoluciones-web.controller.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
@@ -25,6 +26,7 @@ import { VentaPosController } from './venta-pos.controller.js';
     ProductosModule,
     ConfiguracionModule,
     PosDominioModule,
+    PedidosModule,
   ],
   controllers: [
     FacturasWebController,

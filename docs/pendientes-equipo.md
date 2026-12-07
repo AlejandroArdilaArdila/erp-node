@@ -2857,11 +2857,48 @@ su auditoría (`llx_integros_auditoria_cambios` y los eventos «Cotización X �
 | Editar sin cambiar el precio | La línea digitada con IVA pasa a precio sin IVA (`subprice_ttc` = 0) y el total puede moverse unos centavos.        | **Corrige:** conserva el precio con IVA de la línea.                               |
 | Validar sin líneas           | Valida un presupuesto vacío.                                                                                        | **Corrige:** pide al menos una línea.                                              |
 | Eliminar con documentos      | Elimina aunque ya haya facturas o pedidos creados desde él (se pierde el vínculo).                                  | **Corrige:** no lo elimina.                                                        |
-| Volver a borrador            | «Modificar» desde validado.                                                                                         | Igual (desde validado; reabrir uno cerrado es de la etapa C).                      |
+| Volver a borrador            | «Modificar» desde validado.                                                                                         | Igual (desde validado; reabrir uno cerrado: etapa C1).                             |
 | Descuento en pesos           | `prepararDescuento` con el precio sin IVA del formulario.                                                           | Igual; con precio con IVA se rechaza (integros lo ignoraba en silencio).           |
 | Líneas libres                | Rechazadas en mercaboy (`MAIN_DISABLE_FREE_LINES`).                                                                 | No se ofrecen.                                                                     |
 | PDF                          | Se regenera en cada acción (`MAIN_DISABLE_PDF_AUTOUPDATE` apagado) y la auditoría registra el archivo.              | Sin PDF todavía (etapa C): no hay entradas `archivo_` en la auditoría.             |
 | Otros                        | Contactos, cambiar de cliente, clonar, proyecto, disponibilidad, origen, almacén de venta.                          | Siguen en Dolibarr.                                                                |
+
+### Aplicación web: Ventas → Presupuestos (etapa C1: cerrar, facturado y reabrir)
+
+Pedido del 2026-12-07 («sigue con la etapa C de presupuestos»). La etapa C se parte en tres:
+**C1** (esta) cerrar firmado / no firmado, clasificar facturado y reabrir; **C2** el PDF (modelo
+cyan) y el envío por correo; **C3** la factura desde el presupuesto.
+
+- **Ficha:** F cierra un presupuesto validado como firmado o no firmado, con una nota que se suma a la
+  privada (G o Ctrl+S); Z clasifica facturado uno firmado; O reabre uno firmado, no firmado o
+  facturado (vuelve a validado). Permiso `propale.creer` (`propale.propal_advance.close` con permisos
+  avanzados), como `$usercanclose` de la ficha.
+- **Firmar crea el pedido de venta** como el trigger `propalCloseSigned` de integros
+  (`Commande::createFromProposal`): borrador `(PROV<id>)` con las líneas, condiciones, notas y campos
+  adicionales comunes del presupuesto, el vínculo y su auditoría («Pedido (PROVn): documento vinculado
+  (Cotización …)»). Si el presupuesto ya tiene pedido no crea otro. El tercero queda como cliente
+  (`Societe::setAsCustomer`). Vive en el dominio pedidos (`PedidoDesdePresupuestoService`); el
+  controlador se lo pasa al cierre porque pedidos depende (por productos y terceros) de facturación.
+- Rutas: `POST /api/web/presupuestos/:id/cerrar` (`{ estado: 'firmado' | 'no_firmado', nota }`),
+  `POST :id/facturado`, `POST :id/reabrir`.
+- **Script:** `sql/2026-12-07_presupuestos-cierre.sql` (INSERT en `llx_commande_extrafields`; lo
+  demás ya estaba concedido).
+- Comparador `sql/diagnostico/comparar-presupuestos.mts`: 32 operaciones (cerrar firmado con pedido,
+  facturado, reabrir, no firmado, reabrir, firmar de nuevo sin otro pedido), cero diferencias con los
+  permisos de producción; también compara el pedido, sus líneas, campos adicionales, el vínculo y el
+  tercero.
+- Las piezas comunes de la auditoría de ventas (formato de la foto, campos adicionales, diferencias,
+  título del evento) pasaron a `@erp/dolibarr` (`auditoria/auditoria-ventas.ts`). Las listas `select`
+  muestran la etiqueta de la opción («Productos basicos»).
+
+| Tema                          | integros                                                                                                                            | erp-node                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Pedido que no se puede crear  | El presupuesto queda firmado igual y la falla se anota en la nota privada («ATENCIÓN: no se pudo crear… debe crearse manualmente»). | **Corrige:** el cierre se hace entero o no se hace; el error se muestra y el presupuesto sigue validado. |
+| Correo al cerrar              | `notificarRespuestaCotizacion` solo envía cuando el cliente firma en la página pública.                                             | Igual: cerrar desde la ficha no envía correo.                                                            |
+| Stock al crear el pedido      | Con `STOCK_MUST_BE_ENOUGH_FOR_ORDER` revisa el stock antes de crear el pedido (apagado en mercaboy).                                | Con esa opción encendida pide firmar en Dolibarr.                                                        |
+| Factura de anticipo al firmar | Solo con la opción oculta `PROPOSAL_SUGGEST_DOWN_PAYMENT_INVOICE_CREATION` (apagada).                                               | No se ofrece; la factura desde el presupuesto es la etapa C3.                                            |
+| PDF                           | Cerrar regenera el PDF.                                                                                                             | Sin PDF todavía (etapa C2).                                                                              |
+| Anular                        | «Anular presupuesto» desde validado.                                                                                                | Sigue en Dolibarr.                                                                                       |
 
 ### Aplicación web: Ventas → Nota crédito desde la ficha de la factura
 
