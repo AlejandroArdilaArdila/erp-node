@@ -13,5 +13,7 @@ export * from './traducciones/dict-es.js';
 export * from './precios/totales-linea.js';
 export * from './numeracion/armar-consecutivo.js';
 export * from './auditoria/auditoria-ventas.js';
+export * from './auditoria/auditoria-facturas.js';
 export * from './pdf/integros-pdf.js';
 export * from './pdf/logo-empresa.js';
+export * from './vencimiento-pago.js';

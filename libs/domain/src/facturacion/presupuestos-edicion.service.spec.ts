@@ -232,7 +232,7 @@ describe('PresupuestosEdicionService', () => {
 
   it('acciones según el estado', async () => {
     const { s } = servicio();
-    const ninguna = { cerrar: false, clasificarFacturado: false, reabrir: false };
+    const ninguna = { cerrar: false, clasificarFacturado: false, reabrir: false, facturar: false };
     expect(await s.acciones(USUARIO, { estado: 'borrador', lineas: [] }, todo)).toEqual({
       editar: true,
       editarNotas: true,
@@ -256,7 +256,11 @@ describe('PresupuestosEdicionService', () => {
       cerrar: false,
       clasificarFacturado: true,
       reabrir: true,
+      facturar: true,
     });
+    expect(
+      await s.acciones(USUARIO, { estado: 'firmado', lineas: [{}] }, (p) => p !== 'facture.creer'),
+    ).toMatchObject({ facturar: false });
     expect(await s.acciones(USUARIO, { estado: 'facturado', lineas: [{}] }, todo)).toMatchObject({
       clasificarFacturado: false,
       reabrir: true,

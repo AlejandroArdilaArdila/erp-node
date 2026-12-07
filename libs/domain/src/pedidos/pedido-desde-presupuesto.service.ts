@@ -13,6 +13,8 @@ const activa = (v: string | undefined) => !!v && v.trim() !== '' && v.trim() !==
 
 /** Línea del presupuesto que pasa al pedido (lo que createFromProposal copia de PropaleLigne). */
 export interface LineaPresupuestoOrigen {
+  /** rowid de la línea del presupuesto (la factura copia solo las elegidas). */
+  id?: number;
   idProducto: number | null;
   etiqueta: string | null;
   descripcion: string | null;

@@ -213,6 +213,12 @@ export class PresupuestosEdicionRepositorio {
     };
   }
 
+  /** Nombre del tercero (nom). */
+  async nombreTercero(tx: LegacyTx, id: number): Promise<string> {
+    const [f] = await filas(tx, sql`SELECT nom FROM ${t('societe')} WHERE rowid = ${id}`);
+    return texto(f?.nom) ?? '';
+  }
+
   async condicionPagoExiste(tx: LegacyTx, id: number): Promise<boolean> {
     const [f] = await filas(
       tx,
@@ -669,7 +675,7 @@ export class PresupuestosEdicionRepositorio {
     if (!p) return null;
     const lineas = await filas(
       tx,
-      sql`SELECT fk_product, label, description, vat_src_code, tva_tx, localtax1_tx, localtax2_tx, qty,
+      sql`SELECT rowid, fk_product, label, description, vat_src_code, tva_tx, localtax1_tx, localtax2_tx, qty,
                  remise_percent, fk_remise_except, CAST(subprice AS DECIMAL(24,8)) AS subprice,
                  product_type, ${FECHA_HORA('date_start')} AS date_start,
                  ${FECHA_HORA('date_end')} AS date_end, info_bits,
@@ -716,6 +722,7 @@ export class PresupuestosEdicionRepositorio {
       lugarIncoterms: texto(p.location_incoterms),
       extras,
       lineas: lineas.map((l) => ({
+        id: n(l.rowid),
         idProducto: id0(l.fk_product),
         etiqueta: texto(l.label),
         descripcion: texto(l.description),

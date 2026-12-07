@@ -113,3 +113,7 @@ export {
   type FormularioCorreoPresupuesto,
   PresupuestosDocumentoService,
 } from './presupuestos-documento.service.js';
+export {
+  FacturaDesdePresupuestoService,
+  type FormularioFacturaPresupuesto,
+} from './factura-desde-presupuesto.service.js';

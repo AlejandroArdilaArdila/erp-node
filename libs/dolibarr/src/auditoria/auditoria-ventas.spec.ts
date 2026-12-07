@@ -87,3 +87,26 @@ describe('fechaHoraAuditoria', () => {
   });
   it('sin fecha, vacío', () => expect(fechaHoraAuditoria(null)).toBe(''));
 });
+
+describe('fotoExtrasAuditoria con fechas', () => {
+  it('date y datetime como dol_print_date (day y dayhour)', () => {
+    const f = new Map<string, { etiqueta: string; valor: string }>();
+    fotoExtrasAuditoria(
+      f,
+      [
+        { nombre: 'dia', etiqueta: 'Día', tipo: 'date', visible: true, calculado: false },
+        {
+          nombre: 'momento',
+          etiqueta: 'Momento',
+          tipo: 'datetime',
+          visible: true,
+          calculado: false,
+        },
+      ],
+      { valores: { dia: '2026-12-07', momento: '2026-12-07 16:26:12' }, etiquetas: {} },
+      'options_',
+    );
+    expect(f.get('options_dia')?.valor).toBe('07/12/2026');
+    expect(f.get('options_momento')?.valor).toBe('07/12/2026 04:26 PM');
+  });
+});

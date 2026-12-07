@@ -8,7 +8,7 @@ import type {
 } from './factura-proveedor-auditoria.js';
 import type { AlcanceFacturasProveedor } from './facturas-proveedor.repositorio.js';
 import type { IvaPlantilla } from './lineas-factura-proveedor.js';
-import type { CondicionPagoPlazo } from './vencimiento-pago.js';
+import type { CondicionPagoPlazo } from '@erp/dolibarr';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;

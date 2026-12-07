@@ -51,9 +51,11 @@ import {
   DialogoLineaPresupuesto,
 } from './dialogos-presupuesto';
 import { CorreoPresupuesto, type DatosCorreoPresupuesto } from './correo-presupuesto';
+import { FacturaPresupuesto, type DatosFacturaPresupuesto } from './factura-presupuesto';
 import {
   type CabeceraPresupuesto,
   type FormularioCorreoPresupuesto,
+  type FormularioFacturaPresupuesto,
   ESTADOS_PRESUPUESTO,
   type LineaPresupuesto,
   type LineaPresupuestoEntrada,
@@ -92,13 +94,14 @@ const ESTADO_FACTURA: Record<number, string> = {
  * desde él. En borrador se agregan, cambian y quitan líneas; se cambia la cabecera, se valida, se
  * vuelve a borrador y se elimina. Validado se cierra como firmado (crea el pedido de venta) o no
  * firmado; firmado se clasifica facturado; cerrado se reabre. Doble clic o Ctrl+Enter en una línea
- * abre el producto; en una factura, la factura. El PDF (formato cotizacion_simple) se ve y el
- * presupuesto validado o firmado se envía por correo; la factura desde el presupuesto sigue en
- * integros.
+ * abre el producto; en una factura, la factura. El PDF (formato cotizacion_simple) se ve, el
+ * presupuesto validado o firmado se envía por correo y del firmado se crea la factura en borrador
+ * (su validación, DIAN, sigue en Dolibarr).
  *
  * Atajos (Shift muestra las letras): A agregar producto, M modificar la cabecera, D validar,
  * B volver a borrador, F cerrar (firmado o no), Z clasificar facturado, O reabrir, P ver el PDF,
- * E enviar por correo, X eliminar; en los diálogos, G (o Ctrl+S) guarda (en el del correo, envía).
+ * E enviar por correo, C crear la factura, X eliminar; en los diálogos, G (o Ctrl+S) guarda (en el
+ * del correo, envía; en el de la factura, la crea).
  */
 @Component({
   selector: 'erp-ficha-presupuesto',
@@ -193,6 +196,17 @@ const ESTADO_FACTURA: Record<number, string> = {
             [disabled]="ocupado()"
           >
             <mat-icon>mail</mat-icon> Enviar correo
+          </button>
+        }
+        @if (p.acciones.facturar) {
+          <button
+            mat-flat-button
+            erpAtajo="C"
+            erpAtajoEtiqueta="Crear la factura"
+            (click)="crearFactura(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>receipt_long</mat-icon> Crear factura
           </button>
         }
         @if (p.acciones.borrar) {
@@ -499,7 +513,7 @@ const ESTADO_FACTURA: Record<number, string> = {
         }
       }
       <p class="tenue">
-        La factura desde el presupuesto sigue en Dolibarr (Comercial › Presupuestos).
+        La factura se crea en borrador; validarla (y enviarla a la DIAN) se hace en Dolibarr.
       </p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
@@ -821,6 +835,35 @@ export class FichaPresupuesto {
     );
     if (!r) return;
     this.aviso.open(`${p.ref}: correo enviado a ${r.para}.`, 'Cerrar', { duration: 8000 });
+    await this.recargar();
+  }
+
+  /** Crear la factura en borrador desde el presupuesto firmado y abrirla. */
+  protected async crearFactura(p: PresupuestoFicha): Promise<void> {
+    this.error.set(null);
+    this.ocupado.set(true);
+    let formulario: FormularioFacturaPresupuesto;
+    try {
+      formulario = await this.api.formularioFactura(p.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const r = await firstValueFrom(
+      this.dialogo
+        .open<FacturaPresupuesto, DatosFacturaPresupuesto, { id: number; ref: string }>(
+          FacturaPresupuesto,
+          { data: { id: p.id, formulario }, width: '70rem' },
+        )
+        .afterClosed(),
+    );
+    if (!r) return;
+    this.aviso.open(`${p.ref}: se creó la factura ${r.ref} en borrador.`, 'Cerrar', {
+      duration: 8000,
+    });
+    window.open(`/v/facturas/${r.id}`, '_blank', 'noopener');
     await this.recargar();
   }
 

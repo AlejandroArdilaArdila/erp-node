@@ -46,7 +46,7 @@ import {
 import { RetencionesCompraRepositorio } from './retenciones-compra.repositorio.js';
 import { RetencionesCompraService } from './retenciones-compra.service.js';
 import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
-import { vencimientoPago } from './vencimiento-pago.js';
+import { vencimientoPago } from '@erp/dolibarr';
 
 const DECIMAL = /^\d{1,15}(\.\d{1,8})?$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
