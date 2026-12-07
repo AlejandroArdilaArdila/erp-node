@@ -295,3 +295,10 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Siguen en integros:** inmuebles, vehículos y pólizas.
 
 **Activos fijos publicados (2026-12-07):** el usuario corrió `sql/2026-12-07_activos-fijos.sql` (verificado en information_schema). Rama `activos-fijos` unida (0230491); API recargada (health ok) y web publicada. Falta que el usuario configure `INTEGROS_ACTIVOSFIJOS_MASCARA` para poder crear activos.
+
+**Inmuebles, vehículos y pólizas en rama, esperan GRANT (2026-12-07):**
+- **Rama:** `activos-registros` (5a4bb48). Sin unir ni publicar hasta que el usuario corra `sql/2026-12-07_activos-registros.sql` (INSERT y UPDATE en las tres tablas).
+- **Qué hace:** porta `listInmuebles.js`, `listVehiculos.js` y `listPolizas.js`. Activos fijos tiene ahora sub-pestañas Activos, Inmuebles, Vehículos y Pólizas, cada una con su permiso de integros.
+- **Corrige integros:** vehículo sin modelo (fallaba), fechas vacías guardadas como hoy, póliza sin vigencia, registros repetidos, editar un id inexistente.
+- **Comparador:** `comparar-activos-registros.mts`, cero diferencias salvo las correcciones.
+- **Verificación:** check (3423 unitarias, 351 e2e); en la copia de capturas se crearon un vehículo y una póliza desde la pantalla.
