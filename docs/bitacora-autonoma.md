@@ -270,3 +270,26 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Comparador:** `comparar-puc-importacion.mts` corre el código real de integros con 6 casos. Da cero diferencias.
 - **Verificación:** el check pasó (3400 unitarias y 351 e2e). Se probó en la copia de capturas: revisar, crear dos padres e importar. La API se recargó, `health/ready` responde OK y la web está publicada.
 - **Pendiente:** el usuario debe borrar la copia `mercaboy_prueba_capturas`, porque el clasificador no dejó hacer el DROP.
+
+**Activos fijos en rama, espera GRANT (2026-12-07):**
+- **Rama:** `activos-fijos` (4336889). Sin unir ni publicar hasta que el usuario corra `sql/2026-12-07_activos-fijos.sql`, que da INSERT y UPDATE al activo e INSERT y DELETE al cronograma.
+- **Qué hace:** porta `activosfijos_list.php` y `saveActivoSF`.
+  - Nueva pestaña Contabilidad → Activos fijos: lista con la depreciación contabilizada y el valor en libros.
+  - **N** crea un activo. La ficha se abre en un panel con su cronograma.
+  - El cronograma se calcula al guardar, con los cuatro métodos.
+- **Corrige integros:**
+  - La última cuota absorbe el residuo del redondeo (integros dejaba centavos sin depreciar).
+  - Todo se valida antes de escribir y va en una transacción.
+  - Con cuotas contabilizadas o unidades registradas no se cambia lo que define el cronograma.
+  - El cronograma lleva la entidad del usuario (integros dejaba 0).
+  - Solo se aceptan cuentas imputables.
+  - La referencia se toma bajo candado.
+- **Comparador:** `comparar-activos-fijos.mts` corre el `saveActivoSF` real en 7 pasos. Da cero diferencias, salvo las correcciones.
+- **Verificación:**
+  - El check pasó (3415 unitarias y 351 e2e).
+  - En la copia de capturas se creó AF1226-0000001 desde la pantalla, con sus 37 cuotas.
+- **Pendiente del usuario:**
+  - Correr el GRANT.
+  - Configurar `INTEGROS_ACTIVOSFIJOS_MASCARA`: mercaboy no la tiene y sin ella no se crean activos, ni en integros.
+  - Borrar `mercaboy_prueba_capturas`.
+- **Siguen en integros:** inmuebles, vehículos y pólizas.
