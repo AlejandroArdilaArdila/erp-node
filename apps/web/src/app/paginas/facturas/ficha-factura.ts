@@ -40,8 +40,13 @@ import {
   TIPOS_FACTURACION,
 } from './facturas-api';
 import { PestanaCostosFactura } from './costos-factura';
+import { type DocumentoRelacionado, DocumentosRelacionados } from './documentos-relacionados';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
+
+export type PestanaFacturaVenta =
+  'factura' | 'movimientos' | 'costos' | 'dian' | 'documentos' | 'eventos';
 
 /** Línea de la grilla: el texto del producto y los números solo para ordenar y filtrar. */
 type FilaLinea = FichaFactura['lineas'][number] & {
@@ -78,6 +83,8 @@ interface FilaPago {
   selector: 'erp-ficha-factura',
   imports: [
     BarraGrilla,
+    ClicFila,
+    DocumentosRelacionados,
     FiltroColumnaComponente,
     GridModule,
     MatButtonModule,
@@ -136,6 +143,7 @@ interface FilaPago {
       </erp-resumen-ficha>
 
       <div class="cabecera">
+        <div class="izquierda">
         <dl class="datos">
           <div class="cliente">
             <dt>Cliente</dt>
@@ -185,6 +193,20 @@ interface FilaPago {
             </div>
           }
         </dl>
+        <!-- Pestañas dentro del resumen (sin fila propia), como en la ficha de compra. -->
+        <nav mat-tab-nav-bar mat-stretch-tabs="false" class="pestanas" [tabPanel]="panel">
+          @for (p of pestanas(); track p.id) {
+            <button
+              type="button"
+              mat-tab-link
+              [active]="pestana() === p.id"
+              (click)="pestana.set(p.id)"
+            >
+              {{ p.texto }}
+            </button>
+          }
+        </nav>
+        </div>
         <div class="importes">
           <div class="total">
             <span>Total</span><strong class="moneda">{{ pesos(f.total) }}</strong>
@@ -211,9 +233,9 @@ interface FilaPago {
         </div>
       </div>
 
-      <mat-tab-group mat-stretch-tabs="false" animationDuration="150ms" class="pestanas">
-        <mat-tab label="Factura">
-          <ng-template matTabContent>
+      <mat-tab-nav-panel #panel class="panel">
+        @switch (pestana()) {
+          @case ('factura') {
             <ejs-grid
               erpVistaGrilla="factura-lineas"
               #vistaLineas="vistaGrilla"
@@ -233,6 +255,7 @@ interface FilaPago {
               [showColumnChooser]="true"
               gridLines="Both"
               [enableHover]="true"
+              [urlFila]="urlProducto"
             >
               <ng-template #toolbarTemplate>
                 <erp-barra-grilla
@@ -443,23 +466,7 @@ interface FilaPago {
 
             @if (f.relacionadas.length > 0 || f.facturaOrigen) {
               <h3>Documentos relacionados</h3>
-              <ul class="relacionadas">
-                @if (f.facturaOrigen) {
-                  <li>
-                    Hecha sobre la factura
-                    <a [href]="'/v/facturas/' + f.idFacturaOrigen" target="_blank" rel="noopener">{{
-                      f.facturaOrigen
-                    }}</a>
-                  </li>
-                }
-                @for (r of f.relacionadas; track r.id) {
-                  <li>
-                    {{ tipos[r.tipo] ?? 'Factura' }}
-                    <a [href]="'/v/facturas/' + r.id" target="_blank" rel="noopener">{{ r.ref }}</a>
-                    del {{ fecha(r.fecha) }} por {{ pesos(r.total) }}
-                  </li>
-                }
-              </ul>
+              <erp-documentos-relacionados clave="factura-relacionadas" [documentos]="relacionadas()" />
             }
 
             <h3>Información</h3>
@@ -495,25 +502,14 @@ interface FilaPago {
                 <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
               }
             </dl>
-          </ng-template>
-        </mat-tab>
-
-        <mat-tab label="Movimientos contables">
-          <ng-template matTabContent>
+          }
+          @case ('movimientos') {
             <erp-movimientos-factura [idFactura]="f.id" />
-          </ng-template>
-        </mat-tab>
-
-        @if (sesion.tiene('integros.costosfactura.read')) {
-          <mat-tab label="Costos y utilidad">
-            <ng-template matTabContent>
-              <erp-costos-factura [idFactura]="f.id" />
-            </ng-template>
-          </mat-tab>
-        }
-
-        <mat-tab label="DIAN">
-          <ng-template matTabContent>
+          }
+          @case ('costos') {
+            <erp-costos-factura [idFactura]="f.id" />
+          }
+          @case ('dian') {
             @if (f.dian; as d) {
               <div class="dian" [attr.data-dian]="d.estado">
                 <mat-icon>{{
@@ -551,23 +547,15 @@ interface FilaPago {
             } @else {
               <p class="vacio">Esta factura no tiene envío a la DIAN.</p>
             }
-          </ng-template>
-        </mat-tab>
-
-        <mat-tab label="Documentos">
-          <ng-template matTabContent>
+          }
+          @case ('documentos') {
             <erp-documentos-ficha [base]="'/api/web/facturas/' + f.id" />
-          </ng-template>
-        </mat-tab>
-
-        @if (sesion.tiene('agenda.myactions.read')) {
-          <mat-tab label="Eventos">
-            <ng-template matTabContent>
-              <erp-eventos-ficha [base]="'/api/web/facturas/' + f.id" />
-            </ng-template>
-          </mat-tab>
+          }
+          @case ('eventos') {
+            <erp-eventos-ficha [base]="'/api/web/facturas/' + f.id" />
+          }
         }
-      </mat-tab-group>
+      </mat-tab-nav-panel>
     }
   `,
   styles: `
@@ -614,13 +602,18 @@ interface FilaPago {
         grid-template-columns: 1fr;
       }
     }
+    .izquierda {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 0.6rem 1rem 0;
+      background: var(--mat-sys-surface-container-low);
+    }
     .datos {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
       gap: 0.6rem 1.25rem;
       margin: 0;
-      padding: 0.75rem 1rem;
-      background: var(--mat-sys-surface-container-low);
     }
     .datos .cliente {
       grid-column: 1 / -1;
@@ -681,8 +674,28 @@ interface FilaPago {
       height: 100%;
       background: var(--mat-sys-primary);
     }
-    .pestanas ::ng-deep .mat-mdc-tab-body-content {
-      padding-top: 1rem;
+    .pestanas {
+      margin-top: auto;
+      padding-top: 0.25rem;
+      --mat-tab-divider-height: 0;
+      --mat-tab-container-height: 40px;
+      background: transparent;
+    }
+    .pestanas .mat-mdc-tab-link {
+      flex-grow: 0;
+    }
+    /* El contenido de la pestaña ocupa el resto del alto y se desplaza él solo. */
+    .panel {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 0.75rem 0 1rem;
+    }
+    /* Las grillas y bloques no se encogen: el panel se desplaza. */
+    .panel > * {
+      flex-shrink: 0;
     }
     h3 {
       margin: 1.25rem 0 0.5rem;
@@ -730,10 +743,6 @@ interface FilaPago {
     .codigo {
       font-family: monospace;
       word-break: break-all;
-    }
-    .relacionadas {
-      margin: 0;
-      padding-left: 1.2rem;
     }
     .vacio {
       color: var(--mat-sys-on-surface-variant);
@@ -788,6 +797,7 @@ export class FichaFacturaComponente {
   protected readonly error = signal<string | null>(null);
   protected readonly filtrosLineas = new FiltrosGrilla();
   protected readonly filtrosPagos = new FiltrosGrilla();
+  protected readonly pestana = signal<PestanaFacturaVenta>('factura');
 
   /** Líneas para la grilla: texto del producto y números solo para ordenar y filtrar. */
   protected readonly lineasVista = computed<FilaLinea[]>(() =>
@@ -833,6 +843,38 @@ export class FichaFacturaComponente {
     );
   });
 
+  /** Doble clic o Ctrl+Enter en una línea: abre su producto. */
+  protected readonly urlProducto = (l: FilaLinea): string | null =>
+    l.idProducto ? `/v/productos/${l.idProducto}` : null;
+
+  /** Factura origen y documentos hechos sobre esta (notas crédito, reemplazos…). */
+  protected readonly relacionadas = computed<DocumentoRelacionado[]>(() => {
+    const f = this.f();
+    if (!f) return [];
+    return [
+      ...(f.facturaOrigen
+        ? [
+            {
+              clave: 'origen',
+              documento: 'Factura origen',
+              ref: f.facturaOrigen,
+              url: f.idFacturaOrigen ? `/v/facturas/${f.idFacturaOrigen}` : null,
+              fecha: null,
+              total: null,
+            },
+          ]
+        : []),
+      ...f.relacionadas.map((r) => ({
+        clave: `f${r.id}`,
+        documento: this.tipos[r.tipo] ?? 'Factura',
+        ref: r.ref,
+        url: `/v/facturas/${r.id}`,
+        fecha: r.fecha,
+        total: r.total,
+      })),
+    ];
+  });
+
   /** Suma de los pagos visibles en centavos enteros (sin errores de coma flotante). */
   protected readonly totalPagos = computed(() =>
     (this.pagosVista().reduce((s, p) => s + Math.round(Number(p.valor) * 100), 0) / 100).toFixed(2),
@@ -842,7 +884,10 @@ export class FichaFacturaComponente {
     inject(Syncfusion).preparar();
     effect(() => {
       const id = this.id();
-      untracked(() => void this.cargar(id));
+      untracked(() => {
+        this.pestana.set('factura');
+        void this.cargar(id);
+      });
     });
   }
 
@@ -874,6 +919,22 @@ export class FichaFacturaComponente {
       this.pagosVista().map((p) => ({ ...p, fechaIso: p.fecha ? this.fecha(p.fecha) : '' })),
       'factura-pagos',
     );
+  }
+
+  /** Pestañas de la cabecera; Costos y Eventos según los permisos. */
+  protected pestanas(): Array<{ id: PestanaFacturaVenta; texto: string }> {
+    return [
+      { id: 'factura', texto: 'Factura' },
+      { id: 'movimientos', texto: 'Movimientos contables' },
+      ...(this.sesion.tiene('integros.costosfactura.read')
+        ? [{ id: 'costos' as const, texto: 'Costos y utilidad' }]
+        : []),
+      { id: 'dian', texto: 'DIAN' },
+      { id: 'documentos', texto: 'Documentos' },
+      ...(this.sesion.tiene('agenda.myactions.read')
+        ? [{ id: 'eventos' as const, texto: 'Eventos' }]
+        : []),
+    ];
   }
 
   protected puedePagar(f: FichaFactura): boolean {

@@ -23,6 +23,7 @@ import { AtajosService } from '../atajos/atajos.service';
 import { mensajeDeError } from '../sesion.service';
 import { enCampoEditable } from './campo-editable';
 import { type ColumnaGuardada, type ConfigGrilla, GrillasApi } from './grillas-api';
+import { Syncfusion } from '../syncfusion';
 
 /** Opciones del clic derecho en el encabezado (ids propios). */
 const MENU = [
@@ -85,6 +86,12 @@ export class VistaGrilla implements OnInit {
   private espera: ReturnType<typeof setTimeout> | undefined;
   private aplicando = false;
   private lista = false;
+
+  constructor() {
+    // Respaldo: estilos y textos de Syncfusion aunque la pantalla no llame a preparar(). La licencia
+    // se valida al crear la grilla, así que cada pantalla debe seguir llamándolo en su constructor.
+    inject(Syncfusion).preparar();
+  }
 
   readonly puedeAdministrar = signal(false);
   readonly tienePredeterminada = signal(false);
