@@ -85,3 +85,9 @@ export {
   MAX_BYTES_IMAGEN_CARRUSEL,
   MAX_IMAGENES_CARRUSEL,
 } from './carrusel-pos-web.service.js';
+export {
+  AperturasWebService,
+  type InformeCajaWeb,
+  type ListaAperturas,
+} from './aperturas-web.service.js';
+export type { DiaCaja, SesionCaja } from './aperturas-web.reglas.js';

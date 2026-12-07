@@ -3319,3 +3319,37 @@ Pedido del 2026-12-07 («sigue con inmuebles, vehículos y pólizas»).
 | Monto asegurado                                | `floatval`.                                                                                                       | Decimal exacto.                                                                                                                                                                         |
 | Lista                                          | Todas las entidades.                                                                                              | Solo la del usuario, con cuántos activos usan cada registro y, en las pólizas, si están vigentes, vencidas o por iniciar.                                                               |
 | Eliminar                                       | Solo por la API (`deleteActivo`), sin botón en la pantalla.                                                       | No se portó.                                                                                                                                                                            |
+
+### Aplicación web: Punto de venta → Aperturas y cierres, etapa P1 (consulta)
+
+Pedido del 2026-12-07 («sigue con lo pendiente de la migración»). Contabilidad quedó completa. De los
+módulos que seguían «en migración», Punto de venta es el más usado (pedidos de venta: mercaboy no tiene
+ninguno).
+
+- **Qué reemplaza.** `integrospos/backend/cierres/cierres.php` y `getCierres` de `CierresApi`, en
+  lectura.
+  - Una fila por cajero y día, con sus cajas.
+  - Debajo, las sesiones del día elegido.
+  - Con clic o Enter en una sesión, su informe de cierre en un panel. Es `obtenerDatosCierreApertura`,
+    el mismo informe ya portado para el POS.
+- **Permiso.** `integrospos.aperturas.read`, el del menú. La API de integros solo exigía una DOLAPIKEY.
+- **Sin script SQL.** Solo lee.
+- **Comparador** `comparar-aperturas-cierres.mts`: corre el `getCierres` real (agrupado y por sesión)
+  sobre una copia con casos agregados (nota crédito, entradas/salidas, medio de pago editado, error de
+  sincronización). Da cero diferencias en 12 sesiones y 10 días, salvo las correcciones.
+- **Siguen en integros:**
+  - P2: el cuadre (guardar, cerrar y reabrir, con su historial).
+  - P3: los PDF (por fila, por día y del rango).
+  - Abrir y cerrar la caja desde el backend.
+  - Los datos que reportó el POS (`getDatosPOSVerificado`).
+
+| Tema                         | integros                                                                                                                                           | erp-node                                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Facturas que cuentan         | Todas las de la apertura, también borradores y abandonadas.                                                                                        | **Corrige integros:** solo validadas o pagadas, como el informe de cierre.                             |
+| Entradas y salidas           | Las del usuario entre la hora de apertura y la de cierre: con dos cajas del mismo cajero a la vez se mezclan.                                      | **Corrige integros:** las de la apertura (`fk_apertura`), como el informe de cierre y el POS.          |
+| Notas crédito                | En el día, por `pos_source` = apertura y misma fecha; en la sesión, por `pos_source` = usuario o apertura y la hora. Pueden no coincidir entre sí. | **Corrige integros:** las de la apertura (`fk_apertura` de la nota), iguales en el día y en la sesión. |
+| Estado del día               | `MAX(estado)`: con una sesión cerrada y otra abierta, el día sale «Cerrado».                                                                       | **Corrige integros:** abierto mientras alguna sesión lo esté, y sin fecha de cierre.                   |
+| Almacén en varias sucursales | La lista por sesión repite la fila.                                                                                                                | **Corrige integros:** una fila por sesión, con las sucursales unidas.                                  |
+| Fechas del filtro            | Se arman dentro del SQL con el texto recibido (inyección).                                                                                         | **Corrige integros:** parámetros; rango de hasta un año (por defecto, los últimos 30 días).            |
+| Montos                       | `float`.                                                                                                                                           | Decimal exacto.                                                                                        |
+| Respuesta                    | Devuelve el SQL ejecutado.                                                                                                                         | No lo devuelve.                                                                                        |

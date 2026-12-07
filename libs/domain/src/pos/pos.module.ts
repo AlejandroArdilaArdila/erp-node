@@ -28,6 +28,8 @@ import { WompiWebService } from './wompi-web.service.js';
 import { TarifasPasarelasWebService } from './tarifas-pasarelas-web.service.js';
 import { TurnosPosWebRepositorio } from './turnos-pos-web.repositorio.js';
 import { TurnosPosWebService } from './turnos-pos-web.service.js';
+import { AperturasWebRepositorio } from './aperturas-web.repositorio.js';
+import { AperturasWebService } from './aperturas-web.service.js';
 import { DomiciliosPosWebRepositorio } from './domicilios-pos-web.repositorio.js';
 import { DomiciliosPosWebService } from './domicilios-pos-web.service.js';
 import { ComisionesMetodoWebRepositorio } from './comisiones-metodo-web.repositorio.js';
@@ -97,6 +99,8 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     InstaladoresPosWebService,
     CarruselPosWebRepositorio,
     CarruselPosWebService,
+    AperturasWebRepositorio,
+    AperturasWebService,
   ],
   exports: [
     TerminalUsuarioService,
@@ -119,6 +123,7 @@ import { UbicacionesCaja } from './ubicaciones-caja.js';
     ActualizacionPosWebService,
     InstaladoresPosWebService,
     CarruselPosWebService,
+    AperturasWebService,
   ],
 })
 export class PosDominioModule {}

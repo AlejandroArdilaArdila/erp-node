@@ -2,6 +2,7 @@
 export { FacturacionModule } from './facturacion.module.js';
 export {
   type CuentaBancaria,
+  type FacturaDeApertura,
   type FacturaPos,
   FacturasPosService,
   type FiltroFacturasPos,
