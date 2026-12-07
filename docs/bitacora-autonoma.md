@@ -142,11 +142,11 @@ teclado); después, retenciones que me practicaron fase 2.
 
 ### Avance
 
-| Parte                             | Estado                             | Notas                                                                                                                                                                                                                                                                                                                 |
-| --------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Tablas Syncfusion                 | Publicado (e70e8cc)                | 46 pantallas convertidas; ningún `<table>` queda en `apps/web`. Cambios de letras y de comportamiento en `docs/pendientes-equipo.md` («todas las tablas con la grilla Syncfusion»). Revisadas 28 pantallas en el banco de capturas sin errores ni saltos de página.                                                   |
-| Retenciones: consolidar (fase 2a) | Rama `retenciones-fase2` (2c99766) | Contabilidad › Retenciones › Consolidar: configuración (cuentas y terceros destino, manejo sin certificado, periodos de ICA), disponibles por declaración, consolidar con nota contable validada y asiento, historial, detalle y anular. Sonda OK en copia (`probar-retenciones-consolidacion.mts`). Espera el GRANT. |
-| Retenciones: fase 2b              | Pendiente                          | Ajuste, cargue desde Excel, solicitudes de certificados por correo y tarjetas siguen en integros.                                                                                                                                                                                                                     |
+| Parte                             | Estado              | Notas                                                                                                                                                                                                                                                                                                                                                       |
+| --------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tablas Syncfusion                 | Publicado (e70e8cc) | 46 pantallas convertidas; ningún `<table>` queda en `apps/web`. Cambios de letras y de comportamiento en `docs/pendientes-equipo.md` («todas las tablas con la grilla Syncfusion»). Revisadas 28 pantallas en el banco de capturas sin errores ni saltos de página.                                                                                         |
+| Retenciones: consolidar (fase 2a) | Publicado (2c99766) | Contabilidad › Retenciones › Consolidar: configuración (cuentas y terceros destino, manejo sin certificado, periodos de ICA), disponibles por declaración, consolidar con nota contable validada y asiento, historial, detalle y anular. Sonda OK en copia (`probar-retenciones-consolidacion.mts`). Sonda OK con los permisos de producción el 2026-12-07. |
+| Retenciones: fase 2b              | Pendiente           | Ajuste, cargue desde Excel, solicitudes de certificados por correo y tarjetas siguen en integros.                                                                                                                                                                                                                                                           |
 
 ### Decisiones tomadas
 
@@ -164,5 +164,6 @@ teclado); después, retenciones que me practicaron fase 2.
 
 ### Scripts SQL
 
-- `sql/2026-12-07_retenciones-consolidacion.sql`: **pendiente de correr por el usuario**. Al
-  correrlo se une `retenciones-fase2` y se publica.
+- `sql/2026-12-07_retenciones-consolidacion.sql`: corrido por el usuario el 2026-12-07 (GRANT
+  verificados en producción). Se unió `retenciones-fase2`, pasó `npm run check` (3163 unitarias y
+  351 e2e) y se publicó.
