@@ -139,6 +139,15 @@ function servicio(opciones: { estado?: number; lineas?: unknown[]; posteriores?:
     }),
     actualizarLinea: vi.fn(),
     borrar: vi.fn(),
+    notaPrivada: vi.fn().mockResolvedValue('priv'),
+    cerrar: vi.fn().mockResolvedValue(true),
+    marcarCliente: vi.fn(),
+    origenPedido: vi.fn().mockResolvedValue({ id: 5, ref: 'PR2612-0001', lineas: [] }),
+    clasificarFacturado: vi.fn().mockResolvedValue(true),
+    reabrir: vi.fn().mockResolvedValue(true),
+    definicionesExtras: vi.fn().mockResolvedValue({ cabecera: [], linea: [], listas: new Map() }),
+    datosFoto: vi.fn().mockResolvedValue(null),
+    registrarAuditoria: vi.fn(),
   };
   const constantes = {
     valores: vi.fn(
@@ -223,15 +232,103 @@ describe('PresupuestosEdicionService', () => {
 
   it('acciones según el estado', async () => {
     const { s } = servicio();
+    const ninguna = { cerrar: false, clasificarFacturado: false, reabrir: false };
     expect(await s.acciones(USUARIO, { estado: 'borrador', lineas: [] }, todo)).toEqual({
       editar: true,
       editarNotas: true,
       validar: false,
       aBorrador: false,
       borrar: true,
+      ...ninguna,
     });
     expect(
       await s.acciones(USUARIO, { estado: 'validado', lineas: [{}] }, (p) => p === 'propale.creer'),
-    ).toEqual({ editar: false, editarNotas: true, validar: false, aBorrador: true, borrar: false });
+    ).toEqual({
+      editar: false,
+      editarNotas: true,
+      validar: false,
+      aBorrador: true,
+      borrar: false,
+      ...ninguna,
+      cerrar: true,
+    });
+    expect(await s.acciones(USUARIO, { estado: 'firmado', lineas: [{}] }, todo)).toMatchObject({
+      cerrar: false,
+      clasificarFacturado: true,
+      reabrir: true,
+    });
+    expect(await s.acciones(USUARIO, { estado: 'facturado', lineas: [{}] }, todo)).toMatchObject({
+      clasificarFacturado: false,
+      reabrir: true,
+    });
+  });
+
+  it('firmar: suma la nota, marca al cliente y crea el pedido una sola vez', async () => {
+    const { s, repo } = servicio({ estado: 1 });
+    const auditarPedido = vi.fn();
+    const pedidos = {
+      pedidoDelPresupuesto: vi.fn().mockResolvedValue(null),
+      crear: vi.fn().mockResolvedValue({ id: 8, ref: '(PROV8)', auditar: auditarPedido }),
+    };
+    const r = await s.cerrar(USUARIO, 5, { estado: 'firmado', nota: 'Aprobada' }, todo, pedidos);
+    expect(r).toMatchObject({ estado: 'firmado', pedido: { id: 8, ref: '(PROV8)' } });
+    expect(repo.cerrar).toHaveBeenCalledWith(
+      expect.anything(),
+      5,
+      expect.objectContaining({ estado: 2, notaPrivada: 'priv\nAprobada' }),
+    );
+    expect(repo.marcarCliente).toHaveBeenCalledWith(expect.anything(), 2, true);
+    expect(auditarPedido).toHaveBeenCalled();
+
+    pedidos.pedidoDelPresupuesto.mockResolvedValue(8);
+    pedidos.crear.mockClear();
+    const { s: s2 } = servicio({ estado: 1 });
+    expect(await s2.cerrar(USUARIO, 5, { estado: 'firmado' }, todo, pedidos)).not.toHaveProperty(
+      'pedido',
+    );
+    expect(pedidos.crear).not.toHaveBeenCalled();
+  });
+
+  it('Corrige integros: si el pedido no se crea, el cierre falla entero (no queda firmado con un aviso)', async () => {
+    const { s } = servicio({ estado: 1 });
+    const pedidos = {
+      pedidoDelPresupuesto: vi.fn().mockResolvedValue(null),
+      crear: vi.fn().mockRejectedValue(new Error('sin permiso')),
+    };
+    await expect(s.cerrar(USUARIO, 5, { estado: 'firmado' }, todo, pedidos)).rejects.toThrow(
+      'sin permiso',
+    );
+  });
+
+  it('no firmado no crea pedido ni toca el tercero; solo se cierra un validado', async () => {
+    const { s, repo } = servicio({ estado: 1 });
+    const pedidos = { pedidoDelPresupuesto: vi.fn(), crear: vi.fn() };
+    expect(await s.cerrar(USUARIO, 5, { estado: 'no_firmado' }, todo, pedidos)).toMatchObject({
+      estado: 'no_firmado',
+    });
+    expect(repo.marcarCliente).not.toHaveBeenCalled();
+    expect(pedidos.crear).not.toHaveBeenCalled();
+    await expect(s.cerrar(USUARIO, 5, { estado: 'otro' }, todo, pedidos)).rejects.toMatchObject({
+      status: 400,
+    });
+    const { s: borrador } = servicio({ estado: 0 });
+    await expect(
+      borrador.cerrar(USUARIO, 5, { estado: 'firmado' }, todo, pedidos),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('facturado solo desde firmado; reabrir desde firmado, no firmado o facturado', async () => {
+    await expect(
+      servicio({ estado: 1 }).s.clasificarFacturado(USUARIO, 5, todo),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await servicio({ estado: 2 }).s.clasificarFacturado(USUARIO, 5, todo)).toMatchObject({
+      estado: 'facturado',
+    });
+    await expect(servicio({ estado: 1 }).s.reabrir(USUARIO, 5, todo)).rejects.toMatchObject({
+      status: 409,
+    });
+    expect(await servicio({ estado: 4 }).s.reabrir(USUARIO, 5, todo)).toMatchObject({
+      estado: 'validado',
+    });
   });
 });

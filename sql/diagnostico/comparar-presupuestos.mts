@@ -32,6 +32,10 @@ const { PresupuestosEdicionRepositorio } =
   await import('../../libs/domain/src/facturacion/presupuestos-edicion.repositorio.js');
 const { PresupuestosEdicionService } =
   await import('../../libs/domain/src/facturacion/presupuestos-edicion.service.js');
+const { PedidoDesdePresupuestoRepositorio } =
+  await import('../../libs/domain/src/pedidos/pedido-desde-presupuesto.repositorio.js');
+const { PedidoDesdePresupuestoService } =
+  await import('../../libs/domain/src/pedidos/pedido-desde-presupuesto.service.js');
 const { AppConfig } = await import('../../libs/shared/src/config/app-config.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
 const { phpHtmlEntityDecode } = await import('../../libs/shared/src/php/texto.js');
@@ -100,6 +104,7 @@ const dbErpPool = pool(COPIA_ERP);
 const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
 const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
   'sql/2026-12-07_presupuestos-escrituras.sql',
+  'sql/2026-12-07_presupuestos-cierre.sql',
 ]);
 const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const q = async (db: ReturnType<typeof pool>, s: string, p: unknown[] = []) =>
@@ -143,6 +148,9 @@ interface Op {
     | 'notas'
     | 'validar'
     | 'borrador'
+    | 'cerrar'
+    | 'facturada'
+    | 'reabrir'
     | 'borrar';
   datos?: Record<string, unknown>;
   /** Índice de la línea (0, 1…) en el orden en que se agregaron. */
@@ -246,7 +254,21 @@ const OPS: Op[] = [
   { nombre: 'nota pública validado', op: 'notas', datos: { notaPublica: 'Chao' } },
   { nombre: 'volver a borrador', op: 'borrador' },
   { nombre: 'validar de nuevo (conserva la ref)', op: 'validar' },
-  { nombre: 'borrar', op: 'borrar' },
+  {
+    nombre: 'cerrar firmado con nota (crea el pedido)',
+    op: 'cerrar',
+    datos: { estado: 2, nota: 'Aprobada por teléfono' },
+  },
+  { nombre: 'clasificar facturado', op: 'facturada' },
+  { nombre: 'reabrir desde facturado', op: 'reabrir' },
+  { nombre: 'cerrar no firmado', op: 'cerrar', datos: { estado: 3, nota: 'Muy caro' } },
+  { nombre: 'reabrir desde no firmado', op: 'reabrir' },
+  { nombre: 'cerrar firmado otra vez (ya tiene pedido)', op: 'cerrar', datos: { estado: 2 } },
+  {
+    nombre: 'borrar',
+    op: 'borrar',
+    esperada: 'Corrige integros: no borra un presupuesto del que ya salió un pedido',
+  },
 ];
 
 const ids: Record<'php' | 'erp', number> = { php: 0, erp: 0 };
@@ -294,6 +316,10 @@ const servicio = new PresupuestosEdicionService(
   constantes,
   new DocumentosService(new DocumentosRepositorio(dbErp), transacciones, constantes, config, reloj),
   reloj,
+);
+const pedidos = new PedidoDesdePresupuestoService(
+  new PedidoDesdePresupuestoRepositorio(),
+  constantes,
 );
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const todo = () => true;
@@ -346,6 +372,11 @@ const erp = async (o: Op) => {
     else if (o.op === 'notas') await cabecera(d);
     else if (o.op === 'validar') await servicio.validar(admin, ids.erp, todo);
     else if (o.op === 'borrador') await servicio.aBorrador(admin, ids.erp, todo);
+    else if (o.op === 'cerrar') {
+      const estado = d.estado === 2 ? 'firmado' : 'no_firmado';
+      await servicio.cerrar(admin, ids.erp, { estado, nota: d.nota }, todo, pedidos);
+    } else if (o.op === 'facturada') await servicio.clasificarFacturado(admin, ids.erp, todo);
+    else if (o.op === 'reabrir') await servicio.reabrir(admin, ids.erp, todo);
     else await servicio.borrar(admin, ids.erp, todo);
     return 'aceptada';
   } catch (e) {
@@ -356,7 +387,10 @@ const erp = async (o: Op) => {
 const sinReloj = (f: Record<string, unknown>) => {
   const r: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(f)) {
-    if (['tms', 'datec', 'date_valid'].includes(k)) r[k] = v === null ? null : 'fecha';
+    if (
+      ['tms', 'datec', 'date_valid', 'date_signature', 'date_cloture', 'date_creation'].includes(k)
+    )
+      r[k] = v === null ? null : 'fecha';
     else r[k] = v;
   }
   return r;
@@ -397,6 +431,39 @@ const estadoCrudo = async (
   lineas: (await q(db, 'SELECT * FROM llx_propaldet WHERE fk_propal = ? ORDER BY rang', [id])).map(
     ({ tms: _t, ...resto }) => resto,
   ),
+  cliente: await q(db, 'SELECT client FROM llx_societe WHERE rowid = ?', [cliente]),
+  vinculos: (
+    await q(
+      db,
+      `SELECT * FROM llx_element_element
+       WHERE (sourcetype = 'propal' AND fk_source = ?) OR (targettype = 'propal' AND fk_target = ?)`,
+      [id, id],
+    )
+  ).map(({ rowid: _r, ...resto }) => resto),
+  pedidos: (
+    await q(
+      db,
+      `SELECT c.* FROM llx_commande c JOIN llx_element_element e ON e.fk_target = c.rowid
+       AND e.targettype = 'commande' AND e.sourcetype = 'propal' AND e.fk_source = ? ORDER BY c.rowid`,
+      [id],
+    )
+  ).map((f) => sinReloj(f)),
+  lineasPedido: (
+    await q(
+      db,
+      `SELECT d.* FROM llx_commandedet d JOIN llx_element_element e ON e.fk_target = d.fk_commande
+       AND e.targettype = 'commande' AND e.sourcetype = 'propal' AND e.fk_source = ? ORDER BY d.rowid`,
+      [id],
+    )
+  ).map(({ rowid: _r, ...resto }) => resto),
+  extrasPedido: (
+    await q(
+      db,
+      `SELECT x.* FROM llx_commande_extrafields x JOIN llx_element_element e ON e.fk_target = x.fk_object
+       AND e.targettype = 'commande' AND e.sourcetype = 'propal' AND e.fk_source = ?`,
+      [id],
+    )
+  ).map(({ rowid: _r, tms: _t, ...resto }) => resto),
   eventos: await q(
     db,
     `SELECT id, ref, code, fk_action, label, note, fk_soc, fk_user_author, fk_user_action, elementtype,

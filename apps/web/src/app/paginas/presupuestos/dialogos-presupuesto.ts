@@ -357,3 +357,87 @@ export class DialogoLineaPresupuesto {
     });
   }
 }
+
+// ── Cerrar ──
+
+export interface DatosCierrePresupuesto {
+  ref: string;
+}
+
+export interface CierrePresupuesto {
+  estado: 'firmado' | 'no_firmado';
+  nota: string | null;
+}
+
+/**
+ * Cerrar el presupuesto validado (action=closeas de integros): firmado o no firmado, con una nota
+ * que se suma a la nota privada. Firmado crea el pedido de venta. G o Ctrl+S cierra.
+ */
+@Component({
+  selector: 'erp-dialogo-cierre-presupuesto',
+  imports: [
+    Atajo,
+    FormsModule,
+    MatButtonModule,
+    MatDialogModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatSelectModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(keydown.control.s)': 'guardar($event)' },
+  template: `
+    <h2 mat-dialog-title>Cerrar {{ d.ref }}</h2>
+    <mat-dialog-content>
+      <div class="rejilla">
+        <mat-form-field>
+          <mat-label>Cerrar como</mat-label>
+          <mat-select required [(ngModel)]="estado" cdkFocusInitial>
+            <mat-option value="firmado">Firmado (aceptado por el cliente)</mat-option>
+            <mat-option value="no_firmado">No firmado (rechazado)</mat-option>
+          </mat-select>
+          @if (estado === 'firmado') {
+            <mat-hint>Se crea el pedido de venta en borrador si aún no tiene uno.</mat-hint>
+          }
+        </mat-form-field>
+      </div>
+      <mat-form-field class="ancho">
+        <mat-label>Nota</mat-label>
+        <textarea matInput rows="3" maxlength="5000" [(ngModel)]="nota"></textarea>
+        <mat-hint>Se agrega a la nota privada.</mat-hint>
+      </mat-form-field>
+    </mat-dialog-content>
+    <mat-dialog-actions align="end">
+      <button mat-button mat-dialog-close>Cancelar</button>
+      <button mat-flat-button erpAtajo="G" (click)="aceptar()" [disabled]="!estado">Cerrar</button>
+    </mat-dialog-actions>
+  `,
+  styles: `
+    .rejilla {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 1.25rem;
+      min-width: min(30rem, 80vw);
+      margin-bottom: 1.25rem;
+    }
+    .ancho {
+      width: 100%;
+    }
+  `,
+})
+export class DialogoCierrePresupuesto {
+  protected readonly d = inject<DatosCierrePresupuesto>(MAT_DIALOG_DATA);
+  private readonly ref = inject(MatDialogRef<DialogoCierrePresupuesto, CierrePresupuesto>);
+  protected estado: CierrePresupuesto['estado'] | null = null;
+  protected nota = '';
+
+  protected guardar(e: Event): void {
+    e.preventDefault();
+    this.aceptar();
+  }
+
+  protected aceptar(): void {
+    if (!this.estado) return;
+    this.ref.close({ estado: this.estado, nota: this.nota.trim() || null });
+  }
+}

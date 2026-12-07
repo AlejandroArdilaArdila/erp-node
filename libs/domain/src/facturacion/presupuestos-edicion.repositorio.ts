@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { type LegacyTx, PREFIJO_LEGADO } from '@erp/database';
+import { opcionesSelectExtra } from '@erp/dolibarr';
 import { type SQL, sql } from 'drizzle-orm';
+import type { PresupuestoOrigen } from '@erp/domain/pedidos';
 import type { DatosFotoPresupuesto, DefinicionExtra, FilaExtra } from './presupuesto-auditoria.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
@@ -551,6 +553,162 @@ export class PresupuestosEdicionRepositorio {
         ${a.idUsuario}, ${a.ahora}, ${a.cambios})`);
   }
 
+  // ── Cerrar, facturado y reabrir ───────────────────────────────────────────────────────────
+
+  /**
+   * Propal::closeProposal (desde validado): la nota se suma a la privada (dol_concatdesc, la da
+   * quien llama) y la pública se reescribe igual; firmado guarda fecha y usuario de la firma.
+   */
+  async cerrar(
+    tx: LegacyTx,
+    id: number,
+    c: { estado: 2 | 3; notaPrivada: string; idUsuario: number; ahora: string },
+  ): Promise<boolean> {
+    const firma =
+      c.estado === 2
+        ? sql`, date_signature = ${c.ahora}, fk_user_signature = ${c.idUsuario}`
+        : sql``;
+    return (
+      (await afectadas(
+        tx,
+        sql`UPDATE ${t('propal')} SET fk_statut = ${c.estado}, note_private = ${c.notaPrivada},
+              note_public = COALESCE(note_public, '')${firma}
+            WHERE rowid = ${id} AND fk_statut = 1`,
+      )) > 0
+    );
+  }
+
+  /** Propal::classifyBilled (solo desde firmado). */
+  async clasificarFacturado(
+    tx: LegacyTx,
+    id: number,
+    idUsuario: number,
+    ahora: string,
+  ): Promise<boolean> {
+    return (
+      (await afectadas(
+        tx,
+        sql`UPDATE ${t('propal')} SET fk_statut = 4, note_private = COALESCE(note_private, ''),
+              date_cloture = ${ahora}, fk_user_cloture = ${idUsuario}
+            WHERE rowid = ${id} AND fk_statut = 2`,
+      )) > 0
+    );
+  }
+
+  /** Propal::reopen a validado (desde firmado, no firmado, facturado o cancelado). */
+  async reabrir(tx: LegacyTx, id: number): Promise<boolean> {
+    return (
+      (await afectadas(
+        tx,
+        sql`UPDATE ${t('propal')} SET fk_statut = 1, date_cloture = NULL, fk_user_cloture = NULL
+            WHERE rowid = ${id} AND fk_statut IN (2, 3, 4, -1)`,
+      )) > 0
+    );
+  }
+
+  /** Nota privada actual (para sumarle la del cierre). */
+  async notaPrivada(tx: LegacyTx, id: number): Promise<string | null> {
+    const [f] = await filas(tx, sql`SELECT note_private FROM ${t('propal')} WHERE rowid = ${id}`);
+    return f ? texto(f.note_private) : null;
+  }
+
+  /**
+   * Societe::setAsCustomer al firmar: cliente (1), o cliente y prospecto (3) si era prospecto. Se
+   * escribe aquí y no con el dominio terceros porque terceros depende de facturación.
+   */
+  async marcarCliente(tx: LegacyTx, idTercero: number, conservarProspecto: boolean) {
+    await tx.execute(
+      sql`UPDATE ${t('societe')}
+          SET client = ${conservarProspecto ? sql`CASE WHEN client IN (2, 3) THEN 3 ELSE 1 END` : sql`1`}
+          WHERE rowid = ${idTercero}`,
+    );
+  }
+
+  /** Lo que createFromProposal copia del presupuesto al pedido. */
+  async origenPedido(tx: LegacyTx, id: number, entidad: number): Promise<PresupuestoOrigen | null> {
+    const [p] = await filas(
+      tx,
+      sql`SELECT rowid, ref, fk_soc, fk_projet, ref_client, note_private, note_public,
+                 fk_cond_reglement, deposit_percent, fk_mode_reglement, fk_account, fk_availability,
+                 fk_input_reason, ${FECHA_HORA('date_livraison')} AS date_livraison, fk_delivery_address,
+                 fk_shipping_method, fk_warehouse,
+                 fk_incoterms, location_incoterms
+          FROM ${t('propal')} WHERE rowid = ${id}`,
+    );
+    if (!p) return null;
+    const lineas = await filas(
+      tx,
+      sql`SELECT fk_product, label, description, vat_src_code, tva_tx, localtax1_tx, localtax2_tx, qty,
+                 remise_percent, fk_remise_except, CAST(subprice AS DECIMAL(24,8)) AS subprice,
+                 product_type, ${FECHA_HORA('date_start')} AS date_start,
+                 ${FECHA_HORA('date_end')} AS date_end, info_bits,
+                 CAST(buy_price_ht AS DECIMAL(24,8)) AS buy_price_ht, fk_product_fournisseur_price,
+                 special_code, rang, fk_unit
+          FROM ${t('propaldet')} WHERE fk_propal = ${id} ORDER BY rang, rowid`,
+    );
+    // fetch_optionals: todos los campos adicionales definidos del presupuesto (null sin valor).
+    const definidos = (
+      await filas(
+        tx,
+        sql`SELECT name, entity FROM ${t('extrafields')} WHERE elementtype = 'propal'`,
+      )
+    )
+      .filter((f) => ['0', String(entidad)].includes(String(texto(f.entity) ?? '')))
+      .map((f) => texto(f.name) ?? '')
+      .filter((nombre) => /^[a-z_0-9]+$/.test(nombre));
+    const [fila] = await filas(
+      tx,
+      sql`SELECT * FROM ${t('propal_extrafields')} WHERE fk_object = ${id}`,
+    );
+    const extras: Record<string, string | null> = {};
+    for (const nombre of definidos) extras[nombre] = fila ? texto(fila[nombre]) : null;
+    const id0 = (v: unknown) => (n(v) > 0 ? n(v) : null);
+    return {
+      id: n(p.rowid),
+      ref: texto(p.ref) ?? '',
+      idTercero: n(p.fk_soc),
+      idProyecto: id0(p.fk_projet),
+      refCliente: texto(p.ref_client),
+      notaPrivada: texto(p.note_private),
+      notaPublica: texto(p.note_public),
+      condicionPago: id0(p.fk_cond_reglement),
+      anticipo: texto(p.deposit_percent),
+      modoPago: id0(p.fk_mode_reglement),
+      cuenta: id0(p.fk_account),
+      disponibilidad: id0(p.fk_availability),
+      origen: id0(p.fk_input_reason),
+      entrega: texto(p.date_livraison),
+      direccionEntrega: id0(p.fk_delivery_address),
+      metodoEnvio: id0(p.fk_shipping_method),
+      almacen: id0(p.fk_warehouse),
+      incoterms: n(p.fk_incoterms),
+      lugarIncoterms: texto(p.location_incoterms),
+      extras,
+      lineas: lineas.map((l) => ({
+        idProducto: id0(l.fk_product),
+        etiqueta: texto(l.label),
+        descripcion: texto(l.description),
+        codigoIva: texto(l.vat_src_code),
+        iva: texto(l.tva_tx) ?? '0',
+        localtax1: texto(l.localtax1_tx) ?? '0',
+        localtax2: texto(l.localtax2_tx) ?? '0',
+        cantidad: texto(l.qty) ?? '0',
+        descuento: texto(l.remise_percent) ?? '0',
+        idDescuentoCliente: id0(l.fk_remise_except),
+        precio: texto(l.subprice) ?? '0',
+        tipo: n(l.product_type),
+        inicio: texto(l.date_start),
+        fin: texto(l.date_end),
+        infoBits: n(l.info_bits),
+        precioCompra: texto(l.buy_price_ht),
+        idPrecioProveedor: id0(l.fk_product_fournisseur_price),
+        codigoEspecial: n(l.special_code),
+        rang: n(l.rang),
+        unidad: id0(l.fk_unit),
+      })),
+    };
+  }
+
   // ── Foto para la auditoría ────────────────────────────────────────────────────────────────
 
   /** ExtraFields::fetch_name_optionals_label de propal y propaldet (orden por pos). */
@@ -575,6 +733,7 @@ export class PresupuestosEdicionRepositorio {
       tipo: texto(f.type) ?? '',
       visible: !['', '0'].includes((texto(f.list) ?? '').trim()),
       calculado: !!texto(f.fieldcomputed),
+      opciones: opcionesSelectExtra(texto(f.param)),
     });
     const listas = new Map<string, string>();
     for (const f of r) {

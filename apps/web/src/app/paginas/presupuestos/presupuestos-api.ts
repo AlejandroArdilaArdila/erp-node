@@ -70,6 +70,9 @@ export interface AccionesPresupuesto {
   validar: boolean;
   aBorrador: boolean;
   borrar: boolean;
+  cerrar: boolean;
+  clasificarFacturado: boolean;
+  reabrir: boolean;
 }
 
 export interface PresupuestoFicha extends PresupuestoFila {
@@ -149,7 +152,9 @@ export interface LineaPresupuestoEntrada {
 export interface ResultadoPresupuesto {
   id: number;
   ref: string;
-  estado: 'borrador' | 'validado';
+  estado: EstadoPresupuesto;
+  /** Pedido de venta creado al cerrar como firmado. */
+  pedido?: { id: number; ref: string };
 }
 
 /** Columnas por las que el servidor ordena (CAMPOS_PRESUPUESTO). */
@@ -238,5 +243,20 @@ export class PresupuestosApi {
 
   aBorrador(id: number): Promise<ResultadoPresupuesto> {
     return firstValueFrom(this.http.post<ResultadoPresupuesto>(`${BASE}/${id}/borrador`, {}));
+  }
+
+  cerrar(
+    id: number,
+    c: { estado: 'firmado' | 'no_firmado'; nota: string | null },
+  ): Promise<ResultadoPresupuesto> {
+    return firstValueFrom(this.http.post<ResultadoPresupuesto>(`${BASE}/${id}/cerrar`, c));
+  }
+
+  clasificarFacturado(id: number): Promise<ResultadoPresupuesto> {
+    return firstValueFrom(this.http.post<ResultadoPresupuesto>(`${BASE}/${id}/facturado`, {}));
+  }
+
+  reabrir(id: number): Promise<ResultadoPresupuesto> {
+    return firstValueFrom(this.http.post<ResultadoPresupuesto>(`${BASE}/${id}/reabrir`, {}));
   }
 }
