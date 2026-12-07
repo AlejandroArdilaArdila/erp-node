@@ -2931,8 +2931,46 @@ Pedido del 2026-12-07 («sigue con la etapa C2 de presupuestos»).
 | Modelo                            | `cyan` (el configurado).                                     | `cotizacion_simple`, por decisión del usuario.                                                                                                  |
 | Variables no soportadas           | Quedan en el texto sin aviso.                                | Se avisan en el formulario y quedan sin reemplazar.                                                                                             |
 | Editor del mensaje                | CKEditor.                                                    | Vista previa y edición del HTML como texto.                                                                                                     |
-| Remitente                         | Usuario, empresa, robot, alias y otros correos configurados. | Solo usuario, empresa y robot.                                                                                                                  |
-| Texto HTML en el PDF              | TCPDF dibuja el HTML de las notas.                           | Se dibuja como texto plano, con párrafos y saltos.                                                                                              |
+
+### Aplicación web: Ventas → Presupuestos (etapa C3: factura desde el presupuesto)
+
+Pedido del 2026-12-07 («sigue con la etapa C3 de presupuestos»).
+
+- **Crear factura** (`GET`/`POST /api/web/presupuestos/:id/factura`, C en la ficha). Solo se ofrece con el
+  presupuesto firmado, si los presupuestos son facturables y el usuario tiene el permiso «Crear facturas».
+- Hace lo mismo que `custom/integros/facture/card.php` con `origin=propal`: crea una factura estándar al
+  100 % en borrador, con ref provisional `(PROVn)`.
+  - Toma las líneas elegidas, la fecha (sin pasar de hoy) y la condición de pago (la del presupuesto o
+    la del cliente).
+  - La cuenta bancaria viene del presupuesto o del cliente y queda fija.
+  - El modo de pago es `PREDEFINED_PAYMENT_MODE` y el modelo, `FACTURE_ADDON_PDF`.
+  - Copia los campos adicionales visibles del presupuesto.
+  - Lleva los campos de integros: tipo de factura (`integrosFiltrarOpcionesTipoFac`), CIIU aplicado,
+    método de pago con la cuenta y contacto.
+  - Crea el vínculo presupuesto → factura.
+  - Registra la auditoría de factura nueva (`BILL_CREATE` de integros: evento `AC_BILL_MODIFY` y fila
+    en `facturas_cliente`).
+  - Al terminar, abre la factura en la web.
+- La validación de la factura (y la DIAN) sigue en Dolibarr.
+- El comparador suma 4 operaciones: facturar sin firmar, con fecha futura, todas las líneas con cuenta y
+  contacto, y una sola línea con notas y otro CIIU. Da cero diferencias con los permisos de producción.
+  No hace falta un GRANT nuevo: las tablas de factura ya tenían permiso por las ventas del POS.
+- **Refactor:** la foto de auditoría de facturas (proveedor y cliente) pasó a `@erp/dolibarr`
+  (`auditoria-facturas.ts`), igual que `vencimientoPago`. Facturación no puede importar compras.
+
+| Tema                                | integros                                                                                           | erp-node                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Contacto de la factura              | Acepta cualquier id de contacto que llegue en el formulario.                                       | **Corrige integros:** solo contactos del cliente (prueba de regresión).                                        |
+| Ninguna línea elegida               | Crea la factura vacía.                                                                             | **Corrige integros:** pide al menos una línea (prueba de regresión).                                           |
+| Etiquetas de columnas en auditoría  | `integrosAuditoriaEtiquetaColumna` traduce alias, dni, address2…                                   | **Corrige erp-node:** la auditoría de ventas usaba el nombre de la columna; ahora usa las mismas etiquetas.    |
+| Campos adicionales fecha/fecha-hora | `dol_print_date` (`day` / `dayhour`).                                                              | **Corrige erp-node:** la foto de auditoría los mostraba crudos (prueba de regresión).                          |
+| Anticipo, porcentaje, situación     | La ficha permite factura de anticipo, por porcentaje o de situación.                               | Solo la estándar al 100 %. Las otras siguen en Dolibarr (en producción no se ha facturado ningún presupuesto). |
+| Precio por almacén, centro de costo | Resuelve el almacén y el centro del usuario (`PRECIOS_VENTA_POR_ALMACEN`, `MAIN_INFO_COSTCENTER`). | Con esas opciones activas, rechaza y manda a Dolibarr (hoy están apagadas).                                    |
+| PDF de la factura                   | Lo genera al crearla.                                                                              | No lo genera; se regenera en Dolibarr.                                                                         |
+| Líneas con precio negativo          | Las copia.                                                                                         | Rechaza y manda a Dolibarr (descuentos de cliente aplicados como línea).                                       |
+| Otros campos del formulario         | Proyecto, plantilla de factura recurrente, moneda, retención en garantía, etc.                     | Solo los campos que usa la ficha de integros en Mercaboy.                                                      |
+| Remitente                           | Usuario, empresa, robot, alias y otros correos configurados.                                       | Solo usuario, empresa y robot.                                                                                 |
+| Texto HTML en el PDF                | TCPDF dibuja el HTML de las notas.                                                                 | Se dibuja como texto plano, con párrafos y saltos.                                                             |
 
 ### Aplicación web: Ventas → Nota crédito desde la ficha de la factura
 

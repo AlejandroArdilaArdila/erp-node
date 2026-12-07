@@ -274,6 +274,8 @@ export interface AccionesPresupuesto {
   cerrar: boolean;
   clasificarFacturado: boolean;
   reabrir: boolean;
+  /** «Crear factura»: firmado, facturable y con permiso de crear facturas. */
+  facturar: boolean;
 }
 
 export type EstadoResultado = 'borrador' | 'validado' | 'firmado' | 'no_firmado' | 'facturado';
@@ -380,6 +382,10 @@ export class PresupuestosEdicionService {
         (activa(cfg.get('PROPAL_REOPEN_UNSIGNED_ONLY'))
           ? p.estado === 'no_firmado'
           : ['firmado', 'no_firmado', 'facturado'].includes(p.estado)),
+      facturar:
+        puede('facture.creer') &&
+        p.estado === 'firmado' &&
+        !activa(cfg.get('PROPOSAL_ARE_NOT_BILLABLE')),
     };
   }
 

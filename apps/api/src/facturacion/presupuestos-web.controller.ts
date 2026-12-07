@@ -21,6 +21,7 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  FacturaDesdePresupuestoService,
   PresupuestosDocumentoService,
   PresupuestosEdicionService,
   PresupuestosService,
@@ -31,9 +32,9 @@ import { PedidoDesdePresupuestoService } from '@erp/domain/pedidos';
 /**
  * Presupuestos de la aplicación web: listado, ficha, edición del borrador (crear, líneas, validar,
  * volver a borrador, eliminar) y cierre (firmado con su pedido de venta, no firmado, facturado,
- * reabrir), PDF (formato cotizacion_simple) y envío por correo. Permiso de Dolibarr «Leer
- * presupuestos»; cada escritura exige además el suyo. La factura desde el presupuesto sigue en
- * integros.
+ * reabrir), PDF (formato cotizacion_simple), envío por correo y la factura en borrador desde el
+ * presupuesto firmado. Permiso de Dolibarr «Leer presupuestos»; cada escritura exige además el
+ * suyo (la factura, «Crear facturas»). La validación de la factura (DIAN) sigue en Dolibarr.
  */
 @ApiTags('Web: presupuestos')
 @Controller('web/presupuestos')
@@ -46,6 +47,7 @@ export class PresupuestosWebController {
     private readonly sesiones: SesionWebService,
     private readonly pedidos: PedidoDesdePresupuestoService,
     private readonly documento: PresupuestosDocumentoService,
+    private readonly factura: FacturaDesdePresupuestoService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoFactura> {
@@ -245,5 +247,43 @@ export class PresupuestosWebController {
     @Body() cuerpo: unknown,
   ) {
     return this.documento.enviarCorreo(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Get(':id/factura')
+  @ApiOperation({
+    summary:
+      'Formulario de la factura desde el presupuesto firmado: condiciones, cuentas, contactos, CIIU, tipos y líneas',
+  })
+  async formularioFactura(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.factura.formulario(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/factura')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Crear la factura en borrador desde el presupuesto firmado' })
+  @ApiBody({
+    schema: {
+      example: {
+        fecha: '2026-12-07',
+        condicionPago: 2,
+        cuenta: 3,
+        contacto: null,
+        lineas: [10, 11],
+        notaPublica: '',
+        notaPrivada: '',
+        ciiu: '1011',
+        tipoFactura: '1',
+      },
+    },
+  })
+  async crearFactura(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.factura.crear(actor, id, cuerpo, await this.tiene(actor));
   }
 }

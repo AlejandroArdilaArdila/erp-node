@@ -23,6 +23,8 @@
  *   reabrir    action=confirm_reopen      reopen(1)
  *   borrar     action=confirm_delete      delete
  *   pdf        builddoc (cotizacion_simple) contenido del PDF antes de dibujarlo (no escribe)
+ *   facturar   facture/card.php action=add origin=propal: factura estándar en borrador con las líneas
+ *              elegidas (Facture::create + addline + update_price, campos de integros) y su auditoría
  *   enviar     action=presend + send      asunto y mensaje de la plantilla (presend) y lo que
  *                                         actions_sendmails.inc.php hace tras enviar: el trigger
  *                                         PROPAL_SENTBYMAIL (el correo no sale)
@@ -189,6 +191,83 @@ if ($e['op'] === 'crear') {
 	if ($id <= 0) { $db->rollback(); $falla(''); }
 	$db->commit();
 	$salida['id'] = $id;
+} elseif ($e['op'] === 'facturar') {
+	// Ficha de facturas de integros (custom/integros/facture/card.php) action=add con origin=propal:
+	// factura estándar al 100 %, con las líneas elegidas de la cotización (toselect)
+	require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/integros.lib.php';
+	require_once DOL_DOCUMENT_ROOT.'/custom/integros/lib/facturas.lib.php';
+	require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
+	if ($o->fetch((int) $e['id']) <= 0) $falla('No existe');
+	$o->fetch_thirdparty();
+	if ((int) $o->status !== Propal::STATUS_SIGNED || getDolGlobalString('PROPOSAL_ARE_NOT_BILLABLE')) $falla('Solo se factura un presupuesto firmado.');
+	$f = new Facture($db);
+	$extrafields->fetch_name_optionals_label($f->table_element);
+	// Formulario de creación: los campos adicionales con lo que trae la cotización ($object->array_options =
+	// $objectsrc->array_options) y el tipo de factura filtrado; lo que el usuario cambie llega por POST
+	$o->fetch_optionals();
+	$_POST = array();
+	foreach ($o->array_options as $k => $v) $_POST[$k] = $v;
+	$_POST['options_tipo_fac'] = $e['tipoFac'] ?? integrosFiltrarOpcionesTipoFac($extrafields, $f->table_element);
+	if (array_key_exists('almacen', $e)) $_POST['options_fk_almacen_venta'] = $e['almacen'];
+	if ($extrafields->setOptionalsFromPost(null, $f) < 0) $falla('extrafields');
+	$f->array_options['options_ciiu_aplicado'] = resolverCiiuAplicadoEmpresa('', $e['ciiu'] ?? '');
+	$cuenta = (int) ($e['cuenta'] ?? 0);
+	$f->array_options['options_metodoPago'] = json_encode(array());
+	if (!empty($cuenta)) $f->array_options['options_metodoPago'] = json_encode(array(array('idMetodo' => $cuenta, 'valor' => 0)));
+	if (!empty($e['contacto'])) $f->array_options['options_contacto'] = (string) $e['contacto'];
+	$dateinvoice = dol_mktime(0, 0, 0, (int) substr($e['fecha'], 5, 2), (int) substr($e['fecha'], 8, 2), (int) substr($e['fecha'], 0, 4), 'tzserver');
+	if ($dateinvoice > (dol_get_last_hour(dol_now('tzuserrel')) + getDolGlobalInt('INVOICE_MAX_FUTURE_DELAY'))) $falla($langs->trans('ErrorDateIsInFuture'));
+	$db->begin();
+	$f->socid = $o->socid;
+	$f->type = Facture::TYPE_STANDARD;
+	$f->subtype = '';
+	$f->ref = '';
+	$f->date = $dateinvoice;
+	$f->date_pointoftax = '';
+	$f->note_public = trim((string) ($e['notaPublica'] ?? ''));
+	$f->note_private = trim((string) ($e['notaPrivada'] ?? ''));
+	$f->ref_client = $o->ref_client;
+	$f->ref_customer = $o->ref_client;
+	$f->model_pdf = getDolGlobalString('FACTURE_ADDON_PDF');
+	$f->fk_project = $o->fk_project;
+	$f->cond_reglement_id = (int) $e['condicionPago'];
+	$f->mode_reglement_id = getDolGlobalInt('PREDEFINED_PAYMENT_MODE');
+	$f->fk_account = $cuenta;
+	$f->amount = price2num('');
+	$f->fk_incoterms = '';
+	$f->location_incoterms = '';
+	$f->multicurrency_code = '';
+	$f->multicurrency_tx = 0;
+	$f->retained_warranty = 0;
+	$f->retained_warranty_fk_cond_reglement = 0;
+	$f->retained_warranty_date_limit = $f->calculate_date_lim_reglement($f->retained_warranty_fk_cond_reglement);
+	$f->fetch_thirdparty();
+	$f->origin = 'propal';
+	$f->origin_id = $o->id;
+	$f->linked_objects[$f->origin] = $f->origin_id;
+	$idFactura = $f->create($user);
+	if ($idFactura <= 0) { $db->rollback(); $falla($f->error ?: implode(' ', (array) $f->errors)); }
+	$o->fetch_lines();
+	$elegidas = $e['lineas'] ?? array_map(function ($l) { return $l->id; }, $o->lines);
+	$fk_parent_line = 0;
+	foreach ($o->lines as $l) {
+		if (!in_array($l->id, $elegidas)) continue;
+		if ($l->subprice < 0) { $db->rollback(); $falla('Línea negativa: el banco no la cubre'); }
+		$product_type = $l->product_type ?? ($l->type ?? Product::TYPE_PRODUCT);
+		$date_start = $l->date_start ?: false;
+		$date_end = $l->date_end ?: false;
+		if (($l->product_type != 9 && empty($l->fk_parent_line)) || $l->product_type == 9) $fk_parent_line = 0;
+		$l->fetch_optionals();
+		$tva_tx = $l->tva_tx;
+		if (!empty($l->vat_src_code) && !preg_match('/\(/', $tva_tx)) $tva_tx .= ' ('.$l->vat_src_code.')';
+		$r = $f->addline($l->desc ?: '', $l->subprice, $l->qty, $tva_tx, get_localtax($tva_tx, 1, $f->thirdparty), get_localtax($tva_tx, 2, $f->thirdparty), $l->fk_product, $l->remise_percent, $date_start, $date_end, 0, $l->info_bits, $l->fk_remise_except, 'HT', 0, $product_type, $l->rang, $l->special_code, $f->origin, $l->rowid, $fk_parent_line, $l->fk_fournprice, $l->pa_ht, $l->label ?: '', $l->array_options, $l->situation_percent ?? 100, $l->fk_prev_id ?? 0, $l->fk_unit, 0, '', 1);
+		if ($r <= 0) { $db->rollback(); $falla($f->error ?: implode(' ', (array) $f->errors)); }
+		if ($l->product_type == 9) $fk_parent_line = $r;
+	}
+	$f->update_price(1, 'auto', 0, $mysoc);
+	$db->commit();
+	$salida['factura'] = $idFactura;
 } else {
 	if ($o->fetch((int) $e['id']) <= 0) $falla('No existe');
 	$o->fetch_thirdparty();

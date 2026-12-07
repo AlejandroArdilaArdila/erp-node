@@ -131,7 +131,19 @@ export function textoAuditoria(v: string | null | undefined): string {
 export const recortarAuditoria = (s: string, n: number) =>
   [...s].length > n + 1 ? `${[...s].slice(0, n).join('')}…` : s;
 
-const etiquetaColumna = (c: string) => c.charAt(0).toUpperCase() + c.slice(1).replace(/_/g, ' ');
+/** integrosAuditoriaEtiquetaColumna: las columnas conocidas y, si no, la columna legible. */
+const ETIQUETAS_COLUMNA: Record<string, string> = {
+  alias: 'Alias',
+  dni: 'Documento',
+  address2: 'Dirección 2',
+  vat_number: 'NIT / IVA',
+  company: 'Empresa',
+  other: 'Otros datos',
+  prestashop_address_id: 'ID dirección PrestaShop',
+  prestashop_customer_id: 'ID cliente PrestaShop',
+};
+const etiquetaColumna = (c: string) =>
+  ETIQUETAS_COLUMNA[c] ?? c.charAt(0).toUpperCase() + c.slice(1).replace(/_/g, ' ');
 
 /** ExtraFields::showOutputField, como lo deja integrosAuditoriaFotoExtras. */
 function valorExtra(d: DefinicionExtra, v: string, etiquetaLista: string | undefined): string {
@@ -146,6 +158,12 @@ function valorExtra(d: DefinicionExtra, v: string, etiquetaLista: string | undef
         break;
       case 'select':
         texto = d.opciones?.[v] ?? '';
+        break;
+      case 'date':
+        texto = fechaAuditoria(v);
+        break;
+      case 'datetime':
+        texto = fechaHoraAuditoria(v);
         break;
       case 'boolean':
         texto = '';

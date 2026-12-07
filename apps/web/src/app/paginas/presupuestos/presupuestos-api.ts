@@ -73,6 +73,37 @@ export interface AccionesPresupuesto {
   cerrar: boolean;
   clasificarFacturado: boolean;
   reabrir: boolean;
+  facturar: boolean;
+}
+
+/** Formulario de la factura desde el presupuesto firmado (GET /:id/factura). */
+export interface FormularioFacturaPresupuesto {
+  ref: string;
+  cliente: string;
+  fecha: string;
+  condiciones: Array<{ id: number; etiqueta: string }>;
+  condicionPago: number | null;
+  cuentas: Array<{ id: number; etiqueta: string }>;
+  cuenta: number | null;
+  cuentaFija: boolean;
+  contactos: Array<{ id: number; etiqueta: string }>;
+  ciius: Array<{ codigo: string; etiqueta: string }>;
+  ciiu: string | null;
+  tipos: Array<{ clave: string; etiqueta: string }>;
+  tipo: string | null;
+  lineas: Array<{ id: number; descripcion: string; cantidad: string; totalSinIva: string }>;
+}
+
+export interface FacturaPresupuestoNueva {
+  fecha: string;
+  condicionPago: number;
+  cuenta: number | null;
+  contacto: number | null;
+  lineas: number[];
+  notaPublica: string;
+  notaPrivada: string;
+  ciiu: string | null;
+  tipoFactura: string | null;
 }
 
 export interface PresupuestoFicha extends PresupuestoFila {
@@ -296,5 +327,13 @@ export class PresupuestosApi {
 
   enviarCorreo(id: number, c: EnvioCorreoPresupuesto): Promise<{ ok: true; para: string }> {
     return firstValueFrom(this.http.post<{ ok: true; para: string }>(`${BASE}/${id}/correo`, c));
+  }
+
+  formularioFactura(id: number): Promise<FormularioFacturaPresupuesto> {
+    return firstValueFrom(this.http.get<FormularioFacturaPresupuesto>(`${BASE}/${id}/factura`));
+  }
+
+  crearFactura(id: number, f: FacturaPresupuestoNueva): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(this.http.post<{ id: number; ref: string }>(`${BASE}/${id}/factura`, f));
   }
 }

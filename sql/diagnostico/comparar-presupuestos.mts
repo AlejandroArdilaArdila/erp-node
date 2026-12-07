@@ -36,6 +36,10 @@ const { PresupuestosService } =
   await import('../../libs/domain/src/facturacion/presupuestos.service.js');
 const { PresupuestosDocumentoRepositorio } =
   await import('../../libs/domain/src/facturacion/presupuestos-documento.repositorio.js');
+const { FacturaDesdePresupuestoRepositorio } =
+  await import('../../libs/domain/src/facturacion/factura-desde-presupuesto.repositorio.js');
+const { FacturaDesdePresupuestoService } =
+  await import('../../libs/domain/src/facturacion/factura-desde-presupuesto.service.js');
 const { PresupuestosDocumentoService } =
   await import('../../libs/domain/src/facturacion/presupuestos-documento.service.js');
 const { contenidoPresupuesto } =
@@ -190,6 +194,8 @@ interface Op {
   linea?: number;
   esperada?: string;
 }
+/** Fecha de hoy en Bogotá (AAAA-MM-DD). */
+const HOY = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Bogota' });
 const OPS: Op[] = [
   {
     nombre: 'crear borrador',
@@ -310,8 +316,36 @@ const OPS: Op[] = [
   { nombre: 'clasificar facturado', op: 'facturada' },
   { nombre: 'reabrir desde facturado', op: 'reabrir' },
   { nombre: 'cerrar no firmado', op: 'cerrar', datos: { estado: 3, nota: 'Muy caro' } },
+  {
+    nombre: 'facturar no firmado',
+    op: 'facturar',
+    datos: { fecha: HOY, condicionPago: 2 },
+  },
   { nombre: 'reabrir desde no firmado', op: 'reabrir' },
   { nombre: 'cerrar firmado otra vez (ya tiene pedido)', op: 'cerrar', datos: { estado: 2 } },
+  {
+    nombre: 'facturar con fecha futura',
+    op: 'facturar',
+    datos: { fecha: '2099-01-01', condicionPago: 2 },
+  },
+  {
+    nombre: 'facturar todas las líneas, con cuenta y contacto',
+    op: 'facturar',
+    datos: { fecha: HOY, condicionPago: 2, cuenta: 3, contacto: 'contacto' },
+  },
+  {
+    nombre: 'facturar solo la primera línea, con notas y otro CIIU',
+    op: 'facturar',
+    datos: {
+      fecha: HOY,
+      condicionPago: 1,
+      // Índice 1: la línea con IVA, descuento y descripción (la 0 ya se quitó).
+      lineas: [1],
+      notaPublica: ' Pública ',
+      notaPrivada: 'Privada',
+      ciiu: '47111',
+    },
+  },
   {
     nombre: 'enviar firmado a un correo escrito, sin PDF',
     op: 'enviar',
@@ -337,6 +371,9 @@ const php = (o: Op) => {
     ...o.datos,
   };
   if (o.linea !== undefined) entrada.linea = lineas.php[o.linea];
+  if (Array.isArray(entrada.lineas))
+    entrada.lineas = (entrada.lineas as number[]).map((i) => lineas.php[i]);
+  if (entrada.contacto === 'contacto') entrada.contacto = contacto;
   if (Array.isArray(entrada.destinatarios)) {
     entrada.destinatarios = (entrada.destinatarios as string[]).map((d) =>
       d === 'contacto' ? contacto : d,
@@ -409,6 +446,14 @@ const documento = new PresupuestosDocumentoService(
   constantes,
   correoFalso as never,
   configCorreo,
+);
+const facturas = new FacturaDesdePresupuestoService(
+  new FacturaDesdePresupuestoRepositorio(),
+  new PresupuestosEdicionRepositorio(),
+  new PresupuestosRepositorio(dbErp),
+  transacciones,
+  constantes,
+  reloj,
 );
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const todo = () => true;
@@ -523,6 +568,25 @@ const erp = async (o: Op) => {
       );
       const m = enviado as Record<string, unknown> | null;
       return `aceptada\n${normalizarCorreo(String(m?.subject ?? ''), String(m?.html ?? m?.text ?? ''))}`;
+    } else if (o.op === 'facturar') {
+      await facturas.crear(
+        admin,
+        ids.erp,
+        {
+          fecha: d.fecha,
+          condicionPago: d.condicionPago,
+          cuenta: d.cuenta ?? null,
+          contacto: d.contacto === 'contacto' ? contacto : null,
+          lineas: Array.isArray(d.lineas)
+            ? (d.lineas as number[]).map((i) => lineas.erp[i]!)
+            : undefined,
+          notaPublica: d.notaPublica ?? '',
+          notaPrivada: d.notaPrivada ?? '',
+          ciiu: d.ciiu ?? null,
+          tipoFactura: d.tipoFac ?? null,
+        },
+        todo,
+      );
     } else await servicio.borrar(admin, ids.erp, todo);
     return 'aceptada';
   } catch (e) {
@@ -612,6 +676,42 @@ const estadoCrudo = async (
       db,
       `SELECT x.* FROM llx_commande_extrafields x JOIN llx_element_element e ON e.fk_target = x.fk_object
        AND e.targettype = 'commande' AND e.sourcetype = 'propal' AND e.fk_source = ?`,
+      [id],
+    )
+  ).map(({ rowid: _r, tms: _t, ...resto }) => resto),
+  facturas: (
+    await q(
+      db,
+      `SELECT f.* FROM llx_facture f JOIN llx_element_element e ON e.fk_target = f.rowid
+       AND e.targettype = 'facture' AND e.sourcetype = 'propal' AND e.fk_source = ? ORDER BY f.rowid`,
+      [id],
+    )
+  ).map((f) => sinReloj(f)),
+  lineasFactura: (
+    await q(
+      db,
+      `SELECT d.* FROM llx_facturedet d JOIN llx_element_element e ON e.fk_target = d.fk_facture
+       AND e.targettype = 'facture' AND e.sourcetype = 'propal' AND e.fk_source = ? ORDER BY d.rowid`,
+      [id],
+    )
+  ).map(({ rowid: _r, fecha_creacion: c, ...resto }) => ({
+    ...resto,
+    fecha_creacion: c ? 'fecha' : c,
+  })),
+  extrasFactura: (
+    await q(
+      db,
+      `SELECT x.* FROM llx_facture_extrafields x JOIN llx_element_element e ON e.fk_target = x.fk_object
+       AND e.targettype = 'facture' AND e.sourcetype = 'propal' AND e.fk_source = ?`,
+      [id],
+    )
+  ).map(({ rowid: _r, tms: _t, fechas: f, ...resto }) => ({ ...resto, fechas: f ? 'fecha' : f })),
+  extrasLineasFactura: (
+    await q(
+      db,
+      `SELECT x.* FROM llx_facturedet_extrafields x JOIN llx_facturedet d ON d.rowid = x.fk_object
+       JOIN llx_element_element e ON e.fk_target = d.fk_facture
+       AND e.targettype = 'facture' AND e.sourcetype = 'propal' AND e.fk_source = ? ORDER BY x.fk_object`,
       [id],
     )
   ).map(({ rowid: _r, tms: _t, ...resto }) => resto),
