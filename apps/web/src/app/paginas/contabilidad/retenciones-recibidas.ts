@@ -31,6 +31,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { CertificadoRetencion, type SugerenciaCertificado } from './certificado-retencion';
+import { ConsolidacionRetenciones } from './consolidacion-retenciones';
 import { pesosLibro } from './contabilidad-api';
 import {
   type Agrupar,
@@ -94,8 +95,9 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
 /**
  * Retenciones que me practicaron (reemplaza la conciliación y los certificados de
  * retencionesRecibidas.php de integros): lo registrado en la contabilidad contra los certificados
- * de los agentes retenedores, por agente, tipo, municipio y periodo. La consolidación, el ajuste,
- * el cargue desde Excel, las solicitudes y las tarjetas siguen en integros.
+ * de los agentes retenedores, por agente, tipo, municipio y periodo. La pestaña Consolidar descuenta
+ * las retenciones en una declaración (`ConsolidacionRetenciones`); el ajuste, el cargue desde Excel,
+ * las solicitudes y las tarjetas siguen en integros.
  *
  * El panel de una fila muestra sus movimientos contables y sus certificados en dos grillas
  * (`retenciones-detalle-movimientos`, `retenciones-detalle-certificados`) con las teclas de toda
@@ -109,6 +111,7 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
     BarraGrilla,
     CertificadoRetencion,
     ClicFila,
+    ConsolidacionRetenciones,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -404,6 +407,11 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
               </e-columns>
             </ejs-grid>
           </div>
+        </ng-template>
+      </mat-tab>
+      <mat-tab label="Consolidar">
+        <ng-template matTabContent>
+          <erp-consolidacion-retenciones class="consolidacion" [aniosDisponibles]="anios()" />
         </ng-template>
       </mat-tab>
     </mat-tab-group>

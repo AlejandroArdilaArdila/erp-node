@@ -89,5 +89,12 @@ export {
   RetencionesRecibidasService,
 } from './retenciones-recibidas.service.js';
 export type { Certificado } from './retenciones-recibidas.repositorio.js';
+export {
+  type ConfigConsolidacion,
+  type ConsolidacionVista,
+  type LineaConsolidadaVista,
+  RetencionesConsolidacionService,
+} from './retenciones-consolidacion.service.js';
+export type { Disponible } from './retenciones-consolidacion.reglas.js';
 export type { FilaConciliacion, Periodicidad } from './retenciones-recibidas.reglas.js';
 export type { LineaCierre, ResumenCierre } from './cierre-fiscal.reglas.js';

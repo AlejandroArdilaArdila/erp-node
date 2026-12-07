@@ -12,6 +12,8 @@ import { InformacionTributariaRepositorio } from './informacion-tributaria.repos
 import { InformacionTributariaService } from './informacion-tributaria.service.js';
 import { PlantillasContablesRepositorio } from './plantillas-contables.repositorio.js';
 import { PlantillasContablesService } from './plantillas-contables.service.js';
+import { RetencionesConsolidacionRepositorio } from './retenciones-consolidacion.repositorio.js';
+import { RetencionesConsolidacionService } from './retenciones-consolidacion.service.js';
 import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.repositorio.js';
 import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
 import { CierreFiscalRepositorio } from './cierre-fiscal.repositorio.js';
@@ -68,10 +70,13 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     CierreFiscalService,
     RetencionesRecibidasRepositorio,
     RetencionesRecibidasService,
+    RetencionesConsolidacionRepositorio,
+    RetencionesConsolidacionService,
   ],
   exports: [
     CierreFiscalService,
     RetencionesRecibidasService,
+    RetencionesConsolidacionService,
     NotasContablesService,
     PucService,
     PlantillasContablesService,

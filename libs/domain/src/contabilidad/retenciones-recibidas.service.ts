@@ -161,7 +161,7 @@ export class RetencionesRecibidasService {
     };
   }
 
-  private async periodicidad(): Promise<Periodicidad> {
+  async periodicidad(): Promise<Periodicidad> {
     const v = await this.constantes.valores(['PERIODICIDAD_IVA', 'PERIODICIDAD_ICA']);
     return {
       iva: v.get('PERIODICIDAD_IVA') === '2' ? 'cuatrimestral' : 'bimestral',
