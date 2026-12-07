@@ -2707,6 +2707,18 @@ B bruto, C comisión, I IVA de la comisión, E retefuente, W ReteIVA, K ReteICA,
 N neto, U referencia; V revisar, T nota, Z cargarla aunque parezca repetida, G o Ctrl+S generar.
 Pendiente: R red, O archivo, D desde, H hasta, T nota, G guardar. Detalle: X anular o descartar.
 
+### Aplicación web: fichas de factura de venta y de compra (pestañas y grillas)
+
+Pedido del 2026-12-07. Cambios que se notan:
+
+| Pantalla                      | Antes                                                 | Ahora                                                                                                 |
+| ----------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Ficha de factura de venta     | Pestañas en una fila propia bajo la cabecera          | Pestañas dentro de la cabecera (como en compras); el contenido ocupa el resto del alto y se desplaza. |
+| Fichas de venta y de compra   | Documentos relacionados en una lista                  | Grilla con barra, filtros por columna, exportar y vista; doble clic o Ctrl+Enter abren el documento.  |
+| Fichas de venta y de compra   | —                                                     | Doble clic o Ctrl+Enter en una línea abre el producto; en un movimiento contable (venta), el tercero. |
+| Ficha de factura de compra    | Líneas sin paginar                                    | Paginan desde 50 líneas.                                                                              |
+| Ventana /v/facturas-proveedor | Grillas sin estilos de Syncfusion (aviso de licencia) | Corregido: la ficha carga Syncfusion y la directiva de vista lo hace como respaldo.                   |
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
