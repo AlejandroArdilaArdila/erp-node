@@ -5,6 +5,7 @@ import { BloqueosPeriodosWebController } from './bloqueos-periodos-web.controlle
 import { InformacionTributariaWebController } from './informacion-tributaria-web.controller.js';
 import { PlantillasContablesWebController } from './plantillas-contables-web.controller.js';
 import { CierreFiscalWebController } from './cierre-fiscal-web.controller.js';
+import { DepreciacionesWebController } from './depreciaciones-web.controller.js';
 import { RetencionesConsolidacionWebController } from './retenciones-consolidacion-web.controller.js';
 import { RetencionesGestionWebController } from './retenciones-gestion-web.controller.js';
 import { RetencionesTarjetasWebController } from './retenciones-tarjetas-web.controller.js';
@@ -23,6 +24,7 @@ import { RegistrosContablesWebController } from './registros-contables-web.contr
     PlantillasContablesWebController,
     NotasContablesWebController,
     CierreFiscalWebController,
+    DepreciacionesWebController,
     RetencionesConsolidacionWebController,
     RetencionesGestionWebController,
     RetencionesTarjetasWebController,

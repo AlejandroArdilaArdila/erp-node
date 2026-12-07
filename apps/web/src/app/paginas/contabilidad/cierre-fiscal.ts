@@ -14,6 +14,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatTabsModule } from '@angular/material/tabs';
 import {
   FilterService,
   type GridComponent,
@@ -40,6 +41,7 @@ import {
   type VistaPreviaCierre,
 } from './cierre-fiscal-api';
 import { pesosLibro } from './contabilidad-api';
+import { DepreciacionesCierre } from './depreciaciones-cierre';
 
 const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'Anulado' };
 
@@ -56,7 +58,8 @@ type LineaVista = Omit<LineaCierre, 'debito' | 'credito'> & {
 type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
 
 /**
- * Cierre fiscal (reemplaza cierreFiscal.php de integros, sin la pestaña de depreciaciones): cuentas
+ * Cierre fiscal (reemplaza cierreFiscal.php de integros; la pestaña Depreciaciones es
+ * DepreciacionesCierre): cuentas
  * de utilidad y pérdida, vista previa de las clases 4 a 7 por cuenta y tercero, generar la nota de
  * cierre (periodo 13 si la empresa cierra periodos) e historial con anular. Lectura con
  * integros.contabilidad.read; escribir con integros.cierreFiscal.write.
@@ -71,6 +74,7 @@ type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
   imports: [
     Atajo,
     BarraGrilla,
+    DepreciacionesCierre,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -79,11 +83,21 @@ type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatTabsModule,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <mat-tab-group
+      animationDuration="0ms"
+      mat-stretch-tabs="false"
+      [selectedIndex]="pestana()"
+      (selectedIndexChange)="pestana.set($event)"
+    >
+      <mat-tab label="Cierre fiscal">
+        <ng-template matTabContent>
+          <div class="contenido">
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -424,12 +438,22 @@ type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
         }
       }
     </section>
+          </div>
+        </ng-template>
+      </mat-tab>
+      <mat-tab label="Depreciaciones">
+        <ng-template matTabContent>
+          <erp-depreciaciones-cierre />
+        </ng-template>
+      </mat-tab>
+    </mat-tab-group>
   `,
   styles: `
-    :host {
+    .contenido {
       display: flex;
       flex-direction: column;
       gap: 1rem;
+      padding-top: 1rem;
     }
     h2 {
       margin: 0 0 0.5rem;
@@ -539,6 +563,8 @@ export class CierreFiscal implements OnInit {
   protected readonly puedeEscribir = computed(() =>
     this.sesion.tiene('integros.cierreFiscal.write'),
   );
+  /** 0 cierre fiscal, 1 depreciaciones. */
+  protected readonly pestana = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly aviso = signal<string | null>(null);
   protected readonly ocupado = signal(false);
