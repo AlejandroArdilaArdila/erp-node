@@ -501,57 +501,90 @@ export class NotasContablesService {
   /** anularPago: estado 20; el asiento se borra o, si su mes está cerrado, se reversa con fecha de hoy. */
   async anular(actor: UsuarioAutenticado, id: number): Promise<Nota> {
     const ahora = formatearFechaHora(this.reloj.ahora());
-    const hoy = ahora.slice(0, 10);
     const empresa = await this.empresa();
     await this.transacciones.ejecutar(async (tx) => {
       const c = await this.notaGestionable(tx, id);
-      if (c.estado === 20)
-        throw new ConflictException({ error: 'Este documento ya está anulado.' });
-      const antes = await this.foto(tx, id, empresa);
-      if (c.estado === 10) {
-        const cerrado = await this.periodos.asientoCerrado(
-          actor.entity,
-          await this.repositorio.fechasAsiento(tx, id),
-          DOC_TYPE_NOTA,
-        );
-        if (cerrado) {
-          const msg = await this.periodos.validarFecha(
-            actor.entity,
-            hoy,
-            DOC_TYPE_NOTA,
-            'anular este documento con fecha de hoy',
-            { idUsuario: actor.id, origen: ORIGEN, idDoc: id, docRef: c.ref },
-          );
-          if (msg) throw new ConflictException({ error: msg });
-          await this.repositorio.asientoContrario(tx, id, `${hoy} 00:00:00`, actor.id, ahora);
-          await this.periodos.anotarReversa(tx, actor.entity, {
-            idBloqueo: cerrado.idBloqueo,
-            docType: DOC_TYPE_NOTA,
-            idUsuario: actor.id,
-            origen: ORIGEN,
-            idDoc: id,
-            docRef: c.ref,
-            detalle: `Asiento contrario con fecha ${hoy}`,
-          });
-        } else {
-          try {
-            await this.repositorio.borrarAsiento(tx, id);
-          } catch (err) {
-            const msg = await this.periodos.mensajeDesdeError(
-              actor.entity,
-              err,
-              'anular este documento',
-            );
-            if (msg) throw new ConflictException({ error: msg });
-            throw err;
-          }
-        }
-      }
-      await this.repositorio.cambiarEstado(tx, id, { estado: 20, idUsuario: actor.id, ahora });
-      await this.repositorio.liberarInventario(tx, id);
-      await this.auditar(tx, actor, id, antes, empresa, ahora, 'lista');
+      await this.anularEn(tx, actor, c, empresa, ahora, ORIGEN);
     });
     return this.ficha(id);
+  }
+
+  /**
+   * Anula, dentro de la transacción de otro proceso, una nota que ese proceso generó (p. ej. la
+   * consolidación de retenciones): mismas reglas que «Anular». No hace nada si ya está anulada.
+   */
+  async anularGenerada(
+    tx: LegacyEjecutor,
+    actor: UsuarioAutenticado,
+    id: number,
+    origen: string,
+  ): Promise<void> {
+    const c = await this.repositorio.cabecera(id, tx, true);
+    if (!c || c.estado === 20) return;
+    await this.anularEn(
+      tx,
+      actor,
+      c,
+      await this.empresa(),
+      formatearFechaHora(this.reloj.ahora()),
+      origen,
+    );
+  }
+
+  private async anularEn(
+    tx: LegacyEjecutor,
+    actor: UsuarioAutenticado,
+    c: CabeceraNota,
+    empresa: string,
+    ahora: string,
+    origenBloqueo: string,
+  ): Promise<void> {
+    const id = c.id;
+    const hoy = ahora.slice(0, 10);
+    if (c.estado === 20) throw new ConflictException({ error: 'Este documento ya está anulado.' });
+    const antes = await this.foto(tx, id, empresa);
+    if (c.estado === 10) {
+      const cerrado = await this.periodos.asientoCerrado(
+        actor.entity,
+        await this.repositorio.fechasAsiento(tx, id),
+        DOC_TYPE_NOTA,
+      );
+      if (cerrado) {
+        const msg = await this.periodos.validarFecha(
+          actor.entity,
+          hoy,
+          DOC_TYPE_NOTA,
+          'anular este documento con fecha de hoy',
+          { idUsuario: actor.id, origen: origenBloqueo, idDoc: id, docRef: c.ref },
+        );
+        if (msg) throw new ConflictException({ error: msg });
+        await this.repositorio.asientoContrario(tx, id, `${hoy} 00:00:00`, actor.id, ahora);
+        await this.periodos.anotarReversa(tx, actor.entity, {
+          idBloqueo: cerrado.idBloqueo,
+          docType: DOC_TYPE_NOTA,
+          idUsuario: actor.id,
+          origen: origenBloqueo,
+          idDoc: id,
+          docRef: c.ref,
+          detalle: `Asiento contrario con fecha ${hoy}`,
+        });
+      } else {
+        try {
+          await this.repositorio.borrarAsiento(tx, id);
+        } catch (err) {
+          const msg = await this.periodos.mensajeDesdeError(
+            actor.entity,
+            err,
+            'anular este documento',
+          );
+          if (msg) throw new ConflictException({ error: msg });
+          throw err;
+        }
+      }
+    }
+    await this.repositorio.cambiarEstado(tx, id, { estado: 20, idUsuario: actor.id, ahora });
+    await this.repositorio.liberarInventario(tx, id);
+    await this.auditar(tx, actor, id, antes, empresa, ahora, 'lista');
   }
 
   /** clonarNotaContable: borrador nuevo con la misma fecha, observación y movimientos. */

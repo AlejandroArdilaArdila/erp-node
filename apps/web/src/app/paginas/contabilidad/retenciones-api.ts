@@ -202,3 +202,178 @@ export class RetencionesApi {
     );
   }
 }
+
+// ── Consolidación (fase 2) ──────────────────────────────────────────────────────────────────
+
+export type SinCertificado = 'avisar' | 'permitir' | 'bloquear';
+
+export const OPCIONES_SIN_CERTIFICADO: Record<SinCertificado, string> = {
+  avisar: 'Avisar y pedir confirmación',
+  permitir: 'Permitir sin aviso',
+  bloquear: 'No dejar consolidarlas',
+};
+
+export const TEXTO_VENTANA: Record<string, string> = {
+  vigente: 'Vigente',
+  ultimo: 'Último periodo',
+  vencida: 'Vencida',
+  saldo_inicial: 'Saldo inicial',
+};
+
+export const TEXTO_SOPORTE: Record<string, string> = {
+  certificado: 'Certificado',
+  factura: 'Factura o pago',
+  aceptada: 'Diferencia aceptada',
+  ninguno: 'Sin soporte',
+};
+
+export interface ConfigConsolidacion {
+  sinCertificado: SinCertificado;
+  icaPeriodosSiguientes: number;
+  cuentas: Record<TipoRetencion, { codigo: string; nombre: string | null } | null>;
+  terceros: Record<TipoRetencion, { id: number; nombre: string; nit: string } | null>;
+}
+
+export interface EntradaConfigConsolidacion {
+  sinCertificado: SinCertificado;
+  icaPeriodosSiguientes: number;
+  cuentas: Record<TipoRetencion, string>;
+  terceros: Record<TipoRetencion, number>;
+}
+
+export interface PeriodoDeclaracion {
+  clave: string;
+  texto: string;
+  desde: string;
+  hasta: string;
+}
+
+export interface Disponible {
+  clave: string;
+  idTercero: number;
+  tercero: string;
+  nit: string;
+  cuenta: string;
+  nombreCuenta: string;
+  idCiudad: number;
+  municipio: string;
+  periodoOrigen: string;
+  periodoTexto: string;
+  registrado: string;
+  consolidado: string;
+  disponible: string;
+  soporte: string;
+  ventana: string;
+  seleccionable: boolean;
+  avisos: string;
+}
+
+export interface EntradaConsolidar {
+  tipo: TipoRetencion;
+  periodo: string;
+  idCiudad: number;
+  fecha: string;
+  numeroDeclaracion: string;
+  nota: string;
+  confirmarAvisos: boolean;
+  lineas: Array<{
+    idTercero: number;
+    cuenta: string;
+    idCiudad: number;
+    periodoOrigen: string;
+    valor: string;
+  }>;
+}
+
+export interface Consolidacion {
+  id: number;
+  tipo: TipoRetencion;
+  periodo: string;
+  periodoTexto: string;
+  idCiudad: number;
+  municipio: string;
+  fecha: string;
+  total: string;
+  cuentaDestino: string;
+  terceroDestino: string;
+  numeroDeclaracion: string | null;
+  idNota: number | null;
+  refNota: string | null;
+  estado: 'activa' | 'anulada';
+  nota: string | null;
+  usuario: string;
+  creada: string | null;
+  lineas: number;
+}
+
+export interface LineaConsolidada {
+  idTercero: number;
+  tercero: string;
+  nit: string;
+  cuenta: string;
+  idCiudad: number;
+  municipio: string;
+  periodoOrigen: string;
+  periodoTexto: string;
+  valor: string;
+  soporte: string;
+  soporteTexto: string;
+}
+
+const BASE_CONS = `${BASE}/consolidacion`;
+
+/** Consolidación de las retenciones que me practicaron (`/api/web/contabilidad/retenciones/consolidacion`). */
+@Injectable({ providedIn: 'root' })
+export class ConsolidacionRetencionesApi {
+  private readonly http = inject(HttpClient);
+
+  config(): Promise<ConfigConsolidacion> {
+    return firstValueFrom(this.http.get<ConfigConsolidacion>(`${BASE_CONS}/config`));
+  }
+
+  guardarConfig(d: EntradaConfigConsolidacion): Promise<ConfigConsolidacion> {
+    return firstValueFrom(this.http.put<ConfigConsolidacion>(`${BASE_CONS}/config`, d));
+  }
+
+  cuentas(q: string): Promise<Array<{ codigo: string; nombre: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ codigo: string; nombre: string }>>(`${BASE_CONS}/cuentas`, {
+        params: { q },
+      }),
+    );
+  }
+
+  periodos(tipo: TipoRetencion, anio: number): Promise<PeriodoDeclaracion[]> {
+    return firstValueFrom(
+      this.http.get<PeriodoDeclaracion[]>(`${BASE_CONS}/periodos`, { params: { tipo, anio } }),
+    );
+  }
+
+  disponibles(tipo: TipoRetencion, periodo: string, idCiudad: number): Promise<Disponible[]> {
+    return firstValueFrom(
+      this.http.get<Disponible[]>(`${BASE_CONS}/disponibles`, {
+        params: { tipo, periodo, idCiudad },
+      }),
+    );
+  }
+
+  consolidar(d: EntradaConsolidar): Promise<{ id: number; refNota: string; total: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; refNota: string; total: string }>(BASE_CONS, d),
+    );
+  }
+
+  historial(anio: number, tipo: string): Promise<Consolidacion[]> {
+    return firstValueFrom(
+      this.http.get<Consolidacion[]>(`${BASE_CONS}/historial`, { params: { anio, tipo } }),
+    );
+  }
+
+  detalle(id: number): Promise<LineaConsolidada[]> {
+    return firstValueFrom(this.http.get<LineaConsolidada[]>(`${BASE_CONS}/${id}`));
+  }
+
+  anular(id: number): Promise<void> {
+    return firstValueFrom(this.http.post<void>(`${BASE_CONS}/${id}/anular`, {}));
+  }
+}
