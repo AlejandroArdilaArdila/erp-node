@@ -16,4 +16,5 @@ export * from './auditoria/auditoria-ventas.js';
 export * from './auditoria/auditoria-facturas.js';
 export * from './pdf/integros-pdf.js';
 export * from './pdf/logo-empresa.js';
+export * from './pdf/tcpdf-lienzo.js';
 export * from './vencimiento-pago.js';

@@ -715,4 +715,56 @@ export class NotasContablesRepositorio {
       VALUES ('notas_contables', ${card}, 'integros_nota_contable', ${a.id},
         NULL, ${a.idUsuario}, ${a.ahora}, ${JSON.stringify(a.cambios)})`);
   }
+
+  /**
+   * Lo que lleva el PDF de la nota (Documentos::descargarDocumento tipo 3): la cabecera y su
+   * asiento. Corrige integros: el asiento se busca por doc_type nota_contable y piece_num (integros
+   * lo buscaba solo por doc_ref, y cualquier documento con la misma ref se colaba en la tabla).
+   */
+  async datosPdf(id: number): Promise<{
+    ref: string;
+    fecha: string;
+    observacion: string | null;
+    tipoNota: string | null;
+    movimientos: Array<{
+      cuenta: string;
+      nombreCuenta: string | null;
+      tercero: string;
+      detalle: string;
+      debito: number;
+      credito: number;
+    }>;
+  } | null> {
+    const [c] = await this.filas(
+      sql`SELECT ref, DATE_FORMAT(fecha_recibido, '%Y-%m-%d') AS fecha, observacion, tipo_nota
+          FROM ${t('integros_notas_contables')} WHERE rowid = ${id}`,
+    );
+    if (!c) return null;
+    const f = await this.filas(
+      sql`SELECT b.numero_compte, cc.nombre AS cuenta_nombre, b.tipo_tercero,
+                 CONCAT(u.lastname, ' ', u.firstname) AS usuario, s.nom AS tercero,
+                 CASE WHEN COALESCE(b.doc_amarre_ref, '') = '' THEN b.label_operation ELSE '' END AS detalle,
+                 b.debit, b.credit
+          FROM ${t('integros_accounting_bookkeeping')} b
+          LEFT JOIN ${t('societe')} s ON s.rowid = b.fk_tercero
+          LEFT JOIN ${t('user')} u ON u.rowid = b.fk_tercero
+          LEFT JOIN ${t('cuentas_contables')} cc ON cc.codigo COLLATE utf8mb4_general_ci = b.numero_compte
+          WHERE b.doc_type = ${DOC_TYPE_NOTA} AND b.piece_num = ${id}
+          ORDER BY b.rowid`,
+    );
+    return {
+      ref: texto(c.ref),
+      fecha: texto(c.fecha),
+      observacion: nulo(c.observacion),
+      tipoNota: nulo(c.tipo_nota),
+      movimientos: f.map((o) => ({
+        cuenta: texto(o.numero_compte),
+        nombreCuenta: nulo(o.cuenta_nombre),
+        tercero: texto(n(o.tipo_tercero) === 3 ? o.usuario : o.tercero),
+        detalle: texto(o.detalle),
+        debito: Number(o.debit ?? 0),
+        credito: Number(o.credit ?? 0),
+      })),
+    };
+  }
 }

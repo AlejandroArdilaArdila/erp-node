@@ -3148,3 +3148,38 @@ de `@erp/shared`.
   (`DateTime.toString()` y `toIso8601String()`). Carbon también acepta textos
   como `now`, `tomorrow` u `11/28/2026`; con esos, erp-node responde
   "no es una fecha valida".
+
+### Aplicación web: Contabilidad → PDF de la nota contable y del cierre fiscal
+
+Pedido del 2026-12-07 («sigue con lo pendiente de contabilidad»).
+
+- **El PDF del cierre fiscal es el de la nota contable.** integros usa `dowloadPdf` tipo 3
+  (`Documentos::descargarDocumento`) para los dos. Ahora sale de la web:
+  - En la ficha de la nota, con **P**: carta u oficio, 1 o 2 copias por página, columna Detalle
+    (descripción de las líneas libres) y columna Cuenta.
+  - En el historial del cierre fiscal, con **I** sobre el cierre seleccionado: carta u oficio y copias.
+  - Rutas `GET /api/web/contabilidad/notas/:id/pdf` (permiso de notas) y
+    `GET /api/web/contabilidad/cierre-fiscal/:id/pdf` (lectura de contabilidad; solo notas de cierre).
+- **Misma maquetación que TCPDF.** `LienzoTcpdf` (`@erp/dolibarr`) imita lo que usa integros:
+  - Los anchos de Helvetica son los de la tabla de TCPDF, no los del AFM de Adobe (la í, por ejemplo).
+  - Corta las líneas como `getNumLines`.
+  - Usa los márgenes y el salto automático del constructor de TCPDF.
+  - Calcula el alto de la celda HTML de las observaciones como `writeHTMLCell` (`<br>`, `<p>`,
+    negrita), con vectores medidos en TCPDF.
+  - pdfkit pinta el resultado.
+- **Comparador** `comparar-nota-contable-pdf.mts`. Corre el `Documentos` real de integros con un TCPDF que
+  anota cada celda (`php/nota-contable-pdf.php`) y compara celda por celda: página, posición, tamaño,
+  fuente, texto y líneas. Los casos son nota corta en carta y oficio, con y sin columnas, un cierre de 320
+  líneas en carta y oficio (11 páginas), un borrador sin asiento y dos copias. Da cero diferencias
+  (tolerancia de 0,011 mm por redondeo). En producción todavía no hay notas: el comparador las crea en la copia.
+- No se guarda el PDF. integros solo lo guardaba en la descarga en ZIP, que luego lo borraba.
+
+| Tema                         | integros                                                                                                                                                            | erp-node                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Asiento de la nota           | Lo busca solo por `doc_ref`. Cualquier documento de otro tipo con la misma ref se cuela en la tabla y en los totales.                                               | **Corrige integros:** por `doc_type nota_contable` y `piece_num` (comparador: caso «otro documento con la misma ref»). |
+| Orden de las líneas          | Sin `ORDER BY`: MySQL las devuelve en el orden de un índice, no en el del asiento.                                                                                  | **Corrige integros:** en el orden del asiento (`rowid`).                                                               |
+| Última línea de la celda     | Cuando el alto de la fila es justo el del texto, TCPDF no dibuja la última línea de la celda más alta (`maxh` y redondeo): nombres de cuenta largos salen cortados. | **Corrige integros:** dibuja todas las líneas (en el comparador, 512 celdas cortadas en integros).                     |
+| Segunda copia                | La ref, «Nota contable No» y la fecha de la segunda copia van en posición fija, encima de las de la primera.                                                        | **Corrige integros:** van en la cabecera de su copia (prueba de regresión).                                            |
+| Columna Facturas             | La consulta de la nota no trae facturas: la columna sale siempre vacía.                                                                                             | Igual (vacía).                                                                                                         |
+| Negrita en las observaciones | La dibuja.                                                                                                                                                          | Se escribe como texto normal. El alto es el de integros. Las notas de erp-node guardan texto sin formato.              |
+| Logo                         | `mycompany/logos/<logo>` o `theme/common/logos/<logo>`.                                                                                                             | Solo `mycompany/logos/<logo>`.                                                                                         |
