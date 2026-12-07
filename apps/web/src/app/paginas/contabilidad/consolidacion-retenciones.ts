@@ -6,6 +6,7 @@ import {
   inject,
   input,
   type OnInit,
+  output,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -38,6 +39,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { pesosLibro } from './contabilidad-api';
 import {
+  type ConfigConsolidacion,
   type Consolidacion,
   ConsolidacionRetencionesApi,
   type Disponible,
@@ -90,7 +92,8 @@ function textoCentavos(c: bigint): string {
  * elegir lo que se descuenta en la declaración de un periodo y generar la nota contable (crédito a
  * cada retención, débito al impuesto por pagar). Historial con detalle y anular.
  *
- * Teclas: I impuesto, A año, P periodo, U municipio (ICA), O configuración, N consolidar,
+ * Teclas: I impuesto, A año, P periodo, U municipio (ICA), O configuración (J retenciones de
+ * tarjetas), N consolidar,
  * T usar todo lo disponible, L limpiar. En la columna «Usar», ↑/↓ y Enter recorren las casillas.
  * Paneles: G o Ctrl+S consolidar / guardar; X anular una consolidación. Además, las teclas de toda
  * grilla (F filtrar, C columnas…).
@@ -613,6 +616,14 @@ function textoCentavos(c: bigint): string {
                   año.</mat-hint
                 >
               </mat-form-field>
+              <mat-checkbox
+                erpAtajo="J"
+                name="tarjetas"
+                [disabled]="!puedeGestionar()"
+                [(ngModel)]="cfgTarjetas"
+              >
+                Retenciones de tarjetas (cargar las liquidaciones de las redes o bancos)
+              </mat-checkbox>
               @if (puedeGestionar()) {
                 <div class="acciones">
                   <button
@@ -862,6 +873,8 @@ export class ConsolidacionRetenciones implements OnInit {
 
   /** Años con retenciones (los da la página de retenciones). */
   readonly aniosDisponibles = input<number[]>([]);
+  /** La configuración cambió (la página muestra u oculta la pestaña Tarjetas). */
+  readonly configCambiada = output<ConfigConsolidacion>();
 
   protected readonly puedeGestionar = computed(() =>
     this.sesion.tiene('integros.retencionesrecibidas.gestionar'),
@@ -927,6 +940,7 @@ export class ConsolidacionRetenciones implements OnInit {
   // Formulario de configuración
   protected cfgSin: SinCertificado = 'avisar';
   protected cfgIca = 2;
+  protected cfgTarjetas = false;
   private cfgCuentas: Record<TipoRetencion, string> = { renta: '', iva: '', ica: '' };
   private cfgTerceros: Record<TipoRetencion, number> = { renta: 0, iva: 0, ica: 0 };
   protected readonly cfgCuentaTexto = signal<Record<TipoRetencion, string>>({
@@ -1207,6 +1221,7 @@ export class ConsolidacionRetenciones implements OnInit {
     const c = this.config();
     this.cfgSin = c?.sinCertificado ?? 'avisar';
     this.cfgIca = c?.icaPeriodosSiguientes ?? 2;
+    this.cfgTarjetas = c?.tarjetas ?? false;
     const cuentas = { renta: '', iva: '', ica: '' } as Record<TipoRetencion, string>;
     const textoC = { ...cuentas };
     const ters = { renta: 0, iva: 0, ica: 0 } as Record<TipoRetencion, number>;
@@ -1272,13 +1287,16 @@ export class ConsolidacionRetenciones implements OnInit {
     const d: EntradaConfigConsolidacion = {
       sinCertificado: this.cfgSin,
       icaPeriodosSiguientes: Number(this.cfgIca) || 0,
+      tarjetas: this.cfgTarjetas,
       cuentas: this.cfgCuentas,
       terceros: this.cfgTerceros,
     };
     this.ocupado.set(true);
     this.errorPanel.set(null);
     try {
-      this.config.set(await this.api.guardarConfig(d));
+      const c = await this.api.guardarConfig(d);
+      this.config.set(c);
+      this.configCambiada.emit(c);
       this.panel.set(null);
       await this.cargar();
     } catch (e) {

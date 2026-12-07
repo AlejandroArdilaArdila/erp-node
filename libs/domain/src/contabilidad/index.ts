@@ -107,4 +107,11 @@ export {
   RetencionesSolicitudesService,
 } from './retenciones-solicitudes.service.js';
 export type { FilaConciliacion, Periodicidad } from './retenciones-recibidas.reglas.js';
+export {
+  type LecturaLiquidacion,
+  type RedTarjetaVista,
+  RetencionesTarjetasService,
+  type RevisionLiquidacion,
+} from './retenciones-tarjetas.service.js';
+export type { CargueTarjeta } from './retenciones-tarjetas.repositorio.js';
 export type { LineaCierre, ResumenCierre } from './cierre-fiscal.reglas.js';

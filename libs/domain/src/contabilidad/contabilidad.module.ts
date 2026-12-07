@@ -16,6 +16,8 @@ import { RetencionesConsolidacionRepositorio } from './retenciones-consolidacion
 import { RetencionesAjusteService } from './retenciones-ajuste.service.js';
 import { RetencionesCargueService } from './retenciones-cargue.service.js';
 import { RetencionesSolicitudesService } from './retenciones-solicitudes.service.js';
+import { RetencionesTarjetasRepositorio } from './retenciones-tarjetas.repositorio.js';
+import { RetencionesTarjetasService } from './retenciones-tarjetas.service.js';
 import { RetencionesConsolidacionService } from './retenciones-consolidacion.service.js';
 import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.repositorio.js';
 import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
@@ -80,6 +82,8 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RetencionesAjusteService,
     RetencionesCargueService,
     RetencionesSolicitudesService,
+    RetencionesTarjetasRepositorio,
+    RetencionesTarjetasService,
   ],
   exports: [
     CierreFiscalService,
@@ -88,6 +92,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RetencionesAjusteService,
     RetencionesCargueService,
     RetencionesSolicitudesService,
+    RetencionesTarjetasService,
     NotasContablesService,
     PucService,
     PlantillasContablesService,

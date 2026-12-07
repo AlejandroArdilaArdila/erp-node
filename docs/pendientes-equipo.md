@@ -2661,6 +2661,52 @@ revalidar y anular dejan los mismos movimientos y enlaces; la cuenta compartida 
 rechazan los dos (erp-node desde el borrador). Sin permisos nuevos (erp_node ya tenía INSERT y
 DELETE en `llx_bank` y `llx_bank_url`).
 
+### Aplicación web: Retenciones de tarjetas (retenciones fase 2c-2)
+
+Pedido del 2026-12-07: la pestaña Tarjetas de Retenciones que me practicaron (api_retencionestarjetas
+de integros) pasa a la web. Se enciende con la casilla «Retenciones de tarjetas» (J) de la
+configuración de la consolidación (INTEGROS_RET_TARJETAS, la misma constante de integros). Cada red
+o banco tiene su tercero (agente retenedor), el banco donde abona, la cuenta puente (y su banco o
+caja si la comparten varios) y las cuentas de comisión, IVA de la comisión, retefuente, ReteIVA y
+ReteICA. La liquidación (Excel o CSV) se mapea por columnas una vez por red (la red lo recuerda por
+el texto del encabezado), se revisa y genera una nota contable validada por mes o por día
+(`tipo_nota = liquidacion_tarjetas`): débito al banco (neto, con su movimiento de banco), comisión,
+IVA y retenciones, y crédito a la puente (bruto). Las PDF se guardan como pendientes. El historial
+del año permite anular (anula las notas) o descartar la pendiente. Archivos en
+`documents/integros/retenciones_tarjetas/<id>` como integros.
+
+Correcciones frente a integros (con test):
+
+- Montos exactos (integros redondeaba floats). Si el archivo trae el neto y bruto − descuentos
+  difiere hasta en $1, la diferencia va a la comisión para que la nota cuadre (integros la dejaba
+  descuadrada en ese peso); sin cuenta de comisión, o si la comisión quedaría negativa, la fila queda
+  en error.
+- El cargue va bajo el candado de las notas, con la red bloqueada, y la revisión de «ya se cargó» se
+  repite dentro de la transacción (dos cargues simultáneos del mismo archivo duplicaban las notas).
+- Una cuenta puente que comparten varios bancos exige elegir el banco o caja al guardar la red
+  (integros guardaba la red y la nota fallaba al validar).
+- El municipio de ReteICA debe existir; las fechas de una pendiente deben ser reales y en orden; el
+  tipo de archivo de una pendiente se revisa por su contenido.
+- El archivo se guarda después del commit (nada externo dentro de la transacción). Si falla, las
+  notas quedan, el cargue queda sin archivo y se avisa; una pendiente sin archivo se descarta.
+
+Comparado con integros en copias (`sql/diagnostico/comparar-tarjetas.mts`, erp-node con el usuario
+limitado): red, lectura y mapeo sugerido, revisión (filas, notas y totales), generación (cargue,
+notas, líneas, asiento y movimientos de banco), aviso y 409 de repetida, pendiente, historial,
+anular y eliminar la red con cargues (queda inactiva): todo idéntico. Permisos nuevos en
+`sql/2026-12-07_retenciones-tarjetas.sql` (INSERT, UPDATE y DELETE en `llx_integros_ret_tarjeta_red`;
+INSERT y UPDATE en `llx_integros_ret_tarjeta_cargue`). La numeración de notas por tipo
+(INTEGROS_NOTACONTABLE_MASCARA_POR_TIPO) aún no la maneja la web: con ella activa se carga en
+integros.
+
+Letras: en la pestaña, A año, R nueva red, P guardar pendiente, L cargar liquidación. Panel de la
+red: N nombre, E tercero, B banco donde abona, U cuenta puente, J su banco o caja, C comisión, I IVA
+de la comisión, F retefuente, V ReteIVA, K ReteICA, M municipio, Q notas por mes o día, O activa,
+G o Ctrl+S guardar, X eliminar. Panel de la liquidación: R red, O archivo; columnas F fecha,
+B bruto, C comisión, I IVA de la comisión, E retefuente, W ReteIVA, K ReteICA, Y IVA de las ventas,
+N neto, U referencia; V revisar, T nota, Z cargarla aunque parezca repetida, G o Ctrl+S generar.
+Pendiente: R red, O archivo, D desde, H hasta, T nota, G guardar. Detalle: X anular o descartar.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas
