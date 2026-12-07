@@ -71,6 +71,7 @@ function crear(o: { config?: Record<string, string>; avisos?: boolean; cabecera?
   const notas = {
     empresa: vi.fn().mockResolvedValue('Empresa'),
     auditar: vi.fn().mockResolvedValue(undefined),
+    generarBanco: vi.fn().mockResolvedValue(undefined),
     anularGenerada: vi.fn().mockResolvedValue(undefined),
   };
   const periodos = {

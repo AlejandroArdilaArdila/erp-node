@@ -52,6 +52,12 @@ export class RetencionesGestionWebController {
     return this.ajuste.cuentasRetencion(q);
   }
 
+  @Get('bancos-conciliables')
+  @ApiOperation({ summary: 'Cuentas bancarias conciliables con su cuenta contable' })
+  bancosConciliables() {
+    return this.ajuste.bancos();
+  }
+
   @Post('ajustes')
   @PermisoWeb(GESTIONAR)
   @ApiOperation({ summary: 'Ajustar la diferencia de una fila con una nota contable validada' })

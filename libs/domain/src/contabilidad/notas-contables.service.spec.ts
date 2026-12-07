@@ -15,6 +15,8 @@ interface Opciones {
   periodoCerrado?: boolean;
   mascara?: string;
   refs?: string[];
+  /** Los movimientos de banco que se creen quedan conciliados. */
+  conciliado?: boolean;
 }
 
 function crear(o: Opciones = {}) {
@@ -23,6 +25,11 @@ function crear(o: Opciones = {}) {
   const asientos = new Map<number, Array<{ debito: string; credito: string; fecha: string }>>();
   const refs = [...(o.refs ?? [])];
   let siguiente = 1;
+  const banco = new Map<
+    number,
+    Array<{ id: number; conciliado: boolean; monto: string; idBanco: number }>
+  >();
+  let idMov = 100;
   const repo = {
     cabecera: vi.fn(async (id: number) => notas.get(id) ?? null),
     lineas: vi.fn(async (id: number) => lineas.get(id) ?? []),
@@ -37,10 +44,52 @@ function crear(o: Opciones = {}) {
             ]),
         ),
     ),
-    cuentasDeBancos: vi.fn(
+    cuentasConciliables: vi.fn(
       async (codigos: string[]) =>
-        new Map(codigos.filter((c) => c === '11100501').map((c) => [c, 'Bancolombia'])),
+        new Map(
+          [
+            ['11100501', [{ id: 3, label: 'Bancolombia' }]],
+            [
+              '11050501',
+              [
+                { id: 4, label: 'Efectivo' },
+                { id: 9, label: 'Credibanco' },
+              ],
+            ],
+          ].filter(([c]) => codigos.includes(c as string)) as Array<
+            [string, Array<{ id: number; label: string }>]
+          >,
+        ),
     ),
+    movimientosBanco: vi.fn(async (_tx: unknown, id: number) =>
+      (banco.get(id) ?? []).map((m) => ({
+        ...m,
+        banco: 'Credibanco',
+        fecha: '2026-11-15',
+        extracto: '2026-11',
+        etiqueta: 'x',
+        tipo: 'EFE',
+        numero: 'NC',
+      })),
+    ),
+    insertarMovimientoBanco: vi.fn(
+      async (_tx: unknown, m: { idNota: number; monto: string; idBanco: number }) => {
+        const id = idMov++;
+        banco.set(m.idNota, [
+          ...(banco.get(m.idNota) ?? []),
+          { id, conciliado: !!o.conciliado, monto: m.monto, idBanco: m.idBanco },
+        ]);
+        return id;
+      },
+    ),
+    borrarMovimientosBanco: vi.fn(async (_tx: unknown, ids: number[]) => {
+      for (const [k, v] of banco)
+        banco.set(
+          k,
+          v.filter((m) => !ids.includes(m.id)),
+        );
+    }),
+    reversarMovimientoBanco: vi.fn(),
     terceroExiste: vi.fn(async (_t: number, id: number) => id !== 404),
     centroExiste: vi.fn().mockResolvedValue(true),
     codigosCliente: vi.fn().mockResolvedValue(new Map([[5, 'CL0005']])),
@@ -135,7 +184,7 @@ function crear(o: Opciones = {}) {
     { ...tx, ejecutarConBloqueo: (_c: string, fn: (t: unknown) => unknown) => fn({}) } as never,
     { ahora: () => new Date(2026, 11, 6, 10, 0, 0) },
   );
-  return { s, repo, periodos, notas, asientos };
+  return { s, repo, periodos, notas, asientos, banco };
 }
 
 const linea = (extra: Record<string, unknown> = {}) => ({
@@ -170,7 +219,8 @@ describe('NotasContablesService', () => {
       linea({ cuenta: '99999999' }),
       linea({ cuenta: '11111111' }),
       linea({ cuenta: '5110' }),
-      linea({ cuenta: '11100501' }),
+      linea({ cuenta: '11050501' }),
+      linea({ cuenta: '11050501', idBanco: 3 }),
       linea({ credito: '10' }),
       linea({ debito: '' }),
       linea({ debito: '-5' }),
@@ -233,7 +283,7 @@ describe('NotasContablesService', () => {
   });
 
   it('no gestiona notas con vínculos de integros ni de otro origen', async () => {
-    const conBanco = crear({ vinculos: { banco: 1 } });
+    const conBanco = crear({ vinculos: { conciliacion: 1 } });
     const n = await conBanco.s.guardar(actor, null, nota());
     await expect(conBanco.s.anular(actor, n.id)).rejects.toMatchObject(
       error(/gestiónela en integros/),
@@ -252,6 +302,66 @@ describe('NotasContablesService', () => {
     expect(c.estado).toBe(0);
     expect(c.ref).toBe(`(PROV${c.id})`);
     expect(c.lineas).toHaveLength(2);
+  });
+
+  it('movimientos de banco: al validar uno por línea en un banco conciliable; modificar los borra', async () => {
+    const { s, repo, banco } = crear();
+    const conBanco = nota([
+      linea({ cuenta: '11050501', idBanco: 9, detalle: 'Abono Credibanco' }),
+      linea({ cuenta: '11100501', debito: '', credito: '1000' }),
+      linea({ cuenta: '23359501', debito: '', credito: '500' }),
+    ]);
+    const n = await s.guardar(actor, null, conBanco);
+    expect(n.lineas.map((l) => l.idBanco)).toEqual([9, 3, null]);
+    const v = await s.validarNota(actor, n.id);
+    expect(repo.insertarMovimientoBanco.mock.calls.map((c) => c[1])).toEqual([
+      expect.objectContaining({
+        idBanco: 9,
+        monto: '1500.00',
+        etiqueta: 'Abono Credibanco',
+        ref: v.ref,
+        fecha: '2026-11-15',
+        idTercero: 5,
+      }),
+      expect.objectContaining({ idBanco: 3, monto: '-1000.00' }),
+    ]);
+    await s.modificar(actor, n.id);
+    expect(banco.get(n.id)).toEqual([]);
+    await s.validarNota(actor, n.id);
+    expect(banco.get(n.id)).toHaveLength(2);
+  });
+
+  it('un movimiento de banco conciliado impide modificar y anular; mes cerrado: contrario de hoy', async () => {
+    const c = crear({ conciliado: true });
+    const n = await c.s.guardar(
+      actor,
+      null,
+      nota([
+        linea({ cuenta: '11100501' }),
+        linea({ cuenta: '23359501', debito: '', credito: '1500' }),
+      ]),
+    );
+    await c.s.validarNota(actor, n.id);
+    await expect(c.s.modificar(actor, n.id)).rejects.toMatchObject(error(/ya está conciliada/));
+    await expect(c.s.anular(actor, n.id)).rejects.toMatchObject(error(/ya está conciliada/));
+
+    const cerrado = crear({ periodoCerrado: true });
+    const m = await cerrado.s.guardar(
+      actor,
+      null,
+      nota([
+        linea({ cuenta: '11100501' }),
+        linea({ cuenta: '23359501', debito: '', credito: '1500' }),
+      ]),
+    );
+    await cerrado.s.validarNota(actor, m.id);
+    await cerrado.s.anular(actor, m.id);
+    expect(cerrado.repo.reversarMovimientoBanco).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ monto: '1500.00', idBanco: 3 }),
+      expect.objectContaining({ hoy: '2026-12-06' }),
+    );
+    expect(cerrado.repo.borrarMovimientosBanco).not.toHaveBeenCalled();
   });
 
   it('rechaza la fecha en un periodo cerrado al guardar', async () => {

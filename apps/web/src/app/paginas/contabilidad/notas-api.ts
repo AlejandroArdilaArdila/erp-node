@@ -32,6 +32,9 @@ export interface LineaNota {
   descripcion: string;
   debito: string;
   credito: string;
+  /** Cuenta bancaria del movimiento (cuenta contable de un banco conciliable). */
+  idBanco?: number | null;
+  banco?: string | null;
 }
 
 export interface Nota extends NotaFila {
@@ -47,6 +50,8 @@ export interface CatalogosNota {
   centros: Array<{ id: number; nombre: string }>;
   centrosActivos: boolean;
   empresa: string;
+  /** Cuentas bancarias conciliables: una línea en su cuenta contable deja movimiento de banco. */
+  bancos: Array<{ id: number; label: string; cuenta: string }>;
 }
 
 export interface TerceroNota {
@@ -70,6 +75,7 @@ export interface EntradaNota {
     descripcion: string;
     debito: string;
     credito: string;
+    idBanco: number | null;
   }>;
 }
 

@@ -17,6 +17,7 @@ import {
   type LineaNota,
   separarCantidad,
 } from './notas-contables.reglas.js';
+import type { CuentasConciliables } from './notas-banco.reglas.js';
 
 const P = PREFIJO_LEGADO;
 const t = (nombre: string) => sql.raw(`${P}${nombre}`);
@@ -169,8 +170,9 @@ export class NotasContablesRepositorio {
       sql`SELECT m.fk_cuenta_contable, cc.nombre AS cuenta_nombre, m.tipo_tercero, m.fk_soc,
                  CASE WHEN m.tipo_tercero = 3 THEN ${sql.raw(nombreUsuario('u'))} ELSE s.nom END AS tercero,
                  m.fk_centro_costos, ce.titulo AS centro, m.base, m.detalle, m.descripcion, m.debito,
-                 m.credito
+                 m.credito, m.fk_bank_account, ba.label AS banco
           FROM ${t('integros_nota_contable_movimientos')} m
+          LEFT JOIN ${t('bank_account')} ba ON ba.rowid = m.fk_bank_account
           LEFT JOIN ${t('cuentas_contables')} cc ON cc.codigo = m.fk_cuenta_contable
           LEFT JOIN ${t('societe')} s ON m.tipo_tercero <> 3 AND s.rowid = m.fk_soc
           LEFT JOIN ${t('user')} u ON m.tipo_tercero = 3 AND u.rowid = m.fk_soc
@@ -193,6 +195,8 @@ export class NotasContablesRepositorio {
         descripcion: texto(o.descripcion),
         debito: monto(o.debito),
         credito: monto(o.credito),
+        idBanco: n(o.fk_bank_account) > 0 ? n(o.fk_bank_account) : null,
+        banco: nulo(o.banco),
       };
     });
   }
@@ -217,6 +221,164 @@ export class NotasContablesRepositorio {
         { nombre: texto(o.nombre), activa: n(o.estado) === 1, conHijas: n(o.hijas) === 1 },
       ]),
     );
+  }
+
+  /**
+   * Cuentas bancarias abiertas y conciliables por su cuenta contable
+   * (integrosNotaBancoCuentasConciliables): las líneas en esas cuentas dejan movimiento de banco.
+   */
+  async cuentasConciliables(
+    codigos: string[],
+    ej: LegacyEjecutor | LegacyDb = this.db,
+  ): Promise<CuentasConciliables> {
+    const mapa: CuentasConciliables = new Map();
+    if (codigos.length === 0) return mapa;
+    const f = await this.filas(
+      sql`SELECT rowid, label, TRIM(account_number) AS cuenta FROM ${t('bank_account')}
+          WHERE rappro = 1 AND clos = 0 AND TRIM(account_number) IN (${sql.join(
+            codigos.map((c) => sql`${c}`),
+            sql`, `,
+          )})
+          ORDER BY label, rowid`,
+      ej,
+    );
+    for (const o of f) {
+      const c = texto(o.cuenta);
+      mapa.set(c, [...(mapa.get(c) ?? []), { id: n(o.rowid), label: texto(o.label) }]);
+    }
+    return mapa;
+  }
+
+  /** Todas las cuentas bancarias conciliables y abiertas (para elegir el banco de una línea). */
+  async bancosConciliables(): Promise<Array<{ id: number; label: string; cuenta: string }>> {
+    const f = await this.filas(
+      sql`SELECT rowid, label, TRIM(account_number) AS cuenta FROM ${t('bank_account')}
+          WHERE rappro = 1 AND clos = 0 AND TRIM(COALESCE(account_number, '')) <> ''
+          ORDER BY label, rowid`,
+    );
+    return f.map((o) => ({ id: n(o.rowid), label: texto(o.label), cuenta: texto(o.cuenta) }));
+  }
+
+  /** Movimientos de banco de la nota (enlace nota_contable), bloqueados para borrarlos. */
+  async movimientosBanco(
+    tx: LegacyEjecutor,
+    idNota: number,
+  ): Promise<
+    Array<{
+      id: number;
+      conciliado: boolean;
+      monto: string;
+      banco: string;
+      fecha: string | null;
+      extracto: string | null;
+      idBanco: number;
+      etiqueta: string;
+      tipo: string;
+      numero: string;
+    }>
+  > {
+    const f = await this.filas(
+      sql`SELECT b.rowid, COALESCE(b.rappro, 0) AS rappro, CAST(b.amount AS DECIMAL(24,2)) AS amount,
+                 DATE_FORMAT(b.dateo, '%Y-%m-%d') AS dateo, b.num_releve, ba.label, b.fk_account,
+                 b.label AS etiqueta, b.fk_type, b.num_chq
+          FROM ${t('bank')} b
+          JOIN ${t('bank_account')} ba ON ba.rowid = b.fk_account
+          WHERE b.rowid IN (SELECT bu.fk_bank FROM ${t('bank_url')} bu
+                            WHERE bu.type = 'nota_contable' AND bu.url_id = ${idNota})
+          ORDER BY b.rowid
+          FOR UPDATE OF b`,
+      tx,
+    );
+    return f.map((o) => ({
+      id: n(o.rowid),
+      conciliado: n(o.rappro) === 1,
+      monto: texto(o.amount),
+      banco: texto(o.label),
+      fecha: nulo(o.dateo),
+      extracto: nulo(o.num_releve),
+      idBanco: n(o.fk_account),
+      etiqueta: texto(o.etiqueta),
+      tipo: texto(o.fk_type),
+      numero: texto(o.num_chq),
+    }));
+  }
+
+  /**
+   * _reversarLineaBanco de integros (anular con el asiento en un mes cerrado): movimiento contrario
+   * con fecha de hoy enlazado a la nota como anulacion_nota; el original se conserva.
+   */
+  async reversarMovimientoBanco(
+    tx: LegacyEjecutor,
+    o: { idBanco: number; monto: string; etiqueta: string; tipo: string; numero: string },
+    a: { idNota: number; ref: string; hoy: string; idUsuario: number; ahora: string },
+  ): Promise<void> {
+    const monto = o.monto.trim().startsWith('-') ? o.monto.trim().slice(1) : `-${o.monto.trim()}`;
+    const [r] = await tx.execute(
+      sql`INSERT INTO ${t('bank')} (datec, tms, dateo, datev, amount, label, num_chq, fk_account,
+            fk_user_author, fk_type, rappro)
+          VALUES (${a.ahora}, ${a.ahora}, ${a.hoy}, ${a.hoy}, ${monto},
+            ${`Anulación ${a.ref}: ${o.etiqueta}`.slice(0, 250)}, ${o.numero}, ${o.idBanco},
+            ${a.idUsuario}, ${o.tipo || 'VIR'}, 0)`,
+    );
+    const id = n((r as unknown as { insertId: number }).insertId);
+    await tx.execute(
+      sql`INSERT INTO ${t('bank_url')} (fk_bank, url_id, url, label, type)
+          VALUES (${id}, ${a.idNota}, '/custom/integros/src/contabilidad/notasContables_form.php?action=edit&id=',
+                  ${a.ref}, 'anulacion_nota')`,
+    );
+  }
+
+  /** integrosNotaBancoRevertir: borra los movimientos (sin conciliar) y sus enlaces. */
+  async borrarMovimientosBanco(tx: LegacyEjecutor, ids: number[]): Promise<void> {
+    if (ids.length === 0) return;
+    const lista = sql.join(
+      ids.map((i) => sql`${i}`),
+      sql`, `,
+    );
+    await tx.execute(sql`DELETE FROM ${t('bank_url')} WHERE fk_bank IN (${lista})`);
+    await tx.execute(
+      sql`DELETE FROM ${t('bank')} WHERE rowid IN (${lista}) AND COALESCE(rappro, 0) = 0`,
+    );
+  }
+
+  /**
+   * integrosNotaBancoInsertar: un movimiento por línea (num_chq = ref, tipo EFE), enlazado a la nota
+   * y, si la línea es de un tercero (societe), al tercero.
+   */
+  async insertarMovimientoBanco(
+    tx: LegacyEjecutor,
+    m: {
+      idNota: number;
+      ref: string;
+      fecha: string;
+      idBanco: number;
+      monto: string;
+      etiqueta: string;
+      idUsuario: number;
+      ahora: string;
+      idTercero: number | null;
+    },
+  ): Promise<number> {
+    const [r] = await tx.execute(
+      sql`INSERT INTO ${t('bank')} (datec, tms, dateo, datev, amount, label, num_chq, fk_account,
+            fk_user_author, fk_type, rappro, note)
+          VALUES (${m.ahora}, ${m.ahora}, ${m.fecha}, ${m.fecha}, ${m.monto}, ${m.etiqueta}, ${m.ref},
+            ${m.idBanco}, ${m.idUsuario}, 'EFE', 0, ${`Nota contable ${m.ref}`})`,
+    );
+    const id = n((r as unknown as { insertId: number }).insertId);
+    await tx.execute(
+      sql`INSERT INTO ${t('bank_url')} (fk_bank, url_id, url, label, type)
+          VALUES (${id}, ${m.idNota}, '/custom/integros/src/contabilidad/notasContables_form.php?action=edit&id=',
+                  ${m.ref}, 'nota_contable')`,
+    );
+    if (m.idTercero) {
+      await tx.execute(
+        sql`INSERT INTO ${t('bank_url')} (fk_bank, url_id, url, label, type)
+            SELECT ${id}, s.rowid, '/societe/card.php?socid=', s.nom, 'company'
+            FROM ${t('societe')} s WHERE s.rowid = ${m.idTercero}`,
+      );
+    }
+    return id;
   }
 
   /** Cuentas contables que son de una cuenta bancaria abierta (generan movimiento de banco). */
@@ -356,13 +518,14 @@ export class NotasContablesRepositorio {
     if (lineas.length === 0) return;
     await tx.execute(
       sql`INSERT INTO ${t('integros_nota_contable_movimientos')} (fk_soc, tipo_tercero, fk_nota_contable,
-            linea_uid, entity, fk_cuenta_contable, detalle, fk_centro_costos, base, descripcion, debito, credito)
+            linea_uid, entity, fk_cuenta_contable, detalle, fk_centro_costos, base, descripcion, debito, credito,
+            fk_bank_account)
           VALUES ${sql.join(
             lineas.map(
               (l) =>
                 sql`(${l.tipoTercero === 0 ? 0 : l.idTercero}, ${l.tipoTercero}, ${id}, ${nuevoUid()}, ${entidad},
                      ${l.cuenta}, ${l.detalle}, ${l.idCentroCostos}, ${l.base}, ${l.descripcion},
-                     ${l.debito}, ${l.credito})`,
+                     ${l.debito}, ${l.credito}, ${l.idBanco ?? null})`,
             ),
             sql`, `,
           )}`,

@@ -23,6 +23,11 @@ import {
   type Totales,
 } from './notas-contables.reglas.js';
 import {
+  bancoDeLinea,
+  mensajeBancoConciliadoNota,
+  movimientosBancoNota,
+} from './notas-banco.reglas.js';
+import {
   CAMPOS_NOTA,
   type CabeceraNota,
   type NotaFila,
@@ -61,6 +66,11 @@ const ESQUEMA_LINEA = z
     descripcion: z.string().trim().min(1, 'Escriba la descripción').max(128),
     debito: montoTexto,
     credito: montoTexto,
+    /** Banco del movimiento cuando la cuenta la tienen varios bancos conciliables. */
+    idBanco: z.preprocess(
+      (v) => (v === '' || v === null || v === 0 ? undefined : v),
+      z.coerce.number().int().positive().nullable().default(null),
+    ),
   })
   .strict();
 
@@ -99,9 +109,15 @@ const fechaReal = (f: string) => !Number.isNaN(new Date(`${f}T00:00:00`).getTime
  * modificar (vuelve a borrador), anular (con asiento contrario si el mes está cerrado) y clonar.
  * Auditoría global (módulo notas_contables) en la misma transacción. Permiso integros.notas.write.
  *
- * Aún no: movimientos de banco, cruces con facturas y anticipos, cargue desde Excel, soportes y
- * tipos de nota con numeración propia. Una nota que los usaría (cuenta de un banco) o que ya los
- * tiene (hecha en integros) se rechaza con un mensaje: se gestiona en integros.
+ * Movimientos de banco (lib/nota_contable_banco.lib.php de integros): al validar, cada línea en la
+ * cuenta contable de un banco conciliable deja su movimiento en llx_bank (enlace nota_contable); si
+ * varios bancos comparten la cuenta, la línea dice cuál. Modificar y anular los borran (o, con el
+ * asiento en un mes cerrado, anular deja el movimiento contrario de hoy); si alguno está conciliado
+ * no se puede.
+ *
+ * Aún no: cruces con facturas y anticipos, cargue desde Excel, soportes y tipos de nota con
+ * numeración propia. Una nota que ya los tiene (hecha en integros) se rechaza con un mensaje: se
+ * gestiona en integros.
  *
  * Corrige integros: guardar solo en borrador y validar solo un borrador (integros reescribía notas
  * validadas y revalidaba anuladas); una anulada no vuelve a borrador; la partida doble es exacta
@@ -129,9 +145,11 @@ export class NotasContablesService {
     centros: Array<{ id: number; nombre: string }>;
     centrosActivos: boolean;
     empresa: string;
+    bancos: Array<{ id: number; label: string; cuenta: string }>;
   }> {
     const v = await this.constantes.valores(['MAIN_INFO_COSTCENTER', 'MAIN_INFO_SOCIETE_NOM']);
     return {
+      bancos: await this.repositorio.bancosConciliables(),
       centros: await this.repositorio.centros(),
       centrosActivos: v.get('MAIN_INFO_COSTCENTER') === '1',
       empresa: v.get('MAIN_INFO_SOCIETE_NOM') ?? 'Empresa',
@@ -188,7 +206,7 @@ export class NotasContablesService {
     const codigos = [...new Set(lineas.map((l) => l.cuenta))];
     const [puc, bancos] = await Promise.all([
       this.repositorio.cuentas(codigos),
-      this.repositorio.cuentasDeBancos(codigos),
+      this.repositorio.cuentasConciliables(codigos),
     ]);
     const terceros = new Map<string, boolean>();
     const centros = new Map<number, boolean>();
@@ -207,12 +225,8 @@ export class NotasContablesService {
           error: `${donde}: la cuenta ${l.cuenta} tiene subcuentas; use una cuenta auxiliar.`,
         });
       }
-      const banco = bancos.get(l.cuenta);
-      if (banco !== undefined) {
-        throw new BadRequestException({
-          error: `${donde}: la cuenta ${l.cuenta} es de la cuenta bancaria «${banco}». Las notas que mueven bancos todavía se registran en integros.`,
-        });
-      }
+      const banco = bancoDeLinea(l.cuenta, l.idBanco, bancos);
+      if ('error' in banco) throw new BadRequestException({ error: `${donde}: ${banco.error}` });
       const d = Decimal.desdeTexto(l.debito);
       const cr = Decimal.desdeTexto(l.credito);
       const conD = d.mayorQue(Decimal.CERO);
@@ -254,6 +268,10 @@ export class NotasContablesService {
         descripcion: l.descripcion,
         debito: conD ? dosDecimales(d) : '0.00',
         credito: conC ? dosDecimales(cr) : '0.00',
+        idBanco: banco.idBanco,
+        banco: banco.idBanco
+          ? (bancos.get(l.cuenta)?.find((o) => o.id === banco.idBanco)?.label ?? null)
+          : null,
       });
     }
     return salida;
@@ -273,7 +291,6 @@ export class NotasContablesService {
       v.conciliacion > 0 ? 'es de una conciliación bancaria' : null,
       v.pagos > 0 || v.cruces > 0 ? 'tiene cruces con facturas' : null,
       v.anticipos > 0 ? 'tiene anticipos' : null,
-      v.banco > 0 ? 'tiene movimientos de banco' : null,
     ].filter((m): m is string => m !== null);
     if (motivos.length > 0) {
       throw new ConflictException({
@@ -367,6 +384,7 @@ export class NotasContablesService {
           descripcion: l.descripcion || '-',
           debito: l.debito,
           credito: l.credito,
+          idBanco: l.idBanco ?? null,
         })),
       );
       const partida = errorPartidaDobleNota(lineas);
@@ -429,9 +447,93 @@ export class NotasContablesService {
         if (msg) throw new ConflictException({ error: msg });
         throw err;
       }
+      await this.generarBanco(tx, actor, {
+        idNota: id,
+        ref,
+        fecha,
+        lineas,
+        observacion: textoPlano(c.observacion),
+        ahora,
+      });
       await this.auditar(tx, actor, id, antes, empresa, ahora, 'ficha');
     });
     return this.ficha(id);
+  }
+
+  /**
+   * integrosNotaBancoGenerar: los movimientos de banco de una nota recién validada, dentro de la
+   * transacción de la validación. No hace nada si la nota ya los tiene.
+   */
+  async generarBanco(
+    tx: LegacyEjecutor,
+    actor: UsuarioAutenticado,
+    n: {
+      idNota: number;
+      ref: string;
+      fecha: string;
+      lineas: LineaNota[];
+      observacion: string;
+      ahora: string;
+    },
+  ): Promise<void> {
+    if ((await this.repositorio.movimientosBanco(tx, n.idNota)).length > 0) return;
+    const codigos = [...new Set(n.lineas.map((l) => l.cuenta))];
+    const mapa = await this.repositorio.cuentasConciliables(codigos, tx);
+    if (mapa.size === 0) return;
+    const r = movimientosBancoNota(n.lineas, mapa, n.observacion, n.ref);
+    if (r.errores.length > 0) {
+      throw new ConflictException({
+        error: `La nota mueve cuentas de bancos conciliables. ${r.errores.join(' ')}`,
+      });
+    }
+    for (const m of r.movimientos) {
+      await this.repositorio.insertarMovimientoBanco(tx, {
+        idNota: n.idNota,
+        ref: n.ref,
+        fecha: n.fecha,
+        idBanco: m.idBanco,
+        monto: m.monto,
+        etiqueta: m.etiqueta,
+        idUsuario: actor.id,
+        ahora: n.ahora,
+        idTercero: m.tipoTercero === 2 && m.idTercero > 0 ? m.idTercero : null,
+      });
+    }
+  }
+
+  /**
+   * Quita los movimientos de banco de la nota al modificarla o anularla (integrosNotaBancoRevertir);
+   * con `reversar` (asiento en mes cerrado) deja un movimiento contrario de hoy en vez de borrar.
+   * Si alguno está conciliado no toca nada y responde 409.
+   */
+  private async revertirBanco(
+    tx: LegacyEjecutor,
+    actor: UsuarioAutenticado,
+    c: CabeceraNota,
+    ahora: string,
+    reversar: boolean,
+  ): Promise<void> {
+    const movs = await this.repositorio.movimientosBanco(tx, c.id);
+    const conciliado = movs.find((m) => m.conciliado);
+    if (conciliado) {
+      throw new ConflictException({ error: mensajeBancoConciliadoNota(conciliado, c.ref) });
+    }
+    if (!reversar) {
+      await this.repositorio.borrarMovimientosBanco(
+        tx,
+        movs.map((m) => m.id),
+      );
+      return;
+    }
+    for (const m of movs) {
+      await this.repositorio.reversarMovimientoBanco(tx, m, {
+        idNota: c.id,
+        ref: c.ref,
+        hoy: ahora.slice(0, 10),
+        idUsuario: actor.id,
+        ahora,
+      });
+    }
   }
 
   /** Registra en la auditoría lo que cambió la nota desde `antes`. */
@@ -481,6 +583,7 @@ export class NotasContablesService {
         });
       }
       const antes = await this.foto(tx, id, empresa);
+      await this.revertirBanco(tx, actor, c, ahora, false);
       try {
         await this.repositorio.borrarAsiento(tx, id);
       } catch (err) {
@@ -558,6 +661,7 @@ export class NotasContablesService {
           { idUsuario: actor.id, origen: origenBloqueo, idDoc: id, docRef: c.ref },
         );
         if (msg) throw new ConflictException({ error: msg });
+        await this.revertirBanco(tx, actor, c, ahora, true);
         await this.repositorio.asientoContrario(tx, id, `${hoy} 00:00:00`, actor.id, ahora);
         await this.periodos.anotarReversa(tx, actor.entity, {
           idBloqueo: cerrado.idBloqueo,
@@ -569,6 +673,7 @@ export class NotasContablesService {
           detalle: `Asiento contrario con fecha ${hoy}`,
         });
       } else {
+        await this.revertirBanco(tx, actor, c, ahora, false);
         try {
           await this.repositorio.borrarAsiento(tx, id);
         } catch (err) {

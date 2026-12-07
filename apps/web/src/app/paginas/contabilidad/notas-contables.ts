@@ -111,8 +111,11 @@ const hoy = () => new Date().toLocaleDateString('sv');
  * G ir a la grilla, C columnas, T vista), pero en el panel G (guardar) y C (clonar) son de sus
  * botones; quedan F y T.
  *
- * Aún no (se hacen en integros): notas que mueven bancos, cruces con facturas y anticipos, cargue
- * desde Excel y soportes. Permiso integros.notas.write.
+ * Una línea en la cuenta contable de un banco conciliable deja su movimiento de banco al validar;
+ * si varios bancos comparten la cuenta, bajo la cuenta aparece la lista para elegir el banco.
+ *
+ * Aún no (se hacen en integros): cruces con facturas y anticipos, cargue desde Excel y soportes.
+ * Permiso integros.notas.write.
  */
 @Component({
   selector: 'erp-notas-contables',
@@ -424,6 +427,24 @@ const hoy = () => new Date().toLocaleDateString('sv');
                           @if (f.l.nombreCuenta) {
                             <small class="tenue">{{ f.l.nombreCuenta }}</small>
                           }
+                          @if (bancosDe(f.l.cuenta); as bs) {
+                            @if (bs.length > 1) {
+                              <select
+                                class="celda banco"
+                                [class.mal]="!f.l.idBanco"
+                                [attr.aria-label]="'Banco del movimiento ' + f.n"
+                                [(ngModel)]="f.l.idBanco"
+                                (click)="$event.stopPropagation()"
+                              >
+                                <option value="">Elija el banco…</option>
+                                @for (b of bs; track b.id) {
+                                  <option [value]="'' + b.id">{{ b.label }}</option>
+                                }
+                              </select>
+                            } @else {
+                              <small class="tenue">Banco: {{ bs[0]?.label }}</small>
+                            }
+                          }
                         </ng-template>
                         <ng-template #filterTemplate>
                           <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosL" />
@@ -677,6 +698,9 @@ const hoy = () => new Date().toLocaleDateString('sv');
                       <ng-template #template let-f>
                         {{ f.cuenta }}
                         <small class="tenue">{{ f.nombreCuenta ?? '' }}</small>
+                        @if (f.original.banco) {
+                          <small class="tenue">Banco: {{ f.original.banco }}</small>
+                        }
                       </ng-template>
                       <ng-template #filterTemplate>
                         <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosL" />
@@ -867,6 +891,10 @@ const hoy = () => new Date().toLocaleDateString('sv');
     .totales small {
       font-weight: 400;
       color: var(--mat-sys-on-surface-variant);
+    }
+    select.celda.banco {
+      display: block;
+      margin-top: 0.2rem;
     }
     .celda {
       width: 100%;
@@ -1261,9 +1289,18 @@ export class NotasContables implements OnInit {
     }
   }
 
+  /** Bancos conciliables que tienen la cuenta contable (la línea deja movimiento en uno de ellos). */
+  protected bancosDe(cuenta: string): Array<{ id: number; label: string }> | null {
+    const c = cuenta.trim();
+    if (!c) return null;
+    const bs = (this.catalogos()?.bancos ?? []).filter((b) => b.cuenta === c);
+    return bs.length ? bs : null;
+  }
+
   protected elegirCuenta(l: FormLineaNota, x: { codigo: string; nombre: string }): void {
     l.cuenta = x.codigo;
     l.nombreCuenta = x.nombre;
+    l.idBanco = '';
     // Sin copiar la lista: repintaría la grilla y se perdería el foco de la casilla.
     this.recalcular();
   }

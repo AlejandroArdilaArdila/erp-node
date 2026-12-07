@@ -137,6 +137,14 @@ export class NotasGeneradasService {
       if (msg) throw new ConflictException({ error: msg });
       throw err;
     }
+    await this.notas.generarBanco(tx, actor, {
+      idNota,
+      ref,
+      fecha: n.fecha,
+      lineas: n.lineas,
+      observacion: n.observacion,
+      ahora,
+    });
     await this.notas.auditar(
       tx,
       actor,

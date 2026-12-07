@@ -30,7 +30,10 @@ describe('notas-lineas', () => {
         descripcion: '',
         debito: '5',
         credito: '0',
+        idBanco: null,
       },
     ]);
+    const conBanco = { ...llena, cuenta: '11050501', idBanco: '9' };
+    expect(aEntrada('2026-10-15', '', [conBanco]).lineas[0]?.idBanco).toBe(9);
   });
 });

@@ -53,8 +53,9 @@ const deCentavos = (c: number): string => {
  * Ajuste de la diferencia de una fila de la conciliación (postAjustar de integros): genera y valida
  * una nota contable con la cuenta de retención (tercero = el agente) contra la contrapartida.
  *
- * Teclas: R cuenta de retención, S sube / B baja lo registrado, V valor, C contrapartida, E tercero
- * de la contrapartida, F fecha, O nota; G o Ctrl+S genera la nota; Esc cierra el panel.
+ * Teclas: R cuenta de retención, S sube / B baja lo registrado, V valor, C contrapartida, K banco
+ * de la contrapartida (si varios bancos tienen su cuenta), E tercero de la contrapartida, F fecha,
+ * O nota; G o Ctrl+S genera la nota; Esc cierra el panel.
  */
 @Component({
   selector: 'erp-ajuste-retencion',
@@ -137,6 +138,19 @@ const deCentavos = (c: number): string => {
           }
         </mat-autocomplete>
       </mat-form-field>
+      @if (bancosContra().length > 1) {
+        <mat-form-field>
+          <mat-label>Banco de la contrapartida</mat-label>
+          <mat-select erpAtajo="K" name="banco" [ngModel]="idBanco()" (ngModelChange)="idBanco.set($event)">
+            @for (b of bancosContra(); track b.id) {
+              <mat-option [value]="b.id">{{ b.label }}</mat-option>
+            }
+          </mat-select>
+          <mat-hint>Varios bancos usan esa cuenta: la nota deja el movimiento en el que elija.</mat-hint>
+        </mat-form-field>
+      } @else if (bancosContra().length === 1) {
+        <p class="tenue">La nota deja el movimiento en el banco {{ bancosContra()[0]?.label }}.</p>
+      }
       <mat-form-field>
         <mat-label>Tercero de la contrapartida</mat-label>
         <input
@@ -177,7 +191,7 @@ const deCentavos = (c: number): string => {
           mat-flat-button
           erpAtajo="G"
           type="button"
-          [disabled]="ocupado() || !cuenta || !contrapartida() || !valor"
+          [disabled]="ocupado() || !cuenta || !contrapartida() || !valor || faltaBanco()"
           (click)="guardar()"
         >
           <mat-icon>balance</mat-icon> Generar nota contable
@@ -258,6 +272,15 @@ export class AjusteRetencion implements OnInit {
   protected readonly cuentasBuscadas = signal<Array<{ codigo: string; nombre: string }>>([]);
   protected readonly terceros = signal<Array<{ id: number; nombre: string; nit: string }>>([]);
   protected readonly contrapartida = signal('');
+  protected readonly bancos = signal<Array<{ id: number; label: string; cuenta: string }>>([]);
+  protected readonly idBanco = signal<number | null>(null);
+  /** Bancos conciliables de la cuenta de contrapartida (la nota deja ahí su movimiento). */
+  protected readonly bancosContra = computed(() =>
+    this.bancos().filter((b) => b.cuenta === this.contrapartida()),
+  );
+  protected readonly faltaBanco = computed(
+    () => this.bancosContra().length > 1 && this.idBanco() === null,
+  );
   protected readonly contraTexto = signal('');
   protected readonly idTercero = signal(0);
   protected readonly terceroTexto = signal('');
@@ -282,6 +305,10 @@ export class AjusteRetencion implements OnInit {
     this.fecha = hoy >= r.desde && hoy <= r.hasta ? hoy : r.hasta;
     this.idTercero.set(f.idTercero);
     this.terceroTexto.set(`${f.tercero}${f.nit ? ` · ${f.nit}` : ''}`);
+    void this.api
+      .bancosConciliables()
+      .then((b) => this.bancos.set(b))
+      .catch(() => undefined);
     try {
       const cuentas = await this.api.cuentasRetencion(f.tipo);
       this.cuentas.set(cuentas);
@@ -305,6 +332,7 @@ export class AjusteRetencion implements OnInit {
     if (typeof v !== 'string') return;
     this.contraTexto.set(v);
     this.contrapartida.set('');
+    this.idBanco.set(null);
     if (v.trim().length < 2) return this.cuentasBuscadas.set([]);
     this.cuentasBuscadas.set(await this.cons.cuentas(v.trim()).catch(() => []));
   }
@@ -312,6 +340,7 @@ export class AjusteRetencion implements OnInit {
   protected elegirCuenta(c: { codigo: string; nombre: string }): void {
     this.contrapartida.set(c.codigo);
     this.contraTexto.set(`${c.codigo} · ${c.nombre}`);
+    this.idBanco.set(null);
   }
 
   protected async buscarTercero(v: unknown): Promise<void> {
@@ -328,7 +357,8 @@ export class AjusteRetencion implements OnInit {
   }
 
   protected async guardar(): Promise<void> {
-    if (this.ocupado() || !this.cuenta || !this.contrapartida() || !this.valor) return;
+    if (this.ocupado() || !this.cuenta || !this.contrapartida() || !this.valor || this.faltaBanco())
+      return;
     const f = this.fila();
     this.ocupado.set(true);
     this.error.set(null);
@@ -344,6 +374,7 @@ export class AjusteRetencion implements OnInit {
         fecha: this.fecha,
         valor: `${this.sentido() === 'baja' ? '-' : ''}${this.valor}`,
         nota: this.nota.trim(),
+        idBancoContrapartida: this.bancosContra().length > 1 ? this.idBanco() : null,
       });
       this.guardado.emit({ refNota: r.refNota, valor: r.valor });
     } catch (e) {

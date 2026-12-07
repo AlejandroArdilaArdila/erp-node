@@ -2644,6 +2644,23 @@ Corrige integros:
 Las solicitudes necesitan `sql/2026-12-07_retenciones-solicitudes.sql` (GRANT INSERT en
 `llx_integros_ret_solicitud`).
 
+### Aplicación web: Notas contables con movimiento de banco (retenciones fase 2c-1)
+
+Pedido del 2026-12-07 (base de la liquidación de tarjetas): las notas contables de la web ya pueden
+mover cuentas de bancos, como integros (lib/nota_contable_banco.lib.php). Al validar, cada línea en
+la cuenta contable de un banco conciliable (`rappro = 1`, abierto) deja su movimiento en
+`llx_bank` (num_chq = ref, tipo EFE) enlazado a la nota (`nota_contable`) y al tercero. Modificar y
+anular los borran; con el asiento en un mes cerrado, anular deja el movimiento contrario de hoy
+(`anulacion_nota`); si alguno está conciliado no se puede modificar ni anular. Si varios bancos
+comparten la cuenta (en mercaboy, 11050501: CREDIBANCO y Efectivo), la línea dice cuál
+(`fk_bank_account`): en el editor aparece la lista bajo la cuenta. El ajuste de retenciones acepta
+ahora una contrapartida bancaria (letra K para el banco cuando la cuenta es compartida).
+
+Comparado con integros en copias (`sql/diagnostico/comparar-notas-banco.mts`): validar, modificar,
+revalidar y anular dejan los mismos movimientos y enlaces; la cuenta compartida sin banco la
+rechazan los dos (erp-node desde el borrador). Sin permisos nuevos (erp_node ya tenía INSERT y
+DELETE en `llx_bank` y `llx_bank_url`).
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

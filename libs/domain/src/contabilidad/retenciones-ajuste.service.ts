@@ -18,6 +18,7 @@ import { NOMBRE_IMPUESTO } from './retenciones-consolidacion.reglas.js';
 import { textoPeriodo, TIPOS_RETENCION } from './retenciones-recibidas.reglas.js';
 import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.repositorio.js';
 import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
+import { bancoDeLinea } from './notas-banco.reglas.js';
 
 const ORIGEN = 'retenciones-ajuste-web';
 
@@ -52,6 +53,11 @@ const ESQUEMA_AJUSTE = z
         ),
     ),
     nota: z.string().trim().max(500).default(''),
+    /** Banco de la contrapartida cuando su cuenta contable la tienen varios bancos conciliables. */
+    idBancoContrapartida: z.preprocess(
+      (v) => (v === '' || v === null || v === undefined || v === 0 ? null : v),
+      z.coerce.number().int().positive().nullable(),
+    ),
   })
   .strict();
 
@@ -78,9 +84,9 @@ const fechaReal = (f: string) => {
  *
  * Corrige integros: la nota toma el consecutivo bajo el candado de las notas; montos exactos; la
  * fila debe existir para la periodicidad actual; el agente y el tercero de la contrapartida deben
- * existir; la contrapartida no puede ser la cuenta de un banco (la web aún no registra el
- * movimiento bancario de una nota); en ReteICA la cuenta debe ser del municipio de la fila (si no,
- * el ajuste quedaba en otra fila).
+ * existir; si la contrapartida es la cuenta de un banco conciliable, la nota deja su movimiento en
+ * ese banco (y, si varios bancos comparten la cuenta, hay que decir cuál); en ReteICA la cuenta
+ * debe ser del municipio de la fila (si no, el ajuste quedaba en otra fila).
  */
 @Injectable()
 export class RetencionesAjusteService {
@@ -102,6 +108,11 @@ export class RetencionesAjusteService {
   async cuentasRetencion(entrada: unknown) {
     const d = validar(z.object({ tipo }), entrada);
     return this.deRetencionSinBancos(d.tipo);
+  }
+
+  /** Cuentas bancarias conciliables (para elegir el banco de una contrapartida compartida). */
+  bancos() {
+    return this.notasRepo.bancosConciliables();
   }
 
   private async deRetencionSinBancos(t: z.infer<typeof tipo>) {
@@ -145,7 +156,7 @@ export class RetencionesAjusteService {
     }
     const [puc, bancos, municipios] = await Promise.all([
       this.notasRepo.cuentas([d.contrapartida]),
-      this.notasRepo.cuentasDeBancos([d.contrapartida]),
+      this.notasRepo.cuentasConciliables([d.contrapartida]),
       this.retenciones.municipiosPorCuenta(),
     ]);
     const contra = puc.get(d.contrapartida);
@@ -154,11 +165,9 @@ export class RetencionesAjusteService {
         error: 'Elija una cuenta auxiliar y activa de contrapartida (sin subcuentas).',
       });
     }
-    const banco = bancos.get(d.contrapartida);
-    if (banco !== undefined) {
-      throw new BadRequestException({
-        error: `La cuenta ${d.contrapartida} es de la cuenta bancaria «${banco}»: los ajustes contra un banco todavía se registran en integros.`,
-      });
+    const banco = bancoDeLinea(d.contrapartida, d.idBancoContrapartida, bancos);
+    if ('error' in banco) {
+      throw new BadRequestException({ error: `Contrapartida: ${banco.error}` });
     }
     if (cuentaDeOtraFila(d.tipo, d.idCiudad, d.cuenta, municipios)) {
       throw new BadRequestException({
@@ -201,6 +210,7 @@ export class RetencionesAjusteService {
       contrapartida: d.contrapartida,
       nombreContrapartida: contra.nombre,
       terceroContrapartida: terceroContra,
+      bancoContrapartida: banco.idBanco,
       valor,
     });
     const empresa = await this.notas.empresa();

@@ -392,6 +392,8 @@ export interface EntradaAjuste {
   /** Positivo sube lo registrado; negativo lo baja. */
   valor: string;
   nota: string;
+  /** Banco de la contrapartida si su cuenta la tienen varios bancos. */
+  idBancoContrapartida?: number | null;
 }
 
 export interface FilaCargue {
@@ -464,6 +466,14 @@ export interface SolicitudCertificados {
 @Injectable({ providedIn: 'root' })
 export class RetencionesGestionApi {
   private readonly http = inject(HttpClient);
+
+  bancosConciliables(): Promise<Array<{ id: number; label: string; cuenta: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ id: number; label: string; cuenta: string }>>(
+        `${BASE}/bancos-conciliables`,
+      ),
+    );
+  }
 
   cuentasRetencion(tipo: TipoRetencion): Promise<Array<{ codigo: string; nombre: string }>> {
     return firstValueFrom(

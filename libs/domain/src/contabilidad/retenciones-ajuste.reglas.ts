@@ -52,6 +52,8 @@ export function lineasAjuste(e: {
   contrapartida: string;
   nombreContrapartida: string;
   terceroContrapartida: number;
+  /** Banco de la contrapartida (cuenta de un banco conciliable). */
+  bancoContrapartida?: number | null;
   valor: Decimal;
 }): LineaNota[] {
   const sube = e.valor.mayorQue(Decimal.CERO);
@@ -86,6 +88,7 @@ export function lineasAjuste(e: {
       cuenta: e.contrapartida,
       nombreCuenta: e.nombreContrapartida,
       idTercero: e.terceroContrapartida,
+      idBanco: e.bancoContrapartida ?? null,
       ...(sube ? { credito: abs } : { debito: abs }),
     }),
   ];

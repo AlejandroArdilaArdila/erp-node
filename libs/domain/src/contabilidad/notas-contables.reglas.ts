@@ -23,6 +23,13 @@ export interface LineaNota {
   descripcion: string;
   debito: string;
   credito: string;
+  /**
+   * Cuenta bancaria del movimiento (fk_bank_account) cuando la cuenta contable es de un banco
+   * conciliable: al validar, la línea deja su movimiento en ese banco.
+   */
+  idBanco?: number | null;
+  /** Nombre de esa cuenta bancaria (solo lectura). */
+  banco?: string | null;
 }
 
 export interface Totales {

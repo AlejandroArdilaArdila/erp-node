@@ -14,6 +14,8 @@ export interface FormLineaNota {
   descripcion: string;
   debito: string;
   credito: string;
+  /** Banco elegido ('' = el único de la cuenta o ninguno). */
+  idBanco: string;
 }
 
 /** Texto decimal → centavos exactos (BigInt); vacío o inválido = 0. */
@@ -63,6 +65,7 @@ export function lineaVacia(empresa: string, anterior?: FormLineaNota): FormLinea
     descripcion: anterior?.descripcion ?? '',
     debito: '',
     credito: '',
+    idBanco: '',
   };
 }
 
@@ -80,6 +83,7 @@ export function desdeLinea(l: LineaNota, empresa: string): FormLineaNota {
     descripcion: l.descripcion,
     debito: monto(l.debito),
     credito: monto(l.credito),
+    idBanco: l.idBanco ? String(l.idBanco) : '',
   };
 }
 
@@ -106,6 +110,7 @@ export function aEntrada(fecha: string, observacion: string, lineas: FormLineaNo
         descripcion: l.descripcion.trim(),
         debito: l.debito.trim() || '0',
         credito: l.credito.trim() || '0',
+        idBanco: l.idBanco === '' ? null : Number(l.idBanco),
       })),
   };
 }

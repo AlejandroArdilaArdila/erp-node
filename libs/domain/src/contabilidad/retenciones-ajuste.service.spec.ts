@@ -25,6 +25,20 @@ function crear(o: { sinDecimales?: boolean; cerrado?: string | null; bancos?: st
           c.map((k) => [k, { nombre: `Cuenta ${k}`, activa: k !== '999', conHijas: k === '13' }]),
         ),
     ),
+    cuentasConciliables: vi.fn(
+      async (c: string[]) =>
+        new Map(
+          c
+            .filter((k) => (o.bancos ?? []).includes(k))
+            .map((k) => [
+              k,
+              [
+                { id: 4, label: 'Efectivo' },
+                { id: 9, label: 'Credibanco' },
+              ],
+            ]),
+        ),
+    ),
     cuentasDeBancos: vi.fn(
       async (c: string[]) =>
         new Map(c.filter((k) => (o.bancos ?? []).includes(k)).map((k) => [k, 'Bancolombia'])),
@@ -140,7 +154,7 @@ describe('RetencionesAjusteService.ajustar', () => {
       [{ contrapartida: '135517' }, /otra cuenta/],
       [{ contrapartida: '13' }, /auxiliar/],
       [{ contrapartida: '999' }, /auxiliar/],
-      [{ contrapartida: '111005' }, /bancaria/],
+      [{ contrapartida: '111005' }, /varios bancos/],
       [{ idTerceroContrapartida: 404 }, /contrapartida no existe/],
       [{ idTercero: 404 }, /agente retenedor/],
       [{ tipo: 'ica', idCiudad: 11 }, /municipio de la fila/],
@@ -148,6 +162,17 @@ describe('RetencionesAjusteService.ajustar', () => {
     for (const [cambio, r] of casos) {
       await expect(s.ajustar(actor, { ...ENTRADA, ...cambio })).rejects.toMatchObject(error(r));
     }
+    const conBanco = crear({ bancos: ['111005'] });
+    await conBanco.s.ajustar(actor, {
+      ...ENTRADA,
+      contrapartida: '111005',
+      idBancoContrapartida: 9,
+    });
+    const nb = conBanco.generadas.crearValidada.mock.calls[0]?.[2] as {
+      lineas: Array<{ idBanco?: number | null }>;
+    };
+    expect(nb.lineas.map((l) => l.idBanco ?? null)).toEqual([null, 9]);
+
     const cerrado = crear({ cerrado: 'El periodo está cerrado' });
     await expect(cerrado.s.ajustar(actor, ENTRADA)).rejects.toMatchObject(error(/cerrado/));
     expect(cerrado.generadas.crearValidada).not.toHaveBeenCalled();
