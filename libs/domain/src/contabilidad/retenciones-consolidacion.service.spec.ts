@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { NotasGeneradasService } from './notas-generadas.service.js';
 import { RetencionesConsolidacionService } from './retenciones-consolidacion.service.js';
 
 const actor = { id: 7, entity: 1 } as UsuarioAutenticado;
@@ -18,9 +19,6 @@ function crear(o: { config?: Record<string, string>; avisos?: boolean; cabecera?
     insertar: vi.fn(async () => {
       orden.push('insertar');
       return 31;
-    }),
-    marcarNota: vi.fn(async () => {
-      orden.push('marcarNota');
     }),
     cabecera: vi
       .fn()
@@ -62,6 +60,9 @@ function crear(o: { config?: Record<string, string>; avisos?: boolean; cabecera?
     reemplazarLineas: vi.fn().mockResolvedValue(undefined),
     refsNota: vi.fn().mockResolvedValue([]),
     cambiarEstado: vi.fn().mockResolvedValue(undefined),
+    marcarTipoNota: vi.fn(async () => {
+      orden.push('marcarNota');
+    }),
     asiento: vi.fn(async () => {
       orden.push('asiento');
     }),
@@ -89,16 +90,24 @@ function crear(o: { config?: Record<string, string>; avisos?: boolean; cabecera?
     ejecutar: vi.fn(async (fn: (tx: unknown) => unknown) => fn({})),
     ejecutarConBloqueo: vi.fn(async (_c: string, fn: (tx: unknown) => unknown) => fn({})),
   };
+  const reloj = { ahora: () => new Date(2026, 11, 6, 10, 0, 0) };
+  const generadas = new NotasGeneradasService(
+    notasRepo as never,
+    notas as never,
+    periodos as never,
+    constantes as never,
+    reloj,
+  );
   const s = new RetencionesConsolidacionService(
     repositorio as never,
     retenciones as never,
     conciliacion as never,
     notasRepo as never,
     notas as never,
-    periodos as never,
+    generadas,
     constantes as never,
     transacciones as never,
-    { ahora: () => new Date(2026, 11, 6, 10, 0, 0) },
+    reloj,
   );
   return { s, repositorio, notasRepo, notas, transacciones, constantes, orden };
 }

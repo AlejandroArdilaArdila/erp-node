@@ -377,3 +377,138 @@ export class ConsolidacionRetencionesApi {
     return firstValueFrom(this.http.post<void>(`${BASE_CONS}/${id}/anular`, {}));
   }
 }
+
+/* ---------- Fase 2b: ajuste, cargue desde Excel y solicitudes por correo ---------- */
+
+export interface EntradaAjuste {
+  idTercero: number;
+  tipo: TipoRetencion;
+  idCiudad: number;
+  periodo: string;
+  cuenta: string;
+  contrapartida: string;
+  idTerceroContrapartida: number;
+  fecha: string;
+  /** Positivo sube lo registrado; negativo lo baja. */
+  valor: string;
+  nota: string;
+}
+
+export interface FilaCargue {
+  fila: number;
+  nit: string;
+  tercero: string;
+  tipo: TipoRetencion | '';
+  municipio: string;
+  idCiudad: number;
+  fechaDesde: string;
+  fechaHasta: string;
+  base: string;
+  valor: string;
+  numero: string;
+  estado: 'ok' | 'error' | 'duplicado';
+  mensaje: string;
+}
+
+export interface ResultadoCargue {
+  filas: FilaCargue[];
+  ok: number;
+  error: number;
+  duplicado: number;
+  guardados: number;
+}
+
+export const ESTADOS_CARGUE: Record<FilaCargue['estado'], string> = {
+  ok: 'Se guarda',
+  error: 'Con error',
+  duplicado: 'Repetido',
+};
+
+export interface AgenteSolicitud {
+  idTercero: number;
+  tercero: string;
+  nit: string;
+  email: string;
+  emailValido: boolean;
+  filas: number;
+  total: string;
+  detalle: string;
+}
+
+export interface PedidoSolicitud {
+  anio: number;
+  agrupar: Agrupar;
+  claves: string[];
+  asunto?: string;
+  mensaje?: string;
+  remitente?: 'empresa' | 'usuario';
+  /** Correo por id de agente (el escrito a mano reemplaza al del tercero). */
+  correos?: Record<string, string>;
+}
+
+export interface SolicitudCertificados {
+  id: number;
+  idTercero: number;
+  tercero: string;
+  nit: string;
+  email: string;
+  total: string;
+  estado: 'enviado' | 'error';
+  error: string;
+  fecha: string;
+  usuario: string;
+  filas: number;
+}
+
+/** Ajuste, cargue de certificados y solicitudes (`/api/web/contabilidad/retenciones`). */
+@Injectable({ providedIn: 'root' })
+export class RetencionesGestionApi {
+  private readonly http = inject(HttpClient);
+
+  cuentasRetencion(tipo: TipoRetencion): Promise<Array<{ codigo: string; nombre: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ codigo: string; nombre: string }>>(`${BASE}/cuentas-retencion`, {
+        params: { tipo },
+      }),
+    );
+  }
+
+  ajustar(d: EntradaAjuste): Promise<{ idNota: number; refNota: string; valor: string }> {
+    return firstValueFrom(
+      this.http.post<{ idNota: number; refNota: string; valor: string }>(`${BASE}/ajustes`, d),
+    );
+  }
+
+  /** URL de la plantilla de Excel (se descarga con un enlace). */
+  readonly urlPlantilla = `${BASE}/certificados-plantilla`;
+
+  cargarCertificados(archivo: File, confirmar: boolean): Promise<ResultadoCargue> {
+    const form = new FormData();
+    form.append('archivo', archivo, archivo.name);
+    if (confirmar) form.append('confirmar', '1');
+    return firstValueFrom(this.http.post<ResultadoCargue>(`${BASE}/certificados-excel`, form));
+  }
+
+  vistaPreviaSolicitud(
+    p: PedidoSolicitud,
+  ): Promise<{ agentes: AgenteSolicitud[]; asunto: string; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ agentes: AgenteSolicitud[]; asunto: string; mensaje: string }>(
+        `${BASE}/solicitudes/vista-previa`,
+        p,
+      ),
+    );
+  }
+
+  enviarSolicitud(p: PedidoSolicitud): Promise<{ enviados: number; errores: string[] }> {
+    return firstValueFrom(
+      this.http.post<{ enviados: number; errores: string[] }>(`${BASE}/solicitudes`, p),
+    );
+  }
+
+  solicitudes(anio: number): Promise<SolicitudCertificados[]> {
+    return firstValueFrom(
+      this.http.get<SolicitudCertificados[]>(`${BASE}/solicitudes`, { params: { anio } }),
+    );
+  }
+}

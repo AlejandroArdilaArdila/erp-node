@@ -7,13 +7,11 @@ import {
 import { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
-import { armarConsecutivo } from '@erp/dolibarr';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
-import { DOC_TYPE_NOTA, fotoNota } from './notas-contables.reglas.js';
 import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
 import { NotasContablesService } from './notas-contables.service.js';
-import { PeriodosCerradosService } from './periodos-cerrados.service.js';
+import { CANDADO_NOTAS, NotasGeneradasService } from './notas-generadas.service.js';
 import {
   armarDisponibles,
   type Disponible,
@@ -36,6 +34,7 @@ import {
 import {
   claveFila,
   textoPeriodo,
+  TIPO_NOTA_CONSOLIDACION,
   TIPOS_RETENCION,
   type TipoRetencion,
 } from './retenciones-recibidas.reglas.js';
@@ -43,8 +42,6 @@ import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.reposit
 import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
 
 const ORIGEN = 'retenciones-consolidacion-web';
-/** El mismo candado del consecutivo de las notas contables: además serializa las consolidaciones. */
-const CANDADO = 'notas-contables-consecutivo';
 
 const C = {
   sinCertificado: 'INTEGROS_RET_SIN_CERTIFICADO',
@@ -184,7 +181,7 @@ export class RetencionesConsolidacionService {
     private readonly conciliacion: RetencionesRecibidasService,
     private readonly notasRepo: NotasContablesRepositorio,
     private readonly notas: NotasContablesService,
-    private readonly periodos: PeriodosCerradosService,
+    private readonly generadas: NotasGeneradasService,
     private readonly constantes: ConstantesService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
@@ -383,31 +380,7 @@ export class RetencionesConsolidacionService {
         error: `El tercero de ${impuesto} configurado ya no existe: cámbielo en Configuración.`,
       });
     }
-    const v = await this.constantes.valores([
-      'INTEGROS_NOTACONTABLE_MASCARA',
-      'INTEGROS_NOTACONTABLE_MASCARA_POR_TIPO',
-      'PRECIOS_SIN_DECIMALES',
-    ]);
-    if ((Number.parseInt(v.get('INTEGROS_NOTACONTABLE_MASCARA_POR_TIPO') ?? '', 10) || 0) !== 0) {
-      throw new ConflictException({
-        error:
-          'La numeración de notas contables por tipo aún no la maneja la aplicación web: consolide en integros.',
-      });
-    }
-    const mascara = (v.get('INTEGROS_NOTACONTABLE_MASCARA') ?? '').trim();
-    if (mascara === '') {
-      throw new ConflictException({
-        error:
-          'Configure la máscara de numeración de las notas contables (INTEGROS_NOTACONTABLE_MASCARA).',
-      });
-    }
-    const prueba = armarConsecutivo(mascara, d.fecha, []);
-    if (!prueba) {
-      throw new ConflictException({
-        error: `La máscara de numeración ${mascara} no la maneja aún la aplicación web: consolide en integros.`,
-      });
-    }
-    const sinDecimales = (Number.parseInt(v.get('PRECIOS_SIN_DECIMALES') ?? '', 10) || 0) !== 0;
+    const numeracion = await this.generadas.numeracion('consolide en integros');
     const ahora = formatearFechaHora(this.reloj.ahora());
     const empresa = await this.notas.empresa();
     const texto = textoPeriodo(d.periodo);
@@ -415,13 +388,13 @@ export class RetencionesConsolidacionService {
       d.numeroDeclaracion ? ` · declaración ${d.numeroDeclaracion}` : ''
     }`;
 
-    return this.transacciones.ejecutarConBloqueo(CANDADO, async (tx) => {
+    return this.transacciones.ejecutarConBloqueo(CANDADO_NOTAS, async (tx) => {
       const disponibles = await this.disponibles(
         actor,
         { tipo: d.tipo, periodo: d.periodo, idCiudad: d.idCiudad },
         tx,
       );
-      const sel = revisarSeleccion(disponibles, d.lineas, sinDecimales);
+      const sel = revisarSeleccion(disponibles, d.lineas, numeracion.sinDecimales);
       if ('error' in sel) {
         throw sel.conflicto
           ? new ConflictException({ error: sel.error })
@@ -443,58 +416,16 @@ export class RetencionesConsolidacionService {
         terceroDestino: tercero.id,
       });
 
-      const idNota = await this.notasRepo.insertarNota(tx, {
+      const { idNota, ref } = await this.generadas.crearValidada(tx, actor, {
+        numeracion,
         fecha: d.fecha,
         observacion,
-        idUsuario: actor.id,
-        ahora,
-        entidad: e,
-      });
-      await this.notasRepo.reemplazarLineas(tx, idNota, lineasNota, e);
-      const existentes = await this.notasRepo.refsNota(tx, prueba.like);
-      const ref = (armarConsecutivo(mascara, d.fecha, existentes) ?? prueba).ref;
-      await this.notasRepo.cambiarEstado(tx, idNota, {
-        estado: 10,
-        idUsuario: actor.id,
-        ahora,
-        ref,
-      });
-      await this.repositorio.marcarNota(tx, idNota);
-
-      const contable = await this.periodos.fechaParaContabilizar(tx, e, d.fecha, DOC_TYPE_NOTA, {
-        idUsuario: actor.id,
+        lineas: lineasNota,
+        tipoNota: TIPO_NOTA_CONSOLIDACION,
         origen: ORIGEN,
-        idDoc: idNota,
-        docRef: ref,
-      });
-      if ('error' in contable) throw new ConflictException({ error: contable.error });
-      const ids = [...new Set(lineasNota.map((l) => l.idTercero))];
-      try {
-        await this.notasRepo.asiento(tx, {
-          idNota,
-          entidad: e,
-          ref,
-          fecha: `${contable.fecha} 00:00:00`,
-          fechaDocumento: `${contable.original ?? contable.fecha} 00:00:00`,
-          observacion,
-          idUsuario: actor.id,
-          lineas: lineasNota,
-          codigosCliente: await this.notasRepo.codigosCliente(ids, tx),
-        });
-      } catch (err) {
-        const msg = await this.periodos.mensajeDesdeError(e, err, 'consolidar las retenciones');
-        if (msg) throw new ConflictException({ error: msg });
-        throw err;
-      }
-      await this.notas.auditar(
-        tx,
-        actor,
-        idNota,
-        fotoNota(null, [], [], empresa),
+        accion: 'consolidar las retenciones',
         empresa,
-        ahora,
-        'ficha',
-      );
+      });
       const id = await this.repositorio.insertar(tx, {
         entidad: e,
         tipo: d.tipo,

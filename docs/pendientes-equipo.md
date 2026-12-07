@@ -2608,6 +2608,42 @@ Cambios que se notan:
 Pendiente: la grilla principal de la toma física aún no guarda la vista; los diálogos de Compras
 siguen siendo modales; con varias grillas en una pantalla, las letras F/G/C/T son de la primera.
 
+### Aplicación web: Contabilidad → Retenciones que me practicaron, fase 2b
+
+Pedido del 2026-12-07: ajuste de diferencias, cargue de certificados desde Excel y solicitudes por
+correo, que hasta ahora solo estaban en integros. La liquidación de tarjetas sigue en integros
+(fase 2c): necesita notas con movimiento bancario, que la web todavía no registra, y mercaboy no la
+usa (`INTEGROS_RET_TARJETAS` sin definir).
+
+Letras nuevas:
+
+| Dónde                      | Letras                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Barra de retenciones       | X cargar Excel; S pedir certificados (cuando se active).                                                                       |
+| Panel de una fila          | J ajustar la diferencia.                                                                                                       |
+| Ajuste                     | R cuenta, S sube / B baja lo registrado, V valor, C contrapartida, E tercero, F fecha, O nota, G o Ctrl+S generar, X cancelar. |
+| Cargar Excel               | A elegir archivo, P plantilla, G o Ctrl+S guardar.                                                                             |
+| Pedir certificados, paso 1 | T marcar todas, L ninguna, V revisar los correos; ↑/↓ y espacio en «Pedir».                                                    |
+| Pedir certificados, paso 2 | R remitente, U asunto, M mensaje, B volver, E o Ctrl+S enviar; ↑/↓ y Enter en «Correo».                                        |
+
+Corrige integros:
+
+- **Ajuste**: bajo el candado del consecutivo de notas; montos exactos; la fecha debe caer en el
+  periodo de la fila (si no, el ajuste quedaba en otra fila); el saldo inicial no se ajusta; la
+  contrapartida debe ser auxiliar, activa y no de un banco (la web aún no registra el movimiento
+  bancario); la cuenta de retención tampoco puede ser de un banco (en mercaboy el grupo de ICA
+  incluye cuentas de ahorro); en ICA la cuenta debe ser del municipio de la fila; los terceros
+  deben existir; se revisa el periodo cerrado antes de escribir.
+- **Cargue**: base y fechas inválidas son error de la fila (integros las guardaba en cero o
+  vacías); los repetidos se vuelven a mirar dentro de la transacción, bajo candado, para que dos
+  cargues simultáneos no dupliquen certificados.
+- **Solicitudes**: totales exactos; el correo escrito a mano se valida; «mi correo» sin correo
+  válido da un error claro en lugar de enviar sin remitente; el correo sale fuera de la
+  transacción y luego se registra.
+
+Las solicitudes quedan ocultas (`verSolicitudes = false`) hasta correr
+`sql/2026-12-07_retenciones-solicitudes.sql` (rama `retenciones-solicitudes`).
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

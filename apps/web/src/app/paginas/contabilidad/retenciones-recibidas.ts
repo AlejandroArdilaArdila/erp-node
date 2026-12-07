@@ -23,6 +23,8 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { AjusteRetencion, puedeAjustar } from './ajuste-retencion';
+import { CargueCertificados } from './cargue-certificados';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
@@ -33,6 +35,7 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { CertificadoRetencion, type SugerenciaCertificado } from './certificado-retencion';
 import { ConsolidacionRetenciones } from './consolidacion-retenciones';
 import { pesosLibro } from './contabilidad-api';
+import { SolicitudCertificados } from './solicitud-certificados';
 import {
   type Agrupar,
   type Certificado,
@@ -41,6 +44,8 @@ import {
   type FilaConciliacion,
   type MovimientoRetencion,
   RetencionesApi,
+  RetencionesGestionApi,
+  type SolicitudCertificados as Solicitud,
   TIPOS_RETENCION,
 } from './retenciones-api';
 
@@ -67,6 +72,11 @@ type MovVista = Omit<MovimientoRetencion, 'base' | 'valor'> & {
   original: MovimientoRetencion;
 };
 type CertFilaVista = CertVista & { periodo: string };
+type SolicitudVista = Omit<Solicitud, 'total'> & {
+  total: number;
+  estadoTexto: string;
+  original: Solicitud;
+};
 
 type Panel =
   | { modo: 'fila'; fila: FilaConciliacion }
@@ -75,7 +85,10 @@ type Panel =
       certificado: Certificado | null;
       sugerencia: SugerenciaCertificado | null;
       volver: FilaConciliacion | null;
-    };
+    }
+  | { modo: 'ajuste'; fila: FilaConciliacion }
+  | { modo: 'excel' }
+  | { modo: 'solicitud' };
 
 /** Último día del periodo de la fila (para sugerir el certificado). */
 function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: string } {
@@ -96,8 +109,11 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
  * Retenciones que me practicaron (reemplaza la conciliación y los certificados de
  * retencionesRecibidas.php de integros): lo registrado en la contabilidad contra los certificados
  * de los agentes retenedores, por agente, tipo, municipio y periodo. La pestaña Consolidar descuenta
- * las retenciones en una declaración (`ConsolidacionRetenciones`); el ajuste, el cargue desde Excel,
- * las solicitudes y las tarjetas siguen en integros.
+ * las retenciones en una declaración (`ConsolidacionRetenciones`). Desde el panel de una fila con
+ * diferencia se genera la nota de ajuste (J, `AjusteRetencion`) y desde la barra se cargan
+ * certificados de un Excel o CSV (X, `CargueCertificados`) o se piden por correo a los agentes (S,
+ * `SolicitudCertificados`; la pestaña Solicitudes es el historial). La liquidación de tarjetas sigue
+ * en integros.
  *
  * El panel de una fila muestra sus movimientos contables y sus certificados en dos grillas
  * (`retenciones-detalle-movimientos`, `retenciones-detalle-certificados`) con las teclas de toda
@@ -107,8 +123,10 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
 @Component({
   selector: 'erp-retenciones-recibidas',
   imports: [
+    AjusteRetencion,
     Atajo,
     BarraGrilla,
+    CargueCertificados,
     CertificadoRetencion,
     ClicFila,
     ConsolidacionRetenciones,
@@ -123,6 +141,7 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
     MatSelectModule,
     MatTabsModule,
     PanelLateral,
+    SolicitudCertificados,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
@@ -156,11 +175,16 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
           <mat-button-toggle value="periodo" erpAtajo="P">Por periodo</mat-button-toggle>
           <mat-button-toggle value="anio" erpAtajo="Ñ">Año completo</mat-button-toggle>
         </mat-button-toggle-group>
-        <span class="tenue"
-          >IVA {{ periodicidad().iva }}, ICA {{ periodicidad().ica }}, renta anual.</span
-        >
         <span class="espacio"></span>
         @if (puedeGestionar()) {
+          @if (verSolicitudes) {
+            <button mat-button erpAtajo="S" (click)="abrirSolicitud()">
+              <mat-icon>forward_to_inbox</mat-icon> Pedir certificados
+            </button>
+          }
+          <button mat-button erpAtajo="X" (click)="abrirExcel()">
+            <mat-icon>upload_file</mat-icon> Cargar Excel
+          </button>
           <button mat-flat-button erpAtajo="N" (click)="nuevoCertificado(null)">
             <mat-icon>note_add</mat-icon> Registrar certificado
           </button>
@@ -180,10 +204,22 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
             <b class="num">{{ t.valor }}</b>
           </button>
         }
+        <span class="tenue periodicidad"
+          >Periodos: IVA {{ periodicidad().iva }}, ICA {{ periodicidad().ica }}, renta anual.</span
+        >
       </div>
     }
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (aviso(); as a) {
+      <div class="aviso" role="status">
+        <mat-icon>check_circle</mat-icon> {{ a }}
+        <span class="espacio"></span>
+        <button mat-icon-button aria-label="Cerrar el aviso" (click)="aviso.set(null)">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
     }
 
     <mat-tab-group
@@ -414,14 +450,112 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
           <erp-consolidacion-retenciones class="consolidacion" [aniosDisponibles]="anios()" />
         </ng-template>
       </mat-tab>
+      @if (verSolicitudes) {
+        <mat-tab label="Solicitudes">
+          <ng-template matTabContent>
+            <div class="contenedor-grilla" [class.cargando]="cargando()">
+              <ejs-grid
+                erpVistaGrilla="retenciones-solicitudes"
+                #vistaS="vistaGrilla"
+                [dataSource]="solicitudesVista()"
+                locale="es"
+                height="100%"
+                [allowPaging]="true"
+                [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+                [allowSorting]="true"
+                [allowFiltering]="true"
+                [filterSettings]="{
+                  type: 'FilterBar',
+                  showFilterBarOperator: false,
+                  showFilterBarStatus: false,
+                }"
+                [allowResizing]="true"
+                [allowReordering]="true"
+                [showColumnChooser]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <ng-template #toolbarTemplate>
+                  <erp-barra-grilla
+                    [vista]="vistaS"
+                    [filtrosActivos]="filtrosS.filtros().size"
+                    [exportable]="true"
+                    [ocupado]="cargando()"
+                    (excel)="exportarSolicitudes(vistaS, 'excel')"
+                    (csv)="exportarSolicitudes(vistaS, 'csv')"
+                    (recargar)="cargar()"
+                    (quitarFiltros)="filtrosS.limpiar()"
+                  />
+                </ng-template>
+                <e-columns>
+                  <e-column field="fecha" headerText="Fecha" width="150">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="tercero" headerText="Agente retenedor" width="220">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="nit" headerText="NIT" width="120">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="nit" tipo="texto" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="email" headerText="Correo" width="220">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="email" tipo="texto" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="filas" headerText="Retenciones" width="110" textAlign="Right">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="filas" tipo="numero" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="total" headerText="Valor registrado" width="140" textAlign="Right">
+                    <ng-template #template let-s>{{ pesos(s.original.total) }}</ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="total" tipo="numero" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="estadoTexto" headerText="Estado" width="110">
+                    <ng-template #template let-s>
+                      <span class="estado" [class.e-diferencia]="s.estado === 'error'">{{
+                        s.estadoTexto
+                      }}</span>
+                    </ng-template>
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna
+                        campo="estadoTexto"
+                        tipo="lista"
+                        [filtros]="filtrosS"
+                        [opciones]="opcionesSolicitud"
+                      />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="error" headerText="Motivo del error" width="220">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="error" tipo="texto" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                  <e-column field="usuario" headerText="Usuario" width="140">
+                    <ng-template #filterTemplate>
+                      <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="filtrosS" />
+                    </ng-template>
+                  </e-column>
+                </e-columns>
+              </ejs-grid>
+            </div>
+          </ng-template>
+        </mat-tab>
+      }
     </mat-tab-group>
 
     @if (panel(); as p) {
       <erp-panel-lateral
         [titulo]="tituloPanel()"
-        [subtitulo]="
-          p.modo === 'fila' ? 'Retención que me practicaron' : 'Certificado de retención'
-        "
+        [subtitulo]="subtituloPanel()"
         (cerrar)="cerrarPanel()"
       >
         @if (p.modo === 'fila') {
@@ -467,6 +601,11 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
               <button mat-flat-button erpAtajo="N" (click)="nuevoCertificado(p.fila)">
                 <mat-icon>note_add</mat-icon> Registrar certificado
               </button>
+              @if (ajustable(p.fila)) {
+                <button mat-stroked-button erpAtajo="J" (click)="abrirAjuste(p.fila)">
+                  <mat-icon>balance</mat-icon> Ajustar diferencia
+                </button>
+              }
             </div>
             @if (p.fila.estadoAuto !== 'conciliada' && p.fila.idTercero > 0) {
               <section class="bloque-estado">
@@ -661,6 +800,23 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
               </e-columns>
             </ejs-grid>
           }
+        } @else if (p.modo === 'ajuste') {
+          <erp-ajuste-retencion
+            [fila]="p.fila"
+            [rango]="rangoDe(p.fila)"
+            [movimientos]="movimientos()"
+            (guardado)="ajusteGuardado(p.fila, $event)"
+            (cancelado)="abrir(p.fila)"
+          />
+        } @else if (p.modo === 'solicitud') {
+          <erp-solicitud-certificados
+            [filas]="filas()"
+            [anio]="anio()"
+            [agrupar]="agrupar()"
+            (enviado)="solicitudEnviada($event)"
+          />
+        } @else if (p.modo === 'excel') {
+          <erp-cargue-certificados (guardado)="certificadosCargados($event)" />
         } @else {
           @if (p.volver; as v) {
             <button mat-button erpAtajo="R" (click)="abrir(v)">
@@ -709,10 +865,22 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
       background: var(--mat-sys-error-container);
       color: var(--mat-sys-on-error-container);
     }
+    .aviso {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0.5rem 0.25rem 1rem;
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
+    }
     .resumen {
       display: flex;
       flex-wrap: wrap;
       gap: 0.5rem;
+    }
+    .periodicidad {
+      align-self: center;
+      font-size: 0.85rem;
     }
     .tarjeta {
       display: flex;
@@ -827,6 +995,7 @@ function rangoPeriodo(periodo: string, anio: number): { desde: string; hasta: st
 export class RetencionesRecibidas implements OnInit {
   private readonly api = inject(RetencionesApi);
   private readonly sesion = inject(SesionService);
+  private readonly gestion = inject(RetencionesGestionApi);
 
   protected readonly puedeGestionar = computed(() =>
     this.sesion.tiene('integros.retencionesrecibidas.gestionar'),
@@ -848,7 +1017,13 @@ export class RetencionesRecibidas implements OnInit {
     ['disponible', 'Por consolidar'],
   ];
 
-  /** Pestaña visible (0 conciliación, 1 certificados, 2 consolidar). */
+  /**
+   * Solicitudes por correo: se activan cuando el usuario de la base tiene el permiso de
+   * sql/2026-12-07_retenciones-solicitudes.sql (sin él, el correo saldría y su registro fallaría).
+   */
+  protected readonly verSolicitudes = false;
+
+  /** Pestaña visible (0 conciliación, 1 certificados, 2 consolidar, 3 solicitudes). */
   protected readonly pestana = signal(0);
   protected readonly anios = signal<number[]>([]);
   protected readonly anio = signal(new Date().getFullYear());
@@ -857,11 +1032,19 @@ export class RetencionesRecibidas implements OnInit {
   protected readonly periodicidad = signal({ iva: 'bimestral', ica: 'bimestral' });
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** Resultado de la última acción (ajuste generado, certificados cargados). */
+  protected readonly aviso = signal<string | null>(null);
   protected readonly filas = signal<FilaConciliacion[]>([]);
   protected readonly certificados = signal<Certificado[]>([]);
   protected readonly filtroEstado = signal('');
   protected readonly filtros = new FiltrosGrilla();
   protected readonly filtrosC = new FiltrosGrilla();
+  protected readonly solicitudes = signal<Solicitud[]>([]);
+  protected readonly filtrosS = new FiltrosGrilla();
+  protected readonly opcionesSolicitud: OpcionFiltro[] = ['Enviado', 'Error'].map((t) => ({
+    valor: t,
+    texto: t,
+  }));
 
   protected readonly panel = signal<Panel | null>(null);
   protected readonly errorPanel = signal<string | null>(null);
@@ -893,6 +1076,17 @@ export class RetencionesRecibidas implements OnInit {
     this.certificados()
       .map((c) => ({ ...c, base: Number(c.base), valor: Number(c.valor), original: c }))
       .filter((c) => this.filtrosC.cumple(c as unknown as Record<string, unknown>)),
+  );
+
+  protected readonly solicitudesVista = computed<SolicitudVista[]>(() =>
+    this.solicitudes()
+      .map((s) => ({
+        ...s,
+        total: Number(s.total),
+        estadoTexto: s.estado === 'enviado' ? 'Enviado' : 'Error',
+        original: s,
+      }))
+      .filter((s) => this.filtrosS.cumple(s as unknown as Record<string, unknown>)),
   );
 
   /** Movimientos contables de la fila abierta en el panel. */
@@ -946,11 +1140,27 @@ export class RetencionesRecibidas implements OnInit {
   protected readonly tituloPanel = computed(() => {
     const p = this.panel();
     if (!p) return '';
-    if (p.modo === 'fila') return p.fila.tercero;
+    if (p.modo === 'fila' || p.modo === 'ajuste') return p.fila.tercero;
+    if (p.modo === 'excel') return 'Cargar certificados';
+    if (p.modo === 'solicitud') return 'Pedir certificados';
     return p.certificado ? `${p.certificado.tercero}` : 'Nuevo certificado';
   });
 
+  protected readonly subtituloPanel = computed(() => {
+    const p = this.panel();
+    if (!p) return '';
+    if (p.modo === 'fila') return 'Retención que me practicaron';
+    if (p.modo === 'ajuste') return `Ajuste de la retención · ${p.fila.periodoTexto}`;
+    if (p.modo === 'excel') return 'Desde un archivo Excel o CSV';
+    if (p.modo === 'solicitud') return `Por correo a los agentes retenedores · ${this.anio()}`;
+    return 'Certificado de retención';
+  });
+
   protected readonly pesos = pesosLibro;
+  protected readonly ajustable = puedeAjustar;
+  protected rangoDe(f: FilaConciliacion): { desde: string; hasta: string } {
+    return rangoPeriodo(f.periodo, this.anio());
+  }
   protected textoTipo(t: string): string {
     return TIPOS_RETENCION[t as keyof typeof TIPOS_RETENCION] ?? t;
   }
@@ -974,12 +1184,14 @@ export class RetencionesRecibidas implements OnInit {
     this.cargando.set(true);
     this.error.set(null);
     try {
-      const [filas, certs] = await Promise.all([
+      const [filas, certs, solicitudes] = await Promise.all([
         this.api.conciliacion(this.anio(), this.agrupar(), this.tipo()),
         this.api.certificados(this.anio()),
+        this.verSolicitudes ? this.gestion.solicitudes(this.anio()) : Promise.resolve([]),
       ]);
       this.filas.set(filas);
       this.certificados.set(certs);
+      this.solicitudes.set(solicitudes);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     } finally {
@@ -1052,6 +1264,47 @@ export class RetencionesRecibidas implements OnInit {
     this.panel.set(null);
   }
 
+  /** El ajuste usa los movimientos ya cargados en el panel de la fila (para sugerir la cuenta). */
+  protected abrirAjuste(f: FilaConciliacion): void {
+    this.errorPanel.set(null);
+    this.panel.set({ modo: 'ajuste', fila: f });
+  }
+
+  protected abrirSolicitud(): void {
+    this.panel.set({ modo: 'solicitud' });
+  }
+
+  protected async solicitudEnviada(r: { enviados: number; errores: string[] }): Promise<void> {
+    const errores = r.errores.length
+      ? ` No se enviaron ${r.errores.length}: ${r.errores.join('; ')}.`
+      : '';
+    this.aviso.set(`Se enviaron ${r.enviados} correo${r.enviados === 1 ? '' : 's'}.${errores}`);
+    this.panel.set(null);
+    await this.cargar();
+    this.pestana.set(3);
+  }
+
+  protected abrirExcel(): void {
+    this.panel.set({ modo: 'excel' });
+  }
+
+  protected async ajusteGuardado(
+    f: FilaConciliacion,
+    r: { refNota: string; valor: string },
+  ): Promise<void> {
+    this.aviso.set(`Se generó la nota ${r.refNota} por ${pesosLibro(r.valor)}.`);
+    await this.cargar();
+    const fila = this.filas().find((x) => x.clave === f.clave);
+    if (fila) await this.abrir(fila);
+    else this.panel.set(null);
+  }
+
+  protected async certificadosCargados(n: number): Promise<void> {
+    this.aviso.set(`Se guardaron ${n} certificado${n === 1 ? '' : 's'} del archivo.`);
+    this.panel.set(null);
+    await this.cargar();
+  }
+
   protected async certificadoGuardado(): Promise<void> {
     const p = this.panel();
     await this.cargar();
@@ -1096,6 +1349,14 @@ export class RetencionesRecibidas implements OnInit {
         tipo: this.textoTipo(c.tipo),
       })),
       'retenciones-certificados',
+    );
+  }
+
+  protected exportarSolicitudes(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.solicitudesVista().map(({ original: _o, estado: _e, ...s }) => s),
+      'retenciones-solicitudes',
     );
   }
 

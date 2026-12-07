@@ -13,6 +13,9 @@ import { InformacionTributariaService } from './informacion-tributaria.service.j
 import { PlantillasContablesRepositorio } from './plantillas-contables.repositorio.js';
 import { PlantillasContablesService } from './plantillas-contables.service.js';
 import { RetencionesConsolidacionRepositorio } from './retenciones-consolidacion.repositorio.js';
+import { RetencionesAjusteService } from './retenciones-ajuste.service.js';
+import { RetencionesCargueService } from './retenciones-cargue.service.js';
+import { RetencionesSolicitudesService } from './retenciones-solicitudes.service.js';
 import { RetencionesConsolidacionService } from './retenciones-consolidacion.service.js';
 import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.repositorio.js';
 import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
@@ -20,6 +23,7 @@ import { CierreFiscalRepositorio } from './cierre-fiscal.repositorio.js';
 import { CierreFiscalService } from './cierre-fiscal.service.js';
 import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
 import { NotasContablesService } from './notas-contables.service.js';
+import { NotasGeneradasService } from './notas-generadas.service.js';
 import { PucRepositorio } from './puc.repositorio.js';
 import { PucService } from './puc.service.js';
 import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
@@ -66,17 +70,24 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     PlantillasContablesService,
     NotasContablesRepositorio,
     NotasContablesService,
+    NotasGeneradasService,
     CierreFiscalRepositorio,
     CierreFiscalService,
     RetencionesRecibidasRepositorio,
     RetencionesRecibidasService,
     RetencionesConsolidacionRepositorio,
     RetencionesConsolidacionService,
+    RetencionesAjusteService,
+    RetencionesCargueService,
+    RetencionesSolicitudesService,
   ],
   exports: [
     CierreFiscalService,
     RetencionesRecibidasService,
     RetencionesConsolidacionService,
+    RetencionesAjusteService,
+    RetencionesCargueService,
+    RetencionesSolicitudesService,
     NotasContablesService,
     PucService,
     PlantillasContablesService,

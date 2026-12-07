@@ -55,6 +55,20 @@ export interface MovimientoRetencion {
   idCiudadDocumento: number;
 }
 
+export interface SolicitudCertificados {
+  id: number;
+  idTercero: number;
+  tercero: string;
+  nit: string;
+  email: string;
+  total: string;
+  estado: 'enviado' | 'error';
+  error: string;
+  fecha: string;
+  usuario: string;
+  filas: number;
+}
+
 export interface DatosCertificado {
   idTercero: number;
   tipo: TipoRetencion;
@@ -373,6 +387,152 @@ export class RetencionesRecibidasRepositorio {
     }));
   }
 
+  /**
+   * Tercero por NIT sin separadores: el NIT completo o, si no existe, sin su último dígito (que podía
+   * ser el de verificación). Primero los activos.
+   */
+  async terceroPorNit(base: string): Promise<{ id: number; nombre: string } | null> {
+    const limpio = sql`REPLACE(REPLACE(REPLACE(siren, '.', ''), ' ', ''), '-', '')`;
+    const [o] = await this.filas(sql`
+      SELECT rowid, nom FROM ${t('societe')}
+       WHERE ${limpio} IN (${base}, ${base.slice(0, -1)})
+       ORDER BY (${limpio} = ${base}) DESC, status DESC, rowid LIMIT 1`);
+    return o ? { id: n(o.rowid), nombre: texto(o.nom) } : null;
+  }
+
+  /** Municipio activo por código DANE (code o zip). */
+  async ciudadPorCodigo(codigo: string): Promise<number | null> {
+    const [o] = await this.filas(sql`
+      SELECT rowid FROM ${t('c_ciudades_fe')} WHERE active = 1 AND (code = ${codigo} OR zip = ${codigo})
+       ORDER BY rowid LIMIT 1`);
+    return o ? n(o.rowid) : null;
+  }
+
+  /** Municipios activos cuyo nombre empieza por el prefijo (la comparación fina la hace el servicio). */
+  async ciudadesPorPrefijo(
+    prefijo: string,
+  ): Promise<Array<{ id: number; ciudad: string; depto: string }>> {
+    const like = `${prefijo.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const f = await this.filas(sql`
+      SELECT rowid, ciudad, depto FROM ${t('c_ciudades_fe')} WHERE active = 1 AND ciudad LIKE ${like}`);
+    return f.map((o) => ({ id: n(o.rowid), ciudad: texto(o.ciudad), depto: texto(o.depto) }));
+  }
+
+  /** ¿Ya hay un certificado igual (agente, tipo, municipio, periodo y número)? */
+  async certificadoRepetido(
+    entidad: number,
+    c: {
+      idTercero: number;
+      tipo: TipoRetencion;
+      idCiudad: number;
+      fechaDesde: string;
+      fechaHasta: string;
+      numero: string;
+    },
+    ej: LegacyEjecutor | LegacyDb = this.db,
+  ): Promise<boolean> {
+    const [o] = await this.filas(
+      sql`SELECT 1 AS x FROM ${t('integros_ret_certificado')}
+           WHERE entity = ${entidad} AND fk_soc = ${c.idTercero} AND tipo = ${c.tipo}
+             AND IFNULL(fk_ciudad, 0) = ${c.idCiudad} AND fecha_desde = ${c.fechaDesde}
+             AND fecha_hasta = ${c.fechaHasta} AND IFNULL(numero, '') = ${c.numero} LIMIT 1`,
+      ej,
+    );
+    return !!o;
+  }
+
+  /** Correo del agente: el del tercero o, si no tiene, el del primer contacto activo con correo. */
+  async correosTerceros(
+    ids: number[],
+  ): Promise<Map<number, { tercero: string; contactos: string[] }>> {
+    const unicos = [...new Set(ids.filter((i) => i > 0))];
+    if (unicos.length === 0) return new Map();
+    const [soc, gente] = await Promise.all([
+      this.filas(sql`SELECT rowid, email FROM ${t('societe')} WHERE rowid IN (${lista(unicos)})`),
+      this.filas(sql`
+        SELECT fk_soc, email FROM ${t('socpeople')}
+         WHERE fk_soc IN (${lista(unicos)}) AND statut = 1 AND email IS NOT NULL AND email <> ''
+         ORDER BY rowid`),
+    ]);
+    const salida = new Map<number, { tercero: string; contactos: string[] }>();
+    for (const o of soc) salida.set(n(o.rowid), { tercero: texto(o.email).trim(), contactos: [] });
+    for (const o of gente) salida.get(n(o.fk_soc))?.contactos.push(texto(o.email).trim());
+    return salida;
+  }
+
+  /** Nombre y correo del usuario (remitente «mi correo»). */
+  async usuarioCorreo(id: number): Promise<{ nombre: string; email: string } | null> {
+    const [o] = await this.filas(
+      sql`SELECT firstname, lastname, login, email FROM ${t('user')} WHERE rowid = ${id}`,
+    );
+    if (!o) return null;
+    const nombre = `${texto(o.firstname)} ${texto(o.lastname)}`.trim() || texto(o.login);
+    return { nombre, email: texto(o.email).trim() };
+  }
+
+  async insertarSolicitud(s: {
+    entidad: number;
+    idTercero: number;
+    anio: number;
+    email: string | null;
+    claves: string;
+    total: string;
+    estado: 'enviado' | 'error';
+    error: string | null;
+    fecha: string;
+    idUsuario: number;
+  }): Promise<void> {
+    await this.db.execute(sql`
+      INSERT INTO ${t('integros_ret_solicitud')} (entity, fk_soc, anio, email, claves, total, estado, error, fecha, fk_user)
+      VALUES (${s.entidad}, ${s.idTercero}, ${s.anio}, ${s.email}, ${s.claves}, ${s.total}, ${s.estado},
+              ${s.error}, ${s.fecha}, ${s.idUsuario})`);
+  }
+
+  /** Historial de solicitudes de certificados del año (getSolicitudes). */
+  async listarSolicitudes(entidad: number, anio: number): Promise<SolicitudCertificados[]> {
+    const f = await this.filas(sql`
+      SELECT s.rowid, s.fk_soc, so.nom, so.siren, s.email,
+             ${dec(sql`CAST(s.total AS DECIMAL(24,8))`)} AS total, s.estado, IFNULL(s.error, '') AS error,
+             DATE_FORMAT(s.fecha, '%Y-%m-%d %H:%i') AS fecha, IFNULL(u.login, '') AS usuario, s.claves
+        FROM ${t('integros_ret_solicitud')} s
+        LEFT JOIN ${t('societe')} so ON so.rowid = s.fk_soc
+        LEFT JOIN ${t('user')} u ON u.rowid = s.fk_user
+       WHERE s.entity = ${entidad} AND s.anio = ${anio}
+       ORDER BY s.fecha DESC, s.rowid DESC`);
+    return f.map((o) => {
+      let filas: number;
+      try {
+        const c: unknown = JSON.parse(texto(o.claves) || '[]');
+        filas = Array.isArray(c) ? c.length : 0;
+      } catch {
+        filas = 0;
+      }
+      return {
+        id: n(o.rowid),
+        idTercero: n(o.fk_soc),
+        tercero: texto(o.nom),
+        nit: texto(o.siren),
+        email: texto(o.email),
+        total: texto(o.total) || '0.00',
+        estado: texto(o.estado) === 'enviado' ? 'enviado' : 'error',
+        error: texto(o.error),
+        fecha: texto(o.fecha),
+        usuario: texto(o.usuario),
+        filas,
+      };
+    });
+  }
+
+  /** Cuentas de retención del tipo que admiten movimientos: activas, auxiliares, de la clase 1. */
+  async cuentasRetencion(tipo: TipoRetencion): Promise<Array<{ codigo: string; nombre: string }>> {
+    const f = await this.filas(sql`
+      SELECT c.codigo, c.nombre FROM ${t('cuentas_contables')} c
+       WHERE c.estado = 1 AND c.codigo LIKE '1%' AND c.fk_grupo_cuenta IN (${lista(gruposDe(tipo))})
+         AND NOT EXISTS (SELECT 1 FROM ${t('cuentas_contables')} h WHERE h.codigo LIKE CONCAT(c.codigo, '_%'))
+       ORDER BY c.codigo`);
+    return f.map((o) => ({ codigo: texto(o.codigo), nombre: texto(o.nombre) }));
+  }
+
   async terceroExiste(id: number): Promise<boolean> {
     const [o] = await this.filas(sql`SELECT 1 AS x FROM ${t('societe')} WHERE rowid = ${id}`);
     return !!o;
@@ -391,12 +551,13 @@ export class RetencionesRecibidasRepositorio {
     d: DatosCertificado,
     idUsuario: number,
     ahora: string,
+    origen: 'manual' | 'excel' = 'manual',
   ): Promise<number> {
     const [r] = await tx.execute(sql`
       INSERT INTO ${t('integros_ret_certificado')} (entity, fk_soc, tipo, fk_ciudad, fecha_desde, fecha_hasta,
         base, valor, numero, fecha_expedicion, fecha_recibido, origen, nota, datec, fk_user_creat)
       VALUES (${entidad}, ${d.idTercero}, ${d.tipo}, ${d.idCiudad}, ${d.fechaDesde}, ${d.fechaHasta},
-        ${d.base}, ${d.valor}, ${d.numero}, ${d.fechaExpedicion}, ${d.fechaRecibido}, 'manual', ${d.nota},
+        ${d.base}, ${d.valor}, ${d.numero}, ${d.fechaExpedicion}, ${d.fechaRecibido}, ${origen}, ${d.nota},
         ${ahora}, ${idUsuario})`);
     return n((r as unknown as { insertId: number }).insertId);
   }

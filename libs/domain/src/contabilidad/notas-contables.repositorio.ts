@@ -382,6 +382,16 @@ export class NotasContablesRepositorio {
     );
   }
 
+  /**
+   * tipo_nota de una nota que genera otro proceso (consolidación, ajuste de retenciones…): marca
+   * su origen. Va antes del asiento, para que nazca con el origen ya puesto.
+   */
+  async marcarTipoNota(tx: LegacyEjecutor, id: number, tipoNota: string): Promise<void> {
+    await tx.execute(
+      sql`UPDATE ${t('integros_notas_contables')} SET tipo_nota = ${tipoNota} WHERE rowid = ${id}`,
+    );
+  }
+
   /** Refs que encajan con el patrón LIKE de la máscara (para el consecutivo). */
   async refsNota(tx: LegacyEjecutor, patronLike: string): Promise<string[]> {
     const f = await this.filas(

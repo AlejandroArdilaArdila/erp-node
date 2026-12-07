@@ -2,7 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { LEGACY_DB, type LegacyDb, type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 import { claveLinea } from './retenciones-consolidacion.reglas.js';
-import { TIPO_NOTA_CONSOLIDACION, type TipoRetencion } from './retenciones-recibidas.reglas.js';
+import type { TipoRetencion } from './retenciones-recibidas.reglas.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;
@@ -199,13 +199,5 @@ export class RetencionesConsolidacionRepositorio {
       UPDATE ${t('integros_ret_consolidacion')}
          SET estado = 'anulada', date_anulacion = ${ahora}, fk_user_anulacion = ${idUsuario}
        WHERE rowid = ${id}`);
-  }
-
-  /** tipo_nota antes del asiento: así el asiento nace excluido de lo «registrado». */
-  async marcarNota(tx: LegacyEjecutor, idNota: number): Promise<void> {
-    await tx.execute(
-      sql`UPDATE ${t('integros_notas_contables')} SET tipo_nota = ${TIPO_NOTA_CONSOLIDACION}
-           WHERE rowid = ${idNota}`,
-    );
   }
 }

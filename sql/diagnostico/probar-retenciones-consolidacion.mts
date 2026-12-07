@@ -22,6 +22,8 @@ const { NotasContablesRepositorio } =
   await import('../../libs/domain/src/contabilidad/notas-contables.repositorio.js');
 const { NotasContablesService } =
   await import('../../libs/domain/src/contabilidad/notas-contables.service.js');
+const { NotasGeneradasService } =
+  await import('../../libs/domain/src/contabilidad/notas-generadas.service.js');
 const { PeriodosCerradosService } =
   await import('../../libs/domain/src/contabilidad/periodos-cerrados.service.js');
 const { BloqueosPeriodosRepositorio } =
@@ -135,13 +137,14 @@ try {
     transacciones,
     new Reloj(),
   );
+  const generadas = new NotasGeneradasService(notasRepo, notas, periodos, constantes, new Reloj());
   const s = new RetencionesConsolidacionService(
     new RetencionesConsolidacionRepositorio(db),
     retRepo,
     conciliacion,
     notasRepo,
     notas,
-    periodos,
+    generadas,
     constantes,
     transacciones,
     new Reloj(),
