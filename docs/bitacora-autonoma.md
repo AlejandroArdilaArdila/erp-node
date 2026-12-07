@@ -228,3 +228,17 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Comparador:** 37 operaciones con permisos de producción y cero diferencias. Compara el contenido del PDF, el asunto y el mensaje del correo, el evento con sus `email_*` y recursos, y la auditoría.
 - **Verificación:** el check pasó (3329 unitarias y 351 e2e). Las copias se borraron. La API se recargó, `health/ready` responde OK y la web está publicada.
 - **Queda pendiente:** la etapa C3 (la factura desde el presupuesto).
+
+**Presupuestos etapa C3 publicada (2026-12-07):**
+- **Rama:** `presupuestos-factura` (5f2be86), unida en `7205fa8`. No hacía falta un GRANT nuevo: las tablas de factura ya tenían permiso por las ventas del POS (el comparador corre con el usuario limitado).
+- **Crear factura:** C en la ficha, solo con el presupuesto firmado, facturable y con permiso «Crear facturas». Crea una factura estándar al 100 % en borrador, como `custom/integros/facture/card.php` con `origin=propal`.
+  - Formulario: fecha (sin pasar de hoy), condición, cuenta (fija si viene del presupuesto o del cliente), tipo de factura, CIIU, contacto, notas y las líneas a facturar (T marca o desmarca todas; G o Ctrl+S crea).
+  - Graba la cabecera, las líneas, los extras (incluye `metodoPago`, `ciiu_aplicado` y `contacto`), el vínculo y la auditoría `BILL_CREATE` (evento `AC_BILL_MODIFY` y fila en `facturas_cliente`). Al terminar abre `/v/facturas/<id>`.
+  - Validar la factura (DIAN) sigue en Dolibarr.
+- **Corrige integros:** solo contactos del cliente; pide al menos una línea.
+- **Corrige erp-node:** en la auditoría, las etiquetas de columnas de ventas (`integrosAuditoriaEtiquetaColumna`) y los extras fecha / fecha-hora.
+- **Refactor:** la foto de auditoría de facturas y `vencimientoPago` pasan a `@erp/dolibarr` (facturación no puede importar compras).
+- **Desvíos** (en pendientes): no hay anticipo, porcentaje ni situación; con precio por almacén o centros de costo, rechaza y manda a Dolibarr; no genera el PDF.
+- **Comparador:** `comparar-presupuestos.mts` con 41 operaciones y cero diferencias. `comparar-facturas-proveedor.mts` también da cero diferencias tras el refactor.
+- **Verificación:** el check pasó (3353 unitarias y 351 e2e). Las copias se borraron. La API se recargó, `health/ready` responde OK y la web está publicada.
+- **Presupuestos terminados:** se completaron las etapas A, B, C1, C2 y C3.
