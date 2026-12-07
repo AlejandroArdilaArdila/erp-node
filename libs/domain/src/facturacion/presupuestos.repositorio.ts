@@ -98,6 +98,8 @@ export interface LineaPresupuesto {
   servicio: boolean;
   cantidad: string;
   precio: string;
+  /** Precio con IVA digitado (subprice_ttc); null si la línea se digitó sin IVA. */
+  precioConIva: string | null;
   descuento: string;
   iva: string;
   totalSinIva: string;
@@ -106,7 +108,9 @@ export interface LineaPresupuesto {
 }
 
 export interface PresupuestoDetalle extends PresupuestoFila {
+  idCondicionPago: number | null;
   condicionPago: string | null;
+  idModoPago: number | null;
   modoPago: string | null;
   notaPublica: string | null;
   notaPrivada: string | null;
@@ -207,7 +211,7 @@ export class PresupuestosRepositorio {
     comercial: number | null,
   ): Promise<PresupuestoDetalle | null> {
     const [f] = await this.filas(
-      sql`SELECT ${COLUMNAS}, p.note_public, p.note_private,
+      sql`SELECT ${COLUMNAS}, p.note_public, p.note_private, p.fk_cond_reglement, p.fk_mode_reglement,
                  cr.code AS condicion_codigo, cr.libelle AS condicion, cp.code AS modo_codigo, cp.libelle AS modo,
                  ${sql.raw(nombreUsuario('uv'))} AS validador, ${sql.raw(nombreUsuario('uc'))} AS cerrador
           FROM ${DESDE}
@@ -221,7 +225,7 @@ export class PresupuestosRepositorio {
     const [lineas, facturas] = await Promise.all([
       this.filas(
         sql`SELECT d.rowid, d.fk_product, pr.ref, pr.label, d.description, d.product_type, d.qty,
-                   d.subprice, d.remise_percent, d.tva_tx, d.total_ht, d.total_tva, d.total_ttc
+                   d.subprice, d.subprice_ttc, d.remise_percent, d.tva_tx, d.total_ht, d.total_tva, d.total_ttc
             FROM ${t('propaldet')} d LEFT JOIN ${t('product')} pr ON pr.rowid = d.fk_product
             WHERE d.fk_propal = ${id} ORDER BY d.rang, d.rowid`,
       ),
@@ -235,6 +239,8 @@ export class PresupuestosRepositorio {
     return {
       ...aFila(f),
       // Como Dolibarr: la traducción de PaymentCondition<código> / PaymentType<código>, o el texto.
+      idCondicionPago: n(f.fk_cond_reglement) || null,
+      idModoPago: n(f.fk_mode_reglement) || null,
       condicionPago:
         traduccionDolibarr(`PaymentCondition${texto(f.condicion_codigo)}`) ?? nulo(f.condicion),
       modoPago: traduccionDolibarr(`PaymentType${texto(f.modo_codigo)}`) ?? nulo(f.modo),
@@ -251,6 +257,7 @@ export class PresupuestosRepositorio {
         servicio: n(l.product_type) === 1,
         cantidad: nulo(l.qty) ?? '0',
         precio: nulo(l.subprice) ?? '0',
+        precioConIva: Number(l.subprice_ttc ?? 0) !== 0 ? nulo(l.subprice_ttc) : null,
         descuento: nulo(l.remise_percent) ?? '0',
         iva: nulo(l.tva_tx) ?? '0',
         totalSinIva: monto(l.total_ht),
@@ -264,5 +271,77 @@ export class PresupuestosRepositorio {
         total: monto(x.total_ttc),
       })),
     };
+  }
+
+  /** Condiciones (traducidas como Dolibarr) y modos de pago activos, para el formulario. */
+  async opcionesPago() {
+    const [condiciones, modos] = await Promise.all([
+      this.filas(
+        sql`SELECT rowid, code, libelle FROM ${t('c_payment_term')} WHERE active = 1 ORDER BY sortorder, rowid`,
+      ),
+      this.filas(
+        sql`SELECT id, code, libelle FROM ${t('c_paiement')} WHERE active = 1 ORDER BY libelle`,
+      ),
+    ]);
+    return {
+      condiciones: condiciones.map((f) => ({
+        id: n(f.rowid),
+        nombre: traduccionDolibarr(`PaymentCondition${texto(f.code)}`) ?? texto(f.libelle),
+      })),
+      modos: modos.map((f) => ({
+        id: n(f.id),
+        nombre: traduccionDolibarr(`PaymentType${texto(f.code)}`) ?? texto(f.libelle),
+      })),
+    };
+  }
+
+  /** Clientes activos (client 1, 2 o 3) por nombre, alias, NIT o código. */
+  async buscarClientes(q: string, entity: number, comercial: number | null) {
+    const patron = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const soloComercial =
+      comercial === null
+        ? sql``
+        : sql`AND EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc WHERE sc.fk_soc = s.rowid AND sc.fk_user = ${comercial})`;
+    const filas = await this.filas(
+      sql`SELECT s.rowid, s.nom, s.name_alias, s.siren, s.cond_reglement, s.mode_reglement
+          FROM ${t('societe')} s
+          WHERE s.client IN (1, 2, 3) AND s.status = 1 AND s.entity IN (0, ${entity}) ${soloComercial}
+            AND (s.nom LIKE ${patron} OR s.name_alias LIKE ${patron} OR s.siren LIKE ${patron}
+                 OR s.code_client LIKE ${patron})
+          ORDER BY s.nom LIMIT 20`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      nombre: texto(f.nom),
+      alias: nulo(f.name_alias),
+      documento: nulo(f.siren),
+      condicionPago: n(f.cond_reglement) || null,
+      modoPago: n(f.mode_reglement) || null,
+    }));
+  }
+
+  /** Productos en venta por referencia, nombre o código de barras, con su precio de venta. */
+  async buscarProductos(q: string, entity: number) {
+    const patron = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const filas = await this.filas(
+      sql`SELECT p.rowid, p.ref, p.label, p.barcode, p.fk_product_type, CAST(p.tva_tx AS CHAR) AS iva,
+                 CAST(p.price AS DECIMAL(24,8)) AS price, CAST(p.price_ttc AS DECIMAL(24,8)) AS price_ttc,
+                 p.price_base_type
+          FROM ${t('product')} p
+          WHERE p.tosell = 1 AND p.entity IN (0, ${entity})
+            AND (p.ref LIKE ${patron} OR p.label LIKE ${patron} OR p.barcode LIKE ${patron})
+          ORDER BY p.ref LIMIT 30`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref),
+      nombre: texto(f.label),
+      codigoBarras: nulo(f.barcode),
+      servicio: n(f.fk_product_type) === 1,
+      iva: nulo(f.iva) ?? '0',
+      precio: nulo(f.price) ?? '0',
+      precioConIva: nulo(f.price_ttc) ?? '0',
+      base: texto(f.price_base_type) === 'TTC' ? 'TTC' : 'HT',
+    }));
   }
 }

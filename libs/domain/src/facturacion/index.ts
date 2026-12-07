@@ -104,3 +104,8 @@ export type {
   PresupuestoFila,
 } from './presupuestos.repositorio.js';
 export { PresupuestosService } from './presupuestos.service.js';
+export {
+  type AccionesPresupuesto,
+  PresupuestosEdicionService,
+  type ResultadoPresupuesto,
+} from './presupuestos-edicion.service.js';
