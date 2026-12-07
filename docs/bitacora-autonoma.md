@@ -179,3 +179,14 @@ teclado); después, retenciones que me practicaron fase 2.
 - Correcciones a integros en `docs/pendientes-equipo.md` («Retenciones que me practicaron, fase
   2b»). `npm run check` pasó (3183 unitarias, 351 e2e); pruebas web 131; banco de capturas sin
   errores (copia `mercaboy_prueba_capturas` borrada al terminar).
+
+## Tanda 3 (2026-12-07, noche): facturas de venta, precios, XML DIAN y cotizaciones
+
+Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
+
+### Avance
+
+| Tarea                                              | Estado                             | Notas                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Venta: pestañas en el contenedor superior       | Publicado (e09bc2e, unión 329e7a6) | Igual que la ficha de compra: `nav` de pestañas dentro de la cabecera y panel que se desplaza solo.                                                                                                                                                                                                                                                  |
+| 2. Venta y compra: grillas completas en las fichas | Publicado (e09bc2e, unión 329e7a6) | Documentos relacionados en grilla (`DocumentosRelacionados`), doble clic / Ctrl+Enter abren producto, tercero o documento, líneas de compra paginadas. Se corrigió la ventana /v/facturas-proveedor, que mostraba las grillas sin estilos de Syncfusion. `npm run check` (3219 unitarias, 351 e2e) y web (131) OK; revisado en el banco de capturas. |
