@@ -302,3 +302,5 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Corrige integros:** vehículo sin modelo (fallaba), fechas vacías guardadas como hoy, póliza sin vigencia, registros repetidos, editar un id inexistente.
 - **Comparador:** `comparar-activos-registros.mts`, cero diferencias salvo las correcciones.
 - **Verificación:** check (3423 unitarias, 351 e2e); en la copia de capturas se crearon un vehículo y una póliza desde la pantalla.
+
+**Inmuebles, vehículos y pólizas publicados (2026-12-07):** el usuario corrió `sql/2026-12-07_activos-registros.sql` (verificado en information_schema). Rama `activos-registros` unida (b27909d); API recargada (health ok, rutas nuevas responden 401 sin sesión) y web publicada.
