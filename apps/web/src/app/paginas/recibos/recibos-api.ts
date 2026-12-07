@@ -23,6 +23,12 @@ export interface ReciboFila {
   fechaModificacion: string | null;
 }
 
+/** Recibo que abona una factura (`GET /api/web/recibos/de-factura/:id`). */
+export interface ReciboDeFactura extends ReciboFila {
+  /** Lo que el recibo aplicó a esa factura. */
+  aplicado: string;
+}
+
 /** Ficha (`GET /api/web/recibos/:id`). */
 export interface ReciboFicha extends ReciboFila {
   medios: Array<{ banco: string; valor: string }>;
@@ -85,6 +91,10 @@ export class RecibosApi {
         c,
       ),
     );
+  }
+
+  deFactura(idFactura: number): Promise<ReciboDeFactura[]> {
+    return firstValueFrom(this.http.get<ReciboDeFactura[]>(`${BASE}/de-factura/${idFactura}`));
   }
 
   ficha(id: number): Promise<ReciboFicha> {

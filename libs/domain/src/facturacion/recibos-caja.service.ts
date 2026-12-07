@@ -40,6 +40,11 @@ export class RecibosCajaService {
     return r;
   }
 
+  /** Recibos de caja de una factura de venta (pestaña de la ficha de la factura). */
+  deFactura(idFactura: number) {
+    return this.repositorio.deFactura(idFactura);
+  }
+
   clientes(q: unknown) {
     const texto = typeof q === 'string' ? q.trim().slice(0, 100) : '';
     return texto.length < 2 ? Promise.resolve([]) : this.repositorio.clientes(texto);

@@ -43,6 +43,12 @@ export class RecibosCajaWebController {
     return this.recibos.clientes(q);
   }
 
+  @Get('de-factura/:id')
+  @ApiOperation({ summary: 'Recibos de caja que abonan una factura de venta (con lo aplicado)' })
+  deFactura(@Param('id', ParseIntPipe) id: number) {
+    return this.recibos.deFactura(id);
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Ficha: medios de pago, facturas abonadas, líneas y asiento' })
   ficha(@Param('id', ParseIntPipe) id: number) {

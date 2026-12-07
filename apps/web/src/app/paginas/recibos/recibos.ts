@@ -9,7 +9,6 @@ import {
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import {
@@ -24,7 +23,6 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
-import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
@@ -36,18 +34,9 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import type { PagoRegistrado } from '../facturas/facturas-api';
 import { CobroACliente } from './cobro-a-cliente';
+import { ESTADOS_RECIBO as ESTADOS, FichaRecibo, TIPOS_RECIBO as TIPOS } from './ficha-recibo';
 import { ORDENABLES_RECIBO, type ReciboFicha, type ReciboFila, RecibosApi } from './recibos-api';
 
-const TIPOS: Record<ReciboFila['tipo'], string> = {
-  abono: 'Abono',
-  anticipo: 'Anticipo',
-  libre: 'Libre',
-};
-const ESTADOS: Record<ReciboFila['estado'], string> = {
-  borrador: 'Borrador',
-  validado: 'Validado',
-  anulado: 'Anulado',
-};
 const TIPOS_FILTRO: OpcionFiltro[] = [
   { valor: '1', texto: 'Abono' },
   { valor: '2', texto: 'Anticipo' },
@@ -63,28 +52,6 @@ type FilaGrilla = Omit<ReciboFila, 'valor'> & {
   valor: number;
   tipoTexto: string;
   estadoTexto: string;
-};
-
-type Ficha = ReciboFicha;
-/** Factura u otro concepto que abonó el recibo (fila de la grilla). */
-interface FilaPagado {
-  idFactura: number | null;
-  documento: string;
-  referencia: string;
-  valor: string;
-  valorN: number;
-}
-type FilaLinea = Ficha['lineas'][number] & {
-  cuentaTexto: string;
-  detalleTexto: string;
-  debitoN: number;
-  creditoN: number;
-};
-type FilaAsiento = Ficha['asiento'][number] & {
-  fechaIso: string | null;
-  cuentaTexto: string;
-  debitoN: number;
-  creditoN: number;
 };
 
 type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
@@ -111,6 +78,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
     Atajo,
     BarraGrilla,
     CobroACliente,
+    FichaRecibo,
     FiltroColumnaComponente,
     GridModule,
     MatButtonModule,
@@ -268,356 +236,17 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
         </erp-panel-lateral>
       } @else {
         <erp-panel-lateral
-          [titulo]="ficha()?.ref ?? 'Recibo de caja'"
+          [titulo]="tituloFicha() ?? 'Recibo de caja'"
           subtitulo="Recibo de caja"
+          [urlVentana]="'/v/recibos/' + pn.id"
           (cerrar)="panel.set(null)"
         >
-          @if (errorPanel(); as m) {
-            <div class="error" role="alert"><mat-icon>error</mat-icon> {{ m }}</div>
-          }
-          @if (ficha(); as e) {
-            <p class="estado">
-              <span class="chip" [class]="e.estado">{{ estados[e.estado] }}</span>
-              <span>{{ tipos[e.tipo] }}</span>
-              <span class="tenue">· {{ e.fecha }}</span>
-              @if (e.creador) {
-                <span class="tenue">· creado {{ e.fechaCreacion }} por {{ e.creador }}</span>
-              }
-              @if (e.modificador) {
-                <span class="tenue">
-                  · modificado {{ e.fechaModificacion }} por {{ e.modificador }}
-                </span>
-              }
-            </p>
-            <dl class="datos">
-              <dt>Tercero</dt>
-              <dd>
-                {{ e.tercero ?? '—' }}
-                @if (e.tipoTercero === 'empleado') {
-                  <span class="tenue">(empleado)</span>
-                }
-              </dd>
-              <dt>Valor</dt>
-              <dd class="num-izq">
-                {{ pesos(e.valor) }}
-              </dd>
-              @if (e.observacion) {
-                <dt>Observación</dt>
-                <dd>{{ e.observacion }}</dd>
-              }
-            </dl>
-            @if (e.estado === 'validado') {
-              <p class="bloqueo">
-                <mat-icon>info</mat-icon> Los recibos validados por ahora se anulan o modifican en
-                integros.
-              </p>
-            }
-            <div class="acciones">
-              <span class="espacio"></span>
-              @if (anulable(e)) {
-                <button
-                  mat-stroked-button
-                  class="peligro"
-                  erpAtajo="X"
-                  [disabled]="ocupado()"
-                  (click)="anular(e)"
-                >
-                  <mat-icon>block</mat-icon>
-                  Anular borrador
-                </button>
-              }
-            </div>
-
-            @if (e.medios.length) {
-              <h3>Medios de pago</h3>
-              <dl class="pares">
-                @for (m of e.medios; track $index) {
-                  <dt>{{ m.banco }}</dt>
-                  <dd>{{ pesos(m.valor) }}</dd>
-                }
-              </dl>
-            }
-            @if (e.facturas.length || e.otrosConceptos.length) {
-              <h3>Abonó</h3>
-              <ejs-grid
-                erpVistaGrilla="recibo-abonado"
-                #vistaPagado="vistaGrilla"
-                [dataSource]="pagadoVista()"
-                locale="es"
-                [allowSorting]="true"
-                [allowFiltering]="true"
-                [filterSettings]="{
-                  type: 'FilterBar',
-                  showFilterBarOperator: false,
-                  showFilterBarStatus: false,
-                }"
-                [allowResizing]="true"
-                [allowReordering]="true"
-                [showColumnChooser]="true"
-                gridLines="Both"
-                [enableHover]="true"
-              >
-                <ng-template #toolbarTemplate>
-                  <erp-barra-grilla
-                    [vista]="vistaPagado"
-                    [filtrosActivos]="filtrosPagado.filtros().size"
-                    [exportable]="true"
-                    [ocupado]="ocupado()"
-                    (excel)="exportarPanel(vistaPagado, pagadoVista(), 'recibo-abonado', 'excel')"
-                    (csv)="exportarPanel(vistaPagado, pagadoVista(), 'recibo-abonado', 'csv')"
-                    (recargar)="recargarFicha()"
-                    (quitarFiltros)="filtrosPagado.limpiar()"
-                  />
-                </ng-template>
-                <e-columns>
-                  <e-column field="documento" headerText="Documento" width="200">
-                    <ng-template #template let-x>
-                      @if (x.idFactura) {
-                        <a [href]="'/v/facturas/' + x.idFactura" target="_blank" rel="noopener">{{
-                          x.documento
-                        }}</a>
-                      } @else {
-                        {{ x.documento }}
-                      }
-                    </ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="documento"
-                        tipo="texto"
-                        [filtros]="filtrosPagado"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column field="referencia" headerText="Ref. cliente" width="160">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="referencia"
-                        tipo="texto"
-                        [filtros]="filtrosPagado"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column
-                    field="valorN"
-                    headerText="Valor"
-                    width="150"
-                    textAlign="Right"
-                    type="number"
-                  >
-                    <ng-template #template let-x>{{ pesos(x.valor) }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="valorN" tipo="numero" [filtros]="filtrosPagado" />
-                    </ng-template>
-                  </e-column>
-                </e-columns>
-              </ejs-grid>
-            }
-            @if (e.lineas.length) {
-              <h3>Líneas</h3>
-              <ejs-grid
-                erpVistaGrilla="recibo-lineas"
-                #vistaLineas="vistaGrilla"
-                [dataSource]="lineasVista()"
-                locale="es"
-                [allowSorting]="true"
-                [allowFiltering]="true"
-                [filterSettings]="{
-                  type: 'FilterBar',
-                  showFilterBarOperator: false,
-                  showFilterBarStatus: false,
-                }"
-                [allowResizing]="true"
-                [allowReordering]="true"
-                [showColumnChooser]="true"
-                gridLines="Both"
-                [enableHover]="true"
-              >
-                <ng-template #toolbarTemplate>
-                  <erp-barra-grilla
-                    [vista]="vistaLineas"
-                    [filtrosActivos]="filtrosLineas.filtros().size"
-                    [exportable]="true"
-                    [ocupado]="ocupado()"
-                    (excel)="exportarPanel(vistaLineas, lineasVista(), 'recibo-lineas', 'excel')"
-                    (csv)="exportarPanel(vistaLineas, lineasVista(), 'recibo-lineas', 'csv')"
-                    (recargar)="recargarFicha()"
-                    (quitarFiltros)="filtrosLineas.limpiar()"
-                  />
-                </ng-template>
-                <e-columns>
-                  <e-column field="cuentaTexto" headerText="Cuenta" width="220">
-                    <ng-template #template let-x
-                      >{{ x.cuenta }}
-                      <small class="tenue">{{ x.nombreCuenta ?? '' }}</small></ng-template
-                    >
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="cuentaTexto"
-                        tipo="texto"
-                        [filtros]="filtrosLineas"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column field="tercero" headerText="Tercero" width="180">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosLineas" />
-                    </ng-template>
-                  </e-column>
-                  <e-column field="detalleTexto" headerText="Detalle" width="220">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="detalleTexto"
-                        tipo="texto"
-                        [filtros]="filtrosLineas"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column
-                    field="debitoN"
-                    headerText="Débito"
-                    width="140"
-                    textAlign="Right"
-                    type="number"
-                  >
-                    <ng-template #template let-x>{{ montoONada(x.debito) }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="debitoN" tipo="numero" [filtros]="filtrosLineas" />
-                    </ng-template>
-                  </e-column>
-                  <e-column
-                    field="creditoN"
-                    headerText="Crédito"
-                    width="140"
-                    textAlign="Right"
-                    type="number"
-                  >
-                    <ng-template #template let-x>{{ montoONada(x.credito) }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="creditoN"
-                        tipo="numero"
-                        [filtros]="filtrosLineas"
-                      />
-                    </ng-template>
-                  </e-column>
-                </e-columns>
-              </ejs-grid>
-            }
-            <h3>Asiento contable</h3>
-            @if (e.asiento.length) {
-              <ejs-grid
-                erpVistaGrilla="recibo-asiento"
-                #vistaAsiento="vistaGrilla"
-                [dataSource]="asientoVista()"
-                locale="es"
-                [allowSorting]="true"
-                [allowFiltering]="true"
-                [filterSettings]="{
-                  type: 'FilterBar',
-                  showFilterBarOperator: false,
-                  showFilterBarStatus: false,
-                }"
-                [allowResizing]="true"
-                [allowReordering]="true"
-                [showColumnChooser]="true"
-                gridLines="Both"
-                [enableHover]="true"
-              >
-                <ng-template #toolbarTemplate>
-                  <erp-barra-grilla
-                    [vista]="vistaAsiento"
-                    [filtrosActivos]="filtrosAsiento.filtros().size"
-                    [exportable]="true"
-                    [ocupado]="ocupado()"
-                    (excel)="exportarPanel(vistaAsiento, asientoVista(), 'recibo-asiento', 'excel')"
-                    (csv)="exportarPanel(vistaAsiento, asientoVista(), 'recibo-asiento', 'csv')"
-                    (recargar)="recargarFicha()"
-                    (quitarFiltros)="filtrosAsiento.limpiar()"
-                  />
-                </ng-template>
-                <e-columns>
-                  <e-column field="fechaIso" headerText="Fecha" width="120">
-                    <ng-template #template let-x>{{ x.fecha }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="fechaIso"
-                        tipo="fecha"
-                        [filtros]="filtrosAsiento"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column field="cuentaTexto" headerText="Cuenta" width="240">
-                    <ng-template #template let-x
-                      >{{ x.cuenta }} <small class="tenue">{{ x.nombre }}</small></ng-template
-                    >
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="cuentaTexto"
-                        tipo="texto"
-                        [filtros]="filtrosAsiento"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column field="tercero" headerText="Tercero" width="180">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="filtrosAsiento" />
-                    </ng-template>
-                  </e-column>
-                  <e-column
-                    field="debitoN"
-                    headerText="Débito"
-                    width="140"
-                    textAlign="Right"
-                    type="number"
-                  >
-                    <ng-template #template let-x>{{ montoONada(x.debito) }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="debitoN"
-                        tipo="numero"
-                        [filtros]="filtrosAsiento"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column
-                    field="creditoN"
-                    headerText="Crédito"
-                    width="140"
-                    textAlign="Right"
-                    type="number"
-                  >
-                    <ng-template #template let-x>{{ montoONada(x.credito) }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="creditoN"
-                        tipo="numero"
-                        [filtros]="filtrosAsiento"
-                      />
-                    </ng-template>
-                  </e-column>
-                </e-columns>
-              </ejs-grid>
-              <div class="totales">
-                <span>Totales{{ filtrosAsiento.filtros().size ? ' (filas filtradas)' : '' }}</span>
-                <span
-                  >Débito <strong>{{ pesos(sumaAsiento().debito) }}</strong></span
-                >
-                <span
-                  >Crédito <strong>{{ pesos(sumaAsiento().credito) }}</strong></span
-                >
-              </div>
-            } @else {
-              <p class="tenue">Sin asiento contable.</p>
-            }
-            <p class="teclas">
-              @if (anulable(e)) {
-                X anular ·
-              }
-              Esc cerrar
-            </p>
-          } @else if (!errorPanel()) {
-            <p class="tenue">Cargando…</p>
-          }
+          <erp-ficha-recibo
+            [id]="pn.id"
+            [enPanel]="true"
+            (cargada)="tituloFicha.set($event.ref)"
+            (cambiado)="c.cargar()"
+          />
         </erp-panel-lateral>
       }
     }
@@ -758,7 +387,6 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
 export class RecibosPagina {
   private readonly api = inject(RecibosApi);
   private readonly sesion = inject(SesionService);
-  private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild<VistaGrilla>('vista');
@@ -789,64 +417,8 @@ export class RecibosPagina {
     () => this.sesion.tiene('facture.lire') && this.sesion.tiene('facture.paiement'),
   );
   protected readonly panel = signal<Panel | null>(null);
-  protected readonly ficha = signal<ReciboFicha | null>(null);
-  protected readonly errorPanel = signal<string | null>(null);
-  protected readonly ocupado = signal(false);
-  protected readonly filtrosPagado = new FiltrosGrilla();
-  protected readonly filtrosLineas = new FiltrosGrilla();
-  protected readonly filtrosAsiento = new FiltrosGrilla();
-  protected readonly pagadoVista = computed<FilaPagado[]>(() => {
-    const e = this.ficha();
-    if (!e) return [];
-    return [
-      ...e.facturas.map((f) => ({
-        idFactura: f.id,
-        documento: f.ref,
-        referencia: f.refCliente ?? '',
-        valor: f.valor,
-        valorN: Number(f.valor),
-      })),
-      ...e.otrosConceptos.map((o) => ({
-        idFactura: null,
-        documento: o.concepto,
-        referencia: '',
-        valor: o.valor,
-        valorN: Number(o.valor),
-      })),
-    ].filter((x) => this.filtrosPagado.cumple(x as unknown as Record<string, unknown>));
-  });
-  protected readonly lineasVista = computed<FilaLinea[]>(() =>
-    (this.ficha()?.lineas ?? [])
-      .map((l) => ({
-        ...l,
-        cuentaTexto: `${l.cuenta} ${l.nombreCuenta ?? ''}`.trim(),
-        detalleTexto: `${l.detalle ?? ''} ${l.descripcion ?? ''}`.trim(),
-        debitoN: Number(l.debito),
-        creditoN: Number(l.credito),
-      }))
-      .filter((x) => this.filtrosLineas.cumple(x as unknown as Record<string, unknown>)),
-  );
-  protected readonly asientoVista = computed<FilaAsiento[]>(() =>
-    (this.ficha()?.asiento ?? [])
-      .map((a) => ({
-        ...a,
-        fechaIso: a.fecha ? a.fecha.slice(0, 10) : null,
-        cuentaTexto: `${a.cuenta} ${a.nombre}`.trim(),
-        debitoN: Number(a.debito),
-        creditoN: Number(a.credito),
-      }))
-      .filter((x) => this.filtrosAsiento.cumple(x as unknown as Record<string, unknown>)),
-  );
-  /** Totales del asiento (de las filas filtradas), en centavos enteros. */
-  protected readonly sumaAsiento = computed(() => {
-    let d = 0;
-    let cr = 0;
-    for (const a of this.asientoVista()) {
-      d += Math.round(Number(a.debito) * 100);
-      cr += Math.round(Number(a.credito) * 100);
-    }
-    return { debito: String(d / 100), credito: String(cr / 100) };
-  });
+  /** Ref del recibo abierto en el panel (lo informa la ficha al cargar). */
+  protected readonly tituloFicha = signal<string | null>(null);
 
   protected marcarFila(a: RowDataBoundEventArgs): void {
     const f = a.data as FilaGrilla | undefined;
@@ -861,42 +433,24 @@ export class RecibosPagina {
     });
   }
 
-  protected montoONada(v: string): string {
-    return Number(v) === 0 ? '' : this.pesos(v);
-  }
-
   protected cobrar(): void {
     this.panel.set({ modo: 'cobro' });
   }
 
   protected clic(e: RecordClickEventArgs): void {
     const f = e.rowData as FilaGrilla | undefined;
-    if (f) void this.abrir(f.id);
+    if (f) this.abrir(f.id);
   }
 
   protected abrirSeleccionado(): void {
     if (this.panel()) return;
     const f = this.grilla()?.getSelectedRecords()[0] as FilaGrilla | undefined;
-    if (f) void this.abrir(f.id);
+    if (f) this.abrir(f.id);
   }
 
-  private async abrir(id: number): Promise<void> {
-    this.filtrosPagado.limpiar();
-    this.filtrosLineas.limpiar();
-    this.filtrosAsiento.limpiar();
-    this.errorPanel.set(null);
-    this.ficha.set(null);
+  private abrir(id: number): void {
+    this.tituloFicha.set(null);
     this.panel.set({ modo: 'ficha', id });
-    try {
-      this.ficha.set(await this.api.ficha(id));
-    } catch (e) {
-      this.errorPanel.set(mensajeDeError(e));
-    }
-  }
-
-  /** Aquí solo se anulan borradores (los que deja integros); los validados, en integros. */
-  protected anulable(e: ReciboFicha): boolean {
-    return e.estado === 'borrador';
   }
 
   protected alCobrar(r: PagoRegistrado): void {
@@ -907,50 +461,6 @@ export class RecibosPagina {
       { duration: 8000 },
     );
     void this.c.cargar();
-  }
-
-  protected async anular(e: ReciboFicha): Promise<void> {
-    const ok = await confirmar(this.dialogo, {
-      titulo: 'Anular el borrador',
-      mensaje: `¿Anular el borrador ${e.ref}? No tiene pago, movimientos de banco ni asiento: solo queda anulado.`,
-      aceptar: 'Anular',
-      peligro: true,
-      icono: 'block',
-    });
-    if (!ok) return;
-    this.ocupado.set(true);
-    this.errorPanel.set(null);
-    try {
-      const r = await this.api.anular(e.id);
-      this.aviso.open(`${r.ref}: ${r.mensaje}`, 'Cerrar', { duration: 8000 });
-      await this.c.cargar();
-      this.ficha.set(await this.api.ficha(e.id));
-    } catch (err) {
-      this.errorPanel.set(mensajeDeError(err));
-    } finally {
-      this.ocupado.set(false);
-    }
-  }
-
-  /** Vuelve a pedir la ficha abierta (botón recargar de las grillas del panel). */
-  protected async recargarFicha(): Promise<void> {
-    const pn = this.panel();
-    if (pn?.modo !== 'ficha') return;
-    try {
-      this.ficha.set(await this.api.ficha(pn.id));
-    } catch (e) {
-      this.errorPanel.set(mensajeDeError(e));
-    }
-  }
-
-  /** Exporta una grilla del panel con sus filas filtradas. */
-  protected exportarPanel(
-    vista: VistaGrilla,
-    filas: object[],
-    nombre: string,
-    formato: 'excel' | 'csv',
-  ): void {
-    void vista.exportar(formato, filas, nombre);
   }
 
   protected exportar(formato: 'excel' | 'csv'): Promise<void> {
