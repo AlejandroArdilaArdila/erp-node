@@ -242,3 +242,20 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Comparador:** `comparar-presupuestos.mts` con 41 operaciones y cero diferencias. `comparar-facturas-proveedor.mts` también da cero diferencias tras el refactor.
 - **Verificación:** el check pasó (3353 unitarias y 351 e2e). Las copias se borraron. La API se recargó, `health/ready` responde OK y la web está publicada.
 - **Presupuestos terminados:** se completaron las etapas A, B, C1, C2 y C3.
+
+**PDF de la nota contable y del cierre fiscal publicado (2026-12-07):**
+- **Rama:** `nota-contable-pdf` (40f2c6f), unida en `8c2e8cb`. Solo lee: no hace falta GRANT.
+- **Qué hace:** porta el `dowloadPdf` tipo 3 de integros (`Documentos::descargarDocumento`), que sirve para la nota y para el cierre.
+  - Nota: P en la ficha. Elige carta u oficio, 1 o 2 copias y las columnas Detalle y Cuenta.
+  - Cierre: I en el historial, sobre el cierre seleccionado.
+- **Maquetación:** `LienzoTcpdf` (`@erp/dolibarr`) maqueta como TCPDF y pdfkit pinta el resultado.
+  - Usa los anchos de la Helvetica de TCPDF y corta las líneas como `getNumLines`.
+  - Sigue sus márgenes y su salto de página.
+  - Calcula el alto de la celda HTML con vectores medidos en TCPDF.
+- **Corrige integros:**
+  - Busca el asiento por `doc_type` y `piece_num`, no solo por la ref.
+  - Ordena las líneas por `rowid`.
+  - Dibuja la última línea de la celda más alta.
+  - Pone la ref y la fecha de la segunda copia en su propia cabecera.
+- **Comparador:** `comparar-nota-contable-pdf.mts` corre el `Documentos` real con un TCPDF que anota cada celda. Compara 8 casos, entre ellos un cierre de 320 líneas en 11 páginas, el borrador y las dos copias. Da cero diferencias.
+- **Verificación:** el check pasó (3381 unitarias y 351 e2e). La copia se borró. La API se recargó, `health/ready` responde OK y la web está publicada.
