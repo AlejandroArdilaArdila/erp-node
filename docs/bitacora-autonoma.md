@@ -304,3 +304,33 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Verificación:** check (3423 unitarias, 351 e2e); en la copia de capturas se crearon un vehículo y una póliza desde la pantalla.
 
 **Inmuebles, vehículos y pólizas publicados (2026-12-07):** el usuario corrió `sql/2026-12-07_activos-registros.sql` (verificado en information_schema). Rama `activos-registros` unida (b27909d); API recargada (health ok, rutas nuevas responden 401 sin sesión) y web publicada.
+
+**Punto de venta: aperturas y cierres publicados (2026-12-07):**
+- **Pedido:** «sigue con lo pendiente de la migración». Contabilidad ya estaba completa. Siguen «en
+  migración» Pedidos, Punto de venta, Bodega, Gastos, Nómina, Tiempo, Agenda e Informes.
+  - Pedidos se dejó: mercaboy no tiene ningún pedido de venta ni preorden.
+  - Se eligió Punto de venta, el backend de integrospos y lo más usado de lo que falta.
+- **Etapas de Aperturas y cierres:**
+  - P1, consulta: hecha.
+  - P2, el cuadre (guardar, cerrar y reabrir): pendiente; necesitará GRANT.
+  - P3, los PDF: pendiente.
+- **Rama:** `pos-aperturas-cierres` (8b1c975), unida en `63c553e`. Sin GRANT: `erp_node` tiene SELECT
+  en toda la base.
+- **Qué hace:** la página Punto de venta tiene ahora la pestaña Aperturas y cierres (permiso
+  `integrospos.aperturas.read`).
+  - Grilla de cajero y día, con las sesiones del día debajo.
+  - Clic o Enter en una sesión abre el informe de cierre en un panel. Es el informe ya portado para
+    el POS.
+  - Q consulta el rango de fechas.
+- **Corrige integros** (tabla en pendientes):
+  - Solo cuentan las facturas validadas o pagadas.
+  - Entradas, salidas y notas crédito se toman por la apertura (`fk_apertura`).
+  - El día queda abierto si alguna sesión lo está.
+  - Sin filas repetidas y sin fechas armadas dentro del SQL.
+- **Comparador:** `comparar-aperturas-cierres.mts` contra el `getCierres` real. Da cero diferencias y
+  10 esperadas. La copia se borró.
+- **Verificación:**
+  - Check: 3430 unitarias y 351 e2e. Web: 131 pruebas.
+  - API recargada: `health/ready` responde ok y la ruta nueva da 401 sin sesión.
+  - Web publicada.
+  - No se revisó en el banco de capturas, para no dejar una copia que el clasificador no deja borrar.
