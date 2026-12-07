@@ -2730,6 +2730,43 @@ un pago (crea su recibo, como «Registrar pago»). Ruta `GET /api/web/recibos/de
 Sigue en integros: anular o modificar recibos **validados** (revierte banco, pagos y asiento, con el
 cierre de periodos), PDF y correo del recibo.
 
+### Aplicación web: Productos → Precios (cambios de precio)
+
+Pedido del 2026-12-07 («precios; cambio de precio manual y al registrar una compra»). El cambio
+manual ya estaba en la pestaña Precios del producto. Nueva pantalla **Productos › Precios** (antes
+«en migración»; la pantalla Precios del módulo Precios de integros, `conf_precios.php`): la lista
+`llx_integros_productos_precios` con las propuestas de precio de venta que deja la validación de una
+compra cuando varió el costo y los cambios manuales. Clic o Enter abre el cambio en el panel:
+confirmar con el precio propuesto o uno corregido (P, M, G o Ctrl+S), descartar (X), etiquetado (E,
+también con la casilla de la grilla). Abre en «pendientes de etiquetar», como integros; la ficha de
+la factura de proveedor tiene **Cambios de precio (R)**, que abre la lista filtrada por esa compra
+(`?factura=`). Rutas `POST /api/web/precios/cambios/consulta`, `:id/confirmar`, `:id/descartar`,
+`:id/etiquetado`.
+
+Confirmar fija el precio igual que la pestaña Precios del producto (redondeo
+`PRECIOS_REDONDEO_TTC_MARGEN`, `product_price`, auditoría, evento, tienda en línea, aviso «precio» a
+los POS), sin fila nueva en la lista, y deja la fila en estado 3. Sin mínimo se conserva el del
+producto mientras no supere el precio nuevo (como `confirmPriceUpdate`).
+
+Corrige integros:
+
+- `getPriceConfigList`, `confirmPriceUpdate`, `discardPriceUpdate` y `updateTagState` no revisaban
+  permisos ni la empresa de la fila. Ahora listar exige «Ver listado de Precios»
+  (`precios.price.read`) y cambiar, «Crear/Actualizar Precios» (`precios.price.write`).
+- Se podía confirmar o descartar una fila ya confirmada o descartada (otra pestaña, doble clic) y
+  aplicar el precio dos veces; ahora la fila se bloquea y se rechaza.
+- La columna Mínimo salía siempre vacía (el navegador no copiaba el dato) y no se podía filtrar ni
+  ordenar; la diferencia venta − compra se restaba sin el costo del producto cuando no había precio de
+  proveedor (no coincidía con la compra mostrada).
+- Un precio ≤ 0 solo se revisaba en el navegador; ahora también en el servidor.
+- Los nombres de producto y proveedor iban sin escapar en los diálogos y el tooltip de integros
+  (inyección de HTML); en la web van como texto.
+
+Sin portar (se hacen en integros): crear un precio nuevo desde esta pantalla (se hace en la pestaña
+Precios del producto), el editor de impuestos especiales de la fila (las filas con impuestos
+editados se rechazan con aviso), la impresión masiva de etiquetas, el redondeo masivo, varios
+niveles de precio y precio por almacén.
+
 ### Avisos a los POS: API key del receptor cifrada
 
 `AvisosPosService` leía `INTEGROSPOS_WSS_API_KEY` sin descifrar. `dolibarr_set_const` guarda cifradas

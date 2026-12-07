@@ -64,3 +64,9 @@ export {
   PromocionesTercerosService,
   type ResultadoTerceros,
 } from './promociones-terceros.service.js';
+export { CambiosPrecioService } from './cambios-precio.service.js';
+export {
+  CAMPOS_CAMBIO_PRECIO,
+  type CambioPrecioFila,
+  type CampoCambioPrecio,
+} from './cambios-precio.repositorio.js';

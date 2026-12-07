@@ -1,3 +1,5 @@
+import { CambiosPrecioRepositorio } from './cambios-precio.repositorio.js';
+import { CambiosPrecioService } from './cambios-precio.service.js';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { FacturacionModule } from '@erp/domain/facturacion';
 import { PromocionesWebRepositorio } from './promociones-web.repositorio.js';
@@ -58,6 +60,8 @@ import { ProductosService } from './productos.service.js';
   providers: [
     FichaProductoRepositorio,
     FichaProductoService,
+    CambiosPrecioRepositorio,
+    CambiosPrecioService,
     PestanasProductoService,
     ListadoProductosRepositorio,
     ListadoProductosService,
@@ -97,6 +101,7 @@ import { ProductosService } from './productos.service.js';
     PromocionesParametrosService,
     PromocionesProductosService,
     FichaProductoService,
+    CambiosPrecioService,
     PestanasProductoService,
     ListadoProductosService,
     CategoriasService,

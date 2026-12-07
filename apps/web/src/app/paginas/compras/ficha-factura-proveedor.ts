@@ -171,9 +171,22 @@ const nombreSoporte = (f: { tipo: string }): string =>
           f.acciones.abandonar ||
           f.acciones.reabrir ||
           f.tipo === 'soporte' ||
-          f.tipo === 'nota_ajuste'
+          f.tipo === 'nota_ajuste' ||
+          verCambiosPrecio(f)
         ) {
           <div acciones style="display: flex; gap: 0.5rem">
+            @if (verCambiosPrecio(f)) {
+              <a
+                mat-stroked-button
+                erpAtajo="R"
+                erpAtajoEtiqueta="Cambios de precio de esta compra"
+                [href]="'/m/precios?factura=' + f.id"
+                target="_blank"
+                rel="noopener"
+              >
+                <mat-icon>price_change</mat-icon> Cambios de precio
+              </a>
+            }
             @if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
               <a
                 mat-stroked-button
@@ -1268,6 +1281,16 @@ export class FichaFacturaProveedorComponente {
   };
   protected readonly pesos = formatoPesos;
   protected readonly f = signal<FichaFacturaProveedor | null>(null);
+
+  /** Compra validada: sus propuestas de precio de venta en Precios › Cambios de precio. */
+  protected verCambiosPrecio(f: FichaFacturaProveedor): boolean {
+    return (
+      (f.tipo === 'factura' || f.tipo === 'soporte' || f.tipo === 'reemplazo') &&
+      f.estado !== 'borrador' &&
+      f.estado !== 'abandonada' &&
+      this.sesion.tiene('precios.price.read')
+    );
+  }
   protected readonly opcionesEgreso: OpcionFiltro[] = [
     ...Object.entries(this.estadoEgreso).map(([valor, texto]) => ({ valor, texto })),
     { valor: '', texto: 'Descuento aplicado' },

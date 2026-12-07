@@ -391,6 +391,8 @@ export class FichaProductoRepositorio {
       entity: number;
       /** Margen % con que se calculó (pestaña Precios), en la fila del historial de integros. */
       margen?: string | null;
+      /** false: sin fila nueva en la lista de precios de integros (se está confirmando una). */
+      historial?: boolean;
     },
   ): Promise<void> {
     const p = a.precio;
@@ -408,6 +410,7 @@ export class FichaProductoRepositorio {
           VALUES (${a.entity}, ${a.id}, ${a.ahora}, 1, ${p.precioSinIva}, ${p.precioVenta},
             ${p.minimoSinIva}, ${p.minimo}, 'TTC', ${p.iva}, 0, 0, '0', 0, '0', ${a.idAutor}, 1, 0)`,
     );
+    if (a.historial === false) return;
     await tx.execute(
       // price_level 0 = precio único (como el trigger de Precios: $object->level de updatePrice).
       sql`INSERT INTO ${t('integros_productos_precios')} (id_producto, precio_anterior,
