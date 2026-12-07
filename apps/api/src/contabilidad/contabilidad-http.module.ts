@@ -6,6 +6,11 @@ import { InformacionTributariaWebController } from './informacion-tributaria-web
 import { PlantillasContablesWebController } from './plantillas-contables-web.controller.js';
 import { CierreFiscalWebController } from './cierre-fiscal-web.controller.js';
 import { ActivosFijosWebController } from './activos-fijos-web.controller.js';
+import {
+  InmueblesWebController,
+  PolizasWebController,
+  VehiculosWebController,
+} from './activos-registros-web.controller.js';
 import { DepreciacionesWebController } from './depreciaciones-web.controller.js';
 import { RetencionesConsolidacionWebController } from './retenciones-consolidacion-web.controller.js';
 import { RetencionesGestionWebController } from './retenciones-gestion-web.controller.js';
@@ -26,6 +31,9 @@ import { RegistrosContablesWebController } from './registros-contables-web.contr
     NotasContablesWebController,
     CierreFiscalWebController,
     ActivosFijosWebController,
+    InmueblesWebController,
+    VehiculosWebController,
+    PolizasWebController,
     DepreciacionesWebController,
     RetencionesConsolidacionWebController,
     RetencionesGestionWebController,

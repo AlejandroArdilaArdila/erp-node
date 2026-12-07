@@ -3289,3 +3289,33 @@ Pedido del 2026-12-07 («sigue con activos fijos y sus cronogramas»).
 | Vida útil                                                                                                  | Sin límite (la columna es SMALLINT).                                                                                               | Entre 1 y 1.200 meses.                                                                                                                                                                                                                                   |
 | Inmuebles, vehículos y pólizas                                                                             | Tienen sus propias listas y fichas.                                                                                                | Pendiente: siguen en integros. Aquí solo se eligen para el activo.                                                                                                                                                                                       |
 | Regenerar cronogramas en lote (`regenerar-cronogramas`) y borrar activos                                   | Existen en la API, sin botón en la pantalla Syncfusion.                                                                            | No se portaron.                                                                                                                                                                                                                                          |
+
+### Aplicación web: Contabilidad → Activos fijos → Inmuebles, Vehículos y Pólizas
+
+Pedido del 2026-12-07 («sigue con inmuebles, vehículos y pólizas»).
+
+- **Qué reemplaza.** `listInmuebles.js`, `listVehiculos.js` y `listPolizas.js` de integros: la lista
+  (`getXxxSF`), la ficha (`getXxxByIdSF`) y crear o editar (`saveXxxSF`).
+  - La pestaña Activos fijos de Contabilidad ahora tiene sub-pestañas: Activos, Inmuebles, Vehículos
+    y Pólizas.
+  - **N** crea; clic o Enter abre el panel, que muestra también los activos fijos que lo tienen asociado.
+- **Permisos.** Los de integros: `activosfijosinmuebles`, `activosfijosvehiculos` y `polizas` (read para
+  ver, write para crear y editar). La API de integros no los revisaba.
+- **Script de permisos.** `sql/2026-12-07_activos-registros.sql`: INSERT y UPDATE en las tres tablas.
+- **Comparador** `comparar-activos-registros.mts`: corre los `saveXxxSF` reales con el cuerpo de las
+  pantallas de integros.
+  - Pasos: crear uno de cada tipo, editarlos, guardar sin cambios y un vehículo sin fechas.
+  - Compara todas las columnas y la auditoría campo por campo: cero diferencias, salvo las correcciones
+    de la tabla.
+
+| Tema                                           | integros                                                                                                          | erp-node                                                                                                                                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vehículo sin modelo, o con letras en el modelo | El modelo es un número (SMALLINT) y el formulario manda texto: el guardado falla con «Error creando el vehículo». | **Corrige integros:** el modelo es el año (1900–2100) y es opcional.                                                                                                                    |
+| Vehículo sin fecha de matrícula o de licencia  | Guarda la fecha de hoy («para respetar el NOT NULL», pero las columnas aceptan NULL).                             | **Corrige integros:** quedan vacías.                                                                                                                                                    |
+| Póliza sin vigencia                            | Guarda hoy como inicio y como fin.                                                                                | **Corrige integros:** las dos fechas son obligatorias y el fin no puede ser anterior al inicio.                                                                                         |
+| Placa, referencia o póliza repetida            | No revisa: el mismo vehículo puede quedar dos veces y asociado a activos distintos.                               | **Corrige integros:** no deja repetir la placa (sin importar guiones, espacios ni mayúsculas), la referencia del inmueble ni la póliza en la misma aseguradora. Se revisa bajo candado. |
+| Editar un registro que no existe               | Responde «actualizado correctamente».                                                                             | **Corrige integros:** 404.                                                                                                                                                              |
+| Textos más largos que la columna               | El guardado falla con un error genérico.                                                                          | Se avisa el máximo de cada campo.                                                                                                                                                       |
+| Monto asegurado                                | `floatval`.                                                                                                       | Decimal exacto.                                                                                                                                                                         |
+| Lista                                          | Todas las entidades.                                                                                              | Solo la del usuario, con cuántos activos usan cada registro y, en las pólizas, si están vigentes, vencidas o por iniciar.                                                               |
+| Eliminar                                       | Solo por la API (`deleteActivo`), sin botón en la pantalla.                                                       | No se portó.                                                                                                                                                                            |

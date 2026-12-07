@@ -11,7 +11,8 @@
  *   COPIA=mercaboy_prueba_af_php ENTRADA='{"usuario":1,"accion":"guardar","cuerpo":{…}}' \
  *     php83 activos-fijos-copia.php
  *
- * Acciones: guardar, ficha, cronograma. Imprime un JSON {ok, r}. Nunca usar con la base real.
+ * Acciones: guardar, ficha, cronograma; guardarInmueble, guardarVehiculo y guardarPoliza
+ * (saveInmuebleSF, saveVehiculoSF y savePolizaSF de listInmuebles.js, listVehiculos.js y listPolizas.js). Imprime un JSON {ok, r}. Nunca usar con la base real.
  */
 if (PHP_SAPI !== 'cli') exit(1);
 $copia = getenv('COPIA');
@@ -59,6 +60,9 @@ switch ($e['accion']) {
 	case 'guardar': $r = $api->postSaveActivoSF(); break;
 	case 'ficha': $r = $api->postGetActivoByIdSF(); break;
 	case 'cronograma': $r = $api->postGetCronogramaSF(); break;
+	case 'guardarInmueble': $r = $api->postSaveInmuebleSF(); break;
+	case 'guardarVehiculo': $r = $api->postSaveVehiculoSF(); break;
+	case 'guardarPoliza': $r = $api->postSavePolizaSF(); break;
 	default: fwrite(STDERR, "Acción desconocida\n"); exit(1);
 }
 echo json_encode(array('ok' => true, 'r' => $r), JSON_UNESCAPED_UNICODE), "\n";
