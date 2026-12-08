@@ -2785,8 +2785,7 @@ Rutas `POST /api/web/compras/facturas/xml/leer` y `xml/crear` (multipart: `archi
 El producto de cada código se busca en este orden: homologación de integros
 (`llx_productos_homologados`, con el NIT), referencia del proveedor en sus precios de compra,
 referencia del producto y código de barras. El servidor vuelve a leer el archivo al crear (no confía
-en lo que manda el navegador). Sin GRANT nuevo: el CUFE se guarda en `facture_fourn_extrafields`,
-que ya se escribía; sonda `sql/diagnostico/probar-cargue-xml-compra.mts` con los permisos de
+en lo que manda el navegador). El CUFE se guarda en `facture_fourn_extrafields`, que ya se escribía; sonda `sql/diagnostico/probar-cargue-xml-compra.mts` con los permisos de
 producción. El XML se lee con fast-xml-parser (`xml-ubl.ts`, desde el 2026-12-07; antes un lector
 propio): se valida que esté bien formado y se rechaza el DOCTYPE, así no hay entidades declaradas ni
 externas. El ZIP se sigue leyendo con zlib de Node y un tope al descomprimir (fflate no permite
@@ -2805,8 +2804,19 @@ Corrige integros (`cargar_facturas.lib.php`, `api_factura` `setProdFactures`):
   factura a medias, y el mensaje dice qué línea del XML falló.
 - Emparejaba también por nombre del producto (no es único); ahora no.
 
-Sin portar (se hacen en integros): crear productos nuevos desde el cargue, guardar la homologación
-(necesita GRANT sobre `llx_productos_homologados`), repartir impuestos distintos del IVA (INC, ICL,
+**Homologación (2026-12-08):** al crear, si para un código del proveedor se eligió un producto
+distinto del encontrado (o no se encontró ninguno), se guarda en `llx_productos_homologados` con el
+NIT, como integros (producto + referencia del XML + NIT: se actualiza si ya existe, si no se
+inserta), y el próximo XML lo trae solo. Si el código estaba homologado a otro producto de ese NIT,
+esa fila se borra (`eliminarHomologacionAnterior`); las históricas sin NIT no se tocan. Las líneas
+que se dejan iguales, libres o sin código no guardan nada. **Requiere** `sql/2026-12-08_xml-homologacion.sql`
+(INSERT, UPDATE, DELETE sobre `llx_productos_homologados`); sin él la factura se crea igual y se
+avisa que la homologación no se guardó. Entre varias homologaciones del mismo código y NIT gana la
+más reciente. Corrige integros: la fecha de la homologación en hora local (integros guardaba
+`CURRENT_TIMESTAMP`, UTC en el servidor), SQL con parámetros, y un fallo al homologar ya no pierde la
+factura cargada.
+
+Sin portar (se hacen en integros): crear productos nuevos desde el cargue, repartir impuestos distintos del IVA (INC, ICL,
 IBUA…), descuentos y cargos de cabecera (fletes) y retenciones del XML (se avisan para completarlos
 en la ficha), facturas en otra moneda, compras por almacén, centros de costos y adjuntar el XML a la
 factura.

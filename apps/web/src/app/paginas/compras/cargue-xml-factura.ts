@@ -191,6 +191,10 @@ const ORIGEN: Record<string, string> = {
         @for (a of l.avisos; track a) {
           <p class="aviso"><mat-icon>info</mat-icon> {{ a }}</p>
         }
+        <p class="aviso">
+          <mat-icon>bookmark_added</mat-icon> El producto que elija para un código del proveedor
+          se recuerda (homologación con su NIT): el próximo XML lo trae solo.
+        </p>
 
         <ejs-grid
           erpVistaGrilla="cargue-xml-compra"

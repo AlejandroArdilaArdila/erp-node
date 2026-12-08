@@ -5,6 +5,8 @@
  *   X2  crear: borrador con la cabecera del XML, las líneas (una libre) y el CUFE.
  *   X3  el mismo XML otra vez: duplicada (por número y por CUFE), no se crea.
  *   X4  una línea que falla (IVA que no existe): el borrador se borra.
+ *   X5  elegir otro producto para un código: se guarda la homologación con el NIT y el próximo
+ *       XML la trae; cambiarla otra vez borra la anterior (una sola fila por código y NIT).
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/probar-cargue-xml-compra.mts
  */
@@ -130,6 +132,7 @@ const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limit
 const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA, [
   'sql/2026-12-05_facturas-proveedor-borrador.sql',
   'sql/2026-12-05_facturas-proveedor-lineas.sql',
+  'sql/2026-12-08_xml-homologacion.sql',
 ]);
 const conexion = pool(limitado.usuario, limitado.clave);
 const db = drizzle({ client: conexion, schema: esquema, mode: 'default' }) as never;
@@ -155,7 +158,12 @@ const edicion = new FacturasProveedorEdicionService(
   new RetencionesCompraService(new RetencionesCompraRepositorio(), constantes),
   new RetencionesCompraRepositorio(),
 );
-const servicio = new ImportacionXmlCompraService(new ImportacionXmlCompraRepositorio(db), edicion);
+const servicio = new ImportacionXmlCompraService(
+  new ImportacionXmlCompraRepositorio(db),
+  edicion,
+  transacciones,
+  reloj,
+);
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const todo = () => true;
 
@@ -233,6 +241,56 @@ try {
     'X4 línea que falla: sin borrador',
     falla !== '' && mysql('SELECT COUNT(*) FROM llx_facture_fourn') === antes,
     falla,
+  );
+
+  // X5: el código del producto por referencia se homologa a otro producto y luego se cambia.
+  const homologar = async (sufijo: string, idProducto: number) => {
+    const r = await servicio.crear(
+      admin,
+      archivo(xml(`${numero}${sufijo}`, `${cufe}${sufijo}`)),
+      { lineas: [{ indice: 1, idProducto }] },
+      todo,
+    );
+    const filas = mysql(
+      `SELECT CONCAT_WS(':', fk_product, fk_homologado, tipo, origen_homologacion, TRIM(fk_ref_facture))
+         FROM llx_productos_homologados
+        WHERE TRIM(fk_ref_facture) = '${refProducto as string}' AND nit_proveedor = '${nitProv as string}'`,
+    );
+    const otra = await servicio.leer(
+      admin,
+      archivo(xml(`${numero}L${sufijo}`, `L${sufijo}`)),
+      todo,
+    );
+    return { r, filas, linea: otra.lineas[1]?.producto };
+  };
+  const h1 = await homologar('H', Number(idPorProv));
+  revisar(
+    'X5 homologación guardada',
+    h1.filas === `${idPorProv}:${idPorProv}:1:1:${refProducto as string}` &&
+      !h1.r.avisos.some((a) => /homologación/.test(a)),
+    h1,
+  );
+  revisar(
+    'X5 el próximo XML la trae',
+    h1.linea?.id === Number(idPorProv) && h1.linea.fuente === 'homologacion',
+    h1.linea,
+  );
+  const h2 = await homologar('I', Number(idPorRef));
+  revisar(
+    'X5 cambiarla borra la anterior',
+    h2.filas === `${idPorRef}:${idPorRef}:1:1:${refProducto as string}` &&
+      h2.linea?.id === Number(idPorRef),
+    h2,
+  );
+  // Hora local de la aplicación (TZ), no la del servidor MySQL (UTC).
+  const fecha = mysql(
+    `SELECT DATE_FORMAT(MAX(fecha_ultima_homologacion), '%Y-%m-%dT%H:%i:%s')
+       FROM llx_productos_homologados WHERE nit_proveedor = '${nitProv as string}'`,
+  );
+  revisar(
+    'X5 fecha en hora local',
+    Math.abs(new Date(fecha).getTime() - Date.now()) < 120_000,
+    fecha,
   );
 } catch (e) {
   fallas++;

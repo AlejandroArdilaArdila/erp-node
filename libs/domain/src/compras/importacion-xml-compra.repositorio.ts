@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { LEGACY_DB, type LegacyDb, PREFIJO_LEGADO } from '@erp/database';
+import { LEGACY_DB, type LegacyDb, type LegacyTx, PREFIJO_LEGADO } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
@@ -7,6 +7,17 @@ type Fila = Record<string, unknown>;
 const texto = (v: unknown): string | null =>
   v === null || v === undefined || v === '' ? null : typeof v === 'string' ? v : `${v as number}`;
 const n = (v: unknown) => Number(v ?? 0);
+
+/** Lo que el usuario eligió para un código del proveedor al cargar el XML. */
+export interface HomologacionXml {
+  /** Código del producto en el XML (sin espacios a los lados). */
+  codigo: string;
+  /** Descripción de la línea del XML (`label`, como integros). */
+  descripcion: string;
+  idProducto: number;
+  /** Producto que traía la homologación de este código y NIT, si era otro: se borra. */
+  idAnterior: number | null;
+}
 
 export interface ProveedorXml {
   id: number;
@@ -98,7 +109,7 @@ export class ImportacionXmlCompraRepositorio {
               FROM ${t('productos_homologados')} h JOIN ${t('product')} p ON p.rowid = h.fk_product
              WHERE h.fk_ref_facture IN (${lista}) AND (h.nit_proveedor = ${nit} OR h.nit_proveedor IS NULL)
                AND p.entity IN (0, ${entity})
-             ORDER BY h.nit_proveedor IS NULL, h.rowid DESC`,
+             ORDER BY h.nit_proveedor IS NULL, h.fecha_ultima_homologacion DESC, h.rowid DESC`,
       ],
       [
         'proveedor',
@@ -151,5 +162,48 @@ export class ImportacionXmlCompraRepositorio {
       sql`INSERT INTO ${t('facture_fourn_extrafields')} (fk_object, cufe, qr) VALUES (${id}, ${cufe}, ${qr})
           ON DUPLICATE KEY UPDATE cufe = VALUES(cufe), qr = VALUES(qr)`,
     );
+  }
+
+  /**
+   * Guarda la homologación código del proveedor → producto en `llx_productos_homologados`, con
+   * las mismas claves que integros (setProdFactures): producto + referencia del XML + NIT. Si ya
+   * existe se actualiza la fecha y la descripción; si no, se inserta. Si el código venía
+   * homologado a otro producto de este NIT, esa fila se borra (eliminarHomologacionAnterior); las
+   * históricas sin NIT no se tocan porque pueden ser de otros proveedores.
+   */
+  async guardarHomologacion(
+    tx: LegacyTx,
+    h: HomologacionXml,
+    nit: string,
+    ahora: string,
+  ): Promise<'insertada' | 'actualizada'> {
+    const label = h.descripcion.slice(0, 128);
+    // integros: tipo 1 producto, 2 servicio; origen 1 = por la referencia del producto.
+    const tipo = sql`(SELECT IF(p.fk_product_type = 1, 2, 1) FROM ${t('product')} p WHERE p.rowid = ${h.idProducto})`;
+    const [r] = await tx.execute(
+      sql`UPDATE ${t('productos_homologados')}
+             SET label = ${label}, tipo = ${tipo}, fk_homologado = ${h.idProducto},
+                 fk_ref_facture = ${h.codigo}, origen_homologacion = 1,
+                 fecha_ultima_homologacion = ${ahora}
+           WHERE fk_product = ${h.idProducto} AND nit_proveedor = ${nit}
+             AND TRIM(fk_ref_facture) = ${h.codigo}`,
+    );
+    const actualizadas = (r as unknown as { affectedRows: number }).affectedRows;
+    if (actualizadas === 0) {
+      await tx.execute(
+        sql`INSERT INTO ${t('productos_homologados')}
+              (fk_product, fk_homologado, label, tipo, fk_ref_facture, origen_homologacion,
+               nit_proveedor, fecha_ultima_homologacion)
+            VALUES (${h.idProducto}, ${h.idProducto}, ${label}, ${tipo}, ${h.codigo}, 1, ${nit}, ${ahora})`,
+      );
+    }
+    if (h.idAnterior !== null && h.idAnterior !== h.idProducto) {
+      await tx.execute(
+        sql`DELETE FROM ${t('productos_homologados')}
+             WHERE fk_product = ${h.idAnterior} AND TRIM(fk_ref_facture) = ${h.codigo}
+               AND nit_proveedor = ${nit}`,
+      );
+    }
+    return actualizadas === 0 ? 'insertada' : 'actualizada';
   }
 }
