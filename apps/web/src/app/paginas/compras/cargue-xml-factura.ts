@@ -33,7 +33,9 @@ import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { FichaProducto } from '../productos/ficha-producto';
+import type { ProductoFicha } from '../productos/productos-api';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
@@ -44,6 +46,7 @@ import {
   OrdenesCompraApi,
   type ProductoCompra,
 } from './compras-api';
+import { inicialProductoXml } from './producto-desde-xml';
 
 /** Lo elegido en pantalla para una línea (producto propio o línea libre). */
 interface Eleccion {
@@ -78,8 +81,9 @@ const ORIGEN: Record<string, string> = {
  * crea el borrador (la ficha se abre para validarla).
  *
  * Teclas: S subir archivo; en la grilla clic o Enter elige la línea (doble clic o Ctrl+Enter abre
- * el producto en su ventana); P producto, B línea libre,
- * Q quitar o incluir la línea; G o Ctrl+S crear el borrador.
+ * el producto en su ventana); P producto, N producto nuevo (la ficha de producto con los datos de
+ * la línea: se crea en ese momento y queda elegido), B línea libre, Q quitar o incluir la línea;
+ * G o Ctrl+S crear el borrador.
  */
 @Component({
   selector: 'erp-cargue-xml-factura',
@@ -87,6 +91,7 @@ const ORIGEN: Record<string, string> = {
     Atajo,
     BarraGrilla,
     ClicFila,
+    FichaProducto,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -369,6 +374,17 @@ const ORIGEN: Record<string, string> = {
               >
                 <mat-icon>notes</mat-icon> Línea libre
               </button>
+              @if (puedeCrearProducto()) {
+                <button
+                  mat-stroked-button
+                  erpAtajo="N"
+                  erpAtajoEtiqueta="Crear un producto nuevo para la línea"
+                  (click)="nuevoProducto.set(s.indice)"
+                  [disabled]="nuevoProducto() === s.indice"
+                >
+                  <mat-icon>add_box</mat-icon> Producto nuevo
+                </button>
+              }
               <mat-checkbox
                 [checked]="eleccionDe(s).tipo === 1"
                 [disabled]="eleccionDe(s).producto !== null"
@@ -393,6 +409,27 @@ const ORIGEN: Record<string, string> = {
                 Se carga como línea libre con «{{ s.codigo }} {{ s.descripcion }}».
               }
             </p>
+            @if (nuevoProducto() === s.indice) {
+              <section class="nuevo" aria-label="Producto nuevo">
+                <header>
+                  <h4>Producto nuevo para la línea {{ s.indice + 1 }}</h4>
+                  <button mat-button (click)="nuevoProducto.set(null)">
+                    <mat-icon>close</mat-icon> Cancelar
+                  </button>
+                </header>
+                <p class="vacio">
+                  Se crea en Productos al guardarlo (con su precio de venta) y queda elegido para
+                  esta línea. La plantilla contable debe tener el IVA de la línea
+                  ({{ numero(s.iva) }} %).
+                </p>
+                <erp-ficha-producto
+                  [id]="'nuevo'"
+                  [inicial]="inicialNuevo()"
+                  [ivaSugerido]="s.iva"
+                  (creado)="productoCreado(s, $event)"
+                />
+              </section>
+            }
           </section>
         }
       }
@@ -488,11 +525,26 @@ const ORIGEN: Record<string, string> = {
       flex: 1;
       min-width: 20rem;
     }
+    .nuevo {
+      margin-top: 0.75rem;
+      padding-top: 0.75rem;
+      border-top: 1px solid var(--mat-sys-outline-variant);
+    }
+    .nuevo header {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .nuevo h4 {
+      flex: 1;
+      margin: 0;
+    }
   `,
 })
 export class CargueXmlFactura {
   private readonly api = inject(ComprasApi);
   private readonly ordenes = inject(OrdenesCompraApi);
+  private readonly sesion = inject(SesionService);
   /** Borrador creado: el listado abre su ficha. */
   readonly creada = output<{ id: number; ref: string; avisos: string[] }>();
 
@@ -509,6 +561,9 @@ export class CargueXmlFactura {
   protected readonly elecciones = signal<ReadonlyMap<number, Eleccion>>(new Map());
   protected readonly buscar = signal('');
   protected readonly candidatos = signal<ProductoCompra[]>([]);
+  /** Línea (índice) para la que se está creando un producto nuevo. */
+  protected readonly nuevoProducto = signal<number | null>(null);
+  protected readonly puedeCrearProducto = computed(() => this.sesion.tiene('produit.creer'));
   private archivoActual: File | null = null;
   private espera: ReturnType<typeof setTimeout> | undefined;
   private peticion = 0;
@@ -545,6 +600,11 @@ export class CargueXmlFactura {
   protected readonly seleccionada = computed(
     () => this.lectura()?.lineas.find((l) => l.indice === this.seleccion()) ?? null,
   );
+  /** Datos del producto nuevo desde la línea elegida. */
+  protected readonly inicialNuevo = computed(() => {
+    const s = this.seleccionada();
+    return s ? inicialProductoXml(s, this.eleccionDe(s).tipo === 1) : null;
+  });
   protected readonly incluidas = computed(
     () => (this.lectura()?.lineas ?? []).filter((l) => this.eleccionDe(l).incluir).length,
   );
@@ -614,6 +674,7 @@ export class CargueXmlFactura {
     const f = e.rowData as Fila | undefined;
     if (!f) return;
     this.seleccion.set(f.indice);
+    this.nuevoProducto.set(null);
     this.buscar.set('');
     this.candidatos.set([]);
   }
@@ -657,6 +718,16 @@ export class CargueXmlFactura {
     this.buscar.set('');
     this.candidatos.set([]);
     this.buscador()?.nativeElement.blur();
+  }
+
+  /** Producto creado desde la línea: queda elegido (al crear la factura se guarda la homologación). */
+  protected productoCreado(l: LineaXmlCompra, p: ProductoFicha): void {
+    this.cambiar(l, {
+      producto: { id: p.id, ref: p.ref, nombre: p.nombre },
+      tipo: p.tipo === 1 ? 1 : 0,
+      incluir: true,
+    });
+    this.nuevoProducto.set(null);
   }
 
   protected libre(l: LineaXmlCompra): void {

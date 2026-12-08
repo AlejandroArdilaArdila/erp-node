@@ -37,9 +37,11 @@ import {
   type CatalogosProducto,
   type CategoriaCatalogo,
   type DatosProducto,
+  type InicialProducto,
   ProductosApi,
   type ProductoFicha,
 } from './productos-api';
+import { plantillaPorIva } from './plantilla-por-iva';
 
 const DECIMAL = /^\d{1,15}([.,]\d{1,8})?$/;
 const REF = /^[^\s,;'"`<>\\]+$/;
@@ -595,6 +597,10 @@ export class FichaProducto {
 
   /** Número del producto o 'nuevo'. */
   readonly id = input.required<number | 'nuevo'>();
+  /** Al crear: datos ya llenos (p. ej. desde una línea del XML de compras). */
+  readonly inicial = input<InicialProducto | null>(null);
+  /** Al crear: IVA de la línea de origen; si una sola plantilla lo tiene, queda elegida. */
+  readonly ivaSugerido = input<string | null>(null);
   readonly cambiado = output<ProductoFicha>();
   readonly creado = output<ProductoFicha>();
   readonly eliminado = output<number>();
@@ -826,6 +832,14 @@ export class FichaProducto {
       retiro: p?.retiro ?? false,
       resumenCierreCaja: p?.resumenCierreCaja ?? false,
     });
+    if (!p) {
+      const inicial = this.inicial();
+      if (inicial) this.form.patchValue(inicial);
+      const plantilla = plantillaPorIva(this.catalogos()?.plantillas ?? [], this.ivaSugerido());
+      if (plantilla !== null && this.form.controls.idPlantilla.value === null) {
+        this.form.controls.idPlantilla.setValue(plantilla);
+      }
+    }
     // El precio solo se escribe al crear; después va en la pestaña Precios.
     const precio = this.form.controls.precioVenta;
     precio.setValidators(
