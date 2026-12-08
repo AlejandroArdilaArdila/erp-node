@@ -779,3 +779,6 @@ erp-node-mercaboy`, health 200; `PUT /api/web/apariencia` sin sesión 403) y web
   10 % pasa a estándar), listado y ficha de facturas de proveedor, pantalla de Apariencia; umbrales al
   revés → 400. El banco quedó con su paleta anterior.
 - Sin SQL.
+- **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
+erp-node-mercaboy`, health 200; `PUT /api/web/apariencia` sin sesión 403; la apariencia ya entrega
+  los campos nuevos) y web (`web:build`, `restorecon`).
