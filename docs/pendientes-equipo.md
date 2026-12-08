@@ -3378,8 +3378,16 @@ del pie y detalle en panel lateral: facturas de una fila cliente×producto, vent
 productos por cliente y la ficha de cartera del tercero.
 
 - **Exportar ya no sigue en Dolibarr:** Excel y CSV desde la grilla, con todas las filas filtradas
-  (hasta 50.000). Lo que dicen las secciones anteriores sobre exportar queda reemplazado. Falta el
-  PDF de los informes que lo tenían.
+  (hasta 50.000). Lo que dicen las secciones anteriores sobre exportar queda reemplazado.
+- **PDF de todos los informes (2026-12-08):** botón PDF (atajo P) en la grilla. Saca lo que se ve:
+  columnas visibles en el orden y ancho de la vista, filas filtradas y ordenadas, valores como en
+  pantalla y totales. Arriba van la empresa (logo, nombre y NIT), el título, la descripción y las
+  condiciones (parámetros, filtros de columna y la nota del costo). Usa el diseño del PDF general
+  de Dolibarr: A4 horizontal y cabecera verde azulado repetida en cada página. Tiene como máximo
+  5.000 filas; si hay más, avisa que se exporte a Excel. Lo arma
+  `POST /api/web/informes/pdf` con cualquier permiso de informes y no consulta datos: recibe lo
+  que el navegador ya mostró (cuerpo de hasta 8 MB solo en esa ruta). Diferencia con Dolibarr: lo
+  tienen todos los informes, no solo los que lo traían.
 - **Cambiar la configuración del costo y del margen sigue en Dolibarr.** La pantalla solo la
   muestra como nota (fuente del costo, IVA, forma y fórmula del margen).
 - **API nueva:** `GET /api/web/informes/opciones`, de solo lectura y con cualquier permiso de

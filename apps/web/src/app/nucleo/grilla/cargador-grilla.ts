@@ -56,6 +56,23 @@ export class CargadorGrilla<F, G> {
     else void this.cargar({ ...this.ultimoEstado, skip: 0 });
   }
 
+  /**
+   * Las filas que cumplen los filtros, en el orden actual, por páginas de 500, hasta `maximo`; y
+   * cuántas cumplen en total.
+   */
+  async todasLasFilas(maximo: number): Promise<{ filas: F[]; total: number }> {
+    const filas: F[] = [];
+    let total = 0;
+    for (let desde = 0; ; desde += 500) {
+      const take = Math.min(500, maximo - filas.length);
+      const r = await this.pedir(this.consulta({ ...this.ultimoEstado, skip: desde, take }));
+      filas.push(...r.filas);
+      total = r.total;
+      if (filas.length >= r.total || r.filas.length === 0 || filas.length >= maximo) break;
+    }
+    return { filas, total };
+  }
+
   async exportar(
     vista: VistaGrilla | undefined,
     formato: 'excel' | 'csv',
@@ -66,12 +83,7 @@ export class CargadorGrilla<F, G> {
     this.exportando.set(true);
     this.error.set(null);
     try {
-      const filas: F[] = [];
-      for (let desde = 0; ; desde += 500) {
-        const r = await this.pedir(this.consulta({ ...this.ultimoEstado, skip: desde, take: 500 }));
-        filas.push(...r.filas);
-        if (filas.length >= r.total || r.filas.length === 0 || filas.length >= 50_000) break;
-      }
+      const { filas } = await this.todasLasFilas(50_000);
       await vista.exportar(formato, filas.map(aExportar), nombre);
     } catch (e) {
       this.error.set(mensajeDeError(e));

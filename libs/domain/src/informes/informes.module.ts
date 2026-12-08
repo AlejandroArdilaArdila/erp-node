@@ -44,6 +44,7 @@ import { EdadesRepositorio } from './edades/edades.repositorio.js';
 import { EdadesService } from './edades/edades.service.js';
 import { OpcionesInformesRepositorio } from './opciones-informes.repositorio.js';
 import { OpcionesInformesService } from './opciones-informes.service.js';
+import { PdfInformesService } from './pdf/pdf-informes.service.js';
 
 /**
  * Dominio informes: dashboards dinámicos, consultas, el tablero de inicio de la aplicación web y
@@ -94,6 +95,7 @@ import { OpcionesInformesService } from './opciones-informes.service.js';
     EdadesService,
     OpcionesInformesRepositorio,
     OpcionesInformesService,
+    PdfInformesService,
   ],
   exports: [
     DashboardsService,
@@ -111,6 +113,7 @@ import { OpcionesInformesService } from './opciones-informes.service.js';
     InformesRentabilidadService,
     EdadesService,
     OpcionesInformesService,
+    PdfInformesService,
   ],
 })
 export class InformesModule {}
