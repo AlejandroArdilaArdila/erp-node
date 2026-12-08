@@ -701,3 +701,6 @@ erp-node-mercaboy` (health 200; `POST …/facturas/xml/crear` sin sesión 401) y
   sonda `probar-cargue-xml-compra.mts` con los permisos de producción: X1–X6 bien (el archivo en la
   carpeta y su fila en `llx_ecm_files`). La copia se borró.
 - **Sin SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+erp-node-mercaboy` (health 200; `POST …/facturas/xml/crear` sin sesión 401) y web compilada con
+  restorecon.
