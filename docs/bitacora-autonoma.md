@@ -561,3 +561,17 @@ sesión) y web publicada.
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
   erp-node-mercaboy` (health 200; `/api/web/informes/opciones` sin sesión 401) y web compilada con
   restorecon.
+
+**Separadores de búsqueda en las grillas web (2026-12-08, rama separadores-busqueda):**
+
+- Con la autorización del usuario. Todas las grillas web aplican los separadores de Dolibarr en
+  "contiene": "arroz/500" exige las dos partes y "arroz ; pasta" acepta cualquiera. Primero se
+  parte por O y cada opción por Y. Usa las constantes de la empresa (`SEPARADOR_BUSQUEDA` y
+  `SEPARADOR_BUSQUEDA_O`); una vacía lo apaga.
+- La API de apariencia (`GET /api/web/apariencia`, pública) agrega `separadoresBusqueda`.
+  `FiltrosGrilla.aApi()` convierte la búsqueda en filtros de la API, y `cumple()` filtra igual en
+  las grillas que filtran en el navegador.
+- **Verificación:** `npm run check` (3577 unitarias, 373 e2e) y 143 pruebas web. En el banco,
+  Existencias valorizadas: "arroz/500" envía dos filtros y trae 20 productos; "arroz ; pasta"
+  envía uno con dos valores y trae 109.
+- **Sin SQL.**

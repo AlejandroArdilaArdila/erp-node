@@ -3388,12 +3388,13 @@ productos por cliente y la ficha de cartera del tercero.
   aparece). Existe porque las pantallas de usuarios y categorías piden otros permisos. Lee
   `llx_user`, `llx_categorie` y `llx_integros_centros_costos`, que ya leen otros módulos: no
   requiere GRANT nuevo.
-- **Separadores de búsqueda: pendiente.** La sección de inventario dice que el front arma "a;b/c"
-  con los filtros, pero ninguna grilla web lo hace todavía: "leche/klim" se busca tal cual. El
-  servidor ya lo admite (valores de un filtro = O, filtros entre sí = Y). Falta partir el texto en
-  `FiltrosGrilla.aApi()`. Eso cambia todas las grillas de texto del ERP, no solo los informes, y
-  usaría los valores por defecto (`/` = Y, `;` = O), no las constantes `SEPARADOR_BUSQUEDA*` de la
-  empresa. **Decidir si se hace así.**
+- **Separadores de búsqueda (2026-12-08):** todas las grillas web los aplican en "contiene", como
+  `where_syncfusion.lib.php`: primero se parte por O (`SEPARADOR_BUSQUEDA_O`, por defecto `;`) y
+  cada opción por Y (`SEPARADOR_BUSQUEDA`, por defecto `/`); una constante vacía lo apaga. La web
+  lee las constantes de la empresa en `GET /api/web/apariencia` (`separadoresBusqueda`) y
+  convierte la búsqueda en filtros de la API: a O (b Y c) = (a O b) Y (a O c). Con más de 20
+  combinaciones busca el texto tal cual. "No contiene" y los demás operadores no se parten, igual
+  que en Dolibarr.
 - Diferencias de la pantalla con Dolibarr:
   - Ventas de productos por cliente en modo "pesos" muestra el margen en pesos en la columna
     Rentabilidad, que es la que filtra y ordena. El % sigue a su lado.
