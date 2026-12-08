@@ -12,7 +12,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter, map, startWith } from 'rxjs';
 import { AparienciaService, URL_LOGO_CUADRADO } from '../nucleo/apariencia/apariencia.service';
 import { confirmar } from '../nucleo/confirmacion';
-import { type GrupoMenu, MENU } from '../nucleo/menu';
+import { type GrupoMenu, MENU, type ModuloMenu } from '../nucleo/menu';
 import { SesionService } from '../nucleo/sesion.service';
 
 const CLAVE_CONTRAIDO = 'erp.menu.contraido';
@@ -120,11 +120,15 @@ function leerContraido(): boolean {
               </button>
               <mat-menu #submenu="matMenu" xPosition="after" class="menu-flotante">
                 <div class="titulo-flotante">{{ g.titulo }}</div>
-                @for (m of g.modulos; track m.clave) {
+                @for (m of g.modulos; track $index) {
+                  @if (m.seccion && m.seccion !== g.modulos[$index - 1]?.seccion) {
+                    <div class="seccion-flotante">{{ m.seccion }}</div>
+                  }
                   <a
                     mat-menu-item
                     [routerLink]="['/m', m.clave]"
-                    [class.activo]="m.clave === moduloActual()"
+                    [queryParams]="m.consulta ?? null"
+                    [class.activo]="activo(m)"
                   >
                     <mat-icon>{{ m.icono }}</mat-icon>
                     <span>{{ m.titulo }}</span>
@@ -153,12 +157,16 @@ function leerContraido(): boolean {
                 [attr.aria-label]="g.titulo"
               >
                 <div class="modulos-interior">
-                  @for (m of g.modulos; track m.clave) {
+                  @for (m of g.modulos; track $index) {
+                    @if (m.seccion && m.seccion !== g.modulos[$index - 1]?.seccion) {
+                      <div class="seccion">{{ m.seccion }}</div>
+                    }
                     <a
                       class="item modulo"
                       [routerLink]="['/m', m.clave]"
-                      [class.activo]="m.clave === moduloActual()"
-                      [attr.aria-current]="m.clave === moduloActual() ? 'page' : null"
+                      [queryParams]="m.consulta ?? null"
+                      [class.activo]="activo(m)"
+                      [attr.aria-current]="activo(m) ? 'page' : null"
                       [attr.tabindex]="abierto() === g.titulo ? null : -1"
                       (click)="menuAbierto.set(false)"
                     >
@@ -311,6 +319,23 @@ function leerContraido(): boolean {
       padding-left: 2.6rem;
       font: var(--mat-sys-body-medium);
     }
+    /* Subtítulo de un área dentro del grupo (las áreas de los informes). */
+    .seccion {
+      padding: 0.6rem 0.75rem 0.15rem 2.6rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    ::ng-deep .menu-flotante .seccion-flotante {
+      padding: 0.5rem 1rem 0.1rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--mat-sys-on-surface-variant);
+    }
     .modulo mat-icon {
       font-size: 1.2rem;
       width: 1.2rem;
@@ -379,6 +404,15 @@ export class Estructura {
   /** Franja de íconos: solo en pantallas anchas (en angostas el menú se abre completo encima). */
   protected readonly riel = computed(() => this.contraido() && !this.angosta());
 
+  /** URL completa, con parámetros. */
+  private readonly urlActual = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map(() => this.router.url),
+      startWith(this.router.url),
+    ),
+    { initialValue: '/' },
+  );
   /** Ruta sin parámetros (/m/usuarios?ficha=5 → /m/usuarios). */
   protected readonly rutaActual = toSignal(
     this.router.events.pipe(
@@ -391,6 +425,14 @@ export class Estructura {
   protected readonly moduloActual = computed(
     () => /^\/m\/([^/]+)/.exec(this.rutaActual())?.[1] ?? null,
   );
+
+  /** ¿Es la entrada en uso? El módulo, y si la entrada lleva parámetros (un informe), también ellos. */
+  protected activo(m: ModuloMenu): boolean {
+    if (m.clave !== this.moduloActual()) return false;
+    if (!m.consulta) return true;
+    const q = this.router.parseUrl(this.urlActual()).queryParams;
+    return Object.entries(m.consulta).every(([k, v]) => q[k] === v);
+  }
 
   /** Solo los grupos y módulos que el usuario puede ver. */
   protected readonly menu = computed<GrupoMenu[]>(() =>

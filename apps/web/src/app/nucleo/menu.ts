@@ -1,3 +1,5 @@
+import { TODOS_INFORMES } from '../paginas/informes/todos-informes';
+
 /**
  * Menú de la aplicación: un grupo por área y una entrada por módulo, con el permiso de Dolibarr
  * que lo habilita (`modulo.permiso[.subpermiso]`, o solo `modulo` = cualquiera de sus permisos;
@@ -15,6 +17,10 @@ export interface ModuloMenu {
   permiso: string;
   /** Módulo de Dolibarr que reemplaza (clave del inventario). */
   dolibarr: string;
+  /** Parámetros de la URL (/m/informes?informe=ventas-resumen): una entrada por pantalla de un módulo. */
+  consulta?: Record<string, string>;
+  /** Subtítulo bajo el que va la entrada dentro del grupo (las áreas de los informes). */
+  seccion?: string;
 }
 
 export interface GrupoMenu {
@@ -218,15 +224,16 @@ export const MENU: GrupoMenu[] = [
   {
     titulo: 'Informes',
     icono: 'bar_chart',
-    modulos: [
-      {
-        clave: 'informes',
-        titulo: 'Informes',
-        icono: 'insert_chart',
-        permiso: 'informes',
-        dolibarr: 'INFORMES',
-      },
-    ],
+    // Cada informe es una entrada, por área (los informes de /m/informes, con su permiso).
+    modulos: TODOS_INFORMES.map((d) => ({
+      clave: 'informes',
+      titulo: d.titulo,
+      icono: d.icono,
+      permiso: d.permiso,
+      dolibarr: 'INFORMES',
+      consulta: { informe: d.clave },
+      seccion: d.grupo,
+    })),
   },
   {
     titulo: 'Administración',
@@ -278,4 +285,17 @@ export const MENU: GrupoMenu[] = [
   },
 ];
 
-export const MODULOS: ModuloMenu[] = MENU.flatMap((g) => g.modulos);
+/**
+ * Un módulo por ruta (/m/<clave>). Las entradas que comparten módulo (cada informe es
+ * /m/informes?informe=…) dan una sola ruta, con el título del grupo y cualquiera de sus permisos.
+ */
+export const MODULOS: ModuloMenu[] = MENU.flatMap((g) => {
+  const vistos = new Map<string, ModuloMenu[]>();
+  for (const m of g.modulos) vistos.set(m.clave, [...(vistos.get(m.clave) ?? []), m]);
+  return [...vistos.values()].map((ms) => {
+    const [m] = ms as [ModuloMenu, ...ModuloMenu[]];
+    if (ms.length === 1) return m;
+    const permisos = [...new Set(ms.map((x) => x.permiso))];
+    return { clave: m.clave, titulo: g.titulo, icono: g.icono, permiso: permisos.join('|'), dolibarr: m.dolibarr };
+  });
+});
