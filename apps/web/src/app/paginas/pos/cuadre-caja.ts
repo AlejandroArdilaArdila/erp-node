@@ -374,7 +374,7 @@ function resumenEstado(e: EstadoHistorialCuadre | null): string {
       color: var(--mat-sys-primary);
     }
     .grilla-cuadre {
-      height: 20rem;
+      height: 26rem;
     }
     .grilla-historial,
     .grilla-posteriores {
@@ -503,7 +503,17 @@ export class CuadreCaja {
   protected readonly filas = computed<FilaCuadre[]>(() => {
     const contados = this.contados();
     const sistema = this.sistemaPorMedio();
-    return this.medios()
+    // Primero el efectivo y los medios con ventas o con valor guardado; luego los demás. El orden no
+    // depende de lo que se está escribiendo, para que las filas no salten al digitar.
+    const guardados = new Set((this.cuadre()?.medios ?? []).map((m) => m.id));
+    const peso = (x: MedioCuadre) =>
+      esEfectivo(x.nombre)
+        ? 0
+        : guardados.has(x.id) || (sistema.get(clave(x.nombre)) ?? 0) !== 0
+          ? 1
+          : 2;
+    return [...this.medios()]
+      .sort((a, b) => peso(a) - peso(b))
       .map((x) => {
         const contado = contados.get(x.id) ?? '';
         const s = sistema.get(clave(x.nombre)) ?? 0;
