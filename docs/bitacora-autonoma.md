@@ -669,3 +669,6 @@ historial-ordenes-sugeridas):**
   banco se crearon dos órdenes desde la API (aparecen con su estado y filtros; la nueva con la hora
   local) y se borraron.
 - **Sin SQL:** SELECT en toda la base e INSERT ya concedido sobre el historial.
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+erp-node-mercaboy` (health 200; `POST …/sugeridas/ordenes-creadas/consulta` sin sesión 401) y
+  web compilada con restorecon.
