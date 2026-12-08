@@ -3338,7 +3338,7 @@ ninguno).
   sobre una copia con casos agregados (nota crédito, entradas/salidas, medio de pago editado, error de
   sincronización). Da cero diferencias en 12 sesiones y 10 días, salvo las correcciones.
 - **Siguen en integros:**
-  - P2: el cuadre (guardar, cerrar y reabrir, con su historial).
+  - P2: el cuadre (guardar, cerrar y reabrir, con su historial). Ver la sección siguiente.
   - P3: los PDF (por fila, por día y del rango).
   - Abrir y cerrar la caja desde el backend.
   - Los datos que reportó el POS (`getDatosPOSVerificado`).
@@ -3353,3 +3353,46 @@ ninguno).
 | Fechas del filtro            | Se arman dentro del SQL con el texto recibido (inyección).                                                                                         | **Corrige integros:** parámetros; rango de hasta un año (por defecto, los últimos 30 días).            |
 | Montos                       | `float`.                                                                                                                                           | Decimal exacto.                                                                                        |
 | Respuesta                    | Devuelve el SQL ejecutado.                                                                                                                         | No lo devuelve.                                                                                        |
+
+### Aplicación web: Punto de venta → Aperturas y cierres, etapa P2 (cuadre de caja)
+
+Sigue de P1 (pedido del 2026-12-07, «sigue con lo pendiente de la migración»).
+
+- **Qué reemplaza.** El diálogo «Cuadre de caja» de `cierres.php` y, de `CierresApi`: `guardarCuadre`,
+  `cerrarCuadre`, `abrirCuadre`, `getLogCuadre`, `getFacturasPostCuadre` y `getMetodosPago`.
+- **Pantalla.** Al abrir una sesión, el panel muestra arriba su cuadre y debajo el informe de cierre.
+  - Una grilla con todos los medios de pago: sistema, contado (con máscara) y diferencia. Debajo, el
+    total contado, el total de la caja y la diferencia.
+  - El sistema por medio es lo vendido con ese medio más las entradas y menos las salidas hechas con
+    él. El efectivo es el resto del total de la caja, como integros.
+  - Botones: Guardar (G o Ctrl+S), Cerrar cuadre (K), Abrir cuadre (A) y Ver cambios (H). En
+    «Contado», ↑/↓ y Enter pasan de un medio a otro.
+  - Debajo, las facturas sincronizadas después del cuadre y, con H, el historial.
+  - La grilla de sesiones tiene la columna «Cuadre» (abierto o cerrado, con candado).
+- **Permisos.** Ver: `integrospos.aperturas.read`. Guardar y cerrar: `integrospos.cierre.write`
+  («Crear cierres»). Reabrir: `integrospos.reabrirCuadre.write`, como integros.
+  - La API de integros solo pedía una DOLAPIKEY para guardar y cerrar.
+  - En mercaboy todos los que tienen «Aperturas/cierres» tienen también «Crear cierres»: nadie pierde
+    acceso.
+- **Script de permisos.** `sql/2026-12-07_pos-cuadre.sql`: INSERT en `llx_integrospos_cuadre_log`.
+  - erp_node ya tenía UPDATE en la tabla de sesiones y los permisos de la auditoría.
+- **Comparador** `comparar-cuadre-caja.mts`: corre la `CierresApi` real con el cuerpo de
+  `listCierres.js`.
+  - Pasos: guardar, guardar sin cambios, cambiar medios, cerrar con lo escrito, guardar cerrado,
+    abrir, abrir abierto, guardar sin medios, historial y facturas posteriores.
+  - Compara las columnas del cuadre, el historial y la auditoría campo por campo: cero diferencias.
+    Hay dos esperadas, de las correcciones.
+
+| Tema                                 | integros                                                                                                         | erp-node                                                                                                                                  |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Caja abierta                         | La API guarda y cierra el cuadre (solo la pantalla lo impide).                                                   | **Corrige integros:** 409 «La caja está abierta: el cuadre se registra cuando se cierre.».                                                |
+| Cerrar con lo escrito                | Dos llamadas (guardar y cerrar): si la segunda falla, queda guardado y abierto.                                  | **Corrige integros:** una sola operación, con la sesión bloqueada. El historial y la auditoría quedan igual (editar y cerrar).            |
+| Nombre del medio                     | Lo manda la pantalla, y decide cuál es el efectivo.                                                              | **Corrige integros:** sale de la cuenta bancaria. El efectivo sigue siendo el primer medio con «efec» en el nombre.                       |
+| Medio repetido, negativo o inválido  | Se guarda; la auditoría pisa el repetido.                                                                        | **Corrige integros:** 400 con el motivo. Hasta dos decimales y dentro de DECIMAL(15,2). Los ceros no se guardan, como la pantalla.        |
+| Concurrencia                         | Lee, compara y escribe sin transacción.                                                                          | **Corrige integros:** la sesión se bloquea (FOR UPDATE) y todo va en una transacción.                                                     |
+| Hora del historial y de la auditoría | `dol_now()` con el PHP del servidor sin zona horaria: UTC.                                                       | **Corrige integros:** hora local. Las filas que ya escribió integros siguen en UTC: en mercaboy hay una (sesión 14, 2026-12-03).          |
+| Facturas después del cuadre          | Compara `fechas` (la llena MySQL en UTC) con la hora del historial. Las notas crédito, también por `pos_source`. | La hora del historial se pasa a UTC para comparar y la de sincronización se muestra en hora local. Las notas, por `fk_apertura`, como P1. |
+| Montos                               | `float`.                                                                                                         | Decimal exacto; el JSON del cuadre se escribe desde el decimal.                                                                           |
+
+- **Siguen en integros:** P3, los PDF (por fila, por día y del rango). También abrir y cerrar la caja
+  desde el backend y los datos que reportó el POS (`getDatosPOSVerificado`).

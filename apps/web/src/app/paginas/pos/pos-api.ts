@@ -39,6 +39,7 @@ export interface SesionCaja extends TotalesCaja {
   estado: number;
   estadoTexto: string;
   observaciones: Array<{ fecha: string; dispositivo: string; texto: string }>;
+  cuadreCerrado: boolean;
 }
 
 export interface DiaCaja extends TotalesCaja {
@@ -108,6 +109,57 @@ export interface InformeCaja {
   metodos: Array<[string, number]>;
 }
 
+/** Un medio del cuadre (cuenta bancaria) con lo que entregó el cajero. */
+export interface ItemCuadre {
+  id: number;
+  label: string;
+  valor: string;
+}
+
+export interface CuadreSesion {
+  id: number;
+  cerrado: boolean;
+  medios: ItemCuadre[];
+  contado: string | null;
+  efectivo: string | null;
+}
+
+export interface MedioCuadre {
+  id: number;
+  nombre: string;
+}
+
+export interface EstadoHistorialCuadre {
+  medios: ItemCuadre[];
+  contado: string | null;
+  efectivo: string | null;
+  cerrado: boolean | null;
+}
+
+export interface CambioCuadre {
+  id: number;
+  accion: string;
+  fecha: string;
+  usuario: string;
+  anteriores: EstadoHistorialCuadre | null;
+  nuevos: EstadoHistorialCuadre | null;
+}
+
+export interface FacturasPosteriores {
+  cuadreCerrado: boolean;
+  referencia: string | null;
+  facturas: Array<{
+    id: number;
+    ref: string;
+    tipo: string;
+    fechaCreacion: string | null;
+    sincronizada: string;
+    total: string;
+    estado: number;
+  }>;
+  total: string;
+}
+
 const BASE = '/api/web/pos';
 
 @Injectable({ providedIn: 'root' })
@@ -121,5 +173,47 @@ export class PosApi {
 
   informe(id: number): Promise<InformeCaja> {
     return firstValueFrom(this.http.get<InformeCaja>(`${BASE}/aperturas/${id}/informe`));
+  }
+
+  mediosCuadre(): Promise<MedioCuadre[]> {
+    return firstValueFrom(this.http.get<MedioCuadre[]>(`${BASE}/aperturas/cuadre/medios`));
+  }
+
+  cuadre(id: number): Promise<CuadreSesion> {
+    return firstValueFrom(this.http.get<CuadreSesion>(`${BASE}/aperturas/${id}/cuadre`));
+  }
+
+  guardarCuadre(id: number, cuadre: Array<{ id: number; valor: string }>): Promise<CuadreSesion> {
+    return firstValueFrom(
+      this.http.put<CuadreSesion>(`${BASE}/aperturas/${id}/cuadre`, { cuadre }),
+    );
+  }
+
+  /** Cierra el cuadre; con `cuadre`, lo guarda antes en la misma operación. */
+  cerrarCuadre(id: number, cuadre?: Array<{ id: number; valor: string }>): Promise<CuadreSesion> {
+    return firstValueFrom(
+      this.http.post<CuadreSesion>(
+        `${BASE}/aperturas/${id}/cuadre/cerrar`,
+        cuadre ? { cuadre } : {},
+      ),
+    );
+  }
+
+  abrirCuadre(id: number): Promise<CuadreSesion> {
+    return firstValueFrom(
+      this.http.post<CuadreSesion>(`${BASE}/aperturas/${id}/cuadre/abrir`, {}),
+    );
+  }
+
+  historialCuadre(id: number): Promise<CambioCuadre[]> {
+    return firstValueFrom(
+      this.http.get<CambioCuadre[]>(`${BASE}/aperturas/${id}/cuadre/historial`),
+    );
+  }
+
+  facturasPosteriores(id: number): Promise<FacturasPosteriores> {
+    return firstValueFrom(
+      this.http.get<FacturasPosteriores>(`${BASE}/aperturas/${id}/cuadre/facturas-posteriores`),
+    );
   }
 }

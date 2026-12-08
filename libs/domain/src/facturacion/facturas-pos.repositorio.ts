@@ -41,6 +41,20 @@ export interface FacturaDeApertura {
   medioEditado: boolean;
 }
 
+/** Factura de una apertura sincronizada después de una fecha (extrafield fechas). */
+export interface FacturaSincronizada {
+  id: number;
+  ref: string;
+  tipo: number;
+  tipoFac: string | null;
+  datec: string | null;
+  /** facture_extrafields.fechas tal como está (la llena MySQL con CURRENT_TIMESTAMP). */
+  fechas: string;
+  /** total_ttc como decimal exacto en texto. */
+  total: string;
+  estado: number;
+}
+
 /** Cuenta bancaria (método de pago del POS). */
 export interface CuentaBancaria {
   id: number;
@@ -114,6 +128,32 @@ export class FacturasPosRepositorio {
       total: String(o.total as string | number),
       metodoPago: (o.metodoPago as string | null) ?? null,
       medioEditado: Number(o.medioEditado) === 1,
+    }));
+  }
+
+  /**
+   * Facturas y notas de la apertura cuya marca `fechas` es posterior a `desde` (en la misma hora
+   * que la columna), por fechas y rowid.
+   */
+  async sincronizadasDespuesDe(idApertura: number, desde: string): Promise<FacturaSincronizada[]> {
+    const [filas] = await this.db.execute(sql`
+      SELECT f.rowid, f.ref, f.type, f.datec, CAST(COALESCE(f.total_ttc, 0) AS DECIMAL(24,8)) AS total,
+             f.fk_statut, fe.fechas, fe.tipo_fac
+        FROM ${sql.raw(`${PREFIJO_LEGADO}facture`)} f
+        JOIN ${sql.raw(`${PREFIJO_LEGADO}facture_extrafields`)} fe ON fe.fk_object = f.rowid
+       WHERE fe.fk_apertura = ${idApertura} AND fe.fechas > ${desde}
+       ORDER BY fe.fechas ASC, f.rowid ASC`);
+    const txt = (v: unknown) =>
+      v === null || v === undefined ? null : typeof v === 'string' ? v : `${v as number}`;
+    return (filas as unknown as Array<Record<string, unknown>>).map((o) => ({
+      id: Number(o.rowid),
+      ref: txt(o.ref) ?? '',
+      tipo: Number(o.type ?? 0),
+      tipoFac: txt(o.tipo_fac),
+      datec: txt(o.datec)?.slice(0, 19) ?? null,
+      fechas: (txt(o.fechas) ?? '').slice(0, 19),
+      total: txt(o.total) ?? '0',
+      estado: Number(o.fk_statut ?? 0),
     }));
   }
 

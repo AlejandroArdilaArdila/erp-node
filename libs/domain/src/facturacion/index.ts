@@ -4,6 +4,7 @@ export {
   type CuentaBancaria,
   type FacturaDeApertura,
   type FacturaPos,
+  type FacturaSincronizada,
   FacturasPosService,
   type FiltroFacturasPos,
 } from './facturas-pos.service.js';

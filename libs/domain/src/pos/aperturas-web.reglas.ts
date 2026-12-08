@@ -23,6 +23,7 @@ export interface SesionCajaBase {
   efectivoEntregado: string | null;
   /** Texto de la columna JSON observacion. */
   observacion: string | null;
+  cuadreCerrado: boolean;
 }
 
 /** Ventas, notas y movimientos de una apertura. */
@@ -82,6 +83,8 @@ export interface SesionCaja extends TotalesCaja {
   estado: number;
   estadoTexto: string;
   observaciones: Observacion[];
+  /** El cuadre de caja está cerrado (no se edita hasta reabrirlo). */
+  cuadreCerrado: boolean;
 }
 
 /** Cajero y día (la fila agrupada de cierres.php). */
@@ -231,6 +234,7 @@ export function sesionCaja(s: SesionCajaBase, m: MovimientosSesion): SesionCaja 
     estado: s.estado,
     estadoTexto: textoEstado(s.estado),
     observaciones: observaciones(s.observacion),
+    cuadreCerrado: s.cuadreCerrado,
   };
 }
 

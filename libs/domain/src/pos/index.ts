@@ -91,3 +91,10 @@ export {
   type ListaAperturas,
 } from './aperturas-web.service.js';
 export type { DiaCaja, SesionCaja } from './aperturas-web.reglas.js';
+export {
+  type CambioHistorial,
+  type CuadreSesion,
+  CuadreCajaService,
+  type FacturasPosteriores,
+} from './cuadre-caja.service.js';
+export type { ItemCuadre, MedioCuadre } from './cuadre-caja.reglas.js';

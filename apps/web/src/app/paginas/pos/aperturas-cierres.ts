@@ -27,6 +27,7 @@ import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
+import { CuadreCaja } from './cuadre-caja';
 import {
   type DiaCaja,
   type InformeCaja,
@@ -61,7 +62,15 @@ function montos<T extends DiaCaja | SesionCaja>(r: T) {
   };
 }
 type FilaDia = ReturnType<typeof montos<DiaCaja>>;
-type FilaSesion = ReturnType<typeof montos<SesionCaja>> & { observacionesTexto: string };
+type FilaSesion = ReturnType<typeof montos<SesionCaja>> & {
+  observacionesTexto: string;
+  cuadreTexto: string;
+};
+
+const CUADRES: OpcionFiltro[] = [
+  { valor: 'Abierto', texto: 'Abierto' },
+  { valor: 'Cerrado', texto: 'Cerrado' },
+];
 
 interface FilaFactura {
   clave: string;
@@ -86,7 +95,8 @@ const haceDias = (n: number) => {
  * Punto de venta › Aperturas y cierres (reemplaza integrospos/backend/cierres/cierres.php): una
  * fila por cajero y día con sus cajas, ventas por medio de pago, entradas, salidas, notas crédito,
  * total de la caja y diferencia con lo contado; debajo, las sesiones del día elegido, y con clic o
- * Enter en una sesión, su informe de cierre en un panel. Permiso integrospos «Aperturas/cierres».
+ * Enter en una sesión, un panel con su cuadre de caja (cuadre-caja.ts) y su informe de cierre.
+ * Permiso integrospos «Aperturas/cierres».
  *
  * Teclas: Q consultar el rango; en las grillas, las de toda grilla (F filtrar, C columnas, T vista,
  * R recargar, E/L exportar); Esc cierra el panel.
@@ -97,6 +107,7 @@ const haceDias = (n: number) => {
     Atajo,
     BarraGrilla,
     ClicFila,
+    CuadreCaja,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -132,7 +143,7 @@ const haceDias = (n: number) => {
     }
     <p class="ayuda">
       Total caja = base + ventas (por medio de pago) + entradas − salidas − notas crédito. Clic o
-      Enter en un día para ver sus sesiones; en una sesión, su informe de cierre.
+      Enter en un día para ver sus sesiones; en una sesión, su cuadre y su informe de cierre.
     </p>
 
     <div class="contenedor-grilla dias">
@@ -281,6 +292,12 @@ const haceDias = (n: number) => {
             <e-column field="estadoTexto" headerText="Estado" [width]="100">
               <ng-template #filterTemplate><erp-filtro-columna campo="estadoTexto" tipo="lista" [opciones]="ESTADOS" [filtros]="filtrosSesiones" /></ng-template>
             </e-column>
+            <e-column field="cuadreTexto" headerText="Cuadre" [width]="100">
+              <ng-template #template let-f>
+                <span class="cuadre"><mat-icon>{{ f.cuadreCerrado ? 'lock' : 'lock_open' }}</mat-icon> {{ f.cuadreTexto }}</span>
+              </ng-template>
+              <ng-template #filterTemplate><erp-filtro-columna campo="cuadreTexto" tipo="lista" [opciones]="CUADRES" [filtros]="filtrosSesiones" /></ng-template>
+            </e-column>
             <e-column field="observacionesTexto" headerText="Observaciones" [width]="280">
               <ng-template #filterTemplate><erp-filtro-columna campo="observacionesTexto" tipo="texto" [filtros]="filtrosSesiones" /></ng-template>
             </e-column>
@@ -293,8 +310,12 @@ const haceDias = (n: number) => {
       <erp-panel-lateral
         [titulo]="'Cierre de caja · ' + i.usuario"
         [subtitulo]="i.fmtFechaAp + ' → ' + (i.fmtFechaCi || 'abierta')"
-        (cerrar)="informe.set(null)"
+        (cerrar)="cerrarPanel()"
       >
+        @if (sesionPanel(); as s) {
+          <erp-cuadre-caja [sesion]="s" [informe]="i" (cambio)="cargar()" />
+        }
+        <h4>Informe de cierre</h4>
         <dl class="datos">
           <dt>Almacén</dt><dd>{{ i.almacen ?? '—' }}</dd>
           <dt>Turno</dt><dd>{{ i.turno ?? '—' }}</dd>
@@ -436,12 +457,23 @@ const haceDias = (n: number) => {
     .derecha {
       text-align: right;
     }
+    .cuadre {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+    }
+    .cuadre mat-icon {
+      font-size: 1rem;
+      width: 1rem;
+      height: 1rem;
+    }
   `,
 })
 export class AperturasCierres implements OnInit {
   private readonly api = inject(PosApi);
 
   protected readonly ESTADOS = ESTADOS;
+  protected readonly CUADRES = CUADRES;
   protected readonly TIPOS_DOC: OpcionFiltro[] = [
     'Factura POS',
     'Electrónica',
@@ -471,6 +503,12 @@ export class AperturasCierres implements OnInit {
   protected readonly datos = signal<ListaAperturas | null>(null);
   protected readonly dia = signal<FilaDia | null>(null);
   protected readonly informe = signal<InformeCaja | null>(null);
+  /** Sesión del panel, como viene de la lista (se actualiza al recargar). */
+  private readonly idPanel = signal<number | null>(null);
+  protected readonly sesionPanel = computed(() => {
+    const id = this.idPanel();
+    return id === null ? null : (this.datos()?.sesiones.find((s) => s.id === id) ?? null);
+  });
   protected readonly error = signal<string | null>(null);
   protected readonly ocupado = signal(false);
 
@@ -497,6 +535,7 @@ export class AperturasCierres implements OnInit {
         observacionesTexto: s.observaciones
           .map((o) => `${o.fecha} ${o.dispositivo ? `[${o.dispositivo}] ` : ''}${o.texto}`)
           .join(' | '),
+        cuadreTexto: s.cuadreCerrado ? 'Cerrado' : 'Abierto',
       }))
       .filter((s) => this.filtrosSesiones.cumple(s as unknown as Record<string, unknown>));
   });
@@ -553,6 +592,11 @@ export class AperturasCierres implements OnInit {
     }
   }
 
+  protected cerrarPanel(): void {
+    this.informe.set(null);
+    this.idPanel.set(null);
+  }
+
   protected elegirDia(e: RecordClickEventArgs): void {
     const d = e.rowData as FilaDia | undefined;
     if (d) this.dia.set(d);
@@ -565,6 +609,7 @@ export class AperturasCierres implements OnInit {
     this.error.set(null);
     try {
       this.informe.set(await this.api.informe(s.id));
+      this.idPanel.set(s.id);
     } catch (err) {
       this.error.set(mensajeDeError(err));
     } finally {

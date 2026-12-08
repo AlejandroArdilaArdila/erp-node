@@ -334,3 +334,22 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
   - API recargada: `health/ready` responde ok y la ruta nueva da 401 sin sesión.
   - Web publicada.
   - No se revisó en el banco de capturas, para no dejar una copia que el clasificador no deja borrar.
+
+**Punto de venta: cuadre de caja (P2) en rama, espera GRANT (2026-12-08):**
+- **Pedido:** «revisar en qué vamos y continuar». Seguía P2 de Aperturas y cierres.
+- **Rama:** `pos-cuadre`. Sin unir ni publicar hasta que el usuario corra `sql/2026-12-07_pos-cuadre.sql`
+  (INSERT en `llx_integrospos_cuadre_log`; el resto de permisos ya estaba).
+- **Qué hace:** el panel de la sesión muestra su cuadre (grilla por medio de pago con sistema,
+  contado y diferencia), guardar, cerrar y reabrir, el historial y las facturas que llegaron después
+  del cuadre. La grilla de sesiones tiene la columna «Cuadre».
+- **Decisiones:**
+  - Guardar y cerrar piden «Crear cierres» (`cierre.write`); en mercaboy lo tienen todos los que ven
+    aperturas. Reabrir pide `reabrirCuadre.write`, como integros.
+  - Historial y auditoría en hora local (integros: UTC). «Facturas después del cuadre» pasa la
+    referencia a UTC, porque `fechas` la llena MySQL en UTC.
+  - Cerrar con lo escrito guarda y cierra en una transacción (integros: dos llamadas).
+  - No se cuadra una caja abierta (409); medios con el nombre de la cuenta; sin repetidos.
+- **Comparador:** `comparar-cuadre-caja.mts` contra la `CierresApi` real: cero diferencias, dos
+  esperadas. Las copias se borraron.
+- **Verificación:** check (3456 unitarias, 351 e2e); web 131 pruebas; build de la web en el
+  scratchpad sin errores.

@@ -18,6 +18,7 @@ const apertura = (extra: Partial<AperturaWeb>): AperturaWeb => ({
   contadoCajero: null,
   efectivoEntregado: null,
   observacion: null,
+  cuadreCerrado: false,
   ...extra,
 });
 

@@ -33,6 +33,8 @@ export interface AperturaWeb {
   contadoCajero: string | null;
   efectivoEntregado: string | null;
   observacion: string | null;
+  /** cuadre_estado = 1: el cuadre está cerrado. */
+  cuadreCerrado: boolean;
 }
 
 /**
@@ -55,7 +57,7 @@ export class AperturasWebRepositorio {
       SELECT ita.rowid, ita.fk_user, ita.ref_local, ita.fk_warehouse, tur.nombre AS turno,
              ita.base, ita.fecha_apertura, ita.fecha_cierre, ita.device_ape, ita.device_cierre,
              ita.estado, ita.monto_contado_cajero, ita.efectivo_entregado,
-             CAST(ita.observacion AS CHAR) AS observacion
+             CAST(ita.observacion AS CHAR) AS observacion, ita.cuadre_estado
         FROM ${t('integrospos_terminal_aperturacierre')} ita
         LEFT JOIN ${t('integrospos_turnos')} tur ON tur.rowid = ita.fk_turno
        WHERE ita.fecha_apertura >= ${`${desde} 00:00:00`}
@@ -77,6 +79,7 @@ export class AperturasWebRepositorio {
       contadoCajero: nulo(o.monto_contado_cajero),
       efectivoEntregado: nulo(o.efectivo_entregado),
       observacion: nulo(o.observacion),
+      cuadreCerrado: Number(o.cuadre_estado ?? 0) === 1,
     }));
   }
 
