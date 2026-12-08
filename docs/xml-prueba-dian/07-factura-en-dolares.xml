@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<AttachedDocument xmlns="urn:oasis:names:specification:ubl:schema:xsd:AttachedDocument-2"
+  xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+  xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:UBLVersionID>UBL 2.1</cbc:UBLVersionID>
+  <cbc:IssueDate>2026-12-08</cbc:IssueDate>
+  <cac:Attachment><cac:ExternalReference><cbc:MimeCode>text/xml</cbc:MimeCode><cbc:EncodingCode>UTF-8</cbc:EncodingCode>
+    <cbc:Description><![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+  xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+  xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:UBLVersionID>UBL 2.1</cbc:UBLVersionID>
+  <cbc:CustomizationID>10</cbc:CustomizationID>
+  <cbc:ProfileExecutionID>2</cbc:ProfileExecutionID>
+  <cbc:ID>PRB-7001</cbc:ID>
+  <cbc:UUID schemeID="2" schemeName="CUFE-SHA384">3bc49ffbd37098cf73bdb9bcc3748c8b64d736747817d0728a0dc99aa9789557d20dd8e06abebde6f5c5249164491b7a</cbc:UUID>
+  <cbc:IssueDate>2026-12-08</cbc:IssueDate>
+  <cbc:IssueTime>10:15:00-05:00</cbc:IssueTime>
+  <cbc:DueDate>2027-01-07</cbc:DueDate>
+  <cbc:InvoiceTypeCode>01</cbc:InvoiceTypeCode>
+  <cbc:Note>XML DE PRUEBA para validar el cargue de facturas de proveedor. No es una factura real.</cbc:Note>
+  <cbc:DocumentCurrencyCode>USD</cbc:DocumentCurrencyCode>
+  <cbc:LineCountNumeric>1</cbc:LineCountNumeric>
+  <cac:AccountingSupplierParty><cbc:AdditionalAccountID>1</cbc:AdditionalAccountID><cac:Party>
+    <cac:PartyName><cbc:Name>Nueva EPS</cbc:Name></cac:PartyName>
+    <cac:PartyTaxScheme>
+      <cbc:RegistrationName>Nueva EPS</cbc:RegistrationName>
+      <cbc:CompanyID schemeAgencyID="195" schemeID="2" schemeName="31">900156264</cbc:CompanyID>
+      <cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme>
+    </cac:PartyTaxScheme>
+    <cac:PartyLegalEntity><cbc:RegistrationName>Nueva EPS</cbc:RegistrationName>
+      <cbc:CompanyID schemeAgencyID="195" schemeID="2" schemeName="31">900156264</cbc:CompanyID>
+    </cac:PartyLegalEntity>
+  </cac:Party></cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty><cbc:AdditionalAccountID>1</cbc:AdditionalAccountID><cac:Party>
+    <cac:PartyTaxScheme><cbc:RegistrationName>EMPRESA DE PRUEBA</cbc:RegistrationName>
+      <cbc:CompanyID schemeAgencyID="195" schemeID="3" schemeName="31">900000000</cbc:CompanyID>
+      <cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme>
+    </cac:PartyTaxScheme>
+  </cac:Party></cac:AccountingCustomerParty>
+  <cac:PaymentMeans><cbc:ID>2</cbc:ID><cbc:PaymentMeansCode>42</cbc:PaymentMeansCode><cbc:PaymentDueDate>2027-01-07</cbc:PaymentDueDate></cac:PaymentMeans>
+  <cac:TaxTotal><cbc:TaxAmount currencyID="USD">1.14</cbc:TaxAmount>
+    <cac:TaxSubtotal><cbc:TaxableAmount currencyID="USD">6.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="USD">1.14</cbc:TaxAmount>
+      <cac:TaxCategory><cbc:Percent>19.00</cbc:Percent><cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme></cac:TaxCategory>
+    </cac:TaxSubtotal>
+  </cac:TaxTotal>
+  <cac:LegalMonetaryTotal>
+    <cbc:LineExtensionAmount currencyID="USD">6.00</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="USD">6.00</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="USD">7.14</cbc:TaxInclusiveAmount>
+    <cbc:AllowanceTotalAmount currencyID="USD">0</cbc:AllowanceTotalAmount>
+    <cbc:ChargeTotalAmount currencyID="USD">0</cbc:ChargeTotalAmount>
+    <cbc:PayableAmount currencyID="USD">7.14</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>
+  <cac:InvoiceLine>
+    <cbc:ID>1</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="94">2</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="USD">6.00</cbc:LineExtensionAmount>
+    <cac:TaxTotal><cbc:TaxAmount currencyID="USD">1.14</cbc:TaxAmount>
+      <cac:TaxSubtotal><cbc:TaxableAmount currencyID="USD">6.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="USD">1.14</cbc:TaxAmount>
+        <cac:TaxCategory><cbc:Percent>19.00</cbc:Percent><cac:TaxScheme><cbc:ID>01</cbc:ID><cbc:Name>IVA</cbc:Name></cac:TaxScheme></cac:TaxCategory>
+      </cac:TaxSubtotal>
+    </cac:TaxTotal>
+    <cac:Item><cbc:Description>Aceite canola Life x 1000 ml</cbc:Description>
+      <cac:SellersItemIdentification><cbc:ID>11742</cbc:ID></cac:SellersItemIdentification>
+    </cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="USD">3.00</cbc:PriceAmount><cbc:BaseQuantity unitCode="94">1</cbc:BaseQuantity></cac:Price>
+  </cac:InvoiceLine>
+</Invoice>]]></cbc:Description>
+  </cac:ExternalReference></cac:Attachment>
+  <cac:ParentDocumentLineReference><cbc:LineID>1</cbc:LineID><cac:DocumentReference><cac:Attachment><cac:ExternalReference>
+    <cbc:MimeCode>text/xml</cbc:MimeCode>
+    <cbc:Description><![CDATA[<ApplicationResponse><cbc:ResponseCode>02</cbc:ResponseCode><cbc:Description>Documento validado por la DIAN (prueba)</cbc:Description></ApplicationResponse>]]></cbc:Description>
+  </cac:ExternalReference></cac:Attachment></cac:DocumentReference></cac:ParentDocumentLineReference>
+</AttachedDocument>
