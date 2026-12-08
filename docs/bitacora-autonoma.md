@@ -392,3 +392,6 @@ sesión) y web publicada. Sigue P3: los PDF del cierre.
 - **Sin script SQL:** solo lee; el comparador corre con el usuario MySQL limitado.
 - **Estado:** unido en `feat/tablero-inicio` (0ba6715). Sin publicar: el clasificador de permisos negó
   los pasos de `publicarCambios` (build, restorecon y recarga de pm2). Falta que el usuario publique.
+
+**PDF del cierre publicado (2026-12-08):** con la autorización del usuario se corrieron los pasos de
+`publicarCambios`: API recargada (health ok, la ruta del PDF da 401 sin sesión) y web publicada.
