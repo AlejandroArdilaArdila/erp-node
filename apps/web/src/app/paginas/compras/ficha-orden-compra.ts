@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   effect,
+  forwardRef,
   inject,
   input,
   output,
@@ -39,6 +40,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { DocumentosFicha, EventosFicha, horaAmPm } from '../../nucleo/pestanas-ficha';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
   ESTADOS_FACTURA_PROVEEDOR,
@@ -46,14 +48,11 @@ import {
   ESTADOS_ORDEN_DOLIBARR,
   type CabeceraOrdenCompra,
   type ClasificacionRecibido,
-  ComprasApi,
-  type FacturaDesdeOrden,
   type FichaOrdenCompra,
   type LineaNuevaOrden,
   OrdenesCompraApi,
   type PedidoOrdenCompra,
   type ProductoCompra,
-  type RecepcionOrdenCompra,
   type ResultadoOrdenCompra,
 } from './compras-api';
 import {
@@ -63,17 +62,19 @@ import {
   DialogoLineaOrden,
   DialogoMotivoRechazo,
 } from './dialogos-orden-compra';
-import { DialogoFacturaDesdeOrden } from './dialogos-factura-proveedor';
 import {
   DialogoCancelarOrden,
   DialogoClasificarRecibido,
   type DatosPedirOrden,
-  type DatosRecibirOrden,
   DialogoPedirOrden,
-  DialogoRecibirOrden,
 } from './dialogos-recepcion-orden';
 import { decimalCorto } from './numeros-compra';
 import { PedidoLineaOrden } from './pedido-linea-orden';
+import { RecibirOrden } from './recibir-orden';
+import { FacturaDesdeOrden, type FacturaOrdenCreada } from './factura-desde-orden';
+import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { type PestanaTitulo } from '../../nucleo/pestanas-titulo';
 
 type Linea = FichaOrdenCompra['lineas'][number];
 
@@ -91,8 +92,15 @@ type Linea = FichaOrdenCompra['lineas'][number];
  * `compras-ficha-orden-facturas` y `compras-ficha-orden-historial`). Teclas de las grillas: F
  * filtrar, G ir a las filas, C columnas, T vista (con varias grillas en pantalla, las de la
  * primera).
+ *
+ * Pestañas junto al título (como las facturas): R abre la recepción y A la factura de proveedor
+ * desde la orden, cada una en su pestaña ámbar que ocupa todo el espacio y conserva lo escrito al
+ * cambiar de pestaña. Registrada la recepción se vuelve a la orden; creada la factura (en
+ * borrador), su pestaña pasa a mostrarla. Las facturas de la orden van como pestañas de consulta.
+ * En la pestaña Orden la grilla de productos es lo único que se desplaza; lo recibido, las
+ * facturas y la información van en «Recepciones, facturas e información».
  */
-type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
+type PestanaOrden = 'orden' | 'informacion' | 'pedir' | 'historial' | 'documentos' | 'eventos';
 
 @Component({
   selector: 'erp-ficha-orden-compra',
@@ -114,6 +122,10 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
     EventosFicha,
     PedidoLineaOrden,
     ResumenFicha,
+    Atajo,
+    RecibirOrden,
+    FacturaDesdeOrden,
+    forwardRef(() => FichaFacturaProveedorComponente),
   ],
   providers: [SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -126,6 +138,8 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (o(); as o) {
+      <!-- La orden; con otra pestaña del título abierta queda oculta (conserva su estado). -->
+      <div class="vista-orden" [class.oculta]="vista() !== 'orden'">
       <erp-resumen-ficha
         [titulo]="'Orden de compra ' + o.ref"
         [detalle]="'Creada por ' + (o.usuario ?? '—') + ' el ' + fecha(o.creada)"
@@ -195,7 +209,13 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
             </button>
           }
           @if (o.acciones.recibir) {
-            <button mat-flat-button (click)="recibir(o)" [disabled]="ocupado()">
+            <button
+              mat-flat-button
+              erpAtajo="R"
+              [erpAtajoEtiqueta]="recepcionAbierta() ? 'Ir a la recepción' : 'Recibir productos'"
+              (click)="abrirRecepcion()"
+              [disabled]="ocupado()"
+            >
               <mat-icon>inventory</mat-icon> Recibir
             </button>
           }
@@ -205,7 +225,13 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
             </button>
           }
           @if (o.acciones.crearFactura) {
-            <button mat-flat-button (click)="crearFactura(o)" [disabled]="ocupado()">
+            <button
+              mat-flat-button
+              erpAtajo="A"
+              [erpAtajoEtiqueta]="facturaAbierta() ? 'Ir a la factura' : 'Crear la factura de proveedor'"
+              (click)="abrirFactura()"
+              [disabled]="ocupado()"
+            >
               <mat-icon>request_page</mat-icon> Crear factura
             </button>
           }
@@ -379,6 +405,8 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
       <mat-tab-nav-panel #panel class="panel">
         @switch (pestana()) {
           @case ('orden') {
+            <!-- Productos y totales llenan lo visible: la grilla es lo único que se desplaza. -->
+            <div class="zona-lineas">
             @if (o.acciones.editar) {
               <mat-form-field class="agregar">
                 <mat-label>Agregar producto</mat-label>
@@ -422,11 +450,15 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
                 </mat-autocomplete>
               </mat-form-field>
             }
+            <div class="grilla-lineas">
             <ejs-grid
               erpVistaGrilla="compras-ficha-orden-lineas"
               #vistaL="vistaGrilla"
               [dataSource]="filasLineas()"
               locale="es"
+              height="100%"
+              [allowPaging]="o.lineas.length > 500"
+              [pageSettings]="{ pageSize: 500, pageSizes: [100, 500, 1000] }"
               [allowSorting]="true"
               [allowFiltering]="true"
               [filterSettings]="{
@@ -589,6 +621,7 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
                 }
               </e-columns>
             </ejs-grid>
+            </div>
 
             <div class="totales">
               <dl>
@@ -600,8 +633,10 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
                 <dd class="fuerte moneda">{{ pesos(o.total) }}</dd>
               </dl>
             </div>
-
-            <h3>Recibido</h3>
+            </div>
+          }
+          @case ('informacion') {
+            <h3 class="primero">Recibido</h3>
             @if (o.despachos.length === 0 && o.recepciones.length === 0) {
               <p class="vacio">Sin mercancía recibida.</p>
             }
@@ -994,6 +1029,36 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
           }
         }
       </mat-tab-nav-panel>
+      </div>
+      <!-- Documentos en pestañas junto al título: los que se crean (se conservan al cambiar de
+           pestaña) y las facturas de la orden, solo la que se mira. -->
+      @if (recepcionAbierta()) {
+        <erp-recibir-orden
+          [class.oculta]="vista() !== 'recepcion-nueva'"
+          [idOrden]="o.id"
+          [refOrden]="o.ref"
+          (recibido)="recibida($event)"
+          (cancelar)="cerrarRecepcion()"
+        />
+      }
+      @if (facturaAbierta()) {
+        <erp-factura-desde-orden
+          [class.oculta]="vista() !== 'factura-nueva'"
+          [idOrden]="o.id"
+          [refOrden]="o.ref"
+          (creada)="facturaCreada($event)"
+          (cancelar)="cerrarFactura()"
+        />
+      }
+      @if (facturaVista(); as idFactura) {
+        <div class="vista-doc">
+          <erp-ficha-factura-proveedor
+            [id]="idFactura"
+            [anidada]="true"
+            (cambiada)="alCambiarFactura()"
+          />
+        </div>
+      }
     }
   `,
   styles: `
@@ -1169,6 +1234,42 @@ type PestanaOrden = 'orden' | 'pedir' | 'historial' | 'documentos' | 'eventos';
       overflow: auto;
       padding: 0.75rem 0 1rem;
     }
+    /* Las grillas y bloques no se encogen: el panel se desplaza. */
+    .panel > * {
+      flex-shrink: 0;
+    }
+    .vista-orden {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .oculta {
+      display: none !important;
+    }
+    /* Documento en su pestaña: ocupa la ficha y se desplaza solo. */
+    .vista-doc {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 0.5rem 0;
+    }
+    h3.primero {
+      margin-top: 0;
+    }
+    /* Productos y totales llenan lo visible del panel; la grilla se desplaza sola. */
+    .zona-lineas {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 18rem;
+    }
+    .grilla-lineas {
+      flex: 1;
+      min-height: 0;
+    }
     h3 {
       margin: 1.25rem 0 0.5rem;
       font-size: 0.85rem;
@@ -1240,7 +1341,6 @@ export class FichaOrdenCompraComponente {
   private readonly api = inject(OrdenesCompraApi);
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
-  private readonly facturasApi = inject(ComprasApi);
   protected readonly sesion = inject(SesionService);
   readonly id = input.required<number>();
   /** Título para el panel ("ref · proveedor"). */
@@ -1321,6 +1421,37 @@ export class FichaOrdenCompraComponente {
     this.pestana() === 'pedir' ? this.totalVirtual() : null,
   );
   protected readonly o = signal<FichaOrdenCompra | null>(null);
+  /** Recepción en creación: va en su propia pestaña, junto al título del panel. */
+  readonly recepcionAbierta = signal(false);
+  /** Factura de proveedor desde la orden en creación, también en su pestaña. */
+  readonly facturaAbierta = signal(false);
+  /**
+   * Lo que se ve a todo el espacio de la ficha: la orden, un documento en creación
+   * ('recepcion-nueva', 'factura-nueva') o una factura de la orden ('factura-<id>').
+   */
+  readonly vista = signal<string>('orden');
+  /** Pestañas junto al título para el panel lateral o la ventana (ver PestanasTitulo). */
+  readonly pestanasTitulo = computed<PestanaTitulo[]>(() => [
+    ...(this.recepcionAbierta()
+      ? [{ id: 'recepcion-nueva', texto: 'Recibir', icono: 'inventory', cerrable: true }]
+      : []),
+    ...(this.facturaAbierta()
+      ? [{ id: 'factura-nueva', texto: 'Crear factura', icono: 'request_page', cerrable: true }]
+      : []),
+    ...(this.o()?.facturas ?? []).map((f) => ({
+      id: `factura-${f.id}`,
+      texto: f.ref,
+      icono: 'request_page',
+      ayuda: `Factura de proveedor ${f.ref}${f.refProveedor ? ` (${f.refProveedor})` : ''}`,
+      tono: 'documento' as const,
+    })),
+  ]);
+  readonly pestanaActiva = computed(() => (this.vista() === 'orden' ? null : this.vista()));
+  /** Factura de la orden que se está mirando. */
+  protected readonly facturaVista = computed(() => {
+    const m = /^factura-(\d+)$/.exec(this.vista());
+    return m ? Number(m[1]) : null;
+  });
   protected readonly cargando = signal(false);
   protected readonly pestana = signal<PestanaOrden>('orden');
 
@@ -1328,6 +1459,7 @@ export class FichaOrdenCompraComponente {
   protected pestanas(o: FichaOrdenCompra): Array<{ id: PestanaOrden; texto: string }> {
     return [
       { id: 'orden' as const, texto: 'Orden' },
+      { id: 'informacion' as const, texto: 'Recepciones, facturas e información' },
       ...(o.acciones.editar
         ? [{ id: 'pedir' as const, texto: o.idLinea ? 'Pedir por línea' : 'Pedir del proveedor' }]
         : []),
@@ -1347,9 +1479,17 @@ export class FichaOrdenCompraComponente {
   private peticion = 0;
 
   constructor() {
+    // Licencia y estilos de Syncfusion antes de crear las grillas (la ventana /v/ no pasa por el
+    // listado, que era quien los cargaba).
+    inject(Syncfusion).preparar();
     effect(() => {
       const id = this.id();
-      untracked(() => void this.cargar(id));
+      untracked(() => {
+        this.recepcionAbierta.set(false);
+        this.facturaAbierta.set(false);
+        this.vista.set('orden');
+        void this.cargar(id);
+      });
     });
     inject(DestroyRef).onDestroy(() => clearTimeout(this.espera));
   }
@@ -1463,19 +1603,60 @@ export class FichaOrdenCompraComponente {
     await this.ejecutar(o, () => this.api.pedir(o.id, pedido), this.estadoNuevo);
   }
 
-  protected async recibir(o: FichaOrdenCompra): Promise<void> {
-    const porRecibir = await this.cargarAntes(() => this.api.porRecibir(o.id));
-    if (!porRecibir) return;
-    const recepcion = await firstValueFrom(
-      this.dialogo
-        .open<DialogoRecibirOrden, DatosRecibirOrden, RecepcionOrdenCompra>(DialogoRecibirOrden, {
-          data: { ref: o.ref, porRecibir },
-          maxWidth: '95vw',
-        })
-        .afterClosed(),
-    );
-    if (!recepcion) return;
-    await this.ejecutar(o, () => this.api.recibir(o.id, recepcion), this.estadoNuevo);
+  protected abrirRecepcion(): void {
+    this.recepcionAbierta.set(true);
+    this.vista.set('recepcion-nueva');
+  }
+
+  protected abrirFactura(): void {
+    this.facturaAbierta.set(true);
+    this.vista.set('factura-nueva');
+  }
+
+  /** Pestaña elegida junto al título: `null` es la orden. */
+  elegirPestana(id: string | null): void {
+    this.vista.set(id !== null && this.pestanasTitulo().some((p) => p.id === id) ? id : 'orden');
+  }
+
+  /** La × de una pestaña: solo las de documentos en creación se cierran. */
+  cerrarPestana(id: string): void {
+    if (id === 'recepcion-nueva') this.cerrarRecepcion();
+    if (id === 'factura-nueva') this.cerrarFactura();
+  }
+
+  cerrarRecepcion(): void {
+    this.recepcionAbierta.set(false);
+    if (this.vista() === 'recepcion-nueva') this.vista.set('orden');
+  }
+
+  cerrarFactura(): void {
+    this.facturaAbierta.set(false);
+    if (this.vista() === 'factura-nueva') this.vista.set('orden');
+  }
+
+  /** Registrada la recepción, vuelve a la orden en «Recepciones, facturas e información». */
+  protected async recibida(r: ResultadoOrdenCompra): Promise<void> {
+    this.cerrarRecepcion();
+    this.aviso.open(this.estadoNuevo(r), 'Cerrar', { duration: 5000 });
+    this.pestana.set('informacion');
+    this.cambiada.emit();
+    await this.cargar(r.id, true);
+  }
+
+  /** Creada la factura (en borrador), su pestaña pasa a mostrarla para revisarla y validarla. */
+  protected async facturaCreada(r: FacturaOrdenCreada): Promise<void> {
+    this.cerrarFactura();
+    this.aviso.open(`Factura ${r.ref} creada en borrador.`, 'Cerrar', { duration: 5000 });
+    this.cambiada.emit();
+    const o = this.o();
+    if (o) await this.cargar(o.id, true);
+    this.vista.set(`factura-${r.id}`);
+  }
+
+  /** La factura abierta en su pestaña cambió (validada, pagada…): la orden se recarga. */
+  protected alCambiarFactura(): void {
+    this.cambiada.emit();
+    this.recargar();
   }
 
   protected async deshacerRecepcion(
@@ -1507,43 +1688,6 @@ export class FichaOrdenCompraComponente {
   }
 
   /** Factura de proveedor en borrador con lo recibido aún sin facturar (editable por línea). */
-  protected async crearFactura(o: FichaOrdenCompra): Promise<void> {
-    this.ocupado.set(true);
-    this.error.set(null);
-    let propuesta;
-    try {
-      propuesta = await this.facturasApi.propuestaDesdeOrden(o.id);
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-      return;
-    } finally {
-      this.ocupado.set(false);
-    }
-    const datos = await firstValueFrom(
-      this.dialogo
-        .open<DialogoFacturaDesdeOrden, typeof propuesta, FacturaDesdeOrden>(
-          DialogoFacturaDesdeOrden,
-          { data: propuesta, maxWidth: '64rem', width: '95vw' },
-        )
-        .afterClosed(),
-    );
-    if (!datos) return;
-    this.ocupado.set(true);
-    try {
-      const r = await this.facturasApi.crearDesdeOrden(o.id, datos);
-      this.aviso
-        .open(`Factura ${r.ref} creada en borrador.`, 'Abrir', { duration: 8000 })
-        .onAction()
-        .subscribe(() => window.open(`/v/facturas-proveedor/${r.id}`, '_blank', 'noopener'));
-      this.cambiada.emit();
-      await this.cargar(o.id, true);
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-    } finally {
-      this.ocupado.set(false);
-    }
-  }
-
   protected async clasificarFacturada(o: FichaOrdenCompra): Promise<void> {
     const ok = await confirmar(this.dialogo, {
       titulo: 'Clasificar facturada',

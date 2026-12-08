@@ -496,3 +496,28 @@ sesión) y web publicada.
   movimientos, «Pagos e información» y la página de egresos con la ficha extraída.
 - **Sin cambios de API ni SQL.**
 - **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon (health ok).
+
+**Orden de compra: grilla con su scroll, recepción y facturas en pestañas (2026-12-08):**
+
+- **Pedido:** lo mismo que en las facturas, ahora en las órdenes de compra.
+- **Qué cambió:**
+  - En la pestaña Orden la grilla de productos (con agregar producto y los totales) llena lo
+    visible y es lo único que se desplaza; pagina desde 500 líneas. Lo recibido, las recepciones
+    de Dolibarr, las facturas, las órdenes de venta de origen y la información pasaron a
+    «Recepciones, facturas e información».
+  - Pestañas junto al título (panel y ventana sola): «Recibir» (R) y «Crear factura» (A) en ámbar
+    mientras se crean. Cada factura de la orden va en tono neutro con su ficha. Creada la factura
+    (en borrador), su pestaña la muestra para revisarla y validarla; registrada la recepción, se
+    vuelve a la orden en «Recepciones, facturas e información».
+  - Los diálogos de recibir y de factura desde la orden pasaron a componentes en pestaña
+    (`recibir-orden`, `factura-desde-orden`) con Agregar/Recibir todo (O), Quitar todos (Q), botón
+    por fila, + / − y el mismo resaltado de filas; en Recibir, B pone la misma bodega en todas. La
+    recepción sigue proponiendo lo pendiente. Los diálogos viejos se borraron.
+  - Estilos ámbar comunes en `estilos-documento-trabajo.ts` (los usa también la nota crédito de
+    proveedor).
+  - Corrige: la ficha de la orden no registraba la licencia de Syncfusion; en la ventana sola
+    (/v/ordenes-compra) salía el aviso de versión de prueba.
+- **Verificación:** lint, formato y 131 pruebas web. Capturas en el banco: factura creada en la copia
+  desde PO2612-0001 ((PROV86), la pestaña pasó a su borrador), pestaña Recibir (con la orden puesta
+  como pedida solo en la copia y devuelta a aprobada) y «Recepciones, facturas e información».
+- **Sin cambios de API ni SQL.**
