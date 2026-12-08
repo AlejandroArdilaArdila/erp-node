@@ -5,6 +5,7 @@
  *   X2  crear: borrador con la cabecera del XML, las líneas (una libre) y el CUFE.
  *   X3  el mismo XML otra vez: duplicada (por número y por CUFE), no se crea.
  *   X4  una línea que falla (IVA que no existe): el borrador se borra.
+ *   X6  el archivo subido queda en los documentos del borrador, con su fila en llx_ecm_files.
  *   X5  elegir otro producto para un código: se guarda la homologación con el NIT y el próximo
  *       XML la trae; cambiarla otra vez borra la anterior (una sola fila por código y NIT).
  *
@@ -12,7 +13,7 @@
  */
 await import('../../libs/shared/src/config/cargar-env.js');
 const { execFileSync } = await import('node:child_process');
-const { rmSync, mkdirSync } = await import('node:fs');
+const { existsSync, rmSync, mkdirSync } = await import('node:fs');
 const { tmpdir } = await import('node:os');
 const { join } = await import('node:path');
 const { createPool } = await import('mysql2/promise');
@@ -145,6 +146,13 @@ const almacenes = new AlmacenesService(new AlmacenesRepositorio(db));
 const config = new AppConfig({
   get: (k: string) => (k === 'DOL_DOCUMENTS_ROOT' ? DOCS : env[k]),
 } as never);
+const documentos = new DocumentosService(
+  new DocumentosRepositorio(db),
+  transacciones,
+  constantes,
+  config,
+  reloj,
+);
 const edicion = new FacturasProveedorEdicionService(
   new FacturasProveedorEdicionRepositorio(),
   new FacturasProveedorRepositorio(db),
@@ -153,7 +161,7 @@ const edicion = new FacturasProveedorEdicionService(
   constantes,
   new AlcanceComprasService(constantes, almacenes),
   almacenes,
-  new DocumentosService(new DocumentosRepositorio(db), transacciones, constantes, config, reloj),
+  documentos,
   reloj,
   new RetencionesCompraService(new RetencionesCompraRepositorio(), constantes),
   new RetencionesCompraRepositorio(),
@@ -163,6 +171,7 @@ const servicio = new ImportacionXmlCompraService(
   edicion,
   transacciones,
   reloj,
+  documentos,
 );
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const todo = () => true;
@@ -222,6 +231,26 @@ try {
     lineas.join(' ') ===
       `${idPorProv}:2:5000:0:19:10000 ${idPorRef}:3:3333.3333:10:19:9000 -:1:2500:100:0:0`,
     lineas,
+  );
+
+  const carpeta = join(
+    DOCS,
+    'fournisseur/facture',
+    `${c.id % 10}`,
+    `${Math.floor(c.id / 10) % 10}`,
+    c.ref,
+  );
+  const indice = mysql(
+    `SELECT CONCAT_WS(':', filepath, filename, src_object_type, src_object_id) FROM llx_ecm_files
+      WHERE src_object_type = 'invoice_supplier' AND src_object_id = ${c.id}`,
+  );
+  revisar(
+    'X6 XML adjunto',
+    existsSync(join(carpeta, 'ad.xml')) &&
+      indice ===
+        `fournisseur/facture/${c.id % 10}/${Math.floor(c.id / 10) % 10}/${c.ref}:ad.xml:invoice_supplier:${c.id}` &&
+      !c.avisos.some((a) => /adjuntar/.test(a)),
+    { indice, avisos: c.avisos },
   );
 
   const dup = await error(servicio.crear(admin, archivo(xml(numero, cufe)), { lineas: [] }, todo));

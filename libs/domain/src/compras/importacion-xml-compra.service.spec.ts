@@ -34,17 +34,20 @@ function crear(o: { proveedores?: unknown[]; duplicadas?: unknown[] } = {}) {
     ejecutar: vi.fn(async (f: (t: unknown) => Promise<unknown>) => f(tx)),
   };
   const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
+  const documentos = { subir: vi.fn().mockResolvedValue(undefined) };
   return {
     s: new ImportacionXmlCompraService(
       repo as never,
       edicion as never,
       transacciones as never,
       reloj,
+      documentos as never,
     ),
     repo,
     edicion,
     transacciones,
     tx,
+    documentos,
   };
 }
 
@@ -199,5 +202,41 @@ describe('ImportacionXmlCompraService', () => {
       s.crear(USUARIO, archivo(), { lineas: [{ indice: 1, idProducto: 70 }] }, tiene),
     ).rejects.toBeTruthy();
     expect(repo.guardarHomologacion).not.toHaveBeenCalled();
+  });
+
+  it('adjunta el archivo subido en los documentos del borrador', async () => {
+    const { s, documentos } = crear();
+    const a = archivo();
+    const r = await s.crear(USUARIO, a, { lineas: [] }, tiene);
+    expect(documentos.subir).toHaveBeenCalledWith(
+      {
+        modulo: 'fournisseur/facture/0/0',
+        id: 900,
+        subcarpeta: '(PROV900)',
+        tipoObjeto: 'invoice_supplier',
+      },
+      a,
+      7,
+      1,
+    );
+    expect(r.avisos.join(' ')).not.toMatch(/adjuntar/);
+  });
+
+  it('no se puede adjuntar (p. ej. supera el máximo): la factura queda y se avisa', async () => {
+    const { s, documentos, edicion } = crear();
+    documentos.subir.mockRejectedValue(
+      new BadRequestException({ error: 'El archivo supera el máximo permitido (2048 KB).' }),
+    );
+    const r = await s.crear(USUARIO, archivo(), { lineas: [] }, tiene);
+    expect(r.id).toBe(900);
+    expect(edicion.borrar).not.toHaveBeenCalled();
+    expect(r.avisos.join(' ')).toMatch(/no se pudo adjuntar el archivo \(El archivo supera/);
+  });
+
+  it('una línea que falla no adjunta nada', async () => {
+    const { s, documentos, edicion } = crear();
+    edicion.agregarLinea.mockRejectedValue(new BadRequestException({ error: 'x' }));
+    await expect(s.crear(USUARIO, archivo(), { lineas: [] }, tiene)).rejects.toBeTruthy();
+    expect(documentos.subir).not.toHaveBeenCalled();
   });
 });

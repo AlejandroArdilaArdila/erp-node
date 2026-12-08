@@ -8,9 +8,11 @@ import {
 } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { TransaccionesLegado } from '@erp/database';
+import { DocumentosService } from '@erp/domain/documentos';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { type FacturaXmlDian, leerFacturaDian, type LineaXmlDian } from './factura-xml-dian.js';
+import { carpetaFacturaProveedor } from './carpeta-factura-proveedor.js';
 import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.service.js';
 import type { TienePermisoCompras } from './alcance-compras.service.js';
 import {
@@ -78,10 +80,14 @@ const esquemaCrear = z
  * UTC en el servidor) y, si no se puede guardar, la factura queda creada con un aviso en vez de
  * perderse el cargue.
  *
+ * El archivo que se subió (XML o ZIP de la DIAN) queda adjunto en los documentos de la factura
+ * (integros solo lo dejaba en una carpeta temporal); si no se puede adjuntar, la factura queda y se
+ * avisa.
+ *
  * Sin portar (siguen en integros): crear productos nuevos desde el cargue (aquí se elige uno
  * existente o queda como línea libre), repartir impuestos de cabecera
  * (ICL, IBUA…) y el flete por línea, descuento de pie de factura, facturas en otra moneda, compras
- * por almacén, centros de costos y adjuntar el XML a la factura.
+ * por almacén y centros de costos.
  */
 @Injectable()
 export class ImportacionXmlCompraService {
@@ -92,6 +98,7 @@ export class ImportacionXmlCompraService {
     private readonly edicion: FacturasProveedorEdicionService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly documentos: DocumentosService,
   ) {}
 
   private archivo(
@@ -277,6 +284,7 @@ export class ImportacionXmlCompraService {
       throw error;
     }
     const avisos = [...p.avisos];
+    await this.adjuntar(actor, creada, a, avisos);
     const homologaciones = this.homologaciones(lineas, eleccion);
     if (homologaciones.length) {
       const ahora = formatearFechaHora(this.reloj.ahora());
@@ -299,6 +307,29 @@ export class ImportacionXmlCompraService {
       }
     }
     return { id: creada.id, ref: creada.ref, lineas: lineas.length, avisos };
+  }
+
+  /** El archivo de la DIAN en los documentos del borrador (al validar se mueve con la carpeta). */
+  private async adjuntar(
+    actor: UsuarioAutenticado,
+    creada: { id: number; ref: string },
+    a: { originalname: string; buffer: Buffer; size: number } | undefined,
+    avisos: string[],
+  ): Promise<void> {
+    try {
+      await this.documentos.subir(
+        carpetaFacturaProveedor(creada.id, creada.ref),
+        a,
+        actor.id,
+        actor.entity,
+      );
+    } catch (e) {
+      const r = e instanceof HttpException ? (e.getResponse() as { error?: string }) : null;
+      this.log.warn(`Cargue XML ${creada.ref}: no se adjuntó el archivo (${r?.error ?? 'error'})`);
+      avisos.push(
+        `La factura quedó creada, pero no se pudo adjuntar el archivo${r?.error ? ` (${r.error})` : ''}: adjúntelo desde Dolibarr si lo necesita.`,
+      );
+    }
   }
 
   /**

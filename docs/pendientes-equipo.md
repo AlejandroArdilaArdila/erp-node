@@ -2816,10 +2816,15 @@ más reciente. Corrige integros: la fecha de la homologación en hora local (int
 `CURRENT_TIMESTAMP`, UTC en el servidor), SQL con parámetros, y un fallo al homologar ya no pierde la
 factura cargada.
 
+**Archivo adjunto (2026-12-08):** el archivo que se subió (XML o ZIP de la DIAN, tal cual) queda en
+los documentos de la factura (`documents/fournisseur/facture/<id%10>/<(id/10)%10>/<ref>`, con su
+fila en `llx_ecm_files`); al validar se mueve con la carpeta. Integros solo lo dejaba en
+`documents/integros/temp/`. Respeta el máximo de subida (`MAIN_UPLOAD_DOC`); si no se puede
+adjuntar, la factura queda creada y se avisa. Sin GRANT nuevo (`llx_ecm_files` ya tenía INSERT).
+
 Sin portar (se hacen en integros): crear productos nuevos desde el cargue, repartir impuestos distintos del IVA (INC, ICL,
 IBUA…), descuentos y cargos de cabecera (fletes) y retenciones del XML (se avisan para completarlos
-en la ficha), facturas en otra moneda, compras por almacén, centros de costos y adjuntar el XML a la
-factura.
+en la ficha), facturas en otra moneda, compras por almacén y centros de costos.
 
 ### Aplicación web: Ventas → Presupuestos (etapa A: listado y ficha)
 

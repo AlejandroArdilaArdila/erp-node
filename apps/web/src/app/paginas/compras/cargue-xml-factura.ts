@@ -193,7 +193,8 @@ const ORIGEN: Record<string, string> = {
         }
         <p class="aviso">
           <mat-icon>bookmark_added</mat-icon> El producto que elija para un código del proveedor
-          se recuerda (homologación con su NIT): el próximo XML lo trae solo.
+          se recuerda (homologación con su NIT): el próximo XML lo trae solo. El archivo queda en
+          los Documentos de la factura.
         </p>
 
         <ejs-grid

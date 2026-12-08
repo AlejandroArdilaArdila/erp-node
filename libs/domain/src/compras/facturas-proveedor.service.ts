@@ -5,6 +5,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { type DocumentoListado, RadianService } from '@erp/domain/contabilidad';
 import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
+import { carpetaFacturaProveedor } from './carpeta-factura-proveedor.js';
 import { type ColumnaExtra, columnasExtra, constantesUsadas } from '@erp/domain/facturacion';
 import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
 import {
@@ -241,14 +242,7 @@ export class FacturasProveedorService {
 
   /** get_exdir($id, 2, 0, 0, $object, 'invoice_supplier') de Dolibarr. */
   private carpeta(f: FichaFacturaProveedor): CarpetaDocumentos {
-    const nivel1 = f.id % 10;
-    const nivel2 = Math.floor(f.id / 10) % 10;
-    return {
-      modulo: `fournisseur/facture/${nivel1}/${nivel2}`,
-      id: f.id,
-      subcarpeta: f.ref,
-      tipoObjeto: 'invoice_supplier',
-    };
+    return carpetaFacturaProveedor(f.id, f.ref);
   }
 
   async listarDocumentos(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {

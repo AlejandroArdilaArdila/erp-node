@@ -10,6 +10,7 @@ import { TransaccionesLegado, type LegacyTx } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { DocumentosService } from '@erp/domain/documentos';
+import { carpetaFacturaProveedor } from './carpeta-factura-proveedor.js';
 import { AlmacenesService } from '@erp/domain/inventario';
 import { calcularTotalesLinea, dolConcatDesc } from '@erp/dolibarr';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
@@ -1271,18 +1272,8 @@ export class FacturasProveedorEdicionService {
       await this.borrarEnTx(tx, actor, { id, idProveedor: f.idProveedor }, ahora, cfg);
       return f.ref;
     });
-    const nivel1 = id % 10;
-    const nivel2 = Math.floor(id / 10) % 10;
     try {
-      await this.documentos.eliminarCarpeta(
-        {
-          modulo: `fournisseur/facture/${nivel1}/${nivel2}`,
-          id,
-          subcarpeta: ref,
-          tipoObjeto: 'invoice_supplier',
-        },
-        actor.entity,
-      );
+      await this.documentos.eliminarCarpeta(carpetaFacturaProveedor(id, ref), actor.entity);
     } catch (err) {
       this.logger.warn(`No se borró la carpeta de documentos de ${ref}: ${(err as Error).message}`);
     }

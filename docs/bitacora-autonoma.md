@@ -689,3 +689,15 @@ xml-homologacion):**
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
 erp-node-mercaboy` (health 200; `POST …/facturas/xml/crear` sin sesión 401) y web compilada con
   restorecon.
+
+**Compras: el XML de la DIAN queda adjunto a la factura (2026-12-08, rama xml-adjunto):**
+
+- Pedido del usuario: segunda etapa del cargue XML. El archivo subido (XML o ZIP) se guarda en los
+  documentos del borrador con su índice en `llx_ecm_files`; al validar se mueve con la carpeta. Si
+  falla (p. ej. supera `MAIN_UPLOAD_DOC`), la factura queda y se avisa. La carpeta de la factura de
+  proveedor pasa a una función común (`carpeta-factura-proveedor.ts`) que usan la ficha, la
+  validación, el borrado y el cargue.
+- **Verificación:** unitarias del adjunto (carpeta, aviso si falla, nada si una línea falla). La
+  sonda `probar-cargue-xml-compra.mts` con los permisos de producción: X1–X6 bien (el archivo en la
+  carpeta y su fila en `llx_ecm_files`). La copia se borró.
+- **Sin SQL.**
