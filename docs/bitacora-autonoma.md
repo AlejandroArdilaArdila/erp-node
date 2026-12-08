@@ -390,3 +390,5 @@ sesión) y web publicada. Sigue P3: los PDF del cierre.
 - **Verificación:** check (3473 unitarias, 351 e2e); web 131 pruebas; build de la web en el
   scratchpad sin errores. PDF revisados como imagen (pdf.js en el scratchpad), con el logo real.
 - **Sin script SQL:** solo lee; el comparador corre con el usuario MySQL limitado.
+- **Estado:** unido en `feat/tablero-inicio` (0ba6715). Sin publicar: el clasificador de permisos negó
+  los pasos de `publicarCambios` (build, restorecon y recarga de pm2). Falta que el usuario publique.
