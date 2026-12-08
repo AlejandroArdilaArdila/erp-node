@@ -3,10 +3,13 @@ export { FacturacionModule } from './facturacion.module.js';
 export {
   type CuentaBancaria,
   type FacturaDeApertura,
+  type FacturaPorRefLocal,
   type FacturaPos,
   type FacturaSincronizada,
   FacturasPosService,
   type FiltroFacturasPos,
+  type ImpuestoPorTasa,
+  type VentaPorProducto,
 } from './facturas-pos.service.js';
 export { type RespuestaVentaPos, VentaPosService } from './venta-pos.service.js';
 export { CarteraService, type FacturaCartera } from './cartera.service.js';

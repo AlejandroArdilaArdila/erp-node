@@ -3396,3 +3396,50 @@ Sigue de P1 (pedido del 2026-12-07, «sigue con lo pendiente de la migración»)
 
 - **Siguen en integros:** P3, los PDF (por fila, por día y del rango). También abrir y cerrar la caja
   desde el backend y los datos que reportó el POS (`getDatosPOSVerificado`).
+
+### Aplicación web: Punto de venta → Aperturas y cierres, etapa P3 (PDF del cierre)
+
+Sigue de P2 (pedido del 2026-12-08, «sigue con P3, los PDF del cierre»).
+
+- **Qué reemplaza.** Los botones de PDF de `listCierres.js` que se ven: por sesión
+  (`downloadPdfFilaDB`) y por cajero y día (`downloadPdfFilaAgrupadoDB`, agrupado o detallado), con el
+  diseño de `PDFexport` (`PDFAperturaCierre.class.php`).
+- **Pantalla.**
+  - En el panel de la sesión: «PDF del cierre» (P).
+  - Sobre las sesiones del día: «PDF del día (una hoja por sesión)» (D) y «PDF del día (agrupado)» (U).
+  - Se abren en otra pestaña.
+- **Diseño.** Mismo contenido, orden, medidas y colores que integros:
+  - encabezado con la empresa, el logo y el cajero, y pie con «Página X de Y»;
+  - marca de agua «NO VÁLIDO» si la caja está abierta, falta el cuadre o no se ha cerrado;
+  - resumen de cierre con la columna CUADRE (diferencia por medio frente a lo esperado);
+  - resumen general, resúmenes por producto externo y por categoría, impuestos y observaciones;
+  - tablas de facturas, notas y entradas/salidas, y «Datos no sincronizados».
+  - Se dibuja con pdfkit y DejaVu Sans, la fuente de integros (Helvetica si el servidor no la tiene).
+  - No es el mismo archivo, pero cada texto cae en la misma hoja y a la misma altura.
+- **Permiso.** `integrospos.aperturas.read`, el de la lista. La API de integros solo exigía una
+  DOLAPIKEY.
+- **Sin script SQL.** Solo lee; el comparador corre erp-node con el usuario MySQL limitado.
+- **Comparador** `comparar-cierre-pdf.mts`. Registra el texto de cada celda del PDF real de integros
+  (`PDFexport` por subclase), con su hoja y altura, y lo compara con el de erp-node.
+  - Casos: cuadre cerrado, entradas/salidas con medio, nota crédito, pendientes del POS, caja
+    abierta, sesión inexistente, día detallado con dos sesiones y día sin sesiones.
+  - Resultado: cero diferencias en texto, orden, hoja y altura (hasta 990 textos y 8 hojas). Hay dos
+    esperadas, de las correcciones.
+- **Siguen en integros:**
+  - El informe del rango (`downloadPdf`: «Informe de cierres» con el resumen general de ventas,
+    comprimido o detallado).
+  - El modo «comparar POS y ERP» (constante `PDF_COMPARAR_POS_ERP`, apagada en mercaboy).
+  - Los PDF con los datos del POS (`downloadPdfFila`, `downloadPdfFilaAgrupado`), ocultos en la
+    pantalla.
+
+| Tema                    | integros                                                                                                                    | erp-node                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Pendientes del POS      | Pinta como «no sincronizado» todo lo que el POS marcó así al cerrar, aunque ya haya llegado, y lo suma otra vez al sistema. | **Corrige integros:** como su `_procesarDatosParaPDF`, solo lo que no está en el ERP (por `ref_local`; los movimientos por tipo, monto y texto). |
+| Facturas que cuentan    | Todas las de la apertura, también borradores y abandonadas (también en impuestos y resúmenes).                              | **Corrige integros:** solo validadas o pagadas, como P1.                                                                                         |
+| Día agrupado: validez   | No evalúa el cuadre: sin columna CUADRE y sin «NO VÁLIDO», aunque una caja esté abierta.                                    | **Corrige integros:** no válido si alguna caja está abierta, sin cuadre o con el cuadre sin cerrar; la columna suma los cuadres.                 |
+| Día agrupado: contado   | Suma vacío como $0.                                                                                                         | **Corrige integros:** «—» si ninguna sesión tiene contado.                                                                                       |
+| Día agrupado: secciones | Sin impuestos, sin observaciones y sin pendientes del POS; con una caja abierta muestra la hora de cierre de otra.          | **Corrige integros:** impuestos sumados por tasa, observaciones de todas y sus pendientes; con una caja abierta, «en curso».                     |
+| Sesiones del día        | `DATE(fecha_apertura) = 'día'` armado en el SQL con el texto recibido.                                                      | **Corrige integros:** rango con parámetros; cajero y día validados (400).                                                                        |
+| Nombre del cajero       | `CONCAT(firstname, ' ', lastname)`: con el nombre vacío queda un espacio delante.                                           | Sin espacios sobrantes.                                                                                                                          |
+| Hora de «Generado»      | `date()` del PHP del servidor sin zona horaria: UTC.                                                                        | **Corrige integros:** hora local.                                                                                                                |
+| Montos                  | `float`.                                                                                                                    | Decimal exacto; se redondea solo al escribir.                                                                                                    |

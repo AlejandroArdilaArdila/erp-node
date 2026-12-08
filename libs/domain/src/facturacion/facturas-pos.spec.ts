@@ -21,7 +21,7 @@ function crear(respuesta: unknown[][] = []) {
 describe('FacturasPosRepositorio.deApertura', () => {
   it('por fk_apertura, total_ttc como DECIMAL exacto, filtros, por date_valid y rowid', async () => {
     const { repo, consultas } = crear([
-      [1, 'FPOS-1', 0, '1234.50000000', '2026-11-29', '[]', 200, '2'],
+      [1, 'FPOS-1', 0, '1234.50000000', '2026-11-29', '[]', 200, '2', 1],
     ]);
 
     await expect(
@@ -36,6 +36,7 @@ describe('FacturasPosRepositorio.deApertura', () => {
         metodoPago: '[]',
         regreso: 200,
         tipoFac: '2',
+        medioEditado: true,
       },
     ]);
 
@@ -48,11 +49,13 @@ describe('FacturasPosRepositorio.deApertura', () => {
       'where (`llx_facture_extrafields`.`fk_apertura` = ? and `llx_facture`.`type` in (?, ?) and `llx_facture`.`fk_statut` in (?, ?))',
     );
     expect(sql).toContain('order by `llx_facture`.`date_valid` asc, `llx_facture`.`rowid` asc');
+    // Medio de pago editado después de la venta (evento AC_MP_EDIT de la factura).
+    expect(sql).toContain("ac.elementtype = 'invoice' AND ac.code = 'AC_MP_EDIT'");
     expect(params).toEqual([10, 0, 2, 1, 2]);
   });
 
   it('total_ttc NULL → "0"', async () => {
-    const { repo } = crear([[1, 'F', 0, null, null, null, null, null]]);
+    const { repo } = crear([[1, 'F', 0, null, null, null, null, null, 0]]);
     const [f] = await repo.deApertura({ idApertura: 10 });
     expect(f.total).toBe('0');
   });

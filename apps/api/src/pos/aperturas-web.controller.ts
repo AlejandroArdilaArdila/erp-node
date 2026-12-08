@@ -8,6 +8,7 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -17,7 +18,12 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { AperturasWebService, CuadreCajaService } from '@erp/domain/pos';
+import {
+  AperturasWebService,
+  CierreCajaPdfService,
+  CuadreCajaService,
+  type PdfCierre,
+} from '@erp/domain/pos';
 
 /*
  * Aperturas y cierres de caja del POS (integrospos/backend/cierres/cierres.php y getCierres de
@@ -27,6 +33,9 @@ import { AperturasWebService, CuadreCajaService } from '@erp/domain/pos';
  * El cuadre de caja (guardarCuadre, cerrarCuadre, abrirCuadre, getLogCuadre y
  * getFacturasPostCuadre): guardar y cerrar piden «Crear cierres» (cierre.write) y reabrir
  * «Reabrir cuadre de caja» (reabrirCuadre.write), como integros.
+ *
+ * Los PDF del cierre (downloadPdfFilaDB y downloadPdfFilaAgrupadoDB): por sesión y por cajero y
+ * día, con el permiso de la lista.
  */
 @ApiTags('Web: punto de venta')
 @Controller('web/pos/aperturas')
@@ -36,7 +45,15 @@ export class AperturasWebController {
   constructor(
     private readonly aperturas: AperturasWebService,
     private readonly cuadres: CuadreCajaService,
+    private readonly pdfs: CierreCajaPdfService,
   ) {}
+
+  private static archivo(r: PdfCierre): StreamableFile {
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
+  }
 
   @Get()
   @ApiOperation({ summary: 'Cajas por cajero y día, y sus sesiones, en el rango de fechas' })
@@ -45,6 +62,29 @@ export class AperturasWebController {
   @ApiResponse({ status: 400, description: '{ error } fechas inválidas o rango de más de un año' })
   lista(@Query('desde') desde?: string, @Query('hasta') hasta?: string) {
     return this.aperturas.lista(desde, hasta);
+  }
+
+  @Get('pdf-dia')
+  @ApiOperation({ summary: 'PDF de las sesiones de un cajero en un día (agrupado o detallado)' })
+  @ApiQuery({ name: 'usuario', example: 3 })
+  @ApiQuery({ name: 'dia', example: '2026-12-02' })
+  @ApiQuery({ name: 'modo', required: false, enum: ['agrupado', 'detallado'] })
+  @ApiResponse({ status: 400, description: '{ error } cajero o día inválidos' })
+  @ApiResponse({ status: 404, description: '{ error } sin sesiones ese día' })
+  async pdfDia(
+    @Query('usuario') usuario?: string,
+    @Query('dia') dia?: string,
+    @Query('modo') modo?: string,
+  ): Promise<StreamableFile> {
+    const id = usuario && /^\d+$/.test(usuario) ? Number(usuario) : 0;
+    return AperturasWebController.archivo(await this.pdfs.dia(id, dia ?? '', modo));
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({ summary: 'PDF del cierre de la sesión' })
+  @ApiResponse({ status: 404, description: '{ error } sesión inexistente' })
+  async pdf(@Param('id', ParseIntPipe) id: number): Promise<StreamableFile> {
+    return AperturasWebController.archivo(await this.pdfs.sesion(id));
   }
 
   @Get(':id/informe')

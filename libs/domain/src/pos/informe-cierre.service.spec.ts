@@ -33,6 +33,7 @@ const APERTURA: AperturaParaInforme = {
 
 const factura = (f: Partial<FacturaPos>): FacturaPos => ({
   id: 1,
+  medioEditado: false,
   ref: 'F-1',
   tipo: 0,
   total: '0',
@@ -76,6 +77,17 @@ function crear({ apertura = APERTURA, facturas = [], movimientos = [] }: Opcione
 }
 
 describe('InformeCierreService.informe (obtenerDatosCierreApertura corregido)', () => {
+  it('« (editado)» tras el medio solo para integros (el PDF); apipos no lo lleva', async () => {
+    const facturas = [
+      factura({ ref: 'POS-E', metodoPago: '[{"idMetodo":1,"valor":5}]', medioEditado: true }),
+    ];
+    const { servicio } = crear({ facturas });
+    expect((await servicio.informe(10))!.facturasPos[0].metodo).toBe('Efectivo');
+    expect((await servicio.informe(10, { marcarEditados: true }))!.facturasPos[0].metodo).toBe(
+      'Efectivo (editado)',
+    );
+  });
+
   it('apertura inexistente → null', async () => {
     await expect(crear({ apertura: null }).servicio.informe(10)).resolves.toBeNull();
   });
