@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
@@ -165,6 +165,34 @@ const BASE = '/api/web/pos';
 @Injectable({ providedIn: 'root' })
 export class PosApi {
   private readonly http = inject(HttpClient);
+
+  /**
+   * Informe de cierres del rango (PDF). Con error, el cuerpo llega como Blob: se lee el JSON para
+   * que el mensaje del servidor llegue a mensajeDeError.
+   */
+  async informeCierres(filtros: {
+    desde: string;
+    hasta: string;
+    modo: 'comprimido' | 'detallado';
+    ids?: number[];
+  }): Promise<Blob> {
+    try {
+      return await firstValueFrom(
+        this.http.post(`${BASE}/aperturas/pdf-rango`, filtros, { responseType: 'blob' }),
+      );
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.error instanceof Blob) {
+        let cuerpo: unknown = null;
+        try {
+          cuerpo = JSON.parse(await e.error.text());
+        } catch {
+          // sin JSON: mensaje genérico
+        }
+        throw new HttpErrorResponse({ error: cuerpo, status: e.status, url: e.url ?? undefined });
+      }
+      throw e;
+    }
+  }
 
   aperturas(desde: string, hasta: string): Promise<ListaAperturas> {
     const params = new HttpParams().set('desde', desde).set('hasta', hasta);

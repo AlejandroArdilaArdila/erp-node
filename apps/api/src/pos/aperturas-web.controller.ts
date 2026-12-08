@@ -22,6 +22,7 @@ import {
   AperturasWebService,
   CierreCajaPdfService,
   CuadreCajaService,
+  type FiltrosInformeCierres,
   type PdfCierre,
 } from '@erp/domain/pos';
 
@@ -35,7 +36,8 @@ import {
  * «Reabrir cuadre de caja» (reabrirCuadre.write), como integros.
  *
  * Los PDF del cierre (downloadPdfFilaDB y downloadPdfFilaAgrupadoDB): por sesión y por cajero y
- * día, con el permiso de la lista.
+ * día, con el permiso de la lista. El informe de cierres del rango (downloadPdf) va por POST
+ * porque lleva las sesiones de la lista filtrada.
  */
 @ApiTags('Web: punto de venta')
 @Controller('web/pos/aperturas')
@@ -78,6 +80,19 @@ export class AperturasWebController {
   ): Promise<StreamableFile> {
     const id = usuario && /^\d+$/.test(usuario) ? Number(usuario) : 0;
     return AperturasWebController.archivo(await this.pdfs.dia(id, dia ?? '', modo));
+  }
+
+  @Post('pdf-rango')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Informe de cierres del rango (comprimido o detallado) con el resumen general',
+    description:
+      'Cuerpo: { desde, hasta, modo?: "comprimido" | "detallado", ids?: number[] }. Sin ids, todas las sesiones del rango.',
+  })
+  @ApiResponse({ status: 400, description: '{ error } fechas, modo o sesiones inválidos' })
+  @ApiResponse({ status: 404, description: '{ error } sin cierres en el rango' })
+  async pdfRango(@Body() filtros: FiltrosInformeCierres): Promise<StreamableFile> {
+    return AperturasWebController.archivo(await this.pdfs.rango(filtros ?? {}));
   }
 
   @Get(':id/pdf')

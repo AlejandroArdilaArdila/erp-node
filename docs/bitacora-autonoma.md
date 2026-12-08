@@ -395,3 +395,30 @@ sesión) y web publicada. Sigue P3: los PDF del cierre.
 
 **PDF del cierre publicado (2026-12-08):** con la autorización del usuario se corrieron los pasos de
 `publicarCambios`: API recargada (health ok, la ruta del PDF da 401 sin sesión) y web publicada.
+
+**Punto de venta: informe de cierres del rango (P3, 2026-12-08):**
+
+- **Pedido:** «sigue con el informe de cierres por rango».
+- **Qué hace:** `downloadPdf` de integros. Abre con el resumen general de ventas y sigue en uno de
+  dos modos:
+  - comprimido (I): un bloque por cajero y día;
+  - detallado (O): una hoja por sesión, la misma del PDF de la sesión.
+  - Cubre el rango consultado, o solo las cajas que muestra la tabla con filtros.
+- **Decisiones:**
+  - POST `pdf-rango` con los ids de la tabla filtrada; la pestaña se abre antes para que el
+    navegador no la bloquee.
+  - El detallado usa los datos del ERP: integros usaba los del POS y la hoja no era la del botón de
+    la fila.
+  - No se ofrecen las casillas de tipos: integros no las usaba en el detallado.
+  - Correcciones del comprimido: la base del día es la suma de las bases y el estado es «Abierto»
+    si alguna caja lo está.
+  - Tabla de correcciones en pendientes-equipo.
+- **Comparador:** `comparar-cierre-pdf.mts` amplía el banco PHP con `downloadPdf`.
+  - El comprimido de noviembre es igual y el detallado de diciembre también (6 sesiones, 17 hojas).
+  - Esperadas: la base sumada y el rango vacío.
+  - En total: 0 diferencias y 4 esperadas. Copia borrada.
+- **Verificación:**
+  - check: 3478 unitarias y 351 e2e.
+  - Web: 131 pruebas; build en el scratchpad sin errores.
+  - PDF de muestra revisado como imagen.
+- **Sin script SQL:** solo lee.

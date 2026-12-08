@@ -1,7 +1,7 @@
 <?php
 /**
  * Banco de pruebas (solo para copias): los PDF de cierre de caja de CierresApi de integrospos
- * (downloadPdfFilaDB y downloadPdfFilaAgrupadoDB) registrando el texto de cada celda del cuerpo,
+ * (downloadPdfFilaDB, downloadPdfFilaAgrupadoDB y el informe del rango, downloadPdf) registrando el texto de cada celda del cuerpo,
  * en orden. PDFexport se carga desde una copia con `new static` para que el registro sea una
  * subclase; el encabezado y el pie no se registran. Responde una línea JSON
  * {"textos": [...], "paginas": n}. Lo llama comparar-cierre-pdf.mts.
@@ -102,4 +102,5 @@ $_POST = $e['post'] ?? array();
 
 $api = new CierresApi();
 if ($e['accion'] === 'fila') $api->downloadPdfFilaDB();
+elseif ($e['accion'] === 'rango') $api->downloadPdf();
 else $api->downloadPdfFilaAgrupadoDB();

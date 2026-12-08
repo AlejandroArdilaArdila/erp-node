@@ -98,4 +98,8 @@ export {
   type FacturasPosteriores,
 } from './cuadre-caja.service.js';
 export type { ItemCuadre, MedioCuadre } from './cuadre-caja.reglas.js';
-export { CierreCajaPdfService, type PdfCierre } from './cierre-caja-pdf.service.js';
+export {
+  CierreCajaPdfService,
+  type FiltrosInformeCierres,
+  type PdfCierre,
+} from './cierre-caja-pdf.service.js';

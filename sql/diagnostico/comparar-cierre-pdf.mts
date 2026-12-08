@@ -1,7 +1,7 @@
 /**
  * Comparador de los PDF de cierre de caja (Punto de venta › Aperturas y cierres, etapa P3):
- * integros (php/cierre-pdf-copia.php con downloadPdfFilaDB y downloadPdfFilaAgrupadoDB de
- * CierresApi) contra erp-node (CierreCajaPdfService), en una COPIA de mercaboy. Se compara el texto
+ * integros (php/cierre-pdf-copia.php con downloadPdfFilaDB, downloadPdfFilaAgrupadoDB y el informe
+ * del rango, downloadPdf, de CierresApi) contra erp-node (CierreCajaPdfService), en una COPIA de mercaboy. Se compara el texto
  * de cada celda del cuerpo, en orden (sin encabezado ni pie), y se informa el número de hojas.
  * erp-node corre con el usuario MySQL limitado (permisos de producción): solo lee.
  *
@@ -10,13 +10,20 @@
  *  - Sesión 13: entradas/salidas de caja (una con medio de pago).
  *  - Sesión 14 (cuadre abierto): una factura pasada a nota crédito y lo que el POS reportó sin
  *    sincronizar (una factura, una nota y una salida que no están en el ERP).
- *  - Sesión 2 movida al 2 de diciembre: el cajero 1 tiene ese día las sesiones 2 y 13.
- * Casos iguales: PDF de las sesiones 4, 13, 14 y 15 (caja abierta) y el del día detallado.
+ *  - Sesión 2 movida al 2 de diciembre: el cajero 1 tiene ese día las sesiones 2 y 13 (bases
+ *    50.000 y 30.000).
+ * Casos iguales: PDF de las sesiones 4, 13, 14 y 15 (caja abierta) y el del día detallado; informe
+ * comprimido del 27 al 30 de noviembre (un bloque por sesión); informe detallado del 2 al 3 de
+ * diciembre (la hoja del resumen contra la de integros y las de cada sesión contra el PDF de la
+ * sesión de integros: su detallado arma las hojas con lo que reportó el POS).
  * Esperadas (corrigen integros):
  *  - Sesión 1: el POS marcó sin sincronizar una factura que sí llegó (integros la pinta como
  *    pendiente y la suma otra vez al sistema; erp-node no).
  *  - Día agrupado: integros no evalúa el cuadre (sin columna CUADRE ni «NO VÁLIDO»), suma el
  *    contado vacío como $0 y omite impuestos y observaciones.
+ *  - Informe comprimido de todo el rango: el bloque del cajero 1 el 2 de diciembre lleva la base
+ *    de las dos sesiones (integros, la de la última).
+ *  - Informe de un rango sin sesiones: integros arma un PDF vacío; erp-node responde 404.
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-cierre-pdf.mts
  */
@@ -142,8 +149,9 @@ await q(`UPDATE llx_integrospos_terminal_aperturacierre
               CAST('{"ref": "1-271126150809-0001", "tipo": "POS", "fecha": "2026-11-27", "valor": 1250, "metodo": "Efectivo", "sincronizado": 0}' AS JSON)))
           WHERE rowid = 1`);
 await q(
-  `UPDATE llx_integrospos_terminal_aperturacierre SET fecha_apertura = '2026-12-02 08:00:00' WHERE rowid = 2`,
+  `UPDATE llx_integrospos_terminal_aperturacierre SET fecha_apertura = '2026-12-02 08:00:00', base = 50000 WHERE rowid = 2`,
 );
+await q(`UPDATE llx_integrospos_terminal_aperturacierre SET base = 30000 WHERE rowid = 13`);
 
 // ── erp-node ──────────────────────────────────────────────────────────────
 const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA, []);
@@ -187,7 +195,7 @@ interface Resultado {
   error?: string;
 }
 
-function php(accion: 'fila' | 'dia', post: Record<string, unknown>): Resultado {
+function php(accion: 'fila' | 'dia' | 'rango', post: Record<string, unknown>): Resultado {
   const r = spawnSync('php83', ['sql/diagnostico/php/cierre-pdf-copia.php'], {
     env: { ...env, COPIA, ENTRADA: JSON.stringify({ usuario: 1, accion, post }) },
     encoding: 'utf8',
@@ -320,6 +328,62 @@ comparar(
   'día sin sesiones',
   php('dia', { fk_user: 1, fecha_dia: '2026-10-01', modo: 'detallado' }),
   await erp((r) => servicio.dia(1, '2026-10-01', 'detallado', r)),
+);
+
+// ── Informe de cierres del rango ──────────────────────────────────────────
+const rango = (desde: string, hasta: string, modo: string) =>
+  php('rango', {
+    modo,
+    agrupado: 1,
+    startApertura: `${desde} 00:00:00`,
+    endApertura: `${hasta} 23:59:59`,
+  });
+comparar(
+  'informe comprimido 2026-11-27 a 2026-11-30',
+  rango('2026-11-27', '2026-11-30', 'comprimido'),
+  await erp((r) => servicio.rango({ desde: '2026-11-27', hasta: '2026-11-30' }, r)),
+);
+comparar(
+  'informe comprimido de todo el rango (base del día sumada)',
+  rango('2026-11-01', '2026-12-08', 'comprimido'),
+  await erp((r) => servicio.rango({ desde: '2026-11-01', hasta: '2026-12-08' }, r)),
+  true,
+);
+{
+  // Detallado: la hoja 1 (resumen) de integros y luego el PDF de cada sesión de integros.
+  const p = rango('2026-12-02', '2026-12-03', 'detallado');
+  const unido: Resultado = { textos: [], posiciones: [], paginas: 1 };
+  p.posiciones?.forEach((x, i) => {
+    if (x[0] !== 1) return;
+    unido.textos!.push(p.textos![i]);
+    unido.posiciones!.push(x);
+  });
+  const [filas] = (await raiz.query(
+    `SELECT rowid FROM llx_integrospos_terminal_aperturacierre
+      WHERE fecha_apertura >= '2026-12-02' AND fecha_apertura < '2026-12-04' ORDER BY rowid DESC`,
+  )) as unknown as [Array<{ rowid: number }>];
+  for (const { rowid } of filas) {
+    const f = php('fila', { rowid });
+    const desplazar = unido.paginas!;
+    f.textos?.forEach((t, i) => {
+      unido.textos!.push(t);
+      unido.posiciones!.push([f.posiciones![i][0] + desplazar, f.posiciones![i][1]]);
+    });
+    unido.paginas! += f.paginas ?? 0;
+  }
+  comparar(
+    `informe detallado 2026-12-02 a 2026-12-03 (sesiones ${filas.map((x) => x.rowid).join(', ')})`,
+    unido,
+    await erp((r) =>
+      servicio.rango({ desde: '2026-12-02', hasta: '2026-12-03', modo: 'detallado' }, r),
+    ),
+  );
+}
+comparar(
+  'informe de un rango sin sesiones',
+  rango('2026-10-01', '2026-10-02', 'comprimido'),
+  await erp((r) => servicio.rango({ desde: '2026-10-01', hasta: '2026-10-02' }, r)),
+  true,
 );
 
 await raiz.end();

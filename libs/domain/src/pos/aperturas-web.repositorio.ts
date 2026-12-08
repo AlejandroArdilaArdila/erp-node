@@ -97,6 +97,22 @@ export class AperturasWebRepositorio {
     return f.map((o) => Number(o.rowid));
   }
 
+  /**
+   * Sesiones abiertas entre dos días (inclusive), de la más reciente a la más antigua por rowid
+   * (informe de cierres del rango). `ids`: solo esas (las que muestra la lista filtrada).
+   * Corrige integros: armaba el BETWEEN con el texto recibido.
+   */
+  async sesionesDelRango(desde: string, hasta: string, ids: number[] | null): Promise<number[]> {
+    if (ids !== null && ids.length === 0) return [];
+    const f = await this.filas(sql`
+      SELECT rowid FROM ${t('integrospos_terminal_aperturacierre')}
+       WHERE fecha_apertura >= ${`${desde} 00:00:00`}
+         AND fecha_apertura < DATE_ADD(${hasta}, INTERVAL 1 DAY)
+         ${ids === null ? sql`` : sql`AND rowid IN (${lista(ids)})`}
+       ORDER BY rowid DESC`);
+    return f.map((o) => Number(o.rowid));
+  }
+
   /** Suma de entradas (tipo 1) y salidas (tipo 2) de cada apertura. */
   async movimientos(
     ids: number[],

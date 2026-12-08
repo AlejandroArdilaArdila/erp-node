@@ -133,6 +133,28 @@ const haceDias = (n: number) => {
       <button mat-flat-button type="submit" erpAtajo="Q" [disabled]="ocupado()">
         <mat-icon>search</mat-icon> Consultar
       </button>
+      @if (datos(); as d) {
+        <button
+          mat-stroked-button
+          type="button"
+          erpAtajo="I"
+          [disabled]="ocupado() || filasDias().length === 0"
+          (click)="informeRango('comprimido')"
+          [title]="tituloInforme(d)"
+        >
+          <mat-icon>picture_as_pdf</mat-icon> Informe de cierres
+        </button>
+        <button
+          mat-stroked-button
+          type="button"
+          erpAtajo="O"
+          [disabled]="ocupado() || filasDias().length === 0"
+          (click)="informeRango('detallado')"
+          [title]="tituloInforme(d)"
+        >
+          <mat-icon>picture_as_pdf</mat-icon> Informe detallado
+        </button>
+      }
       <span class="espacio"></span>
       @if (datos(); as d) {
         <span class="total">Ventas del rango: <strong>{{ pesos(d.totalVentas) }}</strong></span>
@@ -533,6 +555,39 @@ export class AperturasCierres implements OnInit {
   protected urlPdfDia(d: DiaCaja, modo: 'agrupado' | 'detallado'): string {
     const q = new URLSearchParams({ usuario: String(d.idUsuario), dia: d.fecha, modo });
     return `/api/web/pos/aperturas/pdf-dia?${q.toString()}`;
+  }
+
+  protected tituloInforme(d: ListaAperturas): string {
+    return `Resumen general de ventas del ${d.desde} al ${d.hasta} y, por cajero y día (comprimido) o por sesión (detallado), sus cierres. Con filtros en la tabla, solo las cajas que muestra.`;
+  }
+
+  /**
+   * Informe de cierres del rango consultado (downloadPdf de integros): las sesiones de los días
+   * que muestra la tabla (con sus filtros). La pestaña se abre antes de pedirlo para que el
+   * navegador no la bloquee.
+   */
+  protected async informeRango(modo: 'comprimido' | 'detallado'): Promise<void> {
+    const d = this.datos();
+    if (!d) return;
+    const ventana = window.open('', '_blank');
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const ids =
+        this.filtrosDias.filtros().size > 0
+          ? this.filasDias().flatMap((f) => f.idsSesiones)
+          : undefined;
+      const pdf = await this.api.informeCierres({ desde: d.desde, hasta: d.hasta, modo, ids });
+      const url = URL.createObjectURL(pdf);
+      if (ventana) ventana.location.href = url;
+      else window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      ventana?.close();
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   protected desde = haceDias(30);

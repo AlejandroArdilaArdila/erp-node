@@ -3426,8 +3426,7 @@ Sigue de P2 (pedido del 2026-12-08, «sigue con P3, los PDF del cierre»).
   - Resultado: cero diferencias en texto, orden, hoja y altura (hasta 990 textos y 8 hojas). Hay dos
     esperadas, de las correcciones.
 - **Siguen en integros:**
-  - El informe del rango (`downloadPdf`: «Informe de cierres» con el resumen general de ventas,
-    comprimido o detallado).
+  - ~~El informe del rango~~: portado, ver «Informe de cierres del rango» abajo.
   - El modo «comparar POS y ERP» (constante `PDF_COMPARAR_POS_ERP`, apagada en mercaboy).
   - Los PDF con los datos del POS (`downloadPdfFila`, `downloadPdfFilaAgrupado`), ocultos en la
     pantalla.
@@ -3443,3 +3442,38 @@ Sigue de P2 (pedido del 2026-12-08, «sigue con P3, los PDF del cierre»).
 | Nombre del cajero       | `CONCAT(firstname, ' ', lastname)`: con el nombre vacío queda un espacio delante.                                           | Sin espacios sobrantes.                                                                                                                          |
 | Hora de «Generado»      | `date()` del PHP del servidor sin zona horaria: UTC.                                                                        | **Corrige integros:** hora local.                                                                                                                |
 | Montos                  | `float`.                                                                                                                    | Decimal exacto; se redondea solo al escribir.                                                                                                    |
+
+#### Informe de cierres del rango (P3, `downloadPdf`)
+
+Pedido del 2026-12-08: «sigue con el informe de cierres por rango».
+
+- **Qué reemplaza.** El botón «PDF» de la barra de `listCierres.js` (diálogo comprimido o detallado):
+  «Informe de Cierres» con el **resumen general de ventas** al comienzo.
+  - El resumen trae periodo y total, ventas por cajero, por día (si hay más de uno), medios de
+    pago, transacciones, impuestos y los resúmenes por producto externo y por categoría.
+  - Comprimido: un bloque por cajero y día, con base, estado, fechas, total, medios, resumen
+    general, resúmenes e impuestos.
+  - Detallado: una hoja por sesión.
+- **Pantalla.** En la barra de Aperturas y cierres: «Informe de cierres» (I) y «Informe detallado»
+  (O).
+  - Cubren el rango consultado. Con filtros en la tabla, solo las cajas que muestra (integros
+    mandaba los filtros de su grilla).
+  - Se abre en otra pestaña.
+- **API.** `POST /api/web/pos/aperturas/pdf-rango` con `{ desde, hasta, modo, ids? }`. Va por POST
+  porque lleva las sesiones de la tabla filtrada. Hasta un año y 5000 sesiones.
+- **Comparador** `comparar-cierre-pdf.mts` (los mismos datos de P3):
+  - Comprimido del 27 al 30 de noviembre: igual en texto, hoja y altura.
+  - Detallado del 2 al 3 de diciembre (6 sesiones, 17 hojas, 1667 textos): igual. La hoja del
+    resumen se compara con la de integros; las de cada sesión, con el PDF de la sesión de integros.
+  - Esperadas: la base sumada del día y el rango sin sesiones.
+
+| Tema                             | integros                                                                                                                     | erp-node                                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Detallado: datos de cada hoja    | Arma cada hoja con lo que reportó el POS (`_procesarDatosParaPDF`): otra cosa que el PDF de la fila.                         | **Corrige integros:** los datos del ERP, la misma hoja que el PDF de la sesión.                |
+| Detallado: casillas de tipos     | El diálogo pide Electrónicas, POS, Borrador y Notas crédito, pero `downloadPdf` no las usa en el detallado: no cambian nada. | No se ofrecen.                                                                                 |
+| Comprimido: base del día         | La de la sesión más reciente del cajero ese día.                                                                             | **Corrige integros:** la suma de las bases del día, como el PDF del día agrupado.              |
+| Comprimido: estado del día       | El de la sesión más reciente: «Cerrado» aunque otra del día siga abierta.                                                    | **Corrige integros:** «Abierto» si alguna sigue abierta (y sin hora de cierre, como integros). |
+| Comprimido: total por bloque     | `(int)`: trunca los centavos.                                                                                                | Redondea, como el resto del informe.                                                           |
+| Rango sin sesiones               | Arma un PDF con el resumen vacío (periodo « al »).                                                                           | 404 «No hay cierres en ese rango.»                                                             |
+| Fechas y filtros                 | `BETWEEN` y filtros de la grilla armados en el SQL con el texto recibido.                                                    | **Corrige integros:** días validados (hasta un año) y sesiones por id con parámetros.          |
+| Facturas que cuentan e impuestos | Todas las de la apertura, también borradores y abandonadas.                                                                  | Solo validadas o pagadas, como el resto de P3.                                                 |

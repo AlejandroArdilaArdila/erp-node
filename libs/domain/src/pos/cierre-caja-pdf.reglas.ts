@@ -88,6 +88,8 @@ export interface DatosCierrePdf {
   sucursal: string | null;
   turno: string | null;
   base: string;
+  /** totalVentas del informe (el calculado si la caja está abierta). */
+  totalVentas: string;
   /** Ventas por medio, en el orden del informe. */
   metodos: Array<[string, string]>;
   entradas: string;
@@ -546,6 +548,7 @@ export function unirSesiones(
     sucursal: null,
     turno: null,
     base: total((s) => s.base),
+    totalVentas: total((s) => s.totalVentas),
     metodos: sumarPares(sesiones.map((s) => s.metodos)),
     entradas: total((s) => s.entradas),
     salidas: total((s) => s.salidas),
@@ -583,3 +586,199 @@ export function unirSesiones(
       .join('\n'),
   };
 }
+
+// ── Informe de cierres de un rango (downloadPdf de CierresApi) ─────────────────────────────────
+
+/**
+ * Un bloque del informe comprimido (renderCierreMulti de integros): una sesión, o las de un cajero
+ * en un día.
+ */
+export interface CierreInforme {
+  ids: number[];
+  usuario: string;
+  abierta: boolean;
+  base: string;
+  /** 'Y-m-d H:i:s'. */
+  fechaApertura: string;
+  /** null: sin cierre (o, unidas, alguna sigue abierta). */
+  fechaCierre: string | null;
+  totalVentas: string;
+  medios: Array<[string, string]>;
+  /** Facturas POS + electrónicas + borrador. */
+  ventasBrutas: string;
+  /** Notas crédito, en positivo. */
+  totalDev: string;
+  transacciones: number;
+  devoluciones: number;
+  impuestos: ImpuestoCierre[];
+  resumenes: ResumenesCierre;
+}
+
+export function cierreInforme(id: number, d: DatosCierrePdf): CierreInforme {
+  return {
+    ids: [id],
+    usuario: d.usuario,
+    abierta: d.cajaAbierta,
+    base: d.base,
+    fechaApertura: d.fechaApertura,
+    fechaCierre: d.fechaCierre,
+    totalVentas: d.totalVentas,
+    medios: d.metodos.map(([k, v]) => [k, v]),
+    ventasBrutas: suma([d.totalPos, d.totalElec, d.totalBorrador].map(D)).toString(),
+    totalDev: d.totalDev,
+    transacciones: d.facturasPos.length + d.facturasElec.length + d.facturasBorrador.length,
+    devoluciones: d.devoluciones.length,
+    impuestos: d.impuestos.map((i) => ({ ...i })),
+    resumenes: d.resumenes,
+  };
+}
+
+/** Suma pares [clave, valor] conservando el orden en que aparece cada clave. */
+function sumarEnOrden(
+  a: Array<[string, string]>,
+  b: Array<[string, string]>,
+): Array<[string, string]> {
+  const m = new Map<string, Decimal>();
+  for (const [k, v] of [...a, ...b]) m.set(k, (m.get(k) ?? Decimal.CERO).sumar(D(v)));
+  return [...m].map(([k, v]) => [k, v.toString()]);
+}
+
+/**
+ * Agrupado por cajero y día de apertura (el informe de la lista siempre va agrupado). Como
+ * integros: el primero del grupo (el más reciente) pone el orden; se suman ventas, medios,
+ * documentos e impuestos (por tasa, en el orden en que aparecen). Corrige integros: la base es la
+ * suma de las del día (integros mostraba la de la última sesión), el estado es «Abierto» si alguna
+ * sigue abierta (integros miraba solo la última) y entonces no hay hora de cierre. Los resúmenes
+ * por producto de un grupo con varias sesiones los recalcula el servicio.
+ */
+export function agruparPorDia(cierres: CierreInforme[]): CierreInforme[] {
+  const grupos = new Map<string, CierreInforme>();
+  const mas = (a: string, b: string) => D(a).sumar(D(b)).toString();
+  for (const c of cierres) {
+    const k = `${c.usuario}||${c.fechaApertura.slice(0, 10)}`;
+    const g = grupos.get(k);
+    if (!g) {
+      grupos.set(k, { ...c, ids: [...c.ids], medios: [...c.medios], impuestos: [...c.impuestos] });
+      continue;
+    }
+    g.ids.push(...c.ids);
+    g.abierta ||= c.abierta;
+    g.base = mas(g.base, c.base);
+    g.totalVentas = mas(g.totalVentas, c.totalVentas);
+    g.medios = sumarEnOrden(g.medios, c.medios);
+    g.ventasBrutas = mas(g.ventasBrutas, c.ventasBrutas);
+    g.totalDev = mas(g.totalDev, c.totalDev);
+    g.transacciones += c.transacciones;
+    g.devoluciones += c.devoluciones;
+    const impuestos = new Map(g.impuestos.map((i) => [D(i.tasa).toString(), { ...i }]));
+    for (const i of c.impuestos) {
+      const t = D(i.tasa).toString();
+      const a = impuestos.get(t);
+      if (a) {
+        a.base = mas(a.base, i.base);
+        a.valor = mas(a.valor, i.valor);
+      } else impuestos.set(t, { ...i });
+    }
+    g.impuestos = [...impuestos.values()];
+    g.fechaCierre =
+      g.fechaCierre === null || c.fechaCierre === null
+        ? null
+        : c.fechaCierre > g.fechaCierre
+          ? c.fechaCierre
+          : g.fechaCierre;
+  }
+  return [...grupos.values()];
+}
+
+export interface FilaResumenGeneral {
+  nombre: string;
+  sesiones: number;
+  total: string;
+}
+
+/** _armarResumenGeneral: el consolidado de todas las sesiones del informe. */
+export interface ResumenGeneral {
+  /** Primer y último día de apertura ('Y-m-d'). */
+  desde: string;
+  hasta: string;
+  totalVentas: string;
+  /** Por total, de mayor a menor. */
+  porCajero: FilaResumenGeneral[];
+  /** Por día ('Y-m-d'), en orden. */
+  porDia: FilaResumenGeneral[];
+  /** Por valor, de mayor a menor. */
+  medios: Array<[string, string]>;
+  transacciones: number;
+  devoluciones: number;
+  ventasBrutas: string;
+  totalDev: string;
+  /** Por tasa, de mayor a menor. */
+  impuestos: ImpuestoCierre[];
+  resumenes: ResumenesCierre;
+}
+
+const mayorPrimero = (a: string, b: string) => {
+  const x = D(a);
+  const y = D(b);
+  return y.mayorQue(x) ? 1 : x.mayorQue(y) ? -1 : 0;
+};
+
+/** Consolidado de las sesiones (una por elemento, sin agrupar) en el orden del informe. */
+export function resumenGeneral(
+  sesiones: CierreInforme[],
+  resumenes: ResumenesCierre,
+): ResumenGeneral {
+  const porCajero = new Map<string, FilaResumenGeneral>();
+  const porDia = new Map<string, FilaResumenGeneral>();
+  const sumar = (m: Map<string, FilaResumenGeneral>, k: string, total: string) => {
+    const f = m.get(k) ?? { nombre: k, sesiones: 0, total: '0' };
+    f.sesiones++;
+    f.total = D(f.total).sumar(D(total)).toString();
+    m.set(k, f);
+  };
+  let desde = '';
+  let hasta = '';
+  let medios: Array<[string, string]> = [];
+  const impuestos: ImpuestoCierre[][] = [];
+  for (const s of sesiones) {
+    const dia = s.fechaApertura.slice(0, 10);
+    if (dia !== '') {
+      if (desde === '' || dia < desde) desde = dia;
+      if (hasta === '' || dia > hasta) hasta = dia;
+      sumar(porDia, dia, s.totalVentas);
+    }
+    sumar(porCajero, s.usuario.trim() || '—', s.totalVentas);
+    medios = sumarEnOrden(medios, s.medios);
+    impuestos.push(s.impuestos);
+  }
+  const tasas = new Map<string, ImpuestoCierre>();
+  for (const i of impuestos.flat()) {
+    const t = D(i.tasa).toString();
+    const a = tasas.get(t) ?? { tasa: t, base: '0', valor: '0' };
+    a.base = D(a.base).sumar(D(i.base)).toString();
+    a.valor = D(a.valor).sumar(D(i.valor)).toString();
+    tasas.set(t, a);
+  }
+  return {
+    desde,
+    hasta,
+    totalVentas: suma(sesiones.map((s) => D(s.totalVentas))).toString(),
+    porCajero: [...porCajero.values()].sort((a, b) => mayorPrimero(a.total, b.total)),
+    porDia: [...porDia.values()].sort((a, b) =>
+      a.nombre < b.nombre ? -1 : a.nombre > b.nombre ? 1 : 0,
+    ),
+    medios: medios.sort((a, b) => mayorPrimero(a[1], b[1])),
+    transacciones: sesiones.reduce((n, s) => n + s.transacciones, 0),
+    devoluciones: sesiones.reduce((n, s) => n + s.devoluciones, 0),
+    ventasBrutas: suma(sesiones.map((s) => D(s.ventasBrutas))).toString(),
+    totalDev: suma(sesiones.map((s) => D(s.totalDev))).toString(),
+    impuestos: [...tasas.values()].sort((a, b) => mayorPrimero(a.tasa, b.tasa)),
+    resumenes,
+  };
+}
+
+/** 'Y-m-d' → 'd/m/Y'. */
+export const diaCorto = (ymd: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(ymd)
+    ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`
+    : ymd;
