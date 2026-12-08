@@ -2492,7 +2492,8 @@ referencia, estado y total actuales; clic o Enter abre la orden. `POST
 /api/web/compras/sugeridas/ordenes-creadas/consulta` (`fournisseur.commande.lire`). Lee
 `llx_integros_compras_ordenes_historial`, que erp-node ya escribía al crear las órdenes: sin SQL.
 Corrige integros: no filtraba la empresa ni el alcance del usuario; aquí, las reglas del listado de
-órdenes (comercial y almacenes).
+órdenes (comercial y almacenes). La fecha se guarda en hora local (integros y erp-node hasta ahora
+dejaban el `CURRENT_TIMESTAMP` de MySQL, en UTC: las filas anteriores quedan cinco horas adelante).
 
 ### Aplicación web: Compras → Compras sugeridas, etapa 3b (fórmulas por proveedor)
 

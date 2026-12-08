@@ -654,3 +654,18 @@ erp-node-mercaboy` (health 200; `POST …/ventas/productos/explicar` sin sesión
 - **Sin SQL.**
 - **Publicado (2026-12-08):** con la autorización del usuario, web compilada con restorecon (solo
   web; la API no cambió).
+
+**Compras: limpieza de pendientes y órdenes creadas desde Compras sugeridas (2026-12-08, rama
+historial-ordenes-sugeridas):**
+
+- Pedido del usuario tras revisar los pendientes de compras. En `docs/pendientes-equipo.md` se
+  quitaron o reescribieron los "Pendiente" que ya estaban hechos (etapas 3 de órdenes, B del PDF,
+  3 de Compras sugeridas, 2b, 3b, 3c y 4c de facturas, notas crédito, nota de ajuste DS5,
+  diálogos como panel) y se marcó como corregida la lista de fallos de integros de la etapa 1.
+- Botón **Órdenes creadas** (O) en Compras sugeridas: la pestaña "Historial de órdenes" de
+  integros, grilla del servidor con el alcance del listado de órdenes. La fecha del historial pasa
+  a hora local.
+- **Verificación:** unitarias del servicio y de la fecha, e2e de permisos, 159 pruebas web. En el
+  banco se crearon dos órdenes desde la API (aparecen con su estado y filtros; la nueva con la hora
+  local) y se borraron.
+- **Sin SQL:** SELECT en toda la base e INSERT ya concedido sobre el historial.

@@ -56,7 +56,7 @@ function armar(
     sugeridas as unknown as ComprasSugeridasService,
     repositorio as unknown as ComprasSugeridasRepositorio,
     edicion as unknown as OrdenesCompraEdicionService,
-    { ahora: () => new Date(2026, 11, 8, 13, 24, 8) } as never,
+    { ahora: () => new Date(2026, 11, 8, 13, 24, 8) },
   );
   return { servicio, sugeridas, repositorio, edicion };
 }
