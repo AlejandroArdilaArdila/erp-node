@@ -46,6 +46,7 @@ import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
 import { RecibosFactura } from './recibos-factura';
 import { NotaCreditoFactura } from './nota-credito-factura';
+import type { PestanaTitulo } from '../../nucleo/pestanas-titulo';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import type { NotaCreditoRegistrada } from './facturas-api';
 
@@ -124,6 +125,8 @@ interface FilaPago {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (f(); as f) {
+      <!-- La factura; con la nota crédito abierta en su pestaña queda oculta (conserva su estado). -->
+      <div class="vista-factura" [class.oculta]="vista() === 'nota'">
       <erp-resumen-ficha
         [titulo]="(tipos[f.tipo] ?? 'Factura') + ' ' + f.ref"
         [detalle]="
@@ -146,7 +149,7 @@ interface FilaPago {
             <button
               mat-stroked-button
               erpAtajo="D"
-              erpAtajoEtiqueta="Nota crédito de la factura"
+              [erpAtajoEtiqueta]="notaAbierta() ? 'Ir a la nota crédito' : 'Nota crédito de la factura'"
               (click)="abrirNota()"
             >
               <mat-icon>undo</mat-icon> Nota crédito
@@ -259,20 +262,17 @@ interface FilaPago {
       <mat-tab-nav-panel #panel class="panel">
         @switch (pestana()) {
           @case ('factura') {
-            @if (notando()) {
-              <erp-nota-credito-factura
-                [idFactura]="f.id"
-                (creada)="notaCreada($event)"
-                (cancelar)="notando.set(false)"
-              />
-            }
+            <!-- Ítems a la altura visible del panel: la grilla tiene su propio desplazamiento. -->
+            <div class="zona-lineas">
+            <div class="grilla-lineas">
             <ejs-grid
               erpVistaGrilla="factura-lineas"
               #vistaLineas="vistaGrilla"
               [dataSource]="lineasVista()"
               locale="es"
-              [allowPaging]="f.lineas.length > 50"
-              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              height="100%"
+              [allowPaging]="f.lineas.length > 500"
+              [pageSettings]="{ pageSize: 500, pageSizes: [100, 500, 1000] }"
               [allowSorting]="true"
               [allowFiltering]="true"
               [filterSettings]="{
@@ -381,6 +381,7 @@ interface FilaPago {
                 </e-column>
               </e-columns>
             </ejs-grid>
+            </div>
 
             <div class="totales">
               <dl>
@@ -395,6 +396,7 @@ interface FilaPago {
                 <dt class="fuerte">Total</dt>
                 <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
               </dl>
+            </div>
             </div>
 
             <h3>Pagos</h3>
@@ -599,6 +601,16 @@ interface FilaPago {
           }
         }
       </mat-tab-nav-panel>
+      </div>
+      @if (notaAbierta()) {
+        <erp-nota-credito-factura
+          [class.oculta]="vista() !== 'nota'"
+          [idFactura]="f.id"
+          [refFactura]="f.ref"
+          (creada)="notaCreada($event)"
+          (cancelar)="cerrarNota()"
+        />
+      }
     }
   `,
   styles: `
@@ -607,6 +619,26 @@ interface FilaPago {
       gap: 0.5rem;
       align-items: center;
       color: var(--mat-sys-error);
+    }
+    .vista-factura {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .oculta {
+      display: none !important;
+    }
+    /* Ítems y totales llenan lo visible del panel; pagos e información siguen debajo. */
+    .zona-lineas {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 18rem;
+    }
+    .grilla-lineas {
+      flex: 1;
+      min-height: 0;
     }
     .chip {
       padding: 0.1rem 0.55rem;
@@ -833,8 +865,15 @@ export class FichaFacturaComponente {
   protected readonly pesos = formatoPesos;
   protected readonly f = signal<FichaFactura | null>(null);
   protected readonly pagando = signal(false);
-  /** Panel de la nota crédito abierto (arriba de la pestaña Factura). */
-  protected readonly notando = signal(false);
+  /** Nota crédito abierta: va en su propia pestaña, junto al título del panel. */
+  readonly notaAbierta = signal(false);
+  /** Lo que se ve: la factura o la nota crédito (a todo el espacio de la ficha). */
+  readonly vista = signal<'factura' | 'nota'>('factura');
+  /** Pestañas junto al título para el panel lateral o la ventana (ver PestanasTitulo). */
+  readonly pestanasTitulo = computed<PestanaTitulo[]>(() =>
+    this.notaAbierta() ? [{ id: 'nota', texto: 'Nota crédito', cerrable: true }] : [],
+  );
+  readonly pestanaActiva = computed(() => (this.vista() === 'nota' ? 'nota' : null));
   private readonly aviso = inject(MatSnackBar);
   /** Se registró un pago (para refrescar el listado). */
   readonly pago = output<void>();
@@ -931,7 +970,7 @@ export class FichaFacturaComponente {
       const id = this.id();
       untracked(() => {
         this.pestana.set('factura');
-        this.notando.set(false);
+        this.cerrarNota();
         void this.cargar(id);
       });
     });
@@ -995,12 +1034,22 @@ export class FichaFacturaComponente {
   }
 
   protected abrirNota(): void {
-    this.pestana.set('factura');
-    this.notando.set(true);
+    this.notaAbierta.set(true);
+    this.vista.set('nota');
+  }
+
+  /** Pestaña elegida junto al título: `null` es la factura. */
+  elegirPestana(id: string | null): void {
+    this.vista.set(id === 'nota' && this.notaAbierta() ? 'nota' : 'factura');
+  }
+
+  cerrarNota(): void {
+    this.notaAbierta.set(false);
+    this.vista.set('factura');
   }
 
   protected async notaCreada(r: NotaCreditoRegistrada): Promise<void> {
-    this.notando.set(false);
+    this.cerrarNota();
     this.aviso.open([`Nota crédito ${r.ref} creada.`, ...r.avisos].join(' '), 'Cerrar', {
       duration: 10000,
     });

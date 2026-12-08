@@ -49,10 +49,12 @@ interface Fila extends LineaNotaCredito {
 
 /**
  * Nota crédito de la factura de venta (integros: «Crear nota crédito» con las líneas de la factura
- * y su validación). Se elige cuánto devolver de cada línea (O: todo lo que queda), la bodega a la
- * que vuelve la mercancía (B) y el motivo (M); G o Ctrl+S la crean y validan: consecutivo, asiento,
- * cruce con lo pendiente de la factura y envío a la DIAN. En las cantidades, ↑/↓ y Enter recorren
- * la columna.
+ * y su validación). Se abre en su propia pestaña junto al título de la ficha y ocupa todo el
+ * espacio, con fondo ámbar. Se elige cuánto devolver de cada línea: Agregar todos (O), Quitar todos
+ * (Q), el botón de cada fila o + / − en la cantidad; la fila agregada se resalta en verde y la que
+ * tiene el foco, en azul. Luego la bodega a la que vuelve la mercancía (B) y el motivo (M); G o
+ * Ctrl+S la crean y validan: consecutivo, asiento, cruce con lo pendiente de la factura y envío a
+ * la DIAN. En las cantidades, ↑/↓ y Enter recorren la columna.
  */
 @Component({
   selector: 'erp-nota-credito-factura',
@@ -73,128 +75,193 @@ interface Fila extends LineaNotaCredito {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="nota" aria-label="Nota crédito" (keydown.control.s)="atajoCrear($event)">
-      <h3>Nota crédito</h3>
+      <header class="encabezado">
+        <div class="titulo">
+          <mat-icon>undo</mat-icon>
+          <div>
+            <span class="tipo">Nota crédito</span>
+            <strong>Sobre la factura {{ refFactura() }}</strong>
+          </div>
+        </div>
+        @if (op(); as o) {
+          <div class="totales">
+            <span>Factura <strong class="moneda">{{ pesos(o.total) }}</strong></span>
+            <span>Pendiente <strong class="moneda">{{ pesos(o.pendiente) }}</strong></span>
+            <span>Líneas <strong>{{ agregadas() }} de {{ o.lineas.length }}</strong></span>
+            <span class="nota-total"
+              >Nota (aprox.) <strong class="moneda">{{ pesos(estimado() + '') }}</strong></span
+            >
+          </div>
+        }
+      </header>
       @if (error(); as e) {
         <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
       }
       @if (op(); as o) {
         @if (o.bloqueo) {
           <p class="aviso"><mat-icon>info</mat-icon> {{ o.bloqueo }}</p>
-          <button mat-stroked-button (click)="cancelar.emit()">Cerrar</button>
-        } @else {
-          <ejs-grid
-            erpVistaGrilla="factura-nota-credito"
-            #vista="vistaGrilla"
-            [dataSource]="filas()"
-            locale="es"
-            [allowPaging]="o.lineas.length > 50"
-            [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
-            [allowSorting]="true"
-            [allowFiltering]="true"
-            [filterSettings]="{
-              type: 'FilterBar',
-              showFilterBarOperator: false,
-              showFilterBarStatus: false,
-            }"
-            [allowResizing]="true"
-            [allowReordering]="true"
-            [showColumnChooser]="true"
-            gridLines="Both"
-            [enableHover]="true"
-          >
-            <ng-template #toolbarTemplate>
-              <erp-barra-grilla
-                [vista]="vista"
-                [filtrosActivos]="filtros.filtros().size"
-                [ocupado]="ocupado()"
-                (recargar)="cargar()"
-                (quitarFiltros)="filtros.limpiar()"
-              />
-            </ng-template>
-            <e-columns>
-              <e-column field="producto" headerText="Producto" width="300">
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-              <e-column
-                field="precioN"
-                headerText="Precio"
-                width="130"
-                textAlign="Right"
-                type="number"
-              >
-                <ng-template #template let-x>{{ pesos(x.subprecio) }}</ng-template>
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-              <e-column field="descuento" headerText="Desc. %" width="90" textAlign="Right">
-                <ng-template #template let-x>{{ +x.descuento ? numero(x.descuento) : '' }}</ng-template>
-              </e-column>
-              <e-column field="cantidad" headerText="Facturado" width="100" textAlign="Right">
-                <ng-template #template let-x>{{ numero(x.cantidad) }}</ng-template>
-              </e-column>
-              <e-column
-                field="quedanN"
-                headerText="Quedan"
-                width="100"
-                textAlign="Right"
-                type="number"
-              >
-                <ng-template #template let-x>{{ numero(x.quedanN + '') }}</ng-template>
-                <ng-template #filterTemplate>
-                  <erp-filtro-columna campo="quedanN" tipo="numero" [filtros]="filtros" />
-                </ng-template>
-              </e-column>
-              <e-column
-                field="devolver"
-                headerText="Devolver"
-                width="120"
-                textAlign="Right"
-                [allowFiltering]="false"
-                [allowSorting]="false"
-              >
-                <ng-template #template let-x>
-                  @if (x.conLote) {
-                    <span class="pista">Con lote: en integros</span>
-                  } @else {
-                    <input
-                      class="cantidad"
-                      [class.mal]="!valida(x)"
-                      inputmode="decimal"
-                      placeholder="0"
-                      [disabled]="x.quedanN <= 0"
-                      [ngModel]="cantidades()[x.indice]"
-                      (ngModelChange)="cambiar(x.indice, $event)"
-                      (keydown)="teclaCelda($event)"
-                      (click)="$event.stopPropagation()"
-                      [attr.aria-label]="'Cantidad a devolver de ' + x.producto"
-                    />
-                  }
-                </ng-template>
-              </e-column>
-            </e-columns>
-          </ejs-grid>
-          <div class="totales">
-            <span>Factura <strong class="moneda">{{ pesos(o.total) }}</strong></span>
-            <span>Pendiente <strong class="moneda">{{ pesos(o.pendiente) }}</strong></span>
-            <span
-              >Nota (aprox.) <strong class="moneda">{{ pesos(estimado() + '') }}</strong></span
-            >
+          <div>
+            <button mat-stroked-button (click)="cancelar.emit()">Cerrar</button>
           </div>
-          <div class="campos">
+        } @else {
+          <div class="herramientas">
             <button
               mat-stroked-button
               erpAtajo="O"
-              erpAtajoEtiqueta="Devolver todo lo que queda"
+              erpAtajoEtiqueta="Agregar todos los productos (todo lo que queda)"
               (click)="todo()"
               [disabled]="ocupado()"
             >
-              <mat-icon>select_all</mat-icon> Todo
+              <mat-icon>playlist_add</mat-icon> Agregar todos
             </button>
+            <button
+              mat-stroked-button
+              erpAtajo="Q"
+              erpAtajoEtiqueta="Quitar todos los productos"
+              (click)="quitarTodos()"
+              [disabled]="ocupado() || agregadas() === 0"
+            >
+              <mat-icon>playlist_remove</mat-icon> Quitar todos
+            </button>
+            <span class="ayuda"
+              >En Devolver: ↑/↓ y Enter recorren la columna; + agrega la línea completa y − la
+              quita.</span
+            >
+          </div>
+          <div class="grilla">
+            <ejs-grid
+              erpVistaGrilla="factura-nota-credito"
+              #vista="vistaGrilla"
+              [dataSource]="filas()"
+              locale="es"
+              height="100%"
+              [allowPaging]="o.lineas.length > 100"
+              [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 500] }"
+              [allowSorting]="true"
+              [allowFiltering]="true"
+              [filterSettings]="{
+                type: 'FilterBar',
+                showFilterBarOperator: false,
+                showFilterBarStatus: false,
+              }"
+              [allowResizing]="true"
+              [allowReordering]="true"
+              [showColumnChooser]="true"
+              gridLines="Both"
+              [enableHover]="true"
+            >
+              <ng-template #toolbarTemplate>
+                <erp-barra-grilla
+                  [vista]="vista"
+                  [filtrosActivos]="filtros.filtros().size"
+                  [ocupado]="ocupado()"
+                  (recargar)="cargar()"
+                  (quitarFiltros)="filtros.limpiar()"
+                />
+              </ng-template>
+              <e-columns>
+                <e-column field="producto" headerText="Producto" minWidth="180" [clipMode]="'EllipsisWithTooltip'">
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="precioN"
+                  headerText="Precio"
+                  width="120"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-x>{{ pesos(x.subprecio) }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column field="descuento" headerText="Desc. %" width="90" textAlign="Right">
+                  <ng-template #template let-x>{{
+                    +x.descuento ? numero(x.descuento) : ''
+                  }}</ng-template>
+                </e-column>
+                <e-column field="cantidad" headerText="Facturado" width="95" textAlign="Right">
+                  <ng-template #template let-x>{{ numero(x.cantidad) }}</ng-template>
+                </e-column>
+                <e-column
+                  field="quedanN"
+                  headerText="Quedan"
+                  width="90"
+                  textAlign="Right"
+                  type="number"
+                >
+                  <ng-template #template let-x>{{ numero(x.quedanN + '') }}</ng-template>
+                  <ng-template #filterTemplate>
+                    <erp-filtro-columna campo="quedanN" tipo="numero" [filtros]="filtros" />
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="devolver"
+                  headerText="Devolver"
+                  width="120"
+                  textAlign="Right"
+                  [allowFiltering]="false"
+                  [allowSorting]="false"
+                >
+                  <ng-template #template let-x>
+                    @if (x.conLote) {
+                      <span class="pista">Con lote: en integros</span>
+                    } @else {
+                      <input
+                        class="cantidad"
+                        [class.mal]="!valida(x)"
+                        [class.agregada]="agregada(x.indice)"
+                        inputmode="decimal"
+                        placeholder="0"
+                        [disabled]="x.quedanN <= 0"
+                        [ngModel]="cantidades()[x.indice]"
+                        (ngModelChange)="cambiar(x.indice, $event)"
+                        (keydown)="teclaCelda($event, x)"
+                        (click)="$event.stopPropagation()"
+                        [attr.aria-label]="'Cantidad a devolver de ' + x.producto"
+                      />
+                    }
+                  </ng-template>
+                </e-column>
+                <e-column
+                  field="accion"
+                  headerText=""
+                  width="105"
+                  [allowFiltering]="false"
+                  [allowSorting]="false"
+                >
+                  <ng-template #template let-x>
+                    @if (!x.conLote && x.quedanN > 0) {
+                      @if (agregada(x.indice)) {
+                        <button
+                          type="button"
+                          class="accion quitar"
+                          (click)="quitar(x.indice); $event.stopPropagation()"
+                          [attr.aria-label]="'Quitar ' + x.producto"
+                        >
+                          <mat-icon>remove_circle_outline</mat-icon> Quitar
+                        </button>
+                      } @else {
+                        <button
+                          type="button"
+                          class="accion"
+                          (click)="agregar(x); $event.stopPropagation()"
+                          [attr.aria-label]="'Agregar ' + x.producto"
+                        >
+                          <mat-icon>add_circle_outline</mat-icon> Agregar
+                        </button>
+                      }
+                    }
+                  </ng-template>
+                </e-column>
+              </e-columns>
+            </ejs-grid>
+          </div>
+          <footer class="pie">
             @if (o.devuelveInventario) {
-              <mat-form-field class="bodega">
+              <mat-form-field class="bodega" subscriptSizing="dynamic">
                 <mat-label>Bodega que recibe la mercancía</mat-label>
                 <mat-select
                   erpAtajo="B"
@@ -208,7 +275,7 @@ interface Fila extends LineaNotaCredito {
                 </mat-select>
               </mat-form-field>
             }
-            <mat-form-field class="motivo">
+            <mat-form-field class="motivo" subscriptSizing="dynamic">
               <mat-label>Motivo</mat-label>
               <input
                 matInput
@@ -220,52 +287,72 @@ interface Fila extends LineaNotaCredito {
                 placeholder="Devolución, error en el precio…"
               />
             </mat-form-field>
-          </div>
-          <div class="acciones">
-            <button mat-stroked-button (click)="cancelar.emit()" [disabled]="ocupado()">
-              Cancelar
-            </button>
-            <button
-              mat-flat-button
-              erpAtajo="G"
-              erpAtajoEtiqueta="Crear la nota crédito"
-              (click)="crear()"
-              [disabled]="ocupado() || !lista()"
-            >
-              <mat-icon>undo</mat-icon> Crear nota crédito
-            </button>
-          </div>
+            <div class="acciones">
+              <button mat-stroked-button (click)="cancelar.emit()" [disabled]="ocupado()">
+                Cancelar
+              </button>
+              <button
+                mat-flat-button
+                erpAtajo="G"
+                erpAtajoEtiqueta="Crear la nota crédito"
+                (click)="crear()"
+                [disabled]="ocupado() || !lista()"
+              >
+                <mat-icon>undo</mat-icon> Crear nota crédito
+              </button>
+            </div>
+          </footer>
         }
       }
     </section>
   `,
   styles: `
+    /* Ocupa todo el espacio de la ficha, con fondo propio para no confundirla con la factura. */
+    :host {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      background: var(--erp-nota-fondo);
+      border-top: 3px solid var(--erp-nota);
+    }
     .nota {
-      margin-bottom: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      flex: 1;
+      min-height: 0;
       padding: 0.75rem 1rem;
-      border: 1px solid var(--mat-sys-primary);
     }
-    h3 {
-      margin: 0 0 0.5rem;
+    .nota > * {
+      flex-shrink: 0;
     }
-    .error,
-    .aviso {
+    .encabezado {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem 1.5rem;
+    }
+    .titulo {
       display: flex;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.6rem;
+      color: var(--erp-nota);
     }
-    .error {
-      color: var(--mat-sys-error);
+    .titulo div {
+      display: flex;
+      flex-direction: column;
     }
-    .aviso {
-      color: #7a4a00;
+    .tipo {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
     .totales {
       display: flex;
-      justify-content: flex-end;
-      gap: 1.5rem;
-      padding: 0.5rem 0.6rem;
-      background: var(--mat-sys-surface-container-high);
+      flex-wrap: wrap;
+      gap: 0.4rem 1.5rem;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
     }
@@ -273,24 +360,62 @@ interface Fila extends LineaNotaCredito {
       display: flex;
       align-items: baseline;
       gap: 0.4rem;
+      color: var(--mat-sys-on-surface-variant);
     }
-    .campos,
-    .acciones {
+    .totales strong {
+      color: var(--mat-sys-on-surface);
+    }
+    .nota-total strong {
+      font-size: 1.15rem;
+      color: var(--erp-nota);
+    }
+    .herramientas {
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0.75rem;
-      margin-top: 0.75rem;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
     }
-    .acciones {
-      justify-content: flex-end;
+    .ayuda {
+      font-size: 0.8rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    /* La grilla toma el alto que queda y se desplaza sola. */
+    .nota > .grilla {
+      flex: 1 1 0;
+      min-height: 10rem;
+    }
+    .pie {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      padding-top: 0.6rem;
+      border-top: 1px solid var(--erp-nota-borde);
     }
     .bodega {
-      width: 16rem;
+      width: 20rem;
     }
     .motivo {
       flex: 1;
       min-width: 16rem;
+    }
+    .acciones {
+      display: flex;
+      gap: 0.75rem;
+      margin-left: auto;
+    }
+    .error,
+    .aviso {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin: 0;
+    }
+    .error {
+      color: var(--mat-sys-error);
+    }
+    .aviso {
+      color: var(--erp-nota);
     }
     .cantidad {
       width: 6rem;
@@ -301,6 +426,10 @@ interface Fila extends LineaNotaCredito {
       font: inherit;
       text-align: right;
     }
+    .cantidad.agregada {
+      border-color: var(--erp-exito);
+      font-weight: 600;
+    }
     .cantidad.mal {
       border-color: var(--mat-sys-error);
     }
@@ -308,11 +437,59 @@ interface Fila extends LineaNotaCredito {
       font-size: 0.8rem;
       color: var(--mat-sys-on-surface-variant);
     }
+    .accion {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.15rem 0.4rem;
+      border: 0;
+      background: transparent;
+      color: var(--erp-exito);
+      font: inherit;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    .accion.quitar {
+      color: var(--mat-sys-error);
+    }
+    .accion mat-icon {
+      font-size: 1.1rem;
+      width: 1.1rem;
+      height: 1.1rem;
+    }
+    /* Fila agregada a la nota: verde, con un destello al agregarla. Con !important para ganarle
+       al hover de Syncfusion (selector con muchos :not). */
+    :host ::ng-deep .e-grid .e-row:has(input.cantidad.agregada) td.e-rowcell {
+      background: var(--erp-fila-agregada) !important;
+      animation: erp-fila-destello 900ms ease-out;
+    }
+    /* Fila con el foco (en la cantidad, sus botones o la celda): azul y una marca a la izquierda. */
+    :host ::ng-deep .e-grid .e-row:focus-within td.e-rowcell {
+      background: var(--erp-fila-foco) !important;
+    }
+    :host ::ng-deep .e-grid .e-row:has(input.cantidad.agregada):focus-within td.e-rowcell {
+      background: color-mix(in srgb, #1565c0 30%, var(--erp-fila-agregada)) !important;
+    }
+    :host ::ng-deep .e-grid .e-row:focus-within td.e-rowcell:first-child {
+      box-shadow: inset 4px 0 0 #1565c0;
+    }
+    @keyframes erp-fila-destello {
+      from {
+        background: color-mix(in srgb, #1b7f3b 50%, var(--mat-sys-surface));
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :host ::ng-deep .e-grid .e-row td.e-rowcell {
+        animation: none !important;
+      }
+    }
   `,
 })
 export class NotaCreditoFactura implements OnInit {
   private readonly api = inject(FacturasApi);
   readonly idFactura = input.required<number>();
+  /** Número de la factura, para el encabezado. */
+  readonly refFactura = input('');
   readonly creada = output<NotaCreditoRegistrada>();
   readonly cancelar = output<void>();
 
@@ -353,6 +530,11 @@ export class NotaCreditoFactura implements OnInit {
     });
     return -total;
   });
+
+  /** Líneas con cantidad a devolver. */
+  protected readonly agregadas = computed(
+    () => this.cantidades().filter((c) => num(c ?? '') > 0).length,
+  );
 
   protected readonly lista = computed(() => {
     const ls = this.op()?.lineas ?? [];
@@ -408,8 +590,33 @@ export class NotaCreditoFactura implements OnInit {
     );
   }
 
-  protected teclaCelda(e: KeyboardEvent): void {
+  protected agregada(indice: number): boolean {
+    return num(this.cantidades()[indice] ?? '') > 0;
+  }
+
+  /** Agrega la línea completa (todo lo que queda por devolver). */
+  protected agregar(f: Fila): void {
+    if (f.conLote || f.quedanN <= 0) return;
+    this.cambiar(f.indice, String(f.quedanN));
+  }
+
+  protected quitar(indice: number): void {
+    this.cambiar(indice, '');
+  }
+
+  protected quitarTodos(): void {
+    this.cantidades.update((c) => c.map(() => ''));
+  }
+
+  protected teclaCelda(e: KeyboardEvent, f?: Fila): void {
     e.stopPropagation();
+    // + agrega la línea completa y − la quita (la cantidad solo admite dígitos y coma).
+    if (f && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === '+' || e.key === '-')) {
+      e.preventDefault();
+      if (e.key === '+') this.agregar(f);
+      else this.quitar(f.indice);
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') {
       this.atajoCrear(e);
       return;
