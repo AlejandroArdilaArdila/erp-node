@@ -424,3 +424,9 @@ sesión) y web publicada. Sigue P3: los PDF del cierre.
 - **Sin script SQL:** solo lee.
 - **Estado:** unido en `feat/tablero-inicio` (ea927f1). Sin publicar: el clasificador de permisos negó
   los pasos de `publicarCambios`. Falta la autorización del usuario.
+
+**Informe del rango publicado (2026-12-08):** con la autorización del usuario se corrieron los pasos
+
+de `publicarCambios`: API recargada (health ok; `pdf-rango` da 403 sin la cabecera web y 401 sin
+
+sesión) y web publicada.
