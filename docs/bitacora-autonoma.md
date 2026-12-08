@@ -558,3 +558,6 @@ sesión) y web publicada.
   cartera por documento; capturas de portada, resumen, ventas por producto, comparativos, mensuales,
   utilidad, margen, existencias, proyección y los tres detalles.
 - **Sin SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+  erp-node-mercaboy` (health 200; `/api/web/informes/opciones` sin sesión 401) y web compilada con
+  restorecon.
