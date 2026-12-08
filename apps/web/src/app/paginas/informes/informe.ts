@@ -35,7 +35,7 @@ import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { DetalleInformeComponente } from './detalle-informe';
 import { aLaDerecha, exportable, formatear, negativo } from './formato-informe';
@@ -45,6 +45,7 @@ import type {
   ColumnaInforme,
   DefInforme,
   DetalleInforme,
+  OpcionConfig,
   OpcionParametro,
   ParametroInforme,
   RespuestaInforme,
@@ -115,6 +116,17 @@ const vacio = (v: unknown) =>
           <p class="nota"><mat-icon>info</mat-icon> {{ n }}</p>
         }
       </div>
+      @if (puedeConfigurar()) {
+        <button
+          mat-stroked-button
+          type="button"
+          erpAtajo="O"
+          erpAtajoEtiqueta="Configuración del costo y el margen (para todos los usuarios)"
+          (click)="abrirConfig()"
+        >
+          <mat-icon>tune</mat-icon> Configuración
+        </button>
+      }
     </header>
 
     @if (d.parametros.length) {
@@ -369,6 +381,48 @@ const vacio = (v: unknown) =>
       </div>
     }
 
+    @if (configAbierta()) {
+      <erp-panel-lateral titulo="Configuración" [subtitulo]="d.titulo" (cerrar)="cerrarConfig()">
+        <form class="formulario" (ngSubmit)="guardarConfig()" (keydown.control.s)="atajoGuardar($event)">
+          <p class="tenue">Aplica para todos los usuarios del informe.</p>
+          @if (errorConfig(); as e) {
+            <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+          }
+          @if (datosConfig(); as datos) {
+            @for (campo of d.configuracion?.campos ?? []; track campo.clave; let i = $index) {
+              @let opciones = campo.opciones(datos);
+              <mat-form-field subscriptSizing="dynamic">
+                <mat-label>{{ campo.etiqueta }}</mat-label>
+                <mat-select
+                  [name]="campo.clave"
+                  [attr.data-primero]="i === 0 ? '' : null"
+                  [ngModel]="valoresConfig()[campo.clave]"
+                  (ngModelChange)="ponerConfig(campo.clave, $event)"
+                >
+                  @for (o of opciones; track o.valor) {
+                    <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              @if (descripcionConfig(opciones, campo.clave); as texto) {
+                <p class="ayuda-config">{{ texto }}</p>
+              }
+            }
+            <div class="acciones">
+              <span class="espacio"></span>
+              <button mat-button type="button" (click)="cerrarConfig()">Cancelar</button>
+              <button mat-flat-button type="submit" erpAtajo="G" [disabled]="guardandoConfig()">
+                <mat-icon>save</mat-icon> Guardar
+              </button>
+            </div>
+            <p class="teclas">G o Ctrl+S guardar · Esc cerrar</p>
+          } @else if (!errorConfig()) {
+            <p class="tenue">Cargando…</p>
+          }
+        </form>
+      </erp-panel-lateral>
+    }
+
     @if (detalleAbierto()) {
       <erp-panel-lateral
         [titulo]="detalle()?.titulo ?? 'Detalle'"
@@ -393,6 +447,35 @@ const vacio = (v: unknown) =>
       gap: 0.6rem;
       height: 100%;
       min-height: 0;
+    }
+    .cabecera {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+    .formulario {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .ayuda-config {
+      margin: -0.2rem 0 0.4rem;
+      font-size: 0.8rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .acciones {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .espacio {
+      flex: 1;
+    }
+    .teclas {
+      margin: 0;
+      font-size: 0.75rem;
+      color: var(--mat-sys-on-surface-variant);
     }
     .cabecera h2 {
       margin: 0;
@@ -480,6 +563,7 @@ const vacio = (v: unknown) =>
 })
 export class InformeComponente {
   private readonly api = inject(InformesApi);
+  private readonly sesion = inject(SesionService);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
   readonly def = input.required<DefInforme>();
@@ -494,6 +578,16 @@ export class InformeComponente {
   protected readonly nota = signal<string | null>(null);
   private readonly respuesta = signal<RespuestaInforme | null>(null);
   protected readonly detalleAbierto = signal(false);
+  protected readonly configAbierta = signal(false);
+  /** Lo que devolvió el GET de la configuración (valores actuales y opciones). */
+  protected readonly datosConfig = signal<Record<string, unknown> | null>(null);
+  protected readonly valoresConfig = signal<Record<string, string>>({});
+  protected readonly errorConfig = signal<string | null>(null);
+  protected readonly guardandoConfig = signal(false);
+  protected readonly puedeConfigurar = computed(() => {
+    const c = this.def().configuracion;
+    return !!c && this.sesion.tiene(c.permiso);
+  });
   protected readonly detalle = signal<DetalleInforme | null>(null);
   protected readonly errorDetalle = signal<string | null>(null);
   private esperaBusqueda: ReturnType<typeof setTimeout> | undefined;
@@ -603,6 +697,7 @@ export class InformeComponente {
     this.candidatos.set({});
     this.nota.set(null);
     this.cerrarDetalle();
+    this.cerrarConfig();
     this.consultado = false;
     // Ordenables del servidor para este informe.
     this.actualizarOrdenables();
@@ -624,12 +719,7 @@ export class InformeComponente {
             this.c.error.set(mensajeDeError(e));
           }
         }),
-      d.nota
-        ? d
-            .nota(this.api)
-            .then((n) => this.def() === d && this.nota.set(n))
-            .catch(() => undefined)
-        : Promise.resolve(),
+      this.cargarNota(d),
     ]);
     if (this.def() === d && !this.faltante()) await this.consultar();
   }
@@ -846,6 +936,76 @@ export class InformeComponente {
       this.c.error.set(mensajeDeError(e));
     } finally {
       this.c.exportando.set(false);
+    }
+  }
+
+  /** Nota del informe (la configuración del costo): al abrirlo y después de cambiarla. */
+  private async cargarNota(d: DefInforme): Promise<void> {
+    if (!d.nota) return;
+    try {
+      const n = await d.nota(this.api);
+      if (this.def() === d) this.nota.set(n);
+    } catch {
+      /* Sin nota. */
+    }
+  }
+
+  protected async abrirConfig(): Promise<void> {
+    const c = this.def().configuracion;
+    if (!c) return;
+    this.datosConfig.set(null);
+    this.errorConfig.set(null);
+    this.configAbierta.set(true);
+    try {
+      const datos = await this.api.get<Record<string, unknown>>(c.ruta);
+      this.valoresConfig.set(
+        Object.fromEntries(c.campos.map((k) => [k.clave, String(datos[k.clave] ?? '')])),
+      );
+      this.datosConfig.set(datos);
+      setTimeout(() =>
+        document.querySelector<HTMLElement>('erp-panel-lateral [data-primero]')?.focus(),
+      );
+    } catch (e) {
+      this.errorConfig.set(mensajeDeError(e));
+    }
+  }
+
+  protected cerrarConfig(): void {
+    this.configAbierta.set(false);
+    this.datosConfig.set(null);
+    this.errorConfig.set(null);
+  }
+
+  protected ponerConfig(clave: string, valor: string): void {
+    this.valoresConfig.update((v) => ({ ...v, [clave]: valor }));
+  }
+
+  protected descripcionConfig(opciones: OpcionConfig[], clave: string): string | null {
+    const v = this.valoresConfig()[clave];
+    return opciones.find((o) => o.valor === v)?.descripcion ?? null;
+  }
+
+  protected atajoGuardar(ev: Event): void {
+    ev.preventDefault();
+    void this.guardarConfig();
+  }
+
+  /** Guarda la configuración, recarga la nota y vuelve a consultar con el costo nuevo. */
+  protected async guardarConfig(): Promise<void> {
+    const d = this.def();
+    const c = d.configuracion;
+    if (!c || this.guardandoConfig()) return;
+    this.guardandoConfig.set(true);
+    this.errorConfig.set(null);
+    try {
+      await this.api.post(c.ruta, this.valoresConfig());
+      this.cerrarConfig();
+      await this.cargarNota(d);
+      if (this.consultado && this.def() === d) await this.c.cargar(this.c.ultimoEstado);
+    } catch (e) {
+      this.errorConfig.set(mensajeDeError(e));
+    } finally {
+      this.guardandoConfig.set(false);
     }
   }
 }

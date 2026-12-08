@@ -32,6 +32,31 @@ export interface ColumnaInforme {
   enlace?: boolean;
 }
 
+/** Opción de un campo de la configuración del informe. */
+export interface OpcionConfig {
+  valor: string;
+  texto: string;
+  descripcion?: string;
+}
+
+/** Un campo del panel Configuración: su valor y sus opciones salen del GET de `ruta`. */
+export interface CampoConfig {
+  clave: string;
+  etiqueta: string;
+  opciones: (config: Record<string, unknown>) => OpcionConfig[];
+}
+
+/**
+ * Configuración del costo y el margen de un informe (los costoConfig/margenConfig de Dolibarr):
+ * `GET ruta` la lee y `POST ruta` la guarda para todos los usuarios.
+ */
+export interface ConfigInforme {
+  ruta: string;
+  /** Permiso para cambiarla (el que exige Dolibarr; algunos piden el de exportar). */
+  permiso: string;
+  campos: CampoConfig[];
+}
+
 /** Opción de un parámetro (lista, varias o búsqueda). */
 export interface OpcionParametro {
   valor: string | number;
@@ -144,6 +169,8 @@ export interface DefInforme {
   orden?: { campo: string; descendente: boolean };
   /** Filas por página (por defecto 100). */
   pagina?: number;
+  /** Configuración del costo y el margen (botón Configuración, para todos los usuarios). */
+  configuracion?: ConfigInforme;
   /** Texto informativo cargado al abrir (p. ej. la fuente del costo configurada). */
   nota?: (api: InformesApi) => Promise<string | null>;
   /** Detalle de una fila en el panel lateral. */

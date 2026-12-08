@@ -9,6 +9,13 @@ const tokens: Record<string, { id: number; permisos: string[] }> = {
   ['r'.repeat(64)]: { id: 6, permisos: ['informes.informes.ver_informe_reabastecimiento'] },
   ['j'.repeat(64)]: { id: 7, permisos: ['informes.informes.ver_informe_ajustes_de_salida'] },
   ['i'.repeat(64)]: { id: 8, permisos: ['informes.informes.ver_informe_inventario'] },
+  ['e'.repeat(64)]: {
+    id: 9,
+    permisos: [
+      'informes.informes.ver_informe_inventario',
+      'informes.informes.export_informe_inventario',
+    ],
+  },
 };
 const porId = new Map(Object.values(tokens).map((t) => [t.id, t.permisos]));
 const sesiones = {
@@ -31,6 +38,7 @@ const informes = {
   ajustesSalida: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
   consultarInventario: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
   configCostoInventario: vi.fn(async () => ({ fuente: 'costo' })),
+  guardarConfigCostoInventario: vi.fn(async () => ({ fuente: 'pmp' })),
   productosInventario: vi.fn(async () => []),
 };
 
@@ -80,5 +88,13 @@ describe('Informes de inventario web (e2e)', () => {
     await get('existencias/productos?q=arroz', agotada).expect(403);
     await get('existencias/productos?q=arroz', inventario).expect(200, []);
     expect(informes.productosInventario).toHaveBeenCalledWith(1, 'arroz');
+  });
+
+  it('cambiar el costo del inventario exige el permiso de exportar, como en Dolibarr', async () => {
+    const [, , , inventario, exporta] = Object.keys(tokens);
+    const cuerpo = { fuente: 'pmp', iva: 'con', almacenes: 'suyos' };
+    await post('existencias/costo', inventario).send(cuerpo).expect(403);
+    await post('existencias/costo', exporta).send(cuerpo).expect(200, { fuente: 'pmp' });
+    expect(informes.guardarConfigCostoInventario).toHaveBeenCalledWith(1, cuerpo);
   });
 });

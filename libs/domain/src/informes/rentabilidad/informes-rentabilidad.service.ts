@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
-import { ConfigInformesService } from '../costos/config-informes.service.js';
+import { ConfigInformesService, leerConfigInforme } from '../costos/config-informes.service.js';
 import {
   ETIQUETAS_FUENTE_COSTO,
   type FuenteCosto,
@@ -60,7 +60,7 @@ const CONFIG = {
 >;
 type InformeConMargen = keyof typeof CONFIG;
 
-/** Configuración del costo y el margen de un informe (GET margenConfig, solo consulta). */
+/** Configuración del costo y el margen de un informe (margenConfig). */
 export interface ConfigMargenRentabilidad {
   fuente: FuenteCosto;
   /** 'valor': margen en pesos; 'pct': en % con la fórmula de la empresa. */
@@ -82,8 +82,8 @@ const ETIQUETA_FORMULA: Record<TipoMargen, string> = {
  *  - utilidad_factura.php (UtilidadfacturaApi): permiso ver_informe_utilidad_factura;
  *  - margen_producto.php (MargenporproductoApi): permiso ver_informe_margen_producto;
  *  - ingresos_cliente.php (InformesApi::ingresosPorCliente): permiso ver_informe_ingresos_cliente.
- * Los permisos los exige el controlador. Cambiar la configuración del margen y exportar a Excel
- * siguen en Dolibarr por ahora.
+ * Los permisos los exige el controlador; con el del informe también se cambia la configuración
+ * del costo y el margen (saveMargenConfig).
  */
 @Injectable()
 export class InformesRentabilidadService {
@@ -128,6 +128,21 @@ export class InformesRentabilidadService {
         { clave: 'pct', etiqueta: `Porcentaje: ${ETIQUETA_FORMULA[o.tipoMargen]}` },
       ],
     };
+  }
+
+  /** Guarda la fuente del costo y la forma del margen (saveMargenConfig); devuelve la nueva. */
+  async guardarConfigMargen(
+    informe: InformeConMargen,
+    entidad: number,
+    entrada: unknown,
+  ): Promise<ConfigMargenRentabilidad> {
+    const c = leerConfigInforme(entrada, {
+      fuente: { valores: FUENTES_COSTO, error: 'Opción no válida.' },
+      forma: { valores: ['valor', 'pct'], error: 'Opción no válida.' },
+    });
+    const k = CONFIG[informe];
+    await this.config.guardar({ [k.fuente]: c.fuente!, [k.forma]: c.forma! }, entidad);
+    return this.configMargen(informe);
   }
 
   /** Grilla de Utilidad real (listUtilidad). */

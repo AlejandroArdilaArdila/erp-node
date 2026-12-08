@@ -13,12 +13,17 @@ const LECTOR = 'l'.repeat(64);
 const SIN = 's'.repeat(64);
 const PRODUCTOS = 'p'.repeat(64);
 const CLIENTES = 'c'.repeat(64);
+const EXPORTA = 'e'.repeat(64);
 const usuario = (id: number) => ({ id, login: `u${id}`, nombre: 'U', admin: false, entity: 1 });
 const PERMISOS: Record<number, string[]> = {
   5: ['informes.informes.ver_informe_resumen_ventas'],
   6: ['facture.lire'],
   7: ['informes.informes.ver_informe_ventas_productos'],
   8: ['informes.informes.ver_informe_compras_cliente'],
+  9: [
+    'informes.informes.ver_informe_ventas_productos',
+    'informes.informes.export_informe_ventas_productos',
+  ],
 };
 const sesiones = {
   usuarioDeToken: vi.fn(async (t: string) =>
@@ -30,7 +35,9 @@ const sesiones = {
           ? { usuario: usuario(7), idToken: 3 }
           : t === CLIENTES
             ? { usuario: usuario(8), idToken: 4 }
-            : null,
+            : t === EXPORTA
+              ? { usuario: usuario(9), idToken: 5 }
+              : null,
   ),
   tienePermiso: vi.fn(async (u: { id: number }, p: string) => PERMISOS[u.id]?.includes(p) ?? false),
   perfil: vi.fn(async (u: { id: number }) => ({ permisos: PERMISOS[u.id] ?? [] })),
@@ -39,11 +46,13 @@ const resumen = { consultar: vi.fn(async () => ({ filas: [], total: 0 })) };
 const productos = {
   consultar: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
   configCosto: vi.fn(async () => ({ fuente: 'periodo' })),
+  guardarConfigCosto: vi.fn(async () => ({ fuente: 'pmp' })),
 };
 const porMes = {
   consultar: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
   detalleDiario: vi.fn(async () => []),
   configCosto: vi.fn(async () => ({ fuente: 'pmp' })),
+  guardarConfigCosto: vi.fn(async () => ({ fuente: 'costo' })),
 };
 const clientes = {
   consultar: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
@@ -124,5 +133,24 @@ describe('Informes de ventas web (e2e)', () => {
       .send({ idCliente: 2, idProducto: 9 })
       .expect(200, []);
     await con(http().get(`${ruta}/costo`), PRODUCTOS).expect(200, { fuente: 'pmp' });
+  });
+
+  it('cambiar el costo: Ventas de productos con su permiso; Ventas por mes con el de exportar', async () => {
+    const r = '/api/web/informes/ventas';
+    await con(http().post(`${r}/productos/costo`), LECTOR)
+      .send({ fuente: 'pmp' })
+      .expect(403);
+    await con(http().post(`${r}/productos/costo`), PRODUCTOS)
+      .send({ fuente: 'pmp' })
+      .expect(200, { fuente: 'pmp' });
+    expect(productos.guardarConfigCosto).toHaveBeenCalledWith(1, { fuente: 'pmp' });
+    // Como en Dolibarr: ver el informe no basta para cambiar el costo de Ventas por mes.
+    await con(http().post(`${r}/productos-mes/costo`), PRODUCTOS)
+      .send({ fuente: 'costo' })
+      .expect(403);
+    await con(http().post(`${r}/productos-mes/costo`), EXPORTA)
+      .send({ fuente: 'costo' })
+      .expect(200, { fuente: 'costo' });
+    expect(porMes.guardarConfigCosto).toHaveBeenCalledWith(1, { fuente: 'costo' });
   });
 });

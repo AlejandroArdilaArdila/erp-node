@@ -114,6 +114,20 @@ export class InformesVentasWebController {
     return this.productos.configCosto();
   }
 
+  @Post('productos/costo')
+  @HttpCode(200)
+  @PermisoWeb('informes.informes.ver_informe_ventas_productos')
+  @ApiOperation({
+    summary: 'Cambia la fuente del costo y su IVA de Ventas de productos (para todos los usuarios)',
+  })
+  @ApiBody({ schema: { example: { fuente: 'pmp', iva: 'sin' } } })
+  guardarCostoProductos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ConfigCostoVentasProductos> {
+    return this.productos.guardarConfigCosto(actor.entity, cuerpo);
+  }
+
   @Post('clientes/consulta')
   @HttpCode(200)
   @PermisoWeb('informes.informes.ver_informe_compras_cliente')
@@ -226,5 +240,20 @@ export class InformesVentasWebController {
   @ApiOperation({ summary: 'Fuente del costo configurada para Ventas por mes, opciones e IVA' })
   configCostoProductosMes(): Promise<ConfigCostoVentasProductosMes> {
     return this.porMes.configCosto();
+  }
+
+  @Post('productos-mes/costo')
+  @HttpCode(200)
+  @PermisoWeb('informes.informes.export_informe_ventas_productos')
+  @ApiOperation({
+    summary:
+      'Cambia la fuente del costo y su IVA de Ventas por mes (permiso de exportar, como en Dolibarr)',
+  })
+  @ApiBody({ schema: { example: { fuente: 'pmp', iva: 'sin' } } })
+  guardarCostoProductosMes(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ConfigCostoVentasProductosMes> {
+    return this.porMes.guardarConfigCosto(actor.entity, cuerpo);
   }
 }

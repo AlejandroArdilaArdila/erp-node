@@ -57,6 +57,21 @@ export class InformesInventarioWebController {
     return this.informes.configCostoInventario();
   }
 
+  @Post('existencias/costo')
+  @HttpCode(200)
+  @PermisoWeb('informes.informes.export_informe_inventario')
+  @ApiOperation({
+    summary:
+      'Cambia la fuente del costo, el IVA y los almacenes del Inventario (permiso de exportar, como en Dolibarr)',
+  })
+  @ApiBody({ schema: { example: { fuente: 'costo', iva: 'sin', almacenes: 'todos' } } })
+  guardarCostoInventario(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ConfigCostoInventario> {
+    return this.informes.guardarConfigCostoInventario(actor.entity, cuerpo);
+  }
+
   @Get('existencias/productos')
   @PermisoWeb('informes.informes.ver_informe_inventario')
   @ApiOperation({

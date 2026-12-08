@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { literalLike, validarConsulta } from '@erp/database';
 import { z } from 'zod';
-import { ConfigInformesService } from '../costos/config-informes.service.js';
+import { ConfigInformesService, leerConfigInforme } from '../costos/config-informes.service.js';
 import {
   ETIQUETAS_FUENTE_COSTO,
   FUENTES_COSTO,
@@ -66,7 +66,7 @@ const CONSTANTES_INFORME_INVENTARIO = [
   'INTEGROS_ALMACENES_PADRES_SUCURSALES',
 ];
 
-/** Configuración activa del informe Inventario (botón "Costo"; cambiarla sigue en Dolibarr). */
+/** Configuración activa del informe Inventario (botón Configuración). */
 export interface ConfigCostoInventario {
   fuente: FuenteInventario;
   opciones: Array<{ clave: FuenteInventario; etiqueta: string }>;
@@ -168,6 +168,34 @@ export class InformesInventarioService {
       almacenes: o.almacenes,
       tipoMargen: o.tipoMargen,
     };
+  }
+
+  /**
+   * Guarda la fuente del costo, su IVA y los almacenes (saveCostoConfig); devuelve la
+   * configuración nueva. El IVA y los almacenes que no lleguen quedan como estaban.
+   */
+  async guardarConfigCostoInventario(
+    entidad: number,
+    entrada: unknown,
+  ): Promise<ConfigCostoInventario> {
+    const c = leerConfigInforme(entrada, {
+      fuente: { valores: FUENTES_INVENTARIO, error: 'Opción de costo no válida.' },
+      iva: { valores: ['sin', 'con'], opcional: true, error: 'Opción de IVA no válida.' },
+      almacenes: {
+        valores: ['todos', 'suyos'],
+        opcional: true,
+        error: 'Opción de almacenes no válida.',
+      },
+    });
+    await this.config.guardar(
+      {
+        INFORMES_INVENTARIO_COSTO: c.fuente!,
+        ...(c.iva ? { INFORMES_INVENTARIO_COSTO_IVA: c.iva } : {}),
+        ...(c.almacenes ? { INFORMES_INVENTARIO_ALMACENES: c.almacenes } : {}),
+      },
+      entidad,
+    );
+    return this.configCostoInventario();
   }
 
   /** Selector de productos del informe: hasta 50 por ref, nombre o código de barras. */
