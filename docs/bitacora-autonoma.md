@@ -471,3 +471,4 @@ sesión) y web publicada.
   copia (queda su pestaña NCBOY10000), pestaña de pago y la Factura sin el segundo scroll.
   - El recibo en pestaña no se vio con datos: la copia no tiene recibos ni contabilidad de
     integros. Reutiliza la ficha de recibo de la pestaña «Recibos de caja».
+- **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon (health ok).
