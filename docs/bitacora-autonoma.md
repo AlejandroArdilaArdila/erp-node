@@ -740,3 +740,13 @@ egresos-pagos-dolibarr):**
 - Los egresos hechos en erp-node antes de esta versión no tienen pago de Dolibarr.
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
 erp-node-mercaboy` (health 200; `POST …/compras/facturas/pago` sin sesión 401). Solo API.
+
+### XML de prueba para el cargue DIAN (2026-12-08)
+
+- Punto 12 del pedido de apariencia: `docs/xml-prueba-dian/` con siete archivos (productos
+  existentes; productos nuevos, servicio y obsequio; otros impuestos, retención, descuento y flete;
+  ZIP de la DIAN; Invoice sin AttachedDocument; proveedor inexistente; factura en dólares) y un
+  `LEEME.md` con lo que prueba cada uno y el resultado esperado.
+- **Verificación:** los siete leídos en el banco con el resultado esperado; 01, 02, 03 y 05 creados
+  como borrador con el total del XML (03 difiere justo en los avisos de cargos e impuestos no
+  soportados). Borradores de prueba borrados.
