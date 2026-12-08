@@ -495,3 +495,4 @@ sesión) y web publicada.
   (PROV85, la pestaña pasó a su borrador), pestaña de pago, egreso CE1226-0000099 en su pestaña,
   movimientos, «Pagos e información» y la página de egresos con la ficha extraída.
 - **Sin cambios de API ni SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon (health ok).
