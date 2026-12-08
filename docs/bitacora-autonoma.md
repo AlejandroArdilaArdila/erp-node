@@ -357,3 +357,8 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
     cambió el efectivo, se guardó y el historial mostró la fila en hora local. Ajuste: el efectivo y
     los medios con movimiento van primero (a3015a3).
   - La copia `mercaboy_prueba_capturas` sigue creada (ya estaba): bórrela cuando quiera.
+
+**Cuadre de caja publicado (2026-12-08):** el usuario corrió `sql/2026-12-07_pos-cuadre.sql`
+(verificado en information_schema: INSERT de erp_node en `llx_integrospos_cuadre_log`). Rama
+`pos-cuadre` unida (25a35cb); API recargada (health y health/ready ok, la ruta del cuadre da 401 sin
+sesión) y web publicada. Sigue P3: los PDF del cierre.
