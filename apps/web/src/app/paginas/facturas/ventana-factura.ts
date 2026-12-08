@@ -23,7 +23,7 @@ import { FichaFacturaComponente } from './ficha-factura';
             [pestanas]="fi.pestanasTitulo()"
             [activa]="fi.pestanaActiva()"
             (elegir)="fi.elegirPestana($event)"
-            (cerrarPestana)="fi.cerrarNota()"
+            (cerrarPestana)="fi.cerrarPestana($event)"
           />
         }
       }

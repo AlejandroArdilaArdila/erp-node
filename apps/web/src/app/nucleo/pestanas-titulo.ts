@@ -9,12 +9,22 @@ export interface PestanaTitulo {
   texto: string;
   /** Muestra una × para cerrarla. */
   cerrable?: boolean;
+  /** Ícono de Material antes del texto. */
+  icono?: string;
+  /** Texto completo (tooltip y lector de pantalla), p. ej. «Nota crédito NC0012». */
+  ayuda?: string;
+  /**
+   * `trabajo` (por defecto): documento que se está creando, fondo ámbar. `documento`: uno ya
+   * creado que se consulta, fondo neutro.
+   */
+  tono?: 'trabajo' | 'documento';
 }
 
 /**
  * Título de una ficha con pestañas a su derecha: el título es la pestaña principal (`null`) y las
  * demás van al lado («MBOY100644 · Cliente | Nota crédito ×»). Lo usan el panel lateral y las
- * ventanas solas cuando la ficha abre un documento de trabajo que necesita todo el espacio.
+ * ventanas solas cuando la ficha abre un documento de trabajo que necesita todo el espacio
+ * (`tono: 'trabajo'`, ámbar) o muestra documentos ya creados (`tono: 'documento'`).
  * F vuelve a la pestaña principal.
  */
 @Component({
@@ -36,13 +46,22 @@ export interface PestanaTitulo {
         </button>
       </h2>
       @for (p of pestanas(); track p.id) {
-        <div class="pestana extra" [class.activa]="activa() === p.id">
+        <div
+          class="pestana extra"
+          [class.documento]="p.tono === 'documento'"
+          [class.activa]="activa() === p.id"
+        >
           <button
             type="button"
             role="tab"
             [attr.aria-selected]="activa() === p.id"
+            [attr.aria-label]="p.ayuda ?? p.texto"
+            [matTooltip]="p.ayuda ?? ''"
             (click)="elegir.emit(p.id)"
           >
+            @if (p.icono) {
+              <mat-icon class="icono">{{ p.icono }}</mat-icon>
+            }
             {{ p.texto }}
           </button>
           @if (p.cerrable) {
@@ -65,11 +84,14 @@ export interface PestanaTitulo {
       display: block;
       min-width: 0;
     }
+    /* Con muchas pestañas (recibos, notas) se desplazan a lo ancho; el título se acorta. */
     .pestanas {
       display: flex;
       align-items: stretch;
       gap: 2px;
       min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: thin;
     }
     .pestana {
       display: flex;
@@ -96,6 +118,8 @@ export interface PestanaTitulo {
       outline-offset: -2px;
     }
     .principal {
+      flex: 0 1 auto;
+      min-width: 8rem;
       font-size: 1.15rem;
       font-weight: 600;
     }
@@ -116,6 +140,27 @@ export interface PestanaTitulo {
     }
     .extra.activa {
       border-bottom-color: var(--erp-nota);
+    }
+    .extra.documento {
+      background: var(--mat-sys-surface-container-high);
+      color: var(--mat-sys-on-surface-variant);
+      border-color: var(--mat-sys-outline-variant);
+      font-weight: 500;
+    }
+    .extra.documento.activa {
+      color: var(--mat-sys-on-surface);
+      border-bottom-color: var(--mat-sys-primary);
+    }
+    .extra button {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      white-space: nowrap;
+    }
+    .icono {
+      font-size: 1.05rem;
+      width: 1.05rem;
+      height: 1.05rem;
     }
     .cerrar {
       display: flex;
