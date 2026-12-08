@@ -736,5 +736,7 @@ egresos-pagos-dolibarr):**
   `comparar-egresos-proveedor.mts` con el GRANT nuevo y los permisos de producción: **cero
   diferencias** (40 esperadas); lo pagado por factura igual a integros en todos los escenarios y las
   anulaciones borran los pagos. Copias borradas.
-- **SQL que corre el usuario antes de publicar:** `sql/2026-12-08_egresos-pagos-dolibarr.sql`.
+- **SQL:** `sql/2026-12-08_egresos-pagos-dolibarr.sql`, corrido por el usuario antes de publicar.
 - Los egresos hechos en erp-node antes de esta versión no tienen pago de Dolibarr.
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+erp-node-mercaboy` (health 200; `POST …/compras/facturas/pago` sin sesión 401). Solo API.
