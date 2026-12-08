@@ -578,3 +578,20 @@ erp-node-mercaboy` (health 200; `/api/web/informes/opciones` sin sesión 401) y 
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
 erp-node-mercaboy` (health 200; la apariencia entrega los separadores) y web compilada con
   restorecon.
+
+**PDF de los informes web (2026-12-08, rama pdf-informes):**
+
+- Con la autorización del usuario. Botón PDF en la grilla de los 23 informes. El navegador manda
+  las columnas visibles, las filas filtradas (hasta 5.000) ya formateadas, los totales y las
+  condiciones. La API (`PdfInformesService`, `tablaInformePdf`) maqueta con el diseño del PDF
+  general de Dolibarr y los datos de la empresa.
+- **Problema encontrado en el banco y corregido:** un `express.json()` montado solo en
+  `/web/informes/pdf` hacía que Nest no registrara su parser global, porque ve un `jsonParser` en
+  la pila. Las demás rutas llegaban sin cuerpo (400 "fechaDesde: undefined"). Ahora va envuelto
+  en otra función, con una prueba e2e de regresión que falla sin el arreglo.
+- `textoPdf` cambia − ≥ ≤ ≠ ↔ por su equivalente ASCII en vez de "?". Afecta a todos los PDF.
+- **Verificación:** `npm run check` (3581 unitarias, 376 e2e) y 146 pruebas web. En el banco se
+  generaron los PDF de Resumen de ventas, Ventas por producto (242 páginas, aviso de 5.000 de
+  5.029, totales al final), Ventas por cliente y Existencias, y se revisaron la primera y la última
+  página.
+- **Sin SQL.**
