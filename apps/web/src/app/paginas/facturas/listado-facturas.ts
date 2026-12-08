@@ -338,9 +338,18 @@ const opciones = (m: Record<string | number, string>) =>
         [titulo]="titulo()"
         subtitulo="Factura de venta"
         [urlVentana]="'/v/facturas/' + f"
+        [pestanas]="ficha.pestanasTitulo()"
+        [pestanaActiva]="ficha.pestanaActiva()"
+        (elegirPestana)="ficha.elegirPestana($event)"
+        (cerrarPestana)="ficha.cerrarNota()"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-factura [id]="f" (cargada)="nombreAbierto.set($event)" (pago)="c.cargar()" />
+        <erp-ficha-factura
+          #ficha
+          [id]="f"
+          (cargada)="nombreAbierto.set($event)"
+          (pago)="c.cargar()"
+        />
       </erp-panel-lateral>
     }
   `,

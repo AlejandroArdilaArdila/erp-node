@@ -430,3 +430,23 @@ sesión) y web publicada. Sigue P3: los PDF del cierre.
 de `publicarCambios`: API recargada (health ok; `pdf-rango` da 403 sin la cabecera web y 401 sin
 
 sesión) y web publicada.
+
+**Factura de venta: grillas con desplazamiento propio y nota crédito en pestaña (2026-12-08):**
+
+- **Pedido:** que la grilla de ítems de la factura y la de movimientos contables tengan su propio
+  scroll (no el contenedor). La nota crédito, como pestaña al lado del número de la factura, a todo
+  el espacio y con otro color de fondo. Con «agregar todos» y «quitar todos», y la fila resaltada
+  al agregarla y al recibir el foco.
+- **Qué cambió:**
+  - Ítems: la grilla y sus totales llenan lo visible de la pestaña Factura; pagos e información
+    siguen debajo. Pagina desde 500 líneas (antes 50).
+  - Movimientos contables: la grilla llena la pestaña; avisos y totales quedan fijos.
+  - Nota crédito: pestaña «Nota crédito ×» junto al título del panel lateral y de la ventana sola
+    (componente `PestanasTitulo`; F vuelve a la factura). La factura queda oculta y conserva su
+    estado.
+  - En la nota: fondo ámbar (`--erp-nota-*`), Agregar todos (O), Quitar todos (Q), botón por fila
+    y + / − en la cantidad. La fila agregada va en verde con un destello; la que tiene el foco,
+    en azul con una marca a la izquierda.
+- **Verificación:** lint, formato y 131 pruebas web. Capturas en el banco
+  (`mercaboy_prueba_capturas`, factura de 72 líneas) en el panel y en la ventana sola.
+- **Sin cambios de API ni SQL.**
