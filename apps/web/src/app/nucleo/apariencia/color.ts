@@ -107,12 +107,60 @@ function cromaMaximo(tono: number): number {
   return Infinity;
 }
 
-/** Paleta de la interfaz: principal y, opcionales, secundario y terciario (#rrggbb). */
+/**
+ * Paleta de la interfaz (#rrggbb): principal y, opcionales (null = automático o el de fábrica),
+ * secundario, terciario y el color de cada zona.
+ */
 export interface PaletaInterfaz {
   primario: string;
   secundario: string | null;
   terciario: string | null;
+  /** Fondo del menú lateral (p. ej. oscuro #064e3b o #0f172a). */
+  menu: string | null;
+  /** Fondo de la barra superior (p. ej. blanca). */
+  barra: string | null;
+  /** Fondo de la fila seleccionada o activa en todas las grillas. */
+  seleccion: string | null;
+  /** Fondo de la insignia del rol (Administrador, SuperAdmin) en la barra superior. */
+  insignia: string | null;
+  /** Botón principal (guardar, crear…): por defecto, el color principal. */
+  accion: string | null;
+  /** Valores negativos en las grillas: por defecto, rojo. */
+  negativo: string | null;
 }
+
+/** Los tres colores de los que sale el esquema de Material. */
+export type ColoresBase = Pick<PaletaInterfaz, 'primario' | 'secundario' | 'terciario'>;
+
+export type ZonaPaleta = 'menu' | 'barra' | 'seleccion' | 'insignia' | 'accion' | 'negativo';
+export const ZONAS: readonly ZonaPaleta[] = [
+  'menu',
+  'barra',
+  'seleccion',
+  'insignia',
+  'accion',
+  'negativo',
+];
+
+/** Completa una paleta parcial (zonas que faltan = null), para comparar y guardar. */
+export function completarPaleta(
+  p: Pick<PaletaInterfaz, 'primario'> & Partial<PaletaInterfaz>,
+): PaletaInterfaz {
+  return {
+    primario: p.primario,
+    secundario: p.secundario ?? null,
+    terciario: p.terciario ?? null,
+    menu: p.menu ?? null,
+    barra: p.barra ?? null,
+    seleccion: p.seleccion ?? null,
+    insignia: p.insignia ?? null,
+    accion: p.accion ?? null,
+    negativo: p.negativo ?? null,
+  };
+}
+
+/** Rojo de fábrica de los valores negativos. */
+export const NEGATIVO_FABRICA = '#dc2626';
 
 const limitar = (x: number, min: number, max: number) => Math.min(max, Math.max(min, x));
 
@@ -121,7 +169,7 @@ const limitar = (x: number, min: number, max: number) => Math.min(max, Math.max(
  * croma del color; secundario y terciario elegidos o, si no, derivados (secundario apagado del
  * mismo matiz, terciario 60° más allá); neutros con un toque del matiz principal.
  */
-export function paletasDe(p: PaletaInterfaz) {
+export function paletasDe(p: ColoresBase) {
   const base = hexAOklch(p.primario);
   const croma = limitar(base.c, 0.03, 0.2);
   const de = (hex: string | null, h: number, c: number) => {
@@ -143,7 +191,7 @@ export function paletasDe(p: PaletaInterfaz) {
  * usa Material 3 (los mismos del tema compilado: principal 40, contenedor 90, texto sobre
  * contenedor 30, superficie 98…). El error se deja como está.
  */
-export function esquemaMaterial(p: PaletaInterfaz): Record<string, string> {
+export function esquemaMaterial(p: ColoresBase): Record<string, string> {
   const x = paletasDe(p);
   const r: Record<string, string> = {};
   for (const [nombre, pal] of [
@@ -281,5 +329,173 @@ export function coloresDominantes(datos: ArrayLike<number>, maximo = 6): string[
 export function sugerirPaleta(colores: string[]): PaletaInterfaz | null {
   const [primario, secundario, terciario] = colores;
   if (!primario) return null;
-  return { primario, secundario: secundario ?? null, terciario: terciario ?? null };
+  return completarPaleta({ primario, secundario, terciario });
+}
+
+/** Luminancia relativa WCAG de un color. */
+export function luminancia(hex: string): number {
+  const [r, g, b] = hexARgb(hex).map((x) => aLineal(x / 255)) as Rgb;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** Contraste WCAG entre dos colores (1–21). */
+export function contraste(a: string, b: string): number {
+  const [x, y] = [luminancia(a), luminancia(b)].sort((m, n) => n - m) as [number, number];
+  return (x + 0.05) / (y + 0.05);
+}
+
+/**
+ * El fondo es claro: lleva texto oscuro. El blanco se mantiene mientras se lea como texto de botón
+ * o de etiqueta en negrita (contraste ≥ 3, AA para texto grande): un verde #16a34a o un azul
+ * #2563eb llevan texto blanco, un ámbar #f59e0b lleva oscuro.
+ */
+export const esClaro = (hex: string) => contraste(hex, '#ffffff') < 3;
+
+/**
+ * Texto legible sobre un fondo: blanco sobre fondos oscuros; sobre los claros, un tono oscuro del
+ * mismo matiz (índigo sobre #eef2ff), o gris pizarra si el fondo es neutro.
+ */
+export function textoSobre(fondo: string): string {
+  if (!esClaro(fondo)) return '#ffffff';
+  const x = hexAOklch(fondo);
+  if (x.c < 0.008) return '#1f2937';
+  return paleta(x.h, 0.16)(22);
+}
+
+/** Tono (0–100, como Material) del matiz y croma de un color. */
+export function tonoDe(hex: string, tono: number): string {
+  const x = hexAOklch(hex);
+  return paleta(x.h, limitar(x.c, 0.02, 0.2))(tono);
+}
+
+/**
+ * Variables CSS (--erp-*) de las zonas de la paleta: las que no se eligen no se ponen y cada
+ * pantalla usa su valor de fábrica. Del fondo del menú salen su texto, el hover, el ítem activo y
+ * el acento; de los demás fondos, el texto que se lee sobre ellos.
+ */
+export function variablesZonas(p: PaletaInterfaz): Record<string, string> {
+  const r: Record<string, string> = {};
+  if (p.menu) {
+    const claro = esClaro(p.menu);
+    const tinta = claro ? '#000000' : '#ffffff';
+    const texto = textoSobre(p.menu);
+    Object.assign(r, {
+      '--erp-menu-fondo': p.menu,
+      '--erp-menu-texto': `color-mix(in srgb, ${texto} 80%, ${p.menu})`,
+      '--erp-menu-texto-fuerte': texto,
+      '--erp-menu-tenue': `color-mix(in srgb, ${texto} 55%, ${p.menu})`,
+      '--erp-menu-hover': `color-mix(in srgb, ${tinta} ${claro ? 6 : 10}%, ${p.menu})`,
+      '--erp-menu-activo': `color-mix(in srgb, ${tinta} ${claro ? 10 : 18}%, ${p.menu})`,
+      '--erp-menu-borde': claro ? `color-mix(in srgb, #000000 12%, ${p.menu})` : p.menu,
+      // Barra del ítem activo y grupo en uso: el principal, aclarado si el menú es oscuro.
+      '--erp-menu-acento': claro ? tonoDe(p.primario, 40) : tonoDe(p.primario, 80),
+    });
+  }
+  if (p.barra) {
+    const claro = esClaro(p.barra);
+    Object.assign(r, {
+      '--erp-barra-fondo': p.barra,
+      '--erp-barra-texto': textoSobre(p.barra),
+      '--erp-barra-marca': claro ? tonoDe(p.primario, 40) : textoSobre(p.barra),
+      '--erp-barra-borde': claro
+        ? `color-mix(in srgb, #000000 10%, ${p.barra})`
+        : `color-mix(in srgb, #000000 25%, ${p.barra})`,
+    });
+  }
+  if (p.seleccion) {
+    r['--erp-seleccion-fondo'] = p.seleccion;
+    r['--erp-seleccion-texto'] = textoSobre(p.seleccion);
+  }
+  if (p.insignia) {
+    r['--erp-insignia-fondo'] = p.insignia;
+    r['--erp-insignia-texto'] = textoSobre(p.insignia);
+  }
+  if (p.accion) {
+    // Tokens del botón relleno de Angular Material (mat-flat-button).
+    r['--mat-button-filled-container-color'] = p.accion;
+    r['--mat-button-filled-label-text-color'] = textoSobre(p.accion);
+    r['--erp-accion'] = p.accion;
+  }
+  if (p.negativo) r['--erp-negativo'] = p.negativo;
+  return r;
+}
+
+export interface PaletaSugerida {
+  nombre: string;
+  descripcion: string;
+  paleta: PaletaInterfaz;
+}
+
+/** Pizarra (#0f172a) e índigo (#eef2ff): menú oscuro neutro e insignia, del pedido de diseño. */
+const PIZARRA = '#0f172a';
+const INDIGO_SUAVE = '#eef2ff';
+
+/**
+ * Varias paletas completas desde los colores del logo (o, sin logo, desde el principal actual):
+ * por cada uno de los dos colores más presentes, una clara (como hasta ahora), una con el menú
+ * oscuro de la marca, una con el menú pizarra y una con la barra superior en el color de la marca.
+ * La fila seleccionada es un tono suave del principal y la insignia, uno del color de apoyo. El
+ * botón principal toma un verde del logo si lo hay (llamada a la acción) y si no, el principal.
+ */
+export function sugerirPaletas(colores: string[]): PaletaSugerida[] {
+  const bases = colores.filter((c) => hexAOklch(c).c >= 0.045).slice(0, 2);
+  if (bases.length === 0 && colores[0]) bases.push(colores[0]);
+  const verde = colores.find((c) => {
+    const x = hexAOklch(c);
+    return x.c >= 0.08 && x.h >= 135 && x.h <= 165 && x.l >= 0.45 && x.l <= 0.7;
+  });
+  const r: PaletaSugerida[] = [];
+  for (const primario of bases) {
+    const otros = colores.filter((c) => c !== primario);
+    const apoyo = otros[0] ?? null;
+    const comun = {
+      primario,
+      secundario: apoyo,
+      terciario: otros[1] ?? null,
+      seleccion: tonoDe(primario, 92),
+      negativo: NEGATIVO_FABRICA,
+    };
+    const insignia = apoyo ? tonoDe(apoyo, 95) : INDIGO_SUAVE;
+    const accion = verde && verde !== primario ? verde : null;
+    const sufijo = bases.length > 1 ? ` (${primario})` : '';
+    r.push(
+      {
+        nombre: `Clara${sufijo}`,
+        descripcion: 'Menú y barra claros; el color del logo en botones y selección.',
+        paleta: completarPaleta({ ...comun }),
+      },
+      {
+        nombre: `Menú oscuro de la marca${sufijo}`,
+        descripcion: 'Menú lateral en un tono profundo del logo, barra blanca.',
+        paleta: completarPaleta({
+          ...comun,
+          menu: tonoDe(primario, 20),
+          barra: '#ffffff',
+          insignia,
+          accion,
+        }),
+      },
+      {
+        nombre: `Menú pizarra${sufijo}`,
+        descripcion: 'Menú lateral pizarra neutro, barra blanca e insignia índigo.',
+        paleta: completarPaleta({
+          ...comun,
+          menu: PIZARRA,
+          barra: '#ffffff',
+          insignia: INDIGO_SUAVE,
+          accion,
+        }),
+      },
+      {
+        nombre: `Barra de la marca${sufijo}`,
+        descripcion: 'Barra superior en el color del logo, menú claro.',
+        paleta: completarPaleta({
+          ...comun,
+          barra: tonoDe(primario, 35),
+          insignia,
+        }),
+      },
+    );
+  }
+  return r;
 }

@@ -79,7 +79,10 @@ src/app/
   columna. Grillas: `textAlign="Right"` en la columna. Tablas de las fichas: clase `num` en la celda.
   Tarjetas de cifras, totales, listas `dt`/`dd` y casillas donde se escribe un monto: clase global
   `moneda` (`styles.scss`). Un monto dentro de una frase ("Por cobrar: $ 1.200") es texto y no se
-  alinea.
+  alinea. Los negativos de las grillas salen en rojo solos (`VistaGrilla`, color de Apariencia).
+- **Colores de zonas:** menú, barra, selección de las grillas, insignia y botón principal se toman
+  de las variables `--erp-*` de Administración › Apariencia, siempre con el de fábrica de respaldo
+  (`var(--erp-menu-fondo, var(--mat-sys-surface))`); no se fijan colores a mano en esas zonas.
 - **Confirmaciones y avisos:** `confirmar()` de `nucleo/confirmacion.ts` (con `peligro: true` en
   acciones destructivas) y `MatSnackBar` para "Guardado".
 - **Contrato con el backend:** cada pantalla nueva tiene su API en `apps/api` bajo `/api/web/…`,

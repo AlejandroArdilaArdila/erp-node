@@ -8,6 +8,8 @@ export interface UsuarioWeb {
   login: string;
   nombre: string;
   admin: boolean;
+  /** Superadministrador de Dolibarr (todas las entidades). */
+  superadmin?: boolean;
 }
 
 interface Perfil {

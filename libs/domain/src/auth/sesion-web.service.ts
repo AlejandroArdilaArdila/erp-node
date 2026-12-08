@@ -28,6 +28,8 @@ export interface UsuarioWeb {
   login: string;
   nombre: string;
   admin: boolean;
+  /** Superadministrador de Dolibarr (entity 0): la barra superior lo muestra en su insignia. */
+  superadmin: boolean;
 }
 
 export type ResultadoInicio =
@@ -40,6 +42,7 @@ const aUsuarioWeb = (u: UsuarioAutenticado): UsuarioWeb => ({
   login: u.login,
   nombre: u.nombre,
   admin: u.admin,
+  superadmin: u.superadmin ?? false,
 });
 
 @Injectable()

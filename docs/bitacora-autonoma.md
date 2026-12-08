@@ -750,3 +750,16 @@ erp-node-mercaboy` (health 200; `POST …/compras/facturas/pago` sin sesión 401
 - **Verificación:** los siete leídos en el banco con el resultado esperado; 01, 02, 03 y 05 creados
   como borrador con el total del XML (03 difiere justo en los avisos de cargos e impuestos no
   soportados). Borradores de prueba borrados.
+
+### Apariencia por zonas, etapa A del pedido de 12 puntos (2026-12-08)
+
+- Puntos 1, 2, 6 y 7: en Administración › Apariencia se eligen el menú lateral (oscuro), la barra
+  superior, la fila seleccionada de todas las grillas, la insignia del rol (Administrador /
+  SuperAdmin), el botón principal y el color de los negativos; cada uno con "Predeterminado".
+  "Sugerir paletas" ofrece cuatro paletas completas por cada color principal del logo.
+- Negativos en rojo en todas las grillas con `erpVistaGrilla` (celdas numéricas menores que cero).
+- **Verificación:** unitarias de la API (esquema con zonas, `superadmin` en el perfil) y de la web
+  (contraste, variables de zonas, paletas sugeridas, detección de negativos); `npm run check` (3611 + 380) y `web:test` (167). Banco: paleta pizarra en vista previa y paleta guardada en Facturas de
+  proveedor (menú oscuro, CTA verde, insignia índigo, negativos en rojo); el banco quedó con su
+  paleta anterior.
+- Sin SQL: la paleta sigue en `llx_user_param` (`ERP_WEB_APARIENCIA`), que ya se escribía.

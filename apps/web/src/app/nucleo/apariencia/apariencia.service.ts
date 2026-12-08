@@ -5,10 +5,12 @@ import {
   coloresDominantes,
   esquemaMaterial,
   hexARgb,
+  completarPaleta,
   type PaletaInterfaz,
   ROLES_SYNCFUSION,
   rgbAHex,
   tripleta,
+  variablesZonas,
 } from './color';
 import { ponerSeparadoresBusqueda } from '../grilla/filtros';
 
@@ -41,7 +43,7 @@ export class AparienciaService {
   async cargar(): Promise<void> {
     try {
       const a = await firstValueFrom(this.http.get<Apariencia>('/api/web/apariencia'));
-      this.guardada.set(a);
+      this.guardada.set(normalizar(a));
       this.aplicar(a.paleta);
       if (a.separadoresBusqueda) ponerSeparadoresBusqueda(a.separadoresBusqueda);
       if (a.hayLogoCuadrado) this.ponerFavicon(`${URL_LOGO_CUADRADO}?tamano=mini`);
@@ -53,13 +55,13 @@ export class AparienciaService {
 
   async guardar(paleta: PaletaInterfaz): Promise<void> {
     const a = await firstValueFrom(this.http.put<Apariencia>('/api/web/apariencia', paleta));
-    this.guardada.set(a);
+    this.guardada.set(normalizar(a));
     this.aplicar(a.paleta);
   }
 
   async restablecer(): Promise<void> {
     const a = await firstValueFrom(this.http.delete<Apariencia>('/api/web/apariencia'));
-    this.guardada.set(a);
+    this.guardada.set(normalizar(a));
     this.aplicar(a.paleta);
   }
 
@@ -88,6 +90,10 @@ export class AparienciaService {
       for (const [sf, rol] of Object.entries(ROLES_SYNCFUSION)) {
         const hex = e[rol];
         if (hex) poner(`--color-sf-${sf}`, tripleta(hex));
+      }
+      // Menú, barra, selección de las grillas, insignia, botón principal y negativos.
+      for (const [variable, valor] of Object.entries(variablesZonas(completarPaleta(paleta)))) {
+        poner(variable, valor);
       }
     } else {
       // Fábrica: Syncfusion toma los colores que resuelve el tema de Material.
@@ -131,6 +137,11 @@ export class AparienciaService {
     ctx.drawImage(img, 0, 0, ancho, alto);
     return coloresDominantes(ctx.getImageData(0, 0, ancho, alto).data);
   }
+}
+
+/** Una API anterior (o un valor viejo) puede no traer las zonas: se completan con null. */
+function normalizar(a: Apariencia): Apariencia {
+  return { ...a, paleta: a.paleta ? completarPaleta(a.paleta) : null };
 }
 
 /** Para mostrar: el color tal cual o null si no es un hex válido. */

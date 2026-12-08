@@ -57,10 +57,44 @@ describe('AparienciaService', () => {
       separadoresBusqueda: { y: '/', o: ';' },
     });
     const r = await servicio.guardar(admin, { primario: '#C8102E', secundario: '#1f3a93' });
-    expect(r.paleta).toEqual({ primario: '#c8102e', secundario: '#1f3a93', terciario: null });
+    expect(r.paleta).toEqual({
+      primario: '#c8102e',
+      secundario: '#1f3a93',
+      terciario: null,
+      menu: null,
+      barra: null,
+      seleccion: null,
+      insignia: null,
+      accion: null,
+      negativo: null,
+    });
     expect(guardado.has('0|ERP_WEB_APARIENCIA')).toBe(true);
     expect((await servicio.restablecer(admin)).paleta).toBeNull();
     await rm(raiz, { recursive: true, force: true });
+  });
+
+  it('zonas: menú, barra, selección, insignia, botón principal y negativos; inválidas se rechazan', async () => {
+    const { servicio } = await crear();
+    const r = await servicio.guardar(admin, {
+      primario: '#059669',
+      menu: '#064E3B',
+      barra: '#FFFFFF',
+      seleccion: '#d1fae5',
+      insignia: '#eef2ff',
+      accion: '#16a34a',
+      negativo: '#dc2626',
+    });
+    expect(r.paleta).toMatchObject({
+      menu: '#064e3b',
+      barra: '#ffffff',
+      seleccion: '#d1fae5',
+      insignia: '#eef2ff',
+      accion: '#16a34a',
+      negativo: '#dc2626',
+    });
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', menu: 'oscuro' }),
+    ).rejects.toMatchObject({ response: { error: 'Color inválido (formato #rrggbb).' } });
   });
 
   it('solo administradores; colores inválidos se rechazan; lo guardado dañado se ignora', async () => {

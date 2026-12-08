@@ -11,15 +11,28 @@ import type { UsuarioAutenticado } from './usuario-autenticado.js';
 const HEX = /^#[0-9a-f]{6}$/;
 const color = z.string().trim().toLowerCase().regex(HEX, 'Color inválido (formato #rrggbb).');
 
+const opcional = color.nullish().transform((v) => v ?? null);
+
 const esquema = z
   .object({
     primario: color,
-    secundario: color.nullish().transform((v) => v ?? null),
-    terciario: color.nullish().transform((v) => v ?? null),
+    secundario: opcional,
+    terciario: opcional,
+    // Zonas y estados (null = el de fábrica): fondo del menú lateral, de la barra superior, de la
+    // fila seleccionada en las grillas, de la insignia del rol; botón principal y valores negativos.
+    menu: opcional,
+    barra: opcional,
+    seleccion: opcional,
+    insignia: opcional,
+    accion: opcional,
+    negativo: opcional,
   })
   .strict();
 
-/** Colores de la interfaz: el principal y, si se eligen, el secundario y el terciario. */
+/**
+ * Colores de la interfaz: el principal y, si se eligen, el secundario, el terciario y los de cada
+ * zona (menú, barra, selección, insignia del rol, botón principal y negativos).
+ */
 export type PaletaInterfaz = z.infer<typeof esquema>;
 
 export interface Apariencia {

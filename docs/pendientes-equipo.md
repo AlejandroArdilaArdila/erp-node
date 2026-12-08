@@ -659,6 +659,23 @@ completo de Material 3 y los colores de las grillas de Syncfusion se calculan de
 (tonos con contraste AA; los tonos claros se suavizan). Los colores y el logo se leen sin sesión
 (`GET /api/web/apariencia`, `/logo`) porque la pantalla de ingreso también los usa.
 
+- **Zonas y estados (2026-12-08):** la paleta guarda además, cada uno opcional (null = el de
+  fábrica), el fondo del menú lateral, el de la barra superior, el de la fila seleccionada en todas
+  las grillas, el de la insignia del rol, el botón principal (`mat-flat-button`) y el color de los
+  valores negativos. Del fondo se calcula el texto que se lee sobre él (blanco si el contraste con
+  blanco es ≥ 3; si no, un tono oscuro del mismo matiz). Se aplican como variables `--erp-menu-*`,
+  `--erp-barra-*`, `--erp-seleccion-*`, `--erp-insignia-*`, `--erp-negativo` y los tokens del botón
+  relleno de Material (`nucleo/apariencia/color.ts`, `variablesZonas`).
+- **Paletas sugeridas:** "Sugerir paletas" arma, por cada uno de los dos colores más vivos del logo
+  (o del principal si no hay logo), cuatro paletas completas: clara, menú oscuro de la marca, menú
+  pizarra (#0f172a con insignia índigo #eef2ff) y barra de la marca. Si el logo trae un verde, va al
+  botón principal.
+- **Insignia del rol:** la barra superior muestra "Administrador" o "SuperAdmin". SuperAdmin es el
+  administrador de Dolibarr con `llx_user.entity = 0`; `GET /api/web/sesion` entrega `superadmin`.
+- **Negativos en rojo:** `VistaGrilla` marca con `erp-negativo` las celdas de columnas alineadas a la
+  derecha cuyo valor es menor que cero (número o decimal en texto). Vale para todas las grillas con
+  `erpVistaGrilla`; los totales de las fichas, fuera de las grillas, todavía no.
+
 - **Configuración:** `DOL_DOCUMENTS_ROOT` faltaba en el `.env` de producción. Las pestañas
   Documentos (terceros, usuarios, productos) respondían "No está configurada la carpeta de
   documentos". Quedó en `/var/www/erp-mercaboy/erp/documents` (2026-12-01).
