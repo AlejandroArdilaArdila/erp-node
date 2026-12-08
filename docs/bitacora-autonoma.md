@@ -763,3 +763,6 @@ erp-node-mercaboy` (health 200; `POST …/compras/facturas/pago` sin sesión 401
   proveedor (menú oscuro, CTA verde, insignia índigo, negativos en rojo); el banco quedó con su
   paleta anterior.
 - Sin SQL: la paleta sigue en `llx_user_param` (`ERP_WEB_APARIENCIA`), que ya se escribía.
+- **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
+erp-node-mercaboy`, health 200; `PUT /api/web/apariencia` sin sesión 403) y web (`web:build`,
+  `restorecon`). La paleta guardada de producción sigue igual (zonas en predeterminado).
