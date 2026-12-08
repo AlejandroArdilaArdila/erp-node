@@ -117,3 +117,4 @@ export type {
   TotalesPorTercero,
   TotalesProyeccion,
 } from './edades/edades.repositorio.js';
+export { type OpcionesInformes, OpcionesInformesService } from './opciones-informes.service.js';

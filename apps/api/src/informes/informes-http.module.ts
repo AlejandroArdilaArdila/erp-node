@@ -6,6 +6,7 @@ import { InformesModule } from '@erp/domain/informes';
 import { DashboardsController } from './dashboards.controller.js';
 import { InformesComprasWebController } from './informes-compras-web.controller.js';
 import { InformesEdadesWebController } from './informes-edades-web.controller.js';
+import { InformesOpcionesWebController } from './informes-opciones-web.controller.js';
 import { InformesInventarioWebController } from './informes-inventario-web.controller.js';
 import { InformesRentabilidadWebController } from './informes-rentabilidad-web.controller.js';
 import { InformesVentasWebController } from './informes-ventas-web.controller.js';
@@ -24,6 +25,7 @@ import { TableroWebController } from './tablero-web.controller.js';
     InformesEdadesWebController,
     InformesComprasWebController,
     InformesRentabilidadWebController,
+    InformesOpcionesWebController,
   ],
   providers: [LimiteSolicitudesGuard],
 })

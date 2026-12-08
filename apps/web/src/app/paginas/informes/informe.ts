@@ -1,0 +1,758 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatAutocompleteModule } from '@angular/material/autocomplete';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCheckboxModule } from '@angular/material/checkbox';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatSelectModule } from '@angular/material/select';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  ResizeService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { mensajeDeError } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import { DetalleInformeComponente } from './detalle-informe';
+import { aLaDerecha, exportable, formatear, negativo } from './formato-informe';
+import { InformesApi } from './informes-api';
+import type {
+  ColumnaInforme,
+  DefInforme,
+  DetalleInforme,
+  OpcionParametro,
+  ParametroInforme,
+  RespuestaInforme,
+  TotalInforme,
+} from './informes-def';
+
+type Fila = Record<string, unknown>;
+
+/** Valor inicial de un parámetro. */
+function inicial(p: ParametroInforme): unknown {
+  const d = typeof p.defecto === 'function' ? (p.defecto as () => unknown)() : p.defecto;
+  if (d !== undefined) return d;
+  return p.tipo === 'varias' ? [] : p.tipo === 'siNo' ? false : null;
+}
+
+/** Pone `valor` en `obj` siguiendo la ruta con puntos ('caja.usuario'). */
+function ponerEn(obj: Record<string, unknown>, ruta: string, valor: unknown): void {
+  const partes = ruta.split('.');
+  let o = obj;
+  for (const p of partes.slice(0, -1)) {
+    if (!o[p] || typeof o[p] !== 'object') o[p] = {};
+    o = o[p] as Record<string, unknown>;
+  }
+  o[partes[partes.length - 1] as string] = valor;
+}
+
+const vacio = (v: unknown) =>
+  v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
+
+/**
+ * Un informe de /api/web/informes armado desde su definición (`DefInforme`): los parámetros
+ * arriba (Consultar con el botón, Enter en un campo o Ctrl+Enter), la grilla del servidor con
+ * filtros por columna, orden, vista y exportar (todas las filas filtradas), los totales del pie
+ * (de todas las filas filtradas, calculados en el servidor) y, si el informe lo tiene, el detalle
+ * de la fila en el panel lateral. Las columnas que dependen de la respuesta (comparativos)
+ * rehacen la grilla cuando cambian.
+ */
+@Component({
+  selector: 'erp-informe',
+  imports: [
+    Atajo,
+    BarraGrilla,
+    ClicFila,
+    DetalleInformeComponente,
+    FiltroColumnaComponente,
+    FormsModule,
+    GridModule,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatCheckboxModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatSelectModule,
+    MatTooltipModule,
+    PanelLateral,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService, ResizeService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @let d = def();
+    <header class="cabecera">
+      <div>
+        <h2>{{ d.titulo }}</h2>
+        <p class="descripcion">{{ d.descripcion }}</p>
+        @if (nota(); as n) {
+          <p class="nota"><mat-icon>info</mat-icon> {{ n }}</p>
+        }
+      </div>
+    </header>
+
+    @if (d.parametros.length) {
+      <form
+        class="parametros"
+        (ngSubmit)="consultar()"
+        (keydown.control.enter)="consultar()"
+        (keydown.meta.enter)="consultar()"
+      >
+        @for (p of parametrosVisibles(); track p.clave) {
+          @switch (p.tipo) {
+            @case ('fecha') {
+              <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 11">
+                <mat-label>{{ p.etiqueta }}</mat-label>
+                <input
+                  matInput
+                  type="date"
+                  [name]="p.clave"
+                  [required]="!!p.requerido"
+                  [ngModel]="valor(p)"
+                  (ngModelChange)="poner(p, $event || null)"
+                />
+                @if (p.ayuda) {
+                  <mat-hint>{{ p.ayuda }}</mat-hint>
+                }
+              </mat-form-field>
+            }
+            @case ('anio') {
+              <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 7">
+                <mat-label>{{ p.etiqueta }}</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="2000"
+                  max="2100"
+                  [name]="p.clave"
+                  [ngModel]="valor(p)"
+                  (ngModelChange)="poner(p, $event === null || $event === '' ? null : +$event)"
+                />
+              </mat-form-field>
+            }
+            @case ('numero') {
+              <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 8">
+                <mat-label>{{ p.etiqueta }}</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  [name]="p.clave"
+                  [ngModel]="valor(p)"
+                  (ngModelChange)="poner(p, $event === null || $event === '' ? null : +$event)"
+                />
+              </mat-form-field>
+            }
+            @case ('texto') {
+              <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 14">
+                <mat-label>{{ p.etiqueta }}</mat-label>
+                <input
+                  matInput
+                  [name]="p.clave"
+                  [ngModel]="valor(p)"
+                  (ngModelChange)="poner(p, $event)"
+                />
+              </mat-form-field>
+            }
+            @case ('opcion') {
+              <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 14">
+                <mat-label>{{ p.etiqueta }}</mat-label>
+                <mat-select [ngModel]="valor(p)" (ngModelChange)="poner(p, $event)" [name]="p.clave">
+                  @if (!p.requerido) {
+                    <mat-option [value]="null">—</mat-option>
+                  }
+                  @for (o of opcionesDe(p); track o.valor) {
+                    <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+                  }
+                </mat-select>
+                @if (p.ayuda) {
+                  <mat-hint>{{ p.ayuda }}</mat-hint>
+                }
+              </mat-form-field>
+            }
+            @case ('varias') {
+              <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 16">
+                <mat-label>{{ p.etiqueta }}</mat-label>
+                <mat-select
+                  multiple
+                  [ngModel]="valor(p)"
+                  (ngModelChange)="poner(p, $event)"
+                  [name]="p.clave"
+                  [placeholder]="'Todos'"
+                >
+                  @for (o of opcionesDe(p); track o.valor) {
+                    <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            }
+            @case ('busqueda') {
+              <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 18">
+                <mat-label>{{ p.etiqueta }}</mat-label>
+                <input
+                  matInput
+                  [name]="p.clave"
+                  [ngModel]="textoBusqueda()[p.clave] ?? ''"
+                  (ngModelChange)="buscar(p, $event)"
+                  [matAutocomplete]="auto"
+                  placeholder="Escriba para buscar…"
+                  autocomplete="off"
+                />
+                @if (valor(p) !== null) {
+                  <button
+                    matSuffix
+                    mat-icon-button
+                    type="button"
+                    [attr.aria-label]="'Quitar ' + p.etiqueta"
+                    (click)="elegir(p, null)"
+                  >
+                    <mat-icon>close</mat-icon>
+                  </button>
+                }
+                <mat-autocomplete
+                  #auto="matAutocomplete"
+                  (optionSelected)="elegir(p, $event.option.value)"
+                >
+                  @for (o of candidatos()[p.clave] ?? []; track o.valor) {
+                    <mat-option [value]="o">{{ o.texto }}</mat-option>
+                  }
+                </mat-autocomplete>
+              </mat-form-field>
+            }
+            @case ('siNo') {
+              <mat-checkbox
+                [name]="p.clave"
+                [ngModel]="!!valor(p)"
+                (ngModelChange)="poner(p, $event)"
+                >{{ p.etiqueta }}</mat-checkbox
+              >
+            }
+          }
+        }
+        <button
+          mat-flat-button
+          type="submit"
+          erpAtajo="K"
+          erpAtajoEtiqueta="Consultar con estos parámetros (Ctrl+Enter)"
+          [disabled]="c.cargando() || !!faltante()"
+          [matTooltip]="faltante() ?? ''"
+        >
+          <mat-icon>search</mat-icon> Consultar
+        </button>
+        @if (cambiados()) {
+          <span class="pendiente">Parámetros sin aplicar</span>
+        }
+      </form>
+    }
+
+    @if (c.error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+
+    <div class="contenedor-grilla" [class.cargando]="c.cargando()">
+      @for (g of [claveGrilla()]; track g) {
+        <ejs-grid
+          #grilla
+          [erpVistaGrilla]="'informe-' + d.clave"
+          #vista="vistaGrilla"
+          [dataSource]="c.datos()"
+          locale="es"
+          height="100%"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: d.pagina ?? 100, pageSizes: [50, 100, 200, 500] }"
+          [allowSorting]="true"
+          [allowMultiSorting]="false"
+          [sortSettings]="ordenInicial()"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          (dataStateChange)="c.cargar($event)"
+          [urlFila]="urlFila"
+          (clicFila)="clic($event)"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="c.filtros.filtros().size"
+              [exportable]="true"
+              [ocupado]="c.exportando()"
+              (excel)="exportar('excel')"
+              (csv)="exportar('csv')"
+              (recargar)="c.cargar()"
+              (quitarFiltros)="c.filtros.limpiar()"
+            />
+          </ng-template>
+          <e-columns>
+            @for (col of columnas(); track col.campo) {
+              <e-column
+                [field]="col.campo"
+                [headerText]="col.titulo"
+                [width]="col.ancho ?? ancho(col)"
+                [visible]="col.visible !== false"
+                [textAlign]="derecha(col) ? 'Right' : 'Left'"
+                [allowSorting]="!!col.ordenable"
+                [allowFiltering]="!!col.filtro"
+                [clipMode]="'EllipsisWithTooltip'"
+              >
+                <ng-template #template let-fila>
+                  <span
+                    [class.negativo]="esNegativo(col, fila[col.campo])"
+                    [class.enlace]="col.enlace && !!d.detalle"
+                    >{{ texto(col, fila[col.campo]) }}</span
+                  >
+                </ng-template>
+                <ng-template #filterTemplate>
+                  @if (col.filtro) {
+                    <erp-filtro-columna
+                      [campo]="col.campo"
+                      [tipo]="col.filtro"
+                      [filtros]="c.filtros"
+                      [opciones]="col.opciones ?? []"
+                    />
+                  }
+                </ng-template>
+              </e-column>
+            }
+          </e-columns>
+        </ejs-grid>
+      }
+    </div>
+
+    @if (totalesVista().length) {
+      <div class="totales" aria-label="Totales de todas las filas filtradas">
+        <span class="rotulo">Totales{{ c.filtros.filtros().size ? ' (filtrado)' : '' }}</span>
+        @for (t of totalesVista(); track t.campo) {
+          <span class="total">
+            {{ t.titulo }}
+            <strong [class.negativo]="esNegativo(t, t.valor)">{{ texto(t, t.valor) }}</strong>
+          </span>
+        }
+      </div>
+    }
+
+    @if (detalleAbierto()) {
+      <erp-panel-lateral
+        [titulo]="detalle()?.titulo ?? 'Detalle'"
+        [subtitulo]="detalle()?.subtitulo ?? d.titulo"
+        (cerrar)="cerrarDetalle()"
+      >
+        @if (errorDetalle(); as e) {
+          <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+        }
+        @if (detalle(); as det) {
+          <erp-detalle-informe [detalle]="det" [clave]="d.clave" />
+        } @else if (!errorDetalle()) {
+          <p class="tenue">Cargando…</p>
+        }
+      </erp-panel-lateral>
+    }
+  `,
+  styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      height: 100%;
+      min-height: 0;
+    }
+    .cabecera h2 {
+      margin: 0;
+      font-size: 1.2rem;
+    }
+    .descripcion {
+      margin: 0.15rem 0 0;
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.875rem;
+    }
+    .nota {
+      display: flex;
+      align-items: center;
+      gap: 0.35rem;
+      margin: 0.35rem 0 0;
+      font-size: 0.85rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .nota mat-icon {
+      font-size: 1.1rem;
+      width: 1.1rem;
+      height: 1.1rem;
+    }
+    .parametros {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem 0.75rem;
+      flex: none;
+    }
+    .pendiente {
+      font-size: 0.8rem;
+      color: #7a4a00;
+    }
+    .error {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.6rem 1rem;
+      background: var(--mat-sys-error-container);
+      color: var(--mat-sys-on-error-container);
+    }
+    .contenedor-grilla {
+      flex: 1;
+      min-height: 16rem;
+      transition: opacity 0.15s;
+    }
+    .contenedor-grilla.cargando {
+      opacity: 0.6;
+    }
+    .negativo {
+      color: var(--mat-sys-error);
+    }
+    .enlace {
+      color: var(--mat-sys-primary);
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .totales {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 0.3rem 1.5rem;
+      padding: 0.5rem 0.75rem;
+      background: var(--mat-sys-surface-container-high);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex: none;
+    }
+    .totales .rotulo {
+      margin-right: auto;
+      font-weight: 600;
+    }
+    .total {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .total strong {
+      margin-left: 0.35rem;
+      color: var(--mat-sys-on-surface);
+    }
+    .tenue {
+      color: var(--mat-sys-on-surface-variant);
+    }
+  `,
+})
+export class InformeComponente {
+  private readonly api = inject(InformesApi);
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly vista = viewChild(VistaGrilla);
+  readonly def = input.required<DefInforme>();
+
+  /** Lo escrito en los parámetros. */
+  protected readonly valores = signal<Record<string, unknown>>({});
+  /** Los parámetros con que se consultó (los de la grilla visible). */
+  private readonly aplicados = signal<Record<string, unknown>>({});
+  protected readonly opciones = signal<Record<string, OpcionParametro[]>>({});
+  protected readonly textoBusqueda = signal<Record<string, string>>({});
+  protected readonly candidatos = signal<Record<string, OpcionParametro[]>>({});
+  protected readonly nota = signal<string | null>(null);
+  private readonly respuesta = signal<RespuestaInforme | null>(null);
+  protected readonly detalleAbierto = signal(false);
+  protected readonly detalle = signal<DetalleInforme | null>(null);
+  protected readonly errorDetalle = signal<string | null>(null);
+  private esperaBusqueda: ReturnType<typeof setTimeout> | undefined;
+  private consultado = false;
+
+  /** Campos por los que ordena el servidor (se llena al abrir cada informe; mismo arreglo). */
+  private readonly ordenables: string[] = [];
+  protected readonly c = new CargadorGrilla<Fila, Fila>(
+    async (q) => {
+      const d = this.def();
+      const parametros = this.parametrosEnvio();
+      const crudo = await this.api.consultar(d.consulta, q, parametros);
+      const r = d.aRespuesta ? d.aRespuesta(crudo, parametros ?? {}) : crudo;
+      this.respuesta.set(r);
+      this.actualizarOrdenables();
+      return r;
+    },
+    (f) => f,
+    this.ordenables,
+  );
+
+  protected readonly parametrosVisibles = computed(() => {
+    const v = this.valores();
+    const o = this.opciones();
+    return this.def().parametros.filter((p) => this.visible(p, v, o));
+  });
+
+  /** Columnas fijas y las que dependen de la última respuesta. */
+  protected readonly columnas = computed<ColumnaInforme[]>(() => {
+    const d = this.def();
+    const r = this.respuesta();
+    return [...d.columnas, ...(r && d.columnasDe ? d.columnasDe(r, this.aplicados()) : [])];
+  });
+  /** Cambia cuando cambian las columnas: la grilla se rehace. */
+  protected readonly claveGrilla = computed(
+    () => `${this.def().clave}|${this.columnas().map((c) => `${c.campo}:${c.titulo}`).join(',')}`,
+  );
+  protected readonly ordenInicial = computed(() => {
+    const o = this.def().orden;
+    return o ? { columns: [{ field: o.campo, direction: o.descendente ? 'Descending' : 'Ascending' }] } : {};
+  });
+
+  protected readonly totalesVista = computed(() => {
+    const d = this.def();
+    const r = this.respuesta();
+    if (!r) return [];
+    const defs: TotalInforme[] = [...(d.totales ?? []), ...(d.totalesDe ? d.totalesDe(r) : [])];
+    const t = (r.totales ?? {}) as Record<string, unknown>;
+    return defs
+      .filter((x) => x.campo in t)
+      .map((x) => ({ ...x, valor: t[x.campo] }));
+  });
+
+  /** Primer parámetro requerido vacío (deshabilita Consultar). */
+  protected readonly faltante = computed(() => {
+    const v = this.valores();
+    const p = this.parametrosVisibles().find((x) => x.requerido && vacio(v[x.clave]));
+    return p ? `Falta: ${p.etiqueta}` : null;
+  });
+  protected readonly cambiados = computed(
+    () => JSON.stringify(this.valores()) !== JSON.stringify(this.aplicados()) && this.consultado,
+  );
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    // Informe nuevo: parámetros iniciales, opciones, nota y primera consulta.
+    effect(() => {
+      const d = this.def();
+      untracked(() => void this.abrir(d));
+    });
+    // Filtros de columna: desde la primera página.
+    let primera = true;
+    effect(() => {
+      this.c.filtros.filtros();
+      if (primera) {
+        primera = false;
+        return;
+      }
+      untracked(() => {
+        if (this.consultado) this.c.volverAPrimeraPagina(this.grilla());
+      });
+    });
+  }
+
+  private async abrir(d: DefInforme): Promise<void> {
+    const v: Record<string, unknown> = {};
+    for (const p of d.parametros) v[p.clave] = inicial(p);
+    this.valores.set(v);
+    this.aplicados.set({ ...v });
+    this.respuesta.set(null);
+    this.c.filtros.limpiar();
+    this.c.datos.set({ result: [], count: 0 });
+    this.c.error.set(null);
+    this.opciones.set({});
+    this.textoBusqueda.set({});
+    this.candidatos.set({});
+    this.nota.set(null);
+    this.cerrarDetalle();
+    this.consultado = false;
+    // Ordenables del servidor para este informe.
+    this.actualizarOrdenables();
+    this.c.ultimoEstado = {
+      skip: 0,
+      take: d.pagina ?? 100,
+      sorted: d.orden
+        ? [{ name: d.orden.campo, direction: d.orden.descendente ? 'descending' : 'ascending' }]
+        : undefined,
+    };
+    await Promise.all([
+      ...d.parametros
+        .filter((p) => p.cargar)
+        .map(async (p) => {
+          try {
+            const o = await p.cargar!(this.api);
+            if (this.def() === d) this.opciones.update((x) => ({ ...x, [p.clave]: o }));
+          } catch (e) {
+            this.c.error.set(mensajeDeError(e));
+          }
+        }),
+      d.nota
+        ? d
+            .nota(this.api)
+            .then((n) => this.def() === d && this.nota.set(n))
+            .catch(() => undefined)
+        : Promise.resolve(),
+    ]);
+    if (this.def() === d && !this.faltante()) await this.consultar();
+  }
+
+  private visible(
+    p: ParametroInforme,
+    v: Record<string, unknown>,
+    o: Record<string, OpcionParametro[]>,
+  ): boolean {
+    if (p.visibleSi && !p.visibleSi(v)) return false;
+    return !p.ocultarSinOpciones || (o[p.clave]?.length ?? 0) > 0;
+  }
+
+  /** Fijas y dinámicas: las del servidor que ordenan (mismo arreglo que usa el cargador). */
+  private actualizarOrdenables(): void {
+    const campos = this.columnas()
+      .filter((c) => c.ordenable)
+      .map((c) => c.campo);
+    this.ordenables.splice(0, this.ordenables.length, ...campos);
+  }
+
+  protected valor(p: ParametroInforme): unknown {
+    return this.valores()[p.clave] ?? null;
+  }
+
+  protected poner(p: ParametroInforme, v: unknown): void {
+    this.valores.update((x) => ({ ...x, [p.clave]: v }));
+  }
+
+  protected opcionesDe(p: ParametroInforme): OpcionParametro[] {
+    return p.opciones ?? this.opciones()[p.clave] ?? [];
+  }
+
+  protected buscar(p: ParametroInforme, texto: string | OpcionParametro): void {
+    if (typeof texto !== 'string') return;
+    this.textoBusqueda.update((x) => ({ ...x, [p.clave]: texto }));
+    if (this.valores()[p.clave] !== null) this.poner(p, null);
+    clearTimeout(this.esperaBusqueda);
+    const q = texto.trim();
+    if (q.length < 2 || !p.buscar) {
+      this.candidatos.update((x) => ({ ...x, [p.clave]: [] }));
+      return;
+    }
+    this.esperaBusqueda = setTimeout(async () => {
+      try {
+        const r = await p.buscar!(this.api, q);
+        if ((this.textoBusqueda()[p.clave] ?? '').trim() === q)
+          this.candidatos.update((x) => ({ ...x, [p.clave]: r }));
+      } catch (e) {
+        this.c.error.set(mensajeDeError(e));
+      }
+    }, 250);
+  }
+
+  protected elegir(p: ParametroInforme, o: OpcionParametro | null): void {
+    this.poner(p, o ? o.valor : null);
+    this.textoBusqueda.update((x) => ({ ...x, [p.clave]: o ? o.texto : '' }));
+    this.candidatos.update((x) => ({ ...x, [p.clave]: [] }));
+  }
+
+  /** Los parámetros aplicados, en la forma que espera el servidor (rutas con punto anidadas). */
+  private parametrosEnvio(): Record<string, unknown> | null {
+    const d = this.def();
+    if (!d.parametros.length) return null;
+    const v = this.aplicados();
+    const o = this.opciones();
+    const salida: Record<string, unknown> = {};
+    for (const p of d.parametros) {
+      if (!this.visible(p, v, o)) continue;
+      const x = v[p.clave];
+      if (vacio(x) && !(p.tipo === 'varias' && Array.isArray(x))) {
+        if (p.nuloExplicito) ponerEn(salida, p.clave, null);
+        continue;
+      }
+      ponerEn(salida, p.clave, p.comoLista && !Array.isArray(x) ? [x] : x);
+    }
+    return salida;
+  }
+
+  protected async consultar(): Promise<void> {
+    if (this.faltante()) return;
+    this.aplicados.set({ ...this.valores() });
+    this.consultado = true;
+    const g = this.grilla();
+    const pagina = this.def().pagina ?? 100;
+    if (g && g.pageSettings.currentPage !== 1) g.goToPage(1);
+    else await this.c.cargar({ ...this.c.ultimoEstado, skip: 0, take: this.c.ultimoEstado.take ?? pagina });
+  }
+
+  protected ancho(col: ColumnaInforme): number {
+    switch (col.tipo) {
+      case 'texto':
+        return 200;
+      case 'fecha':
+        return 115;
+      case 'siNo':
+        return 80;
+      case 'entero':
+        return 100;
+      default:
+        return 140;
+    }
+  }
+
+  protected derecha(col: ColumnaInforme): boolean {
+    return aLaDerecha(col.tipo);
+  }
+
+  protected texto(col: { tipo: ColumnaInforme['tipo'] }, v: unknown): string {
+    return formatear(col.tipo, v);
+  }
+
+  protected esNegativo(col: { tipo: ColumnaInforme['tipo'] }, v: unknown): boolean {
+    return negativo(col.tipo, v);
+  }
+
+  protected readonly urlFila = (f: Fila): string | null => this.def().url?.(f) ?? null;
+
+  protected clic(e: RecordClickEventArgs): void {
+    const f = e.rowData as Fila | undefined;
+    const d = this.def();
+    if (!f || !d.detalle) return;
+    this.detalle.set(null);
+    this.errorDetalle.set(null);
+    this.detalleAbierto.set(true);
+    const parametros = this.parametrosEnvio() ?? {};
+    d.detalle(this.api, f, parametros, this.c.filtros.aApi())
+      .then((r) => this.def() === d && this.detalle.set(r))
+      .catch((err) => this.errorDetalle.set(mensajeDeError(err)));
+  }
+
+  protected cerrarDetalle(): void {
+    this.detalleAbierto.set(false);
+    this.detalle.set(null);
+    this.errorDetalle.set(null);
+  }
+
+  protected exportar(formato: 'excel' | 'csv'): Promise<void> {
+    const cols = this.columnas();
+    return this.c.exportar(this.vista(), formato, `informe-${this.def().clave}`, (f) =>
+      Object.fromEntries(cols.map((c) => [c.campo, exportable(c.tipo, f[c.campo])])),
+    );
+  }
+}
