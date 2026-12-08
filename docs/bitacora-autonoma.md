@@ -595,3 +595,6 @@ erp-node-mercaboy` (health 200; la apariencia entrega los separadores) y web com
   5.029, totales al final), Ventas por cliente y Existencias, y se revisaron la primera y la última
   página.
 - **Sin SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+erp-node-mercaboy` (health 200; `POST /api/web/informes/pdf` sin sesión 401) y web compilada con
+  restorecon.
