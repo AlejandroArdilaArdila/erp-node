@@ -1,6 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { Router } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
+import { PestanasTitulo } from '../../nucleo/pestanas-titulo';
 import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
 
 /**
@@ -9,17 +18,30 @@ import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
  */
 @Component({
   selector: 'erp-ventana-factura-proveedor',
-  imports: [MatIconModule, FichaFacturaProveedorComponente],
+  imports: [MatIconModule, FichaFacturaProveedorComponente, PestanasTitulo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header>
       <mat-icon>request_page</mat-icon>
       <span>Factura de proveedor</span>
+      @if (ficha(); as fi) {
+        @if (fi.pestanasTitulo().length > 0) {
+          <erp-pestanas-titulo
+            class="pestanas"
+            [titulo]="nombre()"
+            [pestanas]="fi.pestanasTitulo()"
+            [activa]="fi.pestanaActiva()"
+            (elegir)="fi.elegirPestana($event)"
+            (cerrarPestana)="fi.cerrarPestana($event)"
+          />
+        }
+      }
     </header>
     <main>
       @if (idNumero(); as n) {
         <erp-ficha-factura-proveedor
           [id]="n"
+          (cargada)="nombre.set($event)"
           (abrir)="router.navigate(['/v/facturas-proveedor', $event])"
         />
       } @else {
@@ -43,6 +65,10 @@ import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
       color: var(--mat-sys-primary);
       font: var(--mat-sys-title-medium);
     }
+    .pestanas {
+      margin-left: 1rem;
+      color: var(--mat-sys-on-surface);
+    }
     main {
       flex: 1;
       min-height: 0;
@@ -53,6 +79,9 @@ import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
 })
 export class VentanaFacturaProveedor {
   protected readonly router = inject(Router);
+  /** «ref · proveedor» de la factura cargada (pestaña principal cuando hay otras). */
+  protected readonly nombre = signal('Factura');
+  protected readonly ficha = viewChild(FichaFacturaProveedorComponente);
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
   protected readonly idNumero = computed(() => {
