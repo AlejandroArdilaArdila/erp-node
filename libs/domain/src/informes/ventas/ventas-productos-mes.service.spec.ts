@@ -108,7 +108,7 @@ describe('VentasProductosMesService.explicar', () => {
   it('sin cliente: todos los clientes; producto o cliente inválido → 400', async () => {
     const { servicio, explicar } = conExplicar();
     await servicio.explicar(1, { idProducto: 7, parametros });
-    expect(explicar.mock.calls[0]![2]).toBeNull();
+    expect(explicar).toHaveBeenCalledWith(1, 7, null, expect.anything(), expect.anything());
     await expect(servicio.explicar(1, { parametros })).rejects.toMatchObject({ status: 400 });
     await expect(
       servicio.explicar(1, { idProducto: 7, idCliente: 'x', parametros }),

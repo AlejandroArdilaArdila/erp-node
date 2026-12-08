@@ -622,3 +622,18 @@ erp-node-mercaboy` (health 200; `POST /api/web/informes/pdf` sin sesión 401) y 
 - **Publicado (2026-12-08), junto con la configuración del costo y el margen:** con la autorización
   del usuario, `npm run build` y `pm2 reload erp-node-mercaboy` (health 200; `POST
 …/ventas/productos/costo` sin sesión 401) y web compilada con restorecon.
+
+**¿Cómo se calculó? de la rentabilidad (2026-12-08, rama explicar-rentabilidad):**
+
+- Pedido del usuario. Porta `explicarRentabilidad` de Dolibarr a Ventas por producto y a Ventas
+  de productos por cliente: API `…/productos/explicar` y `…/productos-mes/explicar` y panel
+  lateral con el encabezado por color, lo vendido por unidad, el costo y su fuente, la cuenta con
+  y sin descuento y su barra, el descuento máximo, la comparación con el promedio, las posibles
+  causas y las peores ventas.
+- `costoUnitarioSql` admite limitar el costo a un producto. `descripcionesFuenteCosto` da la
+  descripción de cada fuente según las columnas de la instalación.
+- **Verificación:** unitarias de la explicación (márgenes, descuento máximo, redondeo,
+  participación) y de los dos servicios, e2e de permisos (401, 403 con otro informe, 200) y 155
+  pruebas web. En el banco se abrieron los dos informes: el ícono, el clic en la fila y la tecla
+  M desde el detalle.
+- **Sin SQL.**
