@@ -3,11 +3,18 @@ import {
   type CuentaBancaria,
   type FacturaDeApertura,
   type FacturaPos,
+  type FacturaSincronizada,
   type FiltroFacturasPos,
   FacturasPosRepositorio,
 } from './facturas-pos.repositorio.js';
 
-export type { CuentaBancaria, FacturaDeApertura, FacturaPos, FiltroFacturasPos };
+export type {
+  CuentaBancaria,
+  FacturaDeApertura,
+  FacturaPos,
+  FacturaSincronizada,
+  FiltroFacturasPos,
+};
 
 /** Consultas de facturas del POS para otros dominios (caja, informes). */
 @Injectable()
@@ -27,6 +34,11 @@ export class FacturasPosService {
   /** Facturas validadas o pagadas (estándar y notas crédito) de varias aperturas. */
   deAperturas(ids: number[]): Promise<FacturaDeApertura[]> {
     return this.facturas.deAperturas(ids);
+  }
+
+  /** Facturas y notas de la apertura sincronizadas después de `desde` (hora de la columna fechas). */
+  sincronizadasDespuesDe(idApertura: number, desde: string): Promise<FacturaSincronizada[]> {
+    return this.facturas.sincronizadasDespuesDe(idApertura, desde);
   }
 
   /** Métodos de pago del POS (cuentas bancarias abiertas): id → nombre. */
