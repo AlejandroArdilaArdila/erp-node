@@ -39,7 +39,8 @@ import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { DetalleInformeComponente } from './detalle-informe';
 import { aLaDerecha, exportable, formatear, negativo } from './formato-informe';
-import { InformesApi } from './informes-api';
+import { type CuerpoPdfInforme, InformesApi, MAX_FILAS_PDF } from './informes-api';
+import { condicionesParametros, corto, describirFiltro } from './pdf-informe';
 import type {
   ColumnaInforme,
   DefInforme,
@@ -314,6 +315,8 @@ const vacio = (v: unknown) =>
               [ocupado]="c.exportando()"
               (excel)="exportar('excel')"
               (csv)="exportar('csv')"
+              [conPdf]="true"
+              (pdf)="exportarPdf()"
               (recargar)="c.cargar()"
               (quitarFiltros)="c.filtros.limpiar()"
             />
@@ -769,5 +772,80 @@ export class InformeComponente {
     return this.c.exportar(this.vista(), formato, `informe-${this.def().clave}`, (f) =>
       Object.fromEntries(cols.map((c) => [c.campo, exportable(c.tipo, f[c.campo])])),
     );
+  }
+
+  /**
+   * PDF de lo que se ve: columnas visibles en el orden de la vista, filas filtradas y ordenadas
+   * (hasta MAX_FILAS_PDF), valores formateados, totales y, arriba, parámetros y filtros aplicados.
+   * La pestaña se abre antes de esperar al servidor para que el navegador no la bloquee.
+   */
+  protected async exportarPdf(): Promise<void> {
+    if (this.c.exportando()) return;
+    const d = this.def();
+    const porCampo = new Map(this.columnas().map((c) => [c.campo, c]));
+    const visibles = this.grilla()?.getVisibleColumns() ?? [];
+    const cols = (
+      visibles.length
+        ? visibles.map((v) => {
+            const c = porCampo.get(v.field);
+            return c ? { c, ancho: Number.parseFloat(String(v.width)) || this.ancho(c) } : null;
+          })
+        : this.columnas()
+            .filter((c) => c.visible !== false)
+            .map((c) => ({ c, ancho: c.ancho ?? this.ancho(c) }))
+    ).filter((x): x is { c: ColumnaInforme; ancho: number } => !!x);
+    if (!cols.length) return;
+    const ventana = window.open('', '_blank');
+    this.c.exportando.set(true);
+    this.c.error.set(null);
+    try {
+      const { filas, total } = await this.c.todasLasFilas(MAX_FILAS_PDF);
+      const v = this.aplicados();
+      const o = this.opciones();
+      const parametros = d.parametros.filter((p) => this.visible(p, v, o));
+      const filtros = [...this.c.filtros.filtros()].flatMap(([campo, f]) => {
+        const c = porCampo.get(campo);
+        return c ? [describirFiltro(c, f, c.opciones)] : [];
+      });
+      const nota = this.nota();
+      const cuerpo: CuerpoPdfInforme = {
+        nombre: `informe-${d.clave}`.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 60),
+        titulo: d.titulo,
+        ...(d.descripcion ? { subtitulo: corto(d.descripcion, 400) } : {}),
+        condiciones: [
+          ...condicionesParametros(
+            parametros,
+            v,
+            (p) => this.opcionesDe(p),
+            this.textoBusqueda(),
+          ),
+          ...filtros,
+          ...(nota ? [nota] : []),
+        ]
+          .slice(0, 40)
+          .map((x) => corto(x, 300)),
+        columnas: cols.map(({ c, ancho }) => ({
+          titulo: corto(c.titulo, 120),
+          alinea: aLaDerecha(c.tipo) ? 'derecha' : c.tipo === 'siNo' ? 'centro' : 'izquierda',
+          ancho: Math.min(2000, Math.max(20, ancho)),
+        })),
+        filas: filas.map((f) => cols.map(({ c }) => corto(formatear(c.tipo, f[c.campo]), 500))),
+        totales: this.totalesVista().map((t) => ({
+          titulo: corto(t.titulo, 120),
+          valor: corto(formatear(t.tipo, t.valor), 120),
+        })),
+        totalFilas: total,
+      };
+      const blob = await this.api.pdf(cuerpo);
+      const url = URL.createObjectURL(blob);
+      if (ventana) ventana.location.href = url;
+      else window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      ventana?.close();
+      this.c.error.set(mensajeDeError(e));
+    } finally {
+      this.c.exportando.set(false);
+    }
   }
 }

@@ -4,7 +4,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { Atajo } from '../atajos/atajo';
 
 /**
- * Botones de la barra de una grilla (como la de integros): exportar a Excel y a CSV, recargar
+ * Botones de la barra de una grilla (como la de integros): exportar a Excel, a PDF (opcional) y a
+ * CSV, recargar
  * (mantiene filtros, orden y página) y quitar todos los filtros.
  *
  *   <erp-botones-grilla [filtrosActivos]="filtros.filtros().size" [ocupado]="exportando()"
@@ -31,6 +32,24 @@ import { Atajo } from '../atajos/atajo';
           <text x="11.5" y="18" text-anchor="middle">X</text>
         </svg>
       </button>
+      @if (conPdf()) {
+        <button
+          type="button"
+          class="b pdf"
+          erpAtajo="P"
+          erpAtajoEtiqueta="Exportar a PDF"
+          (click)="pdf.emit()"
+          [disabled]="ocupado()"
+          matTooltip="Exportar a PDF (con los filtros aplicados)"
+          aria-label="Exportar a PDF"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 2h8l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" />
+            <path class="hoja" d="M14 2v5h5" />
+            <text x="11.5" y="17.5" text-anchor="middle" class="chico">PDF</text>
+          </svg>
+        </button>
+      }
       @if (conCsv()) {
         <button
           type="button"
@@ -110,6 +129,9 @@ import { Atajo } from '../atajos/atajo';
     .csv {
       --color: #1a8fa3;
     }
+    .pdf {
+      --color: #a50e0e;
+    }
     .recargar {
       --color: #e0a800;
     }
@@ -159,10 +181,13 @@ export class BotonesGrilla {
   readonly exportable = input(true);
   /** Sin botón CSV (módulos que exportan un libro de Excel propio). */
   readonly conCsv = input(true);
+  /** Con botón PDF (atajo P); la pantalla arma el PDF en `(pdf)`. */
+  readonly conPdf = input(false);
   readonly ayudaExcel = input('Exportar a Excel (con los filtros aplicados)');
   readonly ocupado = input(false);
   readonly excel = output();
   readonly csv = output();
+  readonly pdf = output();
   readonly recargar = output();
   readonly quitarFiltros = output();
 }

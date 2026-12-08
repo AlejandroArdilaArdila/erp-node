@@ -118,3 +118,4 @@ export type {
   TotalesProyeccion,
 } from './edades/edades.repositorio.js';
 export { type OpcionesInformes, OpcionesInformesService } from './opciones-informes.service.js';
+export { MAX_FILAS_PDF, PdfInformesService } from './pdf/pdf-informes.service.js';
