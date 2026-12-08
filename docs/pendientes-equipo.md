@@ -3546,6 +3546,96 @@ parametros }`), los dos con `ver_informe_ventas_productos`. Usan el mismo costo,
     Rentabilidad, que es la que filtra y ordena. El % sigue a su lado.
   - Ajustes de inventario muestra el tipo como E/S.
 
+### Aplicación web: perfil de nómina y cuentas bancarias del usuario (reemplaza custom/nomina: admin/perfil_nomina.php y admin/user_bank.php)
+
+Etapa 1 de nómina, solo API. Las pestañas **Perfil de Nómina** y **RRHH y Banco** del usuario pasan a
+`/api/web/nomina/perfil/:idUsuario`. Se puede ver el perfil (mismas claves que `configuracion-nomina`
+de `api_perfil`), guardar un campo, agregar y anular libranzas, guardar deducciones (solo el valor) y
+consultar las liquidaciones del empleado en grilla. Todo esto exige «Liquidador de nómina: escribir»
+(`nomina.liquidador.write`). Las cuentas bancarias (`/bancos`) siguen las reglas de `user/bank.php`:
+
+- ver: administrador, `user.user.lire` o el propio usuario;
+- editar: administrador, `salaries.write`, `hrm.employee.write`, `user.user.creer`, o el propio
+  usuario con `user.self.creer`.
+
+Cada escritura bloquea el usuario y deja la auditoría Integros de la pestaña
+(`integros_auditoria_cambios`, módulo `usuarios`). Si la agenda lo pide, también crea el evento
+AC_USER_MODIFY. Consultar el perfil queda en `user_historial`, como en Dolibarr. Comparado contra el
+PHP real en copias de mercaboy (`sql/diagnostico/comparar-nomina-perfil.mts`): 114 iguales,
+10 diferencias esperadas (las correcciones de abajo), 0 diferencias. Verificado el 2026-12-08.
+
+Corrige Dolibarr:
+
+- La API no revisaba ningún permiso: cualquier sesión cambiaba el salario o las cuentas de otro.
+- `actualizar` ponía en el SQL el nombre de columna que llegaba (inyección). Ahora hay una lista
+  blanca de campos y `pin_admin` ya no se devuelve en `options`.
+- El valor «anterior» de `nomina_operaciones` lo mandaba el navegador. Ahora se lee de la base.
+- Un vacío en una columna entera fallaba en silencio y respondía éxito. Ahora es NULL.
+- La fecha de ingreso vacía guardaba "--". Ahora es NULL, y una fecha inválida da 400.
+- `ica` se guardaba en una columna que no existe. Ahora va a `ica_percent`.
+- `fk_soc`, cuando el usuario no tenía extrafields, insertaba en una columna inexistente. Ahora va a
+  `fk_societe`.
+- Se podía anular la libranza de otro empleado, o editar y borrar la cuenta bancaria de otro
+  usuario. Ahora responde 404.
+- Elegir como predeterminada una cuenta ajena dejaba al usuario sin ninguna. Ahora responde 404.
+- Crear una cuenta dejaba varias predeterminadas. Ahora queda solo la nueva.
+- Un texto más largo que la columna fallaba en silencio y creaba extrafields de la cuenta 0. Ahora
+  responde 400.
+- Una deducción sin archivo guardaba "Sin_archivo" como soporte.
+- Las liquidaciones sin usuario listaban las de todos los empleados, y `count` era el tamaño de la
+  página.
+- La hora del historial era de 12 horas, con minutos y segundos tomados de otra columna. Ahora es la
+  hora local de 24 horas.
+
+Pendiente:
+
+- Tipo de operación de la ARL: se guarda 2, igual que la AFP, pero el comentario de la tabla dice 1
+  o 5. ¿Cuál es el correcto?
+- Cambiar la cuenta predeterminada no deja registro de auditoría, igual que en Dolibarr.
+- Nómina lee y escribe `llx_user` (`salary`, `is_assistant`) porque `auth` no tiene un servicio
+  público para eso.
+- No portado: certificados (`generar-certificado`, `certificado220`); soportes de deducciones
+  (subir y eliminar archivos en `users/<id>/deductions`); `delete-nomina-user` (deja huérfanos y va
+  con la etapa de liquidación); `provisiones` (vacío en Dolibarr).
+
+### Aplicación web: configuración de nómina y valores anuales (reemplaza custom/nomina: configuracion.php, admin/setup.php y el diccionario "Nomina Año Fiscal")
+
+Etapa 1 de nómina, solo API. Verificado el 2026-12-08 con
+`sql/diagnostico/comparar-nomina-configuracion.mts` (PHP real contra erp-node, cada uno en su copia de
+mercaboy): 21 de 26 casos iguales, los otros 5 son correcciones esperadas.
+
+- **Rutas**: `/api/web/nomina/configuracion/*` (permiso `nomina.empleados.write`, el del menú
+  Configuración; la API de Dolibarr no pedía ninguno): empleados (banco, bonos, deducciones),
+  seguridad social (tercero y cuentas por rol), conceptos (cuentas por rol) y buscadores de terceros y
+  cuentas PUC. `/api/web/nomina/ajustes` y `/api/web/nomina/ajustes/:seccion` (constantes de
+  admin/setup.php por sección) y `/api/web/nomina/valores-anuales` (diccionario
+  `llx_c_nomina_configuracion` de admin/dict.php): solo administradores, como en Dolibarr. Cada
+  escritura deja la misma auditoría Integros que el PHP.
+- **Corrige Dolibarr**:
+  - Dinero como decimal exacto: un bono "abc" ya no queda en 0.
+  - Validación de fechas (fin antes del inicio), banco, tipo de cuenta, concepto, rol, tercero y
+    cuenta del PUC.
+  - "actualizar" de un usuario que no es de nómina ahora responde 404.
+  - No se pone un tercero en las filas de porcentaje (RIESGO_ARL).
+  - Cuentas por rol con `INSERT … ON DUPLICATE KEY` (dos guardados a la vez chocaban).
+  - La clave del certificado DIAN ya no se imprime ni se devuelve.
+  - `dian_Ambiente` muestra el valor guardado.
+  - Las listas de los ajustes se validan.
+  - Valores anuales: un año por fila (409), años entre 2000 y 2100, pesos enteros, autoincremento y
+    auditoría "Valores del año" (dict.php no auditaba).
+- **Por decidir**:
+  - Lecturas de tablas de otros dominios que deben pasar a servicios públicos: user/usergroup,
+    bank_account, societe, cuentas_contables, c_ciudades_fe, c_integros_tipos_nota_contable,
+    gastosviaticos_solicitud_viaticos.
+  - Las cuentas del 100 % y activar o desactivar un año no dejan auditoría (igual que en PHP).
+  - El saneo restricthtml del certificado no reproduce la normalización con DOMDocument (cerrar
+    etiquetas, recomillar atributos); solo quita los atributos `on*` completos.
+- **No se porta**:
+  - `admin/anualValues.php` es una copia muerta de coloresyfuentes.php; los valores anuales reales son
+    el diccionario "Nomina Año Fiscal", que sí se porta.
+  - `YearHolidays` llama al servicio externo date.nager.at.
+  - `eraseAll*` son borrados masivos por GET.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -3969,3 +4059,500 @@ Pedido del 2026-12-08: «sigue con el informe de cierres por rango».
 | Rango sin sesiones               | Arma un PDF con el resumen vacío (periodo « al »).                                                                           | 404 «No hay cierres en ese rango.»                                                             |
 | Fechas y filtros                 | `BETWEEN` y filtros de la grilla armados en el SQL con el texto recibido.                                                    | **Corrige integros:** días validados (hasta un año) y sesiones por id con parámetros.          |
 | Facturas que cuentan e impuestos | Todas las de la apertura, también borradores y abandonadas.                                                                  | Solo validadas o pagadas, como el resto de P3.                                                 |
+
+### Aplicación web: jornada horaria y aprobación de horas extra (reemplaza custom/nomina: api_jornada, api_aprobacionhoras y getUserSelect de api_horasextra)
+
+Etapa 2 de nómina (primera parte), solo API.
+
+- **Jornada** (`/api/web/nomina/jornada/:idUsuario`, permiso `nomina.liquidador.write`, el de la
+  pestaña Perfil de Nómina donde vive): ver, agregar / cambiar / eliminar franjas, asignar un perfil
+  de horario de integrosac (o volver a franjas propias), activar / desactivar y limpiar. Devuelve lo
+  mismo que el PHP (`jornada`, `segments`, `profiles`, `fcEvents`, `allowedDays`, `schedule_config`).
+  Cada cambio deja la auditoría de la pestaña Perfil de Nómina (la foto ya incluye la jornada), como
+  `integrosUsuarioTabsDesdeApiNomina`.
+- **Horas extra** (`/api/web/nomina/horas-extra`): pendientes, historial y empleados para el selector
+  con `nomina.horas_extra.read`; aprobar y rechazar con `nomina.horas_extra.write`. Horas como texto
+  decimal.
+
+Corrige Dolibarr:
+
+- La API de jornada no revisaba permisos ni que el usuario existiera; los listados de horas extra
+  tampoco pedían permiso.
+- Cambiar o borrar una franja de otro empleado respondía éxito sin hacer nada: ahora 404.
+- Horas de la franja sin validar: ahora HH:MM, fin después del inicio y sin cruzarse con otra franja
+  del mismo día (las horas se contaban dos veces).
+- Se guardaba un perfil de horario inexistente (o sin integrosac instalado, como en mercaboy, donde
+  no están las tablas `llx_iac_schedule_*`): ahora 404.
+- Agregar una franja eran tres sentencias sueltas: ahora una transacción con el usuario bloqueado.
+- Horas solicitadas negativas cuando la franja cruza la medianoche.
+- Se podían aprobar más horas de las solicitadas o con más de 2 decimales; una solicitud inexistente
+  respondía 409 "ya había sido decidida" (ahora 404); `fecha_aprobacion` con `NOW()` de MySQL (ahora
+  hora local).
+
+Pendiente / por decidir:
+
+- Las franjas que cruzan la medianoche (turno nocturno en la jornada fija) se rechazan; el PHP las
+  guardaba pero el calendario no las pintaba bien. ¿Se necesitan?
+- `viewFormHorasExtra` y `viewFormHorasExtraUser` devolvían HTML (Twig) para modales de Dolibarr: no
+  se portan; la aplicación web arma sus pantallas.
+- El selector de empleados usa el grupo `NOMINA` por nombre, como la configuración de nómina; el PHP
+  usaba la constante `NOMINA_GROUP_ID` y, si no estaba, **creaba** el grupo en una consulta GET.
+- `getDominicalesEnJornada` y `getExtraAprobadaClasificada` (los usa el liquidador): portados con
+  turnos (`CalculoTurnosService.recargosRotativos`).
+
+### Aplicación web: turnos rotativos (reemplaza custom/nomina: api_turnos y nomina_turnos)
+
+Etapa 2 de nómina, solo API. `/api/web/nomina/turnos/…` con las mismas rutas y cuerpos del PHP
+(POST responden 200): lectura con `nomina.turnos.read`, cambios con `nomina.turnos.write`, y
+`recargos-rotativos` con `nomina.liquidador.read` (lo llama la liquidación). Horas como texto decimal.
+`abrir-periodo` solo crea el período y pinta F / novedades si el usuario tiene `nomina.turnos.write`.
+
+Corrige Dolibarr:
+
+- Las rutas de lectura no pedían permiso.
+- Con integrostime activo, un día confirmado a mano sin fichaje no generaba recargo aunque el exceso
+  semanal sí lo contaba como trabajado: ahora paga el recargo.
+- Abrir un período ya vinculado seguía llenando F / V / I / L / X en las celdas vacías.
+- Sin integrostime instalado la grilla no mostraba asignaciones (la consulta unía una tabla que no
+  existe): ahora se revisan las tablas opcionales y las marcas cuentan 0.
+- Con dos novedades cruzadas, `_quitarDiasSinRegistro` solo miraba la primera.
+- Registros inexistentes respondían 500 o un falso éxito (borrar concepto, asignación, período en
+  `toggle-vinculo`, horas manuales en un día sin turno): ahora 404.
+- Mandar solo una de las dos horas manuales las borraba en silencio: ahora 400.
+- Validación de fechas, horas HH:MM, horas DECIMAL(5,2), largos y mes; código duplicado 409 en vez
+  de 500. `hhmm` daba horas negativas. `DATE(fecha_hora) = fecha` pasa a rango. Hora local con
+  `Reloj` en `tms`, `fecha_vinculo` y `fecha_confirmo`. Bloqueos `FOR UPDATE` y `generarPeriodo` en
+  una sola transacción.
+
+Pendiente / por decidir:
+
+- `exportXlsx` e `importar-xlsx-previa/aplicar` no se portan todavía.
+- `getPeriodDayBreakdown` aquí solo trae la novedad por día; el desglose completo está en
+  `liquidacion-datos` (desglose-dias). Unificar.
+- Novedades pinta / libera los días de Turnos con su propio repositorio mínimo
+  (`novedades/turnos-novedad.repositorio.ts`); hay que pasarlo a `TurnosService.sincronizarNovedad` /
+  `liberarNovedad`.
+- ¿`recargos-rotativos` también con `nomina.turnos.read`? ¿Abrir un período con permiso de escritura
+  debería ser una acción "generar" aparte (hoy una consulta escribe, como el PHP)?
+- Asignaciones y períodos sin filtro de entidad, como el PHP (una entidad por tenant).
+
+### Aplicación web: novedades: incapacidades, licencias e inasistencias (reemplaza custom/nomina: api_inasistencias y los borrados / listados de api_nomina)
+
+Etapa 2 de nómina, solo API. `/api/web/nomina/novedades` con `nomina.empleados.read` / `.write`:
+fecha de regreso, usuarios, listado, licencias / incapacidades / inasistencias por empleado, ausencias
+y licencias del período, crear (`POST /`), editar (`PUT :tipo/:id`) y borrar (`DELETE :tipo/:id`),
+con `tipo` = `incapacitar`, `licencia` o `inasistencia`. Los GET de borrado viejos
+(`inability-delete`, `license-delete`, `absense-delete`) usan la misma lógica de `delete-novedad`.
+
+Corrige Dolibarr:
+
+- No revisaba permisos y aceptaba empleados de otra empresa; inyección SQL en `absenses-list`
+  (`where` del cliente).
+- Las validaciones de nómina liquidada y de cruces corrían fuera de la transacción: ahora empleado y
+  novedad con `FOR UPDATE`.
+- Una novedad nueva no pintaba sus días en Turnos hasta reabrir el período.
+- El ajuste de días y auxilio de transporte tocaba también nóminas borradas (status 3); auxilio con
+  float (ahora Decimal).
+- Los borrados viejos no revisaban nómina liquidada y devolvían días de forma distinta.
+- Nombres de soporte con `/` o `..` podían mover o borrar archivos fuera de la carpeta del empleado;
+  editar sin `soporte` borraba los soportes; enlaces de soporte sin `inability/`.
+- Incapacidad con regreso antes del inicio o con 0 días. Errores con código HTTP real.
+
+Pendiente / por decidir:
+
+- **Inasistencia remunerada**: también descuenta días de la nómina en borrador (como el PHP). Parece
+  incorrecto según la ley laboral: decidir.
+- El auxilio de transporte usa el SMMLV del último año, no el del año del período (como el PHP).
+- Borrar una licencia no devuelve las vacaciones que corrió, y editarla no las corre (como el PHP).
+- Falta la foto "antes" de la auditoría de la pestaña y de las liquidaciones afectadas
+  (`integrosAuditoriaTabs`).
+- No hay endpoint para subir soportes: siguen llegando a `temp/` como en Dolibarr. Las URLs de soporte
+  son relativas a la raíz web de Dolibarr.
+- `GET provisiones/{id}` (código muerto) no se porta.
+
+### Aplicación web: datos de la pantalla de liquidación (reemplaza custom/nomina: liquidador_list.php y lecturas de api_nomina)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/liquidacion` con `nomina.liquidador.read`: `pantalla`
+(lo que armaba el PHP para Twig), `empleados/:idUsuario` (empleado-grid), `:id/empleados`,
+`:id/borrador`, `recurrentes`, `desglose-dias` (period-breakdown), `vacaciones` (checkVacations),
+`primas` (checkPrimasPeriodo), `intereses-cesantias`, `retencion/:idUsuario` (payroll/{id}/month) y
+`festivos/:anio`. Dinero y horas como texto decimal.
+
+Corrige Dolibarr:
+
+- checkVacations forzaba el fin de febrero al 28: no veía una vacación del 29 en año bisiesto.
+- Novedades DATETIME con hora que empiezan el último día del período no se pintaban en el desglose.
+- Filas forzadas en la grilla (inactivos aún en la liquidación) sin `es_rotativo`.
+- Retención, procedimiento 1: buscaba licencias con el mes sin cero (`'2026-6-15'`) y con el año de
+  hoy, así que de enero a septiembre no encontraba nada.
+- Totales del semestre (junio / diciembre) con el año de hoy: rehacer diciembre en enero tomaba el año
+  nuevo.
+- Retención de contratos de servicios truncaba la tarifa con `(int)` (3,5 % → 3 %).
+- interesesCesantias usaba el año anterior a hoy y no al del período.
+
+Pendiente / por decidir:
+
+- No se portan (sin uso o código muerto): socialOptions, basic-salary-employess,
+  getBaseCotizacionMesAnterior, semesterGaps, payroll/{id}/month/IP, endAnualBonus, checkPrimas.
+  nomina-config-anio ya está en valores anuales (solo admin): ¿el selector de año del liquidador lo
+  necesita para no admin?
+- `festivos/:anio` solo lee `llx_festivos_anios`; el PHP lo refrescaba de Nager.Date en cada GET
+  (llamada externa que escribía en la base). Hace falta un POST o una tarea aparte.
+- El grupo de nómina se resuelve como `nomina_getOrCreateGroupId` pero nunca se crea en un GET.
+- Los totales del semestre incluyen el borrador del mismo período (¿doble conteo?), y diciembre
+  devuelve `monthsQty` = 13: confirmar con nómina.
+- `configPorAnio` sale ascendente (el PHP, el más reciente primero); `vacaciones[].fechas` en ISO.
+- Unificar ayudantes duplicados entre turnos, jornada, novedades y liquidación (festivos, laborables de
+  turnos, mensaje de bloqueo por viáticos).
+
+### Aplicación web: conceptos de la liquidación: bonos, deducciones y catálogos de retención (reemplaza custom/nomina: api_nomina)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/conceptos` con `nomina.liquidador.read` / `.write`:
+catálogos de retenciones, ingresos no constitutivos y rentas exentas (generales, semestrales y
+adicionales), recurrentes del período, bonos y deducciones por empleado (ver, crear, guardar,
+actualizar, desactivar, cuenta contable, quitar) y libranzas del empleado. Los GET del PHP que
+borraban pasan a DELETE. Respuestas en JSON real (el PHP devolvía JSON dentro de un texto); dinero
+como texto decimal.
+
+Corrige Dolibarr:
+
+- Ninguna ruta pedía permiso y todas las consultas se armaban con datos del cliente (inyección SQL).
+- Sin validar valores, fechas, cuentas ni empleados: ahora 400 / 404 en vez de asignaciones huérfanas;
+  desactivar o cambiar la cuenta de algo inexistente respondía éxito.
+- `ret/additional` aceptaba deducciones sin nombre.
+- `saveDeductions` con `{label, rowid, value}` (lo que manda `nomina.js`) guardaba 1.
+- Un número JSON 1500.5 se leía como pesos con punto de miles (15005).
+- `saveBonus.eliminados` borraba el concepto del catálogo (lo usan otros empleados y nóminas
+  guardadas): ahora se desactiva y se quita de todos.
+- `deduction/payroll/delete` borraba líneas de nóminas ya liquidadas (`llx_deducciones`): ahora
+  desactiva y quita solo la asignación del empleado.
+- `tms` en formato de 12 horas o `NOW()`; escrituras de varias sentencias sin transacción.
+
+Pendiente / por decidir:
+
+- `supplies` / `updateSupplies` (recalcular provisiones del mes) van con la etapa de provisiones.
+- `bonus`, `bonus-extra` y `bonus/delete` escriben en primas (`llx_prima`) y solo los llamaba
+  `FuncPrima.js` por una ruta que no existe (`nominaapi`): van con primas.
+- `percentage/{id}` no se porta: columna desde el cliente y `ALTER TABLE` (prohibido).
+- `setLibranzas`, `eliminarLibranza` y `libranza-delete`: ya cubiertos por el perfil de nómina
+  (etapa 1).
+- El bloqueo de deducciones de viáticos lee `gastosviaticos_solicitud_viaticos.fk_deduccion_nomina`
+  si la tabla existe; si otro módulo agrega ese gancho hay que sumarlo aquí.
+
+### Aplicación web: guardar y gestionar nóminas (reemplaza custom/nomina: setNewPayroll, draft, listNominas, totalNomina, detalleNomina, borrados e historial de api_nomina)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/nominas` con `nomina.liquidador.*`: guardar
+(`POST /`, base64 `aPayroll` como el PHP), borradores, consulta del listado, estadísticas, total y
+detalle de una nómina, historial y campos cambiados, auditoría, log de acciones, quitar un empleado
+(`DELETE empleados/:idFila`, permiso delete), anular (`POST empleados/:idFila/eliminar`, status 3,
+permiso deletePayroll) y borrar la nómina (`DELETE :id`).
+
+Corrige Dolibarr:
+
+- Dos guardados del mismo período podían duplicar filas o quedar a medias: ahora bloqueo del período y
+  una sola transacción.
+- Guardar o borrar en un período con nómina validada la sobrescribía: ahora 409.
+- El liquidador no pedía permisos.
+- ARL, intereses, otros devengos y totales con `Decimal` y el redondeo del PHP, no con float.
+- Tablas de detalle que no existen en una instalación hacían fallar el guardado: ahora se omiten.
+- Historial duplicado en cada guardado; los campos cambiados ahora se enlazan con `fk_historial`.
+- 30/02 en el período pasa al último día real de febrero.
+- `listNominas` y `detalleNomina` devolvían el texto SQL en la respuesta.
+- Datos inválidos se guardaban como ceros o nulos: ahora 400 `{error}`.
+
+Pendiente / por decidir:
+
+- Al quitar un empleado, el recálculo de la provisión del mes (`ProvisionesNomina::recalcularMes`)
+  responde "recalcúlela desde Provisiones" hasta que se porte la etapa de provisiones.
+- No portados: `liquidation/rollback/{id}` (necesita anular la contabilidad), `pay-roll-info` (HTML),
+  `changeUserOptions` (ya está en el perfil de nómina, etapa 1).
+- Hoy el navegador llama a `supplies` después de guardar: ¿lo debe hacer el backend?
+- `usuarios_rechazados` siempre `[]` (el PHP tampoco lo llenaba).
+- Contabilidad, DIAN y exportaciones (Excel, PDF, ZIP, desprendibles) van aparte.
+
+### Nómina: base común (refactor estructural de `libs/domain/src/nomina`, sin cambios de rutas ni respuestas)
+
+Qué se unificó (antes → ahora):
+
+- **Festivos**: cuatro lecturas de `llx_festivos_anios` (turnos, novedades, liquidación-datos,
+  calendario) con formas distintas (Set, Map por año, objeto) → una clase `Festivos`
+  (`comun/calendario.ts`) leída por `BaseNominaRepositorio.festivos(anios?)`.
+- **Fechas**: copias de `esFecha`, `fechaPeriodoIso`, `periodoDeNomina`, `rangoVigencia`,
+  `masDias`/`diasEntre` en turnos, novedades, liquidación-datos, conceptos y liquidación →
+  `comun/fechas.ts`. `liquidacion.ts` y `conceptos.ts` conservan sus nombres delegando en comun.
+- **Día laborable según la jornada**: `reglaDiaLaborable` (novedades) y `esDiaDescansoJornada`
+  (liquidación-datos) → `comun/jornada-laboral.ts`.
+- **Desglose día a día del período** (`getPeriodDayBreakdown`): `NovedadesPorDia` de turnos y
+  `desglosePeriodo` de liquidación-datos → `comun/novedades-dia.ts`, una sola implementación.
+- **Consultas compartidas**: tablas opcionales, columnas, jornadas, turnos laborables, novedades
+  del período, grupo de nómina y deducciones de viáticos repetidas en los repositorios de turnos,
+  jornada, novedades, liquidación-datos, configuración, conceptos y liquidación →
+  `comun/base-nomina.repositorio.ts`. Los repositorios de bloque que ya tenían esos métodos
+  (conceptos, liquidación) delegan en la base, así sus specs no cambian.
+- **Parámetros** (TIPO_NOMINA, HORAS_MES, horario nocturno, NOMINA_GROUP_ID, salario mínimo…):
+  cada bloque leía constantes con sus propios valores por omisión → `ParametrosNominaService`.
+- **Turnos de una novedad**: `novedades/turnos-novedad.repositorio.ts` (sincronización mínima
+  propia) → `TurnosService.sincronizarNovedad` / `liberarNovedad`.
+- **Validación y valores**: `horaValida` (jornada y turnos) → `comun/validacion.ts`;
+  `perfil/valores.ts` → `comun/valores.ts` (+ `enteroONulo`); motivo del viático →
+  `comun/deducciones-externas.ts`; `str`/`esNumericoPhp` de liquidación → `phpString`/
+  `phpEsNumerico` de `@erp/shared`.
+- **Módulo**: proveedores agrupados por etapa (`COMUN`, `PERFIL`, `ASISTENCIA`, `LIQUIDACION`);
+  exportaciones sin cambios.
+
+Archivos borrados: `turnos/calendario.ts` (+ spec, movidos a `comun/`),
+`novedades/turnos-novedad.repositorio.ts`, `perfil/valores.ts` (movido a `comun/`).
+
+Decisiones y diferencias pequeñas aceptadas:
+
+- **Grupo de nómina**: un solo resolvedor. Usa el grupo de `NOMINA_GROUP_ID` si existe en la
+  entidad; si no, el grupo llamado "Nómina" (la colación no distingue tildes ni mayúsculas, así
+  que encuentra el "NOMINA" de siempre). Nunca lo crea. Horas extra y configuración filtraban por
+  `ug.nom = 'NOMINA'`: ahora respetan también `NOMINA_GROUP_ID`; sin grupo, lista vacía.
+- **Festivos con valor null** en el JSON no cuentan (`isset` del PHP). Antes novedades y
+  liquidación-datos contaban cualquier clave; caso borde sin efecto práctico.
+- **Caché de tablas opcionales**: solo se recuerda lo que existe (un módulo se puede instalar con
+  el proceso andando).
+- **Fechas más estrictas**: horas extra rechaza fechas imposibles (2026-02-30);
+  `normalizarFecha` acepta día/mes de un dígito; `fechaPeriodo` exige año de 4 dígitos
+  (liquidación mantiene además el mínimo 1900).
+- **Constantes enteras** (HORAS_MES, NOMINA_GROUP_ID…) con `phpEntero` (respeta exponente, como PHP).
+- **Configuración** comprueba que exista la tabla de Gastos y viáticos antes de consultarla
+  (antes fallaba sin el módulo).
+- **Sin utilidades de test compartidas**: el repo no tiene esa convención (cada dominio repite su
+  `error()`); se dejó igual.
+- Fuera de alcance: `prestaciones/` y `recargos/` (otros trabajos en curso); `turnos/recargos.ts`
+  y `turnos/horas.ts` conservan su lógica y se integrarán con `recargos/`. `enteroPhp` de
+  liquidación sigue propio (pasa por `Decimal`, no es idéntico a `phpEntero`).
+
+### Aplicación web: cesantías e intereses de cesantías (reemplaza custom/nomina: api_cesantias e interesesCesantias de api_nomina)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/cesantias`: por liquidar, calcular, registrar
+(`POST /`), historial, pendientes de egreso, eliminar (`DELETE :idUsuario/:anio`) e intereses
+registrados del año (`intereses/:anio`) para la nómina de enero. Todas las fórmulas salen de
+`nomina/prestaciones` (docs/nomina-reglas-prestaciones.md).
+
+Corrige Dolibarr:
+
+- Sin permisos; filtros, orden, `idUser` y `year` iban al SQL desde la petición (inyección).
+- El año salía de la fecha de hoy (de enero a marzo, el anterior) y el año en curso se cortaba hoy:
+  ahora el año es obligatorio y el corte es el 31 de diciembre.
+- `guardar` guardaba días, cesantías e intereses calculados en el navegador y el autor del cuerpo
+  (`userCreate`): ahora el servidor recalcula con la librería; solo la base se corrige a mano y el
+  autor es el usuario de la sesión.
+- Se podía registrar un año sin terminar: ahora 409.
+- Días: suma de días de nómina, o calendario menos solo ausencias que empezaban después del inicio y
+  sin recortar. Ahora días 360 menos todas las novedades no computables recortadas al año (la misma
+  regla de primas).
+- La base promediaba el devengado con auxilio, prima y vacaciones pagadas: ahora sin ellos, y el
+  auxilio del año se suma aparte.
+- Duplicado (empleado y año) sin bloqueo: ahora `FOR UPDATE` en una transacción.
+- `eliminar` respondía `status: 0` con HTTP 200 en los errores (ahora 404 / 409); el conteo del
+  historial no filtraba por el grupo de nómina y el de pendientes era el tamaño de la página.
+- Sin integros o sin la columna `fk_egreso` las consultas fallaban.
+
+Pendiente / por decidir:
+
+- **Base:** promedio de lo liquidado en el año más el auxilio del año (como el PHP). ¿Regla de los 3
+  meses del art. 253 (último salario si no cambió)?
+- **Días:** ahora salen del calendario, no de la suma de días liquidados en nómina; pueden diferir si
+  hubo nóminas incompletas. `diasLiquidados` se devuelve aparte para comparar.
+- ¿Se necesita registrar antes del 31 de diciembre? Sin salario mínimo y auxilio del año en Valores
+  anuales la grilla responde 409.
+- No portados: `registrarEgresoCesantias` y `getMetodosPago` (egreso contable al fondo, va con la
+  contabilidad); `layoffs` y `endAnualBonus` (código muerto, ruta `nominaapi` inexistente).
+- Sin aviso de las fechas legales (consignar al fondo antes del 14 de febrero, pagar intereses antes
+  del 31 de enero; si no, se deben dobles). ¿Se quiere?
+
+### Aplicación web: vacaciones (reemplaza custom/nomina: api_vacaciones y nomina_vacaciones_pagos)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/vacaciones` (`nomina.empleados.read` / `.write`, los
+del menú "Liquidar Vacaciones"): empleados (grilla con saldo), registrar (`POST /`), eliminar
+(`DELETE :id`), vacaciones de un empleado, historial, pendientes de pago, cálculo del anticipo,
+festivos y estadísticas. Fórmulas de `nomina/prestaciones`.
+
+Corrige Dolibarr:
+
+- Sin permisos y aceptaba empleados de otra empresa.
+- El valor del lote se guardaba tal como lo mandaba el navegador: ahora lo calcula el servidor
+  (`valorVacaciones(baseVacaciones)`).
+- Crear una vacación no pintaba la V en Turnos: ahora sí, en la misma transacción con el empleado
+  bloqueado.
+- Saldo con días calendario / 360 sin descontar nada: ahora días 360 menos inasistencias no
+  remuneradas, suspensiones y licencias no remuneradas.
+- Borrar sin bloqueo y con `status 300`: ahora `FOR UPDATE` y 404 / 409.
+- Anticipo: salud, pensión y fondo de solidaridad con `descuentosEmpleado`; el aprendiz (107) no
+  aporta y 106/109 ya no se tratan como aprendiz. Retención validada. Hora local en `tms` y `fecha`.
+
+Pendiente / por decidir:
+
+- La grilla ya no filtra ni ordena por días causados / tomados / disponibles (se calculan fuera del
+  SQL); `dias_trabajados` son días 360 que cuentan. Confirmar que suspensiones y licencias no
+  remuneradas reducen las vacaciones.
+- Base: salario actual (como `salary / 30`); si se decide el promedio para salario variable
+  (art. 192), definir de dónde sale el indicador.
+- Los días anteriores no suman al valor (como `vacaciones.js`, aunque la ayuda dice lo contrario).
+- No se bloquea por nómina validada en esas fechas ni por saldo insuficiente (como el PHP).
+- Subir a `prestaciones/`: la excepción "tiempo parcial sin salud" y los aportes del empleador sobre
+  el anticipo. Llevar la foto del empleado (`SoportesNovedadService.foto`) a `comun/`.
+- No portados: `registrarEgresoVacaciones`, `anularAnticipoVacaciones`, `getMetodosPago`
+  (contabilidad), `exportXlsx`; de `api_nomina`, `vacations*`, `vacationsAvailable`,
+  `compare-dates` (solo los usa `vacaciones_cardcopy.php`) y `vacations-pdf` (sin llamadas).
+- Falta la foto "antes" de la auditoría (`nominaViaticosAuditoriaDesdeApi('vacaciones')`).
+
+### Nómina: horas extra y recargos con el modelo único (nomina/recargos)
+
+Turnos (recargo del turno, horas extra aprobadas, exceso semanal, horas manuales), las columnas de
+horas del guardado de nómina, las constantes que recibe el liquidador y el conteo de horas
+solicitadas usan ahora la clasificación y el vocabulario de `nomina/recargos`
+(docs/nomina-reglas-horas-extra.md); se borraron `partirNoche`, `minutosEnVentanaNocturna` y el mapa
+de columnas propio. Mismos resultados que antes.
+
+Corrige Dolibarr: lo que una hora extra aprobada tenga dentro del turno trabajado del rotativo se
+pagaba dos veces (salario + recargo del turno y otra vez como extra). Ahora esos minutos no se pagan
+como extra y las horas aprobadas bajan en la misma proporción.
+
+Por decidir (opciones `OpcionesRecargos`, hoy apagadas, mismo resultado que el PHP):
+
+- Partir los turnos en la medianoche (lo del domingo después de las 00:00 sería dominical).
+- Ventana nocturna y horas del mes de la ley por fecha (nocturno desde las 19:00 desde el 25/12/2025)
+  aunque la configuración diga otra cosa.
+- Límite semanal de la Ley 2101 por semana en vez de 42 h fijas.
+- Falta la constante del tenant para activarlas. La pantalla del liquidador trae
+  `advertenciasHorasExtra` con lo que la configuración no cumple de la ley de hoy (los porcentajes no
+  se comparan: unas instalaciones los guardan como factor 1.25 y otras como 25).
+
+Límite conocido: una hora aprobada de madrugada del primer día del rango no se cruza con el turno del
+día anterior que pasa la medianoche (ese turno queda fuera del rango consultado).
+
+### Aplicación web: primas de servicios (reemplaza custom/nomina: api_primas y nomina_prima_anticipos)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/primas` (`nomina.liquidador.read` / `.write` /
+`.delete`): grilla de primas por registrar del semestre, registrar, borrar un semestre, pendientes de
+egreso, historial, anticipos (causado, disponible y liquidación previa, sin registrar), medios de pago
+y estadísticas. Fórmulas de `nomina/prestaciones`.
+
+Corrige Dolibarr:
+
+- Sin permisos; el SQL se armaba con filtros, año y paginación del pedido.
+- "Crear primas" guardaba los días y la prima que mandaba el navegador: ahora los recalcula el
+  servidor (del pedido solo la base digitada a mano y la nota).
+- Se guardaba con la fecha de hoy y el año se leía de ahí: la prima de julio a diciembre registrada
+  en enero quedaba en el año siguiente y se podía volver a crear.
+- Quien no tenía tipo de contrato no salía en la grilla (`NOT IN` con NULL).
+- El fin de inasistencias y licencias (día de regreso) se contaba como ausente: un día de más por
+  novedad.
+- Sin nóminas liquidadas la base no llevaba auxilio de transporte; la grilla no restaba la prima
+  pagada en nómina y el anticipo no proyectaba los días sin liquidar: ahora una sola base.
+- Dos registros del mismo semestre a la vez podían duplicar primas: ahora empleados bloqueados y
+  comprobación dentro de la transacción.
+- Totales del historial y pendientes = filas de la página; medios de pago sin filtro de entidad; hora
+  local con `Reloj`.
+
+Pendiente / por decidir:
+
+- No portados: `registrarEgresoPrima`, `registrarAnticipoPrima`, `anularAnticipoPrima` (contabilidad),
+  el pago dentro de `guardar` con `metodosPago` (el JS nunca lo manda) y `exportXlsx`. De
+  `api_nomina`, `bonus`, `bonus-extra`, `bonus/delete` y `bonusInfo` son código muerto (`nominaapi`).
+- Permisos: ahora `nomina.liquidador.*`, pero el menú "Liquidar Prima" se veía con
+  `nomina.empleados.read`. Confirmar.
+- Base: promedio con nóminas (como el PHP); pendiente la regla del art. 253, igual que cesantías. Los
+  días sin liquidar se proyectan con la tasa de las nóminas al salario vigente: confirmar con nómina.
+- La grilla arma quincenas 1-15 / 16-30 (supone nómina quincenal): con mensual o semanal marca
+  "quincenas sin liquidar" de más.
+- Borrar un semestre no revisa egresos en borrador ni si una nómina ya incluyó esa prima (como el
+  PHP).
+- SMMLV y auxilio salen de `c_nomina_configuracion` por año fiscal; novedades usa
+  `c_salario_minimo_legal_vigente`. Unificar.
+- Falta la foto de auditoría de la pestaña. Subir a `comun/`: cuentas del rol de nómina
+  (`cuentaConcepto`, `rolDe`, `errorCuentaRol`) y `saldoProvision`.
+
+### Aplicación web: liquidación de contrato / retiro (reemplaza custom/nomina: liquidation/{id}, setPdfLiquidation y liquidation/rollback de api_nomina)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/liquidacion-contrato`: calcular (`GET :idUsuario`, con
+`sinJustaCausa` y `finPactado`), aprobar (`POST :idUsuario/aprobar`, guarda y devuelve la
+liquidación con `pdf_pendiente: true`) y reiniciar (`POST :idUsuario/reiniciar`). Cálculos de
+`nomina/prestaciones` y `nomina/recargos`.
+
+Corrige Dolibarr:
+
+- Sin permisos y aceptaba empleados de otra entidad.
+- El año de inicio de cesantías salía de hoy, no de la fecha de retiro.
+- Dos valores distintos de intereses de cesantías; `vacaciones_faltantes` (días ÷ pesos × 30) entraba
+  en los totales; los totales no sumaban las vacaciones en pesos.
+- Vacaciones contaban un día menos y no restaban suspensiones ni licencias no remuneradas; prima y
+  cesantías ahora también restan esos días recortados al período.
+- Indemnización solo para el contrato 106 (que no es laboral), y además fallaba; ahora art. 64 CST con
+  `sinJustaCausa`.
+- Contratos civiles (106/109) con prestaciones, auxilio y descuentos de salud y pensión; faltaba el
+  fondo de solidaridad.
+- `dias_desde_ultima_liq` solo traía la parte de días del intervalo.
+- Aprobar una liquidación con egreso desincronizaba egreso y PDF (ahora 409); fecha en formato de 12
+  horas con minutos y segundos invertidos; motivo sin validar.
+- Reinicio en una transacción con `FOR UPDATE`; período contable cerrado responde 409 (antes HTTP 200
+  con status 300).
+
+Pendiente / por decidir:
+
+- El PDF (`pdf_generator_liquidador`) se sigue generando desde Dolibarr.
+- Reiniciar una liquidación con egreso responde 409 hasta migrar la anulación contable
+  (`anularPago_interno`); `liquidacion-nota-sugerida` va con la contabilidad.
+- Despido sin justa causa y fecha pactada de fin se guardan en el JSON `liquidation_ajustes`
+  (`retiro: {sin_justa_causa, fin_pactado}`); si esa columna no existe no se guardan y la interfaz
+  debe mandarlos en cada pedido.
+- Porcentajes de horas extra faltantes en la configuración usan el legal por fecha (el PHP usaba
+  0 %); intereses al 12 % legal, no la constante `INTERES`; auxilio con la regla ≤ 2 SMMLV.
+- El pago de incapacidades (días 1-2 empresa, 3-90 EPS al 66,67 %, desde el 91 al 50 %) está en
+  `liquidacion-contrato/novedades-retiro.ts`: llevarlo a `prestaciones/` con PILA y nómina electrónica.
+  Por decidir: la ley dice que no puede ser menor al SMMLV y el PHP solo aplica 100 % si el salario es
+  ≤ SMMLV.
+- Dinero como texto decimal; campos nuevos (`indemnizacion`, `fondo_solidaridad_resumen`,
+  `dias_no_computables`, `contrato_civil`, `horas_extras.advertencias`).
+
+### Aplicación web: provisiones (reemplaza custom/nomina: api_provisiones, ProvisionesNomina, la lectura de ProvisionesPagosEntidades y supplies / updateSupplies de api_nomina)
+
+Etapa 4 de nómina, solo API. `/api/web/nomina/provisiones`: consulta del listado, estadísticas,
+detalle, auditoría y recalcular (`nomina.provisiones.auditar`), recalcular por nómina y por
+liquidación (`nomina.liquidador.write`), vista previa (JSON en vez de la tabla HTML) y pago a
+entidades (datos y consolidado). Fórmulas de `nomina/prestaciones`. Quitar un empleado de una nómina
+ahora sí recalcula la provisión del mes (`RecalculoProvisionNomina` → `ProvisionesService`).
+
+Corrige Dolibarr:
+
+- `recalcularMes` calculaba fuera de la transacción y sin bloquear la fila del mes: dos recálculos a
+  la vez podían insertar dos filas APR. Ahora bloqueo con nombre `nomina:provision:APR-AAAA-MM`,
+  `FOR UPDATE` y respaldo del historial + upsert / borrado en una transacción corta.
+- `listProvisiones` sin permiso y con filtros y orden de la grilla pegados al SQL.
+- Un recálculo fallido después de guardar la nómina responde `status:false` en vez de un error.
+- Hora local en `tms` y `datec`; bancos de pago a entidades filtrados por la entidad del usuario;
+  fecha o mes inválido 400, provisión inexistente 404 (antes status 300 / 0 dentro de un 200).
+
+Pendiente / por decidir:
+
+- La fila guardada usa `provisionMes` (redondeado al peso); las comparaciones de auditoría y detalle,
+  la suma sin redondear (como el PHP). `datos_despues` mantiene el JSON entero del PHP.
+- Sin las constantes `CESANTIAS`, `INTERES`, `PRIMA` o `VACACIONES` la tasa cuenta 0 (como el PHP):
+  ¿usar las tasas legales de la librería?
+- Sin `exempt_from_payment` la empresa cuenta como exonerada (como el PHP): confirmar.
+- En `detalle`, ante empate el motivo agregado es el primer código (el `arsort` del PHP era
+  impredecible).
+- Hoy el navegador llama a `recalcular-por-nomina` después de guardar; `NominasService` solo recalcula
+  al borrar. ¿El guardado debería recalcular solo?
+- No portados: `pagoEntidades/pagar` y `/anular` (egresos contables), `pila/revisar`, `pila/config` y
+  el cruce PILA de `detalle` (`avisos_pila: []`, etapa 5), `getPdfProvision`, Excel y
+  `GET /provisiones/{id}` (código muerto).
+
+### Nómina: una sola lectura de las novedades que no cuentan para prestaciones
+
+Prima, cesantías, vacaciones y liquidación de contrato leían por su cuenta las inasistencias no
+remuneradas, suspensiones y licencias no remuneradas, con criterios distintos. Ahora las cuatro usan
+`BaseNominaRepositorio.novedadesNoComputables` (comun): la fecha final de inasistencias y licencias es
+el día de **regreso** (no cuenta, como en Turnos) y la licencia no remunerada se identifica por
+`c_licencias.code = 1`.
+
+Corrige Dolibarr (y diferencias entre los ports): las cesantías contaban el día de regreso como
+ausente (un día de menos por novedad) y la liquidación de contrato buscaba la licencia por
+`fk_object = 100` (el rowid de los datos de instalación, que puede no coincidir).
+
+Los intereses de cesantías que recibe la pantalla de liquidación (`intereses-cesantias`) salen ahora
+del bloque de cesantías (`CesantiasService.interesesRegistrados`), en pesos enteros como antes.

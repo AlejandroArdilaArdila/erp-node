@@ -105,6 +105,11 @@ export class AppConfig {
       .replace(/\/+$/, '');
   }
 
+  /** Rutas de nómina de la web encendidas (NOMINA_WEB). */
+  get nominaWeb(): boolean {
+    return this.get('NOMINA_WEB');
+  }
+
   /** Venta POS orquestada en TypeScript (VENTA_POS_NATIVA). */
   get ventaPosNativa(): boolean {
     return this.get('VENTA_POS_NATIVA');

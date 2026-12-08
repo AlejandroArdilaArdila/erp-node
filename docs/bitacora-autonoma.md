@@ -823,3 +823,14 @@ erp-node-mercaboy`, health 200; existencias sin sesión 401) y web (`web:build`,
   paginar. Sin filtros 190 ms (conteo 142 ms), "Este año" 119 ms (94 ms), "Este mes" 1 ms y
   "Pendientes de pago" 3 ms. Plan: uniones por clave primaria y pagos por índice
   (`idx_paiement_facture_fk_facture`). Sin cambios: no hace falta optimizar ni apagarlos.
+
+### Mezcla de la rama feat/nomina (2026-12-08)
+
+- Pedido del usuario: aprovechar las API de nómina de `feat/nomina` (etapa 1 y etapas 2 y 4, solo
+  API). Se mezcló en `feat/tablero-inicio`. Único conflicto: `docs/pendientes-equipo.md` (las dos
+  ramas agregaron secciones en el mismo lugar), resuelto conservando ambas.
+- Nómina queda **apagada en producción**: `NOMINA_WEB` (por defecto `false`) y
+  `NominaApagadaMiddleware` responden 404 en todas sus rutas antes de la sesión. Las e2e la encienden.
+- Falta antes de encenderla: script GRANT de las ~40 tablas que escribe (con sonda de
+  `usuario-limitado.mts`) y comparadores de las etapas 2 y 4 (turnos, recargos, liquidación,
+  primas, vacaciones, provisiones); solo la etapa 1 tiene comparador.

@@ -17,3 +17,5 @@ export * from './sorteos.js';
 export * from './terceros.js';
 export * from './tirillas.js';
 export * from './usuarios.js';
+export * from './nomina-perfil.js';
+export * from './nomina-configuracion.js';

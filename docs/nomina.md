@@ -1,0 +1,26 @@
+# Nómina: migración de custom/nomina
+
+Reemplaza el módulo `custom/nomina` de Dolibarr por etapas, de menos a más riesgo. **Empleados**
+(`empleados_*`, `contactos_*`) no se migra: no se usa.
+
+| Etapa | Alcance                                                                                                                                                                                                                   | Estado                                                                                                                                                                                                                                                                                                                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | Perfil de nómina del usuario y cuentas bancarias (`admin/perfil_nomina.php`, `admin/user_bank.php`); configuración (`configuracion.php`), ajustes (`admin/setup.php`) y valores anuales (diccionario "Nomina Año Fiscal") | API hecha (2026-12-08)                                                                                                                                                                                                                                                                                                                                                 |
+| 2     | Turnos, jornada, horas extra y su aprobación, novedades e inasistencias                                                                                                                                                   | API hecha (2026-12-08); faltan exportar / importar Excel de turnos                                                                                                                                                                                                                                                                                                     |
+| 3     | Historial de acciones y consulta de la liquidación (listado, colillas)                                                                                                                                                    | Pendiente                                                                                                                                                                                                                                                                                                                                                              |
+| 4     | Liquidar nómina, provisiones, vacaciones, prima y cesantías                                                                                                                                                               | API hecha (2026-12-08): datos de la pantalla, conceptos, guardar y gestionar nóminas, vacaciones, primas, cesantías e intereses, provisiones y liquidación de contrato, sobre las reglas únicas de `nomina/prestaciones` (docs/nomina-reglas-prestaciones.md) y `nomina/recargos` (docs/nomina-reglas-horas-extra.md). Faltan PDF, Excel y la parte contable (etapa 5) |
+| 5     | Asientos contables (`NominaContable`), PILA, certificado 220 y nómina electrónica (DIAN)                                                                                                                                  | Pendiente                                                                                                                                                                                                                                                                                                                                                              |
+
+Código: `libs/domain/src/nomina/` (dominio), `apps/api/src/nomina/` (controladores web, rutas
+`/api/web/nomina/...`). Comparadores contra el PHP real en copias de mercaboy:
+`sql/diagnostico/comparar-nomina-*.mts`. Detalle de cada etapa, correcciones y decisiones
+pendientes: `docs/pendientes-equipo.md` (secciones "Aplicación web: ... nómina ...").
+
+Fuera de la etapa 1 a propósito: certificados (`generar-certificado`, `certificado220`), soportes de
+deducciones (archivos), `delete-nomina-user` (etapa 4), `YearHolidays` (servicio externo) y los
+borrados masivos `eraseAll*` de setup.php.
+
+**Encendido por cliente:** las rutas `/api/web/nomina/...` responden 404 mientras `NOMINA_WEB` no
+sea `true` en el entorno del cliente (apagadas por defecto; las pruebas e2e las encienden). Antes de
+encenderlas en un cliente: aplicar el script de permisos (GRANT) de las tablas que escribe nómina,
+probarlo con el usuario de producción y aprobar los comparadores de las etapas 2 y 4.

@@ -72,6 +72,9 @@ export const esquemaEnv = z
     // Venta POS orquestada en TypeScript (VentaPosNativa) en vez de sp_pos_validar_factura_pos.
     // Apagada hasta aprobar las pruebas de referencia (docs/venta-pos-nativa.md).
     VENTA_POS_NATIVA: z.stringbool().default(false),
+    // Rutas de nómina de la web (/api/web/nomina). Apagadas (404) hasta aplicar en el cliente el
+    // script de permisos de las tablas de nómina y aprobar sus comparadores (docs/nomina.md).
+    NOMINA_WEB: z.stringbool().default(false),
     // Cola de envío a la DIAN (docs/envio-dian.md, etapa 3). Apagada: el envío sigue en el lote de
     // Dolibarr. Al encenderla hay que APAGAR la tarea programada de Dolibarr del mismo cliente.
     DIAN_ENVIO_COLA: z.stringbool().default(false),
