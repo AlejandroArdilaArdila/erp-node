@@ -472,3 +472,26 @@ sesión) y web publicada.
   - El recibo en pestaña no se vio con datos: la copia no tiene recibos ni contabilidad de
     integros. Reutiliza la ficha de recibo de la pestaña «Recibos de caja».
 - **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon (health ok).
+
+**Factura de proveedor: grilla con su scroll y notas y egresos en pestañas (2026-12-08):**
+
+- **Pedido:** lo mismo que en la factura de venta, ahora en la factura de proveedor.
+- **Qué cambió:**
+  - En la pestaña Factura la grilla de productos (con la barra de agregar y los totales) llena lo
+    visible y es lo único que se desplaza; pagina desde 500 líneas. Pagos, documentos relacionados
+    e información pasaron a «Pagos e información». Movimientos contables: la grilla llena el alto.
+  - Pestañas junto al título (panel y ventana sola): «Nota crédito» o «Nota de ajuste» (D) y
+    «Pagar» (P) en ámbar mientras se crean. Cada nota crédito y cada comprobante de egreso de la
+    factura va en tono neutro con su ficha. Creada la nota (en borrador), su pestaña la muestra
+    para revisarla y validarla; registrado el egreso, muestra el comprobante.
+  - La nota crédito dejó de ser un diálogo en la ficha: componente nuevo `nota-credito-proveedor`
+    con Agregar todos (O), Quitar todos (Q), botón por fila, + / − y el mismo resaltado de filas
+    que en venta. El listado sigue usando el diálogo para crear notas desde la barra.
+  - La ficha del comprobante de egreso se sacó de la página de egresos a `ficha-egreso`
+    (reutilizable, como `ficha-recibo`); la página de egresos la usa igual que antes.
+  - La nota anidada muestra su propia tira de pestañas si abre algo (no hay panel que la muestre).
+  - El PDF del documento soporte pasó de F a I: F es la pestaña principal.
+- **Verificación:** lint, formato y 131 pruebas web. Capturas en el banco: nota creada en la copia
+  (PROV85, la pestaña pasó a su borrador), pestaña de pago, egreso CE1226-0000099 en su pestaña,
+  movimientos, «Pagos e información» y la página de egresos con la ficha extraída.
+- **Sin cambios de API ni SQL.**

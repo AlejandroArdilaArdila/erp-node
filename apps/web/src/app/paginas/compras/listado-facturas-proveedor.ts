@@ -381,9 +381,14 @@ const opciones = (m: Record<string | number, string>) =>
         [titulo]="titulo()"
         subtitulo="Factura de proveedor"
         [urlVentana]="'/v/facturas-proveedor/' + f"
+        [pestanas]="fichaAbierta.pestanasTitulo()"
+        [pestanaActiva]="fichaAbierta.pestanaActiva()"
+        (elegirPestana)="fichaAbierta.elegirPestana($event)"
+        (cerrarPestana)="fichaAbierta.cerrarPestana($event)"
         (cerrar)="cerrar()"
       >
         <erp-ficha-factura-proveedor
+          #fichaAbierta
           [id]="f"
           [pestanaInicial]="pestanaNueva()"
           (cargada)="nombreAbierto.set($event)"
