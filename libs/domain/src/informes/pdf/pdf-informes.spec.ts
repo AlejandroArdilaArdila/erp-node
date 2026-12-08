@@ -35,8 +35,8 @@ function servicio(valores: Record<string, string> = {}) {
 describe('PDF de la grilla de un informe', () => {
   it('anchos proporcionales al ancho útil de A4 horizontal y letra según las columnas', () => {
     const a = anchosColumnas([100, 300]);
-    expect(a[0]! + a[1]!).toBeCloseTo(277);
-    expect(a[1]! / a[0]!).toBeCloseTo(3);
+    expect(a[0] + a[1]).toBeCloseTo(277);
+    expect(a[1] / a[0]).toBeCloseTo(3);
     expect(puntosTabla(10)).toBe(7.5);
     expect(puntosTabla(15)).toBe(6.5);
     expect(puntosTabla(25)).toBe(5.5);
