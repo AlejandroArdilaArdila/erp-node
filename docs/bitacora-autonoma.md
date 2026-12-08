@@ -521,3 +521,4 @@ sesión) y web publicada.
   desde PO2612-0001 ((PROV86), la pestaña pasó a su borrador), pestaña Recibir (con la orden puesta
   como pedida solo en la copia y devuelta a aprobada) y «Recepciones, facturas e información».
 - **Sin cambios de API ni SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon (health ok).
