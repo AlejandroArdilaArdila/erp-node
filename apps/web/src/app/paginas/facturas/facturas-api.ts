@@ -74,6 +74,8 @@ export interface FichaFactura extends FacturaFila {
     idProducto: number | null;
     ref: string | null;
     nombre: string | null;
+    /** Códigos de barras del producto, separados por ", ". */
+    codigoBarras?: string | null;
     descripcion: string | null;
     cantidad: string;
     precio: string;

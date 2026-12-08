@@ -690,6 +690,22 @@ completo de Material 3 y los colores de las grillas de Syncfusion se calculan de
   - Una paleta sugerida desde el logo cambia solo la base y las zonas; los indicadores y documentos
     elegidos se conservan.
 
+### Aplicación web: producto en dos líneas en las grillas (2026-12-08)
+
+- **Celda de producto** (`erp-celda-producto`, `nucleo/celda-producto.ts`): el nombre en la primera
+  línea y, en la segunda, la referencia (enlace a la ficha del producto, en pestaña nueva; el clic no
+  abre el panel de la fila) y el código de barras. Con varios códigos se ve el primero y "+N"; la lista
+  completa queda en el tooltip. Chips y pistas de la línea (Regalo, centro de costos, precomandas,
+  "Nuevo para el proveedor") van al final de la segunda línea.
+- **Dónde:** líneas de factura de venta, factura de proveedor y orden de compra; existencias,
+  movimientos de stock, cambios de precio y compras sugeridas; nueva orden, pedido por línea, nuevo
+  traslado y productos de promociones.
+- **Servidor:** las consultas de esas grillas devuelven `codigoBarras` (todos los de
+  `llx_product_barcode`, separados por ", ", con `sqlCodigosBarras(alias)` de `@erp/database`). En
+  existencias, movimientos, cambios de precio y sugeridas la columna Ref queda oculta por defecto (sigue
+  en Columnas para filtrar u ordenar) y hay una columna oculta "Código de barras" filtrable. En las
+  fichas el filtro de la columna Producto también busca por código de barras.
+
 ### Aplicación web: filtros rápidos e indicadores (KPI) de los listados (2026-12-08)
 
 Facturas de proveedor y facturas de venta:

@@ -9,6 +9,7 @@ import {
   type LegacyTx,
   ordenGrilla,
   PREFIJO_LEGADO,
+  sqlCodigosBarras,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 
@@ -148,6 +149,7 @@ export const CAMPOS_COMPRA_SUGERIDA = {
   urgencia: { sql: URGENCIA, tipo: 'lista', valores: URGENCIAS },
   ref: { sql: 't.codigo_producto', tipo: 'texto' },
   producto: { sql: 't.nombre_producto', tipo: 'texto' },
+  codigoBarras: { sql: sqlCodigosBarras('t'), tipo: 'texto', ordenable: false },
   proveedor: { sql: 't.proveedor', tipo: 'texto' },
   idProveedor: { sql: 't.proveedor_id', tipo: 'numero' },
   refProveedor: { sql: 't.ref_fourn', tipo: 'texto' },
@@ -192,6 +194,8 @@ export interface FilaCompraSugerida {
   id: number;
   ref: string;
   producto: string | null;
+  /** Códigos de barras del producto, separados por ", ". */
+  codigoBarras: string | null;
   idProveedor: number | null;
   proveedor: string | null;
   refProveedor: string | null;
@@ -815,7 +819,8 @@ export class ComprasSugeridasRepositorio {
     );
     const decimales = (e: string) => `CAST(${e} AS CHAR)`;
     const r = await this.filas(
-      sql`SELECT t.rowid, t.codigo_producto, t.nombre_producto, t.proveedor_id, t.proveedor, t.ref_fourn,
+      sql`SELECT t.rowid, t.codigo_producto, t.nombre_producto,
+            ${sql.raw(sqlCodigosBarras('t'))} AS codigos, t.proveedor_id, t.proveedor, t.ref_fourn,
             t.id_almacen, t.almacen_label,
             ${sql.raw(decimales('t.precio_compra'))} AS precio_compra,
             ${sql.raw(decimales('t.precio_base'))} AS precio_base,
@@ -896,6 +901,7 @@ function aFila(f: Fila): FilaCompraSugerida {
     id: n(f.rowid),
     ref: texto(f.codigo_producto) ?? '',
     producto: texto(f.nombre_producto),
+    codigoBarras: texto(f.codigos),
     idProveedor: n(f.proveedor_id) || null,
     proveedor: texto(f.proveedor),
     refProveedor: texto(f.ref_fourn),

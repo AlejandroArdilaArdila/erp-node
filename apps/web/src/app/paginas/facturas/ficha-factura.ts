@@ -53,6 +53,7 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import type { NotaCreditoRegistrada, PagoRegistrado } from './facturas-api';
 import { FichaRecibo } from '../recibos/ficha-recibo';
 import { RecibosApi, type ReciboDeFactura } from '../recibos/recibos-api';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 export type PestanaFacturaVenta =
   | 'factura'
@@ -95,9 +96,11 @@ interface FilaPago {
  * Las líneas y los pagos (con los créditos aplicados) van en grillas con filtros por columna,
  * exportar y vista (claves `factura-lineas` y `factura-pagos`); los totales, bajo cada grilla.
  */
+
 @Component({
   selector: 'erp-ficha-factura',
   imports: [
+    CeldaProducto,
     BarraGrilla,
     ClicFila,
     DocumentosRelacionados,
@@ -320,12 +323,12 @@ interface FilaPago {
               <e-columns>
                 <e-column field="producto" headerText="Producto" width="320">
                   <ng-template #template let-l>
-                    @if (l.ref) {
-                      <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                        ><strong>{{ l.ref }}</strong></a
-                      >
-                    }
-                    {{ l.nombre ?? l.descripcion }}
+                    <erp-celda-producto
+                      [nombre]="l.nombre ?? l.descripcion"
+                      [ref]="l.ref"
+                      [idProducto]="l.idProducto"
+                      [codigoBarras]="l.codigoBarras"
+                    />
                   </ng-template>
                   <ng-template #filterTemplate>
                     <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosLineas" />
@@ -996,7 +999,7 @@ export class FichaFacturaComponente {
     (this.f()?.lineas ?? [])
       .map((l) => ({
         ...l,
-        producto: [l.ref, l.nombre ?? l.descripcion].filter(Boolean).join(' '),
+        producto: [l.ref, l.nombre ?? l.descripcion, l.codigoBarras].filter(Boolean).join(' '),
         cantidadN: Number(l.cantidad),
         precioN: Number(l.precio),
         descuentoN: Number(l.descuento),

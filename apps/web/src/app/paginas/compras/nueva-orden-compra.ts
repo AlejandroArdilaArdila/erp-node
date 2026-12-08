@@ -42,6 +42,7 @@ import {
   type ProveedorCompra,
 } from './compras-api';
 import { aDecimal, decimalValido } from './numeros-compra';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 interface Linea extends ProductoCompra {
   cantidad: string;
@@ -65,6 +66,7 @@ interface Linea extends ProductoCompra {
 @Component({
   selector: 'erp-nueva-orden-compra',
   imports: [
+    CeldaProducto,
     BarraGrilla,
     FiltroColumnaComponente,
     FormsModule,
@@ -328,10 +330,15 @@ interface Linea extends ProductoCompra {
         <e-columns>
           <e-column field="producto" headerText="Producto" width="280">
             <ng-template #template let-f>
-              <strong>{{ f.ref }}</strong> {{ f.nombre }}
-              @if (f.tarifa?.refProveedor) {
-                <small class="pista">Ref. proveedor {{ f.tarifa?.refProveedor }}</small>
-              }
+              <erp-celda-producto
+                [nombre]="f.nombre"
+                [ref]="f.ref"
+                [idProducto]="f.id"
+              >
+                @if (f.tarifa?.refProveedor) {
+                  <small class="pista">Ref. proveedor {{ f.tarifa?.refProveedor }}</small>
+                }
+              </erp-celda-producto>
             </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtros" />

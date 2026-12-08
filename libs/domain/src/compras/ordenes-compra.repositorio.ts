@@ -7,6 +7,7 @@ import {
   type LegacyDb,
   ordenGrilla,
   PREFIJO_LEGADO,
+  sqlCodigosBarras,
 } from '@erp/database';
 import { Decimal } from '@erp/shared';
 import { type SQL, sql } from 'drizzle-orm';
@@ -398,6 +399,7 @@ export class OrdenesCompraRepositorio {
     const filas = await this.filas(
       sql`SELECT d.rowid, d.fk_product, COALESCE(NULLIF(d.ref, ''), p.ref) AS ref,
                  COALESCE(NULLIF(d.label, ''), p.label) AS nombre, d.description,
+                 ${sql.raw(sqlCodigosBarras('p'))} AS codigos,
                  CAST(d.qty AS DECIMAL(24,4)) AS qty, CAST(d.subprice AS DECIMAL(24,4)) AS pu,
                  CAST(d.subprice_ttc AS DECIMAL(24,4)) AS pu_ttc, CAST(d.remise_percent AS DECIMAL(7,2)) AS descuento,
                  CAST(d.tva_tx AS DECIMAL(7,3)) AS iva, CAST(d.total_ht AS DECIMAL(24,2)) AS subtotal,
@@ -419,6 +421,7 @@ export class OrdenesCompraRepositorio {
       idProducto: n(f.fk_product) || null,
       ref: texto(f.ref),
       nombre: texto(f.nombre),
+      codigoBarras: texto(f.codigos),
       descripcion: texto(f.description),
       cantidad: texto(f.qty) ?? '0',
       recibido: texto(f.recibido) ?? '0',

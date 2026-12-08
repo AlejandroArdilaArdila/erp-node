@@ -36,6 +36,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { type BodegaCorta, type ProductoTraslado, StockApi } from './stock-api';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 interface Linea extends ProductoTraslado {
   cantidad: string;
@@ -57,6 +58,7 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
 @Component({
   selector: 'erp-nuevo-traslado',
   imports: [
+    CeldaProducto,
     Atajo,
     BarraGrilla,
     FiltroColumnaComponente,
@@ -188,7 +190,11 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
           <e-column field="id" [isPrimaryKey]="true" [visible]="false" />
           <e-column field="busqueda" headerText="Producto" width="300">
             <ng-template #template let-x>
-              <strong>{{ x.ref }}</strong> {{ x.nombre }}
+              <erp-celda-producto
+                [nombre]="x.nombre"
+                [ref]="x.ref"
+                [idProducto]="x.id"
+              />
             </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />

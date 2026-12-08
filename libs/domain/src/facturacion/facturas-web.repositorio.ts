@@ -7,6 +7,7 @@ import {
   type LegacyDb,
   ordenGrilla,
   PREFIJO_LEGADO,
+  sqlCodigosBarras,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 import type { DefinicionExtrafield } from './campos-extra.js';
@@ -523,6 +524,7 @@ export class FacturasWebRepositorio {
   async lineas(id: number) {
     const filas = await this.filas(
       sql`SELECT d.rowid, d.fk_product, p.ref, COALESCE(NULLIF(d.label, ''), p.label) AS nombre,
+                 ${sql.raw(sqlCodigosBarras('p'))} AS codigos,
                  d.description, CAST(d.qty AS DECIMAL(24,4)) AS qty, CAST(d.subprice AS DECIMAL(24,2)) AS pu,
                  CAST(d.remise_percent AS DECIMAL(7,2)) AS descuento, CAST(d.tva_tx AS DECIMAL(7,2)) AS iva,
                  CAST(d.total_ht AS DECIMAL(24,2)) AS subtotal, CAST(d.total_tva AS DECIMAL(24,2)) AS total_iva,
@@ -535,6 +537,7 @@ export class FacturasWebRepositorio {
       idProducto: n(f.fk_product) || null,
       ref: texto(f.ref),
       nombre: texto(f.nombre),
+      codigoBarras: texto(f.codigos),
       descripcion: texto(f.description),
       cantidad: texto(f.qty) ?? '0',
       precio: texto(f.pu) ?? '0.00',

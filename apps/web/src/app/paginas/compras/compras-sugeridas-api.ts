@@ -55,6 +55,8 @@ export interface FilaCompraSugerida {
   id: number;
   ref: string;
   producto: string | null;
+  /** Códigos de barras, separados por ", ". */
+  codigoBarras: string | null;
   idProveedor: number | null;
   proveedor: string | null;
   refProveedor: string | null;

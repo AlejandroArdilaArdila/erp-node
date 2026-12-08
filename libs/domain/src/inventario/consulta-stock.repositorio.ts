@@ -7,6 +7,7 @@ import {
   type LegacyDb,
   ordenGrilla,
   PREFIJO_LEGADO,
+  sqlCodigosBarras,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 
@@ -94,12 +95,16 @@ const ORIGEN = `(CASE m.origintype
   WHEN 'tomafisica' THEN (SELECT o.ref FROM ${P}integros_tomafisica o WHERE o.rowid = m.fk_origin)
   ELSE NULL END)`;
 
+/** Códigos de barras del producto (varios por producto, separados por ", "). */
+const CODIGOS = sqlCodigosBarras('p');
+
 export const CAMPOS_MOVIMIENTO = {
   id: { sql: 'm.rowid', tipo: 'numero' },
   fecha: { sql: 'm.datem', tipo: 'fecha' },
   bodega: { sql: 'e.ref', tipo: 'texto' },
   ref: { sql: 'p.ref', tipo: 'texto' },
   producto: { sql: 'p.label', tipo: 'texto' },
+  codigoBarras: { sql: CODIGOS, tipo: 'texto', ordenable: false },
   // 0 entrada manual, 1 salida manual, 2 salida, 3 entrada (MouvementStock).
   tipo: { sql: 'm.type_mouvement', tipo: 'lista', valores: ['0', '1', '2', '3'] },
   cantidad: { sql: 'm.value', tipo: 'numero' },
@@ -131,6 +136,7 @@ export interface MovimientoFila {
   idProducto: number;
   ref: string | null;
   producto: string | null;
+  codigoBarras: string | null;
   tipo: number;
   /** Texto decimal (negativo = sale). */
   cantidad: string;
@@ -156,6 +162,7 @@ export const CAMPOS_EXISTENCIA = {
   id: { sql: 'ps.rowid', tipo: 'numero' },
   ref: { sql: 'p.ref', tipo: 'texto' },
   producto: { sql: 'p.label', tipo: 'texto' },
+  codigoBarras: { sql: CODIGOS, tipo: 'texto', ordenable: false },
   bodega: { sql: 'e.ref', tipo: 'texto' },
   cantidad: { sql: 'ps.reel', tipo: 'numero' },
   alerta: { sql: 'p.seuil_stock_alerte', tipo: 'numero' },
@@ -182,6 +189,7 @@ export interface ExistenciaFila {
   idProducto: number;
   ref: string;
   producto: string | null;
+  codigoBarras: string | null;
   idBodega: number;
   bodega: string;
   /** Textos decimales. */
@@ -274,7 +282,7 @@ export class ConsultaStockRepositorio {
           AND ${condicionesGrilla(CAMPOS_MOVIMIENTO, c.filtros)}`,
       sql.raw(`m.rowid AS id, DATE_FORMAT(m.datem, '%Y-%m-%d %H:%i:%s') AS fecha,
         m.fk_entrepot AS idBodega, e.ref AS bodega, m.fk_product AS idProducto, p.ref,
-        p.label AS producto, m.type_mouvement AS tipo,
+        p.label AS producto, ${CODIGOS} AS codigoBarras, m.type_mouvement AS tipo,
         CAST(m.value AS DECIMAL(24,4)) AS cantidad, CAST(m.price AS DECIMAL(24,2)) AS costo,
         ${CAUSA} AS causa, m.label AS etiqueta, m.inventorycode AS codigoInventario,
         m.batch AS lote, u.login AS usuario, ${CONTABILIZADO} AS contabilizado,
@@ -292,6 +300,7 @@ export class ConsultaStockRepositorio {
         idProducto: n(f.idProducto),
         ref: texto(f.ref),
         producto: texto(f.producto),
+        codigoBarras: texto(f.codigoBarras),
         tipo: n(f.tipo),
         cantidad: texto(f.cantidad) ?? '0',
         costo: texto(f.costo),
@@ -316,7 +325,7 @@ export class ConsultaStockRepositorio {
       DESDE_EXISTENCIA,
       sql`p.entity IN (0, ${entity}) AND ${condicionesGrilla(CAMPOS_EXISTENCIA, c.filtros)}`,
       sql.raw(`ps.rowid AS id, p.rowid AS idProducto, p.ref, p.label AS producto,
-        e.rowid AS idBodega, e.ref AS bodega,
+        ${CODIGOS} AS codigoBarras, e.rowid AS idBodega, e.ref AS bodega,
         CAST(ps.reel AS DECIMAL(24,4)) AS cantidad,
         CAST(p.seuil_stock_alerte AS DECIMAL(24,4)) AS alerta,
         CAST(p.desiredstock AS DECIMAL(24,4)) AS deseado,
@@ -335,6 +344,7 @@ export class ConsultaStockRepositorio {
         idProducto: n(f.idProducto),
         ref: texto(f.ref) ?? '',
         producto: texto(f.producto),
+        codigoBarras: texto(f.codigoBarras),
         idBodega: n(f.idBodega),
         bodega: texto(f.bodega) ?? '',
         cantidad: texto(f.cantidad) ?? '0',

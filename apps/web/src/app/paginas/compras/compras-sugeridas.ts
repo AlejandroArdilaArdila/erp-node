@@ -76,6 +76,7 @@ import {
   proveedoresDistintos,
 } from './pedido-sugeridas';
 import { celdaDestino, esTeclaDeNavegacion } from './navegacion-celdas';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 const NUMEROS = [
   'precioMostrado',
@@ -133,6 +134,7 @@ const cantidad = (n: number | null | undefined) =>
 @Component({
   selector: 'erp-compras-sugeridas',
   imports: [
+    CeldaProducto,
     GridModule,
     Atajo,
     ClicFila,
@@ -534,14 +536,33 @@ const cantidad = (n: number | null | undefined) =>
                 />
               </ng-template>
             </e-column>
-            <e-column field="ref" headerText="Ref." width="130">
+            <e-column field="ref" headerText="Ref." width="130" [visible]="false">
               <ng-template #filterTemplate>
                 <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
               </ng-template>
             </e-column>
             <e-column field="producto" headerText="Producto" width="260">
+              <ng-template #template let-p>
+                <erp-celda-producto
+                  [nombre]="p.producto"
+                  [ref]="p.ref"
+                  [idProducto]="p.id"
+                  [codigoBarras]="p.codigoBarras"
+                />
+              </ng-template>
               <ng-template #filterTemplate>
                 <erp-filtro-columna campo="producto" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="codigoBarras"
+              headerText="Código de barras"
+              width="160"
+              [visible]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="codigoBarras" tipo="texto" [filtros]="c.filtros" />
               </ng-template>
             </e-column>
             <e-column field="proveedor" headerText="Proveedor" width="200">

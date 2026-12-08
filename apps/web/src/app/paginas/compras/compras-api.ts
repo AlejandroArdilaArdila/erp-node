@@ -338,6 +338,8 @@ export interface FichaFacturaProveedor extends FacturaProveedorFila {
     idProducto: number | null;
     ref: string | null;
     nombre: string | null;
+    /** Códigos de barras del producto, separados por ", ". */
+    codigoBarras?: string | null;
     descripcion: string | null;
     cantidad: string;
     precio: string;
@@ -887,6 +889,8 @@ export interface FichaOrdenCompra extends OrdenCompraFila {
     idProducto: number | null;
     ref: string | null;
     nombre: string | null;
+    /** Códigos de barras del producto, separados por ", ". */
+    codigoBarras?: string | null;
     descripcion: string | null;
     cantidad: string;
     recibido: string;

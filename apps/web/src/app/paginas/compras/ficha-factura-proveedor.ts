@@ -84,6 +84,7 @@ import {
   type CorreoSoporte,
   type DatosCorreoSoporte,
 } from './correo-documento-soporte';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 export type PestanaFactura =
   | 'factura'
@@ -123,9 +124,11 @@ const nombreSoporte = (f: { tipo: string }): string =>
  * aplicados (notas crédito) van como filas sin estado. Las letras de la ficha (C, T) ganan a las
  * de la barra de la grilla.
  */
+
 @Component({
   selector: 'erp-ficha-factura-proveedor',
   imports: [
+    CeldaProducto,
     BarraGrilla,
     ClicFila,
     DocumentosRelacionados,
@@ -596,18 +599,19 @@ const nombreSoporte = (f: { tipo: string }): string =>
               <e-columns>
                 <e-column field="producto" headerText="Producto" width="320">
                   <ng-template #template let-l>
-                    @if (l.ref && l.idProducto) {
-                      <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                        ><strong>{{ l.ref }}</strong></a
-                      >
-                    }
-                    {{ l.nombre ?? l.descripcion }}
-                    @if (l.regalo) {
-                      <span class="chip">Regalo</span>
-                    }
-                    @if (l.centroCostos) {
-                      <span class="pista">Centro de costos: {{ l.centroCostos }}</span>
-                    }
+                    <erp-celda-producto
+                      [nombre]="l.nombre ?? l.descripcion"
+                      [ref]="l.ref"
+                      [idProducto]="l.idProducto"
+                      [codigoBarras]="l.codigoBarras"
+                    >
+                      @if (l.regalo) {
+                        <span class="chip">Regalo</span>
+                      }
+                      @if (l.centroCostos) {
+                        <span class="pista">Centro de costos: {{ l.centroCostos }}</span>
+                      }
+                    </erp-celda-producto>
                   </ng-template>
                   <ng-template #filterTemplate>
                     <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosL" />
@@ -1521,7 +1525,7 @@ export class FichaFacturaProveedorComponente {
     (this.f()?.lineas ?? [])
       .map((l) => ({
         ...l,
-        producto: `${l.ref ?? ''} ${l.nombre ?? l.descripcion ?? ''}`.trim(),
+        producto: [l.ref, l.nombre ?? l.descripcion, l.codigoBarras].filter(Boolean).join(' '),
         cantidadN: Number(l.cantidad),
         precioN: Number(l.precio),
         descuentoTexto: l.descuentoMonto

@@ -75,6 +75,7 @@ import { FacturaDesdeOrden, type FacturaOrdenCreada } from './factura-desde-orde
 import { FichaFacturaProveedorComponente } from './ficha-factura-proveedor';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { type PestanaTitulo } from '../../nucleo/pestanas-titulo';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 type Linea = FichaOrdenCompra['lineas'][number];
 
@@ -105,6 +106,7 @@ type PestanaOrden = 'orden' | 'informacion' | 'pedir' | 'historial' | 'documento
 @Component({
   selector: 'erp-ficha-orden-compra',
   imports: [
+    CeldaProducto,
     BarraGrilla,
     FiltroColumnaComponente,
     FormsModule,
@@ -487,18 +489,19 @@ type PestanaOrden = 'orden' | 'informacion' | 'pedir' | 'historial' | 'documento
               <e-columns>
                 <e-column field="producto" headerText="Producto" width="320">
                   <ng-template #template let-f>
-                    @if (f.ref && f.idProducto) {
-                      <a [href]="'/v/productos/' + f.idProducto" target="_blank" rel="noopener"
-                        ><strong>{{ f.ref }}</strong></a
-                      >
-                    }
-                    {{ f.nombre ?? f.descripcion }}
-                    @for (p of f.precomandas; track $index) {
-                      <span class="pista"
-                        >Precomanda {{ p.ref }}{{ p.cliente ? ' · ' + p.cliente : '' }}:
-                        {{ numero(p.cantidad) }}</span
-                      >
-                    }
+                    <erp-celda-producto
+                      [nombre]="f.nombre ?? f.descripcion"
+                      [ref]="f.ref"
+                      [idProducto]="f.idProducto"
+                      [codigoBarras]="f.codigoBarras"
+                    >
+                      @for (p of f.precomandas; track $index) {
+                        <span class="pista"
+                          >Precomanda {{ p.ref }}{{ p.cliente ? ' · ' + p.cliente : '' }}:
+                          {{ numero(p.cantidad) }}</span
+                        >
+                      }
+                    </erp-celda-producto>
                   </ng-template>
                   <ng-template #filterTemplate>
                     <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosL" />
@@ -1375,7 +1378,7 @@ export class FichaOrdenCompraComponente {
     (this.o()?.lineas ?? [])
       .map((l) => ({
         ...l,
-        producto: `${l.ref ?? ''} ${l.nombre ?? l.descripcion ?? ''}`.trim(),
+        producto: [l.ref, l.nombre ?? l.descripcion, l.codigoBarras].filter(Boolean).join(' '),
         cantidadN: Number(l.cantidad),
         recibidoN: l.servicio ? null : Number(l.recibido),
         precioN: Number(l.precio),

@@ -798,3 +798,15 @@ check` (3614 + 381) y `web:test` (172). Banco: KPI cuadran con la grilla filtrad
 - **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
 erp-node-mercaboy`, health 200; los dos `…/consulta/resumen` sin sesión 401) y web (`web:build`,
   `restorecon`). Pendiente: mirar la velocidad de los KPI de facturas de venta con el volumen real.
+
+### Producto en dos líneas en las grillas, etapa D (2026-12-08)
+
+- Punto 11: componente `erp-celda-producto` (nombre; referencia con enlace a la ficha y código de
+  barras) en las grillas de líneas de documentos, stock, precios, sugeridas, traslados y promociones.
+  `codigoBarras` agregado a las consultas (subconsulta a `llx_product_barcode`, solo sobre la página
+  pedida).
+- **Verificación:** unitarias (`sqlCodigosBarras`, celda con varios códigos y sin producto), `npm run
+check` (3616 + 381) y `web:test`. Banco: ficha de factura de proveedor, cambios de precio y
+  existencias con la segunda línea; el filtro por código de barras responde en existencias,
+  movimientos y cambios de precio.
+- Sin SQL (solo lecturas).

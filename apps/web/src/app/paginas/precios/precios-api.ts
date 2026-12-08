@@ -11,6 +11,8 @@ export interface CambioPrecioFila {
   idProducto: number;
   ref: string | null;
   producto: string | null;
+  /** Códigos de barras, separados por ", ". */
+  codigoBarras: string | null;
   origen: string;
   idFacturaCompra: number | null;
   usuario: string | null;

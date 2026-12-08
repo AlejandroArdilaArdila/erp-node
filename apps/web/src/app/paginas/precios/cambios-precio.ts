@@ -46,6 +46,7 @@ import {
   ORDENABLES_CAMBIO_PRECIO,
   PreciosApi,
 } from './precios-api';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 type FilaGrilla = Omit<
   CambioPrecioFila,
@@ -83,6 +84,7 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
 @Component({
   selector: 'erp-cambios-precio',
   imports: [
+    CeldaProducto,
     Atajo,
     BarraGrilla,
     ClicFila,
@@ -152,14 +154,33 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
         </ng-template>
         <e-columns>
           <e-column field="id" [isPrimaryKey]="true" [visible]="false" [showInColumnChooser]="false" />
-          <e-column field="ref" headerText="Ref." width="110">
+          <e-column field="ref" headerText="Ref." width="110" [visible]="false">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
           <e-column field="producto" headerText="Producto" width="260">
+            <ng-template #template let-p>
+              <erp-celda-producto
+                [nombre]="p.producto"
+                [ref]="p.ref"
+                [idProducto]="p.idProducto"
+                [codigoBarras]="p.codigoBarras"
+              />
+            </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="producto" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="codigoBarras"
+            headerText="Código de barras"
+            width="160"
+            [visible]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="codigoBarras" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
           <e-column field="proveedor" headerText="Proveedor" width="180">
