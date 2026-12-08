@@ -766,3 +766,16 @@ erp-node-mercaboy` (health 200; `POST …/compras/facturas/pago` sin sesión 401
 - **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
 erp-node-mercaboy`, health 200; `PUT /api/web/apariencia` sin sesión 403) y web (`web:build`,
   `restorecon`). La paleta guardada de producción sigue igual (zonas en predeterminado).
+
+### Indicadores y tipos de documento, etapa B (2026-12-08)
+
+- Puntos 3, 4, 5 y 8: semáforo del costo en "Compra nueva", salud del margen en "Venta − compra"
+  (umbrales configurables), "Origen" como enlace azul a la factura de proveedor y un color por tipo de
+  documento (etiqueta en los listados de facturas de venta y de proveedor, recuadro de sus fichas).
+  Todo en la tarjeta "Indicadores y documentos" de Administración › Apariencia.
+- **Verificación:** unitarias de la API (campos nuevos, umbrales ordenados y numéricos) y de la web
+  (salud del margen, variables con contraste ≥ 4,5); `npm run check` (3612 + 380) y `web:test`
+  (169). Banco: Cambios de precio (semáforo, 12,63 % esmeralda, 10 % gris; con umbral alto 10, el
+  10 % pasa a estándar), listado y ficha de facturas de proveedor, pantalla de Apariencia; umbrales al
+  revés → 400. El banco quedó con su paleta anterior.
+- Sin SQL.

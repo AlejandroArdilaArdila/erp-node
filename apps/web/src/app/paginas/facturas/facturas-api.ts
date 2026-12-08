@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import type { TipoDocumento } from '../../nucleo/apariencia/color';
 import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
 
 export type EstadoFactura = 'borrador' | 'pendiente' | 'parcial' | 'pagada' | 'abandonada';
@@ -154,6 +155,12 @@ export const TIPOS_FACTURA: Record<number, string> = {
   3: 'Anticipo',
   5: 'Situación',
 };
+/** Color de documento (Apariencia) de un tipo de factura de venta. */
+export function tipoDocumentoVenta(tipo: number): TipoDocumento {
+  if (tipo === 2) return 'nota-credito';
+  if (tipo === 3) return 'anticipo';
+  return 'factura-venta';
+}
 export const TIPOS_FACTURACION: Record<string, string> = {
   '1': 'Electrónica',
   '2': 'POS',

@@ -24,12 +24,16 @@ import {
 import { confirmar } from '../../nucleo/confirmacion';
 import { AparienciaService, hexValido, URL_LOGO } from '../../nucleo/apariencia/apariencia.service';
 import {
+  type ColorIndicador,
   completarPaleta,
   esquemaMaterial,
+  INDICADORES_FABRICA,
   NEGATIVO_FABRICA,
   type PaletaInterfaz,
   type PaletaSugerida,
   sugerirPaletas,
+  UMBRALES_MARGEN_FABRICA,
+  ZONAS as CLAVES_ZONAS,
   type ZonaPaleta,
 } from '../../nucleo/apariencia/color';
 import { Atajo } from '../../nucleo/atajos/atajo';
@@ -42,7 +46,8 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 
 type Rol = 'primario' | 'secundario' | 'terciario';
 /** Lo que recibe el color de una muestra del logo: uno de los tres roles o una zona. */
-type Campo = Rol | ZonaPaleta;
+type Campo = Rol | ZonaPaleta | ColorIndicador;
+type Umbral = 'umbralMargenAlto' | 'umbralMargenBajo';
 
 /** Filas de muestra de la grilla de la vista previa (no son datos: solo enseñan los colores). */
 const DEMO = [
@@ -83,6 +88,56 @@ const ZONAS: Array<{ zona: ZonaPaleta; titulo: string; ayuda: string }> = [
     titulo: 'Valores negativos',
     ayuda: 'Montos y cantidades menores que cero en las grillas. Predeterminado: rojo.',
   },
+];
+
+/** Indicadores y tipos de documento, por grupo (fila de la tarjeta "Indicadores y documentos"). */
+const INDICADORES: Array<{
+  grupo: string;
+  ayuda: string;
+  items: Array<{ clave: ColorIndicador; titulo: string }>;
+}> = [
+  {
+    grupo: 'Semáforo del costo',
+    ayuda: 'Fondo de "Compra nueva" en Cambios de precio: si el costo subió, bajó o quedó igual.',
+    items: [
+      { clave: 'sube', titulo: 'Subió' },
+      { clave: 'baja', titulo: 'Bajó' },
+      { clave: 'igual', titulo: 'Igual' },
+    ],
+  },
+  {
+    grupo: 'Salud del margen',
+    ayuda: 'Color de "Venta − compra": alto, estándar (entre los umbrales) y bajo.',
+    items: [
+      { clave: 'margenAlto', titulo: 'Alto' },
+      { clave: 'margenMedio', titulo: 'Estándar' },
+      { clave: 'margenBajo', titulo: 'Bajo' },
+    ],
+  },
+  {
+    grupo: 'Enlaces',
+    ayuda: 'Enlaces a documentos ("Origen") y en las grillas: se ven clicables.',
+    items: [{ clave: 'enlace', titulo: 'Enlace' }],
+  },
+  {
+    grupo: 'Tipos de documento',
+    ayuda: 'Etiqueta del tipo en los listados y recuadro de la ficha de cada documento.',
+    items: [
+      { clave: 'docFacturaVenta', titulo: 'Factura de venta' },
+      { clave: 'docFacturaCompra', titulo: 'Factura de compra' },
+      { clave: 'docNotaCredito', titulo: 'Nota crédito' },
+      { clave: 'docSoporte', titulo: 'Documento soporte' },
+      { clave: 'docAnticipo', titulo: 'Anticipo' },
+    ],
+  },
+];
+
+/** Lo que una paleta sugerida reemplaza (los indicadores y documentos elegidos se conservan). */
+const CLAVES_SUGERIDAS: ReadonlyArray<keyof PaletaInterfaz> = [
+  'primario',
+  'secundario',
+  'terciario',
+  ...CLAVES_ZONAS,
 ];
 
 const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
@@ -380,6 +435,88 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
           Toda la aplicación (menú, barra, grillas y fichas) ya muestra estos colores. La segunda
           fila de la grilla está seleccionada y la última es un valor negativo.
         </p>
+        <div class="demo-indicadores">
+          <span class="erp-semaforo" data-tendencia="sube">↑ $ 4.200</span>
+          <span class="erp-semaforo" data-tendencia="baja">↓ $ 3.900</span>
+          <span class="erp-semaforo" data-tendencia="igual">$ 4.000</span>
+        </div>
+        <div class="demo-indicadores">
+          <span class="erp-margen" data-salud="alto">15 %</span>
+          <span class="erp-margen" data-salud="medio">10 %</span>
+          <span class="erp-margen" data-salud="bajo">6 %</span>
+          <a class="erp-enlace" href="javascript:void(0)" (click)="$event.preventDefault()"
+            >Factura SI2612-0026</a
+          >
+        </div>
+        <div class="demo-indicadores">
+          <span class="erp-tipo-doc" data-doc="factura-venta">Factura</span>
+          <span class="erp-tipo-doc" data-doc="factura-compra">Factura compra</span>
+          <span class="erp-tipo-doc" data-doc="nota-credito">Nota crédito</span>
+          <span class="erp-tipo-doc" data-doc="documento-soporte">Documento soporte</span>
+          <span class="erp-tipo-doc" data-doc="anticipo">Anticipo</span>
+        </div>
+      </section>
+
+      <section class="tarjeta indicadores">
+        <h2>Indicadores y documentos</h2>
+        <div class="grupos">
+          @for (g of indicadores; track g.grupo) {
+            <div class="rol" [class.activo]="enGrupo(g.items)">
+              <div class="rol-titulo">
+                <strong>{{ g.grupo }}</strong>
+                <span class="tenue">{{ g.ayuda }}</span>
+              </div>
+              @for (i of g.items; track i.clave) {
+                <div class="rol-valor">
+                  <input
+                    type="color"
+                    [value]="valor(i.clave) ?? fabrica[i.clave]"
+                    (input)="cambiar(i.clave, $any($event.target).value)"
+                    (focus)="rolActivo.set(i.clave)"
+                    [attr.aria-label]="'Elegir color ' + g.grupo + ': ' + i.titulo"
+                  />
+                  <span class="nombre-item" [matTooltip]="valor(i.clave) ?? fabrica[i.clave]">{{
+                    i.titulo
+                  }}</span>
+                  <mat-checkbox
+                    [checked]="valor(i.clave) === null"
+                    (change)="cambiar(i.clave, $event.checked ? null : fabrica[i.clave])"
+                    >Predeterminado</mat-checkbox
+                  >
+                </div>
+              }
+              @if (g.grupo === 'Salud del margen') {
+                <div class="rol-valor umbrales">
+                  <label
+                    >Alto si supera
+                    <input
+                      type="number"
+                      step="0.5"
+                      [value]="umbral('umbralMargenAlto')"
+                      (change)="cambiarUmbral('umbralMargenAlto', $any($event.target).value)"
+                    />
+                    %</label
+                  >
+                  <label
+                    >Bajo si es menor que
+                    <input
+                      type="number"
+                      step="0.5"
+                      [value]="umbral('umbralMargenBajo')"
+                      (change)="cambiarUmbral('umbralMargenBajo', $any($event.target).value)"
+                    />
+                    %</label
+                  >
+                </div>
+                @if (umbralesInvalidos()) {
+                  <p class="error" role="alert">
+                    <mat-icon>error</mat-icon> El margen bajo no puede ser mayor que el alto.
+                  </p>
+                }
+              }
+            </div>
+          }
+        </div>
       </section>
     </div>
 
@@ -393,7 +530,9 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
       <button mat-button erpAtajo="D" (click)="descartar()" [disabled]="!sucio() || ocupado()">
         Descartar vista previa
       </button>
-      <button mat-flat-button erpAtajo="A" (click)="guardar()" [disabled]="!sucio() || ocupado()">
+      <button mat-flat-button erpAtajo="A" (click)="guardar()"
+        [disabled]="!sucio() || ocupado() || umbralesInvalidos()"
+      >
         <mat-icon>groups</mat-icon> Guardar para todos
       </button>
     </footer>
@@ -724,6 +863,50 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
       color: var(--erp-menu-texto-fuerte, var(--mat-sys-on-secondary-container));
       box-shadow: inset 3px 0 0 var(--erp-menu-acento, var(--mat-sys-primary));
     }
+    .indicadores {
+      grid-column: 1 / -1;
+    }
+    .grupos {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+      gap: 0.75rem;
+      align-items: start;
+    }
+    .indicadores .rol-valor {
+      flex-wrap: nowrap;
+    }
+    .indicadores .rol-valor.umbrales {
+      flex-wrap: wrap;
+    }
+    .umbrales label {
+      white-space: nowrap;
+    }
+    .nombre-item {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .umbrales label {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.875rem;
+    }
+    .umbrales input {
+      width: 4.5rem;
+      padding: 0.3rem;
+      text-align: right;
+      border: 1px solid var(--mat-sys-outline);
+      font: inherit;
+    }
+    .demo-indicadores {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
     .pie {
       position: sticky;
       bottom: -0.75rem;
@@ -747,6 +930,8 @@ export class AparienciaPagina implements OnDestroy {
 
   protected readonly roles = ROLES;
   protected readonly zonas = ZONAS;
+  protected readonly indicadores = INDICADORES;
+  protected readonly fabrica = INDICADORES_FABRICA;
   protected readonly sugeridas = signal<PaletaSugerida[]>([]);
   protected readonly urlLogo = `${URL_LOGO}?t=${Date.now()}`;
   protected readonly ocupado = signal(false);
@@ -763,7 +948,12 @@ export class AparienciaPagina implements OnDestroy {
   );
   protected readonly tituloRol = computed(() => {
     const a = this.rolActivo();
-    const t = ROLES.find((r) => r.rol === a)?.titulo ?? ZONAS.find((z) => z.zona === a)?.titulo;
+    const t =
+      ROLES.find((r) => r.rol === a)?.titulo ??
+      ZONAS.find((z) => z.zona === a)?.titulo ??
+      INDICADORES.flatMap((g) => g.items.map((i) => ({ ...i, grupo: g.grupo })))
+        .filter((i) => i.clave === a)
+        .map((i) => `${i.grupo}: ${i.titulo}`)[0];
     return t?.toLowerCase() ?? '';
   });
   /** Esquema de la vista previa (para la escala de cada color). */
@@ -810,6 +1000,31 @@ export class AparienciaPagina implements OnDestroy {
 
   protected valor(campo: Campo): string | null {
     return this.borrador()?.[campo] ?? null;
+  }
+
+  protected enGrupo(items: Array<{ clave: ColorIndicador }>): boolean {
+    const a = this.rolActivo();
+    return items.some((i) => i.clave === a);
+  }
+
+  protected umbral(u: Umbral): number {
+    const fabrica =
+      u === 'umbralMargenAlto' ? UMBRALES_MARGEN_FABRICA.alto : UMBRALES_MARGEN_FABRICA.bajo;
+    return this.borrador()?.[u] ?? fabrica;
+  }
+
+  protected readonly umbralesInvalidos = computed(
+    () => this.umbral('umbralMargenBajo') > this.umbral('umbralMargenAlto'),
+  );
+
+  /** Umbral de la salud del margen; vacío vuelve al de fábrica. */
+  protected cambiarUmbral(u: Umbral, texto: string): void {
+    const n = texto.trim() === '' ? null : Number(texto);
+    const valor = n === null || !Number.isFinite(n) ? null : n;
+    const actual = this.borrador() ?? completarPaleta({ primario: this.colorAuto('primario') });
+    const nuevo: PaletaInterfaz = { ...actual, [u]: valor };
+    this.borrador.set(nuevo);
+    this.apariencia.aplicar(nuevo);
   }
 
   /** Color con el que arranca una zona al quitarle "Predeterminado". */
@@ -893,15 +1108,19 @@ export class AparienciaPagina implements OnDestroy {
   }
 
   protected usarPaleta(x: PaletaSugerida): void {
-    this.borrador.set(x.paleta);
-    this.apariencia.aplicar(x.paleta);
+    const actual = this.borrador();
+    const p: PaletaInterfaz = actual ? { ...actual } : { ...x.paleta };
+    for (const k of CLAVES_SUGERIDAS) Object.assign(p, { [k]: x.paleta[k] });
+    this.borrador.set(p);
+    this.apariencia.aplicar(p);
     this.aviso.open(`Paleta "${x.nombre}": revísela y guárdela para todos.`, 'Cerrar', {
       duration: 3000,
     });
   }
 
   protected esElegida(x: PaletaSugerida): boolean {
-    return JSON.stringify(x.paleta) === JSON.stringify(this.borrador());
+    const b = this.borrador();
+    return !!b && CLAVES_SUGERIDAS.every((k) => b[k] === x.paleta[k]);
   }
 
   protected descartar(): void {

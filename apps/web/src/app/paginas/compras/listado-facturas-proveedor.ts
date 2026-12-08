@@ -45,6 +45,7 @@ import {
   type FacturaSinOrden,
   ORDENABLES_FACTURA_PROVEEDOR,
   TIPOS_FACTURA_PROVEEDOR,
+  tipoDocumentoCompra,
 } from './compras-api';
 import { crearNotaDeFactura, DialogoFacturaSinOrden } from './dialogos-factura-proveedor';
 import { FichaFacturaProveedorComponente, type PestanaFactura } from './ficha-factura-proveedor';
@@ -231,7 +232,11 @@ const opciones = (m: Record<string | number, string>) =>
               </ng-template>
             </e-column>
             <e-column field="tipo" headerText="Tipo" width="150">
-              <ng-template #template let-fila>{{ tipos[fila.tipo] ?? fila.tipo }}</ng-template>
+              <ng-template #template let-fila
+              ><span class="erp-tipo-doc" [attr.data-doc]="tipoDoc(fila.tipo)">{{
+                tipos[fila.tipo] ?? fila.tipo
+              }}</span></ng-template
+            >
               <ng-template #filterTemplate>
                 <erp-filtro-columna
                   campo="tipo"
@@ -478,6 +483,7 @@ export class ListadoFacturasProveedor implements OnInit {
   private readonly vista = viewChild(VistaGrilla);
 
   protected readonly tipos: Record<string, string> = TIPOS_FACTURA_PROVEEDOR;
+  protected readonly tipoDoc = tipoDocumentoCompra;
   protected readonly opcionesTipo = opciones(TIPOS_FACTURA_PROVEEDOR);
   protected readonly opcionesEstado = opciones(ESTADOS_FACTURA_PROVEEDOR);
   protected readonly puedeExportar = computed(() =>

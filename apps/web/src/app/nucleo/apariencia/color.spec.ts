@@ -7,8 +7,11 @@ import {
   oklchAHex,
   sugerirPaleta,
   sugerirPaletas,
+  saludMargen,
   textoSobre,
   tonoALuz,
+  umbralesMargen,
+  variablesIndicadores,
   variablesZonas,
 } from './color';
 
@@ -144,5 +147,41 @@ describe('colores de la interfaz', () => {
     // Un logo solo gris: una sola base; sin colores, nada.
     expect(sugerirPaletas(['#333333'])).toHaveLength(4);
     expect(sugerirPaletas([])).toEqual([]);
+  });
+
+  it('salud del margen: > 12 alto, < 8 bajo, entre ambos (incluidos) estándar; umbrales propios', () => {
+    expect([15, 12.01, 12, 10, 8, 7.99, -3].map((x) => saludMargen(x))).toEqual([
+      'alto',
+      'alto',
+      'medio',
+      'medio',
+      'medio',
+      'bajo',
+      'bajo',
+    ]);
+    const u = umbralesMargen(completarPaleta({ primario: '#000000', umbralMargenAlto: 20 }));
+    expect(u).toEqual({ alto: 20, bajo: 8 });
+    expect(saludMargen(15, u)).toBe('medio');
+    expect(umbralesMargen(null)).toEqual({ alto: 12, bajo: 8 });
+  });
+
+  it('indicadores: siempre con valor (de fábrica o elegido) y texto legible sobre el semáforo', () => {
+    const fabrica = variablesIndicadores(null);
+    expect(fabrica['--erp-sube-fondo']).toBe('#fee2e2');
+    expect(fabrica['--erp-baja-fondo']).toBe('#dcfce7');
+    expect(fabrica['--erp-enlace']).toBe('#2563eb');
+    for (const k of ['sube', 'baja', 'igual']) {
+      const fondo = fabrica[`--erp-${k}-fondo`] ?? '';
+      expect(contraste(fabrica[`--erp-${k}-texto`] ?? '', fondo)).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const t of ['factura-venta', 'factura-compra', 'nota-credito', 'documento-soporte', 'anticipo']) {
+      const fondo = fabrica[`--erp-doc-${t}-fondo`] ?? '';
+      expect(contraste(fabrica[`--erp-doc-${t}-texto`] ?? '', fondo)).toBeGreaterThanOrEqual(4.5);
+    }
+    const propia = variablesIndicadores(
+      completarPaleta({ primario: '#000000', docNotaCredito: '#ea580c', sube: '#b91c1c' }),
+    );
+    expect(propia['--erp-doc-nota-credito']).toBe('#ea580c');
+    expect(propia['--erp-sube-texto']).toBe('#ffffff');
   });
 });

@@ -127,6 +127,118 @@ export interface PaletaInterfaz {
   accion: string | null;
   /** Valores negativos en las grillas: por defecto, rojo. */
   negativo: string | null;
+  /** Fondos del semáforo del costo (subió, bajó, igual) y colores de la salud del margen. */
+  sube: string | null;
+  baja: string | null;
+  igual: string | null;
+  margenAlto: string | null;
+  margenMedio: string | null;
+  margenBajo: string | null;
+  /** Enlaces a documentos (Origen…). */
+  enlace: string | null;
+  /** Margen % por encima del cual es alto y por debajo del cual es bajo (entre ambos, estándar). */
+  umbralMargenAlto: number | null;
+  umbralMargenBajo: number | null;
+  /** Color representativo de cada tipo de documento. */
+  docFacturaVenta: string | null;
+  docFacturaCompra: string | null;
+  docNotaCredito: string | null;
+  docSoporte: string | null;
+  docAnticipo: string | null;
+}
+
+/** Colores de indicadores y documentos (siempre con valor: el elegido o el de fábrica). */
+export type ColorIndicador =
+  | 'sube'
+  | 'baja'
+  | 'igual'
+  | 'margenAlto'
+  | 'margenMedio'
+  | 'margenBajo'
+  | 'enlace'
+  | 'docFacturaVenta'
+  | 'docFacturaCompra'
+  | 'docNotaCredito'
+  | 'docSoporte'
+  | 'docAnticipo';
+
+/**
+ * De fábrica: semáforo rojo #fee2e2 / verde #dcfce7 / gris; margen alto esmeralda, estándar gris
+ * oscuro y bajo ámbar; enlaces azul #2563eb; un color distinto por tipo de documento.
+ */
+export const INDICADORES_FABRICA: Record<ColorIndicador, string> = {
+  sube: '#fee2e2',
+  baja: '#dcfce7',
+  igual: '#f1f5f9',
+  margenAlto: '#059669',
+  margenMedio: '#374151',
+  margenBajo: '#b45309',
+  enlace: '#2563eb',
+  docFacturaVenta: '#0891b2',
+  docFacturaCompra: '#7c3aed',
+  docNotaCredito: '#e11d48',
+  docSoporte: '#475569',
+  docAnticipo: '#ca8a04',
+};
+export const UMBRALES_MARGEN_FABRICA = { alto: 12, bajo: 8 };
+
+/** Tipos de documento con color propio (atributo data-doc de la clase global erp-tipo-doc). */
+export type TipoDocumento =
+  | 'factura-venta'
+  | 'factura-compra'
+  | 'nota-credito'
+  | 'documento-soporte'
+  | 'anticipo';
+const VARIABLE_DOC: Record<TipoDocumento, ColorIndicador> = {
+  'factura-venta': 'docFacturaVenta',
+  'factura-compra': 'docFacturaCompra',
+  'nota-credito': 'docNotaCredito',
+  'documento-soporte': 'docSoporte',
+  anticipo: 'docAnticipo',
+};
+
+/** Salud del margen %: alto (> umbral alto), bajo (< umbral bajo) o estándar. */
+export type SaludMargen = 'alto' | 'medio' | 'bajo';
+export function saludMargen(
+  pct: number,
+  umbrales: { alto: number; bajo: number } = UMBRALES_MARGEN_FABRICA,
+): SaludMargen {
+  if (pct > umbrales.alto) return 'alto';
+  if (pct < umbrales.bajo) return 'bajo';
+  return 'medio';
+}
+
+/** Umbrales del margen de la paleta (los de fábrica si no se eligieron). */
+export function umbralesMargen(p: PaletaInterfaz | null): { alto: number; bajo: number } {
+  return {
+    alto: p?.umbralMargenAlto ?? UMBRALES_MARGEN_FABRICA.alto,
+    bajo: p?.umbralMargenBajo ?? UMBRALES_MARGEN_FABRICA.bajo,
+  };
+}
+
+/**
+ * Variables de indicadores y documentos: siempre se ponen (el elegido o el de fábrica), con el
+ * texto legible sobre cada fondo del semáforo y, por tipo de documento, su color, un fondo suave y
+ * un texto oscuro del mismo matiz para etiquetas.
+ */
+export function variablesIndicadores(p: PaletaInterfaz | null): Record<string, string> {
+  const c = (k: ColorIndicador) => p?.[k] ?? INDICADORES_FABRICA[k];
+  const r: Record<string, string> = {};
+  for (const k of ['sube', 'baja', 'igual'] as const) {
+    r[`--erp-${k}-fondo`] = c(k);
+    r[`--erp-${k}-texto`] = textoSobre(c(k));
+  }
+  r['--erp-margen-alto'] = c('margenAlto');
+  r['--erp-margen-medio'] = c('margenMedio');
+  r['--erp-margen-bajo'] = c('margenBajo');
+  r['--erp-enlace'] = c('enlace');
+  for (const [tipo, k] of Object.entries(VARIABLE_DOC)) {
+    const color = c(k);
+    r[`--erp-doc-${tipo}`] = color;
+    r[`--erp-doc-${tipo}-fondo`] = tonoDe(color, 95);
+    r[`--erp-doc-${tipo}-texto`] = tonoDe(color, 30);
+  }
+  return r;
 }
 
 /** Los tres colores de los que sale el esquema de Material. */
@@ -156,6 +268,20 @@ export function completarPaleta(
     insignia: p.insignia ?? null,
     accion: p.accion ?? null,
     negativo: p.negativo ?? null,
+    sube: p.sube ?? null,
+    baja: p.baja ?? null,
+    igual: p.igual ?? null,
+    margenAlto: p.margenAlto ?? null,
+    margenMedio: p.margenMedio ?? null,
+    margenBajo: p.margenBajo ?? null,
+    enlace: p.enlace ?? null,
+    umbralMargenAlto: p.umbralMargenAlto ?? null,
+    umbralMargenBajo: p.umbralMargenBajo ?? null,
+    docFacturaVenta: p.docFacturaVenta ?? null,
+    docFacturaCompra: p.docFacturaCompra ?? null,
+    docNotaCredito: p.docNotaCredito ?? null,
+    docSoporte: p.docSoporte ?? null,
+    docAnticipo: p.docAnticipo ?? null,
   };
 }
 

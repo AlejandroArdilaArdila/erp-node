@@ -675,6 +675,20 @@ completo de Material 3 y los colores de las grillas de Syncfusion se calculan de
 - **Negativos en rojo:** `VistaGrilla` marca con `erp-negativo` las celdas de columnas alineadas a la
   derecha cuyo valor es menor que cero (número o decimal en texto). Vale para todas las grillas con
   `erpVistaGrilla`; los totales de las fichas, fuera de las grillas, todavía no.
+- **Indicadores y tipos de documento (2026-12-08):** la paleta guarda también los fondos del
+  semáforo del costo (subió #fee2e2, bajó #dcfce7, igual #f1f5f9), los colores de la salud del margen
+  (alto esmeralda, estándar gris oscuro, bajo ámbar) con sus umbrales (alto > 12 %, bajo < 8 %; entre
+  ambos, incluidos, estándar), el azul de los enlaces (#2563eb) y un color por tipo de documento
+  (factura de venta, factura de compra, nota crédito, documento soporte, anticipo). Siempre hay
+  variables (`variablesIndicadores`): las elegidas o las de fábrica. Clases globales en `styles.scss`:
+  `erp-semaforo[data-tendencia]`, `erp-margen[data-salud]`, `erp-enlace` (y los enlaces de las
+  grillas) y `erp-tipo-doc[data-doc]`.
+  - Cambios de precio: "Compra nueva" con el semáforo, "Venta − compra" con la salud del margen y
+    "Origen" como enlace a la factura de proveedor (`/v/facturas-proveedor/<id>`).
+  - Listados de facturas de venta y de proveedor: el tipo como etiqueta con su color; las fichas de
+    ambas, el recuadro del documento (`erp-resumen-ficha [tipoDocumento]`).
+  - Una paleta sugerida desde el logo cambia solo la base y las zonas; los indicadores y documentos
+    elegidos se conservan.
 
 - **Configuración:** `DOL_DOCUMENTS_ROOT` faltaba en el `.env` de producción. Las pestañas
   Documentos (terceros, usuarios, productos) respondían "No está configurada la carpeta de

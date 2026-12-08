@@ -38,6 +38,7 @@ import {
   FacturasApi,
   type FichaFactura,
   TIPOS_FACTURA,
+  tipoDocumentoVenta,
   TIPOS_FACTURACION,
 } from './facturas-api';
 import { PestanaCostosFactura } from './costos-factura';
@@ -143,6 +144,7 @@ interface FilaPago {
           fecha(f.creada)
         "
         icono="receipt_long"
+        [tipoDocumento]="tipoDoc(f.tipo)"
         [inactivo]="f.estado === 'abandonada' || f.estado === 'borrador'"
       >
         <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
@@ -928,6 +930,7 @@ export class FichaFacturaComponente {
   readonly cargada = output<string>();
 
   protected readonly tipos = TIPOS_FACTURA;
+  protected readonly tipoDoc = tipoDocumentoVenta;
   protected readonly facturacion = TIPOS_FACTURACION;
   protected readonly estados = ESTADOS_FACTURA;
   protected readonly dian = ESTADOS_DIAN;

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { DOCUMENT, inject, Injectable, signal } from '@angular/core';
+import { computed, DOCUMENT, inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   coloresDominantes,
@@ -10,6 +10,8 @@ import {
   ROLES_SYNCFUSION,
   rgbAHex,
   tripleta,
+  umbralesMargen,
+  variablesIndicadores,
   variablesZonas,
 } from './color';
 import { ponerSeparadoresBusqueda } from '../grilla/filtros';
@@ -38,6 +40,10 @@ export class AparienciaService {
   private readonly doc = inject(DOCUMENT);
 
   readonly guardada = signal<Apariencia | null>(null);
+  /** Paleta que se está viendo (la guardada o la vista previa de Apariencia). */
+  private readonly vista = signal<PaletaInterfaz | null>(null);
+  /** Umbrales de la salud del margen (Cambios de precio…), de la paleta a la vista. */
+  readonly umbralesMargen = computed(() => umbralesMargen(this.vista()));
   private aplicadas: string[] = [];
 
   async cargar(): Promise<void> {
@@ -77,6 +83,7 @@ export class AparienciaService {
 
   /** Aplica una paleta (vista previa o la guardada); null = la de fábrica. */
   aplicar(paleta: PaletaInterfaz | null): void {
+    this.vista.set(paleta ? completarPaleta(paleta) : null);
     const estilo = this.doc.documentElement.style;
     for (const v of this.aplicadas) estilo.removeProperty(v);
     this.aplicadas = [];
@@ -101,6 +108,10 @@ export class AparienciaService {
         const hex = this.colorResuelto(`--mat-sys-${rol}`);
         if (hex) poner(`--color-sf-${sf}`, tripleta(hex));
       }
+    }
+    // Semáforo, salud del margen, enlaces y tipos de documento: siempre (elegidos o de fábrica).
+    for (const [variable, valor] of Object.entries(variablesIndicadores(this.vista()))) {
+      poner(variable, valor);
     }
   }
 

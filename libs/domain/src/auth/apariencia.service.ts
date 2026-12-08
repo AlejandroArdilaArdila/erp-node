@@ -12,6 +12,12 @@ const HEX = /^#[0-9a-f]{6}$/;
 const color = z.string().trim().toLowerCase().regex(HEX, 'Color inválido (formato #rrggbb).');
 
 const opcional = color.nullish().transform((v) => v ?? null);
+const umbral = z
+  .number({ message: 'Umbral inválido.' })
+  .min(-100, 'Umbral inválido.')
+  .max(1000, 'Umbral inválido.')
+  .nullish()
+  .transform((v) => v ?? null);
 
 const esquema = z
   .object({
@@ -26,8 +32,32 @@ const esquema = z
     insignia: opcional,
     accion: opcional,
     negativo: opcional,
+    // Indicadores (null = el de fábrica): semáforo del costo (fondos), salud del margen (texto) y
+    // enlaces a documentos; umbrales del margen en %.
+    sube: opcional,
+    baja: opcional,
+    igual: opcional,
+    margenAlto: opcional,
+    margenMedio: opcional,
+    margenBajo: opcional,
+    enlace: opcional,
+    umbralMargenAlto: umbral,
+    umbralMargenBajo: umbral,
+    // Color representativo de cada tipo de documento.
+    docFacturaVenta: opcional,
+    docFacturaCompra: opcional,
+    docNotaCredito: opcional,
+    docSoporte: opcional,
+    docAnticipo: opcional,
   })
-  .strict();
+  .strict()
+  .refine(
+    (p) =>
+      p.umbralMargenAlto === null ||
+      p.umbralMargenBajo === null ||
+      p.umbralMargenBajo <= p.umbralMargenAlto,
+    { message: 'El margen bajo no puede ser mayor que el alto.' },
+  );
 
 /**
  * Colores de la interfaz: el principal y, si se eligen, el secundario, el terciario y los de cada

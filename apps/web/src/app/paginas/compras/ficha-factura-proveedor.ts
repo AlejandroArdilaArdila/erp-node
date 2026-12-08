@@ -54,6 +54,7 @@ import {
   type ProductoCompra,
   TIPOS_DOLIBARR,
   TIPOS_FACTURA_PROVEEDOR,
+  tipoDocumentoCompra,
 } from './compras-api';
 import {
   type DatosCabeceraFactura,
@@ -183,6 +184,7 @@ const nombreSoporte = (f: { tipo: string }): string =>
         [titulo]="tipos[f.tipo] + ' ' + f.ref"
         [detalle]="'Creada por ' + (f.usuario ?? '—') + ' el ' + fecha(f.creada)"
         icono="request_page"
+        [tipoDocumento]="tipoDoc(f.tipo)"
         [inactivo]="f.estado === 'abandonada' || f.estado === 'borrador'"
       >
         <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
@@ -1455,6 +1457,7 @@ export class FichaFacturaProveedorComponente {
   protected readonly eliminadaRef = signal<string | null>(null);
 
   protected readonly tipos = TIPOS_FACTURA_PROVEEDOR;
+  protected readonly tipoDoc = tipoDocumentoCompra;
   protected readonly tiposDolibarr = TIPOS_DOLIBARR;
   protected readonly estados = ESTADOS_FACTURA_PROVEEDOR;
   protected readonly estadoDian: Record<string, string> = {

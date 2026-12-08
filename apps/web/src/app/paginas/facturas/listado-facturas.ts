@@ -39,6 +39,7 @@ import {
   FacturasApi,
   ORDENABLES_FACTURA,
   TIPOS_FACTURA,
+  tipoDocumentoVenta,
   TIPOS_FACTURACION,
 } from './facturas-api';
 import { FichaFacturaComponente } from './ficha-factura';
@@ -186,7 +187,11 @@ const opciones = (m: Record<string | number, string>) =>
             </ng-template>
           </e-column>
           <e-column field="tipo" headerText="Tipo" width="130">
-            <ng-template #template let-fila>{{ tipos[fila.tipo] ?? fila.tipo }}</ng-template>
+            <ng-template #template let-fila
+              ><span class="erp-tipo-doc" [attr.data-doc]="tipoDoc(fila.tipo)">{{
+                tipos[fila.tipo] ?? fila.tipo
+              }}</span></ng-template
+            >
             <ng-template #filterTemplate>
               <erp-filtro-columna
                 campo="tipo"
@@ -432,6 +437,7 @@ export class ListadoFacturas implements OnInit {
   private readonly vista = viewChild(VistaGrilla);
 
   protected readonly tipos = TIPOS_FACTURA;
+  protected readonly tipoDoc = tipoDocumentoVenta;
   protected readonly facturacion = TIPOS_FACTURACION;
   protected readonly opcionesTipo = opciones(TIPOS_FACTURA);
   protected readonly opcionesFacturacion = opciones(TIPOS_FACTURACION);

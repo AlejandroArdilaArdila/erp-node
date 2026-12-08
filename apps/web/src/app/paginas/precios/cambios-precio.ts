@@ -15,6 +15,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute } from '@angular/router';
 import {
   FilterService,
@@ -26,6 +27,8 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { AparienciaService } from '../../nucleo/apariencia/apariencia.service';
+import { saludMargen } from '../../nucleo/apariencia/color';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
@@ -92,6 +95,7 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatTooltipModule,
     PanelLateral,
     VistaGrilla,
   ],
@@ -165,7 +169,19 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
           </e-column>
           <e-column field="origen" headerText="Origen" width="170">
             <ng-template #template let-x>
-              {{ x.origen }}
+              @if (x.idFacturaCompra) {
+                <a
+                  class="erp-enlace"
+                  [href]="'/v/facturas-proveedor/' + x.idFacturaCompra"
+                  target="_blank"
+                  rel="noopener"
+                  (click)="$event.stopPropagation()"
+                  [attr.aria-label]="'Abrir ' + x.origen"
+                  >{{ x.origen }}</a
+                >
+              } @else {
+                {{ x.origen }}
+              }
               @if (x.usuario) {
                 <small class="tenue">· {{ x.usuario }}</small>
               }
@@ -196,12 +212,17 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
             type="number"
           >
             <ng-template #template let-x>
-              @if (x.tendencia > 0) {
-                <mat-icon class="sube" aria-label="Subió">arrow_upward</mat-icon>
-              } @else if (x.tendencia < 0) {
-                <mat-icon class="baja" aria-label="Bajó">arrow_downward</mat-icon>
-              }
-              {{ pesos(x.compraNueva) }}
+              <span
+                class="erp-semaforo"
+                [attr.data-tendencia]="x.tendencia > 0 ? 'sube' : x.tendencia < 0 ? 'baja' : 'igual'"
+              >
+                @if (x.tendencia > 0) {
+                  <mat-icon aria-label="Subió">arrow_upward</mat-icon>
+                } @else if (x.tendencia < 0) {
+                  <mat-icon aria-label="Bajó">arrow_downward</mat-icon>
+                }
+                {{ pesos(x.compraNueva) }}
+              </span>
             </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="compraNueva" tipo="numero" [filtros]="c.filtros" />
@@ -249,9 +270,15 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
             type="number"
           >
             <ng-template #template let-x>
-              {{ pesos(x.diferencia) }}
               @if (x.margenPct !== null) {
-                <small class="tenue">({{ porcentaje(x.margenPct) }})</small>
+                <span
+                  class="erp-margen"
+                  [attr.data-salud]="salud(x.margenPct)"
+                  [matTooltip]="ayudaSalud(x.margenPct)"
+                  >{{ pesos(x.diferencia) }} ({{ porcentaje(x.margenPct) }})</span
+                >
+              } @else {
+                {{ pesos(x.diferencia) }}
               }
             </ng-template>
             <ng-template #filterTemplate>
@@ -300,7 +327,20 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
           }
           <dl class="datos">
             <dt>Origen</dt>
-            <dd>{{ f.origen }}{{ f.usuario ? ' · ' + f.usuario : '' }}</dd>
+            <dd>
+              @if (f.idFacturaCompra) {
+                <a
+                  class="erp-enlace"
+                  [href]="'/v/facturas-proveedor/' + f.idFacturaCompra"
+                  target="_blank"
+                  rel="noopener"
+                  >{{ f.origen }}</a
+                >
+              } @else {
+                {{ f.origen }}
+              }
+              {{ f.usuario ? ' · ' + f.usuario : '' }}
+            </dd>
             <dt>Proveedor</dt>
             <dd>{{ f.proveedor ?? '—' }}</dd>
             <dt>Compra</dt>
@@ -443,19 +483,6 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
     .aviso {
       color: #7a4a00;
     }
-    .sube,
-    .baja {
-      font-size: 1rem;
-      width: 1rem;
-      height: 1rem;
-      vertical-align: middle;
-    }
-    .sube {
-      color: var(--mat-sys-error);
-    }
-    .baja {
-      color: var(--mat-sys-primary);
-    }
     .tenue,
     .teclas {
       color: var(--mat-sys-on-surface-variant);
@@ -492,6 +519,7 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
 })
 export class CambiosPrecio {
   private readonly api = inject(PreciosApi);
+  private readonly apariencia = inject(AparienciaService);
   private readonly sesion = inject(SesionService);
   private readonly aviso = inject(MatSnackBar);
   private readonly ruta = inject(ActivatedRoute);
@@ -563,6 +591,19 @@ export class CambiosPrecio {
       this.c.filtros.filtros();
       untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
     });
+  }
+
+  /** Salud del margen con los umbrales de Administración › Apariencia. */
+  protected salud(pct: number): string {
+    return saludMargen(pct, this.apariencia.umbralesMargen());
+  }
+
+  protected ayudaSalud(pct: number): string {
+    const u = this.apariencia.umbralesMargen();
+    const texto = { alto: 'Margen alto', medio: 'Margen estándar', bajo: 'Margen bajo' }[
+      saludMargen(pct, u)
+    ];
+    return `${texto} (alto > ${u.alto} %, bajo < ${u.bajo} %)`;
   }
 
   protected porcentaje(v: number | string): string {

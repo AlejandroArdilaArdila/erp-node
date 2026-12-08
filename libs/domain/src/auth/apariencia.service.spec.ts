@@ -67,6 +67,20 @@ describe('AparienciaService', () => {
       insignia: null,
       accion: null,
       negativo: null,
+      sube: null,
+      baja: null,
+      igual: null,
+      margenAlto: null,
+      margenMedio: null,
+      margenBajo: null,
+      enlace: null,
+      umbralMargenAlto: null,
+      umbralMargenBajo: null,
+      docFacturaVenta: null,
+      docFacturaCompra: null,
+      docNotaCredito: null,
+      docSoporte: null,
+      docAnticipo: null,
     });
     expect(guardado.has('0|ERP_WEB_APARIENCIA')).toBe(true);
     expect((await servicio.restablecer(admin)).paleta).toBeNull();
@@ -95,6 +109,37 @@ describe('AparienciaService', () => {
     await expect(
       servicio.guardar(admin, { primario: '#059669', menu: 'oscuro' }),
     ).rejects.toMatchObject({ response: { error: 'Color inválido (formato #rrggbb).' } });
+  });
+
+  it('indicadores y tipos de documento; umbrales del margen ordenados', async () => {
+    const { servicio } = await crear();
+    const r = await servicio.guardar(admin, {
+      primario: '#059669',
+      sube: '#FEE2E2',
+      baja: '#dcfce7',
+      margenAlto: '#059669',
+      enlace: '#2563eb',
+      umbralMargenAlto: 12,
+      umbralMargenBajo: 8,
+      docNotaCredito: '#e11d48',
+    });
+    expect(r.paleta).toMatchObject({
+      sube: '#fee2e2',
+      baja: '#dcfce7',
+      igual: null,
+      umbralMargenAlto: 12,
+      umbralMargenBajo: 8,
+      docNotaCredito: '#e11d48',
+      docFacturaVenta: null,
+    });
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', umbralMargenAlto: 5, umbralMargenBajo: 8 }),
+    ).rejects.toMatchObject({
+      response: { error: 'El margen bajo no puede ser mayor que el alto.' },
+    });
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', umbralMargenAlto: '12' }),
+    ).rejects.toMatchObject({ response: { error: 'Umbral inválido.' } });
   });
 
   it('solo administradores; colores inválidos se rechazan; lo guardado dañado se ignora', async () => {
