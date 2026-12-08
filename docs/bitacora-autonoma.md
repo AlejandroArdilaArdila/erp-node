@@ -353,3 +353,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
   esperadas. Las copias se borraron.
 - **Verificación:** check (3456 unitarias, 351 e2e); web 131 pruebas; build de la web en el
   scratchpad sin errores.
+  - Revisado en el banco de capturas (API y web de la rama, sin tocar `dist/`): en la sesión 14 se
+    cambió el efectivo, se guardó y el historial mostró la fila en hora local. Ajuste: el efectivo y
+    los medios con movimiento van primero (a3015a3).
+  - La copia `mercaboy_prueba_capturas` sigue creada (ya estaba): bórrela cuando quiera.
