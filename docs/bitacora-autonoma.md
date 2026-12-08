@@ -522,3 +522,13 @@ sesión) y web publicada.
   como pedida solo en la copia y devuelta a aprobada) y «Recepciones, facturas e información».
 - **Sin cambios de API ni SQL.**
 - **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon (health ok).
+
+**Unión de feat/informes (2026-12-08):**
+
+- Con la autorización del usuario se unió `origin/feat/informes` (3 commits del 2026-12-05: informes
+  web de ventas, inventario, compras, rentabilidad y edades de cartera, solo API) en
+  feat/tablero-inicio, unión 2be635c. Sin conflictos; `npm run check` completo sobre la unión
+  (3574 unitarias, 370 e2e). Solo lectura (sin GRANT nuevo).
+- **Publicado (2026-12-08):** `npm run build` y `pm2 reload erp-node-mercaboy`; health 200 y
+  `POST /api/web/informes/ventas/resumen/consulta` sin sesión responde 403.
+- Pendiente: las pantallas web de estos informes y las decisiones en docs/pendientes-equipo.md.
