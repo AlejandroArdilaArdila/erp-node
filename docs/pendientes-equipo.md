@@ -3054,6 +3054,322 @@ en una fila abre el activo (o el año). En el panel: K contabilizar la cuota que
 `@erp/dolibarr`: `cifrarDolibarr` (dolEncrypt con IV aleatorio) y `constanteSensibleDolibarr`, y en
 configuración `ConstantesService.guardar` (réplica de `dolibarr_set_const`, cifra las sensibles).
 
+### Aplicación web: informes de ventas (reemplaza custom/informes: resumen_ventas, ventas_productos, ventas_cliente y ventas_productos_por_mes)
+
+`/api/web/informes/ventas` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                                | Permiso (`informes.informes.…`) | Reemplaza                                                                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST resumen/consulta`                                                             | `ver_informe_resumen_ventas`    | `ResumenVentasApi::listResumenVentas`                                                      |
+| `POST productos/consulta`, `GET productos/costo`                                    | `ver_informe_ventas_productos`  | `VentasProductosApi::listVentasProductos`, `costoConfig`                                   |
+| `POST clientes/consulta`, `POST clientes/facturas`                                  | `ver_informe_compras_cliente`   | `VentasClienteApi::listVentasCliente`, `detalleFacturasGrilla`                             |
+| `POST productos-mes/consulta`, `POST productos-mes/dias`, `GET productos-mes/costo` | `ver_informe_ventas_productos`  | `VentasProductosPorMesApi::listVentasProductosPorMes`, `listDetalleDiario…`, `costoConfig` |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros` del
+informe (periodo obligatorio, usuarios, categorías, centros de costo, cliente, caja, producto,
+modo de la rentabilidad). Montos como texto decimal. El costo y el margen salen de una sola
+librería, `libs/domain/src/informes/costos/costos-sql.ts` (traducción de `costo_fuentes.lib.php` y
+`margen.lib.php`): las 7 fuentes de costo con su cadena de respaldo, impuestos especiales, flete,
+participación del almacén, costo con IVA y fórmula del margen (`PRECIOS_TIPO_MARGEN`). La fuente
+y el IVA se leen de las constantes de cada informe; cambiarlos y exportar a Excel/PDF siguen en
+Dolibarr. No requiere script SQL.
+
+**Verificación** (2026-12-01): `sql/diagnostico/comparar-informes-ventas.mts` compara contra el
+informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, que
+arranca Dolibarr por CLI con la conexión limitada a lecturas, sin commit y en READ ONLY, y las
+constantes solo en memoria). En mercaboy: **83 de 83 casos iguales** (fila por fila, orden,
+conteo y totales): todas las fuentes de costo × IVA × fórmula del margen, filtros de fila y de
+totales, orden, paginación, usuarios, categorías, cliente, caja, producto y los detalles. Sin
+datos para probar: centros de costo (mercaboy no tiene) y compras o precios de proveedor (las
+fuentes que los usan caen a su respaldo).
+
+- **Resumen de ventas, `ONLY_FULL_GROUP_BY`:** el SQL original selecciona `LPAD(MONTH(datef))` y
+  un `CASE` del mes agrupando por `MONTH(datef)`; con el `sql_mode` del servidor MySQL lo rechaza
+  (error 1055) y **el informe de Dolibarr sale vacío** (confirmado con el PHP real: 0 filas).
+  erp-node agrupa por lo mismo que selecciona. **Revisar en producción.**
+- **Inyección SQL en los informes de Dolibarr:** Ventas de productos pega las fechas en el SQL sin
+  escapar (`BETWEEN '$startDate' AND '$endDate'`), y `whereFiltersSyncfusion`
+  (libsIntegros/php/where_syncfusion.lib.php, la usan muchos informes) pega el **nombre del campo**
+  que manda el navegador cuando no está en el mapa (`$campoMap[...] ?? $pred['field']`). En
+  erp-node los campos son fijos y los valores van como parámetros. Conviene corregirlo en Dolibarr
+  mientras siga en uso.
+- **Ventas de productos devolvía su SQL** en la respuesta (`"sql" => $sql`). erp-node no.
+- **Precio de proveedor del periodo** (costo por defecto de Ventas de productos): comparaba
+  `datec BETWEEN 'desde' AND 'hasta'` sobre una fecha con hora y dejaba fuera el último día;
+  erp-node incluye el día completo.
+- **Ventas por mes con la página vacía:** el original devolvía los totales del pie en 0; erp-node
+  devuelve los de los grupos filtrados.
+- **Detalle diario de Ventas por mes:** agrupa por `f.datef` (ya es DATE) en lugar de
+  `DATE(f.datef)`, que con `ONLY_FULL_GROUP_BY` también fallaría.
+- **Entidad:** los cuatro filtraban `entity = 1` fijo; erp-node usa la entidad del usuario.
+- **Ventas por cliente** ya no crea una tabla temporal por consulta (el agregado va en la misma
+  consulta con funciones de ventana), así que erp-node no necesita `CREATE TEMPORARY TABLES`.
+
+### Aplicación web: informes de inventario (reemplaza custom/informes: inventario, mercancia_agotada, reabastecimiento y ajustes_salida)
+
+`/api/web/informes/inventario` (informes), solo consulta; cada ruta con el permiso del menú del
+informe: `existencias/consulta`, `GET existencias/costo` y `GET existencias/productos?q=`
+(`ver_informe_inventario`), `mercancia-agotada/consulta` (`ver_informe_mercancia_agotada`),
+`reabastecimiento/consulta` (`ver_informe_reabastecimiento`) y `ajustes-salida/consulta`
+(`ver_informe_ajustes_de_salida`). Respetan `STOCK_SUPPORTS_SERVICES`, los productos excluidos de
+los informes e `INFORMES_OCULTAR_DESCODIFICADOS`, como el original. Inventario además lee
+`INFORMES_INVENTARIO_COSTO` (fuente del costo), `_COSTO_IVA`, `_ALMACENES` ('todos' o 'suyos'),
+`PRECIOS_TIPO_MARGEN` e `INTEGROS_ALMACENES_PADRES_SUCURSALES`. Cambiar esa configuración
+(`POST costoConfig`) y exportar siguen en Dolibarr. No requiere script SQL.
+
+Inventario se portó desde la versión **instalada** del informe (`/var/www/erp-mercaboy`, la más
+nueva: costo con IVA, modo "solo sus almacenes", columnas en venta / en compra), no desde la copia
+de `modbk`, que es anterior.
+
+**Verificación** (2026-12-02): `sql/diagnostico/comparar-informes-inventario.mts`, contra el PHP
+real sobre mercaboy: **33 de 33 casos iguales**:
+
+- 918 filas de mercancía agotada, 5.030 productos de reabastecimiento y 4.121 ajustes; filtros,
+  orden, paginación, usuario, un día y totales.
+- Inventario, 5.030 filas: cada fuente de costo, con IVA, margen por rentabilidad, solo sus
+  almacenes, servicios y descodificados, filtros, orden, página 2, categoría, productos y totales.
+- El selector de productos con los separadores Y/O y la configuración del costo.
+
+- **Inventario repite productos y no muestra los últimos.** Los movimientos sin lote se guardan
+  unos con lote `''` y otros con `NULL`, y el original los agrupa por separado. Un producto sin
+  lotes con los dos tipos sale dos veces: entradas en una fila y salidas en la otra.
+  - El conteo sí agrupa bien, así que la grilla cree que hay menos filas y **nunca muestra las
+    últimas**: en mercaboy faltan 354 de 5.384.
+  - Los totales suman dos veces el costo de esos productos. En mercaboy el costo total sale en
+    **$3.544 millones y es de $3.262 millones**.
+  - erp-node, sin lote, suma todos los movimientos del producto en el almacén; con lote, solo los
+    de ese lote.
+  - **Revisar en producción.**
+- **Mercancía agotada no funciona en Dolibarr:** agrupa por producto, proveedor y almacén pero
+  selecciona sin agregar el stock, la ref. del proveedor y la última compra; con
+  `ONLY_FULL_GROUP_BY` MySQL lo rechaza y la grilla sale vacía (el error va en la respuesta).
+  erp-node toma esos valores con `MAX` (uno por grupo) y da lo mismo que el SQL original sin esa
+  regla. **Revisar en producción.**
+- **Ajustes de salida, inyección SQL:** las fechas iban pegadas al SQL sin escapar; además el rango
+  terminaba en `23:59:59`. erp-node usa parámetros y el día completo. No devuelve `fk_origin` ni
+  `origintype` (el informe solo trae movimientos sin origen: siempre vacíos).
+- **Entidad:** inventario no filtraba la entidad de productos ni de almacenes, mercancía agotada
+  filtraba `entity = 1` fijo y reabastecimiento no filtraba; erp-node usa la entidad del usuario.
+- **Inventario, otros cambios:**
+  - los totales llegan en todas las páginas, no solo en la primera;
+  - los códigos de barras van como lista;
+  - en el selector de productos, `%` y `_` son literales, no comodines.
+- **Separadores de búsqueda en las grillas.** En Dolibarr, "contiene" de cualquier columna de
+  texto parte el valor por `SEPARADOR_BUSQUEDA` (Y, `/`) y `SEPARADOR_BUSQUEDA_O` (O, `;`). La
+  grilla de erp-node no lo hace en el servidor: el front lo arma con los filtros (valores de un
+  filtro = O, filtros entre sí = Y; "a;b/c" = (a O b) Y (a O c)). El selector de productos sí los
+  aplica en el servidor, como el original.
+- **Pendiente de decidir:** reabastecimiento promedia también las facturas de compra en borrador
+  (el original no filtra su estado); se mantuvo igual.
+
+### Aplicación web: comparativo anual de ventas y ventas mensuales por cliente (reemplaza custom/informes: comparativo_ventas_anual y ventas_mensuales_cliente)
+
+`/api/web/informes/ventas` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                  | Permiso (`informes.informes.…`)    | Reemplaza                                                         |
+| --------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------- |
+| `POST comparativo-anual/consulta`, `GET comparativo-anual/categorias` | `ver_informe_comparativoVentasYvY` | `ComparativoVentasYvYApi::listVentasComparativo`, `getCategorias` |
+| `POST mensuales-cliente/consulta`, `GET mensuales-cliente/categorias` | `ver_informe_compras_cliente`      | `VentasGeneralesClientesApi::listVentasCliente`, `getCategorias`  |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros`.
+Comparativo: `modo` (cliente/producto), `metrica` (monto/cantidad), `anios`, `meses`, categorías de
+cliente y `tipoCliente`; las columnas son dinámicas (`anio2026`, `anio2026Mes11`, `variacion`, con
+`null` = "Nuevo") y la respuesta trae `totales` de todas las filas y los años y meses consultados.
+Mensuales: `modo` (anio/rango), `anio` o `fechaDesde`/`fechaHasta` (incluidas), categorías de
+producto, `tipoCliente` y centros de costo; por cliente, ene…dic, total, % de participación, valor
+ponderado y % ponderado, con los filtros aplicados en el mismo momento que el original (NIT y
+cliente sobre las líneas; meses y total sobre las sumas; los % sobre las filas calculadas). Montos
+como texto decimal. La exportación a Excel (anual y trimestral) sigue en Dolibarr. No requiere
+script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-ventas-comparativos.mts` compara
+contra el informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`,
+en solo lectura). En mercaboy: **26 de 26 casos iguales** (fila por fila, orden, conteo y totales):
+modo cliente/producto × monto/cantidad, uno, dos y tres años, año completo, orden por nombre, año y
+variación, paginación, filtros de texto, de sumas y de %, año y rango (con el día final), tipo de
+cliente y categorías. Un filtro "contiene" encuentra además las palabras con tilde (la base es
+`utf8mb4_general_ci`, como todas las grillas web; el original filtraba en PHP). Sin datos para
+probar: notas crédito, ventas de años anteriores (toda variación sale "Nuevo"), asociados y
+accionistas, categorías de cliente, centros de costo, productos excluidos y otras entidades.
+
+- **Entidad:** el comparativo tenía `entity = 1` fijo y Ventas mensuales no filtraba por entidad
+  (sumaba todas); las categorías del comparativo, `entity IN (0, 1)`. erp-node usa la del usuario.
+- **Inyección SQL en Ventas mensuales por cliente:** `tipo_cliente` se pegaba como nombre de
+  columna (`se.{tipo_cliente} = 1`). erp-node solo acepta asociado, accionista o
+  asociado_accionista (400 si no). Conviene corregirlo en Dolibarr mientras siga en uso.
+- **Comparativo en cantidad:** las notas crédito SUMABAN su cantidad (`fd.qty` es positiva en una
+  nota crédito); erp-node las resta, como en el monto.
+- **Pie del comparativo:** la grilla sumaba solo la página visible; erp-node devuelve `totales`
+  (y la variación total) de todas las filas filtradas.
+- **Ventas mensuales sin terceros sin extrafields:** el `JOIN societe_extrafields` obligatorio
+  dejaba por fuera, sin avisar, las ventas de terceros sin esa fila; erp-node solo lo exige al
+  filtrar por tipo de cliente.
+- Montos, % y ponderados en DECIMAL (no float); periodo por rango de `datef` (no `YEAR()`);
+  `getCategorias` de Ventas mensuales sin `GROUP BY` inválido con `ONLY_FULL_GROUP_BY`.
+- **Por decidir:** el comparativo por cliente solo cuenta terceros con `client` 1 o 3 (hoy deja
+  fuera 6 de 16 clientes con facturas en mercaboy, que sí salen en Ventas mensuales); se mantuvo.
+  En Ventas mensuales un rango que cruza de año suma el mismo mes de los dos años en una columna
+  (como el original), y el modo rango exige las dos fechas (el original caía al año).
+
+### Aplicación web: informes de compras (reemplaza custom/informes: resumen_compras, compras_proveedor, compras_mensuales_proveedor y comparativo_compras_anual)
+
+`/api/web/informes/compras` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                           | Permiso (`informes.informes.…`)     | Reemplaza                                                                     |
+| ------------------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------- |
+| `POST resumen/consulta`, `GET resumen/proveedores`                             | `ver_informe_resumen_compras`       | `ResumencomprasApi::listResumenCompras`, `getTerceros`                        |
+| `POST proveedor/consulta`, `GET proveedor/proveedores`, `GET proveedor/margen` | `ver_informe_compras_proveedor`     | `ComprasProveedorApi::listComprasProveedor`, `getTerceros`, `getMargenConfig` |
+| `POST mensuales/consulta`                                                      | `ver_informe_compras_proveedor`     | `ComprasGeneralesProveedorApi::listComprasProveedor`                          |
+| `POST comparativo/consulta`                                                    | `ver_informe_comparativoComprasYvY` | `ComparativoComprasYvYApi::listComprasComparativo`                            |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros` del
+informe (periodo, proveedor, categorías de producto y de proveedor, año, tipo de proveedor,
+centros de costo; en el comparativo `modo`, `metrica`, `anios` y `meses`, que definen las columnas
+`anio2026`, `anio2026mes11` y `variacion`). Montos como texto decimal; cada informe devuelve
+también los `totales` del pie. El margen de Compras por proveedor lee
+`INFORMES_COMPRAS_MARGEN_PRECIO`, `INFORMES_COMPRAS_MARGEN_TIPO` y `PRECIOS_TIPO_MARGEN`; cambiarlos
+y exportar a Excel/PDF siguen en Dolibarr. No requiere script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-compras.mts` compara contra el
+informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, en
+solo lectura, con las constantes reales y los cambios de cada caso solo en memoria). En mercaboy:
+**40 de 40 casos iguales** (fila por fila, orden, conteo y totales): precio de la ficha o último
+vendido × margen en pesos o % × fórmula, orden, filtros, paginación, un día, almacén por padre,
+centros de costo, proveedor, categorías de producto y de proveedor, tipo de proveedor, modo
+producto/proveedor y métrica cantidad/monto. Resumen de compras se compara contra la misma
+consulta de su `prepareTemporaryTable` (su PHP hace `TRUNCATE`/`INSERT` en una tabla temporal,
+que el arnés de solo lectura no deja pasar). Sin datos para probar: notas crédito de compra,
+centros de costo, proveedores asociados/accionistas o sin extrafields, compras del año anterior
+(toda variación sale "Nuevo") y productos excluidos o descodificados.
+
+- **Compras mensuales: inyección SQL y filtros que fallan.** El tipo de proveedor se pegaba en el
+  SQL (`se.{$tipo_proveedor} = 1`); erp-node solo acepta `asociado`, `accionista` y
+  `asociado_accionista`. Filtrar una columna de totales (meses, total, %) **hace fallar el
+  informe en Dolibarr** (HTTP 500: `whereFiltersSyncfusion` se llama con 5 argumentos pero recibe
+  4, y el `SUM()` termina en el `WHERE`; confirmado con el PHP real). erp-node filtra sobre los
+  totales, y los % sobre el %, no sobre el total como hacía el original.
+- **Compras mensuales: proveedores sin extrafields y notas crédito de abandonadas.** El
+  `INNER JOIN` con `societe_extrafields` dejaba por fuera, sin aviso, a los proveedores sin esa
+  fila (ahora `LEFT JOIN`). Además no excluía las notas crédito de facturas abandonadas, como sí
+  lo hacen los demás informes de compras; ahora sí. **Confirmar con el equipo.**
+- **Signo de las notas crédito de compra.** Resumen de compras sumaba `total_ttc` tal como estaba
+  guardado (hay notas crédito guardadas en positivo), y el Comparativo sumaba la cantidad y el
+  monto de las notas crédito como si fueran compras. En erp-node restan siempre, con el mismo
+  criterio que Compras mensuales (`-ABS`). **Confirmar con el equipo.**
+- **Entidad fija o ausente:** Compras por proveedor y Compras mensuales no filtraban por entidad, y
+  el Comparativo usaba `entity = 1`. En erp-node, la entidad del usuario.
+- **Pie TOTAL de Resumen de compras en 0:** el JS lee `grandTotal`, que el PHP nunca envía.
+  erp-node devuelve `totales` en los cuatro informes.
+- Resumen de compras ya no pasa por una tabla `TEMPORARY` llenada fila por fila con `float`;
+  Compras mensuales y el Comparativo ordenan y paginan en SQL (antes traían todas las filas a
+  PHP); el almacén de Compras por proveedor sale del primer movimiento por `rowid` (antes
+  `LIMIT 1` sin `ORDER BY`).
+
+### Aplicación web: informes de rentabilidad (reemplaza custom/informes: utilidad_factura, margen_producto e ingresos_cliente)
+
+`/api/web/informes/rentabilidad` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                                              | Permiso (`informes.informes.…`) | Reemplaza                                                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------- |
+| `POST utilidad/consulta`, `GET utilidad/margen`, `GET utilidad/terceros`                          | `ver_informe_utilidad_factura`  | `UtilidadfacturaApi::listUtilidad`, `getMargenConfig`, `getTerceros` |
+| `POST margen-producto/consulta`, `GET margen-producto/margen`                                     | `ver_informe_margen_producto`   | `MargenporproductoApi::listMargenPorProducto`, `getMargenConfig`     |
+| `GET margen-producto/terceros`, `GET margen-producto/productos`, `GET margen-producto/categorias` | `ver_informe_margen_producto`   | `MargenporproductoApi::getTerceros`, `getProductos`, `getCategorias` |
+| `POST ingresos-cliente/consulta`                                                                  | `ver_informe_ingresos_cliente`  | `InformesApi::ingresosPorCliente` (api_informes.class.php)           |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros` del
+informe (periodo; cliente, agrupación y "solo con costos" en Utilidad real; cliente, producto,
+categorías y tipos en Margen por producto; agrupación en Ingresos por cliente, cuyo periodo es
+opcional como en el original pero va con las dos fechas o ninguna). Montos como texto decimal. El
+costo y el margen salen de `libs/domain/src/informes/costos/costos-sql.ts` (las fuentes de costo
+con su cadena de respaldo, participación del almacén y fórmula `PRECIOS_TIPO_MARGEN`); la fuente y
+la forma del margen (pesos o %) se leen de `INFORMES_UTILIDAD_COSTO`/`_TIPO` (por defecto: costo
+de la venta, %) e `INFORMES_MARGEN_COSTO`/`_TIPO` (por defecto: costo de la venta, pesos).
+Cambiarlas y exportar a Excel siguen en Dolibarr. Ingresos por cliente ahora devuelve los totales
+de todo lo filtrado (la grilla de Dolibarr sumaba solo la página visible). No requiere script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-rentabilidad.mts` compara contra
+el informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, en
+solo lectura, con los permisos del informe y las constantes solo en memoria). En mercaboy: **76 de
+76 casos iguales** (fila por fila, orden, conteo y totales): las 6 fuentes de costo × margen en
+pesos / % utilidad / % rentabilidad en Utilidad real y Margen por producto, las 5 agrupaciones de
+Utilidad real, las 3 de Ingresos por cliente con y sin periodo, filtros, orden, paginación,
+cliente, producto, tipos, categorías y los selectores. Sin datos para probar: costos vinculados
+(`llx_integros_factura_costo` vacía), notas crédito, clientes con varios comerciales y productos
+en dos de las categorías elegidas.
+
+- **Permisos:** las APIs de Margen por producto e Ingresos por cliente no verificaban ningún
+  permiso (solo el menú lo ocultaba); erp-node exige `ver_informe_margen_producto` y
+  `ver_informe_ingresos_cliente`.
+- **Ingresos por cliente:** `f.entity = 1` fijo → la entidad del usuario; agrupado solo por
+  cliente unía con `llx_societe_commerciaux` y **multiplicaba el ingreso y las facturas** de un
+  cliente con varios comerciales (ya no se une); el total sin IVA (`grand_total_ht`) nunca se
+  calculaba (siempre 0); un comercial con nombre o apellido NULL salía como "Sin comercial
+  asignado"; los filtros usaban `whereFiltersSyncfusion` no estricto (inyección por el nombre del
+  campo). **Por decidir:** agrupado por cliente+comercial o por comercial, un cliente con varios
+  comerciales cuenta completo en cada uno, así que la suma de la grilla lo cuenta dos veces (se
+  mantuvo como el original).
+- **Margen por producto:** el filtro de categorías era un INNER JOIN con `categorie_product` que
+  repetía la línea (y el conteo) si el producto estaba en dos de las categorías elegidas; ahora es
+  un EXISTS. El selector de clientes dejaba fuera a los "cliente y prospecto" (`client = 3`), que
+  Utilidad real sí listaba.
+- **Selectores:** la búsqueda iba pegada al SQL con `%`/`_` como comodines; ahora es literal y
+  como parámetro.
+- **Utilidad real, por decidir:** un costo vinculado a la factura se reparte entre todas sus líneas
+  (también las de productos excluidos de los informes), así que la parte de esas líneas no aparece
+  en el informe. Se mantuvo como el original.
+
+### Aplicación web: edades de cartera de clientes y proveedores (reemplaza custom/informes: edades_clientes y edades_proveedores)
+
+`/api/web/informes/edades` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr (el mismo que pide `verificarPermiso` en las pestañas):
+
+| Ruta                                                                                                                       | Permiso (`informes.informes.…`) | Reemplaza                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `POST clientes/consulta`, `POST clientes/por-tercero`, `POST clientes/proyeccion`, `GET clientes/terceros/:id`             | `ver_informe_edades_terceros`   | `EdadestercerosApi::listEdadesTerceros`, `edadesPorTercero`, `edadesProyeccion`, `fichaTerceroEdades` (clientes)   |
+| `POST proveedores/consulta`, `POST proveedores/por-tercero`, `POST proveedores/proyeccion`, `GET proveedores/terceros/:id` | `ver_informe_edades_proveedor`  | `EdadestercerosApi::listEdadesSuplier`, `edadesPorTercero`, `edadesProyeccion`, `fichaTerceroEdades` (proveedores) |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros`
+(`fechaCorte` 'Y-m-d', por defecto hoy; `tercero` para la lista de documentos de la ficha); la
+ficha recibe `?fechaCorte=`. Montos como texto decimal. Mismas reglas que el original: cartera
+desde los asientos de `integros_accounting_bookkeeping` (cuentas tipo 13/14, saldos iniciales con
+documento como factura), saldo = total − pagos, notas crédito en negativo (ABS(total) − ABS(pagos)),
+rangos 1–30/31–60/61–90/>90, estado y "posible redondeo" (≤ 100 con pagos); corte en el pasado =
+cartera reconstruida a esa fecha (documentos y pagos hasta el corte, cerrados después cuentan).
+Exportar a Excel sigue en Dolibarr. No requiere script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-edades.mts` compara contra el
+informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, solo
+lectura, con un envoltorio temporal que solo le da al usuario en memoria los permisos de ver
+edades). En mercaboy: **68 de 68 casos iguales** (fila por fila, orden, conteo, totales, corte):
+por documento con 7 cortes pasados/hoy/futuros, orden, filtros de columnas del asiento y
+calculadas, paginación, documentos de un tercero, por tercero, proyección y la ficha (datos,
+resumen, pagos y mes a mes). Sin datos para probar: edades de **clientes con saldo** (todas las
+facturas de mercaboy están pagadas el mismo día por el POS: 0 filas en ambos), notas crédito y
+saldos iniciales en cartera, cupo, origen de pago distinto de "Pago directo" y pagos a proveedores
+en la ficha. **Revisar con una base con cartera de clientes antes de producción.**
+
+- **Dinero en DOUBLE:** `total_ttc`, `amount` y `cupo_base` son DOUBLE y el original restaba,
+  comparaba (`> 1`) y sumaba en coma flotante. erp-node lo hace en DECIMAL exacto.
+- **Hoy en UTC:** el PHP no tiene `date.timezone` (usa UTC): entre las 19:00 y las 24:00 de
+  Colombia el corte por defecto era **mañana** (un día más de mora y "hoy" se trataba como
+  futuro). erp-node usa la hora local (TZ). Una fecha de corte inválida ahora es 400 (antes se
+  tomaba hoy sin avisar).
+- **Días completos:** "hasta el corte" era `<= 'corte 23:59:59'`, y los 12 meses de pagos
+  `p.datep > fecha` (incluía el día anterior salvo la medianoche, mientras las facturas lo
+  excluían). erp-node usa días completos en ambos.
+- **Entidad:** el original no filtraba por entidad; erp-node usa la del usuario.
+- **Pagos de la ficha:** el encabezado del recibo de caja / egreso se unía con LEFT JOIN y podía
+  repetir el pago; erp-node usa EXISTS y desempata pagos de la misma fecha. El medio de pago salía
+  con entidades HTML (`domiciliaci&oacute;n`); erp-node lo da en texto plano.
+- **Por decidir:** el valor vencido de clientes cuenta las facturas sin fecha de vencimiento y el
+  de proveedores no; las notas crédito en modo normal no excluyen borradores; la traducción de
+  condición/medio de pago es fija en es_CO (Dolibarr usa el idioma del usuario). Se dejó como el
+  original.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
