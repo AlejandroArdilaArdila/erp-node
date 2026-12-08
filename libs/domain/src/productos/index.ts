@@ -12,6 +12,7 @@ export {
   ProductosService,
   type ServiciosCorresponsalLegado,
 } from './productos.service.js';
+export { ResumenCierreProductosService } from './resumen-cierre-productos.service.js';
 export { CatalogoPosService } from './catalogo-pos.service.js';
 export { PromocionesService } from './promociones.service.js';
 export {

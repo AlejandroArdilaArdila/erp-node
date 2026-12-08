@@ -131,7 +131,10 @@ export class InformeCierreService {
    * `ventas_medios` "si estado == 0" no se ejecutaba nunca (los estados son 1, 2
    * y 3) y no se porta: los medios salen siempre de las facturas.
    */
-  async informe(idApertura: number): Promise<InformeCierreLegado | null> {
+  async informe(
+    idApertura: number,
+    opciones: { marcarEditados?: boolean } = {},
+  ): Promise<InformeCierreLegado | null> {
     const apertura = await this.aperturas.paraInforme(idApertura);
     if (!apertura) return null;
 
@@ -144,7 +147,7 @@ export class InformeCierreService {
     ]);
     const nombres = new Map(cuentas.map((c) => [c.id, c.nombre]));
 
-    const ventas = this.ventas(facturas, cuentas, nombres);
+    const ventas = this.ventas(facturas, cuentas, nombres, opciones.marcarEditados === true);
     const caja = this.entradasSalidas(movimientos, nombres);
     const calculado = ventas.totalPos.sumar(ventas.totalElec).sumar(ventas.totalBorrador);
     const enBd = apertura.totalVentas ?? 0;
@@ -203,7 +206,16 @@ export class InformeCierreService {
     return phpJsonFalso(valor) ? null : valor;
   }
 
-  private ventas(facturas: FacturaPos[], cuentas: CuentaBancaria[], nombres: Map<number, string>) {
+  /**
+   * `marcarEditados`: como obtenerDatosCierreApertura de integros, « (editado)» tras el medio de
+   * pago de las facturas con AC_MP_EDIT (apipos no lo ponía).
+   */
+  private ventas(
+    facturas: FacturaPos[],
+    cuentas: CuentaBancaria[],
+    nombres: Map<number, string>,
+    marcarEditados: boolean,
+  ) {
     let efectivo = Decimal.CERO;
     let transferencia = Decimal.CERO;
     const porMetodo = new Map<string, Decimal>();
@@ -238,7 +250,7 @@ export class InformeCierreService {
       ref: f.ref,
       fecha_fmt: fechaCorta(f.fechaValidacion),
       total_ttc: Decimal.desdeTexto(f.total).aNumero(),
-      metodo: metodo(f.metodoPago),
+      metodo: metodo(f.metodoPago) + (marcarEditados && f.medioEditado ? ' (editado)' : ''),
     });
 
     const resultado = {

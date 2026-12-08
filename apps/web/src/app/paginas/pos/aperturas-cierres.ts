@@ -225,7 +225,15 @@ const haceDias = (n: number) => {
     </div>
 
     @if (dia(); as d) {
-      <h3>Sesiones de {{ d.usuario }} el {{ d.fecha }}</h3>
+      <div class="titulo-dia">
+        <h3>Sesiones de {{ d.usuario }} el {{ d.fecha }}</h3>
+        <a mat-stroked-button erpAtajo="D" target="_blank" rel="noopener" [href]="urlPdfDia(d, 'detallado')">
+          <mat-icon>picture_as_pdf</mat-icon> PDF del día (una hoja por sesión)
+        </a>
+        <a mat-stroked-button erpAtajo="U" target="_blank" rel="noopener" [href]="urlPdfDia(d, 'agrupado')">
+          <mat-icon>picture_as_pdf</mat-icon> PDF del día (agrupado)
+        </a>
+      </div>
       <div class="contenedor-grilla sesiones">
         <ejs-grid
           erpVistaGrilla="pos-aperturas-sesiones"
@@ -312,6 +320,16 @@ const haceDias = (n: number) => {
         [subtitulo]="i.fmtFechaAp + ' → ' + (i.fmtFechaCi || 'abierta')"
         (cerrar)="cerrarPanel()"
       >
+        <a
+          class="pdf-cierre"
+          mat-stroked-button
+          erpAtajo="P"
+          target="_blank"
+          rel="noopener"
+          [href]="'/api/web/pos/aperturas/' + i.rowid + '/pdf'"
+        >
+          <mat-icon>picture_as_pdf</mat-icon> PDF del cierre
+        </a>
         @if (sesionPanel(); as s) {
           <erp-cuadre-caja [sesion]="s" [informe]="i" (cambio)="cargar()" />
         }
@@ -407,6 +425,19 @@ const haceDias = (n: number) => {
     .fecha {
       width: 11rem;
     }
+    .titulo-dia {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .titulo-dia h3 {
+      margin-right: auto;
+    }
+    .pdf-cierre {
+      align-self: flex-start;
+      margin-bottom: 0.5rem;
+    }
     .espacio {
       flex: 1;
     }
@@ -497,6 +528,12 @@ export class AperturasCierres implements OnInit {
       ? ''
       : `$ ${Number(v).toLocaleString('es-CO', { maximumFractionDigits: 2 })}`;
   protected readonly sinVentana = (): string | null => null;
+
+  /** PDF de las sesiones del cajero en el día (downloadPdfFilaAgrupadoDB de integros). */
+  protected urlPdfDia(d: DiaCaja, modo: 'agrupado' | 'detallado'): string {
+    const q = new URLSearchParams({ usuario: String(d.idUsuario), dia: d.fecha, modo });
+    return `/api/web/pos/aperturas/pdf-dia?${q.toString()}`;
+  }
 
   protected desde = haceDias(30);
   protected hasta = hoyLocal();

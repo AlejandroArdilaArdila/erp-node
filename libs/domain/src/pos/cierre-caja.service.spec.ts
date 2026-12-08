@@ -23,6 +23,7 @@ const APERTURA: AperturaAbierta = {
 
 const factura = (f: Partial<FacturaPos>): FacturaPos => ({
   id: 1,
+  medioEditado: false,
   ref: 'F-1',
   fechaValidacion: '2026-11-29',
   tipo: 0,

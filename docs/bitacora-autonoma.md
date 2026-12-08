@@ -213,6 +213,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 **Presupuestos etapa C1 publicada (2026-12-07):** el usuario corrió `sql/2026-12-07_presupuestos-cierre.sql` (GRANT verificado); unión `3a5c02c` sin conflictos, check 3300/351 OK, comparador `comparar-presupuestos.mts` con permisos de producción: cero diferencias. Copias borradas, API recargada y web publicada. Pendientes: C2 (PDF cyan y correo) y C3 (factura desde el presupuesto).
 
 **Presupuestos etapa C2 publicada (2026-12-07):**
+
 - **Rama:** `presupuestos-pdf-correo` (0dff282), unida en `37d3de1`. No hacía falta un GRANT nuevo.
 - **PDF:** P en la ficha. Usa el modelo `cotizacion_simple`, que eligió el usuario en lugar de cyan.
 - **Correo:** E en la ficha, solo para validado o firmado.
@@ -230,6 +231,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Queda pendiente:** la etapa C3 (la factura desde el presupuesto).
 
 **Presupuestos etapa C3 publicada (2026-12-07):**
+
 - **Rama:** `presupuestos-factura` (5f2be86), unida en `7205fa8`. No hacía falta un GRANT nuevo: las tablas de factura ya tenían permiso por las ventas del POS (el comparador corre con el usuario limitado).
 - **Crear factura:** C en la ficha, solo con el presupuesto firmado, facturable y con permiso «Crear facturas». Crea una factura estándar al 100 % en borrador, como `custom/integros/facture/card.php` con `origin=propal`.
   - Formulario: fecha (sin pasar de hoy), condición, cuenta (fija si viene del presupuesto o del cliente), tipo de factura, CIIU, contacto, notas y las líneas a facturar (T marca o desmarca todas; G o Ctrl+S crea).
@@ -244,6 +246,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Presupuestos terminados:** se completaron las etapas A, B, C1, C2 y C3.
 
 **PDF de la nota contable y del cierre fiscal publicado (2026-12-07):**
+
 - **Rama:** `nota-contable-pdf` (40f2c6f), unida en `8c2e8cb`. Solo lee: no hace falta GRANT.
 - **Qué hace:** porta el `dowloadPdf` tipo 3 de integros (`Documentos::descargarDocumento`), que sirve para la nota y para el cierre.
   - Nota: P en la ficha. Elige carta u oficio, 1 o 2 copias y las columnas Detalle y Cuenta.
@@ -261,6 +264,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Verificación:** el check pasó (3381 unitarias y 351 e2e). La copia se borró. La API se recargó, `health/ready` responde OK y la web está publicada.
 
 **Importar y exportar el PUC en Excel publicado (2026-12-07):**
+
 - **Rama:** `puc-importacion` (7e689ac), unida en `88eef2d`. No hace falta GRANT: `cuentas_contables` y la auditoría ya tenían INSERT, UPDATE y DELETE.
 - **Qué hace:** porta el asistente de `puc_conf.php` y `api_integrosconf::cargarArchivo`. En el plan de cuentas, X exporta y M abre el asistente.
   - Solo auxiliares: revisa el archivo, crea los padres que faltan (D), ajusta tarifa y base y, si se marca, cambia los nombres.
@@ -272,6 +276,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 - **Pendiente:** el usuario debe borrar la copia `mercaboy_prueba_capturas`, porque el clasificador no dejó hacer el DROP.
 
 **Activos fijos en rama, espera GRANT (2026-12-07):**
+
 - **Rama:** `activos-fijos` (4336889). Sin unir ni publicar hasta que el usuario corra `sql/2026-12-07_activos-fijos.sql`, que da INSERT y UPDATE al activo e INSERT y DELETE al cronograma.
 - **Qué hace:** porta `activosfijos_list.php` y `saveActivoSF`.
   - Nueva pestaña Contabilidad → Activos fijos: lista con la depreciación contabilizada y el valor en libros.
@@ -297,6 +302,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 **Activos fijos publicados (2026-12-07):** el usuario corrió `sql/2026-12-07_activos-fijos.sql` (verificado en information_schema). Rama `activos-fijos` unida (0230491); API recargada (health ok) y web publicada. Falta que el usuario configure `INTEGROS_ACTIVOSFIJOS_MASCARA` para poder crear activos.
 
 **Inmuebles, vehículos y pólizas en rama, esperan GRANT (2026-12-07):**
+
 - **Rama:** `activos-registros` (5a4bb48). Sin unir ni publicar hasta que el usuario corra `sql/2026-12-07_activos-registros.sql` (INSERT y UPDATE en las tres tablas).
 - **Qué hace:** porta `listInmuebles.js`, `listVehiculos.js` y `listPolizas.js`. Activos fijos tiene ahora sub-pestañas Activos, Inmuebles, Vehículos y Pólizas, cada una con su permiso de integros.
 - **Corrige integros:** vehículo sin modelo (fallaba), fechas vacías guardadas como hoy, póliza sin vigencia, registros repetidos, editar un id inexistente.
@@ -306,6 +312,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 **Inmuebles, vehículos y pólizas publicados (2026-12-07):** el usuario corrió `sql/2026-12-07_activos-registros.sql` (verificado en information_schema). Rama `activos-registros` unida (b27909d); API recargada (health ok, rutas nuevas responden 401 sin sesión) y web publicada.
 
 **Punto de venta: aperturas y cierres publicados (2026-12-07):**
+
 - **Pedido:** «sigue con lo pendiente de la migración». Contabilidad ya estaba completa. Siguen «en
   migración» Pedidos, Punto de venta, Bodega, Gastos, Nómina, Tiempo, Agenda e Informes.
   - Pedidos se dejó: mercaboy no tiene ningún pedido de venta ni preorden.
@@ -336,6 +343,7 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
   - No se revisó en el banco de capturas, para no dejar una copia que el clasificador no deja borrar.
 
 **Punto de venta: cuadre de caja (P2) en rama, espera GRANT (2026-12-08):**
+
 - **Pedido:** «revisar en qué vamos y continuar». Seguía P2 de Aperturas y cierres.
 - **Rama:** `pos-cuadre`. Sin unir ni publicar hasta que el usuario corra `sql/2026-12-07_pos-cuadre.sql`
   (INSERT en `llx_integrospos_cuadre_log`; el resto de permisos ya estaba).
@@ -362,3 +370,23 @@ Pedido: `/home/opc/herramientas/tareas-noche.md` (siete tareas, en orden).
 (verificado en information_schema: INSERT de erp_node en `llx_integrospos_cuadre_log`). Rama
 `pos-cuadre` unida (25a35cb); API recargada (health y health/ready ok, la ruta del cuadre da 401 sin
 sesión) y web publicada. Sigue P3: los PDF del cierre.
+
+**Punto de venta: PDF del cierre de caja (P3, 2026-12-08):**
+
+- **Pedido:** «sigue con P3, los PDF del cierre».
+- **Qué hace:** PDF por sesión (panel, P) y por cajero y día, agrupado (U) o una hoja por sesión
+  (D), como `downloadPdfFilaDB` y `downloadPdfFilaAgrupadoDB`, con el diseño de `PDFexport`.
+- **Decisiones:**
+  - pdfkit con DejaVu Sans (la fuente de integros), imitando Cell/MultiCell de TCPDF en mm: mismo
+    texto en la misma hoja y altura. No se usó `LienzoTcpdf` (solo Helvetica, sin ✓ ⚠ →).
+  - Corrige integros (tabla en pendientes-equipo): pendientes del POS verificados contra el ERP;
+    solo facturas validadas o pagadas; el día agrupado evalúa la validez y el cuadre, suma
+    impuestos y no muestra $0 de contado vacío; sesiones del día por rango con parámetros.
+  - Sin portar (quedan en pendientes): el informe del rango (`downloadPdf` con el resumen general),
+    el modo «comparar POS y ERP» (`PDF_COMPARAR_POS_ERP`, apagado) y los PDF con datos del POS,
+    ocultos en la pantalla.
+- **Comparador:** `comparar-cierre-pdf.mts` registra cada celda del PDF real de integros (subclase
+  de `PDFexport`) con su hoja y altura: cero diferencias, dos esperadas. Copia borrada.
+- **Verificación:** check (3473 unitarias, 351 e2e); web 131 pruebas; build de la web en el
+  scratchpad sin errores. PDF revisados como imagen (pdf.js en el scratchpad), con el logo real.
+- **Sin script SQL:** solo lee; el comparador corre con el usuario MySQL limitado.

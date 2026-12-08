@@ -83,6 +83,20 @@ export class AperturasWebRepositorio {
     }));
   }
 
+  /**
+   * Sesiones de un cajero abiertas en un día, por rowid (PDF del día). Corrige integros: filtraba
+   * con DATE(fecha_apertura) = 'día' armado en el SQL (sin índice y con el texto recibido).
+   */
+  async sesionesDelDia(idUsuario: number, dia: string): Promise<number[]> {
+    const f = await this.filas(sql`
+      SELECT rowid FROM ${t('integrospos_terminal_aperturacierre')}
+       WHERE fk_user = ${idUsuario}
+         AND fecha_apertura >= ${`${dia} 00:00:00`}
+         AND fecha_apertura < DATE_ADD(${dia}, INTERVAL 1 DAY)
+       ORDER BY rowid ASC`);
+    return f.map((o) => Number(o.rowid));
+  }
+
   /** Suma de entradas (tipo 1) y salidas (tipo 2) de cada apertura. */
   async movimientos(
     ids: number[],
