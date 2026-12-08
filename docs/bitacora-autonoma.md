@@ -685,4 +685,7 @@ xml-homologacion):**
   perder la factura). La sonda `probar-cargue-xml-compra.mts` con los permisos de producción y el
   GRANT nuevo: X1–X5 bien (la homologación se guarda, el próximo XML la trae, al cambiarla queda
   una sola fila, fecha local). La copia se borró.
-- **SQL que corre el usuario antes de publicar:** `sql/2026-12-08_xml-homologacion.sql`.
+- **SQL:** `sql/2026-12-08_xml-homologacion.sql`, corrido por el usuario antes de publicar.
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+erp-node-mercaboy` (health 200; `POST …/facturas/xml/crear` sin sesión 401) y web compilada con
+  restorecon.
