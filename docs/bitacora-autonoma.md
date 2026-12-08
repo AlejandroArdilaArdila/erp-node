@@ -810,3 +810,5 @@ check` (3616 + 381) y `web:test`. Banco: ficha de factura de proveedor, cambios 
   existencias con la segunda línea; el filtro por código de barras responde en existencias,
   movimientos y cambios de precio.
 - Sin SQL (solo lecturas).
+- **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
+erp-node-mercaboy`, health 200; existencias sin sesión 401) y web (`web:build`, `restorecon`).
