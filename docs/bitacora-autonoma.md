@@ -719,3 +719,5 @@ xml-producto-nuevo):**
   se creó el borrador (3 líneas, el XML adjunto en Documentos) y luego se borraron el borrador y el
   producto.
 - **Sin SQL:** crear productos ya tenía sus permisos.
+- **Publicado (2026-12-08):** con la autorización del usuario, web compilada con restorecon (solo
+  web; la API no cambió).
