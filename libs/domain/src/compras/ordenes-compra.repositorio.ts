@@ -30,7 +30,7 @@ const MONTO = (e: string) => `CAST(${e} AS DECIMAL(24,2))`;
  * 4 recibida parcialmente, 5 recibida, 6 y 7 cancelada (antes / después de pedirla), 9 rechazada.
  * Corrige integros: su filtro "Cancelado" solo buscaba el estado 6 y no traía las del 7.
  */
-const ESTADO = `(CASE o.fk_statut
+export const ESTADO_ORDEN_SQL = `(CASE o.fk_statut
   WHEN 0 THEN 'borrador' WHEN 1 THEN 'validada' WHEN 2 THEN 'aprobada' WHEN 3 THEN 'pedida'
   WHEN 4 THEN 'recibida_parcial' WHEN 5 THEN 'recibida' WHEN 6 THEN 'cancelada' WHEN 7 THEN 'cancelada'
   WHEN 9 THEN 'rechazada' ELSE 'borrador' END)`;
@@ -91,7 +91,7 @@ export const CAMPOS_ORDEN_COMPRA = {
   },
   recepcion: { sql: AVANCE_RECEPCION, tipo: 'numero' },
   estado: {
-    sql: ESTADO,
+    sql: ESTADO_ORDEN_SQL,
     tipo: 'lista',
     valores: ESTADOS_ORDEN,
   },
@@ -153,7 +153,7 @@ const COLUMNAS = `o.rowid AS id, o.ref, o.ref_supplier, o.fk_soc, s.nom AS terce
   ${FECHA('o.date_commande')} AS fecha, ${FECHA('o.date_livraison')} AS entrega,
   ${MONTO('o.total_ht')} AS subtotal, ${MONTO('o.total_tva')} AS iva, ${MONTO('o.total_ttc')} AS total,
   ${MONTO(FACTURADO)} AS facturado, o.billed, ${AVANCE_RECEPCION} AS recepcion,
-  ${ESTADO} AS estado, o.fk_statut, al.ref AS almacen, u.login AS usuario,
+  ${ESTADO_ORDEN_SQL} AS estado, o.fk_statut, al.ref AS almacen, u.login AS usuario,
   ${FECHA_HORA('o.date_creation')} AS creada`;
 
 export interface OrdenCompraFila {

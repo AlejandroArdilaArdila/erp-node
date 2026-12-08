@@ -34,6 +34,8 @@ import { ExcelComprasSugeridasService } from './excel-compras-sugeridas.service.
 import { FormulasComprasSugeridasService } from './formulas-compras-sugeridas.service.js';
 import { HistorialComprasSugeridasRepositorio } from './historial-compras-sugeridas.repositorio.js';
 import { HistorialComprasSugeridasService } from './historial-compras-sugeridas.service.js';
+import { HistorialOrdenesSugeridasRepositorio } from './historial-ordenes-sugeridas.repositorio.js';
+import { HistorialOrdenesSugeridasService } from './historial-ordenes-sugeridas.service.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
 import { FacturasProveedorService } from './facturas-proveedor.service.js';
 import { OrdenesCompraEdicionRepositorio } from './ordenes-compra-edicion.repositorio.js';
@@ -85,6 +87,8 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     FormulasComprasSugeridasService,
     HistorialComprasSugeridasRepositorio,
     HistorialComprasSugeridasService,
+    HistorialOrdenesSugeridasRepositorio,
+    HistorialOrdenesSugeridasService,
     DocumentoSoporteRepositorio,
     DocumentoSoporteService,
     ExcelComprasSugeridasService,
@@ -123,6 +127,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     ConfiguracionComprasSugeridasService,
     FormulasComprasSugeridasService,
     HistorialComprasSugeridasService,
+    HistorialOrdenesSugeridasService,
     ExcelComprasSugeridasService,
     FacturasProveedorLineaService,
     EgresosProveedorService,

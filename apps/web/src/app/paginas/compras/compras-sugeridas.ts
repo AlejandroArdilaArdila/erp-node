@@ -49,6 +49,7 @@ import { FichaProductoPestanas } from '../productos/ficha-producto-pestanas';
 import { ExcelComprasSugeridas } from './excel-compras-sugeridas';
 import { FormulasComprasSugeridas } from './formulas-compras-sugeridas';
 import { HistorialComprasSugeridas, NotasAnalisis } from './historial-compras-sugeridas';
+import { OrdenesCreadasSugeridas } from './ordenes-creadas-sugeridas';
 import {
   type ConfiguracionGrilla,
   ConfiguracionComprasSugeridas,
@@ -151,6 +152,7 @@ const cantidad = (n: number | null | undefined) =>
     FichaProductoPestanas,
       FormulasComprasSugeridas,
       HistorialComprasSugeridas,
+      OrdenesCreadasSugeridas,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -199,6 +201,15 @@ const cantidad = (n: number | null | undefined) =>
           (click)="historialAbierto.set(true)"
         >
           <mat-icon>history</mat-icon> Historial
+        </button>
+        <button
+          mat-stroked-button
+          erpAtajo="O"
+          erpAtajoEtiqueta="Órdenes creadas desde aquí"
+          matTooltip="Las órdenes de compra que se crearon desde esta grilla, con su estado actual"
+          (click)="ordenesCreadasAbiertas.set(true)"
+        >
+          <mat-icon>receipt_long</mat-icon> Órdenes creadas
         </button>
         <button
           mat-stroked-button
@@ -872,6 +883,15 @@ const cantidad = (n: number | null | undefined) =>
         <erp-ficha-producto-pestanas [id]="f" (cambiado)="c.cargar()" />
       </erp-panel-lateral>
     }
+    @if (ordenesCreadasAbiertas()) {
+      <erp-panel-lateral
+        titulo="Órdenes creadas"
+        subtitulo="Compras sugeridas"
+        (cerrar)="ordenesCreadasAbiertas.set(false)"
+      >
+        <erp-ordenes-creadas-sugeridas />
+      </erp-panel-lateral>
+    }
     @if (historialAbierto()) {
       <erp-panel-lateral
         titulo="Historial de análisis"
@@ -1232,6 +1252,8 @@ export class ComprasSugeridas implements OnInit {
     });
   }
 
+  /** Panel de las órdenes creadas desde la grilla (pestaña "Historial de órdenes" de integros). */
+  protected readonly ordenesCreadasAbiertas = signal(false);
   /** Panel del historial de análisis. */
   protected readonly historialAbierto = signal(false);
   protected readonly guardandoAnalisis = signal(false);

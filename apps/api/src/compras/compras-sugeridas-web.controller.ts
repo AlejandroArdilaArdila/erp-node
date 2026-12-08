@@ -26,6 +26,8 @@ import {
   ExcelComprasSugeridasService,
   FormulasComprasSugeridasService,
   HistorialComprasSugeridasService,
+  HistorialOrdenesSugeridasService,
+  type OrdenSugeridaHistorial,
   type OpcionesComprasSugeridas,
   type ResultadoComprasSugeridas,
   type ResultadoOrdenSugerida,
@@ -47,6 +49,7 @@ export class ComprasSugeridasWebController {
     private readonly configuracion: ConfiguracionComprasSugeridasService,
     private readonly formulas: FormulasComprasSugeridasService,
     private readonly historial: HistorialComprasSugeridasService,
+    private readonly historialOrdenes: HistorialOrdenesSugeridasService,
     private readonly excel: ExcelComprasSugeridasService,
     private readonly sesiones: SesionWebService,
   ) {}
@@ -103,6 +106,20 @@ export class ComprasSugeridasWebController {
       disposition: `attachment; filename="${a.nombre}"`,
       length: a.contenido.length,
     });
+  }
+
+  @Post('ordenes-creadas/consulta')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Órdenes de compra creadas desde Compras sugeridas, con su ref, estado y total actuales (grilla del servidor)',
+  })
+  @ApiBody({ schema: { example: { desde: 0, cantidad: 50, orden: null, filtros: [] } } })
+  async ordenesCreadas(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<{ filas: OrdenSugeridaHistorial[]; total: number }> {
+    return this.historialOrdenes.consultar(actor, cuerpo, await this.tiene(actor));
   }
 
   @Get('historial')

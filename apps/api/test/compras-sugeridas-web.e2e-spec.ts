@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { ComprasSugeridasOrdenesService, ComprasSugeridasService } from '@erp/domain/compras';
+import {
+  ComprasSugeridasOrdenesService,
+  ComprasSugeridasService,
+  HistorialOrdenesSugeridasService,
+} from '@erp/domain/compras';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -43,6 +47,10 @@ const ordenes = {
   })),
 };
 
+const historialOrdenes = {
+  consultar: vi.fn(async () => ({ filas: [{ id: 1, ref: 'PO2612-0001' }], total: 1 })),
+};
+
 describe('Compras sugeridas web (e2e)', () => {
   let app: NestExpressApplication;
   beforeAll(async () => {
@@ -51,6 +59,7 @@ describe('Compras sugeridas web (e2e)', () => {
         [SesionWebService, sesiones],
         [ComprasSugeridasService, sugeridas],
         [ComprasSugeridasOrdenesService, ordenes],
+        [HistorialOrdenesSugeridasService, historialOrdenes],
       ],
     });
   });
@@ -105,5 +114,20 @@ describe('Compras sugeridas web (e2e)', () => {
     ];
     expect(actor.id).toBe(5);
     expect(enviado).toEqual(cuerpo);
+  });
+
+  it('órdenes creadas: sin el permiso 403; con él, la grilla con el usuario y sus permisos', async () => {
+    const ruta = '/api/web/compras/sugeridas/ordenes-creadas/consulta';
+    await con(http().post(ruta), SIN).send({}).expect(403);
+    const r = await con(http().post(ruta), LECTOR).send({ cantidad: 20 }).expect(200);
+    expect(r.body).toEqual({ filas: [{ id: 1, ref: 'PO2612-0001' }], total: 1 });
+    const [actor, cuerpo, tiene] = historialOrdenes.consultar.mock.calls[0] as unknown as [
+      { id: number },
+      unknown,
+      (p: string) => boolean,
+    ];
+    expect(actor.id).toBe(5);
+    expect(cuerpo).toEqual({ cantidad: 20 });
+    expect(tiene('integros.almacenes.cualquiera')).toBe(true);
   });
 });
