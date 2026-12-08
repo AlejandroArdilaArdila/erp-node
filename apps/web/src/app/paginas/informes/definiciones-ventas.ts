@@ -45,7 +45,7 @@ export const INFORMES_VENTAS: DefInforme[] = [
     consulta: `${V}/resumen/consulta`,
     parametros: [],
     columnas: [
-      col('anio', 'Año', 'entero', { ancho: 90 }),
+      col('anio', 'Año', 'anio', { ancho: 90 }),
       col('mes', 'Mes', 'entero', { ancho: 80 }),
       soloVer('mesNombre', 'Nombre del mes', 'texto', { ancho: 140 }),
       col('cantidadFacturas', 'Facturas', 'entero'),

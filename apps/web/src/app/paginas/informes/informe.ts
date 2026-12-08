@@ -274,7 +274,11 @@ const vacio = (v: unknown) =>
     }
 
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
-      @for (g of [claveGrilla()]; track g) {
+      <!-- Sin columnas todavía (dependen de la respuesta): la grilla espera la primera consulta. -->
+      @if (columnas().length === 0) {
+        <p class="tenue">{{ c.cargando() ? 'Consultando…' : 'Pulse Consultar para ver el informe.' }}</p>
+      }
+      @for (g of columnas().length ? [claveGrilla()] : []; track g) {
         <ejs-grid
           #grilla
           [erpVistaGrilla]="'informe-' + d.clave"
@@ -524,9 +528,20 @@ export class InformeComponente {
   protected readonly claveGrilla = computed(
     () => `${this.def().clave}|${this.columnas().map((c) => `${c.campo}:${c.titulo}`).join(',')}`,
   );
+  /** ¿Ya está la columna del orden inicial? (las que dependen de la respuesta llegan después). */
+  private readonly hayColumnaOrden = computed(() => {
+    const o = this.def().orden;
+    return !!o && this.columnas().some((c) => c.campo === o.campo);
+  });
+  /**
+   * Orden inicial de la grilla. Depende solo de la definición y de `hayColumnaOrden` (un booleano):
+   * si cambiara con cada respuesta, la grilla volvería a ordenar y a consultar sin fin.
+   */
   protected readonly ordenInicial = computed(() => {
     const o = this.def().orden;
-    return o ? { columns: [{ field: o.campo, direction: o.descendente ? 'Descending' : 'Ascending' }] } : {};
+    return o && this.hayColumnaOrden()
+      ? { columns: [{ field: o.campo, direction: o.descendente ? 'Descending' : 'Ascending' }] }
+      : {};
   });
 
   protected readonly totalesVista = computed(() => {

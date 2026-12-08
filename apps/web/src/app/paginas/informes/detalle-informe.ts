@@ -16,7 +16,7 @@ import type { ColumnaInforme, DetalleInforme, SeccionDetalle, TipoColumna } from
 /**
  * Detalle de una fila de un informe (panel lateral): pares etiqueta-valor arriba y cada sección en
  * una grilla con filtros, orden, vista y exportar en el navegador (claves
- * `informe-<clave>-detalle-<n>`), con sus totales debajo.
+ * `inf-<clave>-d<n>`: la API admite 40 caracteres), con sus totales debajo.
  */
 @Component({
   selector: 'erp-detalle-informe',
@@ -43,7 +43,7 @@ import type { ColumnaInforme, DetalleInforme, SeccionDetalle, TipoColumna } from
         <p class="tenue">Sin filas.</p>
       } @else {
         <ejs-grid
-          [erpVistaGrilla]="'informe-' + clave() + '-detalle-' + i"
+          [erpVistaGrilla]="'inf-' + clave() + '-d' + i"
           #vista="vistaGrilla"
           [dataSource]="s.filas()"
           locale="es"

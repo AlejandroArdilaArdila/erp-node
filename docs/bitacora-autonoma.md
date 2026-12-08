@@ -532,3 +532,29 @@ sesión) y web publicada.
 - **Publicado (2026-12-08):** `npm run build` y `pm2 reload erp-node-mercaboy`; health 200 y
   `POST /api/web/informes/ventas/resumen/consulta` sin sesión responde 403.
 - Pendiente: las pantallas web de estos informes y las decisiones en docs/pendientes-equipo.md.
+
+**Pantallas web de los informes (2026-12-08, rama informes-web):**
+
+- Página `/m/informes` (menú Informes): a la izquierda los informes que el usuario puede ver según
+  sus permisos, por área (Ventas, Inventario, Compras, Rentabilidad, Cartera); sin informe elegido,
+  tarjetas con la descripción de cada uno. El elegido va en `?informe=<clave>`.
+- 23 informes armados desde definiciones (`paginas/informes/definiciones-*.ts`) con un componente
+  genérico (`informe.ts`): parámetros arriba (Consultar con K o Ctrl+Enter), grilla del servidor con
+  filtros, orden, vista y exportar todas las filas filtradas, totales del pie y nota con la fuente
+  del costo configurada. Detalle en panel lateral: facturas de una fila cliente×producto, ventas por
+  día de productos por cliente y ficha de cartera del tercero (pagos de 12 meses y movimiento
+  mensual). Doble clic / Ctrl+clic abre la factura, el producto o el tercero en otra pestaña.
+- Comparativos con columnas por año y mes según la respuesta; las filas anidadas de compras
+  (`anios`, `meses`) se aplanan a los campos de filtro (`anio2026mes11`, `variacion`); variación
+  nula con dos años o más = «Nuevo».
+- API nueva de solo lectura: `GET /api/web/informes/opciones` (usuarios, categorías de producto y de
+  proveedor, centros de costo si MAIN_INFO_COSTCENTER = 1) con cualquier permiso de informes. Lee
+  llx_user, llx_categorie y llx_integros_centros_costos, que ya leen otros módulos (sin GRANT nuevo).
+- Corregido en el camino: la clave de vista de las grillas del detalle pasaba de 40 caracteres (400
+  de /api/web/grillas) y el orden inicial se recalculaba con cada respuesta, lo que hacía consultar
+  sin fin.
+- **Verificación:** `npm run check` (3576 unitarias, 373 e2e) y 137 pruebas web. En el banco: los
+  23 informes hacen una sola consulta sin errores; orden, filtro de columna y detalle probados en
+  cartera por documento; capturas de portada, resumen, ventas por producto, comparativos, mensuales,
+  utilidad, margen, existencias, proyección y los tres detalles.
+- **Sin SQL.**

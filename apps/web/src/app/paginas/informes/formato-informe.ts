@@ -1,8 +1,18 @@
-import { formatoPesos } from '../terceros/formato-tercero';
 import type { TipoColumna } from './informes-def';
 
 const numero = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 4 });
 const entero = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+const pesosEnteros = new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  maximumFractionDigits: 0,
+});
+const pesosCentavos = new Intl.NumberFormat('es-CO', {
+  style: 'currency',
+  currency: 'COP',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 const porcentaje = new Intl.NumberFormat('es-CO', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -18,8 +28,14 @@ export function fechaCorta(v: string): string {
 export function formatear(tipo: TipoColumna, v: unknown): string {
   if (v === null || v === undefined || v === '') return '';
   switch (tipo) {
-    case 'moneda':
-      return formatoPesos(String(v));
+    case 'moneda': {
+      // Sin centavos se omiten; con centavos, siempre dos cifras ($ 1.234,50, no $ 1.234,5).
+      const n = Number(v);
+      if (!Number.isFinite(n)) return String(v);
+      return (Number.isInteger(Math.round(n * 100) / 100) ? pesosEnteros : pesosCentavos).format(n);
+    }
+    case 'anio':
+      return String(v);
     case 'numero': {
       const n = Number(v);
       return Number.isFinite(n) ? numero.format(n) : String(v);
@@ -44,7 +60,13 @@ export function formatear(tipo: TipoColumna, v: unknown): string {
 /** Valor para exportar: números como número (Excel suma), lo demás como se ve. */
 export function exportable(tipo: TipoColumna, v: unknown): unknown {
   if (v === null || v === undefined || v === '') return '';
-  if (tipo === 'moneda' || tipo === 'numero' || tipo === 'entero' || tipo === 'porcentaje') {
+  if (
+    tipo === 'moneda' ||
+    tipo === 'numero' ||
+    tipo === 'entero' ||
+    tipo === 'anio' ||
+    tipo === 'porcentaje'
+  ) {
     const n = Number(v);
     return Number.isFinite(n) ? n : v;
   }
@@ -57,6 +79,7 @@ export function aLaDerecha(tipo: TipoColumna): boolean {
     tipo === 'moneda' ||
     tipo === 'numero' ||
     tipo === 'entero' ||
+    tipo === 'anio' ||
     tipo === 'porcentaje' ||
     tipo === 'fecha'
   );

@@ -6,6 +6,8 @@ import type { InformesApi } from './informes-api';
 export type TipoColumna =
   | 'texto'
   | 'entero'
+  /** Número sin separador de miles. */
+  | 'anio'
   | 'numero'
   | 'moneda'
   | 'porcentaje'

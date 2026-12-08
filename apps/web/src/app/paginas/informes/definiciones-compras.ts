@@ -29,7 +29,7 @@ type Fila = Record<string, unknown>;
 const objeto = (v: unknown): Fila => (v && typeof v === 'object' ? (v as Fila) : {});
 
 /** Compras mensuales: `meses: { ene… }` de filas y totales → claves planas (las de filtro). */
-function aplanarMeses(r: RespuestaInforme): RespuestaInforme {
+export function aplanarMeses(r: RespuestaInforme): RespuestaInforme {
   const plano = (f: Fila): Fila => {
     const { meses, ...resto } = f;
     return { ...resto, ...objeto(meses) };
@@ -41,7 +41,7 @@ function aplanarMeses(r: RespuestaInforme): RespuestaInforme {
  * Comparativo de compras: `anios['2026']`, `meses['2026-11']` y `variacionPorcentual` → las
  * claves planas de filtro y orden (`anio2026`, `anio2026mes11`, `variacion`).
  */
-function aplanarComparativo(r: RespuestaInforme): RespuestaInforme {
+export function aplanarComparativo(r: RespuestaInforme): RespuestaInforme {
   const plano = (f: Fila): Fila => {
     const { anios, meses, variacionPorcentual, ...resto } = f;
     const salida: Fila = { ...resto };
@@ -95,7 +95,7 @@ export const INFORMES_COMPRAS: DefInforme[] = [
       proveedor(`${C}/resumen/proveedores`),
     ],
     columnas: [
-      col('anio', 'Año', 'entero', { ancho: 90 }),
+      col('anio', 'Año', 'anio', { ancho: 90 }),
       col('mes', 'Mes', 'entero', { ancho: 80 }),
       soloVer('mesNombre', 'Nombre del mes', 'texto', { ancho: 140 }),
       col('cantidadFacturas', 'Facturas', 'entero'),
