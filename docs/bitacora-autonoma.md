@@ -637,3 +637,6 @@ erp-node-mercaboy` (health 200; `POST /api/web/informes/pdf` sin sesión 401) y 
   pruebas web. En el banco se abrieron los dos informes: el ícono, el clic en la fila y la tecla
   M desde el detalle.
 - **Sin SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+erp-node-mercaboy` (health 200; `POST …/ventas/productos/explicar` sin sesión 401) y web
+  compilada con restorecon.
