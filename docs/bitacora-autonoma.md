@@ -798,7 +798,7 @@ check` (3614 + 381) y `web:test` (172). Banco: KPI cuadran con la grilla filtrad
 - Sin SQL (solo lecturas de tablas que el listado ya consulta).
 - **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
 erp-node-mercaboy`, health 200; los dos `…/consulta/resumen` sin sesión 401) y web (`web:build`,
-  `restorecon`). Pendiente: mirar la velocidad de los KPI de facturas de venta con el volumen real.
+  `restorecon`). Velocidad de los KPI de venta revisada el mismo día (ver abajo).
 
 ### Producto en dos líneas en las grillas, etapa D (2026-12-08)
 
@@ -813,3 +813,13 @@ check` (3616 + 381) y `web:test`. Banco: ficha de factura de proveedor, cambios 
 - Sin SQL (solo lecturas).
 - **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
 erp-node-mercaboy`, health 200; existencias sin sesión 401) y web (`web:build`, `restorecon`).
+
+### Velocidad de los KPI de facturas de venta (2026-12-08)
+
+- Producción tiene pocas facturas de venta (337 en la copia del 2026-12-07, desde el 2026-11-27);
+  el log de la API no guarda tiempos por petición. Prueba de volumen en una base temporal
+  (`mercaboy_prueba_kpi`, borrada al terminar) con las tablas de la consulta multiplicadas a 86.272
+  facturas en dos años: el resumen cuesta 1,2 a 1,3 veces el conteo que el listado ya hace para
+  paginar. Sin filtros 190 ms (conteo 142 ms), "Este año" 119 ms (94 ms), "Este mes" 1 ms y
+  "Pendientes de pago" 3 ms. Plan: uniones por clave primaria y pagos por índice
+  (`idx_paiement_facture_fk_facture`). Sin cambios: no hace falta optimizar ni apagarlos.
