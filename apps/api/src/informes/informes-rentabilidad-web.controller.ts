@@ -82,6 +82,21 @@ export class InformesRentabilidadWebController {
     return this.informes.configMargen('utilidad');
   }
 
+  @Post('utilidad/margen')
+  @HttpCode(200)
+  @PermisoWeb(UTILIDAD)
+  @ApiOperation({
+    summary:
+      'Cambia la fuente del costo y la forma del margen de Utilidad real (para todos los usuarios)',
+  })
+  @ApiBody({ schema: { example: { fuente: 'venta', forma: 'pct' } } })
+  guardarUtilidad(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ConfigMargenRentabilidad> {
+    return this.informes.guardarConfigMargen('utilidad', actor.entity, cuerpo);
+  }
+
   @Get('utilidad/terceros')
   @PermisoWeb(UTILIDAD)
   @ApiOperation({ summary: 'Selector de clientes con facturas (50)' })
@@ -133,6 +148,21 @@ export class InformesRentabilidadWebController {
   })
   configMargen(): Promise<ConfigMargenRentabilidad> {
     return this.informes.configMargen('margen');
+  }
+
+  @Post('margen-producto/margen')
+  @HttpCode(200)
+  @PermisoWeb(MARGEN)
+  @ApiOperation({
+    summary:
+      'Cambia la fuente del costo y la forma del margen de Margen por producto (para todos los usuarios)',
+  })
+  @ApiBody({ schema: { example: { fuente: 'venta', forma: 'valor' } } })
+  guardarMargen(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ConfigMargenRentabilidad> {
+    return this.informes.guardarConfigMargen('margen', actor.entity, cuerpo);
   }
 
   @Get('margen-producto/terceros')

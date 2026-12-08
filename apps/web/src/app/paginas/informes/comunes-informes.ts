@@ -1,8 +1,11 @@
 import type { OpcionesInformes } from './informes-api';
 import { hoy, inicioMes } from './formato-informe';
 import type {
+  CampoConfig,
   ColumnaInforme,
+  ConfigInforme,
   DefInforme,
+  OpcionConfig,
   OpcionParametro,
   ParametroInforme,
   TipoColumna,
@@ -190,7 +193,88 @@ export function notaCosto(ruta: string): (api: InformesApi) => Promise<string | 
     if (c.tipoMargen && c.forma !== 'valor')
       partes.push(`margen % como ${MARGEN[c.tipoMargen] ?? c.tipoMargen}`);
     if (c.almacenes) partes.push(c.almacenes === 'todos' ? 'todos los almacenes' : 'solo los almacenes de cada producto');
-    return `${partes.join('; ')}. Se configura en Dolibarr.`;
+    return `${partes.join('; ')}.`;
+  };
+}
+
+// ── Configuración del costo y el margen ─────────────────────────────────────────────────────
+
+/** Opciones de una lista del GET de configuración (`[{ clave, etiqueta, descripcion? }]`). */
+const deLista =
+  (clave: string) =>
+  (c: Record<string, unknown>): OpcionConfig[] =>
+    ((c[clave] as Array<{ clave: string; etiqueta: string; descripcion?: string }>) ?? []).map(
+      (o) => ({ valor: o.clave, texto: o.etiqueta, descripcion: o.descripcion }),
+    );
+
+/** IVA del costo (informesOpcionesIvaCosto): de la línea vendida o, en Inventario, de la ficha. */
+const iva = (deDonde: string): CampoConfig => ({
+  clave: 'iva',
+  etiqueta: 'IVA del costo',
+  opciones: () => [
+    {
+      valor: 'sin',
+      texto: 'Costo sin IVA',
+      descripcion:
+        'El costo tal como está en la fuente elegida: todas guardan el costo sin IVA (el IVA de la compra es descontable, no es costo).',
+    },
+    {
+      valor: 'con',
+      texto: 'Costo con IVA',
+      descripcion: `Al costo de la fuente elegida se le suma el IVA del producto (${deDonde}), para compararlo con la venta con IVA. El margen siempre se calcula sin IVA.`,
+    },
+  ],
+});
+
+/** Fuente del costo y su IVA (y en Inventario, los almacenes): costoConfig. */
+export function configCosto(ruta: string, permiso: string, almacenes = false): ConfigInforme {
+  const campos: CampoConfig[] = [
+    { clave: 'fuente', etiqueta: 'Fuente del costo', opciones: deLista('opciones') },
+    iva(almacenes ? 'el % de IVA de la ficha del producto' : 'el % de IVA con que se vendió cada línea'),
+  ];
+  if (almacenes) {
+    campos.push({
+      clave: 'almacenes',
+      etiqueta: 'Almacenes',
+      opciones: () => [
+        {
+          valor: 'todos',
+          texto: 'En todos los almacenes',
+          descripcion: 'Cada producto sale una vez por cada almacén, con 0 donde no tiene existencias.',
+        },
+        {
+          valor: 'suyos',
+          texto: 'Solo en sus almacenes',
+          descripcion:
+            'Cada producto sale solo en los almacenes donde tiene existencias, donde ha tenido movimientos o en su almacén predeterminado (con o sin stock). Un producto que nunca ha estado en un almacén no sale.',
+        },
+      ],
+    });
+  }
+  return { ruta, permiso, campos };
+}
+
+/** Fuente del costo y forma del margen (pesos o %): margenConfig de rentabilidad. */
+export function configMargen(ruta: string, permiso: string): ConfigInforme {
+  return {
+    ruta,
+    permiso,
+    campos: [
+      { clave: 'fuente', etiqueta: 'Fuente del costo', opciones: deLista('opcionesFuente') },
+      { clave: 'forma', etiqueta: 'Margen', opciones: deLista('opcionesForma') },
+    ],
+  };
+}
+
+/** Precio de venta contra el que se compara y forma del margen: margenConfig de compras. */
+export function configMargenCompras(ruta: string, permiso: string): ConfigInforme {
+  return {
+    ruta,
+    permiso,
+    campos: [
+      { clave: 'precio', etiqueta: 'Margen frente a', opciones: deLista('opcionesPrecio') },
+      { clave: 'tipo', etiqueta: 'Margen', opciones: deLista('opcionesTipo') },
+    ],
   };
 }
 

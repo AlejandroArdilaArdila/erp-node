@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
-import { ConfigInformesService } from '../costos/config-informes.service.js';
+import { ConfigInformesService, leerConfigInforme } from '../costos/config-informes.service.js';
 import {
   ETIQUETAS_FUENTE_COSTO,
   FUENTES_COSTO,
@@ -33,7 +33,7 @@ export interface ConfigCostoVentasProductosMes {
  * custom/informes/src/informes/ventas_productos_por_mes.php: la grilla cliente × producto y su
  * detalle por día). Permiso: informes.informes.ver_informe_ventas_productos (el del menú de
  * Dolibarr). La fuente del costo y su IVA se leen de INFORMES_VPPM_COSTO (por defecto PMP) y
- * INFORMES_VPPM_COSTO_IVA; cambiarlas y exportar siguen en Dolibarr por ahora.
+ * INFORMES_VPPM_COSTO_IVA; se cambian con export_informe_ventas_productos (saveCostoConfig).
  */
 @Injectable()
 export class VentasProductosMesService {
@@ -69,6 +69,22 @@ export class VentasProductosMesService {
       iva: o.conIva ? 'con' : 'sin',
       tipoMargen: o.tipoMargen,
     };
+  }
+
+  /** Guarda la fuente del costo y su IVA (saveCostoConfig); devuelve la configuración nueva. */
+  async guardarConfigCosto(
+    entidad: number,
+    entrada: unknown,
+  ): Promise<ConfigCostoVentasProductosMes> {
+    const c = leerConfigInforme(entrada, {
+      fuente: { valores: FUENTES_COSTO, error: 'Opción de costo no válida.' },
+      iva: { valores: ['sin', 'con'], opcional: true, error: 'Opción de IVA no válida.' },
+    });
+    await this.config.guardar(
+      { INFORMES_VPPM_COSTO: c.fuente!, ...(c.iva ? { INFORMES_VPPM_COSTO_IVA: c.iva } : {}) },
+      entidad,
+    );
+    return this.configCosto();
   }
 
   async consultar(

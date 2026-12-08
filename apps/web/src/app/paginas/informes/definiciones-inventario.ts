@@ -2,6 +2,7 @@ import {
   API,
   categoriasProducto,
   col,
+  configCosto,
   fechaDesde,
   fechaHasta,
   lista,
@@ -25,6 +26,11 @@ export const INFORMES_INVENTARIO: DefInforme[] = [
       'Existencias actuales por producto, almacén y lote, con su costo, precio de venta y margen.',
     consulta: `${I}/existencias/consulta`,
     nota: notaCosto(`${I}/existencias/costo`),
+    configuracion: configCosto(
+      `${I}/existencias/costo`,
+      'informes.informes.export_informe_inventario',
+      true,
+    ),
     parametros: [
       categoriasProducto(),
       {

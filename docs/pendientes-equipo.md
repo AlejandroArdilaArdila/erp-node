@@ -3072,8 +3072,8 @@ modo de la rentabilidad). Montos como texto decimal. El costo y el margen salen 
 librería, `libs/domain/src/informes/costos/costos-sql.ts` (traducción de `costo_fuentes.lib.php` y
 `margen.lib.php`): las 7 fuentes de costo con su cadena de respaldo, impuestos especiales, flete,
 participación del almacén, costo con IVA y fórmula del margen (`PRECIOS_TIPO_MARGEN`). La fuente
-y el IVA se leen de las constantes de cada informe; cambiarlos y exportar a Excel/PDF siguen en
-Dolibarr. No requiere script SQL.
+y el IVA se leen de las constantes de cada informe; cambiarlos y exportar ya se hace en la web (ver
+"pantallas de los informes"). No requiere script SQL.
 
 **Verificación** (2026-12-01): `sql/diagnostico/comparar-informes-ventas.mts` compara contra el
 informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, que
@@ -3116,7 +3116,7 @@ informe: `existencias/consulta`, `GET existencias/costo` y `GET existencias/prod
 los informes e `INFORMES_OCULTAR_DESCODIFICADOS`, como el original. Inventario además lee
 `INFORMES_INVENTARIO_COSTO` (fuente del costo), `_COSTO_IVA`, `_ALMACENES` ('todos' o 'suyos'),
 `PRECIOS_TIPO_MARGEN` e `INTEGROS_ALMACENES_PADRES_SUCURSALES`. Cambiar esa configuración
-(`POST costoConfig`) y exportar siguen en Dolibarr. No requiere script SQL.
+(`POST costoConfig`) y exportar ya se hace en la web. No requiere script SQL.
 
 Inventario se portó desde la versión **instalada** del informe (`/var/www/erp-mercaboy`, la más
 nueva: costo con IVA, modo "solo sus almacenes", columnas en venta / en compra), no desde la copia
@@ -3181,8 +3181,8 @@ Mensuales: `modo` (anio/rango), `anio` o `fechaDesde`/`fechaHasta` (incluidas), 
 producto, `tipoCliente` y centros de costo; por cliente, ene…dic, total, % de participación, valor
 ponderado y % ponderado, con los filtros aplicados en el mismo momento que el original (NIT y
 cliente sobre las líneas; meses y total sobre las sumas; los % sobre las filas calculadas). Montos
-como texto decimal. La exportación a Excel (anual y trimestral) sigue en Dolibarr. No requiere
-script SQL.
+como texto decimal. La grilla se exporta desde la web; el Excel anual y trimestral del original,
+con su formato propio, sigue en Dolibarr. No requiere script SQL.
 
 **Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-ventas-comparativos.mts` compara
 contra el informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`,
@@ -3231,7 +3231,7 @@ centros de costo; en el comparativo `modo`, `metrica`, `anios` y `meses`, que de
 `anio2026`, `anio2026mes11` y `variacion`). Montos como texto decimal; cada informe devuelve
 también los `totales` del pie. El margen de Compras por proveedor lee
 `INFORMES_COMPRAS_MARGEN_PRECIO`, `INFORMES_COMPRAS_MARGEN_TIPO` y `PRECIOS_TIPO_MARGEN`; cambiarlos
-y exportar a Excel/PDF siguen en Dolibarr. No requiere script SQL.
+y exportar ya se hace en la web. No requiere script SQL.
 
 **Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-compras.mts` compara contra el
 informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, en
@@ -3288,7 +3288,7 @@ costo y el margen salen de `libs/domain/src/informes/costos/costos-sql.ts` (las 
 con su cadena de respaldo, participación del almacén y fórmula `PRECIOS_TIPO_MARGEN`); la fuente y
 la forma del margen (pesos o %) se leen de `INFORMES_UTILIDAD_COSTO`/`_TIPO` (por defecto: costo
 de la venta, %) e `INFORMES_MARGEN_COSTO`/`_TIPO` (por defecto: costo de la venta, pesos).
-Cambiarlas y exportar a Excel siguen en Dolibarr. Ingresos por cliente ahora devuelve los totales
+Cambiarlas y exportar ya se hace en la web. Ingresos por cliente ahora devuelve los totales
 de todo lo filtrado (la grilla de Dolibarr sumaba solo la página visible). No requiere script SQL.
 
 **Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-rentabilidad.mts` compara contra
@@ -3339,7 +3339,7 @@ desde los asientos de `integros_accounting_bookkeeping` (cuentas tipo 13/14, sal
 documento como factura), saldo = total − pagos, notas crédito en negativo (ABS(total) − ABS(pagos)),
 rangos 1–30/31–60/61–90/>90, estado y "posible redondeo" (≤ 100 con pagos); corte en el pasado =
 cartera reconstruida a esa fecha (documentos y pagos hasta el corte, cerrados después cuentan).
-Exportar a Excel sigue en Dolibarr. No requiere script SQL.
+Se exporta desde la web. No requiere script SQL.
 
 **Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-edades.mts` compara contra el
 informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, solo
@@ -3388,8 +3388,22 @@ productos por cliente y la ficha de cartera del tercero.
   `POST /api/web/informes/pdf` con cualquier permiso de informes y no consulta datos: recibe lo
   que el navegador ya mostró (cuerpo de hasta 8 MB solo en esa ruta). Diferencia con Dolibarr: lo
   tienen todos los informes, no solo los que lo traían.
-- **Cambiar la configuración del costo y del margen sigue en Dolibarr.** La pantalla solo la
-  muestra como nota (fuente del costo, IVA, forma y fórmula del margen).
+- **Configuración del costo y el margen (2026-12-08):** botón Configuración (atajo O) en Ventas
+  de productos, Ventas por mes, Existencias, Compras por proveedor, Utilidad real y Margen por
+  producto. Un panel lateral cambia, para todos los usuarios, lo mismo que los `costoConfig` y
+  `margenConfig` de Dolibarr: fuente del costo, IVA del costo, almacenes, precio de comparación y
+  forma del margen. `POST` en la misma ruta del `GET` de cada informe (`productos/costo`,
+  `productos-mes/costo`, `existencias/costo`, `proveedor/margen`, `utilidad/margen`,
+  `margen-producto/margen`). Guarda con `dolibarr_set_const` en `llx_const`, solo lo que cambia
+  y en una transacción; erp-node ya tenía el GRANT, así que **no requiere SQL**. Los permisos son
+  los mismos de Dolibarr: el del informe, salvo Ventas por mes (`export_informe_ventas_productos`)
+  e Inventario (`export_informe_inventario`), que piden el de exportar. Diferencias con Dolibarr:
+  - Las fuentes del costo no traen su descripción larga, que en Dolibarr cambia según la
+    instalación. El IVA y los almacenes sí la traen.
+  - Ventas por cliente no tiene configuración: en Dolibarr la rentabilidad solo salía en su Excel
+    y su PDF, y la grilla web no la muestra.
+  - La fórmula del margen % (`PRECIOS_TIPO_MARGEN`) se sigue cambiando en la configuración de
+    precios.
 - **API nueva:** `GET /api/web/informes/opciones`, de solo lectura y con cualquier permiso de
   informes. Devuelve usuarios (también los inactivos, marcados), categorías de producto y de
   proveedor y centros de costo (solo si `MAIN_INFO_COSTCENTER = 1`; si no, el parámetro no

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
-import { ConfigInformesService } from '../costos/config-informes.service.js';
+import { ConfigInformesService, leerConfigInforme } from '../costos/config-informes.service.js';
 import { ETIQUETAS_FUENTE_COSTO, FUENTES_COSTO, type TipoMargen } from '../costos/costos-sql.js';
 import {
   esquemaParametrosVentas,
@@ -33,8 +33,8 @@ export interface ConfigCostoVentasProductos {
  * Informe "Ventas de productos" de la aplicación web (reemplaza
  * custom/informes/src/informes/ventas_productos.php y listVentasProductos). Permiso:
  * informes.informes.ver_informe_ventas_productos (el controlador). La fuente del costo y el IVA
- * del costo se leen de INFORMES_VENTAS_PRODUCTOS_COSTO y _COSTO_IVA; cambiarlas y exportar siguen
- * en Dolibarr por ahora.
+ * del costo se leen de INFORMES_VENTAS_PRODUCTOS_COSTO y _COSTO_IVA (saveCostoConfig: con el
+ * mismo permiso se cambian).
  */
 @Injectable()
 export class VentasProductosService {
@@ -60,6 +60,22 @@ export class VentasProductosService {
       iva: o.conIva ? 'con' : 'sin',
       tipoMargen: o.tipoMargen,
     };
+  }
+
+  /** Guarda la fuente del costo y su IVA (saveCostoConfig); devuelve la configuración nueva. */
+  async guardarConfigCosto(entidad: number, entrada: unknown): Promise<ConfigCostoVentasProductos> {
+    const c = leerConfigInforme(entrada, {
+      fuente: { valores: FUENTES, error: 'Opción de costo no válida.' },
+      iva: { valores: ['sin', 'con'], opcional: true, error: 'Opción de IVA no válida.' },
+    });
+    await this.config.guardar(
+      {
+        INFORMES_VENTAS_PRODUCTOS_COSTO: c.fuente!,
+        ...(c.iva ? { INFORMES_VENTAS_PRODUCTOS_COSTO_IVA: c.iva } : {}),
+      },
+      entidad,
+    );
+    return this.configCosto();
   }
 
   async consultar(

@@ -122,6 +122,21 @@ export class InformesComprasWebController {
     return this.compras.configMargen();
   }
 
+  @Post('proveedor/margen')
+  @HttpCode(200)
+  @PermisoWeb('informes.informes.ver_informe_compras_proveedor')
+  @ApiOperation({
+    summary:
+      'Cambia el precio y la forma del margen de Compras por proveedor (para todos los usuarios)',
+  })
+  @ApiBody({ schema: { example: { precio: 'ficha', tipo: 'pct' } } })
+  guardarMargen(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ConfigMargenComprasProveedor> {
+    return this.compras.guardarConfigMargen(actor.entity, cuerpo);
+  }
+
   @Post('mensuales/consulta')
   @HttpCode(200)
   @PermisoWeb('informes.informes.ver_informe_compras_proveedor')

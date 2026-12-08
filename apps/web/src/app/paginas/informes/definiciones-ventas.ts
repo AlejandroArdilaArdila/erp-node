@@ -4,6 +4,7 @@ import {
   categoriasProducto,
   centrosCosto,
   col,
+  configCosto,
   fechaDesde,
   fechaHasta,
   notaCosto,
@@ -64,6 +65,7 @@ export const INFORMES_VENTAS: DefInforme[] = [
       'Cantidad, venta, costo de la mercancía vendida y margen por producto en el período.',
     consulta: `${V}/productos/consulta`,
     nota: notaCosto(`${V}/productos/costo`),
+    configuracion: configCosto(`${V}/productos/costo`, 'informes.informes.ver_informe_ventas_productos'),
     parametros: [fechaDesde(), fechaHasta(), usuarios(), categoriasProducto(), centrosCosto()],
     columnas: [
       col('ref', 'Referencia', 'texto', { ancho: 140 }),
@@ -202,6 +204,10 @@ export const INFORMES_VENTAS: DefInforme[] = [
       'Venta, costo y rentabilidad de cada producto por cliente. Clic en una fila para ver los días.',
     consulta: `${V}/productos-mes/consulta`,
     nota: notaCosto(`${V}/productos-mes/costo`),
+    configuracion: configCosto(
+      `${V}/productos-mes/costo`,
+      'informes.informes.export_informe_ventas_productos',
+    ),
     parametros: [
       fechaDesde(),
       fechaHasta(),

@@ -598,3 +598,14 @@ erp-node-mercaboy` (health 200; la apariencia entrega los separadores) y web com
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
 erp-node-mercaboy` (health 200; `POST /api/web/informes/pdf` sin sesión 401) y web compilada con
   restorecon.
+
+**Configuración del costo y el margen de los informes web (2026-12-08, rama config-costo-informes):**
+
+- Con la autorización del usuario. Panel Configuración (atajo O) en los seis informes con costo.
+  Cada uno tiene su `POST` con el permiso de su `costoConfig`/`margenConfig` en Dolibarr, y
+  `ConfigInformesService.guardar` escribe en `llx_const` solo lo que cambia, en una transacción.
+  Al guardar, la web recarga la nota y vuelve a consultar.
+- **Verificación:** `npm run check` (3589 unitarias, 378 e2e) y 148 pruebas web, con 7 unitarias nuevas (validación,
+  constantes de cada informe) y e2e de permisos: con solo «ver», Ventas por mes e Inventario dan 403. En el banco se cambiaron Ventas por producto, Existencias, Compras por proveedor y Utilidad
+  real: la nota cambia y la consulta se repite. Después se restauraron los valores de la copia.
+- **Sin SQL:** erp-node ya tenía INSERT y DELETE sobre `llx_const`.

@@ -2,6 +2,7 @@ import {
   API,
   buscarEn,
   col,
+  configMargen,
   fechaDesde,
   fechaHasta,
   lista,
@@ -40,6 +41,7 @@ export const INFORMES_RENTABILIDAD: DefInforme[] = [
       'Venta sin IVA menos el costo de los productos y los costos vinculados a las facturas, agrupado como elija.',
     consulta: `${R}/utilidad/consulta`,
     nota: notaCosto(`${R}/utilidad/margen`),
+    configuracion: configMargen(`${R}/utilidad/margen`, 'informes.informes.ver_informe_utilidad_factura'),
     parametros: [
       fechaDesde(),
       fechaHasta(),
@@ -88,6 +90,10 @@ export const INFORMES_RENTABILIDAD: DefInforme[] = [
       'Cada línea de factura con su precio de venta, su costo y el margen. Filtrar u ordenar por costo o margen es más lento.',
     consulta: `${R}/margen-producto/consulta`,
     nota: notaCosto(`${R}/margen-producto/margen`),
+    configuracion: configMargen(
+      `${R}/margen-producto/margen`,
+      'informes.informes.ver_informe_margen_producto',
+    ),
     parametros: [
       fechaDesde(),
       fechaHasta(),

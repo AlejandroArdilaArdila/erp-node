@@ -5,6 +5,7 @@ import {
   categoriasProveedor,
   centrosCosto,
   col,
+  configMargenCompras,
   fechaDesde,
   fechaHasta,
   opcion,
@@ -77,7 +78,7 @@ async function notaMargenCompras(api: InformesApi): Promise<string | null> {
   }>(`${C}/proveedor/margen`);
   const precio = c.opcionesPrecio.find((o) => o.clave === c.precio)?.etiqueta ?? c.precio;
   const tipo = c.opcionesTipo.find((o) => o.clave === c.tipo)?.etiqueta ?? c.tipo;
-  return `Margen frente a: ${precio}; ${tipo}. Se configura en Dolibarr.`;
+  return `Margen frente a: ${precio}; ${tipo}.`;
 }
 
 export const INFORMES_COMPRAS: DefInforme[] = [
@@ -115,6 +116,10 @@ export const INFORMES_COMPRAS: DefInforme[] = [
       'Cada producto comprado por factura de proveedor, con el precio de venta y el margen.',
     consulta: `${C}/proveedor/consulta`,
     nota: notaMargenCompras,
+    configuracion: configMargenCompras(
+      `${C}/proveedor/margen`,
+      'informes.informes.ver_informe_compras_proveedor',
+    ),
     parametros: [
       fechaDesde(),
       fechaHasta(),

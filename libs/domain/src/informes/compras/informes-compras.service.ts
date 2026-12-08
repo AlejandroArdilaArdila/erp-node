@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
-import { ConfigInformesService } from '../costos/config-informes.service.js';
+import { ConfigInformesService, leerConfigInforme } from '../costos/config-informes.service.js';
 import { type TipoMargen, tipoMargen } from '../costos/costos-sql.js';
 import { separarParametros } from '../ventas/filtros-ventas.js';
 import {
@@ -58,7 +58,7 @@ const PRECIOS_MARGEN: Record<PrecioMargenCompras, { etiqueta: string; descripcio
   },
 };
 
-/** Configuración del margen de Compras por proveedor (cambiarla sigue en Dolibarr). */
+/** Configuración del margen de Compras por proveedor (botón Configuración). */
 export interface ConfigMargenComprasProveedor extends ConfigMargenCompras {
   opcionesPrecio: Array<{ clave: PrecioMargenCompras; etiqueta: string; descripcion: string }>;
   opcionesTipo: Array<{ clave: 'valor' | 'pct'; etiqueta: string; descripcion: string }>;
@@ -68,9 +68,9 @@ const activa = (v: string | undefined) => !!v && v !== '0';
 
 /**
  * Informes de compras de la aplicación web (reemplazan custom/informes: resumen_compras,
- * compras_proveedor, compras_mensuales_proveedor y comparativo_compras_anual). Solo consulta: la
- * exportación a Excel/PDF y cambiar la configuración del margen siguen en Dolibarr. Los permisos
- * los exige el controlador (los del menú de cada informe).
+ * compras_proveedor, compras_mensuales_proveedor y comparativo_compras_anual). Consultan; lo
+ * único que escriben es la configuración del margen de Compras por proveedor. Los permisos los
+ * exige el controlador (los del menú de cada informe).
  */
 @Injectable()
 export class InformesComprasService {
@@ -154,6 +154,25 @@ export class InformesComprasService {
       await this.opciones(v),
       this.margen(v),
     );
+  }
+
+  /** Guarda el precio y la forma del margen (saveMargenConfig); devuelve la configuración nueva. */
+  async guardarConfigMargen(
+    entidad: number,
+    entrada: unknown,
+  ): Promise<ConfigMargenComprasProveedor> {
+    const c = leerConfigInforme(entrada, {
+      precio: {
+        valores: Object.keys(PRECIOS_MARGEN),
+        error: 'Opción no válida.',
+      },
+      tipo: { valores: ['valor', 'pct'], error: 'Opción no válida.' },
+    });
+    await this.config.guardar(
+      { INFORMES_COMPRAS_MARGEN_PRECIO: c.precio!, INFORMES_COMPRAS_MARGEN_TIPO: c.tipo! },
+      entidad,
+    );
+    return this.configMargen();
   }
 
   /** Configuración del margen de Compras por proveedor y sus opciones (getMargenConfig). */
