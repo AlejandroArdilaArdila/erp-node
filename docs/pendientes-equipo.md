@@ -3370,6 +3370,36 @@ en la ficha. **Revisar con una base con cartera de clientes antes de producción
   condición/medio de pago es fija en es_CO (Dolibarr usa el idioma del usuario). Se dejó como el
   original.
 
+### Aplicación web: pantallas de los informes (2026-12-08)
+
+`/m/informes` (menú Informes) muestra los 23 informes de las secciones anteriores, cada uno con el
+permiso de su menú en Dolibarr. Parámetros, grilla del servidor con filtros, orden y vista, totales
+del pie y detalle en panel lateral: facturas de una fila cliente×producto, ventas por día de
+productos por cliente y la ficha de cartera del tercero.
+
+- **Exportar ya no sigue en Dolibarr:** Excel y CSV desde la grilla, con todas las filas filtradas
+  (hasta 50.000). Lo que dicen las secciones anteriores sobre exportar queda reemplazado. Falta el
+  PDF de los informes que lo tenían.
+- **Cambiar la configuración del costo y del margen sigue en Dolibarr.** La pantalla solo la
+  muestra como nota (fuente del costo, IVA, forma y fórmula del margen).
+- **API nueva:** `GET /api/web/informes/opciones`, de solo lectura y con cualquier permiso de
+  informes. Devuelve usuarios (también los inactivos, marcados), categorías de producto y de
+  proveedor y centros de costo (solo si `MAIN_INFO_COSTCENTER = 1`; si no, el parámetro no
+  aparece). Existe porque las pantallas de usuarios y categorías piden otros permisos. Lee
+  `llx_user`, `llx_categorie` y `llx_integros_centros_costos`, que ya leen otros módulos: no
+  requiere GRANT nuevo.
+- **Separadores de búsqueda: pendiente.** La sección de inventario dice que el front arma "a;b/c"
+  con los filtros, pero ninguna grilla web lo hace todavía: "leche/klim" se busca tal cual. El
+  servidor ya lo admite (valores de un filtro = O, filtros entre sí = Y). Falta partir el texto en
+  `FiltrosGrilla.aApi()`. Eso cambia todas las grillas de texto del ERP, no solo los informes, y
+  usaría los valores por defecto (`/` = Y, `;` = O), no las constantes `SEPARADOR_BUSQUEDA*` de la
+  empresa. **Decidir si se hace así.**
+- Diferencias de la pantalla con Dolibarr:
+  - Ventas de productos por cliente en modo "pesos" muestra el margen en pesos en la columna
+    Rentabilidad, que es la que filtra y ordena. El % sigue a su lado.
+  - Ajustes de inventario muestra el tipo como E/S.
+  - El selector de productos de Existencias elige un producto. La API acepta varios.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
