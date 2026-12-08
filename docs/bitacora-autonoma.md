@@ -619,3 +619,6 @@ erp-node-mercaboy` (health 200; `POST /api/web/informes/pdf` sin sesión 401) y 
   módulo; la de informes la abre cualquiera de sus permisos (`|`).
 - **Verificación:** `npm run check` (3589 unitarias, 378 e2e) y 150 pruebas web. En el banco se
   vieron Existencias y Ventas por cliente y producto, cada una resaltada en el menú.
+- **Publicado (2026-12-08), junto con la configuración del costo y el margen:** con la autorización
+  del usuario, `npm run build` y `pm2 reload erp-node-mercaboy` (health 200; `POST
+…/ventas/productos/costo` sin sesión 401) y web compilada con restorecon.
