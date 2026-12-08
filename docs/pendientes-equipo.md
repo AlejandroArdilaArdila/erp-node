@@ -3425,6 +3425,9 @@ parametros }`), los dos con `ver_informe_ventas_productos`. Usan el mismo costo,
     "¿Cómo se calculó?". La explicación del producto y el cliente cubre todo el periodo.
   - El aviso de la fuente "Costo registrado en la venta" dice que se cambie en Configuración, no
     en el botón Costo.
+- **Existencias, varios productos (2026-12-08):** el parámetro Productos busca por ref, nombre o
+  código de barras y agrega cada elegido como un chip (se quita con su ×). Vacío = todos, como en
+  Dolibarr. La API ya recibía la lista (hasta 500). El PDF lista los productos de la consulta.
 - **API nueva:** `GET /api/web/informes/opciones`, de solo lectura y con cualquier permiso de
   informes. Devuelve usuarios (también los inactivos, marcados), categorías de producto y de
   proveedor y centros de costo (solo si `MAIN_INFO_COSTCENTER = 1`; si no, el parámetro no
@@ -3442,7 +3445,6 @@ parametros }`), los dos con `ver_informe_ventas_productos`. Usan el mismo costo,
   - Ventas de productos por cliente en modo "pesos" muestra el margen en pesos en la columna
     Rentabilidad, que es la que filtra y ordena. El % sigue a su lado.
   - Ajustes de inventario muestra el tipo como E/S.
-  - El selector de productos de Existencias elige un producto. La API acepta varios.
 
 ### Concurrencia (ADR 0004)
 

@@ -49,6 +49,8 @@ html {
   --mat-sys-corner-full: 0px;
   --mat-sidenav-container-shape: 0px;
   --mat-dialog-container-shape: 0px;
+  /* El radio de los chips es fijo (8px), no sale de los tokens corner. */
+  --mat-chip-container-shape-radius: 0px;
 }
 
 body {

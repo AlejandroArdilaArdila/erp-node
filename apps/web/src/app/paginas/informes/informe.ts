@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
+import { MatChipsModule } from '@angular/material/chips';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -55,12 +56,14 @@ import type {
 } from './informes-def';
 
 type Fila = Record<string, unknown>;
+/** Tope de una búsqueda de varios (el de la API). */
+const MAX_ELEGIDOS = 500;
 
 /** Valor inicial de un parámetro. */
 function inicial(p: ParametroInforme): unknown {
   const d = typeof p.defecto === 'function' ? (p.defecto as () => unknown)() : p.defecto;
   if (d !== undefined) return d;
-  return p.tipo === 'varias' ? [] : p.tipo === 'siNo' ? false : null;
+  return p.tipo === 'varias' || p.varios ? [] : p.tipo === 'siNo' ? false : null;
 }
 
 /** Pone `valor` en `obj` siguiendo la ruta con puntos ('caja.usuario'). */
@@ -96,6 +99,7 @@ const vacio = (v: unknown) =>
     FormsModule,
     GridModule,
     MatAutocompleteModule,
+    MatChipsModule,
     MatButtonModule,
     MatCheckboxModule,
     MatFormFieldModule,
@@ -227,6 +231,39 @@ const vacio = (v: unknown) =>
               </mat-form-field>
             }
             @case ('busqueda') {
+              @if (p.varios) {
+                <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 24">
+                  <mat-label>{{ p.etiqueta }}</mat-label>
+                  <mat-chip-grid #chips [attr.aria-label]="p.etiqueta + ' elegidos'">
+                    @for (o of elegidos()[p.clave] ?? []; track o.valor) {
+                      <mat-chip-row (removed)="quitar(p, o)">
+                        {{ o.texto }}
+                        <button matChipRemove [attr.aria-label]="'Quitar ' + o.texto">
+                          <mat-icon>cancel</mat-icon>
+                        </button>
+                      </mat-chip-row>
+                    }
+                    <input
+                      #entradaVarios
+                      [name]="p.clave"
+                      [ngModel]="textoBusqueda()[p.clave] ?? ''"
+                      (ngModelChange)="buscar(p, $event)"
+                      [matChipInputFor]="chips"
+                      [matAutocomplete]="autoVarios"
+                      [placeholder]="(elegidos()[p.clave] ?? []).length ? '' : 'Todos · escriba para buscar…'"
+                      autocomplete="off"
+                    />
+                  </mat-chip-grid>
+                  <mat-autocomplete
+                    #autoVarios="matAutocomplete"
+                    (optionSelected)="agregar(p, $event.option.value, entradaVarios); $event.option.deselect()"
+                  >
+                    @for (o of candidatos()[p.clave] ?? []; track o.valor) {
+                      <mat-option [value]="o" [disabled]="yaElegido(p, o)">{{ o.texto }}</mat-option>
+                    }
+                  </mat-autocomplete>
+                </mat-form-field>
+              } @else {
               <mat-form-field subscriptSizing="dynamic" [style.width.rem]="p.ancho ?? 18">
                 <mat-label>{{ p.etiqueta }}</mat-label>
                 <input
@@ -258,6 +295,7 @@ const vacio = (v: unknown) =>
                   }
                 </mat-autocomplete>
               </mat-form-field>
+              }
             }
             @case ('siNo') {
               <mat-checkbox
@@ -643,6 +681,8 @@ export class InformeComponente {
   protected readonly opciones = signal<Record<string, OpcionParametro[]>>({});
   protected readonly textoBusqueda = signal<Record<string, string>>({});
   protected readonly candidatos = signal<Record<string, OpcionParametro[]>>({});
+  /** Lo elegido en las búsquedas de varios (los chips, con su texto). */
+  protected readonly elegidos = signal<Record<string, OpcionParametro[]>>({});
   protected readonly nota = signal<string | null>(null);
   private readonly respuesta = signal<RespuestaInforme | null>(null);
   protected readonly detalleAbierto = signal(false);
@@ -768,6 +808,7 @@ export class InformeComponente {
     this.opciones.set({});
     this.textoBusqueda.set({});
     this.candidatos.set({});
+    this.elegidos.set({});
     this.nota.set(null);
     this.cerrarDetalle();
     this.cerrarConfig();
@@ -829,7 +870,7 @@ export class InformeComponente {
   protected buscar(p: ParametroInforme, texto: string | OpcionParametro): void {
     if (typeof texto !== 'string') return;
     this.textoBusqueda.update((x) => ({ ...x, [p.clave]: texto }));
-    if (this.valores()[p.clave] !== null) this.poner(p, null);
+    if (!p.varios && this.valores()[p.clave] !== null) this.poner(p, null);
     clearTimeout(this.esperaBusqueda);
     const q = texto.trim();
     if (q.length < 2 || !p.buscar) {
@@ -853,6 +894,48 @@ export class InformeComponente {
     this.candidatos.update((x) => ({ ...x, [p.clave]: [] }));
   }
 
+  /** Agrega un elegido a una búsqueda de varios (sin repetir; la API admite hasta 500). */
+  protected agregar(p: ParametroInforme, o: OpcionParametro, entrada?: HTMLInputElement): void {
+    const lista = this.elegidos()[p.clave] ?? [];
+    if (!this.yaElegido(p, o) && lista.length < MAX_ELEGIDOS) {
+      this.ponerElegidos(p, [...lista, o]);
+    }
+    // El autocompletar deja escrito lo elegido: se borra para buscar el siguiente.
+    if (entrada) entrada.value = '';
+    this.textoBusqueda.update((x) => ({ ...x, [p.clave]: '' }));
+    this.candidatos.update((x) => ({ ...x, [p.clave]: [] }));
+  }
+
+  protected quitar(p: ParametroInforme, o: OpcionParametro): void {
+    this.ponerElegidos(
+      p,
+      (this.elegidos()[p.clave] ?? []).filter((x) => x.valor !== o.valor),
+    );
+  }
+
+  protected yaElegido(p: ParametroInforme, o: OpcionParametro): boolean {
+    return (this.elegidos()[p.clave] ?? []).some((x) => x.valor === o.valor);
+  }
+
+  private ponerElegidos(p: ParametroInforme, lista: OpcionParametro[]): void {
+    this.elegidos.update((x) => ({ ...x, [p.clave]: lista }));
+    this.poner(
+      p,
+      lista.map((o) => o.valor),
+    );
+  }
+
+  /** Texto de las búsquedas para el PDF: la elegida, o las elegidas separadas por coma. */
+  private textosBusqueda(): Record<string, string> {
+    // Los de la consulta aplicada (los chips pueden haber cambiado después de consultar).
+    const aplicados = this.aplicados();
+    const varios = Object.entries(this.elegidos()).map(([k, l]) => {
+      const ids = Array.isArray(aplicados[k]) ? (aplicados[k] as unknown[]) : [];
+      return [k, ids.map((id) => l.find((o) => o.valor === id)?.texto ?? String(id)).join(', ')];
+    });
+    return { ...this.textoBusqueda(), ...Object.fromEntries(varios) };
+  }
+
   /** Los parámetros aplicados, en la forma que espera el servidor (rutas con punto anidadas). */
   private parametrosEnvio(): Record<string, unknown> | null {
     const d = this.def();
@@ -867,7 +950,7 @@ export class InformeComponente {
         if (p.nuloExplicito) ponerEn(salida, p.clave, null);
         continue;
       }
-      ponerEn(salida, p.clave, p.comoLista && !Array.isArray(x) ? [x] : x);
+      ponerEn(salida, p.clave, x);
     }
     return salida;
   }
@@ -1012,7 +1095,7 @@ export class InformeComponente {
             parametros,
             v,
             (p) => this.opcionesDe(p),
-            this.textoBusqueda(),
+            this.textosBusqueda(),
           ),
           ...filtros,
           ...(nota ? [nota] : []),

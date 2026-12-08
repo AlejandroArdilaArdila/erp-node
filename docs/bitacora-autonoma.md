@@ -640,3 +640,15 @@ erp-node-mercaboy` (health 200; `POST /api/web/informes/pdf` sin sesión 401) y 
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
 erp-node-mercaboy` (health 200; `POST …/ventas/productos/explicar` sin sesión 401) y web
   compilada con restorecon.
+
+**Existencias: elegir varios productos (2026-12-08, rama existencias-varios-productos):**
+
+- Pedido del usuario; era el último punto de la revisión de informes. Los parámetros de búsqueda
+  admiten `varios`: chips con autocompletar y el valor es la lista de ids. Reemplaza `comoLista`,
+  que solo usaba Existencias. Solo cambia la web.
+- Los chips de Material tenían radio fijo de 8px (no sale de los tokens corner):
+  `--mat-chip-container-shape-radius: 0px` en la regla global.
+- **Verificación:** 157 pruebas web (condición del PDF con varios, definición de Existencias). En
+  el banco se eligieron dos productos: la consulta envía `productos: [5565, 7264]` y trae sus 2
+  filas.
+- **Sin SQL.**

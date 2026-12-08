@@ -102,8 +102,8 @@ export interface ParametroInforme {
   visibleSi?: (p: Record<string, unknown>) => boolean;
   /** Ancho del control en rem. */
   ancho?: number;
-  /** Se envía como lista de un elemento (el servidor recibe varios; se elige uno). */
-  comoLista?: boolean;
+  /** Búsqueda de varios: el valor es la lista de ids elegidos (chips); vacía = todos. */
+  varios?: boolean;
   /** Se oculta (y no se envía) si `cargar` no trae opciones (p. ej. centros de costo inactivos). */
   ocultarSinOpciones?: boolean;
 }

@@ -35,9 +35,10 @@ export const INFORMES_INVENTARIO: DefInforme[] = [
       categoriasProducto(),
       {
         clave: 'productos',
-        etiqueta: 'Producto',
+        etiqueta: 'Productos',
         tipo: 'busqueda',
-        comoLista: true,
+        varios: true,
+        ancho: 24,
         buscar: async (api, q) =>
           (
             await api.get<Array<{ id: number; texto: string | null }>>(

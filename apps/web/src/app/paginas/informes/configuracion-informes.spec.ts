@@ -47,4 +47,10 @@ describe('Configuración del costo y el margen de los informes', () => {
     ).toEqual([{ valor: 'ficha', texto: 'Ficha', descripcion: 'Precio de la ficha' }]);
     expect(compras.campos[0]!.opciones({})).toEqual([]);
   });
+
+  it('Existencias elige varios productos (la API recibe la lista; vacía = todos)', () => {
+    const d = INFORMES_INVENTARIO.find((x) => x.clave === 'inventario-existencias')!;
+    const p = d.parametros.find((x) => x.clave === 'productos')!;
+    expect(p).toMatchObject({ tipo: 'busqueda', varios: true });
+  });
 });
