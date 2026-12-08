@@ -704,3 +704,18 @@ erp-node-mercaboy` (health 200; `POST …/facturas/xml/crear` sin sesión 401) y
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
 erp-node-mercaboy` (health 200; `POST …/facturas/xml/crear` sin sesión 401) y web compilada con
   restorecon.
+
+**Compras: crear un producto nuevo desde el cargue del XML (2026-12-08, rama
+xml-producto-nuevo):**
+
+- Pedido del usuario: tercera etapa del cargue XML. En la línea elegida, **Producto nuevo (N)**
+  abre la ficha de producto (la misma de Productos, en modo nuevo) con los datos del XML ya llenos;
+  al crearlo queda elegido para la línea. La ficha admite `inicial` e `ivaSugerido` (la plantilla
+  solo se elige sola si una única tiene ese IVA). Sin cambios en la API del cargue: el producto se
+  crea con `POST /api/web/productos`.
+- **Verificación:** pruebas web de `inicialProductoXml` y `plantillaPorIva` (162). En el banco: se
+  subió un XML, en la línea 1 se abrió Producto nuevo (referencia, nombre y tipo del XML), se eligió
+  la plantilla, se puso el precio y se creó; la línea quedó con el producto («Elegido»). Con la API
+  se creó el borrador (3 líneas, el XML adjunto en Documentos) y luego se borraron el borrador y el
+  producto.
+- **Sin SQL:** crear productos ya tenía sus permisos.

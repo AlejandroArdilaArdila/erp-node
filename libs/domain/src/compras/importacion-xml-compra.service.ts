@@ -84,8 +84,10 @@ const esquemaCrear = z
  * (integros solo lo dejaba en una carpeta temporal); si no se puede adjuntar, la factura queda y se
  * avisa.
  *
- * Sin portar (siguen en integros): crear productos nuevos desde el cargue (aquí se elige uno
- * existente o queda como línea libre), repartir impuestos de cabecera
+ * Producto nuevo: la web lo crea antes con la ficha de producto (`POST /api/web/productos`, mismas
+ * reglas y permiso `produit.creer`) y llega aquí como el producto elegido.
+ *
+ * Sin portar (siguen en integros): repartir impuestos de cabecera
  * (ICL, IBUA…) y el flete por línea, descuento de pie de factura, facturas en otra moneda, compras
  * por almacén y centros de costos.
  */

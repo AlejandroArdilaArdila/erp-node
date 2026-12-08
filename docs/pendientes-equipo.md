@@ -2822,7 +2822,20 @@ fila en `llx_ecm_files`); al validar se mueve con la carpeta. Integros solo lo d
 `documents/integros/temp/`. Respeta el máximo de subida (`MAIN_UPLOAD_DOC`); si no se puede
 adjuntar, la factura queda creada y se avisa. Sin GRANT nuevo (`llx_ecm_files` ya tenía INSERT).
 
-Sin portar (se hacen en integros): crear productos nuevos desde el cargue, repartir impuestos distintos del IVA (INC, ICL,
+**Producto nuevo (2026-12-08):** en la línea elegida, **Producto nuevo (N)** abre en el mismo
+panel la ficha de producto en modo nuevo con la referencia (el código del proveedor si sirve como
+referencia), el nombre (la descripción del XML), el tipo, el código de barras (si el código es un
+EAN de 8 a 14 dígitos) y la plantilla contable si una sola tiene el IVA de la línea. Al guardarla
+el producto se crea con las reglas de la ficha (`POST /api/web/productos`, permiso
+`produit.creer`; el botón solo sale con ese permiso) y queda elegido para la línea; al crear la
+factura se guarda la homologación si el código no lo encuentra solo. Corrige integros: creaba el
+producto con un INSERT incompleto (sin precio de venta, código de barras, evento ni aviso al POS) y
+con SQL sin escapar. Diferencias: el producto se crea al guardar la ficha, no con la factura (si
+después no se crea la factura, el producto queda); un nombre repetido se admite (integros lo
+rechazaba; la ficha de Productos tampoco lo exige único); el IVA de la plantilla contra el de la
+línea lo revisa la factura al agregar la línea, igual que con un producto existente.
+
+Sin portar (se hacen en integros): repartir impuestos distintos del IVA (INC, ICL,
 IBUA…), descuentos y cargos de cabecera (fletes) y retenciones del XML (se avisan para completarlos
 en la ficha), facturas en otra moneda, compras por almacén y centros de costos.
 
