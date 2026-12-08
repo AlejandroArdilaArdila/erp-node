@@ -49,6 +49,7 @@ export type {
   AlcanceFacturasProveedor,
   EstadoFacturaProveedor,
   FilaListadoFacturaProveedor,
+  ResumenFacturasProveedor,
   TipoFacturaProveedor,
 } from './facturas-proveedor.repositorio.js';
 export {

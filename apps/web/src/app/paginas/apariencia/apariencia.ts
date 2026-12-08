@@ -516,6 +516,22 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
               }
             </div>
           }
+          <div class="rol">
+            <div class="rol-titulo">
+              <strong>Indicadores de los listados</strong>
+              <span class="tenue"
+                >Tarjetas con totales (pendiente, vencido, notas crédito…) encima de la grilla,
+                calculadas con los mismos filtros.</span
+              >
+            </div>
+            @for (l of listadosKpi; track l.clave) {
+              <mat-checkbox
+                [checked]="kpiEncendido(l.clave)"
+                (change)="cambiarKpi(l.clave, $event.checked)"
+                >{{ l.titulo }}</mat-checkbox
+              >
+            }
+          </div>
         </div>
       </section>
     </div>
@@ -932,6 +948,10 @@ export class AparienciaPagina implements OnDestroy {
   protected readonly zonas = ZONAS;
   protected readonly indicadores = INDICADORES;
   protected readonly fabrica = INDICADORES_FABRICA;
+  protected readonly listadosKpi = [
+    { clave: 'facturas-proveedor', titulo: 'Facturas de proveedor' },
+    { clave: 'facturas-venta', titulo: 'Facturas de venta' },
+  ];
   protected readonly sugeridas = signal<PaletaSugerida[]>([]);
   protected readonly urlLogo = `${URL_LOGO}?t=${Date.now()}`;
   protected readonly ocupado = signal(false);
@@ -1011,6 +1031,20 @@ export class AparienciaPagina implements OnDestroy {
     const fabrica =
       u === 'umbralMargenAlto' ? UMBRALES_MARGEN_FABRICA.alto : UMBRALES_MARGEN_FABRICA.bajo;
     return this.borrador()?.[u] ?? fabrica;
+  }
+
+  protected kpiEncendido(listado: string): boolean {
+    return !(this.borrador()?.kpisApagados ?? []).includes(listado);
+  }
+
+  protected cambiarKpi(listado: string, encendido: boolean): void {
+    const actual = this.borrador() ?? completarPaleta({ primario: this.colorAuto('primario') });
+    const apagados = new Set(actual.kpisApagados);
+    if (encendido) apagados.delete(listado);
+    else apagados.add(listado);
+    const nuevo: PaletaInterfaz = { ...actual, kpisApagados: [...apagados].sort() };
+    this.borrador.set(nuevo);
+    this.apariencia.aplicar(nuevo);
   }
 
   protected readonly umbralesInvalidos = computed(

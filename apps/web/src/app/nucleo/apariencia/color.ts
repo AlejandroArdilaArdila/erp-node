@@ -145,6 +145,8 @@ export interface PaletaInterfaz {
   docNotaCredito: string | null;
   docSoporte: string | null;
   docAnticipo: string | null;
+  /** Listados con los indicadores (KPI) apagados (`facturas-proveedor`, `facturas-venta`). */
+  kpisApagados: string[];
 }
 
 /** Colores de indicadores y documentos (siempre con valor: el elegido o el de fábrica). */
@@ -282,6 +284,7 @@ export function completarPaleta(
     docNotaCredito: p.docNotaCredito ?? null,
     docSoporte: p.docSoporte ?? null,
     docAnticipo: p.docAnticipo ?? null,
+    kpisApagados: p.kpisApagados ? [...p.kpisApagados] : [],
   };
 }
 

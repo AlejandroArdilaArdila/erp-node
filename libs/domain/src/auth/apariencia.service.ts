@@ -12,6 +12,9 @@ const HEX = /^#[0-9a-f]{6}$/;
 const color = z.string().trim().toLowerCase().regex(HEX, 'Color inválido (formato #rrggbb).');
 
 const opcional = color.nullish().transform((v) => v ?? null);
+
+/** Listados que tienen indicadores (KPI) encima de la grilla. */
+export const LISTADOS_CON_KPI = ['facturas-proveedor', 'facturas-venta'] as const;
 const umbral = z
   .number({ message: 'Umbral inválido.' })
   .min(-100, 'Umbral inválido.')
@@ -49,6 +52,12 @@ const esquema = z
     docNotaCredito: opcional,
     docSoporte: opcional,
     docAnticipo: opcional,
+    // Listados con los indicadores (KPI) apagados por el administrador; los demás los muestran.
+    kpisApagados: z
+      .array(z.enum(LISTADOS_CON_KPI, { message: 'Listado desconocido.' }))
+      .max(20)
+      .nullish()
+      .transform((v) => (v ? [...new Set(v)].sort() : [])),
   })
   .strict()
   .refine(

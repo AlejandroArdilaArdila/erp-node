@@ -44,6 +44,11 @@ export class AparienciaService {
   private readonly vista = signal<PaletaInterfaz | null>(null);
   /** Umbrales de la salud del margen (Cambios de precio…), de la paleta a la vista. */
   readonly umbralesMargen = computed(() => umbralesMargen(this.vista()));
+
+  /** ¿El listado muestra sus indicadores (KPI)? Encendidos salvo que el administrador los apague. */
+  kpiActivo(listado: string): boolean {
+    return !(this.vista()?.kpisApagados ?? []).includes(listado);
+  }
   private aplicadas: string[] = [];
 
   async cargar(): Promise<void> {

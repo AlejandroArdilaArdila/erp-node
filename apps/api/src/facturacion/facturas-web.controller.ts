@@ -77,6 +77,16 @@ export class FacturasWebController {
     return this.facturas.consultar(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post('consulta/resumen')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Indicadores (KPI) del listado de facturas de venta con los filtros de la grilla',
+  })
+  @ApiResponse({ status: 400, description: '{ error: "Consulta inválida (…)." }' })
+  async resumen(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.facturas.resumen(actor, cuerpo, await this.tiene(actor));
+  }
+
   @Get('columnas')
   @ApiOperation({
     summary:

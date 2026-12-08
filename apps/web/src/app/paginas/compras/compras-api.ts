@@ -568,6 +568,11 @@ export class ComprasApi {
     );
   }
 
+  /** Indicadores (KPI) con los mismos filtros de la consulta. */
+  resumen(c: ConsultaServidor): Promise<ResumenFacturasProveedor> {
+    return firstValueFrom(this.http.post<ResumenFacturasProveedor>(`${BASE}/consulta/resumen`, c));
+  }
+
   /** Lee el XML o ZIP de la DIAN (no crea nada). */
   leerXml(archivo: File): Promise<LecturaXmlCompra> {
     const datos = new FormData();
@@ -1370,4 +1375,18 @@ export interface ResultadoOrdenCompra {
   id: number;
   ref: string;
   estado: EstadoOrdenCompra;
+}
+
+/** Indicadores (KPI) del listado con los filtros de la grilla (`POST …/consulta/resumen`). */
+export interface ResumenFacturasProveedor {
+  documentos: number;
+  borradores: number;
+  /** Total de las validadas (las notas crédito restan). Texto decimal. */
+  total: string;
+  pendiente: string;
+  porPagar: number;
+  vencido: string;
+  /** Total (negativo) y cantidad de las notas crédito validadas. */
+  notasCredito: string;
+  cantidadNotas: number;
 }

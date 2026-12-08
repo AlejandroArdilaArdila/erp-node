@@ -9,6 +9,7 @@ import { type CampoGrilla, validarConsulta } from '@erp/database';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { type ColumnaExtra, columnasExtra, constantesUsadas } from './campos-extra.js';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { formatearFecha, Reloj } from '@erp/shared';
 import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
 import { DocumentoDianService } from './documento-dian.service.js';
 import {
@@ -17,6 +18,7 @@ import {
   FacturasWebRepositorio,
   type FichaFactura,
   type FilaListadoFactura,
+  type ResumenFacturasVenta,
   SELECCION_ADICIONAL,
 } from './facturas-web.repositorio.js';
 import { PREFIJO_LEGADO } from '@erp/database';
@@ -101,6 +103,7 @@ export class FacturasWebService {
     private readonly documentosDian: DocumentoDianService,
     private readonly documentos: DocumentosService,
     private readonly constantes: ConstantesService,
+    private readonly reloj: Reloj = new Reloj(),
   ) {}
 
   /**
@@ -176,6 +179,30 @@ export class FacturasWebService {
     entrada: unknown,
     tiene: TienePermisoFactura,
   ): Promise<{ filas: FilaListadoFactura[]; total: number }> {
+    const { consulta, definicion, comercial } = await this.consultaValidada(actor, entrada, tiene);
+    return this.repositorio.consultar(consulta, actor.entity, definicion, comercial);
+  }
+
+  /**
+   * Indicadores (KPI) del listado con los mismos filtros y el mismo acceso que la grilla (sin
+   * societe.client.voir, solo sus terceros); la página y el orden no cuentan. "Vencido" es contra
+   * hoy en hora local.
+   */
+  async resumen(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoFactura,
+  ): Promise<ResumenFacturasVenta> {
+    const { consulta, definicion, comercial } = await this.consultaValidada(actor, entrada, tiene);
+    const hoy = formatearFecha(this.reloj.ahora());
+    return this.repositorio.resumen(consulta, actor.entity, definicion, comercial, hoy);
+  }
+
+  private async consultaValidada(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoFactura,
+  ) {
     const { definicion } = await this.columnas(actor, tiene);
     // Las columnas que no aplican (p. ej. la nota privada sin permiso) tampoco se filtran ni ordenan.
     const ocultas = Object.keys(SELECCION_ADICIONAL).filter((k) => !(k in definicion.campos));
@@ -186,12 +213,7 @@ export class FacturasWebService {
     ) as Record<string, CampoGrilla>;
     // Sin societe.client.voir, solo las facturas de sus terceros (corrige la primera versión).
     const comercial = actor.admin || tiene('societe.client.voir') ? null : actor.id;
-    return this.repositorio.consultar(
-      validarConsulta(campos, entrada),
-      actor.entity,
-      definicion,
-      comercial,
-    );
+    return { consulta: validarConsulta(campos, entrada), definicion, comercial };
   }
 
   /** Terceros de esas facturas (las que existan en la empresa), para el acceso por comercial. */

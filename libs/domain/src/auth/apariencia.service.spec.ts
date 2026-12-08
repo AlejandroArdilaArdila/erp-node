@@ -81,6 +81,7 @@ describe('AparienciaService', () => {
       docNotaCredito: null,
       docSoporte: null,
       docAnticipo: null,
+      kpisApagados: [],
     });
     expect(guardado.has('0|ERP_WEB_APARIENCIA')).toBe(true);
     expect((await servicio.restablecer(admin)).paleta).toBeNull();
@@ -140,6 +141,18 @@ describe('AparienciaService', () => {
     await expect(
       servicio.guardar(admin, { primario: '#059669', umbralMargenAlto: '12' }),
     ).rejects.toMatchObject({ response: { error: 'Umbral inválido.' } });
+  });
+
+  it('KPI apagados por listado: sin repetir y ordenados; un listado desconocido se rechaza', async () => {
+    const { servicio } = await crear();
+    const r = await servicio.guardar(admin, {
+      primario: '#059669',
+      kpisApagados: ['facturas-venta', 'facturas-proveedor', 'facturas-venta'],
+    });
+    expect(r.paleta?.kpisApagados).toEqual(['facturas-proveedor', 'facturas-venta']);
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', kpisApagados: ['otro'] }),
+    ).rejects.toMatchObject({ response: { error: 'Listado desconocido.' } });
   });
 
   it('solo administradores; colores inválidos se rechazan; lo guardado dañado se ignora', async () => {

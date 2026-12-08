@@ -690,6 +690,26 @@ completo de Material 3 y los colores de las grillas de Syncfusion se calculan de
   - Una paleta sugerida desde el logo cambia solo la base y las zonas; los indicadores y documentos
     elegidos se conservan.
 
+### Aplicación web: filtros rápidos e indicadores (KPI) de los listados (2026-12-08)
+
+Facturas de proveedor y facturas de venta:
+
+- **Filtros rápidos:** encima de la grilla, Todas, Facturas, Notas crédito, Documentos soporte (o
+  Anticipos en venta), Pendientes de pago y Borradores; y segmentos de fecha (Hoy, Esta semana de
+  lunes a domingo, Este mes, Mes anterior, Este trimestre, Este año) sobre la columna Fecha. Ponen los
+  mismos filtros de las columnas Tipo, Estado y Fecha (se ven en la barra de filtros y se quitan igual);
+  un rango puesto a mano en la columna se muestra como "Rango propio". Componente
+  `erp-barra-filtros-rapidos` (`nucleo/grilla/filtros-rapidos.ts`), reutilizable en otros listados.
+- **Indicadores:** documentos (y borradores), total validado (las notas crédito restan), pendiente
+  de pago / por cobrar y cuánto está vencido a hoy (solo facturas; las notas crédito van aparte) y
+  notas crédito validadas. Los calcula el servidor con los mismos filtros, el mismo alcance (almacenes,
+  comercial) y la misma validación de la consulta: `POST /api/web/compras/facturas/consulta/resumen` y
+  `POST /api/web/facturas/consulta/resumen`. "Vencido" se compara con hoy en hora local (`Reloj`). El
+  saldo solo se calcula en las validadas sin pagar (CASE), para no recorrer los pagos de todo el
+  historial.
+- **Administración › Apariencia:** "Indicadores de los listados" enciende o apaga los KPI de cada
+  listado para todos (`kpisApagados` en `ERP_WEB_APARIENCIA`; encendidos por defecto).
+
 - **Configuración:** `DOL_DOCUMENTS_ROOT` faltaba en el `.env` de producción. Las pestañas
   Documentos (terceros, usuarios, productos) respondían "No está configurada la carpeta de
   documentos". Quedó en `/var/www/erp-mercaboy/erp/documents` (2026-12-01).

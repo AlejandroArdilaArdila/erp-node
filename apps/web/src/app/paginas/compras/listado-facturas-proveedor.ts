@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   type OnInit,
@@ -30,7 +31,13 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { AparienciaService } from '../../nucleo/apariencia/apariencia.service';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
+import { ResumenListado } from '../../nucleo/grilla/resumen-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
+import { formatoPesos } from '../terceros/formato-tercero';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { CargueXmlFactura } from './cargue-xml-factura';
@@ -44,6 +51,7 @@ import {
   type FacturaProveedorFila,
   type FacturaSinOrden,
   ORDENABLES_FACTURA_PROVEEDOR,
+  type ResumenFacturasProveedor,
   TIPOS_FACTURA_PROVEEDOR,
   tipoDocumentoCompra,
 } from './compras-api';
@@ -97,7 +105,9 @@ const opciones = (m: Record<string | number, string>) =>
     MatButtonModule,
     MatIconModule,
     BarraGrilla,
+    BarraFiltrosRapidos,
     FiltroColumnaComponente,
+    IndicadoresListado,
     VistaGrilla,
     PanelLateral,
     CargueXmlFactura,
@@ -144,6 +154,14 @@ const opciones = (m: Record<string | number, string>) =>
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
+    @if (kpisActivos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="resumen.cargando()"
+        [error]="resumen.error()"
+      />
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       @if (columnasListas()) {
@@ -516,6 +534,81 @@ export class ListadoFacturasProveedor implements OnInit {
     return fila ? `${fila.ref} · ${fila.tercero ?? ''}` : (this.nombreAbierto() ?? 'Factura');
   });
 
+  /** Filtros rápidos (los mismos de las columnas Tipo y Estado). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todas', filtros: { tipo: null, estado: null } },
+    {
+      etiqueta: 'Facturas',
+      filtros: { tipo: { tipo: 'lista', valores: ['factura', 'reemplazo'] }, estado: null },
+    },
+    {
+      etiqueta: 'Notas crédito',
+      filtros: { tipo: { tipo: 'lista', valores: ['nota_credito', 'nota_ajuste'] }, estado: null },
+    },
+    {
+      etiqueta: 'Documentos soporte',
+      filtros: { tipo: { tipo: 'lista', valores: ['soporte'] }, estado: null },
+    },
+    {
+      etiqueta: 'Pendientes de pago',
+      filtros: { tipo: null, estado: { tipo: 'lista', valores: ['pendiente', 'parcial'] } },
+    },
+    {
+      etiqueta: 'Borradores',
+      filtros: { tipo: null, estado: { tipo: 'lista', valores: ['borrador'] } },
+    },
+  ];
+
+  private readonly apariencia = inject(AparienciaService);
+  /** KPI encendidos para este listado (Administración › Apariencia). */
+  protected readonly kpisActivos = computed(() =>
+    this.apariencia.kpiActivo('facturas-proveedor'),
+  );
+  protected readonly resumen = new ResumenListado<ResumenFacturasProveedor>((q) =>
+    this.api.resumen(q),
+  );
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.resumen.datos();
+    const vacio = '—';
+    const veces = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+    return [
+      {
+        titulo: 'Documentos',
+        valor: r ? String(r.documentos) : vacio,
+        detalle: r ? veces(r.borradores, 'borrador', 'borradores') : undefined,
+        icono: 'description',
+        tono: 'info',
+      },
+      {
+        titulo: 'Total validado',
+        valor: r ? formatoPesos(r.total) : vacio,
+        detalle: 'Facturas menos notas crédito',
+        icono: 'functions',
+      },
+      {
+        titulo: 'Pendiente de pago',
+        valor: r ? formatoPesos(r.pendiente) : vacio,
+        detalle: r ? veces(r.porPagar, 'factura', 'facturas') : undefined,
+        icono: 'pending_actions',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Vencido',
+        valor: r ? formatoPesos(r.vencido) : vacio,
+        detalle: 'Pendiente con vencimiento pasado',
+        icono: 'event_busy',
+        tono: 'alerta',
+      },
+      {
+        titulo: 'Notas crédito',
+        valor: r ? formatoPesos(r.notasCredito) : vacio,
+        detalle: r ? veces(r.cantidadNotas, 'nota validada', 'notas validadas') : undefined,
+        icono: 'undo',
+        tono: 'exito',
+      },
+    ];
+  });
+
   constructor() {
     inject(Syncfusion).preparar();
     let primera = true;
@@ -527,6 +620,13 @@ export class ListadoFacturasProveedor implements OnInit {
       }
       untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
     });
+    // Indicadores: cada vez que la grilla recarga (filtros, guardados…), con la misma consulta.
+    effect(() => {
+      this.c.datos();
+      if (!this.kpisActivos()) return;
+      untracked(() => this.resumen.pedirPronto(this.c.consultaActual()));
+    });
+    inject(DestroyRef).onDestroy(() => this.resumen.detener());
   }
 
   async ngOnInit(): Promise<void> {

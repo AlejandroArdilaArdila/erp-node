@@ -360,6 +360,11 @@ export class FacturasApi {
     );
   }
 
+  /** Indicadores (KPI) con los mismos filtros de la consulta. */
+  resumen(c: ConsultaServidor): Promise<ResumenFacturasVenta> {
+    return firstValueFrom(this.http.post<ResumenFacturasVenta>(`${BASE}/consulta/resumen`, c));
+  }
+
   ficha(id: number): Promise<FichaFactura> {
     return firstValueFrom(this.http.get<FichaFactura>(`${BASE}/${id}`));
   }
@@ -464,4 +469,18 @@ export class FacturasApi {
   }): Promise<PagoRegistrado> {
     return firstValueFrom(this.http.post<PagoRegistrado>(`${BASE}/pagos`, p));
   }
+}
+
+/** Indicadores (KPI) del listado con los filtros de la grilla (`POST …/consulta/resumen`). */
+export interface ResumenFacturasVenta {
+  documentos: number;
+  borradores: number;
+  /** Total de las validadas (las notas crédito restan). Texto decimal. */
+  total: string;
+  pendiente: string;
+  porCobrar: number;
+  vencido: string;
+  /** Total (negativo) y cantidad de las notas crédito validadas. */
+  notasCredito: string;
+  cantidadNotas: number;
 }

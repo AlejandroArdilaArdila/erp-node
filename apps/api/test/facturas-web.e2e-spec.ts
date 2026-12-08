@@ -31,6 +31,7 @@ const sesiones = {
 };
 const facturas = {
   consultar: vi.fn(async () => ({ filas: [], total: 0 })),
+  resumen: vi.fn(async () => ({ documentos: 4 })),
   ficha: vi.fn(async () => ({ id: 9, ref: 'MBOY1' })),
   pdf: vi.fn(async () => ({ nombre: 'MBOY1.pdf', contenido: Buffer.from('%PDF-1.4') })),
   listarDocumentos: vi.fn(async () => ({ documentos: [], editable: false })),
@@ -67,6 +68,10 @@ describe('Facturas de venta web (e2e)', () => {
     await con(http().post('/api/web/facturas/consulta'), SIN).send({}).expect(403);
     await con(http().get('/api/web/facturas/9'), SIN).expect(403);
     await con(http().post('/api/web/facturas/consulta'), LECTOR).send({ cantidad: 5 }).expect(200);
+    await con(http().post('/api/web/facturas/consulta/resumen'), SIN).send({}).expect(403);
+    await con(http().post('/api/web/facturas/consulta/resumen'), LECTOR)
+      .send({ cantidad: 5 })
+      .expect(200, { documentos: 4 });
     // Las columnas del listado dependen de los permisos: el servicio recibe al usuario y su verificador.
     expect(facturas.consultar).toHaveBeenCalledWith(
       expect.objectContaining({ id: 5, entity: 1 }),

@@ -782,3 +782,16 @@ erp-node-mercaboy`, health 200; `PUT /api/web/apariencia` sin sesión 403) y web
 - **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
 erp-node-mercaboy`, health 200; `PUT /api/web/apariencia` sin sesión 403; la apariencia ya entrega
   los campos nuevos) y web (`web:build`, `restorecon`).
+
+### Filtros rápidos e indicadores de los listados, etapa C (2026-12-08)
+
+- Puntos 9 y 10 en facturas de proveedor y de venta: filtros rápidos por tipo y estado, segmentos
+  de fecha y cinco KPI calculados en el servidor con los mismos filtros; los KPI se apagan por listado
+  en Administración › Apariencia.
+- **Verificación:** unitarias (resumen con alcance, filtros validados y hoy local; esquema de
+  apariencia; segmentos de fecha y opción activa), e2e de los endpoints (401/403/200); `npm run
+check` (3614 + 381) y `web:test` (172). Banco: KPI cuadran con la grilla filtrada (Pendientes de pago +
+  Este mes: 4 facturas por $ 28.256.569,76); con los KPI de venta apagados no se muestran. Ajuste tras
+  el banco: el vencido salía mayor que lo por cobrar porque una nota crédito pendiente restaba; ahora
+  saldo y vencido son solo de facturas.
+- Sin SQL (solo lecturas de tablas que el listado ya consulta).

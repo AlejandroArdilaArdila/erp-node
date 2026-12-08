@@ -59,7 +59,11 @@ export {
   type ResumenEnvioDian,
 } from './envio-dian.service.js';
 // Facturas de venta de la aplicación web (consulta).
-export type { FacturaFila, FichaFactura } from './facturas-web.repositorio.js';
+export type {
+  FacturaFila,
+  FichaFactura,
+  ResumenFacturasVenta,
+} from './facturas-web.repositorio.js';
 export {
   type FichaFacturaWeb,
   FacturasWebService,
