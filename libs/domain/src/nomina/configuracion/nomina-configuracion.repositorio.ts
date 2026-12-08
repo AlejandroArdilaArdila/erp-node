@@ -33,9 +33,6 @@ const CI = sql.raw('COLLATE utf8mb4_general_ci');
 /** Entidades de seguridad social que se configuran (las demás filas son porcentajes y riesgos). */
 export const CODIGOS_SEGURIDAD_SOCIAL = ['EPS', 'ARL', 'AFP', 'CAJA', 'CESANTIAS'] as const;
 
-/** Grupo de Dolibarr de los empleados de nómina (como el liquidador y Vacaciones). */
-const GRUPO_NOMINA = 'NOMINA';
-
 export const CAMPOS_EMPLEADOS = {
   nombre: { sql: "CONCAT(u.firstname, ' ', u.lastname)", tipo: 'texto' },
   cedula: { sql: 'ue.cedula', tipo: 'texto' },
@@ -174,21 +171,22 @@ export class NominaConfiguracionRepositorio {
 
   // ------------------------------------------------------------------ empleados y su banco
 
-  private desdeEmpleados(entidad: number): SQL {
+  /** Empleados activos de la entidad que están en el grupo de nómina (`idGrupo`). */
+  private desdeEmpleados(idGrupo: number, entidad: number): SQL {
     return sql`${t('user')} u
       INNER JOIN ${t('user_extrafields')} ue ON ue.fk_object = u.rowid
       LEFT JOIN ${t('bank_account')} ba ON ba.rowid = ue.fk_bank
       WHERE u.statut = 1 AND u.entity IN (${entidad})
         AND EXISTS (SELECT 1 FROM ${t('usergroup_user')} ugu
-                    INNER JOIN ${t('usergroup')} ug ON ug.rowid = ugu.fk_usergroup
-                    WHERE ugu.fk_user = u.rowid AND ug.nom = ${GRUPO_NOMINA})`;
+                    WHERE ugu.fk_user = u.rowid AND ugu.fk_usergroup = ${idGrupo})`;
   }
 
   async empleados(
+    idGrupo: number,
     entidad: number,
     c: ConsultaGrilla<CampoEmpleado>,
   ): Promise<{ filas: EmpleadoNomina[]; total: number }> {
-    const desde = this.desdeEmpleados(entidad);
+    const desde = this.desdeEmpleados(idGrupo, entidad);
     const where = condicionesGrilla(CAMPOS_EMPLEADOS, c.filtros);
     const [conteo, filas] = await Promise.all([
       this.filas(sql`SELECT COUNT(*) AS total FROM ${desde} AND ${where}`),
@@ -222,9 +220,9 @@ export class NominaConfiguracionRepositorio {
   }
 
   /** ¿Es un empleado activo del grupo NOMINA con su fila de campos extra (la que se actualiza)? */
-  async esEmpleado(entidad: number, id: number): Promise<boolean> {
+  async esEmpleado(idGrupo: number, entidad: number, id: number): Promise<boolean> {
     const [o] = await this.filas(
-      sql`SELECT u.rowid FROM ${this.desdeEmpleados(entidad)} AND u.rowid = ${id}`,
+      sql`SELECT u.rowid FROM ${this.desdeEmpleados(idGrupo, entidad)} AND u.rowid = ${id}`,
     );
     return !!o;
   }
@@ -366,29 +364,6 @@ export class NominaConfiguracionRepositorio {
       desde: nulo(o.fecha_inicio),
       hasta: nulo(o.fecha_fin),
     }));
-  }
-
-  /**
-   * Conceptos de deducción que generó Gastos y viáticos (cobro del saldo de un viático): el hook
-   * comprobarEditabilidadDeduccion de gastosviaticos. Devuelve concepto → ref del viático.
-   */
-  async deduccionesDeViaticos(
-    idsConcepto: number[],
-    ej: LegacyEjecutor | LegacyDb = this.db,
-  ): Promise<Map<number, string>> {
-    const ids = [...new Set(idsConcepto.filter((i) => i > 0))];
-    if (ids.length === 0) return new Map();
-    const f = await this.filas(
-      sql`SELECT fk_deduccion_nomina AS id, MIN(ref) AS ref
-            FROM ${t('gastosviaticos_solicitud_viaticos')}
-           WHERE fk_deduccion_nomina IN (${sql.join(
-             ids.map((i) => sql`${i}`),
-             sql`, `,
-           )})
-           GROUP BY fk_deduccion_nomina`,
-      ej,
-    );
-    return new Map(f.map((o) => [n(o.id), texto(o.ref)]));
   }
 
   /** Concepto (fk_object) de cada asignación de user_deductions (conceptoDeAsignacion). */

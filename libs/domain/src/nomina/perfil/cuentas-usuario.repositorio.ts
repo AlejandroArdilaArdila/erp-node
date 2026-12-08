@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LEGACY_DB, type LegacyDb, type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
 import { sql } from 'drizzle-orm';
-import { entero, texto } from './valores.js';
+import { entero, texto } from '../comun/valores.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;

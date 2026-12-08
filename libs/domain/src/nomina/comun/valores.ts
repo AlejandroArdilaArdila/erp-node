@@ -16,3 +16,7 @@ export function texto(v: unknown): string | null {
 
 /** Entero de una columna (0 si no hay). */
 export const entero = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
+
+/** Entero de una columna que admite NULL (también '' de un extrafield vacío). */
+export const enteroONulo = (v: unknown): number | null =>
+  v === null || v === undefined || v === '' ? null : entero(v);

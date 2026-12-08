@@ -9,7 +9,7 @@ import type {
   DefinicionExtra,
   FilaExtra,
 } from './auditoria-usuario-nomina.js';
-import { texto } from './valores.js';
+import { texto } from '../comun/valores.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;

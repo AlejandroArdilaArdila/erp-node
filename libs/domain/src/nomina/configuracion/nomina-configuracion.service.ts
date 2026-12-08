@@ -3,6 +3,10 @@ import { type LegacyEjecutor, TransaccionesLegado, validarConsulta } from '@erp/
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
+import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
+import { motivoViatico } from '../comun/deducciones-externas.js';
+import { esFecha } from '../comun/fechas.js';
+import { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import { diferencias, type Foto } from './auditoria-nomina.js';
 import {
   type BonoAsignado,
@@ -32,18 +36,7 @@ export const TIPOS_CUENTA = [
   'Cuenta para pensión',
 ] as const;
 
-/** Motivo del hook comprobarEditabilidadDeduccion de Gastos y viáticos. */
-const motivoViatico = (ref: string) =>
-  `Cobro del saldo del viático ${ref}: se gestiona desde Gastos y viáticos.`;
-
 const DECIMAL = /^\d{1,20}(\.\d{1,2})?$/;
-const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-
-const fechaValida = (v: string) => {
-  if (!FECHA.test(v)) return false;
-  const d = new Date(`${v}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
-};
 
 /** Valor de dinero: número o texto decimal ≥ 0 con hasta 2 decimales (se guarda como texto). */
 const dinero = z.union([z.number(), z.string()]).transform((v, ctx) => {
@@ -60,7 +53,7 @@ const fecha = z
   .transform((v, ctx) => {
     const s = (v ?? '').trim();
     if (s === '') return null;
-    if (!fechaValida(s)) {
+    if (!esFecha(s)) {
       ctx.addIssue({ code: 'custom', message: 'debe ser una fecha AAAA-MM-DD' });
       return z.NEVER;
     }
@@ -179,6 +172,8 @@ export class NominaConfiguracionService {
     private readonly repositorio: NominaConfiguracionRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly parametros: ParametrosNominaService,
+    private readonly base: BaseNominaRepositorio,
   ) {}
 
   private ahora(): string {
@@ -238,7 +233,8 @@ export class NominaConfiguracionService {
   }
 
   private async exigirEmpleado(id: number): Promise<void> {
-    if (!(id > 0) || !(await this.repositorio.esEmpleado(ENTIDAD, id))) {
+    const idGrupo = id > 0 ? await this.parametros.idGrupoNomina(ENTIDAD) : null;
+    if (idGrupo === null || !(await this.repositorio.esEmpleado(idGrupo, ENTIDAD, id))) {
       throw new NotFoundException({ error: 'El empleado no existe o no es de nómina.' });
     }
   }
@@ -247,8 +243,11 @@ export class NominaConfiguracionService {
 
   async empleados(entrada: unknown): Promise<PantallaEmpleados> {
     const consulta = validarConsulta(CAMPOS_EMPLEADOS, entrada);
+    const idGrupo = await this.parametros.idGrupoNomina(ENTIDAD);
     const [lista, bancos] = await Promise.all([
-      this.repositorio.empleados(ENTIDAD, consulta),
+      idGrupo === null
+        ? { filas: [], total: 0 }
+        : this.repositorio.empleados(idGrupo, ENTIDAD, consulta),
       this.repositorio.bancosAbiertos(ENTIDAD),
     ]);
     return { ...lista, bancos, tiposCuenta: TIPOS_CUENTA };
@@ -339,7 +338,7 @@ export class NominaConfiguracionService {
       this.repositorio.deducciones(idUsuario),
       this.repositorio.catalogoDeducciones(),
     ]);
-    const viaticos = await this.repositorio.deduccionesDeViaticos([
+    const viaticos = await this.base.deduccionesDeViaticos([
       ...filas.map((f) => f.idConcepto),
       ...catalogo.map((c) => c.id),
     ]);
@@ -365,7 +364,7 @@ export class NominaConfiguracionService {
       ]);
       const concepto = (d: { id: number; idConcepto: number }) =>
         d.idConcepto || (conceptos.get(d.id) ?? 0);
-      const viaticos = await this.repositorio.deduccionesDeViaticos(
+      const viaticos = await this.base.deduccionesDeViaticos(
         [...datos.eliminados.map((e) => conceptos.get(e) ?? 0), ...datos.deducciones.map(concepto)],
         tx,
       );

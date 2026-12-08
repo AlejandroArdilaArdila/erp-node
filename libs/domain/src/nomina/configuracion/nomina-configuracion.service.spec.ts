@@ -1,5 +1,7 @@
 import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import type { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
+import type { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import type { Foto } from './auditoria-nomina.js';
 import type { NominaConfiguracionRepositorio } from './nomina-configuracion.repositorio.js';
 import { NominaConfiguracionService } from './nomina-configuracion.service.js';
@@ -45,10 +47,13 @@ function crear(sobre: Record<string, unknown> = {}) {
     ejecutar: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn('tx')),
   } as unknown as TransaccionesLegado;
   const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
+  // deduccionesDeViaticos vive en la base común de nómina: el mismo fake hace de las dos.
   const servicio = new NominaConfiguracionService(
     repo as unknown as NominaConfiguracionRepositorio,
     transacciones,
     reloj,
+    { idGrupoNomina: vi.fn(async () => 5) } as unknown as ParametrosNominaService,
+    repo as unknown as BaseNominaRepositorio,
   );
   return { repo, servicio };
 }

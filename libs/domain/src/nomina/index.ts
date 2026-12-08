@@ -35,3 +35,60 @@ export {
   TIPOS_CUENTA,
   type ValoresAnio,
 } from './configuracion/index.js';
+// Etapa 2: jornada horaria (api_jornada) y aprobación de horas extra (api_aprobacionhoras).
+export { type JornadaCompleta, JornadaService } from './jornada/jornada.service.js';
+export { HorasExtraService, type SolicitudHorasExtra } from './horas-extra/horas-extra.service.js';
+export {
+  type EmpleadoNovedades,
+  NovedadesService,
+  type ResultadoNovedad,
+} from './novedades/novedades.service.js';
+// Etapa 4: conceptos de la liquidación (bonos, deducciones, libranzas, catálogos de retención).
+export {
+  type BonoUsuario,
+  ConceptosService,
+  type ListaDeducciones,
+  type RecurrentesEmpleado,
+} from './conceptos/conceptos.service.js';
+export type { BonoVigente, DeduccionVigente } from './conceptos/conceptos.js';
+// Etapa 4: datos que carga la pantalla de liquidación (liquidador_list.php + nomina2.js).
+export {
+  type FilaGrilla,
+  LiquidacionDatosService,
+  type PantallaLiquidador,
+} from './liquidacion-datos/liquidacion-datos.service.js';
+// Etapa 2: turnos rotativos (api_turnos / nomina_turnos).
+export * from './turnos/index.js';
+// Etapa 4: guardar y gestionar nóminas (setNewPayroll, listNominas, detalleNomina...).
+export { NominasService, type RespuestaGuardarNomina } from './liquidacion/nominas.service.js';
+export {
+  NominasConsultasService,
+  type PaginaNomina,
+} from './liquidacion/nominas-consultas.service.js';
+// Reglas puras: prestaciones sociales y provisiones (docs/nomina-reglas-prestaciones.md) y
+// horas extra y recargos (docs/nomina-reglas-horas-extra.md).
+export * as prestaciones from './prestaciones/index.js';
+export * as recargos from './recargos/index.js';
+// Etapa 4: cesantías e intereses de cesantías.
+export {
+  CesantiasService,
+  type FilaCesantias,
+  type FilaHistorialCesantias,
+  type FilaPendienteEgreso,
+} from './cesantias/cesantias.service.js';
+// Etapa 4: vacaciones.
+export {
+  type AnticipoVacaciones,
+  type EmpleadoVacacionesGrilla,
+  VacacionesService,
+} from './vacaciones/vacaciones.service.js';
+// Etapa 4: primas de servicios.
+export { type PrimaCausada, type PrimaPendiente, PrimasService } from './primas/primas.service.js';
+// Etapa 4: liquidación de contrato (retiro del empleado).
+export {
+  type AprobacionLiquidacion,
+  LiquidacionContratoService,
+} from './liquidacion-contrato/liquidacion-contrato.service.js';
+export type { ResultadoLiquidacion } from './liquidacion-contrato/liquidacion-contrato.js';
+// Etapa 4: provisiones de prestaciones y aportes.
+export { ProvisionesService, type ResultadoRecalculo } from './provisiones/provisiones.service.js';
