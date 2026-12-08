@@ -452,3 +452,22 @@ sesión) y web publicada.
 - **Sin cambios de API ni SQL.**
 - **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon; la API no
   cambió (health ok).
+
+**Factura de venta: notas y recibos en pestañas junto al título (2026-12-08):**
+
+- **Pedido:** en la pestaña Factura, que la grilla de productos sea el único scroll. Que las notas
+  crédito y los pagos (recibos de caja) vayan en pestañas, como la creación, y que sigan ahí para
+  consultarlos después de crearlos.
+- **Qué cambió:**
+  - La pestaña Factura solo tiene la grilla (con su desplazamiento) y los totales. Pagos y
+    créditos, documentos relacionados e información pasaron a la pestaña nueva «Pagos e
+    información».
+  - Pestañas junto al título: «Nota crédito» y «Registrar pago» (P, ahora arriba junto a Nota
+    crédito) en ámbar mientras se crean. Cada nota crédito y cada recibo de caja de la factura va
+    en tono neutro y muestra su ficha. Al crear, la pestaña pasa a mostrar el documento creado.
+  - Los recibos se listan con el permiso de recibos de caja (el mismo de la pestaña «Recibos de
+    caja»).
+- **Verificación:** lint, formato y 131 pruebas web. Capturas en el banco: nota creada en la
+  copia (queda su pestaña NCBOY10000), pestaña de pago y la Factura sin el segundo scroll.
+  - El recibo en pestaña no se vio con datos: la copia no tiene recibos ni contabilidad de
+    integros. Reutiliza la ficha de recibo de la pestaña «Recibos de caja».

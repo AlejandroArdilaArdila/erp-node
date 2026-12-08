@@ -341,7 +341,7 @@ const opciones = (m: Record<string | number, string>) =>
         [pestanas]="ficha.pestanasTitulo()"
         [pestanaActiva]="ficha.pestanaActiva()"
         (elegirPestana)="ficha.elegirPestana($event)"
-        (cerrarPestana)="ficha.cerrarNota()"
+        (cerrarPestana)="ficha.cerrarPestana($event)"
         (cerrar)="cerrar()"
       >
         <erp-ficha-factura
