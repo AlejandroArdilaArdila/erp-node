@@ -737,7 +737,8 @@ egresos-pagos-dolibarr):**
   diferencias** (40 esperadas); lo pagado por factura igual a integros en todos los escenarios y las
   anulaciones borran los pagos. Copias borradas.
 - **SQL:** `sql/2026-12-08_egresos-pagos-dolibarr.sql`, corrido por el usuario antes de publicar.
-- Los egresos hechos en erp-node antes de esta versión no tienen pago de Dolibarr.
+- Los egresos hechos en erp-node antes de esta versión no tendrían pago de Dolibarr. Revisado en
+  producción (2026-12-08): no hay ninguno validado sin pago, no hace falta completar.
 - **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
 erp-node-mercaboy` (health 200; `POST …/compras/facturas/pago` sin sesión 401). Solo API.
 

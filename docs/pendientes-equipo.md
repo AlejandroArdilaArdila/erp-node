@@ -2260,7 +2260,9 @@ Dolibarr (`paiementfourn` `SPAYaamm-nnnn`, `paiementfourn_facturefourn` e `integ
 como integros, sin línea de banco propia. Así la pantalla de egresos de integros, la de pagos de
 Dolibarr y los informes que restan `paiementfourn` ven lo pagado (antes una factura pagada en parte
 desde erp-node aparecía allá con todo el saldo). Script: `sql/2026-12-08_egresos-pagos-dolibarr.sql`.
-Los egresos hechos en erp-node antes de esta versión no tienen pago de Dolibarr.
+Los egresos hechos en erp-node antes de esta versión no tendrían pago de Dolibarr; revisado en
+producción el 2026-12-08 con `sql/2026-12-08_egresos-sin-pago-dolibarr-consulta.sql`: no hay ninguno,
+no hace falta completar pagos.
 
 | Corrige integros                       | Antes                                                                                                                                                                             | erp-node                                                                                                                                 |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
