@@ -132,8 +132,8 @@ export interface FacturaPendienteEgreso {
 }
 
 /**
- * Pago de facturas de proveedor con comprobante de egreso de integros (decisión 2026-12-04: los
- * pagos a proveedores son solo egresos, sin los pagos de Dolibarr). Hace en una transacción lo que
+ * Pago de facturas de proveedor con comprobante de egreso de integros (decisión 2026-12-04: el
+ * egreso es el documento de pago; desde el 2026-12-08 lleva también los pagos de Dolibarr). Hace en una transacción lo que
  * en integros son dos pasos (guardar el egreso, custom/integros/src/contabilidad/egresos_form.php
  * action=save → ContabilidadPagos::guardarPago, y validarlo, api_contabilidad validarPago): egreso
  * tipo 1 (pago) con su detalle de facturas y sus medios de pago, consecutivo con
@@ -154,8 +154,12 @@ export interface FacturaPendienteEgreso {
  *    fecha del egreso (integros usaba la de hoy);
  *  - todo en una sola transacción (integros confirmaba el pago antes del asiento en fourn/paiement.php).
  *
- * Sin pagos de Dolibarr (paiementfourn): la línea de banco se enlaza al egreso como los egresos
- * libres de integros (bank_url payment_egreso_libre) y no hay filas en integros_paiement_rel.
+ * La línea de banco se enlaza al egreso como los egresos libres de integros (bank_url
+ * payment_egreso_libre). Además, desde el 2026-12-08 (convivencia con integros) cada factura o nota
+ * crédito lleva su pago de Dolibarr (paiementfourn, su relación con la factura e
+ * integros_paiement_rel, naturaleza normal, sin línea de banco propia): integros, Dolibarr y los
+ * informes que restan paiementfourn ven lo pagado. Lo pendiente en erp-node sigue saliendo de los
+ * egresos validados.
  */
 @Injectable()
 export class EgresosProveedorService {
@@ -425,7 +429,15 @@ export class EgresosProveedorService {
       'PREDEFINED_PAYMENT_MODE',
       'INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR',
       'INTEGROS_CUENTA_ANTICIPO_EGRESO',
+      'SUPPLIER_PAYMENT_ADDON',
     ]);
+    // Numeración de los pagos de Dolibarr del egreso: solo la de fábrica (SPAYaamm-nnnn).
+    const numeracionPagos = (cfg.get('SUPPLIER_PAYMENT_ADDON') ?? '').trim();
+    if (numeracionPagos !== '' && numeracionPagos !== 'mod_supplier_payment_bronan') {
+      throw new ConflictException({
+        error: `La numeración de pagos a proveedores (${numeracionPagos}) no la maneja aún la aplicación web: registre el pago en integros.`,
+      });
+    }
     const cuentaAnticipo = (cfg.get('INTEGROS_CUENTA_ANTICIPO_EGRESO') ?? '').trim();
     if (e.anticipos.length > 0 && (cuentaAnticipo === '' || cuentaAnticipo === '-1')) {
       throw new ConflictException({
@@ -753,6 +765,53 @@ export class EgresosProveedorService {
         });
       }
 
+      // 7b. Pagos de Dolibarr (convivencia, decisión 2026-12-08): uno por factura o nota crédito,
+      // como registrarPagoFactura de integros, para que integros, Dolibarr y los informes que
+      // restan paiementfourn vean lo pagado. Sin línea de banco propia (ya salió en el paso 7).
+      const idModo =
+        Number(cfg.get('PREDEFINED_PAYMENT_MODE') ?? 0) > 0
+          ? Number(cfg.get('PREDEFINED_PAYMENT_MODE'))
+          : await this.repositorio.idModoPago(tx, codigoModo ?? 'VIR');
+      if (!idModo) {
+        throw new ConflictException({
+          error: 'Configure el modo de pago por defecto (PREDEFINED_PAYMENT_MODE) antes de pagar.',
+        });
+      }
+      const aamm = `${e.fecha.slice(2, 4)}${e.fecha.slice(5, 7)}`;
+      const pagosDolibarr: Array<{
+        id: number;
+        ref: string;
+        factura: FacturaParaPagar;
+        valor: Decimal;
+      }> = [];
+      for (const p of e.facturas) {
+        const f = porId.get(p.id) as FacturaParaPagar;
+        const nota = f.tipo === 2;
+        // Lo que erp-node cuenta como pagado por este egreso: el valor, más el ajuste del descuento
+        // por pronto pago (cierra la factura); en la nota crédito, en negativo.
+        const valor = nota
+          ? Decimal.CERO.restar(Decimal.desdeTexto(p.valor))
+          : Decimal.desdeTexto(p.valor).sumar(
+              Decimal.desdeTexto(descuentos.get(f.id)?.ajuste ?? '0'),
+            );
+        if (!valor.absoluto().mayorQue(Decimal.CERO)) continue;
+        const refPago = await this.repositorio.siguienteRefPagoProveedor(tx, aamm, actor.entity);
+        const idPago = await this.repositorio.pagoDolibarr(tx, {
+          ref: refPago,
+          entity: actor.entity,
+          ahora,
+          fechaPago: `${e.fecha} 12:00:00`,
+          valor: valor.toString(),
+          idModo,
+          refEgreso: ref,
+          idEgreso,
+          idFactura: f.id,
+          notaCredito: nota,
+          idUsuario: actor.id,
+        });
+        pagosDolibarr.push({ id: idPago, ref: refPago, factura: f, valor });
+      }
+
       // 8. Facturas saldadas: pagadas (setPaid), con su evento y auditoría.
       const pagadas: number[] = [];
       for (const p of e.facturas) {
@@ -827,6 +886,14 @@ export class EgresosProveedorService {
           `mov_${l.cuenta}_${k}`,
           `Línea contable ${`${l.cuenta} ${l.nombre ?? ''}`.trim()}${k > 1 ? ` (${k})` : ''}`,
           partes.join(' · '),
+        );
+      }
+      // Pagos de Dolibarr del egreso (integrosPagosTabsFoto: "Pago registrado …").
+      for (const x of pagosDolibarr) {
+        poner(
+          `pago_${x.id}_${x.factura.id}_normal`,
+          `Pago registrado ${x.ref} - factura ${x.factura.ref || `#${x.factura.id}`}`,
+          dineroEgreso(x.valor.toString()),
         );
       }
       await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });

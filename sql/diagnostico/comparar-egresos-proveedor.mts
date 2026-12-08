@@ -7,14 +7,19 @@
  * Compara el egreso (encabezado, detalle y medios), el asiento certificado_egreso, la salida de
  * dinero del banco, el estado de las facturas, los eventos y la auditoría. Diferencias ESPERADAS
  * (decisión 2026-12-04 y correcciones, docs/egresos-proveedor.md):
- *  - integros crea pagos de Dolibarr (paiementfourn, paiementfourn_facturefourn) y su relación
- *    (integros_paiement_rel); erp-node no;
+ *  - los pagos de Dolibarr (paiementfourn, paiementfourn_facturefourn e integros_paiement_rel):
+ *    desde el 2026-12-08 erp-node también los crea (convivencia); se compara lo pagado por factura,
+ *    el formato de la ref y la relación; el fk_bank difiere (integros lo enlaza a su línea de banco,
+ *    erp-node deja 0 porque el dinero sale con las líneas del egreso);
  *  - la línea de banco de integros se enlaza al pago (payment_supplier); la de erp-node al egreso
  *    (payment_egreso_libre);
  *  - con dos medios de pago integros saca todo de la primera cuenta y luego "cuadra": se comparan
  *    los totales por cuenta, no las líneas;
- *  - integros audita el egreso en dos pasos (guardar y validar) y la factura con su pago de
- *    Dolibarr: se compara la foto final del egreso y la de la factura sin las líneas pago_*.
+ *  - integros audita el egreso en dos pasos (guardar y validar); las líneas pago_* (pagos de
+ *    Dolibarr) llevan el id del pago, distinto en cada copia: se compara la foto final del egreso
+ *    y la de la factura sin ellas (lo pagado se compara con los pagos);
+ *  - pronto pago: integros parte el pago en dos (el valor, naturaleza normal, y el ajuste del
+ *    descuento, cruce_mixto); erp-node deja uno con los dos (normal). Lo pagado por factura es igual.
  *
  * Pronto pago (4c): integros arma las líneas con integrosMovimientosDescuentoPago y la de la cuenta
  * por pagar se le pasa amarrada a la factura (la corrección de erp-node); la cuenta 42104001 se crea
@@ -152,6 +157,7 @@ const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
   'sql/2026-12-05_facturas-proveedor-validar.sql',
   'sql/2026-12-05_egresos-proveedor.sql',
   'sql/2026-12-05_egresos-proveedor-anular.sql',
+  'sql/2026-12-08_egresos-pagos-dolibarr.sql',
 ]);
 const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const dbErp = drizzle({ client: dbErpServicios, schema: esquema, mode: 'default' }) as never;
@@ -464,9 +470,44 @@ for (const esc of escenarios) {
   comparar('bank_url (enlace del pago)', urls(ua, 'pago'), urls(ub, 'pago'), true);
 
   const [pa, pb] = await t('paiementfourn');
-  comparar('paiementfourn', pa.length, pb.length, true);
+  const pagadoPorFactura = async (db: Pool, pagos: Filas) => {
+    const idsPago = pagos.map((x) => Number(x.rowid));
+    if (idsPago.length === 0) return [];
+    const filas = await q(
+      db,
+      `SELECT fk_facturefourn AS f, ROUND(SUM(amount), 2) AS v FROM llx_paiementfourn_facturefourn
+        WHERE fk_paiementfourn IN (?) GROUP BY fk_facturefourn ORDER BY fk_facturefourn`,
+      [idsPago],
+    );
+    return filas.map((x) => [Number(x.f), Number(x.v).toFixed(2)]);
+  };
+  comparar(
+    'pagos de Dolibarr (lo pagado por factura)',
+    await pagadoPorFactura(dbPhp, pa),
+    await pagadoPorFactura(dbErpPool, pb),
+  );
+  const pago = (filas: Filas) =>
+    filas.map((x) => ({
+      ref: /^SPAY\d{4}-\d{4,}$/.test(String(x.ref)) ? 'SPAYaamm-nnnn' : x.ref,
+      datep: String(x.datep).slice(0, 10),
+      num_paiement: x.num_paiement,
+      fk_paiement: x.fk_paiement,
+    }));
+  const prontoPago = esc.facturas.some((f) => 'descuento' in f && Boolean(f.descuento));
+  comparar('pagos de Dolibarr (encabezado)', pago(pa), pago(pb), prontoPago);
   const [ra, rb] = await t('integros_paiement_rel');
-  comparar('integros_paiement_rel', ra.length, rb.length, true);
+  const rel = (filas: Filas) =>
+    filas
+      .map((x) => [
+        x.tipo_documento,
+        x.tipo_paiement,
+        Number(x.fk_factura),
+        x.tipo_factura,
+        Number(x.monto).toFixed(2),
+        x.naturaleza,
+      ])
+      .sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y)));
+  comparar('integros_paiement_rel', rel(ra), rel(rb), prontoPago);
 
   const [ea, eb] = await t('actioncomm');
   const evento = (filas: Filas) =>
@@ -491,13 +532,13 @@ for (const esc of escenarios) {
   comparar(
     'auditoría del egreso (foto final)',
     fotoFinal(de(aa, 'egresos'), true),
-    fotoFinal(de(ab, 'egresos')),
+    fotoFinal(de(ab, 'egresos'), true),
   );
   for (const f of esc.facturas) {
     comparar(
       `auditoría de la factura ${f.id} (sin pagos de Dolibarr)`,
       fotoFinal(de(aa, 'facturas_proveedor', f.id), true),
-      fotoFinal(de(ab, 'facturas_proveedor', f.id)),
+      fotoFinal(de(ab, 'facturas_proveedor', f.id), true),
     );
   }
 
@@ -663,7 +704,11 @@ for (const an of ANULACIONES) {
       .filter((f) => f.modulo === 'egresos')
       .flatMap((f) => JSON.parse(String(f.cambios)) as Array<{ campo: string }>)
       .filter((c) => !sinPagos || !/^pago_/.test(c.campo));
-  comparar('auditoría del egreso', cambiosEgreso(aa, !an.estricta), cambiosEgreso(ab, false));
+  comparar(
+    'auditoría del egreso',
+    cambiosEgreso(aa, !an.estricta),
+    cambiosEgreso(ab, !an.estricta),
+  );
   const deFactura = (filas: Filas) => filas.filter((f) => f.modulo === 'facturas_proveedor').length;
   // Corrige integros: la factura que vuelve a pendiente deja su auditoría (integros no).
   comparar('auditoría de las facturas (filas)', deFactura(aa), deFactura(ab), deFactura(ab) > 0);

@@ -294,6 +294,80 @@ export class EgresosProveedorRepositorio {
     return texto(f?.code);
   }
 
+  /** Id del modo de pago por su código (c_paiement), para el pago de Dolibarr sin PREDEFINED_PAYMENT_MODE. */
+  async idModoPago(ej: LegacyEjecutor, codigo: string): Promise<number | null> {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT id FROM ${t('c_paiement')} WHERE code = ${codigo} ORDER BY active DESC, id LIMIT 1`,
+    );
+    return f ? n(f.id) : null;
+  }
+
+  // ── Pago de Dolibarr del egreso (convivencia con integros) ──────────────────────────────
+
+  /**
+   * Siguiente SPAYaamm-nnnn como mod_supplier_payment_bronan: contador global (MAX de todos los
+   * SPAY de la entidad), el aamm de la fecha del pago.
+   */
+  async siguienteRefPagoProveedor(
+    ej: LegacyEjecutor,
+    aamm: string,
+    entity: number,
+  ): Promise<string> {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT MAX(CAST(SUBSTRING(ref FROM 10) AS SIGNED)) AS m FROM ${t('paiementfourn')}
+          WHERE ref LIKE 'SPAY____-%' AND entity = ${entity}`,
+    );
+    const siguiente = n(f?.m) + 1;
+    return `SPAY${aamm}-${siguiente > 9999 ? String(siguiente) : String(siguiente).padStart(4, '0')}`;
+  }
+
+  /**
+   * PaiementFourn::create de un documento (una factura o una nota crédito, con su valor) más la
+   * fila de integros_paiement_rel (registrarRelacionPago, naturaleza normal). Sin línea de banco
+   * propia (fk_bank 0): el dinero ya salió con las líneas del egreso.
+   */
+  async pagoDolibarr(
+    ej: LegacyEjecutor,
+    a: {
+      ref: string;
+      entity: number;
+      ahora: string;
+      fechaPago: string;
+      valor: string;
+      idModo: number;
+      refEgreso: string;
+      idEgreso: number;
+      idFactura: number;
+      notaCredito: boolean;
+      idUsuario: number;
+    },
+  ): Promise<number> {
+    const idPago = await this.insertar(
+      ej,
+      sql`INSERT INTO ${t('paiementfourn')} (ref, entity, datec, datep, amount, multicurrency_amount,
+            fk_paiement, num_paiement, note, fk_user_author, fk_bank)
+          VALUES (${a.ref}, ${a.entity}, ${a.ahora}, ${a.fechaPago}, ${a.valor}, ${a.valor}, ${a.idModo},
+            ${a.refEgreso}, ${a.refEgreso}, ${a.idUsuario}, 0)`,
+    );
+    await ej.execute(
+      sql`INSERT INTO ${t('paiementfourn_facturefourn')} (fk_facturefourn, fk_paiementfourn, amount,
+            multicurrency_amount, multicurrency_code, multicurrency_tx)
+          SELECT f.rowid, ${idPago}, ${a.valor}, ${a.valor}, f.multicurrency_code, COALESCE(f.multicurrency_tx, 1)
+            FROM ${t('facture_fourn')} f WHERE f.rowid = ${a.idFactura}`,
+    );
+    await ej.execute(
+      sql`INSERT INTO ${t('integros_paiement_rel')} (fk_documento, tipo_documento, fk_paiement, tipo_paiement,
+            fk_factura, tipo_factura, monto, naturaleza, fk_documento_cruzado, tipo_documento_cruzado,
+            fk_user_creation, date_creation)
+          VALUES (${a.idEgreso}, 1, ${idPago}, 'supplier', ${a.idFactura},
+            ${a.notaCredito ? 'credit_note_supplier' : 'supplier_invoice'}, ${a.valor}, 'normal', NULL, NULL,
+            ${a.idUsuario}, ${a.ahora})`,
+    );
+    return idPago;
+  }
+
   // ── Cuenta por pagar (getCuentasFacturaAsiento y respaldos de integros) ──────────────────
 
   /** Cuentas 22xx y 2335xx con saldo en el asiento de la factura, de mayor a menor saldo. */

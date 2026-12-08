@@ -2187,12 +2187,13 @@ observación. `EgresosProveedorService` hace en una transacción lo que integros
 permisos: `sql/2026-12-05_egresos-proveedor.sql` (INSERT en el detalle y los métodos de pago del
 egreso).
 
-Sin pagos de Dolibarr (decisión 2026-12-04): no se crean `paiementfourn`,
-`paiementfourn_facturefourn` ni `integros_paiement_rel`; la línea de banco se enlaza al egreso
-(`payment_egreso_libre`, la convención de integros para egresos sin pago de Dolibarr). Mientras
-integros siga en uso: su pantalla de egresos calcula lo pendiente con los pagos de Dolibarr, así que
-una factura **pagada en parte** desde erp-node le aparece allá con todo el saldo (las pagadas del todo
-quedan cerradas y no aparecen).
+La línea de banco se enlaza al egreso (`payment_egreso_libre`). **Pagos de Dolibarr (desde el
+2026-12-08, convivencia con integros):** cada factura o nota crédito del egreso lleva su pago de
+Dolibarr (`paiementfourn` `SPAYaamm-nnnn`, `paiementfourn_facturefourn` e `integros_paiement_rel`),
+como integros, sin línea de banco propia. Así la pantalla de egresos de integros, la de pagos de
+Dolibarr y los informes que restan `paiementfourn` ven lo pagado (antes una factura pagada en parte
+desde erp-node aparecía allá con todo el saldo). Script: `sql/2026-12-08_egresos-pagos-dolibarr.sql`.
+Los egresos hechos en erp-node antes de esta versión no tienen pago de Dolibarr.
 
 | Corrige integros                       | Antes                                                                                                                                                                             | erp-node                                                                                                                                 |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |

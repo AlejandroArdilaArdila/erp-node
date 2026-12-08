@@ -721,3 +721,20 @@ xml-producto-nuevo):**
 - **Sin SQL:** crear productos ya tenía sus permisos.
 - **Publicado (2026-12-08):** con la autorización del usuario, web compilada con restorecon (solo
   web; la API no cambió).
+
+**Compras: los egresos de erp-node crean también los pagos de Dolibarr (2026-12-08, rama
+egresos-pagos-dolibarr):**
+
+- Decisión del usuario (convivencia con integros): una factura pagada en parte desde erp-node salía
+  con todo el saldo en la pantalla de egresos de integros, porque integros resta solo los pagos de
+  Dolibarr. Ahora cada factura o nota crédito del egreso lleva su pago de Dolibarr (`paiementfourn`
+  `SPAYaamm-nnnn`, `paiementfourn_facturefourn` e `integros_paiement_rel`), sin línea de banco
+  propia, y la foto de auditoría del egreso los lista como integros. También corrige los informes de
+  erp-node que restan `paiementfourn` (tablero, edades, documentos de proveedor).
+- **Verificación:** unitarias de egresos (pago por factura, nota en negativo, pronto pago con el
+  ajuste, modo de pago sin `PREDEFINED_PAYMENT_MODE`, otra numeración → 409). Comparador
+  `comparar-egresos-proveedor.mts` con el GRANT nuevo y los permisos de producción: **cero
+  diferencias** (40 esperadas); lo pagado por factura igual a integros en todos los escenarios y las
+  anulaciones borran los pagos. Copias borradas.
+- **SQL que corre el usuario antes de publicar:** `sql/2026-12-08_egresos-pagos-dolibarr.sql`.
+- Los egresos hechos en erp-node antes de esta versión no tienen pago de Dolibarr.

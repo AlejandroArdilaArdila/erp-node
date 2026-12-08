@@ -48,6 +48,8 @@ function crear(
     saldoInicial?: unknown;
     cuentaDescuento?: string;
     asientoFactura?: unknown[];
+    numeracionPagos?: string;
+    modoPredeterminado?: string;
   } = {},
 ) {
   const repositorio = {
@@ -60,7 +62,23 @@ function crear(
       .fn()
       .mockResolvedValue({ id: 139, nombre: 'Porvenir SA', codigoCliente: null, clasificacion: 2 }),
     cuentasBancariasPorId: vi.fn().mockResolvedValue(opciones.cuentas ?? [cuenta(5), cuenta(6)]),
-    codigoModoPago: vi.fn().mockResolvedValue('EFE'),
+    codigoModoPago: vi.fn(async (_tx: unknown, id: number) => (id > 0 ? 'EFE' : null)),
+    idModoPago: vi.fn().mockResolvedValue(4),
+    siguienteRefPagoProveedor: vi
+      .fn()
+      .mockResolvedValueOnce('SPAY2612-0007')
+      .mockResolvedValueOnce('SPAY2612-0008')
+      .mockResolvedValue('SPAY2612-0009'),
+    pagoDolibarr: vi
+      .fn<
+        (
+          tx: unknown,
+          a: { ref: string; valor: string; idFactura: number; notaCredito: boolean },
+        ) => Promise<number>
+      >()
+      .mockResolvedValueOnce(901)
+      .mockResolvedValueOnce(902)
+      .mockResolvedValue(903),
     cuentasPorPagarDelAsiento: vi
       .fn()
       .mockResolvedValue(
@@ -140,9 +158,10 @@ function crear(
       async () =>
         new Map([
           ['INTEGROS_COMPROBANTEEGRESOS_MASCARA', opciones.mascara ?? 'CE{mm}{yy}-{0000000}'],
-          ['PREDEFINED_PAYMENT_MODE', '23'],
+          ['PREDEFINED_PAYMENT_MODE', opciones.modoPredeterminado ?? '23'],
           ['INTEGROS_CUENTA_DESCUENTO_PAGO_PROVEEDOR', opciones.cuentaDescuento ?? ''],
           ['INTEGROS_CUENTA_ANTICIPO_EGRESO', '13300501'],
+          ['SUPPLIER_PAYMENT_ADDON', opciones.numeracionPagos ?? ''],
         ]),
     ),
   };
@@ -237,6 +256,24 @@ describe('EgresosProveedorService', () => {
       [5, '1000', 'EFE'],
       [6, '250.50', 'EFE'],
     ]);
+    // Convivencia: un pago de Dolibarr por factura (también la pagada en parte), sin banco propio.
+    expect(repositorio.siguienteRefPagoProveedor).toHaveBeenCalledWith('TX', '2612', 1);
+    expect(repositorio.pagoDolibarr.mock.calls.map((c) => c[1])).toEqual([
+      {
+        ref: 'SPAY2612-0007',
+        entity: 1,
+        ahora: '2026-12-05 10:30:00',
+        fechaPago: '2026-12-05 12:00:00',
+        valor: '1000',
+        idModo: 23,
+        refEgreso: 'CE1226-0000100',
+        idEgreso: 200,
+        idFactura: 52,
+        notaCredito: false,
+        idUsuario: 7,
+      },
+      expect.objectContaining({ ref: 'SPAY2612-0008', valor: '250.5', idFactura: 53 }),
+    ]);
     // Solo la factura saldada queda pagada, con su evento.
     expect(repositorio.marcarPagada).toHaveBeenCalledTimes(1);
     expect(repositorio.marcarPagada).toHaveBeenCalledWith('TX', 52, 7, '2026-12-05 10:30:00');
@@ -265,6 +302,18 @@ describe('EgresosProveedorService', () => {
       { campo: 'det_fac_53', etiqueta: 'Factura SI53', antes: '', despues: '$ 250,50' },
       { campo: 'metodo_5', etiqueta: 'Método de pago: Cuenta 5', antes: '', despues: '$ 1.000' },
       { campo: 'metodo_6', etiqueta: 'Método de pago: Cuenta 6', antes: '', despues: '$ 250,50' },
+      {
+        campo: 'pago_901_52_normal',
+        etiqueta: 'Pago registrado SPAY2612-0007 - factura SI52',
+        antes: '',
+        despues: '$ 1.000',
+      },
+      {
+        campo: 'pago_902_53_normal',
+        etiqueta: 'Pago registrado SPAY2612-0008 - factura SI53',
+        antes: '',
+        despues: '$ 250,50',
+      },
     ]);
   });
 
@@ -348,6 +397,10 @@ describe('EgresosProveedorService', () => {
         detalle: 'SI52',
       });
       expect(movs[3]).toMatchObject({ fkDoc: 200, amarreRef: null, detalle: 'Descuento SI52' });
+      // El pago de Dolibarr lleva el ajuste: integros ve la factura saldada (1048.50 + 116.50).
+      expect(repositorio.pagoDolibarr.mock.calls.map((c) => [c[1].idFactura, c[1].valor])).toEqual([
+        [52, '1165'],
+      ]);
       expect(repositorio.marcarPagada).toHaveBeenCalledTimes(1);
       const cambios = repositorio.auditoriaEgreso.mock.calls[0]?.[1].cambios ?? [];
       expect(cambios.find((c) => c.campo === 'mov_22050101_1')).toEqual({
@@ -540,6 +593,18 @@ describe('EgresosProveedorService', () => {
     expect(repositorio.crearEgreso).not.toHaveBeenCalled();
   });
 
+  it('convivencia: sin PREDEFINED_PAYMENT_MODE usa el modo del medio; otra numeración de pagos → 409', async () => {
+    const otra = crear({ numeracionPagos: 'mod_supplier_payment_brodator' });
+    await expect(otra.servicio.registrar(USUARIO, PAGO, PAGAR)).rejects.toMatchObject(
+      error(/numeración de pagos a proveedores \(mod_supplier_payment_brodator\)/),
+    );
+    expect(otra.repositorio.crearEgreso).not.toHaveBeenCalled();
+    const sinModo = crear({ modoPredeterminado: '' });
+    await sinModo.servicio.registrar(USUARIO, PAGO, PAGAR);
+    expect(sinModo.repositorio.idModoPago).toHaveBeenCalledWith('TX', 'VIR');
+    expect(sinModo.repositorio.pagoDolibarr.mock.calls[0]?.[1]).toMatchObject({ idModo: 4 });
+  });
+
   describe('notas crédito en el egreso', () => {
     const NOTA = (extra: Record<string, unknown> = {}) =>
       factura(60, { ref: 'SA60', tipo: 2, total: '-300.00000000', subtotal: '-250', ...extra });
@@ -572,6 +637,17 @@ describe('EgresosProveedorService', () => {
           ['22050101', 'C', '300'],
         ]),
       );
+      // Pago de Dolibarr de la factura y de la nota (en negativo), como integros.
+      expect(
+        repositorio.pagoDolibarr.mock.calls.map((c) => [
+          c[1].idFactura,
+          c[1].valor,
+          c[1].notaCredito,
+        ]),
+      ).toEqual([
+        [52, '1000', false],
+        [60, '-300', true],
+      ]);
     });
 
     it('corrige integros: la nota no se aplica por más de su saldo', async () => {
