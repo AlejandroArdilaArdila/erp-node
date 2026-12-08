@@ -2,18 +2,22 @@ import { existsSync } from 'node:fs';
 import { Decimal, phpNumberFormat, textoPdf } from '@erp/shared';
 import PDFDocument from 'pdfkit';
 import {
+  type CierreInforme,
   type Color,
   colorDiferencia,
+  diaCorto,
   type DatosCierrePdf,
   type DocumentoCierre,
   etiquetaImpuesto,
   facturasPendientesOrdenadas,
   type FilaResumenCierre,
+  type ResumenesCierre,
   fmt,
   fmtNeg,
   fmtSigno,
   franjaFechas,
   resumenCierre,
+  type ResumenGeneral,
   textoObservacion,
 } from './cierre-caja-pdf.reglas.js';
 
@@ -327,6 +331,15 @@ class Hoja {
       this.x = x + w;
       this.y = inicio;
     }
+  }
+
+  /** Line de TCPDF con el grosor y el color de trazo actuales. */
+  linea(x1: number, y1: number, x2: number, y2: number): void {
+    this.pdf
+      .lineWidth(this.grosor * K)
+      .moveTo(x1 * K, y1 * K)
+      .lineTo(x2 * K, y2 * K)
+      .stroke(this.trazo);
   }
 
   ln(h: number): void {
@@ -790,20 +803,7 @@ function pintarCierre(h: Hoja, d: DatosCierrePdf, opciones: { sucursales: boolea
   h.ln(5);
 
   // ── Resúmenes por producto externo y por categoría ──
-  tablaResumen(
-    h,
-    'RESUMEN POR PRODUCTOS O SERVICIOS EXTERNOS',
-    'Solo productos o servicios marcados para "Resumen cierre caja". No suma a los totales del cierre.',
-    'PRODUCTO / SERVICIO',
-    d.resumenes.externos,
-  );
-  tablaResumen(
-    h,
-    'RESUMEN POR CATEGORÍA',
-    'Ventas por categoría principal, sin los productos o servicios externos (van en su tabla). No suma a los totales del cierre.',
-    'CATEGORÍA',
-    d.resumenes.categorias,
-  );
+  pintarResumenes(h, d.resumenes, 5);
 
   // ── IMPUESTOS ──
   if (d.impuestos.length > 0) {
@@ -1056,12 +1056,33 @@ function tablaDocumentos(
 }
 
 /** renderTablaResumenCierre: etiqueta | cant. vendida | vendido | cant. devuelta | devuelto | neto. */
+/** renderResumenesCierre: productos externos y categorías (cada una se omite si está vacía). */
+function pintarResumenes(h: Hoja, r: ResumenesCierre, lnDespues: number): void {
+  tablaResumen(
+    h,
+    'RESUMEN POR PRODUCTOS O SERVICIOS EXTERNOS',
+    'Solo productos o servicios marcados para "Resumen cierre caja". No suma a los totales del cierre.',
+    'PRODUCTO / SERVICIO',
+    r.externos,
+    lnDespues,
+  );
+  tablaResumen(
+    h,
+    'RESUMEN POR CATEGORÍA',
+    'Ventas por categoría principal, sin los productos o servicios externos (van en su tabla). No suma a los totales del cierre.',
+    'CATEGORÍA',
+    r.categorias,
+    lnDespues,
+  );
+}
+
 function tablaResumen(
   h: Hoja,
   titulo: string,
   nota: string,
   columna: string,
   filas: FilaResumenCierre[],
+  lnDespues: number,
 ): void {
   if (filas.length === 0) return;
   h.nuevaSiNoCabe(8 + 5 + 1 + 6 + 6 * Math.min(3, filas.length));
@@ -1124,7 +1145,7 @@ function tablaResumen(
   h.cell(w[4], 6, fmt(td), 1, 0, 'R', true);
   h.cell(w[5], 6, fmt(tn), 1, 1, 'R', true);
   h.color(C.texto);
-  h.ln(5);
+  h.ln(lnDespues);
 }
 
 /** DATOS NO SINCRONIZADOS: lo que el POS reportó y no llegó al ERP. */
@@ -1328,6 +1349,352 @@ export async function pdfCierreCaja(
     h.marcaAguaSub = '';
     h.addPage();
     pintarCierre(h, s, { sucursales: o.sucursales });
+  }
+  h.terminar({ empresa: o.empresa, titulo, generado: o.generado, logo: o.logo });
+  return h.fin();
+}
+
+type Alin = 'L' | 'C' | 'R';
+
+/** Título de sección: tamaño 10 centrado y alto 9; si no, alto 7 a la izquierda. */
+function tituloSeccion(h: Hoja, texto: string, tam = 9): void {
+  h.fill(C.fondo);
+  h.draw(C.borde);
+  h.color(C.oscuro);
+  h.font('B', tam);
+  h.cell(ANCHO, tam >= 10 ? 9 : 7, texto, 1, 1, tam >= 10 ? 'C' : 'L', true);
+  h.color(C.texto);
+}
+
+/**
+ * Tabla del resumen general: las cortas (hasta 8 filas) van completas en una hoja; las largas,
+ * con al menos 3 filas. La última fila baja junto con el total.
+ */
+function tablaGeneral(
+  h: Hoja,
+  titulo: string,
+  cols: Array<[number, string, Alin]>,
+  filas: string[][],
+  total: string[] | null,
+): void {
+  if (filas.length === 0) return;
+  const cabecera = () => {
+    h.fill(C.fila);
+    h.font('B', 7);
+    h.color(C.medio);
+    cols.forEach((c, i) => h.cell(c[0], 6, c[1], 1, i === cols.length - 1 ? 1 : 0, c[2], true));
+    h.color(C.texto);
+  };
+  const n = filas.length;
+  h.nuevaSiNoCabe(7 + 6 + (n <= 8 ? 6 * n + (total ? 7 : 0) : 18));
+  tituloSeccion(h, titulo);
+  cabecera();
+  let alterna = false;
+  filas.forEach((f, idx) => {
+    const alto = idx === n - 1 && total ? 13 : 6;
+    if (h.cabeNoCabe(alto)) {
+      h.addPage();
+      cabecera();
+    }
+    h.fill(alterna ? C.alterna : C.blanco);
+    h.font('', 8);
+    cols.forEach((c, i) => h.cell(c[0], 6, f[i], 1, i === cols.length - 1 ? 1 : 0, c[2], true));
+    alterna = !alterna;
+  });
+  if (total) {
+    h.fill(C.fondo);
+    h.font('B', 8);
+    h.color(C.oscuro);
+    cols.forEach((c, i) => h.cell(c[0], 7, total[i], 1, i === cols.length - 1 ? 1 : 0, c[2], true));
+    h.color(C.texto);
+  }
+  h.ln(4);
+}
+
+/** renderResumenGeneralVentas: el consolidado de todas las cajas del informe. */
+function pintarResumenGeneral(h: Hoja, r: ResumenGeneral): void {
+  h.lineWidth(0.2);
+  h.draw(C.borde);
+  const periodo =
+    r.desde !== '' && r.desde === r.hasta
+      ? diaCorto(r.desde)
+      : `${diaCorto(r.desde)} al ${diaCorto(r.hasta)}`;
+  tituloSeccion(h, 'RESUMEN GENERAL DE VENTAS', 10);
+  const etiqueta = (w: number, t: string) => {
+    h.font('B', 8);
+    h.fill(C.fila);
+    h.color(C.medio);
+    h.cell(w, 8, t, 1, 0, 'L', true);
+  };
+  etiqueta(40, 'PERIODO');
+  h.font('', 9);
+  h.fill(C.blanco);
+  h.color(C.texto);
+  h.cell(54, 8, periodo, 1, 0, 'L', true);
+  etiqueta(34, 'TOTAL VENTAS');
+  h.font('B', 10);
+  h.fill(C.blanco);
+  h.color(C.oscuro);
+  h.cell(60, 8, fmt(r.totalVentas), 1, 1, 'R', true);
+  h.color(C.texto);
+  h.ln(4);
+
+  const sesiones = String(r.porCajero.reduce((n, f) => n + f.sesiones, 0));
+  const totalCajeros = fmt(
+    r.porCajero.reduce((a, f) => a.sumar(Decimal.desdeTexto(f.total)), Decimal.CERO),
+  );
+  const porNombre = (f: { nombre: string; sesiones: number; total: string }, nombre: string) => [
+    nombre,
+    String(f.sesiones),
+    fmt(f.total),
+  ];
+  tablaGeneral(
+    h,
+    'VENTAS POR CAJERO',
+    [
+      [108, 'CAJERO', 'L'],
+      [30, 'CIERRES', 'C'],
+      [50, 'TOTAL VENTAS', 'R'],
+    ],
+    r.porCajero.map((f) => porNombre(f, f.nombre)),
+    ['Total', sesiones, totalCajeros],
+  );
+  if (r.porDia.length > 1) {
+    tablaGeneral(
+      h,
+      'VENTAS POR DÍA',
+      [
+        [108, 'DÍA', 'L'],
+        [30, 'CIERRES', 'C'],
+        [50, 'TOTAL VENTAS', 'R'],
+      ],
+      r.porDia.map((f) => porNombre(f, diaCorto(f.nombre))),
+      ['Total', sesiones, totalCajeros],
+    );
+  }
+  tablaGeneral(
+    h,
+    'MEDIOS DE PAGO',
+    [
+      [138, 'MEDIO DE PAGO', 'L'],
+      [50, 'VALOR', 'R'],
+    ],
+    r.medios.map(([k, v]) => [k, fmt(v)]),
+    [
+      'Total medios de pago',
+      fmt(r.medios.reduce((a, [, v]) => a.sumar(Decimal.desdeTexto(v)), Decimal.CERO)),
+    ],
+  );
+  const brutas = Decimal.desdeTexto(r.ventasBrutas);
+  const dev = Decimal.desdeTexto(r.totalDev);
+  tablaGeneral(
+    h,
+    'TRANSACCIONES',
+    [
+      [110, 'CONCEPTO', 'L'],
+      [35, 'CANTIDAD', 'C'],
+      [43, 'VALOR', 'R'],
+    ],
+    [
+      ['Transacciones de venta', String(r.transacciones), fmt(brutas)],
+      ['Devoluciones', String(r.devoluciones), dev.mayorQue(Decimal.CERO) ? fmtNeg(dev) : fmt('0')],
+    ],
+    ['Ventas netas', String(r.transacciones - r.devoluciones), fmt(brutas.restar(dev))],
+  );
+  const suma = (k: 'base' | 'valor') =>
+    fmt(r.impuestos.reduce((a, i) => a.sumar(Decimal.desdeTexto(i[k])), Decimal.CERO));
+  tablaGeneral(
+    h,
+    'IMPUESTOS',
+    [
+      [80, 'IMPUESTO', 'L'],
+      [54, 'BASE', 'R'],
+      [54, 'VALOR', 'R'],
+    ],
+    r.impuestos.map((i) => [etiquetaImpuesto(i.tasa), fmt(i.base), fmt(i.valor)]),
+    ['Total', suma('base'), suma('valor')],
+  );
+  pintarResumenes(h, r.resumenes, 4);
+}
+
+/** RESUMEN GENERAL de un bloque comprimido: transacciones, devoluciones y ventas netas. */
+function resumenBloque(h: Hoja, c: CierreInforme): void {
+  const brutas = Decimal.desdeTexto(c.ventasBrutas);
+  const dev = Decimal.desdeTexto(c.totalDev);
+  h.fill(C.fondo);
+  h.draw(C.borde);
+  h.color(C.oscuro);
+  h.font('B', 9);
+  h.cell(ANCHO, 7, 'RESUMEN GENERAL', 1, 1, 'L', true);
+  h.color(C.texto);
+  h.fill(C.fila);
+  h.font('B', 7);
+  h.color(C.medio);
+  h.cell(110, 6, 'CONCEPTO', 1, 0, 'L', true);
+  h.cell(35, 6, 'CANTIDAD', 1, 0, 'C', true);
+  h.cell(43, 6, 'VALOR', 1, 1, 'R', true);
+  h.fill(C.blanco);
+  h.font('', 8);
+  h.color(C.texto);
+  h.cell(110, 6, 'Transacciones de venta', 1, 0, 'L', true);
+  h.cell(35, 6, String(c.transacciones), 1, 0, 'C', true);
+  h.cell(43, 6, fmt(brutas), 1, 1, 'R', true);
+  h.cell(110, 6, 'Devoluciones', 1, 0, 'L', true);
+  h.cell(35, 6, String(c.devoluciones), 1, 0, 'C', true);
+  h.color(C.rojo);
+  h.cell(43, 6, dev.mayorQue(Decimal.CERO) ? fmtNeg(dev) : fmt('0'), 1, 1, 'R', true);
+  h.fill(C.fila);
+  h.font('B', 8);
+  h.color(C.medio);
+  h.cell(110, 6, 'Ventas netas', 1, 0, 'L', true);
+  h.cell(35, 6, String(c.transacciones - c.devoluciones), 1, 0, 'C', true);
+  h.font('B', 9);
+  h.color(C.oscuro);
+  h.cell(43, 6, fmt(brutas.restar(dev)), 1, 1, 'R', true);
+  h.color(C.texto);
+  h.ln(4);
+}
+
+/** IMPUESTOS de un bloque comprimido. */
+function impuestosBloque(h: Hoja, impuestos: CierreInforme['impuestos']): void {
+  if (impuestos.length === 0) return;
+  h.nuevaSiNoCabe(7 + 6 + 6 * impuestos.length + 6);
+  h.fill(C.fondo);
+  h.draw(C.borde);
+  h.color(C.oscuro);
+  h.font('B', 9);
+  h.cell(ANCHO, 7, 'IMPUESTOS', 1, 1, 'L', true);
+  h.fill(C.fila);
+  h.font('B', 7);
+  h.color(C.medio);
+  h.cell(80, 6, 'IMPUESTO', 1, 0, 'L', true);
+  h.cell(54, 6, 'BASE', 1, 0, 'R', true);
+  h.cell(54, 6, 'VALOR', 1, 1, 'R', true);
+  h.color(C.texto);
+  let alterna = false;
+  let base = Decimal.CERO;
+  let valor = Decimal.CERO;
+  for (const i of impuestos) {
+    h.fill(alterna ? C.alterna : C.blanco);
+    h.font('B', 8);
+    h.color(C.medio);
+    h.cell(80, 6, etiquetaImpuesto(i.tasa), 1, 0, 'L', true);
+    h.font('', 8);
+    h.color(C.texto);
+    h.cell(54, 6, fmt(i.base), 1, 0, 'R', true);
+    h.font('B', 8);
+    h.cell(54, 6, fmt(i.valor), 1, 1, 'R', true);
+    base = base.sumar(Decimal.desdeTexto(i.base));
+    valor = valor.sumar(Decimal.desdeTexto(i.valor));
+    alterna = !alterna;
+  }
+  h.fill(C.fila);
+  h.font('B', 8);
+  h.color(C.medio);
+  h.cell(80, 6, 'Total', 1, 0, 'L', true);
+  h.color(C.oscuro);
+  h.cell(54, 6, fmt(base), 1, 0, 'R', true);
+  h.cell(54, 6, fmt(valor), 1, 1, 'R', true);
+  h.color(C.texto);
+  h.ln(4);
+}
+
+/** renderCierreMulti en modo comprimido (sin el consolidado final: va el resumen al comienzo). */
+function pintarCierresComprimidos(h: Hoja, cierres: CierreInforme[]): void {
+  h.lineWidth(0.2);
+  h.draw(C.borde);
+  const etiqueta = (w: number, t: string) => {
+    h.font('B', 8);
+    h.fill(C.fila);
+    h.color(C.medio);
+    h.cell(w, 8, t, 1, 0, 'L', true);
+  };
+  const valor = (w: number, t: string, ln: 0 | 1, alin: Alin) => {
+    h.font('', 9);
+    h.fill(C.blanco);
+    h.color(C.texto);
+    h.cell(w, 8, t, 1, ln, alin, true);
+  };
+  for (const c of cierres) {
+    h.fill(C.fondo);
+    h.draw(C.borde);
+    h.color(C.oscuro);
+    h.font('B', 10);
+    h.cell(ANCHO, 9, c.usuario.toLocaleUpperCase('es'), 1, 1, 'L', true);
+    h.color(C.texto);
+    etiqueta(40, 'BASE');
+    valor(54, fmt(c.base), 0, 'R');
+    etiqueta(34, 'ESTADO');
+    valor(60, c.abierta ? 'Abierto' : 'Cerrado', 1, 'L');
+    etiqueta(40, 'FECHA APERTURA');
+    valor(54, c.fechaApertura || '—', 0, 'L');
+    etiqueta(34, 'FECHA CIERRE');
+    valor(60, c.fechaCierre ?? '—', 1, 'L');
+    etiqueta(40, 'TOTAL VENTAS');
+    h.font('B', 10);
+    h.fill(C.blanco);
+    h.color(C.oscuro);
+    h.cell(148, 8, fmt(c.totalVentas), 1, 1, 'R', true);
+    h.color(C.texto);
+    if (c.medios.length > 0) {
+      h.font('B', 8);
+      h.fill(C.fila);
+      h.color(C.medio);
+      h.cell(94, 6, 'MEDIO DE PAGO', 1, 0, 'L', true);
+      h.cell(94, 6, 'VALOR', 1, 1, 'R', true);
+      h.color(C.texto);
+      let alterna = false;
+      for (const [tipo, v] of c.medios) {
+        h.font('', 8);
+        h.fill(alterna ? C.alterna : C.blanco);
+        h.color(C.texto);
+        h.cell(94, 6, tipo, 1, 0, 'L', true);
+        h.cell(94, 6, fmt(v), 1, 1, 'R', true);
+        alterna = !alterna;
+      }
+    }
+    h.ln(2);
+    resumenBloque(h, c);
+    pintarResumenes(h, c.resumenes, 4);
+    impuestosBloque(h, c.impuestos);
+    // Separador entre cierres.
+    h.ln(3);
+    h.draw(C.claro);
+    h.lineWidth(0.6);
+    h.linea(MARGEN.izq, h.y, MARGEN.izq + ANCHO, h.y);
+    h.lineWidth(0.2);
+    h.draw(C.borde);
+    h.ln(6);
+  }
+}
+
+/**
+ * Informe de cierres de un rango (downloadPdf de CierresApi): el resumen general de ventas y luego,
+ * «comprimido», un bloque por cajero y día (generarCierreMulti, título «Informe de Cierres»), o,
+ * «detallado», una hoja por sesión como el PDF de la sesión (generarCierreFilasMultiples, título
+ * «Cierres de caja»).
+ */
+export async function pdfInformeCierres(
+  resumen: ResumenGeneral,
+  contenido:
+    | { modo: 'comprimido'; cierres: CierreInforme[] }
+    | { modo: 'detallado'; sesiones: DatosCierrePdf[] },
+  o: OpcionesPdfCierre,
+): Promise<Buffer> {
+  const titulo = contenido.modo === 'comprimido' ? 'Informe de Cierres' : 'Cierres de caja';
+  const h = new Hoja(titulo, o.registro ?? null, o.posiciones ?? null);
+  h.addPage();
+  pintarResumenGeneral(h, resumen);
+  if (contenido.modo === 'comprimido') {
+    h.nuevaSiNoCabe(60);
+    pintarCierresComprimidos(h, contenido.cierres);
+  } else {
+    for (const s of contenido.sesiones) {
+      h.marcaAgua = '';
+      h.marcaAguaSub = '';
+      h.addPage();
+      pintarCierre(h, s, { sucursales: o.sucursales });
+    }
   }
   h.terminar({ empresa: o.empresa, titulo, generado: o.generado, logo: o.logo });
   return h.fin();

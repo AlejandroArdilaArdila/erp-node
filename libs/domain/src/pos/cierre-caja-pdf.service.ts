@@ -5,12 +5,15 @@ import { ResumenCierreProductosService } from '@erp/domain/productos';
 import { logoEmpresaPdf } from '@erp/dolibarr';
 import { AppConfig, Decimal, esDiaValido, formatearFechaHora, Reloj } from '@erp/shared';
 import { AperturasWebRepositorio } from './aperturas-web.repositorio.js';
-import { type OpcionesPdfCierre, pdfCierreCaja } from './cierre-caja-pdf.js';
+import { type OpcionesPdfCierre, pdfCierreCaja, pdfInformeCierres } from './cierre-caja-pdf.js';
 import {
+  agruparPorDia,
+  cierreInforme,
   type DatosCierrePdf,
   type DocumentoCierre,
   pendientesVerificados,
   reportePos,
+  resumenGeneral,
   type ResumenesCierre,
   resumenesCierre,
   unirSesiones,
@@ -29,6 +32,23 @@ const conRegistro = (o: OpcionesPdfCierre, r?: RegistroPdf): OpcionesPdfCierre =
   registro: r?.textos,
   posiciones: r?.posiciones,
 });
+
+/** Filtros del informe de cierres de un rango. */
+export interface FiltrosInformeCierres {
+  desde?: string;
+  hasta?: string;
+  /** 'comprimido' (por defecto) o 'detallado'. */
+  modo?: string;
+  /** Solo estas sesiones (las de la lista filtrada); sin ids, todas las del rango. */
+  ids?: unknown;
+}
+
+/** Un año de cajas como máximo, como la lista. */
+const MAX_DIAS_INFORME = 366;
+/** Sesiones que se leen a la vez. */
+const LOTE = 6;
+/** Sesiones de un informe como máximo. */
+export const MAX_SESIONES_INFORME = 5000;
 
 export interface PdfCierre {
   nombre: string;
@@ -110,6 +130,89 @@ export class CierreCajaPdfService {
         'Cierres de caja',
         conRegistro(cfg.opciones, registro),
       ),
+    };
+  }
+
+  /**
+   * Informe de cierres de un rango (downloadPdf de CierresApi, el botón «Informe» de la lista):
+   * resumen general de ventas y, «comprimido», un bloque por cajero y día; «detallado», una hoja
+   * por sesión. Corrige integros: el detallado arma cada hoja con los datos del ERP, igual que el
+   * PDF de la sesión (integros usaba lo que reportó el POS y pintaba otra cosa que el botón de la
+   * fila), y las fechas van como parámetros.
+   */
+  async rango(f: FiltrosInformeCierres, registro?: RegistroPdf): Promise<PdfCierre> {
+    const desde = f.desde ?? '';
+    const hasta = f.hasta ?? '';
+    if (!esDiaValido(desde) || !esDiaValido(hasta)) {
+      throw new BadRequestException({ error: 'Fechas inválidas.' });
+    }
+    if (hasta < desde) {
+      throw new BadRequestException({ error: 'La fecha final es anterior a la inicial.' });
+    }
+    const dias = (Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000;
+    if (dias >= MAX_DIAS_INFORME) {
+      throw new BadRequestException({ error: 'Elija un rango de hasta un año.' });
+    }
+    const modo = f.modo ?? 'comprimido';
+    if (modo !== 'comprimido' && modo !== 'detallado') {
+      throw new BadRequestException({ error: 'Modo inválido.' });
+    }
+    let filtro: number[] | null = null;
+    if (f.ids !== undefined && f.ids !== null) {
+      if (
+        !Array.isArray(f.ids) ||
+        f.ids.length > MAX_SESIONES_INFORME ||
+        !f.ids.every((x) => Number.isSafeInteger(x) && (x as number) > 0)
+      ) {
+        throw new BadRequestException({ error: 'Sesiones inválidas.' });
+      }
+      filtro = [...new Set(f.ids as number[])];
+    }
+    const ids = await this.aperturas.sesionesDelRango(desde, hasta, filtro);
+    if (ids.length > MAX_SESIONES_INFORME) {
+      throw new BadRequestException({
+        error: `El informe admite hasta ${MAX_SESIONES_INFORME} sesiones: elija un rango menor.`,
+      });
+    }
+    const cfg = await this.configuracion();
+    const sesiones: Array<{ id: number; datos: DatosCierrePdf }> = [];
+    for (let i = 0; i < ids.length; i += LOTE) {
+      const lote = ids.slice(i, i + LOTE);
+      const datos = await Promise.all(lote.map((id) => this.datosSesion(id, cfg.categoria)));
+      lote.forEach((id, n) => {
+        const d = datos[n];
+        if (d) sesiones.push({ id, datos: d });
+      });
+    }
+    if (sesiones.length === 0) {
+      throw new NotFoundException({ error: 'No hay cierres en ese rango.' });
+    }
+    const bloques = sesiones.map((s) => cierreInforme(s.id, s.datos));
+    const resumen = resumenGeneral(
+      bloques,
+      await this.resumenes(
+        sesiones.map((s) => s.id),
+        cfg.categoria,
+      ),
+    );
+    const opciones = conRegistro(cfg.opciones, registro);
+    if (modo === 'detallado') {
+      return {
+        nombre: `cierres_detallado_${desde}_${hasta}.pdf`,
+        contenido: await pdfInformeCierres(
+          resumen,
+          { modo, sesiones: sesiones.map((s) => s.datos) },
+          opciones,
+        ),
+      };
+    }
+    const cierres = agruparPorDia(bloques);
+    for (const c of cierres) {
+      if (c.ids.length > 1) c.resumenes = await this.resumenes(c.ids, cfg.categoria);
+    }
+    return {
+      nombre: `informe_cierres_${desde}_${hasta}.pdf`,
+      contenido: await pdfInformeCierres(resumen, { modo, cierres }, opciones),
     };
   }
 
@@ -196,6 +299,7 @@ export class CierreCajaPdfService {
       sucursal: i.sucursal,
       turno: i.turno,
       base: dec(i.base),
+      totalVentas: dec(i.totalVentas),
       metodos: [...i.metodosPago].map(([k, v]) => [k, dec(v)]),
       entradas: dec(i.mEntradas),
       salidas: dec(i.mSalidas),

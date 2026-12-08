@@ -1,7 +1,9 @@
 import { phpJsonDecode } from '@erp/shared';
 import { describe, expect, it } from 'vitest';
-import { pdfCierreCaja } from './cierre-caja-pdf.js';
+import { pdfCierreCaja, pdfInformeCierres } from './cierre-caja-pdf.js';
 import {
+  agruparPorDia,
+  cierreInforme,
   type DatosCierrePdf,
   etiquetaImpuesto,
   franjaFechas,
@@ -9,6 +11,7 @@ import {
   reportePos,
   resumenCierre,
   resumenesCierre,
+  resumenGeneral,
   textoObservacion,
   unirSesiones,
 } from './cierre-caja-pdf.reglas.js';
@@ -23,6 +26,7 @@ const sesion = (d: Partial<DatosCierrePdf> = {}): DatosCierrePdf => ({
   sucursal: null,
   turno: null,
   base: '100000',
+  totalVentas: '500000',
   metodos: [
     ['Efectivo', '300000'],
     ['CREDIBANCO', '200000'],
@@ -348,5 +352,84 @@ describe('PDF', () => {
     expect(Math.max(...posiciones.map(([p]) => p))).toBeGreaterThan(1);
     // Ninguna celda pasa del margen inferior (279,4 − 14 mm).
     expect(posiciones.every(([, y]) => y <= 265.4)).toBe(true);
+  });
+});
+
+describe('informe de cierres del rango', () => {
+  const tres = () => [
+    cierreInforme(
+      9,
+      sesion({
+        fechaApertura: '2026-12-02 14:00:00',
+        fechaCierre: null,
+        cajaAbierta: true,
+        totalVentas: '100000',
+        metodos: [['Nequi', '100000']],
+        impuestos: [{ tasa: '5', base: '100', valor: '5' }],
+      }),
+    ),
+    cierreInforme(8, sesion()),
+    cierreInforme(7, sesion({ usuario: 'Beto', fechaApertura: '2026-12-01 08:00:00' })),
+  ];
+
+  it('agrupa por cajero y día: suma y corrige base, estado y cierre de integros', () => {
+    const g = agruparPorDia(tres());
+    expect(g.map((c) => [c.usuario, c.ids])).toEqual([
+      ['Ana Pérez', [9, 8]],
+      ['Beto', [7]],
+    ]);
+    expect(g[0]).toMatchObject({
+      base: '200000',
+      totalVentas: '600000',
+      abierta: true,
+      fechaCierre: null,
+      transacciones: 4,
+      devoluciones: 2,
+    });
+    // Medios e impuestos en el orden en que aparecen.
+    expect(g[0].medios.map(([k]) => k)).toEqual(['Nequi', 'Efectivo', 'CREDIBANCO']);
+    expect(g[0].impuestos.map((i) => i.tasa)).toEqual(['5', '19.000']);
+  });
+
+  it('resumen general: por cajero (mayor total primero), por día y medios por valor', () => {
+    const r = resumenGeneral(tres(), { externos: [], categorias: [] });
+    expect(r.desde).toBe('2026-12-01');
+    expect(r.hasta).toBe('2026-12-02');
+    expect(r.totalVentas).toBe('1100000');
+    expect(r.porCajero).toEqual([
+      { nombre: 'Ana Pérez', sesiones: 2, total: '600000' },
+      { nombre: 'Beto', sesiones: 1, total: '500000' },
+    ]);
+    expect(r.porDia.map((f) => f.nombre)).toEqual(['2026-12-01', '2026-12-02']);
+    expect(r.medios).toEqual([
+      ['Efectivo', '600000'],
+      ['CREDIBANCO', '400000'],
+      ['Nequi', '100000'],
+    ]);
+    expect(r.impuestos.map((i) => i.tasa)).toEqual(['19', '5']);
+  });
+
+  it('PDF comprimido: resumen general y un bloque por cajero y día', async () => {
+    const registro: string[] = [];
+    const bloques = tres();
+    const pdf = await pdfInformeCierres(
+      resumenGeneral(bloques, { externos: [], categorias: [] }),
+      { modo: 'comprimido', cierres: agruparPorDia(bloques) },
+      { empresa: 'X', logo: null, sucursales: false, generado: '08/12/2026 10:00', registro },
+    );
+    expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+    const secciones = registro.filter((t) => /^[A-ZÍ ]{6,}$/.test(t) && !t.includes('CANT'));
+    expect(secciones.slice(0, 6)).toEqual([
+      'RESUMEN GENERAL DE VENTAS',
+      'PERIODO',
+      'TOTAL VENTAS',
+      'VENTAS POR CAJERO',
+      'CAJERO',
+      'CIERRES',
+    ]);
+    expect(registro).toContain('VENTAS POR DÍA');
+    expect(registro).toContain('ANA PÉREZ');
+    expect(registro[registro.indexOf('ANA PÉREZ') + 4]).toBe('Abierto');
+    expect(registro[registro.indexOf('ANA PÉREZ') + 8]).toBe('—');
   });
 });

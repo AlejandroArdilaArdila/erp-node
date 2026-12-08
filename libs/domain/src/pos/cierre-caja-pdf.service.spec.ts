@@ -15,6 +15,7 @@ const informe = (id: number, d: Record<string, unknown> = {}) => ({
   device_ape: 'CAJA',
   device_cierre: 'CAJA',
   base: 0,
+  totalVentas: 1000,
   metodosPago: new Map([['Efectivo', 1000]]),
   mEntradas: 0,
   mSalidas: 0,
@@ -58,7 +59,12 @@ function crear(
     {
       sesion: vi.fn(async () => ({ cuadreJson: o.cuadre ?? null, cerrado: true })),
     } as never,
-    { sesionesDelDia: vi.fn(async () => o.ids ?? []) } as never,
+    {
+      sesionesDelDia: vi.fn(async () => o.ids ?? []),
+      sesionesDelRango: vi.fn(
+        async (_d: string, _h: string, ids: number[] | null) => ids ?? o.ids ?? [],
+      ),
+    } as never,
     facturas as never,
     productos as never,
     { valores: async () => new Map([['MAIN_INFO_SOCIETE_NOM', 'EMPRESA']]) } as never,
@@ -109,5 +115,66 @@ describe('CierreCajaPdfService', () => {
     await servicio.dia(4, '2026-12-02', 'agrupado', agr);
     expect(agr.textos.filter((t) => t === 'RESUMEN DE CIERRE')).toHaveLength(1);
     expect(agr.textos).toContain('$2.000');
+  });
+
+  it('informe del rango: comprimido agrupa por cajero y día; detallado, una hoja por sesión', async () => {
+    const { servicio } = crear({
+      informes: {
+        9: informe(9, { fecha_apertura: '2026-12-02 14:00:00', base: 500 }),
+        8: informe(8, { base: 300 }),
+        7: informe(7, { usuario: 'Beto', fecha_apertura: '2026-12-01 08:00:00' }),
+      },
+      ids: [9, 8, 7],
+    });
+    const registro = { textos: [] as string[], posiciones: [] as Array<[number, number]> };
+    const r = await servicio.rango({ desde: '2026-12-01', hasta: '2026-12-02' }, registro);
+    expect(r.nombre).toBe('informe_cierres_2026-12-01_2026-12-02.pdf');
+    const t = registro.textos;
+    expect(t.slice(0, 6)).toEqual([
+      'RESUMEN GENERAL DE VENTAS',
+      'PERIODO',
+      '01/12/2026 al 02/12/2026',
+      'TOTAL VENTAS',
+      '$3.000',
+      'VENTAS POR CAJERO',
+    ]);
+    // Ana tiene dos sesiones el 2 de diciembre: un bloque con la base sumada.
+    const ana = t.indexOf('ANA');
+    expect(t.slice(ana, ana + 5)).toEqual(['ANA', 'BASE', '$800', 'ESTADO', 'Cerrado']);
+    expect(t.filter((x) => x === 'ANA')).toHaveLength(1);
+    expect(t).toContain('BETO');
+
+    const det = { textos: [] as string[], posiciones: [] as Array<[number, number]> };
+    const d = await servicio.rango(
+      { desde: '2026-12-01', hasta: '2026-12-02', modo: 'detallado', ids: [7] },
+      det,
+    );
+    expect(d.nombre).toBe('cierres_detallado_2026-12-01_2026-12-02.pdf');
+    expect(det.textos[0]).toBe('RESUMEN GENERAL DE VENTAS');
+    // Resumen en la hoja 1 y la sesión en la 2.
+    expect(det.posiciones[det.posiciones.length - 1][0]).toBe(2);
+  });
+
+  it('informe del rango: valida fechas, modo y sesiones', async () => {
+    const { servicio } = crear({ ids: [] });
+    const error = (e: string) => ({ response: { error: e } });
+    await expect(
+      servicio.rango({ desde: '2026-13-01', hasta: '2026-12-02' }),
+    ).rejects.toMatchObject(error('Fechas inválidas.'));
+    await expect(
+      servicio.rango({ desde: '2026-12-03', hasta: '2026-12-02' }),
+    ).rejects.toMatchObject(error('La fecha final es anterior a la inicial.'));
+    await expect(
+      servicio.rango({ desde: '2025-12-01', hasta: '2026-12-02' }),
+    ).rejects.toMatchObject(error('Elija un rango de hasta un año.'));
+    await expect(
+      servicio.rango({ desde: '2026-12-01', hasta: '2026-12-02', modo: 'otro' }),
+    ).rejects.toMatchObject(error('Modo inválido.'));
+    await expect(
+      servicio.rango({ desde: '2026-12-01', hasta: '2026-12-02', ids: ['1 OR 1'] }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      servicio.rango({ desde: '2026-12-01', hasta: '2026-12-02' }),
+    ).rejects.toMatchObject(error('No hay cierres en ese rango.'));
   });
 });
