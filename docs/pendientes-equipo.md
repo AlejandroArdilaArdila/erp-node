@@ -3372,8 +3372,9 @@ en la ficha. **Revisar con una base con cartera de clientes antes de producción
 
 ### Aplicación web: pantallas de los informes (2026-12-08)
 
-`/m/informes` (menú Informes) muestra los 23 informes de las secciones anteriores, cada uno con el
-permiso de su menú en Dolibarr. Parámetros, grilla del servidor con filtros, orden y vista, totales
+`/m/informes` muestra los 23 informes de las secciones anteriores, cada uno con el permiso de su
+menú en Dolibarr. Cada informe es una entrada del menú lateral, en el grupo Informes con
+subtítulos por área (2026-12-08). La ruta `/m/informes` la abre cualquiera de esos permisos. Parámetros, grilla del servidor con filtros, orden y vista, totales
 del pie y detalle en panel lateral: facturas de una fila cliente×producto, ventas por día de
 productos por cliente y la ficha de cartera del tercero.
 

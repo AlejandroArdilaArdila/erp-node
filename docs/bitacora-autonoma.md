@@ -609,3 +609,13 @@ erp-node-mercaboy` (health 200; `POST /api/web/informes/pdf` sin sesión 401) y 
   constantes de cada informe) y e2e de permisos: con solo «ver», Ventas por mes e Inventario dan 403. En el banco se cambiaron Ventas por producto, Existencias, Compras por proveedor y Utilidad
   real: la nota cambia y la consulta se repite. Después se restauraron los valores de la copia.
 - **Sin SQL:** erp-node ya tenía INSERT y DELETE sobre `llx_const`.
+
+**Informes en el menú lateral (2026-12-08, rama menu-informes):**
+
+- Pedido del usuario. El grupo Informes del menú lista cada informe que el usuario puede ver, con
+  subtítulos por área. Los nombres largos ocupan dos líneas. La página de informes ya no tiene su
+  propia lista a la izquierda; sin informe elegido muestra las tarjetas.
+- `ModuloMenu` admite `consulta` (`?informe=…`) y `seccion`. `MODULOS` deja una sola ruta por
+  módulo; la de informes la abre cualquiera de sus permisos (`|`).
+- **Verificación:** `npm run check` (3589 unitarias, 378 e2e) y 150 pruebas web. En el banco se
+  vieron Existencias y Ventas por cliente y producto, cada una resaltada en el menú.
