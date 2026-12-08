@@ -422,3 +422,5 @@ sesión) y web publicada. Sigue P3: los PDF del cierre.
   - Web: 131 pruebas; build en el scratchpad sin errores.
   - PDF de muestra revisado como imagen.
 - **Sin script SQL:** solo lee.
+- **Estado:** unido en `feat/tablero-inicio` (ea927f1). Sin publicar: el clasificador de permisos negó
+  los pasos de `publicarCambios`. Falta la autorización del usuario.
