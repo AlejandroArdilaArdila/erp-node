@@ -652,3 +652,5 @@ erp-node-mercaboy` (health 200; `POST …/ventas/productos/explicar` sin sesión
   el banco se eligieron dos productos: la consulta envía `productos: [5565, 7264]` y trae sus 2
   filas.
 - **Sin SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, web compilada con restorecon (solo
+  web; la API no cambió).
