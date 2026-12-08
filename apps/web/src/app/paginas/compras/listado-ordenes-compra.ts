@@ -341,6 +341,10 @@ const opciones = (m: Record<string | number, string>) =>
         [titulo]="titulo()"
         subtitulo="Orden de compra"
         [urlVentana]="f === 'nuevo' ? null : '/v/ordenes-compra/' + f"
+        [pestanas]="fichaOrden()?.pestanasTitulo() ?? []"
+        [pestanaActiva]="fichaOrden()?.pestanaActiva() ?? null"
+        (elegirPestana)="fichaOrden()?.elegirPestana($event)"
+        (cerrarPestana)="fichaOrden()?.cerrarPestana($event)"
         (cerrar)="cerrar()"
       >
         @if (f === 'nuevo') {
@@ -448,6 +452,8 @@ export class ListadoOrdenesCompra implements OnInit {
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly nueva = viewChild(NuevaOrdenCompra);
   private readonly vista = viewChild(VistaGrilla);
+  /** La ficha abierta en el panel: sus pestañas van junto al título. */
+  protected readonly fichaOrden = viewChild(FichaOrdenCompraComponente);
 
   protected readonly opcionesEstado = opciones(ESTADOS_ORDEN_COMPRA);
   protected readonly opcionesFacturada = [
