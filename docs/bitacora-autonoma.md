@@ -450,3 +450,5 @@ sesión) y web publicada.
 - **Verificación:** lint, formato y 131 pruebas web. Capturas en el banco
   (`mercaboy_prueba_capturas`, factura de 72 líneas) en el panel y en la ventana sola.
 - **Sin cambios de API ni SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, web compilada y restorecon; la API no
+  cambió (health ok).
