@@ -163,6 +163,7 @@ function leerContraido(): boolean {
                     }
                     <a
                       class="item modulo"
+                      [class.en-seccion]="!!m.seccion"
                       [routerLink]="['/m', m.clave]"
                       [queryParams]="m.consulta ?? null"
                       [class.activo]="activo(m)"
@@ -318,6 +319,15 @@ function leerContraido(): boolean {
       min-height: 2.3rem;
       padding-left: 2.6rem;
       font: var(--mat-sys-body-medium);
+    }
+    /* Entradas de un área (los informes): nombres largos en dos líneas, sin cortarlos. */
+    .modulo.en-seccion {
+      padding-top: 0.3rem;
+      padding-bottom: 0.3rem;
+    }
+    .modulo.en-seccion span {
+      white-space: normal;
+      line-height: 1.2;
     }
     /* Subtítulo de un área dentro del grupo (las áreas de los informes). */
     .seccion {
