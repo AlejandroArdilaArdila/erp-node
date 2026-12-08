@@ -56,6 +56,7 @@ function armar(
     sugeridas as unknown as ComprasSugeridasService,
     repositorio as unknown as ComprasSugeridasRepositorio,
     edicion as unknown as OrdenesCompraEdicionService,
+    { ahora: () => new Date(2026, 11, 8, 13, 24, 8) } as never,
   );
   return { servicio, sugeridas, repositorio, edicion };
 }
@@ -163,6 +164,7 @@ describe('ComprasSugeridasOrdenesService', () => {
       periodo: '15d',
       productos: 1,
       entidad: 1,
+      ahora: '2026-12-08 13:24:08',
     });
   });
 
