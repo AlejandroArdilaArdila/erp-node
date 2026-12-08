@@ -168,6 +168,28 @@ export function joinsCostoSql(
 }
 
 /**
+ * Descripción de cada fuente del costo, como la de informesFuentesCosto: dice que incluye los
+ * impuestos especiales (y el flete) solo si esta base tiene esas columnas. El PMP no lo dice: en
+ * Dolibarr depende de la versión instalada de Integros, que erp-node no lee.
+ */
+export function descripcionesFuenteCosto(cols: ColumnasCosto): Record<FuenteCosto, string> {
+  const linea = impuestosEspecialesSql('x', cols.lineaCompra, 'impuesto_consumo') !== '0';
+  const pfp = impuestosEspecialesSql('x', cols.precioProveedor) !== '0';
+  const ficha = impuestosFichaSql('x', cols.producto) !== '0';
+  const sinPfp =
+    ' Esta instalación no guarda impuestos especiales en los precios de proveedor, así que no los incluye.';
+  return {
+    pmp: 'Costo promedio ponderado del producto (campo PMP de la ficha). El sistema lo recalcula con cada entrada de inventario por compra. Es el costo actual: el mismo para todas las fechas del informe.',
+    ultima_factura: `Precio unitario de la línea más reciente del producto en una factura de compra validada (total de la línea, ya con descuento, ${linea ? 'más sus impuestos especiales y flete, ' : ''}dividido por la cantidad). Es lo último que realmente se pagó.`,
+    ultimo_proveedor: `El precio de compra registrado más recientemente en la pestaña "Precios de proveedor" del producto, de cualquier proveedor, con su descuento aplicado${pfp ? ', más el flete y los impuestos especiales por unidad guardados en ese precio.' : `.${sinPfp}`}`,
+    mejor_proveedor: `El precio unitario más bajo (con su descuento aplicado) entre todos los proveedores registrados en "Precios de proveedor" del producto${pfp ? ', más el flete y los impuestos especiales por unidad de ese precio.' : `.${sinPfp}`}`,
+    costo: `El campo "Precio de costo" de la ficha del producto${ficha ? ', más los impuestos especiales activos de la ficha.' : '.'}`,
+    venta:
+      'El costo que quedó guardado en cada línea de la factura al momento de vender (el campo "Costo" de la línea: PMP, precio de costo o el que se escribió). Es el costo de ese día, así que cambia mes a mes.',
+  };
+}
+
+/**
  * Productos vendidos por cuenta de terceros (pct_participacion > 0 en la ficha): su costo es la
  * venta neta de la línea menos ese %, sin importar la fuente (informesConParticipacionAlmacen).
  */
@@ -187,12 +209,21 @@ export function conParticipacionAlmacen(costo: CostoSql, cols: ColumnasCosto, p 
  * 'venta' (el costo guardado en la línea al vender) va primero si es la elegida, pero nunca es
  * respaldo de otra: el POS guarda ahí el precio de venta sin IVA.
  */
-export function costoUnitarioSql(fuente: FuenteCosto, cols: ColumnasCosto, p = 'p'): CostoSql {
+export function costoUnitarioSql(
+  fuente: FuenteCosto,
+  cols: ColumnasCosto,
+  p = 'p',
+  productos = '',
+): CostoSql {
   const expr =
     fuente === 'venta'
       ? 'COALESCE(NULLIF(fd.buy_price_ht, 0), cprod.costo, 0)'
       : 'COALESCE(cprod.costo, 0)';
-  return conParticipacionAlmacen({ expr, join: joinsCostoSql(p, fuente, cols) }, cols, p);
+  return conParticipacionAlmacen(
+    { expr, join: joinsCostoSql(p, fuente, cols, productos) },
+    cols,
+    p,
+  );
 }
 
 /** Costo para mostrar: con IVA multiplica por (1 + tasa/100); sin IVA queda igual (informesCostoVistaSql). */

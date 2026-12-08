@@ -15,6 +15,7 @@ import {
   usuarios,
   variasDe,
 } from './comunes-informes';
+import type { ExplicacionMargen } from './explicacion-margen.datos';
 import { MESES } from './formato-informe';
 import type { ColumnaInforme, DefInforme, RespuestaInforme, TotalInforme } from './informes-def';
 
@@ -62,7 +63,7 @@ export const INFORMES_VENTAS: DefInforme[] = [
     icono: 'inventory_2',
     permiso: 'informes.informes.ver_informe_ventas_productos',
     descripcion:
-      'Cantidad, venta, costo de la mercancía vendida y margen por producto en el período.',
+      'Cantidad, venta, costo de la mercancía vendida y margen por producto en el período. Clic en una fila para ver cómo se calculó su margen.',
     consulta: `${V}/productos/consulta`,
     nota: notaCosto(`${V}/productos/costo`),
     configuracion: configCosto(`${V}/productos/costo`, 'informes.informes.ver_informe_ventas_productos'),
@@ -89,6 +90,11 @@ export const INFORMES_VENTAS: DefInforme[] = [
       total('margen', 'Margen'),
     ],
     orden: { campo: 'cantidad', descendente: true },
+    explicar: {
+      campo: 'margenPorcentaje',
+      pedir: (api, f, parametros) =>
+        api.post<ExplicacionMargen>(`${V}/productos/explicar`, { idProducto: f['id'], parametros }),
+    },
     url: (f) => `/v/productos/${f['id']}`,
   },
   {
@@ -253,6 +259,15 @@ export const INFORMES_VENTAS: DefInforme[] = [
       total('costo', 'Costo'),
     ],
     orden: { campo: 'cliente', descendente: false },
+    explicar: {
+      campo: 'rentabilidad',
+      pedir: (api, f, parametros) =>
+        api.post<ExplicacionMargen>(`${V}/productos-mes/explicar`, {
+          idProducto: f['idProducto'],
+          idCliente: f['idCliente'],
+          parametros,
+        }),
+    },
     detalle: async (api, f, parametros) => {
       const dias = await api.post<Array<Record<string, unknown>>>(`${V}/productos-mes/dias`, {
         idCliente: f['idCliente'],

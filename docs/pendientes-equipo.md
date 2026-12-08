@@ -3405,6 +3405,26 @@ productos por cliente y la ficha de cartera del tercero.
     y su PDF, y la grilla web no la muestra.
   - La fórmula del margen % (`PRECIOS_TIPO_MARGEN`) se sigue cambiando en la configuración de
     precios.
+- **¿Cómo se calculó? (2026-12-08):** en Ventas por producto (columna Margen %) y en Ventas de
+  productos por cliente (columna Rentabilidad) un ícono en la celda abre en el panel lateral la
+  explicación de la rentabilidad. En Ventas por producto también se abre con clic o Enter en la
+  fila. En Ventas de productos por cliente, el detalle de la fila trae el botón (atajo M).
+  Reemplaza `explicarRentabilidad` (`custom/informes/lib/explicar_margen.lib.php` y
+  `libsIntegros/js/explicarMargen.js`): `POST /api/web/informes/ventas/productos/explicar`
+  (`{ idProducto, parametros }`) y `POST …/productos-mes/explicar` (`{ idProducto, idCliente,
+parametros }`), los dos con `ver_informe_ventas_productos`. Usan el mismo costo, signos y
+  filtros de la grilla. Los montos se calculan con decimal exacto en el servidor, también los
+  valores por unidad que el modal calculaba en el navegador. **Sin SQL ni GRANT:** lee las mismas
+  tablas que la grilla. Diferencias con Dolibarr:
+  - Corrige `f.entity = 1` fijo (usa la entidad del usuario) y pasa las fechas como parámetros.
+  - Los montos por unidad se dividen por la cantidad con su signo (Dolibarr, por el valor
+    absoluto): solo cambia si en el periodo hubo más devoluciones que ventas.
+  - Va en el panel lateral, no en un modal. Las 5 ventas que más bajan la rentabilidad salen en
+    una grilla; doble clic abre la factura en erp-node.
+  - Las filas por día del detalle de Ventas de productos por cliente todavía no tienen su propio
+    "¿Cómo se calculó?". La explicación del producto y el cliente cubre todo el periodo.
+  - El aviso de la fuente "Costo registrado en la venta" dice que se cambie en Configuración, no
+    en el botón Costo.
 - **API nueva:** `GET /api/web/informes/opciones`, de solo lectura y con cualquier permiso de
   informes. Devuelve usuarios (también los inactivos, marcados), categorías de producto y de
   proveedor y centros de costo (solo si `MAIN_INFO_COSTCENTER = 1`; si no, el parámetro no

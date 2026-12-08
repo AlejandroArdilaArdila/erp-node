@@ -2,11 +2,13 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
 import { ConfigInformesService, leerConfigInforme } from '../costos/config-informes.service.js';
 import {
+  descripcionesFuenteCosto,
   ETIQUETAS_FUENTE_COSTO,
   FUENTES_COSTO,
   type FuenteCosto,
   type TipoMargen,
 } from '../costos/costos-sql.js';
+import { armarExplicacion, type ExplicacionMargen, idExplicacion } from './explicar-margen.js';
 import {
   esquemaParametrosVentasMes,
   type ParametrosVentasMes,
@@ -127,5 +129,40 @@ export class VentasProductosMesService {
       parametros,
       await this.opciones(),
     );
+  }
+
+  /**
+   * "¿Cómo se calculó?" de una fila (explicarRentabilidad): `idProducto`, `idCliente` (opcional:
+   * sin él, todos los clientes) y los mismos `parametros` de la grilla.
+   */
+  async explicar(entity: number, entrada: unknown): Promise<ExplicacionMargen> {
+    const { idProducto, idCliente, ...resto } = (
+      entrada && typeof entrada === 'object' ? entrada : {}
+    ) as Record<string, unknown>;
+    const id = idExplicacion(idProducto, 'Falta el producto.');
+    const cliente =
+      idCliente === undefined || idCliente === null || idCliente === 0
+        ? null
+        : idExplicacion(idCliente, 'Cliente no válido.');
+    const { parametros } = separarParametros<ParametrosVentasMes>(
+      resto,
+      esquemaParametrosVentasMes,
+    );
+    const [o, constantes] = await Promise.all([
+      this.opciones(),
+      this.config.valores(['PRECIOS_MARGEN_MINIMO', 'INFORMES_MARGEN_UMBRAL_BAJO']),
+    ]);
+    const datos = await this.repositorio.explicar(entity, id, cliente, parametros, o);
+    return armarExplicacion(datos, {
+      desde: parametros.fechaDesde,
+      hasta: parametros.fechaHasta,
+      tipo: o.tipoMargen,
+      fuente: {
+        clave: o.fuente,
+        etiqueta: ETIQUETAS_FUENTE_COSTO[o.fuente],
+        descripcion: descripcionesFuenteCosto(o.columnas)[o.fuente],
+      },
+      constantes,
+    });
   }
 }

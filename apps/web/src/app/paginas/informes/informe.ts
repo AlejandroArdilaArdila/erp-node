@@ -38,6 +38,8 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { DetalleInformeComponente } from './detalle-informe';
+import { ExplicacionMargenComponente } from './explicacion-margen';
+import type { ExplicacionMargen } from './explicacion-margen.datos';
 import { aLaDerecha, exportable, formatear, negativo } from './formato-informe';
 import { type CuerpoPdfInforme, InformesApi, MAX_FILAS_PDF } from './informes-api';
 import { condicionesParametros, corto, describirFiltro } from './pdf-informe';
@@ -102,6 +104,7 @@ const vacio = (v: unknown) =>
     MatSelectModule,
     MatTooltipModule,
     PanelLateral,
+    ExplicacionMargenComponente,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService, ResizeService],
@@ -346,6 +349,17 @@ const vacio = (v: unknown) =>
                 [clipMode]="'EllipsisWithTooltip'"
               >
                 <ng-template #template let-fila>
+                  @if (d.explicar?.campo === col.campo) {
+                    <button
+                      type="button"
+                      class="explicar"
+                      aria-label="¿Cómo se calculó?"
+                      title="¿Cómo se calculó? Clic para ver el detalle"
+                      (click)="explicar(fila, $event)"
+                    >
+                      <mat-icon>info</mat-icon>
+                    </button>
+                  }
                   <span
                     [class.negativo]="esNegativo(col, fila[col.campo])"
                     [class.enlace]="col.enlace && !!d.detalle"
@@ -432,6 +446,19 @@ const vacio = (v: unknown) =>
         @if (errorDetalle(); as e) {
           <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
         }
+        @if (d.explicar && filaDetalle(); as f) {
+          <div class="acciones-detalle">
+            <button
+              mat-stroked-button
+              type="button"
+              erpAtajo="M"
+              erpAtajoEtiqueta="¿Cómo se calculó? (margen de la fila)"
+              (click)="explicar(f)"
+            >
+              <mat-icon>info</mat-icon> ¿Cómo se calculó?
+            </button>
+          </div>
+        }
         @if (detalle(); as det) {
           <erp-detalle-informe [detalle]="det" [clave]="d.clave" />
         } @else if (!errorDetalle()) {
@@ -439,8 +466,49 @@ const vacio = (v: unknown) =>
         }
       </erp-panel-lateral>
     }
+
+    @if (explicacionAbierta()) {
+      <erp-panel-lateral
+        titulo="¿Cómo se calculó?"
+        [subtitulo]="d.titulo"
+        (cerrar)="cerrarExplicacion()"
+      >
+        @if (errorExplicacion(); as e) {
+          <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+        }
+        @if (explicacion(); as ex) {
+          <erp-explicacion-margen [explicacion]="ex" [clave]="d.clave" />
+        } @else if (!errorExplicacion()) {
+          <p class="tenue">Calculando…</p>
+        }
+      </erp-panel-lateral>
+    }
   `,
   styles: `
+    .explicar {
+      border: 0;
+      background: none;
+      padding: 0;
+      margin-right: 0.3rem;
+      cursor: pointer;
+      color: var(--erp-info);
+      vertical-align: middle;
+      line-height: 0;
+    }
+    .explicar mat-icon {
+      font-size: 1rem;
+      width: 1rem;
+      height: 1rem;
+    }
+    .explicar:hover,
+    .explicar:focus-visible {
+      color: var(--mat-sys-primary);
+    }
+    .acciones-detalle {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 0.5rem;
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -589,6 +657,11 @@ export class InformeComponente {
     return !!c && this.sesion.tiene(c.permiso);
   });
   protected readonly detalle = signal<DetalleInforme | null>(null);
+  /** La fila del detalle abierto (para su "¿Cómo se calculó?"). */
+  protected readonly filaDetalle = signal<Fila | null>(null);
+  protected readonly explicacionAbierta = signal(false);
+  protected readonly explicacion = signal<ExplicacionMargen | null>(null);
+  protected readonly errorExplicacion = signal<string | null>(null);
   protected readonly errorDetalle = signal<string | null>(null);
   private esperaBusqueda: ReturnType<typeof setTimeout> | undefined;
   private consultado = false;
@@ -841,9 +914,16 @@ export class InformeComponente {
   protected clic(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
     const d = this.def();
-    if (!f || !d.detalle) return;
+    if (!f) return;
+    // Sin detalle propio, la fila abre su "¿Cómo se calculó?" (así también llega el teclado: Enter).
+    if (!d.detalle) {
+      if (d.explicar) this.explicar(f);
+      return;
+    }
+    this.cerrarExplicacion();
     this.detalle.set(null);
     this.errorDetalle.set(null);
+    this.filaDetalle.set(f);
     this.detalleAbierto.set(true);
     const parametros = this.parametrosEnvio() ?? {};
     d.detalle(this.api, f, parametros, this.c.filtros.aApi())
@@ -855,6 +935,31 @@ export class InformeComponente {
     this.detalleAbierto.set(false);
     this.detalle.set(null);
     this.errorDetalle.set(null);
+    this.filaDetalle.set(null);
+  }
+
+  /**
+   * "¿Cómo se calculó?" de una fila con los parámetros de la grilla visible. Reemplaza al panel de
+   * detalle (un panel a la vez); el clic en el ícono no abre además el detalle de la fila.
+   */
+  protected explicar(fila: Fila, e?: Event): void {
+    e?.stopPropagation();
+    const d = this.def();
+    if (!d.explicar) return;
+    this.cerrarDetalle();
+    this.explicacion.set(null);
+    this.errorExplicacion.set(null);
+    this.explicacionAbierta.set(true);
+    d.explicar
+      .pedir(this.api, fila, this.parametrosEnvio() ?? {})
+      .then((r) => this.def() === d && this.explicacion.set(r))
+      .catch((err) => this.errorExplicacion.set(mensajeDeError(err)));
+  }
+
+  protected cerrarExplicacion(): void {
+    this.explicacionAbierta.set(false);
+    this.explicacion.set(null);
+    this.errorExplicacion.set(null);
   }
 
   protected exportar(formato: 'excel' | 'csv'): Promise<void> {

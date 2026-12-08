@@ -1,6 +1,7 @@
 import type { FiltroApi, TipoFiltro } from '../../nucleo/grilla/filtros';
 import type { OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import type { InformesApi } from './informes-api';
+import type { ExplicacionMargen } from './explicacion-margen.datos';
 
 /** Cómo se pinta (y exporta) el valor de una columna. Los montos llegan como texto decimal. */
 export type TipoColumna =
@@ -120,6 +121,8 @@ export interface SeccionDetalle {
   columnas: ColumnaInforme[];
   filas: Record<string, unknown>[];
   totales?: Array<{ titulo: string; valor: unknown; tipo: TipoColumna }>;
+  /** Ventana de la fila (doble clic o Ctrl+Enter la abre en otra pestaña). */
+  url?: (fila: Record<string, unknown>) => string | null;
 }
 
 /** Lo que muestra el panel de detalle de una fila. */
@@ -180,6 +183,18 @@ export interface DefInforme {
     parametros: Record<string, unknown>,
     filtros: FiltroApi[],
   ) => Promise<DetalleInforme>;
+  /**
+   * "¿Cómo se calculó?" del margen: ícono en la celda de `campo` (y botón en el detalle de la
+   * fila) que pide la explicación al servidor y la muestra en el panel lateral.
+   */
+  explicar?: {
+    campo: string;
+    pedir: (
+      api: InformesApi,
+      fila: Record<string, unknown>,
+      parametros: Record<string, unknown>,
+    ) => Promise<ExplicacionMargen>;
+  };
   /** Abre la ficha de la fila en otra pestaña (doble clic). */
   url?: (fila: Record<string, unknown>) => string | null;
 }

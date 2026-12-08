@@ -30,6 +30,7 @@ import {
   condicionUsuarios,
   type ParametrosVentas,
 } from './filtros-ventas.js';
+import { consultarExplicacion, type DatosExplicacion } from './explicar-margen.repositorio.js';
 
 const P = PREFIJO_LEGADO;
 type Fila = Record<string, unknown>;
@@ -282,5 +283,39 @@ export class VentasProductosRepositorio {
           .toString(),
       },
     };
+  }
+
+  /**
+   * Datos del "¿Cómo se calculó?" de un producto en el periodo (explicarRentabilidad): el mismo
+   * costo y los mismos filtros de la grilla; el costo de las fuentes comunes, solo de ese producto.
+   */
+  explicar(
+    entity: number,
+    idProducto: number,
+    p: ParametrosVentas,
+    o: OpcionesCostoConsulta,
+  ): Promise<DatosExplicacion> {
+    let costo: { expr: string; join: SQL };
+    if (o.fuente === 'periodo') {
+      const r = costoPeriodo(o.columnas, p.fechaDesde, p.fechaHasta);
+      costo = { expr: r.costo.expr, join: sql`${r.params}${sql.raw(r.costo.join)}` };
+    } else {
+      const c = costoUnitarioSql(o.fuente, o.columnas, 'p', `= ${idProducto}`);
+      costo = { expr: c.expr, join: sql.raw(c.join) };
+    }
+    return consultarExplicacion(this.db, {
+      entity,
+      idProducto,
+      idCliente: null,
+      desde: p.fechaDesde,
+      hasta: p.fechaHasta,
+      filtros: sql`${condicionUsuarios(p.usuarios)}
+        ${condicionExcluidos()}
+        ${condicionCentroCosto(p.centrosCosto, o.centroCostoActivo, o.columnaAlmacenVenta)}
+        ${condicionCategorias(p.categorias)}`,
+      costo,
+      tipo: o.tipoMargen,
+      columnas: o.columnas,
+    });
   }
 }

@@ -18,6 +18,8 @@ export {
 export { PERIODOS, type Periodo } from './tablero/periodos.js';
 export { COLORES_TABLERO, type ColorTablero } from './tablero/preferencias.js';
 export { type Aviso, NotificacionesService } from './notificaciones.service.js';
+export type { ExplicacionMargen, ResumenMargen } from './ventas/explicar-margen.js';
+export type { LineaExplicacion } from './ventas/explicar-margen.repositorio.js';
 export { ResumenVentasService } from './ventas/resumen-ventas.service.js';
 export type { ResumenVentasFila } from './ventas/resumen-ventas.repositorio.js';
 export {

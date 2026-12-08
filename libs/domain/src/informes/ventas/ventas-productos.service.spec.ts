@@ -68,3 +68,44 @@ describe('VentasProductosService', () => {
     ]);
   });
 });
+
+describe('VentasProductosService.explicar', () => {
+  function conExplicar(constantes: Record<string, string> = {}) {
+    const c = crear(constantes);
+    const explicar = vi.fn(async () => ({
+      grupo: null,
+      promedio: null,
+      peores: [],
+      participacion: null,
+    }));
+    Object.assign(c.repositorio, { explicar });
+    const config = (c.servicio as unknown as { config: Record<string, unknown> }).config;
+    config.valores = vi.fn(async () => new Map<string, string>());
+    return { ...c, explicar };
+  }
+
+  it('costo del período por defecto, con su descripción; sin cliente', async () => {
+    const { servicio, explicar } = conExplicar();
+    const e = await servicio.explicar(1, { idProducto: 9, parametros });
+    expect(explicar).toHaveBeenCalledWith(
+      1,
+      9,
+      expect.objectContaining({ fechaHasta: '2026-11-30', usuarios: [] }),
+      expect.objectContaining({ fuente: 'periodo', columnaAlmacenVenta: true }),
+    );
+    expect(e.fuente).toMatchObject({
+      clave: 'periodo',
+      etiqueta: 'Promedio de compras del período',
+    });
+    expect(e.fuente.descripcion).toContain('Cambia según las fechas elegidas');
+    expect(e.cliente).toBeNull();
+  });
+
+  it('otra fuente usa su descripción; sin producto → 400', async () => {
+    const { servicio } = conExplicar({ fuente: 'pmp' });
+    expect((await servicio.explicar(1, { idProducto: 9, parametros })).fuente.clave).toBe('pmp');
+    await expect(servicio.explicar(1, { idProducto: 0, parametros })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+});
