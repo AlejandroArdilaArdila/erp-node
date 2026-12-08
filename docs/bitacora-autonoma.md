@@ -795,3 +795,6 @@ check` (3614 + 381) y `web:test` (172). Banco: KPI cuadran con la grilla filtrad
   el banco: el vencido salía mayor que lo por cobrar porque una nota crédito pendiente restaba; ahora
   saldo y vencido son solo de facturas.
 - Sin SQL (solo lecturas de tablas que el listado ya consulta).
+- **Publicado (2026-12-08):** con la autorización del usuario, API (`npm run build`, `pm2 reload
+erp-node-mercaboy`, health 200; los dos `…/consulta/resumen` sin sesión 401) y web (`web:build`,
+  `restorecon`). Pendiente: mirar la velocidad de los KPI de facturas de venta con el volumen real.
