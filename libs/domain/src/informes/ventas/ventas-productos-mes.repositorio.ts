@@ -25,6 +25,7 @@ import {
   condicionUsuarios,
   type ParametrosVentasMes,
 } from './filtros-ventas.js';
+import { consultarExplicacion, type DatosExplicacion } from './explicar-margen.repositorio.js';
 
 const P = PREFIJO_LEGADO;
 const t = (nombre: string) => sql.raw(`${P}${nombre}`);
@@ -273,5 +274,30 @@ export class VentasProductosMesRepositorio {
       rentabilidad: texto(f.rentabilidad),
       descuentoMaximo: texto(f.con_descuento) ?? '0',
     }));
+  }
+
+  /**
+   * Datos del "¿Cómo se calculó?" de una fila cliente × producto (o de todo el producto, sin
+   * cliente) con los filtros comunes, el costo y los signos de la grilla (explicarRentabilidad).
+   */
+  explicar(
+    entity: number,
+    idProducto: number,
+    idCliente: number | null,
+    p: ParametrosVentasMes,
+    o: OpcionesVentasProductosMes,
+  ): Promise<DatosExplicacion> {
+    const c = costoUnitarioSql(o.fuente, o.columnas, 'p', `= ${idProducto}`);
+    return consultarExplicacion(this.db, {
+      entity,
+      idProducto,
+      idCliente,
+      desde: p.fechaDesde,
+      hasta: p.fechaHasta,
+      filtros: this.filtrosComunes(p, o),
+      costo: { expr: c.expr, join: sql.raw(c.join) },
+      tipo: o.tipoMargen,
+      columnas: o.columnas,
+    });
   }
 }

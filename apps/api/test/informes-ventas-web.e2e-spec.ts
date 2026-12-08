@@ -47,12 +47,14 @@ const productos = {
   consultar: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
   configCosto: vi.fn(async () => ({ fuente: 'periodo' })),
   guardarConfigCosto: vi.fn(async () => ({ fuente: 'pmp' })),
+  explicar: vi.fn(async () => ({ producto: 'A' })),
 };
 const porMes = {
   consultar: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
   detalleDiario: vi.fn(async () => []),
   configCosto: vi.fn(async () => ({ fuente: 'pmp' })),
   guardarConfigCosto: vi.fn(async () => ({ fuente: 'costo' })),
+  explicar: vi.fn(async () => ({ producto: 'B' })),
 };
 const clientes = {
   consultar: vi.fn(async () => ({ filas: [], total: 0, totales: {} })),
@@ -152,5 +154,24 @@ describe('Informes de ventas web (e2e)', () => {
       .send({ fuente: 'costo' })
       .expect(200, { fuente: 'costo' });
     expect(porMes.guardarConfigCosto).toHaveBeenCalledWith(1, { fuente: 'costo' });
+  });
+
+  it('¿Cómo se calculó?: con el permiso de ver Ventas de productos, en los dos informes', async () => {
+    const r = '/api/web/informes/ventas';
+    await http().post(`${r}/productos/explicar`).set('x-erp-web', '1').send({}).expect(401);
+    await con(http().post(`${r}/productos/explicar`), CLIENTES)
+      .send({ idProducto: 9 })
+      .expect(403);
+    await con(http().post(`${r}/productos/explicar`), PRODUCTOS)
+      .send({ idProducto: 9 })
+      .expect(200, { producto: 'A' });
+    expect(productos.explicar).toHaveBeenCalledWith(1, { idProducto: 9 });
+    await con(http().post(`${r}/productos-mes/explicar`), CLIENTES)
+      .send({ idProducto: 9 })
+      .expect(403);
+    await con(http().post(`${r}/productos-mes/explicar`), PRODUCTOS)
+      .send({ idProducto: 9, idCliente: 2 })
+      .expect(200, { producto: 'B' });
+    expect(porMes.explicar).toHaveBeenCalledWith(1, { idProducto: 9, idCliente: 2 });
   });
 });

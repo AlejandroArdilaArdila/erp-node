@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
 import { ConfigInformesService, leerConfigInforme } from '../costos/config-informes.service.js';
-import { ETIQUETAS_FUENTE_COSTO, FUENTES_COSTO, type TipoMargen } from '../costos/costos-sql.js';
+import {
+  descripcionesFuenteCosto,
+  ETIQUETAS_FUENTE_COSTO,
+  FUENTES_COSTO,
+  type TipoMargen,
+} from '../costos/costos-sql.js';
+import { armarExplicacion, type ExplicacionMargen, idExplicacion } from './explicar-margen.js';
 import {
   esquemaParametrosVentas,
   type ParametrosVentas,
@@ -20,6 +26,9 @@ const ETIQUETAS: Record<FuenteCostoVentasProductos, string> = {
   periodo: 'Promedio de compras del período',
   ...ETIQUETAS_FUENTE_COSTO,
 };
+/** Descripción de la fuente 'periodo' (la de Dolibarr para _costoUnitarioSql). */
+export const DESCRIPCION_COSTO_PERIODO =
+  'Costo promedio de las facturas de compra validadas dentro del rango de fechas del informe (total sin IVA más impuestos especiales y flete, dividido por la cantidad). Si el producto no tuvo compras en el período, se usa el promedio simple de sus precios de proveedor registrados en ese mismo período (con sus impuestos especiales). Cambia según las fechas elegidas.';
 
 export interface ConfigCostoVentasProductos {
   fuente: FuenteCostoVentasProductos;
@@ -100,6 +109,43 @@ export class VentasProductosService {
       ...o,
       columnas,
       columnaAlmacenVenta: extrasFactura.has('fk_almacen_venta'),
+    });
+  }
+
+  /**
+   * "¿Cómo se calculó?" del margen de un producto (explicarRentabilidad): `idProducto` y los
+   * mismos `parametros` de la grilla.
+   */
+  async explicar(entity: number, entrada: unknown): Promise<ExplicacionMargen> {
+    const { idProducto, ...resto } = (
+      entrada && typeof entrada === 'object' ? entrada : {}
+    ) as Record<string, unknown>;
+    const id = idExplicacion(idProducto, 'Falta el producto.');
+    const { parametros } = separarParametros<ParametrosVentas>(resto, esquemaParametrosVentas);
+    const [o, columnas, extrasFactura, constantes] = await Promise.all([
+      this.opciones(),
+      this.config.columnasCosto(),
+      this.config.columnas('facture_extrafields'),
+      this.config.valores(['PRECIOS_MARGEN_MINIMO', 'INFORMES_MARGEN_UMBRAL_BAJO']),
+    ]);
+    const datos = await this.repositorio.explicar(entity, id, parametros, {
+      ...o,
+      columnas,
+      columnaAlmacenVenta: extrasFactura.has('fk_almacen_venta'),
+    });
+    return armarExplicacion(datos, {
+      desde: parametros.fechaDesde,
+      hasta: parametros.fechaHasta,
+      tipo: o.tipoMargen,
+      fuente: {
+        clave: o.fuente,
+        etiqueta: ETIQUETAS[o.fuente],
+        descripcion:
+          o.fuente === 'periodo'
+            ? DESCRIPCION_COSTO_PERIODO
+            : descripcionesFuenteCosto(columnas)[o.fuente],
+      },
+      constantes,
     });
   }
 }

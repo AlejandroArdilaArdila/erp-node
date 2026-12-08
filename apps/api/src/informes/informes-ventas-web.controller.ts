@@ -13,6 +13,7 @@ import {
   type TotalesVentasProductos,
   type ConfigCostoVentasProductosMes,
   type DiaVentaProductoMes,
+  type ExplicacionMargen,
   type FacturaDeFilaCliente,
   type TotalesVentasProductosMes,
   type VentaProductoMesFila,
@@ -102,6 +103,19 @@ export class InformesVentasWebController {
     @Body() cuerpo: unknown,
   ): Promise<{ filas: VentaProductoFila[]; total: number; totales: TotalesVentasProductos }> {
     return this.productos.consultar(actor.entity, cuerpo);
+  }
+
+  @Post('productos/explicar')
+  @HttpCode(200)
+  @PermisoWeb('informes.informes.ver_informe_ventas_productos')
+  @ApiOperation({ summary: '"¿Cómo se calculó?" del margen de un producto en Ventas de productos' })
+  @ApiBody({ schema: { example: { idProducto: 6927, parametros: PARAMETROS_EJEMPLO } } })
+  @ApiResponse({ status: 400, description: '{ error: "Falta el producto." }' })
+  explicarProductos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ExplicacionMargen> {
+    return this.productos.explicar(actor.entity, cuerpo);
   }
 
   @Get('productos/costo')
@@ -233,6 +247,24 @@ export class InformesVentasWebController {
     @Body() cuerpo: unknown,
   ): Promise<DiaVentaProductoMes[]> {
     return this.porMes.detalleDiario(actor.entity, cuerpo);
+  }
+
+  @Post('productos-mes/explicar')
+  @HttpCode(200)
+  @PermisoWeb('informes.informes.ver_informe_ventas_productos')
+  @ApiOperation({
+    summary:
+      '"¿Cómo se calculó?" de la rentabilidad de una fila cliente × producto de Ventas por mes',
+  })
+  @ApiBody({
+    schema: { example: { idCliente: 2, idProducto: 6927, parametros: PARAMETROS_EJEMPLO } },
+  })
+  @ApiResponse({ status: 400, description: '{ error: "Falta el producto." }' })
+  explicarProductosMes(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ExplicacionMargen> {
+    return this.porMes.explicar(actor.entity, cuerpo);
   }
 
   @Get('productos-mes/costo')

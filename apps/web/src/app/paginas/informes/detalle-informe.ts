@@ -7,6 +7,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -20,7 +21,7 @@ import type { ColumnaInforme, DetalleInforme, SeccionDetalle, TipoColumna } from
  */
 @Component({
   selector: 'erp-detalle-informe',
-  imports: [BarraGrilla, FiltroColumnaComponente, GridModule, VistaGrilla],
+  imports: [BarraGrilla, ClicFila, FiltroColumnaComponente, GridModule, VistaGrilla],
   providers: [SortService, FilterService, ToolbarService, ResizeService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -61,6 +62,7 @@ import type { ColumnaInforme, DetalleInforme, SeccionDetalle, TipoColumna } from
           [showColumnChooser]="true"
           gridLines="Both"
           [enableHover]="true"
+          [urlFila]="s.def.url ?? sinUrl"
         >
           <ng-template #toolbarTemplate>
             <erp-barra-grilla
@@ -163,6 +165,7 @@ import type { ColumnaInforme, DetalleInforme, SeccionDetalle, TipoColumna } from
   `,
 })
 export class DetalleInformeComponente {
+  protected readonly sinUrl = (): string | null => null;
   readonly detalle = input.required<DetalleInforme>();
   /** Clave del informe (vista de las grillas). */
   readonly clave = input.required<string>();
