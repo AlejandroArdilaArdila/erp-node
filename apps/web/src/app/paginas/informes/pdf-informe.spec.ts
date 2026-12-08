@@ -2,6 +2,19 @@ import { condicionesParametros, corto, describirFiltro } from './pdf-informe';
 import type { ColumnaInforme, ParametroInforme } from './informes-def';
 
 describe('PDF de los informes', () => {
+  it('búsqueda de varios: los textos elegidos o, sin ellos, los ids', () => {
+    const p: ParametroInforme[] = [
+      { clave: 'productos', etiqueta: 'Productos', tipo: 'busqueda', varios: true },
+    ];
+    expect(
+      condicionesParametros(p, { productos: [4, 9] }, () => [], { productos: 'Arroz, Sal' }),
+    ).toEqual(['Productos: Arroz, Sal']);
+    expect(condicionesParametros(p, { productos: [4, 9] }, () => [], {})).toEqual([
+      'Productos: 4, 9',
+    ]);
+    expect(condicionesParametros(p, { productos: [] }, () => [], {})).toEqual([]);
+  });
+
   it('describe los parámetros aplicados como en pantalla', () => {
     const parametros: ParametroInforme[] = [
       { clave: 'desde', etiqueta: 'Desde', tipo: 'fecha' },

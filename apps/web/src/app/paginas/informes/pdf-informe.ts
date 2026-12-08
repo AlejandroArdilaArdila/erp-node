@@ -31,7 +31,7 @@ export function condicionesParametros(
         valor = (v as unknown[]).map(texto).join(', ');
         break;
       case 'busqueda':
-        valor = textoBusqueda[p.clave] || String(v);
+        valor = textoBusqueda[p.clave] || (Array.isArray(v) ? v.join(', ') : String(v));
         break;
       case 'siNo':
         valor = 'Sí';
