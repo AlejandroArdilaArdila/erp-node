@@ -59,6 +59,57 @@ export interface FiltroApi {
 }
 
 /**
+ * Separadores del "contiene" de texto, como en Dolibarr (`where_syncfusion.lib.php`): `y`
+ * (SEPARADOR_BUSQUEDA, por defecto "/") exige todas las partes en cualquier orden y `o`
+ * (SEPARADOR_BUSQUEDA_O, por defecto ";") acepta cualquiera de las opciones. Primero se parte por
+ * O y cada opción por Y: "arroz ; pasta/500" = los arroces y las pastas de 500. Vacío = apagado.
+ * Los pone la apariencia al cargar (constantes de la empresa).
+ */
+let separadores = { y: '/', o: ';' };
+
+export function ponerSeparadoresBusqueda(s: { y: string; o: string }): void {
+  separadores = { y: s.y, o: s.o };
+}
+
+/** Parte por `sep` (sin espacios alrededor ni partes vacías). Sin separador, el valor entero. */
+function partir(valor: string, sep: string): string[] {
+  if (sep === '' || !valor.includes(sep)) return [valor];
+  const partes = valor
+    .split(sep)
+    .map((p) => p.trim())
+    .filter((p) => p !== '');
+  return partes.length ? partes : [valor];
+}
+
+/** Las opciones (O) de un "contiene", cada una con sus partes (Y). */
+export function opcionesBusqueda(valor: string): string[][] {
+  return partir(valor, separadores.o).map((o) => partir(o, separadores.y));
+}
+
+/** Filtros de la API (O dentro de cada uno, Y entre ellos) como máximo por "contiene". */
+const MAX_FILTROS_CONTIENE = 20;
+
+/**
+ * "contiene" con separadores → filtros de la API, que unen valores con O y filtros con Y. Una O de
+ * Y se reparte: (a) O (b Y c) = (a O b) Y (a O c), un filtro por cada forma de tomar una parte de
+ * cada opción. Si salieran demasiados, se busca el texto tal cual.
+ */
+function contieneAApi(campo: string, valor: string): FiltroApi[] {
+  const opciones = opcionesBusqueda(valor);
+  let combinaciones: string[][] = [[]];
+  for (const partes of opciones) {
+    combinaciones = combinaciones.flatMap((c) => partes.map((p) => [...c, p]));
+    if (combinaciones.length > MAX_FILTROS_CONTIENE)
+      return [{ campo, operador: 'contiene', valores: [valor] }];
+  }
+  return combinaciones.map((c) => ({
+    campo,
+    operador: 'contiene' as const,
+    valores: [...new Set(c)],
+  }));
+}
+
+/**
  * Filtros de las columnas de una grilla. Cada columna tiene a lo sumo uno; se cumplen todos (Y).
  * La pantalla lee `filtros()` para pedir los datos (grillas del servidor) o filtrar en el
  * navegador (`cumple`).
@@ -81,17 +132,22 @@ export class FiltrosGrilla {
     if (this.filtros().size > 0) this.filtros.set(new Map());
   }
 
-  /** Para las API de listados: "entre" y los rangos de fecha son dos filtros (≥ y ≤). */
+  /**
+   * Para las API de listados: "entre" y los rangos de fecha son dos filtros (≥ y ≤); "contiene"
+   * con separadores, los filtros que exige (ver `contieneAApi`).
+   */
   aApi(): FiltroApi[] {
     const r: FiltroApi[] = [];
     for (const [campo, f] of this.filtros()) {
       switch (f.tipo) {
         case 'texto':
-          r.push({
-            campo,
-            operador: f.operador === 'entre' ? 'igual' : f.operador,
-            valores: [f.valor],
-          });
+          if (f.operador === 'contiene') r.push(...contieneAApi(campo, f.valor));
+          else
+            r.push({
+              campo,
+              operador: f.operador === 'entre' ? 'igual' : f.operador,
+              valores: [f.valor],
+            });
           break;
         case 'numero':
           if (f.operador === 'entre') {
@@ -146,7 +202,10 @@ export function cumple(valor: unknown, f: FiltroColumna): boolean {
       const b = normalizar(f.valor);
       switch (f.operador) {
         case 'contiene':
-          return v.includes(b);
+          // Con separadores: alguna opción con todas sus partes.
+          return opcionesBusqueda(f.valor).some((partes) =>
+            partes.every((p) => v.includes(normalizar(p))),
+          );
         case 'empiezaCon':
           return v.startsWith(b);
         case 'terminaCon':

@@ -29,6 +29,12 @@ export interface Apariencia {
   hayLogo: boolean;
   /** Hay logotipo cuadrado (Configuración > Empresa, "Logotipo (cuadriculado)"): favicon y encabezado. */
   hayLogoCuadrado: boolean;
+  /**
+   * Separadores del filtro "contiene" de las grillas, como en Dolibarr (Integros > Configuración):
+   * `y` = SEPARADOR_BUSQUEDA (por defecto "/", todas las partes), `o` = SEPARADOR_BUSQUEDA_O (por
+   * defecto ";", cualquiera de las opciones). Vacío = apagado.
+   */
+  separadoresBusqueda: { y: string; o: string };
 }
 
 /**
@@ -75,12 +81,22 @@ export class AparienciaService {
   ) {}
 
   async leer(entity: number): Promise<Apariencia> {
-    const [valor, logo, cuadrado] = await Promise.all([
+    const [valor, logo, cuadrado, constantes] = await Promise.all([
       this.preferencias.leer(0, entity, PARAM),
       this.rutaLogo(entity, 'MAIN_INFO_SOCIETE_LOGO', false),
       this.rutaLogoCuadrado(entity, 'grande'),
+      this.constantes.valores(['SEPARADOR_BUSQUEDA', 'SEPARADOR_BUSQUEDA_O']),
     ]);
-    return { paleta: aPaleta(valor), hayLogo: logo !== null, hayLogoCuadrado: cuadrado !== null };
+    return {
+      paleta: aPaleta(valor),
+      hayLogo: logo !== null,
+      hayLogoCuadrado: cuadrado !== null,
+      // Sin la constante, el valor por defecto de Dolibarr; definida y vacía, apagado.
+      separadoresBusqueda: {
+        y: constantes.get('SEPARADOR_BUSQUEDA') ?? '/',
+        o: constantes.get('SEPARADOR_BUSQUEDA_O') ?? ';',
+      },
+    };
   }
 
   async guardar(actor: UsuarioAutenticado, entrada: unknown): Promise<Apariencia> {

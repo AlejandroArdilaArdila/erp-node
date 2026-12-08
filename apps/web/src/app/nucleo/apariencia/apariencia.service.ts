@@ -10,11 +10,14 @@ import {
   rgbAHex,
   tripleta,
 } from './color';
+import { ponerSeparadoresBusqueda } from '../grilla/filtros';
 
 export interface Apariencia {
   paleta: PaletaInterfaz | null;
   hayLogo: boolean;
   hayLogoCuadrado: boolean;
+  /** Separadores del "contiene" de las grillas (SEPARADOR_BUSQUEDA y _O de la empresa). */
+  separadoresBusqueda?: { y: string; o: string };
 }
 
 export const URL_LOGO = '/api/web/apariencia/logo';
@@ -40,6 +43,7 @@ export class AparienciaService {
       const a = await firstValueFrom(this.http.get<Apariencia>('/api/web/apariencia'));
       this.guardada.set(a);
       this.aplicar(a.paleta);
+      if (a.separadoresBusqueda) ponerSeparadoresBusqueda(a.separadoresBusqueda);
       if (a.hayLogoCuadrado) this.ponerFavicon(`${URL_LOGO_CUADRADO}?tamano=mini`);
     } catch {
       // Sin respuesta: se queda la paleta de fábrica.

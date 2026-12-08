@@ -30,6 +30,8 @@ async function crear(logo: string | null = 'logo.png', otras: Record<string, str
     {
       valorDeEntidad: async (c: string) =>
         c === 'MAIN_INFO_SOCIETE_LOGO' ? (logo ?? undefined) : otras[c],
+      valores: async (nombres: string[]) =>
+        new Map(nombres.filter((n) => n in otras).map((n) => [n, otras[n]])),
     } as never,
     { dolibarrDocumentsRoot: raiz } as never,
   );
@@ -37,12 +39,22 @@ async function crear(logo: string | null = 'logo.png', otras: Record<string, str
 }
 
 describe('AparienciaService', () => {
+  it('separadores de búsqueda: los de Dolibarr, por defecto "/" y ";"; vacío = apagado', async () => {
+    const { servicio, raiz } = await crear('logo.png', {
+      SEPARADOR_BUSQUEDA: '+',
+      SEPARADOR_BUSQUEDA_O: '',
+    });
+    expect((await servicio.leer(1)).separadoresBusqueda).toEqual({ y: '+', o: '' });
+    await rm(raiz, { recursive: true, force: true });
+  });
+
   it('un administrador guarda la paleta global (fk_user 0) y la restablece', async () => {
     const { servicio, guardado, raiz } = await crear();
     expect(await servicio.leer(1)).toEqual({
       paleta: null,
       hayLogo: true,
       hayLogoCuadrado: false,
+      separadoresBusqueda: { y: '/', o: ';' },
     });
     const r = await servicio.guardar(admin, { primario: '#C8102E', secundario: '#1f3a93' });
     expect(r.paleta).toEqual({ primario: '#c8102e', secundario: '#1f3a93', terciario: null });
