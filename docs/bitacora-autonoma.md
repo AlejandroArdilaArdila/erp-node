@@ -575,3 +575,6 @@ erp-node-mercaboy` (health 200; `/api/web/informes/opciones` sin sesión 401) y 
   Existencias valorizadas: "arroz/500" envía dos filtros y trae 20 productos; "arroz ; pasta"
   envía uno con dos valores y trae 109.
 - **Sin SQL.**
+- **Publicado (2026-12-08):** con la autorización del usuario, `npm run build` y `pm2 reload
+  erp-node-mercaboy` (health 200; la apariencia entrega los separadores) y web compilada con
+  restorecon.
