@@ -414,12 +414,14 @@ export class ComprasSugeridasRepositorio {
       periodo: string;
       productos: number;
       entidad: number;
+      /** Fecha y hora local 'Y-m-d H:i:s'. */
+      ahora: string;
     },
   ): Promise<void> {
     await tx.execute(sql`
       INSERT INTO ${t('integros_compras_ordenes_historial')}
-        (fk_user, fk_soc, nombre_proveedor, fk_order, order_ref, fk_almacen, almacen_label, periodo, total_productos, entity)
-      VALUES (${d.idUsuario}, ${d.idProveedor}, ${d.proveedor}, ${d.idOrden}, ${d.ref}, ${d.idAlmacen},
+        (tms, fk_user, fk_soc, nombre_proveedor, fk_order, order_ref, fk_almacen, almacen_label, periodo, total_productos, entity)
+      VALUES (${d.ahora}, ${d.idUsuario}, ${d.idProveedor}, ${d.proveedor}, ${d.idOrden}, ${d.ref}, ${d.idAlmacen},
               ${d.almacen}, ${d.periodo}, ${d.productos}, ${d.entidad})`);
   }
 

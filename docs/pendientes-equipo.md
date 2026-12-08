@@ -1513,7 +1513,10 @@ Corrige integros:
   subconsulta.
 
 Para la etapa de escritura (crear, aprobar, pedir, recibir) y las compras sugeridas, integros tiene
-además estos problemas, encontrados al leer su código (todavía no se corrigen, porque son acciones):
+además estos problemas, encontrados al leer su código. **Corregidos (revisado el 2026-12-08)** en
+las etapas 2 y 3 de órdenes y en Compras sugeridas (ver sus tablas "Corrige integros"); de la
+última viñeta, lo pedido en órdenes abiertas se resta ("En camino"), el plazo de entrega y el stock
+de alerta siguen sin usarse:
 
 - `api_ordenescompra.class.php` ~990: arma el SQL con el producto y el tercero de la petición sin
   convertirlos a número, antes de revisar el permiso `creer`.
@@ -1579,16 +1582,16 @@ Corrige integros (verificado en su código; tests en `ordenes-compra-edicion.ser
 
 Pendiente o distinto:
 
-- erp-node no genera el PDF de la orden (modelo `cornas`): al validar se borra el del borrador y
-  hay que generarlo desde Dolibarr si se necesita.
+- El PDF de la orden lo genera erp-node con su propio formato (etapa B, botón PDF en cualquier
+  estado). No usa el modelo `cornas` de Dolibarr y no se guarda en los documentos de la orden.
 - Aprobar con `INTEGROS_STOCK_INCREASE_ON_ORDER` (stock al aprobar) responde 409: se hace en
   Dolibarr (mercaboy no lo tiene activo). Lo mismo validar con una numeración distinta de muguet.
 - Los precios de compra por almacén (`PRECIOS_COMPRA_POR_ALMACEN`) no se usan: se toma la tarifa
   general del proveedor (mercaboy no lo tiene activo).
 - La pestaña Historial lee `llx_commande_fournisseur_log`, que ni Dolibarr ni integros escriben:
   siempre está vacía. El historial real está en Eventos.
-- Pedir, recibir y clasificar: etapa 3 (abajo). Compras sugeridas y crear la factura desde la orden
-  siguen en integros.
+- Pedir, recibir y clasificar (etapa 3), Compras sugeridas y crear la factura desde la orden
+  (facturas de proveedor, etapa 2a) ya están en erp-node.
 
 ### Aplicación web: Compras → Órdenes de compra, etapa 3 (pedir, recibir y clasificar)
 
@@ -1720,7 +1723,6 @@ siguen con cero diferencias; aplican el script en sus copias.
 
 Pendiente:
 
-- Etapa B: PDF institucional de la orden, que se pueda ver antes de validar.
 - Sin decidir: cantidad mínima del proveedor, alerta cuando el precio sube respecto a la última
   compra, productos marcados como no comprables y bonificaciones.
 
@@ -1815,9 +1817,6 @@ Corrige integros (tests en `compras-sugeridas.service.spec.ts`):
 
 Pendiente o distinto:
 
-- Crear órdenes de compra desde la grilla: hecho en la etapa 2 (abajo).
-  Las fórmulas por proveedor, el historial, los informes en Excel por proveedor y la configuración
-  de la fuente del precio van en la etapa 3. Mientras tanto siguen en integros.
 - El filtro por centro de costos (`MAIN_INFO_COSTCENTER` sin almacenes) no está; mercaboy no lo usa.
 - No usa el plazo de entrega del proveedor ni el stock mínimo de alerta (`seuil_stock_alerte`), igual
   que integros.
@@ -1870,8 +1869,8 @@ Corrige integros (tests en `compras-sugeridas-ordenes.service.spec.ts`):
 - Una orden que falla (por ejemplo, sin almacén) no impide las demás. Se informa su error y las ya
   creadas quedan. Un error interno se registra en el log y no se muestra el detalle.
 
-Pendiente: las fórmulas por proveedor, la pestaña del historial, los informes en Excel por
-proveedor y la configuración de la fuente del precio (etapa 3) siguen en integros.
+Las fórmulas por proveedor, el historial, los informes en Excel por proveedor y la configuración
+de la fuente del precio están en la etapa 3 (abajo).
 
 ### Aplicación web: Compras → Facturas de proveedor, etapa 2a (borrador desde la orden)
 
@@ -1915,8 +1914,7 @@ Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
 
 Pendiente o distinto:
 
-- Etapa 2b (líneas y retenciones, y crear sin orden: secciones siguientes). Igual que en
-  integros, crear desde la orden no calcula retenciones: quedan en 0 hasta cambiar una línea o
+- Igual que en integros, crear desde la orden no calcula retenciones: quedan en 0 hasta cambiar una línea o
   pulsar "Recalcular retenciones".
 - Con centros de costos por bodega (`MAIN_INFO_COSTCENTER` + `INTEGROS_CC_REGLAS`) o una orden en
   otra moneda, la factura desde la orden responde 409 y se crea en Dolibarr.
@@ -2076,9 +2074,6 @@ Corrige integros (tests en `facturas-proveedor-validacion.service.spec.ts` y
 
 Pendiente o distinto:
 
-- Etapa 3b (hecha, ver abajo): asiento contable de compra, ruta HTTP y botón Validar.
-- Etapa 3c: cuenta de cobro (documento soporte y DIAN), notas crédito (series y cruce con la factura
-  anulada; el borrador ya está, ver "Notas crédito de proveedor") y anticipos.
 - Responden 409 y se validan en Dolibarr: otra numeración distinta de cactus, numeración por almacén
   (`PRECIOS_MASCARA_COMPRA_POR_ALMACEN`), stock al validar la factura (pide bodega), campos del
   tercero obligatorios por configuración (`SOCIETE_*_INVOICE_MANDATORY`) y el módulo integrospresta
@@ -2146,7 +2141,6 @@ Pendiente o distinto:
   en Dolibarr. Mercaboy no las tiene activas.
 - No se porta la revisión de licencia (`$mysoc->idprof1 == CODLICENCE`): en integros, con un NIT
   distinto del licenciado, el asiento falla ("Nit [...] no cuenta con permisos...") y no se valida.
-- Etapa 3c: cuenta de cobro (tipo de documento 3), notas crédito y anticipos.
 
 ### Aplicación web: Compras → Facturas de proveedor por línea (como la orden de compra)
 
@@ -2210,8 +2204,8 @@ quedan cerradas y no aparecen).
 | Pasos sueltos                          | En `fourn/paiement.php` el pago se confirmaba antes del asiento: si el asiento fallaba quedaba un pago huérfano.                                                                  | Una sola transacción.                                                                                                                    |
 | `PREDEFINED_PAYMENT_MODE` vacío        | La validación tipo 1 fallaba sin mensaje (devolvía null).                                                                                                                         | No hace falta (sin pagos de Dolibarr); el tipo de la línea de banco sale de él o, si falta, LIQ/VIR.                                     |
 
-Pendiente (4c): anticipos, notas crédito y egresos libres. Ya están pagar varias facturas desde el
-listado (botón **Pagar a proveedor**, letra A) y el descuento por pronto pago (abajo).
+Pagar varias facturas desde el listado (botón **Pagar a proveedor**, letra A), el descuento por
+pronto pago, los egresos libres, los anticipos y las notas crédito están en las secciones de abajo.
 
 ### Aplicación web: Compras → Anular el comprobante de egreso de un pago a proveedor (etapa 4b)
 
@@ -2314,9 +2308,8 @@ Retenciones de la nota (tipo de documento 5, como integros): con factura de orig
 retención que la factura practicó (aunque la nota no llegue a la base mínima); sin origen, el valor
 absoluto contra la base mínima. Los valores quedan negativos y el total neto también.
 
-Pendiente: validar (etapa 2), anular una factura con nota crédito y su cruce (etapa 3), aplicar la nota
-en el comprobante de egreso y anular ese egreso (etapas 4c-NC), anular la nota y la nota de ajuste del
-documento soporte.
+Validar, anular una factura con su cruce, aplicar la nota en el egreso y anular la nota están en las
+etapas siguientes; la nota de ajuste del documento soporte, en DS5.
 
 ### Aplicación web: Compras → Notas crédito de proveedor, etapa 2 (validar)
 
@@ -2368,7 +2361,7 @@ documento soporte.
 | CIIU de la nota de anulación | Vacío: el reteICA se liquidaba con el CIIU principal del proveedor.                                                                           | Hereda el de la factura.                                                       |
 | Nota aplicada de más         | El egreso no revisaba que la nota alcanzara ni que las notas no pasaran las facturas.                                                         | 409 si pasa su saldo; 400 si las notas pasan las facturas.                     |
 
-Pendiente: la nota de ajuste del documento soporte. La nota de una factura abandonada sigue en
+La nota de ajuste del documento soporte está en DS5. La nota de una factura abandonada sigue en
 Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" viejo de integros
 (confirm_canceled de una factura de compra), que erp-node no porta; mercaboy no tiene ninguna.
 
@@ -2490,8 +2483,17 @@ Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" vie
 | Hora             | `tms` con la hora UTC del MySQL; la pantalla la mostraba 5 horas corrida. | Hora local (los de integros quedan en UTC).     |
 | Avisos           | "¡Análisis guardado!" aunque la API fallara.                              | Muestra el error.                               |
 
-Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola); la pestaña "Historial de
-órdenes" de integros todavía no se muestra en erp-node.
+Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola).
+
+**Órdenes creadas (2026-12-08):** la pestaña "Historial de órdenes" de integros
+(`listHistorialOrdenes`) es el botón **Órdenes creadas** (O) de Compras sugeridas: grilla del
+servidor con cada orden creada desde la grilla (proveedor, almacén, período, productos) y su
+referencia, estado y total actuales; clic o Enter abre la orden. `POST
+/api/web/compras/sugeridas/ordenes-creadas/consulta` (`fournisseur.commande.lire`). Lee
+`llx_integros_compras_ordenes_historial`, que erp-node ya escribía al crear las órdenes: sin SQL.
+Corrige integros: no filtraba la empresa ni el alcance del usuario; aquí, las reglas del listado de
+órdenes (comercial y almacenes). La fecha se guarda en hora local (integros y erp-node hasta ahora
+dejaban el `CURRENT_TIMESTAMP` de MySQL, en UTC: las filas anteriores quedan cinco horas adelante).
 
 ### Aplicación web: Compras → Compras sugeridas, etapa 3b (fórmulas por proveedor)
 
@@ -2605,8 +2607,8 @@ Cambios que se notan:
 | Ficha de factura de venta               | Registrar pago a medio llenar se conservaba | Se limpia al cambiar de pestaña (las pestañas se cargan al abrirlas).        |
 | Notas contables › editor                | Tabla de movimientos                        | Grilla editable: flechas arriba/abajo dentro de las casillas.                |
 
-Pendiente: la grilla principal de la toma física aún no guarda la vista; los diálogos de Compras
-siguen siendo modales; con varias grillas en una pantalla, las letras F/G/C/T son de la primera.
+Pendiente: la grilla principal de la toma física aún no guarda la vista (los diálogos de Compras ya
+abren como panel lateral, 04c74fe); con varias grillas en una pantalla, las letras F/G/C/T son de la primera.
 
 ### Aplicación web: Contabilidad → Retenciones que me practicaron, fase 2b
 

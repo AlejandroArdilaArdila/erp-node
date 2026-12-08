@@ -1,6 +1,6 @@
 import { BadRequestException, HttpException, Injectable, Logger } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { Decimal } from '@erp/shared';
+import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import type { TienePermisoCompras } from './alcance-compras.service.js';
 import { ComprasSugeridasRepositorio } from './compras-sugeridas.repositorio.js';
@@ -72,6 +72,9 @@ export interface ResultadoOrdenSugerida {
  * Cada orden se crea con OrdenesCompraEdicionService.crear (líneas como Dolibarr, totales, evento)
  * y queda en el historial de órdenes de integros en la misma transacción. Una orden que falla no
  * detiene las demás.
+ *
+ * Corrige integros: la fecha del historial se guarda en hora local (integros dejaba el
+ * CURRENT_TIMESTAMP de MySQL, en UTC: cinco horas adelante en Colombia).
  */
 @Injectable()
 export class ComprasSugeridasOrdenesService {
@@ -81,6 +84,7 @@ export class ComprasSugeridasOrdenesService {
     private readonly sugeridas: ComprasSugeridasService,
     private readonly repositorio: ComprasSugeridasRepositorio,
     private readonly edicion: OrdenesCompraEdicionService,
+    private readonly reloj: Reloj,
   ) {}
 
   async crearOrdenes(
@@ -166,6 +170,7 @@ export class ComprasSugeridasOrdenesService {
               periodo: e.periodo,
               productos: lineas.length,
               entidad: actor.entity,
+              ahora: formatearFechaHora(this.reloj.ahora()),
             }),
         );
         ordenes.push({
