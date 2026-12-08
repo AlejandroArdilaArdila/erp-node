@@ -2835,6 +2835,96 @@ presupuesto, PDF (`cyan`) y correo. Mientras tanto se hacen en Dolibarr.
 `@erp/dolibarr`: `cifrarDolibarr` (dolEncrypt con IV aleatorio) y `constanteSensibleDolibarr`, y en
 configuración `ConstantesService.guardar` (réplica de `dolibarr_set_const`, cifra las sensibles).
 
+### Aplicación web: perfil de nómina y cuentas bancarias del usuario (reemplaza custom/nomina: admin/perfil_nomina.php y admin/user_bank.php)
+
+Etapa 1 de nómina, solo API. Las pestañas **Perfil de Nómina** y **RRHH y Banco** del usuario pasan a
+`/api/web/nomina/perfil/:idUsuario`. Se puede ver el perfil (mismas claves que `configuracion-nomina`
+de `api_perfil`), guardar un campo, agregar y anular libranzas, guardar deducciones (solo el valor) y
+consultar las liquidaciones del empleado en grilla. Todo esto exige «Liquidador de nómina: escribir»
+(`nomina.liquidador.write`). Las cuentas bancarias (`/bancos`) siguen las reglas de `user/bank.php`:
+
+- ver: administrador, `user.user.lire` o el propio usuario;
+- editar: administrador, `salaries.write`, `hrm.employee.write`, `user.user.creer`, o el propio
+  usuario con `user.self.creer`.
+
+Cada escritura bloquea el usuario y deja la auditoría Integros de la pestaña
+(`integros_auditoria_cambios`, módulo `usuarios`). Si la agenda lo pide, también crea el evento
+AC_USER_MODIFY. Consultar el perfil queda en `user_historial`, como en Dolibarr. Comparado contra el
+PHP real en copias de mercaboy (`sql/diagnostico/comparar-nomina-perfil.mts`): 114 iguales,
+10 diferencias esperadas (las correcciones de abajo), 0 diferencias. Verificado el 2026-12-08.
+
+Corrige Dolibarr:
+
+- La API no revisaba ningún permiso: cualquier sesión cambiaba el salario o las cuentas de otro.
+- `actualizar` ponía en el SQL el nombre de columna que llegaba (inyección). Ahora hay una lista
+  blanca de campos y `pin_admin` ya no se devuelve en `options`.
+- El valor «anterior» de `nomina_operaciones` lo mandaba el navegador. Ahora se lee de la base.
+- Un vacío en una columna entera fallaba en silencio y respondía éxito. Ahora es NULL.
+- La fecha de ingreso vacía guardaba "--". Ahora es NULL, y una fecha inválida da 400.
+- `ica` se guardaba en una columna que no existe. Ahora va a `ica_percent`.
+- `fk_soc`, cuando el usuario no tenía extrafields, insertaba en una columna inexistente. Ahora va a
+  `fk_societe`.
+- Se podía anular la libranza de otro empleado, o editar y borrar la cuenta bancaria de otro
+  usuario. Ahora responde 404.
+- Elegir como predeterminada una cuenta ajena dejaba al usuario sin ninguna. Ahora responde 404.
+- Crear una cuenta dejaba varias predeterminadas. Ahora queda solo la nueva.
+- Un texto más largo que la columna fallaba en silencio y creaba extrafields de la cuenta 0. Ahora
+  responde 400.
+- Una deducción sin archivo guardaba "Sin_archivo" como soporte.
+- Las liquidaciones sin usuario listaban las de todos los empleados, y `count` era el tamaño de la
+  página.
+- La hora del historial era de 12 horas, con minutos y segundos tomados de otra columna. Ahora es la
+  hora local de 24 horas.
+
+Pendiente:
+
+- Tipo de operación de la ARL: se guarda 2, igual que la AFP, pero el comentario de la tabla dice 1
+  o 5. ¿Cuál es el correcto?
+- Cambiar la cuenta predeterminada no deja registro de auditoría, igual que en Dolibarr.
+- Nómina lee y escribe `llx_user` (`salary`, `is_assistant`) porque `auth` no tiene un servicio
+  público para eso.
+- No portado: certificados (`generar-certificado`, `certificado220`); soportes de deducciones
+  (subir y eliminar archivos en `users/<id>/deductions`); `delete-nomina-user` (deja huérfanos y va
+  con la etapa de liquidación); `provisiones` (vacío en Dolibarr).
+
+### Aplicación web: configuración de nómina y valores anuales (reemplaza custom/nomina: configuracion.php, admin/setup.php y el diccionario "Nomina Año Fiscal")
+
+Etapa 1 de nómina, solo API. Verificado el 2026-12-08 con
+`sql/diagnostico/comparar-nomina-configuracion.mts` (PHP real contra erp-node, cada uno en su copia de
+mercaboy): 21 de 26 casos iguales, los otros 5 son correcciones esperadas.
+
+- **Rutas**: `/api/web/nomina/configuracion/*` (permiso `nomina.empleados.write`, el del menú
+  Configuración; la API de Dolibarr no pedía ninguno): empleados (banco, bonos, deducciones),
+  seguridad social (tercero y cuentas por rol), conceptos (cuentas por rol) y buscadores de terceros y
+  cuentas PUC. `/api/web/nomina/ajustes` y `/api/web/nomina/ajustes/:seccion` (constantes de
+  admin/setup.php por sección) y `/api/web/nomina/valores-anuales` (diccionario
+  `llx_c_nomina_configuracion` de admin/dict.php): solo administradores, como en Dolibarr. Cada
+  escritura deja la misma auditoría Integros que el PHP.
+- **Corrige Dolibarr**:
+  - Dinero como decimal exacto: un bono "abc" ya no queda en 0.
+  - Validación de fechas (fin antes del inicio), banco, tipo de cuenta, concepto, rol, tercero y
+    cuenta del PUC.
+  - "actualizar" de un usuario que no es de nómina ahora responde 404.
+  - No se pone un tercero en las filas de porcentaje (RIESGO_ARL).
+  - Cuentas por rol con `INSERT … ON DUPLICATE KEY` (dos guardados a la vez chocaban).
+  - La clave del certificado DIAN ya no se imprime ni se devuelve.
+  - `dian_Ambiente` muestra el valor guardado.
+  - Las listas de los ajustes se validan.
+  - Valores anuales: un año por fila (409), años entre 2000 y 2100, pesos enteros, autoincremento y
+    auditoría "Valores del año" (dict.php no auditaba).
+- **Por decidir**:
+  - Lecturas de tablas de otros dominios que deben pasar a servicios públicos: user/usergroup,
+    bank_account, societe, cuentas_contables, c_ciudades_fe, c_integros_tipos_nota_contable,
+    gastosviaticos_solicitud_viaticos.
+  - Las cuentas del 100 % y activar o desactivar un año no dejan auditoría (igual que en PHP).
+  - El saneo restricthtml del certificado no reproduce la normalización con DOMDocument (cerrar
+    etiquetas, recomillar atributos); solo quita los atributos `on*` completos.
+- **No se porta**:
+  - `admin/anualValues.php` es una copia muerta de coloresyfuentes.php; los valores anuales reales son
+    el diccionario "Nomina Año Fiscal", que sí se porta.
+  - `YearHolidays` llama al servicio externo date.nager.at.
+  - `eraseAll*` son borrados masivos por GET.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
