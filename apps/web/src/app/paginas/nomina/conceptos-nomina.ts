@@ -32,7 +32,7 @@ import { type ConceptoNomina, NominaApi, ORDENABLES_CONCEPTOS, type RolNomina } 
 type Fila = ConceptoNomina & { configuradas: string };
 
 const configuradas = (c: ConceptoNomina, roles: number): string => {
-  const n = c.cuentasPorRol.filter((r) => r.cuentaDebito || r.cuentaCredito).length;
+  const n = Object.values(c.cuentasPorRol).filter((r) => r.cuentaDebito || r.cuentaCredito).length;
   return `${n} de ${roles} roles`;
 };
 

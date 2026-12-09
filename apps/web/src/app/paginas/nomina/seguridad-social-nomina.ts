@@ -42,7 +42,7 @@ type Fila = EntidadSeguridadSocial & { configuradas: string };
 
 /** "2 de 3 roles": cuántos roles tienen débito y crédito (columna Estado de configuracion.js). */
 const configuradas = (e: EntidadSeguridadSocial, roles: number): string => {
-  const n = e.cuentasPorRol.filter((c) => c.cuentaDebito && c.cuentaCredito).length;
+  const n = Object.values(e.cuentasPorRol).filter((c) => c.cuentaDebito && c.cuentaCredito).length;
   return `${n} de ${roles} roles`;
 };
 

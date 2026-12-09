@@ -4556,3 +4556,19 @@ ausente (un día de menos por novedad) y la liquidación de contrato buscaba la 
 
 Los intereses de cesantías que recibe la pantalla de liquidación (`intereses-cesantias`) salen ahora
 del bloque de cesantías (`CesantiasService.interesesRegistrados`), en pesos enteros como antes.
+
+### Aplicación web: pantallas de nómina N0 y N1 (configuración, perfil y cuentas del empleado)
+
+Pantallas web sobre la API de nómina de la etapa 1 (ver `docs/nomina.md`, "Pantallas web"). Solo se
+muestran con `NOMINA_WEB=true` (la sesión devuelve `funciones: ['nomina']`).
+
+- Configuración: "Bonos y Deducciones" e "Información bancaria básica" de `configuracion.php` quedan
+  en una sola grilla de empleados; el panel del empleado edita banco, bonos y deducciones.
+- Seguridad social y Conceptos: grilla + panel con el tercero y las cuentas por rol (búsqueda en el
+  PUC). La columna "Configuración por roles" cuenta los roles con cuentas.
+- Perfil de Nómina: cada dato se guarda al cambiarlo, como en Dolibarr. Pendientes en Dolibarr:
+  jornada horaria (N7), certificado 220 (etapa 5) y soportes de las deducciones.
+- **Decisión pendiente:** la búsqueda de terceros del perfil y de las libranzas usa la de
+  configuración (`nomina.empleados.write`); quien solo tiene `nomina.liquidador.write` no ve
+  sugerencias. ¿Abrirla a ese permiso?
+- SQL que corre el usuario antes de encender: `sql/2026-12-08_nomina-escrituras.sql`.

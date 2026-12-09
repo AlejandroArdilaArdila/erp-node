@@ -112,7 +112,7 @@ const CAMPOS: Array<{ campo: keyof CuentasEditadas; etiqueta: string; de100: boo
     }
     .fila {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
       gap: 0 0.75rem;
     }
     .vacio,
@@ -133,7 +133,7 @@ export class EditorCuentasRol implements OnInit {
   private readonly aviso = inject(MatSnackBar);
 
   readonly roles = input.required<RolNomina[]>();
-  readonly cuentasPorRol = input.required<CuentasRol[]>();
+  readonly cuentasPorRol = input.required<Record<string, CuentasRol>>();
   /** Conceptos: también las cuentas al 100 %. */
   readonly con100 = input(false);
   readonly guardarRol = input.required<(idRol: number, c: CuentasEditadas) => Promise<unknown>>();
@@ -154,7 +154,7 @@ export class EditorCuentasRol implements OnInit {
     }));
 
   ngOnInit(): void {
-    const porRol = new Map(this.cuentasPorRol().map((c) => [c.idRol, c]));
+    const porRol = new Map(Object.values(this.cuentasPorRol()).map((c) => [c.idRol, c]));
     const filas = this.roles().map((rol): FilaRol => {
       const c = porRol.get(rol.id);
       return {

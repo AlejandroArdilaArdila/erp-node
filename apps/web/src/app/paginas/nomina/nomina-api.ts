@@ -82,7 +82,8 @@ export interface EntidadSeguridadSocial {
   descripcion: string;
   idTercero: string | null;
   tercero: string;
-  cuentasPorRol: CuentasRol[];
+  /** Por código de rol. */
+  cuentasPorRol: Record<string, CuentasRol>;
 }
 export const ORDENABLES_SEGURIDAD_SOCIAL = ['code', 'descripcion', 'tercero'];
 
@@ -91,7 +92,8 @@ export interface ConceptoNomina {
   codigo: string;
   concepto: string;
   naturaleza: string;
-  cuentasPorRol: CuentasRol[];
+  /** Por código de rol. */
+  cuentasPorRol: Record<string, CuentasRol>;
 }
 export const ORDENABLES_CONCEPTOS = ['codigo', 'concepto'];
 
@@ -138,11 +140,18 @@ export interface ValoresAnio {
   anio: number;
   salarioMinimo: string;
   auxilioTransporte: string;
-  uvt: string;
-  uvtRetencion: string;
+  /** Vacías en años antiguos. */
+  uvt: string | null;
+  uvtRetencion: string | null;
   activo: boolean;
 }
-export type DatosAnio = Omit<ValoresAnio, 'id' | 'activo'>;
+export interface DatosAnio {
+  anio: number;
+  salarioMinimo: string;
+  auxilioTransporte: string;
+  uvt: string;
+  uvtRetencion: string;
+}
 
 // ---- Perfil del empleado (ficha del usuario) ----
 

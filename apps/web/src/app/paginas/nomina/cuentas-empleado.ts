@@ -139,6 +139,7 @@ const TIPOS = [
         </div>
       </form>
     }
+    @if (cargado()) {
     <ejs-grid
       erpVistaGrilla="nomina-cuentas-empleado"
       #vista="vistaGrilla"
@@ -219,6 +220,7 @@ const TIPOS = [
           </e-column>
       </e-columns>
     </ejs-grid>
+    }
   `,
   styles: `
     :host {
@@ -283,6 +285,8 @@ export class CuentasEmpleado implements OnInit {
   protected readonly cuentas = signal<CuentaEmpleado[]>([]);
   protected readonly bancos = signal<BancoAch[]>([]);
   protected readonly editable = signal(false);
+  /** La grilla se dibuja con la columna de acciones ya decidida (Syncfusion no reacomoda bien). */
+  protected readonly cargado = signal(false);
   protected readonly ocupado = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly editando = signal<number | null>(null);
@@ -332,6 +336,7 @@ export class CuentasEmpleado implements OnInit {
       this.cuentas.set(r.ribs);
       this.bancos.set(r.bancos);
       this.editable.set(r.editable);
+      this.cargado.set(true);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }

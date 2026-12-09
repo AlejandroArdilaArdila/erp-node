@@ -24,3 +24,22 @@ borrados masivos `eraseAll*` de setup.php.
 sea `true` en el entorno del cliente (apagadas por defecto; las pruebas e2e las encienden). Antes de
 encenderlas en un cliente: aplicar el script de permisos (GRANT) de las tablas que escribe nómina,
 probarlo con el usuario de producción y aprobar los comparadores de las etapas 2 y 4.
+
+## Pantallas web
+
+La sesión web (`GET /api/web/sesion`) devuelve `funciones: ['nomina']` con `NOMINA_WEB=true`; la web
+muestra Nómina (menú Personas) y las pestañas de nómina de la ficha del usuario solo entonces, si no
+"en migración". Permisos de escritura: `sql/2026-12-08_nomina-escrituras.sql` (probado con los
+comparadores de perfil y configuración y los permisos de producción: cero diferencias).
+
+| Etapa web | Pantallas                                                                                                                                                                                               | Estado             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| N0        | Función encendida en la sesión, menú, script GRANT                                                                                                                                                      | Hecha (2026-12-09) |
+| N1        | Nómina: Empleados (banco, bonos y deducciones), Seguridad social, Conceptos, Valores del año, Ajustes. Ficha del usuario: Perfil de Nómina (datos, libranzas, deducciones, liquidaciones), RRHH y Banco | Hecha (2026-12-09) |
+| N2        | Listado de nóminas e historial de acciones                                                                                                                                                              | Pendiente          |
+| N3        | Liquidar (antes, comparador de la liquidación en cero diferencias)                                                                                                                                      | Pendiente          |
+| N4–N7     | Provisiones; vacaciones, prima y cesantías; novedades y retiro; turnos, jornada y horas extra                                                                                                           | Pendiente          |
+
+Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
+solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada
+horaria del perfil, certificado 220, soportes de las deducciones y todo lo de las etapas N2–N7.

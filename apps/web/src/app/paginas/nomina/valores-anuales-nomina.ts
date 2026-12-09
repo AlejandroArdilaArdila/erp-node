@@ -34,8 +34,8 @@ interface Fila {
   anio: number;
   salarioMinimo: number;
   auxilioTransporte: number;
-  uvt: number;
-  uvtRetencion: number;
+  uvt: number | null;
+  uvtRetencion: number | null;
   estado: 'Sí' | 'No';
   original: ValoresAnio;
 }
@@ -276,8 +276,8 @@ export class ValoresAnualesNomina implements OnInit {
         anio: v.anio,
         salarioMinimo: Number(v.salarioMinimo),
         auxilioTransporte: Number(v.auxilioTransporte),
-        uvt: Number(v.uvt),
-        uvtRetencion: Number(v.uvtRetencion),
+        uvt: v.uvt === null ? null : Number(v.uvt),
+        uvtRetencion: v.uvtRetencion === null ? null : Number(v.uvtRetencion),
         estado: v.activo ? ('Sí' as const) : ('No' as const),
         original: v,
       }))
@@ -329,8 +329,8 @@ export class ValoresAnualesNomina implements OnInit {
     this.anio = v.anio;
     this.salarioMinimo = v.salarioMinimo;
     this.auxilioTransporte = v.auxilioTransporte;
-    this.uvt = v.uvt;
-    this.uvtRetencion = v.uvtRetencion;
+    this.uvt = v.uvt ?? '';
+    this.uvtRetencion = v.uvtRetencion ?? '';
     this.error.set(null);
   }
 

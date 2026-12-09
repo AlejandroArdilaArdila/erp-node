@@ -18,9 +18,9 @@ import {
 
 const TITULOS: Record<SeccionAjustes, string> = {
   general: 'General',
-  provisiones: 'Provisiones (%)',
-  'seguridad-social': 'Seguridad social (%)',
-  parafiscales: 'Parafiscales (%)',
+  provisiones: 'Provisiones',
+  'seguridad-social': 'Seguridad social',
+  parafiscales: 'Parafiscales',
   'nomina-electronica': 'Nómina electrónica (DIAN)',
   certificado: 'Certificado laboral',
 };

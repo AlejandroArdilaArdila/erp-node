@@ -834,3 +834,17 @@ erp-node-mercaboy`, health 200; existencias sin sesión 401) y web (`web:build`,
 - Falta antes de encenderla: script GRANT de las ~40 tablas que escribe (con sonda de
   `usuario-limitado.mts`) y comparadores de las etapas 2 y 4 (turnos, recargos, liquidación,
   primas, vacaciones, provisiones); solo la etapa 1 tiene comparador.
+
+### Nómina web N0 y N1 (2026-12-09)
+
+- Pedido del usuario: vistas web sobre las API de nómina, para dejar todo como en Dolibarr (plan
+  N0–N7 aprobado; "empieza con N0 y N1").
+- N0: la sesión web devuelve las funciones encendidas (`nomina` con `NOMINA_WEB`); script GRANT de
+  las tablas que escribe nómina, probado con los comparadores de perfil y configuración y los
+  permisos de producción (cero diferencias; el de configuración se arregló para el constructor nuevo).
+- N1: página Nómina (Empleados, Seguridad social, Conceptos, Valores del año, Ajustes) y pestañas
+  Perfil de Nómina y RRHH y Banco de la ficha del usuario.
+- **Verificación:** `npm run check` (4073 + 432), `web:test` (176) y banco con `NOMINA_WEB=true`:
+  grillas, paneles, guardar un bono, crear una cuenta, campos y deducciones del perfil. El banco
+  encontró que `cuentasPorRol` llega como objeto por código de rol (corregido en la web).
+- Falta: que el usuario corra el script GRANT en producción; publicar; N2 en adelante.
