@@ -4858,3 +4858,16 @@ Correcciones:
   que difieren). En Dolibarr la auditoría se abría escribiendo "ndev"; aquí es una vista con permiso.
 - Siguen en Dolibarr: registrar y anular pagos a entidades (N4c, crean egresos contables), PDF y
   Excel de la provisión, PILA y nómina electrónica (etapa 5).
+
+### Aplicación web: separar una liquidación por centro de costo (reemplaza separar-cc-previa y separar-cc)
+
+`SepararCentroCostoService`, `GET | POST /api/web/nomina/nominas/:id/separar-cc`
+(`nomina.liquidador.write`; Dolibarr no pedía permiso) y la acción en el listado de liquidaciones.
+Misma revisión (liquidación "Todos" sin validar, todos los empleados con centro de costo, ningún
+centro padre con liquidación propia en el período), mismos grupos por centro raíz y misma
+separación: copia del encabezado con todas sus columnas, filas movidas sin recalcular, totales
+recalculados, encabezado original borrado e historial "separar" y "crear".
+
+- Comparador `sql/diagnostico/comparar-nomina-separar.mts` (crea el mismo árbol de centros de costo
+  en las dos copias porque mercaboy no tiene): cero diferencias en cinco casos.
+- Corrige Dolibarr: al fallar, la respuesta ya no expone los ids internos de las filas de cada grupo.

@@ -1,3 +1,5 @@
+import { SepararCentroCostoRepositorio } from './liquidacion/separar-centro-costo.repositorio.js';
+import { SepararCentroCostoService } from './liquidacion/separar-centro-costo.service.js';
 import { AsientoNominaRepositorio } from './contabilidad/asiento-nomina.repositorio.js';
 import { ContabilizarNominaService } from './contabilidad/contabilizar-nomina.service.js';
 import { CorreoNominaRepositorio } from './documentos/correo-nomina.repositorio.js';
@@ -94,6 +96,8 @@ const LIQUIDACION = [
   CorreoNominaService,
   AsientoNominaRepositorio,
   ContabilizarNominaService,
+  SepararCentroCostoRepositorio,
+  SepararCentroCostoService,
 ];
 
 /** Etapa 4: prestaciones sociales (fórmulas en ./prestaciones). */
@@ -129,6 +133,7 @@ const PRESTACIONES = [
   exports: [
     LiquidadorService,
     ContabilizarNominaService,
+    SepararCentroCostoService,
     DocumentosNominaService,
     CorreoNominaService,
     PerfilNominaService,

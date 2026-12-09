@@ -4,6 +4,7 @@ import {
   ContabilizarNominaService,
   NominasConsultasService,
   NominasService,
+  SepararCentroCostoService,
 } from '@erp/domain/nomina';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
@@ -37,6 +38,10 @@ const contabilizar = {
   validar: vi.fn(async () => ({ status: 1, msg: 'ok', advertencias: [] })),
   revertir: vi.fn(async () => ({ status: 1, msg: 'ok' })),
 };
+const separacion = {
+  previa: vi.fn(async () => ({ status: 1, puede: true, errores: [], grupos: [], ref: 'X' })),
+  separar: vi.fn(async () => ({ status: 1, puede: true, creadas: [] })),
+};
 const pagina = { rowData: [], count: 0 };
 const consultas = {
   liquidaciones: vi.fn(async () => pagina),
@@ -57,6 +62,7 @@ describe('Liquidaciones de nómina web (e2e)', () => {
         [NominasService, nominas],
         [NominasConsultasService, consultas],
         [ContabilizarNominaService, contabilizar],
+        [SepararCentroCostoService, separacion],
       ],
     });
   });
@@ -147,5 +153,14 @@ describe('Liquidaciones de nómina web (e2e)', () => {
     expect(contabilizar.validar).toHaveBeenLastCalledWith(quien, 12, false);
     await con(http().post('/api/web/nomina/nominas/12/revertir'), ESCRITOR).expect(200);
     expect(contabilizar.revertir).toHaveBeenCalledWith(quien, 12);
+  });
+
+  it('separar por centro de costo exige nomina.liquidador.write', async () => {
+    await con(http().get('/api/web/nomina/nominas/12/separar-cc'), LECTOR).expect(403);
+    await con(http().post('/api/web/nomina/nominas/12/separar-cc'), LECTOR).expect(403);
+    await con(http().get('/api/web/nomina/nominas/12/separar-cc'), ESCRITOR).expect(200);
+    expect(separacion.previa).toHaveBeenCalledWith(12);
+    await con(http().post('/api/web/nomina/nominas/12/separar-cc'), ESCRITOR).expect(200);
+    expect(separacion.separar).toHaveBeenCalledWith(expect.objectContaining({ id: 6 }), 12);
   });
 });

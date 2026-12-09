@@ -25,6 +25,7 @@ import {
   DocumentosNominaService,
   NominasConsultasService,
   NominasService,
+  SepararCentroCostoService,
 } from '@erp/domain/nomina';
 
 /** Permisos del liquidador (modNomina: liquidador read/write/delete/deletePayroll). */
@@ -56,6 +57,7 @@ export class NominaLiquidacionWebController {
     private readonly documentos: DocumentosNominaService,
     private readonly correo: CorreoNominaService,
     private readonly contabilizar: ContabilizarNominaService,
+    private readonly separacion: SepararCentroCostoService,
   ) {}
 
   private static archivo(a: ArchivoNomina): StreamableFile {
@@ -147,6 +149,27 @@ export class NominaLiquidacionWebController {
       cuerpo !== null &&
       (cuerpo as { simular?: unknown }).simular === true;
     return this.contabilizar.validar(actor, id, simular);
+  }
+
+  @Get(':id/separar-cc')
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Vista previa de separar la liquidación por centro de costo padre (separar-cc-previa): grupos y errores, sin cambiar nada',
+  })
+  separarPrevia(@Param('id', ParseIntPipe) id: number) {
+    return this.separacion.previa(id);
+  }
+
+  @Post(':id/separar-cc')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Separar la liquidación "Todos" sin validar en una por centro de costo padre (separar-cc): mueve las filas sin recalcularlas',
+  })
+  separar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.separacion.separar(actor, id);
   }
 
   @Post(':id/revertir')

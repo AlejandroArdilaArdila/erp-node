@@ -661,6 +661,16 @@ export interface RecalculoProvisiones {
   resultados: Array<{ ref: string; status: boolean; msg: string }>;
 }
 
+/** Vista previa y resultado de separar una liquidación por centro de costo padre. */
+export interface PlanSeparacionNomina {
+  status: number;
+  puede: boolean;
+  errores?: string[];
+  grupos?: Array<{ fk_cc: number; titulo: string; ref: string; empleados: number; neto: string }>;
+  creadas?: Array<{ id: number; ref: string; titulo: string; empleados: number; neto: string }>;
+  msg?: string;
+}
+
 /** Error de configuración contable de un empleado al validar (NominaContable::procesar). */
 export interface ErrorAsientoNomina {
   id_empleado: number;
@@ -1096,6 +1106,14 @@ export class NominaApi {
         params: { anio: String(anio) },
       }),
     );
+  }
+
+  // Separar por centro de costo
+  previaSeparacion(id: number): Promise<PlanSeparacionNomina> {
+    return firstValueFrom(this.http.get<PlanSeparacionNomina>(`${NOMINAS}/${id}/separar-cc`));
+  }
+  separarPorCentroCosto(id: number): Promise<PlanSeparacionNomina> {
+    return firstValueFrom(this.http.post<PlanSeparacionNomina>(`${NOMINAS}/${id}/separar-cc`, {}));
   }
 
   // Validar y contabilizar

@@ -105,7 +105,7 @@ const MESES = [
  * Listado de nómina (reemplaza custom/nomina/liquidador_list.php): liquidaciones del año y mes con
  * las tarjetas por estado del año. Clic o Enter en una liquidación: panel con sus totales y sus
  * empleados. La columna Acciones repite las de Dolibarr: ver o editar en el liquidador, Excel, PDF,
- * desprendibles (ZIP), validar, revertir y eliminar.
+ * desprendibles (ZIP), separar por centro de costo, validar, revertir y eliminar.
  *
  * "Nueva liquidación" abre el liquidador (liquidador-nomina.ts) en lugar del listado.
  *
@@ -318,7 +318,7 @@ const MESES = [
               <erp-filtro-columna campo="llt_centro_costo" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
-          <e-column headerText="Acciones" width="300" [allowFiltering]="false" [allowSorting]="false">
+          <e-column headerText="Acciones" width="340" [allowFiltering]="false" [allowSorting]="false">
             <ng-template #template let-f>
               <div class="acciones-fila">
                 @if (puedeLiquidar()) {
@@ -340,6 +340,16 @@ const MESES = [
                 <button mat-icon-button type="button" matTooltip="Desprendibles de todos los empleados (ZIP)" [disabled]="descargando()" (click)="$event.stopPropagation(); descargar(f, 'desprendibles')">
                   <mat-icon>folder_zip</mat-icon>
                 </button>
+                @if (f.llt_status !== 2 && puedeLiquidar()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Separar por centro de costo"
+                    (click)="$event.stopPropagation(); separar(f)"
+                  >
+                    <mat-icon>account_tree</mat-icon>
+                  </button>
+                }
                 @if (f.llt_status === 1 && puedeLiquidar()) {
                   <button mat-icon-button type="button" matTooltip="Validar y contabilizar" class="validar" (click)="$event.stopPropagation(); validar(f)">
                     <mat-icon>task_alt</mat-icon>
@@ -538,6 +548,39 @@ export class ListadoNominas implements OnInit {
   protected validar(f: Fila): void {
     this.validarAlAbrir.set(true);
     this.abierta.set(f.original);
+  }
+
+  /** Separar por centro de costo padre: vista previa (grupos o errores) y confirmación. */
+  protected async separar(f: Fila): Promise<void> {
+    const ref = f.llt_ref || String(f.llt_rowid);
+    try {
+      const p = await this.api.previaSeparacion(f.llt_rowid);
+      if (!p.puede) {
+        await confirmar(this.dialogo, {
+          titulo: `No se puede separar ${ref}`,
+          mensaje: (p.errores ?? []).join(' '),
+          aceptar: 'Entendido',
+          cancelar: null,
+        });
+        return;
+      }
+      const grupos = (p.grupos ?? [])
+        .map((g) => `${g.ref} (${g.titulo}: ${g.empleados} empleado(s))`)
+        .join('; ');
+      const si = await confirmar(this.dialogo, {
+        titulo: 'Separar por centro de costo',
+        mensaje: `${ref} se separará en ${p.grupos?.length ?? 0} liquidación(es): ${grupos}. Los empleados se mueven con sus valores, sin recalcular, y ${ref} desaparece (queda en el historial).`,
+        aceptar: 'Separar',
+      });
+      if (!si) return;
+      const r = await this.api.separarPorCentroCosto(f.llt_rowid);
+      this.aviso.open(r.puede ? (r.msg ?? 'Separada') : (r.errores ?? []).join(' '), 'Cerrar', {
+        duration: 6000,
+      });
+      this.recargar();
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    }
   }
 
   protected async revertir(f: Fila): Promise<void> {

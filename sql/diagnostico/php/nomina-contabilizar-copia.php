@@ -2,7 +2,8 @@
 /**
  * Banco de pruebas (solo para copias): validar y contabilizar una liquidación de nómina, o revertir su
  * contabilización, con la API real de custom/nomina (NominaApi::generatePayrollAccountingEntries, que
- * con simular=1 hace todo y lo deshace, y NominaApi::revertirContabilidadNomina).
+ * con simular=1 hace todo y lo deshace, y NominaApi::revertirContabilidadNomina), o separar una
+ * liquidación por centro de costo (separarPorCentroCostoPrevia y separarPorCentroCosto).
  *
  *   COPIA=mercaboy_prueba_asnom_php OPERACION='{"metodo":"generatePayrollAccountingEntries","id":3}' \
  *     php83 nomina-contabilizar-copia.php
@@ -15,7 +16,8 @@ if (!$copia || strpos($copia, 'prueba') === false) { fwrite(STDERR, "COPIA debe 
 $o = json_decode((string) getenv('OPERACION'), true);
 if (!is_array($o)) { fwrite(STDERR, "OPERACION debe ser un JSON\n"); exit(1); }
 $metodo = (string) ($o['metodo'] ?? '');
-if (!in_array($metodo, array('generatePayrollAccountingEntries', 'revertirContabilidadNomina'), true)) {
+if (!in_array($metodo, array('generatePayrollAccountingEntries', 'revertirContabilidadNomina',
+	'separarPorCentroCostoPrevia', 'separarPorCentroCosto'), true)) {
 	fwrite(STDERR, "Método no permitido\n");
 	exit(1);
 }
@@ -43,7 +45,7 @@ $_POST = array('id' => (int) $o['id']);
 if (!empty($o['simular'])) $_POST['simular'] = 1;
 try {
 	$api = new NominaApi();
-	$r = $api->$metodo();
+	$r = strpos($metodo, 'separar') === 0 ? $api->$metodo(array('id' => (int) $o['id'])) : $api->$metodo();
 } catch (\Throwable $e) {
 	$r = array('excepcion' => $e->getCode(), 'msg' => $e->getMessage());
 }

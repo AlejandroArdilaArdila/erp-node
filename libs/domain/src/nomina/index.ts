@@ -84,6 +84,11 @@ export {
   type ResultadoValidarNomina,
 } from './contabilidad/contabilizar-nomina.service.js';
 export type { ErrorAsiento } from './contabilidad/asiento-nomina.js';
+export {
+  type PreviaSeparacion,
+  type ResultadoSeparacion,
+  SepararCentroCostoService,
+} from './liquidacion/separar-centro-costo.service.js';
 // N3d: el liquidador en el servidor (calcula la nómina del período sin el navegador).
 export {
   CAMPOS_MANUALES,

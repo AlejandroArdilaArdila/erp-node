@@ -997,3 +997,12 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   revertir, eliminar, según estado y permisos); Validar abre el panel con la simulación.
 - **Verificación:** `web:test` (178), compilación y banco (listado con acciones, empleados y valores
   del año a todo el alto, acción Validar). Solo web, sin SQL: publicado según las reglas autónomas.
+
+### Plan desasistido de nómina: T3 separar por centro de costo (2026-12-09)
+
+- API (previa y separar), acción en el listado y comparador (cero diferencias en cinco casos).
+- **Verificación:** `npm run check` (4137 + 434), `web:test` (178), banco (la acción explica que en
+  mercaboy ningún empleado tiene centro de costo).
+- **Sin publicar:** el permiso automático bloqueó recargar la API de producción sin una
+  autorización explícita del usuario. Queda en commit para publicar cuando el usuario lo apruebe
+  (API + web juntas, porque la web llama a las rutas nuevas).
