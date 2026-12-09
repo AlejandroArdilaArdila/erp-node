@@ -4929,3 +4929,27 @@ Correcciones:
   de esa entidad y mes).
 - **Pendiente:** con centros de costo en lo causado no paga y remite a Dolibarr: el egreso libre de
   erp-node aún no lleva el centro de costo por línea (mercaboy no los usa).
+
+### Aplicación web: vacaciones (T6a: comparador y pantalla; reemplaza la pantalla "Liquidar Vacaciones")
+
+Pestaña "Vacaciones" en Nómina (`nomina.empleados.read`; registrar y eliminar con
+`nomina.empleados.write`) sobre la API `/api/web/nomina/vacaciones`, que ya existía: empleados con
+días causados, tomados y disponibles (panel "Programar vacaciones": inicio, días hábiles, días
+anteriores, trabajadas y valor estimado), historial (eliminar si no está pagado; panel "Ver anticipo"
+con la liquidación y la retención) y pendientes de pago, con tarjetas de estadísticas.
+
+- Comparador `sql/diagnostico/comparar-nomina-vacaciones.mts` (puente
+  `sql/diagnostico/php/nomina-vacaciones-copia.php`): 26 comparaciones contra el PHP real, cero
+  diferencias y 8 esperadas (lote, traslape, sin días, filas por empleado, historial, pendientes,
+  estadísticas, anticipo con y sin retención, eliminar). Prepara 3 empleados del grupo NOMINA con
+  fecha de ingreso, salario, semana hábil y día de descanso iguales en las dos copias.
+- El listado solo muestra empleados con fecha de ingreso (como el PHP); la tarjeta "Empleados" cuenta
+  todo el grupo NOMINA.
+- **Siguen en Dolibarr:** el egreso del anticipo (`registrarEgresoVacaciones`) y su anulación
+  (`anularAnticipoVacaciones`); la pantalla lo dice.
+
+Correcciones:
+
+- Corrige Dolibarr: `vacacionesUsuario` y el historial pedían `v.support`, columna que no existe en
+  la tabla de vacaciones de mercaboy: la consulta fallaba (en el PHP también). El repositorio solo la
+  pide si existe (`columnaExiste`) y si no devuelve `support` nulo.

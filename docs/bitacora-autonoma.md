@@ -1036,3 +1036,18 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **T5 publicada (2026-12-09):** el usuario corrió `sql/2026-12-09_nomina-pagos-entidades.sql`; API
   (`npm run build`, `pm2 reload`, health 200; `pago-entidades/pagar` y `/:id/anular` sin sesión 401)
   y web (`web:build`, `restorecon`).
+
+### Plan desasistido de nómina: T6a vacaciones (2026-12-09)
+
+- Pedido del usuario: "sí, sigue con T6". T6 se parte en T6a vacaciones, T6b prima y T6c cesantías.
+- Comparador `comparar-nomina-vacaciones.mts` contra el PHP real: 26 comparaciones, cero diferencias
+  (8 esperadas). Encontró que `v.support` no existe en mercaboy: corregido en el repositorio.
+- Pestaña "Vacaciones" en Nómina: empleados (programar), historial (eliminar, ver anticipo) y
+  pendientes de pago. El egreso del anticipo sigue en Dolibarr.
+- **Verificación:** `npm run check` (4152 + 436), `web:test` (178), banco (listado, historial y panel
+  de programar). En el banco la tarjeta "Valor pendiente" mostraba "$ NaN" (llega ya formateada):
+  corregido.
+- **Sin publicar:** registrar y eliminar escriben en `llx_vacaciones`, cuyo GRANT está en
+  `sql/2026-12-08_nomina-escrituras.sql` (no consta que se haya corrido en producción); el
+  comparador pasó con el usuario limitado armado con ese script. Falta además la autorización del
+  usuario para recargar la API.

@@ -502,11 +502,19 @@ export class VacacionesRepositorio {
 
   // ── Registros ─────────────────────────────────────────────────────────────────────────────────
 
-  private seleccionRegistro(egresos: boolean, estado: string): SQL {
+  /**
+   * Corrige Dolibarr: vacacionesUsuario e Historial pedían `v.support`, que no existe en todas las
+   * bases (en mercaboy no): la consulta fallaba. Sin la columna, el soporte sale vacío.
+   */
+  private async conSoporte(): Promise<boolean> {
+    return this.base.columnaExiste('vacaciones', 'support');
+  }
+
+  private seleccionRegistro(egresos: boolean, estado: string, soporte: boolean): SQL {
     return sql`SELECT v.rowid, v.tms, v.fk_user_creat, v.fk_user_modif, v.fk_user, v.fecha,
                       v.dias_trabajados, v.vacaciones_trabajadas, v.inicia_vacaciones,
                       v.vuelve_vacaciones, v.dias_vacaciones, COALESCE(v.dias_anteriores, 0) AS dias_anteriores,
-                      v.valor_vacaciones, COALESCE(v.fk_egreso, 0) AS fk_egreso, v.support,
+                      v.valor_vacaciones, COALESCE(v.fk_egreso, 0) AS fk_egreso, ${soporte ? sql`v.support` : sql`NULL`} AS support,
                       u.rowid AS u_rowid, u.firstname, u.lastname, u.gender, ue.cedula,
                       COALESCE(ue.semana_habil, 1) AS semana_habil, ue.dia_descanso,
                       COALESCE(ue.es_rotativo, 0) AS es_rotativo,
@@ -570,7 +578,7 @@ export class VacacionesRepositorio {
     const { egresos, pagos } = await this.tablasPago();
     const r = await this.filas(
       this.db,
-      sql`${this.seleccionRegistro(egresos, sqlEstadoPago(egresos, pagos))}
+      sql`${this.seleccionRegistro(egresos, sqlEstadoPago(egresos, pagos), await this.conSoporte())}
           ${this.desdeRegistros(egresos, entidad)} AND v.fk_user = ${idUsuario}
           ORDER BY v.rowid DESC`,
     );
@@ -597,7 +605,7 @@ export class VacacionesRepositorio {
       this.filas(this.db, sql`SELECT COUNT(*) AS n ${desde}`),
       this.filas(
         this.db,
-        sql`${this.seleccionRegistro(egresos, campos.estado_pago.sql)} ${desde}
+        sql`${this.seleccionRegistro(egresos, campos.estado_pago.sql, await this.conSoporte())} ${desde}
             ORDER BY ${orden} LIMIT ${c.cantidad} OFFSET ${c.desde}`,
       ),
     ]);
