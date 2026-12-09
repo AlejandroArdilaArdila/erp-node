@@ -38,8 +38,9 @@ T9b (certificado 220) publicada (aea0189): comparador 15 iguales, 0 diferencias,
 GRANT nuevo (solo lee).
 T9c (nómina electrónica) en partes: T9c1 (publicada, 2e8a595) vista previa sin firmar con las nóminas validadas del mes
 (conceptos, totales, avisos y XML NominaIndividual; comparador contra getPreXml): 1 igual, 0
-diferencias, 98 esperadas; sin GRANT nuevo (solo lee). T9c2: lo pagado por egreso en el mes
-(anticipos de vacaciones y de prima, prima y cesantías pagadas con egreso, liquidación de contrato).
+diferencias, 98 esperadas; sin GRANT nuevo (solo lee). T9c2 (hecha sin publicar): lo pagado por
+egreso en el mes (anticipos de vacaciones y de prima, prima, cesantías e intereses pagados con
+egreso, liquidación de contrato): 2 iguales, 0 diferencias, 105 esperadas; sin GRANT nuevo.
 T9c3, con el usuario: numeración (prefijo y consecutivo), firma con el certificado de la empresa y
 envío (directo a la DIAN o por el proveedor), validación contra los XSD de la DIAN y set de pruebas
 de habilitación.

@@ -375,38 +375,139 @@ const comoTexto = (
   grupo: Concepto['grupo'] = 'devengado',
 ): Concepto => ({ ...concepto(elemento, nombre, '', valor, [], grupo), comoTexto: true });
 
+/** Anticipo de vacaciones pagado con egreso en el mes (llx_nomina_vacaciones_pagos). */
+export interface VacacionesEgresoNe {
+  fecha: string;
+  desde: string;
+  hasta: string;
+  dias: number;
+  valor: Decimal;
+  /** Vacaciones trabajadas (compensadas en dinero). */
+  compensada: boolean;
+  /** Domingos y festivos de la vacación pagados en el anticipo: son salario. */
+  descanso: Decimal;
+  salud: Decimal;
+  pension: Decimal;
+  fondoSolidaridad: Decimal;
+  retencion: Decimal;
+  neto: Decimal;
+}
+
+/** Liquidación de contrato pagada en el mes, con los valores guardados al pagarla. */
+export interface LiquidacionNe {
+  id: number;
+  fecha: string;
+  fechaRetiro: string;
+  diasSueldo: number;
+  sueldo: Decimal;
+  auxilio: Decimal;
+  horasExtras: Decimal;
+  incapacidades: Decimal;
+  licencias: Decimal;
+  prima: Decimal;
+  diasPrima: number;
+  cesantias: Decimal;
+  intereses: Decimal;
+  vacaciones: Decimal;
+  diasVacaciones: number;
+  indemnizacion: Decimal;
+  bono: Decimal;
+  salud: Decimal;
+  pension: Decimal;
+  prestamos: Decimal;
+}
+
+/** Lo pagado al empleado por egreso en el mes, fuera de la nómina. */
+export interface PagosEgresoNe {
+  vacaciones: readonly VacacionesEgresoNe[];
+  primaAnticipos: ReadonlyArray<{
+    fecha: string;
+    dias: number;
+    valor: Decimal;
+    retencion: Decimal;
+    neto: Decimal;
+  }>;
+  /** Prima del semestre pagada con egreso: lo que pagó (sin lo ya anticipado). */
+  primas: ReadonlyArray<{ fecha: string; dias: number; valor: Decimal }>;
+  cesantias: ReadonlyArray<{ fecha: string; valor: Decimal; intereses: Decimal }>;
+  liquidacion: LiquidacionNe | null;
+}
+
+export const SIN_PAGOS: PagosEgresoNe = {
+  vacaciones: [],
+  primaAnticipos: [],
+  primas: [],
+  cesantias: [],
+  liquidacion: null,
+};
+
+/** Número provisional del documento de quien no tuvo nómina en el mes (como el PHP). */
+export const CONSECUTIVO_SIN_NOMINA = 900000000;
+
 export interface EntradaDocumento {
   anio: number;
   mes: number;
   empleado: EmpleadoNe;
+  /** Salario de la ficha: el sueldo de quien no tuvo nómina en el mes. */
+  salario?: Decimal;
   nominas: readonly NominaNe[];
+  pagos?: PagosEgresoNe;
   novedades: readonly NovedadNe[];
   emisor: EmisorNe;
 }
 
-/** Documento del empleado en el mes con sus conceptos, totales y avisos. */
+/**
+ * Documento del empleado en el mes con sus conceptos, totales y avisos: las nóminas validadas que
+ * terminan en el mes y lo pagado por egreso en el mes (anticipos de vacaciones y de prima, prima y
+ * cesantías del período y la liquidación de contrato).
+ *
+ * Corrige Dolibarr: la prima y las cesantías pagadas con egreso salían en el XML (si se marcaban a
+ * mano) pero no sumaban al total devengado ni al neto; ahora entran solas, en el mes del egreso. Los
+ * anticipos de quien no tuvo nómina en el mes se dejaban por fuera con un aviso; ahora llevan su
+ * documento.
+ */
 export function armarDocumento(e: EntradaDocumento): DocumentoNe {
   const { empleado: emp, emisor } = e;
+  const p = e.pagos ?? SIN_PAGOS;
+  const liq = p.liquidacion;
   const nominas = [...e.nominas].sort(
     (a, b) => a.periodoInicio.localeCompare(b.periodoInicio) || a.id - b.id,
   );
   const avisos: string[] = [];
   const s = (f: (n: NominaNe) => Decimal) => suma(nominas.map(f));
-  const desde = nominas[0].periodoInicio;
-  const hasta = nominas.reduce((m, n) => (n.periodoFin > m ? n.periodoFin : m), '');
-  const ultima = nominas[nominas.length - 1];
-  const sueldo = ultima.basico;
+  const mm = String(e.mes).padStart(2, '0');
+  const inicioMes = `${e.anio}-${mm}-01`;
+  const finMes = `${e.anio}-${mm}-${String(new Date(Date.UTC(e.anio, e.mes, 0)).getUTCDate()).padStart(2, '0')}`;
+  const ultima = nominas.at(-1);
+  let desde: string;
+  let hasta: string;
+  if (ultima) {
+    desde = nominas[0].periodoInicio;
+    hasta = nominas.reduce((m, n) => (n.periodoFin > m ? n.periodoFin : m), '');
+  } else {
+    desde = emp.fechaIngreso && emp.fechaIngreso > inicioMes ? emp.fechaIngreso : inicioMes;
+    hasta = liq?.fechaRetiro || finMes;
+  }
+  if (liq?.fechaRetiro && liq.fechaRetiro > hasta) hasta = liq.fechaRetiro;
+  const sueldo = ultima?.basico ?? e.salario ?? CERO;
   const salarioDia = sueldo.dividir(Decimal.desdeTexto('30'));
   const conceptos: Concepto[] = [];
   const dev = (c: Concepto) => conceptos.push(c);
+  const sv = (f: (v: VacacionesEgresoNe) => Decimal) => suma(p.vacaciones.map(f));
+  const liqV = (f: (l: LiquidacionNe) => Decimal) => (liq ? f(liq) : CERO);
 
-  // Básico: el salario del período sin las incapacidades (que van en su grupo)
+  // Básico: el salario del período sin las incapacidades (que van en su grupo), el sueldo
+  // pendiente de la liquidación y los domingos y festivos de los anticipos de vacaciones
   const incComun = s((n) => n.incapacidadComun);
   const incLaboral = s((n) => n.incapacidadLaboral);
   const basico = s((n) => n.salarioDevengado)
     .restar(incComun)
-    .restar(incLaboral);
-  const dias = nominas.reduce((a, n) => a + n.diasTrabajados + n.diasDescansoVacaciones, 0);
+    .restar(incLaboral)
+    .sumar(liqV((l) => l.sueldo))
+    .sumar(sv((v) => v.descanso));
+  const dias =
+    nominas.reduce((a, n) => a + n.diasTrabajados + n.diasDescansoVacaciones, 0) +
+    (liq?.diasSueldo ?? 0);
   dev(
     concepto('Basico', 'Salario', String(dias), basico, [
       ['DiasTrabajados', String(dias)],
@@ -414,7 +515,7 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
     ]),
   );
 
-  const aux = s((n) => n.auxilioTransporte);
+  const aux = s((n) => n.auxilioTransporte).sumar(liqV((l) => l.auxilio));
   const viat = s((n) => n.viaticos);
   const viatNs = s((n) => n.viaticosNs);
   if (positivo(aux) || positivo(viat) || positivo(viatNs)) {
@@ -440,35 +541,69 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
     });
   }
 
+  // Vacaciones: las de la nómina, los anticipos (con sus fechas) y las de la liquidación
+  const vacacion = (
+    comun: boolean,
+    cantidad: string,
+    valor: Decimal,
+    fechas?: [string, string],
+  ) => {
+    const atributos: Array<[string, string]> = fechas
+      ? [
+          ['FechaInicio', fechas[0]],
+          ['FechaFin', fechas[1]],
+        ]
+      : [];
+    atributos.push(['Cantidad', cantidad], ['Pago', dosDecimales(valor)]);
+    return {
+      ...concepto(
+        comun ? 'VacacionesComunes' : 'VacacionesCompensadas',
+        comun ? 'Vacaciones disfrutadas' : 'Vacaciones compensadas',
+        cantidad,
+        valor,
+        atributos,
+      ),
+      contenedor: 'Vacaciones',
+    };
+  };
+  const diasPorValor = (v: Decimal) =>
+    positivo(salarioDia) ? v.dividir(salarioDia).redondear(0).toString() : '1';
   const vacaciones = s((n) => n.vacaciones);
-  if (positivo(vacaciones)) {
-    const comp = s((n) => n.vacacionesCompensadas);
-    const comunes = vacaciones.restar(comp);
+  const vacComp = s((n) => n.vacacionesCompensadas);
+  const vacComunes = vacaciones.restar(vacComp);
+  const comunes: Concepto[] = [];
+  const compensadas: Concepto[] = [];
+  if (positivo(vacComunes)) {
     const diasVac = nominas.reduce((a, n) => a + n.diasVacaciones, 0);
-    if (positivo(comunes)) {
-      dev({
-        ...concepto('VacacionesComunes', 'Vacaciones disfrutadas', String(diasVac), comunes, [
-          ['Cantidad', String(diasVac)],
-          ['Pago', dosDecimales(comunes)],
-        ]),
-        contenedor: 'Vacaciones',
-      });
-    }
-    if (positivo(comp)) {
-      const diasComp = positivo(salarioDia) ? comp.dividir(salarioDia).redondear(0) : UNO;
-      dev({
-        ...concepto('VacacionesCompensadas', 'Vacaciones compensadas', diasComp.toString(), comp, [
-          ['Cantidad', diasComp.toString()],
-          ['Pago', dosDecimales(comp)],
-        ]),
-        contenedor: 'Vacaciones',
-      });
-    }
+    comunes.push(vacacion(true, String(diasVac), vacComunes));
   }
+  if (positivo(vacComp)) compensadas.push(vacacion(false, diasPorValor(vacComp), vacComp));
+  for (const v of p.vacaciones) {
+    if (!positivo(v.valor)) continue;
+    const cantidad = String(Math.round(v.dias));
+    if (v.compensada) compensadas.push(vacacion(false, cantidad, v.valor));
+    else comunes.push(vacacion(true, cantidad, v.valor, [v.desde, v.hasta]));
+  }
+  if (liq && positivo(liq.vacaciones)) {
+    const cantidad =
+      liq.diasVacaciones > 0 ? String(liq.diasVacaciones) : diasPorValor(liq.vacaciones);
+    compensadas.push(vacacion(false, cantidad, liq.vacaciones));
+  }
+  conceptos.push(...comunes, ...compensadas);
 
-  const prima = s((n) => n.prima);
+  // Prima: la de la nómina, los anticipos, la del semestre pagada con egreso y la de la liquidación
+  const prima = s((n) => n.prima)
+    .sumar(suma(p.primaAnticipos.map((a) => a.valor)))
+    .sumar(suma(p.primas.map((a) => a.valor)))
+    .sumar(liqV((l) => l.prima));
   if (positivo(prima)) {
-    const diasPrima = Math.max(...nominas.map((n) => n.diasPrima));
+    const diasPrima = Math.max(
+      0,
+      ...nominas.filter((n) => positivo(n.prima)).map((n) => n.diasPrima),
+      ...p.primaAnticipos.map((a) => a.dias),
+      ...p.primas.map((a) => a.dias),
+      liq && positivo(liq.prima) ? liq.diasPrima : 0,
+    );
     dev(
       concepto('Primas', 'Prima de servicios', String(diasPrima), prima, [
         ['Cantidad', String(diasPrima)],
@@ -476,23 +611,40 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
       ]),
     );
   }
-  const intereses = s((n) => n.interesesCesantias);
-  if (positivo(intereses)) {
+  const cesantias = suma(p.cesantias.map((c) => c.valor)).sumar(liqV((l) => l.cesantias));
+  const intereses = s((n) => n.interesesCesantias)
+    .sumar(suma(p.cesantias.map((c) => c.intereses)))
+    .sumar(liqV((l) => l.intereses));
+  if (positivo(cesantias) || positivo(intereses)) {
     dev(
-      concepto('Cesantias', 'Intereses de cesantías', '', intereses, [
-        ['Pago', '0.00'],
-        ['Porcentaje', '12.00'],
-        ['PagoIntereses', dosDecimales(intereses)],
-      ]),
+      concepto(
+        'Cesantias',
+        positivo(cesantias) ? 'Cesantías e intereses' : 'Intereses de cesantías',
+        '',
+        cesantias.sumar(intereses),
+        [
+          ['Pago', dosDecimales(cesantias)],
+          ['Porcentaje', '12.00'],
+          ['PagoIntereses', dosDecimales(intereses)],
+        ],
+      ),
     );
   }
 
   conceptos.push(
-    ...incapacidades(incComun, incLaboral, e.novedades, desde, hasta, salarioDia, avisos),
+    ...incapacidades(
+      incComun.sumar(liqV((l) => l.incapacidades)),
+      incLaboral,
+      e.novedades,
+      desde,
+      hasta,
+      salarioDia,
+      avisos,
+    ),
   );
   conceptos.push(
     ...licencias(
-      s((n) => n.licencias),
+      s((n) => n.licencias).sumar(liqV((l) => l.licencias)),
       e.novedades,
       desde,
       hasta,
@@ -502,7 +654,8 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
   );
 
   const bono = s((n) => n.bono);
-  const bonoNs = s((n) => n.bonoOcasional);
+  // El bono de la liquidación no es base de seguridad social: no salarial
+  const bonoNs = s((n) => n.bonoOcasional).sumar(liqV((l) => l.bono));
   if (positivo(bono) || positivo(bonoNs)) {
     const atributos: Array<[string, string]> = [];
     if (positivo(bono)) atributos.push(['BonificacionS', dosDecimales(bono)]);
@@ -523,6 +676,17 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
       contenedor: 'Auxilios',
     });
   }
+  // La liquidación no guarda el detalle por tipo de hora: sus horas extras van como otro concepto
+  const heLiq = liqV((l) => l.horasExtras);
+  if (positivo(heLiq)) {
+    dev({
+      ...concepto('OtroConcepto', 'Horas extras de la liquidación de contrato', '', heLiq, [
+        ['DescripcionConcepto', 'Horas extras liquidación de contrato'],
+        ['ConceptoS', dosDecimales(heLiq)],
+      ]),
+      contenedor: 'OtrosConceptos',
+    });
+  }
   const comision = s((n) => n.comision);
   if (positivo(comision)) {
     dev({ ...comoTexto('Comision', 'Comisiones', comision), contenedor: 'Comisiones' });
@@ -531,22 +695,29 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
   if (positivo(anticipos)) {
     dev({ ...comoTexto('Anticipo', 'Anticipos', anticipos), contenedor: 'Anticipos' });
   }
-  for (const [el, nombre, f] of [
-    ['Dotacion', 'Dotación', (n: NominaNe) => n.dotacion],
-    ['ApoyoSost', 'Apoyo de sostenimiento', (n: NominaNe) => n.apoyoSostenimiento],
-    ['Teletrabajo', 'Auxilio de teletrabajo', (n: NominaNe) => n.teletrabajo],
-    ['BonifRetiro', 'Bonificación por retiro', (n: NominaNe) => n.bonifRetiro],
-    ['Indemnizacion', 'Indemnización', (n: NominaNe) => n.indemnizacion],
-    ['Reintegro', 'Reintegro', (n: NominaNe) => n.reintegro],
+  for (const [el, nombre, valor] of [
+    ['Dotacion', 'Dotación', s((n) => n.dotacion)],
+    ['ApoyoSost', 'Apoyo de sostenimiento', s((n) => n.apoyoSostenimiento)],
+    ['Teletrabajo', 'Auxilio de teletrabajo', s((n) => n.teletrabajo)],
+    ['BonifRetiro', 'Bonificación por retiro', s((n) => n.bonifRetiro)],
+    [
+      'Indemnizacion',
+      'Indemnización',
+      s((n) => n.indemnizacion).sumar(liqV((l) => l.indemnizacion)),
+    ],
+    ['Reintegro', 'Reintegro', s((n) => n.reintegro)],
   ] as const) {
-    const v = s(f);
-    if (positivo(v)) dev(comoTexto(el, nombre, v));
+    if (positivo(valor)) dev(comoTexto(el, nombre, valor));
   }
 
   // Deducciones
   const ded = (c: Concepto) => conceptos.push(c);
-  const salud = s((n) => n.salud);
-  const pension = s((n) => n.pension);
+  const salud = s((n) => n.salud)
+    .sumar(sv((v) => v.salud))
+    .sumar(liqV((l) => l.salud));
+  const pension = s((n) => n.pension)
+    .sumar(sv((v) => v.pension))
+    .sumar(liqV((l) => l.pension));
   ded(
     concepto(
       'Salud',
@@ -576,7 +747,7 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
       'deduccion',
     ),
   );
-  const fsp = s((n) => n.fondoSolidaridad);
+  const fsp = s((n) => n.fondoSolidaridad).sumar(sv((v) => v.fondoSolidaridad));
   if (positivo(fsp)) {
     ded(
       concepto(
@@ -640,20 +811,22 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
       contenedor: 'Anticipos',
     });
   }
-  for (const [nombre, f] of [
-    ['Deducciones recurrentes', (n: NominaNe) => n.otrasDeducciones],
-    ['Deducción ocasional', (n: NominaNe) => n.deduccionOcasional],
-    ['Retención de ICA', (n: NominaNe) => n.retencionIca],
+  for (const [nombre, valor] of [
+    ['Deducciones recurrentes', s((n) => n.otrasDeducciones)],
+    ['Deducción ocasional', s((n) => n.deduccionOcasional)],
+    ['Retención de ICA', s((n) => n.retencionIca)],
+    ['Préstamos descontados en la liquidación de contrato', liqV((l) => l.prestamos)],
   ] as const) {
-    const v = s(f);
-    if (positivo(v)) {
+    if (positivo(valor)) {
       ded({
-        ...comoTexto('OtraDeduccion', nombre, v, 'deduccion'),
+        ...comoTexto('OtraDeduccion', nombre, valor, 'deduccion'),
         contenedor: 'OtrasDeducciones',
       });
     }
   }
-  const retencion = s((n) => n.retencion);
+  const retencion = s((n) => n.retencion)
+    .sumar(sv((v) => v.retencion))
+    .sumar(suma(p.primaAnticipos.map((a) => a.retencion)));
   if (positivo(retencion)) {
     ded(comoTexto('RetencionFuente', 'Retención en la fuente', retencion, 'deduccion'));
   }
@@ -662,29 +835,63 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
   const deducciones = suma(conceptos.filter((c) => c.grupo === 'deduccion').map((c) => c.valor));
   const comprobante = devengados.restar(deducciones);
 
-  // Lo que pagaron las nóminas: el neto suma también el bono ocasional y los intereses
+  // Lo que se pagó: las nóminas (su neto suma el bono ocasional y los intereses), los anticipos
+  // con su neto guardado, la prima y las cesantías del egreso completas y la liquidación
+  const liqDev = liq
+    ? suma([
+        liq.sueldo,
+        liq.auxilio,
+        liq.horasExtras,
+        liq.incapacidades,
+        liq.licencias,
+        liq.prima,
+        liq.cesantias,
+        liq.intereses,
+        liq.vacaciones,
+        liq.indemnizacion,
+        liq.bono,
+      ])
+    : CERO;
+  const liqDed = liq ? liq.salud.sumar(liq.pension).sumar(liq.prestamos) : CERO;
+  const egresoDev = sv((v) => v.valor.sumar(v.descanso))
+    .sumar(suma(p.primaAnticipos.map((a) => a.valor)))
+    .sumar(suma(p.primas.map((a) => a.valor)))
+    .sumar(suma(p.cesantias.map((c) => c.valor.sumar(c.intereses))));
+  const egresoDed = sv((v) =>
+    v.salud.sumar(v.pension).sumar(v.fondoSolidaridad).sumar(v.retencion),
+  ).sumar(suma(p.primaAnticipos.map((a) => a.retencion)));
+  const egresoNeto = sv((v) => v.neto)
+    .sumar(suma(p.primaAnticipos.map((a) => a.neto)))
+    .sumar(suma(p.primas.map((a) => a.valor)))
+    .sumar(suma(p.cesantias.map((c) => c.valor.sumar(c.intereses))));
   const esperadoDev = s((n) => n.totalDevengado)
-    .sumar(bonoNs)
-    .sumar(intereses);
-  const esperadoDed = s((n) => n.totalDeducido);
-  const esperadoNeto = s((n) => n.totalNeto);
+    .sumar(s((n) => n.bonoOcasional))
+    .sumar(s((n) => n.interesesCesantias))
+    .sumar(egresoDev)
+    .sumar(liqDev);
+  const esperadoDed = s((n) => n.totalDeducido)
+    .sumar(egresoDed)
+    .sumar(liqDed);
+  const esperadoNeto = s((n) => n.totalNeto)
+    .sumar(egresoNeto)
+    .sumar(liqDev.restar(liqDed));
   const difiere = (a: Decimal, b: Decimal) =>
     a.restar(b).absoluto().mayorQue(Decimal.desdeTexto('0.005'));
   const bloqueantes: string[] = [];
   if (difiere(devengados, esperadoDev)) {
     bloqueantes.push(
-      `Los devengados suman ${dosDecimales(devengados)} y las nóminas pagaron ${dosDecimales(esperadoDev)}.`,
+      `Los devengados suman ${dosDecimales(devengados)} y se pagaron ${dosDecimales(esperadoDev)}.`,
     );
   }
   if (difiere(deducciones, esperadoDed)) {
     bloqueantes.push(
-      `Las deducciones suman ${dosDecimales(deducciones)} y las nóminas descontaron ${dosDecimales(esperadoDed)}.`,
+      `Las deducciones suman ${dosDecimales(deducciones)} y se descontaron ${dosDecimales(esperadoDed)}.`,
     );
   }
   if (!difiere(devengados, esperadoDev) && !difiere(deducciones, esperadoDed)) {
     if (difiere(comprobante, esperadoNeto)) {
       bloqueantes.push(
-        `El neto da ${dosDecimales(comprobante)} y las nóminas pagaron ${dosDecimales(esperadoNeto)}.`,
+        `El neto da ${dosDecimales(comprobante)} y se pagaron ${dosDecimales(esperadoNeto)}.`,
       );
     }
   }
@@ -703,17 +910,27 @@ export function armarDocumento(e: EntradaDocumento): DocumentoNe {
   if (emp.idContrato === 107) {
     avisos.push('Aprendiz: revisa que el tipo de trabajador (12 etapa lectiva) sea el correcto.');
   }
+  if (!ultima) avisos.push('Sin nómina en el mes: el documento lleva solo lo pagado por egreso.');
 
-  const fechasPago = [...new Set(nominas.map((n) => n.fechaLiquidacion).filter(Boolean))].sort();
+  const fechas = [
+    ...nominas.map((n) => n.fechaLiquidacion),
+    ...p.vacaciones.map((v) => v.fecha),
+    ...p.primaAnticipos.map((a) => a.fecha),
+    ...p.primas.map((a) => a.fecha),
+    ...p.cesantias.map((c) => c.fecha),
+    liq?.fecha ?? '',
+  ];
+  const fechasPago = [...new Set(fechas.filter(Boolean))].sort();
   return {
     idUsuario: emp.id,
     nombre: `${emp.nombres} ${emp.apellidos}`.trim(),
     cedula: emp.cedula,
-    consecutivo: ultima.id,
+    consecutivo: ultima ? ultima.id : CONSECUTIVO_SIN_NOMINA + (liq?.id ?? emp.id),
     periodoInicio: desde,
     periodoFin: hasta,
     fechaIngreso: emp.fechaIngreso,
-    fechaRetiro: emp.fechaRetiro && emp.fechaRetiro <= hasta ? emp.fechaRetiro : '',
+    fechaRetiro:
+      liq?.fechaRetiro || (emp.fechaRetiro && emp.fechaRetiro <= hasta ? emp.fechaRetiro : ''),
     tiempoLaborado: emp.fechaIngreso ? dias360(emp.fechaIngreso, hasta) : 0,
     fechasPago,
     diasTrabajados: dias,

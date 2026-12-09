@@ -31,7 +31,8 @@ export class NominaElectronicaWebController {
   @ApiOperation({ summary: 'XML NominaIndividual sin firmar de un empleado en el mes' })
   @ApiResponse({
     status: 404,
-    description: '{ error: "El empleado no tiene nóminas validadas en ese mes." }',
+    description:
+      '{ error: "El empleado no tiene nómina validada ni pagos por egreso en ese mes." }',
   })
   async xml(
     @Query('anio') anio?: string,

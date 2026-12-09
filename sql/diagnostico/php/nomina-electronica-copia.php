@@ -4,7 +4,7 @@
  * custom/nomina (Liquidador::getPreXml con formato=json, el que usa la grilla del envío a la DIAN).
  * Lo llama comparar-nomina-electronica.mts.
  *
- *   COPIA=mercaboy_prueba_ne_php OPERACION='{"anio":2026,"mes":2}' php83 nomina-electronica-copia.php
+ *   COPIA=mercaboy_prueba_ne OPERACION='{"anio":2026,"mes":2,"get":{"primas":"yes"}}' php83 nomina-electronica-copia.php
  *
  * Imprime un JSON con una fila por empleado y su XML en texto. Nunca usar con la base real.
  *
@@ -45,6 +45,8 @@ foreach ($cambios as $de => $a) {
 eval('?>'.$fuente);
 
 $_GET = array('year' => (string) (int) $o['anio'], 'month' => (string) (int) $o['mes'], 'formato' => 'json', 'type' => 'normal');
+// Opciones de la pantalla del PHP (primas, primassemester, cesantias, interescesantias)
+foreach ((array) ($o['get'] ?? array()) as $k => $v) $_GET[(string) $k] = (string) $v;
 try {
 	$l = new LiquidadorPrueba($db);
 	$filas = $l->getPreXml(null);

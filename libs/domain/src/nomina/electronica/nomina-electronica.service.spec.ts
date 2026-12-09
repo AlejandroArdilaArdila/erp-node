@@ -20,9 +20,18 @@ const fila = (rowid: number, fkUser: number, inicio: string, fin: string) => ({
   pension: '35198',
 });
 
-function crear(nominas: Array<Record<string, unknown>>, contrato = 104) {
+function crear(
+  nominas: Array<Record<string, unknown>>,
+  contrato = 104,
+  pagos: Partial<Record<string, Array<Record<string, unknown>>>> = {},
+) {
   const repo = {
     nominasMes: () => Promise.resolve(nominas),
+    vacacionesAnticipo: () => Promise.resolve(pagos.vacaciones ?? []),
+    primaAnticipos: () => Promise.resolve(pagos.primaAnticipos ?? []),
+    primasEgreso: () => Promise.resolve(pagos.primas ?? []),
+    cesantiasEgreso: () => Promise.resolve(pagos.cesantias ?? []),
+    liquidaciones: () => Promise.resolve(pagos.liquidaciones ?? []),
     libranzas: () => Promise.resolve([]),
     novedades: () => Promise.resolve({ incapacidades: [], licencias: [] }),
     diasPrima: () => Promise.resolve([]),
@@ -39,6 +48,7 @@ function crear(nominas: Array<Record<string, unknown>>, contrato = 104) {
           ciudad: '11001',
           fechaingreso: '2024-03-01',
           pais: 'CO',
+          salary: '1759905',
         })),
       ),
   };
@@ -93,7 +103,64 @@ describe('NominaElectronicaService', () => {
   it('Corrige Dolibarr: los contratos de servicios y honorarios no llevan documento', async () => {
     const r = await crear([fila(131, 78, '2026-02-01', '2026-02-15')], 106).previa(2026, 2);
     expect(r.status).toBe(0);
-    expect(r.avisos[0]).toBe('No hay nóminas validadas en ese mes.');
+    expect(r.avisos[0]).toBe('No hay nóminas validadas ni pagos por egreso en ese mes.');
+  });
+
+  it('Corrige Dolibarr: quien solo tuvo pagos por egreso en el mes lleva su documento', async () => {
+    const s = crear([], 104, {
+      primaAnticipos: [
+        {
+          fk_user: 96,
+          fecha: '2026-02-20',
+          dias_causados: 50,
+          valor: '244431',
+          retencion: '0',
+          neto: '244431',
+        },
+      ],
+      primas: [
+        // Prima del semestre con 200.000 ya anticipados: el egreso pagó el saldo
+        {
+          fk_user: 96,
+          fecha: '2026-02-25',
+          dias_trabajados: 180,
+          valor_prima: '879953',
+          anticipado: '200000',
+        },
+        // Todo anticipado: el egreso no pagó nada
+        {
+          fk_user: 97,
+          fecha: '2026-02-25',
+          dias_trabajados: 180,
+          valor_prima: '100000',
+          anticipado: '100000',
+        },
+      ],
+    });
+    const r = await s.previa(2026, 2);
+    expect(r.resumen.empleados).toBe(1);
+    const d = r.empleados[0];
+    expect(d.fk_user).toBe(96);
+    expect(d.consecutivo).toBe(900000096);
+    expect(d.periodo_inicio).toBe('2026-02-01');
+    expect(d.periodo_fin).toBe('2026-02-28');
+    expect(d.devengados).toBe('924384.00');
+    expect(d.neto).toBe('924384.00');
+    expect(d.conceptos).toContainEqual({
+      grupo: 'devengado',
+      concepto: 'Prima de servicios',
+      cantidad: '180',
+      valor: '924384.00',
+    });
+    expect(d.listo).toBe(true);
+    expect(d.avisos).toEqual([
+      'Sin nómina en el mes: el documento lleva solo lo pagado por egreso.',
+    ]);
+    const x = await s.xml(2026, 2, 96);
+    expect(x.contenido).toContain(
+      '<FechasPagos><FechaPago>2026-02-20</FechaPago><FechaPago>2026-02-25</FechaPago></FechasPagos>',
+    );
+    expect(x.contenido).toContain('Sueldo="1759905.00"');
   });
 
   it('400 sin año o mes y 404 sin nómina del empleado', async () => {

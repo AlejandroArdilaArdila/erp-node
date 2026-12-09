@@ -5226,8 +5226,7 @@ XML.
   cuadra y es XML bien formado (xmllint). El puente PHP carga la clase con getTrm sin consultar
   superfinanciera.gov.co y con `SET SESSION` en vez de `SET GLOBAL sql_mode`.
 - Sin GRANT nuevo: solo lee.
-- Falta (T9c2): lo pagado por egreso en el mes (anticipos de vacaciones y de prima, prima y cesantías
-  pagadas con egreso, liquidación de contrato), que el PHP sí agregaba. Falta (T9c3, con el usuario):
+- Lo pagado por egreso en el mes se agregó en T9c2 (sección siguiente). Falta (T9c3, con el usuario):
   numeración definitiva (hoy el consecutivo provisional es la última nómina del mes, como el PHP),
   firma, envío, validación contra los XSD de la DIAN y el tipo de trabajador de los aprendices (hoy
   12, etapa lectiva).
@@ -5261,3 +5260,34 @@ Correcciones:
   necesita.
 - Avisa lo que la DIAN rechazaría: sin fecha de ingreso (o posterior al período), sin documento, sin
   tipo de contrato equivalente o sin departamento y ciudad del trabajo.
+
+### Aplicación web: nómina electrónica, pagos por egreso del mes (T9c2)
+
+El documento de cada empleado suma, además de las nóminas validadas, lo pagado en el mes con egreso
+validado (estado 10): anticipos de vacaciones (`llx_nomina_vacaciones_pagos`, origen anticipo: el
+valor va a `VacacionesComunes` o `VacacionesCompensadas` con sus descuentos, y los domingos y
+festivos al básico), anticipos de prima (`llx_nomina_prima_anticipos`), la prima del semestre
+(`llx_prima`, solo el saldo después de lo anticipado en el semestre), las cesantías e intereses
+(`llx_cesantias`) y la liquidación de contrato (`llx_nomina_liquidacion_contrato`, con los valores
+guardados: sueldo, auxilio, horas extras como `OtroConcepto`, prima, cesantías, intereses, vacaciones
+compensadas, indemnización, bono, salud, pensión y préstamos, y `FechaRetiro`). Los totales que se
+exigen para marcar "Listo" incluyen esos pagos.
+
+- Comparador `sql/diagnostico/comparar-nomina-electronica.mts`, fase 3 (febrero con egresos, casillas
+  de prima y cesantías del PHP marcadas): coinciden anticipo de vacaciones, anticipo de prima y retiro
+  pagado en el mes; total 2 iguales, 0 diferencias, 105 esperadas. El puente PHP acepta las opciones
+  de la pantalla (`get`).
+- Sin GRANT nuevo: solo lee.
+
+Correcciones:
+
+- La prima del semestre y las cesantías e intereses pagados con egreso solo salían si alguien marcaba
+  las casillas de la pantalla (y la prima se buscaba por el año de la fecha de la prima, no del pago),
+  y no sumaban al total devengado ni al neto: el documento no cuadraba. Ahora entran solas en el mes
+  en que se validó el egreso y suman a los totales.
+- Un empleado sin nómina validada en el mes y con un anticipo pagado no tenía documento: el envío
+  avisaba y se detenía, y la vista previa lo omitía. Ahora tiene su documento con lo pagado por
+  egreso (consecutivo provisional 900000000 + id).
+- La liquidación de contrato se reportaba en el mes de la fecha de retiro aunque no se hubiera pagado
+  (egreso sin validar). Ahora va en el mes en que se pagó (fecha de pago o, sin ella, la del egreso
+  validado), como el resto de pagos (DIAN: mes del pago o abono).

@@ -9,7 +9,10 @@ import {
   type EmpleadoNe,
   escaparXml,
   type NominaNe,
+  type LiquidacionNe,
   type NovedadNe,
+  type PagosEgresoNe,
+  SIN_PAGOS,
   porcentajeFsp,
   xmlNominaIndividual,
 } from './nomina-electronica.js';
@@ -116,8 +119,12 @@ const emisor: EmisorNe = {
   tasaPension: dec('0.04'),
   smmlv: dec('1750905'),
 };
-const armar = (nominas: NominaNe[], novedades: NovedadNe[] = [], e = empleado) =>
-  armarDocumento({ anio: 2026, mes: 2, empleado: e, nominas, novedades, emisor });
+const armar = (
+  nominas: NominaNe[],
+  novedades: NovedadNe[] = [],
+  e = empleado,
+  pagos: PagosEgresoNe = SIN_PAGOS,
+) => armarDocumento({ anio: 2026, mes: 2, empleado: e, nominas, novedades, emisor, pagos });
 const valor = (d: ReturnType<typeof armar>, elemento: string) =>
   d.conceptos.filter((c) => c.elemento === elemento).map((c) => dosDecimales(c.valor));
 const g = { fecha: '2026-03-02', hora: '10:15:00-05:00' };
@@ -242,7 +249,7 @@ describe('armarDocumento', () => {
     });
     expect(d.listo).toBe(false);
     expect(d.avisos).toEqual([
-      'Los devengados suman 1004500.00 y las nóminas pagaron 1004000.00.',
+      'Los devengados suman 1004500.00 y se pagaron 1004000.00.',
       'Falta la fecha de ingreso del empleado.',
       'El tipo de contrato del empleado no tiene equivalente en la DIAN.',
       'Falta el departamento o la ciudad donde trabaja el empleado.',
@@ -260,6 +267,108 @@ describe('armarDocumento', () => {
     const xml = xmlNominaIndividual(d, emisor, g);
     expect(xml).toContain('TipoTrabajador="12"');
     expect(xml).toContain('TipoContrato="4"');
+  });
+});
+
+describe('pagos por egreso del mes', () => {
+  const liquidacion: LiquidacionNe = {
+    id: 7,
+    fecha: '2026-02-27',
+    fechaRetiro: '2026-02-28',
+    diasSueldo: 5,
+    sueldo: dec('293318'),
+    auxilio: dec('41516'),
+    horasExtras: dec('20000'),
+    incapacidades: CERO,
+    licencias: CERO,
+    prima: dec('244431'),
+    diasPrima: 50,
+    cesantias: dec('244431'),
+    intereses: dec('4074'),
+    vacaciones: dec('122180'),
+    diasVacaciones: 2,
+    indemnizacion: CERO,
+    bono: dec('10000'),
+    salud: dec('12533'),
+    pension: dec('12533'),
+    prestamos: dec('30000'),
+  };
+
+  it('anticipo de vacaciones: con sus fechas, el descanso al básico y sus descuentos', () => {
+    const d = armar([nomina()], [], empleado, {
+      ...SIN_PAGOS,
+      vacaciones: [
+        {
+          fecha: '2026-02-20',
+          desde: '2026-03-02',
+          hasta: '2026-03-13',
+          dias: 10,
+          valor: dec('586635'),
+          compensada: false,
+          descanso: dec('117327'),
+          salud: dec('28158'),
+          pension: dec('28158'),
+          fondoSolidaridad: CERO,
+          retencion: dec('1000'),
+          neto: dec('646646'),
+        },
+      ],
+    });
+    expect(valor(d, 'Basico')).toEqual(['997280.00']);
+    expect(d.conceptos.find((c) => c.elemento === 'VacacionesComunes')?.atributos).toEqual([
+      ['FechaInicio', '2026-03-02'],
+      ['FechaFin', '2026-03-13'],
+      ['Cantidad', '10'],
+      ['Pago', '586635.00'],
+    ]);
+    expect(dosDecimales(d.deducciones)).toBe('127712.00');
+    expect(d.fechasPago).toEqual(['2026-02-14', '2026-02-20']);
+    expect(d.listo).toBe(true);
+  });
+
+  it('liquidación de contrato: suma sus conceptos al documento del mes y lleva la fecha de retiro', () => {
+    const d = armar([nomina(), segunda()], [], empleado, { ...SIN_PAGOS, liquidacion });
+    expect(d.fechaRetiro).toBe('2026-02-28');
+    expect(d.diasTrabajados).toBe(35);
+    expect(valor(d, 'Basico')).toEqual(['2053224.00']);
+    expect(valor(d, 'Transporte')).toEqual(['290610.00']);
+    expect(valor(d, 'Primas')).toEqual(['244431.00']);
+    expect(valor(d, 'Cesantias')).toEqual(['248505.00']);
+    expect(valor(d, 'VacacionesCompensadas')).toEqual(['122180.00']);
+    expect(valor(d, 'OtroConcepto')).toEqual(['20000.00']);
+    expect(valor(d, 'Bonificacion')).toEqual(['10000.00']);
+    expect(dosDecimales(d.devengados)).toBe('2988950.00');
+    expect(dosDecimales(d.deducciones)).toBe('195858.00');
+    expect(d.listo).toBe(true);
+    const xml = xmlNominaIndividual(d, emisor, g);
+    expect(xml).toContain('FechaRetiro="2026-02-28"');
+    expect(xml).toContain(
+      '<OtrosConceptos><OtroConcepto DescripcionConcepto="Horas extras liquidación de contrato" ConceptoS="20000.00"/></OtrosConceptos>',
+    );
+    expect(xml).toContain(
+      '<Cesantias Pago="244431.00" Porcentaje="12.00" PagoIntereses="4074.00"/>',
+    );
+  });
+
+  it('Corrige Dolibarr: cesantías y prima pagadas con egreso suman al total y al neto', () => {
+    const d = armar(
+      [nomina({ interesesCesantias: dec('1000'), totalNeto: dec('935104') })],
+      [],
+      empleado,
+      {
+        ...SIN_PAGOS,
+        cesantias: [{ fecha: '2026-02-10', valor: dec('1759905'), intereses: dec('211189') }],
+        primas: [{ fecha: '2026-02-10', dias: 180, valor: dec('679953') }],
+      },
+    );
+    expect(d.conceptos.find((c) => c.elemento === 'Cesantias')?.atributos).toEqual([
+      ['Pago', '1759905.00'],
+      ['Porcentaje', '12.00'],
+      ['PagoIntereses', '212189.00'],
+    ]);
+    expect(dosDecimales(d.devengados)).toBe('3656547.00');
+    expect(dosDecimales(d.comprobante)).toBe('3586151.00');
+    expect(d.listo).toBe(true);
   });
 });
 

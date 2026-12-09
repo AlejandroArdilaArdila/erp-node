@@ -1231,3 +1231,10 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T9c1 publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2 reload
   de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
   electronica/previa y electronica/xml responden 401.
+
+- **T9c2 hecha (2026-12-09), sin publicar:** la vista previa de nómina electrónica suma lo pagado
+  con egreso validado en el mes (anticipos de vacaciones y de prima, saldo de la prima del semestre,
+  cesantías e intereses, liquidación de contrato) y arma documento para quien solo tiene pagos por
+  egreso. Comparador: 2 iguales, 0 diferencias, 105 esperadas (fase 3 en febrero con egresos). Solo
+  se probó lo tocado: 22 pruebas del módulo, tipos, ESLint, prettier, compilación aparte de API y web
+  y la pestaña en el banco de capturas. Sin GRANT nuevo. La copia `mercaboy_prueba_ne` se borró.

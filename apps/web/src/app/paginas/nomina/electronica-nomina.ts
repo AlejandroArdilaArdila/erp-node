@@ -177,10 +177,10 @@ const aFila = (d: DocumentoNominaElectronica): FilaDocumento => ({
       }
     </div>
     <p class="ayuda">
-      Vista previa sin firmar, armada con lo que pagaron las nóminas validadas del mes. Todavía no
-      incluye lo pagado por egreso (anticipos de vacaciones y de prima, prima y cesantías pagadas
-      con egreso, liquidaciones de contrato), ni firma ni envía a la DIAN: eso se habilita cuando
-      se defina cómo transmite la empresa.
+      Vista previa sin firmar, armada con lo que pagaron en el mes las nóminas validadas y los
+      egresos validados (anticipos de vacaciones y de prima, prima, cesantías e intereses, y
+      liquidaciones de contrato). Todavía no firma ni envía a la DIAN: eso se habilita cuando se
+      defina cómo transmite la empresa.
     </p>
     @for (a of previa()?.avisos ?? []; track a) {
       <div class="aviso" role="status"><mat-icon>warning</mat-icon> {{ a }}</div>

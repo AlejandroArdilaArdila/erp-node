@@ -8,6 +8,10 @@
  *    liquidación (los totales siguen cuadrando): incapacidad común, licencia por luto, bono
  *    ocasional, libranza (con & en la descripción), retención y deducción ocasional, intereses
  *    de cesantías pagados en la nómina y un contrato de prestación de servicios.
+ * 3. Febrero con pagos por egreso (T9c2), con las casillas de prima y cesantías del PHP marcadas:
+ *    anticipo de vacaciones, anticipo de prima, prima del semestre con anticipo de otro mes,
+ *    cesantías e intereses del año anterior, retiro pagado en el mes, retiro con el egreso sin
+ *    validar y un empleado sin nómina en el mes que solo tiene un anticipo de prima.
  *
  * Se comparan, por empleado, los datos y valores del XML. Las correcciones de erp-node (período
  * completo del mes, básico sin auxilio, totales con todos los conceptos, período quincenal 4,
@@ -112,7 +116,7 @@ const servicio = new NominaElectronicaService(
 );
 
 /** Documentos del PHP del mes: fk_user → XML. */
-const php = (anio: number, mes: number): Map<number, string> => {
+const php = (anio: number, mes: number, get: Record<string, string> = {}): Map<number, string> => {
   const r = spawnSync(
     'php83',
     [
@@ -123,7 +127,7 @@ const php = (anio: number, mes: number): Map<number, string> => {
       'sql/diagnostico/php/nomina-electronica-copia.php',
     ],
     {
-      env: { ...env, COPIA, OPERACION: JSON.stringify({ anio, mes }) },
+      env: { ...env, COPIA, OPERACION: JSON.stringify({ anio, mes, get }) },
       maxBuffer: 64 * 1024 * 1024,
     },
   );
@@ -183,6 +187,7 @@ const TEXTOS: ReadonlyArray<[string, (x: string) => string]> = [
   ['TipoContrato', (x) => atributo(x, 'Trabajador', 'TipoContrato')],
   ['NIT', (x) => atributo(x, 'Empleador', 'NIT')],
   ['DV', (x) => atributo(x, 'Empleador', 'DV')],
+  ['FechaRetiro', (x) => atributo(x, 'Periodo', 'FechaRetiro')],
 ];
 const NUMEROS: ReadonlyArray<[string, (x: string) => number]> = [
   ['Sueldo', (x) => Number(atributo(x, 'Trabajador', 'Sueldo')) || 0],
@@ -194,6 +199,15 @@ const NUMEROS: ReadonlyArray<[string, (x: string) => number]> = [
   ['LicenciaR', (x) => sumaAtributo(x, 'LicenciaR', 'Pago')],
   ['BonificacionNS', (x) => sumaAtributo(x, 'Bonificacion', 'BonificacionNS')],
   ['PagoIntereses', (x) => sumaAtributo(x, 'Cesantias', 'PagoIntereses')],
+  ['Cesantias', (x) => sumaAtributo(x, 'Cesantias', 'Pago')],
+  ['Primas', (x) => sumaAtributo(x, 'Primas', 'Pago')],
+  ['DiasPrima', (x) => sumaAtributo(x, 'Primas', 'Cantidad')],
+  ['VacacionesComunes', (x) => sumaAtributo(x, 'VacacionesComunes', 'Pago')],
+  ['VacacionesCompensadas', (x) => sumaAtributo(x, 'VacacionesCompensadas', 'Pago')],
+  ['OtroConcepto', (x) => sumaAtributo(x, 'OtroConcepto', 'ConceptoS')],
+  ['Indemnizacion', (x) => sumaAtributo(x, 'Indemnizacion', 'Pago')],
+  ['FondoSP', (x) => Number(atributo(x, 'FondoSP', 'DeduccionSP')) || 0],
+  ['OtraDeduccion', (x) => sumaAtributo(x, 'OtraDeduccion', 'OtraDeduccion')],
   ['Salud', (x) => Number(atributo(x, 'Salud', 'Deduccion')) || 0],
   ['FondoPension', (x) => Number(atributo(x, 'FondoPension', 'Deduccion')) || 0],
   ['Libranza', (x) => sumaAtributo(x, 'Libranza', 'Deduccion')],
@@ -222,18 +236,42 @@ const totalesMes = async (anio: number, mes: number) => {
 
 const cerca = (a: number, b: number) => Math.abs(a - b) < 0.011;
 
-async function compararMes(anio: number, mes: number) {
-  console.log(`\n== ${anio}-${String(mes).padStart(2, '0')}`);
-  const docsPhp = php(anio, mes);
+/**
+ * Diferencias explicadas de un empleado: devengados o neto que erp-node suma y el PHP no (pagos
+ * por egreso que el PHP solo reporta con casillas a mano y fuera de los totales), lo que el PHP
+ * suma al básico además del devengado, o un caso que difiere entero (todo) por una corrección.
+ */
+interface Ajuste {
+  motivo: string;
+  dev?: number;
+  neto?: number;
+  sueldoPhp?: number;
+  todo?: boolean;
+}
+
+async function compararMes(
+  anio: number,
+  mes: number,
+  op: { get?: Record<string, string>; solo?: number[]; ajustes?: Map<number, Ajuste> } = {},
+) {
+  console.log(
+    `\n== ${anio}-${String(mes).padStart(2, '0')}${op.solo ? ` (empleados ${op.solo.join(', ')})` : ''}`,
+  );
+  const docsPhp = php(anio, mes, op.get);
   const previa = await servicio.previa(anio, mes);
   const tot = await totalesMes(anio, mes);
   const erp = new Map(previa.empleados.map((e) => [e.fk_user, e]));
-  const usuarios = [...new Set([...docsPhp.keys(), ...erp.keys()])].sort((a, b) => a - b);
+  const usuarios = [...new Set([...docsPhp.keys(), ...erp.keys()])]
+    .filter((u) => !op.solo || op.solo.includes(u))
+    .sort((a, b) => a - b);
   for (const u of usuarios) {
     const t = tot.get(u);
+    const aj = op.ajustes?.get(u);
     const xp = docsPhp.get(u);
     if (!erp.has(u)) {
-      if (t && [106, 109].includes(Number(t.contrato))) {
+      if (aj?.todo) {
+        esperada(`empleado ${u}`, aj.motivo);
+      } else if (t && [106, 109].includes(Number(t.contrato))) {
         esperada(
           `empleado ${u}`,
           'contrato de servicios u honorarios: no lleva nómina electrónica',
@@ -252,7 +290,8 @@ async function compararMes(anio: number, mes: number) {
     const noCuadra = fila.avisos.filter((a) => /suman|da \d/.test(a));
     if (noCuadra.length > 0) diferencia(`empleado ${u} cuadre`, noCuadra.join(' '));
     if (!xp) {
-      diferencia(`empleado ${u}`, 'solo está en erp-node');
+      if (aj?.todo) esperada(`empleado ${u}`, aj.motivo);
+      else diferencia(`empleado ${u}`, 'solo está en erp-node');
       continue;
     }
     const malos: string[] = [];
@@ -261,7 +300,9 @@ async function compararMes(anio: number, mes: number) {
       const a = f(xp);
       const b = f(xe);
       if (a === b) continue;
-      if (campo === 'PeriodoNomina' && a === '5' && b === '4') {
+      if (aj?.todo) {
+        esperados.push(`${campo} ${a}→${b}`);
+      } else if (campo === 'PeriodoNomina' && a === '5' && b === '4') {
         esperados.push('PeriodoNomina 5→4 (quincenal es 4 en la tabla de la DIAN)');
       } else if (
         (campo === 'FechaLiquidacionInicio' || campo === 'FechaLiquidacionFin') &&
@@ -276,7 +317,9 @@ async function compararMes(anio: number, mes: number) {
       const b = f(xe);
       if (cerca(a, b)) continue;
       const td = Number(t?.td ?? 0);
-      if (campo === 'SueldoTrabajado' && cerca(a, td)) {
+      if (aj?.todo) {
+        esperados.push(`${campo} ${a}→${b}`);
+      } else if (campo === 'SueldoTrabajado' && cerca(a, td + (aj?.sueldoPhp ?? 0))) {
         esperados.push(`SueldoTrabajado ${a}→${b} (el PHP ponía el devengado total, con auxilio)`);
       } else if (
         campo === 'DevengadosTotal' &&
@@ -290,6 +333,10 @@ async function compararMes(anio: number, mes: number) {
         cerca(a, b - Number(t?.dedo ?? 0))
       ) {
         esperados.push(`DeduccionesTotal ${a}→${b} (suma la deducción ocasional)`);
+      } else if (campo === 'DevengadosTotal' && aj?.dev !== undefined && cerca(b - a, aj.dev)) {
+        esperados.push(`DevengadosTotal ${a}→${b} (${aj.motivo})`);
+      } else if (campo === 'ComprobanteTotal' && aj?.neto !== undefined && cerca(b - a, aj.neto)) {
+        esperados.push(`ComprobanteTotal ${a}→${b} (${aj.motivo})`);
       } else if (campo === 'HED' && a === 0) {
         esperados.push(
           `HED ${a}→${b} (lo pagado en la nómina; el PHP las buscaba en llx_horas_extras y no las listaba aunque estaban en el total)`,
@@ -305,6 +352,8 @@ async function compararMes(anio: number, mes: number) {
       } else malos.push(`${campo}: PHP ${a} · ERP ${b}`);
     }
     if (malos.length > 0) diferencia(`empleado ${u}`, malos.join('; '));
+    else if (aj?.todo && esperados.length > 0)
+      esperada(`empleado ${u}`, `${aj.motivo}: ${esperados.join('; ')}`);
     else if (esperados.length > 0) esperada(`empleado ${u}`, esperados.join('; '));
     else igual(`empleado ${u}`);
   }
@@ -384,9 +433,122 @@ await q(
 
 await compararMes(2026, 2);
 
+// ── Pagos por egreso en febrero (T9c2) ─────────────────────────────────────────────────────
+// Egresos: 900101 validado en febrero, 900102 sin validar y 900103 validado en enero.
+await q(
+  `INSERT INTO llx_integros_comprobantes_egresos
+     (rowid, ref, tipo, fk_soc, estado, fecha_recibido, date_creation, date_modif, fk_user_creat) VALUES
+     (900101, 'CE-NE-1', 1, 1, 10, '2026-02-20 10:00:00', '2026-02-20 10:00:00', '2026-02-20 10:00:00', 1),
+     (900102, 'CE-NE-2', 1, 1, 20, '2026-02-21 10:00:00', '2026-02-21 10:00:00', '2026-02-21 10:00:00', 1),
+     (900103, 'CE-NE-3', 1, 1, 10, '2026-01-20 10:00:00', '2026-01-20 10:00:00', '2026-01-20 10:00:00', 1)`,
+);
+const [uVac, uAnt, uPrima, uCes, uLiq, uLiqSinEgreso, uSoloPagos] = usuariosFeb.slice(7, 14);
+console.log(
+  `\nSembrado con egresos: vacaciones ${uVac}, anticipo de prima ${uAnt}, prima ${uPrima}, cesantías ${uCes}, retiro ${uLiq}, retiro sin egreso validado ${uLiqSinEgreso}, solo pagos ${uSoloPagos}`,
+);
+// Vacaciones disfrutadas del 2 al 8 de marzo pagadas por anticipado el 20 de febrero
+await q(
+  `INSERT INTO llx_vacaciones (fk_user_creat, fk_user, fecha, dias_vacaciones, inicia_vacaciones, vuelve_vacaciones, vacaciones_trabajadas)
+   VALUES (1, ?, '2026-02-10', 6, '2026-03-02', '2026-03-09', 0)`,
+  [uVac],
+);
+await q(
+  `INSERT INTO llx_nomina_vacaciones_pagos (fk_user_creat, fk_vacacion, fk_user, origen, fk_egreso, fecha_pago,
+     desde, hasta, dias, valor, salud, pension, fondo_solidaridad, retencion, neto, dias_descanso, valor_descanso, estado)
+   VALUES (1, LAST_INSERT_ID(), ?, 'anticipo', 900101, '2026-02-20', '2026-03-02', '2026-03-08', 6, 351980,
+     18692, 18692, 0, 0, 431923, 1, 117327, 1)`,
+  [uVac],
+);
+// Anticipo de prima del primer semestre pagado en febrero
+await q(
+  `INSERT INTO llx_nomina_prima_anticipos (fk_user_creat, fk_user, anio, semestre, fk_egreso, fecha_pago, dias_causados, causado, valor, retencion, neto)
+   VALUES (1, ?, 2026, 1, 900101, '2026-02-20', 50, 244431, 244431, 0, 244431)`,
+  [uAnt],
+);
+// Prima del semestre pagada en febrero, con 200.000 anticipados en enero: el egreso paga el saldo
+await q(
+  `INSERT INTO llx_nomina_prima_anticipos (fk_user_creat, fk_user, anio, semestre, fk_egreso, fecha_pago, dias_causados, causado, valor, retencion, neto)
+   VALUES (1, ?, 2026, 1, 900103, '2026-01-20', 20, 200000, 200000, 0, 200000)`,
+  [uPrima],
+);
+await q(
+  `INSERT INTO llx_prima (fk_user_creat, fk_user, semestre, fecha, dias_trabajados, valor_prima, fk_egreso)
+   VALUES (1, ?, 1, '2026-06-30', 180, 879953, 900101)`,
+  [uPrima],
+);
+// Cesantías e intereses de 2025 pagados en febrero
+await q(
+  `INSERT INTO llx_cesantias (fk_user_creat, fk_user, fecha, dias_trabajados, valor_cesantias, interes_cesantias, fk_egreso)
+   VALUES (1, ?, '2025-12-31', 360, 1759905, 211189, 900101)`,
+  [uCes],
+);
+// Retiro el 28 de febrero pagado el 25 con egreso validado, y otro sin egreso validado
+const liquidacion = (u: number, egreso: number, retiro: string, pago: string) =>
+  q(
+    `INSERT INTO llx_nomina_liquidacion_contrato (fk_user, fecha_retiro, fecha_pago, dias_sueldo, sueldo, auxilio,
+       horas_extras, incapacidades, licencias, salud, pension, prima, dias_prima, cesantias, intereses, vacaciones,
+       dias_vacaciones, indemnizacion, bono, prestamos, neto, fk_egreso, anulada, fk_user_creat, date_creation)
+     VALUES (?, ?, ?, 0, 0, 0, 25000, 0, 0, 0, 0, 293318, 58, 287651, 5562, 400000, 7, 0, 0, 50000, 961531, ?, 0, 1, NOW())`,
+    [u, retiro, pago, egreso],
+  );
+await liquidacion(uLiq, 900101, '2026-02-28', '2026-02-25');
+await liquidacion(uLiqSinEgreso, 900102, '2026-02-27', '2026-02-27');
+// Empleado sin nómina validada en febrero con un anticipo de prima pagado en el mes
+await q(
+  `UPDATE llx_nomina_liquidador SET status = 1 WHERE fk_user = ? AND periodo_fin >= '2026-02-01' AND periodo_fin < '2026-03-01'`,
+  [uSoloPagos],
+);
+await q(
+  `INSERT INTO llx_nomina_prima_anticipos (fk_user_creat, fk_user, anio, semestre, fk_egreso, fecha_pago, dias_causados, causado, valor, retencion, neto)
+   VALUES (1, ?, 2026, 1, 900101, '2026-02-25', 55, 268874, 268874, 0, 268874)`,
+  [uSoloPagos],
+);
+
+const pagoManual =
+  'con egreso del mes: erp-node lo suma al total; el PHP lo reportaba solo con la casilla y fuera del total';
+await compararMes(2026, 2, {
+  // Las casillas de la pantalla del PHP para reportar la prima del semestre y las cesantías del año anterior
+  get: { primas: 'yes', primassemester: '1', cesantias: 'yes', interescesantias: 'yes' },
+  solo: [uVac, uAnt, uPrima, uCes, uLiq, uLiqSinEgreso, uSoloPagos],
+  ajustes: new Map<number, Ajuste>([
+    [uVac, { motivo: 'descanso del anticipo de vacaciones', sueldoPhp: 117327 }],
+    [uPrima, { motivo: `prima pagada ${pagoManual}`, dev: 679953, neto: 679953 }],
+    [uCes, { motivo: `cesantías e intereses pagados ${pagoManual}`, dev: 1971094, neto: 1971094 }],
+    [
+      uLiqSinEgreso,
+      {
+        todo: true,
+        motivo:
+          'retiro con egreso sin validar: el PHP lo reportaba por la fecha de retiro; erp-node, en el mes en que se paga',
+      },
+    ],
+    [
+      uSoloPagos,
+      {
+        todo: true,
+        motivo:
+          'sin nómina en el mes y con un anticipo de prima pagado: el PHP no lo reportaba; erp-node arma su documento',
+      },
+    ],
+  ]),
+});
+const solo = (await servicio.previa(2026, 2)).empleados.find((e) => e.fk_user === uSoloPagos);
+const xmlSolo = solo ? (await servicio.xml(2026, 2, uSoloPagos)).contenido : '';
+if (
+  solo &&
+  cerca(Number(contenido(xmlSolo, 'DevengadosTotal')), 268874) &&
+  sumaAtributo(xmlSolo, 'Primas', 'Pago') === 268874 &&
+  atributo(xmlSolo, 'NumeroSecuenciaXML', 'Consecutivo') === String(900000000 + uSoloPagos)
+) {
+  igual(`empleado ${uSoloPagos}: documento solo con el anticipo de prima`);
+} else diferencia(`empleado ${uSoloPagos} solo pagos`, xmlSolo.slice(0, 300));
+
 // Caso de un mes sin nóminas
 const vacio = await servicio.previa(2026, 6);
-if (vacio.status === 0 && vacio.avisos[0] === 'No hay nóminas validadas en ese mes.') {
+if (
+  vacio.status === 0 &&
+  vacio.avisos[0] === 'No hay nóminas validadas ni pagos por egreso en ese mes.'
+) {
   igual('mes sin nóminas validadas');
 } else diferencia('mes sin nóminas validadas', JSON.stringify(vacio.avisos));
 

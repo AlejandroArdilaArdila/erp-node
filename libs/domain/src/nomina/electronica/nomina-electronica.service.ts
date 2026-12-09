@@ -6,7 +6,7 @@ import { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import { entero, texto } from '../comun/valores.js';
 import { dv, nitSinDv } from '../pila/pila-formato.js';
 import { CERO } from '../prestaciones/redondeo.js';
-import { ProvisionesRepositorio } from '../provisiones/provisiones.repositorio.js';
+import { ProvisionesRepositorio, rangoMes } from '../provisiones/provisiones.repositorio.js';
 import {
   armarDocumento,
   type ClaveHora,
@@ -18,7 +18,11 @@ import {
   filaDocumento,
   type Generacion,
   type NominaNe,
+  type LiquidacionNe,
   type NovedadNe,
+  type PagosEgresoNe,
+  SIN_PAGOS,
+  type VacacionesEgresoNe,
   xmlNominaIndividual,
 } from './nomina-electronica.js';
 import { type Fila, NominaElectronicaRepositorio } from './nomina-electronica.repositorio.js';
@@ -137,16 +141,23 @@ export class NominaElectronicaService {
       );
     }
 
-    const crudas = await this.repo.nominasMes(anio, mes);
-    if (crudas.length === 0) return { docs: [], emisor, avisos };
+    const [crudas, vacEgreso, primaAnt, primasEg, cesEg, liqs] = await Promise.all([
+      this.repo.nominasMes(anio, mes),
+      this.repo.vacacionesAnticipo(anio, mes),
+      this.repo.primaAnticipos(anio, mes),
+      this.repo.primasEgreso(anio, mes),
+      this.repo.cesantiasEgreso(anio, mes),
+      this.repo.liquidaciones(anio, mes),
+    ]);
+    const pagosPorUsuario = pagosDe(vacEgreso, primaAnt, primasEg, cesEg, liqs);
+    if (crudas.length === 0 && pagosPorUsuario.size === 0) return { docs: [], emisor, avisos };
 
-    const ids = [...new Set(crudas.map((f) => entero(f.fk_user)))];
+    const ids = [...new Set([...crudas.map((f) => entero(f.fk_user)), ...pagosPorUsuario.keys()])];
     const idsNominas = crudas.map((f) => entero(f.rowid));
-    const ini = crudas.map((f) => cadena(f.periodo_inicio)).sort()[0];
-    const fin = crudas
-      .map((f) => cadena(f.periodo_fin))
-      .sort()
-      .at(-1) as string;
+    const { desde: inicioMes, hasta: sigMes } = rangoMes(anio, mes);
+    const finMes = masDias(sigMes, -1);
+    const ini = [inicioMes, ...crudas.map((f) => cadena(f.periodo_inicio))].sort()[0];
+    const fin = [finMes, ...crudas.map((f) => cadena(f.periodo_fin))].sort().at(-1) as string;
     const semestre = mes <= 6 ? 1 : 2;
     const conVacaciones = crudas.filter((f) => dinero(f.valor_vacaciones_periodo).mayorQue(CERO));
     const [empleados, libranzas, novedades, diasPrima, compensadas] = await Promise.all([
@@ -225,15 +236,18 @@ export class NominaElectronicaService {
     const docs: DocumentoNe[] = [];
     for (const fe of empleados) {
       const emp = empleadoDe(fe);
-      const nominas = nominasPorUsuario.get(emp.id);
-      if (!nominas || (CONTRATOS_SIN_NOMINA as readonly number[]).includes(emp.idContrato))
-        continue;
+      const nominas = nominasPorUsuario.get(emp.id) ?? [];
+      const pagos = pagosPorUsuario.get(emp.id);
+      if (nominas.length === 0 && !pagos) continue;
+      if ((CONTRATOS_SIN_NOMINA as readonly number[]).includes(emp.idContrato)) continue;
       docs.push(
         armarDocumento({
           anio,
           mes,
           empleado: emp,
+          salario: dinero(fe.salary),
           nominas,
+          pagos,
           novedades: novedadesPorUsuario.get(emp.id) ?? [],
           emisor,
         }),
@@ -247,7 +261,8 @@ export class NominaElectronicaService {
   async previa(anio: unknown, mes: unknown): Promise<PreviaNominaElectronica> {
     const m = mesPedido(anio, mes);
     const { docs, avisos } = await this.documentos(m.anio, m.mes);
-    if (docs.length === 0) avisos.unshift('No hay nóminas validadas en ese mes.');
+    if (docs.length === 0)
+      avisos.unshift('No hay nóminas validadas ni pagos por egreso en ese mes.');
     const total = (f: (d: DocumentoNe) => Decimal) => docs.reduce((a, d) => a.sumar(f(d)), CERO);
     const filas = docs.map(filaDocumento);
     return {
@@ -278,7 +293,9 @@ export class NominaElectronicaService {
     const { docs, emisor } = await this.documentos(m.anio, m.mes);
     const d = docs.find((x) => x.idUsuario === id);
     if (!d) {
-      throw new NotFoundException({ error: 'El empleado no tiene nóminas validadas en ese mes.' });
+      throw new NotFoundException({
+        error: 'El empleado no tiene nómina validada ni pagos por egreso en ese mes.',
+      });
     }
     const contenido = xmlNominaIndividual(d, emisor, generacion(ahora));
     const mm = String(m.mes).padStart(2, '0');
@@ -370,6 +387,103 @@ function nominaDe(
     anticiposDescontados: dinero(f.anticipos_descontados),
     libranzas,
   };
+}
+
+/** Pagos por egreso del mes agrupados por empleado. */
+function pagosDe(
+  vacaciones: readonly Fila[],
+  primaAnticipos: readonly Fila[],
+  primas: readonly Fila[],
+  cesantias: readonly Fila[],
+  liquidaciones: readonly Fila[],
+): Map<number, PagosEgresoNe> {
+  const out = new Map<
+    number,
+    {
+      vacaciones: VacacionesEgresoNe[];
+      primaAnticipos: Array<PagosEgresoNe['primaAnticipos'][number]>;
+      primas: Array<PagosEgresoNe['primas'][number]>;
+      cesantias: Array<PagosEgresoNe['cesantias'][number]>;
+      liquidacion: LiquidacionNe | null;
+    }
+  >();
+  const de = (u: unknown) => {
+    const id = entero(u);
+    let p = out.get(id);
+    if (!p) {
+      p = { ...SIN_PAGOS, vacaciones: [], primaAnticipos: [], primas: [], cesantias: [] };
+      out.set(id, p);
+    }
+    return p;
+  };
+  for (const f of vacaciones) {
+    de(f.fk_user).vacaciones.push({
+      fecha: cadena(f.fecha),
+      desde: cadena(f.desde),
+      hasta: cadena(f.hasta),
+      dias: Number(dinero(f.dias).toString()),
+      valor: dinero(f.valor),
+      compensada: entero(f.trabajadas) === 1,
+      descanso: dinero(f.valor_descanso),
+      salud: dinero(f.salud),
+      pension: dinero(f.pension),
+      fondoSolidaridad: dinero(f.fondo_solidaridad),
+      retencion: dinero(f.retencion),
+      neto: dinero(f.neto),
+    });
+  }
+  for (const f of primaAnticipos) {
+    de(f.fk_user).primaAnticipos.push({
+      fecha: cadena(f.fecha),
+      dias: entero(f.dias_causados),
+      valor: dinero(f.valor),
+      retencion: dinero(f.retencion),
+      neto: dinero(f.neto),
+    });
+  }
+  for (const f of primas) {
+    // Lo anticipado en el semestre ya salió: el egreso de la prima paga solo el saldo
+    const saldo = dinero(f.valor_prima).restar(dinero(f.anticipado));
+    if (!saldo.mayorQue(CERO)) continue;
+    de(f.fk_user).primas.push({
+      fecha: cadena(f.fecha),
+      dias: entero(f.dias_trabajados),
+      valor: saldo,
+    });
+  }
+  for (const f of cesantias) {
+    de(f.fk_user).cesantias.push({
+      fecha: cadena(f.fecha),
+      valor: dinero(f.valor_cesantias),
+      intereses: dinero(f.interes_cesantias),
+    });
+  }
+  // Si hubiera dos liquidaciones vivas pagadas en el mes, la última (como el PHP)
+  for (const f of liquidaciones) {
+    de(f.fk_user).liquidacion = {
+      id: entero(f.rowid),
+      fecha: cadena(f.fecha),
+      fechaRetiro: cadena(f.fecha_retiro),
+      diasSueldo: entero(f.dias_sueldo),
+      sueldo: dinero(f.sueldo),
+      auxilio: dinero(f.auxilio),
+      horasExtras: dinero(f.horas_extras),
+      incapacidades: dinero(f.incapacidades),
+      licencias: dinero(f.licencias),
+      prima: dinero(f.prima),
+      diasPrima: entero(f.dias_prima),
+      cesantias: dinero(f.cesantias),
+      intereses: dinero(f.intereses),
+      vacaciones: dinero(f.vacaciones),
+      diasVacaciones: entero(f.dias_vacaciones),
+      indemnizacion: dinero(f.indemnizacion),
+      bono: dinero(f.bono),
+      salud: dinero(f.salud),
+      pension: dinero(f.pension),
+      prestamos: dinero(f.prestamos),
+    };
+  }
+  return out;
 }
 
 function empleadoDe(f: Fila): EmpleadoNe {
