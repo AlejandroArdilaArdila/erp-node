@@ -8,6 +8,7 @@ import { ConceptosNomina } from './conceptos-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { ListadoNominas } from './listado-nominas';
+import { NovedadesNomina } from './novedades-nomina';
 import { CesantiasNomina } from './cesantias-nomina';
 import { PrimasNomina } from './primas-nomina';
 import { ProvisionesNomina } from './provisiones-nomina';
@@ -20,8 +21,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * encendida (NOMINA_WEB); si no, "en migración" y se sigue usando en Dolibarr. Se migra por etapas
  * (docs/nomina.md): Liquidaciones e Historial (nomina.liquidador.read), Configuración (empleados,
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
- * (administradores), Provisiones, Vacaciones y Cesantías (nomina.empleados.read) y Primas
- * (nomina.liquidador.read). Novedades y turnos siguen en Dolibarr.
+ * (administradores), Provisiones, Novedades, Vacaciones y Cesantías (nomina.empleados.read) y
+ * Primas (nomina.liquidador.read). Turnos y la liquidación de contrato siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-nomina',
@@ -35,6 +36,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     MatIconModule,
     MatTabsModule,
     CesantiasNomina,
+    NovedadesNomina,
     PrimasNomina,
     ProvisionesNomina,
     SeguridadSocialNomina,
@@ -49,7 +51,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> Novedades y turnos todavía se hacen en el ERP actual.
+          <mat-icon>info</mat-icon> Turnos y la liquidación de contrato (retiro) todavía se hacen en el ERP actual.
         </p>
       </header>
       @if (verListado() || verVacaciones() || verConfiguracion() || admin()) {
@@ -69,6 +71,11 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             </mat-tab>
           }
           @if (verVacaciones()) {
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">event_busy</mat-icon> Novedades</ng-template>
+              <!-- Al abrir la pestaña: su grilla está en la raíz y Syncfusion no se puede dibujar fuera del documento -->
+              <ng-template matTabContent><erp-novedades-nomina /></ng-template>
+            </mat-tab>
             <mat-tab>
               <ng-template mat-tab-label><mat-icon class="icono-pestana">beach_access</mat-icon> Vacaciones</ng-template>
               <ng-template matTabContent><erp-vacaciones-nomina /></ng-template>

@@ -1091,3 +1091,20 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T6c publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`,
   `pm2 reload`, health 200; `cesantias/por-liquidar`, `cesantias/historial` y `POST cesantias` sin
   sesión 403) y web (`web:build`, `restorecon`). T6 completa.
+
+### Plan desasistido de nómina: T7a novedades (2026-12-09)
+
+- Pedido del usuario: "sí, sigue con T7". T7 se parte en T7a (novedades) y T7b (retiro).
+- Comparador `comparar-nomina-novedades.mts` (puente `php/nomina-novedades-copia.php`) contra el PHP
+  real: 91 comparaciones, cero diferencias (19 esperadas). Comprueba además que las novedades sí
+  ajustaron las liquidaciones en borrador y corrieron unas vacaciones.
+- Corrección: el auxilio que la novedad descuenta o devuelve salía de
+  `c_salario_minimo_legal_vigente` (vacía en mercaboy: 200.000 de 2025); ahora el del año de la
+  liquidación, como el liquidador. Prueba de regresión.
+- Pestaña "Novedades" en Nómina: listado, registrar, editar (clic en la fila) y eliminar. Se crea al
+  abrir la pestaña (`matTabContent`) porque Syncfusion fallaba dibujando la grilla fuera del
+  documento.
+- **Verificación:** `npm run check` (4156 + 436), `web:test` (178); banco: registrar una incapacidad, editarla, el regreso calculado de una
+  inasistencia remunerada (salta el Viernes Santo) y eliminarla (la copia quedó sin novedades).
+- No necesita GRANT nuevo: el comparador corrió con los permisos de
+  `sql/2026-12-08_nomina-escrituras.sql`.

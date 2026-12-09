@@ -8,10 +8,12 @@ import { type LegacyEjecutor, TransaccionesLegado, validarConsulta } from '@erp/
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import type { Festivos } from '../comun/calendario.js';
+import { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import { esFecha, masDias, normalizarFecha } from '../comun/fechas.js';
 import { reglaDiaLaborable } from '../comun/jornada-laboral.js';
 import { TurnosService } from '../turnos/turnos.service.js';
 import {
+  type AjusteLiquidacion,
   ajustesLiquidaciones,
   type AusenciasEmpleado,
   ausenciasEnPeriodo,
@@ -151,6 +153,8 @@ export function tipoNovedad(v: unknown): TipoNovedad {
  *  - El ajuste de días y auxilio tocaba también liquidaciones eliminadas (status 3); solo toca
  *    las de borrador (las validadas ya bloquean la novedad).
  *  - El auxilio se calculaba con float; aquí con decimales exactos (redondeo a 2 al final).
+ *  - El auxilio y el tope de 2 SMMLV del ajuste eran los de la última fila de
+ *    c_salario_minimo_legal_vigente (2025 si estaba vacía); ahora los del año de la liquidación.
  *  - Los borrados viejos (inability/license/absense-delete) no revisaban si la nómina ya estaba
  *    liquidada y cada uno devolvía los días distinto (absense-delete solo si estaba suspendida):
  *    ahora todos usan el mismo borrado de delete-novedad.
@@ -168,6 +172,7 @@ export class NovedadesService {
     private readonly soportes: SoportesNovedadService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly parametros: ParametrosNominaService,
   ) {}
 
   /** Regla de día laborable del empleado desde una fecha (con su turno si es rotativo). */
@@ -234,14 +239,31 @@ export class NovedadesService {
       n.regreso,
     );
     if (liquidaciones.length === 0) return;
-    const valores = await this.repo.valoresVigentes(tx);
-    const ajustes = ajustesLiquidaciones(
-      liquidaciones,
-      { tipo, inicio: n.inicio, regreso: n.regreso, dias: n.dias, remunerada: n.remunerada },
-      signo,
-      valores,
-      festivos,
-    );
+    // Corrige Dolibarr: el auxilio y el tope de 2 SMMLV eran los de la última fila de
+    // c_salario_minimo_legal_vigente (o los de 2025 si estaba vacía), no los del año de cada
+    // liquidación. Ahora, la regla común de la nómina: el año del período y, si no está cargado,
+    // las constantes; la tabla vieja solo si tampoco hay constantes.
+    const porAnio = new Map<number, typeof liquidaciones>();
+    for (const l of liquidaciones) {
+      const anio = Number(l.periodo.inicio.slice(0, 4));
+      porAnio.set(anio, [...(porAnio.get(anio) ?? []), l]);
+    }
+    const ajustes: AjusteLiquidacion[] = [];
+    for (const [anio, delAnio] of porAnio) {
+      const v = await this.parametros.valoresAnio(anio, tx);
+      const valores = v
+        ? { smmlv: v.smmlv.toString(), auxilioTransporte: v.auxilio.toString() }
+        : await this.repo.valoresVigentes(tx);
+      ajustes.push(
+        ...ajustesLiquidaciones(
+          delAnio,
+          { tipo, inicio: n.inicio, regreso: n.regreso, dias: n.dias, remunerada: n.remunerada },
+          signo,
+          valores,
+          festivos,
+        ),
+      );
+    }
     for (const a of ajustes) await this.repo.ajustarLiquidacion(tx, a);
   }
 

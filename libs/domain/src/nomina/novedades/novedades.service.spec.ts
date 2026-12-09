@@ -3,6 +3,8 @@ import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { NovedadesRepositorio } from './novedades.repositorio.js';
 import { NovedadesService } from './novedades.service.js';
+import { Decimal } from '@erp/shared';
+import type { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import type { SoportesNovedadService } from './soportes-novedad.js';
 import type { TurnosService } from '../turnos/turnos.service.js';
 
@@ -19,7 +21,11 @@ const novedad = {
   soportes: ['incap.pdf'],
 };
 
-function crear(sobre: Record<string, unknown> = {}, soportesSobre: Record<string, unknown> = {}) {
+function crear(
+  sobre: Record<string, unknown> = {},
+  soportesSobre: Record<string, unknown> = {},
+  parametrosSobre: Record<string, unknown> = {},
+) {
   const repo = {
     ejecutorLectura: () => 'db',
     festivos: vi.fn(async () => new Festivos(new Map([['2026-12-08', 'Inmaculada Concepción']]))),
@@ -101,6 +107,8 @@ function crear(sobre: Record<string, unknown> = {}, soportesSobre: Record<string
       nombres.map((n) => ({ name: n, url: `${id}/${n}` })),
     ...soportesSobre,
   };
+  // Sin valores del año ni constantes: cae a c_salario_minimo_legal_vigente (como el PHP)
+  const parametros = { valoresAnio: vi.fn(async () => null), ...parametrosSobre };
   const transacciones = {
     ejecutar: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn('tx')),
   } as unknown as TransaccionesLegado;
@@ -110,8 +118,9 @@ function crear(sobre: Record<string, unknown> = {}, soportesSobre: Record<string
     soportes as unknown as SoportesNovedadService,
     transacciones,
     { ahora: () => new Date(2026, 11, 8, 9, 30, 0) },
+    parametros as unknown as ParametrosNominaService,
   );
-  return { repo, turnos, soportes, servicio };
+  return { repo, turnos, soportes, parametros, servicio };
 }
 
 const error = async (p: Promise<unknown>) =>
@@ -163,6 +172,62 @@ describe('NovedadesService (api_inasistencias)', () => {
       id: 70,
       diasTrabajados: 12,
       auxilioTransporte: '80000',
+    });
+  });
+
+  it('guardar: el auxilio que descuenta es el del año de cada liquidación (Corrige Dolibarr)', async () => {
+    // Antes: la última fila de c_salario_minimo_legal_vigente, o 200.000 si estaba vacía
+    const valores: Record<number, { smmlv: string; auxilio: string }> = {
+      2025: { smmlv: '1423500', auxilio: '200000' },
+      2026: { smmlv: '1750905', auxilio: '249095' },
+    };
+    const { servicio, repo, parametros } = crear(
+      {
+        liquidacionesAjustables: vi.fn(async () => [
+          {
+            id: 70,
+            periodo: { inicio: '2025-12-16', fin: '2025-12-30' },
+            diasTrabajados: 15,
+            auxilioTransporte: '100000',
+            basico: '1423500',
+          },
+          {
+            id: 71,
+            periodo: { inicio: '2026-01-01', fin: '2026-01-15' },
+            diasTrabajados: 15,
+            auxilioTransporte: '124547.50',
+            basico: '1750905',
+          },
+        ]),
+      },
+      {},
+      {
+        valoresAnio: vi.fn(async (anio: number) => ({
+          smmlv: Decimal.desdeTexto(valores[anio].smmlv),
+          auxilio: Decimal.desdeTexto(valores[anio].auxilio),
+        })),
+      },
+    );
+    await servicio.guardar(actor, {
+      ...formulario,
+      fecha_inicio: '2025-12-29',
+      cantidad_dias: 4,
+      es_suspendido: 0,
+    });
+    expect(parametros.valoresAnio).toHaveBeenCalledWith(2025, 'tx');
+    expect(parametros.valoresAnio).toHaveBeenCalledWith(2026, 'tx');
+    expect(repo.valoresVigentes).not.toHaveBeenCalled();
+    // 29 y 30 de diciembre con 200.000 (el 31 no está en ninguna quincena); el 1 de enero con
+    // 249.095 (8.303,17 por día)
+    expect(repo.ajustarLiquidacion).toHaveBeenCalledWith('tx', {
+      id: 70,
+      diasTrabajados: 13,
+      auxilioTransporte: '86666.67',
+    });
+    expect(repo.ajustarLiquidacion).toHaveBeenCalledWith('tx', {
+      id: 71,
+      diasTrabajados: 14,
+      auxilioTransporte: '116244.33',
     });
   });
 

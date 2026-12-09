@@ -4162,13 +4162,42 @@ Pendiente / por decidir:
 
 - **Inasistencia remunerada**: también descuenta días de la nómina en borrador (como el PHP). Parece
   incorrecto según la ley laboral: decidir.
-- El auxilio de transporte usa el SMMLV del último año, no el del año del período (como el PHP).
+- ~~El auxilio de transporte usa el SMMLV del último año~~: corregido en T7a (ver abajo).
 - Borrar una licencia no devuelve las vacaciones que corrió, y editarla no las corre (como el PHP).
 - Falta la foto "antes" de la auditoría de la pestaña y de las liquidaciones afectadas
   (`integrosAuditoriaTabs`).
 - No hay endpoint para subir soportes: siguen llegando a `temp/` como en Dolibarr. Las URLs de soporte
   son relativas a la raíz web de Dolibarr.
 - `GET provisiones/{id}` (código muerto) no se porta.
+
+**T7a (2026-12-09): comparador y pestaña "Novedades".** `sql/diagnostico/comparar-nomina-novedades.mts`
+contra el PHP real (InasistenciasApi y los listados de NominaApi): fecha de regreso, registrar
+incapacidades, una licencia que suspende unas vacaciones e inasistencias, los rechazos por cruce y por
+nómina liquidada, las consultas por empleado y por período, editar y eliminar. Cero diferencias; las
+esperadas:
+
+- Errores como 404/409 con el mismo texto (el PHP: status dentro de un 200).
+- Los listados viejos (`licenses-list`, `inability-list`, `absenses-list`) devuelven un arreglo, no
+  un objeto con claves 1, 2, …; el listado general ya no trae `soportes_json` (solo `soportes`).
+- **Corrige Dolibarr: auxilio de transporte del ajuste.** Al registrar, editar o borrar una novedad
+  se descuenta o devuelve el auxilio proporcional de las nóminas en borrador. El PHP usaba la última
+  fila de `c_salario_minimo_legal_vigente` y, si estaba vacía (mercaboy), 200.000 y SMMLV 1.423.500
+  (2025): en 2026 descontaba 6.667 por día en vez de 8.303. Ahora usa los valores del año de cada
+  liquidación (`ParametrosNominaService.valoresAnio`: "Valores del año" o las constantes), como el
+  liquidador. Prueba de regresión en `novedades.service.spec.ts`.
+- El auxilio de la liquidación se guarda en pesos enteros: cada ajuste redondea y, tras registrar y
+  borrar varias novedades cruzadas, puede quedar 1 peso de diferencia (también en el PHP). Al volver
+  a liquidar la nómina se recalcula.
+- Una novedad registrada antes con el auxilio de 2025 se devuelve, al borrarla, con el del año: la
+  nómina en borrador puede quedar con unos pesos más de auxilio hasta que se vuelva a liquidar.
+
+Pestaña "Novedades" en Nómina (`nomina.empleados.read`; registrar, editar y eliminar con
+`nomina.empleados.write`): listado de todas las novedades con filtros y orden del servidor, panel
+para registrar o editar (incapacidad con origen, pago al 100 % y regreso; licencia con su tipo;
+inasistencia remunerada, suspensión y concepto; el regreso de licencias e inasistencias lo calcula el
+servidor con la jornada y los festivos) y eliminar. Subir soportes sigue en Dolibarr (al editar se
+conservan). La pestaña se crea al abrirla (`matTabContent`): su grilla está en la raíz de la
+plantilla y Syncfusion fallaba al dibujarla fuera del documento.
 
 ### Aplicación web: datos de la pantalla de liquidación (reemplaza custom/nomina: liquidador_list.php y lecturas de api_nomina)
 
