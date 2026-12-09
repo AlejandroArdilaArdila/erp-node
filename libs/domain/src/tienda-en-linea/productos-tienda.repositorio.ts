@@ -10,6 +10,7 @@ import {
   PREFIJO_LEGADO,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
+import { local } from './fechas-tienda.js';
 
 const P = PREFIJO_LEGADO;
 const t = (nombre: string) => sql.raw(`${P}${nombre}`);
@@ -22,13 +23,6 @@ const lista = (ids: number[]) =>
     ids.map((i) => sql`${i}`),
     sql`, `,
   );
-
-/**
- * Las fechas de la cola se guardan en UTC (UTC_TIMESTAMP() del módulo): se muestran y filtran en
- * la hora local del servidor (TZ, sin horario de verano en Colombia).
- */
-const DESFASE_MIN = -new Date().getTimezoneOffset();
-const local = (col: string) => `DATE_ADD(${col}, INTERVAL ${DESFASE_MIN} MINUTE)`;
 
 const PENDIENTE =
   '(q.data_pending = 1 OR q.price_pending = 1 OR q.image_pending = 1 OR q.stock_pending = 1)';

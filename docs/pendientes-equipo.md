@@ -5373,3 +5373,16 @@ Diferencias deliberadas de la pantalla nueva: las acciones validan que los produ
 y se hacen en una sola sentencia ordenada por id; el envío inmediato (sincronizar, reenviar
 imágenes) sigue en el ERP actual. En las grillas con casillas, `VistaGrilla` ya no selecciona sola
 la primera fila al cargar (seleccionar es marcar y la fila recibiría las acciones de la barra).
+
+## Tienda en línea: "Clientes" con ids cruzados y total en cero (2026-12-09)
+
+`custom/integrosecommerce/clientes.php` tiene el mismo error que productos.php: su consulta es
+`SELECT s.rowid, …, q.*` (o `c.rowid` para contactos) y el `rowid` de la cola pisa el del tercero
+o contacto. El enlace a la ficha y el botón "Sincronizar" de cada fila apuntan a otro tercero, y en
+los que nunca entraron a la cola el id queda vacío. Además el total de la lista siempre sale 0:
+`SELECT COUNT(*) FROM (… s.rowid, … q.*) t` falla por la columna `rowid` repetida.
+
+**erp-node:** "Tienda en línea → Clientes" (terceros y contactos) usa los ids correctos y cuenta
+bien (comparador `sql/diagnostico/comparar-tienda-clientes.mts`: 19 iguales, 0 diferencias, 8
+esperadas por estos dos errores). Agrega "Marcar pendientes" para los elegidos (la tarea
+programada los envía) en lugar del envío inmediato, que sigue en el ERP actual.

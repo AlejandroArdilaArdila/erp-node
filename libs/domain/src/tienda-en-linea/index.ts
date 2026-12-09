@@ -18,3 +18,11 @@ export {
   type EstadoProductoTienda,
   type ProductoTiendaFila,
 } from './productos-tienda.repositorio.js';
+export { ClientesTiendaService, tipoCliente } from './clientes-tienda.service.js';
+export {
+  type ClienteTiendaFila,
+  ESTADOS_CLIENTE_TIENDA,
+  type ResumenClientesTienda,
+  TIPOS_CLIENTE_TIENDA,
+  type TipoClienteTienda,
+} from './clientes-tienda.repositorio.js';

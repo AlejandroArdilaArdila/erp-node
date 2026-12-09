@@ -1,6 +1,6 @@
 /**
  * Comparador de "Productos a sincronizar" de la tienda en línea: la página real
- * custom/integrosecommerce/productos.php (php/tienda-productos-copia.php, una petición por proceso)
+ * custom/integrosecommerce/productos.php (php/tienda-copia.php, una petición por proceso)
  * contra erp-node (ProductosTiendaService), cada uno en su COPIA y erp-node con los permisos de
  * producción. Compara el resumen, el listado de cada estado y las acciones (excluir, incluir, marcar
  * como pendientes, encolar todos) con las filas de llx_integrosecommerce_product. Nunca llama a la
@@ -120,7 +120,7 @@ const php = (get: Record<string, unknown>, post: Record<string, unknown> = {}): 
       'date.timezone=America/Bogota',
       '-d',
       'error_reporting=0',
-      'sql/diagnostico/php/tienda-productos-copia.php',
+      'sql/diagnostico/php/tienda-copia.php',
     ],
     {
       env: { ...env, COPIA: COPIA_PHP, PETICION: JSON.stringify({ get, post }) },

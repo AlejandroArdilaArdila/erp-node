@@ -114,3 +114,84 @@ export class TiendaApi {
     );
   }
 }
+
+export type TipoClienteTienda = 'societe' | 'contact';
+
+/** Estados de un cliente en la cola. */
+export const ESTADOS_CLIENTE_TIENDA: Record<string, string> = {
+  pendiente: 'Pendiente',
+  error: 'Con error',
+  omitido: 'Omitido',
+  enviado: 'Enviado',
+};
+
+export const ORDENABLES_CLIENTE_TIENDA = [
+  'id',
+  'nombre',
+  'correo',
+  'documento',
+  'marcado',
+  'idTienda',
+  'fechaCambio',
+  'fechaEnvio',
+  'ultimaAccion',
+] as const;
+
+export interface ClienteTiendaFila {
+  id: number;
+  nombre: string | null;
+  correo: string | null;
+  documento: string | null;
+  marcado: boolean;
+  enCola: boolean;
+  pendiente: boolean;
+  idTienda: number | null;
+  fechaCambio: string | null;
+  fechaEnvio: string | null;
+  ultimaAccion: string | null;
+  error: string | null;
+  tipoError: string | null;
+  fechaError: string | null;
+}
+
+export interface ResumenClientesTienda {
+  marcados: number;
+  enTienda: number;
+  pendientes: number;
+  errores: number;
+}
+
+const CLIENTES = '/api/web/tienda-en-linea/clientes';
+
+@Injectable({ providedIn: 'root' })
+export class ClientesTiendaApi {
+  private readonly http = inject(HttpClient);
+
+  resumen(tipo: TipoClienteTienda): Promise<ResumenClientesTienda> {
+    return firstValueFrom(this.http.get<ResumenClientesTienda>(`${CLIENTES}/${tipo}/resumen`));
+  }
+
+  consultar(
+    tipo: TipoClienteTienda,
+    c: ConsultaServidor,
+  ): Promise<{ filas: ClienteTiendaFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: ClienteTiendaFila[]; total: number }>(
+        `${CLIENTES}/${tipo}/consulta`,
+        c,
+      ),
+    );
+  }
+
+  marcarPendientes(tipo: TipoClienteTienda, ids: number[]): Promise<{ clientes: number }> {
+    return firstValueFrom(
+      this.http.post<{ clientes: number }>(`${CLIENTES}/${tipo}/pendientes`, { ids }),
+    );
+  }
+
+  encolarTodos(tipo: TipoClienteTienda): Promise<{ clientes: number }> {
+    return firstValueFrom(
+      this.http.post<{ clientes: number }>(`${CLIENTES}/${tipo}/encolar-todos`, {}),
+    );
+  }
+}
