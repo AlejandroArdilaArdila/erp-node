@@ -1170,3 +1170,11 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T8c1 publicada (2026-12-09):** con la autorización del usuario, solo la web (`npm run web:build`,
   restorecon); la API no cambió. Salud `{"ok":true}`; sin sesión, roles 401 y list-conceptos,
   add-concepto y delete-concepto 403.
+
+- **T8c2 hecha (2026-12-09):** cuadro de turnos en la web (vista "Cuadro" de la pestaña Turnos).
+  Comparador `comparar-nomina-turnos-cuadro.mts`: 30 iguales, 0 diferencias, 6 esperadas; destapó
+  que abrir un período existente gastaba un id (corregido en `crearPeriodo`). En el banco (con 78,
+  80 y 83 marcados como rotativos): abrir, asignar H, horas manuales 06:00–20:00 (14 h), flechas y
+  Enter, vincular (casilla de solo consulta), desvincular, limpiar y pasar a la 2.ª quincena; banco
+  restaurado. Pruebas solo de lo tocado (47 de turnos, tipos, lint, `ng build`). El usuario autorizó
+  publicar esta etapa y seguir con otras mientras almorzaba.

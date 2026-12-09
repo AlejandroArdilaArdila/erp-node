@@ -906,8 +906,17 @@ export class TurnosRepositorio {
     };
   }
 
-  /** Crea el período en borrador si no existe (UNIQUE inicio/fin). */
+  /**
+   * Crea el período en borrador si no existe (UNIQUE inicio/fin). Busca antes de insertar: un
+   * INSERT IGNORE sobre uno que ya existe gasta un id del autoincremento cada vez que se abre.
+   */
   async crearPeriodo(tx: LegacyEjecutor, inicio: string, fin: string, idActor: number) {
+    const existe = await this.filas(
+      tx,
+      sql`SELECT rowid FROM ${t('nomina_turnos_periodo')}
+          WHERE periodo_inicio = ${inicio} AND periodo_fin = ${fin} LIMIT 1`,
+    );
+    if (existe.length > 0) return;
     await tx.execute(
       sql`INSERT IGNORE INTO ${t('nomina_turnos_periodo')}
             (periodo_inicio, periodo_fin, vinculado, fk_user_creat)

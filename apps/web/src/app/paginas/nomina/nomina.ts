@@ -5,7 +5,7 @@ import { SesionService } from '../../nucleo/sesion.service';
 import { EnMigracion } from '../en-migracion/en-migracion';
 import { AjustesNomina } from './ajustes-nomina';
 import { ConceptosNomina } from './conceptos-nomina';
-import { ConceptosTurno } from './conceptos-turno';
+import { TurnosNomina } from './turnos-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { HorasExtraNomina } from './horas-extra-nomina';
@@ -34,7 +34,6 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
   imports: [
     AjustesNomina,
     ConceptosNomina,
-    ConceptosTurno,
     EmpleadosNomina,
     EnMigracion,
     HistorialNomina,
@@ -48,6 +47,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     ProvisionesNomina,
     RetiroNomina,
     SeguridadSocialNomina,
+    TurnosNomina,
     VacacionesNomina,
     ValoresAnualesNomina,
   ],
@@ -59,8 +59,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> El cuadro de turnos y el fichaje, y el PDF y el egreso del
-          retiro, todavía se hacen en el ERP actual.
+          <mat-icon>info</mat-icon> El fichaje de turnos, y el PDF y el egreso del retiro, todavía
+          se hacen en el ERP actual.
         </p>
       </header>
       @if (
@@ -136,7 +136,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
               <ng-template mat-tab-label
                 ><mat-icon class="icono-pestana">calendar_view_week</mat-icon> Turnos</ng-template
               >
-              <ng-template matTabContent><erp-conceptos-turno /></ng-template>
+              <ng-template matTabContent><erp-turnos-nomina /></ng-template>
             </mat-tab>
           }
           @if (verHorasExtra()) {

@@ -4170,7 +4170,25 @@ Pendiente / por decidir:
   `php/nomina-turnos-copia.php`): 16 iguales, 0 diferencias, 5 esperadas. El PHP aceptaba mes 13
   (fallaba con "Failed to parse time string") y horas como 25:00; un concepto sin código o
   inexistente daba 500, y dar de baja uno inexistente respondía éxito. erp-node responde 400 / 404.
-  El cuadro de turnos (T8c2) y el fichaje (T8c3) siguen en el ERP actual.
+  El cuadro de turnos (T8c2) y el fichaje (T8c3) siguían en el ERP actual.
+- **T8c2, cuadro de turnos en la web (2026-12-09):** vista "Cuadro" de la pestaña Turnos (la otra
+  vista es "Conceptos"): una fila por empleado rotativo y una columna por día del período (semana,
+  quincena o mes según TIPO_NOMINA), con anterior / siguiente, filtro por rol, vincular /
+  desvincular y limpiar (del rol elegido o de todos). Clic o Enter en una casilla abre el panel del
+  día: concepto, quitar turno, horas manuales (avisa si se cruzan con horas extra) e historial. Los
+  días de novedades y los períodos vinculados son de solo consulta. Comparador
+  `sql/diagnostico/comparar-nomina-turnos-cuadro.mts` contra `TurnosApi` real: 30 iguales, 0
+  diferencias, 6 esperadas. El PHP mandaba una fecha mal escrita a la base (500), guardaba turnos
+  para un empleado inexistente, respondía 500 a horas manuales en un día sin turno, a quitar un
+  turno o vincular un período que no existen, y borraba las horas manuales si llegaba una sola
+  hora; erp-node responde 400 / 404.
+- **Corregido en erp-node (T8c2):** abrir un período que ya existía gastaba un id del
+  autoincremento de `llx_nomina_turnos_periodo` (INSERT IGNORE); ahora busca antes de crear. Lo
+  vigila el comparador del cuadro (compara los ids de los períodos).
+- **Para T8c3:** confirmar el exceso semanal escribe con `ON DUPLICATE KEY UPDATE` en
+  `llx_nomina_turnos_exceso_semana`, que solo tiene GRANT INSERT; verificar con el comparador si
+  hace falta UPDATE.
+- El fichaje (T8c3) sigue en el ERP actual.
 
 ### Aplicación web: novedades: incapacidades, licencias e inasistencias (reemplaza custom/nomina: api_inasistencias y los borrados / listados de api_nomina)
 
