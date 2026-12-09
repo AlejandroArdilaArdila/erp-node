@@ -165,17 +165,22 @@ export class JornadaRepositorio {
     return r.length > 0;
   }
 
-  /** Crea la jornada (activa, sin perfil) si no existe; devuelve su id. */
+  /**
+   * Crea la jornada (activa, sin perfil) si no existe; devuelve su id. Busca primero: INSERT IGNORE
+   * (u ON DUPLICATE KEY) gasta un número del autoincremento aunque la fila ya exista, y los ids
+   * saltaban en cada franja. Se llama con el usuario bloqueado (FOR UPDATE), sin carrera.
+   */
   async asegurarJornada(tx: LegacyEjecutor, idUsuario: number): Promise<number> {
-    await tx.execute(
-      sql`INSERT IGNORE INTO ${t('nomina_jornada')} (fk_user, fk_iac_profile, active)
-          VALUES (${idUsuario}, NULL, 1)`,
-    );
     const [f] = await this.filas(
       tx,
       sql`SELECT rowid FROM ${t('nomina_jornada')} WHERE fk_user = ${idUsuario}`,
     );
-    return entero(f?.rowid);
+    if (f) return entero(f.rowid);
+    const [r] = await tx.execute(
+      sql`INSERT INTO ${t('nomina_jornada')} (fk_user, fk_iac_profile, active)
+          VALUES (${idUsuario}, NULL, 1)`,
+    );
+    return Number((r as unknown as { insertId: number }).insertId);
   }
 
   /** Si la jornada usaba un perfil, pasa a franjas propias (y queda activa). */
@@ -236,10 +241,10 @@ export class JornadaRepositorio {
     idUsuario: number,
     idPerfil: number | null,
   ): Promise<void> {
+    const idJornada = await this.asegurarJornada(tx, idUsuario);
     await tx.execute(
-      sql`INSERT INTO ${t('nomina_jornada')} (fk_user, fk_iac_profile, active)
-          VALUES (${idUsuario}, ${idPerfil}, 1)
-          ON DUPLICATE KEY UPDATE fk_iac_profile = VALUES(fk_iac_profile), active = 1`,
+      sql`UPDATE ${t('nomina_jornada')} SET fk_iac_profile = ${idPerfil}, active = 1
+          WHERE rowid = ${idJornada}`,
     );
   }
 

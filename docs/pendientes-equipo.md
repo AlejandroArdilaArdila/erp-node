@@ -4097,6 +4097,27 @@ horas que se pagan (de 0 a las solicitadas, hasta 2 decimales; acepta coma) o re
 comentario (`nomina.horas_extra.write`). Comparador `sql/diagnostico/comparar-nomina-horas-extra.mts`:
 14 comparaciones, 0 diferencias, 11 esperadas (las correcciones de arriba).
 
+Pantalla (T8b): sub-pestaña **Jornada horaria** del Perfil de Nómina del usuario: semana hábil y
+horas por día y por semana, jornada activa, perfil de horario (si integrosac está instalado), grilla
+de franjas con agregar / cambiar / eliminar en panel, y limpiar. Cambiar la semana hábil en
+Configuración de nómina pide confirmación y limpia la jornada si tiene franjas o perfil (como
+`perfil.js`; el perfil web ya publicado la cambiaba sin limpiar). Comparador
+`sql/diagnostico/comparar-nomina-jornada.mts` (con las tablas de integrosac creadas en las copias):
+18 iguales, 0 diferencias, 11 esperadas.
+
+Hallazgos de T8b:
+
+- **Sin integrosac (mercaboy) la jornada del PHP no funciona**: `getJornada` une
+  `llx_iac_schedule_profile`, que no existe; la consulta falla y el PHP cree que no hay jornada.
+  Muestra todo vacío y desde la segunda franja falla con `Duplicate entry` (intenta crear la jornada
+  otra vez). erp-node revisa si las tablas existen.
+- erp-node gastaba un número del autoincremento de `llx_nomina_jornada` en cada franja
+  (`INSERT IGNORE` / `ON DUPLICATE KEY`): ahora busca la jornada primero (con el usuario bloqueado).
+- Faltaba permiso: eliminar una franja y limpiar la jornada borran de
+  `llx_nomina_jornada_segmento`, y `2026-12-08_nomina-escrituras.sql` solo dio INSERT y UPDATE.
+  Script `sql/2026-12-09_nomina-jornada-borrar.sql` (GRANT DELETE); sin él, eliminar falla.
+- El día no permitido respondía 500 en el PHP; erp-node 400 con el mismo texto.
+
 Pendiente / por decidir:
 
 - Las franjas que cruzan la medianoche (turno nocturno en la jornada fija) se rechazan; el PHP las

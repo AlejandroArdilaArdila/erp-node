@@ -1145,3 +1145,15 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T8a publicada (2026-12-09):** con la autorización del usuario, solo la web (`npm run web:build`;
   la API no cambió, sin recargar pm2). `/api/health` ok; sin sesión, pendientes e historial dan 401 y
   aprobar/rechazar dan 403; la pestaña está en el paquete publicado.
+
+- **T8b hecha (2026-12-09), sin publicar:** jornada horaria del empleado. Comparador
+  `comparar-nomina-jornada.mts` con puente `php/nomina-jornada-copia.php` (JornadaApi, auditoría de
+  la pestaña incluida): 18 iguales, 0 diferencias, 11 esperadas. Las copias llevan las tablas de
+  perfiles de integrosac para que el PHP funcione; al final se quitan y se compara como mercaboy.
+  Hallazgos: sin integrosac el PHP no ve la jornada (falla desde la segunda franja); erp-node gastaba
+  ids con `INSERT IGNORE` (corregido en el repositorio); faltaba `GRANT DELETE` sobre
+  `llx_nomina_jornada_segmento` (nuevo `sql/2026-12-09_nomina-jornada-borrar.sql`; sin él, el
+  comparador falla con "DELETE command denied"). Pantalla: sub-pestaña "Jornada horaria" del Perfil
+  de Nómina; cambiar la semana hábil limpia la jornada tras confirmar. Probado en el banco (agregar,
+  cruce rechazado en el panel, cambiar semana con cancelar y con confirmar); el banco quedó sin
+  jornadas. Pruebas solo de lo tocado: 13 unitarias de jornada, tipos, lint, comparador y `ng build`.

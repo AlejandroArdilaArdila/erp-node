@@ -1045,6 +1045,40 @@ export interface ParametrosRetiro {
 }
 
 /** Lo que usa la pantalla de la liquidación (montos como texto decimal). */
+/** Jornada horaria del empleado (web/nomina/jornada/:idUsuario); cada cambio devuelve la completa. */
+export interface JornadaEmpleado {
+  jornada: {
+    rowid: number;
+    fk_user: number;
+    fk_iac_profile: number | null;
+    profile_label: string | null;
+    active: number;
+  } | null;
+  segments: Array<{ rowid: number; day_of_week: number; time_start: string; time_end: string }>;
+  profiles: Array<{ rowid: number; label: string }>;
+  fcEvents: Array<{
+    daysOfWeek: number[];
+    startTime: string;
+    endTime: string;
+    color: string;
+    title: string;
+    extendedProps: { rowid: number } | { esDescanso: true };
+  }>;
+  allowedDays: number[];
+  schedule_config: {
+    semana_habil: number | null;
+    semana_habil_label: string;
+    dia_descanso: number | null;
+    dia_descanso_label: string | null;
+  };
+}
+
+export interface DatosFranja {
+  day_of_week: number;
+  time_start: string;
+  time_end: string;
+}
+
 /** Solicitud de horas extra de integrostime (GET web/nomina/horas-extra/pendientes|historial). */
 export interface SolicitudHorasExtra {
   id: number;
@@ -1812,6 +1846,45 @@ export class NominaApi {
     return firstValueFrom(
       this.http.post<{ status: number; message: string }>(`${BASE}/liquidacion-contrato/${idUsuario}/reiniciar`, {}),
     );
+  }
+
+  // Jornada horaria del empleado
+  jornada(idUsuario: number): Promise<JornadaEmpleado> {
+    return firstValueFrom(this.http.get<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}`));
+  }
+
+  agregarFranja(idUsuario: number, f: DatosFranja): Promise<JornadaEmpleado> {
+    return firstValueFrom(this.http.post<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/franjas`, f));
+  }
+
+  modificarFranja(idUsuario: number, idFranja: number, f: DatosFranja): Promise<JornadaEmpleado> {
+    return firstValueFrom(
+      this.http.put<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/franjas/${idFranja}`, f),
+    );
+  }
+
+  eliminarFranja(idUsuario: number, idFranja: number): Promise<JornadaEmpleado> {
+    return firstValueFrom(
+      this.http.delete<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/franjas/${idFranja}`),
+    );
+  }
+
+  asignarPerfilHorario(idUsuario: number, idPerfil: number | null): Promise<JornadaEmpleado> {
+    return firstValueFrom(
+      this.http.put<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/perfil-horario`, {
+        profile_id: idPerfil,
+      }),
+    );
+  }
+
+  activarJornada(idUsuario: number, activa: boolean): Promise<JornadaEmpleado> {
+    return firstValueFrom(
+      this.http.put<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/activa`, { active: activa }),
+    );
+  }
+
+  reiniciarJornada(idUsuario: number): Promise<JornadaEmpleado> {
+    return firstValueFrom(this.http.post<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/reiniciar`, {}));
   }
 
   // Horas extra (aprobación)

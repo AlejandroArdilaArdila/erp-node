@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -17,9 +18,11 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
+import { confirmar } from '../../nucleo/confirmacion';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
+import { JornadaPerfil } from './jornada-perfil';
 import { LibranzasPerfil } from './libranzas-perfil';
 import { LiquidacionesPerfil } from './liquidaciones-perfil';
 import { NominaApi, type OpcionLista, type PerfilNomina } from './nomina-api';
@@ -51,7 +54,13 @@ interface Campo {
   lista?: Listas;
 }
 
-const c = (campo: string, etiqueta: string, tipo: Tipo, lista?: Listas, columna = campo): Campo => ({
+const c = (
+  campo: string,
+  etiqueta: string,
+  tipo: Tipo,
+  lista?: Listas,
+  columna = campo,
+): Campo => ({
   campo,
   columna,
   etiqueta,
@@ -99,8 +108,9 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
 /**
  * Perfil de nómina del empleado: pestaña "Perfil de Nómina" de la ficha del usuario (reemplaza
  * custom/nomina/admin/perfil_nomina.php). Cada dato se guarda al cambiarlo, como en Dolibarr.
- * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Liquidaciones. La jornada
- * horaria y el certificado 220 siguen en Dolibarr (etapas N7 y 5 de docs/nomina.md).
+ * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Jornada horaria y Liquidaciones.
+ * El certificado 220 sigue en Dolibarr (etapa 5 de docs/nomina.md). Cambiar la semana hábil limpia
+ * la jornada si tiene franjas o perfil (como perfil.js), para no dejar franjas en días no hábiles.
  */
 @Component({
   selector: 'erp-perfil-nomina-usuario',
@@ -108,6 +118,7 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
     CampoBuscar,
     FormsModule,
     InputMoneda,
+    JornadaPerfil,
     LibranzasPerfil,
     LiquidacionesPerfil,
     MatButtonModule,
@@ -258,8 +269,8 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
             </div>
           </section>
           <p class="ayuda">
-            <mat-icon>info</mat-icon> La jornada horaria y el certificado de ingresos y retenciones
-            (220) todavía se manejan en el ERP actual.
+            <mat-icon>info</mat-icon> El certificado de ingresos y retenciones (220) todavía se
+            maneja en el ERP actual.
           </p>
         </mat-tab>
         <mat-tab label="Libranzas y deducciones">
@@ -295,8 +306,15 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
                   </mat-form-field>
                 }
               </div>
-              <p class="ayuda">Los soportes (archivos) de las deducciones siguen en el ERP actual.</p>
+              <p class="ayuda">
+                Los soportes (archivos) de las deducciones siguen en el ERP actual.
+              </p>
             </section>
+          </ng-template>
+        </mat-tab>
+        <mat-tab label="Jornada horaria">
+          <ng-template matTabContent>
+            <erp-jornada-perfil [idUsuario]="idUsuario()" />
           </ng-template>
         </mat-tab>
         <mat-tab label="Liquidaciones">
@@ -353,6 +371,7 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
 export class PerfilNominaUsuario implements OnInit {
   private readonly api = inject(NominaApi);
   private readonly aviso = inject(MatSnackBar);
+  private readonly dialogo = inject(MatDialog);
 
   readonly idUsuario = input.required<number>();
 
@@ -403,13 +422,49 @@ export class PerfilNominaUsuario implements OnInit {
     if (p) this.perfil.set({ ...p, libranzas_list: l });
   }
 
+  /**
+   * Antes de cambiar la semana hábil: si la jornada tiene franjas o perfil, confirmar que se limpia
+   * (perfil.js hace lo mismo). Devuelve si hay que limpiarla, o null si se canceló.
+   */
+  private async limpiarJornadaAlCambiarSemana(): Promise<boolean | null> {
+    const j = await this.api.jornada(this.idUsuario());
+    if (!j.jornada || (!j.jornada.fk_iac_profile && j.segments.length === 0)) return false;
+    const si = await confirmar(this.dialogo, {
+      titulo: '¿Cambiar la semana hábil?',
+      mensaje:
+        'El empleado tiene jornada horaria. Al cambiar la semana hábil se quitan sus franjas y el perfil de horario, para que no queden días que ya no trabaja.',
+      aceptar: 'Cambiar y limpiar',
+      peligro: true,
+    });
+    return si ? true : null;
+  }
+
   /** Guarda un dato y vuelve a leer el perfil (el servidor puede normalizarlo). */
   protected async guardar(campo: string, valor: string | null): Promise<void> {
     this.ocupado.set(true);
     this.error.set(null);
     try {
+      let limpiar = false;
+      const antes = this.perfil()?.options['options_semana_habil'] ?? '';
+      if (campo === 'semana_habil' && String(valor ?? '') !== String(antes)) {
+        const r = await this.limpiarJornadaAlCambiarSemana();
+        if (r === null) {
+          // Cancelado: el selector vuelve al valor guardado (el ngModel no cambió: se fuerza en
+          // dos pasos para que lo repinte)
+          const p = this.perfil();
+          if (p) {
+            this.perfil.set({ ...p, options: { ...p.options, options_semana_habil: '\u0000' } });
+            setTimeout(() => this.perfil.set(p));
+          }
+          return;
+        }
+        limpiar = r;
+      }
       const r = await this.api.guardarCampo(this.idUsuario(), campo, valor);
-      this.aviso.open(r.msg, 'Cerrar', { duration: 3000 });
+      if (limpiar) await this.api.reiniciarJornada(this.idUsuario());
+      this.aviso.open(limpiar ? `${r.msg} Jornada horaria limpia.` : r.msg, 'Cerrar', {
+        duration: 3000,
+      });
       const p = await this.api.perfil(this.idUsuario());
       this.salario = p.salary;
       this.perfil.set(p);
