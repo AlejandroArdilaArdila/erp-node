@@ -12,6 +12,7 @@ import { NovedadesNomina } from './novedades-nomina';
 import { CesantiasNomina } from './cesantias-nomina';
 import { PrimasNomina } from './primas-nomina';
 import { ProvisionesNomina } from './provisiones-nomina';
+import { RetiroNomina } from './retiro-nomina';
 import { SeguridadSocialNomina } from './seguridad-social-nomina';
 import { VacacionesNomina } from './vacaciones-nomina';
 import { ValoresAnualesNomina } from './valores-anuales-nomina';
@@ -22,7 +23,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * (docs/nomina.md): Liquidaciones e Historial (nomina.liquidador.read), Configuración (empleados,
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
  * (administradores), Provisiones, Novedades, Vacaciones y Cesantías (nomina.empleados.read) y
- * Primas (nomina.liquidador.read). Turnos y la liquidación de contrato siguen en Dolibarr.
+ * Primas (nomina.liquidador.read), y Retiro (los dos permisos). Turnos, y el PDF y el egreso del
+ * retiro, siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-nomina',
@@ -39,6 +41,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     NovedadesNomina,
     PrimasNomina,
     ProvisionesNomina,
+    RetiroNomina,
     SeguridadSocialNomina,
     VacacionesNomina,
     ValoresAnualesNomina,
@@ -51,7 +54,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> Turnos y la liquidación de contrato (retiro) todavía se hacen en el ERP actual.
+          <mat-icon>info</mat-icon> Turnos, y el PDF y el egreso del retiro, todavía se hacen en el ERP actual.
         </p>
       </header>
       @if (verListado() || verVacaciones() || verConfiguracion() || admin()) {
@@ -91,6 +94,12 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             <mat-tab>
               <ng-template mat-tab-label><mat-icon class="icono-pestana">account_balance</mat-icon> Cesantías</ng-template>
               <ng-template matTabContent><erp-cesantias-nomina /></ng-template>
+            </mat-tab>
+          }
+          @if (verListado() && verVacaciones()) {
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">person_remove</mat-icon> Retiro</ng-template>
+              <ng-template matTabContent><erp-retiro-nomina /></ng-template>
             </mat-tab>
           }
           @if (verConfiguracion()) {

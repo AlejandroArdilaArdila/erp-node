@@ -1112,3 +1112,19 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T7a publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`,
   `pm2 reload`, health 200; `novedades/fecha-regreso` sin sesión 401, `novedades/listado`,
   `POST novedades` y `DELETE novedades/:tipo/:id` sin sesión 403) y web (`web:build`, `restorecon`).
+
+### Plan desasistido de nómina: T7b retiro (2026-12-09)
+
+- Pedido del usuario: "sí, sigue con T7b".
+- Comparador `comparar-nomina-liquidacion-contrato.mts` (puente
+  `php/nomina-liquidacion-contrato-copia.php`) contra el PHP real: 22 comparaciones, cero
+  diferencias (13 esperadas, las de los totales verificadas).
+- Corrección: aprobar sin inicio de prestaciones aprueba lo que se vio (el PHP no guardaba nada:
+  UPDATE con la fecha de ingreso como timestamp). Campo nuevo `aprobacion`.
+- Pestaña "Retiro" en Nómina: parámetros, calcular, tarjetas, grilla de conceptos, aprobar (panel
+  con la razón) y reiniciar.
+- **Verificación:** banco: calcular la liquidación de un empleado, aprobarla (el neto de la aprobada
+  es el que se vio), reiniciarla, aprobar otra vez y reiniciar (la copia quedó sin liquidación
+  aprobada).
+- No necesita GRANT nuevo: el comparador corrió con los permisos de
+  `sql/2026-12-08_nomina-escrituras.sql` (`llx_user_extrafields`).

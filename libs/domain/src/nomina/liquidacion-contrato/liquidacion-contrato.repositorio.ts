@@ -40,6 +40,10 @@ export interface EmpleadoRetiro {
 
 /** Lo que quedó guardado con el último PDF aprobado (user_extrafields.liquidation_*). */
 export interface LiquidacionGuardada {
+  /** liquidation_status: null sin aprobar; 0 aprobada (con PDF); otro, con pago. */
+  estado: number | null;
+  /** liquidation_reason */
+  razon: string | null;
   /** liquidation_date (AAAA-MM-DD HH:MM:SS) */
   fecha: string | null;
   inicioSociales: string | null;
@@ -150,13 +154,16 @@ export class LiquidacionContratoRepositorio {
     const lock = bloquear ? sql` FOR UPDATE` : sql``;
     const f = await this.fila(
       ej,
-      sql`SELECT liquidation_date, liquidation_inicio_sociales, liquidation_promedio_variable,
+      sql`SELECT liquidation_status, liquidation_reason,
+                 liquidation_date, liquidation_inicio_sociales, liquidation_promedio_variable,
                  liquidation_pending, liquidation_bono, liquidation_fk_egreso, liquidation_fk_nota
                  ${ajustes}
           FROM ${t('user_extrafields')} WHERE fk_object = ${id}${lock}`,
     );
     if (!f) return null;
     return {
+      estado: enteroONulo(f.liquidation_status),
+      razon: texto(f.liquidation_reason),
       fecha: texto(f.liquidation_date),
       inicioSociales: fecha(f.liquidation_inicio_sociales),
       promedioVariable:

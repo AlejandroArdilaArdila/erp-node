@@ -4538,6 +4538,36 @@ Pendiente / por decidir:
 - Dinero como texto decimal; campos nuevos (`indemnizacion`, `fondo_solidaridad_resumen`,
   `dias_no_computables`, `contrato_civil`, `horas_extras.advertencias`).
 
+**T7b (2026-12-09): comparador y pestaña "Retiro".**
+`sql/diagnostico/comparar-nomina-liquidacion-contrato.mts` contra el PHP real (`getLiquidation`,
+`getPdfLiquidation` y `setLiquidationInitial` de NominaApi): cuatro empleados (contratos 103, 104 y
+105, con inicio de prestaciones, promedio variable, préstamos y bono, y un despido sin justa causa),
+aprobar, reabrir lo aprobado, reiniciar y aprobar sin inicio de prestaciones. Cero diferencias; las
+esperadas son las correcciones de arriba, y las de los totales se verifican (la diferencia es
+exactamente la de las vacaciones en pesos y la indemnización). Además:
+
+- `inicio_cesantia` muestra la fecha con que de verdad se cuentan (el PHP mostraba el inicio de
+  prestaciones aunque contaba desde el 1 de enero del año anterior al retiro); mismos días y valor.
+- **Corrige Dolibarr: aprobar sin inicio de prestaciones.** El PHP intentaba guardar la fecha de
+  ingreso, que Dolibarr entrega como timestamp: el UPDATE fallaba (fecha inválida), no guardaba
+  nada y respondía que había aprobado (y generaba el PDF). Y aunque guardara, la liquidación
+  reabierta contaba vacaciones y cesantías desde el ingreso, no desde la primera nómina con que se
+  calculó. Ahora se guarda el inicio vacío y la aprobada es exactamente la que se vio (prueba de
+  regresión en `liquidacion-contrato.service.spec.ts`).
+- Campo nuevo `aprobacion` en `GET :idUsuario` (`aprobada`, `razon`, `fecha`, `con_egreso`), de
+  `liquidation_status` y `liquidation_reason`.
+- Por decidir: si las cesantías de años anteriores nunca se registraron (`llx_cesantias`), la
+  liquidación igual cuenta solo desde el 1 de enero del año anterior al retiro (como el PHP).
+
+Pestaña "Retiro" en Nómina (`nomina.liquidador.read` y `nomina.empleados.read`; aprobar y reiniciar
+con `nomina.liquidador.write`): buscar el empleado, parámetros (terminación, inicio de prestaciones,
+promedio variable con el sugerido, préstamos, bono, despido sin justa causa y fin pactado),
+calcular, tarjetas con días, salario, base, devengos, deducciones y neto, y una grilla con cada
+concepto y su detalle. Aprobar pide la razón en un panel (exige recalcular si cambiaron los
+parámetros); reiniciar con confirmación; con egreso, ambos se bloquean. El PDF, el egreso y la
+anulación de una liquidación pagada siguen en Dolibarr. Atajos: K calcular, P aprobar (A en el
+panel), Z reiniciar.
+
 ### Aplicación web: provisiones (reemplaza custom/nomina: api_provisiones, ProvisionesNomina, la lectura de ProvisionesPagosEntidades y supplies / updateSupplies de api_nomina)
 
 Etapa 4 de nómina, solo API. `/api/web/nomina/provisiones`: consulta del listado, estadísticas,

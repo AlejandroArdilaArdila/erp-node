@@ -59,6 +59,25 @@ export function mesesAntes(fecha: string, n: number): string {
  * contable). Lee lo necesario y delega el cálculo en `liquidar` (fórmulas de prestaciones/ y
  * recargos/).
  */
+/**
+ * Si ya hay una liquidación aprobada (con el PDF de Dolibarr) y si ya se pagó: la pantalla lo
+ * muestra y decide si se puede aprobar de nuevo o reiniciar. Campo nuevo (el PHP no lo devolvía).
+ */
+export function estadoAprobacion(g: LiquidacionGuardada | null): {
+  aprobada: boolean;
+  razon: string | null;
+  fecha: string | null;
+  con_egreso: boolean;
+} {
+  const aprobada = g?.estado !== null && g?.estado !== undefined;
+  return {
+    aprobada,
+    razon: aprobada ? (g?.razon ?? null) : null,
+    fecha: aprobada ? (g?.fecha ?? null) : null,
+    con_egreso: !!g?.idEgreso,
+  };
+}
+
 @Injectable()
 export class LiquidacionContratoService {
   private readonly log = new Logger(LiquidacionContratoService.name);
@@ -101,7 +120,10 @@ export class LiquidacionContratoService {
     const ej = this.repo.ejecutorLectura();
     const conAjustes = await this.repo.tieneAjustes(ej);
     const guardada = await this.repo.guardada(ej, id, conAjustes);
-    return this.calcular(empleado, guardada, leerEntrada(query));
+    return {
+      ...(await this.calcular(empleado, guardada, leerEntrada(query))),
+      aprobacion: estadoAprobacion(guardada),
+    };
   }
 
   private async calcular(
@@ -297,10 +319,11 @@ export class LiquidacionContratoService {
     } else {
       fecha = formatearFechaHora(this.reloj.ahora());
     }
-    // Como el PHP: sin inicioSociales, la fecha de ingreso; sin promedio, 0.
-    const inicioSociales = entrada.inicioSociales
-      ? this.fechaDe(entrada.inicioSociales)
-      : empleado.fechaIngreso;
+    // Corrige Dolibarr: sin inicioSociales el PHP guardaba la fecha de ingreso, pero el cálculo que
+    // se veía usaba la primera nómina pagada: al reabrir, la liquidación aprobada daba otros valores
+    // (vacaciones y cesantías desde el ingreso). Sin inicioSociales se guarda vacío y se aprueba lo
+    // que se calculó. Sin promedio, 0 (como el PHP).
+    const inicioSociales = entrada.inicioSociales ? this.fechaDe(entrada.inicioSociales) : null;
     const promedio = entrada.promedioVariable ?? Decimal.CERO;
 
     await this.transacciones.ejecutar(async (tx) => {

@@ -13,6 +13,8 @@ const D = (v: string | number) => Decimal.desdeTexto(String(v));
 
 function crear(sobre: Record<string, unknown> = {}) {
   const guardada = {
+    estado: 0,
+    razon: 'Renuncia',
     fecha: '2026-03-15 17:00:00',
     inicioSociales: null,
     promedioVariable: null,
@@ -127,6 +129,36 @@ describe('LiquidacionContratoService', () => {
     expect(r.resumen_liquidacion.neto).toBe('2656457');
   });
 
+  it('dice si ya hay una liquidación aprobada y si ya tiene egreso (campo nuevo)', async () => {
+    const aprobada = await crear().servicio.liquidacion(actor, 3, {});
+    expect(aprobada.aprobacion).toEqual({
+      aprobada: true,
+      razon: 'Renuncia',
+      fecha: '2026-03-15 17:00:00',
+      con_egreso: false,
+    });
+    const sin = crear({
+      guardada: vi.fn(async () => ({
+        estado: null,
+        razon: 'vieja',
+        fecha: '2026-03-15 17:00:00',
+        inicioSociales: null,
+        promedioVariable: null,
+        pendientes: D(0),
+        bono: D(0),
+        idEgreso: null,
+        idNota: null,
+        ajustes: null,
+      })),
+    });
+    expect((await sin.servicio.liquidacion(actor, 3, {})).aprobacion).toEqual({
+      aprobada: false,
+      razon: null,
+      fecha: null,
+      con_egreso: false,
+    });
+  });
+
   it('la fecha de la consulta gana (también como timestamp)', async () => {
     const { servicio } = crear();
     const r = await servicio.liquidacion(actor, 3, { finContrato: '2026-03-10' });
@@ -166,7 +198,7 @@ describe('LiquidacionContratoService', () => {
       pendientes: '50000',
       bono: '10000',
       promedioVariable: '0',
-      inicioSociales: '2025-07-01',
+      inicioSociales: null,
       ajustes: JSON.stringify({
         horas_extras: null,
         fechas: { prima: '2026-01-01' },
@@ -175,6 +207,61 @@ describe('LiquidacionContratoService', () => {
     });
     expect(r.pdf_pendiente).toBe(true);
     expect(r.liquidacion.razon).toBe('Renuncia');
+  });
+
+  it('aprobar sin inicio de prestaciones aprueba lo que se calculó (Corrige Dolibarr)', async () => {
+    // Ingreso en 2024 y primera nómina en el sistema en 2025-07: el cálculo usa la primera nómina.
+    // El PHP guardaba la fecha de ingreso y, al reabrir, la aprobada salía con otros valores.
+    let guardado: Record<string, unknown> = {
+      estado: null,
+      razon: null,
+      fecha: null,
+      inicioSociales: null,
+      promedioVariable: null,
+      pendientes: D(0),
+      bono: D(0),
+      idEgreso: null,
+      idNota: null,
+      ajustes: null,
+    };
+    const { servicio } = crear({
+      empleado: vi.fn(async () => ({
+        id: 3,
+        nombre: 'Ana',
+        salario: D(2_000_000),
+        cargo: null,
+        cedula: null,
+        fechaIngreso: '2024-03-01',
+        tipoContrato: 104,
+        viveCerca: false,
+        pensionado: false,
+        esRotativo: false,
+      })),
+      ultimoAnioCesantias: vi.fn(async () => null),
+      guardada: vi.fn(async () => guardado),
+      aprobar: vi.fn(async (_tx: unknown, _id: number, v: Record<string, string | null>) => {
+        guardado = {
+          ...guardado,
+          estado: 0,
+          razon: v.razon,
+          fecha: v.fecha,
+          inicioSociales: v.inicioSociales,
+          promedioVariable: D(v.promedioVariable ?? '0'),
+          pendientes: D(v.pendientes ?? '0'),
+          bono: D(v.bono ?? '0'),
+          ajustes: v.ajustes,
+        };
+      }),
+    });
+    const vista = await servicio.liquidacion(actor, 3, { finContrato: '2026-03-15' });
+    const r = await servicio.aprobar(actor, 3, {
+      razon: 'Renuncia',
+      finContrato: '2026-03-15T00:00',
+    });
+    expect(guardado.inicioSociales).toBeNull();
+    expect(r.liquidacion.resumen_liquidacion).toEqual(vista.resumen_liquidacion);
+    const reabierta = await servicio.liquidacion(actor, 3, {});
+    expect(reabierta.resumen_liquidacion).toEqual(vista.resumen_liquidacion);
   });
 
   it('aprobar con egreso ya registrado: 409; datos inválidos: 400', async () => {
