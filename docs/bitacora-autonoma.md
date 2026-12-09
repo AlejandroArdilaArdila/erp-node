@@ -1032,3 +1032,7 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   desde la pantalla; la copia quedó con ese egreso anulado).
 - **Sin publicar:** necesita el GRANT `sql/2026-12-09_nomina-pagos-entidades.sql` (INSERT en
   llx_nomina_provisiones_pagos), que corre el usuario.
+
+- **T5 publicada (2026-12-09):** el usuario corrió `sql/2026-12-09_nomina-pagos-entidades.sql`; API
+  (`npm run build`, `pm2 reload`, health 200; `pago-entidades/pagar` y `/:id/anular` sin sesión 401)
+  y web (`web:build`, `restorecon`).
