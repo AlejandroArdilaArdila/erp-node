@@ -1,5 +1,6 @@
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { EgresosProveedorService, mensajeConciliado } from './egresos-proveedor.service.js';
+import { MotorEgresosService } from './motor-egresos.service.js';
 
 const USUARIO: UsuarioAutenticado = { id: 7, login: 'c', nombre: 'C', admin: false, entity: 1 };
 const PAGAR = (p: string) => p === 'fournisseur.facture.creer';
@@ -124,6 +125,9 @@ function crear(
     {} as never,
     periodos as never,
     { ahora: () => new Date(2026, 11, 5, 10, 30, 0) },
+    new MotorEgresosService({} as never, repositorio as never, {} as never, periodos as never, {
+      ahora: () => new Date(2026, 11, 5, 10, 30, 0),
+    }),
   );
   return { servicio, repositorio, edicion, periodos, orden };
 }

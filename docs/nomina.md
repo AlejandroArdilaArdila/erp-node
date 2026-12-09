@@ -16,6 +16,11 @@ Código: `libs/domain/src/nomina/` (dominio), `apps/api/src/nomina/` (controlado
 `sql/diagnostico/comparar-nomina-*.mts`. Detalle de cada etapa, correcciones y decisiones
 pendientes: `docs/pendientes-equipo.md` (secciones "Aplicación web: ... nómina ...").
 
+**Pagos (egresos) de nómina:** todos pasan por el orquestador único `PagosNominaService`
+(`docs/nomina-pagos.md`). Fase 1 hecha (2026-12-09): anticipo de vacaciones y cesantías al fondo
+(registrar y anular, rutas `/api/web/nomina/pagos/...`). Faltan neto de la nómina, prima, entidades
+y liquidación de contrato.
+
 Fuera de la etapa 1 a propósito: certificados (`generar-certificado`, `certificado220`), soportes de
 deducciones (archivos), `delete-nomina-user` (etapa 4), `YearHolidays` (servicio externo) y los
 borrados masivos `eraseAll*` de setup.php.

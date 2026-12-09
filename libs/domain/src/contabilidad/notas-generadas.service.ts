@@ -24,7 +24,8 @@ export interface NumeracionNotas {
 /**
  * Notas contables que generan otros procesos ya validadas, con su consecutivo, asiento y
  * auditoría (retRecCrearNotaValidada de integros: guardarNotaContable + tipo_nota + validarPago).
- * Lo usan la consolidación y el ajuste de retenciones que le practicaron a la empresa.
+ * Lo usan la consolidación y el ajuste de retenciones que le practicaron a la empresa y el
+ * orquestador de pagos de nómina (nota de causación del anticipo de vacaciones).
  */
 @Injectable()
 export class NotasGeneradasService {
@@ -80,7 +81,8 @@ export class NotasGeneradasService {
       fecha: string;
       observacion: string;
       lineas: LineaNota[];
-      tipoNota: string;
+      /** tipo_nota de la nota; null la deja sin tipo (las causaciones de nómina sin máscara por tipo). */
+      tipoNota: string | null;
       origen: string;
       accion: string;
       empresa: string;
@@ -110,7 +112,7 @@ export class NotasGeneradasService {
       ahora,
       ref,
     });
-    await this.notasRepo.marcarTipoNota(tx, idNota, n.tipoNota);
+    if (n.tipoNota !== null) await this.notasRepo.marcarTipoNota(tx, idNota, n.tipoNota);
 
     const contable = await this.periodos.fechaParaContabilizar(tx, e, n.fecha, DOC_TYPE_NOTA, {
       idUsuario: actor.id,

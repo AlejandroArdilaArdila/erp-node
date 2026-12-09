@@ -1,6 +1,7 @@
 import { LiquidadorService } from './liquidador/liquidador.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
+import { MotorEgresosModule } from '@erp/domain/compras';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
@@ -35,6 +36,10 @@ import { NominasService } from './liquidacion/nominas.service.js';
 import { RecalculoProvisionNomina } from './liquidacion/recalculo-provision.js';
 import { LiquidacionDatosRepositorio } from './liquidacion-datos/liquidacion-datos.repositorio.js';
 import { LiquidacionDatosService } from './liquidacion-datos/liquidacion-datos.service.js';
+import { OrigenAnticipoVacaciones } from './pagos/origen-anticipo-vacaciones.js';
+import { OrigenCesantiasFondo } from './pagos/origen-cesantias-fondo.js';
+import { PagosNominaRepositorio } from './pagos/pagos-nomina.repositorio.js';
+import { PagosNominaService } from './pagos/pagos-nomina.service.js';
 import { NovedadesRepositorio } from './novedades/novedades.repositorio.js';
 import { NovedadesService } from './novedades/novedades.service.js';
 import { SoportesNovedadService } from './novedades/soportes-novedad.js';
@@ -109,13 +114,30 @@ const PRESTACIONES = [
 const SALIDAS = [DesprendiblesRepositorio, DesprendiblesService, ExportacionesNominaService];
 
 /**
+ * Orquestador único de pagos de nómina (docs/nomina-pagos.md): todo egreso de nómina pasa por
+ * PagosNominaService, con el motor de egresos (MotorEgresosModule) y las notas generadas.
+ */
+const PAGOS = [
+  PagosNominaRepositorio,
+  OrigenAnticipoVacaciones,
+  OrigenCesantiasFondo,
+  PagosNominaService,
+];
+
+/**
  * Dominio nómina: reemplaza custom/nomina de Dolibarr por etapas (docs/nomina.md). Etapa 1: perfil
  * de nómina del usuario, cuentas bancarias, configuración y valores anuales. Etapa 2: jornada,
- * horas extra, turnos y novedades. Etapa 3: desprendibles y exportaciones. Etapa 4: liquidación. Todos los bloques se apoyan en la base
- * común (./comun).
+ * horas extra, turnos y novedades. Etapa 3: desprendibles y exportaciones. Etapa 4: liquidación. Pagos: orquestador único de egresos de nómina. Todos los bloques se
+ * apoyan en la base común (./comun).
  */
 @Module({
-  imports: [AuthModule, ConfiguracionModule, ContabilidadModule, DocumentosModule],
+  imports: [
+    AuthModule,
+    ConfiguracionModule,
+    ContabilidadModule,
+    DocumentosModule,
+    MotorEgresosModule,
+  ],
   providers: [
     ...COMUN,
     ...PERFIL,
@@ -124,6 +146,7 @@ const SALIDAS = [DesprendiblesRepositorio, DesprendiblesService, ExportacionesNo
     ...LIQUIDACION,
     ...PRESTACIONES,
     ...SALIDAS,
+    ...PAGOS,
   ],
   exports: [
     LiquidadorService,
@@ -146,6 +169,7 @@ const SALIDAS = [DesprendiblesRepositorio, DesprendiblesService, ExportacionesNo
     ProvisionesService,
     DesprendiblesService,
     ExportacionesNominaService,
+    PagosNominaService,
   ],
 })
 export class NominaModule {}

@@ -19,6 +19,11 @@ import type { EstadoPago, PagoNomina } from './vacaciones.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;
+/** Tercero de una entidad de seguridad social (columna valor, texto): (int) del PHP o null. */
+const socDe = (v: unknown): number | null => {
+  const n = typeof v === 'number' ? v : Number.parseInt(typeof v === 'string' ? v : '', 10);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
 
 // ── Campos de las grillas (filtro y orden con SQL fijo) ─────────────────────────────────────────
 
@@ -205,9 +210,12 @@ export interface EmpleadoAnticipoFila {
   pensionado: boolean;
   pensionadoDescuentaSalud: boolean;
   rol: number | null;
-  eps: { id: number | null; nombre: string | null };
-  afp: { id: number | null; nombre: string | null };
-  caja: { id: number | null; nombre: string | null };
+  /** soc: tercero (societe) de la entidad (c_nomina_configuracion_seguridad_social.valor). */
+  eps: { id: number | null; nombre: string | null; soc?: number | null };
+  afp: { id: number | null; nombre: string | null; soc?: number | null };
+  caja: { id: number | null; nombre: string | null; soc?: number | null };
+  /** Centro de costos del empleado (fk_centro_costo). */
+  centroCostos?: number | null;
 }
 
 /** Cuentas de un concepto o de una entidad de seguridad social en la contabilidad del rol. */
@@ -700,9 +708,10 @@ export class VacacionesRepositorio {
     const [f] = await this.filas(
       ej,
       sql`SELECT u.salary, ue.tipo_contrato, ue.pensionado, ue.pensionado_descuenta_salud,
-                 ue.rol_nomina, ue.eps, ue.afp, ue.caja,
+                 ue.rol_nomina, ue.eps, ue.afp, ue.caja, ue.fk_centro_costo,
                  LOWER(COALESCE(tc.descripcion, '')) AS tipo_contrato_d,
-                 eps.descripcion AS eps_d, afp.descripcion AS afp_d, caja.descripcion AS caja_d
+                 eps.descripcion AS eps_d, eps.valor AS eps_soc, afp.descripcion AS afp_d,
+                 afp.valor AS afp_soc, caja.descripcion AS caja_d, caja.valor AS caja_soc
           FROM ${t('user')} u
           INNER JOIN ${t('user_extrafields')} ue ON ue.fk_object = u.rowid
           LEFT JOIN ${t('c_nomina_configuracion_seguridad_social')} ${ss('tc')} ON tc.rowid = ue.tipo_contrato
@@ -719,9 +728,10 @@ export class VacacionesRepositorio {
       pensionado: entero(f.pensionado) !== 0,
       pensionadoDescuentaSalud: entero(f.pensionado_descuenta_salud) !== 0,
       rol: enteroONulo(f.rol_nomina) || null,
-      eps: { id: enteroONulo(f.eps) || null, nombre: texto(f.eps_d) },
-      afp: { id: enteroONulo(f.afp) || null, nombre: texto(f.afp_d) },
-      caja: { id: enteroONulo(f.caja) || null, nombre: texto(f.caja_d) },
+      eps: { id: enteroONulo(f.eps) || null, nombre: texto(f.eps_d), soc: socDe(f.eps_soc) },
+      afp: { id: enteroONulo(f.afp) || null, nombre: texto(f.afp_d), soc: socDe(f.afp_soc) },
+      caja: { id: enteroONulo(f.caja) || null, nombre: texto(f.caja_d), soc: socDe(f.caja_soc) },
+      centroCostos: enteroONulo(f.fk_centro_costo) || null,
     };
   }
 

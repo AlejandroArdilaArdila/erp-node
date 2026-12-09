@@ -29,6 +29,10 @@ import {
 } from './egresos-proveedor.repositorio.js';
 import type { FotoFactura } from './factura-proveedor-auditoria.js';
 import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.service.js';
+import { dineroEgreso, type EgresoAnulado } from './egresos-comun.js';
+import { CANDADO_EGRESOS, MotorEgresosService } from './motor-egresos.service.js';
+
+export { dineroEgreso, type EgresoAnulado, mensajeConciliado } from './egresos-comun.js';
 
 const VALOR = /^\d{1,15}(\.\d{1,2})?$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -91,16 +95,6 @@ const esquema = z
   })
   .strict();
 
-/** integrosPagosTabsDinero: $ 1.234.567 (con dos decimales solo si los tiene). */
-export function dineroEgreso(v: string): string {
-  const d = Decimal.desdeTexto(v).redondear(2);
-  const negativo = Decimal.CERO.mayorQue(d);
-  const [ent = '0', dec = '00'] = d.absoluto().toString().split('.');
-  const decimales = dec.padEnd(2, '0').slice(0, 2);
-  const miles = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `$ ${negativo ? '-' : ''}${miles}${decimales === '00' ? '' : `,${decimales}`}`;
-}
-
 /** number_format(x, 2) de PHP (formato en-US) para los mensajes de integros. */
 const formatoEn = (v: Decimal) =>
   v.aNumero().toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -110,14 +104,6 @@ export interface EgresoRegistrado {
   ref: string;
   /** Facturas que quedaron pagadas del todo. */
   pagadas: number[];
-}
-
-export interface EgresoAnulado {
-  idEgreso: number;
-  ref: string;
-  /** Facturas que volvieron a quedar pendientes. */
-  reabiertas: number[];
-  mensaje: string;
 }
 
 export interface FacturaPendienteEgreso {
@@ -170,6 +156,7 @@ export class EgresosProveedorService {
     private readonly constantes: ConstantesService,
     private readonly periodos: PeriodosCerradosService,
     private readonly reloj: Reloj,
+    private readonly motor: MotorEgresosService,
   ) {}
 
   private exigir(actor: UsuarioAutenticado, tiene: TienePermisoCompras) {
@@ -939,213 +926,16 @@ export class EgresosProveedorService {
     if (!Number.isInteger(idEgreso) || idEgreso <= 0) {
       throw new BadRequestException({ error: 'Egreso inválido.' });
     }
-    const ahora = formatearFechaHora(this.reloj.ahora());
-    const hoy = ahora.slice(0, 10);
-
-    // Bajo el mismo candado que registrar: lo pagado de una factura no cambia a medias.
-    return this.transacciones.ejecutarConBloqueo('egresos-consecutivo', async (tx) => {
-      // 1. El egreso, bloqueado, y lo que no se anula desde aquí.
-      const eg = await this.repositorio.egresoParaAnular(tx, idEgreso);
-      if (!eg) throw new NotFoundException({ error: 'El comprobante de egreso no existe.' });
-      if (eg.estado === 20)
-        throw new ConflictException({ error: 'Este documento ya está anulado.' });
-      // Borrador (los deja integros): sin asiento, banco ni pagos; anularlo solo cambia el estado,
-      // de cualquier tipo, salvo que lo gestione otro módulo (Nómina, viáticos).
-      if (eg.estado === 0 && revisar) {
-        const motivo = await revisar(tx, eg);
-        if (motivo) throw new ConflictException({ error: motivo });
-        await this.repositorio.marcarAnulado(tx, idEgreso, actor.id, ahora);
-        await this.repositorio.auditoriaEgreso(tx, {
-          idEgreso,
-          idUsuario: actor.id,
-          ahora,
-          cambios: [{ campo: 'estado', etiqueta: 'Estado', antes: 'Borrador', despues: 'Anulado' }],
-        });
-        return { idEgreso, ref: eg.ref, reabiertas: [], mensaje: 'Borrador anulado.' };
-      }
-      if (eg.estado !== 10) {
-        throw new ConflictException({ error: `El egreso ${eg.ref} no está validado.` });
-      }
-      const deProveedor = tipos.includes(1);
-      const noSimple = `El egreso ${eg.ref} no es un pago simple de facturas de proveedor (tiene anticipos, cruces, notas crédito o líneas libres): anúlelo en integros.`;
-      if (!tipos.includes(eg.tipo as 1 | 2 | 3)) {
-        throw new ConflictException({
-          error: deProveedor
-            ? noSimple
-            : `El egreso ${eg.ref} es un pago de facturas: anúlelo desde la factura.`,
-        });
-      }
-      if ((eg.tipo === 1 && eg.tipoTercero !== 2) || eg.complejo || eg.idPagoEncabezado > 0) {
-        throw new ConflictException({
-          error: deProveedor
-            ? noSimple
-            : `El egreso ${eg.ref} tiene anticipos, cruces o notas crédito: anúlelo en integros.`,
-        });
-      }
-      const motivo = revisar ? await revisar(tx, eg) : null;
-      if (motivo) throw new ConflictException({ error: motivo });
-      const detalle = await this.repositorio.facturasDelEgreso(tx, idEgreso);
-      const ids = [...new Set(detalle.map((d) => d.id))].sort((a, b) => a - b);
-      const facturasAntes = await this.repositorio.facturas(tx, ids, actor.entity, true);
-      const fotos = new Map<number, FotoFactura>();
-      for (const id of ids) fotos.set(id, await this.edicion.fotoAuditoria(tx, id, actor.entity));
-
-      // 2. Periodo: con el asiento en un mes cerrado se anula por reversa (hoy debe estar abierto).
-      const asiento = await this.repositorio.fechasAsiento(tx, idEgreso);
-      const cerrado = await this.periodos.asientoCerrado(
-        actor.entity,
-        asiento.map((a) => a.fecha),
-        DOC_TYPE,
-      );
-      if (cerrado) {
-        const msg = await this.periodos.validarFecha(
-          actor.entity,
-          hoy,
-          DOC_TYPE,
-          'anular este documento con fecha de hoy',
-          { idUsuario: actor.id, origen: 'egresos-proveedor', idDoc: idEgreso, docRef: eg.ref },
-        );
-        if (msg) throw new ConflictException({ error: msg });
-      }
-
-      // 3. Movimientos de banco: ninguno conciliado.
-      const lineas = await this.repositorio.lineasBanco(tx, idEgreso, eg.ref);
-      const conciliada = lineas.find((l) => l.conciliada);
-      if (conciliada) throw new ConflictException({ error: mensajeConciliado(conciliada, eg.ref) });
-
-      // 4. Pagos de Dolibarr (egresos validados por integros): enlace, banco y pago.
-      const pagos = await this.repositorio.pagosDolibarr(tx, idEgreso);
-      const lineasPorId = new Map(lineas.map((l) => [l.id, l]));
-      const quitadas = new Set<number>();
-      for (const p of pagos) {
-        if (p.idBanco > 0 && !quitadas.has(p.idBanco)) {
-          quitadas.add(p.idBanco);
-          const l = lineasPorId.get(p.idBanco);
-          if (cerrado && l) {
-            await this.repositorio.reversarLineaBanco(tx, {
-              linea: l,
-              idEgreso,
-              ref: eg.ref,
-              hoy,
-              idUsuario: actor.id,
-              ahora,
-            });
-          } else if (!cerrado) {
-            await this.repositorio.borrarLineaBanco(tx, p.idBanco);
-          }
-        }
-        if (
-          p.idPago > 0 &&
-          (await this.repositorio.borrarPagoDolibarr(tx, p.idPago, p.idFactura)) !== 1
-        ) {
-          throw new ConflictException({
-            error: `No se pudo eliminar el pago ${p.idPago} de paiementfourn. Se canceló la operación.`,
-          });
-        }
-      }
-      if (pagos.length > 0) await this.repositorio.borrarRelacionesPago(tx, idEgreso);
-
-      // 5. Asiento y dinero enlazado al egreso (los de erp-node): se borran o se reversan.
-      const libres = lineas.filter((l) => l.libre && !quitadas.has(l.id));
-      if (cerrado) {
-        await this.repositorio.asientoContrario(tx, idEgreso, `${hoy} 00:00:00`, actor.id, ahora);
-        for (const l of libres) {
-          await this.repositorio.reversarLineaBanco(tx, {
-            linea: l,
-            idEgreso,
-            ref: eg.ref,
-            hoy,
-            idUsuario: actor.id,
-            ahora,
-          });
-        }
-        await this.periodos.anotarReversa(tx, actor.entity, {
-          idBloqueo: cerrado.idBloqueo,
-          docType: DOC_TYPE,
-          idUsuario: actor.id,
-          origen: 'egresos-proveedor',
-          idDoc: idEgreso,
-          docRef: eg.ref,
-          detalle: `Asiento contrario con fecha ${hoy}`,
-        });
-      } else {
-        try {
-          await this.repositorio.borrarAsiento(tx, idEgreso);
-        } catch (err) {
-          const msg = await this.periodos.mensajeDesdeError(
-            actor.entity,
-            err,
-            'anular este documento',
-          );
-          if (msg) throw new ConflictException({ error: msg });
-          throw err;
-        }
-        for (const l of libres) await this.repositorio.borrarLineaBanco(tx, l.id);
-      }
-
-      // 6. Anulado (estado 20).
-      await this.repositorio.marcarAnulado(tx, idEgreso, actor.id, ahora);
-
-      // 7. Facturas con saldo otra vez: pendientes. Corrige integros: recalculaba solo con los pagos
-      // de Dolibarr, así que un egreso sin ellos dejaba la factura "pagada" sin pago.
-      const reabiertas: number[] = [];
-      for (const f of await this.repositorio.facturas(tx, ids, actor.entity, false)) {
-        if (!f.pagada || !pendiente(f).mayorQue(Decimal.CERO)) continue;
-        if (f.cerradaConCodigo) continue;
-        await this.repositorio.reabrirFactura(tx, f.id);
-        await this.edicion.auditarReabierta(tx, actor, f.id, fotos.get(f.id) as FotoFactura, ahora);
-        reabiertas.push(f.id);
-      }
-
-      // 8. Auditoría del egreso: estado y pagos de Dolibarr que se quitaron.
-      const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> = [
-        { campo: 'estado', etiqueta: 'Estado', antes: 'Validado', despues: 'Anulado' },
-      ];
-      // Los anticipos que aplicaba vuelven a tener saldo (sus filas quedan, como en integros: dejan
-      // de contar porque el egreso queda anulado).
-      for (const a of await this.repositorio.anticiposDelEgreso(tx, idEgreso)) {
-        cambios.push({
-          campo: `anticipo_${a.id}`,
-          etiqueta: `Anticipo aplicado ${a.ref || `#${a.id}`}`,
-          antes: dineroEgreso(a.valor),
-          despues: '',
-        });
-      }
-      const refFactura = new Map(facturasAntes.map((f) => [f.id, f.ref]));
-      const porPago = new Map<string, { etiqueta: string; monto: Decimal }>();
-      for (const p of pagos) {
-        const clave = `pago_${p.idPago}_${p.idFactura}_${p.naturaleza}`;
-        const previo = porPago.get(clave);
-        const monto = Decimal.desdeTexto(p.monto);
-        if (previo) {
-          previo.monto = previo.monto.sumar(monto);
-          continue;
-        }
-        const refF = p.refFactura || refFactura.get(p.idFactura) || `#${p.idFactura}`;
-        porPago.set(clave, {
-          etiqueta: `Pago registrado ${p.refPago || `#${p.idPago}`}${p.idFactura > 0 ? ` - factura ${refF}` : ''}`,
-          monto,
-        });
-      }
-      for (const [campo, v] of [...porPago].sort(([a], [b]) => a.localeCompare(b))) {
-        cambios.push({
-          campo,
-          etiqueta: v.etiqueta,
-          antes: dineroEgreso(v.monto.toString()),
-          despues: '',
-        });
-      }
-      await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });
-
-      return {
-        idEgreso,
-        ref: eg.ref,
-        reabiertas,
-        mensaje: cerrado
-          ? `Registro anulado. Como ${cerrado.periodo} está cerrado, su contabilidad no se tocó: se registró el asiento contrario con fecha de hoy.`
-          : 'Registro anulado correctamente.',
-      };
-    });
+    // Bajo el mismo candado que registrar: lo pagado de una factura no cambia a medias. El cuerpo
+    // es el del motor de egresos (también lo usa Nómina dentro de su transacción).
+    return this.transacciones.ejecutarConBloqueo(CANDADO_EGRESOS, (tx) =>
+      this.motor.anularEnTx(tx, actor, idEgreso, {
+        tipos,
+        ...(revisar ? { revisar } : {}),
+        facturas: this.edicion,
+        origen: 'egresos-proveedor',
+      }),
+    );
   }
 
   /**
@@ -1181,50 +971,6 @@ function pendiente(f: FacturaParaPagar): Decimal {
   return (f.tipo === 2 ? total.absoluto() : total)
     .restar(Decimal.desdeTexto(f.pagado))
     .redondear(2);
-}
-
-const MESES = [
-  'enero',
-  'febrero',
-  'marzo',
-  'abril',
-  'mayo',
-  'junio',
-  'julio',
-  'agosto',
-  'septiembre',
-  'octubre',
-  'noviembre',
-  'diciembre',
-];
-
-/** $ 1.234.567,89 (number_format(abs, 2, ',', '.')). */
-function pesos(v: string): string {
-  const [ent = '0', dec = ''] = Decimal.desdeTexto(v).absoluto().redondear(2).toString().split('.');
-  return `$ ${ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${dec.padEnd(2, '0')}`;
-}
-
-/**
- * mensajeBancoConciliado de integros, en texto plano (la web no pinta HTML en los errores).
- */
-export function mensajeConciliado(
-  l: { id: number; monto: string; banco: string; fecha: string | null; extracto: string | null },
-  ref: string,
-): string {
-  const mes = /^\d{4}-\d{2}$/.test(l.extracto ?? '')
-    ? (l.extracto as string)
-    : (l.fecha ?? '').slice(0, 7);
-  const m = /^(\d{4})-(\d{2})$/.exec(mes);
-  const mesTxt = m ? `${MESES[Number(m[2]) - 1] ?? m[2]} de ${m[1]}` : mes;
-  const mov = `${l.monto.startsWith('-') ? 'salida' : 'entrada'} de ${pesos(l.monto)}`;
-  const fecha = l.fecha
-    ? ` del ${l.fecha.slice(8, 10)}/${l.fecha.slice(5, 7)}/${l.fecha.slice(0, 4)}`
-    : '';
-  return (
-    `No se puede modificar ni anular el egreso ${ref} porque su ${mov} en ${l.banco}${fecha} ya está conciliada en la conciliación de ${mesTxt} de ese banco. ` +
-    'Si el documento mueve varios bancos, basta con que uno esté conciliado para que se bloquee. ' +
-    `Qué hacer: abra el movimiento ${l.id} de ${l.banco}, desmarque la conciliación y vuelva a anular el egreso; después concilie otra vez el movimiento.`
-  );
 }
 
 /**

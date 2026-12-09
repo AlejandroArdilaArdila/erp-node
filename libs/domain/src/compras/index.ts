@@ -38,6 +38,19 @@ export {
 } from './historial-compras-sugeridas.service.js';
 export type { ResumenAnalisis } from './historial-compras-sugeridas.repositorio.js';
 export { type EgresoLibreRegistrado, EgresosLibresService } from './egresos-libres.service.js';
+// Motor de egresos para otros dominios (Nómina), dentro de su transacción (docs/nomina-pagos.md).
+export { MotorEgresosModule } from './motor-egresos.module.js';
+export {
+  type AuditoriaFacturasEgreso,
+  CANDADO_EGRESOS,
+  type EgresoLibreMotor,
+  type LineaEgresoMotor,
+  MotorEgresosService,
+  type OpcionesAnulacion,
+  type PrevioEgreso,
+  type TerceroLineaEgreso,
+} from './motor-egresos.service.js';
+export type { EgresoAnulado } from './egresos-comun.js';
 export type { EgresoFila, LineaAsientoEgreso } from './egresos-listado.repositorio.js';
 export { type EgresoFicha, EgresosListadoService } from './egresos-listado.service.js';
 export { type EgresoRegistrado, EgresosProveedorService } from './egresos-proveedor.service.js';

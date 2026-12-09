@@ -7,7 +7,7 @@ import {
 import { type LegacyEjecutor, TransaccionesLegado, validarConsulta } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
-import { formatearFecha, formatearFechaHora, Reloj } from '@erp/shared';
+import { type Decimal, formatearFecha, formatearFechaHora, Reloj } from '@erp/shared';
 import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import { masDias, normalizarFecha } from '../comun/fechas.js';
 import { reglaDiaLaborable } from '../comun/jornada-laboral.js';
@@ -31,6 +31,7 @@ import {
   diasDescansoVacacion,
   type EstadoPago,
   liquidarAnticipo,
+  type LiquidacionAnticipo,
   nominasEnBorrador,
   pesosTexto,
   programarDisfrute,
@@ -39,7 +40,9 @@ import {
 import {
   CAMPOS_EMPLEADOS,
   type CuentasContables,
+  type EmpleadoAnticipoFila,
   type RegistroVacacion,
+  type VacacionGuardada,
   VacacionesRepositorio,
 } from './vacaciones.repositorio.js';
 
@@ -116,6 +119,28 @@ export interface AnticipoVacaciones {
   provision_usada: string;
   gasto: string;
   saldo_provision: string;
+}
+
+/** Cálculo completo del anticipo: valores, vacación, empleado y cuentas de su rol. */
+export interface CalculoAnticipoVacaciones {
+  anticipo: AnticipoVacaciones;
+  vacacion: VacacionGuardada;
+  empleado: EmpleadoAnticipoFila & { nombre: string };
+  liquidacion: LiquidacionAnticipo;
+  provisionUsada: Decimal;
+  gasto: Decimal;
+  cuentas: {
+    /** Provisión que consume (crédito de "Vacaciones" o débito de "Vacaciones consolidadas"). */
+    provision: string;
+    /** Gasto del faltante (débito de "Vacaciones"); null: todo a la provisión. */
+    gasto: string | null;
+    sueldo: string | null;
+    retencion: string | null;
+    porPagar: string;
+    eps: CuentasContables | null;
+    afp: CuentasContables | null;
+    caja: CuentasContables | null;
+  };
 }
 
 type Objeto = Record<string, unknown>;
@@ -472,7 +497,20 @@ export class VacacionesService {
     id: number,
     cuerpo: unknown,
   ): Promise<AnticipoVacaciones> {
-    const ej = this.repo.ejecutorLectura();
+    return (await this.calcularAnticipo(this.repo.ejecutorLectura(), actor, id, cuerpo)).anticipo;
+  }
+
+  /**
+   * El cálculo de `liquidarAnticipo` con todo lo que necesita la contabilidad (vacación, empleado
+   * y cuentas del rol), con el ejecutor dado: el orquestador de pagos lo llama dentro de su
+   * transacción, con la vacación ya bloqueada, para no confiar en el monto del navegador.
+   */
+  async calcularAnticipo(
+    ej: LegacyEjecutor,
+    actor: UsuarioAutenticado,
+    id: number,
+    cuerpo: unknown,
+  ): Promise<CalculoAnticipoVacaciones> {
     const { pagos } = await this.repo.tablasPago(ej);
     if (!pagos || !(await this.repo.columnasAnticipo(ej))) {
       throw new ConflictException({ error: 'Falta reinicializar el módulo Nómina.' });
@@ -577,7 +615,7 @@ export class VacacionesService {
         : liq.valor;
     const saldoPositivo = saldo.mayorQue(CERO) ? saldo : CERO;
     const provisionUsada = minimo(liq.valor, saldoPositivo);
-    return {
+    const anticipo: AnticipoVacaciones = {
       status: 1,
       msg: '',
       valor: liq.valor.toString(),
@@ -594,6 +632,28 @@ export class VacacionesService {
       provision_usada: provisionUsada.toString(),
       gasto: liq.valor.restar(provisionUsada).toString(),
       saldo_provision: saldoPositivo.toString(),
+    };
+    return {
+      anticipo,
+      vacacion: v,
+      empleado: { ...datos, nombre: emp.nombre },
+      liquidacion: liq,
+      provisionUsada,
+      gasto: liq.valor.restar(provisionUsada),
+      cuentas: {
+        provision: cuentaProv as string,
+        gasto: cuentaGasto,
+        sueldo: liq.valorDescanso.mayorQue(CERO)
+          ? ((await concepto('sueldo'))?.debito ?? null)
+          : null,
+        retencion: liq.retencion.mayorQue(CERO)
+          ? ((await concepto('retencion'))?.credito ?? null)
+          : null,
+        porPagar: (await concepto('salarios_por_pagar'))?.credito as string,
+        eps: ssEps,
+        afp: ssAfp,
+        caja: ssCaja,
+      },
     };
   }
 

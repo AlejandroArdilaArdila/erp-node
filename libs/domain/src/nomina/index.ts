@@ -112,3 +112,12 @@ export {
 export type { ContenidoDesprendible, EmpleadoCorreo } from './desprendibles/desprendible.js';
 // Etapa 3: exportaciones del listado de nómina (exportXlsx, exportPdf, exportZipNominas, exportMergeNominas).
 export { ExportacionesNominaService } from './exportaciones/exportaciones.service.js';
+// Orquestador único de pagos de nómina (docs/nomina-pagos.md), fase 1: anticipo de vacaciones y
+// cesantías al fondo.
+export {
+  MENSAJE_PERIODO_CERRADO,
+  type PagoNominaAnulado,
+  type PagoNominaRegistrado,
+  PagosNominaService,
+} from './pagos/pagos-nomina.service.js';
+export { ORIGENES_PAGO, type OrigenPago } from './pagos/pagos-nomina.js';

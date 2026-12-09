@@ -61,6 +61,11 @@ export interface MovimientoEgreso {
   etiqueta?: string | null;
   /** detalle de la línea libre ("texto(n)" → detalle y cantidad, como setAsientosContables). */
   detalle?: string | null;
+  /**
+   * Tercero propio de la línea (fk_soc/tipo_tercero de la línea libre, getMovimientoLibre l.1940):
+   * el asiento lo usa en vez del encabezado.
+   */
+  tercero?: { tipo: 1 | 2 | 3; id: number } | null;
 }
 
 /** Línea contable libre del egreso (integros_comprobantes_egresos_movimientos). */
@@ -77,6 +82,9 @@ export interface LibreEgreso {
   idFactura: number | null;
   /** Base gravable de la línea (retenciones e impuestos). */
   base?: string | null;
+  /** Tercero propio de la línea (code_client como subcuenta si es sociedad). */
+  tercero?: { tipo: 2 | 3; id: number; codigo: string | null } | null;
+  centroCostos?: number | null;
 }
 
 /**
@@ -209,11 +217,17 @@ export function movimientosEgreso(e: {
       fkDoc: l.idFactura ?? e.idEgreso,
       amarreRef: l.idFactura ? l.detalle : null,
       amarreTipo: l.idFactura ? 'supplier_invoice' : null,
-      subcuenta: codigo,
+      // Con tercero propio, su code_client si es sociedad (codeFournisseur) y nada si es empleado.
+      subcuenta: l.tercero
+        ? l.tercero.tipo === 2 && l.tercero.codigo && l.tercero.codigo.trim() !== ''
+          ? l.tercero.codigo
+          : null
+        : codigo,
       base: l.base && l.base.trim() !== '' ? l.base : '0',
-      centroCostos: null,
+      centroCostos: l.centroCostos ?? null,
       etiqueta: l.descripcion,
       detalle: l.detalle,
+      ...(l.tercero ? { tercero: { tipo: l.tercero.tipo, id: l.tercero.id } } : {}),
     });
   }
   return ordenarMovimientos(filas).filter((m) =>

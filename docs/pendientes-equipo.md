@@ -4395,8 +4395,8 @@ Pendiente / por decidir:
 - No se bloquea por nómina validada en esas fechas ni por saldo insuficiente (como el PHP).
 - Subir a `prestaciones/`: la excepción "tiempo parcial sin salud" y los aportes del empleador sobre
   el anticipo. Llevar la foto del empleado (`SoportesNovedadService.foto`) a `comun/`.
-- No portados: `registrarEgresoVacaciones`, `anularAnticipoVacaciones`, `getMetodosPago`
-  (contabilidad), `exportXlsx`; de `api_nomina`, `vacations*`, `vacationsAvailable`,
+- No portados: `getMetodosPago` (contabilidad), `exportXlsx` (`registrarEgresoVacaciones` y
+  `anularAnticipoVacaciones` pasaron al orquestador de pagos, `docs/nomina-pagos.md`); de `api_nomina`, `vacations*`, `vacationsAvailable`,
   `compare-dates` (solo los usa `vacaciones_cardcopy.php`) y `vacations-pdf` (sin llamadas).
 - Falta la foto "antes" de la auditoría (`nominaViaticosAuditoriaDesdeApi('vacaciones')`).
 
@@ -4835,3 +4835,58 @@ Pendiente:
   diciembre nunca se guarda en el perfil. Se replica; decidir junto con el error del porcentaje (N3c).
 - Al editar una liquidación guardada, la retención no se recupera (tampoco en Dolibarr): hay que volver
   a activar "Calcular retención" y digitar los catálogos.
+
+### Nómina: orquestador único de pagos, fase 1 (reemplaza custom/nomina: registrarEgresoVacaciones, anularAnticipoVacaciones y registrarEgresoCesantias)
+
+Todo egreso de nómina pasa por `PagosNominaService` (diseño en `docs/nomina-pagos.md`). Fase 1:
+anticipo de vacaciones y cesantías al fondo, registrar y anular, en
+`POST /api/web/nomina/pagos/:origen/:id` y `.../anular` con `nomina.liquidador.write`. El motor de
+egresos de compras queda en un módulo pequeño (`MotorEgresosModule`) que usan compras y nómina
+dentro de su propia transacción; las pruebas de compras siguen en verde.
+
+Corrige Dolibarr (cada uno con su prueba en `libs/domain/src/nomina/pagos/*.spec.ts`):
+
+- **Monto del navegador:** `registrarEgresoVacaciones` y `registrarEgresoCesantias` tomaban
+  `totalNeto` del navegador (vacaciones lo comparaba ±1; cesantías lo usaba tal cual como total del
+  egreso). Ahora el servidor recalcula (vacación guardada / `valor_cesantias`), `totalNeto` se ignora
+  y los medios deben sumar exactamente el neto («el monto del cliente se ignora», «los medios deben
+  sumar exactamente el neto»).
+- **Banco sin cuenta contable:** cesantías no lo revisaba (`errorBancosSinCuenta` solo estaba en
+  vacaciones). Ahora toda cuenta bancaria debe tener cuenta contable válida, antes de escribir nada
+  («banco sin cuenta contable»).
+- **Cesantías sin forma de anular:** el pago al fondo no se podía anular desde Nómina y el egreso
+  quedaba bloqueado en Egresos («lo generó Nómina»). Ahora se anula por la reversa del motor
+  («el pago al fondo se puede anular»).
+- **Pagar dos veces:** el PHP revisaba el egreso vigente sin bloquear la fila; dos clics simultáneos
+  podían generar dos egresos. Ahora la fila origen se bloquea (`FOR UPDATE`) bajo los candados de
+  egresos y notas («no paga dos veces»).
+- **Nota y egreso por separado:** cada uno se validaba con su propio `validarPago`; ahora nota,
+  egreso y vínculo van en una sola transacción, y las cuentas de la nota se revisan en el PUC
+  (existe, activa, sin subcuentas) («cuenta de la nota fuera del PUC»).
+- **Empresa del empleado:** el PHP no revisaba la entidad; la cesantía y la vacación se buscan solo
+  entre usuarios de la entidad de quien paga (en el SQL; sin prueba unitaria porque las pruebas no
+  usan base de datos).
+
+Decisiones tomadas (revisar):
+
+- Permiso: `nomina.liquidador.write` para pagar y anular (el PHP no pedía ninguno en estas rutas).
+- Sin máscara de notas por tipo (`INTEGROS_NOTACONTABLE_MASCARA_POR_TIPO`), la nota de causación
+  queda sin tipo (como `nominaTipoNotaCausacion`). Con máscara por tipo la web responde que aún no la
+  maneja (igual que las demás notas generadas): crear el tipo «Causación de nómina» sigue en Dolibarr.
+- Anular deja `fk_egreso` en la vacación / cesantía apuntando al egreso anulado (como el PHP): todas
+  las lecturas filtran por estado 10.
+- Un anticipo de vacaciones antiguo (egreso en `vacaciones.fk_egreso` sin fila en
+  `nomina_vacaciones_pagos`) no se anula desde aquí (como el PHP).
+
+Decisiones abiertas para el equipo:
+
+1. **Pago de más a un empleado** (fase 2, diferencias en nóminas ya pagadas): ¿deducción automática
+   en la siguiente nómina o cuenta por cobrar al empleado?
+2. **Anticipo pagado por fuera** (en efectivo o desde otro sistema): ¿se registra un egreso de
+   caja/banco o solo el registro del anticipo sin asiento?
+3. **¿Se permite anular egresos de nómina?** Hoy: sí, solo sin movimientos de banco conciliados y
+   con el periodo abierto. Con el periodo cerrado responde 409 (no hace asiento contrario como
+   Compras). ¿Se deja así, se permite la reversa con fecha de hoy o se prohíbe del todo?
+
+Pendiente (siguientes fases): neto de la nómina, prima y su anticipo, pagos a entidades de seguridad
+social, liquidación de contrato; las pantallas web (Angular) de pago y anulación.

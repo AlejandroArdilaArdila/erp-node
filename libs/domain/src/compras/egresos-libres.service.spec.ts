@@ -1,5 +1,6 @@
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { EgresosLibresService } from './egresos-libres.service.js';
+import { MotorEgresosService } from './motor-egresos.service.js';
 
 const USUARIO: UsuarioAutenticado = { id: 7, login: 'c', nombre: 'C', admin: false, entity: 1 };
 const PUEDE = (p: string) => p === 'integros.egresos.write';
@@ -140,6 +141,13 @@ function crear(
     })),
     mensajeDesdeError: vi.fn(async () => null),
   };
+  const constantes = {
+    valores: async () =>
+      new Map([
+        ['INTEGROS_COMPROBANTEEGRESOS_MASCARA', 'CE{mm}{yy}-{0000000}'],
+        ['INTEGROS_CUENTA_ANTICIPO_EGRESO', o.cuentaAnticipo ?? '13300501'],
+      ]),
+  };
   const servicio = new EgresosLibresService(
     libres as never,
     repositorio as never,
@@ -149,15 +157,16 @@ function crear(
       ejecutarConBloqueo: async (_n: string, fn: (t: unknown) => unknown) => fn('TX'),
       ejecutar: async (fn: (t: unknown) => unknown) => fn('TX'),
     } as never,
-    {
-      valores: async () =>
-        new Map([
-          ['INTEGROS_COMPROBANTEEGRESOS_MASCARA', 'CE{mm}{yy}-{0000000}'],
-          ['INTEGROS_CUENTA_ANTICIPO_EGRESO', o.cuentaAnticipo ?? '13300501'],
-        ]),
-    } as never,
+    constantes as never,
     periodos as never,
     { ahora: () => new Date(2026, 11, 5, 10, 30, 0) },
+    new MotorEgresosService(
+      libres as never,
+      repositorio as never,
+      constantes as never,
+      periodos as never,
+      { ahora: () => new Date(2026, 11, 5, 10, 30, 0) },
+    ),
   );
   return { servicio, libres, repositorio, egresos, edicion };
 }

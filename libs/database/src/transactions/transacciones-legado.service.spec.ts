@@ -105,3 +105,48 @@ describe('TransaccionesLegado.ejecutarConBloqueo', () => {
     ).rejects.toMatchObject({ status: 503 });
   });
 });
+
+describe('TransaccionesLegado.ejecutarConBloqueos', () => {
+  it('toma los candados en el orden dado, abre la transacción y los libera al revés', async () => {
+    const { log, pool, conexion } = conexionFalsa();
+    const nombres: string[] = [];
+    const ejecutar = conexion.execute;
+    conexion.execute = async (q: string | { sql: string; values?: unknown[] }, v?: unknown) => {
+      const valores = Array.isArray(v) ? v : typeof q === 'string' ? [] : (q.values ?? []);
+      if (typeof valores[0] === 'string') nombres.push(valores[0]);
+      return ejecutar(q);
+    };
+    conexion.query = conexion.execute;
+    const transacciones = new TransaccionesLegado({} as LegacyDb, pool);
+
+    await expect(transacciones.ejecutarConBloqueos(['a', 'b'], async () => 'ok')).resolves.toBe(
+      'ok',
+    );
+
+    expect(log.filter((l) => l.includes('get_lock') || l.includes('release_lock'))).toHaveLength(4);
+    expect(log.indexOf('begin')).toBeGreaterThan(1);
+    expect(log.at(-1)).toBe('release');
+    expect(nombres).toEqual(['a', 'b', 'b', 'a']);
+  });
+
+  it('si el segundo candado no se obtiene: 503, libera el primero y no abre la transacción', async () => {
+    const log: string[] = [];
+    let n = 0;
+    const responder = async (q: string | { sql: string }) => {
+      const texto = (typeof q === 'string' ? q : q.sql).toLowerCase();
+      log.push(texto);
+      if (texto.includes('get_lock')) return [[{ ok: n++ === 0 ? 1 : 0 }], []];
+      return [[], []];
+    };
+    const conexion = { query: responder, execute: responder, release: vi.fn() };
+    const pool = { getConnection: vi.fn(async () => conexion) } as unknown as Pool;
+    const trabajo = vi.fn();
+
+    await expect(
+      new TransaccionesLegado({} as LegacyDb, pool).ejecutarConBloqueos(['a', 'b'], trabajo),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(trabajo).not.toHaveBeenCalled();
+    expect(log.filter((l) => l.includes('release_lock'))).toHaveLength(1);
+    expect(log.some((l) => l.includes('begin'))).toBe(false);
+  });
+});
