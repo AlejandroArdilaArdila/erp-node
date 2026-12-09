@@ -1166,3 +1166,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   `comparar-nomina-turnos-conceptos.mts`: 16 iguales, 0 diferencias, 5 esperadas. En el banco: crear
   MZ con almuerzo (8 h guardadas), cambiar y dar de baja; banco limpio. Pruebas solo de lo tocado
   (tipos de la web, `ng build`, comparador). La API no cambió. Sin GRANT nuevo.
+
+- **T8c1 publicada (2026-12-09):** con la autorización del usuario, solo la web (`npm run web:build`,
+  restorecon); la API no cambió. Salud `{"ok":true}`; sin sesión, roles 401 y list-conceptos,
+  add-concepto y delete-concepto 403.
