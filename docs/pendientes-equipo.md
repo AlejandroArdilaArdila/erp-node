@@ -3516,3 +3516,91 @@ ausente (un día de menos por novedad) y la liquidación de contrato buscaba la 
 
 Los intereses de cesantías que recibe la pantalla de liquidación (`intereses-cesantias`) salen ahora
 del bloque de cesantías (`CesantiasService.interesesRegistrados`), en pesos enteros como antes.
+
+### Aplicación web: desprendible de pago de nómina (reemplaza custom/nomina: getPdfPayroll, exportDesprendibles, exportZipEmpleados, desprendibles-correo-datos, desprendible-correo-enviar y liquidador_document.php)
+
+Etapa 3 de nómina, solo API. `/api/web/nomina/desprendibles` (`:id` = fila del empleado en
+`llx_nomina_liquidador`, `:idNomina` = `llx_liquidaciones_totales`):
+
+- `GET :id/pdf` (en línea) y `GET :id/contenido` (lo que dice, sin dibujar): `nomina.liquidador.read`.
+- `GET nominas/:idNomina/zip` (un PDF por empleado no excluido, `<cédula> <apellidos> <nombres>.pdf`,
+  y `NO_GENERADOS.txt` con los que fallen) y `POST zip` `{ids}` (`Nomina_empleado_<id>.pdf`):
+  `nomina.liquidador.read`.
+- `GET nominas/:idNomina/correo[?fk_user=]` (remitentes, plantillas `nomina_send`, variables y
+  empleados con su correo validado, formato y MX): `nomina.liquidador.read`.
+- `POST nominas/:idNomina/correo` (UN empleado por llamada; `directo: 1` usa la plantilla y el
+  remitente predeterminados): `nomina.liquidador.write`. Deja el historial de la liquidación con la
+  acción `correo` (`NominasService.registrarAccion`).
+- `GET :id/documentos` y `GET :id/documentos/:nombre[?ver=1]` (`documents/nomina/liquidador/<ref>`,
+  solo consulta): `nomina.liquidador.read`.
+
+El contenido (`desprendibles/desprendible.ts`, puro) y el dibujo (`desprendible-pdf.ts`, pdfkit,
+Times, A4) van aparte: mismo orden, textos y tamaños que `writeFilePayroll`. El PDF se genera en
+memoria; el correo lo adjunta sin pasar por disco. El logo sale de `logoEmpresaPdf` (ahora exportado
+por `@erp/domain/compras`).
+
+Corrige Dolibarr:
+
+- Nada pedía permisos y el SQL se armaba interpolando el id.
+- **Total neto**: `$object->total_neto =+ $interes` cambiaba el neto por el interés de cesantías.
+  Ahora sale el `total_neto` guardado (que ya incluye los intereses) y la línea "Interés de
+  cesantías" sale de `intereses_cesantias` de la fila cuando es mayor que 0. Antes solo salía si el
+  período empezaba el 16 de enero, por `if ($conf->global->TIPO_NOMINA = 2)` (asignación, no
+  comparación) y leyendo `llx_cesantias` del año anterior.
+- **Salario básico**: el `basico` de la fila (el del período), no `u.salary` (el actual, que cambia
+  con los aumentos). Si la fila no lo trae, el actual.
+- **Días por novedad**: sumaba los días completos de toda incapacidad, licencia o inasistencia que
+  tocara el período, también la parte de otro período, y contaba la que regresaba el primer día
+  (`fin >= inicio`). Ahora la fecha final es el día de regreso (como Turnos y `novedadesNoComputables`)
+  y, si la novedad cruza el período, solo cuentan los días calendario de adentro; las observaciones
+  muestran esos mismos días.
+- La consulta de rentas exentas tenía un error de SQL (`re.rowid re.label`) y las tres consultas de
+  retenciones no se imprimían: no se portan.
+- El encabezado de la empresa con correo, web y teléfono se montaba sobre el título (Y fija 24): el
+  título baja si hace falta.
+- `exportZipEmpleados` omitía en silencio las filas que no se pudieran generar: ahora van en
+  `NO_GENERADOS.txt`; dos empleados con el mismo nombre ya no se pisan en el ZIP.
+- Los errores del envío (sin correo, correo inválido, sin remitente, sin asunto, correo desactivado,
+  fallo SMTP) salen como `{error, email}` con 4xx/503 en vez de `status: 0` con 200.
+
+Pendiente / por decidir:
+
+- **Permiso para enviar**: se pidió `nomina.liquidador.write` (el PHP no pedía nada). Confirmar.
+- **Formato de los valores**: `price()` en es_CO con al menos min(`MAIN_MAX_DECIMALS_UNIT`,
+  `MAIN_MAX_DECIMALS_TOT`) decimales (`1.750.905,00`). Comparar con un PDF real de Dolibarr de la
+  misma instalación (no se pudo ver el PDF generado: el servidor no tiene con qué rasterizarlo).
+- `addUserAction` ("El usuario X presionó el botón para Crear Liquidaciónes…", hora en formato de
+  12 h) no se porta: ver el PDF no deja rastro. ¿Hace falta registrarlo?
+- La pestaña Documentos es solo consulta (subir y borrar quedan para cuando haya pantalla).
+- Sin filtro por entidad, como el resto de la nómina (una entidad por instalación).
+- Variables de correo: solo las de `NominaCorreo::variables()`; las comunes de Dolibarr
+  (`__MYCOMPANY_*__`, `__USER_EMAIL__`…) no se sustituyen.
+- El MX se consulta con el DNS del servidor; si el DNS no responde se da el dominio por bueno.
+
+### Aplicación web: exportaciones del listado de nómina (reemplaza custom/nomina: exportXlsx, exportPdf, exportZipNominas y exportMergeNominas de api_nomina)
+
+Etapa 3 de nómina, solo API. `/api/web/nomina/exportaciones` (todas `POST`, `nomina.liquidador.read`,
+descarga como adjunto): `xlsx` (`{idNomina}`), `pdf` (`{idNomina}`), `zip` (`{ids}`, un PDF por
+nómina) y `pdf-combinado` (`{ids}`). Usan `NominasConsultasService.detalleCompleto`: el archivo trae
+lo mismo que la consulta en pantalla. Cada PDF deja su línea en `llx_user_historial`, como el PHP.
+
+Corrige Dolibarr:
+
+- TOTALES del Excel solo en algunas columnas: ahora todas las de dinero (prima, vacaciones,
+  licencias, otros devengos, intereses de cesantías).
+- Consolidado del PDF: "Bonificación ocasional" siempre 0, "Retención" mal sumada y "Otras
+  deducciones" con el valor del último empleado; ahora sumado con Decimal.
+- "Salario básico" mostraba el devengado (duplicado con "Salario devengado"); faltaban prima,
+  vacaciones, licencias y otros devengos (ahora en "Otros devengos") y los intereses de cesantías: el
+  total devengado y el neto ahora cuadran con sus columnas.
+- Las celdas medían 368 mm y se salían de la página; dos nóminas con la misma ref (o sin ref) se
+  pisaban en el ZIP; hora del log en formato de 12 horas; sin permisos.
+
+Pendiente / por decidir:
+
+- `CrearColillaXls.php` no se porta: nada lo llama y está roto (`$liquidacion` sin definir).
+  `excel_custom.modules.php` no lo usan estas exportaciones.
+- ZIP y PDF combinado no tenían quién los llamara en el PHP; se portaron igual. El combinado ya no
+  fusiona PDFs (TCPDI): dibuja todas las nóminas en un documento, cada una desde página nueva.
+- Límites nuevos: 60 nóminas por petición (las que no existen se saltan) y 4.500 filas en el Excel
+  (413).

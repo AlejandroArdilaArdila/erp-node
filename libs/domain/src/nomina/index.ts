@@ -92,3 +92,11 @@ export {
 export type { ResultadoLiquidacion } from './liquidacion-contrato/liquidacion-contrato.js';
 // Etapa 4: provisiones de prestaciones y aportes.
 export { ProvisionesService, type ResultadoRecalculo } from './provisiones/provisiones.service.js';
+// Etapa 3: desprendible de pago (getPdfPayroll, exportDesprendibles, exportZipEmpleados, correo).
+export {
+  DesprendiblesService,
+  type EnvioDesprendible,
+} from './desprendibles/desprendibles.service.js';
+export type { ContenidoDesprendible, EmpleadoCorreo } from './desprendibles/desprendible.js';
+// Etapa 3: exportaciones del listado de nómina (exportXlsx, exportPdf, exportZipNominas, exportMergeNominas).
+export { ExportacionesNominaService } from './exportaciones/exportaciones.service.js';

@@ -5,6 +5,8 @@ import { NominaCesantiasWebController } from './nomina-cesantias-web.controller.
 import { NominaConceptosWebController } from './nomina-conceptos-web.controller.js';
 import { NominaConfiguracionAjustesWebController } from './nomina-configuracion-ajustes-web.controller.js';
 import { NominaConfiguracionWebController } from './nomina-configuracion-web.controller.js';
+import { NominaDesprendiblesWebController } from './nomina-desprendibles-web.controller.js';
+import { NominaExportacionesWebController } from './nomina-exportaciones-web.controller.js';
 import { NominaHorasExtraWebController } from './nomina-horas-extra-web.controller.js';
 import { NominaJornadaWebController } from './nomina-jornada-web.controller.js';
 import { NominaLiquidacionContratoWebController } from './nomina-liquidacion-contrato-web.controller.js';
@@ -38,6 +40,8 @@ import { NominaValoresAnualesWebController } from './nomina-valores-anuales-web.
     NominaLiquidacionDatosWebController,
     NominaTurnosWebController,
     NominaLiquidacionWebController,
+    NominaDesprendiblesWebController,
+    NominaExportacionesWebController,
   ],
 })
 export class NominaHttpModule {}

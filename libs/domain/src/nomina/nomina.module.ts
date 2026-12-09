@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
+import { DocumentosModule } from '@erp/domain/documentos';
 import { BaseNominaRepositorio } from './comun/base-nomina.repositorio.js';
 import { ParametrosNominaService } from './comun/parametros-nomina.service.js';
 import { LiquidacionContratoRepositorio } from './liquidacion-contrato/liquidacion-contrato.repositorio.js';
@@ -16,6 +17,9 @@ import { CesantiasRepositorio } from './cesantias/cesantias.repositorio.js';
 import { CesantiasService } from './cesantias/cesantias.service.js';
 import { ConceptosRepositorio } from './conceptos/conceptos.repositorio.js';
 import { ConceptosService } from './conceptos/conceptos.service.js';
+import { DesprendiblesRepositorio } from './desprendibles/desprendibles.repositorio.js';
+import { DesprendiblesService } from './desprendibles/desprendibles.service.js';
+import { ExportacionesNominaService } from './exportaciones/exportaciones.service.js';
 import {
   PROVEEDORES_CONFIGURACION_NOMINA,
   SERVICIOS_CONFIGURACION_NOMINA,
@@ -97,13 +101,19 @@ const PRESTACIONES = [
 ];
 
 /**
+ * Etapa 3: desprendible de pago (PDF, ZIP, correo y documentos de la fila del empleado) y
+ * exportaciones del listado de nómina (Excel, PDF, ZIP y unión de nóminas).
+ */
+const SALIDAS = [DesprendiblesRepositorio, DesprendiblesService, ExportacionesNominaService];
+
+/**
  * Dominio nómina: reemplaza custom/nomina de Dolibarr por etapas (docs/nomina.md). Etapa 1: perfil
  * de nómina del usuario, cuentas bancarias, configuración y valores anuales. Etapa 2: jornada,
- * horas extra, turnos y novedades. Etapa 4: liquidación. Todos los bloques se apoyan en la base
+ * horas extra, turnos y novedades. Etapa 3: desprendibles y exportaciones. Etapa 4: liquidación. Todos los bloques se apoyan en la base
  * común (./comun).
  */
 @Module({
-  imports: [AuthModule, ConfiguracionModule, ContabilidadModule],
+  imports: [AuthModule, ConfiguracionModule, ContabilidadModule, DocumentosModule],
   providers: [
     ...COMUN,
     ...PERFIL,
@@ -111,6 +121,7 @@ const PRESTACIONES = [
     ...ASISTENCIA,
     ...LIQUIDACION,
     ...PRESTACIONES,
+    ...SALIDAS,
   ],
   exports: [
     PerfilNominaService,
@@ -130,6 +141,8 @@ const PRESTACIONES = [
     PrimasService,
     LiquidacionContratoService,
     ProvisionesService,
+    DesprendiblesService,
+    ExportacionesNominaService,
   ],
 })
 export class NominaModule {}

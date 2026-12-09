@@ -448,6 +448,24 @@ export class NominasService {
       });
   }
 
+  /**
+   * Acción sobre una nómina hecha fuera de estas pantallas (el envío del desprendible por correo:
+   * desprendibleCorreoEnviar → _registrarHistorialLiquidacion('correo')), en su propia transacción.
+   */
+  registrarAccion(
+    autor: number,
+    d: {
+      accion: string;
+      idLiquidacion: number;
+      ref: string | null;
+      inicio: string | null;
+      fin: string | null;
+      descripcion: string | null;
+    },
+  ): Promise<number> {
+    return this.transacciones.ejecutar((tx) => this.historial(tx, autor, d));
+  }
+
   private historial(
     tx: LegacyEjecutor,
     autor: number,

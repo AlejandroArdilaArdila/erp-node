@@ -69,6 +69,8 @@ export {
 } from './ordenes-compra-linea.service.js';
 export { OrdenesCompraPdfService } from './ordenes-compra-pdf.service.js';
 export { DocumentoSoportePdfService } from './documento-soporte-pdf.service.js';
+// Logo de la empresa para los PDF (también lo usa el desprendible de nómina).
+export { logoEmpresaPdf } from './logo-empresa-pdf.js';
 export {
   type AccionesRecepcionOrden,
   OrdenesCompraRecepcionService,
