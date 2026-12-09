@@ -1157,3 +1157,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   de Nómina; cambiar la semana hábil limpia la jornada tras confirmar. Probado en el banco (agregar,
   cruce rechazado en el panel, cambiar semana con cancelar y con confirmar); el banco quedó sin
   jornadas. Pruebas solo de lo tocado: 13 unitarias de jornada, tipos, lint, comparador y `ng build`.
+
+- **T8b publicada (2026-12-09):** el usuario corrió `sql/2026-12-09_nomina-jornada-borrar.sql`;
+  API y web compiladas y `erp-node-mercaboy` recargado. `/api/health` ok; sin sesión, ver jornada da
+  401 y agregar / eliminar franja y limpiar dan 403; la sub-pestaña está en el paquete publicado.
