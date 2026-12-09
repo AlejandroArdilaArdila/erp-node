@@ -1070,3 +1070,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   primer semestre de 2026, ver el detalle, eliminarlas y calcular un anticipo (la copia del banco
   quedó con fecha de ingreso y contrato en los empleados 78, 79, 80 y 82).
 - No necesita GRANT nuevo (`llx_prima` está en `sql/2026-12-08_nomina-escrituras.sql`, ya corrido).
+
+- **T6b publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`,
+  `pm2 reload`, health 200; `primas/estadisticas` sin sesión 401, `POST primas` y
+  `primas/pendientes/consulta` sin sesión 403) y web (`web:build`, `restorecon`).
