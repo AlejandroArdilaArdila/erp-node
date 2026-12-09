@@ -23,6 +23,7 @@ import { PosModule } from './pos/pos.module.js';
 import { ProductosHttpModule } from './productos/productos-http.module.js';
 import { NominaHttpModule } from './nomina/nomina-http.module.js';
 import { SorteosHttpModule } from './sorteos/sorteos-http.module.js';
+import { TiendaEnLineaHttpModule } from './tienda-en-linea/tienda-en-linea-http.module.js';
 import { TercerosHttpModule } from './terceros/terceros-http.module.js';
 import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
 
@@ -49,6 +50,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     ContabilidadHttpModule,
     NominaHttpModule,
     SorteosHttpModule,
+    TiendaEnLineaHttpModule,
     TirillasHttpModule,
     TercerosHttpModule,
     CarruselHttpModule,

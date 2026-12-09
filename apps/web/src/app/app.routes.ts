@@ -23,6 +23,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   precios: () => import('./paginas/precios/cambios-precio').then((m) => m.CambiosPrecio),
   contabilidad: () =>
     import('./paginas/contabilidad/contabilidad').then((m) => m.ContabilidadPagina),
+  'tienda-productos': () =>
+    import('./paginas/tienda-en-linea/productos-tienda').then((m) => m.ProductosTienda),
   promociones: () =>
     import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
   stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),

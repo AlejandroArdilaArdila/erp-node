@@ -5354,3 +5354,22 @@ el PHP: solo si `MAIN_MODULE_INTEGROSECOMMERCE` está activo y `stock` está en
 Diferencia: solo encola productos con `ecommerce = 1` o ya enviados (`external_id`), para no
 llenar la cola con todo lo vendido. Sin GRANT nuevo (`llx_integrosecommerce_product` ya tenía
 INSERT/UPDATE).
+
+## Tienda en línea: "Productos a sincronizar" actuaba sobre otro producto (2026-12-09)
+
+En `custom/integrosecommerce/productos.php` la consulta del listado es
+`SELECT p.rowid, …, q.*`: el `rowid` de la cola (`llx_integrosecommerce_product`) pisa el del
+producto. Las casillas, el botón "Sincronizar" y el ícono de excluir / incluir de cada fila usan
+`$o->rowid`, así que actúan sobre el producto cuyo id es el de la fila en la cola (otro producto,
+o ninguno). En la copia de mercaboy pasaba en 1.034 de las filas listadas. Las acciones en sí
+(marcar, excluir) están bien; el error es el id que lleva cada fila.
+
+**erp-node:** la pantalla "Tienda en línea → Productos a sincronizar" usa el id del producto
+(comparador `sql/diagnostico/comparar-tienda-productos.mts` contra la página real: 19 iguales,
+0 diferencias). Mientras se use la página del ERP actual, no usar la selección ni los botones por
+fila; "Sincronizar pendientes ahora" y "Encolar todos" no dependen de ese id.
+
+Diferencias deliberadas de la pantalla nueva: las acciones validan que los productos existan (404)
+y se hacen en una sola sentencia ordenada por id; el envío inmediato (sincronizar, reenviar
+imágenes) sigue en el ERP actual. En las grillas con casillas, `VistaGrilla` ya no selecciona sola
+la primera fila al cargar (seleccionar es marcar y la fila recibiría las acciones de la barra).

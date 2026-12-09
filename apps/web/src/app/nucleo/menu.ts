@@ -128,6 +128,47 @@ export const MENU: GrupoMenu[] = [
     ],
   },
   {
+    titulo: 'Tienda en línea',
+    icono: 'storefront',
+    modulos: [
+      {
+        clave: 'tienda-productos',
+        titulo: 'Productos a sincronizar',
+        icono: 'inventory_2',
+        permiso: 'integrosecommerce.read',
+        dolibarr: 'INTEGROSECOMMERCE',
+      },
+      {
+        clave: 'tienda-clientes',
+        titulo: 'Clientes',
+        icono: 'group',
+        permiso: 'integrosecommerce.read',
+        dolibarr: 'INTEGROSECOMMERCE',
+      },
+      {
+        clave: 'tienda-promociones',
+        titulo: 'Promociones',
+        icono: 'local_offer',
+        permiso: 'integrosecommerce.read',
+        dolibarr: 'INTEGROSECOMMERCE',
+      },
+      {
+        clave: 'tienda-categorias',
+        titulo: 'Categorías de la tienda',
+        icono: 'category',
+        permiso: 'admin',
+        dolibarr: 'INTEGROSECOMMERCE',
+      },
+      {
+        clave: 'tienda-configuracion',
+        titulo: 'Configuración',
+        icono: 'tune',
+        permiso: 'admin',
+        dolibarr: 'INTEGROSECOMMERCE',
+      },
+    ],
+  },
+  {
     titulo: 'Compras',
     icono: 'work',
     modulos: [

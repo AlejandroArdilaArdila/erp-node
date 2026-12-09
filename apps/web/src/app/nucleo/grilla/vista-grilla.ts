@@ -209,6 +209,8 @@ export class VistaGrilla implements OnInit {
     // saltar la página hasta ella. A una grilla fuera de la vista se entra con G o con un clic.
     // Dentro de un panel, el foco inicial es del formulario (p. ej. la fecha de la nota).
     if (this.elemento.closest('erp-panel-lateral')) return;
+    // Con casillas, seleccionar es marcar: una fila marcada sola recibiría las acciones de la barra.
+    if (this.grid.selectionSettings.checkboxOnly) return;
     const r = (filas[indice] as HTMLElement).getBoundingClientRect();
     if (r.top < 0 || r.bottom > window.innerHeight) return;
     if (!this.grid.getSelectedRowIndexes().length) this.grid.selectRow(indice);
