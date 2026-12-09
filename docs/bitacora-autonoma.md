@@ -847,4 +847,17 @@ erp-node-mercaboy`, health 200; existencias sin sesión 401) y web (`web:build`,
 - **Verificación:** `npm run check` (4073 + 432), `web:test` (176) y banco con `NOMINA_WEB=true`:
   grillas, paneles, guardar un bono, crear una cuenta, campos y deducciones del perfil. El banco
   encontró que `cuentasPorRol` llega como objeto por código de rol (corregido en la web).
-- Falta: que el usuario corra el script GRANT en producción; publicar; N2 en adelante.
+- **Publicado (2026-12-09):** con la autorización del usuario, API (`npm run build`, `pm2 reload
+erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y web (`web:build`,
+  `restorecon`, sitio 200). Falta que el usuario corra el script GRANT en producción.
+
+### Nómina web N2: listado de liquidaciones e historial (2026-12-09)
+
+- Pedido del usuario: "sí, publica y sigue con N2".
+- Pestañas Liquidaciones (tarjetas del año, año y mes, panel con totales y empleados, quitar empleado
+  y eliminar sin validar) e Historial (liquidaciones con cambios campo a campo; acciones de usuarios).
+- Sin SQL nuevo: los borrados de liquidación ya están en `sql/2026-12-08_nomina-escrituras.sql`.
+- **Verificación:** `web:test` (178), compilación web y banco con `NOMINA_WEB=true`: listado (7
+  liquidaciones, neto liquidado 2026 igual a la suma de las 4 liquidadas), detalle de NOM-2026-4-I
+  (49 empleados), historial, cambios campo a campo y acciones de usuarios. No se probó eliminar en el
+  banco (lo cubren las pruebas de la API).

@@ -257,7 +257,124 @@ export interface DatosCuentaEmpleado {
   tipo_cuenta: 'S' | 'D';
 }
 
+
+// ---- Listado de nóminas e historial (N2) ----
+
+/** Respuesta de las grillas del liquidador (como api_nomina): filas y total. */
+interface PaginaNomina<T> {
+  rowData: T[];
+  count: number;
+}
+
+/** 0 borrador, 1 activa (sin validar), 2 liquidada (validada). */
+export type EstadoLiquidacion = 0 | 1 | 2;
+
+export interface LiquidacionNomina {
+  llt_rowid: number;
+  llt_ref: string | null;
+  llt_status: EstadoLiquidacion;
+  llt_tms: string | null;
+  llt_fechainicio: string | null;
+  llt_fechafin: string | null;
+  llt_fecha_pago: string | null;
+  llt_salariosdevengados: string | null;
+  llt_pagosnetos: string | null;
+  llt_centro_costo: string;
+  llt_egresados: number;
+}
+export const ORDENABLES_LIQUIDACIONES_NOMINA = [
+  'llt_rowid',
+  'llt_ref',
+  'llt_status',
+  'llt_fechainicio',
+  'llt_fechafin',
+  'llt_fecha_pago',
+  'llt_tms',
+  'llt_salariosdevengados',
+  'llt_pagosnetos',
+  'llt_centro_costo',
+];
+
+export interface EstadisticasNomina {
+  total: number;
+  borradores: number;
+  activas: number;
+  liquidadas: number;
+  /** Ya formateado con miles. */
+  neto_liquidado: string;
+}
+
+export interface EmpleadoLiquidacion {
+  t_rowid: number;
+  t_ref: string | null;
+  fullname: string | null;
+  ue_cedula: string | null;
+  t_fk_user: number;
+  t_fecha_liquidacion: string | null;
+  t_total_devengado: string | null;
+  t_dias_trabajados: string | null;
+  t_dias_vacaciones: number;
+  t_fondo_solidaridad: string | null;
+  t_bono: string | null;
+  totalExtras: string | null;
+  t_salud: string | null;
+  t_pension: string | null;
+  t_retencion: string | null;
+  t_total_deducido: string | null;
+  t_total_neto: string | null;
+  t_status: number;
+}
+export const ORDENABLES_DETALLE = [
+  't_rowid',
+  't_ref',
+  'fullname',
+  'ue_cedula',
+  't_fecha_liquidacion',
+  't_total_devengado',
+  't_dias_trabajados',
+  't_fondo_solidaridad',
+  't_bono',
+  't_salud',
+  't_pension',
+  't_total_neto',
+];
+
+export interface HistorialLiquidacion {
+  rowid: number;
+  tms: string | null;
+  tipo_accion: string | null;
+  fk_liquidacion: number | null;
+  referencia: string | null;
+  periodo_inicio: string | null;
+  periodo_fin: string | null;
+  descripcion: string | null;
+  fullname: string;
+}
+export const ORDENABLES_HISTORIAL = ['fullname', 'tipo_accion', 'referencia', 'descripcion', 'tms'];
+
+export interface CambiosHistorial {
+  rowid: number;
+  tms: string | null;
+  referencia: string | null;
+  cambios: string | null;
+  fullname: string;
+  empleado: string;
+}
+export const ORDENABLES_CAMBIOS = ['fullname', 'empleado', 'cambios', 'tms'];
+
+export interface AccionUsuario {
+  rowid: number;
+  tms: string | null;
+  descripcion: string | null;
+  fullname: string;
+  empleado: string;
+}
+export const ORDENABLES_LOG = ['fullname', 'empleado', 'descripcion', 'tms'];
+
+const pagina = <T>(r: PaginaNomina<T>) => ({ filas: r.rowData, total: r.count });
+
 const BASE = '/api/web/nomina';
+const NOMINAS = `${BASE}/nominas`;
 const CONF = `${BASE}/configuracion`;
 
 /** Llamadas a la API de nómina (apagada con 404 mientras NOMINA_WEB no esté encendida). */
@@ -454,6 +571,79 @@ export class NominaApi {
   eliminarCuenta(idUsuario: number, idCuenta: number): Promise<unknown> {
     return firstValueFrom(this.http.delete(`${BASE}/perfil/${idUsuario}/bancos/${idCuenta}`));
   }
+
+  // Listado de nóminas e historial
+  async liquidacionesNomina(
+    anio: number,
+    mes: number,
+    q: ConsultaServidor,
+  ): Promise<{ filas: LiquidacionNomina[]; total: number }> {
+    return pagina(
+      await firstValueFrom(
+        this.http.post<PaginaNomina<LiquidacionNomina>>(`${NOMINAS}/consulta`, {
+          year: anio,
+          month: mes,
+          ...q,
+        }),
+      ),
+    );
+  }
+  estadisticas(anio: number): Promise<EstadisticasNomina> {
+    return firstValueFrom(
+      this.http.get<EstadisticasNomina>(`${NOMINAS}/estadisticas`, {
+        params: { year: String(anio) },
+      }),
+    );
+  }
+  async totalLiquidacion(id: number): Promise<Record<string, string | null> | null> {
+    return (
+      await firstValueFrom(
+        this.http.get<{ data: Record<string, string | null> | null }>(`${NOMINAS}/${id}`),
+      )
+    ).data;
+  }
+  async empleadosLiquidacion(
+    id: number,
+    q: ConsultaServidor,
+  ): Promise<{ filas: EmpleadoLiquidacion[]; total: number }> {
+    return pagina(
+      await firstValueFrom(
+        this.http.post<PaginaNomina<EmpleadoLiquidacion>>(`${NOMINAS}/${id}/empleados/consulta`, q),
+      ),
+    );
+  }
+  eliminarLiquidacion(id: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${NOMINAS}/${id}`));
+  }
+  eliminarFilaEmpleado(idFila: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${NOMINAS}/empleados/${idFila}`));
+  }
+  async historial(q: ConsultaServidor): Promise<{ filas: HistorialLiquidacion[]; total: number }> {
+    return pagina(
+      await firstValueFrom(
+        this.http.post<PaginaNomina<HistorialLiquidacion>>(`${NOMINAS}/historial/consulta`, q),
+      ),
+    );
+  }
+  async cambiosHistorial(
+    ids: { fk_liquidacion?: number; fk_historial?: number },
+    q: ConsultaServidor,
+  ): Promise<{ filas: CambiosHistorial[]; total: number }> {
+    return pagina(
+      await firstValueFrom(
+        this.http.post<PaginaNomina<CambiosHistorial>>(`${NOMINAS}/historial/campos/consulta`, {
+          ...ids,
+          ...q,
+        }),
+      ),
+    );
+  }
+  async acciones(q: ConsultaServidor): Promise<{ filas: AccionUsuario[]; total: number }> {
+    return pagina(
+      await firstValueFrom(this.http.post<PaginaNomina<AccionUsuario>>(`${NOMINAS}/log/consulta`, q)),
+    );
+  }
+
 }
 
 function sinBloqueo({ bloqueo: _b, ...a }: Asignacion): Omit<Asignacion, 'bloqueo'> {

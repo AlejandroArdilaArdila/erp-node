@@ -36,9 +36,14 @@ comparadores de perfil y configuración y los permisos de producción: cero dife
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
 | N0        | Función encendida en la sesión, menú, script GRANT                                                                                                                                                      | Hecha (2026-12-09) |
 | N1        | Nómina: Empleados (banco, bonos y deducciones), Seguridad social, Conceptos, Valores del año, Ajustes. Ficha del usuario: Perfil de Nómina (datos, libranzas, deducciones, liquidaciones), RRHH y Banco | Hecha (2026-12-09) |
-| N2        | Listado de nóminas e historial de acciones                                                                                                                                                              | Pendiente          |
+| N2        | Listado de nóminas e historial de acciones                                                                                                                                                              | Hecha (2026-12-09) |
 | N3        | Liquidar (antes, comparador de la liquidación en cero diferencias)                                                                                                                                      | Pendiente          |
 | N4–N7     | Provisiones; vacaciones, prima y cesantías; novedades y retiro; turnos, jornada y horas extra                                                                                                           | Pendiente          |
+
+N2: pestañas Liquidaciones (año y mes, tarjetas por estado, panel con totales y empleados; quitar
+un empleado o eliminar la liquidación sin validar con `nomina.liquidador.delete`) e Historial
+(liquidaciones con sus cambios campo a campo y acciones de los usuarios), con
+`nomina.liquidador.read`. Crear, editar, validar y descargar (Excel, PDF, colillas) son de N3.
 
 Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
 solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada

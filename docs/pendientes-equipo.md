@@ -4572,3 +4572,13 @@ muestran con `NOMINA_WEB=true` (la sesión devuelve `funciones: ['nomina']`).
   configuración (`nomina.empleados.write`); quien solo tiene `nomina.liquidador.write` no ve
   sugerencias. ¿Abrirla a ese permiso?
 - SQL que corre el usuario antes de encender: `sql/2026-12-08_nomina-escrituras.sql`.
+
+### Aplicación web: listado de nómina e historial (N2)
+
+- Liquidaciones: reemplaza la grilla de `liquidador_list.php` (filtro de año y mes, tarjetas del
+  año). El panel de una liquidación muestra sus totales y los empleados; sin validar permite quitar un
+  empleado o eliminar la liquidación (`nomina.liquidador.delete`, queda en el historial).
+- Pendiente para N3 (liquidador): crear, editar, validar, separar por centro de costo, descargar
+  Excel / PDF / colillas (ZIP) y el asistente de "¿qué falta?" de la configuración.
+- Historial: liquidaciones (clic: cambios campo a campo) y acciones de los usuarios
+  (`logs_list.php`). Mismos datos que Dolibarr.

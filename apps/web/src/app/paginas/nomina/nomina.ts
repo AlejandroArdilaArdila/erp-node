@@ -6,15 +6,17 @@ import { EnMigracion } from '../en-migracion/en-migracion';
 import { AjustesNomina } from './ajustes-nomina';
 import { ConceptosNomina } from './conceptos-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
+import { HistorialNomina } from './historial-nomina';
+import { ListadoNominas } from './listado-nominas';
 import { SeguridadSocialNomina } from './seguridad-social-nomina';
 import { ValoresAnualesNomina } from './valores-anuales-nomina';
 
 /**
  * Nómina (reemplaza el menú Nómina de custom/nomina). Solo se muestra si el cliente la tiene
  * encendida (NOMINA_WEB); si no, "en migración" y se sigue usando en Dolibarr. Se migra por etapas
- * (docs/nomina.md): por ahora Configuración (empleados, seguridad social y conceptos, con
- * nomina.empleados.write), Ajustes y Valores del año (administradores). La liquidación, los
- * listados, provisiones, prestaciones, novedades y turnos siguen en Dolibarr.
+ * (docs/nomina.md): Liquidaciones e Historial (nomina.liquidador.read), Configuración (empleados,
+ * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
+ * (administradores). Liquidar, provisiones, prestaciones, novedades y turnos siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-nomina',
@@ -23,6 +25,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     ConceptosNomina,
     EmpleadosNomina,
     EnMigracion,
+    HistorialNomina,
+    ListadoNominas,
     MatIconModule,
     MatTabsModule,
     SeguridadSocialNomina,
@@ -36,12 +40,20 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> La liquidación, los listados, las prestaciones y las novedades
-          todavía se hacen en el ERP actual.
+          <mat-icon>info</mat-icon> Liquidar, las prestaciones y las novedades todavía se hacen en
+          el ERP actual.
         </p>
       </header>
-      @if (verConfiguracion() || admin()) {
+      @if (verListado() || verConfiguracion() || admin()) {
         <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false">
+          @if (verListado()) {
+            <mat-tab label="Liquidaciones">
+              <ng-template matTabContent><erp-listado-nominas /></ng-template>
+            </mat-tab>
+            <mat-tab label="Historial">
+              <ng-template matTabContent><erp-historial-nomina /></ng-template>
+            </mat-tab>
+          }
           @if (verConfiguracion()) {
             <mat-tab label="Empleados">
               <ng-template matTabContent><erp-empleados-nomina /></ng-template>
@@ -64,8 +76,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
         </mat-tab-group>
       } @else {
         <p>
-          Su usuario no tiene permiso para configurar la nómina (nomina.empleados.write). Su perfil
-          de nómina está en su ficha de usuario.
+          Su usuario no tiene permisos de nómina para estas pantallas (ver liquidaciones o
+          configurar empleados). Su perfil de nómina está en su ficha de usuario.
         </p>
       }
     }
@@ -110,6 +122,7 @@ export class NominaPagina {
   private readonly sesion = inject(SesionService);
   protected readonly encendida = computed(() => this.sesion.encendida('nomina'));
   protected readonly admin = computed(() => this.sesion.usuario()?.admin === true);
+  protected readonly verListado = computed(() => this.sesion.tiene('nomina.liquidador.read'));
   protected readonly verConfiguracion = computed(() =>
     this.sesion.tiene('nomina.empleados.write'),
   );

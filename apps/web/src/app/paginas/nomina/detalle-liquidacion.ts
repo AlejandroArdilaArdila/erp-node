@@ -1,0 +1,401 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  type OnInit,
+  output,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { confirmar } from '../../nucleo/confirmacion';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
+import {
+  type EmpleadoLiquidacion,
+  type LiquidacionNomina,
+  NominaApi,
+  ORDENABLES_DETALLE,
+} from './nomina-api';
+
+interface Fila {
+  t_rowid: number;
+  t_ref: string;
+  fullname: string;
+  ue_cedula: string;
+  t_fk_user: number;
+  t_fecha_liquidacion: Date | null;
+  t_dias_trabajados: number | null;
+  t_total_devengado: number | null;
+  totalExtras: number | null;
+  t_bono: number | null;
+  t_salud: number | null;
+  t_pension: number | null;
+  t_fondo_solidaridad: number | null;
+  t_retencion: number | null;
+  t_total_deducido: number | null;
+  t_total_neto: number | null;
+}
+
+const num = (t: string | null) => (t === null || t === '' ? null : Number(t));
+const aFila = (e: EmpleadoLiquidacion): Fila => ({
+  t_rowid: e.t_rowid,
+  t_ref: e.t_ref ?? '',
+  fullname: e.fullname ?? '',
+  ue_cedula: e.ue_cedula ?? '',
+  t_fk_user: e.t_fk_user,
+  t_fecha_liquidacion: aFecha(e.t_fecha_liquidacion),
+  t_dias_trabajados: num(e.t_dias_trabajados),
+  t_total_devengado: num(e.t_total_devengado),
+  totalExtras: num(e.totalExtras),
+  t_bono: num(e.t_bono),
+  t_salud: num(e.t_salud),
+  t_pension: num(e.t_pension),
+  t_fondo_solidaridad: num(e.t_fondo_solidaridad),
+  t_retencion: num(e.t_retencion),
+  t_total_deducido: num(e.t_total_deducido),
+  t_total_neto: num(e.t_total_neto),
+});
+
+/** Totales de la liquidación (llx_liquidaciones_totales) que se muestran, en orden. */
+const TOTALES: Array<[string, string]> = [
+  ['salariosdevengados', 'Salarios devengados'],
+  ['auxtransporte', 'Auxilio de transporte'],
+  ['totalhorasextras', 'Horas extra'],
+  ['salud', 'Salud'],
+  ['pensiontotal', 'Pensión'],
+  ['fondosdesolidaridad', 'Fondo de solidaridad'],
+  ['retenciones', 'Retención en la fuente'],
+  ['otrasdeducciones', 'Otras deducciones'],
+  ['pagosnetos', 'Neto pagado'],
+];
+
+const pesos = (t: string | null | undefined) =>
+  t === null || t === undefined || t === ''
+    ? '—'
+    : '$ ' + Number(t).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+
+/**
+ * Detalle de una liquidación (el desplegable del listado de liquidador_list.php): totales y
+ * empleados (detalleNomina). Sin validar, se puede quitar un empleado o eliminar la liquidación
+ * (nomina.liquidador.delete).
+ */
+@Component({
+  selector: 'erp-detalle-liquidacion',
+  imports: [
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="resumen">
+      <div>
+        <span>Periodo</span>
+        <strong>{{ fecha(liquidacion().llt_fechainicio) }} — {{ fecha(liquidacion().llt_fechafin) }}</strong>
+      </div>
+      <div>
+        <span>Fecha de pago</span><strong>{{ fecha(liquidacion().llt_fecha_pago) }}</strong>
+      </div>
+      <div><span>Centro de costo</span><strong>{{ liquidacion().llt_centro_costo }}</strong></div>
+      @for (t of totales(); track t.clave) {
+        <div [class.neto]="t.clave === 'pagosnetos'">
+          <span>{{ t.etiqueta }}</span><strong>{{ t.valor }}</strong>
+        </div>
+      }
+    </section>
+    @if (error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    <div class="contenedor-grilla" [class.cargando]="c.cargando()">
+      <ejs-grid
+        #grilla
+        erpVistaGrilla="nomina-liquidacion-empleados"
+        #vista="vistaGrilla"
+        [dataSource]="c.datos()"
+        locale="es"
+        height="100%"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 200, 500] }"
+        [allowSorting]="true"
+        [allowMultiSorting]="false"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+        (dataStateChange)="c.cargar($event)"
+        [urlFila]="urlFila"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="c.filtros.filtros().size"
+            [ocupado]="c.exportando()"
+            (excel)="exportar('excel')"
+            (csv)="exportar('csv')"
+            (recargar)="c.cargar()"
+            (quitarFiltros)="c.filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="t_ref" headerText="Referencia" width="170" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_ref" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="fullname" headerText="Empleado" width="220">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="fullname" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="ue_cedula" headerText="Cédula" width="130">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="ue_cedula" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="t_dias_trabajados" headerText="Días" width="90" textAlign="Right">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_dias_trabajados" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="t_total_devengado" headerText="Devengado" width="150" textAlign="Right" format="N2">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_total_devengado" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="totalExtras" headerText="Extras" width="130" textAlign="Right" format="N2" [allowSorting]="false" [allowFiltering]="false" [visible]="false" />
+          <e-column field="t_bono" headerText="Bonificación" width="140" textAlign="Right" format="N2" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_bono" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="t_salud" headerText="Salud" width="130" textAlign="Right" format="N2">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_salud" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="t_pension" headerText="Pensión" width="130" textAlign="Right" format="N2">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_pension" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="t_fondo_solidaridad" headerText="Fondo solidaridad" width="150" textAlign="Right" format="N2" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_fondo_solidaridad" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="t_retencion" headerText="Retención" width="130" textAlign="Right" format="N2" [allowSorting]="false" [allowFiltering]="false" [visible]="false" />
+          <e-column field="t_total_deducido" headerText="Total deducido" width="140" textAlign="Right" format="N2" [allowSorting]="false" [allowFiltering]="false" />
+          <e-column field="t_total_neto" headerText="Neto" width="150" textAlign="Right" format="N2">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="t_total_neto" tipo="numero" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            headerText=""
+            width="70"
+            [visible]="puedeBorrar()"
+            [allowFiltering]="false"
+            [allowSorting]="false"
+          >
+            <ng-template #template let-f>
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Quitar al empleado de la liquidación"
+                (click)="$event.stopPropagation(); quitar(f)"
+              >
+                <mat-icon>person_remove</mat-icon>
+              </button>
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
+    </div>
+    <div class="acciones">
+      <span class="ayuda"
+        >Para editar, validar o descargar las colillas use el liquidador del ERP actual.</span
+      >
+      @if (puedeBorrar()) {
+        <button mat-stroked-button type="button" class="peligro" (click)="eliminar()">
+          <mat-icon>delete</mat-icon> Eliminar liquidación
+        </button>
+      }
+    </div>
+  `,
+  styles:
+    ESTILOS_GRILLA +
+    `
+    :host {
+      min-height: 32rem;
+    }
+    .resumen {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+      gap: 0.5rem;
+    }
+    .resumen div {
+      display: flex;
+      flex-direction: column;
+      padding: 0.4rem 0.6rem;
+      background: var(--mat-sys-surface-container-low);
+      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+    }
+    .resumen span {
+      font-size: 0.75rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .resumen strong {
+      text-align: right;
+    }
+    .resumen .neto strong {
+      color: var(--mat-sys-primary);
+    }
+    .acciones {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+    .ayuda {
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.85rem;
+    }
+    .peligro {
+      color: var(--mat-sys-error);
+    }
+  `,
+})
+export class DetalleLiquidacion implements OnInit {
+  private readonly api = inject(NominaApi);
+  private readonly sesion = inject(SesionService);
+  private readonly aviso = inject(MatSnackBar);
+  private readonly dialogo = inject(MatDialog);
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly vista = viewChild(VistaGrilla);
+
+  readonly liquidacion = input.required<LiquidacionNomina>();
+  readonly eliminada = output<void>();
+
+  protected readonly error = signal<string | null>(null);
+  private readonly datos = signal<Record<string, string | null> | null>(null);
+  protected readonly totales = computed(() => {
+    const d = this.datos();
+    return TOTALES.map(([clave, etiqueta]) => ({ clave, etiqueta, valor: pesos(d?.[clave]) }));
+  });
+  /** Sin validar y con permiso de borrar (como el listado de Dolibarr). */
+  protected readonly puedeBorrar = computed(
+    () => this.liquidacion().llt_status !== 2 && this.sesion.tiene('nomina.liquidador.delete'),
+  );
+
+  protected readonly c = new CargadorGrilla<EmpleadoLiquidacion, Fila>(
+    (q) => this.api.empleadosLiquidacion(this.liquidacion().llt_rowid, q),
+    aFila,
+    ORDENABLES_DETALLE,
+  );
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    let primera = true;
+    effect(() => {
+      this.c.filtros.filtros();
+      if (primera) {
+        primera = false;
+        return;
+      }
+      untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
+    });
+  }
+
+  async ngOnInit(): Promise<void> {
+    void this.c.cargar({ skip: 0, take: 100, sorted: [{ name: 'fullname', direction: 'ascending' }] });
+    try {
+      this.datos.set(await this.api.totalLiquidacion(this.liquidacion().llt_rowid));
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected fecha(t: string | null): string {
+    const d = aFecha(t);
+    return d ? d.toLocaleDateString('es-CO') : '—';
+  }
+
+  /** Doble clic: la ficha del empleado. */
+  protected readonly urlFila = (f: Fila): string | null => '/v/usuarios/' + f.t_fk_user;
+
+  protected async quitar(f: Fila): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Quitar empleado',
+      mensaje: `¿Quitar a ${f.fullname} de esta liquidación con todo su detalle?`,
+      aceptar: 'Quitar',
+      peligro: true,
+    });
+    if (!si) return;
+    try {
+      await this.api.eliminarFilaEmpleado(f.t_rowid);
+      this.aviso.open('Empleado quitado de la liquidación', 'Cerrar', { duration: 4000 });
+      void this.c.cargar();
+      this.datos.set(await this.api.totalLiquidacion(this.liquidacion().llt_rowid));
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async eliminar(): Promise<void> {
+    const l = this.liquidacion();
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Eliminar liquidación',
+      mensaje: `¿Eliminar la liquidación ${l.llt_ref ?? l.llt_rowid} con todos sus empleados? Queda en el historial.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+    });
+    if (!si) return;
+    try {
+      await this.api.eliminarLiquidacion(l.llt_rowid);
+      this.aviso.open('Liquidación eliminada', 'Cerrar', { duration: 4000 });
+      this.eliminada.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected exportar(formato: 'excel' | 'csv'): Promise<void> {
+    return this.c.exportar(this.vista(), formato, `nomina-${this.liquidacion().llt_ref ?? 'liquidacion'}`, aFila);
+  }
+}
