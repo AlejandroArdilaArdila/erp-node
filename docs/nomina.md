@@ -20,7 +20,7 @@ Fuera de la etapa 1 a propósito: certificados (`generar-certificado`, `certific
 deducciones (archivos), `delete-nomina-user` (etapa 4), `YearHolidays` (servicio externo) y los
 borrados masivos `eraseAll*` de setup.php.
 
-**Encendido por cliente:** las rutas `/api/web/nomina/...` responden 404 mientras `NOMINA_WEB` no
+**Encendido por cliente** (mercaboy: encendida el 2026-12-09): las rutas `/api/web/nomina/...` responden 404 mientras `NOMINA_WEB` no
 sea `true` en el entorno del cliente (apagadas por defecto; las pruebas e2e las encienden). Antes de
 encenderlas en un cliente: aplicar el script de permisos (GRANT) de las tablas que escribe nómina,
 probarlo con el usuario de producción y aprobar los comparadores de las etapas 2 y 4.

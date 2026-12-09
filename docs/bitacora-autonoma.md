@@ -861,3 +861,12 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   liquidaciones, neto liquidado 2026 igual a la suma de las 4 liquidadas), detalle de NOM-2026-4-I
   (49 empleados), historial, cambios campo a campo y acciones de usuarios. No se probó eliminar en el
   banco (lo cubren las pruebas de la API).
+
+### Nómina encendida en mercaboy (2026-12-09)
+
+- Pedido del usuario: "publícala y activémosla para poder ir viendo". Web de N2 publicada
+  (`web:build`, `restorecon`, sitio 200) y `NOMINA_WEB=true` en `tenants/mercaboy.env` (`pm2 reload
+--update-env`; health 200, `/api/web/nomina/ajustes` sin sesión pasa de 404 a 401).
+- **Pendiente:** el script `sql/2026-12-08_nomina-escrituras.sql` aún no consta como aplicado: hasta
+  correrlo, las consultas funcionan pero guardar (perfil, cuentas, bonos, ajustes, eliminar
+  liquidaciones) falla por permisos de la base. Para apagarla: quitar la línea y recargar.
