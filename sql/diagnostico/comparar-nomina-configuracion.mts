@@ -36,10 +36,18 @@ const { ConstantesRepositorio } =
 const { ConstantesService } =
   await import('../../libs/domain/src/configuracion/constantes.service.js');
 const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
+const { BaseNominaRepositorio } =
+  await import('../../libs/domain/src/nomina/comun/base-nomina.repositorio.js');
+const { ParametrosNominaService } =
+  await import('../../libs/domain/src/nomina/comun/parametros-nomina.service.js');
 
 const env = process.env;
 const COPIA_PHP = 'mercaboy_prueba_nomconf_php';
 const COPIA_ERP = 'mercaboy_prueba_nomconf_erp';
+// Base de la que se sacan las copias: mercaboy, o una copia de prueba (COMPARADOR_ORIGEN), p. ej.
+// la del banco de capturas cuando no se puede leer la de producción.
+const ORIGEN = env.COMPARADOR_ORIGEN ?? 'mercaboy';
+if (ORIGEN !== 'mercaboy' && !ORIGEN.includes('prueba')) throw new Error('Origen no permitido');
 const mysqlArgs = ['-u', env.LEGACY_DB_USER ?? '', '-h', 'localhost'];
 const mysqlEnv = { ...env, MYSQL_PWD: env.LEGACY_DB_PASSWORD ?? '' };
 const volcado = join(tmpdir(), `nomconf-${process.pid}.sql`);
@@ -47,7 +55,7 @@ execFileSync(
   'sh',
   [
     '-c',
-    `mysqldump ${mysqlArgs.join(' ')} --single-transaction --routines --triggers --set-gtid-purged=OFF mercaboy > ${volcado}`,
+    `mysqldump ${mysqlArgs.join(' ')} --single-transaction --routines --triggers --set-gtid-purged=OFF ${ORIGEN} > ${volcado}`,
   ],
   { env: mysqlEnv, stdio: ['ignore', 'ignore', 'ignore'] },
 );
@@ -67,11 +75,11 @@ for (const copia of [COPIA_PHP, COPIA_ERP]) {
 }
 rmSync(volcado);
 
-const pool = (database: string) =>
+const pool = (database: string, user = env.LEGACY_DB_USER, password = env.LEGACY_DB_PASSWORD) =>
   createPool({
     socketPath: '/var/lib/mysql/mysql.sock',
-    user: env.LEGACY_DB_USER,
-    password: env.LEGACY_DB_PASSWORD,
+    user,
+    password,
     database,
     dateStrings: true,
     decimalNumbers: false,
@@ -82,6 +90,13 @@ const pool = (database: string) =>
 type Filas = Array<Record<string, unknown>>;
 const dbPhp = pool(COPIA_PHP);
 const dbErpPool = pool(COPIA_ERP);
+// Los servicios de erp-node corren con los permisos de producción (erp_node) más el script de
+// nómina: un GRANT que falte falla aquí y no en producción.
+const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
+  'sql/2026-12-08_nomina-escrituras.sql',
+]);
+const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const q = async (db: ReturnType<typeof pool>, s: string, p: unknown[] = []) =>
   ((await db.query(s, p)) as unknown as [Filas])[0];
 
@@ -90,11 +105,23 @@ const desdeAud = Number(
 );
 
 // ---------------------------------------------------------------- erp-node sobre su copia
-const dbErp = drizzle({ client: dbErpPool, schema: esquema, mode: 'default' }) as never;
-const transacciones = new TransaccionesLegado(dbErp, dbErpPool as never);
+const dbErp = drizzle({ client: dbErpServicios, schema: esquema, mode: 'default' }) as never;
+const transacciones = new TransaccionesLegado(dbErp, dbErpServicios as never);
 const reloj = new Reloj();
 const repoConf = new NominaConfiguracionRepositorio(dbErp);
-const configuracion = new NominaConfiguracionService(repoConf, transacciones, reloj);
+// Desde las etapas 2 y 4 el servicio pide también los parámetros de nómina y la base común.
+const baseNomina = new BaseNominaRepositorio(dbErp);
+const parametrosNomina = new ParametrosNominaService(
+  new ConstantesService(new ConstantesRepositorio(dbErp), { dolibarrInstanceKey: '' } as never),
+  baseNomina,
+);
+const configuracion = new NominaConfiguracionService(
+  repoConf,
+  transacciones,
+  reloj,
+  parametrosNomina,
+  baseNomina,
+);
 const ajustes = new NominaAjustesService(
   new NominaAjustesRepositorio(dbErp),
   new ConstantesService(new ConstantesRepositorio(dbErp), { dolibarrInstanceKey: '' } as never),
@@ -693,6 +720,8 @@ try {
 } finally {
   await dbPhp.end();
   await dbErpPool.end();
+  await dbErpServicios.end();
+  borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
   if (!env.CONSERVAR) {
     execFileSync(
       'mysql',

@@ -35,6 +35,7 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   configuracion: () =>
     import('./paginas/configuracion/configuracion').then((m) => m.ConfiguracionPagina),
   pos: () => import('./paginas/pos/punto-venta').then((m) => m.PuntoVentaPagina),
+  nomina: () => import('./paginas/nomina/nomina').then((m) => m.NominaPagina),
   'configuracion-pos': () =>
     import('./paginas/configuracion-pos/configuracion-pos').then((m) => m.ConfiguracionPosPagina),
 };

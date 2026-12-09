@@ -15,6 +15,8 @@ export interface UsuarioWeb {
 interface Perfil {
   usuario: UsuarioWeb;
   permisos: string[];
+  /** Funciones que el cliente enciende por entorno (p. ej. `nomina` con NOMINA_WEB). */
+  funciones?: string[];
 }
 
 /** Mensaje de error de la API ({ error }) o uno genérico. */
@@ -41,6 +43,12 @@ export class SesionService {
 
   readonly usuario = computed(() => this.perfil()?.usuario ?? null);
   readonly permisos = computed(() => new Set(this.perfil()?.permisos ?? []));
+  readonly funciones = computed(() => new Set(this.perfil()?.funciones ?? []));
+
+  /** ¿El cliente tiene encendida la función (variable de entorno del servidor)? */
+  encendida(funcion: string): boolean {
+    return this.funciones().has(funcion);
+  }
 
   /**
    * ¿Tiene el permiso? `modulo.permiso[.subpermiso]` exacto, o cualquiera que empiece así

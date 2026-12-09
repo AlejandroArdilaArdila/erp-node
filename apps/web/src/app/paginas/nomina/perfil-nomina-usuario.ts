@@ -1,0 +1,437 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  input,
+  type OnInit,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
+import { MatSelectModule } from '@angular/material/select';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTabsModule } from '@angular/material/tabs';
+import { InputMoneda } from '../../nucleo/moneda/input-moneda';
+import { mensajeDeError } from '../../nucleo/sesion.service';
+import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
+import { LibranzasPerfil } from './libranzas-perfil';
+import { LiquidacionesPerfil } from './liquidaciones-perfil';
+import { NominaApi, type OpcionLista, type PerfilNomina } from './nomina-api';
+
+type Tipo = 'dinero' | 'si-no' | 'fecha' | 'entero' | 'lista';
+type Listas = keyof Pick<
+  PerfilNomina,
+  | 'metodos_retencion'
+  | 'tipos_contrato'
+  | 'semana_habil'
+  | 'dias_semana'
+  | 'tipos_arl'
+  | 'riesgos_arl'
+  | 'tipos_eps'
+  | 'tipos_caja'
+  | 'tipos_afp'
+  | 'tipos_cesantias'
+  | 'roles_nomina'
+  | 'centros_costos'
+>;
+
+interface Campo {
+  /** Campo de PUT campos/:campo (lista cerrada del servidor, campos-perfil.ts). */
+  campo: string;
+  /** Columna en `options` (options_<columna>). */
+  columna: string;
+  etiqueta: string;
+  tipo: Tipo;
+  lista?: Listas;
+}
+
+const c = (campo: string, etiqueta: string, tipo: Tipo, lista?: Listas, columna = campo): Campo => ({
+  campo,
+  columna,
+  etiqueta,
+  tipo,
+  lista,
+});
+
+const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
+  {
+    titulo: 'Contrato',
+    campos: [
+      c('fechaingreso', 'Fecha de ingreso', 'fecha'),
+      c('tipo_contrato', 'Tipo de contrato', 'lista', 'tipos_contrato'),
+      c('dias_parcial', 'Días trabajados mensualmente', 'entero'),
+      c('rol_nomina', 'Rol', 'lista', 'roles_nomina'),
+      c('fk_centro_costo', 'Centro de costo', 'lista', 'centros_costos'),
+      c('semana_habil', 'Semana hábil', 'lista', 'semana_habil'),
+      c('dia_descanso', 'Día de descanso', 'lista', 'dias_semana'),
+      c('es_rotativo', '¿Rotativo?', 'si-no'),
+      c('notlivefar', '¿Vive a menos de 1 km?', 'si-no'),
+    ],
+  },
+  {
+    titulo: 'Seguridad social',
+    campos: [
+      c('eps', 'EPS', 'lista', 'tipos_eps'),
+      c('afp', 'AFP (pensión)', 'lista', 'tipos_afp'),
+      c('arl', 'ARL', 'lista', 'tipos_arl'),
+      c('riesgo_arl', 'Riesgo ARL', 'lista', 'riesgos_arl'),
+      c('caja', 'Caja de compensación', 'lista', 'tipos_caja'),
+      c('cesantias', 'Fondo de cesantías', 'lista', 'tipos_cesantias'),
+      c('pensionado', '¿Pensionado?', 'si-no'),
+      c('pensionado_descuenta_salud', 'Descontar salud (pensionado)', 'si-no'),
+    ],
+  },
+  {
+    titulo: 'Retención en la fuente',
+    campos: [
+      c('withholdingaply', '¿Aplica retención?', 'si-no'),
+      c('withholdingmethod', 'Método de retención', 'lista', 'metodos_retencion'),
+    ],
+  },
+];
+
+/**
+ * Perfil de nómina del empleado: pestaña "Perfil de Nómina" de la ficha del usuario (reemplaza
+ * custom/nomina/admin/perfil_nomina.php). Cada dato se guarda al cambiarlo, como en Dolibarr.
+ * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Liquidaciones. La jornada
+ * horaria y el certificado 220 siguen en Dolibarr (etapas N7 y 5 de docs/nomina.md).
+ */
+@Component({
+  selector: 'erp-perfil-nomina-usuario',
+  imports: [
+    CampoBuscar,
+    FormsModule,
+    InputMoneda,
+    LibranzasPerfil,
+    LiquidacionesPerfil,
+    MatButtonModule,
+    MatFormFieldModule,
+    MatIconModule,
+    MatInputModule,
+    MatProgressBarModule,
+    MatSelectModule,
+    MatSlideToggleModule,
+    MatTabsModule,
+  ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (ocupado()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    @if (error(); as e) {
+      <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+    }
+    @if (perfil(); as p) {
+      <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false">
+        <mat-tab label="Configuración de nómina">
+          <p class="ayuda">Cada dato se guarda al cambiarlo.</p>
+          <section class="tarjeta">
+            <h3>Salario y pago</h3>
+            <div class="campos">
+              <mat-form-field>
+                <mat-label>Salario</mat-label>
+                <input
+                  matInput
+                  erpMoneda
+                  name="salary"
+                  [ngModel]="p.salary"
+                  (ngModelChange)="salario = $event"
+                  (change)="guardar('salary', salario)"
+                />
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Banco predeterminado</mat-label>
+                <mat-select
+                  name="banco"
+                  [ngModel]="p.rib_default || null"
+                  (ngModelChange)="guardar('selectfk_bank', $event === null ? '' : '' + $event)"
+                >
+                  @for (b of p.bancos; track b.id) {
+                    <mat-option [value]="b.id">{{ b.label }} · {{ b.number }}</mat-option>
+                  }
+                </mat-select>
+                @if (p.bancos.length === 0) {
+                  <mat-hint>Sin cuentas: créelas en la pestaña RRHH y Banco.</mat-hint>
+                }
+              </mat-form-field>
+              <erp-campo-buscar
+                etiqueta="Tercero relacionado"
+                [buscar]="buscarTercero"
+                [texto]="p.tercero_asignado?.label ?? ''"
+                (elegir)="guardar('fk_soc', $event ? $event.valor : '')"
+              />
+            </div>
+          </section>
+          @for (s of secciones; track s.titulo) {
+            <section class="tarjeta">
+              <h3>{{ s.titulo }}</h3>
+              <div class="campos">
+                @for (f of s.campos; track f.campo) {
+                  @switch (f.tipo) {
+                    @case ('si-no') {
+                      <mat-slide-toggle
+                        [checked]="opcion(f) === '1'"
+                        (change)="guardar(f.campo, $event.checked ? '1' : '0')"
+                        >{{ f.etiqueta }}</mat-slide-toggle
+                      >
+                    }
+                    @case ('lista') {
+                      <mat-form-field>
+                        <mat-label>{{ f.etiqueta }}</mat-label>
+                        <mat-select
+                          [ngModel]="opcion(f) ?? ''"
+                          (ngModelChange)="guardar(f.campo, $event)"
+                        >
+                          <mat-option value="">Sin definir</mat-option>
+                          @for (o of lista(f); track o.id) {
+                            <mat-option [value]="o.id">{{ o.label }}</mat-option>
+                          }
+                        </mat-select>
+                      </mat-form-field>
+                    }
+                    @case ('fecha') {
+                      <mat-form-field>
+                        <mat-label>{{ f.etiqueta }}</mat-label>
+                        <input
+                          matInput
+                          type="date"
+                          [value]="opcion(f) ?? ''"
+                          (change)="guardar(f.campo, $any($event.target).value)"
+                        />
+                      </mat-form-field>
+                    }
+                    @default {
+                      <mat-form-field>
+                        <mat-label>{{ f.etiqueta }}</mat-label>
+                        <input
+                          matInput
+                          inputmode="numeric"
+                          [value]="opcion(f) ?? ''"
+                          (change)="guardar(f.campo, $any($event.target).value)"
+                        />
+                      </mat-form-field>
+                    }
+                  }
+                }
+              </div>
+            </section>
+          }
+          <section class="tarjeta">
+            <h3>Servicios e ICA</h3>
+            <div class="campos">
+              <mat-form-field>
+                <mat-label>Concepto de retención (honorarios / servicios)</mat-label>
+                <mat-select
+                  [ngModel]="p.options['options_contrato_concepto'] ?? ''"
+                  (ngModelChange)="guardar('contrato_concepto', $event)"
+                >
+                  <mat-option value="">Sin concepto</mat-option>
+                  @for (s of p.servicios_list; track s.id) {
+                    <mat-option [value]="s.id">{{ s.label }} ({{ s.value }} % gravable)</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Tarifa de ICA</mat-label>
+                <mat-select
+                  [ngModel]="p.options['options_ica_percent'] ?? ''"
+                  (ngModelChange)="guardar('ica_percent', $event)"
+                >
+                  <mat-option value="">Sin ICA</mat-option>
+                  @for (ciudad of p.ica_list; track ciudad.ciudad) {
+                    @for (a of ciudad.actividades; track a.nombre) {
+                      <mat-optgroup [label]="ciudad.ciudad + ' · ' + a.nombre">
+                        @for (o of a.opciones; track o.id) {
+                          <mat-option [value]="o.id">{{ o.label }}</mat-option>
+                        }
+                      </mat-optgroup>
+                    }
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+          </section>
+          <p class="ayuda">
+            <mat-icon>info</mat-icon> La jornada horaria y el certificado de ingresos y retenciones
+            (220) todavía se manejan en el ERP actual.
+          </p>
+        </mat-tab>
+        <mat-tab label="Libranzas y deducciones">
+          <ng-template matTabContent>
+            <section class="tarjeta">
+              <h3>Libranzas</h3>
+              <mat-slide-toggle
+                [checked]="p.options['options_libranza'] === '1'"
+                (change)="guardar('libranza', $event.checked ? '1' : '0')"
+                >¿Tiene libranzas?</mat-slide-toggle
+              >
+              <erp-libranzas-perfil
+                [idUsuario]="idUsuario()"
+                [libranzas]="p.libranzas_list"
+                [buscarTercero]="buscarTercero"
+                (cambiadas)="libranzas($event)"
+              />
+            </section>
+            <section class="tarjeta">
+              <h3>Deducciones de la retención en la fuente</h3>
+              <div class="campos">
+                @for (d of deducciones; track d.concepto) {
+                  <mat-form-field>
+                    <mat-label>{{ d.etiqueta }}</mat-label>
+                    <input
+                      matInput
+                      erpMoneda
+                      [name]="d.concepto"
+                      [ngModel]="p.options['options_' + d.concepto] ?? ''"
+                      (ngModelChange)="deduccion[d.concepto] = $event"
+                      (change)="guardarDeduccion(d.concepto)"
+                    />
+                  </mat-form-field>
+                }
+              </div>
+              <p class="ayuda">Los soportes (archivos) de las deducciones siguen en el ERP actual.</p>
+            </section>
+          </ng-template>
+        </mat-tab>
+        <mat-tab label="Liquidaciones">
+          <ng-template matTabContent>
+            <erp-liquidaciones-perfil [idUsuario]="idUsuario()" />
+          </ng-template>
+        </mat-tab>
+      </mat-tab-group>
+    }
+  `,
+  styles: `
+    :host {
+      display: block;
+      padding-top: 0.5rem;
+    }
+    .error {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      color: var(--mat-sys-error);
+    }
+    .tarjeta {
+      padding: 0.75rem 1rem;
+      margin-bottom: 1rem;
+      background: var(--mat-sys-surface-container-low);
+      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+    }
+    h3 {
+      margin: 0 0 0.75rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .campos {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+      gap: 0 1rem;
+      align-items: center;
+    }
+    .campos mat-slide-toggle {
+      margin-bottom: 1.25rem;
+    }
+    .ayuda {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.85rem;
+    }
+  `,
+})
+export class PerfilNominaUsuario implements OnInit {
+  private readonly api = inject(NominaApi);
+  private readonly aviso = inject(MatSnackBar);
+
+  readonly idUsuario = input.required<number>();
+
+  protected readonly secciones = SECCIONES;
+  protected readonly deducciones = [
+    { concepto: 'dependents', etiqueta: 'Dependientes (personas a cargo)' },
+    { concepto: 'housingInterest', etiqueta: 'Intereses de vivienda' },
+    { concepto: 'prepaidHealth', etiqueta: 'Medicina prepagada' },
+  ];
+  protected readonly perfil = signal<PerfilNomina | null>(null);
+  protected readonly ocupado = signal(false);
+  protected readonly error = signal<string | null>(null);
+  protected salario = '';
+  protected deduccion: Record<string, string> = {};
+  private readonly listas = computed(() => this.perfil());
+
+  protected readonly buscarTercero = async (q: string): Promise<OpcionBusqueda[]> =>
+    (await this.api.terceros(q)).map((t) => ({ valor: String(t.id), texto: t.label }));
+
+  async ngOnInit(): Promise<void> {
+    await this.cargar();
+  }
+
+  private async cargar(): Promise<void> {
+    this.ocupado.set(true);
+    try {
+      const p = await this.api.perfil(this.idUsuario());
+      this.salario = p.salary;
+      this.perfil.set(p);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected opcion(f: Campo): string | null {
+    return this.perfil()?.options[`options_${f.columna}`] ?? null;
+  }
+
+  protected lista(f: Campo): OpcionLista[] {
+    const p = this.listas();
+    return p && f.lista ? p[f.lista] : [];
+  }
+
+  protected libranzas(l: PerfilNomina['libranzas_list']): void {
+    const p = this.perfil();
+    if (p) this.perfil.set({ ...p, libranzas_list: l });
+  }
+
+  /** Guarda un dato y vuelve a leer el perfil (el servidor puede normalizarlo). */
+  protected async guardar(campo: string, valor: string | null): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.guardarCampo(this.idUsuario(), campo, valor);
+      this.aviso.open(r.msg, 'Cerrar', { duration: 3000 });
+      const p = await this.api.perfil(this.idUsuario());
+      this.salario = p.salary;
+      this.perfil.set(p);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async guardarDeduccion(concepto: string): Promise<void> {
+    const valor = this.deduccion[concepto];
+    if (valor === undefined) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.guardarDeduccion(this.idUsuario(), concepto, valor);
+      this.aviso.open(r.msg, 'Cerrar', { duration: 3000 });
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+}
