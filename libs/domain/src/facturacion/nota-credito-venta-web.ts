@@ -1,4 +1,5 @@
 import type { SesionLegado } from '@erp/database';
+import { marcarStockTienda } from '@erp/domain/tienda-en-linea';
 import { calcularTotalesLinea } from '@erp/dolibarr';
 import { Decimal } from '@erp/shared';
 import { generarAsientosContables } from './venta-pos-asientos.js';
@@ -516,7 +517,8 @@ async function devolverStock(
     `UPDATE llx_product SET stock = (SELECT IFNULL(SUM(reel), 0) FROM llx_product_stock WHERE fk_product = ?)
       WHERE rowid = ?`,
     [m.producto, m.producto],
-  );
+  ); // La devolución queda pendiente para la tienda en línea (trigger STOCK_MOVEMENT).
+  await marcarStockTienda(s, 'llx_', [m.producto]);
 }
 
 /**

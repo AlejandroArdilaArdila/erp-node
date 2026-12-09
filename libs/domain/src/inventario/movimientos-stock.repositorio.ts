@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type LegacyTx, PREFIJO_LEGADO } from '@erp/database';
 import { sql, type SQL } from 'drizzle-orm';
+import { marcarStockTienda } from '@erp/domain/tienda-en-linea';
 
 type Fila = Record<string, unknown>;
 const t = (nombre: string) => sql.raw(`\`${PREFIJO_LEGADO}${nombre}\``);
@@ -13,6 +14,18 @@ async function filas(tx: LegacyTx, consulta: SQL): Promise<Fila[]> {
 /** Movimientos de stock (llx_stock_mouvement) y existencias por bodega (llx_product_stock). */
 @Injectable()
 export class MovimientosStockRepositorio {
+  /** Stock pendiente para la tienda en línea (trigger STOCK_MOVEMENT de integrosecommerce). */
+  async marcarStockTienda(tx: LegacyTx, idProducto: number): Promise<void> {
+    await marcarStockTienda(
+      {
+        filas: (texto) => filas(tx, sql.raw(texto)),
+        ejecutar: (texto) => tx.execute(sql.raw(texto)),
+      },
+      PREFIJO_LEGADO,
+      [idProducto],
+    );
+  }
+
   /** Producto bloqueado (FOR UPDATE): PMP, costo y si va por lotes. */
   async productoBloqueado(tx: LegacyTx, idProducto: number): Promise<Fila | null> {
     const [f] = await filas(

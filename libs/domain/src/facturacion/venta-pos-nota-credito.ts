@@ -1,4 +1,5 @@
 import type { SesionLegado } from '@erp/database';
+import { marcarStockTienda } from '@erp/domain/tienda-en-linea';
 import { generarAsientosContables } from './venta-pos-asientos.js';
 import { armarJsonNotaCreditoDian } from './venta-pos-json-dian-nc.js';
 import {
@@ -334,6 +335,8 @@ async function crear(s: SesionLegado, p: P): Promise<RespuestaNotaCredito> {
         'UPDATE llx_product SET stock = (SELECT IFNULL(SUM(reel), 0) FROM llx_product_stock WHERE fk_product = ?) WHERE rowid = ?',
         [producto, producto],
       );
+      // Corrige apipos: la devolución queda pendiente para la tienda en línea.
+      await marcarStockTienda(s, 'llx_', [Number(producto)]);
     };
 
     if (!conOrigen) {
@@ -814,6 +817,10 @@ async function lineasEstaticas(
          SET p.stock = (SELECT IFNULL(SUM(reel), 0) FROM llx_product_stock WHERE fk_product = p.rowid)`,
       [id],
     );
+    // Corrige apipos: lo devuelto queda pendiente para la tienda en línea.
+    await marcarStockTienda(s, 'llx_', {
+      subconsulta: `SELECT fk_product FROM llx_facturedet WHERE fk_facture = ${Number(id)} AND fk_product > 0 AND qty > 0`,
+    });
   }
 }
 

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConsultasPdoLegado, type SesionLegado } from '@erp/database';
+import { marcarStockTienda } from '@erp/domain/tienda-en-linea';
 import {
   acumularPuntosFidelizacion,
   aplicarCupon,
@@ -1530,6 +1531,9 @@ export class VentaPosNativa {
       `UPDATE llx_product p JOIN tmp_stock_agregado t ON t.idProduct = p.rowid
           SET p.stock = (SELECT IFNULL(SUM(reel), 0) FROM llx_product_stock WHERE fk_product = p.rowid)`,
     );
+    // Corrige apipos: el stock vendido queda pendiente para la tienda en línea (trigger
+    // STOCK_MOVEMENT de integrosecommerce, que estas ventas nunca disparaban).
+    await marcarStockTienda(s, 'llx_', { subconsulta: 'SELECT idProduct FROM tmp_stock_agregado' });
     await s.ejecutar('DROP TEMPORARY TABLE IF EXISTS tmp_stock_agregado');
     await s.ejecutar('DROP TEMPORARY TABLE IF EXISTS tmp_stock_lineas');
   }

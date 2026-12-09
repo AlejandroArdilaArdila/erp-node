@@ -115,6 +115,8 @@ export class MovimientosStockService {
       id,
       m.causa === undefined ? 'correccion' : m.causa,
     );
+    // El trigger STOCK_MOVEMENT de integrosecommerce no corre: la tienda se entera por la cola.
+    await this.repositorio.marcarStockTienda(tx, m.idProducto);
     return id;
   }
 }

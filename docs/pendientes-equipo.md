@@ -5336,3 +5336,21 @@ podía mostrar los de una compra con el mismo número. Ahora filtra por los tipo
   nuevo.
 - No aplica: ZIP (el facturador solo lo entrega para documentos de venta; integros no lo ofrece en
   compras) ni método de pago, efectivo y regreso (son del POS de venta).
+
+## Tienda en línea: el stock movido por erp-node y por las ventas POS no se enviaba (2026-12-09)
+
+En Dolibarr, cada movimiento de stock dispara `STOCK_MOVEMENT` y el módulo `integrosecommerce`
+deja el producto con `stock_pending = 1` en `llx_integrosecommerce_product`; la tarea
+`scripts/sync_pendientes.php` envía después el stock a la tienda. Ni apipos (ventas y notas
+crédito POS) ni erp-node (compras validadas, traslados, tomas físicas, ajustes, notas crédito
+web) ejecutan ese trigger, así que la tienda mostraba el stock viejo hasta que alguien tocaba el
+producto en Dolibarr.
+
+**Corrección:** `libs/domain/src/tienda-en-linea/stock-tienda.ts` (`marcarStockTienda`), llamada
+en `MovimientosStockService.registrar` (todo movimiento de inventario y compras), en la venta POS
+nativa (tabla temporal de la venta), en las notas crédito POS y en la nota crédito web. Igual que
+el PHP: solo si `MAIN_MODULE_INTEGROSECOMMERCE` está activo y `stock` está en
+`INTEGROSECOMMERCE_CAMPOS`; fecha `UTC_TIMESTAMP()`, reinicia `error_type` y `attempts`.
+Diferencia: solo encola productos con `ecommerce = 1` o ya enviados (`external_id`), para no
+llenar la cola con todo lo vendido. Sin GRANT nuevo (`llx_integrosecommerce_product` ya tenía
+INSERT/UPDATE).
