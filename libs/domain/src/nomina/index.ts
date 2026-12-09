@@ -76,6 +76,7 @@ export {
   type ArchivoNomina,
   DocumentosNominaService,
 } from './documentos/documentos-nomina.service.js';
+export { CorreoNominaService } from './documentos/correo-nomina.service.js';
 // N3d: el liquidador en el servidor (calcula la nómina del período sin el navegador).
 export {
   CAMPOS_MANUALES,

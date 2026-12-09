@@ -953,3 +953,10 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   liquidación), desprendible individual y ZIP con 49 PDF.
 
 - **Publicado (2026-12-09):** con la autorización del usuario, API (health 200; Excel sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
+
+### Nómina: desprendibles por correo (2026-12-09)
+
+- `CorreoNominaService`, rutas y "Enviar por correo" en el detalle de las liquidaciones liquidadas.
+- **Verificación:** unitarias (5 del correo), `npm run check` (4108 + 432), `web:test` (178) y banco
+  con un SMTP falso local en el puerto 2525 (la copia apuntó a él y se restauró al terminar): dos
+  envíos correctos, historial registrado. No se envió ningún correo real.

@@ -20,6 +20,7 @@ import {
 } from '@erp/domain/auth';
 import {
   type ArchivoNomina,
+  CorreoNominaService,
   DocumentosNominaService,
   NominasConsultasService,
   NominasService,
@@ -52,6 +53,7 @@ export class NominaLiquidacionWebController {
     private readonly nominas: NominasService,
     private readonly consultas: NominasConsultasService,
     private readonly documentos: DocumentosNominaService,
+    private readonly correo: CorreoNominaService,
   ) {}
 
   private static archivo(a: ArchivoNomina): StreamableFile {
@@ -83,6 +85,46 @@ export class NominaLiquidacionWebController {
   })
   async desprendibles(@Param('id', ParseIntPipe) id: number) {
     return NominaLiquidacionWebController.archivo(await this.documentos.desprendiblesZip(id));
+  }
+
+  @Get(':id/desprendibles/correo')
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Formulario para enviar los desprendibles por correo (desprendibles-correo-datos): remitentes, plantillas, variables y empleados con su correo',
+  })
+  @ApiQuery({ name: 'fkUser', required: false, description: 'Solo ese empleado' })
+  correoDatos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('fkUser') fkUser?: string,
+  ) {
+    return this.correo.datos(actor, id, Number(fkUser) || 0);
+  }
+
+  @Post(':id/desprendibles/correo')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Enviar el desprendible de UN empleado por correo (desprendible-correo-enviar); el envío masivo lo llama una vez por empleado',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        fk_user: 3,
+        fromtype: 'company',
+        subject: 'Desprendible __NOMINA_REF__',
+        message: '<p>…</p>',
+      },
+    },
+  })
+  correoEnviar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.correo.enviar(actor, id, cuerpo);
   }
 
   @Get(':id/empleados/:idFila/desprendible')

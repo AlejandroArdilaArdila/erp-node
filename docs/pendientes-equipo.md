@@ -4776,3 +4776,22 @@ tenían DELETE).
 
 Pendiente: enviar los desprendibles por correo (`desprendibles-correo-datos`,
 `desprendible-correo-enviar`).
+
+### Aplicación web: desprendibles por correo (reemplaza NominaCorreo, desprendibles-correo-datos y desprendible-correo-enviar)
+
+`CorreoNominaService` y `GET | POST /api/web/nomina/nominas/:id/desprendibles/correo`
+(`nomina.liquidador.write`; Dolibarr no pedía permiso). Solo nóminas liquidadas (status 2), como
+Dolibarr. Remitentes como el envío de facturas (usuario, empresa, alias de la empresa, perfiles de
+envío), plantillas `nomina_send` (y las de uso general), variables, correo del empleado o el
+personal con validación de formato y de MX del dominio, copia, el desprendible en PDF adjunto y la
+acción "correo" en el historial de la liquidación. Usa la configuración de correo de Dolibarr
+(`CorreoDolibarrService`). En la web: "Enviar por correo" en el detalle de una liquidación liquidada,
+con envío a todos (uno por uno, con el resultado de cada uno) o a un empleado.
+
+- Esta versión de Dolibarr no tiene `llx_user.email_aliases`: los alias del usuario no se ofrecen
+  (el PHP los leía vacíos).
+- Variables: las de NominaCorreo; las comunes de Dolibarr (`getCommonSubstitutionArray`) no se
+  reemplazan salvo `__USER_FULLNAME__` y `__USER_SIGNATURE__`.
+- Verificado en el banco con un SMTP falso local (la copia tiene correos reales de los empleados):
+  envío directo y con asunto y copia propios, adjunto y variables correctos, historial registrado; la
+  configuración de correo de la copia quedó como estaba.

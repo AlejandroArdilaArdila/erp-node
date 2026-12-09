@@ -1,3 +1,5 @@
+import { CorreoNominaRepositorio } from './documentos/correo-nomina.repositorio.js';
+import { CorreoNominaService } from './documentos/correo-nomina.service.js';
 import { DocumentosNominaRepositorio } from './documentos/documentos-nomina.repositorio.js';
 import { DocumentosNominaService } from './documentos/documentos-nomina.service.js';
 import { LiquidadorService } from './liquidador/liquidador.service.js';
@@ -86,6 +88,8 @@ const LIQUIDACION = [
   LiquidadorService,
   DocumentosNominaRepositorio,
   DocumentosNominaService,
+  CorreoNominaRepositorio,
+  CorreoNominaService,
 ];
 
 /** Etapa 4: prestaciones sociales (fórmulas en ./prestaciones). */
@@ -121,6 +125,7 @@ const PRESTACIONES = [
   exports: [
     LiquidadorService,
     DocumentosNominaService,
+    CorreoNominaService,
     PerfilNominaService,
     CuentasUsuarioService,
     ...SERVICIOS_CONFIGURACION_NOMINA,

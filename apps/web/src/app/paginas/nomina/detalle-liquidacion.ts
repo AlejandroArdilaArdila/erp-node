@@ -36,6 +36,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
+import { EnvioDesprendibles } from './envio-desprendibles';
 import {
   type EmpleadoLiquidacion,
   type LiquidacionNomina,
@@ -111,6 +112,7 @@ const pesos = (t: string | null | undefined) =>
     Atajo,
     BarraGrilla,
     ClicFila,
+    EnvioDesprendibles,
     FiltroColumnaComponente,
     GridModule,
     MatButtonModule,
@@ -146,10 +148,18 @@ const pesos = (t: string | null | undefined) =>
       <button mat-stroked-button type="button" erpAtajo="D" [disabled]="descargando()" (click)="descargar('desprendibles')">
         <mat-icon>folder_zip</mat-icon> Desprendibles (ZIP)
       </button>
+      @if (puedeEnviar()) {
+        <button mat-stroked-button type="button" erpAtajo="B" (click)="correo.set(!correo())">
+          <mat-icon>forward_to_inbox</mat-icon> Enviar por correo
+        </button>
+      }
       @if (descargando()) {
         <span class="ayuda">Generando…</span>
       }
     </div>
+    @if (correo()) {
+      <erp-envio-desprendibles [idNomina]="liquidacion().llt_rowid" (cerrar)="correo.set(false)" />
+    }
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -279,7 +289,7 @@ const pesos = (t: string | null | undefined) =>
     </div>
     <div class="acciones">
       <span class="ayuda"
-        >Validar y enviar los desprendibles por correo siguen en el ERP actual.</span
+        >Validar sigue en el ERP actual.</span
       >
       @if (puedeAbrir()) {
         <button
@@ -362,6 +372,12 @@ export class DetalleLiquidacion implements OnInit {
 
   protected readonly error = signal<string | null>(null);
   protected readonly descargando = signal(false);
+  /** El formulario para enviar los desprendibles por correo abierto. */
+  protected readonly correo = signal(false);
+  /** Solo nóminas liquidadas (validadas), como Dolibarr. */
+  protected readonly puedeEnviar = computed(
+    () => this.liquidacion().llt_status === 2 && this.sesion.tiene('nomina.liquidador.write'),
+  );
   private readonly http = inject(HttpClient);
   private readonly datos = signal<Record<string, string | null> | null>(null);
   protected readonly totales = computed(() => {

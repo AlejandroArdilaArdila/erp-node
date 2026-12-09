@@ -51,6 +51,8 @@ const ACCIONES: Record<string, string> = {
   excluir: 'Quitó empleado',
   incluir: 'Agregó empleado',
   plantilla_bajar: 'Bajó plantilla',
+  correo: 'Envió desprendible',
+  separar: 'Separó por centro de costo',
 };
 
 const fechaHora = (t: string | null) => aFecha(t);
