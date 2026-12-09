@@ -22,6 +22,8 @@ import { ConceptosService } from './conceptos/conceptos.service.js';
 import { DesprendiblesRepositorio } from './desprendibles/desprendibles.repositorio.js';
 import { DesprendiblesService } from './desprendibles/desprendibles.service.js';
 import { ExportacionesNominaService } from './exportaciones/exportaciones.service.js';
+import { FamiliaRepositorio } from './familia/familia.repositorio.js';
+import { FamiliaService } from './familia/familia.service.js';
 import {
   PROVEEDORES_CONFIGURACION_NOMINA,
   SERVICIOS_CONFIGURACION_NOMINA,
@@ -113,6 +115,9 @@ const PRESTACIONES = [
  */
 const SALIDAS = [DesprendiblesRepositorio, DesprendiblesService, ExportacionesNominaService];
 
+/** Datos del empleado: familia (contactos de emergencia, hijos y referencias). */
+const EMPLEADO = [FamiliaRepositorio, FamiliaService];
+
 /**
  * Orquestador único de pagos de nómina (docs/nomina-pagos.md): todo egreso de nómina pasa por
  * PagosNominaService, con el motor de egresos (MotorEgresosModule) y las notas generadas.
@@ -147,6 +152,7 @@ const PAGOS = [
     ...PRESTACIONES,
     ...SALIDAS,
     ...PAGOS,
+    ...EMPLEADO,
   ],
   exports: [
     LiquidadorService,
@@ -170,6 +176,7 @@ const PAGOS = [
     DesprendiblesService,
     ExportacionesNominaService,
     PagosNominaService,
+    FamiliaService,
   ],
 })
 export class NominaModule {}

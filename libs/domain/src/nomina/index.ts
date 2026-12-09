@@ -121,3 +121,6 @@ export {
   PagosNominaService,
 } from './pagos/pagos-nomina.service.js';
 export { ORIGENES_PAGO, type OrigenPago } from './pagos/pagos-nomina.js';
+// Familia del empleado: contactos de emergencia, hijos y referencias (api_familia).
+export { FamiliaService, MENSAJE_FAMILIA_SIN_TABLA } from './familia/familia.service.js';
+export type { FamiliaPorTipo, PersonaFamilia } from './familia/familia.js';

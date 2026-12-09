@@ -67,3 +67,28 @@ Validar la nómina sigue en Dolibarr: contabiliza (etapa 5).
 Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
 solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada
 horaria del perfil, certificado 220, soportes de las deducciones y todo lo de las etapas N2–N7.
+
+## Datos del empleado: familia y dotación (solo API)
+
+Funciones nuevas del módulo Dolibarr (diciembre de 2026) portadas solo como API. **Sus tablas las crea
+Dolibarr al actualizar el módulo nómina**: mientras no se actualice, las rutas responden 503 con
+`{ error }` ("falta actualizar el módulo Nómina en Dolibarr"). erp-node nunca crea esas tablas.
+
+### Familia del empleado (`nomina/familia`, Dolibarr 7542990)
+
+Contactos de emergencia, hijos y personas a cargo, y referencias (`llx_nomina_empleado_familia`, una
+fila por persona; `tipo` = EMERGENCIA, CARGO o REFERENCIA). Permiso `nomina.liquidador.write` (o
+administrador), como `api_familia`. Rutas `/api/web/nomina/familia/...`:
+
+| Método y ruta             | Qué hace                                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `GET empleado/:idUsuario` | Personas del empleado por tipo y catálogos (tipos, documentos, parentescos sugeridos)               |
+| `POST guardar`            | Crear o editar (con `rowid`); siempre hay un contacto principal: el primero, o el que se marque     |
+| `POST eliminar`           | Borrar (`rowid`); si era el principal, pasa al siguiente contacto de emergencia                     |
+| `GET listado`             | Contactos de emergencia: `tipo` (EMERGENCIA, CARGO, REFERENCIA, TODOS, SIN_EMERGENCIA), `retirados` |
+| `POST listado/excel`      | Excel con las filas (`ids`) y columnas (`columnas`) visibles de la grilla                           |
+
+`FamiliaService.variablesEmpleado` deja listas las variables `[CONTACTO_EMERGENCIA]`,
+`[TELEFONO_EMERGENCIA]`, `[NUMERO_HIJOS]` y `[PERSONAS_A_CARGO]` para cuando se porten los documentos
+del empleado. La marca _dependiente_ es informativa (no toca la retención). La impresión del
+listado es de la pantalla (web), no de la API.

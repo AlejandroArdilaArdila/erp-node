@@ -4896,3 +4896,29 @@ Decisiones abiertas para el equipo:
 
 Pendiente (siguientes fases): neto de la nómina, prima y su anticipo, pagos a entidades de seguridad
 social, liquidación de contrato; las pantallas web (Angular) de pago y anulación.
+
+### Aplicación web: familia del empleado (reemplaza custom/nomina: api_familia y nomina_familia, Dolibarr 7542990)
+
+Solo API: `/api/web/nomina/familia` (empleado, guardar, eliminar, listado y su Excel), permiso
+`nomina.liquidador.write`. Detalle en `docs/nomina.md`.
+
+**Requiere actualizar el módulo nómina en Dolibarr antes de usarse:** la tabla
+`llx_nomina_empleado_familia` (`sql/llx_nomina_empleado_familia.sql` del módulo) no existe todavía en
+producción; la crea Dolibarr al actualizar el módulo. Mientras tanto las rutas responden 503 con
+`{ error }`. erp-node no la crea (nunca `CREATE`/`ALTER` sobre la base de Dolibarr).
+
+Corrige Dolibarr:
+
+- `empleado/{id}` y `guardar` no revisaban que el empleado fuera de la entidad (se podía registrar
+  familia a un usuario de otra entidad o inexistente): ahora 404 («empleado de otra entidad: 404»).
+- La regla del contacto principal se leía y escribía sin bloqueo: dos guardados a la vez podían dejar
+  dos principales o ninguno. Ahora la fila del empleado se bloquea (`FOR UPDATE`) en la transacción
+  de guardar y de eliminar («el primer contacto de emergencia queda principal, con el empleado
+  bloqueado»).
+- Errores con el status propio: registro inexistente 404 (antes 400).
+
+Pendiente:
+
+- Las variables en los documentos del empleado (`NominaDocumentos`) quedan listas en
+  `FamiliaService.variablesEmpleado`, pero los documentos del empleado aún no están portados.
+- La impresión del listado (grilla) es de la pantalla web, que no hace parte de esta entrega.
