@@ -17,7 +17,7 @@ export interface TipoResolucion {
   grupo: string;
   claveTecnica: boolean;
   fechas: boolean;
-  /** Fechas opcionales (borrador). */
+  /** Fechas opcionales (precuenta). */
   fechasOpcionales?: boolean;
   infoQr?: boolean;
   /** Vínculo de las facturas con la resolución (llx_facturacione_resolucion_*_dian). */
@@ -89,9 +89,9 @@ export const TIPOS_RESOLUCION: readonly TipoResolucion[] = [
   {
     id: 7,
     tabla: 'facturacione_config_invoice_borrador',
-    nombre: 'Facturas',
+    nombre: 'Precuentas',
     auditoria: 'Borrador',
-    grupo: 'Borrador',
+    grupo: 'Precuenta',
     claveTecnica: true,
     fechas: true,
     fechasOpcionales: true,
@@ -105,7 +105,7 @@ export const TIPOS_RESOLUCION: readonly TipoResolucion[] = [
     tabla: 'facturacione_config_creditnote_borrador',
     nombre: 'Notas crédito',
     auditoria: 'Borrador - Notas crédito',
-    grupo: 'Borrador',
+    grupo: 'Precuenta',
     claveTecnica: true,
     fechas: false,
     constante: 'FACTURA_BORRADOR',

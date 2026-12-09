@@ -120,7 +120,7 @@ import { type DatosTerminal, TerminalApi, type VistaTerminal } from './usuarios-
               </mat-select>
             </mat-form-field>
             <mat-form-field>
-              <mat-label>Resolución borrador</mat-label>
+              <mat-label>Resolución precuenta</mat-label>
               <mat-select formControlName="idResolucionBorrador">
                 <mat-option [value]="null">Sin resolución</mat-option>
                 @for (r of v.catalogo.resolucionesBorrador; track r.id) {

@@ -4,7 +4,11 @@
  * secuencia. Compara la tabla de resoluciones del tipo (sin reloj) y las filas nuevas de la
  * auditoría global. Las correcciones se marcan ESPERADA.
  *
- *   npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-resoluciones.mts
+ * erp-node corre con los permisos de producción más sql/2026-12-09_resoluciones-escrituras.sql
+ * (usuario-limitado.mts): antes corría como administrador y no vio que en producción guardar fallaba.
+ *
+ *   COMPARADOR_ORIGEN=mercaboy_prueba_capturas \
+ *     npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-resoluciones.mts
  */
 /**
  * (cabecera común con comparar-configuracion-pos.mts): integros (php/configuracion-pos-copia.php, un guardado por
@@ -36,6 +40,8 @@ const CLAVE_INSTANCIA = env.DOLIBARR_INSTANCE_KEY ?? '';
 const COPIA_PHP = 'mercaboy_prueba_resol_php';
 const COPIA_ERP = 'mercaboy_prueba_resol_erp';
 const DOCUMENTOS = join(tmpdir(), 'documentos-prueba-resol');
+const ORIGEN = env.COMPARADOR_ORIGEN ?? 'mercaboy';
+if (ORIGEN !== 'mercaboy' && !ORIGEN.includes('prueba')) throw new Error('Origen no permitido');
 const mysqlArgs = ['-u', env.LEGACY_DB_USER ?? '', '-h', 'localhost'];
 const mysqlEnv = { ...env, MYSQL_PWD: env.LEGACY_DB_PASSWORD ?? '' };
 rmSync(DOCUMENTOS, { recursive: true, force: true });
@@ -45,7 +51,7 @@ execFileSync(
   'sh',
   [
     '-c',
-    `mysqldump ${mysqlArgs.join(' ')} --single-transaction --routines --triggers --set-gtid-purged=OFF mercaboy > ${volcado}`,
+    `mysqldump ${mysqlArgs.join(' ')} --single-transaction --routines --triggers --set-gtid-purged=OFF ${ORIGEN} > ${volcado}`,
   ],
   { env: mysqlEnv, stdio: ['ignore', 'ignore', 'ignore'] },
 );
@@ -65,11 +71,11 @@ for (const copia of [COPIA_PHP, COPIA_ERP]) {
 }
 rmSync(volcado);
 
-const pool = (database: string) =>
+const pool = (database: string, user = env.LEGACY_DB_USER, password = env.LEGACY_DB_PASSWORD) =>
   createPool({
     socketPath: '/var/lib/mysql/mysql.sock',
-    user: env.LEGACY_DB_USER,
-    password: env.LEGACY_DB_PASSWORD,
+    user,
+    password,
     database,
     dateStrings: true,
     decimalNumbers: false,
@@ -79,7 +85,30 @@ const pool = (database: string) =>
   });
 type Filas = Array<Record<string, unknown>>;
 const dbPhp = pool(COPIA_PHP);
-const dbErpPool = pool(COPIA_ERP);
+const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
+// SIN_GRANT=1 reproduce producción sin el script (guardar falla con "command denied").
+const limitado = usuarioLimitado(
+  mysqlArgs,
+  mysqlEnv,
+  COPIA_ERP,
+  env.SIN_GRANT ? [] : ['sql/2026-12-09_resoluciones-escrituras.sql'],
+);
+process.on('exit', () => {
+  borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
+  if (!env.CONSERVAR_COPIAS) {
+    execFileSync(
+      'mysql',
+      [
+        ...mysqlArgs,
+        '-e',
+        `DROP DATABASE IF EXISTS ${COPIA_PHP}; DROP DATABASE IF EXISTS ${COPIA_ERP}`,
+      ],
+      { env: mysqlEnv },
+    );
+  }
+});
+const dbErpAdmin = pool(COPIA_ERP);
+const dbErpPool = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const q = async (db: ReturnType<typeof pool>, s: string, p: unknown[] = []) =>
   ((await db.query(s, p)) as unknown as [Filas])[0];
 
@@ -167,7 +196,15 @@ const OPS: Op[] = [
     nombre: 'nota de ajuste de documento soporte',
     op: 'add',
     tipo: 9,
-    datos: { prefijo: 'NAS', resolucion: '1', tipo_factura: '1', de: '1', a: '50', fecha_desde: '2026-12-01', fecha_hasta: '2027-12-01' },
+    datos: {
+      prefijo: 'NAS',
+      resolucion: '1',
+      tipo_factura: '1',
+      de: '1',
+      a: '50',
+      fecha_desde: '2026-12-01',
+      fecha_hasta: '2027-12-01',
+    },
     esperada: 'integros no audita las notas de ajuste; erp-node sí',
   },
 ];
@@ -232,18 +269,22 @@ for (const o of OPS) {
   const p = php(o);
   const e = await erp(o);
   const sp = await estado(dbPhp, o.tipo);
-  const se = await estado(dbErpPool, o.tipo);
+  const se = await estado(dbErpAdmin, o.tipo);
   const distintos = (Object.keys(sp) as Array<keyof typeof sp>).filter(
     (k) => JSON.stringify(sp[k]) !== JSON.stringify(se[k]),
   );
   const igual = p.split(':')[0] === e.split(':')[0] && distintos.length === 0;
   const detalle = () => {
     for (const k of distintos)
-      console.log(`    ${k}\n      PHP ${JSON.stringify(sp[k])}\n      ERP ${JSON.stringify(se[k])}`);
+      console.log(
+        `    ${k}\n      PHP ${JSON.stringify(sp[k])}\n      ERP ${JSON.stringify(se[k])}`,
+      );
   };
   if (igual) console.log(`  igual      ${o.nombre}: ${e}`);
   else if (o.esperada) {
-    console.log(`  ESPERADA   ${o.nombre}: PHP ${p} · ERP ${e} [${distintos.join(', ')}] — ${o.esperada}`);
+    console.log(
+      `  ESPERADA   ${o.nombre}: PHP ${p} · ERP ${e} [${distintos.join(', ')}] — ${o.esperada}`,
+    );
     if (env.DETALLE) detalle();
   } else {
     diferencias++;
@@ -253,15 +294,18 @@ for (const o of OPS) {
   // Tras un caso esperado se igualan las copias: la tabla del tipo y la auditoría.
   if (!igual && o.esperada) {
     const tabla = `llx_${TABLAS[o.tipo]}`;
-    await dbErpPool.query(`DELETE FROM ${tabla}`);
+    await dbErpAdmin.query(`DELETE FROM ${tabla}`);
     for (const f of await q(dbPhp, `SELECT * FROM ${tabla}`)) {
-      await dbErpPool.query(`INSERT INTO ${tabla} SET ?`, [f]);
+      await dbErpAdmin.query(`INSERT INTO ${tabla} SET ?`, [f]);
     }
-    await dbErpPool.query('DELETE FROM llx_integros_auditoria_cambios WHERE rowid > ?', [desdeAud]);
+    await dbErpAdmin.query('DELETE FROM llx_integros_auditoria_cambios WHERE rowid > ?', [
+      desdeAud,
+    ]);
     await dbPhp.query('DELETE FROM llx_integros_auditoria_cambios WHERE rowid > ?', [desdeAud]);
   }
 }
 await dbPhp.end();
 await dbErpPool.end();
+await dbErpAdmin.end();
 console.log(diferencias === 0 ? '\nCero diferencias.' : `\n${diferencias} diferencias.`);
 process.exit(diferencias === 0 ? 0 : 1);

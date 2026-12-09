@@ -364,7 +364,7 @@ const haceDias = (n: number) => {
           <dt>Ventas POS</dt><dd class="derecha">{{ pesos(i.totalPos) }}</dd>
           <dt>Ventas electrónicas</dt><dd class="derecha">{{ pesos(i.totalElec) }}</dd>
           @if (i.totalBorrador) {
-            <dt>Borradores</dt><dd class="derecha">{{ pesos(i.totalBorrador) }}</dd>
+            <dt>Precuentas</dt><dd class="derecha">{{ pesos(i.totalBorrador) }}</dd>
           }
           <dt>Devoluciones</dt><dd class="derecha">{{ pesos(i.totalDev) }}</dd>
           <dt>Entradas</dt><dd class="derecha">{{ pesos(i.mEntradas) }}</dd>
@@ -530,7 +530,7 @@ export class AperturasCierres implements OnInit {
   protected readonly TIPOS_DOC: OpcionFiltro[] = [
     'Factura POS',
     'Electrónica',
-    'Borrador',
+    'Precuenta',
     'Devolución',
     'Entrada',
     'Salida',
@@ -648,7 +648,7 @@ export class AperturasCierres implements OnInit {
       );
     agregar('Factura POS', i.facturasPos);
     agregar('Electrónica', i.facturasElec);
-    agregar('Borrador', i.facturasBorrador);
+    agregar('Precuenta', i.facturasBorrador);
     agregar('Devolución', i.devoluciones);
     i.entradasSalidas.forEach((m, n) =>
       filas.push({

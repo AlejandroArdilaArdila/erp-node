@@ -1242,3 +1242,18 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T9c2 publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2 reload
   de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
   electronica/previa y electronica/xml responden 401.
+
+- **Ajustes de Resoluciones de facturación (2026-12-09), sin publicar:** pedido del usuario.
+  - Guardar daba "Error interno del servidor": `erp_node` no tenía INSERT/UPDATE/DELETE en las
+    nueve tablas `llx_facturacione_config_*` (el `SELECT … FOR UPDATE` ya falla sin UPDATE). Script
+    `sql/2026-12-09_resoluciones-escrituras.sql`. El comparador corría como administrador y no lo
+    vio: ahora corre con los permisos de producción (`SIN_GRANT=1` reproduce el error), toma el
+    origen de `COMPARADOR_ORIGEN` y borra sus copias. Con el script: cero diferencias.
+  - "Borrador" pasa a "Precuenta" en lo visible (resoluciones, configuración y cajas del POS,
+    terminal del usuario, aperturas y cierres); la auditoría conserva los textos de integros.
+  - La página: interruptores Factura, POS y Precuenta arriba (con su color); cada uno habilita su
+    pestaña. Pestañas Factura, POS, Precuenta y Documento soporte, cada una con las grillas del
+    documento y de sus notas crédito (notas de ajuste en documento soporte; notas débito solo si
+    ya tienen resoluciones) a todo el alto y ancho; crear y editar en panel lateral (N, D, G).
+  - Pruebas de lo tocado: 11 unitarias, tipos, ESLint, prettier, compilación aparte y el banco
+    (encender Precuenta, editar y guardar).

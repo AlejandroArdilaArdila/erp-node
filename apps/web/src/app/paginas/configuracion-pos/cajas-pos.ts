@@ -473,7 +473,7 @@ export class CajasPos implements OnInit {
   protected readonly resoluciones = [
     { campo: 'resolucionFactura', lista: 'resolucionesFactura', titulo: 'Factura electrónica' },
     { campo: 'resolucionPos', lista: 'resolucionesPos', titulo: 'Documento equivalente POS' },
-    { campo: 'resolucionBorrador', lista: 'resolucionesBorrador', titulo: 'Borrador' },
+    { campo: 'resolucionBorrador', lista: 'resolucionesBorrador', titulo: 'Precuenta' },
   ] as const;
 
   protected readonly hijos = computed(

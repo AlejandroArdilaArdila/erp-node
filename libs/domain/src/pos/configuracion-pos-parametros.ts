@@ -193,8 +193,13 @@ export const PARAMETROS_POS: readonly DefinicionParametroPos[] = [
   }),
   p('FACTURA_ELECTRONICA', 'sino', FACTURACION, 'Facturación electrónica habilitada en el POS'),
   p('FACTURA_POS', 'sino', FACTURACION, 'Documento equivalente POS habilitado'),
-  p('FACTURA_BORRADOR', 'sino', FACTURACION, 'Borrador habilitado en el POS'),
-  p('CONTABILIZAR_FACTURAS_BORRADOR', 'sino', FACTURACION, 'Contabilizar facturas borrador'),
+  // Precuenta es el nombre de la factura borrador en la web; la auditoría conserva el de integrospos
+  p('FACTURA_BORRADOR', 'sino', FACTURACION, 'Precuenta habilitada en el POS', {
+    auditoria: 'Borrador habilitado en el POS (FACTURA_BORRADOR)',
+  }),
+  p('CONTABILIZAR_FACTURAS_BORRADOR', 'sino', FACTURACION, 'Contabilizar precuentas', {
+    auditoria: 'Contabilizar facturas borrador (CONTABILIZAR_FACTURAS_BORRADOR)',
+  }),
   p('APLICAR_RETENCIONES', 'sino', FACTURACION, 'Aplicar retenciones', {
     auditoria: 'Aplicar Retenciones (APLICAR_RETENCIONES)',
     ayuda:
@@ -239,7 +244,7 @@ export const NIVELES_PRECIO: Record<string, string> = {
 /** Tipos de factura de POS_FACTURA_PREDETERMINADA, cada uno si su FACTURA_* está en 1. */
 export const TIPOS_FACTURA_POS: ReadonlyArray<{ valor: string; texto: string; constante: string }> =
   [
-    { valor: 'borrador', texto: 'Borrador', constante: 'FACTURA_BORRADOR' },
+    { valor: 'borrador', texto: 'Precuenta', constante: 'FACTURA_BORRADOR' },
     { valor: 'electronica', texto: 'Electrónica', constante: 'FACTURA_ELECTRONICA' },
     { valor: 'pos', texto: 'POS', constante: 'FACTURA_POS' },
   ];
