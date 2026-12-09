@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { NominasConsultasService, NominasService } from '@erp/domain/nomina';
+import {
+  ContabilizarNominaService,
+  NominasConsultasService,
+  NominasService,
+} from '@erp/domain/nomina';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -29,6 +33,10 @@ const nominas = {
   eliminarNominaEmpleado: vi.fn(async () => ({ status: true, msg: 'ok' })),
   eliminarLiquidacion: vi.fn(async () => ({ status: true, msg: 'ok', updates: [] })),
 };
+const contabilizar = {
+  validar: vi.fn(async () => ({ status: 1, msg: 'ok', advertencias: [] })),
+  revertir: vi.fn(async () => ({ status: 1, msg: 'ok' })),
+};
 const pagina = { rowData: [], count: 0 };
 const consultas = {
   liquidaciones: vi.fn(async () => pagina),
@@ -48,6 +56,7 @@ describe('Liquidaciones de nómina web (e2e)', () => {
         [SesionWebService, sesiones],
         [NominasService, nominas],
         [NominasConsultasService, consultas],
+        [ContabilizarNominaService, contabilizar],
       ],
     });
   });
@@ -120,5 +129,23 @@ describe('Liquidaciones de nómina web (e2e)', () => {
     await con(http().post('/api/web/nomina/nominas/empleados/50/eliminar'), BORRADOR).expect(200);
     expect(nominas.eliminarNominaEmpleado).toHaveBeenCalledWith(quien, 50);
     await con(http().delete('/api/web/nomina/nominas/abc'), BORRADOR).expect(400);
+  });
+
+  it('validar (y simular) y revertir exigen nomina.liquidador.write', async () => {
+    await con(http().post('/api/web/nomina/nominas/12/validar'), LECTOR).send({}).expect(403);
+    await con(http().post('/api/web/nomina/nominas/12/revertir'), LECTOR).expect(403);
+    expect(contabilizar.validar).not.toHaveBeenCalled();
+    const quien = expect.objectContaining({ id: 6 });
+    await con(http().post('/api/web/nomina/nominas/12/validar'), ESCRITOR)
+      .send({ simular: true })
+      .expect(200, { status: 1, msg: 'ok', advertencias: [] });
+    expect(contabilizar.validar).toHaveBeenLastCalledWith(quien, 12, true);
+    // Solo el booleano true simula
+    await con(http().post('/api/web/nomina/nominas/12/validar'), ESCRITOR)
+      .send({ simular: 'si' })
+      .expect(200);
+    expect(contabilizar.validar).toHaveBeenLastCalledWith(quien, 12, false);
+    await con(http().post('/api/web/nomina/nominas/12/revertir'), ESCRITOR).expect(200);
+    expect(contabilizar.revertir).toHaveBeenCalledWith(quien, 12);
   });
 });

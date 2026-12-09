@@ -55,9 +55,11 @@ contra el JavaScript original ejecutado en Node:
 | N3a   | Nómina por empleado (`calcNetPay` y sus funciones), período y días trabajados                | Hecha (2026-12-09): `comparar-nomina-calculo.mts`, 200.000 casos sin diferencias             |
 | N3b   | Novedades → días, valor de horas extra, recurrentes, libranzas, vacaciones, prima, intereses | Hecha (2026-12-09) salvo libranzas (con la pantalla, N3d): mismo comparador, sin diferencias |
 | N3c   | Retención en la fuente (asistente de `nomina2.js`)                                           | Hecha (2026-12-09): mismo comparador, sin diferencias                                        |
-| N3d   | Pantalla del liquidador (crear y editar; guarda con `POST /nominas`)                         | Hecha (2026-12-09): crear y editar (o ver la validada) en la web; validar sigue en Dolibarr  |
+| N3d   | Pantalla del liquidador (crear y editar; guarda con `POST /nominas`)                         | Hecha (2026-12-09): crear y editar (o ver la validada) en la web                             |
+| N3e   | Validar y contabilizar (asiento `nomina`), simular y revertir                                | Hecha (2026-12-09): `comparar-nomina-contabilizar.mts`, sin diferencias                      |
 
-Validar la nómina sigue en Dolibarr: contabiliza (etapa 5).
+Validar la nómina (con su asiento contable) ya está en la web (N3e); de la etapa 5 siguen en Dolibarr
+la PILA, el certificado 220 y la nómina electrónica.
 
 Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
 solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada

@@ -4795,3 +4795,46 @@ con envío a todos (uno por uno, con el resultado de cada uno) o a un empleado.
 - Verificado en el banco con un SMTP falso local (la copia tiene correos reales de los empleados):
   envío directo y con asunto y copia propios, adjunto y variables correctos, historial registrado; la
   configuración de correo de la copia quedó como estaba.
+
+### Aplicación web: validar y contabilizar la nómina, y revertir (reemplaza generatePayrollAccountingEntries, NominaContable::procesar y revertirContabilidadNomina)
+
+`ContabilizarNominaService` y `POST /api/web/nomina/nominas/:id/validar` (`{ simular: true }` hace todo
+y lo deshace, y devuelve el resumen del asiento) y `POST /api/web/nomina/nominas/:id/revertir`, con
+`nomina.liquidador.write` (Dolibarr no pedía permiso). El asiento es función pura
+(`nomina/contabilidad/asiento-nomina.ts`, port de `NominaContable::procesar`): las mismas
+validaciones de configuración por empleado (rol, conceptos, entidades y sus terceros, cuentas de
+incapacidad por clase, deducciones y bonos con cuenta propia, libranzas, vacaciones pagadas por
+anticipado), los mismos débitos y créditos, terceros, etiquetas y orden de inserción
+(`setAsientosContables`), con las provisiones de la fórmula única (`provisionFila`). Después:
+períodos cerrados (como integros: no recontabiliza en uno cerrado y corre la fecha en modo
+"mover"), partida doble, estado 2, historial "validar" y las advertencias de pasivos laborales a
+nombre de terceros. En la web: "Validar y contabilizar" en el detalle de una liquidación activa
+(primero simula y muestra líneas, débitos, créditos y advertencias, o los errores por empleado en
+grilla) y "Revertir contabilización" en una liquidada.
+
+- Comparador `sql/diagnostico/comparar-nomina-contabilizar.mts` (PHP real contra erp-node, cada uno
+  en su copia, recorriendo las 8 liquidaciones del banco por fecha): **cero diferencias** en
+  revertir, simular (estado, mensaje, errores, resumen, advertencias) y validar (las ~930 filas del
+  libro de cada liquidación, estado de la liquidación y de sus filas, historial), con los permisos
+  de producción. Corre con `COMPARADOR_ORIGEN=mercaboy_prueba_capturas` y borra sus copias.
+- No hace falta GRANT nuevo: el libro ya tenía INSERT, DELETE (`sql/2026-11-30_asientos-venta.sql`)
+  y los UPDATE de estado y el historial están en `sql/2026-12-08_nomina-escrituras.sql`.
+
+Correcciones:
+
+- Asiento, estado e historial van en UNA transacción. En PHP el asiento se confirmaba primero: si
+  fallaba el UPDATE de estado, quedaba contabilizada pero activa.
+- Las filas eliminadas de la liquidación (status 3) no se contabilizan ni vuelven a status 2 (PHP
+  las contabilizaba y, al validar, las revivía con `SET status = 2` sobre todas las filas). El
+  resumen del historial tampoco las cuenta.
+- Cuando el asiento no cuadra, además de "No hay partida doble" (ahora con los valores, que PHP
+  devolvía aparte) dice **qué empleado** no cuadra y por qué. En el banco: NOM-2026-4-I y
+  NOM-2026-5-I no se pueden validar ni en Dolibarr ni en la web porque Camila Quintero tiene una
+  deducción recurrente "prestam moto" de $1.000.000 mayor que lo que devenga: su neto (−$65.896) se
+  guardó en 0 y el asiento queda corto por esa diferencia. **Decisión del equipo:** revisar esa
+  deducción (o partirla) en mercaboy; y si la liquidación debería avisar o impedir un neto negativo
+  al guardar (hoy lo deja en 0 sin aviso).
+- Revertir revisa los períodos cerrados antes de borrar el asiento (antes dependía del trigger) y
+  deja historial "revertir" (PHP no dejaba nada).
+- Sin el registro de errores contables de integros (`registrarErrorContable`): el error se muestra
+  en la pantalla.

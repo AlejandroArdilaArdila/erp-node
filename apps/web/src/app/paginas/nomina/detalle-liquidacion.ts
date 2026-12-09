@@ -37,11 +37,14 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { EnvioDesprendibles } from './envio-desprendibles';
+import { ValidacionNomina } from './validacion-nomina';
 import {
   type EmpleadoLiquidacion,
+  type EstadoLiquidacion,
   type LiquidacionNomina,
   NominaApi,
   ORDENABLES_DETALLE,
+  type ResultadoValidarNomina,
 } from './nomina-api';
 
 interface Fila {
@@ -104,7 +107,8 @@ const pesos = (t: string | null | undefined) =>
 /**
  * Detalle de una liquidación (el desplegable del listado de liquidador_list.php): totales y
  * empleados (detalleNomina). Sin validar, se puede quitar un empleado o eliminar la liquidación
- * (nomina.liquidador.delete).
+ * (nomina.liquidador.delete), y validarla y contabilizarla; validada, revertir la contabilización
+ * (nomina.liquidador.write).
  */
 @Component({
   selector: 'erp-detalle-liquidacion',
@@ -118,6 +122,7 @@ const pesos = (t: string | null | undefined) =>
     MatButtonModule,
     MatIconModule,
     MatTooltipModule,
+    ValidacionNomina,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
@@ -159,6 +164,13 @@ const pesos = (t: string | null | undefined) =>
     </div>
     @if (correo()) {
       <erp-envio-desprendibles [idNomina]="liquidacion().llt_rowid" (cerrar)="correo.set(false)" />
+    }
+    @if (validacion()) {
+      <erp-validacion-nomina
+        [idNomina]="liquidacion().llt_rowid"
+        (cerrar)="validacion.set(false)"
+        (validada)="alValidar($event)"
+      />
     }
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -288,9 +300,21 @@ const pesos = (t: string | null | undefined) =>
       </ejs-grid>
     </div>
     <div class="acciones">
-      <span class="ayuda"
-        >Validar sigue en el ERP actual.</span
-      >
+      <span class="ayuda">
+        @if (liquidacion().llt_status === 2) {
+          Validada y contabilizada.
+        }
+      </span>
+      @if (puedeValidar() && !validacion()) {
+        <button mat-flat-button type="button" erpAtajo="V" (click)="validacion.set(true)">
+          <mat-icon>task_alt</mat-icon> Validar y contabilizar
+        </button>
+      }
+      @if (puedeRevertir()) {
+        <button mat-stroked-button type="button" class="peligro" [disabled]="revirtiendo()" (click)="revertir()">
+          <mat-icon>undo</mat-icon> Revertir contabilización
+        </button>
+      }
       @if (puedeAbrir()) {
         <button
           mat-stroked-button
@@ -369,6 +393,8 @@ export class DetalleLiquidacion implements OnInit {
   readonly eliminada = output<void>();
   /** Abrir esta liquidación en el liquidador web (editar, o ver si está validada). */
   readonly abrirLiquidador = output<number>();
+  /** Cambió el estado (validada: 2, revertida: 1). */
+  readonly cambiada = output<EstadoLiquidacion>();
 
   protected readonly error = signal<string | null>(null);
   protected readonly descargando = signal(false);
@@ -385,6 +411,15 @@ export class DetalleLiquidacion implements OnInit {
     return TOTALES.map(([clave, etiqueta]) => ({ clave, etiqueta, valor: pesos(d?.[clave]) }));
   });
   protected readonly puedeAbrir = computed(() => this.sesion.tiene('nomina.liquidador.write'));
+  /** El panel para validar y contabilizar abierto. */
+  protected readonly validacion = signal(false);
+  protected readonly revirtiendo = signal(false);
+  protected readonly puedeValidar = computed(
+    () => this.liquidacion().llt_status === 1 && this.sesion.tiene('nomina.liquidador.write'),
+  );
+  protected readonly puedeRevertir = computed(
+    () => this.liquidacion().llt_status === 2 && this.sesion.tiene('nomina.liquidador.write'),
+  );
   /** Sin validar y con permiso de borrar (como el listado de Dolibarr). */
   protected readonly puedeBorrar = computed(
     () => this.liquidacion().llt_status !== 2 && this.sesion.tiene('nomina.liquidador.delete'),
@@ -481,6 +516,44 @@ export class DetalleLiquidacion implements OnInit {
       this.eliminada.emit();
     } catch (e) {
       this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected alValidar(r: ResultadoValidarNomina): void {
+    this.validacion.set(false);
+    const n = r.advertencias?.length ?? 0;
+    this.aviso.open(
+      `Liquidación validada y contabilizada${n ? ` (${n} advertencia(s))` : ''}`,
+      'Cerrar',
+      { duration: 6000 },
+    );
+    if (n) this.error.set(r.advertencias?.join(' · ') ?? null);
+    this.cambiada.emit(2);
+  }
+
+  protected async revertir(): Promise<void> {
+    const l = this.liquidacion();
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Revertir contabilización',
+      mensaje: `¿Borrar el asiento de ${l.llt_ref ?? l.llt_rowid} y volver la liquidación a Activa? No se puede si ya tiene egresos o pagos a entidades del mes.`,
+      aceptar: 'Revertir',
+      peligro: true,
+    });
+    if (!si) return;
+    this.revirtiendo.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.revertirNomina(l.llt_rowid);
+      if (r.status !== 1) {
+        this.error.set(r.msg);
+        return;
+      }
+      this.aviso.open(r.msg, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit(1);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.revirtiendo.set(false);
     }
   }
 

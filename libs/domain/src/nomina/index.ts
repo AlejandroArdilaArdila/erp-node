@@ -77,6 +77,13 @@ export {
   DocumentosNominaService,
 } from './documentos/documentos-nomina.service.js';
 export { CorreoNominaService } from './documentos/correo-nomina.service.js';
+// Validar y contabilizar una liquidación (asiento doc_type 'nomina') y revertirlo.
+export {
+  ContabilizarNominaService,
+  type ResultadoRevertirNomina,
+  type ResultadoValidarNomina,
+} from './contabilidad/contabilizar-nomina.service.js';
+export type { ErrorAsiento } from './contabilidad/asiento-nomina.js';
 // N3d: el liquidador en el servidor (calcula la nómina del período sin el navegador).
 export {
   CAMPOS_MANUALES,

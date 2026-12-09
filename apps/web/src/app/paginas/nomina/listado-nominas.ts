@@ -323,6 +323,7 @@ const MESES = [
           <erp-detalle-liquidacion
             [liquidacion]="x"
             (eliminada)="eliminada()"
+            (cambiada)="cambiada(x, $event)"
             (abrirLiquidador)="abrirLiquidador($event)"
           />
         }
@@ -458,6 +459,12 @@ export class ListadoNominas implements OnInit {
   protected alVolver(guardada: boolean): void {
     this.liquidando.set(false);
     if (guardada) this.recargar();
+  }
+
+  /** Validada o revertida: el panel sigue abierto con el estado nuevo y el listado se recarga. */
+  protected cambiada(l: LiquidacionNomina, status: EstadoLiquidacion): void {
+    this.abierta.set({ ...l, llt_status: status });
+    this.recargar();
   }
 
   protected eliminada(): void {

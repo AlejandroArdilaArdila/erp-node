@@ -20,6 +20,7 @@ import {
 } from '@erp/domain/auth';
 import {
   type ArchivoNomina,
+  ContabilizarNominaService,
   CorreoNominaService,
   DocumentosNominaService,
   NominasConsultasService,
@@ -54,6 +55,7 @@ export class NominaLiquidacionWebController {
     private readonly consultas: NominasConsultasService,
     private readonly documentos: DocumentosNominaService,
     private readonly correo: CorreoNominaService,
+    private readonly contabilizar: ContabilizarNominaService,
   ) {}
 
   private static archivo(a: ArchivoNomina): StreamableFile {
@@ -125,6 +127,37 @@ export class NominaLiquidacionWebController {
     @Body() cuerpo: unknown,
   ) {
     return this.correo.enviar(actor, id, cuerpo);
+  }
+
+  @Post(':id/validar')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Validar y contabilizar la liquidación (generatePayrollAccountingEntries): asiento doc_type nomina, estado 2 e historial; con simular hace lo mismo y lo deshace, y devuelve el resumen del asiento',
+  })
+  @ApiBody({ schema: { example: { simular: true } } })
+  validar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    const simular =
+      typeof cuerpo === 'object' &&
+      cuerpo !== null &&
+      (cuerpo as { simular?: unknown }).simular === true;
+    return this.contabilizar.validar(actor, id, simular);
+  }
+
+  @Post(':id/revertir')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Revertir la contabilización (revertirContabilidadNomina): borra el asiento y la liquidación vuelve a Activa; no si tiene egresos o pagos a entidades del mes',
+  })
+  revertir(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.contabilizar.revertir(actor, id);
   }
 
   @Get(':id/empleados/:idFila/desprendible')

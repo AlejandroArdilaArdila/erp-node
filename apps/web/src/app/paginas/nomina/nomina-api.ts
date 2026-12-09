@@ -529,6 +529,28 @@ export interface DatosCorreoNomina {
   mensajeDefecto?: string;
   empleados?: EmpleadoCorreoNomina[];
 }
+/** Error de configuración contable de un empleado al validar (NominaContable::procesar). */
+export interface ErrorAsientoNomina {
+  id_empleado: number;
+  empleado: string;
+  tipo: string;
+  entidad: string;
+  detalle: string;
+  solucion: string;
+  tab_config?: number;
+}
+
+/** Respuesta de validar y contabilizar (o simularlo). */
+export interface ResultadoValidarNomina {
+  status: 0 | 1;
+  msg: string;
+  advertencias?: string[];
+  errores?: ErrorAsientoNomina[];
+  fechaContable?: string;
+  simulado?: true;
+  resumen?: { lineas: number; debito: string; credito: string };
+}
+
 export interface RespuestaCorreoNomina {
   status: 0 | 1;
   msg: string;
@@ -877,6 +899,18 @@ export class NominaApi {
   ): Promise<RespuestaCorreoNomina> {
     return firstValueFrom(
       this.http.post<RespuestaCorreoNomina>(`${NOMINAS}/${idNomina}/desprendibles/correo`, cuerpo),
+    );
+  }
+
+  // Validar y contabilizar
+  validarNomina(idNomina: number, simular: boolean): Promise<ResultadoValidarNomina> {
+    return firstValueFrom(
+      this.http.post<ResultadoValidarNomina>(`${NOMINAS}/${idNomina}/validar`, { simular }),
+    );
+  }
+  revertirNomina(idNomina: number): Promise<{ status: 0 | 1; msg: string }> {
+    return firstValueFrom(
+      this.http.post<{ status: 0 | 1; msg: string }>(`${NOMINAS}/${idNomina}/revertir`, {}),
     );
   }
 

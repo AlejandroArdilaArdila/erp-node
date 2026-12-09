@@ -126,6 +126,8 @@ export function fmtPct(tasa: Decimal, yaEsPorcentaje = false): string {
 
 /** Fila de llx_nomina_liquidador del mes con lo que necesita el cálculo y la explicación. */
 export interface FilaNominaMes {
+  /** rowid de llx_nomina_liquidador. */
+  idFila?: number;
   idUsuario: number;
   nombre: string;
   idLiquidacion: number;

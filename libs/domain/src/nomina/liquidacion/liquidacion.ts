@@ -846,6 +846,7 @@ export const ETIQUETAS_ACCION: Record<string, string> = {
   plantilla_subir: 'Subió plantilla a',
   separar: 'Separó por centro de costo',
   correo: 'Envió por correo el desprendible de',
+  revertir: 'Revirtió la contabilización de',
 };
 
 export const corto = (t: string, n: number) => [...t].slice(0, n).join('');

@@ -962,3 +962,15 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   envíos correctos, historial registrado. No se envió ningún correo real.
 
 - **Publicado (2026-12-09):** con la autorización del usuario, API (health 200; formulario de correo sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
+
+### Nómina: validar y contabilizar, simular y revertir (2026-12-09)
+
+- Pedido del usuario: "sigue con validar y contabilizar la nómina".
+- Asiento puro (`asiento-nomina.ts`), repositorio, `ContabilizarNominaService` (validar con
+  simulación, revertir), rutas `:id/validar` y `:id/revertir`, panel "Validar y contabilizar" y botón
+  "Revertir contabilización" en el detalle.
+- **Verificación:** unitarias (17 del asiento, 9 del servicio), e2e de liquidaciones (5),
+  comparador contra el PHP real sin diferencias en las 8 liquidaciones del banco, y la pantalla en
+  el banco (simular, error de descuadre, validar NOM-2026-3-II y revertirla; la copia quedó como
+  estaba). Hallazgo: NOM-2026-4-I y 5-I no cuadran tampoco en Dolibarr (deducción mayor que el
+  devengado de una empleada); documentado en pendientes.

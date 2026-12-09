@@ -9,6 +9,7 @@ import {
   CERO,
   CONCEPTOS_PROVISION_MES,
   type ConceptoProvisionMes,
+  type ProvisionFila,
 } from '../prestaciones/index.js';
 import {
   cuentasEntidades,
@@ -38,6 +39,7 @@ import {
   type Guardado,
   hayMovimiento,
   type LiquidacionContratoFila,
+  provisionDeFila,
   refProvision,
   totalesTexto,
   txt,
@@ -144,6 +146,21 @@ export class ProvisionesService {
     });
   }
 
+  /**
+   * Provisiones y aportes del empleador de cada fila (status 1 y 2) de una liquidación, por rowid
+   * de llx_nomina_liquidador: lo que el asiento de la nómina causa (calcularProvisionesEmpleado).
+   */
+  async provisionesLiquidacion(
+    ej: LegacyEjecutor,
+    idLiquidacion: number,
+  ): Promise<Map<number, ProvisionFila>> {
+    const cfg = await this.config();
+    const crudas = await this.repo.filasNomina(ej, [idLiquidacion]);
+    const ids = [...new Set(crudas.map((f) => entero(f.fk_user)))];
+    const filas = await this.armarFilas(ej, crudas, ids);
+    return new Map(filas.map((f) => [f.idFila ?? 0, provisionDeFila(f, cfg)]));
+  }
+
   /** Filas de nómina con las vacaciones compensadas de su período (vacacionesCompensadasFila). */
   private async armarFilas(
     ej: LegacyEjecutor,
@@ -180,6 +197,7 @@ export class ProvisionesService {
       }
       const pensionado = texto(f.pensionado);
       return {
+        idFila: entero(f.rowid),
         idUsuario: u,
         nombre: texto(f.nombre) ?? '',
         idLiquidacion: entero(f.fk_liquidaciones_totales),

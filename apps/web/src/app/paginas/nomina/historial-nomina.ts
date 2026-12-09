@@ -52,6 +52,7 @@ const ACCIONES: Record<string, string> = {
   incluir: 'Agregó empleado',
   plantilla_bajar: 'Bajó plantilla',
   correo: 'Envió desprendible',
+  revertir: 'Revirtió contabilización',
   separar: 'Separó por centro de costo',
 };
 
