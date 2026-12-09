@@ -32,13 +32,14 @@ muestra Nómina (menú Personas) y las pestañas de nómina de la ficha del usua
 "en migración". Permisos de escritura: `sql/2026-12-08_nomina-escrituras.sql` (probado con los
 comparadores de perfil y configuración y los permisos de producción: cero diferencias).
 
-| Etapa web | Pantallas                                                                                                                                                                                               | Estado             |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| N0        | Función encendida en la sesión, menú, script GRANT                                                                                                                                                      | Hecha (2026-12-09) |
-| N1        | Nómina: Empleados (banco, bonos y deducciones), Seguridad social, Conceptos, Valores del año, Ajustes. Ficha del usuario: Perfil de Nómina (datos, libranzas, deducciones, liquidaciones), RRHH y Banco | Hecha (2026-12-09) |
-| N2        | Listado de nóminas e historial de acciones                                                                                                                                                              | Hecha (2026-12-09) |
-| N3        | Liquidar (antes, comparador de la liquidación en cero diferencias)                                                                                                                                      | Pendiente          |
-| N4–N7     | Provisiones; vacaciones, prima y cesantías; novedades y retiro; turnos, jornada y horas extra                                                                                                           | Pendiente          |
+| Etapa web | Pantallas                                                                                                                                                                                               | Estado                        |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| N0        | Función encendida en la sesión, menú, script GRANT                                                                                                                                                      | Hecha (2026-12-09)            |
+| N1        | Nómina: Empleados (banco, bonos y deducciones), Seguridad social, Conceptos, Valores del año, Ajustes. Ficha del usuario: Perfil de Nómina (datos, libranzas, deducciones, liquidaciones), RRHH y Banco | Hecha (2026-12-09)            |
+| N2        | Listado de nóminas e historial de acciones                                                                                                                                                              | Hecha (2026-12-09)            |
+| N3        | Liquidar (antes, comparador de la liquidación en cero diferencias)                                                                                                                                      | Pendiente                     |
+| N4        | Provisiones: comparador de la API (N4a), pantalla (N4b); pagos a entidades (N4c)                                                                                                                        | N4a y N4b hechas (2026-12-09) |
+| N5–N7     | Vacaciones, prima y cesantías; novedades y retiro; turnos, jornada y horas extra                                                                                                                        | Pendiente                     |
 
 N2: pestañas Liquidaciones (año y mes, tarjetas por estado, panel con totales y empleados; quitar
 un empleado o eliminar la liquidación sin validar con `nomina.liquidador.delete`) e Historial

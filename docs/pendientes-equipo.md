@@ -4838,3 +4838,23 @@ Correcciones:
   deja historial "revertir" (PHP no dejaba nada).
 - Sin el registro de errores contables de integros (`registrarErrorContable`): el error se muestra
   en la pantalla.
+
+### Aplicación web: provisiones (N4a comparador y N4b pantalla)
+
+- **Comparador** `sql/diagnostico/comparar-nomina-provisiones.mts` (arnés
+  `php/nomina-provisiones-copia.php`, PHP real contra `ProvisionesService`, cada uno en su copia):
+  stats, listado, detalle de cada mes y de cada liquidación, auditoría, pago a entidades de cada mes y
+  consolidado; recalcular cada mes y todos, supplies, updateSupplies y su vista previa, comparando
+  también `llx_provisiones_empleador` y su historial. **Cero diferencias** en 70 comparaciones con
+  los permisos de producción; esperadas: bancos filtrados por entidad, 400 en vez de status 0 y el
+  cruce con la PILA del detalle (etapa 5). Los datos del banco no tienen prima pagada, vacaciones
+  compensadas ni liquidaciones de contrato: esos caminos los cubren las unitarias.
+- **Pantalla:** pestaña Provisiones de Nómina (`nomina.liquidador.read`): meses (fila APR con
+  prestaciones, aportes, estado de la nómina y lo pendiente con las entidades), detalle del mes en
+  panel (mes completo o cada liquidación; cada valor con su fórmula en el tooltip; empleados;
+  entidades del mes y pagos registrados; recalcular la fila si difiere de sus nóminas, con
+  `nomina.liquidador.write`), "Por pagar a entidades" (consolidado por año) y "Auditoría"
+  (`nomina.provisiones.auditar`: guardado contra nóminas y contra el libro, recalcular un mes o los
+  que difieren). En Dolibarr la auditoría se abría escribiendo "ndev"; aquí es una vista con permiso.
+- Siguen en Dolibarr: registrar y anular pagos a entidades (N4c, crean egresos contables), PDF y
+  Excel de la provisión, PILA y nómina electrónica (etapa 5).

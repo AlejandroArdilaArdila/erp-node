@@ -8,6 +8,7 @@ import { ConceptosNomina } from './conceptos-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { ListadoNominas } from './listado-nominas';
+import { ProvisionesNomina } from './provisiones-nomina';
 import { SeguridadSocialNomina } from './seguridad-social-nomina';
 import { ValoresAnualesNomina } from './valores-anuales-nomina';
 
@@ -16,7 +17,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * encendida (NOMINA_WEB); si no, "en migración" y se sigue usando en Dolibarr. Se migra por etapas
  * (docs/nomina.md): Liquidaciones e Historial (nomina.liquidador.read), Configuración (empleados,
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
- * (administradores). Liquidar, provisiones, prestaciones, novedades y turnos siguen en Dolibarr.
+ * (administradores), y Provisiones. Prestaciones, novedades y turnos siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-nomina',
@@ -29,6 +30,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     ListadoNominas,
     MatIconModule,
     MatTabsModule,
+    ProvisionesNomina,
     SeguridadSocialNomina,
     ValoresAnualesNomina,
   ],
@@ -40,8 +42,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> Liquidar, las prestaciones y las novedades todavía se hacen en
-          el ERP actual.
+          <mat-icon>info</mat-icon> Vacaciones, prima, cesantías, novedades y turnos todavía se
+          hacen en el ERP actual.
         </p>
       </header>
       @if (verListado() || verConfiguracion() || admin()) {
@@ -52,6 +54,9 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             </mat-tab>
             <mat-tab label="Historial">
               <ng-template matTabContent><erp-historial-nomina /></ng-template>
+            </mat-tab>
+            <mat-tab label="Provisiones">
+              <ng-template matTabContent><erp-provisiones-nomina /></ng-template>
             </mat-tab>
           }
           @if (verConfiguracion()) {

@@ -529,6 +529,138 @@ export interface DatosCorreoNomina {
   mensajeDefecto?: string;
   empleados?: EmpleadoCorreoNomina[];
 }
+// Provisiones del empleador (llx_provisiones_empleador, filas APR-AAAA-MM)
+export interface ProvisionMes {
+  lpe_rowid: number;
+  lpe_ref: string | null;
+  lpe_fecha: string | null;
+  lpe_cesantias: string | null;
+  lpe_interes_cesantias: string | null;
+  lpe_prima_servicios: string | null;
+  lpe_provision_vacaciones: string | null;
+  lpe_pension: string | null;
+  lpe_caja_compensacion: string | null;
+  lpe_riesgos_laborales: string | null;
+  lpe_salud: string | null;
+  lpe_sena: string | null;
+  lpe_icbf: string | null;
+  lpe_total: string | null;
+  lpe_total_neto: string | null;
+  lpe_tms: string | null;
+  /** Estado de las nóminas del mes: 2 todas validadas, 1 alguna sin validar. */
+  nomina_estado: number;
+  refs_borrador: string[];
+  pago_entidades: { causado: string; pagado: string; pendiente: string; pendientes: number };
+}
+export const ORDENABLES_PROVISIONES = [
+  'lpe_ref',
+  'lpe_fecha',
+  'lpe_cesantias',
+  'lpe_interes_cesantias',
+  'lpe_prima_servicios',
+  'lpe_provision_vacaciones',
+  'lpe_pension',
+  'lpe_caja_compensacion',
+  'lpe_riesgos_laborales',
+  'lpe_salud',
+  'lpe_sena',
+  'lpe_icbf',
+  'lpe_total',
+  'lpe_total_neto',
+  'lpe_tms',
+];
+export interface EstadisticasProvisiones {
+  year: number;
+  meses: number;
+  prestaciones: string;
+  aportes: string;
+  devengado: string;
+  ultimo: string;
+}
+/** Un valor con su explicación (fórmula con los números reales, nota y motivo). */
+export interface ExplicacionProvision {
+  valor: string | number;
+  formula: string;
+  nota?: string | null;
+  motivo_codigo: string | null;
+  motivo_texto: string | null;
+}
+export interface DetalleProvisionMes {
+  year: number;
+  month: number;
+  liquidaciones: Array<{ id: number; ref: string; status: number }>;
+  seleccion: number | null;
+  conceptos: Record<string, ExplicacionProvision>;
+  encabezados: Record<string, string>;
+  difiere_guardado: boolean;
+  empleados: Array<{
+    fk_user: number;
+    nombre: string;
+    liquidacion: string;
+    base_prestaciones: string | number;
+    base_aportes: string | number;
+    conceptos: Record<string, ExplicacionProvision>;
+  }>;
+  liquidaciones_contrato: Array<Record<string, unknown>>;
+  avisos: string[];
+}
+export interface AuditoriaProvisionMes {
+  year: number;
+  month: number;
+  ref: string;
+  fk_provision: number | null;
+  liquidaciones: Array<{ id: number; ref: string; status: number }>;
+  conceptos: Array<{
+    concepto: string;
+    label: string;
+    guardado: string | number;
+    esperado: string | number;
+    contabilizado: string | number;
+    dif_guardado: string | number;
+    dif_contable: string | number;
+  }>;
+  alerta_guardado: boolean;
+  alerta_contable: boolean;
+}
+export interface EntidadPorPagar {
+  fk_soc: number;
+  nombre: string;
+  nit: string | null;
+  tipo: string;
+  tipo_label: string;
+  causado: string | number;
+  pagado: string | number;
+  pendiente: string | number;
+  meses_pendientes?: number;
+}
+export interface PagoEntidadesMes {
+  mes: string;
+  disponible: number;
+  refs_borrador: string[];
+  entidades: EntidadPorPagar[];
+  pagos: Array<{
+    fk_egreso: number;
+    ref: string | null;
+    fecha: string;
+    anulado: number;
+    nombre: string | null;
+    tipo_label: string | null;
+    valor: string;
+    banco: string | null;
+  }>;
+}
+export interface ConsolidadoEntidades {
+  anio: number;
+  anios: number[];
+  disponible: number;
+  entidades: EntidadPorPagar[];
+}
+export interface RecalculoProvisiones {
+  status: 0 | 1;
+  msg: string;
+  resultados: Array<{ ref: string; status: boolean; msg: string }>;
+}
+
 /** Error de configuración contable de un empleado al validar (NominaContable::procesar). */
 export interface ErrorAsientoNomina {
   id_empleado: number;
@@ -899,6 +1031,70 @@ export class NominaApi {
   ): Promise<RespuestaCorreoNomina> {
     return firstValueFrom(
       this.http.post<RespuestaCorreoNomina>(`${NOMINAS}/${idNomina}/desprendibles/correo`, cuerpo),
+    );
+  }
+
+  // Provisiones
+  async provisiones(
+    anio: number,
+    mes: number,
+    q: ConsultaServidor,
+  ): Promise<{ filas: ProvisionMes[]; total: number }> {
+    return pagina(
+      await firstValueFrom(
+        this.http.post<PaginaNomina<ProvisionMes>>(`${BASE}/provisiones/consulta`, {
+          year: anio,
+          month: mes,
+          ...q,
+        }),
+      ),
+    );
+  }
+  estadisticasProvisiones(anio: number): Promise<EstadisticasProvisiones> {
+    return firstValueFrom(
+      this.http.get<EstadisticasProvisiones>(`${BASE}/provisiones/estadisticas`, {
+        params: { year: String(anio) },
+      }),
+    );
+  }
+  detalleProvision(anio: number, mes: number, liquidacion: number): Promise<DetalleProvisionMes> {
+    return firstValueFrom(
+      this.http.get<DetalleProvisionMes>(`${BASE}/provisiones/detalle`, {
+        params: { year: String(anio), month: String(mes), liquidacion: String(liquidacion) },
+      }),
+    );
+  }
+  async auditoriaProvisiones(): Promise<AuditoriaProvisionMes[]> {
+    return (
+      await firstValueFrom(
+        this.http.get<{ meses: AuditoriaProvisionMes[] }>(`${BASE}/provisiones/auditoria`),
+      )
+    ).meses;
+  }
+  recalcularProvisionesMes(
+    cuerpo: { year: number; month: number } | { todos: 1 },
+  ): Promise<RecalculoProvisiones> {
+    return firstValueFrom(
+      this.http.post<RecalculoProvisiones>(`${BASE}/provisiones/recalcular`, cuerpo),
+    );
+  }
+  recalcularProvision(id: number): Promise<{ msg: string; status: number }> {
+    return firstValueFrom(
+      this.http.post<{ msg: string; status: number }>(`${BASE}/provisiones/${id}/recalcular`, {}),
+    );
+  }
+  pagoEntidades(anio: number, mes: number): Promise<PagoEntidadesMes> {
+    return firstValueFrom(
+      this.http.get<PagoEntidadesMes>(`${BASE}/provisiones/pago-entidades`, {
+        params: { year: String(anio), month: String(mes) },
+      }),
+    );
+  }
+  consolidadoEntidades(anio: number): Promise<ConsolidadoEntidades> {
+    return firstValueFrom(
+      this.http.get<ConsolidadoEntidades>(`${BASE}/provisiones/pago-entidades/consolidado`, {
+        params: { anio: String(anio) },
+      }),
     );
   }
 

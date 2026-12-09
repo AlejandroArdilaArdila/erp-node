@@ -976,3 +976,13 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   devengado de una empleada); documentado en pendientes.
 
 - **Publicado (2026-12-09):** con la autorización del usuario, API (`npm run build`, `pm2 reload`, health 200; `:id/validar` sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
+
+### Nómina N4: provisiones, comparador y pantalla (2026-12-09)
+
+- Pedido del usuario: "sigue con N4, provisiones".
+- N4a: comparador de la API de provisiones contra el PHP (no tenía): cero diferencias en 70
+  comparaciones, lecturas y escrituras.
+- N4b: pestaña Provisiones (meses, detalle explicado, por pagar a entidades, auditoría).
+- **Verificación:** `npm run check` (4134 + 433), `web:test` (178) y banco: listado, detalle de
+  APR-2026-03 (mes completo, 98 filas de empleados), entidades y auditoría.
+- Sin SQL nuevo. Pendiente N4c: pagar y anular pagos a entidades.
