@@ -152,6 +152,10 @@ export class LiquidacionContratoService {
     const semestre = Number(fin.slice(5, 7)) <= 6 ? 1 : 2;
     const inicioSemestre = `${anio}-${semestre === 1 ? '01' : '07'}-01`;
     const smmlv = decConst('SALARIO_MINIMO');
+    // Días de vacaciones y lo ya pagado por vacaciones en nómina se cuentan desde la misma fecha
+    // (la "desde" de Cuadrar valores si se movió): lo pagado antes corresponde a días que ya no
+    // entran en el cálculo y, restado, dejaba las vacaciones en 0 (Dolibarr 0284074).
+    const desdeVacaciones = ajustes.fechas.vacaciones ?? inicioCalculo;
 
     const [
       variable,
@@ -173,8 +177,8 @@ export class LiquidacionContratoService {
       this.horasTurnos(id, empleado.esRotativo, periodo.inicio, periodo.fin),
       this.repo.nominaPagada(ej, id, periodo.inicio, periodo.fin),
       this.repo.novedadesNoComputables(ej, id, fin),
-      this.repo.vacacionesTomadas(ej, id, ajustes.fechas.vacaciones ?? inicioCalculo),
-      this.repo.pagadoEnNominas(ej, id, 'valor_vacaciones_periodo', inicioCalculo),
+      this.repo.vacacionesTomadas(ej, id, desdeVacaciones),
+      this.repo.pagadoEnNominas(ej, id, 'valor_vacaciones_periodo', desdeVacaciones),
       this.repo.primaRegistrada(ej, id, anio, semestre),
       this.repo.pagadoEnNominas(ej, id, 'valor_prima_periodo', inicioSemestre),
       this.repo.primaAnticipada(ej, id, anio, semestre),

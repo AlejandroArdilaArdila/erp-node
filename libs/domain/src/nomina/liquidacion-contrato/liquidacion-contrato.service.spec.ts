@@ -136,6 +136,27 @@ describe('LiquidacionContratoService', () => {
     expect(r2.fecha_termina_contrato).toBe('2026-03-12');
   });
 
+  it('lo pagado en nómina por vacaciones se cuenta desde la fecha "desde" de vacaciones', async () => {
+    const { servicio, repo } = crear();
+    await servicio.liquidacion(actor, 3, {});
+    expect(repo.pagadoEnNominas).toHaveBeenCalledWith(
+      'db',
+      3,
+      'valor_vacaciones_periodo',
+      '2025-07-01',
+    );
+    repo.pagadoEnNominas.mockClear();
+    repo.vacacionesTomadas.mockClear();
+    await servicio.liquidacion(actor, 3, { desdeVacaciones: '2026-01-01' });
+    expect(repo.vacacionesTomadas).toHaveBeenCalledWith('db', 3, '2026-01-01');
+    expect(repo.pagadoEnNominas).toHaveBeenCalledWith(
+      'db',
+      3,
+      'valor_vacaciones_periodo',
+      '2026-01-01',
+    );
+  });
+
   it('empleado de otra entidad o inexistente: 404', async () => {
     const { servicio } = crear({ empleado: vi.fn(async () => null) });
     expect(await error(servicio.liquidacion(actor, 9, {}))).toMatchObject({ status: 404 });

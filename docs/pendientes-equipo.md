@@ -4492,6 +4492,12 @@ Corrige Dolibarr:
 - Reinicio en una transacción con `FOR UPDATE`; período contable cerrado responde 409 (antes HTTP 200
   con status 300).
 
+Igual que Dolibarr 0284074 (2026-12-04): lo pagado en nómina por vacaciones
+(`valor_vacaciones_periodo`) se cuenta desde la misma fecha que los días de vacaciones (la "desde" de
+Cuadrar valores, `desdeVacaciones`, si se movió). Antes contaba desde el inicio de prestaciones y
+restaba vacaciones pagadas antes de esa fecha, dejando el valor en 0. Prueba en
+`liquidacion-contrato.service.spec.ts`.
+
 Pendiente / por decidir:
 
 - El PDF (`pdf_generator_liquidador`) se sigue generando desde Dolibarr.
