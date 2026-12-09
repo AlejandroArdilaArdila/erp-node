@@ -311,3 +311,10 @@ a.erp-enlace:hover,
     animation: none;
   }
 }
+
+/* Las flechas de desplazamiento de las pestañas (z-index 2 de Material) quedaban encima de los
+   paneles laterales abiertos dentro de una pestaña: el cuerpo de la pestaña (z-index 1) encierra al
+   panel. Encabezado y cuerpo no se superponen, así que basta con bajarlas. */
+.mat-mdc-tab-header .mat-mdc-tab-header-pagination {
+  z-index: 0;
+}

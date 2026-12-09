@@ -1130,3 +1130,14 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   `sql/2026-12-08_nomina-escrituras.sql` (`llx_user_extrafields`).
 
 - **T7b publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`) y web (`npm run web:build`) compiladas y `erp-node-mercaboy` recargado (commit 330baec). `/api/health` ok; sin sesión, `GET liquidacion-contrato/79` da 401 y aprobar/reiniciar dan 403. Con esto T7 queda completa. Por pedido del usuario, antes de publicar solo se corrieron las pruebas del módulo (27 unitarias), tipos y lint de lo tocado.
+
+- **T8a hecha (2026-12-09), sin publicar:** T8 partida en T8a aprobación de horas extra, T8b jornada
+  y T8c turnos. Comparador `comparar-nomina-horas-extra.mts` con puente
+  `php/nomina-horas-extra-copia.php` (AprobacionhorasApi): 14 comparaciones, 0 diferencias, 11
+  esperadas. Hallazgo nuevo: el PHP aprobaba solicitudes dadas de baja (`status = 0`); erp-node ya
+  respondía 404 (anotado en pendientes). Pestaña "Horas extra" en Nómina (pendientes, historial,
+  panel aprobar/rechazar). Arreglo global: las flechas de desplazamiento de las pestañas quedaban
+  encima de los paneles laterales (styles.scss). Probado en el banco: aprobar 3,5 de 4 h (cruza la
+  medianoche) y rechazar; el banco quedó sin solicitudes. Pruebas solo de lo tocado: comparador,
+  tipos de la web y `ng build`. La API no cambió y no hace falta GRANT nuevo (`UPDATE` de
+  `llx_integrostime_horas_extra` está en `2026-12-08_nomina-escrituras.sql`).

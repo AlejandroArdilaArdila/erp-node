@@ -4088,6 +4088,14 @@ Corrige Dolibarr:
 - Se podían aprobar más horas de las solicitadas o con más de 2 decimales; una solicitud inexistente
   respondía 409 "ya había sido decidida" (ahora 404); `fecha_aprobacion` con `NOW()` de MySQL (ahora
   hora local).
+- Aprobar o rechazar una solicitud dada de baja en integrostime (`status = 0`) funcionaba, y la hora
+  quedaba aprobada aunque no se viera en ningún listado: ahora 404 (comparador T8a).
+
+Pantalla (T8a): pestaña **Horas extra** de Nómina (con `nomina.horas_extra.read`): pendientes e
+historial con rango de fechas y grilla completa; clic en una pendiente abre el panel para aprobar las
+horas que se pagan (de 0 a las solicitadas, hasta 2 decimales; acepta coma) o rechazar, con
+comentario (`nomina.horas_extra.write`). Comparador `sql/diagnostico/comparar-nomina-horas-extra.mts`:
+14 comparaciones, 0 diferencias, 11 esperadas (las correcciones de arriba).
 
 Pendiente / por decidir:
 

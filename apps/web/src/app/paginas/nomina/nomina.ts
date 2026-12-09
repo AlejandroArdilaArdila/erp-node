@@ -7,6 +7,7 @@ import { AjustesNomina } from './ajustes-nomina';
 import { ConceptosNomina } from './conceptos-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
+import { HorasExtraNomina } from './horas-extra-nomina';
 import { ListadoNominas } from './listado-nominas';
 import { NovedadesNomina } from './novedades-nomina';
 import { CesantiasNomina } from './cesantias-nomina';
@@ -23,7 +24,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * (docs/nomina.md): Liquidaciones e Historial (nomina.liquidador.read), Configuración (empleados,
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
  * (administradores), Provisiones, Novedades, Vacaciones y Cesantías (nomina.empleados.read) y
- * Primas (nomina.liquidador.read), y Retiro (los dos permisos). Turnos, y el PDF y el egreso del
+ * Primas (nomina.liquidador.read), Retiro (los dos permisos) y Horas extra
+ * (nomina.horas_extra.read). Turnos, y el PDF y el egreso del
  * retiro, siguen en Dolibarr.
  */
 @Component({
@@ -34,6 +36,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     EmpleadosNomina,
     EnMigracion,
     HistorialNomina,
+    HorasExtraNomina,
     ListadoNominas,
     MatIconModule,
     MatTabsModule,
@@ -57,7 +60,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
           <mat-icon>info</mat-icon> Turnos, y el PDF y el egreso del retiro, todavía se hacen en el ERP actual.
         </p>
       </header>
-      @if (verListado() || verVacaciones() || verConfiguracion() || admin()) {
+      @if (verListado() || verVacaciones() || verHorasExtra() || verConfiguracion() || admin()) {
         <mat-tab-group class="pestanas" animationDuration="0ms" mat-stretch-tabs="false">
           @if (verListado()) {
             <mat-tab>
@@ -100,6 +103,12 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             <mat-tab>
               <ng-template mat-tab-label><mat-icon class="icono-pestana">person_remove</mat-icon> Retiro</ng-template>
               <ng-template matTabContent><erp-retiro-nomina /></ng-template>
+            </mat-tab>
+          }
+          @if (verHorasExtra()) {
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">more_time</mat-icon> Horas extra</ng-template>
+              <ng-template matTabContent><erp-horas-extra-nomina /></ng-template>
             </mat-tab>
           }
           @if (verConfiguracion()) {
@@ -195,6 +204,7 @@ export class NominaPagina {
   protected readonly admin = computed(() => this.sesion.usuario()?.admin === true);
   protected readonly verListado = computed(() => this.sesion.tiene('nomina.liquidador.read'));
   protected readonly verVacaciones = computed(() => this.sesion.tiene('nomina.empleados.read'));
+  protected readonly verHorasExtra = computed(() => this.sesion.tiene('nomina.horas_extra.read'));
   protected readonly verConfiguracion = computed(() =>
     this.sesion.tiene('nomina.empleados.write'),
   );
