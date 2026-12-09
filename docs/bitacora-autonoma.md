@@ -1191,3 +1191,8 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   (marcaciones y salida del día siguiente sin entrada), corregidos con tests. Banco restaurado.
   Pruebas solo de lo tocado (49 de turnos, tipos, lint, `ng build`). No se publica hasta que el
   usuario corra el GRANT.
+
+- **T8c3 publicada (2026-12-09):** el usuario corrió `sql/2026-12-09_nomina-turnos-exceso.sql`
+  (verificado: erp_node tiene INSERT, UPDATE sobre llx_nomina_turnos_exceso_semana). API
+  (`npm run build`, pm2 reload de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud
+  `{"ok":true}`; sin sesión, las cinco rutas de fichaje y exceso responden 403. T8 completa.
