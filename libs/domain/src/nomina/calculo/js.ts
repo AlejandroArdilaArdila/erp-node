@@ -53,3 +53,18 @@ export function igualJs(a: ValorJs, b: number): boolean {
   if (typeof a === 'string') return a.trim() === '' ? b === 0 : Number(a) === b;
   return a === b;
 }
+
+/** Parte entera hacia −∞ (`Math.floor`). */
+export function piso(x: Decimal): Decimal {
+  const [entera, fraccion = ''] = x.toString().split('.');
+  const t = Decimal.desdeTexto(entera === '-0' ? '0' : entera);
+  return Decimal.CERO.mayorQue(x) && /[1-9]/.test(fraccion) ? t.restar(Decimal.desdeTexto('1')) : t;
+}
+
+/** `Math.round` de JS: la mitad sube hacia +∞ (−2,5 → −2), a diferencia de `round()` de PHP. */
+export function redondearJs(x: Decimal): Decimal {
+  return piso(x.sumar(Decimal.desdeTexto('0.5')));
+}
+
+/** `Number(x) || 0` de JS. */
+export const numero = (x: ValorJs): Decimal => js(x);

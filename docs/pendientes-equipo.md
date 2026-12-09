@@ -4627,3 +4627,28 @@ Corrige Dolibarr (diferencias esperadas en el comparador):
   comparador, 17 % de los casos de horas extra.
 
 Pendiente: las libranzas del período (`abrirLibranza`) van con la pantalla del liquidador (N3d).
+
+### Nómina: retención en la fuente del liquidador en el servidor (N3c)
+
+`calculo/retencion.ts`: los cuatro caminos de `abrirRetencion` en `nomina2.js` (el cálculo vive ahí,
+no en `FuncNomina.js`): honorarios (valor del servidor), procedimiento 1 (asistente de 4 pasos con la
+tabla del art. 383), procedimiento 2 fuera de junio y diciembre (porcentaje guardado) y en esos meses
+(recálculo semestral), con el modo quincenal (dividida / completa). Los valores que el usuario digita
+en los catálogos del asistente entran como parámetro. El comparador ejecuta el asistente original
+(cada paso avanza solo): 50.000 casos sin diferencias; esperadas por coma flotante (≤ 1 peso, o 1.000
+en los pasos que el procedimiento 2 redondea a miles).
+
+En mercaboy (copia del 2026-12-07) ningún empleado tiene método de retención y ninguna de las 343
+liquidaciones guardadas tiene retención: lo de abajo no ha afectado pagos.
+
+Decisiones pendientes (hoy se replica tal cual):
+
+- **Procedimiento 2: el porcentaje sale dividido otra vez por la base en UVT**
+  (`(retención / base) / UVT de la base × 100`). Con una base de $10.000.000 el porcentaje es 0,06 %
+  en vez de 12,88 %: la retención queda en unos $6.000 en vez de $1.288.000. Parece un error; confirmar
+  con contabilidad antes de corregirlo.
+- Salud y pensión no constitutivas: siempre el 4 % del salario básico, no lo descontado en la nómina
+  (ni el 0 de pensionados o aprendices).
+- La renta exenta del 25 % se limita solo con el tope mensual de 420 UVT (procedimiento 1) o 5.040
+  UVT (procedimiento 2); no aplica el tope anual de 790 UVT.
+- `nrnd(·, 3)` redondea a miles los pasos del procedimiento 2 y la licencia (no a 3 decimales).

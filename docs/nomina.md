@@ -54,7 +54,7 @@ contra el JavaScript original ejecutado en Node:
 | ----- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
 | N3a   | Nómina por empleado (`calcNetPay` y sus funciones), período y días trabajados                | Hecha (2026-12-09): `comparar-nomina-calculo.mts`, 200.000 casos sin diferencias             |
 | N3b   | Novedades → días, valor de horas extra, recurrentes, libranzas, vacaciones, prima, intereses | Hecha (2026-12-09) salvo libranzas (con la pantalla, N3d): mismo comparador, sin diferencias |
-| N3c   | Retención en la fuente (`FuncNomina.js`)                                                     | Pendiente                                                                                    |
+| N3c   | Retención en la fuente (asistente de `nomina2.js`)                                           | Hecha (2026-12-09): mismo comparador, sin diferencias                                        |
 | N3d   | Pantalla del liquidador (crear y editar; guarda con `POST /nominas`)                         | Pendiente                                                                                    |
 
 Validar la nómina sigue en Dolibarr: contabiliza (etapa 5).

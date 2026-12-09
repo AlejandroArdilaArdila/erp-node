@@ -888,3 +888,13 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   casos sin diferencias (esperadas: redondeo exacto de ,5 y redondeo por categoría de los
   dominicales). Pruebas de mutación: el comparador detecta un error metido a propósito en cada parte.
 - **Verificación:** unitarias del cálculo (16), typecheck y lint. Sin SQL ni cambios visibles.
+
+### Nómina N3c: retención en la fuente en el servidor (2026-12-09)
+
+- `calculo/retencion.ts` (honorarios, procedimientos 1 y 2, modo quincenal). El comparador ejecuta
+  el asistente original con el diálogo simulado: 50.000 casos sin diferencias (esperadas por coma
+  flotante). Prueba de mutación: detecta un cambio del 25 % al 26 %.
+- Hallazgo: el procedimiento 2 de Dolibarr divide el porcentaje otra vez por la base en UVT (retención
+  ~200 veces menor). En mercaboy nadie tiene método de retención ni hay retenciones guardadas.
+  Decisión pendiente en `docs/pendientes-equipo.md`.
+- **Verificación:** unitarias del cálculo (20), typecheck y lint. Sin SQL ni cambios visibles.

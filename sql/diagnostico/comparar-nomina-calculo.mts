@@ -30,6 +30,13 @@ function funcion(nombre: string): string {
   }
   throw new Error(`Función ${nombre} sin cerrar`);
 }
+/** Desde `inicio` hasta la primera línea que empieza con `fin` (un objeto de varias líneas). */
+const bloque = (inicio: string, fin: string) => {
+  const i = fuente.indexOf(inicio);
+  if (i < 0) throw new Error(`No está "${inicio}"`);
+  const j = fuente.indexOf(`\n${fin}`, i);
+  return fuente.slice(i, j + 1 + fin.length);
+};
 const linea = (inicio: string) => {
   const i = fuente.indexOf(inicio);
   if (i < 0) throw new Error(`No está "${inicio}"`);
@@ -70,7 +77,31 @@ vm.runInContext(
       'calcValorHE',
       'calcValorHEFila',
       '_revalorizarDominicales',
+      '_retTotalCatalogo',
+      '_retValoresComoLista',
+      '_retAplicarModoQuincenal',
+      '_retBracket',
+      '_retFinalizarGuardado',
+      '_retRoute',
+      '_retAbrirHonorarios',
+      '_retAplicarSemestralDirecto',
+      '_retIniciarWizard',
+      '_retRenderPaso1',
+      '_retRenderPaso2',
+      '_retRenderPaso3',
+      '_retRenderPaso4',
     ].map(funcion),
+    bloque('const _ret = {', '};'),
+    // El diálogo: cada paso avanza solo con los valores de los catálogos del caso.
+    'var retencionModoQuincenal = "dividida"; var retencionQuincenaCompleta = 2; var uvt = 0; var __catalogos = {}; var __botones = {};',
+    'var dialogRetencion = { show() {}, hide() {}, header: "" };',
+    'var __el = { textContent: "", innerHTML: "", querySelector(sel) { return (__botones[sel] = __botones[sel] || {}); } };',
+    'var document = { getElementById() { return __el; }, querySelectorAll() { return []; } };',
+    'function _retFetchCatalogo() { return { then(f) { f({}); } }; }',
+    'function _retFilasCatalogo() { return ""; } function _retModoQuincenalTexto() { return ""; }',
+    'function _retWireCatalogo(key) { _ret.valores[key] = Object.assign({}, __catalogos[key] || {}); }',
+    'function _retWireNav(o) { if (o.siguiente) o.siguiente(); }',
+    'function fmt(x) { return String(x); } function autoMostrarConValor() {} function _retWizardShell() { return ""; }',
     linea('const TIPOS_RECARGO ='),
     linea('const TIPOS_DOMINICAL_JORNADA ='),
     'var horasMensuales = 240; var valoresHorasExtras = {};',
@@ -80,7 +111,7 @@ vm.runInContext(
     'function _toISO(s) { return s; }',
     // $.ajax responde en el acto con los datos del caso según la URL.
     'var __respuestas = {}; var $ = { ajax(o) { const k = Object.keys(__respuestas).find((u) => o.url.includes(u)); o.success(k ? __respuestas[k] : {}); } };',
-    'globalThis.__js = { calcNetPay, calcPeriodoDates, calcDiasTrabajados, recalcularNovedades, calcValorHEFila, _revalorizarDominicales };',
+    'globalThis.__js = { calcNetPay, calcPeriodoDates, calcDiasTrabajados, recalcularNovedades, calcValorHEFila, _revalorizarDominicales, _retRoute };',
   ].join('\n'),
   contexto,
 );
@@ -91,6 +122,7 @@ const original = contexto.__js as {
   recalcularNovedades: (inicio: string, fin: string) => void;
   calcValorHEFila: (horas: number, tipo: string, fila: Record<string, unknown>) => number;
   _revalorizarDominicales: (fila: Record<string, unknown>) => void;
+  _retRoute: (fila: Record<string, unknown>, datos: Record<string, unknown>) => void;
 };
 const fijar = (codigo: string) => vm.runInContext(codigo, contexto);
 
@@ -611,6 +643,164 @@ for (let n = 0; n < CASOS_H; n++) {
 }
 console.log(
   `Horas extra: ${igualesH} iguales, ${esperadasH} esperadas (redondeo por día o ,5) de ${CASOS_H} casos.`,
+);
+
+// ── Cuarta vuelta: retención en la fuente (abrirRetencion → asistente) ─────────────────────────────
+let igualesR = 0;
+let esperadasR = 0;
+const CASOS_R = Math.ceil(CASOS / 4);
+for (let n = 0; n < CASOS_R; n++) {
+  const sm = uno(SALARIOS_MINIMOS);
+  const tipoNomina = uno([1, 2, 2, 3] as const);
+  const periodo = tipoNomina === 2 ? entre(1, 2) : tipoNomina === 1 ? entre(1, 4) : 1;
+  const uvtValor = uno([42412, 47065, 49799, 0]);
+  const modo = uno(['dividida', 'completa', 'completa']);
+  const quincenaCompleta = uno([1, 2]);
+  const params = {
+    tipoNomina,
+    salarioMinimo: sm,
+    auxilioTransporte: 249095,
+    salariosAuxilioTransporte: 2,
+    tasaSalud: 0.04,
+    tasaPension: 0.04,
+  };
+  const salario = uno([entre(sm, 5 * sm), entre(5 * sm, 30 * sm), entre(30 * sm, 120 * sm)]);
+  const base: Record<string, unknown> = {
+    rowid: 1,
+    salary: salario,
+    diasTrabajados: uno([15, 30, 7]),
+    withholdingmethod: uno([1, 1, 2, '2', null]),
+    dependents: aveces(0.3) ? entre(0, 900000) : undefined,
+    housingInterest: aveces(0.2) ? entre(0, 3000000) : undefined,
+    prepaidHealth: aveces(0.2) ? entre(0, 800000) : undefined,
+  };
+  const datos: Record<string, unknown> = {};
+  const camino = uno(['honorarios', 'p1', 'p1', 'p2', 'p2', 'nada']);
+  if (camino === 'honorarios')
+    datos.wholeValue = uno([entre(0, 3000000), `${entre(0, 3000000)}.${entre(0, 99)}`]);
+  if (camino === 'p1' || camino === 'p2') {
+    datos.withholdingmethod = camino === 'p1' ? 1 : 2;
+    if (aveces(0.9)) datos.allsalaries = entre(salario, salario * 2);
+    datos.monthsQty = uno([1, 6, 12, 13, 0, undefined]);
+    datos.diasLicencia = aveces(0.2) ? entre(1, 10) : 0;
+    if (aveces(0.5)) datos.dependantsDeductions = entre(0, 900000);
+    if (aveces(0.3)) datos.housingDeductions = entre(0, 4000000);
+    if (aveces(0.3)) datos.prepaidDeductions = entre(0, 900000);
+    if (camino === 'p2') {
+      datos.biannual = aveces(0.5);
+      datos.withholdingpercent = aveces(0.7) ? uno([0, 1.5, 3.25, 12.4, 0.07]) : undefined;
+      datos.allsalariesBiannual = entre(salario * 5, salario * 7);
+      datos.allSolidarityFundBiannual = aveces(0.4) ? entre(0, 400000) : 0;
+    }
+  }
+  const catalogos = {
+    trabajo: aveces(0.4) ? { 1: entre(0, 2000000), 2: entre(0, 500000) } : {},
+    noConstitutivos: aveces(0.4) ? { 3: entre(0, 800000) } : {},
+    exentas: aveces(0.4) ? { 4: entre(0, 1500000), 5: entre(0, 300000) } : {},
+  };
+
+  fijar(`configuracion.salarioMinimo = ${sm};
+    valoresAuxilioTransporte = { maxValueAllowedForTransportanceAllowance: ${sm} * 2, transportanceAllowance: 249095 };
+    prestacionesSociales = { salud: 0.04, pension: 0.04 };
+    payTerm = ${tipoNomina}; ddlPeriodo = { value: ${periodo} };
+    uvt = ${uvtValor}; retencionModoQuincenal = ${JSON.stringify(modo)}; retencionQuincenaCompleta = ${quincenaCompleta};
+    __botones = {}; __catalogos = ${JSON.stringify(catalogos)};`);
+  // Original: la fila calculada, la ruta de la retención y, si hay botón "Guardar", su clic.
+  const viejo = structuredClone(base);
+  original.calcNetPay(viejo);
+  const antes = structuredClone(viejo);
+  original._retRoute(viejo, structuredClone(datos));
+  const botones = contexto.__botones as Record<string, { onclick?: () => void }>;
+  botones['#ret-btn-guardar-simple']?.onclick?.();
+
+  // Nuevo.
+  const entradaBase = base as calculo.EntradaEmpleado;
+  const fila1 = calculo.calcularEmpleado(entradaBase, params);
+  const r = calculo.calcularRetencion(
+    {
+      ...base,
+      salarioDevengado: fila1.salarioDevengado,
+      fondoSolidaridad: fila1.fondoSolidaridad,
+    } as calculo.FilaRetencion,
+    datos as calculo.DatosRetencion,
+    catalogos,
+    { tipoNomina, periodo, modoQuincenal: modo, quincenaCompleta, uvt: uvtValor },
+  );
+  const conRet =
+    'retencion' in r
+      ? calculo.calcularEmpleado(
+          { ...entradaBase, retencion: r.retencion, allsalaries: r.allsalaries },
+          params,
+        )
+      : fila1;
+
+  const pares: Array<[string, unknown, number | undefined]> = [
+    ['retencion', viejo.retencion, 'retencion' in r ? r.retencion.aNumero() : undefined],
+    ['allsalaries', viejo.allsalaries, 'allsalaries' in r ? r.allsalaries.aNumero() : undefined],
+    [
+      'withholdingpercent',
+      viejo.withholdingpercent,
+      'withholdingpercent' in r ? r.withholdingpercent?.aNumero() : undefined,
+    ],
+    ['fondoSolidaridad', viejo.fondoSolidaridad, conRet.fondoSolidaridad.aNumero()],
+    ['pagoNeto', viejo.pagoNeto, conRet.pagoNeto.aNumero()],
+  ];
+  const json = (viejo.retencionJson ?? {}) as Record<string, unknown>;
+  const conf = (viejo.retfntconfiguration ?? {}) as Record<string, unknown>;
+  if ('detalle' in r) {
+    for (const [k, v] of Object.entries(r.detalle)) {
+      const ant =
+        k in json
+          ? json[k]
+          : k in conf
+            ? conf[k]
+            : k === 'salaryOnWithHoldingApplied'
+              ? conf.totalOnWithHoldingApplied
+              : undefined;
+      if (ant !== undefined) pares.push([k, ant, v.aNumero()]);
+    }
+  }
+  if (!('retencion' in r) && viejo.retencion !== antes.retencion)
+    pares.push(['camino', 'aplicó', undefined]);
+  let esperado = false;
+  const malos = pares.filter(([k, a, b]) => {
+    const x = a === undefined ? undefined : Number(a);
+    if (x === b || (x === undefined && b === undefined)) return false;
+    if (x === undefined || b === undefined) return true;
+    const d = Math.abs(x - b);
+    // Esperadas: coma flotante (≤ 1 peso; casi nada en el porcentaje).
+    if (
+      d <= 1 ||
+      // El neto y el fondo arrastran los redondeos de ,5 de N3a (salario y auxilio).
+      (k === 'pagoNeto' && d <= 2) ||
+      // Procedimiento 2: pasos redondeados a miles (nrnd(·, 3)) con un ,5 exacto.
+      ([
+        'baseexemptIncomeat25',
+        'exemptIncomingAt40',
+        'deductionsExemptIncoming',
+        'Subwithholdingbase',
+        'withholdingbaseDivided',
+      ].includes(k) &&
+        d <= 1000) ||
+      (k === 'fondoSolidaridad' && d <= 10) ||
+      (k === 'withholdingPercentage' && d < 1e-6) ||
+      (k === 'withholdingpercent' && d <= 0.01)
+    ) {
+      esperado = true;
+      return false;
+    }
+    return true;
+  });
+  if (malos.length) {
+    if (diferencias.length < 60)
+      diferencias.push(
+        `Retención R${n} (${'camino' in r ? r.camino : ''}): ${malos.map(([k, a, b]) => `${k} JS ${String(a)} / nuevo ${b}`).join('; ')}\n  ${JSON.stringify({ base, datos, catalogos, tipoNomina, periodo, uvtValor, modo, quincenaCompleta })}`,
+      );
+  } else if (esperado) esperadasR++;
+  else igualesR++;
+}
+console.log(
+  `Retención: ${igualesR} iguales, ${esperadasR} esperadas (coma flotante) de ${CASOS_R} casos.`,
 );
 if (diferencias.length) {
   console.log(`Diferencias (primeras ${diferencias.length}):\n${diferencias.join('\n')}`);
