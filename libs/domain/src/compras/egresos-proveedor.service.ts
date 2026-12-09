@@ -935,6 +935,8 @@ export class EgresosProveedorService {
       tx: Parameters<Parameters<TransaccionesLegado['ejecutar']>[0]>[0],
       egreso: { tipo: number; ref: string },
     ) => Promise<string | null>,
+    /** Efectos del módulo que generó el egreso (Nómina), en la misma transacción. */
+    alAnular?: (tx: Parameters<Parameters<TransaccionesLegado['ejecutar']>[0]>[0]) => Promise<void>,
   ): Promise<EgresoAnulado> {
     if (!Number.isInteger(idEgreso) || idEgreso <= 0) {
       throw new BadRequestException({ error: 'Egreso inválido.' });
@@ -961,6 +963,7 @@ export class EgresosProveedorService {
           ahora,
           cambios: [{ campo: 'estado', etiqueta: 'Estado', antes: 'Borrador', despues: 'Anulado' }],
         });
+        if (alAnular) await alAnular(tx);
         return { idEgreso, ref: eg.ref, reabiertas: [], mensaje: 'Borrador anulado.' };
       }
       if (eg.estado !== 10) {
@@ -1136,6 +1139,7 @@ export class EgresosProveedorService {
         });
       }
       await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });
+      if (alAnular) await alAnular(tx);
 
       return {
         idEgreso,

@@ -4871,3 +4871,32 @@ recalculados, encabezado original borrado e historial "separar" y "crear".
 - Comparador `sql/diagnostico/comparar-nomina-separar.mts` (crea el mismo árbol de centros de costo
   en las dos copias porque mercaboy no tiene): cero diferencias en cinco casos.
 - Corrige Dolibarr: al fallar, la respuesta ya no expone los ids internos de las filas de cada grupo.
+
+### Aplicación web: egreso de nómina y anular egresos (reemplaza registrarEgresoNomina y anularEgresosNomina)
+
+`EgresosNominaService` y `POST /api/web/nomina/nominas/egresos` (un empleado; status 0 = bien, como
+el PHP), `POST /api/web/nomina/nominas/:id/egresos/anular` y `GET /api/web/nomina/nominas/egresos/bancos`
+(`nomina.liquidador.write`). El pago es el egreso libre de erp-node (tipo 3, tercero el empleado,
+una línea débito a "salarios por pagar" del rol, crédito al banco), registrado y validado en una
+transacción con el vínculo `fk_egreso`, la prima del semestre marcada como pagada y el historial
+"pago". En la web: acción "Egreso de nómina" en el listado y en el detalle (fecha, banco, empleados
+sin pagar con selección, resultado por empleado) y "Anular egresos".
+
+- Comparador `sql/diagnostico/comparar-nomina-egresos.mts`: cero diferencias pagando tres
+  empleados (respuesta, egreso, medios, asiento, banco, vínculo e historial), pagando dos veces y
+  anulando.
+- Nuevos ganchos opcionales en compras: `EgresosLibresService.registrar(..., alRegistrar)` y
+  `EgresosProveedorService.anularEgreso(..., alAnular)` (efectos de Nómina en la misma transacción).
+- El permiso es el de nómina, no `integros.egresos.write` (como el PHP).
+
+Correcciones:
+
+- El neto sale de la fila guardada, no del navegador (el PHP pagaba el `totalNeto` que llegaba).
+- Solo liquidaciones validadas (el PHP pagaba también filas de liquidaciones activas, sin asiento).
+- Una fila con egreso en borrador tampoco se paga dos veces.
+- Anular: el PHP solo ponía estado 20 y dejaba asiento y banco; ahora se anula como cualquier
+  egreso (asiento contrario y movimiento de banco). Cada egreso en su transacción: si uno no se puede
+  anular (p. ej. período cerrado) se detiene y dice cuántos anuló (el PHP era todo o nada, pero sin
+  revisar asientos). La prima vuelve a pendiente solo si la había pagado ese egreso.
+- **Pendiente:** la línea del egreso no lleva el centro de costo del empleado (el egreso libre de
+  erp-node no lo maneja por línea); mercaboy no usa centros de costo.

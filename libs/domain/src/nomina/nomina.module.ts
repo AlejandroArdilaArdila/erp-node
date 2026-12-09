@@ -1,3 +1,5 @@
+import { EgresosNominaRepositorio } from './egresos/egresos-nomina.repositorio.js';
+import { EgresosNominaService } from './egresos/egresos-nomina.service.js';
 import { SepararCentroCostoRepositorio } from './liquidacion/separar-centro-costo.repositorio.js';
 import { SepararCentroCostoService } from './liquidacion/separar-centro-costo.service.js';
 import { AsientoNominaRepositorio } from './contabilidad/asiento-nomina.repositorio.js';
@@ -10,6 +12,7 @@ import { LiquidadorService } from './liquidador/liquidador.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { ComprasModule } from '@erp/domain/compras';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { BaseNominaRepositorio } from './comun/base-nomina.repositorio.js';
 import { ParametrosNominaService } from './comun/parametros-nomina.service.js';
@@ -98,6 +101,8 @@ const LIQUIDACION = [
   ContabilizarNominaService,
   SepararCentroCostoRepositorio,
   SepararCentroCostoService,
+  EgresosNominaRepositorio,
+  EgresosNominaService,
 ];
 
 /** Etapa 4: prestaciones sociales (fórmulas en ./prestaciones). */
@@ -121,7 +126,7 @@ const PRESTACIONES = [
  * común (./comun).
  */
 @Module({
-  imports: [AuthModule, ConfiguracionModule, ContabilidadModule],
+  imports: [AuthModule, ComprasModule, ConfiguracionModule, ContabilidadModule],
   providers: [
     ...COMUN,
     ...PERFIL,
@@ -134,6 +139,7 @@ const PRESTACIONES = [
     LiquidadorService,
     ContabilizarNominaService,
     SepararCentroCostoService,
+    EgresosNominaService,
     DocumentosNominaService,
     CorreoNominaService,
     PerfilNominaService,

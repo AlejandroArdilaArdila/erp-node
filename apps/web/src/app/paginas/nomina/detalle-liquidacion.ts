@@ -36,6 +36,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
+import { EgresoNomina } from './egreso-nomina';
 import { EnvioDesprendibles } from './envio-desprendibles';
 import { ValidacionNomina } from './validacion-nomina';
 import {
@@ -116,6 +117,7 @@ const pesos = (t: string | null | undefined) =>
     Atajo,
     BarraGrilla,
     ClicFila,
+    EgresoNomina,
     EnvioDesprendibles,
     FiltroColumnaComponente,
     GridModule,
@@ -164,6 +166,13 @@ const pesos = (t: string | null | undefined) =>
     </div>
     @if (correo()) {
       <erp-envio-desprendibles [idNomina]="liquidacion().llt_rowid" (cerrar)="correo.set(false)" />
+    }
+    @if (egreso()) {
+      <erp-egreso-nomina
+        [idNomina]="liquidacion().llt_rowid"
+        (cerrar)="egreso.set(false)"
+        (pagado)="c.cargar()"
+      />
     }
     @if (validacion()) {
       <erp-validacion-nomina
@@ -310,6 +319,16 @@ const pesos = (t: string | null | undefined) =>
           <mat-icon>task_alt</mat-icon> Validar y contabilizar
         </button>
       }
+      @if (puedeRevertir() && !egreso()) {
+        <button mat-flat-button type="button" erpAtajo="G" (click)="egreso.set(true)">
+          <mat-icon>payments</mat-icon> Egreso de nómina
+        </button>
+      }
+      @if (puedeRevertir()) {
+        <button mat-stroked-button type="button" [disabled]="revirtiendo()" (click)="anularEgresos()">
+          <mat-icon>block</mat-icon> Anular egresos
+        </button>
+      }
       @if (puedeRevertir()) {
         <button mat-stroked-button type="button" class="peligro" [disabled]="revirtiendo()" (click)="revertir()">
           <mat-icon>undo</mat-icon> Revertir contabilización
@@ -392,6 +411,8 @@ export class DetalleLiquidacion implements OnInit {
   readonly liquidacion = input.required<LiquidacionNomina>();
   /** Abrir con el panel de validar y contabilizar (acción Validar del listado). */
   readonly validarAlAbrir = input(false);
+  /** Abrir con el panel del egreso de nómina (acción Egreso del listado). */
+  readonly egresoAlAbrir = input(false);
   readonly eliminada = output<void>();
   /** Abrir esta liquidación en el liquidador web (editar, o ver si está validada). */
   readonly abrirLiquidador = output<number>();
@@ -413,6 +434,8 @@ export class DetalleLiquidacion implements OnInit {
     return TOTALES.map(([clave, etiqueta]) => ({ clave, etiqueta, valor: pesos(d?.[clave]) }));
   });
   protected readonly puedeAbrir = computed(() => this.sesion.tiene('nomina.liquidador.write'));
+  /** El panel del egreso de nómina abierto. */
+  protected readonly egreso = signal(false);
   /** El panel para validar y contabilizar abierto. */
   protected readonly validacion = signal(false);
   protected readonly revirtiendo = signal(false);
@@ -448,6 +471,7 @@ export class DetalleLiquidacion implements OnInit {
 
   async ngOnInit(): Promise<void> {
     if (this.validarAlAbrir() && this.puedeValidar()) this.validacion.set(true);
+    if (this.egresoAlAbrir() && this.puedeRevertir()) this.egreso.set(true);
     void this.c.cargar({ skip: 0, take: 100, sorted: [{ name: 'fullname', direction: 'ascending' }] });
     try {
       this.datos.set(await this.api.totalLiquidacion(this.liquidacion().llt_rowid));
@@ -532,6 +556,30 @@ export class DetalleLiquidacion implements OnInit {
     );
     if (n) this.error.set(r.advertencias?.join(' · ') ?? null);
     this.cambiada.emit(2);
+  }
+
+  /** Anular los egresos vigentes de la liquidación (anularEgresosNomina). */
+  protected async anularEgresos(): Promise<void> {
+    const l = this.liquidacion();
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Anular egresos de nómina',
+      mensaje: `¿Anular todos los comprobantes de egreso vigentes de ${l.llt_ref ?? l.llt_rowid}? Cada uno se anula con su asiento contrario y su movimiento de banco, y los empleados vuelven a quedar por pagar.`,
+      aceptar: 'Anular egresos',
+      peligro: true,
+    });
+    if (!si) return;
+    this.revirtiendo.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.anularEgresosNomina(l.llt_rowid);
+      if (r.status === 1) this.aviso.open(r.msg, 'Cerrar', { duration: 6000 });
+      else this.error.set(r.msg);
+      void this.c.cargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.revirtiendo.set(false);
+    }
   }
 
   protected async revertir(): Promise<void> {

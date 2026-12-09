@@ -105,7 +105,7 @@ const MESES = [
  * Listado de nómina (reemplaza custom/nomina/liquidador_list.php): liquidaciones del año y mes con
  * las tarjetas por estado del año. Clic o Enter en una liquidación: panel con sus totales y sus
  * empleados. La columna Acciones repite las de Dolibarr: ver o editar en el liquidador, Excel, PDF,
- * desprendibles (ZIP), separar por centro de costo, validar, revertir y eliminar.
+ * desprendibles (ZIP), separar por centro de costo, validar, egreso de nómina, revertir y eliminar.
  *
  * "Nueva liquidación" abre el liquidador (liquidador-nomina.ts) en lugar del listado.
  *
@@ -356,6 +356,17 @@ const MESES = [
                   </button>
                 }
                 @if (f.llt_status === 2 && puedeLiquidar()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Egreso de nómina"
+                    class="egreso"
+                    (click)="$event.stopPropagation(); pagarNomina(f)"
+                  >
+                    <mat-icon>payments</mat-icon>
+                  </button>
+                }
+                @if (f.llt_status === 2 && puedeLiquidar()) {
                   <button mat-icon-button type="button" matTooltip="Revertir contabilización" (click)="$event.stopPropagation(); revertir(f)">
                     <mat-icon>undo</mat-icon>
                   </button>
@@ -381,6 +392,7 @@ const MESES = [
           <erp-detalle-liquidacion
             [liquidacion]="x"
             [validarAlAbrir]="validarAlAbrir()"
+            [egresoAlAbrir]="egresoAlAbrir()"
             (eliminada)="eliminada()"
             (cambiada)="cambiada(x, $event)"
             (abrirLiquidador)="abrirLiquidador($event)"
@@ -434,6 +446,9 @@ const MESES = [
     .acciones-fila .peligro mat-icon {
       color: var(--mat-sys-error);
     }
+    .acciones-fila .egreso mat-icon {
+      color: var(--erp-exito);
+    }
     .acciones-fila .validar mat-icon {
       color: var(--erp-info);
     }
@@ -462,6 +477,8 @@ export class ListadoNominas implements OnInit {
   protected readonly puedeBorrar = computed(() => this.sesion.tiene('nomina.liquidador.delete'));
   /** El panel se abrió desde la acción Validar de la fila: abre el panel de validación. */
   protected readonly validarAlAbrir = signal(false);
+  /** El panel se abrió desde la acción Egreso de la fila: abre el panel del egreso. */
+  protected readonly egresoAlAbrir = signal(false);
   protected readonly descargando = signal(false);
   private readonly http = inject(HttpClient);
   private readonly dialogo = inject(MatDialog);
@@ -529,6 +546,7 @@ export class ListadoNominas implements OnInit {
     const f = e.rowData as Fila | undefined;
     if (f) {
       this.validarAlAbrir.set(false);
+      this.egresoAlAbrir.set(false);
       this.abierta.set(f.original);
     }
   }
@@ -545,7 +563,15 @@ export class ListadoNominas implements OnInit {
   }
 
   /** Validar: el panel de la liquidación con la validación (simulación primero) abierta. */
+  /** Egreso de nómina: el panel de la liquidación con el egreso abierto. */
+  protected pagarNomina(f: Fila): void {
+    this.validarAlAbrir.set(false);
+    this.egresoAlAbrir.set(true);
+    this.abierta.set(f.original);
+  }
+
   protected validar(f: Fila): void {
+    this.egresoAlAbrir.set(false);
     this.validarAlAbrir.set(true);
     this.abierta.set(f.original);
   }

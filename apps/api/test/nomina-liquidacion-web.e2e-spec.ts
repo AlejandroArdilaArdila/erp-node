@@ -2,6 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
 import {
   ContabilizarNominaService,
+  EgresosNominaService,
   NominasConsultasService,
   NominasService,
   SepararCentroCostoService,
@@ -42,6 +43,10 @@ const separacion = {
   previa: vi.fn(async () => ({ status: 1, puede: true, errores: [], grupos: [], ref: 'X' })),
   separar: vi.fn(async () => ({ status: 1, puede: true, creadas: [] })),
 };
+const egresosNomina = {
+  pagar: vi.fn(async () => ({ status: 0, msg: 'ok', idEgreso: 5 })),
+  anular: vi.fn(async () => ({ status: 1, msg: 'ok' })),
+};
 const pagina = { rowData: [], count: 0 };
 const consultas = {
   liquidaciones: vi.fn(async () => pagina),
@@ -63,6 +68,7 @@ describe('Liquidaciones de nómina web (e2e)', () => {
         [NominasConsultasService, consultas],
         [ContabilizarNominaService, contabilizar],
         [SepararCentroCostoService, separacion],
+        [EgresosNominaService, egresosNomina],
       ],
     });
   });
@@ -162,5 +168,15 @@ describe('Liquidaciones de nómina web (e2e)', () => {
     expect(separacion.previa).toHaveBeenCalledWith(12);
     await con(http().post('/api/web/nomina/nominas/12/separar-cc'), ESCRITOR).expect(200);
     expect(separacion.separar).toHaveBeenCalledWith(expect.objectContaining({ id: 6 }), 12);
+  });
+
+  it('egreso de nómina y anular egresos exigen nomina.liquidador.write', async () => {
+    await con(http().post('/api/web/nomina/nominas/egresos'), LECTOR).send({}).expect(403);
+    await con(http().post('/api/web/nomina/nominas/12/egresos/anular'), LECTOR).expect(403);
+    const cuerpo = { idFila: 5, fecha: '2026-02-28', metodosPago: [{ idCuenta: 2, valor: '10' }] };
+    await con(http().post('/api/web/nomina/nominas/egresos'), ESCRITOR).send(cuerpo).expect(200);
+    expect(egresosNomina.pagar).toHaveBeenCalledWith(expect.objectContaining({ id: 6 }), cuerpo);
+    await con(http().post('/api/web/nomina/nominas/12/egresos/anular'), ESCRITOR).expect(200);
+    expect(egresosNomina.anular).toHaveBeenCalledWith(expect.objectContaining({ id: 6 }), 12);
   });
 });

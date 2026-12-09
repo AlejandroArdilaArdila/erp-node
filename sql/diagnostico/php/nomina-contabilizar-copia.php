@@ -3,7 +3,8 @@
  * Banco de pruebas (solo para copias): validar y contabilizar una liquidación de nómina, o revertir su
  * contabilización, con la API real de custom/nomina (NominaApi::generatePayrollAccountingEntries, que
  * con simular=1 hace todo y lo deshace, y NominaApi::revertirContabilidadNomina), o separar una
- * liquidación por centro de costo (separarPorCentroCostoPrevia y separarPorCentroCosto).
+ * liquidación por centro de costo (separarPorCentroCostoPrevia y separarPorCentroCosto), o el egreso
+ * de nómina (registrarEgresoNomina, con "cuerpo", y anularEgresosNomina).
  *
  *   COPIA=mercaboy_prueba_asnom_php OPERACION='{"metodo":"generatePayrollAccountingEntries","id":3}' \
  *     php83 nomina-contabilizar-copia.php
@@ -17,7 +18,7 @@ $o = json_decode((string) getenv('OPERACION'), true);
 if (!is_array($o)) { fwrite(STDERR, "OPERACION debe ser un JSON\n"); exit(1); }
 $metodo = (string) ($o['metodo'] ?? '');
 if (!in_array($metodo, array('generatePayrollAccountingEntries', 'revertirContabilidadNomina',
-	'separarPorCentroCostoPrevia', 'separarPorCentroCosto'), true)) {
+	'separarPorCentroCostoPrevia', 'separarPorCentroCosto', 'registrarEgresoNomina', 'anularEgresosNomina'), true)) {
 	fwrite(STDERR, "Método no permitido\n");
 	exit(1);
 }
@@ -41,11 +42,12 @@ DolibarrApiAccess::$user = $user;
 require_once DOL_DOCUMENT_ROOT.'/custom/nomina/class/api_nomina.class.php';
 
 $_SERVER['REQUEST_METHOD'] = 'POST';
-$_POST = array('id' => (int) $o['id']);
+$_POST = array('id' => (int) ($o['id'] ?? 0));
 if (!empty($o['simular'])) $_POST['simular'] = 1;
 try {
 	$api = new NominaApi();
-	$r = strpos($metodo, 'separar') === 0 ? $api->$metodo(array('id' => (int) $o['id'])) : $api->$metodo();
+	if ($metodo === 'registrarEgresoNomina') $r = $api->registrarEgresoNomina((array) ($o['cuerpo'] ?? array()));
+	else $r = strpos($metodo, 'separar') === 0 ? $api->$metodo(array('id' => (int) $o['id'])) : $api->$metodo();
 } catch (\Throwable $e) {
 	$r = array('excepcion' => $e->getCode(), 'msg' => $e->getMessage());
 }

@@ -89,6 +89,11 @@ export {
   type ResultadoSeparacion,
   SepararCentroCostoService,
 } from './liquidacion/separar-centro-costo.service.js';
+// Egreso de nómina (pagar a cada empleado) y anular los egresos de una liquidación.
+export {
+  EgresosNominaService,
+  type ResultadoEgresoNomina,
+} from './egresos/egresos-nomina.service.js';
 // N3d: el liquidador en el servidor (calcula la nómina del período sin el navegador).
 export {
   CAMPOS_MANUALES,

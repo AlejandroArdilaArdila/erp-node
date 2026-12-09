@@ -1006,3 +1006,13 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Sin publicar:** el permiso automático bloqueó recargar la API de producción sin una
   autorización explícita del usuario. Queda en commit para publicar cuando el usuario lo apruebe
   (API + web juntas, porque la web llama a las rutas nuevas).
+
+### Plan desasistido de nómina: T4 egreso de nómina y anular egresos (2026-12-09)
+
+- API, ganchos en los egresos de compras, panel "Egreso de nómina", "Anular egresos" y comparador
+  (cero diferencias, 5 esperadas documentadas).
+- **Verificación:** `npm run check` (4141 + 435), `web:test` (178), banco: pagar a un empleado
+  (CE1226-0000100) y anular desde la pantalla (la copia quedó con el egreso anulado).
+- **Sin publicar** (como T3): falta la autorización del usuario para recargar la API.
+- Me detengo aquí: T5 (pagos a entidades) también crea egresos y conviene revisarlo con el usuario
+  junto con la publicación de T3 y T4.

@@ -262,6 +262,11 @@ export class EgresosLibresService {
     actor: UsuarioAutenticado,
     entrada: unknown,
     tiene: TienePermisoCompras,
+    /** Efectos del módulo que genera el egreso (Nómina), en la misma transacción. */
+    alRegistrar?: (
+      tx: Parameters<Parameters<TransaccionesLegado['ejecutar']>[0]>[0],
+      egreso: { idEgreso: number; ref: string },
+    ) => Promise<void>,
   ): Promise<EgresoLibreRegistrado> {
     this.exigir(actor, tiene);
     const r = esquema.safeParse(entrada);
@@ -635,6 +640,7 @@ export class EgresosLibresService {
         );
       }
       await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });
+      if (alRegistrar) await alRegistrar(tx, { idEgreso, ref });
 
       return { idEgreso, ref, pagadas };
     });

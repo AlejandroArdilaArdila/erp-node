@@ -931,10 +931,14 @@ export class NominaApi {
   async empleadosLiquidacion(
     id: number,
     q: ConsultaServidor,
+    soloSinEgreso = false,
   ): Promise<{ filas: EmpleadoLiquidacion[]; total: number }> {
     return pagina(
       await firstValueFrom(
-        this.http.post<PaginaNomina<EmpleadoLiquidacion>>(`${NOMINAS}/${id}/empleados/consulta`, q),
+        this.http.post<PaginaNomina<EmpleadoLiquidacion>>(
+          `${NOMINAS}/${id}/empleados/consulta`,
+          soloSinEgreso ? { ...q, soloSinEgreso: true } : q,
+        ),
       ),
     );
   }
@@ -1114,6 +1118,30 @@ export class NominaApi {
   }
   separarPorCentroCosto(id: number): Promise<PlanSeparacionNomina> {
     return firstValueFrom(this.http.post<PlanSeparacionNomina>(`${NOMINAS}/${id}/separar-cc`, {}));
+  }
+
+  // Egreso de nómina
+  bancosEgreso(): Promise<Array<{ id: number; nombre: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ id: number; nombre: string }>>(`${NOMINAS}/egresos/bancos`),
+    );
+  }
+  pagarEmpleado(cuerpo: {
+    idFila: number;
+    fecha: string;
+    metodosPago: Array<{ idCuenta: number; valor: string }>;
+  }): Promise<{ status: number; msg: string; idEgreso?: number; ref?: string }> {
+    return firstValueFrom(
+      this.http.post<{ status: number; msg: string; idEgreso?: number; ref?: string }>(
+        `${NOMINAS}/egresos`,
+        cuerpo,
+      ),
+    );
+  }
+  anularEgresosNomina(id: number): Promise<{ status: number; msg: string }> {
+    return firstValueFrom(
+      this.http.post<{ status: number; msg: string }>(`${NOMINAS}/${id}/egresos/anular`, {}),
+    );
   }
 
   // Validar y contabilizar

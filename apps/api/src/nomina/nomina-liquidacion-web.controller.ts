@@ -22,6 +22,7 @@ import {
   type ArchivoNomina,
   ContabilizarNominaService,
   CorreoNominaService,
+  EgresosNominaService,
   DocumentosNominaService,
   NominasConsultasService,
   NominasService,
@@ -58,6 +59,7 @@ export class NominaLiquidacionWebController {
     private readonly correo: CorreoNominaService,
     private readonly contabilizar: ContabilizarNominaService,
     private readonly separacion: SepararCentroCostoService,
+    private readonly egresosNomina: EgresosNominaService,
   ) {}
 
   private static archivo(a: ArchivoNomina): StreamableFile {
@@ -170,6 +172,43 @@ export class NominaLiquidacionWebController {
   })
   separar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.separacion.separar(actor, id);
+  }
+
+  @Get('egresos/bancos')
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({ summary: 'Cuentas bancarias abiertas de donde sale el pago de la nómina' })
+  bancosEgreso(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.egresosNomina.bancos(actor);
+  }
+
+  @Post('egresos')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Egreso de nómina de UN empleado (registrarEgresoNomina): egreso libre validado contra salarios por pagar; status 0 = bien, como el PHP',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        idFila: 588,
+        fecha: '2026-02-28',
+        metodosPago: [{ idCuenta: 2, valor: '1004500' }],
+      },
+    },
+  })
+  pagarEmpleado(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.egresosNomina.pagar(actor, cuerpo);
+  }
+
+  @Post(':id/egresos/anular')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary: 'Anular los egresos vigentes de la liquidación (anularEgresosNomina)',
+  })
+  anularEgresos(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.egresosNomina.anular(actor, id);
   }
 
   @Post(':id/revertir')
