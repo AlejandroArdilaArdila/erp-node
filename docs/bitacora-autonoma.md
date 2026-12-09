@@ -974,3 +974,5 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   el banco (simular, error de descuadre, validar NOM-2026-3-II y revertirla; la copia quedó como
   estaba). Hallazgo: NOM-2026-4-I y 5-I no cuadran tampoco en Dolibarr (deducción mayor que el
   devengado de una empleada); documentado en pendientes.
+
+- **Publicado (2026-12-09):** con la autorización del usuario, API (`npm run build`, `pm2 reload`, health 200; `:id/validar` sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
