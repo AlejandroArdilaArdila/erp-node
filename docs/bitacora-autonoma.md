@@ -1051,3 +1051,7 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   `sql/2026-12-08_nomina-escrituras.sql` (no consta que se haya corrido en producción); el
   comparador pasó con el usuario limitado armado con ese script. Falta además la autorización del
   usuario para recargar la API.
+
+- **T6a publicada (2026-12-09):** el usuario corrió `sql/2026-12-08_nomina-escrituras.sql`; API
+  (`npm run build`, `pm2 reload`, health 200; `vacaciones/estadisticas` sin sesión 401, `POST
+  vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:build`, `restorecon`).
