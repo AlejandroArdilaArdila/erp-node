@@ -30,6 +30,11 @@ revisar la deducción "prestam moto" de Camila Quintero (NOM-2026-4-I y 5-I no c
 | T8  | N7: turnos, jornada y aprobación de horas extra (comparador + pantalla)                                                                                                                                                                                                            | Medio  | T8a, T8b publicadas; T8c1 publicada; T8c2 publicada; T8c3 publicada; T8 completa |
 | T9  | Etapa 5 (después, con el usuario): PILA, nómina electrónica DIAN y certificado 220                                                                                                                                                                                                 | Alto   | Con el usuario                                                                   |
 
+T9 (decidido con el usuario el 2026-12-09): orden T9a PILA (archivo plano, comparador contra el TXT
+del PHP), T9b certificado 220 (datos y PDF) y T9c nómina electrónica. mercaboy todavía no transmite
+nómina electrónica: T9c es habilitarla, no migrar envíos existentes.
+T9a (PILA) hecha sin publicar: comparador 39 iguales, 0 diferencias, 3 esperadas; sin GRANT nuevo.
+
 T4 y T5 crean documentos contables: van con comparador del libro (como validar y contabilizar) y no
 se publican si el comparador no queda en cero. Si una tarea se bloquea, se anota el motivo aquí y se
 pasa a la siguiente.

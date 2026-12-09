@@ -5131,3 +5131,40 @@ con eliminar (si no está pagada) y pendientes de pago.
 - **Pendiente:** sin la fila del año en "Valores del año", el auxilio sale de las constantes (valores
   de hoy): las cesantías de 2025 se calcularían con el auxilio de 2026 (249.095 en vez de 200.000).
   Cargar 2021–2026 en "Valores del año" antes de registrar años anteriores.
+
+### Aplicación web: planilla PILA (T9a; reemplaza PilaArchivo, pila/revisar y pila/config de api_provisiones y la descarga pilaTxt de provisiones_card.php)
+
+`PilaService` (`libs/domain/src/nomina/pila`): la fórmula pura está en `pila.ts` (segmentos del mes
+por novedad, IBC, tarifas, aportes y avisos) y el formato del archivo en `pila-formato.ts`
+(registro 01 de 359 posiciones y registro 02 de 693, Resolución 2388 de 2016). La base de aportes de
+cada nómina es la de Provisiones (`provisionFila`). Rutas: `POST /api/web/nomina/provisiones/pila/revisar`
+(`nomina.liquidador.read`), `GET /api/web/nomina/provisiones/pila/archivo?year&month` (el TXT;
+404 sin nómina en el mes) y `POST /api/web/nomina/provisiones/pila/config` (`nomina.liquidador.write`:
+códigos PILA de las entidades y constantes NOMINA_PILA_*, en una transacción). En la web: botón
+"Planilla PILA" (P) en Provisiones, con un panel que muestra el resumen, los aportes del empleador,
+los avisos, los datos de la empresa y la grilla de entidades con su código (editable).
+
+- Comparador `sql/diagnostico/comparar-nomina-pila.mts`: 39 iguales, 0 diferencias, 3 esperadas.
+  Compara la configuración guardada y la planilla de enero, febrero, marzo (borrador), junio (sin
+  nómina) y julio (solo una liquidación de contrato), campo por campo, con incapacidades común y
+  laboral, licencias no remunerada, de maternidad y de luto, vacaciones disfrutadas y compensadas,
+  suspensión, pensionado, salario alto (sin exoneración y con fondo de solidaridad), bono no salarial
+  (Ley 1393), ingreso, retiros con liquidación de contrato, aprendiz y empleado sin departamento.
+- Sin GRANT nuevo: UPDATE en llx_c_nomina_configuracion_seguridad_social e INSERT/DELETE en llx_const
+  ya están en producción.
+
+Correcciones:
+
+- El salario mínimo era la constante SALARIO_MINIMO (la de hoy) aun para meses de otros años: ahora
+  es el del año de la planilla ("Nomina Año Fiscal" o, si el año no está, la constante).
+- El salario del cotizante era el de la ficha HOY (`llx_user.salary`): una planilla de un mes anterior
+  a un aumento salía con el salario nuevo, y con él el piso del IBC, el salario variable (VST, tipo V)
+  y la exoneración del Art. 114-1. Ahora es el básico de la última nómina del mes (el de la ficha solo
+  si en el mes no hay nómina, p. ej. solo la liquidación de contrato).
+- El permiso por protección temporal (tipo de documento 48, PPT) salía como cédula (CC): ahora PT.
+- La tarifa de la caja (CAJA) se usaba tal cual; ahora se normaliza como SENA e ICBF (una absurda,
+  más de 5 veces la legal, vale la legal).
+- El aviso "no tiene CAJA DE COMPENSACIÓN asignada" salía como "COMPENSACIóN" (strtoupper de PHP no
+  pasa a mayúscula las tildes).
+- Guardar la configuración no validaba el rowid de las entidades (400 "Entidad inválida") y no era
+  una transacción.

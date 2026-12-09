@@ -131,3 +131,6 @@ export {
   PagosEntidadesService,
   type ResultadoPagoEntidad,
 } from './provisiones/pagos-entidades.service.js';
+// Etapa 5: planilla PILA.
+export { type ConfigPilaRespuesta, type EntidadMesPila, PilaService } from './pila/pila.service.js';
+export type { ResultadoPila } from './pila/pila.js';

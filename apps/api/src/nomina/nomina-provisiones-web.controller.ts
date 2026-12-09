@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -17,7 +18,7 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { PagosEntidadesService, ProvisionesService } from '@erp/domain/nomina';
+import { PagosEntidadesService, PilaService, ProvisionesService } from '@erp/domain/nomina';
 
 /** Permisos de modNomina: liquidador read/write y provisiones->auditar (Modo Dev). */
 const LEER = 'nomina.liquidador.read';
@@ -28,7 +29,8 @@ const AUDITAR = 'nomina.provisiones.auditar';
  * Provisiones del empleador en la aplicación web (reemplaza api_provisiones —listProvisiones,
  * stats, detalle, auditoria, recalcular, pagoEntidades/datos y /consolidado— y supplies /
  * updateSupplies de api_nomina, en custom/nomina), y pagar o anular el pago a una entidad
- * (pagoEntidades/pagar y /anular, con comprobantes de egreso). La PILA va con la etapa 5.
+ * (pagoEntidades/pagar y /anular, con comprobantes de egreso), y la planilla PILA del mes
+ * (pila/revisar y pila/config de api_provisiones, y la descarga pilaTxt de provisiones_card.php).
  */
 @ApiTags('Web: nómina')
 @Controller('web/nomina/provisiones')
@@ -37,6 +39,7 @@ export class NominaProvisionesWebController {
   constructor(
     private readonly provisiones: ProvisionesService,
     private readonly pagos: PagosEntidadesService,
+    private readonly pila: PilaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -108,6 +111,61 @@ export class NominaProvisionesWebController {
   @ApiBody({ schema: { example: { starttimepayroll: '01/12/2026', status: 1 } } })
   recalcularPorNomina(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.provisiones.recalcularPorNomina(actor, cuerpo);
+  }
+
+  @Post('pila/revisar')
+  @HttpCode(200)
+  @PermisoWeb(LEER)
+  @ApiOperation({
+    summary:
+      'Revisión de la planilla PILA del mes: avisos, resumen, entidades con su código PILA y configuración (pila/revisar)',
+  })
+  @ApiBody({ schema: { example: { year: 2026, month: 11 } } })
+  @ApiResponse({ status: 400, description: '{ error: "Indica el año y el mes." }' })
+  async pilaRevisar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.pila.revisar(cuerpo, await this.sesiones.tienePermiso(actor, ESCRIBIR));
+  }
+
+  @Get('pila/archivo')
+  @PermisoWeb(LEER)
+  @ApiOperation({ summary: 'Archivo plano de la planilla PILA del mes, tipo E (pilaTxt)' })
+  @ApiQuery({ name: 'year' })
+  @ApiQuery({ name: 'month' })
+  @ApiResponse({ status: 404, description: '{ error: "No hay nómina en ese mes." }' })
+  async pilaArchivo(
+    @Query('year') year?: string,
+    @Query('month') month?: string,
+  ): Promise<StreamableFile> {
+    const r = await this.pila.archivo(year, month);
+    return new StreamableFile(Buffer.from(r.contenido, 'latin1'), {
+      type: 'text/plain; charset=ISO-8859-1',
+      disposition: `attachment; filename="${r.nombre}"; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
+  }
+
+  @Post('pila/config')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Guarda los códigos PILA de las entidades y los datos de la empresa para la planilla (pila/config)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        codigos: { 12: 'CCF22' },
+        config: {
+          actividad_arl: '1471101',
+          horas_dia: '8',
+          tipo_aportante: '01',
+          centro_trabajo: 1,
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error: "Entidad inválida: x" }' })
+  pilaConfig(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.pila.guardarConfig(actor, cuerpo);
   }
 
   @Get(':id/vista-previa')

@@ -1196,3 +1196,12 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   (verificado: erp_node tiene INSERT, UPDATE sobre llx_nomina_turnos_exceso_semana). API
   (`npm run build`, pm2 reload de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud
   `{"ok":true}`; sin sesión, las cinco rutas de fichaje y exceso responden 403. T8 completa.
+
+- **T9a PILA hecha (2026-12-09), sin publicar:** orden de T9 decidido con el usuario (PILA, 220,
+  nómina electrónica; mercaboy no transmite nómina electrónica). `PilaService` con la fórmula pura
+  en `pila.ts` y el formato en `pila-formato.ts`; rutas pila/revisar, pila/archivo y pila/config en
+  el controlador de provisiones; panel "Planilla PILA" (P) en Provisiones. Comparador
+  `comparar-nomina-pila.mts`: 39 iguales, 0 diferencias, 3 esperadas (salario del básico de la
+  nómina del mes, PPT como PT). Pruebas: 41 de `pila` y comparador; tipos, lint y prettier de lo
+  tocado; compilación aislada de la web y la API; banco de capturas (revisar febrero, guardar
+  actividad y códigos, descargar 34.365 bytes, mes sin nómina 404) y banco restaurado. Sin GRANT nuevo.
