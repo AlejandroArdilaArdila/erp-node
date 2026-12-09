@@ -69,6 +69,8 @@ export {
 // horas extra y recargos (docs/nomina-reglas-horas-extra.md).
 export * as prestaciones from './prestaciones/index.js';
 export * as recargos from './recargos/index.js';
+// Cálculo de la liquidación por empleado (lo que hacía nomina2.js en el navegador).
+export * as calculo from './calculo/index.js';
 // Etapa 4: cesantías e intereses de cesantías.
 export {
   CesantiasService,

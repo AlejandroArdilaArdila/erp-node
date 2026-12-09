@@ -45,6 +45,20 @@ un empleado o eliminar la liquidación sin validar con `nomina.liquidador.delete
 (liquidaciones con sus cambios campo a campo y acciones de los usuarios), con
 `nomina.liquidador.read`. Crear, editar, validar y descargar (Excel, PDF, colillas) son de N3.
 
+N3 (liquidar) va por partes, porque en Dolibarr el cálculo se hace **en el navegador**
+(`js/nomina2.js`, ~6.000 líneas, y `js/FuncNomina.js` para la retención) y el servidor solo guarda lo
+que llega. En erp-node el cálculo pasa al servidor (`libs/domain/src/nomina/calculo/`) y se compara
+contra el JavaScript original ejecutado en Node:
+
+| Parte | Alcance                                                                                      | Estado                                                                           |
+| ----- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| N3a   | Nómina por empleado (`calcNetPay` y sus funciones), período y días trabajados                | Hecha (2026-12-09): `comparar-nomina-calculo.mts`, 200.000 casos sin diferencias |
+| N3b   | Novedades → días, valor de horas extra, recurrentes, libranzas, vacaciones, prima, intereses | Pendiente                                                                        |
+| N3c   | Retención en la fuente (`FuncNomina.js`)                                                     | Pendiente                                                                        |
+| N3d   | Pantalla del liquidador (crear y editar; guarda con `POST /nominas`)                         | Pendiente                                                                        |
+
+Validar la nómina sigue en Dolibarr: contabiliza (etapa 5).
+
 Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
 solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada
 horaria del perfil, certificado 220, soportes de las deducciones y todo lo de las etapas N2–N7.

@@ -4582,3 +4582,31 @@ muestran con `NOMINA_WEB=true` (la sesión devuelve `funciones: ['nomina']`).
   Excel / PDF / colillas (ZIP) y el asistente de "¿qué falta?" de la configuración.
 - Historial: liquidaciones (clic: cambios campo a campo) y acciones de los usuarios
   (`logs_list.php`). Mismos datos que Dolibarr.
+
+### Nómina: cálculo de la liquidación en el servidor (N3a: calcNetPay de nomina2.js)
+
+En Dolibarr el liquidador calcula en el navegador y la API guarda lo que llega. `libs/domain/src/
+nomina/calculo/` lleva al servidor el cálculo por empleado (salario devengado con incapacidades y
+descansos de vacaciones, auxilio de transporte, extras, devengos, salud, pensión, fondo de
+solidaridad, deducciones y neto) y el período y los días trabajados, con los mismos redondeos que el
+JavaScript (`nrnd`, `parseInt`). Comparador `sql/diagnostico/comparar-nomina-calculo.mts`: ejecuta las
+funciones originales de `nomina2.js` (con moment.js) en Node; 200.000 casos generados, cero
+diferencias.
+
+Corrige Dolibarr:
+
+- Coma flotante: un valor exacto terminado en ,5 (p. ej. auxilio 249.095 / 30 × 15 = 124.547,5)
+  quedaba en ,4999… y bajaba; con `Decimal` sube (1 peso, o 10 en el fondo de solidaridad). En el
+  comparador, 2,7 % de los casos, todos clasificados como esperados.
+- Un valor que llegara como texto se concatenaba en vez de sumarse (`7 + "3.75"` = `"73.75"` días):
+  el servidor trabaja con números.
+
+Decisiones pendientes (hoy se replican tal cual):
+
+- `nrnd` deja en 0 todo lo menor que 1 peso, **incluido un neto negativo** (deducciones mayores que
+  lo devengado): ¿mostrar el saldo negativo o un aviso en vez de pagar 0 en silencio?
+- `origenIncapacidad === 1` es estricto: si llega `'1'` como texto la incapacidad se paga como ARL.
+- Incapacidad EPS al 66,67 % sin el piso del salario mínimo diario (solo es 100 % si el salario es el
+  mínimo).
+- Tiempo parcial: suma `(salario / 30 × 7 / 6) × 4,33` a cualquier número de días y no cotiza salud;
+  confirmar la regla con nómina.

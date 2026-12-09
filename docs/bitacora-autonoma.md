@@ -870,3 +870,13 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Pendiente:** el script `sql/2026-12-08_nomina-escrituras.sql` aún no consta como aplicado: hasta
   correrlo, las consultas funcionan pero guardar (perfil, cuentas, bonos, ajustes, eliminar
   liquidaciones) falla por permisos de la base. Para apagarla: quitar la línea y recargar.
+
+### Nómina N3a: cálculo por empleado en el servidor (2026-12-09)
+
+- Pedido del usuario: seguir con N3 (liquidar). Hallazgo: Dolibarr calcula la nómina en el navegador
+  (`nomina2.js`); la API nueva solo guarda. Plan N3a–N3d en `docs/nomina.md`.
+- N3a: `libs/domain/src/nomina/calculo/` (calcNetPay, período, días trabajados) y comparador que
+  ejecuta el JavaScript original en Node: 200.000 casos, cero diferencias (2,7 % esperadas por el
+  redondeo exacto de ,5). Decisiones pendientes en `docs/pendientes-equipo.md`.
+- **Verificación:** unitarias del motor (10), `npm test` (4083), typecheck, lint y formato. Sin SQL ni
+  cambios visibles (aún no se usa desde la API).

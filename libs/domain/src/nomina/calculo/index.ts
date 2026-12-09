@@ -1,0 +1,7 @@
+/**
+ * Cálculo de la liquidación de nómina que Dolibarr hacía en el navegador (custom/nomina/js/nomina2.js),
+ * en el servidor y con `Decimal`. Funciones puras: sin base de datos ni Nest.
+ */
+export * from './js.js';
+export * from './periodo.js';
+export * from './empleado.js';
