@@ -986,3 +986,14 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Verificación:** `npm run check` (4134 + 433), `web:test` (178) y banco: listado, detalle de
   APR-2026-03 (mes completo, 98 filas de empleados), entidades y auditoría.
 - Sin SQL nuevo. Pendiente N4c: pagar y anular pagos a entidades.
+
+### Plan desasistido de nómina: T1 y T2 (2026-12-09)
+
+- Pedido del usuario (antes de dormir): plan para avanzar solo (`docs/plan-nomina-autonomo.md`) con
+  sus dos observaciones.
+- T1: las pestañas de Nómina pasan el alto completo (Liquidaciones, Empleados, Seguridad social,
+  Conceptos, Valores del año, Historial, Provisiones) e iconos en cada pestaña.
+- T2: columna Acciones en el listado de liquidaciones (ver/editar, Excel, PDF, ZIP, validar,
+  revertir, eliminar, según estado y permisos); Validar abre el panel con la simulación.
+- **Verificación:** `web:test` (178), compilación y banco (listado con acciones, empleados y valores
+  del año a todo el alto, acción Validar). Solo web, sin SQL: publicado según las reglas autónomas.

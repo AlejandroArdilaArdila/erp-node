@@ -47,34 +47,42 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
         </p>
       </header>
       @if (verListado() || verConfiguracion() || admin()) {
-        <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false">
+        <mat-tab-group class="pestanas" animationDuration="0ms" mat-stretch-tabs="false">
           @if (verListado()) {
-            <mat-tab label="Liquidaciones">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">receipt_long</mat-icon> Liquidaciones</ng-template>
               <ng-template matTabContent><erp-listado-nominas /></ng-template>
             </mat-tab>
-            <mat-tab label="Historial">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">history</mat-icon> Historial</ng-template>
               <ng-template matTabContent><erp-historial-nomina /></ng-template>
             </mat-tab>
-            <mat-tab label="Provisiones">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">savings</mat-icon> Provisiones</ng-template>
               <ng-template matTabContent><erp-provisiones-nomina /></ng-template>
             </mat-tab>
           }
           @if (verConfiguracion()) {
-            <mat-tab label="Empleados">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">badge</mat-icon> Empleados</ng-template>
               <ng-template matTabContent><erp-empleados-nomina /></ng-template>
             </mat-tab>
-            <mat-tab label="Seguridad social">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">health_and_safety</mat-icon> Seguridad social</ng-template>
               <ng-template matTabContent><erp-seguridad-social-nomina /></ng-template>
             </mat-tab>
-            <mat-tab label="Conceptos">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">category</mat-icon> Conceptos</ng-template>
               <ng-template matTabContent><erp-conceptos-nomina /></ng-template>
             </mat-tab>
           }
           @if (admin()) {
-            <mat-tab label="Valores del año">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">event_note</mat-icon> Valores del año</ng-template>
               <ng-template matTabContent><erp-valores-anuales-nomina /></ng-template>
             </mat-tab>
-            <mat-tab label="Ajustes">
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">tune</mat-icon> Ajustes</ng-template>
               <ng-template matTabContent><erp-ajustes-nomina /></ng-template>
             </mat-tab>
           }
@@ -118,8 +126,26 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       color: var(--mat-sys-on-surface-variant);
       font-size: 0.85rem;
     }
-    mat-tab-group ::ng-deep .mat-mdc-tab-body-content {
+    :host {
+      height: 100%;
+      min-height: 0;
+    }
+    /* Las grillas de cada pestaña ocupan todo el alto disponible */
+    .pestanas {
+      flex: 1;
+      min-height: 0;
+    }
+    .pestanas ::ng-deep .mat-mdc-tab-body-wrapper {
+      flex: 1;
+      min-height: 0;
+    }
+    .pestanas ::ng-deep .mat-mdc-tab-body-content {
+      height: 100%;
+      box-sizing: border-box;
       padding-top: 1rem;
+    }
+    .icono-pestana {
+      margin-right: 0.4rem;
     }
   `,
 })

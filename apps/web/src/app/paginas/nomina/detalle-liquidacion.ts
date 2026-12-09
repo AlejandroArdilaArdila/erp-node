@@ -390,6 +390,8 @@ export class DetalleLiquidacion implements OnInit {
   private readonly vista = viewChild(VistaGrilla);
 
   readonly liquidacion = input.required<LiquidacionNomina>();
+  /** Abrir con el panel de validar y contabilizar (acción Validar del listado). */
+  readonly validarAlAbrir = input(false);
   readonly eliminada = output<void>();
   /** Abrir esta liquidación en el liquidador web (editar, o ver si está validada). */
   readonly abrirLiquidador = output<number>();
@@ -445,6 +447,7 @@ export class DetalleLiquidacion implements OnInit {
   }
 
   async ngOnInit(): Promise<void> {
+    if (this.validarAlAbrir() && this.puedeValidar()) this.validacion.set(true);
     void this.c.cargar({ skip: 0, take: 100, sorted: [{ name: 'fullname', direction: 'ascending' }] });
     try {
       this.datos.set(await this.api.totalLiquidacion(this.liquidacion().llt_rowid));

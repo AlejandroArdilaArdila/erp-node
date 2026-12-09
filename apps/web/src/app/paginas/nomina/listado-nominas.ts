@@ -9,11 +9,15 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatDialog } from '@angular/material/dialog';
 import { MatSelectModule } from '@angular/material/select';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   FilterService,
   type GridComponent,
@@ -24,13 +28,15 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
+import { descargarArchivo } from '../../nucleo/descargar-archivo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
-import { SesionService } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { DetalleLiquidacion } from './detalle-liquidacion';
@@ -98,7 +104,8 @@ const MESES = [
 /**
  * Listado de nómina (reemplaza custom/nomina/liquidador_list.php): liquidaciones del año y mes con
  * las tarjetas por estado del año. Clic o Enter en una liquidación: panel con sus totales y sus
- * empleados. Crear, editar, validar y descargar siguen en el liquidador del ERP actual (etapa N3).
+ * empleados. La columna Acciones repite las de Dolibarr: ver o editar en el liquidador, Excel, PDF,
+ * desprendibles (ZIP), validar, revertir y eliminar.
  *
  * "Nueva liquidación" abre el liquidador (liquidador-nomina.ts) en lugar del listado.
  *
@@ -119,6 +126,7 @@ const MESES = [
     MatFormFieldModule,
     MatIconModule,
     MatSelectModule,
+    MatTooltipModule,
     PanelLateral,
     VistaGrilla,
   ],
@@ -310,6 +318,46 @@ const MESES = [
               <erp-filtro-columna campo="llt_centro_costo" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
+          <e-column headerText="Acciones" width="300" [allowFiltering]="false" [allowSorting]="false">
+            <ng-template #template let-f>
+              <div class="acciones-fila">
+                @if (puedeLiquidar()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    [matTooltip]="f.llt_status === 2 ? 'Ver en el liquidador' : 'Editar en el liquidador'"
+                    (click)="$event.stopPropagation(); abrirLiquidador(f.llt_rowid)"
+                  >
+                    <mat-icon>{{ f.llt_status === 2 ? 'visibility' : 'edit' }}</mat-icon>
+                  </button>
+                }
+                <button mat-icon-button type="button" matTooltip="Descargar Excel" class="excel" [disabled]="descargando()" (click)="$event.stopPropagation(); descargar(f, 'excel')">
+                  <mat-icon>table_view</mat-icon>
+                </button>
+                <button mat-icon-button type="button" matTooltip="Descargar PDF" class="pdf" [disabled]="descargando()" (click)="$event.stopPropagation(); descargar(f, 'pdf')">
+                  <mat-icon>picture_as_pdf</mat-icon>
+                </button>
+                <button mat-icon-button type="button" matTooltip="Desprendibles de todos los empleados (ZIP)" [disabled]="descargando()" (click)="$event.stopPropagation(); descargar(f, 'desprendibles')">
+                  <mat-icon>folder_zip</mat-icon>
+                </button>
+                @if (f.llt_status === 1 && puedeLiquidar()) {
+                  <button mat-icon-button type="button" matTooltip="Validar y contabilizar" class="validar" (click)="$event.stopPropagation(); validar(f)">
+                    <mat-icon>task_alt</mat-icon>
+                  </button>
+                }
+                @if (f.llt_status === 2 && puedeLiquidar()) {
+                  <button mat-icon-button type="button" matTooltip="Revertir contabilización" (click)="$event.stopPropagation(); revertir(f)">
+                    <mat-icon>undo</mat-icon>
+                  </button>
+                }
+                @if (f.llt_status !== 2 && puedeBorrar()) {
+                  <button mat-icon-button type="button" matTooltip="Eliminar liquidación" class="peligro" (click)="$event.stopPropagation(); eliminar(f)">
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                }
+              </div>
+            </ng-template>
+          </e-column>
         </e-columns>
       </ejs-grid>
     </div>
@@ -322,6 +370,7 @@ const MESES = [
         @for (x of [l]; track x.llt_rowid) {
           <erp-detalle-liquidacion
             [liquidacion]="x"
+            [validarAlAbrir]="validarAlAbrir()"
             (eliminada)="eliminada()"
             (cambiada)="cambiada(x, $event)"
             (abrirLiquidador)="abrirLiquidador($event)"
@@ -364,6 +413,20 @@ const MESES = [
     .tarjeta.ancha {
       min-width: 12rem;
     }
+    .acciones-fila {
+      display: flex;
+      align-items: center;
+    }
+    .acciones-fila .excel mat-icon {
+      color: var(--erp-exito);
+    }
+    .acciones-fila .pdf mat-icon,
+    .acciones-fila .peligro mat-icon {
+      color: var(--mat-sys-error);
+    }
+    .acciones-fila .validar mat-icon {
+      color: var(--erp-info);
+    }
     .tarjeta span {
       font-size: 0.75rem;
       color: var(--mat-sys-on-surface-variant);
@@ -386,6 +449,13 @@ export class ListadoNominas implements OnInit {
   /** La liquidación guardada que se abrió en el liquidador (null: una nueva). */
   protected readonly idLiquidador = signal<number | null>(null);
   protected readonly puedeLiquidar = computed(() => this.sesion.tiene('nomina.liquidador.write'));
+  protected readonly puedeBorrar = computed(() => this.sesion.tiene('nomina.liquidador.delete'));
+  /** El panel se abrió desde la acción Validar de la fila: abre el panel de validación. */
+  protected readonly validarAlAbrir = signal(false);
+  protected readonly descargando = signal(false);
+  private readonly http = inject(HttpClient);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   protected readonly meses = MESES;
   private readonly hoy = new Date();
   protected readonly anios = Array.from({ length: 8 }, (_, i) => this.hoy.getFullYear() + 1 - i);
@@ -447,7 +517,61 @@ export class ListadoNominas implements OnInit {
 
   protected abrir(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
-    if (f) this.abierta.set(f.original);
+    if (f) {
+      this.validarAlAbrir.set(false);
+      this.abierta.set(f.original);
+    }
+  }
+
+  protected async descargar(f: Fila, que: 'excel' | 'pdf' | 'desprendibles'): Promise<void> {
+    this.descargando.set(true);
+    try {
+      await descargarArchivo(this.http, `/api/web/nomina/nominas/${f.llt_rowid}/${que}`);
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    } finally {
+      this.descargando.set(false);
+    }
+  }
+
+  /** Validar: el panel de la liquidación con la validación (simulación primero) abierta. */
+  protected validar(f: Fila): void {
+    this.validarAlAbrir.set(true);
+    this.abierta.set(f.original);
+  }
+
+  protected async revertir(f: Fila): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Revertir contabilización',
+      mensaje: `¿Borrar el asiento de ${f.llt_ref || f.llt_rowid} y volver la liquidación a Activa? No se puede si ya tiene egresos o pagos a entidades del mes.`,
+      aceptar: 'Revertir',
+      peligro: true,
+    });
+    if (!si) return;
+    try {
+      const r = await this.api.revertirNomina(f.llt_rowid);
+      this.aviso.open(r.msg, 'Cerrar', { duration: 6000 });
+      if (r.status === 1) this.recargar();
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    }
+  }
+
+  protected async eliminar(f: Fila): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Eliminar liquidación',
+      mensaje: `¿Eliminar la liquidación ${f.llt_ref || f.llt_rowid} con todos sus empleados? Queda en el historial.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+    });
+    if (!si) return;
+    try {
+      await this.api.eliminarLiquidacion(f.llt_rowid);
+      this.aviso.open('Liquidación eliminada', 'Cerrar', { duration: 4000 });
+      this.recargar();
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    }
   }
 
   protected abrirLiquidador(id: number | null): void {

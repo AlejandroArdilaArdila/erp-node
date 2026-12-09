@@ -118,11 +118,13 @@ interface Fila {
       </div>
     </form>
 
+    <div class="contenedor-grilla">
     <ejs-grid
       erpVistaGrilla="nomina-valores-anuales"
       #vista="vistaGrilla"
       [dataSource]="filas()"
       locale="es"
+      height="100%"
       [allowSorting]="true"
       [allowFiltering]="true"
       [filterSettings]="{
@@ -204,8 +206,19 @@ interface Fila {
         </e-column>
       </e-columns>
     </ejs-grid>
+    </div>
   `,
   styles: `
+    :host {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 26rem;
+    }
+    .contenedor-grilla {
+      flex: 1;
+      min-height: 0;
+    }
     .error {
       display: flex;
       gap: 0.5rem;
