@@ -610,6 +610,65 @@ export class ProvisionesRepositorio {
     return r.map((f) => [entero(f.y), entero(f.m)]);
   }
 
+  /**
+   * Lo pagado a una entidad en el mes (egresos no anulados), leído en la transacción del pago. No
+   * hace falta FOR UPDATE: el pago corre bajo el candado de los egresos ('egresos-consecutivo'), que
+   * pone en fila los pagos y las anulaciones.
+   */
+  async pagadoEntidad(
+    tx: LegacyEjecutor,
+    anio: number,
+    mes: number,
+    idTercero: number,
+  ): Promise<Fila[]> {
+    return this.filas(
+      tx,
+      sql`SELECT pp.cuenta, pp.fk_centro_costos, SUM(pp.valor) AS valor
+          FROM ${t('nomina_provisiones_pagos')} pp
+          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
+          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND pp.fk_soc = ${idTercero}
+            AND COALESCE(ce.estado, 0) <> 20
+          GROUP BY pp.cuenta, pp.fk_centro_costos`,
+    );
+  }
+
+  /** Una línea del pago a una entidad (llx_nomina_provisiones_pagos). */
+  async registrarPagoEntidad(
+    tx: LegacyEjecutor,
+    p: {
+      anio: number;
+      mes: number;
+      idTercero: number;
+      tipo: string;
+      cuenta: string;
+      centroCostos: number | null;
+      valor: string;
+      idEgreso: number;
+      idUsuario: number;
+      ahora: string;
+    },
+  ): Promise<void> {
+    await tx.execute(
+      sql`INSERT INTO ${t('nomina_provisiones_pagos')} (entity, anio, mes, fk_soc, tipo, cuenta,
+            fk_centro_costos, valor, fk_egreso, fk_user_creat, datec)
+          VALUES (1, ${p.anio}, ${p.mes}, ${p.idTercero}, ${p.tipo}, ${p.cuenta},
+            ${p.centroCostos && p.centroCostos > 0 ? p.centroCostos : null}, ${p.valor}, ${p.idEgreso},
+            ${p.idUsuario}, ${p.ahora})`,
+    );
+  }
+
+  /** El pago a entidad de un egreso: su estado y ref (null si el egreso no es de Provisiones). */
+  async pagoDeEgreso(idEgreso: number): Promise<{ estado: number; ref: string } | null> {
+    if (!(await this.base.tablaExiste(TABLAS_PROVISIONES.pagosEntidades))) return null;
+    const [f] = await this.filas(
+      this.db,
+      sql`SELECT ce.estado, ce.ref FROM ${t('nomina_provisiones_pagos')} pp
+          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
+          WHERE pp.fk_egreso = ${idEgreso} LIMIT 1`,
+    );
+    return f ? { estado: entero(f.estado), ref: texto(f.ref) ?? '' } : null;
+  }
+
   /** Egresos registrados del mes a las entidades. */
   async pagosMes(anio: number, mes: number): Promise<Fila[]> {
     if (!(await this.base.tablaExiste(TABLAS_PROVISIONES.pagosEntidades))) return [];

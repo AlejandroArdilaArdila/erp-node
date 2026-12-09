@@ -1020,3 +1020,15 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **T3 y T4 publicadas (2026-12-09):** con la autorización del usuario, API (`npm run build`,
   `pm2 reload`, health 200; `:id/separar-cc` y `egresos/bancos` sin sesión 401, `:id/egresos/anular`
   sin sesión 403) y web (`web:build`, `restorecon`).
+
+### Plan desasistido de nómina: T5 pago a entidades (2026-12-09)
+
+- Pedido del usuario: "sí, sigue con T5".
+- API (`PagosEntidadesService`: pagar con abono repartido y anular), panel "Pagar a la entidad" en
+  las entidades del mes y grilla "Egresos del mes" con Anular, en el detalle de cada mes de
+  provisiones.
+- **Verificación:** unitarias (11 nuevas), `npm run check` (4152 + 436), `web:test` (178),
+  comparador contra el PHP real en cero diferencias (15 pasos) y banco (pagar a EPS Sanitas y anular
+  desde la pantalla; la copia quedó con ese egreso anulado).
+- **Sin publicar:** necesita el GRANT `sql/2026-12-09_nomina-pagos-entidades.sql` (INSERT en
+  llx_nomina_provisiones_pagos), que corre el usuario.

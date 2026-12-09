@@ -647,7 +647,8 @@ export class ProvisionesService {
 
   // ─── Pago a entidades (lectura) ──────────────────────────────────────────
 
-  private async entidadesDelMes(anio: number, mes: number): Promise<EntidadMes[]> {
+  /** Entidades del mes con lo causado, pagado y pendiente (entidadesMes); lo usa el pago. */
+  async entidadesDelMes(anio: number, mes: number): Promise<EntidadMes[]> {
     const ss = (await this.repo.cuentasEntidadesSs(['EPS', 'AFP', 'ARL', 'CAJA'])).map((f) => ({
       code: texto(f.code) ?? '',
       cuenta: texto(f.cuenta_credito) ?? '',

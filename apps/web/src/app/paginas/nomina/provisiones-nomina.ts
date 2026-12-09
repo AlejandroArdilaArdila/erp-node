@@ -301,8 +301,8 @@ const maxAbs = (m: AuditoriaProvisionMes, k: 'dif_guardado' | 'dif_contable') =>
       }
       @case ('entidades') {
         <p class="ayuda">
-          Lo que la nómina contabilizada (validada) le debe a cada entidad. Registrar los pagos sigue en
-          el ERP actual.
+          Lo que la nómina contabilizada (validada) le debe a cada entidad. Para pagar o anular un pago,
+          abre el mes en la pestaña de provisiones: su detalle tiene las entidades y los egresos.
         </p>
         <div class="contenedor-grilla">
           <ejs-grid

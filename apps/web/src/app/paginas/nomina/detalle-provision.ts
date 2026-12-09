@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -28,6 +29,7 @@ import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
@@ -36,6 +38,7 @@ import {
   NominaApi,
   type PagoEntidadesMes,
 } from './nomina-api';
+import { type EntidadAPagar, PagoEntidad } from './pago-entidad';
 
 /** Bloques de conceptos del detalle, en el orden de provisiones_card.php. */
 const BLOQUES: Array<{ titulo: string; conceptos: Array<[string, string]> }> = [
@@ -102,12 +105,25 @@ interface FilaEmpleado {
 }
 
 interface FilaEntidad {
+  fk_soc: number;
   nombre: string;
   nit: string;
   tipo_label: string;
   causado: number;
   pagado: number;
   pendiente: number;
+}
+
+interface FilaPagoEntidad {
+  fk_egreso: number;
+  ref: string;
+  fecha: string;
+  nombre: string;
+  tipo_label: string;
+  banco: string;
+  valor: number;
+  estado: string;
+  anulado: boolean;
 }
 
 const pesos = (v: string | number | null | undefined) =>
@@ -141,6 +157,7 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
     MatIconModule,
     MatProgressBarModule,
     MatTooltipModule,
+    PagoEntidad,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
@@ -273,6 +290,17 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
             entidades por esas nóminas.
           </p>
         }
+        @if (aPagar(); as e) {
+          <erp-pago-entidad
+            [anio]="anio()"
+            [mes]="mes()"
+            [etiquetaMes]="p.mes"
+            [entidad]="e"
+            [bancos]="p.bancos"
+            (pagado)="pagado($event)"
+            (cerrar)="aPagar.set(null)"
+          />
+        }
         <ejs-grid
           erpVistaGrilla="nomina-provision-entidades"
           #vistaP="vistaGrilla"
@@ -330,19 +358,118 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
                 <erp-filtro-columna campo="pendiente" tipo="numero" [filtros]="filtrosP" />
               </ng-template>
             </e-column>
+            @if (p.puede_pagar && p.disponible) {
+              <e-column headerText="Acciones" width="100" [allowFiltering]="false" [allowSorting]="false">
+                <ng-template #template let-f>
+                  @if (f.pendiente > 0.005) {
+                    <button
+                      mat-icon-button
+                      type="button"
+                      matTooltip="Pagar a la entidad"
+                      [attr.aria-label]="'Pagar a ' + f.nombre"
+                      (click)="$event.stopPropagation(); aPagar.set(f)"
+                    >
+                      <mat-icon>payments</mat-icon>
+                    </button>
+                  } @else if (f.pendiente < -0.005) {
+                    <mat-icon class="de-mas" matTooltip="Pagado de más: anula el egreso que sobra">warning</mat-icon>
+                  }
+                </ng-template>
+              </e-column>
+            }
           </e-columns>
         </ejs-grid>
-        @if (p.pagos.length) {
-          <p class="ayuda">
-            Pagos registrados:
-            @for (x of p.pagos; track x.fk_egreso) {
-              <span class="pago" [class.anulado]="x.anulado">
-                {{ x.ref }} · {{ x.nombre }} · {{ pesos(x.valor) }}{{ x.anulado ? ' (anulado)' : '' }}
-              </span>
-            }
-          </p>
+        @if (pagosEntidades().length) {
+          <h3 class="seccion">Egresos del mes</h3>
+          <ejs-grid
+            erpVistaGrilla="nomina-provision-egresos"
+            #vistaE2="vistaGrilla"
+            [dataSource]="pagosFiltrados()"
+            locale="es"
+            [height]="pagosEntidades().length > 8 ? 300 : 'auto'"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{ type: 'FilterBar', showFilterBarOperator: false, showFilterBarStatus: false }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            gridLines="Both"
+            [enableHover]="true"
+            [urlFila]="sinVentana"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vistaE2"
+                [filtrosActivos]="filtrosG.filtros().size"
+                (excel)="exportarPagos(vistaE2, 'excel')"
+                (csv)="exportarPagos(vistaE2, 'csv')"
+                (recargar)="cargar()"
+                (quitarFiltros)="filtrosG.limpiar()"
+              />
+            </ng-template>
+            <e-columns>
+              <e-column field="ref" headerText="Egreso" width="140">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtrosG" />
+                </ng-template>
+                <ng-template #template let-x>
+                  <span [class.anulado]="x.anulado">{{ x.ref }}</span>
+                </ng-template>
+              </e-column>
+              <e-column field="fecha" headerText="Fecha" width="110">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="fecha" tipo="texto" [filtros]="filtrosG" />
+                </ng-template>
+              </e-column>
+              <e-column field="nombre" headerText="Entidad" width="200">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtrosG" />
+                </ng-template>
+              </e-column>
+              <e-column field="tipo_label" headerText="Tipo" width="150">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="tipo_label" tipo="texto" [filtros]="filtrosG" />
+                </ng-template>
+              </e-column>
+              <e-column field="banco" headerText="Banco" width="160">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="banco" tipo="texto" [filtros]="filtrosG" />
+                </ng-template>
+              </e-column>
+              <e-column field="valor" headerText="Valor" width="130" textAlign="Right" format="N0">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="valor" tipo="numero" [filtros]="filtrosG" />
+                </ng-template>
+              </e-column>
+              <e-column field="estado" headerText="Estado" width="110">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="estado" tipo="texto" [filtros]="filtrosG" />
+                </ng-template>
+              </e-column>
+              @if (p.puede_pagar) {
+                <e-column headerText="Acciones" width="100" [allowFiltering]="false" [allowSorting]="false">
+                  <ng-template #template let-x>
+                    @if (!x.anulado) {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        matTooltip="Anular el egreso (vuelve a quedar pendiente)"
+                        [attr.aria-label]="'Anular ' + x.ref"
+                        [disabled]="anulando()"
+                        (click)="$event.stopPropagation(); anular(x)"
+                      >
+                        <mat-icon>block</mat-icon>
+                      </button>
+                    }
+                  </ng-template>
+                </e-column>
+              }
+            </e-columns>
+          </ejs-grid>
         }
-        <p class="ayuda">Registrar pagos a las entidades sigue en el ERP actual.</p>
+        @if (!p.disponible) {
+          <p class="ayuda">Falta reinicializar el módulo de Nómina para registrar pagos a entidades.</p>
+        }
       }
     }
   `,
@@ -425,11 +552,11 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
       color: var(--mat-sys-on-surface-variant);
       font-size: 0.85rem;
     }
-    .pago {
-      margin-right: 0.75rem;
-    }
-    .pago.anulado {
+    .anulado {
       text-decoration: line-through;
+    }
+    .de-mas {
+      color: var(--mat-sys-error);
     }
   `,
 })
@@ -437,6 +564,7 @@ export class DetalleProvision implements OnInit {
   private readonly api = inject(NominaApi);
   private readonly sesion = inject(SesionService);
   private readonly aviso = inject(MatSnackBar);
+  private readonly dialogo = inject(MatDialog);
 
   readonly anio = input.required<number>();
   readonly mes = input.required<number>();
@@ -458,6 +586,10 @@ export class DetalleProvision implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly filtrosE = new FiltrosGrilla();
   protected readonly filtrosP = new FiltrosGrilla();
+  protected readonly filtrosG = new FiltrosGrilla();
+  /** Entidad cuyo pago se está registrando (panel encima de la grilla). */
+  protected readonly aPagar = signal<EntidadAPagar | null>(null);
+  protected readonly anulando = signal(false);
   protected readonly puedeRecalcular = computed(
     () => this.idProvision() !== null && this.sesion.tiene('nomina.liquidador.write'),
   );
@@ -482,6 +614,7 @@ export class DetalleProvision implements OnInit {
   );
   protected readonly entidades = computed<FilaEntidad[]>(() =>
     (this.pago()?.entidades ?? []).map((e) => ({
+      fk_soc: e.fk_soc,
       nombre: e.nombre,
       nit: e.nit ?? '',
       tipo_label: e.tipo_label,
@@ -494,8 +627,62 @@ export class DetalleProvision implements OnInit {
     this.entidades().filter((f) => this.filtrosP.cumple(f as unknown as Record<string, unknown>)),
   );
 
+  protected readonly pagosEntidades = computed<FilaPagoEntidad[]>(() =>
+    (this.pago()?.pagos ?? []).map((x) => ({
+      fk_egreso: x.fk_egreso,
+      ref: x.ref ?? `#${x.fk_egreso}`,
+      fecha: x.fecha,
+      nombre: x.nombre ?? '',
+      tipo_label: x.tipo_label ?? '',
+      banco: x.banco ?? '',
+      valor: Number(x.valor),
+      estado: x.anulado ? 'Anulado' : 'Validado',
+      anulado: !!x.anulado,
+    })),
+  );
+  protected readonly pagosFiltrados = computed(() =>
+    this.pagosEntidades().filter((f) => this.filtrosG.cumple(f as unknown as Record<string, unknown>)),
+  );
+
   constructor() {
     inject(Syncfusion).preparar();
+  }
+
+  protected async pagado(msg: string): Promise<void> {
+    this.aPagar.set(null);
+    this.aviso.open(msg, 'Cerrar', { duration: 6000 });
+    await this.cargar();
+  }
+
+  /** Anula el egreso de un pago a entidad (pagoEntidades/anular). */
+  protected async anular(x: FilaPagoEntidad): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Anular pago a entidad',
+      mensaje: `¿Anular el egreso ${x.ref} a ${x.nombre} por ${pesos(x.valor)}? Se anula con su asiento contrario y su movimiento de banco, y el valor vuelve a quedar pendiente.`,
+      aceptar: 'Anular egreso',
+      peligro: true,
+    });
+    if (!si) return;
+    this.anulando.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.anularPagoEntidad(x.fk_egreso);
+      if (r.status === 1) this.aviso.open(r.msg, 'Cerrar', { duration: 6000 });
+      else this.error.set(r.msg);
+      await this.cargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.anulando.set(false);
+    }
+  }
+
+  protected exportarPagos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.pagosFiltrados().map(({ anulado: _a, ...f }) => f),
+      `provision-${this.anio()}-${this.mes()}-egresos`,
+    );
   }
 
   async ngOnInit(): Promise<void> {

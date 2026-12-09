@@ -636,10 +636,13 @@ export interface EntidadPorPagar {
 export interface PagoEntidadesMes {
   mes: string;
   disponible: number;
+  puede_pagar: number;
+  bancos: Array<{ id: number; text: string }>;
   refs_borrador: string[];
   entidades: EntidadPorPagar[];
   pagos: Array<{
     fk_egreso: number;
+    fk_soc: number;
     ref: string | null;
     fecha: string;
     anulado: number;
@@ -1102,6 +1105,29 @@ export class NominaApi {
       this.http.get<PagoEntidadesMes>(`${BASE}/provisiones/pago-entidades`, {
         params: { year: String(anio), month: String(mes) },
       }),
+    );
+  }
+  pagarEntidad(cuerpo: {
+    anio: number;
+    mes: number;
+    idTercero: number;
+    valor: string;
+    fecha: string;
+    metodosPago: Array<{ idCuenta: number; valor: string }>;
+  }): Promise<{ status: number; msg: string; idEgreso?: number; ref?: string }> {
+    return firstValueFrom(
+      this.http.post<{ status: number; msg: string; idEgreso?: number; ref?: string }>(
+        `${BASE}/provisiones/pago-entidades/pagar`,
+        cuerpo,
+      ),
+    );
+  }
+  anularPagoEntidad(idEgreso: number): Promise<{ status: number; msg: string }> {
+    return firstValueFrom(
+      this.http.post<{ status: number; msg: string }>(
+        `${BASE}/provisiones/pago-entidades/${idEgreso}/anular`,
+        {},
+      ),
     );
   }
   consolidadoEntidades(anio: number): Promise<ConsolidadoEntidades> {

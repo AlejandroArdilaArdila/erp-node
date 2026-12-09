@@ -1,6 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { SesionWebService } from '@erp/domain/auth';
-import { ProvisionesService } from '@erp/domain/nomina';
+import { PagosEntidadesService, ProvisionesService } from '@erp/domain/nomina';
 import request from 'supertest';
 import { crearAppPrueba } from './crear-app.js';
 
@@ -33,6 +33,10 @@ const provisiones = {
   pagoEntidades: vi.fn(async () => ({ status: 1 })),
   consolidado: vi.fn(async () => ({ status: 1 })),
 };
+const pagos = {
+  pagar: vi.fn(async () => ({ status: 1, msg: 'Egreso CE-1 generado a SURA.', idEgreso: 1 })),
+  anular: vi.fn(async () => ({ status: 1, msg: 'Egreso CE-1 anulado.' })),
+};
 
 describe('Provisiones de nómina web (e2e)', () => {
   let app: NestExpressApplication;
@@ -41,6 +45,7 @@ describe('Provisiones de nómina web (e2e)', () => {
       reemplazos: [
         [SesionWebService, sesiones],
         [ProvisionesService, provisiones],
+        [PagosEntidadesService, pagos],
       ],
     });
   });
@@ -94,6 +99,29 @@ describe('Provisiones de nómina web (e2e)', () => {
       55,
     );
     await con(http().post(`${B}/abc/recalcular`), NOMINA).expect(400);
+  });
+
+  it('pagar y anular el pago a una entidad: nomina.liquidador.write', async () => {
+    const cuerpo = {
+      anio: 2026,
+      mes: 1,
+      idTercero: 142,
+      valor: '',
+      fecha: '2026-02-10',
+      metodosPago: [{ idCuenta: 1, valor: '1000' }],
+    };
+    await con(http().post(`${B}/pago-entidades/pagar`), LECTOR)
+      .send(cuerpo)
+      .expect(403);
+    await con(http().post(`${B}/pago-entidades/9/anular`), LECTOR).expect(403);
+    expect(pagos.pagar).not.toHaveBeenCalled();
+    await con(http().post(`${B}/pago-entidades/pagar`), NOMINA)
+      .send(cuerpo)
+      .expect(200, { status: 1, msg: 'Egreso CE-1 generado a SURA.', idEgreso: 1 });
+    expect(pagos.pagar).toHaveBeenCalledWith(expect.objectContaining({ id: 6 }), cuerpo);
+    await con(http().post(`${B}/pago-entidades/9/anular`), NOMINA).expect(200);
+    expect(pagos.anular).toHaveBeenCalledWith(expect.objectContaining({ id: 6 }), 9);
+    await con(http().post(`${B}/pago-entidades/abc/anular`), NOMINA).expect(400);
   });
 
   it('Modo Dev (auditoría y recalcular) con nomina.provisiones.auditar', async () => {

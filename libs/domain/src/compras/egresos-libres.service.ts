@@ -267,6 +267,8 @@ export class EgresosLibresService {
       tx: Parameters<Parameters<TransaccionesLegado['ejecutar']>[0]>[0],
       egreso: { idEgreso: number; ref: string },
     ) => Promise<void>,
+    /** terceroActivo: acepta cualquier tercero activo como proveedor (entidades de Nómina). */
+    opciones: { terceroActivo?: boolean } = {},
   ): Promise<EgresoLibreRegistrado> {
     this.exigir(actor, tiene);
     const r = esquema.safeParse(entrada);
@@ -340,7 +342,12 @@ export class EgresosLibresService {
     }
 
     return this.transacciones.ejecutarConBloqueo('egresos-consecutivo', async (tx) => {
-      const tercero = await this.libres.tercero(tx, tipoTercero, e.idTercero);
+      const tercero = await this.libres.tercero(
+        tx,
+        tipoTercero,
+        e.idTercero,
+        opciones.terceroActivo === true,
+      );
       if (!tercero) {
         throw new NotFoundException({
           error: `El ${NOMBRE_TIPO[tipoTercero].toLowerCase()} del egreso no existe o está inactivo.`,

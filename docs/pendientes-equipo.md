@@ -4900,3 +4900,32 @@ Correcciones:
   revisar asientos). La prima vuelve a pendiente solo si la había pagado ese egreso.
 - **Pendiente:** la línea del egreso no lleva el centro de costo del empleado (el egreso libre de
   erp-node no lo maneja por línea); mercaboy no usa centros de costo.
+
+### Aplicación web: pago a entidades desde Provisiones (reemplaza pagoEntidades/pagar y /anular)
+
+`PagosEntidadesService` y `POST /api/web/nomina/provisiones/pago-entidades/pagar` y
+`POST /api/web/nomina/provisiones/pago-entidades/:idEgreso/anular` (`nomina.liquidador.write`;
+status 1 = bien, como el PHP). El pago es el egreso libre de erp-node (tipo 3, tercero la entidad, una
+línea débito por cada cuenta por pagar contra el banco), registrado y validado en una transacción con
+las líneas de `llx_nomina_provisiones_pagos`. Un valor menor que lo pendiente es un abono que se
+reparte en proporción entre las cuentas (al peso; la última absorbe el redondeo), como `repartir`.
+Anular usa la anulación común de egresos (asiento contrario y banco); lo pagado deja de contar
+porque el egreso queda anulado. En la web: columna Acciones (Pagar) en "Entidades del mes" del detalle
+de cada mes de provisiones, con su panel (fecha, banco, valor), y la grilla "Egresos del mes" con
+Anular.
+
+- Comparador `sql/diagnostico/comparar-nomina-pagos-entidades.mts`: cero diferencias en 15 pasos
+  (pago total, abono y saldo, pagar sin saldo, validaciones, anular, anular dos veces, egreso ajeno y
+  volver a pagar): respuesta, egreso, medios, asiento, banco y filas de pagos.
+- Script GRANT `sql/2026-12-09_nomina-pagos-entidades.sql` (INSERT en llx_nomina_provisiones_pagos).
+- `EgresosLibresService.registrar(..., { terceroActivo: true })`: acepta cualquier tercero activo
+  como proveedor (las entidades no siempre están marcadas como proveedor).
+- El mensaje "supera lo pendiente" usa price() con dos decimales (MAIN_MAX_DECIMALS_* de mercaboy).
+
+Correcciones:
+
+- Lo pagado se vuelve a leer dentro de la transacción del egreso, bajo el candado de los egresos: dos
+  pagos a la vez no pagan de más (el FOR UPDATE del PHP no bloqueaba nada cuando aún no había pagos
+  de esa entidad y mes).
+- **Pendiente:** con centros de costo en lo causado no paga y remite a Dolibarr: el egreso libre de
+  erp-node aún no lleva el centro de costo por línea (mercaboy no los usa).

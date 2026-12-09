@@ -19,6 +19,7 @@ import { ParametrosNominaService } from './comun/parametros-nomina.service.js';
 import { LiquidacionContratoRepositorio } from './liquidacion-contrato/liquidacion-contrato.repositorio.js';
 import { LiquidacionContratoService } from './liquidacion-contrato/liquidacion-contrato.service.js';
 import { ProvisionesRepositorio } from './provisiones/provisiones.repositorio.js';
+import { PagosEntidadesService } from './provisiones/pagos-entidades.service.js';
 import { ProvisionesService } from './provisiones/provisiones.service.js';
 import { PrimasRepositorio } from './primas/primas.repositorio.js';
 import { PrimasService } from './primas/primas.service.js';
@@ -117,6 +118,7 @@ const PRESTACIONES = [
   LiquidacionContratoService,
   ProvisionesRepositorio,
   ProvisionesService,
+  PagosEntidadesService,
 ];
 
 /**
@@ -159,6 +161,7 @@ const PRESTACIONES = [
     PrimasService,
     LiquidacionContratoService,
     ProvisionesService,
+    PagosEntidadesService,
   ],
 })
 export class NominaModule {}

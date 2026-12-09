@@ -127,3 +127,7 @@ export {
 export type { ResultadoLiquidacion } from './liquidacion-contrato/liquidacion-contrato.js';
 // Etapa 4: provisiones de prestaciones y aportes.
 export { ProvisionesService, type ResultadoRecalculo } from './provisiones/provisiones.service.js';
+export {
+  PagosEntidadesService,
+  type ResultadoPagoEntidad,
+} from './provisiones/pagos-entidades.service.js';

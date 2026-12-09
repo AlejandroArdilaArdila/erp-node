@@ -3,8 +3,8 @@ import { Decimal } from '@erp/shared';
 /**
  * Pago a las entidades (EPS, AFP, ARL, caja) y terceros de libranzas de lo que les debe la nómina
  * de un mes: armado puro de lo causado, pagado y pendiente (ProvisionesPagosEntidades de
- * custom/nomina/services/ProvisionesPagosEntidades.service.php). Solo lectura: generar o anular el
- * egreso del pago es contabilidad y va con esa etapa.
+ * custom/nomina/services/ProvisionesPagosEntidades.service.php). Generar o anular el
+ * egreso del pago está en PagosEntidadesService; aquí, el reparto de un abono (repartir).
  */
 
 export const TIPOS_ENTIDAD: Record<string, string> = {
@@ -303,4 +303,46 @@ export function entidadTexto(e: EntidadMes): Record<string, unknown> {
       pendiente: l.pendiente.toString(),
     })),
   };
+}
+
+/** Línea con lo que le toca pagar del abono. */
+export interface LineaAPagar extends LineaEntidad {
+  pagar: Decimal;
+}
+
+/**
+ * repartir: reparte un valor entre las líneas pendientes en proporción a lo pendiente de cada una
+ * (redondeado al peso; la última se lleva la diferencia del redondeo). Con el valor completo, cada
+ * línea paga su pendiente exacto. Quita las líneas que quedan en cero.
+ */
+export function repartir(lineas: readonly LineaEntidad[], valor: Decimal): LineaAPagar[] {
+  const conSaldo = lineas.filter((l) => l.pendiente.mayorQue(UMBRAL));
+  const total = CENTAVOS(conSaldo.reduce((s, l) => s.sumar(l.pendiente), CERO));
+  if (conSaldo.length === 0 || !total.mayorQue(CERO)) return [];
+  // abs(valor - total) < 0.005: el valor completo.
+  if (UMBRAL.mayorQue(valor.restar(total).absoluto())) {
+    return conSaldo.map((l) => ({ ...l, pagar: l.pendiente }));
+  }
+  let acum = CERO;
+  const out = conSaldo.map((l, i) => {
+    const pagar =
+      i === conSaldo.length - 1
+        ? CENTAVOS(valor.restar(acum))
+        : valor.multiplicar(l.pendiente).dividir(total).redondear(0);
+    acum = acum.sumar(pagar);
+    return { ...l, pagar };
+  });
+  return out.filter((l) => l.pagar.mayorQue(UMBRAL));
+}
+
+/**
+ * price() de Dolibarr en es_CO con la configuración de mercaboy (MAIN_MAX_DECIMALS_UNIT y _TOT en 2):
+ * miles con punto y siempre dos decimales con coma.
+ */
+export function precioDolibarr(v: Decimal): string {
+  const d = v.redondear(2);
+  const negativo = CERO.mayorQue(d);
+  const [ent = '0', dec = ''] = d.absoluto().toString().split('.');
+  const miles = ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${negativo ? '-' : ''}${miles},${dec.padEnd(2, '0')}`;
 }

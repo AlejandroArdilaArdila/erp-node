@@ -17,7 +17,7 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { ProvisionesService } from '@erp/domain/nomina';
+import { PagosEntidadesService, ProvisionesService } from '@erp/domain/nomina';
 
 /** Permisos de modNomina: liquidador read/write y provisiones->auditar (Modo Dev). */
 const LEER = 'nomina.liquidador.read';
@@ -27,8 +27,8 @@ const AUDITAR = 'nomina.provisiones.auditar';
 /**
  * Provisiones del empleador en la aplicación web (reemplaza api_provisiones —listProvisiones,
  * stats, detalle, auditoria, recalcular, pagoEntidades/datos y /consolidado— y supplies /
- * updateSupplies de api_nomina, en custom/nomina). Pagar o anular a una entidad (egresos) y la
- * PILA van con contabilidad y la etapa 5.
+ * updateSupplies de api_nomina, en custom/nomina), y pagar o anular el pago a una entidad
+ * (pagoEntidades/pagar y /anular, con comprobantes de egreso). La PILA va con la etapa 5.
  */
 @ApiTags('Web: nómina')
 @Controller('web/nomina/provisiones')
@@ -36,6 +36,7 @@ const AUDITAR = 'nomina.provisiones.auditar';
 export class NominaProvisionesWebController {
   constructor(
     private readonly provisiones: ProvisionesService,
+    private readonly pagos: PagosEntidadesService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -158,5 +159,44 @@ export class NominaProvisionesWebController {
   @ApiQuery({ name: 'anio', required: false, description: '0 = todos los años' })
   async consolidado(@UsuarioActual() actor: UsuarioAutenticado, @Query('anio') anio?: string) {
     return this.provisiones.consolidado(anio, await this.sesiones.tienePermiso(actor, ESCRIBIR));
+  }
+
+  @Post('pago-entidades/pagar')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Paga a una entidad lo pendiente del mes (o una parte) con un egreso validado (pagoEntidades/pagar)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        anio: 2026,
+        mes: 1,
+        idTercero: 140,
+        valor: '',
+        fecha: '2026-02-10',
+        metodosPago: [{ idCuenta: 1, valor: '1500000' }],
+      },
+    },
+  })
+  @ApiResponse({ status: 200, description: 'status 1 = bien, 0 = error con msg' })
+  pagar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.pagos.pagar(actor, cuerpo);
+  }
+
+  @Post('pago-entidades/:idEgreso/anular')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Anula el egreso de un pago a entidad; lo pagado vuelve a pendiente (pagoEntidades/anular)',
+  })
+  @ApiResponse({ status: 200, description: 'status 1 = bien, 0 = error con msg' })
+  anular(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idEgreso', ParseIntPipe) idEgreso: number,
+  ) {
+    return this.pagos.anular(actor, idEgreso);
   }
 }
