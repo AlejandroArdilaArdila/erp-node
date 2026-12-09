@@ -898,3 +898,10 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   ~200 veces menor). En mercaboy nadie tiene método de retención ni hay retenciones guardadas.
   Decisión pendiente en `docs/pendientes-equipo.md`.
 - **Verificación:** unitarias del cálculo (20), typecheck y lint. Sin SQL ni cambios visibles.
+
+### Nómina N3d-1: cálculo del período en el servidor (2026-12-09)
+
+- `LiquidadorService` y `POST /api/web/nomina/liquidacion/calcular` (sin escrituras).
+- **Verificación:** unitarias (3), `npm run check` (4096 + 432) y banco: abril 2026 quincena 1
+  contra NOM-2026-4-I (guardada desde Dolibarr): 48 de 48 iguales salvo 1 peso de auxilio (redondeo
+  exacto de ,5; decisión pendiente).

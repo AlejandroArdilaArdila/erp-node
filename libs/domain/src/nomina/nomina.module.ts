@@ -1,3 +1,4 @@
+import { LiquidadorService } from './liquidador/liquidador.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
@@ -80,6 +81,7 @@ const LIQUIDACION = [
   NominasConsultasService,
   ConceptosRepositorio,
   ConceptosService,
+  LiquidadorService,
 ];
 
 /** Etapa 4: prestaciones sociales (fórmulas en ./prestaciones). */
@@ -113,6 +115,7 @@ const PRESTACIONES = [
     ...PRESTACIONES,
   ],
   exports: [
+    LiquidadorService,
     PerfilNominaService,
     CuentasUsuarioService,
     ...SERVICIOS_CONFIGURACION_NOMINA,

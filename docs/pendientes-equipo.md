@@ -4652,3 +4652,23 @@ Decisiones pendientes (hoy se replica tal cual):
 - La renta exenta del 25 % se limita solo con el tope mensual de 420 UVT (procedimiento 1) o 5.040
   UVT (procedimiento 2); no aplica el tope anual de 790 UVT.
 - `nrnd(·, 3)` redondea a miles los pasos del procedimiento 2 y la licencia (no a 3 decimales).
+
+### Nómina: liquidador en el servidor, `POST /api/web/nomina/liquidacion/calcular` (N3d-1)
+
+`LiquidadorService.calcular` arma la nómina del período sin el navegador: empleados del centro de
+costo (con sus descendientes), configuración del año, novedades, vacaciones, prima, intereses,
+recurrentes, horas extra y valores digitados por empleado, y la retención si se pide (con los
+catálogos del asistente). Devuelve las filas con la forma de `nomina2.js`, listas para `POST
+/nominas`. No escribe. Permiso `nomina.liquidador.read`.
+
+Validación con datos reales (copia del banco): la primera quincena de abril de 2026 calculada en el
+servidor contra la liquidación NOM-2026-4-I guardada desde Dolibarr: 48 de 48 empleados iguales salvo
+**1 peso** de auxilio de transporte (249.095 / 30 × 15 = 124.547,5: Dolibarr paga 124.547 por coma
+flotante, el servidor 124.548).
+
+**Decisión pendiente:** ese peso aparece en cada quincena a todos los que reciben auxilio. ¿Se deja el
+redondeo exacto (1 peso más por quincena) o se paga como Dolibarr?
+
+Pendiente: horas automáticas de turnos (prefetchRecargosRotativos; mercaboy no usa turnos), libranzas
+del período (hoy como valor digitado) y que `POST /nominas` recalcule en el servidor en vez de confiar
+en los valores que llegan.
