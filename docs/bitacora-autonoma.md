@@ -1205,3 +1205,8 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   nómina del mes, PPT como PT). Pruebas: 41 de `pila` y comparador; tipos, lint y prettier de lo
   tocado; compilación aislada de la web y la API; banco de capturas (revisar febrero, guardar
   actividad y códigos, descargar 34.365 bytes, mes sin nómina 404) y banco restaurado. Sin GRANT nuevo.
+
+- **T9a publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2 reload
+  de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
+  pila/revisar y pila/config responden 403 y pila/archivo 401. Falta cargar en mercaboy los códigos
+  PILA de las entidades y la actividad económica ARL (desde el panel).
