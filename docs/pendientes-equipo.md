@@ -4610,3 +4610,20 @@ Decisiones pendientes (hoy se replican tal cual):
   mínimo).
 - Tiempo parcial: suma `(salario / 30 × 7 / 6) × 4,33` a cualquier número de días y no cotiza salud;
   confirmar la regla con nómina.
+
+### Nómina: novedades y horas extra del liquidador en el servidor (N3b)
+
+`calculo/novedades.ts` (recalcularNovedades, cargarRecurrentesPeriodo, checkInteresesCesantias) y
+`calculo/horas-extra.ts` (calcValorHE, dominicalSoloRecargo, _revalorizarDominicales con la fórmula
+única de `recargos/`). El comparador `comparar-nomina-calculo.mts` ejecuta la función original
+`recalcularNovedades` con las respuestas de las consultas simuladas, y las de horas extra: sin
+diferencias.
+
+Corrige Dolibarr (diferencias esperadas en el comparador):
+
+- Licencias y vacaciones: el mismo redondeo exacto de ,5 que N3a.
+- Dominicales con detalle por días: el JavaScript redondeaba cada día y sumaba; ahora la categoría se
+  redondea una vez (regla única de `docs/nomina-reglas-horas-extra.md`). 1 a 2 pesos; en el
+  comparador, 17 % de los casos de horas extra.
+
+Pendiente: las libranzas del período (`abrirLibranza`) van con la pantalla del liquidador (N3d).

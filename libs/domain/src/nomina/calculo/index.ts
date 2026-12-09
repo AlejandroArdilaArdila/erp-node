@@ -5,3 +5,5 @@
 export * from './js.js';
 export * from './periodo.js';
 export * from './empleado.js';
+export * from './novedades.js';
+export * from './horas-extra.js';

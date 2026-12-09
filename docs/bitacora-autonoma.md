@@ -880,3 +880,11 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   redondeo exacto de ,5). Decisiones pendientes en `docs/pendientes-equipo.md`.
 - **Verificación:** unitarias del motor (10), `npm test` (4083), typecheck, lint y formato. Sin SQL ni
   cambios visibles (aún no se usa desde la API).
+
+### Nómina N3b: novedades y horas extra en el servidor (2026-12-09)
+
+- `calculo/novedades.ts` y `calculo/horas-extra.ts`; el comparador ejecuta también
+  `recalcularNovedades` (con `$.ajax` simulado) y las funciones de horas extra: 20.000 + 5.000 + 5.000
+  casos sin diferencias (esperadas: redondeo exacto de ,5 y redondeo por categoría de los
+  dominicales). Pruebas de mutación: el comparador detecta un error metido a propósito en cada parte.
+- **Verificación:** unitarias del cálculo (16), typecheck y lint. Sin SQL ni cambios visibles.

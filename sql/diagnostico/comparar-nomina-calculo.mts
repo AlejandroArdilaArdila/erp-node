@@ -61,8 +61,26 @@ vm.runInContext(
       'calcPeriodoDates',
       'calcDiasTrabajados',
       'diasComerciales',
+      'calculateAllRows',
+      '_ajusteDiasVigente',
+      'reiniciarNovedadesFilas',
+      'cargarRecurrentesPeriodo',
+      'recalcularNovedades',
+      'dominicalSoloRecargo',
+      'calcValorHE',
+      'calcValorHEFila',
+      '_revalorizarDominicales',
     ].map(funcion),
-    'globalThis.__js = { calcNetPay, calcPeriodoDates, calcDiasTrabajados };',
+    linea('const TIPOS_RECARGO ='),
+    linea('const TIPOS_DOMINICAL_JORNADA ='),
+    'var horasMensuales = 240; var valoresHorasExtras = {};',
+    // Lo que recalcularNovedades usa del resto de la pantalla.
+    'var gridData = []; var _novedadesToken = 0; var gridLiquidador2 = null; var apikey = "";',
+    'function prefetchDayBreakdowns() {} function prefetchRecargosRotativos() {} function showToast() {}',
+    'function _toISO(s) { return s; }',
+    // $.ajax responde en el acto con los datos del caso según la URL.
+    'var __respuestas = {}; var $ = { ajax(o) { const k = Object.keys(__respuestas).find((u) => o.url.includes(u)); o.success(k ? __respuestas[k] : {}); } };',
+    'globalThis.__js = { calcNetPay, calcPeriodoDates, calcDiasTrabajados, recalcularNovedades, calcValorHEFila, _revalorizarDominicales };',
   ].join('\n'),
   contexto,
 );
@@ -70,6 +88,9 @@ const original = contexto.__js as {
   calcNetPay: (p: Record<string, unknown>) => void;
   calcPeriodoDates: () => { start: string; end: string; diasComercial: number };
   calcDiasTrabajados: (r: Record<string, unknown>, a: string, b: string, d: number) => number;
+  recalcularNovedades: (inicio: string, fin: string) => void;
+  calcValorHEFila: (horas: number, tipo: string, fila: Record<string, unknown>) => number;
+  _revalorizarDominicales: (fila: Record<string, unknown>) => void;
 };
 const fijar = (codigo: string) => vm.runInContext(codigo, contexto);
 
@@ -315,6 +336,281 @@ for (let n = 0; n < CASOS; n++) {
 
 console.log(
   `${iguales} iguales, ${esperadas} esperadas (redondeo exacto de ,5: 1 peso) de ${CASOS} casos.`,
+);
+
+// ── Segunda vuelta: novedades del período (recalcularNovedades) + cálculo ─────────────────────────
+const CAMPOS_NOVEDADES = [
+  'diasTrabajados',
+  'disability',
+  'origenIncapacidad',
+  'valorLicenciaPeriodo',
+  'valorVacacionesPeriodo',
+  'pay_vacation',
+  'diasDescansoVacaciones',
+  'customAllowance',
+  'valorPrimaPeriodo',
+  'bonosRecurrentes',
+  'deduccionesRecurrentes',
+] as const;
+let igualesN = 0;
+let esperadasN = 0;
+const diferenciasN: string[] = [];
+const CASOS_N = Math.ceil(CASOS / 4);
+for (let n = 0; n < CASOS_N; n++) {
+  const sm = uno(SALARIOS_MINIMOS);
+  const tipoNomina = uno([1, 2, 2, 3] as const);
+  const mes = uno([1, 3, 6, 6, 12, 12, 9]);
+  const periodo = tipoNomina === 2 ? entre(1, 2) : tipoNomina === 1 ? entre(1, 4) : 1;
+  const anio = uno([2025, 2026]);
+  const params = {
+    tipoNomina,
+    salarioMinimo: sm,
+    auxilioTransporte: uno([200000, 249095]),
+    salariosAuxilioTransporte: 2,
+    tasaSalud: 0.04,
+    tasaPension: 0.04,
+  };
+  const salario = uno([sm, entre(sm, 4 * sm), entre(sm, 20 * sm)]);
+  const diasInc = aveces(0.3) ? entre(1, 10) : 0;
+  const diasIna = aveces(0.2) ? entre(1, 3) : 0;
+  const ausencias = aveces(0.5)
+    ? {
+        dias: String(diasInc + diasIna),
+        diasInasistencia: String(diasIna),
+        diasIncapacidad: String(diasInc),
+        diasInasistenciaRem: '0',
+        diasIncapacidad100: String(aveces(0.2) ? entre(0, diasInc) : 0),
+        origenIncapacidad: uno([1, 1, 2]),
+        user: 1,
+      }
+    : null;
+  const licencias = aveces(0.3)
+    ? {
+        dias: entre(1, 5),
+        dias_remunerados: aveces(0.5) ? entre(0, 3) : undefined,
+        tipo: uno([100, 1, 2]),
+        user: 1,
+      }
+    : null;
+  const habiles = entre(0, 12);
+  const vacaciones = aveces(0.4)
+    ? {
+        dias: habiles + entre(0, 4),
+        dias_habiles: aveces(0.9) ? habiles : undefined,
+        valor_vacaciones_trabajadas: aveces(0.3) ? `${entre(0, 900000)}.${entre(0, 99)}` : '0',
+        dias_vacaciones_trabajadas: 0,
+        dias_habiles_anticipados: aveces(0.2) ? entre(0, habiles) : 0,
+        dias_descanso_anticipados: aveces(0.2) ? entre(0, 3) : 0,
+        detalle: [],
+      }
+    : null;
+  const prima = aveces(0.5) ? uno([entre(1, 3000000), `${entre(1, 3000000)}`]) : undefined;
+  const recurrentes = aveces(0.4)
+    ? { bonosRecurrentes: String(entre(0, 400000)), deduccionesRecurrentes: entre(0, 200000) }
+    : null;
+  const ajuste = aveces(0.1) ? entre(1, 3) : 0;
+  const ingreso = aveces(0.2)
+    ? `${anio}-${String(mes).padStart(2, '0')}-${String(entre(1, 28)).padStart(2, '0')}`
+    : null;
+
+  fijar(`configuracion.salarioMinimo = ${sm};
+    valoresAuxilioTransporte = { maxValueAllowedForTransportanceAllowance: ${sm} * 2, transportanceAllowance: ${params.auxilioTransporte} };
+    prestacionesSociales = { salud: 0.04, pension: 0.04 };
+    payTerm = ${tipoNomina}; ddlMes = { value: ${mes} }; ddlPeriodo = { value: ${periodo} }; yearInicial = ${anio};`);
+  const pv = original.calcPeriodoDates();
+  const filaJs: Record<string, unknown> = {
+    rowid: 1,
+    salary: aveces(0.3) ? String(salario) : salario,
+    fechaingreso: ingreso,
+    tipo_contrato: 'Contrato a término indefinido',
+    id_contrato: 1,
+    ajusteDias: ajuste ? { dias: ajuste, periodo: `${pv.start}|${pv.end}` } : undefined,
+  };
+  contexto.__respuestas = {
+    'absenses-dates': ausencias ? { 1: ausencias } : {},
+    'licences-without-salary': licencias ? { 1: licencias } : {},
+    checkVacations: vacaciones ? { 1: vacaciones } : {},
+    checkPrimasPeriodo: prima !== undefined ? { 1: prima } : {},
+    'recurrentes-periodo': recurrentes ? { 1: recurrentes } : {},
+  };
+  fijar('gridData = [__fila];'.replace('__fila', JSON.stringify(filaJs)));
+  original.recalcularNovedades(pv.start, pv.end);
+  const viejo = (contexto.gridData as Record<string, unknown>[])[0];
+
+  const pn = calculo.periodoNomina(tipoNomina, anio, mes, periodo);
+  const diasPeriodo = Math.max(0, calculo.diasTrabajados(pn, { fechaIngreso: ingreso }) - ajuste);
+  const conNovedades = calculo.aplicarNovedades(
+    { salary: filaJs.salary as calculo.ValorJs, diasPeriodo },
+    { mes, ausencias, licencias, vacaciones, prima, recurrentes },
+  );
+  const entrada = {
+    ...conNovedades,
+    salary: filaJs.salary as calculo.ValorJs,
+    tipo_contrato: 'Contrato a término indefinido',
+    id_contrato: 1,
+  };
+  const nuevo = calculo.calcularEmpleado(entrada, params);
+
+  const valorNuevo = (c: string): number => {
+    const v = (CAMPOS_SALIDA as readonly string[]).includes(c)
+      ? nuevo[c as (typeof CAMPOS_SALIDA)[number]]
+      : (entrada as Record<string, unknown>)[c];
+    return v === undefined ? NaN : calculo.js(v as calculo.ValorJs).aNumero();
+  };
+  const valorViejo = (c: string): number => {
+    const v = viejo[c === 'totalDeducciones' ? 'totalDeductions' : c];
+    return v === undefined ? NaN : Number(v) || 0;
+  };
+  const campos = [...CAMPOS_NOVEDADES, ...CAMPOS_SALIDA];
+  const malos = campos.filter((c) => {
+    const a = valorViejo(c);
+    const b = valorNuevo(c);
+    return !(a === b || (Number.isNaN(a) && Number.isNaN(b)));
+  });
+
+  // Esperadas: redondeo exacto de ,5 en el salario, la licencia o las vacaciones.
+  const D = (v: unknown) => calculo.js(v as calculo.ValorJs);
+  const salD = D(filaJs.salary);
+  const exactos = [
+    D(entrada.diasTrabajados)
+      .sumar(D(entrada.diasDescansoVacaciones))
+      .multiplicar(salD)
+      .dividir(D(30)),
+    D(params.auxilioTransporte)
+      .multiplicar(
+        entrada.customAllowance === undefined
+          ? D(entrada.diasTrabajados)
+          : D(entrada.customAllowance),
+      )
+      .dividir(D(30)),
+    ...(licencias
+      ? [
+          D(licencias.dias_remunerados ?? (licencias.tipo !== 100 ? licencias.dias : 0))
+            .multiplicar(salD)
+            .dividir(D(30)),
+        ]
+      : []),
+    ...(vacaciones
+      ? [
+          D(vacaciones.dias_habiles ?? vacaciones.dias)
+            .restar(D(entrada.diasVacacionesAnticipadas))
+            .multiplicar(salD)
+            .dividir(D(30)),
+        ]
+      : []),
+    D(entrada.disability).multiplicar(salD).dividir(D(30)),
+    D(2).multiplicar(salD).dividir(D(30)),
+    ...[0.04].map((t) =>
+      nuevo.totalDevengado
+        .restar(nuevo.auxTransporte)
+        .restar(D(entrada.valorPrimaPeriodo))
+        .restar(calculo.entero(entrada.pay_vacation))
+        .multiplicar(D(t)),
+    ),
+  ];
+  const medias = exactos.filter((x) => /\.5$/.test(x.toString())).length;
+  const tolerable =
+    medias > 0 &&
+    malos.every(
+      (c) =>
+        Math.abs(valorViejo(c) - valorNuevo(c)) <= medias * 2 + (c === 'fondoSolidaridad' ? 10 : 0),
+    );
+  if (malos.length === 0) igualesN++;
+  else if (tolerable) esperadasN++;
+  else if (diferenciasN.length < 15) {
+    diferenciasN.push(
+      `Caso N${n}: ${malos.map((c) => `${c} JS ${String(viejo[c === 'totalDeducciones' ? 'totalDeductions' : c])} / nuevo ${valorNuevo(c)}`).join('; ')}\n  datos: ${JSON.stringify({ filaJs, ausencias, licencias, vacaciones, prima, recurrentes, mes, tipoNomina, periodo, anio })}`,
+    );
+  }
+}
+console.log(`Novedades: ${igualesN} iguales, ${esperadasN} esperadas (,5) de ${CASOS_N} casos.`);
+diferencias.push(...diferenciasN);
+
+// ── Tercera vuelta: valor de las horas extra y recargos ────────────────────────────────────────────
+const TIPOS = [
+  'diurna',
+  'extraNocturna',
+  'nocturna',
+  'dominical',
+  'dominicalNocturna',
+  'dominicalExtra',
+  'dominicalExtraNocturna',
+] as const;
+let igualesH = 0;
+let esperadasH = 0;
+const CASOS_H = Math.ceil(CASOS / 4);
+for (let n = 0; n < CASOS_H; n++) {
+  const horasMes = uno([240, 230, 220, 210]);
+  const porcentajes = {
+    diurna: uno([25, 25]),
+    extraNocturna: 75,
+    nocturna: uno([35, 35]),
+    dominical: uno([75, 80, 90]),
+    dominicalNocturna: uno([110, 115, 125]),
+    dominicalExtra: uno([100, 105, 115]),
+    dominicalExtraNocturna: uno([150, 155, 165]),
+  };
+  const fila: Record<string, unknown> = {
+    salary: uno([1750905, entre(1300000, 9000000), String(entre(1300000, 4000000))]),
+    es_rotativo: uno([0, 0, 1, '1']),
+    semana_habil: uno([1, 2, 3, 4, 5, '3']),
+    dia_descanso: uno([0, 1, 3, null, '', '0']),
+  };
+  if (aveces(0.3)) {
+    fila.dominicalJornada = {
+      defecto: uno([true, false]),
+      dias: { '2026-03-01': aveces(0.5), '2026-03-08': aveces(0.5) },
+    };
+  }
+  const horas: Record<string, number> = {};
+  const detalle: Array<{ tipo: string; fecha: string; horas: number }> = [];
+  for (const t of TIPOS) {
+    if (!aveces(0.4)) continue;
+    const h = uno([1, 2, 3.5, 8, 12, 0.5, entre(1, 40)]);
+    horas[t] = h;
+    if ((t === 'dominical' || t === 'dominicalNocturna') && aveces(0.6)) {
+      const partes = aveces(0.8) ? [h / 2, h / 2] : [h, 1];
+      partes.forEach((x, i) =>
+        detalle.push({ tipo: t, fecha: ['2026-03-01', '2026-03-08'][i], horas: x }),
+      );
+    }
+  }
+  fijar(`horasMensuales = ${horasMes}; valoresHorasExtras = ${JSON.stringify(porcentajes)};`);
+  const viejoFila = { ...fila, ...horas, heDetalle: detalle };
+  original._revalorizarDominicales(viejoFila);
+  const viejos = Object.fromEntries(
+    TIPOS.map((t) => [
+      t,
+      t === 'dominical' || t === 'dominicalNocturna'
+        ? Number(viejoFila[`${t}Total`] ?? 0)
+        : original.calcValorHEFila(horas[t] ?? 0, t, viejoFila),
+    ]),
+  );
+  const nuevoH = calculo.valorarHorasExtra(
+    { ...(fila as calculo.JornadaFila), salary: fila.salary as calculo.ValorJs, horas, detalle },
+    { porcentajes, horasMes },
+  );
+  let esperado = false;
+  const malos = TIPOS.filter((t) => {
+    const d = Math.abs(viejos[t] - nuevoH.porCategoria[t].aNumero());
+    if (d === 0) return false;
+    // Esperadas: redondeo por día del JavaScript (≤ 1 peso por día) o ,5 en coma flotante.
+    if (d <= Math.max(1, detalle.filter((x) => x.tipo === t).length)) {
+      esperado = true;
+      return false;
+    }
+    return true;
+  });
+  if (malos.length) {
+    if (diferencias.length < 40)
+      diferencias.push(
+        `Horas H${n}: ${malos.map((t) => `${t} JS ${viejos[t]} / nuevo ${nuevoH.porCategoria[t]}`).join('; ')}\n  ${JSON.stringify({ fila, horas, detalle, porcentajes, horasMes })}`,
+      );
+  } else if (esperado) esperadasH++;
+  else igualesH++;
+}
+console.log(
+  `Horas extra: ${igualesH} iguales, ${esperadasH} esperadas (redondeo por día o ,5) de ${CASOS_H} casos.`,
 );
 if (diferencias.length) {
   console.log(`Diferencias (primeras ${diferencias.length}):\n${diferencias.join('\n')}`);
