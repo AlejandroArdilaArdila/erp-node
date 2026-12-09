@@ -1275,3 +1275,6 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **Nómina en el menú lateral publicada (2026-12-09):** con la autorización del usuario, solo la web
   (`npm run web:build`, commit `e5a17b6`): grupo Nómina propio con una entrada por sección
   (`/m/nomina?vista=…`) e Historial a todo el alto. Salud de la API ok.
+
+- **Stock para la tienda en línea publicado (2026-12-09):** con la autorización del usuario, API
+  (`npm run build`) y `pm2 reload erp-node-mercaboy`; salud `{"ok":true}`. Commit `b70ba9b`.
