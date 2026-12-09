@@ -4164,6 +4164,13 @@ Pendiente / por decidir:
 - ¿`recargos-rotativos` también con `nomina.turnos.read`? ¿Abrir un período con permiso de escritura
   debería ser una acción "generar" aparte (hoy una consulta escribe, como el PHP)?
 - Asignaciones y períodos sin filtro de entidad, como el PHP (una entidad por tenant).
+- **T8c1, conceptos de turno en la web (2026-12-09):** pestaña "Turnos" de Nómina (permiso
+  `nomina.turnos.read`; crear, cambiar y dar de baja con `nomina.turnos.write`). Comparador
+  `sql/diagnostico/comparar-nomina-turnos-conceptos.mts` contra `TurnosApi` real (puente
+  `php/nomina-turnos-copia.php`): 16 iguales, 0 diferencias, 5 esperadas. El PHP aceptaba mes 13
+  (fallaba con "Failed to parse time string") y horas como 25:00; un concepto sin código o
+  inexistente daba 500, y dar de baja uno inexistente respondía éxito. erp-node responde 400 / 404.
+  El cuadro de turnos (T8c2) y el fichaje (T8c3) siguen en el ERP actual.
 
 ### Aplicación web: novedades: incapacidades, licencias e inasistencias (reemplaza custom/nomina: api_inasistencias y los borrados / listados de api_nomina)
 

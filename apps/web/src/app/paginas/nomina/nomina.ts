@@ -5,6 +5,7 @@ import { SesionService } from '../../nucleo/sesion.service';
 import { EnMigracion } from '../en-migracion/en-migracion';
 import { AjustesNomina } from './ajustes-nomina';
 import { ConceptosNomina } from './conceptos-nomina';
+import { ConceptosTurno } from './conceptos-turno';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { HorasExtraNomina } from './horas-extra-nomina';
@@ -25,14 +26,15 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
  * (administradores), Provisiones, Novedades, Vacaciones y Cesantías (nomina.empleados.read) y
  * Primas (nomina.liquidador.read), Retiro (los dos permisos) y Horas extra
- * (nomina.horas_extra.read). Turnos, y el PDF y el egreso del
- * retiro, siguen en Dolibarr.
+ * (nomina.horas_extra.read) y Turnos: conceptos (nomina.turnos.read). El cuadro de turnos y el
+ * fichaje, y el PDF y el egreso del retiro, siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-nomina',
   imports: [
     AjustesNomina,
     ConceptosNomina,
+    ConceptosTurno,
     EmpleadosNomina,
     EnMigracion,
     HistorialNomina,
@@ -57,81 +59,126 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> Turnos, y el PDF y el egreso del retiro, todavía se hacen en el ERP actual.
+          <mat-icon>info</mat-icon> El cuadro de turnos y el fichaje, y el PDF y el egreso del
+          retiro, todavía se hacen en el ERP actual.
         </p>
       </header>
-      @if (verListado() || verVacaciones() || verHorasExtra() || verConfiguracion() || admin()) {
+      @if (
+        verListado() ||
+        verVacaciones() ||
+        verHorasExtra() ||
+        verTurnos() ||
+        verConfiguracion() ||
+        admin()
+      ) {
         <mat-tab-group class="pestanas" animationDuration="0ms" mat-stretch-tabs="false">
           @if (verListado()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">receipt_long</mat-icon> Liquidaciones</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">receipt_long</mat-icon> Liquidaciones</ng-template
+              >
               <ng-template matTabContent><erp-listado-nominas /></ng-template>
             </mat-tab>
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">history</mat-icon> Historial</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">history</mat-icon> Historial</ng-template
+              >
               <ng-template matTabContent><erp-historial-nomina /></ng-template>
             </mat-tab>
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">savings</mat-icon> Provisiones</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">savings</mat-icon> Provisiones</ng-template
+              >
               <ng-template matTabContent><erp-provisiones-nomina /></ng-template>
             </mat-tab>
           }
           @if (verVacaciones()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">event_busy</mat-icon> Novedades</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">event_busy</mat-icon> Novedades</ng-template
+              >
               <!-- Al abrir la pestaña: su grilla está en la raíz y Syncfusion no se puede dibujar fuera del documento -->
               <ng-template matTabContent><erp-novedades-nomina /></ng-template>
             </mat-tab>
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">beach_access</mat-icon> Vacaciones</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">beach_access</mat-icon> Vacaciones</ng-template
+              >
               <ng-template matTabContent><erp-vacaciones-nomina /></ng-template>
             </mat-tab>
           }
           @if (verListado()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">redeem</mat-icon> Primas</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">redeem</mat-icon> Primas</ng-template
+              >
               <ng-template matTabContent><erp-primas-nomina /></ng-template>
             </mat-tab>
           }
           @if (verVacaciones()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">account_balance</mat-icon> Cesantías</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">account_balance</mat-icon> Cesantías</ng-template
+              >
               <ng-template matTabContent><erp-cesantias-nomina /></ng-template>
             </mat-tab>
           }
           @if (verListado() && verVacaciones()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">person_remove</mat-icon> Retiro</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">person_remove</mat-icon> Retiro</ng-template
+              >
               <ng-template matTabContent><erp-retiro-nomina /></ng-template>
+            </mat-tab>
+          }
+          @if (verTurnos()) {
+            <mat-tab>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">calendar_view_week</mat-icon> Turnos</ng-template
+              >
+              <ng-template matTabContent><erp-conceptos-turno /></ng-template>
             </mat-tab>
           }
           @if (verHorasExtra()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">more_time</mat-icon> Horas extra</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">more_time</mat-icon> Horas extra</ng-template
+              >
               <ng-template matTabContent><erp-horas-extra-nomina /></ng-template>
             </mat-tab>
           }
           @if (verConfiguracion()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">badge</mat-icon> Empleados</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">badge</mat-icon> Empleados</ng-template
+              >
               <ng-template matTabContent><erp-empleados-nomina /></ng-template>
             </mat-tab>
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">health_and_safety</mat-icon> Seguridad social</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">health_and_safety</mat-icon> Seguridad
+                social</ng-template
+              >
               <ng-template matTabContent><erp-seguridad-social-nomina /></ng-template>
             </mat-tab>
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">category</mat-icon> Conceptos</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">category</mat-icon> Conceptos</ng-template
+              >
               <ng-template matTabContent><erp-conceptos-nomina /></ng-template>
             </mat-tab>
           }
           @if (admin()) {
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">event_note</mat-icon> Valores del año</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">event_note</mat-icon> Valores del año</ng-template
+              >
               <ng-template matTabContent><erp-valores-anuales-nomina /></ng-template>
             </mat-tab>
             <mat-tab>
-              <ng-template mat-tab-label><mat-icon class="icono-pestana">tune</mat-icon> Ajustes</ng-template>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">tune</mat-icon> Ajustes</ng-template
+              >
               <ng-template matTabContent><erp-ajustes-nomina /></ng-template>
             </mat-tab>
           }
@@ -205,7 +252,6 @@ export class NominaPagina {
   protected readonly verListado = computed(() => this.sesion.tiene('nomina.liquidador.read'));
   protected readonly verVacaciones = computed(() => this.sesion.tiene('nomina.empleados.read'));
   protected readonly verHorasExtra = computed(() => this.sesion.tiene('nomina.horas_extra.read'));
-  protected readonly verConfiguracion = computed(() =>
-    this.sesion.tiene('nomina.empleados.write'),
-  );
+  protected readonly verTurnos = computed(() => this.sesion.tiene('nomina.turnos.read'));
+  protected readonly verConfiguracion = computed(() => this.sesion.tiene('nomina.empleados.write'));
 }

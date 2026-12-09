@@ -257,7 +257,6 @@ export interface DatosCuentaEmpleado {
   tipo_cuenta: 'S' | 'D';
 }
 
-
 // ---- Listado de nóminas e historial (N2) ----
 
 /** Respuesta de las grillas del liquidador (como api_nomina): filas y total. */
@@ -373,7 +372,6 @@ export const ORDENABLES_LOG = ['fullname', 'empleado', 'descripcion', 'tms'];
 
 const pagina = <T>(r: PaginaNomina<T>) => ({ filas: r.rowData, total: r.count });
 
-
 // ---- Liquidador (N3d) ----
 
 export interface PantallaLiquidador {
@@ -421,9 +419,7 @@ export const CAMPOS_DEDUCCION = [
   ['sancionPublica', 'Sanción pública'],
   ['retencionIca', 'Retención de ICA'],
 ] as const;
-export type CampoManual =
-  | (typeof CAMPOS_DEVENGO)[number][0]
-  | (typeof CAMPOS_DEDUCCION)[number][0];
+export type CampoManual = (typeof CAMPOS_DEVENGO)[number][0] | (typeof CAMPOS_DEDUCCION)[number][0];
 
 export interface DetalleOcasional {
   concepto?: string | null;
@@ -494,7 +490,6 @@ export interface RespuestaGuardarNomina {
   id_liquidacion: number;
   usuarios_ingresados: Record<string, string>;
 }
-
 
 // ---- Desprendibles por correo ----
 
@@ -702,7 +697,6 @@ export interface RespuestaCorreoNomina {
   email?: string;
 }
 
-
 // ---- Vacaciones (T6a) ----
 
 export interface EmpleadoVacaciones {
@@ -841,7 +835,14 @@ export interface AnticipoPrimaEmpleado {
   disponible: string;
   liquidada: boolean;
   nota: string;
-  anticipos: Array<{ id: number; ref: string; fecha: string; valor: string; neto: string; vigente: boolean }>;
+  anticipos: Array<{
+    id: number;
+    ref: string;
+    fecha: string;
+    valor: string;
+    neto: string;
+    vigente: boolean;
+  }>;
 }
 /** Liquidación previa de un anticipo de prima (status 0: no se puede, con el motivo en msg). */
 export interface LiquidacionAnticipoPrima {
@@ -870,7 +871,13 @@ export interface EstadisticasPrimas {
   semestre: number;
   year: number;
 }
-export const ORDENABLES_PRIMAS_PENDIENTES_EGRESO = ['fullname', 'pri_rowid', 'anio', 'semestre', 'valor_prima'];
+export const ORDENABLES_PRIMAS_PENDIENTES_EGRESO = [
+  'fullname',
+  'pri_rowid',
+  'anio',
+  'semestre',
+  'valor_prima',
+];
 export const ORDENABLES_HISTORIAL_PRIMAS = ['ref', 'anio', 'semestre'];
 export const ORDENABLES_ANTICIPOS_PRIMA = ['fullname', 'cedula'];
 /** Fila de cesantías por registrar del año (listCesantiasUsuarios). Dinero como texto decimal. */
@@ -935,7 +942,13 @@ export const ORDENABLES_HISTORIAL_CESANTIAS = [
   'c_valor_cesantias',
 ];
 export const ORDENABLES_CESANTIAS_PENDIENTES = ['fullname', 'anio'];
-export const ORDENABLES_EMPLEADOS_VACACIONES = ['fullname', 'u_rowid', 'ue_cedula', 'u_salary', 'sinceDate'];
+export const ORDENABLES_EMPLEADOS_VACACIONES = [
+  'fullname',
+  'u_rowid',
+  'ue_cedula',
+  'u_salary',
+  'sinceDate',
+];
 export const ORDENABLES_REGISTROS_VACACIONES = [
   'fullname',
   'cedula',
@@ -1045,6 +1058,51 @@ export interface ParametrosRetiro {
 }
 
 /** Lo que usa la pantalla de la liquidación (montos como texto decimal). */
+/** Rol de nómina para turnos (web/nomina/turnos/roles). */
+export interface RolTurnos {
+  id: number;
+  codigo: string;
+  descripcion: string;
+}
+
+/** Concepto de turno (web/nomina/turnos/list-conceptos); horas como texto decimal. */
+export interface ConceptoTurno {
+  id: number;
+  fk_rol: number | null;
+  codigo: string;
+  horas: string;
+  hora_inicio: string | null;
+  hora_fin: string | null;
+  aplica_almuerzo: boolean;
+  hora_inicio_almuerzo: string | null;
+  duracion_almuerzo_min: number | null;
+  aplica_break: boolean;
+  hora_inicio_break: string | null;
+  duracion_break_min: number | null;
+  es_laborable: boolean;
+  descripcion: string | null;
+  color: string | null;
+  tambien_en: Array<{ rol_descripcion: string; horas: string }>;
+}
+
+/** Lo que se manda al crear o cambiar un concepto de turno. */
+export interface DatosConceptoTurno {
+  fk_rol?: number | null;
+  codigo: string;
+  horas: string;
+  hora_inicio: string | null;
+  hora_fin: string | null;
+  aplica_almuerzo: boolean;
+  hora_inicio_almuerzo: string | null;
+  duracion_almuerzo_min: number | null;
+  aplica_break: boolean;
+  hora_inicio_break: string | null;
+  duracion_break_min: number | null;
+  es_laborable: boolean;
+  descripcion: string;
+  color: string;
+}
+
 /** Jornada horaria del empleado (web/nomina/jornada/:idUsuario); cada cambio devuelve la completa. */
 export interface JornadaEmpleado {
   jornada: {
@@ -1100,19 +1158,35 @@ export interface SolicitudHorasExtra {
 }
 
 export interface LiquidacionRetiro {
-  user: { name: string; salary: string; cedula: string | null; fechaingreso: string | null; tipo_contrato: string | number | null };
+  user: {
+    name: string;
+    salary: string;
+    cedula: string | null;
+    fechaingreso: string | null;
+    tipo_contrato: string | number | null;
+  };
   total_dias_trabajados: { y: number; m: number; d: number; totaldays: number };
   inicio_sociales_calculo: string | null;
   promedio_variable_sugerido: string;
   promedio_variable_manual: string;
   periodo_sin_pagar: { inicio: string; fin: string; dias: number };
-  horas_extras: { advertencias?: string[]; tipos: Record<string, { label: string; horas: string; valor: string }> };
+  horas_extras: {
+    advertencias?: string[];
+    tipos: Record<string, { label: string; horas: string; valor: string }>;
+  };
   dias_sueldo_pendiente: string;
   novedades: unknown[];
   inicio_cesantia: string;
   dias_trabajados_cesantias: number;
   fecha_termina_contrato: string;
-  indemnizacion: { aplica: boolean; motivo: string; dias: string; valor: string; sin_justa_causa: boolean; fin_pactado: string | null };
+  indemnizacion: {
+    aplica: boolean;
+    motivo: string;
+    dias: string;
+    valor: string;
+    sin_justa_causa: boolean;
+    fin_pactado: string | null;
+  };
   total_dias_restantes_vacaciones: string;
   fecha_ultima_vacaciones: string | null;
   prima_ya_pagada: boolean;
@@ -1132,7 +1206,12 @@ export interface LiquidacionRetiro {
     neto: string;
   };
   ajustes: { retiro?: { sin_justa_causa: boolean; fin_pactado: string | null } };
-  aprobacion?: { aprobada: boolean; razon: string | null; fecha: string | null; con_egreso: boolean };
+  aprobacion?: {
+    aprobada: boolean;
+    razon: string | null;
+    fecha: string | null;
+    con_egreso: boolean;
+  };
 }
 
 const BASE = '/api/web/nomina';
@@ -1179,7 +1258,11 @@ export class NominaApi {
       catalogo: r.catalogo,
     };
   }
-  guardarDeducciones(id: number, deducciones: Asignacion[], eliminados: number[]): Promise<unknown> {
+  guardarDeducciones(
+    id: number,
+    deducciones: Asignacion[],
+    eliminados: number[],
+  ): Promise<unknown> {
     return firstValueFrom(
       this.http.put(`${CONF}/empleados/${id}/deducciones`, {
         deducciones: deducciones.map(sinBloqueo),
@@ -1240,7 +1323,10 @@ export class NominaApi {
   ajustes(): Promise<PantallaAjustes> {
     return firstValueFrom(this.http.get<PantallaAjustes>(`${BASE}/ajustes`));
   }
-  guardarAjustes(seccion: SeccionAjustes, valores: Record<string, string>): Promise<PantallaAjustes> {
+  guardarAjustes(
+    seccion: SeccionAjustes,
+    valores: Record<string, string>,
+  ): Promise<PantallaAjustes> {
     return firstValueFrom(this.http.put<PantallaAjustes>(`${BASE}/ajustes/${seccion}`, valores));
   }
   valoresAnuales(): Promise<ValoresAnio[]> {
@@ -1406,10 +1492,11 @@ export class NominaApi {
   }
   async acciones(q: ConsultaServidor): Promise<{ filas: AccionUsuario[]; total: number }> {
     return pagina(
-      await firstValueFrom(this.http.post<PaginaNomina<AccionUsuario>>(`${NOMINAS}/log/consulta`, q)),
+      await firstValueFrom(
+        this.http.post<PaginaNomina<AccionUsuario>>(`${NOMINAS}/log/consulta`, q),
+      ),
     );
   }
-
 
   // Liquidador
   pantallaLiquidador(): Promise<PantallaLiquidador> {
@@ -1460,7 +1547,6 @@ export class NominaApi {
       ),
     );
   }
-
 
   // Desprendibles por correo
   datosCorreo(idNomina: number): Promise<DatosCorreoNomina> {
@@ -1572,14 +1658,22 @@ export class NominaApi {
   }
 
   // Vacaciones
-  async empleadosVacaciones(q: ConsultaServidor): Promise<{ filas: EmpleadoVacaciones[]; total: number }> {
+  async empleadosVacaciones(
+    q: ConsultaServidor,
+  ): Promise<{ filas: EmpleadoVacaciones[]; total: number }> {
     return pagina(
-      await firstValueFrom(this.http.post<PaginaNomina<EmpleadoVacaciones>>(`${BASE}/vacaciones/empleados`, q)),
+      await firstValueFrom(
+        this.http.post<PaginaNomina<EmpleadoVacaciones>>(`${BASE}/vacaciones/empleados`, q),
+      ),
     );
   }
-  async historialVacaciones(q: ConsultaServidor): Promise<{ filas: RegistroVacaciones[]; total: number }> {
+  async historialVacaciones(
+    q: ConsultaServidor,
+  ): Promise<{ filas: RegistroVacaciones[]; total: number }> {
     return pagina(
-      await firstValueFrom(this.http.post<PaginaNomina<RegistroVacaciones>>(`${BASE}/vacaciones/historial`, q)),
+      await firstValueFrom(
+        this.http.post<PaginaNomina<RegistroVacaciones>>(`${BASE}/vacaciones/historial`, q),
+      ),
     );
   }
   async pendientesPagoVacaciones(
@@ -1587,7 +1681,10 @@ export class NominaApi {
   ): Promise<{ filas: VacacionPendientePago[]; total: number }> {
     return pagina(
       await firstValueFrom(
-        this.http.post<PaginaNomina<VacacionPendientePago>>(`${BASE}/vacaciones/pendientes-pago`, q),
+        this.http.post<PaginaNomina<VacacionPendientePago>>(
+          `${BASE}/vacaciones/pendientes-pago`,
+          q,
+        ),
       ),
     );
   }
@@ -1607,14 +1704,20 @@ export class NominaApi {
       vacations_worked: boolean;
     }>,
   ): Promise<{ status: number; message: string }> {
-    return firstValueFrom(this.http.post<{ status: number; message: string }>(`${BASE}/vacaciones`, { rows }));
+    return firstValueFrom(
+      this.http.post<{ status: number; message: string }>(`${BASE}/vacaciones`, { rows }),
+    );
   }
   eliminarVacacion(id: number): Promise<{ status: number; message: string }> {
-    return firstValueFrom(this.http.delete<{ status: number; message: string }>(`${BASE}/vacaciones/${id}`));
+    return firstValueFrom(
+      this.http.delete<{ status: number; message: string }>(`${BASE}/vacaciones/${id}`),
+    );
   }
   anticipoVacaciones(id: number, retencion: number): Promise<AnticipoVacacionesWeb> {
     return firstValueFrom(
-      this.http.post<AnticipoVacacionesWeb>(`${BASE}/vacaciones/${id}/anticipo/liquidacion`, { retencion }),
+      this.http.post<AnticipoVacacionesWeb>(`${BASE}/vacaciones/${id}/anticipo/liquidacion`, {
+        retencion,
+      }),
     );
   }
   estadisticasVacaciones(): Promise<EstadisticasVacaciones> {
@@ -1627,12 +1730,15 @@ export class NominaApi {
     semestre: number,
   ): Promise<{ rowData: PrimaPorRegistrar[]; count: number }> {
     return firstValueFrom(
-      this.http.post<{ rowData: PrimaPorRegistrar[]; count: number }>(`${BASE}/primas/pendientes/consulta`, {
-        year,
-        semestre,
-        desde: 0,
-        cantidad: 500,
-      }),
+      this.http.post<{ rowData: PrimaPorRegistrar[]; count: number }>(
+        `${BASE}/primas/pendientes/consulta`,
+        {
+          year,
+          semestre,
+          desde: 0,
+          cantidad: 500,
+        },
+      ),
     );
   }
   registrarPrimas(
@@ -1650,19 +1756,29 @@ export class NominaApi {
   }
   eliminarPrimasSemestre(year: number, semestre: number): Promise<{ status: number; msg: string }> {
     return firstValueFrom(
-      this.http.post<{ status: number; msg: string }>(`${BASE}/primas/eliminar`, { year, semester: semestre }),
+      this.http.post<{ status: number; msg: string }>(`${BASE}/primas/eliminar`, {
+        year,
+        semester: semestre,
+      }),
     );
   }
-  async primasPendientesEgreso(q: ConsultaServidor): Promise<{ filas: PrimaPendienteEgreso[]; total: number }> {
+  async primasPendientesEgreso(
+    q: ConsultaServidor,
+  ): Promise<{ filas: PrimaPendienteEgreso[]; total: number }> {
     return pagina(
       await firstValueFrom(
-        this.http.post<PaginaNomina<PrimaPendienteEgreso>>(`${BASE}/primas/pendientes-egreso/consulta`, q),
+        this.http.post<PaginaNomina<PrimaPendienteEgreso>>(
+          `${BASE}/primas/pendientes-egreso/consulta`,
+          q,
+        ),
       ),
     );
   }
   async historialPrimas(q: ConsultaServidor): Promise<{ filas: SemestrePrimas[]; total: number }> {
     return pagina(
-      await firstValueFrom(this.http.post<PaginaNomina<SemestrePrimas>>(`${BASE}/primas/historial/consulta`, q)),
+      await firstValueFrom(
+        this.http.post<PaginaNomina<SemestrePrimas>>(`${BASE}/primas/historial/consulta`, q),
+      ),
     );
   }
   async anticiposPrima(
@@ -1688,7 +1804,9 @@ export class NominaApi {
     anio: number;
     semestre: number;
   }): Promise<LiquidacionAnticipoPrima> {
-    return firstValueFrom(this.http.post<LiquidacionAnticipoPrima>(`${BASE}/primas/anticipos/liquidacion`, pedido));
+    return firstValueFrom(
+      this.http.post<LiquidacionAnticipoPrima>(`${BASE}/primas/anticipos/liquidacion`, pedido),
+    );
   }
   estadisticasPrimas(year: number, semestre: number): Promise<EstadisticasPrimas> {
     return firstValueFrom(
@@ -1701,11 +1819,14 @@ export class NominaApi {
   // Cesantías e intereses
   cesantiasPorLiquidar(year: number): Promise<{ rowData: CesantiaPorLiquidar[]; count: number }> {
     return firstValueFrom(
-      this.http.post<{ rowData: CesantiaPorLiquidar[]; count: number }>(`${BASE}/cesantias/por-liquidar`, {
-        year,
-        desde: 0,
-        cantidad: 500,
-      }),
+      this.http.post<{ rowData: CesantiaPorLiquidar[]; count: number }>(
+        `${BASE}/cesantias/por-liquidar`,
+        {
+          year,
+          desde: 0,
+          cantidad: 500,
+        },
+      ),
     );
   }
   calcularCesantia(year: number, idUser: number, base: string): Promise<CesantiaPorLiquidar> {
@@ -1730,7 +1851,10 @@ export class NominaApi {
   ): Promise<{ filas: CesantiaRegistrada[]; total: number }> {
     return pagina(
       await firstValueFrom(
-        this.http.post<PaginaNomina<CesantiaRegistrada>>(`${BASE}/cesantias/historial`, { ...q, year }),
+        this.http.post<PaginaNomina<CesantiaRegistrada>>(`${BASE}/cesantias/historial`, {
+          ...q,
+          year,
+        }),
       ),
     );
   }
@@ -1739,7 +1863,10 @@ export class NominaApi {
   ): Promise<{ filas: CesantiaPendienteEgreso[]; total: number }> {
     return pagina(
       await firstValueFrom(
-        this.http.post<PaginaNomina<CesantiaPendienteEgreso>>(`${BASE}/cesantias/pendientes-egreso`, q),
+        this.http.post<PaginaNomina<CesantiaPendienteEgreso>>(
+          `${BASE}/cesantias/pendientes-egreso`,
+          q,
+        ),
       ),
     );
   }
@@ -1752,7 +1879,9 @@ export class NominaApi {
   // Novedades
   async novedades(q: ConsultaServidor): Promise<{ filas: NovedadListado[]; total: number }> {
     return pagina(
-      await firstValueFrom(this.http.post<PaginaNomina<NovedadListado>>(`${BASE}/novedades/listado`, q)),
+      await firstValueFrom(
+        this.http.post<PaginaNomina<NovedadListado>>(`${BASE}/novedades/listado`, q),
+      ),
     );
   }
   async buscarEmpleadosNovedad(texto: string): Promise<EmpleadoNovedad[]> {
@@ -1771,14 +1900,26 @@ export class NominaApi {
   }
   async tiposLicencia(idUsuario: number): Promise<TipoLicencia[]> {
     const r = await firstValueFrom(
-      this.http.get<{ licencias: TipoLicencia[] }>(`${BASE}/novedades/empleado/${idUsuario}/licencias`),
+      this.http.get<{ licencias: TipoLicencia[] }>(
+        `${BASE}/novedades/empleado/${idUsuario}/licencias`,
+      ),
     );
     return r.licencias;
   }
   /** Lo guardado de una novedad, de las listas del empleado. */
   async novedad(tipo: TipoNovedad, id: number, idUsuario: number): Promise<NovedadGuardada | null> {
     const dia = (v: unknown) => String(v ?? '').slice(0, 10);
-    const base = { tipo, id, idUsuario, origen: 1, pagoCompleto: false, tipoLicencia: 0, concepto: '', remunerada: false, suspendida: false };
+    const base = {
+      tipo,
+      id,
+      idUsuario,
+      origen: 1,
+      pagoCompleto: false,
+      tipoLicencia: 0,
+      concepto: '',
+      remunerada: false,
+      suspendida: false,
+    };
     const ruta = `${BASE}/novedades/empleado/${idUsuario}`;
     if (tipo === 'incapacitar') {
       const r = await firstValueFrom(
@@ -1786,7 +1927,14 @@ export class NominaApi {
       );
       const f = r.incapacidades.find((x) => Number(x['rowid']) === id);
       return f
-        ? { ...base, inicio: dia(f['fechaInicio']), regreso: dia(f['fechaFin']), dias: Number(f['dias']), origen: Number(f['origen']) || 1, pagoCompleto: Number(f['pago_completo']) === 1 }
+        ? {
+            ...base,
+            inicio: dia(f['fechaInicio']),
+            regreso: dia(f['fechaFin']),
+            dias: Number(f['dias']),
+            origen: Number(f['origen']) || 1,
+            pagoCompleto: Number(f['pago_completo']) === 1,
+          }
         : null;
     }
     if (tipo === 'licencia') {
@@ -1795,7 +1943,13 @@ export class NominaApi {
       );
       const f = r.existencias.find((x) => Number(x['rowid']) === id);
       return f
-        ? { ...base, inicio: dia(f['fecha_ida']), regreso: dia(f['fecha_vuelta']), dias: Number(f['dias_tomados']), tipoLicencia: Number(f['fk_object']) }
+        ? {
+            ...base,
+            inicio: dia(f['fecha_ida']),
+            regreso: dia(f['fecha_vuelta']),
+            dias: Number(f['dias_tomados']),
+            tipoLicencia: Number(f['fk_object']),
+          }
         : null;
     }
     const r = await firstValueFrom(
@@ -1803,10 +1957,23 @@ export class NominaApi {
     );
     const f = r.existencias.find((x) => Number(x['rowid']) === id);
     return f
-      ? { ...base, inicio: dia(f['fecha_inicio']), regreso: dia(f['fecha_fin']), dias: Number(f['dias']), concepto: String(f['concepto'] ?? ''), remunerada: Number(f['remunerado']) === 1, suspendida: Number(f['suspendido']) === 1 }
+      ? {
+          ...base,
+          inicio: dia(f['fecha_inicio']),
+          regreso: dia(f['fecha_fin']),
+          dias: Number(f['dias']),
+          concepto: String(f['concepto'] ?? ''),
+          remunerada: Number(f['remunerado']) === 1,
+          suspendida: Number(f['suspendido']) === 1,
+        }
       : null;
   }
-  async fechaRegresoNovedad(idUsuario: number, inicio: string, dias: number, excluir: boolean): Promise<string> {
+  async fechaRegresoNovedad(
+    idUsuario: number,
+    inicio: string,
+    dias: number,
+    excluir: boolean,
+  ): Promise<string> {
     const r = await firstValueFrom(
       this.http.get<{ fecha_regreso: string }>(`${BASE}/novedades/fecha-regreso`, {
         params: { usuario_id: idUsuario, fecha_inicio: inicio, dias, excluir: excluir ? 1 : 0 },
@@ -1817,7 +1984,11 @@ export class NominaApi {
   guardarNovedad(f: FormularioNovedad): Promise<ResultadoNovedad> {
     return firstValueFrom(this.http.post<ResultadoNovedad>(`${BASE}/novedades`, f));
   }
-  actualizarNovedad(tipo: TipoNovedad, id: number, f: FormularioNovedad): Promise<ResultadoNovedad> {
+  actualizarNovedad(
+    tipo: TipoNovedad,
+    id: number,
+    f: FormularioNovedad,
+  ): Promise<ResultadoNovedad> {
     return firstValueFrom(this.http.put<ResultadoNovedad>(`${BASE}/novedades/${tipo}/${id}`, f));
   }
   eliminarNovedad(tipo: TipoNovedad, id: number): Promise<ResultadoNovedad> {
@@ -1826,7 +1997,9 @@ export class NominaApi {
 
   // Liquidación de contrato / retiro
   liquidacionRetiro(idUsuario: number, p: ParametrosRetiro): Promise<LiquidacionRetiro> {
-    const params = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined && v !== ''));
+    const params = Object.fromEntries(
+      Object.entries(p).filter(([, v]) => v !== undefined && v !== ''),
+    );
     return firstValueFrom(
       this.http.get<LiquidacionRetiro>(`${BASE}/liquidacion-contrato/${idUsuario}`, { params }),
     );
@@ -1844,7 +2017,37 @@ export class NominaApi {
   }
   reiniciarRetiro(idUsuario: number): Promise<{ status: number; message: string }> {
     return firstValueFrom(
-      this.http.post<{ status: number; message: string }>(`${BASE}/liquidacion-contrato/${idUsuario}/reiniciar`, {}),
+      this.http.post<{ status: number; message: string }>(
+        `${BASE}/liquidacion-contrato/${idUsuario}/reiniciar`,
+        {},
+      ),
+    );
+  }
+
+  // Turnos rotativos: conceptos
+  rolesTurnos(): Promise<RolTurnos[]> {
+    return firstValueFrom(this.http.get<RolTurnos[]>(`${BASE}/turnos/roles`));
+  }
+
+  conceptosTurno(idRol: number | null): Promise<ConceptoTurno[]> {
+    return firstValueFrom(
+      this.http.post<ConceptoTurno[]>(`${BASE}/turnos/list-conceptos`, { fk_rol: idRol }),
+    );
+  }
+
+  crearConceptoTurno(d: DatosConceptoTurno): Promise<{ id: number }> {
+    return firstValueFrom(this.http.post<{ id: number }>(`${BASE}/turnos/add-concepto`, d));
+  }
+
+  cambiarConceptoTurno(id: number, d: DatosConceptoTurno): Promise<{ success: true }> {
+    return firstValueFrom(
+      this.http.post<{ success: true }>(`${BASE}/turnos/update-concepto`, { ...d, id }),
+    );
+  }
+
+  bajaConceptoTurno(id: number): Promise<{ success: true }> {
+    return firstValueFrom(
+      this.http.post<{ success: true }>(`${BASE}/turnos/delete-concepto`, { id }),
     );
   }
 
@@ -1854,7 +2057,9 @@ export class NominaApi {
   }
 
   agregarFranja(idUsuario: number, f: DatosFranja): Promise<JornadaEmpleado> {
-    return firstValueFrom(this.http.post<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/franjas`, f));
+    return firstValueFrom(
+      this.http.post<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/franjas`, f),
+    );
   }
 
   modificarFranja(idUsuario: number, idFranja: number, f: DatosFranja): Promise<JornadaEmpleado> {
@@ -1884,7 +2089,9 @@ export class NominaApi {
   }
 
   reiniciarJornada(idUsuario: number): Promise<JornadaEmpleado> {
-    return firstValueFrom(this.http.post<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/reiniciar`, {}));
+    return firstValueFrom(
+      this.http.post<JornadaEmpleado>(`${BASE}/jornada/${idUsuario}/reiniciar`, {}),
+    );
   }
 
   // Horas extra (aprobación)
@@ -1959,7 +2166,6 @@ export class NominaApi {
       this.http.post<{ status: 0 | 1; msg: string }>(`${NOMINAS}/${idNomina}/revertir`, {}),
     );
   }
-
 }
 
 function sinBloqueo({ bloqueo: _b, ...a }: Asignacion): Omit<Asignacion, 'bloqueo'> {

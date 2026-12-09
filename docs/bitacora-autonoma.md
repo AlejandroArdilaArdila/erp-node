@@ -1161,3 +1161,8 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T8b publicada (2026-12-09):** el usuario corrió `sql/2026-12-09_nomina-jornada-borrar.sql`;
   API y web compiladas y `erp-node-mercaboy` recargado. `/api/health` ok; sin sesión, ver jornada da
   401 y agregar / eliminar franja y limpiar dan 403; la sub-pestaña está en el paquete publicado.
+
+- **T8c1 hecha (2026-12-09):** conceptos de turno en la web (pestaña "Turnos" de Nómina). Comparador
+  `comparar-nomina-turnos-conceptos.mts`: 16 iguales, 0 diferencias, 5 esperadas. En el banco: crear
+  MZ con almuerzo (8 h guardadas), cambiar y dar de baja; banco limpio. Pruebas solo de lo tocado
+  (tipos de la web, `ng build`, comparador). La API no cambió. Sin GRANT nuevo.
