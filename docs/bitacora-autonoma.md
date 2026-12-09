@@ -1217,3 +1217,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   0 diferencias, 10 esperadas (solo nóminas liquidadas, liquidación de contrato guardada, NIT sin DV,
   casillas validadas). Sin GRANT nuevo. Probado en el banco: pestaña, edición de casillas, ayuda y
   descarga del PDF.
+
+- **T9b publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2 reload
+  de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
+  certificado220 responde 401 y certificado220/pdf 403.
