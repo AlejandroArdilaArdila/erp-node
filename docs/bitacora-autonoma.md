@@ -938,3 +938,5 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Verificación:** unitarias (7), `npm run check` (4099 + 432), `web:test` (178), comparador (cero
   diferencias) y banco: cálculo y guardado de junio con retención y un concepto digitado (borrado al
   terminar; el perfil de prueba se dejó como estaba).
+
+- **Publicado (2026-12-09):** con la autorización del usuario, API (health 200; catálogos sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
