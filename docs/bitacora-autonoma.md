@@ -1271,3 +1271,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **Factura de compra y filtro de envíos DIAN publicados (2026-12-09):** con la autorización del
   usuario, API y web compiladas y `erp-node-mercaboy` recargado (commit `1b4ab02`). Salud ok; sin
   sesión, envíos DIAN de venta y compra responden 401 y subir/eliminar documentos de compra 403.
+
+- **Nómina en el menú lateral publicada (2026-12-09):** con la autorización del usuario, solo la web
+  (`npm run web:build`, commit `e5a17b6`): grupo Nómina propio con una entrada por sección
+  (`/m/nomina?vista=…`) e Historial a todo el alto. Salud de la API ok.
