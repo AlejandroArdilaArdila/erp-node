@@ -1257,3 +1257,8 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
     ya tienen resoluciones) a todo el alto y ancho; crear y editar en panel lateral (N, D, G).
   - Pruebas de lo tocado: 11 unitarias, tipos, ESLint, prettier, compilación aparte y el banco
     (encender Precuenta, editar y guardar).
+
+- **Ajustes de Resoluciones publicados (2026-12-09):** el usuario corrió
+  `sql/2026-12-09_resoluciones-escrituras.sql`; API (`npm run build`, pm2 reload de
+  erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
+  listar responde 401 y editar y activar 403.
