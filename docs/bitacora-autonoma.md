@@ -1108,3 +1108,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   inasistencia remunerada (salta el Viernes Santo) y eliminarla (la copia quedó sin novedades).
 - No necesita GRANT nuevo: el comparador corrió con los permisos de
   `sql/2026-12-08_nomina-escrituras.sql`.
+
+- **T7a publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`,
+  `pm2 reload`, health 200; `novedades/fecha-regreso` sin sesión 401, `novedades/listado`,
+  `POST novedades` y `DELETE novedades/:tipo/:id` sin sesión 403) y web (`web:build`, `restorecon`).
