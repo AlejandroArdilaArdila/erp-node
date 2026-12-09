@@ -1016,3 +1016,7 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Sin publicar** (como T3): falta la autorización del usuario para recargar la API.
 - Me detengo aquí: T5 (pagos a entidades) también crea egresos y conviene revisarlo con el usuario
   junto con la publicación de T3 y T4.
+
+- **T3 y T4 publicadas (2026-12-09):** con la autorización del usuario, API (`npm run build`,
+  `pm2 reload`, health 200; `:id/separar-cc` y `egresos/bancos` sin sesión 401, `:id/egresos/anular`
+  sin sesión 403) y web (`web:build`, `restorecon`).
