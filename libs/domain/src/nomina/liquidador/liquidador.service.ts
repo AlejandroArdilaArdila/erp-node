@@ -89,6 +89,8 @@ export interface FilaCalculada {
   fila: Obj;
   /** Camino de la retención, si se pidió calcularla. */
   retencion: ResultadoRetencion['camino'] | null;
+  /** Catálogos del asistente que aplican: mensuales (procedimiento 1) o semestrales (2 en junio y diciembre). */
+  catalogosRetencion: 'mensual' | 'semestral' | null;
 }
 
 export interface ResultadoCalculo {
@@ -174,6 +176,13 @@ function detalleBonosRecurrentes(
   return suma.restar(total).absoluto().mayorQue(Decimal.desdeTexto('0.5'))
     ? []
     : lista.map((b) => ({ id: b.id, valor: b.valor.toString() }));
+}
+
+/** _retValoresComoLista: lo digitado distinto de 0 como "id-valor". */
+function listaCatalogo(valores: Record<string, ValorJs> | undefined): string[] {
+  return Object.entries(valores ?? {})
+    .filter(([, v]) => calculoJs(v).mayorQue(Decimal.CERO) || Decimal.CERO.mayorQue(calculoJs(v)))
+    .map(([id, v]) => `${id}-${calculoJs(v).toString()}`);
 }
 
 /** Lo que `abrir` devuelve para editar una liquidación guardada. */
@@ -483,15 +492,44 @@ export class LiquidadorService {
         fila.bonosRecurrentesJson,
         calculoJs(fila.bonosRecurrentes as ValorJs),
       );
-      if (retencion)
-        fila.retencionJson = Object.fromEntries(
+      // Como _retRenderPaso4: el procedimiento 1 guarda el detalle y lo digitado en retencionJson; el
+      // 2 guarda lo digitado en retencionJson y el detalle en retfntconfiguration.
+      if (retencion && (camino === 'procedimiento-1' || camino === 'procedimiento-2')) {
+        const det = Object.fromEntries(
           Object.entries(retencion.detalle).map(([k, v]) => [k, texto(v)]),
         );
+        const cat = m.retencion?.catalogos ?? {};
+        const listas = {
+          withHoldingDefault: listaCatalogo(cat.trabajo),
+          NonConstitutiveDefault: listaCatalogo(cat.noConstitutivos),
+          ExemptIncomesDefault: listaCatalogo(cat.exentas),
+        };
+        if (camino === 'procedimiento-1') {
+          fila.retencionJson = {
+            ...det,
+            withholdingbasepractice: texto(retencion.retencion),
+            ...listas,
+          };
+        } else {
+          const { salaryOnWithHoldingApplied, ...resto } = det;
+          fila.retfntconfiguration = {
+            totalOnWithHoldingApplied: salaryOnWithHoldingApplied,
+            ...resto,
+          };
+          fila.retencionJson = listas;
+        }
+      }
       filas.push({
         rowid: e.rowid,
         nombre: typeof e.nombre === 'string' ? e.nombre : '',
         fila,
         retencion: camino,
+        catalogosRetencion:
+          camino === 'procedimiento-1'
+            ? 'mensual'
+            : camino === 'procedimiento-2'
+              ? 'semestral'
+              : null,
       });
     }
     return {

@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, input, type OnInit, output } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  input,
+  type OnInit,
+  output,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -9,6 +18,9 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import {
   CAMPOS_DEDUCCION,
+  CATALOGOS_RETENCION,
+  type CatalogosRetencion,
+  NominaApi,
   CAMPOS_DEVENGO,
   CATEGORIAS_HORAS,
   type CampoManual,
@@ -134,6 +146,40 @@ const pesos = (v: unknown) =>
           Retención: {{ pesos(f().fila['retencion']) }} ({{ textoCamino(camino) }}).
         </p>
       }
+      @if (conRetencion && f().catalogosRetencion; as tipo) {
+        @if (resumenRetencion(); as r) {
+          <div class="resumen-ret">
+            @for (x of r; track x[0]) {
+              <div>
+                <span>{{ x[0] }}</span><strong>{{ pesos(x[1]) }}</strong>
+              </div>
+            }
+          </div>
+        }
+        <p class="ayuda">
+          Valores del asistente ({{ tipo === 'semestral' ? 'semestrales' : 'del mes' }}): se suman a
+          los que calcula la nómina. Aplique para recalcular.
+        </p>
+        @for (c of catalogosVisibles(); track c.clave) {
+          <h4>{{ c.titulo }}</h4>
+          <div class="campos">
+            @for (item of c.items; track item.rowid) {
+              <mat-form-field>
+                <mat-label>{{ item.label }}</mat-label>
+                <input
+                  matInput
+                  erpMoneda
+                  [name]="c.clave + item.rowid"
+                  [ngModel]="valorCatalogo(c.clave, item.rowid)"
+                  (ngModelChange)="ponerCatalogo(c.clave, item.rowid, $event)"
+                />
+              </mat-form-field>
+            } @empty {
+              <p class="ayuda">Sin conceptos en el catálogo.</p>
+            }
+          </div>
+        }
+      }
     </section>
 
     <div class="acciones">
@@ -197,6 +243,30 @@ const pesos = (v: unknown) =>
       color: var(--mat-sys-on-surface-variant);
       font-size: 0.85rem;
     }
+    h4 {
+      margin: 0.75rem 0 0.5rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .resumen-ret {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+      gap: 0.5rem;
+      margin: 0.5rem 0;
+    }
+    .resumen-ret div {
+      display: flex;
+      flex-direction: column;
+      padding: 0.3rem 0.5rem;
+      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+    }
+    .resumen-ret span {
+      font-size: 0.72rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .resumen-ret strong {
+      text-align: right;
+    }
     .acciones {
       display: flex;
       justify-content: flex-end;
@@ -206,6 +276,7 @@ const pesos = (v: unknown) =>
   `,
 })
 export class NovedadesLiquidador implements OnInit {
+  private readonly api = inject(NominaApi);
   readonly f = input.required<FilaLiquidador>();
   readonly manual = input<ManualEmpleado | undefined>(undefined);
   readonly aplicar = output<ManualEmpleado>();
@@ -221,6 +292,52 @@ export class NovedadesLiquidador implements OnInit {
   protected conRetencion = false;
   protected horas: Partial<Record<CategoriaHoras, number | null>> = {};
   protected valores: Partial<Record<CampoManual, string>> = {};
+  protected catalogos: CatalogosRetencion = {};
+  protected readonly catalogosVisibles = signal<
+    Array<{ clave: keyof CatalogosRetencion; titulo: string; items: Array<{ rowid: string; label: string }> }>
+  >([]);
+
+  constructor() {
+    // Los catálogos del asistente (mensuales o semestrales) según el procedimiento del empleado.
+    effect(() => {
+      const tipo = this.f().catalogosRetencion;
+      if (!tipo) {
+        this.catalogosVisibles.set([]);
+        return;
+      }
+      void Promise.all(
+        CATALOGOS_RETENCION.map(async ([clave, ruta, titulo]) => ({
+          clave,
+          titulo,
+          items: (await this.api.catalogoRetencion(ruta, tipo === 'semestral').catch(() => [])).map(
+            (x) => ({ rowid: String(x.rowid), label: x.label }),
+          ),
+        })),
+      ).then((l) => this.catalogosVisibles.set(l));
+    });
+  }
+
+  protected valorCatalogo(clave: keyof CatalogosRetencion, id: string): string {
+    return this.catalogos[clave]?.[id] ?? '';
+  }
+
+  protected ponerCatalogo(clave: keyof CatalogosRetencion, id: string, valor: string): void {
+    this.catalogos = { ...this.catalogos, [clave]: { ...(this.catalogos[clave] ?? {}), [id]: valor } };
+  }
+
+  /** Lo que calculó el asistente (procedimiento 1 en retencionJson; 2 en retfntconfiguration). */
+  protected resumenRetencion(): Array<[string, unknown]> | null {
+    const fila = this.f().fila;
+    const d = (fila['retfntconfiguration'] ?? fila['retencionJson']) as Record<string, unknown> | undefined;
+    if (!d || (d['salaryNonConstitutiveIncomeApplied'] === undefined)) return null;
+    const ingresos = d['salaryOnWithHoldingApplied'] ?? d['totalOnWithHoldingApplied'];
+    return [
+      ['Ingresos laborales', ingresos],
+      ['Después de no constitutivos', d['salaryNonConstitutiveIncomeApplied']],
+      ['Después de rentas exentas', d['salaryExemptIncome']],
+      ['Base de retención', d['withholdingbase'] ?? d['withholdingbaseDivided']],
+    ];
+  }
 
   ngOnInit(): void {
     const m = this.manual() ?? {};
@@ -228,6 +345,7 @@ export class NovedadesLiquidador implements OnInit {
     this.ajusteMotivo = m.ajusteMotivo ?? '';
     this.excluido = m.excluido ?? false;
     this.conRetencion = Boolean(m.retencion);
+    this.catalogos = { ...(m.retencion?.catalogos ?? {}) };
     this.horas = { ...(m.horas ?? {}) };
     this.valores = { ...(m.valores ?? {}) };
   }
@@ -252,6 +370,16 @@ export class NovedadesLiquidador implements OnInit {
     );
   }
 
+  /** Solo los valores digitados (sin vacíos). */
+  private catalogosLimpios(): CatalogosRetencion {
+    return Object.fromEntries(
+      Object.entries(this.catalogos).map(([k, v]) => [
+        k,
+        Object.fromEntries(Object.entries(v ?? {}).filter(([, x]) => x !== '' && x !== null)),
+      ]),
+    ) as CatalogosRetencion;
+  }
+
   protected atajoAplicar(e: Event): void {
     e.preventDefault();
     this.aplicarCambios();
@@ -272,7 +400,7 @@ export class NovedadesLiquidador implements OnInit {
       ajusteDias: this.ajusteDias && this.ajusteDias > 0 ? this.ajusteDias : undefined,
       horas,
       valores,
-      retencion: this.conRetencion ? { catalogos: {} } : undefined,
+      retencion: this.conRetencion ? { catalogos: this.catalogosLimpios() } : undefined,
     });
   }
 }

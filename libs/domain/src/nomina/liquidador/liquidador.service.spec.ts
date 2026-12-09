@@ -62,7 +62,6 @@ function servicio(extra: Record<string, unknown> = {}) {
         },
         9: { salary: '2000000' },
       }),
-    ...extra,
     vacaciones: () => Promise.resolve({}),
     primas: () => Promise.resolve({}),
     interesesCesantias: () => Promise.resolve({}),
@@ -76,6 +75,7 @@ function servicio(extra: Record<string, unknown> = {}) {
         },
       }),
     retencion: () => Promise.resolve({}),
+    ...extra,
   } as unknown as LiquidacionDatosService;
   const novedades = {
     ausenciasPeriodo: () => Promise.resolve({ 1: { dias: '2', diasIncapacidad: '0' } }),
@@ -172,5 +172,27 @@ describe('LiquidadorService.abrir', () => {
     expect(r.filas[0].fila.bonosOcasionalesJson).toEqual([
       { concepto: 'Meta', valor: '50000', cuenta: '' },
     ]);
+  });
+});
+
+describe('LiquidadorService: retención con los catálogos del asistente', () => {
+  it('procedimiento 1: detalle, retención aplicada y lo digitado como "id-valor"', async () => {
+    const s = servicio({
+      retencion: () => Promise.resolve({ withholdingmethod: '1', allsalaries: '9000000' }),
+    });
+    const r = await s.calcular(actor, {
+      anio: 2026,
+      mes: 4,
+      periodo: 1,
+      empleados: { '1': { retencion: { catalogos: { exentas: { '4': '100000', '5': '' } } } } },
+    });
+    const f = r.filas[0];
+    expect(f.retencion).toBe('procedimiento-1');
+    expect(f.catalogosRetencion).toBe('mensual');
+    const json = f.fila.retencionJson as Record<string, unknown>;
+    expect(json.ExemptIncomesDefault).toEqual(['4-100000']);
+    expect(json.withHoldingDefault).toEqual([]);
+    expect(json.withholdingbasepractice).toBe(f.fila.retencion);
+    expect(f.fila.retfntconfiguration).toBeUndefined();
   });
 });

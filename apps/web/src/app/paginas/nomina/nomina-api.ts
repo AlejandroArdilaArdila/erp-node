@@ -431,6 +431,19 @@ export interface DetalleOcasional {
   cuenta?: string | null;
 }
 
+/** Lo digitado en el asistente de retención: id del concepto → valor. */
+export interface CatalogosRetencion {
+  trabajo?: Record<string, string>;
+  noConstitutivos?: Record<string, string>;
+  exentas?: Record<string, string>;
+}
+
+export const CATALOGOS_RETENCION = [
+  ['trabajo', 'retenciones', 'Ingresos laborales (rentas de trabajo)'],
+  ['noConstitutivos', 'no-constitutivos', 'Ingresos no constitutivos de renta'],
+  ['exentas', 'rentas-exentas', 'Rentas exentas y deducciones'],
+] as const;
+
 export interface ManualEmpleado {
   excluido?: boolean;
   ajusteDias?: number;
@@ -442,7 +455,7 @@ export interface ManualEmpleado {
   deduccionesOcasionalesJson?: DetalleOcasional[];
   horas?: Partial<Record<CategoriaHoras, number>>;
   valores?: Partial<Record<CampoManual, string>>;
-  retencion?: { catalogos?: Record<string, Record<string, string>> };
+  retencion?: { catalogos?: CatalogosRetencion };
 }
 
 export interface FilaLiquidador {
@@ -451,6 +464,7 @@ export interface FilaLiquidador {
   /** La fila con la forma de nomina2.js (montos como texto decimal). */
   fila: Record<string, unknown>;
   retencion: string | null;
+  catalogosRetencion: 'mensual' | 'semestral' | null;
 }
 
 export interface ResultadoCalculo {
@@ -767,6 +781,17 @@ export class NominaApi {
   }): Promise<ResultadoCalculo> {
     return firstValueFrom(
       this.http.post<ResultadoCalculo>(`${BASE}/liquidacion/calcular`, entrada),
+    );
+  }
+  /** Catálogo del asistente de retención (mensual o semestral): conceptos con rowid y label. */
+  catalogoRetencion(
+    tipo: string,
+    semestral: boolean,
+  ): Promise<Array<{ rowid: string | number; label: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ rowid: string | number; label: string }>>(
+        `${BASE}/conceptos/catalogos/${tipo}${semestral ? '/semestrales' : ''}`,
+      ),
     );
   }
   abrirLiquidacion(id: number): Promise<LiquidacionAbierta> {

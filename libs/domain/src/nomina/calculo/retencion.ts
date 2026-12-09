@@ -212,6 +212,8 @@ export function calcularRetencion(
       deductionsExemptIncomingPlus25: deduccionesMas25,
       maxAllow: max420,
       withholdingbase: base,
+      // base / UVT (el JavaScript lo guarda sin redondear)
+      uvtwithholdingbase: verdadero(uvt) ? base.dividir(uvt) : Decimal.CERO,
     });
     mensual =
       uvt.mayorQue(Decimal.CERO) || Decimal.CERO.mayorQue(uvt)

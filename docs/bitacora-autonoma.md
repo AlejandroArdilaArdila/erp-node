@@ -930,3 +930,11 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   NOM-2026-4-I y editar y volver a guardar NOM-2026-5-I).
 
 - **Publicado (2026-12-09):** con la autorización del usuario, API (`npm run build`, `pm2 reload`, health 200; `/liquidacion/:id/edicion` sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
+
+### Nómina: catálogos de retención en el liquidador web (2026-12-09)
+
+- Catálogos del asistente en el panel del empleado y forma de `retencionJson` / `retfntconfiguration`
+  igual a `nomina2.js` (corrige el procedimiento 2). Catálogos vacíos en mercaboy.
+- **Verificación:** unitarias (7), `npm run check` (4099 + 432), `web:test` (178), comparador (cero
+  diferencias) y banco: cálculo y guardado de junio con retención y un concepto digitado (borrado al
+  terminar; el perfil de prueba se dejó como estaba).

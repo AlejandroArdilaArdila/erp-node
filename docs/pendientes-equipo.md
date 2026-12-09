@@ -4725,3 +4725,25 @@ motivo) y guardada sobre la misma liquidación: 48 filas, sin duplicados, concep
 **Pendiente en la API de guardar (de la etapa 4):** `POST /nominas` acepta `status: 0`, pero esas filas
 quedan invisibles para el guardado y el borrador (solo miran estados 1 y 2): un segundo guardado del
 mismo período falla por referencia duplicada. ¿Quitar el estado 0 o tratarlo como los demás?
+
+### Aplicación web: catálogos del asistente de retención en el liquidador
+
+- Con "Calcular retención" activo, el panel del empleado muestra los catálogos que aplican (mensuales
+  en el procedimiento 1, semestrales en el 2 en junio y diciembre: `GET /conceptos/catalogos/:tipo`)
+  para digitar rentas de trabajo, ingresos no constitutivos y rentas exentas, y un resumen de la
+  depuración (ingresos, después de no constitutivos, después de exentas, base).
+- Corrige la fila del guardado (como `_retRenderPaso4`): procedimiento 1 en `retencionJson` con el
+  detalle, `uvtwithholdingbase`, `withholdingbasepractice` y las listas "id-valor"; procedimiento 2 con
+  las listas en `retencionJson` y el detalle en `retfntconfiguration` (antes iba todo en
+  `retencionJson` y el guardado habría registrado una retención con campos del procedimiento 1).
+- En mercaboy (copia del 2026-12-07) los catálogos están vacíos: el asistente no muestra conceptos
+  (igual que en Dolibarr). Verificado en el banco con un concepto digitado por la API: la lista llega
+  al guardado y la nómina queda con su retención.
+
+Pendiente:
+
+- **Procedimiento 2:** `nomina2.js` manda la configuración semestral como `retfntconfiguration`,
+  pero el guardado (como el PHP) solo lee `retfntsconfiguration`: el porcentaje recalculado en junio y
+  diciembre nunca se guarda en el perfil. Se replica; decidir junto con el error del porcentaje (N3c).
+- Al editar una liquidación guardada, la retención no se recupera (tampoco en Dolibarr): hay que volver
+  a activar "Calcular retención" y digitar los catálogos.
