@@ -41,6 +41,7 @@ import {
   esDocumentoSoporte,
   ImportacionXmlCompraService,
 } from '@erp/domain/compras';
+import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
 /**
@@ -730,6 +731,50 @@ export class FacturasProveedorWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.facturas.listarDocumentos(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/documentos')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_SUBIDA, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Subir un documento (campo "archivo"; fournisseur.facture.creer)' })
+  @ApiResponse({ status: 409, description: '{ error: "Ya existe un documento …" }' })
+  @ApiResponse({ status: 413, description: 'Archivo demasiado grande' })
+  async subirDocumento(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+  ) {
+    return this.facturas.subirDocumento(actor, id, archivo, await this.tiene(actor));
+  }
+
+  @Delete(':id/documentos/:nombre')
+  @ApiOperation({ summary: 'Eliminar un documento (fournisseur.facture.creer)' })
+  async eliminarDocumento(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('nombre') nombre: string,
+  ) {
+    return this.facturas.eliminarDocumento(actor, id, nombre, await this.tiene(actor));
+  }
+
+  @Get(':id/dian/envios')
+  @ApiOperation({ summary: 'Envíos del documento soporte a la DIAN con la respuesta leída' })
+  async enviosDian(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.facturas.enviosDian(actor, id, await this.tiene(actor));
+  }
+
+  @Get(':id/dian/envios/:envio')
+  @ApiOperation({ summary: 'Un envío con la respuesta completa de la DIAN' })
+  @ApiResponse({ status: 404, description: '{ error: "El envío no existe." }' })
+  async envioDian(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('envio', ParseIntPipe) envio: number,
+  ) {
+    return this.facturas.envioDian(actor, id, envio, await this.tiene(actor));
   }
 
   @Get(':id/documentos/:nombre')

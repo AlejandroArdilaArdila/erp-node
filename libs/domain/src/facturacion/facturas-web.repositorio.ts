@@ -593,11 +593,18 @@ export class FacturasWebRepositorio {
    * Envíos de la factura al facturador electrónico (llx_facturacione_log_dian, uno por intento):
    * fecha, tipo de documento, si quedó aprobado y la respuesta de la DIAN (log_txt).
    */
-  async enviosDian(id: number) {
+  async enviosDian(id: number, tipos: readonly number[]) {
+    // La tabla la comparten facturas de venta y de compra (ids de tablas distintas): solo los
+    // tipos del documento (ver tiposLogVenta).
     const filas = await this.filas(
       sql`SELECT rowid, DATE_FORMAT(COALESCE(fecha_envio, tms), '%Y-%m-%d %H:%i:%s') AS fecha,
                  tipo_factura, estado, log_txt
-          FROM ${t('facturacione_log_dian')} WHERE fk_facture = ${id} ORDER BY rowid DESC LIMIT 200`,
+          FROM ${t('facturacione_log_dian')}
+          WHERE fk_facture = ${id} AND tipo_factura IN (${sql.join(
+            tipos.map((x) => sql`${x}`),
+            sql`, `,
+          )})
+          ORDER BY rowid DESC LIMIT 200`,
     );
     return filas.map((f) => ({
       id: n(f.rowid),
@@ -606,6 +613,15 @@ export class FacturasWebRepositorio {
       aprobado: n(f.estado) === 1,
       texto: texto(f.log_txt) ?? '',
     }));
+  }
+
+  /** La factura se transmitió como documento POS (su transacción está en la tabla POS). */
+  async esTransaccionPos(id: number): Promise<boolean> {
+    const [f] = await this.filas(
+      sql`SELECT 1 AS si FROM ${t('facturacione_config_factura_pos_transaccion_dian')}
+          WHERE fk_factura = ${id} LIMIT 1`,
+    );
+    return Boolean(f);
   }
 
   /** id_dian y nombre del archivo del último envío (para pedir el ZIP al facturador). */

@@ -63,7 +63,6 @@ type FilaMovimiento = MovimientoFacturaProveedor & {
           <mat-icon>info</mat-icon> La factura no tiene asiento registrado en contabilidad.
         </p>
       } @else {
-        <p class="aviso ok"><mat-icon>verified</mat-icon> Asiento registrado en contabilidad.</p>
         <div class="grilla">
         <ejs-grid
           erpVistaGrilla="compras-factura-movimientos"
@@ -94,7 +93,11 @@ type FilaMovimiento = MovimientoFacturaProveedor & {
               (csv)="exportar(vista, 'csv')"
               (recargar)="cargar()"
               (quitarFiltros)="filtros.limpiar()"
-            />
+            >
+              <span class="estado"
+                ><mat-icon>verified</mat-icon> Asiento registrado en contabilidad.</span
+              >
+            </erp-barra-grilla>
           </ng-template>
           <e-columns>
             <e-column field="comprobanteTexto" headerText="Comprobante" width="150">
@@ -186,6 +189,23 @@ type FilaMovimiento = MovimientoFacturaProveedor & {
       padding: 0.6rem 0.9rem;
       margin: 0 0 0.75rem;
       background: var(--mat-sys-surface-container-high);
+    }
+    /* Estado del asiento a la izquierda de la barra de la grilla. */
+    .estado {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      white-space: nowrap;
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
+    }
+    .estado mat-icon {
+      font-size: 1.1rem;
+      width: 1.1rem;
+      height: 1.1rem;
     }
     .aviso.ok {
       background: var(--erp-exito-fondo);

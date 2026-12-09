@@ -529,7 +529,11 @@ export class FacturasProveedorRepositorio {
                  CAST(d.total_ttc AS DECIMAL(24,2)) AS total, d.product_type,
                  CAST(de.precio_unitario_anterior AS DECIMAL(24,4)) AS pua, de.tipo_descuento,
                  CAST(de.monto_descuento AS DECIMAL(24,2)) AS monto_descuento, de.es_regalo,
-                 CAST(de.flete_linea AS DECIMAL(24,2)) AS flete, cc.titulo AS centro_costos
+                 CAST(de.flete_linea AS DECIMAL(24,2)) AS flete, cc.titulo AS centro_costos,
+                 CAST(de.impuesto_consumo AS DECIMAL(24,2)) AS impuesto_consumo,
+                 CAST(de.icui AS DECIMAL(24,2)) AS icui, CAST(de.ibua AS DECIMAL(24,2)) AS ibua,
+                 CAST(de.icl AS DECIMAL(24,2)) AS icl, CAST(de.adv AS DECIMAL(24,2)) AS adv,
+                 CAST(de.otros_impuestos AS DECIMAL(24,2)) AS otros_impuestos
           FROM ${t('facture_fourn_det')} d
           LEFT JOIN ${t('facture_fourn_det_extrafields')} de ON de.fk_object = d.rowid
           LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
@@ -561,6 +565,33 @@ export class FacturasProveedorRepositorio {
       flete: noCero(f.flete),
       centroCostos: texto(f.centro_costos),
       servicio: n(f.product_type) === 1,
+      // Impuestos especiales de la línea (integros los guarda por línea en el extrafield)
+      impuestoConsumo: noCero(f.impuesto_consumo),
+      icui: noCero(f.icui),
+      ibua: noCero(f.ibua),
+      icl: noCero(f.icl),
+      adv: noCero(f.adv),
+      otrosImpuestos: noCero(f.otros_impuestos),
+    }));
+  }
+
+  /**
+   * Envíos del documento soporte a la DIAN (llx_facturacione_log_dian, tipo 6 con el id de
+   * llx_facture_fourn; la tabla la comparte la venta con sus propios ids), del más reciente al más
+   * antiguo, con la respuesta guardada (log_txt).
+   */
+  async enviosSoporte(id: number) {
+    const filas = await this.filas(
+      sql`SELECT rowid, ${sql.raw(FECHA_HORA('COALESCE(fecha_envio, tms)'))} AS fecha, estado, log_txt
+          FROM ${t('facturacione_log_dian')}
+          WHERE fk_facture = ${id} AND tipo_factura = 6
+          ORDER BY rowid DESC LIMIT 200`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      fecha: texto(f.fecha),
+      aprobado: n(f.estado) === 1,
+      texto: texto(f.log_txt) ?? '',
     }));
   }
 

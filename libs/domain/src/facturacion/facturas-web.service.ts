@@ -348,9 +348,15 @@ export class FacturasWebService {
   // ── DIAN: envíos y ZIP ──────────────────────────────────────────────────────────────────
 
   /** Envíos de la factura al facturador, del más reciente al primero, con la respuesta leída. */
+  /** Envíos de la factura (solo los de sus tipos de documento). */
+  private async enviosDeFactura(f: FichaFactura) {
+    const pos = await this.repositorio.esTransaccionPos(f.id);
+    return this.repositorio.enviosDian(f.id, tiposLogVenta(pos, f.tipo === 2));
+  }
+
   async enviosDian(actor: UsuarioAutenticado, id: number): Promise<EnvioDianFactura[]> {
-    await this.factura(actor, id);
-    return (await this.repositorio.enviosDian(id)).map((e) => ({
+    const f = await this.factura(actor, id);
+    return (await this.enviosDeFactura(f)).map((e) => ({
       id: e.id,
       fecha: e.fecha,
       documento: TIPOS_ENVIO_DIAN[e.tipo] ?? 'Documento',
@@ -365,8 +371,8 @@ export class FacturasWebService {
     id: number,
     idEnvio: number,
   ): Promise<EnvioDianFactura & { texto: string }> {
-    await this.factura(actor, id);
-    const e = (await this.repositorio.enviosDian(id)).find((x) => x.id === idEnvio);
+    const f = await this.factura(actor, id);
+    const e = (await this.enviosDeFactura(f)).find((x) => x.id === idEnvio);
     if (!e) throw new NotFoundException({ error: 'El envío no existe.' });
     return {
       id: e.id,
@@ -567,6 +573,17 @@ const IMPUESTOS_ESPECIALES = [
  * líneas (integros los guarda por línea). Corrige la primera versión de la ficha: solo leía el de
  * la factura, que el POS no llena, y no los mostraba.
  */
+/**
+ * Tipos de llx_facturacione_log_dian.tipo_factura que son de una factura de venta (como
+ * integrosTiposLogFactura de integros): 1 factura, 2 nota crédito, 3 POS y 4 nota crédito POS.
+ * El 4 también lo usa el acuse de facturas de proveedor y el 6 el documento soporte, ambos con ids
+ * de llx_facture_fourn: por eso el 4 solo cuenta en notas crédito POS y el 6 nunca.
+ */
+export function tiposLogVenta(pos: boolean, notaCredito: boolean): readonly number[] {
+  if (!pos) return [1, 2];
+  return notaCredito ? [1, 3, 4] : [1, 3];
+}
+
 export function impuestosDeLineas(
   extras: FichaFactura['extras'],
   lineas: Array<Partial<Record<(typeof IMPUESTOS_ESPECIALES)[number], string | null>>>,

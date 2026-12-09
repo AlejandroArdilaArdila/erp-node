@@ -5315,3 +5315,24 @@ Correcciones:
 - Documentos: subir (arrastrar o elegir) y eliminar con `facture.creer`; vista previa como en las
   demás fichas. Sin GRANT nuevo (`llx_ecm_files` ya tiene permisos).
 - Barra de las líneas: "N productos en esta factura" (o "nota").
+
+Corrección posterior (2026-12-09): `llx_facturacione_log_dian` la comparten venta y compra con ids de
+tablas distintas (el acuse de facturas de proveedor usa el tipo 4 y el documento soporte el 6, con
+ids de `llx_facture_fourn`). La pestaña DIAN de la venta ya publicada leía todos los envíos del id y
+podía mostrar los de una compra con el mismo número. Ahora filtra por los tipos de la venta, como
+`integrosTiposLogFactura` (1 y 2; POS 1 y 3, y 4 solo en notas crédito POS). Prueba `tiposLogVenta`.
+
+### Aplicación web: ficha de la factura de compra, los mismos ajustes (2026-12-09)
+
+- Impuestos especiales por línea (`llx_facture_fourn_det_extrafields`): columna por impuesto y suma
+  en los totales cuando la cabecera no trae valor (`impuestosCompraDeLineas`, con prueba).
+- "Pago debido en" en lugar de "Vence"; "N productos en esta factura / este documento / esta nota".
+- Pagos: grilla sin barra, filtros ni exportar; cada egreso enlaza su comprobante (pestaña junto al
+  título). Se conserva el botón Anular.
+- Movimientos contables: el estado del asiento en la barra de la grilla.
+- DIAN del documento soporte y la nota de ajuste: envíos (tipo 6) con el detalle de la respuesta, el
+  mismo componente de la venta (`envios-dian.ts`).
+- Documentos: subir y eliminar con `fournisseur.facture.creer` (antes solo consulta). Sin GRANT
+  nuevo.
+- No aplica: ZIP (el facturador solo lo entrega para documentos de venta; integros no lo ofrece en
+  compras) ni método de pago, efectivo y regreso (son del POS de venta).

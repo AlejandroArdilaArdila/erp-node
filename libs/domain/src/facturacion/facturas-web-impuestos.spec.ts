@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { impuestosDeLineas } from './facturas-web.service.js';
+import { impuestosDeLineas, tiposLogVenta } from './facturas-web.service.js';
 
 const sinExtras = {
   retefuente: null,
@@ -33,5 +33,15 @@ describe('impuestosDeLineas', () => {
   it('respeta el valor de la cabecera si existe', () => {
     const r = impuestosDeLineas({ ...sinExtras, icui: '999.00' }, [{ icui: '10.00' }]);
     expect(r).toEqual({});
+  });
+});
+
+describe('tiposLogVenta', () => {
+  it('no mezcla envíos de compras (acuse 4 y documento soporte 6) con la factura de venta', () => {
+    // La tabla de envíos la comparten venta y compra con ids de tablas distintas.
+    expect(tiposLogVenta(false, false)).toEqual([1, 2]);
+    expect(tiposLogVenta(false, true)).toEqual([1, 2]);
+    expect(tiposLogVenta(true, false)).toEqual([1, 3]);
+    expect(tiposLogVenta(true, true)).toEqual([1, 3, 4]);
   });
 });

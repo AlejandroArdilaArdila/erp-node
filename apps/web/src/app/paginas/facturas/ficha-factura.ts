@@ -53,9 +53,8 @@ import type { NotaCreditoRegistrada, PagoRegistrado } from './facturas-api';
 import { FichaRecibo } from '../recibos/ficha-recibo';
 import { RecibosApi, type ReciboDeFactura } from '../recibos/recibos-api';
 import { CeldaProducto } from '../../nucleo/celda-producto';
-import { PanelLateral } from '../../nucleo/panel-lateral';
 import { MetodosPagoCelda } from './metodos-pago-celda';
-import type { EnvioDianFactura } from './facturas-api';
+import { EnviosDian } from './envios-dian';
 
 export type PestanaFacturaVenta =
   | 'factura'
@@ -130,7 +129,7 @@ const IMPUESTOS_LINEA = [
     EventosFicha,
     RegistrarPago,
     MetodosPagoCelda,
-    PanelLateral,
+    EnviosDian,
     NotaCreditoFactura,
     FichaRecibo,
     forwardRef(() => FichaFacturaComponente),
@@ -629,47 +628,7 @@ const IMPUESTOS_LINEA = [
             } @else {
               <p class="vacio">Esta factura no tiene envío a la DIAN.</p>
             }
-            <h3>Envíos a la DIAN</h3>
-            @if (enviosDian() === null) {
-              <mat-progress-bar mode="indeterminate" />
-            } @else if (enviosDian()!.length === 0) {
-              <p class="vacio">Sin envíos registrados.</p>
-            } @else {
-              <ejs-grid
-                [dataSource]="enviosDian()!"
-                locale="es"
-                [allowSorting]="true"
-                [allowResizing]="true"
-                gridLines="Both"
-                [enableHover]="true"
-              >
-                <e-columns>
-                  <e-column field="fecha" headerText="Fecha" width="160">
-                    <ng-template #template let-e>{{ fecha(e.fecha) }}</ng-template>
-                  </e-column>
-                  <e-column field="documento" headerText="Documento" width="190" />
-                  <e-column field="aprobado" headerText="Resultado" width="150">
-                    <ng-template #template let-e>
-                      <span class="chip" [attr.data-dian]="e.aprobado ? 'aceptada' : 'rechazada'">{{
-                        e.aprobado ? 'Aprobado' : 'Rechazado'
-                      }}</span>
-                    </ng-template>
-                  </e-column>
-                  <e-column headerText="Respuesta" width="380">
-                    <ng-template #template let-e>
-                      {{ resumenEnvio(e) }}
-                    </ng-template>
-                  </e-column>
-                  <e-column headerText="" width="130" textAlign="Center">
-                    <ng-template #template let-e>
-                      <button mat-button type="button" (click)="verEnvio(f.id, e.id)">
-                        <mat-icon>visibility</mat-icon> Detalle
-                      </button>
-                    </ng-template>
-                  </e-column>
-                </e-columns>
-              </ejs-grid>
-            }
+            <erp-envios-dian [base]="'/api/web/facturas/' + f.id" [clave]="f.tipo === 2 ? 'CUDE' : 'CUFE'" />
           }
           @case ('documentos') {
             <erp-documentos-ficha [base]="'/api/web/facturas/' + f.id" />
@@ -716,59 +675,6 @@ const IMPUESTOS_LINEA = [
             <erp-ficha-recibo [id]="d.id" [enPanel]="true" (cambiado)="cargarRecibos(f.id)" />
           }
         </div>
-      }
-      @if (envioVisto(); as e) {
-        <erp-panel-lateral
-          [titulo]="'Respuesta de la DIAN · ' + e.documento"
-          [subtitulo]="fecha(e.fecha)"
-          (cerrar)="envioVisto.set(null)"
-        >
-          <div class="envio">
-            <div class="dian" [attr.data-dian]="e.aprobado ? 'aceptada' : 'rechazada'">
-              <mat-icon>{{ e.aprobado ? 'verified' : 'cancel' }}</mat-icon>
-              <div>
-                <strong>{{ e.aprobado ? 'Documento aprobado' : 'Documento rechazado' }}</strong>
-                @if (e.detalle.descripcion) {
-                  <span>{{ e.detalle.descripcion }}</span>
-                }
-              </div>
-            </div>
-            <dl class="info">
-              @if (e.detalle.valido !== null) {
-                <dt>Válido (IsValid)</dt>
-                <dd>{{ e.detalle.valido ? 'Sí' : 'No' }}</dd>
-              }
-              @if (e.detalle.codigo) {
-                <dt>Código de estado</dt>
-                <dd>{{ e.detalle.codigo }}</dd>
-              }
-              @if (e.detalle.mensaje) {
-                <dt>Mensaje</dt>
-                <dd>{{ e.detalle.mensaje }}</dd>
-              }
-              @if (e.detalle.clave) {
-                <dt>{{ f.tipo === 2 ? 'CUDE' : 'CUFE' }}</dt>
-                <dd class="codigo">{{ e.detalle.clave }}</dd>
-              }
-              @if (e.detalle.archivo) {
-                <dt>Archivo</dt>
-                <dd>{{ e.detalle.archivo }}</dd>
-              }
-            </dl>
-            @if (e.detalle.errores.length > 0) {
-              <h3>Reglas y notificaciones</h3>
-              <ul class="errores">
-                @for (x of e.detalle.errores; track $index) {
-                  <li>{{ x }}</li>
-                }
-              </ul>
-            }
-            @if (e.texto) {
-              <h3>{{ e.detalle.esXml ? 'Respuesta completa (XML)' : 'Respuesta del facturador' }}</h3>
-              <pre class="crudo">{{ e.detalle.esXml ? xmlLegible(e.texto) : e.texto }}</pre>
-            }
-          </div>
-        </erp-panel-lateral>
       }
     }
   `,
@@ -1049,23 +955,6 @@ const IMPUESTOS_LINEA = [
     .enlace {
       color: var(--mat-sys-primary);
     }
-    .envio {
-      padding: 0.75rem 1rem;
-    }
-    .errores {
-      margin: 0;
-      padding-left: 1.2rem;
-      font-size: 0.9rem;
-    }
-    .crudo {
-      max-height: 24rem;
-      overflow: auto;
-      padding: 0.6rem;
-      font-size: 0.78rem;
-      white-space: pre-wrap;
-      word-break: break-all;
-      background: var(--mat-sys-surface-container);
-    }
     .dian[data-dian='aceptada'] {
       background: var(--erp-exito-fondo);
       color: var(--erp-exito);
@@ -1146,10 +1035,6 @@ export class FichaFacturaComponente {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly filtrosLineas = new FiltrosGrilla();
-  /** Envíos a la DIAN (se piden al abrir la pestaña DIAN); null mientras cargan. */
-  protected readonly enviosDian = signal<EnvioDianFactura[] | null>(null);
-  /** Envío abierto en el panel con la respuesta completa. */
-  protected readonly envioVisto = signal<EnvioDianFactura | null>(null);
   protected readonly pestana = signal<PestanaFacturaVenta>('factura');
 
   /** Líneas para la grilla: texto del producto y números solo para ordenar y filtrar. */
@@ -1253,62 +1138,9 @@ export class FichaFacturaComponente {
         this.pagoAbierto.set(false);
         this.vista.set('factura');
         this.recibos.set([]);
-        this.enviosDian.set(null);
-        this.envioVisto.set(null);
         void this.cargar(id);
       });
     });
-    effect(() => {
-      if (this.pestana() !== 'dian') return;
-      const id = this.id();
-      untracked(() => {
-        if (this.enviosDian() === null) void this.cargarEnvios(id);
-      });
-    });
-  }
-
-  private async cargarEnvios(id: number): Promise<void> {
-    try {
-      const e = await this.api.enviosDian(id);
-      if (this.id() === id) this.enviosDian.set(e);
-    } catch (e) {
-      this.enviosDian.set([]);
-      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 8000 });
-    }
-  }
-
-  /** Detalle de un envío en el panel lateral (con la respuesta completa). */
-  protected async verEnvio(id: number, envio: number): Promise<void> {
-    try {
-      this.envioVisto.set(await this.api.envioDian(id, envio));
-    } catch (e) {
-      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 8000 });
-    }
-  }
-
-  /** Lo esencial de la respuesta en una línea. */
-  protected resumenEnvio(e: EnvioDianFactura): string {
-    const d = e.detalle;
-    const partes = [d.codigo ? `[${d.codigo}]` : '', d.descripcion ?? d.mensaje ?? ''];
-    if (d.errores.length > 0) partes.push(`(${d.errores.length} regla(s) o notificación(es))`);
-    return partes.filter(Boolean).join(' ') || '—';
-  }
-
-  /** XML con una etiqueta por línea y sangría, para leer la respuesta de la DIAN. */
-  protected xmlLegible(xml: string): string {
-    let nivel = 0;
-    return xml
-      .replace(/>\s*</g, '>\n<')
-      .split('\n')
-      .map((linea) => {
-        const cierra = /^<\//.test(linea);
-        const abreYCierra = /^<[^!?/][^>]*>.*<\/[^>]+>$/.test(linea) || /\/>$/.test(linea);
-        if (cierra) nivel = Math.max(0, nivel - 1);
-        const salida = '  '.repeat(nivel) + linea;
-        if (!cierra && !abreYCierra && /^<[^!?]/.test(linea)) nivel++;
-        return salida;
-      })
-      .join('\n');
   }
 
   /** El recibo de caja de un pago, en su pestaña junto al título. */

@@ -7,7 +7,13 @@ import { ConstantesService } from '@erp/domain/configuracion';
 import { type DocumentoListado, RadianService } from '@erp/domain/contabilidad';
 import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
 import { carpetaFacturaProveedor } from './carpeta-factura-proveedor.js';
-import { type ColumnaExtra, columnasExtra, constantesUsadas } from '@erp/domain/facturacion';
+import {
+  type ColumnaExtra,
+  columnasExtra,
+  constantesUsadas,
+  type DetalleRespuestaDian,
+  detalleRespuestaDian,
+} from '@erp/domain/facturacion';
 import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
 import {
   type AlcanceFacturasProveedor,
@@ -73,6 +79,45 @@ export interface FichaFacturaProveedorWeb extends FichaFacturaProveedor {
   soporte: Awaited<ReturnType<Repo['documentoSoporte']>>;
   /** El documento en el listado de la DIAN (RADIAN), por CUFE o por NIT y número. */
   radian: DocumentoListado | null;
+}
+
+/** Envío del documento soporte a la DIAN con la respuesta leída. */
+export interface EnvioDianSoporte {
+  id: number;
+  fecha: string | null;
+  documento: string;
+  aprobado: boolean;
+  detalle: DetalleRespuestaDian;
+  /** Respuesta completa (solo en el detalle de un envío). */
+  texto?: string;
+}
+
+type ImpuestosCompra = FichaFacturaProveedor['impuestos'];
+const IMPUESTOS_LINEA_COMPRA = [
+  ['impuestoConsumo', 'impuestoConsumo'],
+  ['icui', 'icui'],
+  ['ibua', 'ibua'],
+  ['icl', 'icl'],
+  ['adv', 'adv'],
+  ['otros', 'otrosImpuestos'],
+] as const;
+
+/**
+ * Impuestos especiales de la factura de compra sumados de sus líneas, para los que la cabecera no
+ * trae valor: integros los guarda por línea (facture_fourn_det_extrafields) y la cabecera suele
+ * quedar en cero, así que la ficha no los mostraba.
+ */
+export function impuestosCompraDeLineas(
+  impuestos: ImpuestosCompra,
+  lineas: Array<Partial<Record<(typeof IMPUESTOS_LINEA_COMPRA)[number][1], string | null>>>,
+): ImpuestosCompra {
+  const salida = { ...impuestos };
+  for (const [cabecera, linea] of IMPUESTOS_LINEA_COMPRA) {
+    if (salida[cabecera] !== null) continue;
+    const centavos = lineas.reduce((s, l) => s + Math.round(Number(l[linea] ?? 0) * 100), 0);
+    if (centavos !== 0) salida[cabecera] = (centavos / 100).toFixed(2);
+  }
+  return salida;
 }
 
 const activa = (v: string | undefined) => !['', '0'].includes((v ?? '').trim());
@@ -247,6 +292,7 @@ export class FacturasProveedorService {
     const privada = actor.admin || tiene('fournisseur.facture.creer') ? f.notaPrivada : null;
     return {
       ...f,
+      impuestos: impuestosCompraDeLineas(f.impuestos, lineas),
       notaPrivada: privada,
       lineas,
       egresos,
@@ -274,8 +320,75 @@ export class FacturasProveedorService {
   async listarDocumentos(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
     const f = await this.factura(actor, id, tiene);
     const r = await this.documentos.listar(this.carpeta(f), actor.entity);
-    // Solo consulta por ahora: subir y borrar siguen en Dolibarr.
-    return { ...r, editable: false };
+    return { ...r, editable: this.puedeEditarDocumentos(actor, tiene) };
+  }
+
+  private puedeEditarDocumentos(actor: UsuarioAutenticado, tiene: TienePermisoCompras) {
+    return actor.admin || tiene('fournisseur.facture.creer');
+  }
+
+  async subirDocumento(
+    actor: UsuarioAutenticado,
+    id: number,
+    archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+    tiene: TienePermisoCompras,
+  ) {
+    if (!this.puedeEditarDocumentos(actor, tiene)) {
+      throw new ForbiddenException({ error: 'No tiene permiso para agregar documentos.' });
+    }
+    const f = await this.factura(actor, id, tiene);
+    await this.documentos.subir(this.carpeta(f), archivo, actor.id, actor.entity);
+    return this.listarDocumentos(actor, id, tiene);
+  }
+
+  async eliminarDocumento(
+    actor: UsuarioAutenticado,
+    id: number,
+    nombre: string,
+    tiene: TienePermisoCompras,
+  ) {
+    if (!this.puedeEditarDocumentos(actor, tiene)) {
+      throw new ForbiddenException({ error: 'No tiene permiso para eliminar documentos.' });
+    }
+    const f = await this.factura(actor, id, tiene);
+    await this.documentos.eliminar(this.carpeta(f), nombre, actor.entity);
+    return this.listarDocumentos(actor, id, tiene);
+  }
+
+  // ── Envíos del documento soporte a la DIAN ─────────────────────────────────────────────
+
+  async enviosDian(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+  ): Promise<EnvioDianSoporte[]> {
+    await this.factura(actor, id, tiene);
+    return (await this.repositorio.enviosSoporte(id)).map((e) => ({
+      id: e.id,
+      fecha: e.fecha,
+      documento: 'Documento soporte',
+      aprobado: e.aprobado,
+      detalle: detalleRespuestaDian(e.texto),
+    }));
+  }
+
+  async envioDian(
+    actor: UsuarioAutenticado,
+    id: number,
+    idEnvio: number,
+    tiene: TienePermisoCompras,
+  ): Promise<EnvioDianSoporte> {
+    await this.factura(actor, id, tiene);
+    const e = (await this.repositorio.enviosSoporte(id)).find((x) => x.id === idEnvio);
+    if (!e) throw new NotFoundException({ error: 'El envío no existe.' });
+    return {
+      id: e.id,
+      fecha: e.fecha,
+      documento: 'Documento soporte',
+      aprobado: e.aprobado,
+      detalle: detalleRespuestaDian(e.texto),
+      texto: e.texto,
+    };
   }
 
   async abrirDocumento(

@@ -357,6 +357,13 @@ export interface FichaFacturaProveedor extends FacturaProveedorFila {
     flete: string | null;
     centroCostos: string | null;
     servicio: boolean;
+    /** Impuestos especiales de la línea (null si no aplican). */
+    impuestoConsumo?: string | null;
+    icui?: string | null;
+    ibua?: string | null;
+    icl?: string | null;
+    adv?: string | null;
+    otrosImpuestos?: string | null;
   }>;
   egresos: Array<{
     id: number;

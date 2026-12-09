@@ -70,6 +70,7 @@ import { PedidoLineaOrden } from './pedido-linea-orden';
 import { PagoEgresoProveedor } from './pago-egreso-proveedor';
 import { NotaCreditoProveedor, type NotaProveedorCreada } from './nota-credito-proveedor';
 import { FichaEgreso } from '../egresos/ficha-egreso';
+import { EnviosDian } from '../facturas/envios-dian';
 import { type PestanaTitulo, PestanasTitulo } from '../../nucleo/pestanas-titulo';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
@@ -125,6 +126,16 @@ const nombreSoporte = (f: { tipo: string }): string =>
  * de la barra de la grilla.
  */
 
+/** Impuestos especiales de las líneas (columna solo si alguna línea lo tiene). */
+const IMPUESTOS_LINEA = [
+  ['impuestoConsumo', 'Imp. consumo'],
+  ['icui', 'ICUI'],
+  ['ibua', 'IBUA'],
+  ['icl', 'ICL'],
+  ['adv', 'ADV'],
+  ['otrosImpuestos', 'Otros imp.'],
+] as const;
+
 @Component({
   selector: 'erp-ficha-factura-proveedor',
   imports: [
@@ -152,6 +163,7 @@ const nombreSoporte = (f: { tipo: string }): string =>
     PagoEgresoProveedor,
     NotaCreditoProveedor,
     FichaEgreso,
+    EnviosDian,
     forwardRef(() => FichaFacturaProveedorComponente),
     PestanasTitulo,
     Atajo,
@@ -392,7 +404,7 @@ const nombreSoporte = (f: { tipo: string }): string =>
             }
             @if (f.vencimiento) {
               <div>
-                <dt>Vence</dt>
+                <dt>Pago debido en</dt>
                 <dd [class.negativo]="vencida(f)">{{ fecha(f.vencimiento) }}</dd>
               </div>
             }
@@ -594,7 +606,9 @@ const nombreSoporte = (f: { tipo: string }): string =>
                   (csv)="exportarLineas(vistaL, 'csv')"
                   (recargar)="recargarFicha()"
                   (quitarFiltros)="filtrosL.limpiar()"
-                />
+                >
+                  <span class="conteo">{{ conteoLineas(f) }}</span>
+                </erp-barra-grilla>
               </ng-template>
               <e-columns>
                 <e-column field="producto" headerText="Producto" width="320">
@@ -676,6 +690,18 @@ const nombreSoporte = (f: { tipo: string }): string =>
                     <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtrosL" />
                   </ng-template>
                 </e-column>
+                @for (c of impuestosLineas(); track c[0]) {
+                  <e-column
+                    [field]="c[0] + 'N'"
+                    [headerText]="c[1]"
+                    [allowFiltering]="false"
+                    width="120"
+                    textAlign="Right"
+                    type="number"
+                  >
+                    <ng-template #template let-l>{{ l[c[0]] ? pesos(l[c[0]]) : '' }}</ng-template>
+                  </e-column>
+                }
                 <e-column
                   field="totalN"
                   headerText="Total"
@@ -750,48 +776,30 @@ const nombreSoporte = (f: { tipo: string }): string =>
             @if (f.egresos.length === 0 && f.creditos.length === 0) {
               <p class="vacio">Sin pagos registrados.</p>
             } @else {
+              <!-- Pocos registros: grilla sin barra, filtros ni exportar. -->
               <ejs-grid
-                erpVistaGrilla="compras-ficha-factura-pagos"
-                #vistaP="vistaGrilla"
                 [dataSource]="filasPagos()"
                 locale="es"
                 [allowSorting]="true"
-                [allowFiltering]="true"
-                [filterSettings]="{
-                  type: 'FilterBar',
-                  showFilterBarOperator: false,
-                  showFilterBarStatus: false,
-                }"
                 [allowResizing]="true"
-                [allowReordering]="true"
-                [showColumnChooser]="true"
                 gridLines="Both"
                 [enableHover]="true"
                 (rowDataBound)="marcarAnulado($event)"
               >
-                <ng-template #toolbarTemplate>
-                  <erp-barra-grilla
-                    [vista]="vistaP"
-                    [filtrosActivos]="filtrosP.filtros().size"
-                    [exportable]="true"
-                    [ocupado]="ocupado()"
-                    (excel)="exportarPagos(vistaP, 'excel')"
-                    (csv)="exportarPagos(vistaP, 'csv')"
-                    (recargar)="recargarFicha()"
-                    (quitarFiltros)="filtrosP.limpiar()"
-                  />
-                </ng-template>
                 <e-columns>
                   <e-column field="fecha" headerText="Fecha" width="150">
                     <ng-template #template let-p>{{ p.egreso ? fecha(p.fecha) : '' }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="filtrosP" />
-                    </ng-template>
                   </e-column>
                   <e-column field="comprobante" headerText="Comprobante" width="260">
                     <ng-template #template let-p>
                       @if (p.egreso; as e) {
-                        {{ e.ref }}
+                        <a
+                          href=""
+                          class="enlace"
+                          (click)="$event.preventDefault(); verEgreso(e.id)"
+                          [title]="'Abrir el comprobante de egreso ' + e.ref"
+                          >{{ e.ref }}</a
+                        >
                         @if (e.observacion) {
                           <span class="pista">{{ e.observacion }}</span>
                         }
@@ -807,9 +815,6 @@ const nombreSoporte = (f: { tipo: string }): string =>
                         }
                       }
                     </ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="comprobante" tipo="texto" [filtros]="filtrosP" />
-                    </ng-template>
                   </e-column>
                   <e-column field="estado" headerText="Estado" width="120">
                     <ng-template #template let-p>
@@ -819,19 +824,8 @@ const nombreSoporte = (f: { tipo: string }): string =>
                         }}</span>
                       }
                     </ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="estado"
-                        tipo="lista"
-                        [filtros]="filtrosP"
-                        [opciones]="opcionesEgreso"
-                      />
-                    </ng-template>
                   </e-column>
                   <e-column field="medios" headerText="Medio de pago" width="180">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="medios" tipo="texto" [filtros]="filtrosP" />
-                    </ng-template>
                   </e-column>
                   <e-column
                     field="valorN"
@@ -845,9 +839,6 @@ const nombreSoporte = (f: { tipo: string }): string =>
                       @if (p.egreso && p.egreso.totalEgreso !== p.egreso.valor) {
                         <span class="pista">de {{ pesos(p.egreso.totalEgreso) }}</span>
                       }
-                    </ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="valorN" tipo="numero" [filtros]="filtrosP" />
                     </ng-template>
                   </e-column>
                   @if (f.acciones.anularEgreso) {
@@ -975,11 +966,13 @@ const nombreSoporte = (f: { tipo: string }): string =>
                 <dt>Registrado</dt>
                 <dd>{{ fecha(d.fecha) }}</dd>
               </dl>
+              <erp-envios-dian [base]="'/api/web/compras/facturas/' + f.id" clave="CUDS" />
             } @else if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
               <p class="vacio">
                 {{ f.tipo === 'nota_ajuste' ? 'La nota de ajuste' : 'El documento soporte' }}
                 todavía no se ha enviado a la DIAN.
               </p>
+              <erp-envios-dian [base]="'/api/web/compras/facturas/' + f.id" clave="CUDS" />
             } @else {
               @if (f.radian; as r) {
                 <div class="dian" data-dian="aceptado">
@@ -1155,6 +1148,15 @@ const nombreSoporte = (f: { tipo: string }): string =>
       gap: 0.5rem;
       align-items: center;
       color: var(--mat-sys-error);
+    }
+    .conteo {
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--mat-sys-on-surface-variant);
+      white-space: nowrap;
+    }
+    .enlace {
+      color: var(--mat-sys-primary);
     }
     .chip {
       padding: 0.1rem 0.55rem;
@@ -1492,7 +1494,6 @@ export class FichaFacturaProveedorComponente {
   ];
   // Grillas de líneas y pagos: montos como número solo para ordenar y filtrar.
   protected readonly filtrosL = new FiltrosGrilla();
-  protected readonly filtrosP = new FiltrosGrilla();
   /** Doble clic o Ctrl+Enter en una línea: abre su producto. */
   protected readonly urlProducto = (l: { idProducto: number | null }): string | null =>
     l.idProducto ? `/v/productos/${l.idProducto}` : null;
@@ -1535,6 +1536,7 @@ export class FichaFacturaProveedorComponente {
             : '',
         ivaN: Number(l.iva),
         totalN: Number(l.total),
+        ...Object.fromEntries(IMPUESTOS_LINEA.map(([k]) => [`${k}N`, Number(l[k] ?? 0)])),
         original: l,
       }))
       .filter((l) => this.filtrosL.cumple(l as unknown as Record<string, unknown>)),
@@ -1566,8 +1568,33 @@ export class FichaFacturaProveedorComponente {
         egreso: null,
         credito: c,
       })),
-    ].filter((p) => this.filtrosP.cumple(p as unknown as Record<string, unknown>));
+    ];
   });
+
+  /** Impuestos especiales que tiene alguna línea: una columna por cada uno. */
+  protected readonly impuestosLineas = computed(() => {
+    const lineas = this.f()?.lineas ?? [];
+    return IMPUESTOS_LINEA.filter(([k]) => lineas.some((l) => l[k] !== null && l[k] !== undefined));
+  });
+
+  /** «35 productos en esta factura» a la izquierda de la barra de las líneas. */
+  protected conteoLineas(f: FichaFacturaProveedor): string {
+    const n = f.lineas.length;
+    const doc =
+      f.tipo === 'soporte'
+        ? 'este documento'
+        : f.tipo === 'nota_ajuste'
+          ? 'esta nota'
+          : f.tipo === 'nota_credito'
+            ? 'esta nota'
+            : 'esta factura';
+    return `${n.toLocaleString('es-CO')} ${n === 1 ? 'producto' : 'productos'} en ${doc}`;
+  }
+
+  /** El comprobante de egreso de un pago, en su pestaña junto al título. */
+  protected verEgreso(id: number): void {
+    this.vista.set(`egreso-${id}`);
+  }
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly pestana = signal<PestanaFactura>('factura');
@@ -2197,17 +2224,6 @@ export class FichaFacturaProveedorComponente {
       formato,
       this.filasLineas().map(({ original: _o, ...l }) => l),
       `factura-proveedor-${this.f()?.ref ?? ''}-lineas`,
-    );
-  }
-
-  protected exportarPagos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
-    void vista.exportar(
-      formato,
-      this.filasPagos().map(({ egreso: _e, credito: _c, ...p }) => ({
-        ...p,
-        estado: this.estadoEgreso[p.estado] ?? 'Descuento aplicado',
-      })),
-      `factura-proveedor-${this.f()?.ref ?? ''}-pagos`,
     );
   }
 
