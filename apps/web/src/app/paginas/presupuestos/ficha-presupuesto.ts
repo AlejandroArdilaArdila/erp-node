@@ -9,7 +9,21 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {
+  type MatAutocompleteSelectedEvent,
+  MatAutocompleteModule,
+} from '@angular/material/autocomplete';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import {
   FilterService,
   GridModule,
@@ -26,10 +40,27 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { decimalCorto } from '../compras/numeros-compra';
 import {
+  type CierrePresupuesto,
+  type DatosCabeceraPresupuesto,
+  type DatosCierrePresupuesto,
+  type DatosLineaPresupuesto,
+  DialogoCabeceraPresupuesto,
+  DialogoCierrePresupuesto,
+  DialogoLineaPresupuesto,
+} from './dialogos-presupuesto';
+import { CorreoPresupuesto, type DatosCorreoPresupuesto } from './correo-presupuesto';
+import { FacturaPresupuesto, type DatosFacturaPresupuesto } from './factura-presupuesto';
+import {
+  type CabeceraPresupuesto,
+  type FormularioCorreoPresupuesto,
+  type FormularioFacturaPresupuesto,
   ESTADOS_PRESUPUESTO,
   type LineaPresupuesto,
+  type LineaPresupuestoEntrada,
   type PresupuestoFicha,
+  type ProductoPresupuesto,
   PresupuestosApi,
 } from './presupuestos-api';
 
@@ -59,18 +90,34 @@ const ESTADO_FACTURA: Record<number, string> = {
 };
 
 /**
- * Ficha de un presupuesto (comm/propal/card.php, solo lectura): cabecera, líneas y facturas creadas
- * desde él. Doble clic o Ctrl+Enter en una línea abre el producto; en una factura, la factura.
- * Crear, editar, validar, cerrar y facturar siguen en Dolibarr.
+ * Ficha de un presupuesto (ficha de cotizaciones de integros): cabecera, líneas y facturas creadas
+ * desde él. En borrador se agregan, cambian y quitan líneas; se cambia la cabecera, se valida, se
+ * vuelve a borrador y se elimina. Validado se cierra como firmado (crea el pedido de venta) o no
+ * firmado; firmado se clasifica facturado; cerrado se reabre. Doble clic o Ctrl+Enter en una línea
+ * abre el producto; en una factura, la factura. El PDF (formato cotizacion_simple) se ve, el
+ * presupuesto validado o firmado se envía por correo y del firmado se crea la factura en borrador
+ * (su validación, DIAN, sigue en Dolibarr).
+ *
+ * Atajos (Shift muestra las letras): A agregar producto, M modificar la cabecera, D validar,
+ * B volver a borrador, F cerrar (firmado o no), Z clasificar facturado, O reabrir, P ver el PDF,
+ * E enviar por correo, C crear la factura, X eliminar; en los diálogos, G (o Ctrl+S) guarda (en el
+ * del correo, envía; en el de la factura, la crea).
  */
 @Component({
   selector: 'erp-ficha-presupuesto',
   imports: [
+    Atajo,
     BarraGrilla,
     ClicFila,
     FiltroColumnaComponente,
+    FormsModule,
     GridModule,
+    MatAutocompleteModule,
+    MatButtonModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
+    MatTooltipModule,
     VistaGrilla,
   ],
   providers: [SortService, FilterService, ResizeService, ToolbarService],
@@ -80,6 +127,100 @@ const ESTADO_FACTURA: Record<number, string> = {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (ficha(); as p) {
+      <div class="acciones">
+        @if (p.acciones.editar || p.acciones.editarNotas) {
+          <button
+            mat-stroked-button
+            erpAtajo="M"
+            erpAtajoEtiqueta="Modificar la cabecera"
+            (click)="editarCabecera(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>edit</mat-icon> Editar
+          </button>
+        }
+        @if (p.acciones.validar) {
+          <button mat-flat-button erpAtajo="D" (click)="validar(p)" [disabled]="ocupado()">
+            <mat-icon>check</mat-icon> Validar
+          </button>
+        } @else if (p.estado === 'borrador' && p.lineas.length === 0) {
+          <span class="tenue">Agregue productos para poder validarlo.</span>
+        }
+        @if (p.acciones.aBorrador) {
+          <button mat-stroked-button erpAtajo="B" (click)="aBorrador(p)" [disabled]="ocupado()">
+            <mat-icon>undo</mat-icon> Volver a borrador
+          </button>
+        }
+        @if (p.acciones.cerrar) {
+          <button
+            mat-flat-button
+            erpAtajo="F"
+            erpAtajoEtiqueta="Cerrar (firmado o no firmado)"
+            (click)="cerrar(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>task_alt</mat-icon> Cerrar
+          </button>
+        }
+        @if (p.acciones.clasificarFacturado) {
+          <button
+            mat-stroked-button
+            erpAtajo="Z"
+            (click)="clasificarFacturado(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>receipt_long</mat-icon> Clasificar facturado
+          </button>
+        }
+        @if (p.acciones.reabrir) {
+          <button mat-stroked-button erpAtajo="O" (click)="reabrir(p)" [disabled]="ocupado()">
+            <mat-icon>lock_open</mat-icon> Reabrir
+          </button>
+        }
+        <a
+          mat-stroked-button
+          erpAtajo="P"
+          erpAtajoEtiqueta="Ver el PDF"
+          [href]="'/api/web/presupuestos/' + p.id + '/pdf'"
+          target="_blank"
+          rel="noopener"
+        >
+          <mat-icon>picture_as_pdf</mat-icon> PDF
+        </a>
+        @if (p.estado === 'validado' || p.estado === 'firmado') {
+          <button
+            mat-stroked-button
+            erpAtajo="E"
+            erpAtajoEtiqueta="Enviar por correo"
+            (click)="enviarCorreo(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>mail</mat-icon> Enviar correo
+          </button>
+        }
+        @if (p.acciones.facturar) {
+          <button
+            mat-flat-button
+            erpAtajo="C"
+            erpAtajoEtiqueta="Crear la factura"
+            (click)="crearFactura(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>receipt_long</mat-icon> Crear factura
+          </button>
+        }
+        @if (p.acciones.borrar) {
+          <button
+            mat-stroked-button
+            class="peligro"
+            erpAtajo="X"
+            (click)="borrar(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>delete</mat-icon> Eliminar
+          </button>
+        }
+      </div>
       <dl class="datos">
         <div>
           <dt>Cliente</dt>
@@ -144,6 +285,44 @@ const ESTADO_FACTURA: Record<number, string> = {
       </dl>
 
       <h3>Líneas</h3>
+      @if (p.acciones.editar) {
+        <mat-form-field class="agregar">
+          <mat-label>Agregar producto</mat-label>
+          <mat-icon matIconPrefix>add</mat-icon>
+          <input
+            matInput
+            erpAtajo="A"
+            erpAtajoEtiqueta="Agregar producto"
+            [ngModel]="buscar()"
+            (ngModelChange)="buscarProductos($event)"
+            [matAutocomplete]="autoProducto"
+            [disabled]="ocupado()"
+            placeholder="Referencia, nombre o código de barras"
+            autocomplete="off"
+          />
+          <mat-autocomplete
+            #autoProducto="matAutocomplete"
+            [displayWith]="sinTexto"
+            (optionSelected)="agregarLinea(p, $event)"
+          >
+            @for (x of candidatos(); track x.id) {
+              <mat-option [value]="x">
+                <span class="opcion">
+                  <span>{{ x.ref }} · {{ x.nombre }}</span>
+                  <small
+                    >{{ pesos(x.base === 'TTC' ? x.precioConIva : x.precio) }}
+                    {{ x.base === 'TTC' ? 'con IVA' : 'sin IVA' }} · IVA {{ numero(x.iva) }} %</small
+                  >
+                </span>
+              </mat-option>
+            } @empty {
+              @if (buscar().trim().length >= 2) {
+                <mat-option disabled>Sin productos en venta con ese texto</mat-option>
+              }
+            }
+          </mat-autocomplete>
+        </mat-form-field>
+      }
       <ejs-grid
         erpVistaGrilla="presupuesto-lineas"
         #vistaLineas="vistaGrilla"
@@ -241,6 +420,39 @@ const ESTADO_FACTURA: Record<number, string> = {
               <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosLineas" />
             </ng-template>
           </e-column>
+          @if (p.acciones.editar) {
+            <e-column
+              field="acciones"
+              headerText="Acciones"
+              width="110"
+              textAlign="Center"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #template let-x>
+                <button
+                  mat-icon-button
+                  (click)="editarLinea(p, x)"
+                  (keydown)="$event.stopPropagation()"
+                  [disabled]="ocupado()"
+                  [attr.aria-label]="'Cambiar ' + (x.ref ?? 'la línea')"
+                  matTooltip="Cambiar"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  (click)="borrarLinea(p, x)"
+                  (keydown)="$event.stopPropagation()"
+                  [disabled]="ocupado()"
+                  [attr.aria-label]="'Quitar ' + (x.ref ?? 'la línea')"
+                  matTooltip="Quitar"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              </ng-template>
+            </e-column>
+          }
         </e-columns>
       </ejs-grid>
       <div class="totales">
@@ -301,8 +513,7 @@ const ESTADO_FACTURA: Record<number, string> = {
         }
       }
       <p class="tenue">
-        Crear, editar, validar, cerrar y facturar presupuestos sigue en Dolibarr (Comercial ›
-        Presupuestos).
+        La factura se crea en borrador; validarla (y enviarla a la DIAN) se hace en Dolibarr.
       </p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
@@ -311,6 +522,27 @@ const ESTADO_FACTURA: Record<number, string> = {
   styles: `
     :host {
       display: block;
+    }
+    .acciones {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .peligro {
+      color: var(--mat-sys-error);
+    }
+    .agregar {
+      width: 100%;
+    }
+    .opcion {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+    .opcion small {
+      color: var(--mat-sys-on-surface-variant);
     }
     .error {
       display: flex;
@@ -359,9 +591,21 @@ const ESTADO_FACTURA: Record<number, string> = {
 })
 export class FichaPresupuesto {
   private readonly api = inject(PresupuestosApi);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   readonly id = input.required<number>();
   /** Al cargar: la referencia y el cliente, para el título del panel o la ventana. */
   readonly cargada = output<{ ref: string; tercero: string | null }>();
+  /** Después de un cambio guardado (el listado se recarga). */
+  readonly cambiada = output<void>();
+  /** Después de eliminarlo (el listado cierra el panel). */
+  readonly eliminada = output<void>();
+  protected readonly ocupado = signal(false);
+  protected readonly buscar = signal('');
+  protected readonly candidatos = signal<ProductoPresupuesto[]>([]);
+  protected readonly sinTexto = () => '';
+  private espera?: ReturnType<typeof setTimeout>;
+  private peticion = 0;
 
   protected readonly estados = ESTADOS_PRESUPUESTO;
   protected readonly pesos = (v: string | number) => formatoPesos(String(v));
@@ -446,5 +690,304 @@ export class FichaPresupuesto {
       this.facturas().map((f) => ({ ...f, total: Number(f.total) })),
       `presupuesto-${this.ficha()?.ref ?? this.id()}-facturas`,
     );
+  }
+
+  /** Corre una acción, avisa, recarga la ficha y avisa al listado; un error queda en la ficha. */
+  private async ejecutar(accion: () => Promise<unknown>, mensaje?: string): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await accion();
+      if (mensaje) this.aviso.open(mensaje, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.recargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** Recarga sin borrar la ficha si falla (el error se muestra arriba). */
+  private async recargar(): Promise<void> {
+    try {
+      const p = await this.api.ficha(this.id());
+      this.ficha.set(p);
+      this.cargada.emit({ ref: p.ref, tercero: p.tercero });
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async editarCabecera(p: PresupuestoFicha): Promise<void> {
+    this.ocupado.set(true);
+    let opciones;
+    try {
+      opciones = await this.api.opciones();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const cambios = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCabeceraPresupuesto, DatosCabeceraPresupuesto, Partial<CabeceraPresupuesto>>(
+          DialogoCabeceraPresupuesto,
+          {
+            data: {
+              ref: p.ref,
+              completa: p.acciones.editar,
+              opciones,
+              valores: {
+                fecha: p.fecha ?? '',
+                finValidez: p.finValidez?.slice(0, 10) ?? null,
+                entrega: p.entrega,
+                refCliente: p.refCliente,
+                condicionPago: p.idCondicionPago,
+                modoPago: p.idModoPago,
+                notaPublica: p.notaPublica,
+                notaPrivada: p.notaPrivada,
+              },
+            },
+          },
+        )
+        .afterClosed(),
+    );
+    if (!cambios || Object.keys(cambios).length === 0) return;
+    await this.ejecutar(() => this.api.editar(p.id, cambios), 'Cabecera guardada.');
+  }
+
+  protected async validar(p: PresupuestoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Validar el presupuesto',
+      mensaje: `${p.ref} toma su número definitivo${p.ref.startsWith('(PROV') ? '' : ' (conserva el que tiene)'} y queda abierto para el cliente. Ya no se cambian sus líneas.`,
+      aceptar: 'Validar',
+      icono: 'check',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.validar(p.id);
+      this.aviso.open(`${r.ref}: validado.`, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.recargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async aBorrador(p: PresupuestoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Volver a borrador',
+      mensaje: `${p.ref} vuelve a borrador (conserva su número) para cambiarlo.`,
+      aceptar: 'Volver a borrador',
+      icono: 'undo',
+    });
+    if (!ok) return;
+    await this.ejecutar(() => this.api.aBorrador(p.id), `${p.ref} volvió a borrador.`);
+  }
+
+  protected async cerrar(p: PresupuestoFicha): Promise<void> {
+    const c = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCierrePresupuesto, DatosCierrePresupuesto, CierrePresupuesto>(
+          DialogoCierrePresupuesto,
+          { data: { ref: p.ref } },
+        )
+        .afterClosed(),
+    );
+    if (!c) return;
+    let mensaje = '';
+    await this.ejecutar(async () => {
+      const r = await this.api.cerrar(p.id, c);
+      mensaje =
+        c.estado === 'firmado'
+          ? `${p.ref}: firmado.${r.pedido ? ` Se creó el pedido de venta ${r.pedido.ref}.` : ''}`
+          : `${p.ref}: no firmado.`;
+    });
+    if (mensaje) this.aviso.open(mensaje, 'Cerrar', { duration: 8000 });
+  }
+
+  /** Enviar por correo: el servidor arma el formulario (plantilla y variables) y registra el envío. */
+  protected async enviarCorreo(p: PresupuestoFicha): Promise<void> {
+    this.error.set(null);
+    this.ocupado.set(true);
+    let formulario: FormularioCorreoPresupuesto;
+    try {
+      formulario = await this.api.formularioCorreo(p.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const r = await firstValueFrom(
+      this.dialogo
+        .open<CorreoPresupuesto, DatosCorreoPresupuesto, { para: string }>(CorreoPresupuesto, {
+          data: { id: p.id, ref: p.ref, formulario },
+          width: '60rem',
+        })
+        .afterClosed(),
+    );
+    if (!r) return;
+    this.aviso.open(`${p.ref}: correo enviado a ${r.para}.`, 'Cerrar', { duration: 8000 });
+    await this.recargar();
+  }
+
+  /** Crear la factura en borrador desde el presupuesto firmado y abrirla. */
+  protected async crearFactura(p: PresupuestoFicha): Promise<void> {
+    this.error.set(null);
+    this.ocupado.set(true);
+    let formulario: FormularioFacturaPresupuesto;
+    try {
+      formulario = await this.api.formularioFactura(p.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const r = await firstValueFrom(
+      this.dialogo
+        .open<FacturaPresupuesto, DatosFacturaPresupuesto, { id: number; ref: string }>(
+          FacturaPresupuesto,
+          { data: { id: p.id, formulario }, width: '70rem' },
+        )
+        .afterClosed(),
+    );
+    if (!r) return;
+    this.aviso.open(`${p.ref}: se creó la factura ${r.ref} en borrador.`, 'Cerrar', {
+      duration: 8000,
+    });
+    window.open(`/v/facturas/${r.id}`, '_blank', 'noopener');
+    await this.recargar();
+  }
+
+  protected async clasificarFacturado(p: PresupuestoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Clasificar facturado',
+      mensaje: `${p.ref} queda como facturado (cerrado). Se puede reabrir después.`,
+      aceptar: 'Clasificar facturado',
+      icono: 'receipt_long',
+    });
+    if (!ok) return;
+    await this.ejecutar(() => this.api.clasificarFacturado(p.id), `${p.ref}: facturado.`);
+  }
+
+  protected async reabrir(p: PresupuestoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Reabrir el presupuesto',
+      mensaje: `${p.ref} vuelve a validado. El pedido de venta que se haya creado no cambia.`,
+      aceptar: 'Reabrir',
+      icono: 'lock_open',
+    });
+    if (!ok) return;
+    await this.ejecutar(() => this.api.reabrir(p.id), `${p.ref} reabierto.`);
+  }
+
+  protected async borrar(p: PresupuestoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar el presupuesto',
+      mensaje: `Se elimina ${p.ref} con sus líneas y documentos. No se puede deshacer.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+      icono: 'delete',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.borrar(p.id);
+      this.aviso.open(`${p.ref} eliminado.`, 'Cerrar', { duration: 5000 });
+      this.eliminada.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected buscarProductos(texto: string | ProductoPresupuesto): void {
+    if (typeof texto !== 'string') return;
+    this.buscar.set(texto);
+    clearTimeout(this.espera);
+    this.espera = setTimeout(() => void this.pedirProductos(texto.trim()), 250);
+  }
+
+  private async pedirProductos(texto: string): Promise<void> {
+    const n = ++this.peticion;
+    if (texto.length < 2) {
+      this.candidatos.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.productos(texto);
+      if (n === this.peticion) this.candidatos.set(r);
+    } catch (e) {
+      if (n === this.peticion) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  private dialogoLinea(datos: DatosLineaPresupuesto) {
+    return firstValueFrom(
+      this.dialogo
+        .open<DialogoLineaPresupuesto, DatosLineaPresupuesto, LineaPresupuestoEntrada>(
+          DialogoLineaPresupuesto,
+          { data: datos },
+        )
+        .afterClosed(),
+    );
+  }
+
+  protected async agregarLinea(p: PresupuestoFicha, e: MatAutocompleteSelectedEvent): Promise<void> {
+    const x = e.option.value as ProductoPresupuesto;
+    this.buscar.set('');
+    this.candidatos.set([]);
+    const conIva = x.base === 'TTC';
+    const l = await this.dialogoLinea({
+      titulo: `${x.ref} · ${x.nombre}`,
+      nueva: true,
+      cantidad: '1',
+      precio: '',
+      conIva,
+      precioVenta: this.numero(conIva ? x.precioConIva : x.precio),
+      descuento: '',
+      iva: decimalCorto(x.iva),
+      descripcion: '',
+    });
+    if (!l) return;
+    await this.ejecutar(() => this.api.agregarLinea(p.id, { idProducto: x.id, ...l }));
+  }
+
+  protected async editarLinea(p: PresupuestoFicha, x: FilaLinea): Promise<void> {
+    const conIva = x.precioConIva !== null;
+    const l = await this.dialogoLinea({
+      titulo: x.productoTexto || 'Línea',
+      nueva: false,
+      cantidad: decimalCorto(x.cantidad),
+      precio: decimalCorto(conIva ? (x.precioConIva ?? '') : x.precio),
+      conIva,
+      precioVenta: null,
+      descuento: decimalCorto(x.descuento),
+      iva: decimalCorto(x.iva),
+      descripcion: x.descripcion ?? '',
+    });
+    if (!l) return;
+    await this.ejecutar(() => this.api.editarLinea(p.id, x.id, l));
+  }
+
+  protected async borrarLinea(p: PresupuestoFicha, x: FilaLinea): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Quitar la línea',
+      mensaje: `¿Quitar ${x.productoTexto || 'la línea'} de ${p.ref}?`,
+      aceptar: 'Quitar',
+      peligro: true,
+    });
+    if (!ok) return;
+    await this.ejecutar(() => this.api.borrarLinea(p.id, x.id));
   }
 }

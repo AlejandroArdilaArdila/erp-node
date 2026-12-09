@@ -17,7 +17,7 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { LiquidacionDatosService } from '@erp/domain/nomina';
+import { LiquidacionDatosService, LiquidadorService } from '@erp/domain/nomina';
 
 /** Permiso de modNomina para ver el liquidador ("Read objects of liquidador"). */
 const VER = 'nomina.liquidador.read';
@@ -36,7 +36,51 @@ const PERIODO = [
 @Controller('web/nomina/liquidacion')
 @UseGuards(SesionWebGuard)
 export class NominaLiquidacionDatosWebController {
-  constructor(private readonly datos: LiquidacionDatosService) {}
+  constructor(
+    private readonly datos: LiquidacionDatosService,
+    private readonly liquidador: LiquidadorService,
+  ) {}
+
+  @Get(':id/edicion')
+  @PermisoWeb(VER)
+  @ApiOperation({
+    summary:
+      'Una liquidación guardada lista para editar en el liquidador web (hidratarBorrador): período, centro de costo, fecha de pago y lo digitado por empleado',
+  })
+  @ApiResponse({ status: 404, description: '{ error } la liquidación no existe' })
+  edicion(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.liquidador.abrir(actor, id);
+  }
+
+  @Post('calcular')
+  @HttpCode(200)
+  @PermisoWeb(VER)
+  @ApiOperation({
+    summary:
+      'Calcular la nómina del período en el servidor (lo que hacía nomina2.js): novedades, horas extra, devengos, deducciones, retención y neto por empleado. No guarda: las filas van después a POST /nominas',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        anio: 2026,
+        mes: 3,
+        periodo: 1,
+        centroCosto: 0,
+        idLiquidacion: 0,
+        empleados: {
+          '107': {
+            horas: { diurna: 2 },
+            valores: { bonoOcasional: '50000' },
+            retencion: { catalogos: { exentas: { '4': '100000' } } },
+          },
+        },
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error } período o valores inválidos' })
+  calcular(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.liquidador.calcular(actor, cuerpo);
+  }
 
   @Get('pantalla')
   @PermisoWeb(VER)

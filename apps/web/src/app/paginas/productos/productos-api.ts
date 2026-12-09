@@ -86,6 +86,11 @@ export interface DatosProducto {
   resumenCierreCaja: boolean;
 }
 
+/** Datos ya llenos al abrir la ficha de un producto nuevo (p. ej. desde el XML de compras). */
+export type InicialProducto = Partial<
+  Pick<DatosProducto, 'tipo' | 'ref' | 'nombre' | 'codigosBarras' | 'enVenta' | 'enCompra'>
+>;
+
 /** Al crear, también el precio de venta con IVA y el mínimo. */
 export interface ProductoNuevo extends DatosProducto {
   precioVenta: string;

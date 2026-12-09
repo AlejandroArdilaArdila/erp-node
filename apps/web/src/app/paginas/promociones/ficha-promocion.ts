@@ -51,6 +51,7 @@ import {
   TIPOS_DESCUENTO,
   TIPOS_PROMOCION,
 } from './promociones-api';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 /** Grilla de la ficha con filas locales: los filtros de columna se aplican en el navegador. */
 class GrillaLocal<T extends object> {
@@ -78,6 +79,7 @@ const aNumero = (t: string | null) => (t === null || t === '' ? null : Number(t)
 @Component({
   selector: 'erp-ficha-promocion',
   imports: [
+    CeldaProducto,
     BarraGrilla,
     FiltroColumnaComponente,
     GridModule,
@@ -422,12 +424,9 @@ const aNumero = (t: string | null) => (t === null || t === '' ? null : Number(t)
                   </ng-template>
                   <e-columns>
                     <e-column field="busqueda" headerText="Producto" width="280">
-                      <ng-template #template let-x
-                        ><a [href]="'/v/productos/' + x.idProducto" target="_blank" rel="noopener"
-                          ><strong>{{ x.ref }}</strong></a
-                        >
-                        {{ x.nombre }}</ng-template
-                      >
+                      <ng-template #template let-x>
+                        <erp-celda-producto [nombre]="x.nombre" [ref]="x.ref" [idProducto]="x.idProducto" />
+                      </ng-template>
                       <ng-template #filterTemplate>
                         <erp-filtro-columna
                           campo="busqueda"
@@ -635,12 +634,9 @@ const aNumero = (t: string | null) => (t === null || t === '' ? null : Number(t)
                   </ng-template>
                   <e-columns>
                     <e-column field="busqueda" headerText="Producto" width="280">
-                      <ng-template #template let-x
-                        ><a [href]="'/v/productos/' + x.idProducto" target="_blank" rel="noopener"
-                          ><strong>{{ x.ref }}</strong></a
-                        >
-                        {{ x.nombre }}</ng-template
-                      >
+                      <ng-template #template let-x>
+                        <erp-celda-producto [nombre]="x.nombre" [ref]="x.ref" [idProducto]="x.idProducto" />
+                      </ng-template>
                       <ng-template #filterTemplate>
                         <erp-filtro-columna
                           campo="busqueda"

@@ -2,9 +2,11 @@ import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/commo
 import type { ReadStream } from 'node:fs';
 import { type CampoGrilla, PREFIJO_LEGADO, validarConsulta } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { formatearFecha, Reloj } from '@erp/shared';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { type DocumentoListado, RadianService } from '@erp/domain/contabilidad';
 import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
+import { carpetaFacturaProveedor } from './carpeta-factura-proveedor.js';
 import { type ColumnaExtra, columnasExtra, constantesUsadas } from '@erp/domain/facturacion';
 import { AlcanceComprasService, type TienePermisoCompras } from './alcance-compras.service.js';
 import {
@@ -14,6 +16,7 @@ import {
   FacturasProveedorRepositorio,
   type FichaFacturaProveedor,
   type FilaListadoFacturaProveedor,
+  type ResumenFacturasProveedor,
   SELECCION_ADICIONAL_PROVEEDOR,
 } from './facturas-proveedor.repositorio.js';
 
@@ -94,6 +97,7 @@ export class FacturasProveedorService {
     private readonly alcances: AlcanceComprasService,
     private readonly radian: RadianService,
     private readonly documentos: DocumentosService,
+    private readonly reloj: Reloj = new Reloj(),
   ) {}
 
   /** Qué facturas puede ver el usuario. */
@@ -168,6 +172,29 @@ export class FacturasProveedorService {
     entrada: unknown,
     tiene: TienePermisoCompras,
   ): Promise<{ filas: FilaListadoFacturaProveedor[]; total: number }> {
+    const { consulta, alcance, definicion } = await this.consultaValidada(actor, entrada, tiene);
+    return this.repositorio.consultar(consulta, alcance, definicion);
+  }
+
+  /**
+   * Indicadores (KPI) del listado con los mismos filtros y el mismo alcance que la grilla; la
+   * página y el orden de la consulta no cuentan. "Vencido" es contra hoy en hora local.
+   */
+  async resumen(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<ResumenFacturasProveedor> {
+    const { consulta, alcance, definicion } = await this.consultaValidada(actor, entrada, tiene);
+    const hoy = formatearFecha(this.reloj.ahora());
+    return this.repositorio.resumen(consulta, alcance, definicion, hoy);
+  }
+
+  private async consultaValidada(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ) {
     const [{ definicion }, alcance] = await Promise.all([
       this.columnas(actor, tiene),
       this.alcance(actor, tiene),
@@ -181,7 +208,7 @@ export class FacturasProveedorService {
         ([k]) => !ocultas.includes(k),
       ),
     ) as Record<string, CampoGrilla>;
-    return this.repositorio.consultar(validarConsulta(campos, entrada), alcance, definicion);
+    return { consulta: validarConsulta(campos, entrada), alcance, definicion };
   }
 
   /** La factura si el usuario puede verla; si no (o no existe), 404 sin decir cuál de los dos. */
@@ -241,14 +268,7 @@ export class FacturasProveedorService {
 
   /** get_exdir($id, 2, 0, 0, $object, 'invoice_supplier') de Dolibarr. */
   private carpeta(f: FichaFacturaProveedor): CarpetaDocumentos {
-    const nivel1 = f.id % 10;
-    const nivel2 = Math.floor(f.id / 10) % 10;
-    return {
-      modulo: `fournisseur/facture/${nivel1}/${nivel2}`,
-      id: f.id,
-      subcarpeta: f.ref,
-      tipoObjeto: 'invoice_supplier',
-    };
+    return carpetaFacturaProveedor(f.id, f.ref);
   }
 
   async listarDocumentos(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {

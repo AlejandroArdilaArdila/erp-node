@@ -78,12 +78,33 @@ export { PlantillasContablesService } from './plantillas-contables.service.js';
 export type { LineaNota, Totales } from './notas-contables.reglas.js';
 export type { CabeceraNota, NotaFila } from './notas-contables.repositorio.js';
 export { type Nota, NotasContablesService } from './notas-contables.service.js';
+export { NotaContablePdfService } from './nota-contable-pdf.service.js';
 export {
   CierreFiscalService,
   type CuentaResultado,
   type VistaPreviaCierre,
 } from './cierre-fiscal.service.js';
 export type { CierreFila } from './cierre-fiscal.repositorio.js';
+export type { PeriodoDepreciacion } from './depreciaciones.reglas.js';
+export {
+  type ActivoFijoVista,
+  ActivosFijosService,
+  type CatalogosActivoFijo,
+  type FichaActivoFijo,
+} from './activos-fijos.service.js';
+export {
+  ActivosRegistrosService,
+  type FichaRegistroActivo,
+  type RegistroActivoVista,
+} from './activos-registros.service.js';
+export { TIPOS_REGISTRO, type TipoRegistro } from './activos-registros.reglas.js';
+export {
+  type ActivoDepreciacion,
+  type AnioDepreciacion,
+  type CronogramaActivo,
+  DepreciacionesService,
+  type ResumenDepreciacion,
+} from './depreciaciones.service.js';
 export {
   type DetalleRetencion,
   RetencionesRecibidasService,
@@ -115,3 +136,11 @@ export {
 } from './retenciones-tarjetas.service.js';
 export type { CargueTarjeta } from './retenciones-tarjetas.repositorio.js';
 export type { LineaCierre, ResumenCierre } from './cierre-fiscal.reglas.js';
+export {
+  type EstadoLogPuc,
+  MAX_FILAS_PUC,
+  PucImportacionService,
+  type ResultadoImportacionPuc,
+  type RevisionImportacionPuc,
+} from './puc-importacion.service.js';
+export type { RevisionAuxiliar } from './puc-importacion.reglas.js';

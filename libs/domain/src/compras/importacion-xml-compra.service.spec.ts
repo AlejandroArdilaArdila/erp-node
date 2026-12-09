@@ -20,6 +20,7 @@ function crear(o: { proveedores?: unknown[]; duplicadas?: unknown[] } = {}) {
     duplicadas: vi.fn().mockResolvedValue(o.duplicadas ?? []),
     emparejar: vi.fn().mockResolvedValue(new Map([['G400', GASEOSA]])),
     guardarCufe: vi.fn(),
+    guardarHomologacion: vi.fn().mockResolvedValue('insertada'),
   };
   const edicion = {
     puedeCrear: vi.fn().mockReturnValue(true),
@@ -28,7 +29,26 @@ function crear(o: { proveedores?: unknown[]; duplicadas?: unknown[] } = {}) {
     agregarLinea: vi.fn().mockResolvedValue({ idLinea: 1 }),
     borrar: vi.fn().mockResolvedValue({ ok: true }),
   };
-  return { s: new ImportacionXmlCompraService(repo as never, edicion as never), repo, edicion };
+  const tx = { tx: true };
+  const transacciones = {
+    ejecutar: vi.fn(async (f: (t: unknown) => Promise<unknown>) => f(tx)),
+  };
+  const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
+  const documentos = { subir: vi.fn().mockResolvedValue(undefined) };
+  return {
+    s: new ImportacionXmlCompraService(
+      repo as never,
+      edicion as never,
+      transacciones as never,
+      reloj,
+      documentos as never,
+    ),
+    repo,
+    edicion,
+    transacciones,
+    tx,
+    documentos,
+  };
 }
 
 describe('ImportacionXmlCompraService', () => {
@@ -120,5 +140,103 @@ describe('ImportacionXmlCompraService', () => {
     await expect(s.crear(USUARIO, archivo(), { lineas: [] }, tiene)).rejects.toThrow('IVA');
     expect(edicion.borrar).toHaveBeenCalledWith(USUARIO, 900, tiene);
     expect(repo.guardarCufe).not.toHaveBeenCalled();
+  });
+
+  it('homologación: guarda el producto elegido para el código, con el NIT y la hora local', async () => {
+    const { s, repo, tx } = crear();
+    const r = await s.crear(
+      USUARIO,
+      archivo(),
+      {
+        lineas: [
+          { indice: 0, idProducto: 50 }, // el mismo que se encontró: nada que guardar
+          { indice: 1, idProducto: 70 }, // no se encontró: se guarda
+          { indice: 2, idProducto: null }, // libre: nada
+        ],
+      },
+      tiene,
+    );
+    expect(repo.guardarHomologacion.mock.calls).toEqual([
+      [
+        tx,
+        {
+          codigo: '7701234567890',
+          descripcion: 'Jugo <caja>',
+          idProducto: 70,
+          idAnterior: null,
+        },
+        '900123456',
+        '2026-12-08 09:30:00',
+      ],
+    ]);
+    expect(r.avisos.join(' ')).not.toMatch(/homologación/);
+  });
+
+  it('homologación: cambiar la que traía el código borra la anterior; otra fuente no', async () => {
+    const { s, repo } = crear();
+    repo.emparejar.mockResolvedValue(new Map([['G400', { ...GASEOSA, fuente: 'homologacion' }]]));
+    await s.crear(USUARIO, archivo(), { lineas: [{ indice: 0, idProducto: 51 }] }, tiene);
+    expect(repo.guardarHomologacion.mock.calls[0]?.[1]).toMatchObject({
+      codigo: 'G400',
+      idProducto: 51,
+      idAnterior: 50,
+    });
+    const otra = crear();
+    await otra.s.crear(USUARIO, archivo(), { lineas: [{ indice: 0, idProducto: 51 }] }, tiene);
+    expect(otra.repo.guardarHomologacion.mock.calls[0]?.[1]).toMatchObject({ idAnterior: null });
+  });
+
+  it('homologación que falla (p. ej. sin permiso): la factura queda y se avisa', async () => {
+    const { s, repo, edicion } = crear();
+    repo.guardarHomologacion.mockRejectedValue(new Error('INSERT command denied'));
+    const r = await s.crear(USUARIO, archivo(), { lineas: [{ indice: 1, idProducto: 70 }] }, tiene);
+    expect(r.id).toBe(900);
+    expect(edicion.borrar).not.toHaveBeenCalled();
+    expect(r.avisos.join(' ')).toMatch(/no se pudo guardar la homologación/);
+  });
+
+  it('una línea que falla no guarda homologaciones', async () => {
+    const { s, repo, edicion } = crear();
+    edicion.agregarLinea.mockRejectedValue(new BadRequestException({ error: 'x' }));
+    await expect(
+      s.crear(USUARIO, archivo(), { lineas: [{ indice: 1, idProducto: 70 }] }, tiene),
+    ).rejects.toBeTruthy();
+    expect(repo.guardarHomologacion).not.toHaveBeenCalled();
+  });
+
+  it('adjunta el archivo subido en los documentos del borrador', async () => {
+    const { s, documentos } = crear();
+    const a = archivo();
+    const r = await s.crear(USUARIO, a, { lineas: [] }, tiene);
+    expect(documentos.subir).toHaveBeenCalledWith(
+      {
+        modulo: 'fournisseur/facture/0/0',
+        id: 900,
+        subcarpeta: '(PROV900)',
+        tipoObjeto: 'invoice_supplier',
+      },
+      a,
+      7,
+      1,
+    );
+    expect(r.avisos.join(' ')).not.toMatch(/adjuntar/);
+  });
+
+  it('no se puede adjuntar (p. ej. supera el máximo): la factura queda y se avisa', async () => {
+    const { s, documentos, edicion } = crear();
+    documentos.subir.mockRejectedValue(
+      new BadRequestException({ error: 'El archivo supera el máximo permitido (2048 KB).' }),
+    );
+    const r = await s.crear(USUARIO, archivo(), { lineas: [] }, tiene);
+    expect(r.id).toBe(900);
+    expect(edicion.borrar).not.toHaveBeenCalled();
+    expect(r.avisos.join(' ')).toMatch(/no se pudo adjuntar el archivo \(El archivo supera/);
+  });
+
+  it('una línea que falla no adjunta nada', async () => {
+    const { s, documentos, edicion } = crear();
+    edicion.agregarLinea.mockRejectedValue(new BadRequestException({ error: 'x' }));
+    await expect(s.crear(USUARIO, archivo(), { lineas: [] }, tiene)).rejects.toBeTruthy();
+    expect(documentos.subir).not.toHaveBeenCalled();
   });
 });

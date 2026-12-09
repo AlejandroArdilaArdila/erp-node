@@ -5,6 +5,7 @@
  */
 export * from './database.module.js';
 export * from './legacy/consultas-pdo.js';
+export * from './legacy/codigos-barras.js';
 export * from './legacy/legacy-db.js';
 export * from './legacy/schema/index.js';
 export * from './legacy/schema/tabla-legado.js';

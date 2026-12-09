@@ -76,12 +76,18 @@ export class SesionWebController {
 
   @Get()
   @UseGuards(SesionWebGuard)
-  @ApiOperation({ summary: 'Quién soy: usuario y permisos ("modulo.permiso[.subpermiso]")' })
+  @ApiOperation({
+    summary:
+      'Quién soy: usuario, permisos ("modulo.permiso[.subpermiso]") y funciones del ERP encendidas en este cliente (p. ej. "nomina")',
+  })
   @ApiResponse({ status: 401, description: '{ error: "Sesión vencida o no iniciada." }' })
-  perfil(
+  async perfil(
     @UsuarioActual() usuario: UsuarioAutenticado,
-  ): Promise<{ usuario: UsuarioWeb; permisos: string[] }> {
-    return this.sesiones.perfil(usuario);
+  ): Promise<{ usuario: UsuarioWeb; permisos: string[]; funciones: string[] }> {
+    const perfil = await this.sesiones.perfil(usuario);
+    // Funciones que el cliente enciende por entorno: el menú web solo muestra sus pantallas si lo están.
+    const funciones = this.config.nominaWeb ? ['nomina'] : [];
+    return { ...perfil, funciones };
   }
 
   @Delete()

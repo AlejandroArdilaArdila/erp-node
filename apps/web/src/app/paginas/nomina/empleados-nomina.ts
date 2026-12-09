@@ -1,0 +1,198 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  type OnInit,
+  signal,
+  untracked,
+  viewChild,
+} from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import {
+  FilterService,
+  type GridComponent,
+  GridModule,
+  PageService,
+  type RecordClickEventArgs,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
+import { EditorEmpleadoNomina } from './editor-empleado-nomina';
+import { type EmpleadoNomina, NominaApi, type Opcion, ORDENABLES_EMPLEADOS } from './nomina-api';
+
+/**
+ * Empleados de la nómina con su cuenta de pago (Configuraciones → "Bonos y Deducciones" e
+ * "Información bancaria básica" de custom/nomina/configuracion.php, en una sola grilla). Clic o
+ * Enter en un empleado: panel con su banco, bonos y deducciones.
+ */
+@Component({
+  selector: 'erp-empleados-nomina',
+  imports: [
+    BarraGrilla,
+    ClicFila,
+    EditorEmpleadoNomina,
+    FiltroColumnaComponente,
+    GridModule,
+    MatIconModule,
+    PanelLateral,
+    VistaGrilla,
+  ],
+  providers: [PageService, SortService, FilterService, ToolbarService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (c.error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    <div class="contenedor-grilla" [class.cargando]="c.cargando()">
+      <ejs-grid
+        #grilla
+        erpVistaGrilla="nomina-empleados"
+        #vista="vistaGrilla"
+        [dataSource]="c.datos()"
+        locale="es"
+        height="100%"
+        [allowPaging]="true"
+        [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 200, 500] }"
+        [allowSorting]="true"
+        [allowMultiSorting]="false"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+        (dataStateChange)="c.cargar($event)"
+        [urlFila]="urlFila"
+        (clicFila)="abrir($event)"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="c.filtros.filtros().size"
+            [ocupado]="c.exportando()"
+            (excel)="exportar('excel')"
+            (csv)="exportar('csv')"
+            (recargar)="c.cargar()"
+            (quitarFiltros)="c.filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="nombre" headerText="Trabajador" width="260">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="cedula" headerText="Cédula" width="140">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="cedula" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="banco" headerText="Banco" width="220">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="banco" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="tipoCuenta" headerText="Tipo de cuenta" width="170">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="tipoCuenta" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="numeroCuenta" headerText="N° de cuenta" width="170">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="numeroCuenta" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="login" headerText="Usuario" width="140" [visible]="false" [allowSorting]="false" [allowFiltering]="false" />
+        </e-columns>
+      </ejs-grid>
+    </div>
+    @if (abierto(); as e) {
+      <erp-panel-lateral
+        [titulo]="e.nombre"
+        subtitulo="Configuración de nómina del empleado"
+        [urlVentana]="'/v/usuarios/' + e.id"
+        (cerrar)="abierto.set(null)"
+      >
+        @for (x of [e]; track x.id) {
+          <erp-editor-empleado-nomina
+          [empleado]="x"
+          [bancos]="bancos()"
+          [tiposCuenta]="tiposCuenta()"
+          (guardado)="c.cargar()"
+        />
+        }
+      </erp-panel-lateral>
+    }
+  `,
+  styles: ESTILOS_GRILLA,
+})
+export class EmpleadosNomina implements OnInit {
+  private readonly api = inject(NominaApi);
+  private readonly grilla = viewChild<GridComponent>('grilla');
+  private readonly vista = viewChild(VistaGrilla);
+
+  protected readonly bancos = signal<Opcion[]>([]);
+  protected readonly tiposCuenta = signal<string[]>([]);
+  protected readonly abierto = signal<EmpleadoNomina | null>(null);
+
+  protected readonly c = new CargadorGrilla<EmpleadoNomina, EmpleadoNomina>(
+    async (q) => {
+      const r = await this.api.empleados(q);
+      this.bancos.set(r.bancos);
+      this.tiposCuenta.set(r.tiposCuenta);
+      return r;
+    },
+    (f) => f,
+    ORDENABLES_EMPLEADOS,
+  );
+
+  constructor() {
+    inject(Syncfusion).preparar();
+    let primera = true;
+    effect(() => {
+      this.c.filtros.filtros();
+      if (primera) {
+        primera = false;
+        return;
+      }
+      untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
+    });
+  }
+
+  ngOnInit(): void {
+    void this.c.cargar();
+  }
+
+  /** Doble clic: la ficha del usuario (con su perfil de nómina) en otra pestaña. */
+  protected readonly urlFila = (f: EmpleadoNomina): string | null => '/v/usuarios/' + f.id;
+
+  protected abrir(e: RecordClickEventArgs): void {
+    const f = e.rowData as EmpleadoNomina | undefined;
+    if (f) this.abierto.set(f);
+  }
+
+  protected exportar(formato: 'excel' | 'csv'): Promise<void> {
+    return this.c.exportar(this.vista(), formato, 'nomina-empleados', (f) => ({
+      nombre: f.nombre,
+      cedula: f.cedula,
+      banco: f.banco,
+      tipoCuenta: f.tipoCuenta,
+      numeroCuenta: f.numeroCuenta,
+      login: f.login,
+    }));
+  }
+}

@@ -12,7 +12,7 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter, map, startWith } from 'rxjs';
 import { AparienciaService, URL_LOGO_CUADRADO } from '../nucleo/apariencia/apariencia.service';
 import { confirmar } from '../nucleo/confirmacion';
-import { type GrupoMenu, MENU } from '../nucleo/menu';
+import { type GrupoMenu, MENU, type ModuloMenu } from '../nucleo/menu';
 import { SesionService } from '../nucleo/sesion.service';
 
 const CLAVE_CONTRAIDO = 'erp.menu.contraido';
@@ -73,6 +73,11 @@ function leerContraido(): boolean {
       </a>
       <span class="espacio"></span>
       @if (sesion.usuario(); as u) {
+        @if (u.admin) {
+          <span class="insignia" [matTooltip]="ayudaRol(u.superadmin ?? false)">{{
+            u.superadmin ? 'SuperAdmin' : 'Administrador'
+          }}</span>
+        }
         <span class="avatar" [matTooltip]="u.login">{{ iniciales() }}</span>
         @if (!angosta()) {
           <span class="nombre">{{ u.nombre }}</span>
@@ -120,11 +125,15 @@ function leerContraido(): boolean {
               </button>
               <mat-menu #submenu="matMenu" xPosition="after" class="menu-flotante">
                 <div class="titulo-flotante">{{ g.titulo }}</div>
-                @for (m of g.modulos; track m.clave) {
+                @for (m of g.modulos; track $index) {
+                  @if (m.seccion && m.seccion !== g.modulos[$index - 1]?.seccion) {
+                    <div class="seccion-flotante">{{ m.seccion }}</div>
+                  }
                   <a
                     mat-menu-item
                     [routerLink]="['/m', m.clave]"
-                    [class.activo]="m.clave === moduloActual()"
+                    [queryParams]="m.consulta ?? null"
+                    [class.activo]="activo(m)"
                   >
                     <mat-icon>{{ m.icono }}</mat-icon>
                     <span>{{ m.titulo }}</span>
@@ -153,12 +162,17 @@ function leerContraido(): boolean {
                 [attr.aria-label]="g.titulo"
               >
                 <div class="modulos-interior">
-                  @for (m of g.modulos; track m.clave) {
+                  @for (m of g.modulos; track $index) {
+                    @if (m.seccion && m.seccion !== g.modulos[$index - 1]?.seccion) {
+                      <div class="seccion">{{ m.seccion }}</div>
+                    }
                     <a
                       class="item modulo"
+                      [class.en-seccion]="!!m.seccion"
                       [routerLink]="['/m', m.clave]"
-                      [class.activo]="m.clave === moduloActual()"
-                      [attr.aria-current]="m.clave === moduloActual() ? 'page' : null"
+                      [queryParams]="m.consulta ?? null"
+                      [class.activo]="activo(m)"
+                      [attr.aria-current]="activo(m) ? 'page' : null"
                       [attr.tabindex]="abierto() === g.titulo ? null : -1"
                       (click)="menuAbierto.set(false)"
                     >
@@ -184,11 +198,17 @@ function leerContraido(): boolean {
       flex-direction: column;
       height: 100dvh;
     }
+    /* Barra y menú toman los colores de Administración › Apariencia (--erp-barra-*, --erp-menu-*,
+       ver nucleo/apariencia/color.ts); sin elegirlos, los de fábrica. */
     .barra {
       height: var(--alto-barra);
       gap: 0.5rem;
-      background: var(--mat-sys-surface);
-      border-bottom: 1px solid var(--mat-sys-outline-variant);
+      background: var(--erp-barra-fondo, var(--mat-sys-surface));
+      color: var(--erp-barra-texto, var(--mat-sys-on-surface));
+      --mat-toolbar-container-text-color: var(--erp-barra-texto, var(--mat-sys-on-surface));
+      --mat-icon-button-icon-color: var(--erp-barra-texto, var(--mat-sys-on-surface-variant));
+      --mat-button-text-label-text-color: var(--erp-barra-texto, var(--mat-sys-primary));
+      border-bottom: 1px solid var(--erp-barra-borde, var(--mat-sys-outline-variant));
       position: relative;
       z-index: 2;
     }
@@ -203,8 +223,16 @@ function leerContraido(): boolean {
       gap: 0.5rem;
       align-items: center;
       font: var(--mat-sys-title-medium);
-      color: var(--mat-sys-primary);
+      color: var(--erp-barra-marca, var(--mat-sys-primary));
       text-decoration: none;
+    }
+    .insignia {
+      padding: 0.2rem 0.6rem;
+      font: var(--mat-sys-label-medium);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      background: var(--erp-insignia-fondo, var(--mat-sys-tertiary-container));
+      color: var(--erp-insignia-texto, var(--mat-sys-on-tertiary-container));
     }
     .espacio {
       flex: 1;
@@ -227,8 +255,8 @@ function leerContraido(): boolean {
     }
     .lateral {
       width: 16.5rem;
-      border-right: 1px solid var(--mat-sys-outline-variant);
-      background: var(--mat-sys-surface);
+      border-right: 1px solid var(--erp-menu-borde, var(--mat-sys-outline-variant));
+      background: var(--erp-menu-fondo, var(--mat-sys-surface));
       transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
     }
     .lateral.riel {
@@ -250,7 +278,7 @@ function leerContraido(): boolean {
       border: 0;
       border-radius: 0;
       background: none;
-      color: var(--mat-sys-on-surface-variant);
+      color: var(--erp-menu-texto, var(--mat-sys-on-surface-variant));
       font: var(--mat-sys-label-large);
       text-align: left;
       text-decoration: none;
@@ -258,11 +286,11 @@ function leerContraido(): boolean {
       position: relative;
     }
     .item:hover {
-      background: var(--mat-sys-surface-container-high);
-      color: var(--mat-sys-on-surface);
+      background: var(--erp-menu-hover, var(--mat-sys-surface-container-high));
+      color: var(--erp-menu-texto-fuerte, var(--mat-sys-on-surface));
     }
     .item:focus-visible {
-      outline: 2px solid var(--mat-sys-primary);
+      outline: 2px solid var(--erp-menu-acento, var(--mat-sys-primary));
       outline-offset: -2px;
     }
     .item span {
@@ -277,13 +305,13 @@ function leerContraido(): boolean {
     }
     /* Grupo en uso: ícono y texto en el color principal. */
     .grupo.en-uso {
-      color: var(--mat-sys-primary);
+      color: var(--erp-menu-acento, var(--mat-sys-primary));
     }
     .grupo.en-uso mat-icon:first-child {
-      color: var(--mat-sys-primary);
+      color: var(--erp-menu-acento, var(--mat-sys-primary));
     }
     .riel .grupo.en-uso {
-      background: var(--mat-sys-secondary-container);
+      background: var(--erp-menu-activo, var(--mat-sys-secondary-container));
     }
     .flecha {
       transition: transform 200ms;
@@ -311,6 +339,32 @@ function leerContraido(): boolean {
       padding-left: 2.6rem;
       font: var(--mat-sys-body-medium);
     }
+    /* Entradas de un área (los informes): nombres largos en dos líneas, sin cortarlos. */
+    .modulo.en-seccion {
+      padding-top: 0.3rem;
+      padding-bottom: 0.3rem;
+    }
+    .modulo.en-seccion span {
+      white-space: normal;
+      line-height: 1.2;
+    }
+    /* Subtítulo de un área dentro del grupo (las áreas de los informes). */
+    .seccion {
+      padding: 0.6rem 0.75rem 0.15rem 2.6rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--erp-menu-tenue, var(--mat-sys-on-surface-variant));
+    }
+    ::ng-deep .menu-flotante .seccion-flotante {
+      padding: 0.5rem 1rem 0.1rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--mat-sys-on-surface-variant);
+    }
     .modulo mat-icon {
       font-size: 1.2rem;
       width: 1.2rem;
@@ -318,8 +372,8 @@ function leerContraido(): boolean {
     }
     /* Módulo en uso: fondo, texto en negrita y barra a la izquierda. */
     .item.activo {
-      background: var(--mat-sys-secondary-container);
-      color: var(--mat-sys-on-secondary-container);
+      background: var(--erp-menu-activo, var(--mat-sys-secondary-container));
+      color: var(--erp-menu-texto-fuerte, var(--mat-sys-on-secondary-container));
       font-weight: 600;
     }
     .item.activo::before {
@@ -330,7 +384,7 @@ function leerContraido(): boolean {
       bottom: 0.45rem;
       width: 3px;
       border-radius: 0;
-      background: var(--mat-sys-primary);
+      background: var(--erp-menu-acento, var(--mat-sys-primary));
     }
     .contenido {
       padding: 0.75rem;
@@ -379,6 +433,15 @@ export class Estructura {
   /** Franja de íconos: solo en pantallas anchas (en angostas el menú se abre completo encima). */
   protected readonly riel = computed(() => this.contraido() && !this.angosta());
 
+  /** URL completa, con parámetros. */
+  private readonly urlActual = toSignal(
+    this.router.events.pipe(
+      filter((e) => e instanceof NavigationEnd),
+      map(() => this.router.url),
+      startWith(this.router.url),
+    ),
+    { initialValue: '/' },
+  );
   /** Ruta sin parámetros (/m/usuarios?ficha=5 → /m/usuarios). */
   protected readonly rutaActual = toSignal(
     this.router.events.pipe(
@@ -391,6 +454,14 @@ export class Estructura {
   protected readonly moduloActual = computed(
     () => /^\/m\/([^/]+)/.exec(this.rutaActual())?.[1] ?? null,
   );
+
+  /** ¿Es la entrada en uso? El módulo, y si la entrada lleva parámetros (un informe), también ellos. */
+  protected activo(m: ModuloMenu): boolean {
+    if (m.clave !== this.moduloActual()) return false;
+    if (!m.consulta) return true;
+    const q = this.router.parseUrl(this.urlActual()).queryParams;
+    return Object.entries(m.consulta).every(([k, v]) => q[k] === v);
+  }
 
   /** Solo los grupos y módulos que el usuario puede ver. */
   protected readonly menu = computed<GrupoMenu[]>(() =>
@@ -441,6 +512,12 @@ export class Estructura {
   }
 
   /** Cerrar sesión siempre pide confirmación (un clic por error saca al usuario de lo que hacía). */
+  protected ayudaRol(superadmin: boolean): string {
+    return superadmin
+      ? 'Superadministrador: administra todas las empresas (entidades) de Dolibarr'
+      : 'Administrador de la empresa: tiene todos los permisos';
+  }
+
   protected async salir(): Promise<void> {
     const si = await confirmar(this.dialogo, {
       titulo: 'Cerrar sesión',

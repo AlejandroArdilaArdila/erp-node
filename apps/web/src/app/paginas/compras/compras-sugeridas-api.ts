@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
+import { ESTADOS_ORDEN_COMPRA, type EstadoOrdenCompra } from './compras-api';
 
 export type PeriodoCompras = 'week' | '15d' | 'month';
 export type UrgenciaCompra = 'quiebre' | 'critico' | 'alerta' | 'ok' | 'sin_historia';
@@ -54,6 +55,8 @@ export interface FilaCompraSugerida {
   id: number;
   ref: string;
   producto: string | null;
+  /** Códigos de barras, separados por ", ". */
+  codigoBarras: string | null;
   idProveedor: number | null;
   proveedor: string | null;
   refProveedor: string | null;
@@ -210,6 +213,61 @@ export interface ResultadoOrdenSugerida {
   error: string | null;
 }
 
+/** Una orden creada desde Compras sugeridas (ref, estado y total actuales de la orden). */
+export interface OrdenSugeridaHistorial {
+  id: number;
+  fecha: string;
+  usuario: string | null;
+  proveedor: string | null;
+  idOrden: number;
+  ref: string;
+  almacen: string | null;
+  /** 'week' | '15d' | 'month'. */
+  periodo: string;
+  productos: number;
+  total: string;
+  estado: EstadoOrdenCompra;
+  facturada: boolean;
+}
+
+/** Columnas del historial de órdenes por las que ordena el servidor. */
+export const ORDENABLES_ORDENES_CREADAS = [
+  'fecha',
+  'usuario',
+  'proveedor',
+  'ref',
+  'almacen',
+  'periodo',
+  'productos',
+  'total',
+  'estado',
+  'facturada',
+] as const;
+
+export const PERIODOS_ORDENES: Record<string, string> = {
+  week: 'Semanal',
+  '15d': 'Quincenal',
+  month: 'Mensual',
+};
+
+export type FilaOrdenCreada = OrdenSugeridaHistorial & {
+  totalN: number;
+  periodoTexto: string;
+  estadoTexto: string;
+  facturadaTexto: string;
+};
+
+/** Fila del servidor a la grilla (textos de período, estado y facturada; total numérico). */
+export function aFilaOrdenCreada(f: OrdenSugeridaHistorial): FilaOrdenCreada {
+  return {
+    ...f,
+    totalN: Number(f.total),
+    periodoTexto: PERIODOS_ORDENES[f.periodo] ?? f.periodo,
+    estadoTexto: ESTADOS_ORDEN_COMPRA[f.estado] ?? f.estado,
+    facturadaTexto: f.facturada ? 'Sí' : 'No',
+  };
+}
+
 const BASE = '/api/web/compras/sugeridas';
 
 @Injectable({ providedIn: 'root' })
@@ -228,6 +286,15 @@ export class ComprasSugeridasApi {
   guardarFormulas(proveedores: number[], formula: string): Promise<{ guardados: number }> {
     return firstValueFrom(
       this.http.post<{ guardados: number }>(`${BASE}/formulas`, { proveedores, formula }),
+    );
+  }
+
+  ordenesCreadas(c: ConsultaServidor): Promise<{ filas: OrdenSugeridaHistorial[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: OrdenSugeridaHistorial[]; total: number }>(
+        `${BASE}/ordenes-creadas/consulta`,
+        c,
+      ),
     );
   }
 

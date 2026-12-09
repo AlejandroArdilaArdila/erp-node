@@ -49,6 +49,8 @@ html {
   --mat-sys-corner-full: 0px;
   --mat-sidenav-container-shape: 0px;
   --mat-dialog-container-shape: 0px;
+  /* El radio de los chips es fijo (8px), no sale de los tokens corner. */
+  --mat-chip-container-shape-radius: 0px;
 }
 
 body {
@@ -126,6 +128,86 @@ html {
   --erp-exito-fondo: color-mix(in srgb, #1b7f3b 12%, transparent);
   --erp-info: #1565c0;
   --erp-info-fondo: color-mix(in srgb, #1565c0 10%, transparent);
+  /* Documento de trabajo abierto en pestaña junto al título (nota crédito): fondo ámbar suave. */
+  --erp-nota: #8a5300;
+  --erp-nota-fondo: color-mix(in srgb, #c98a00 10%, var(--mat-sys-surface));
+  --erp-nota-borde: color-mix(in srgb, #c98a00 45%, transparent);
+  /* Filas de grilla: con foco (azul) y recién agregadas a un documento (verde). */
+  --erp-fila-foco: color-mix(in srgb, #1565c0 22%, var(--mat-sys-surface));
+  --erp-fila-agregada: color-mix(in srgb, #1b7f3b 16%, var(--mat-sys-surface));
+}
+
+/*
+ * Indicadores y tipos de documento (colores de Administración › Apariencia; las variables las pone
+ * AparienciaService, con los de fábrica de respaldo aquí):
+ *  - erp-semaforo[data-tendencia=sube|baja|igual]: etiqueta del costo que subió, bajó o quedó igual.
+ *  - erp-margen[data-salud=alto|medio|bajo]: salud del margen (umbrales en Apariencia).
+ *  - erp-enlace y los enlaces de las grillas: azul de enlace, se ven clicables.
+ *  - erp-tipo-doc[data-doc=factura-venta|factura-compra|nota-credito|documento-soporte|anticipo]:
+ *    etiqueta con el color representativo del tipo de documento.
+ */
+.erp-semaforo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.05rem 0.4rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--erp-igual-fondo, #f1f5f9);
+  color: var(--erp-igual-texto, #334155);
+}
+.erp-semaforo[data-tendencia='sube'] {
+  background: var(--erp-sube-fondo, #fee2e2);
+  color: var(--erp-sube-texto, #7f1d1d);
+}
+.erp-semaforo[data-tendencia='baja'] {
+  background: var(--erp-baja-fondo, #dcfce7);
+  color: var(--erp-baja-texto, #14532d);
+}
+.erp-semaforo .mat-icon {
+  font-size: 0.95rem;
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.erp-margen {
+  font-weight: 600;
+}
+.erp-margen[data-salud='alto'] {
+  color: var(--erp-margen-alto, #059669);
+}
+.erp-margen[data-salud='medio'] {
+  color: var(--erp-margen-medio, #374151);
+}
+.erp-margen[data-salud='bajo'] {
+  color: var(--erp-margen-bajo, #b45309);
+}
+a.erp-enlace,
+.e-grid .e-rowcell a[href] {
+  color: var(--erp-enlace, #2563eb);
+}
+a.erp-enlace:hover,
+.e-grid .e-rowcell a[href]:hover {
+  text-decoration: underline;
+}
+.erp-tipo-doc {
+  --erp-doc: #475569;
+  --erp-doc-fondo: #f1f5f9;
+  --erp-doc-texto: #334155;
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border-left: 3px solid var(--erp-doc);
+  background: var(--erp-doc-fondo);
+  color: var(--erp-doc-texto);
+  font-size: 0.85em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+@each $tipo in factura-venta, factura-compra, nota-credito, documento-soporte, anticipo {
+  [data-doc='#{$tipo}'] {
+    --erp-doc: var(--erp-doc-#{$tipo});
+    --erp-doc-fondo: var(--erp-doc-#{$tipo}-fondo);
+    --erp-doc-texto: var(--erp-doc-#{$tipo}-texto);
+  }
 }
 
 // Tooltip con una línea por renglón (matTooltipClass="tooltip-lineas"; el texto lleva \n).

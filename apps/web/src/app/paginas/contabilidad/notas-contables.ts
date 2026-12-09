@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -40,6 +41,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { pesosLibro } from './contabilidad-api';
+import { type EleccionPdfNota, OpcionesPdfNota, urlPdfNota } from './opciones-pdf-nota';
 import {
   type CatalogosNota,
   ESTADOS_NOTA,
@@ -103,7 +105,7 @@ const hoy = () => new Date().toLocaleDateString('sv');
  * borrador se edita en el panel (cuenta y tercero con búsqueda, montos con máscara de moneda,
  * totales y diferencia al vuelo); validar le da el consecutivo y la contabiliza. Atajos: N nueva.
  * En el panel: A agregar movimiento, G o Ctrl+S guardar, V validar, M modificar, X anular,
- * C clonar; ↑/↓ entre movimientos y Ctrl+Supr quita el movimiento; Esc cierra.
+ * C clonar, P el PDF (carta u oficio, copias y columnas, como el de integros); ↑/↓ entre movimientos y Ctrl+Supr quita el movimiento; Esc cierra.
  *
  * Los movimientos son una grilla: editable en un borrador (`notas-contables-movimientos-edicion`,
  * casillas en las celdas; dentro de una casilla las teclas son de la casilla, no de la grilla) o de
@@ -339,6 +341,15 @@ const hoy = () => new Date().toLocaleDateString('sv');
                     (click)="accion('clonar')"
                   >
                     <mat-icon>content_copy</mat-icon> Clonar
+                  </button>
+                  <button
+                    mat-stroked-button
+                    erpAtajo="P"
+                    erpAtajoEtiqueta="Ver el PDF"
+                    [disabled]="ocupado()"
+                    (click)="verPdf(n)"
+                  >
+                    <mat-icon>picture_as_pdf</mat-icon> PDF
                   </button>
                   <span class="espacio"></span>
                   @if (gestionable() && n.estado !== 20) {
@@ -1400,6 +1411,19 @@ export class NotasContables implements OnInit {
       this.mostrar(await this.api.accion(n.id, a));
       await this.c.cargar();
     });
+  }
+
+  /** El PDF de la nota con las opciones del diálogo de integros, en otra pestaña. */
+  protected async verPdf(n: { id: number; ref: string }): Promise<void> {
+    const o = await firstValueFrom(
+      this.dialogo
+        .open<OpcionesPdfNota, unknown, EleccionPdfNota>(OpcionesPdfNota, {
+          data: { titulo: `PDF de ${n.ref}`, columnas: true },
+          width: '28rem',
+        })
+        .afterClosed(),
+    );
+    if (o) window.open(urlPdfNota(`/api/web/contabilidad/notas/${n.id}/pdf`, o), '_blank', 'noopener');
   }
 
   protected async anular(): Promise<void> {

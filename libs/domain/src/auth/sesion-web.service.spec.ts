@@ -156,7 +156,7 @@ describe('SesionWebService.usuarioDeToken, cerrar y perfil', () => {
   it('perfil: permisos "modulo.permiso[.subpermiso]" ordenados, sin los incompletos', async () => {
     const { servicio } = crear();
     expect(await servicio.perfil(USUARIO)).toEqual({
-      usuario: { id: 5, login: 'cajero1', nombre: 'Ana Pérez', admin: false },
+      usuario: { id: 5, login: 'cajero1', nombre: 'Ana Pérez', admin: false, superadmin: false },
       permisos: ['facture.lire', 'integros.contabilidad.ver'],
     });
   });

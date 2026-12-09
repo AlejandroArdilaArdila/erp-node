@@ -53,6 +53,20 @@ describe('SesionService', () => {
     expect(sesion.tiene('admin|integros.bloqueoperiodos.leer')).toBe(false);
   });
 
+  it('funciones encendidas por el cliente: sin la lista (API anterior), ninguna', async () => {
+    const { sesion, http } = preparar();
+    const carga = sesion.cargar();
+    http.expectOne('/api/web/sesion').flush({ ...PERFIL, funciones: ['nomina'] });
+    await carga;
+    expect(sesion.encendida('nomina')).toBe(true);
+    expect(sesion.encendida('otra')).toBe(false);
+
+    const recarga = sesion.cargar(true);
+    http.expectOne('/api/web/sesion').flush(PERFIL);
+    await recarga;
+    expect(sesion.encendida('nomina')).toBe(false);
+  });
+
   it('sin sesión (401): no hay usuario ni permisos y no vuelve a preguntar', async () => {
     const { sesion, http } = preparar();
     const carga = sesion.cargar();

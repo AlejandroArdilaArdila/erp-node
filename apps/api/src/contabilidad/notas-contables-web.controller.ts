@@ -8,6 +8,7 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -17,7 +18,7 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { NotasContablesService } from '@erp/domain/contabilidad';
+import { NotasContablesService, NotaContablePdfService } from '@erp/domain/contabilidad';
 
 /**
  * Notas contables en la aplicación web (reemplaza notasContables_form.php y las acciones de la
@@ -28,7 +29,10 @@ import { NotasContablesService } from '@erp/domain/contabilidad';
 @UseGuards(SesionWebGuard)
 @PermisoWeb('integros.notas.write')
 export class NotasContablesWebController {
-  constructor(private readonly notas: NotasContablesService) {}
+  constructor(
+    private readonly notas: NotasContablesService,
+    private readonly pdfs: NotaContablePdfService,
+  ) {}
 
   @Post('consulta')
   @HttpCode(200)
@@ -109,5 +113,22 @@ export class NotasContablesWebController {
   @ApiOperation({ summary: 'Clonar como borrador nuevo' })
   clonar(@UsuarioActual() a: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.notas.clonar(a, id);
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({
+    summary:
+      'PDF de la nota contable (el de integros): ?papel=LETTER|LEGAL&copias=1|2&cuenta=1|0&detalle=0|1',
+  })
+  @ApiResponse({ status: 404, description: '{ error } no existe' })
+  async pdf(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() consulta: Record<string, string>,
+  ): Promise<StreamableFile> {
+    const r = await this.pdfs.pdf(id, consulta);
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
   }
 }

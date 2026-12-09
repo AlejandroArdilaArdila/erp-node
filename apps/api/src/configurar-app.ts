@@ -7,7 +7,7 @@ import {
   protegerConBasicAuth,
   quitarSlashFinal,
 } from '@erp/shared';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { Logger } from 'nestjs-pino';
 
 /**
@@ -29,6 +29,22 @@ export function configurarApp(app: NestExpressApplication): void {
   );
   // El webhook de Bold firma el cuerpo CRUDO (HMAC del JSON tal como llega).
   app.use(`/${config.http.prefijo}/bold/webhook`, express.text({ type: () => true, limit: '1mb' }));
+  // El PDF de un informe lleva sus filas (hasta 5.000): más que el límite JSON por defecto. Va
+  // envuelto: si Nest ve en la pila un middleware llamado `jsonParser` no registra el suyo, y el
+  // resto de las rutas se quedaría sin cuerpo JSON.
+  const jsonPdf = express.json({ limit: '8mb' });
+  app.use(
+    `/${config.http.prefijo}/web/informes/pdf`,
+    (req: Request, res: Response, sig: NextFunction) => jsonPdf(req, res, sig),
+  );
+  // La nómina guarda una fila completa por empleado (aPayroll, como Dolibarr) y el liquidador manda lo
+  // digitado de todos: con unas decenas de empleados ya pasan los 100 KB por defecto.
+  const jsonNomina = express.json({ limit: '4mb' });
+  for (const ruta of ['web/nomina/nominas', 'web/nomina/liquidacion']) {
+    app.use(`/${config.http.prefijo}/${ruta}`, (req: Request, res: Response, sig: NextFunction) =>
+      jsonNomina(req, res, sig),
+    );
+  }
   app.setGlobalPrefix(config.http.prefijo);
   app.useGlobalPipes(crearValidationPipe());
   app.useGlobalFilters(new HttpExceptionFilter(!config.esProduccion));

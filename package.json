@@ -66,6 +66,8 @@
     "class-validator": "^0.15.1",
     "drizzle-orm": "^0.45.4",
     "express": "^5.3.0",
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.4",
     "mysql2": "^3.24.6",
     "nestjs-pino": "^5.3.2",
     "nodemailer": "^10.6.1",

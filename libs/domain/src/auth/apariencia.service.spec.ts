@@ -30,6 +30,8 @@ async function crear(logo: string | null = 'logo.png', otras: Record<string, str
     {
       valorDeEntidad: async (c: string) =>
         c === 'MAIN_INFO_SOCIETE_LOGO' ? (logo ?? undefined) : otras[c],
+      valores: async (nombres: string[]) =>
+        new Map(nombres.filter((n) => n in otras).map((n) => [n, otras[n]])),
     } as never,
     { dolibarrDocumentsRoot: raiz } as never,
   );
@@ -37,18 +39,120 @@ async function crear(logo: string | null = 'logo.png', otras: Record<string, str
 }
 
 describe('AparienciaService', () => {
+  it('separadores de búsqueda: los de Dolibarr, por defecto "/" y ";"; vacío = apagado', async () => {
+    const { servicio, raiz } = await crear('logo.png', {
+      SEPARADOR_BUSQUEDA: '+',
+      SEPARADOR_BUSQUEDA_O: '',
+    });
+    expect((await servicio.leer(1)).separadoresBusqueda).toEqual({ y: '+', o: '' });
+    await rm(raiz, { recursive: true, force: true });
+  });
+
   it('un administrador guarda la paleta global (fk_user 0) y la restablece', async () => {
     const { servicio, guardado, raiz } = await crear();
     expect(await servicio.leer(1)).toEqual({
       paleta: null,
       hayLogo: true,
       hayLogoCuadrado: false,
+      separadoresBusqueda: { y: '/', o: ';' },
     });
     const r = await servicio.guardar(admin, { primario: '#C8102E', secundario: '#1f3a93' });
-    expect(r.paleta).toEqual({ primario: '#c8102e', secundario: '#1f3a93', terciario: null });
+    expect(r.paleta).toEqual({
+      primario: '#c8102e',
+      secundario: '#1f3a93',
+      terciario: null,
+      menu: null,
+      barra: null,
+      seleccion: null,
+      insignia: null,
+      accion: null,
+      negativo: null,
+      sube: null,
+      baja: null,
+      igual: null,
+      margenAlto: null,
+      margenMedio: null,
+      margenBajo: null,
+      enlace: null,
+      umbralMargenAlto: null,
+      umbralMargenBajo: null,
+      docFacturaVenta: null,
+      docFacturaCompra: null,
+      docNotaCredito: null,
+      docSoporte: null,
+      docAnticipo: null,
+      kpisApagados: [],
+    });
     expect(guardado.has('0|ERP_WEB_APARIENCIA')).toBe(true);
     expect((await servicio.restablecer(admin)).paleta).toBeNull();
     await rm(raiz, { recursive: true, force: true });
+  });
+
+  it('zonas: menú, barra, selección, insignia, botón principal y negativos; inválidas se rechazan', async () => {
+    const { servicio } = await crear();
+    const r = await servicio.guardar(admin, {
+      primario: '#059669',
+      menu: '#064E3B',
+      barra: '#FFFFFF',
+      seleccion: '#d1fae5',
+      insignia: '#eef2ff',
+      accion: '#16a34a',
+      negativo: '#dc2626',
+    });
+    expect(r.paleta).toMatchObject({
+      menu: '#064e3b',
+      barra: '#ffffff',
+      seleccion: '#d1fae5',
+      insignia: '#eef2ff',
+      accion: '#16a34a',
+      negativo: '#dc2626',
+    });
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', menu: 'oscuro' }),
+    ).rejects.toMatchObject({ response: { error: 'Color inválido (formato #rrggbb).' } });
+  });
+
+  it('indicadores y tipos de documento; umbrales del margen ordenados', async () => {
+    const { servicio } = await crear();
+    const r = await servicio.guardar(admin, {
+      primario: '#059669',
+      sube: '#FEE2E2',
+      baja: '#dcfce7',
+      margenAlto: '#059669',
+      enlace: '#2563eb',
+      umbralMargenAlto: 12,
+      umbralMargenBajo: 8,
+      docNotaCredito: '#e11d48',
+    });
+    expect(r.paleta).toMatchObject({
+      sube: '#fee2e2',
+      baja: '#dcfce7',
+      igual: null,
+      umbralMargenAlto: 12,
+      umbralMargenBajo: 8,
+      docNotaCredito: '#e11d48',
+      docFacturaVenta: null,
+    });
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', umbralMargenAlto: 5, umbralMargenBajo: 8 }),
+    ).rejects.toMatchObject({
+      response: { error: 'El margen bajo no puede ser mayor que el alto.' },
+    });
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', umbralMargenAlto: '12' }),
+    ).rejects.toMatchObject({ response: { error: 'Umbral inválido.' } });
+  });
+
+  it('KPI apagados por listado: sin repetir y ordenados; un listado desconocido se rechaza', async () => {
+    const { servicio } = await crear();
+    const r = await servicio.guardar(admin, {
+      primario: '#059669',
+      kpisApagados: ['facturas-venta', 'facturas-proveedor', 'facturas-venta'],
+    });
+    expect(r.paleta?.kpisApagados).toEqual(['facturas-proveedor', 'facturas-venta']);
+    await expect(
+      servicio.guardar(admin, { primario: '#059669', kpisApagados: ['otro'] }),
+    ).rejects.toMatchObject({ response: { error: 'Listado desconocido.' } });
   });
 
   it('solo administradores; colores inválidos se rechazan; lo guardado dañado se ignora', async () => {

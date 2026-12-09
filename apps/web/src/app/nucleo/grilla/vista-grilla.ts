@@ -8,7 +8,11 @@ import {
   signal,
 } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import type { ContextMenuClickEventArgs, ContextMenuOpenEventArgs } from '@syncfusion/ej2-grids';
+import type {
+  ContextMenuClickEventArgs,
+  ContextMenuOpenEventArgs,
+  QueryCellInfoEventArgs,
+} from '@syncfusion/ej2-grids';
 import {
   type Column,
   ColumnChooserService,
@@ -23,7 +27,19 @@ import { AtajosService } from '../atajos/atajos.service';
 import { mensajeDeError } from '../sesion.service';
 import { enCampoEditable } from './campo-editable';
 import { type ColumnaGuardada, type ConfigGrilla, GrillasApi } from './grillas-api';
+import { esNegativo, valorDeCampo } from './negativo';
 import { Syncfusion } from '../syncfusion';
+
+/**
+ * Valores negativos en rojo (regla general, color en Administración › Apariencia): las celdas de
+ * columnas numéricas (alineadas a la derecha: montos, cantidades) cuyo valor es menor que cero.
+ */
+function marcarNegativo(e: QueryCellInfoEventArgs): void {
+  const col = e.column;
+  if (!e.cell || !col?.field || col.textAlign !== 'Right') return;
+  if (esNegativo(valorDeCampo(e.data, col.field)))
+    (e.cell as HTMLElement).classList.add('erp-negativo');
+}
 
 /** Opciones del clic derecho en el encabezado (ids propios). */
 const MENU = [
@@ -106,6 +122,7 @@ export class VistaGrilla implements OnInit {
       }),
       this.grid.resizeStop.subscribe(() => this.cambio()),
       this.grid.dataBound.subscribe(() => this.alCargarFilas()),
+      this.grid.queryCellInfo.subscribe((e: QueryCellInfoEventArgs) => marcarNegativo(e)),
       this.grid.contextMenuOpen.subscribe((e: ContextMenuOpenEventArgs) => this.alAbrirMenu(e)),
       this.grid.contextMenuClick.subscribe((e: ContextMenuClickEventArgs) => this.alElegir(e)),
     ];

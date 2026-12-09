@@ -8,6 +8,7 @@ import {
   type LegacyEjecutor,
   ordenGrilla,
   PREFIJO_LEGADO,
+  sqlCodigosBarras,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 
@@ -53,6 +54,7 @@ export const CAMPOS_CAMBIO_PRECIO = {
   id: { sql: 'ipp.rowid', tipo: 'numero' },
   ref: { sql: 'p.ref', tipo: 'texto' },
   producto: { sql: 'p.label', tipo: 'texto' },
+  codigoBarras: { sql: sqlCodigosBarras('p'), tipo: 'texto', ordenable: false },
   origen: { sql: ORIGEN, tipo: 'texto' },
   idFacturaCompra: { sql: 'COALESCE(ipp.fk_facture_fourn, 0)', tipo: 'numero' },
   usuario: { sql: `COALESCE(${USUARIO}, '')`, tipo: 'texto' },
@@ -78,6 +80,8 @@ export interface CambioPrecioFila {
   idProducto: number;
   ref: string | null;
   producto: string | null;
+  /** Códigos de barras del producto, separados por ", ". */
+  codigoBarras: string | null;
   origen: string;
   idFacturaCompra: number | null;
   usuario: string | null;
@@ -103,7 +107,8 @@ const DESDE = sql.raw(`${P}integros_productos_precios ipp
   LEFT JOIN ${P}facture_fourn ff ON ff.rowid = ipp.fk_facture_fourn`);
 
 const D = (expr: string, escala = 4) => `CAST(${expr} AS DECIMAL(24,${escala}))`;
-const COLUMNAS = sql.raw(`ipp.rowid, ipp.id_producto, p.ref, p.label, ${ORIGEN} AS origen,
+const COLUMNAS = sql.raw(`ipp.rowid, ipp.id_producto, p.ref, p.label,
+  ${sqlCodigosBarras('p')} AS codigos, ${ORIGEN} AS origen,
   ipp.fk_facture_fourn, ${USUARIO} AS usuario, ${PROVEEDOR} AS proveedor,
   ${D(COMPRA_ANTERIOR)} AS compra_anterior, ${D(COMPRA_NUEVA)} AS compra_nueva,
   ${D(VENTA_ANTERIOR, 2)} AS venta_anterior, ${D('ipp.precio_venta', 2)} AS venta_nueva,
@@ -118,6 +123,7 @@ function aFila(f: Fila): CambioPrecioFila {
     idProducto: n(f.id_producto),
     ref: texto(f.ref),
     producto: texto(f.label),
+    codigoBarras: texto(f.codigos),
     origen: texto(f.origen) ?? '',
     idFacturaCompra: f.fk_facture_fourn === null ? null : n(f.fk_facture_fourn),
     usuario: texto(f.usuario),

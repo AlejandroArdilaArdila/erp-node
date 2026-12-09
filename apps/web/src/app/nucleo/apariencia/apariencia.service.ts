@@ -1,20 +1,27 @@
 import { HttpClient } from '@angular/common/http';
-import { DOCUMENT, inject, Injectable, signal } from '@angular/core';
+import { computed, DOCUMENT, inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
   coloresDominantes,
   esquemaMaterial,
   hexARgb,
+  completarPaleta,
   type PaletaInterfaz,
   ROLES_SYNCFUSION,
   rgbAHex,
   tripleta,
+  umbralesMargen,
+  variablesIndicadores,
+  variablesZonas,
 } from './color';
+import { ponerSeparadoresBusqueda } from '../grilla/filtros';
 
 export interface Apariencia {
   paleta: PaletaInterfaz | null;
   hayLogo: boolean;
   hayLogoCuadrado: boolean;
+  /** Separadores del "contiene" de las grillas (SEPARADOR_BUSQUEDA y _O de la empresa). */
+  separadoresBusqueda?: { y: string; o: string };
 }
 
 export const URL_LOGO = '/api/web/apariencia/logo';
@@ -33,13 +40,23 @@ export class AparienciaService {
   private readonly doc = inject(DOCUMENT);
 
   readonly guardada = signal<Apariencia | null>(null);
+  /** Paleta que se está viendo (la guardada o la vista previa de Apariencia). */
+  private readonly vista = signal<PaletaInterfaz | null>(null);
+  /** Umbrales de la salud del margen (Cambios de precio…), de la paleta a la vista. */
+  readonly umbralesMargen = computed(() => umbralesMargen(this.vista()));
+
+  /** ¿El listado muestra sus indicadores (KPI)? Encendidos salvo que el administrador los apague. */
+  kpiActivo(listado: string): boolean {
+    return !(this.vista()?.kpisApagados ?? []).includes(listado);
+  }
   private aplicadas: string[] = [];
 
   async cargar(): Promise<void> {
     try {
       const a = await firstValueFrom(this.http.get<Apariencia>('/api/web/apariencia'));
-      this.guardada.set(a);
+      this.guardada.set(normalizar(a));
       this.aplicar(a.paleta);
+      if (a.separadoresBusqueda) ponerSeparadoresBusqueda(a.separadoresBusqueda);
       if (a.hayLogoCuadrado) this.ponerFavicon(`${URL_LOGO_CUADRADO}?tamano=mini`);
     } catch {
       // Sin respuesta: se queda la paleta de fábrica.
@@ -49,13 +66,13 @@ export class AparienciaService {
 
   async guardar(paleta: PaletaInterfaz): Promise<void> {
     const a = await firstValueFrom(this.http.put<Apariencia>('/api/web/apariencia', paleta));
-    this.guardada.set(a);
+    this.guardada.set(normalizar(a));
     this.aplicar(a.paleta);
   }
 
   async restablecer(): Promise<void> {
     const a = await firstValueFrom(this.http.delete<Apariencia>('/api/web/apariencia'));
-    this.guardada.set(a);
+    this.guardada.set(normalizar(a));
     this.aplicar(a.paleta);
   }
 
@@ -71,6 +88,7 @@ export class AparienciaService {
 
   /** Aplica una paleta (vista previa o la guardada); null = la de fábrica. */
   aplicar(paleta: PaletaInterfaz | null): void {
+    this.vista.set(paleta ? completarPaleta(paleta) : null);
     const estilo = this.doc.documentElement.style;
     for (const v of this.aplicadas) estilo.removeProperty(v);
     this.aplicadas = [];
@@ -85,12 +103,20 @@ export class AparienciaService {
         const hex = e[rol];
         if (hex) poner(`--color-sf-${sf}`, tripleta(hex));
       }
+      // Menú, barra, selección de las grillas, insignia, botón principal y negativos.
+      for (const [variable, valor] of Object.entries(variablesZonas(completarPaleta(paleta)))) {
+        poner(variable, valor);
+      }
     } else {
       // Fábrica: Syncfusion toma los colores que resuelve el tema de Material.
       for (const [sf, rol] of Object.entries(ROLES_SYNCFUSION)) {
         const hex = this.colorResuelto(`--mat-sys-${rol}`);
         if (hex) poner(`--color-sf-${sf}`, tripleta(hex));
       }
+    }
+    // Semáforo, salud del margen, enlaces y tipos de documento: siempre (elegidos o de fábrica).
+    for (const [variable, valor] of Object.entries(variablesIndicadores(this.vista()))) {
+      poner(variable, valor);
     }
   }
 
@@ -127,6 +153,11 @@ export class AparienciaService {
     ctx.drawImage(img, 0, 0, ancho, alto);
     return coloresDominantes(ctx.getImageData(0, 0, ancho, alto).data);
   }
+}
+
+/** Una API anterior (o un valor viejo) puede no traer las zonas: se completan con null. */
+function normalizar(a: Apariencia): Apariencia {
+  return { ...a, paleta: a.paleta ? completarPaleta(a.paleta) : null };
 }
 
 /** Para mostrar: el color tal cual o null si no es un hex válido. */

@@ -49,6 +49,7 @@ export type {
   AlcanceFacturasProveedor,
   EstadoFacturaProveedor,
   FilaListadoFacturaProveedor,
+  ResumenFacturasProveedor,
   TipoFacturaProveedor,
 } from './facturas-proveedor.repositorio.js';
 export {
@@ -101,3 +102,5 @@ export {
   type LineaXmlPropuesta,
 } from './importacion-xml-compra.service.js';
 export type { FacturaXmlDian, LineaXmlDian } from './factura-xml-dian.js';
+export { HistorialOrdenesSugeridasService } from './historial-ordenes-sugeridas.service.js';
+export type { OrdenSugeridaHistorial } from './historial-ordenes-sugeridas.repositorio.js';

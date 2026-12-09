@@ -66,6 +66,8 @@ function aUsuario(fila: FilaUsuario): UsuarioAutenticado {
     nombre: nombreVisible(fila.firstname, fila.lastname, fila.login),
     admin: fila.admin === 1,
     entity: entidadDeTrabajo(fila.entity),
+    // Superadministrador de Dolibarr: administrador de todas las entidades (entity = 0).
+    superadmin: fila.admin === 1 && fila.entity === 0,
   };
 }
 

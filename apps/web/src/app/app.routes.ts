@@ -6,6 +6,7 @@ import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard
 /** Pantalla de cada módulo ya migrado (clave del menú → componente). Los demás: "En migración". */
 const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
+  informes: () => import('./paginas/informes/informes').then((m) => m.InformesPagina),
   productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
   facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
   'facturas-proveedor': () =>
@@ -33,6 +34,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/resoluciones/resoluciones').then((m) => m.ResolucionesPagina),
   configuracion: () =>
     import('./paginas/configuracion/configuracion').then((m) => m.ConfiguracionPagina),
+  pos: () => import('./paginas/pos/punto-venta').then((m) => m.PuntoVentaPagina),
+  nomina: () => import('./paginas/nomina/nomina').then((m) => m.NominaPagina),
   'configuracion-pos': () =>
     import('./paginas/configuracion-pos/configuracion-pos').then((m) => m.ConfiguracionPosPagina),
 };

@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   signal,
   untracked,
   viewChild,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import {
   FilterService,
@@ -24,10 +27,14 @@ import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { FichaPresupuesto } from './ficha-presupuesto';
+import { NuevoPresupuesto } from './nuevo-presupuesto';
 import {
   CODIGO_ESTADO,
   ESTADOS_PRESUPUESTO,
@@ -52,15 +59,20 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
  * Ventas › Presupuestos (comm/propal/list.php): listado del servidor con filtros por columna, totales
  * de lo filtrado y exportar. Clic o Enter abre la ficha en el panel; doble clic o Ctrl+Enter, en su
  * ventana (/v/presupuestos/:id). Sin «ver todos los clientes» (societe.client.voir), solo los
- * presupuestos de los clientes del comercial, como Dolibarr. Crear, editar, validar, cerrar y
- * facturar siguen en Dolibarr.
+ * presupuestos de los clientes del comercial, como Dolibarr. «Nuevo presupuesto» (N) abre el
+ * formulario en el panel; en la ficha se agregan los productos, se edita, valida, vuelve a borrador
+ * y elimina, se cierra (firmado crea el pedido de venta), se clasifica facturado y se reabre. La
+ * factura desde el presupuesto, el PDF y el correo siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-presupuestos',
   imports: [
+    Atajo,
     BarraGrilla,
     ClicFila,
     FichaPresupuesto,
+    MatButtonModule,
+    NuevoPresupuesto,
     FiltroColumnaComponente,
     GridModule,
     MatIconModule,
@@ -74,6 +86,11 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
       <h1><mat-icon>request_quote</mat-icon> Presupuestos</h1>
       <span class="total">{{ c.datos().count }} presupuestos</span>
       <span class="espacio"></span>
+      @if (puedeCrear()) {
+        <button mat-flat-button erpAtajo="N" (click)="nuevo()">
+          <mat-icon>add</mat-icon> Nuevo presupuesto
+        </button>
+      }
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -218,12 +235,21 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
 
     @if (abierto(); as a) {
       <erp-panel-lateral
-        [titulo]="a.ref + (a.tercero ? ' · ' + a.tercero : '')"
+        [titulo]="a.id === 0 ? 'Nuevo presupuesto' : a.ref + (a.tercero ? ' · ' + a.tercero : '')"
         subtitulo="Presupuesto"
-        [urlVentana]="'/v/presupuestos/' + a.id"
-        (cerrar)="abierto.set(null)"
+        [urlVentana]="a.id === 0 ? null : '/v/presupuestos/' + a.id"
+        (cerrar)="cerrar()"
       >
-        <erp-ficha-presupuesto [id]="a.id" />
+        @if (a.id === 0) {
+          <erp-nuevo-presupuesto (creado)="creado($event)" />
+        } @else {
+          <erp-ficha-presupuesto
+            [id]="a.id"
+            (cargada)="abierto.set({ id: a.id, ref: $event.ref, tercero: $event.tercero })"
+            (cambiada)="c.cargar()"
+            (eliminada)="eliminado()"
+          />
+        }
       </erp-panel-lateral>
     }
   `,
@@ -287,6 +313,9 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
 })
 export class PresupuestosPagina {
   private readonly api = inject(PresupuestosApi);
+  private readonly sesion = inject(SesionService);
+  private readonly dialogo = inject(MatDialog);
+  private readonly formulario = viewChild(NuevoPresupuesto);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild<VistaGrilla>('vista');
 
@@ -315,6 +344,8 @@ export class PresupuestosPagina {
     ORDENABLES_PRESUPUESTO,
   );
 
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('propale.creer'));
+
   protected readonly urlPresupuesto = (f: FilaGrilla): string => `/v/presupuestos/${f.id}`;
 
   constructor() {
@@ -328,6 +359,34 @@ export class PresupuestosPagina {
   protected abrir(e: RecordClickEventArgs): void {
     const f = e.rowData as FilaGrilla | undefined;
     if (f) this.abierto.set({ id: f.id, ref: f.ref, tercero: f.tercero });
+  }
+
+  protected nuevo(): void {
+    this.abierto.set({ id: 0, ref: '', tercero: null });
+  }
+
+  protected async cerrar(): Promise<void> {
+    if (this.formulario()?.sucio()) {
+      const ok = await confirmar(this.dialogo, {
+        titulo: 'Presupuesto sin guardar',
+        mensaje: 'Si cierra el formulario se pierde lo escrito.',
+        aceptar: 'Cerrar sin guardar',
+        cancelar: 'Seguir editando',
+      });
+      if (!ok) return;
+    }
+    this.abierto.set(null);
+  }
+
+  /** Se creó: la grilla lo muestra y el panel pasa a su ficha para agregar los productos. */
+  protected creado(r: { id: number; ref: string }): void {
+    void this.c.cargar();
+    this.abierto.set({ id: r.id, ref: r.ref, tercero: null });
+  }
+
+  protected eliminado(): void {
+    this.abierto.set(null);
+    void this.c.cargar();
   }
 
   protected marcarFila(a: RowDataBoundEventArgs): void {

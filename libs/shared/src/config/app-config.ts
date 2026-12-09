@@ -98,6 +98,18 @@ export class AppConfig {
     return this.get('DOLIBARR_URL');
   }
 
+  /** URL pública de Dolibarr para los enlaces de los correos ('' = no configurada). */
+  get dolibarrUrlPublica(): string {
+    return (this.get('DOLIBARR_URL_PUBLICA') || this.get('DOLIBARR_URL'))
+      .trim()
+      .replace(/\/+$/, '');
+  }
+
+  /** Rutas de nómina de la web encendidas (NOMINA_WEB). */
+  get nominaWeb(): boolean {
+    return this.get('NOMINA_WEB');
+  }
+
   /** Venta POS orquestada en TypeScript (VENTA_POS_NATIVA). */
   get ventaPosNativa(): boolean {
     return this.get('VENTA_POS_NATIVA');

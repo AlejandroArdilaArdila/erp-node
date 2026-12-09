@@ -78,7 +78,12 @@ describe('Sesión web (e2e, API nueva de apps/web)', () => {
       .get('/api/web/sesion')
       .set('Cookie', `otra=1; erp_sesion=${TOKEN}`)
       .expect(200);
-    expect(ok.body).toMatchObject({ usuario: { id: 5 }, permisos: ['facture.lire'] });
+    // Las e2e encienden NOMINA_WEB (setup-env.ts): la web recibe la función para mostrar su menú.
+    expect(ok.body).toMatchObject({
+      usuario: { id: 5 },
+      permisos: ['facture.lire'],
+      funciones: ['nomina'],
+    });
     await request(app.getHttpServer()).get('/api/web/sesion').expect(401);
     await request(app.getHttpServer())
       .get('/api/web/sesion')

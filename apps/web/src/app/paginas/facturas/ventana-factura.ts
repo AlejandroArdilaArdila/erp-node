@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, signal, viewChild } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { PestanasTitulo } from '../../nucleo/pestanas-titulo';
 import { FichaFacturaComponente } from './ficha-factura';
 
 /**
@@ -8,16 +9,28 @@ import { FichaFacturaComponente } from './ficha-factura';
  */
 @Component({
   selector: 'erp-ventana-factura',
-  imports: [MatIconModule, FichaFacturaComponente],
+  imports: [MatIconModule, FichaFacturaComponente, PestanasTitulo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header>
       <mat-icon>receipt</mat-icon>
       <span>Factura de venta</span>
+      @if (ficha(); as fi) {
+        @if (fi.pestanasTitulo().length > 0) {
+          <erp-pestanas-titulo
+            class="pestanas"
+            [titulo]="nombre()"
+            [pestanas]="fi.pestanasTitulo()"
+            [activa]="fi.pestanaActiva()"
+            (elegir)="fi.elegirPestana($event)"
+            (cerrarPestana)="fi.cerrarPestana($event)"
+          />
+        }
+      }
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-factura [id]="n" />
+        <erp-ficha-factura [id]="n" (cargada)="nombre.set($event)" />
       } @else {
         <p>Factura no válida.</p>
       }
@@ -39,6 +52,10 @@ import { FichaFacturaComponente } from './ficha-factura';
       color: var(--mat-sys-primary);
       font: var(--mat-sys-title-medium);
     }
+    .pestanas {
+      margin-left: 1rem;
+      color: var(--mat-sys-on-surface);
+    }
     /* Alto fijo: las fichas con pestañas dejan el resumen arriba y desplazan solo la pestaña. */
     main {
       flex: 1;
@@ -49,6 +66,9 @@ import { FichaFacturaComponente } from './ficha-factura';
   `,
 })
 export class VentanaFactura {
+  /** «ref · cliente» de la factura cargada (pestaña principal cuando hay nota crédito). */
+  protected readonly nombre = signal('Factura');
+  protected readonly ficha = viewChild(FichaFacturaComponente);
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
   protected readonly idNumero = computed(() => {

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { NominaModule } from '@erp/domain/nomina';
 import { NominaCesantiasWebController } from './nomina-cesantias-web.controller.js';
@@ -19,29 +19,37 @@ import { NominaProvisionesWebController } from './nomina-provisiones-web.control
 import { NominaTurnosWebController } from './nomina-turnos-web.controller.js';
 import { NominaVacacionesWebController } from './nomina-vacaciones-web.controller.js';
 import { NominaValoresAnualesWebController } from './nomina-valores-anuales-web.controller.js';
+import { NominaApagadaMiddleware } from './nomina-apagada.middleware.js';
+
+const CONTROLADORES = [
+  NominaPerfilWebController,
+  NominaConfiguracionWebController,
+  NominaConfiguracionAjustesWebController,
+  NominaValoresAnualesWebController,
+  NominaJornadaWebController,
+  NominaHorasExtraWebController,
+  NominaConceptosWebController,
+  NominaCesantiasWebController,
+  NominaVacacionesWebController,
+  NominaPrimasWebController,
+  NominaLiquidacionContratoWebController,
+  NominaProvisionesWebController,
+  NominaNovedadesWebController,
+  NominaLiquidacionDatosWebController,
+  NominaTurnosWebController,
+  NominaLiquidacionWebController,
+  NominaDesprendiblesWebController,
+  NominaExportacionesWebController,
+];
 
 /** Nómina en la aplicación web (reemplaza custom/nomina de Dolibarr). */
 @Module({
   imports: [AuthModule, NominaModule],
-  controllers: [
-    NominaPerfilWebController,
-    NominaConfiguracionWebController,
-    NominaConfiguracionAjustesWebController,
-    NominaValoresAnualesWebController,
-    NominaJornadaWebController,
-    NominaHorasExtraWebController,
-    NominaConceptosWebController,
-    NominaCesantiasWebController,
-    NominaVacacionesWebController,
-    NominaPrimasWebController,
-    NominaLiquidacionContratoWebController,
-    NominaProvisionesWebController,
-    NominaNovedadesWebController,
-    NominaLiquidacionDatosWebController,
-    NominaTurnosWebController,
-    NominaLiquidacionWebController,
-    NominaDesprendiblesWebController,
-    NominaExportacionesWebController,
-  ],
+  controllers: CONTROLADORES,
 })
-export class NominaHttpModule {}
+export class NominaHttpModule implements NestModule {
+  /** Con NOMINA_WEB apagada, todas las rutas de nómina responden 404 (antes de la sesión). */
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(NominaApagadaMiddleware).forRoutes(...CONTROLADORES);
+  }
+}

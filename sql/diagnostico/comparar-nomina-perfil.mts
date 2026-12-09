@@ -41,6 +41,10 @@ const { Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
 const env = process.env;
 const COPIA_PHP = 'mercaboy_prueba_nomperfil_php';
 const COPIA_ERP = 'mercaboy_prueba_nomperfil_erp';
+// Base de la que se sacan las copias: mercaboy, o una copia de prueba (COMPARADOR_ORIGEN), p. ej.
+// la del banco de capturas cuando no se puede leer la de producción.
+const ORIGEN = env.COMPARADOR_ORIGEN ?? 'mercaboy';
+if (ORIGEN !== 'mercaboy' && !ORIGEN.includes('prueba')) throw new Error('Origen no permitido');
 const mysqlArgs = ['-u', env.LEGACY_DB_USER ?? '', '-h', 'localhost'];
 const mysqlEnv = { ...env, MYSQL_PWD: env.LEGACY_DB_PASSWORD ?? '' };
 const volcado = join(tmpdir(), `nomperfil-${process.pid}.sql`);
@@ -48,7 +52,7 @@ execFileSync(
   'sh',
   [
     '-c',
-    `mysqldump ${mysqlArgs.join(' ')} --single-transaction --routines --triggers --set-gtid-purged=OFF mercaboy > ${volcado}`,
+    `mysqldump ${mysqlArgs.join(' ')} --single-transaction --routines --triggers --set-gtid-purged=OFF ${ORIGEN} > ${volcado}`,
   ],
   { env: mysqlEnv, stdio: ['ignore', 'ignore', 'ignore'] },
 );
@@ -68,11 +72,11 @@ for (const copia of [COPIA_PHP, COPIA_ERP]) {
 }
 rmSync(volcado);
 
-const pool = (database: string) =>
+const pool = (database: string, user = env.LEGACY_DB_USER, password = env.LEGACY_DB_PASSWORD) =>
   createPool({
     socketPath: '/var/lib/mysql/mysql.sock',
-    user: env.LEGACY_DB_USER,
-    password: env.LEGACY_DB_PASSWORD,
+    user,
+    password,
     database,
     dateStrings: true,
     decimalNumbers: false,
@@ -83,6 +87,13 @@ const pool = (database: string) =>
 type Filas = Array<Record<string, unknown>>;
 const dbPhp = pool(COPIA_PHP);
 const dbErpPool = pool(COPIA_ERP);
+// Los servicios de erp-node corren con los permisos de producción (erp_node) más el script de
+// nómina: un GRANT que falte falla aquí y no en producción.
+const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
+  'sql/2026-12-08_nomina-escrituras.sql',
+]);
+const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const q = async (db: ReturnType<typeof pool>, s: string, p: unknown[] = []) =>
   ((await db.query(s, p)) as unknown as [Filas])[0];
 
@@ -106,8 +117,8 @@ const desdeEvento = await max('llx_actioncomm', 'id');
 const desdeOperacion = await max('llx_nomina_operaciones');
 const desdeHistorial = await max('llx_user_historial');
 
-const dbErp = drizzle({ client: dbErpPool, schema: esquema, mode: 'default' }) as never;
-const transacciones = new TransaccionesLegado(dbErp, dbErpPool as never);
+const dbErp = drizzle({ client: dbErpServicios, schema: esquema, mode: 'default' }) as never;
+const transacciones = new TransaccionesLegado(dbErp, dbErpServicios as never);
 const constantes = new ConstantesService(new ConstantesRepositorio(dbErp), {
   dolibarrInstanceKey: '',
 } as never);
@@ -721,6 +732,8 @@ for (const id of [78, EMPLEADO]) {
 
 await dbPhp.end();
 await dbErpPool.end();
+await dbErpServicios.end();
+borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
 for (const copia of [COPIA_PHP, COPIA_ERP]) {
   execFileSync('mysql', [...mysqlArgs, '-e', `DROP DATABASE IF EXISTS ${copia}`], {
     env: mysqlEnv,

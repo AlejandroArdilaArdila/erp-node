@@ -35,6 +35,7 @@ import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { ImportacionPuc } from './importacion-puc';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
@@ -107,7 +108,8 @@ const texto = (v: number | null) => (v === null ? '' : String(v));
 /**
  * Plan de cuentas (reemplaza puc_conf.php): grilla del servidor con filtros por columna; clic o
  * Enter en una cuenta → panel para editarla, inactivarla o eliminarla (si no tiene usos). La cuenta
- * padre se deduce del código. Atajos: N nueva; en el panel G o Ctrl+S guardar, I activar o
+ * padre se deduce del código. Atajos: N nueva, X exportar el plan a Excel, M importar desde Excel
+ * (panel con su asistente: ver ImportacionPuc); en el panel G o Ctrl+S guardar, I activar o
  * inactivar, E eliminar, Esc cerrar.
  */
 @Component({
@@ -125,6 +127,7 @@ const texto = (v: number | null) => (v === null ? '' : String(v));
     MatIconModule,
     MatInputModule,
     MatSelectModule,
+    ImportacionPuc,
     PanelLateral,
     VistaGrilla,
   ],
@@ -134,6 +137,12 @@ const texto = (v: number | null) => (v === null ? '' : String(v));
     <div class="barra">
       <span class="ayuda">Clic o Enter en una cuenta para editarla.</span>
       <span class="espacio"></span>
+      <a mat-stroked-button erpAtajo="X" erpAtajoEtiqueta="Exportar el PUC a Excel" [href]="api.urlExportacion" download>
+        <mat-icon>download</mat-icon> Exportar a Excel
+      </a>
+      <button mat-stroked-button erpAtajo="M" (click)="importando.set(true)">
+        <mat-icon>upload_file</mat-icon> Importar desde Excel
+      </button>
       <button mat-flat-button erpAtajo="N" (click)="nueva()">
         <mat-icon>add</mat-icon> Nueva cuenta
       </button>
@@ -256,6 +265,16 @@ const texto = (v: number | null) => (v === null ? '' : String(v));
         </e-columns>
       </ejs-grid>
     </div>
+
+    @if (importando()) {
+      <erp-panel-lateral
+        titulo="Importar desde Excel"
+        subtitulo="Plan de cuentas"
+        (cerrar)="importando.set(false)"
+      >
+        <erp-importacion-puc (importado)="c.cargar()" />
+      </erp-panel-lateral>
+    }
 
     @if (f(); as f) {
       <erp-panel-lateral
@@ -508,7 +527,7 @@ const texto = (v: number | null) => (v === null ? '' : String(v));
   `,
 })
 export class PlanCuentas implements OnInit {
-  private readonly api = inject(PucApi);
+  protected readonly api = inject(PucApi);
   private readonly dialogo = inject(MatDialog);
   private readonly sesion = inject(SesionService);
   private readonly grilla = viewChild<GridComponent>('grilla');
@@ -518,6 +537,7 @@ export class PlanCuentas implements OnInit {
   protected readonly niveles = NIVELES;
   protected readonly impuestos = IMPUESTOS_PUC;
   protected readonly conceptos = CONCEPTOS_AUTORRETENCION;
+  protected readonly importando = signal(false);
   protected readonly c = new CargadorGrilla<CuentaPucFila, CuentaPucFila>(
     (q) => this.api.consultar(q),
     (f) => f,

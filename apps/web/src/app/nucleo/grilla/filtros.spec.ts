@@ -1,4 +1,4 @@
-import { cumple, FiltrosGrilla } from './filtros';
+import { cumple, FiltrosGrilla, ponerSeparadoresBusqueda } from './filtros';
 
 describe('filtros de grilla', () => {
   it('texto: sin tildes ni mayúsculas', () => {
@@ -46,5 +46,62 @@ describe('filtros de grilla', () => {
     ]);
     g.limpiar();
     expect(g.filtros().size).toBe(0);
+  });
+});
+
+describe('separadores de búsqueda en "contiene" (como Dolibarr)', () => {
+  const contiene = (valor: string) => ({ tipo: 'texto' as const, operador: 'contiene' as const, valor });
+  const api = (valor: string) => {
+    const g = new FiltrosGrilla();
+    g.poner('nombre', contiene(valor));
+    return g.aApi();
+  };
+  afterEach(() => ponerSeparadoresBusqueda({ y: '/', o: ';' }));
+
+  it('"/" exige todas las partes, en cualquier orden', () => {
+    expect(api('arroz/500')).toEqual([
+      { campo: 'nombre', operador: 'contiene', valores: ['arroz'] },
+      { campo: 'nombre', operador: 'contiene', valores: ['500'] },
+    ]);
+    expect(cumple('ARROZ DIANA *500g', contiene('500 / arroz'))).toBe(true);
+    expect(cumple('ARROZ DIANA *1000g', contiene('arroz/500'))).toBe(false);
+  });
+
+  it('";" acepta cualquiera de las opciones', () => {
+    expect(api('arroz ; pasta')).toEqual([
+      { campo: 'nombre', operador: 'contiene', valores: ['arroz', 'pasta'] },
+    ]);
+    expect(cumple('Pasta Doria', contiene('arroz;pasta'))).toBe(true);
+    expect(cumple('Frijol', contiene('arroz;pasta'))).toBe(false);
+  });
+
+  it('combinados: primero por ";" y cada opción por "/"', () => {
+    // arroz O (pasta Y 500) = (arroz O pasta) Y (arroz O 500)
+    expect(api('arroz ; pasta/500')).toEqual([
+      { campo: 'nombre', operador: 'contiene', valores: ['arroz', 'pasta'] },
+      { campo: 'nombre', operador: 'contiene', valores: ['arroz', '500'] },
+    ]);
+    expect(cumple('Arroz Roa 1000g', contiene('arroz ; pasta/500'))).toBe(true);
+    expect(cumple('Pasta Doria 500g', contiene('arroz ; pasta/500'))).toBe(true);
+    expect(cumple('Pasta Doria 250g', contiene('arroz ; pasta/500'))).toBe(false);
+  });
+
+  it('solo en "contiene"; sin separador, el texto tal cual', () => {
+    const g = new FiltrosGrilla();
+    g.poner('ref', { tipo: 'texto', operador: 'igual', valor: 'a/b' });
+    expect(g.aApi()).toEqual([{ campo: 'ref', operador: 'igual', valores: ['a/b'] }]);
+    expect(api('leche')).toEqual([{ campo: 'nombre', operador: 'contiene', valores: ['leche'] }]);
+    expect(api('/')).toEqual([{ campo: 'nombre', operador: 'contiene', valores: ['/'] }]);
+  });
+
+  it('usa los separadores de la empresa; vacío = apagado', () => {
+    ponerSeparadoresBusqueda({ y: '+', o: '' });
+    expect(api('a/b;c')).toEqual([{ campo: 'nombre', operador: 'contiene', valores: ['a/b;c'] }]);
+    expect(api('a+b')).toHaveLength(2);
+  });
+
+  it('demasiadas combinaciones: busca el texto tal cual', () => {
+    const valor = 'a/b/c ; d/e/f ; g/h/i';
+    expect(api(valor)).toEqual([{ campo: 'nombre', operador: 'contiene', valores: [valor] }]);
   });
 });

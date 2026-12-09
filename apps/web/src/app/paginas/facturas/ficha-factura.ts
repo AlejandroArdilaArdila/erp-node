@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   effect,
+  forwardRef,
   inject,
   input,
   output,
@@ -37,6 +38,7 @@ import {
   FacturasApi,
   type FichaFactura,
   TIPOS_FACTURA,
+  tipoDocumentoVenta,
   TIPOS_FACTURACION,
 } from './facturas-api';
 import { PestanaCostosFactura } from './costos-factura';
@@ -45,10 +47,17 @@ import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
 import { RecibosFactura } from './recibos-factura';
+import { NotaCreditoFactura } from './nota-credito-factura';
+import type { PestanaTitulo } from '../../nucleo/pestanas-titulo';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import type { NotaCreditoRegistrada, PagoRegistrado } from './facturas-api';
+import { FichaRecibo } from '../recibos/ficha-recibo';
+import { RecibosApi, type ReciboDeFactura } from '../recibos/recibos-api';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 export type PestanaFacturaVenta =
   | 'factura'
+  | 'informacion'
   | 'recibos'
   | 'movimientos'
   | 'costos'
@@ -87,9 +96,11 @@ interface FilaPago {
  * Las líneas y los pagos (con los créditos aplicados) van en grillas con filtros por columna,
  * exportar y vista (claves `factura-lineas` y `factura-pagos`); los totales, bajo cada grilla.
  */
+
 @Component({
   selector: 'erp-ficha-factura',
   imports: [
+    CeldaProducto,
     BarraGrilla,
     ClicFila,
     DocumentosRelacionados,
@@ -105,6 +116,9 @@ interface FilaPago {
     EventosFicha,
     RegistrarPago,
     RecibosFactura,
+    NotaCreditoFactura,
+    FichaRecibo,
+    forwardRef(() => FichaFacturaComponente),
     Atajo,
     ResumenFicha,
     PestanaMovimientosFactura,
@@ -121,6 +135,8 @@ interface FilaPago {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (f(); as f) {
+      <!-- La factura; con la nota crédito abierta en su pestaña queda oculta (conserva su estado). -->
+      <div class="vista-factura" [class.oculta]="vista() !== 'factura'">
       <erp-resumen-ficha
         [titulo]="(tipos[f.tipo] ?? 'Factura') + ' ' + f.ref"
         [detalle]="
@@ -131,6 +147,7 @@ interface FilaPago {
           fecha(f.creada)
         "
         icono="receipt_long"
+        [tipoDocumento]="tipoDoc(f.tipo)"
         [inactivo]="f.estado === 'abandonada' || f.estado === 'borrador'"
       >
         <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
@@ -139,6 +156,26 @@ interface FilaPago {
           <span class="chip" data-dian="rechazada">Sin contabilizar</span>
         }
         <ng-container acciones>
+          @if (puedeNotaCredito(f)) {
+            <button
+              mat-stroked-button
+              erpAtajo="D"
+              [erpAtajoEtiqueta]="notaAbierta() ? 'Ir a la nota crédito' : 'Nota crédito de la factura'"
+              (click)="abrirNota()"
+            >
+              <mat-icon>undo</mat-icon> Nota crédito
+            </button>
+          }
+          @if (puedePagar(f)) {
+            <button
+              mat-stroked-button
+              erpAtajo="P"
+              [erpAtajoEtiqueta]="pagoAbierto() ? 'Ir al pago' : 'Registrar pago (recibo de caja)'"
+              (click)="abrirPago()"
+            >
+              <mat-icon>payments</mat-icon> Registrar pago
+            </button>
+          }
           @if (f.estado !== 'borrador') {
             <a
               mat-flat-button
@@ -246,13 +283,17 @@ interface FilaPago {
       <mat-tab-nav-panel #panel class="panel">
         @switch (pestana()) {
           @case ('factura') {
+            <!-- Ítems a la altura visible del panel: la grilla tiene su propio desplazamiento. -->
+            <div class="zona-lineas">
+            <div class="grilla-lineas">
             <ejs-grid
               erpVistaGrilla="factura-lineas"
               #vistaLineas="vistaGrilla"
               [dataSource]="lineasVista()"
               locale="es"
-              [allowPaging]="f.lineas.length > 50"
-              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              height="100%"
+              [allowPaging]="f.lineas.length > 500"
+              [pageSettings]="{ pageSize: 500, pageSizes: [100, 500, 1000] }"
               [allowSorting]="true"
               [allowFiltering]="true"
               [filterSettings]="{
@@ -282,12 +323,12 @@ interface FilaPago {
               <e-columns>
                 <e-column field="producto" headerText="Producto" width="320">
                   <ng-template #template let-l>
-                    @if (l.ref) {
-                      <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                        ><strong>{{ l.ref }}</strong></a
-                      >
-                    }
-                    {{ l.nombre ?? l.descripcion }}
+                    <erp-celda-producto
+                      [nombre]="l.nombre ?? l.descripcion"
+                      [ref]="l.ref"
+                      [idProducto]="l.idProducto"
+                      [codigoBarras]="l.codigoBarras"
+                    />
                   </ng-template>
                   <ng-template #filterTemplate>
                     <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosLineas" />
@@ -361,6 +402,7 @@ interface FilaPago {
                 </e-column>
               </e-columns>
             </ejs-grid>
+            </div>
 
             <div class="totales">
               <dl>
@@ -376,26 +418,11 @@ interface FilaPago {
                 <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
               </dl>
             </div>
+            </div>
 
-            <h3>Pagos</h3>
-            @if (puedePagar(f) && !pagando()) {
-              <button
-                mat-stroked-button
-                erpAtajo="P"
-                erpAtajoEtiqueta="Registrar pago (recibo de caja)"
-                (click)="pagando.set(true)"
-              >
-                <mat-icon>payments</mat-icon> Registrar pago
-              </button>
-            }
-            @if (pagando()) {
-              <erp-registrar-pago
-                [idTercero]="f.idTercero"
-                [idFactura]="f.id"
-                (registrado)="pagado($event)"
-                (cancelar)="pagando.set(false)"
-              />
-            }
+          }
+          @case ('informacion') {
+            <h3 class="primero">Pagos y créditos</h3>
             @if (f.pagos.length === 0 && f.creditos.length === 0) {
               <p class="vacio">Sin pagos registrados.</p>
             } @else {
@@ -522,7 +549,7 @@ interface FilaPago {
             <erp-recibos-factura
               [idFactura]="f.id"
               [puedePagar]="puedePagar(f)"
-              (pagar)="pestana.set('factura'); pagando.set(true)"
+              (pagar)="abrirPago()"
               (cambiado)="recargar()"
             />
           }
@@ -579,6 +606,44 @@ interface FilaPago {
           }
         }
       </mat-tab-nav-panel>
+      </div>
+      <!-- Documentos en pestañas junto al título: los que se crean (se conservan al cambiar de
+           pestaña) y los ya creados (notas crédito y recibos de caja), solo el que se mira. -->
+      @if (notaAbierta()) {
+        <erp-nota-credito-factura
+          [class.oculta]="vista() !== 'nota-nueva'"
+          [idFactura]="f.id"
+          [refFactura]="f.ref"
+          (creada)="notaCreada($event)"
+          (cancelar)="cerrarNota()"
+        />
+      }
+      @if (pagoAbierto()) {
+        <div class="vista-doc vista-pago" [class.oculta]="vista() !== 'pago-nuevo'">
+          <header class="encabezado-pago">
+            <mat-icon>payments</mat-icon>
+            <div>
+              <span class="tipo">Recibo de caja</span>
+              <strong>Pago de la factura {{ f.ref }}</strong>
+            </div>
+          </header>
+          <erp-registrar-pago
+            [idTercero]="f.idTercero"
+            [idFactura]="f.id"
+            (registrado)="pagado($event)"
+            (cancelar)="cerrarPago()"
+          />
+        </div>
+      }
+      @if (documentoVisto(); as d) {
+        <div class="vista-doc documento">
+          @if (d.tipo === 'nota') {
+            <erp-ficha-factura [id]="d.id" />
+          } @else {
+            <erp-ficha-recibo [id]="d.id" [enPanel]="true" (cambiado)="cargarRecibos(f.id)" />
+          }
+        </div>
+      }
     }
   `,
   styles: `
@@ -587,6 +652,67 @@ interface FilaPago {
       gap: 0.5rem;
       align-items: center;
       color: var(--mat-sys-error);
+    }
+    .vista-factura {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .oculta {
+      display: none !important;
+    }
+    /* Documento en su pestaña: ocupa la ficha y se desplaza solo. */
+    .vista-doc {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+    .vista-pago {
+      padding: 0.75rem 1rem;
+      background: var(--erp-nota-fondo);
+      border-top: 3px solid var(--erp-nota);
+    }
+    .vista-pago ::ng-deep .pago {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    /* El encabezado de la pestaña ya dice qué es. */
+    .vista-pago ::ng-deep .pago > h3 {
+      display: none;
+    }
+    .encabezado-pago {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.5rem;
+      color: var(--erp-nota);
+    }
+    .encabezado-pago div {
+      display: flex;
+      flex-direction: column;
+    }
+    .encabezado-pago .tipo {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    h3.primero {
+      margin-top: 0;
+    }
+    /* Ítems y totales llenan lo visible del panel; pagos e información siguen debajo. */
+    .zona-lineas {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 18rem;
+    }
+    .grilla-lineas {
+      flex: 1;
+      min-height: 0;
     }
     .chip {
       padding: 0.1rem 0.55rem;
@@ -807,12 +933,58 @@ export class FichaFacturaComponente {
   readonly cargada = output<string>();
 
   protected readonly tipos = TIPOS_FACTURA;
+  protected readonly tipoDoc = tipoDocumentoVenta;
   protected readonly facturacion = TIPOS_FACTURACION;
   protected readonly estados = ESTADOS_FACTURA;
   protected readonly dian = ESTADOS_DIAN;
   protected readonly pesos = formatoPesos;
   protected readonly f = signal<FichaFactura | null>(null);
-  protected readonly pagando = signal(false);
+  /** Nota crédito en creación: va en su propia pestaña, junto al título del panel. */
+  readonly notaAbierta = signal(false);
+  /** Pago (recibo de caja) en creación, también en su pestaña. */
+  readonly pagoAbierto = signal(false);
+  /**
+   * Lo que se ve a todo el espacio de la ficha: la factura, un documento en creación
+   * ('nota-nueva', 'pago-nuevo') o uno ya creado ('nota-<id>', 'recibo-<id>').
+   */
+  readonly vista = signal<string>('factura');
+  /** Recibos de caja que abonan la factura (con el permiso de recibos). */
+  protected readonly recibos = signal<ReciboDeFactura[]>([]);
+  /** Pestañas junto al título para el panel lateral o la ventana (ver PestanasTitulo). */
+  readonly pestanasTitulo = computed<PestanaTitulo[]>(() => {
+    const f = this.f();
+    return [
+      ...(this.notaAbierta()
+        ? [{ id: 'nota-nueva', texto: 'Nota crédito', icono: 'undo', cerrable: true }]
+        : []),
+      ...(this.pagoAbierto()
+        ? [{ id: 'pago-nuevo', texto: 'Registrar pago', icono: 'payments', cerrable: true }]
+        : []),
+      ...(f?.relacionadas ?? [])
+        .filter((r) => r.tipo === 2)
+        .map((r) => ({
+          id: `nota-${r.id}`,
+          texto: r.ref,
+          icono: 'undo',
+          ayuda: `Nota crédito ${r.ref}`,
+          tono: 'documento' as const,
+        })),
+      ...this.recibos().map((r) => ({
+        id: `recibo-${r.id}`,
+        texto: r.ref,
+        icono: 'payments',
+        ayuda: `Recibo de caja ${r.ref}`,
+        tono: 'documento' as const,
+      })),
+    ];
+  });
+  readonly pestanaActiva = computed(() => (this.vista() === 'factura' ? null : this.vista()));
+  /** Nota o recibo ya creado que se está mirando. */
+  protected readonly documentoVisto = computed(() => {
+    const m = /^(nota|recibo)-(\d+)$/.exec(this.vista());
+    return m ? { tipo: m[1] as 'nota' | 'recibo', id: Number(m[2]) } : null;
+  });
+  private readonly recibosApi = inject(RecibosApi);
   private readonly aviso = inject(MatSnackBar);
   /** Se registró un pago (para refrescar el listado). */
   readonly pago = output<void>();
@@ -827,7 +999,7 @@ export class FichaFacturaComponente {
     (this.f()?.lineas ?? [])
       .map((l) => ({
         ...l,
-        producto: [l.ref, l.nombre ?? l.descripcion].filter(Boolean).join(' '),
+        producto: [l.ref, l.nombre ?? l.descripcion, l.codigoBarras].filter(Boolean).join(' '),
         cantidadN: Number(l.cantidad),
         precioN: Number(l.precio),
         descuentoN: Number(l.descuento),
@@ -909,6 +1081,10 @@ export class FichaFacturaComponente {
       const id = this.id();
       untracked(() => {
         this.pestana.set('factura');
+        this.notaAbierta.set(false);
+        this.pagoAbierto.set(false);
+        this.vista.set('factura');
+        this.recibos.set([]);
         void this.cargar(id);
       });
     });
@@ -920,11 +1096,23 @@ export class FichaFacturaComponente {
     try {
       const f = await this.api.ficha(id);
       this.f.set(f);
+      void this.cargarRecibos(id);
       this.cargada.emit(`${f.ref} · ${f.tercero ?? ''}`);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     } finally {
       this.cargando.set(false);
+    }
+  }
+
+  /** Recibos de la factura para sus pestañas (sin el permiso de recibos, ninguno). */
+  async cargarRecibos(id: number): Promise<void> {
+    if (!this.sesion.tiene('integros.recibos.write')) return;
+    try {
+      const r = await this.recibosApi.deFactura(id);
+      if (this.id() === id) this.recibos.set(r);
+    } catch {
+      // Sin recibos en pestañas: siguen en «Recibos de caja».
     }
   }
 
@@ -948,6 +1136,7 @@ export class FichaFacturaComponente {
   protected pestanas(): Array<{ id: PestanaFacturaVenta; texto: string }> {
     return [
       { id: 'factura', texto: 'Factura' },
+      { id: 'informacion', texto: 'Pagos e información' },
       ...(this.sesion.tiene('integros.recibos.write')
         ? [{ id: 'recibos' as const, texto: 'Recibos de caja' }]
         : []),
@@ -963,6 +1152,56 @@ export class FichaFacturaComponente {
     ];
   }
 
+  protected puedeNotaCredito(f: FichaFactura): boolean {
+    return (
+      f.tipo === 0 &&
+      (f.estado === 'pendiente' || f.estado === 'parcial' || f.estado === 'pagada') &&
+      this.sesion.tiene('facture.creer')
+    );
+  }
+
+  protected abrirNota(): void {
+    this.notaAbierta.set(true);
+    this.vista.set('nota-nueva');
+  }
+
+  protected abrirPago(): void {
+    this.pagoAbierto.set(true);
+    this.vista.set('pago-nuevo');
+  }
+
+  /** Pestaña elegida junto al título: `null` es la factura. */
+  elegirPestana(id: string | null): void {
+    this.vista.set(id !== null && this.pestanasTitulo().some((p) => p.id === id) ? id : 'factura');
+  }
+
+  /** La × de una pestaña: solo las de documentos en creación se cierran. */
+  cerrarPestana(id: string): void {
+    if (id === 'nota-nueva') this.cerrarNota();
+    if (id === 'pago-nuevo') this.cerrarPago();
+  }
+
+  cerrarNota(): void {
+    this.notaAbierta.set(false);
+    if (this.vista() === 'nota-nueva') this.vista.set('factura');
+  }
+
+  cerrarPago(): void {
+    this.pagoAbierto.set(false);
+    if (this.vista() === 'pago-nuevo') this.vista.set('factura');
+  }
+
+  /** Creada la nota, su pestaña pasa a mostrarla (ya validada) para consultarla. */
+  protected async notaCreada(r: NotaCreditoRegistrada): Promise<void> {
+    this.cerrarNota();
+    this.aviso.open([`Nota crédito ${r.ref} creada.`, ...r.avisos].join(' '), 'Cerrar', {
+      duration: 10000,
+    });
+    await this.cargar(this.id());
+    this.vista.set(`nota-${r.idNota}`);
+    this.pago.emit();
+  }
+
   protected puedePagar(f: FichaFactura): boolean {
     return (
       (f.estado === 'pendiente' || f.estado === 'parcial') &&
@@ -971,18 +1210,17 @@ export class FichaFacturaComponente {
     );
   }
 
-  protected async pagado(r: {
-    refPago: string;
-    refRecibo: string;
-    avisos: string[];
-  }): Promise<void> {
-    this.pagando.set(false);
+  /** Registrado el pago, su pestaña pasa a mostrar el recibo de caja creado. */
+  protected async pagado(r: PagoRegistrado): Promise<void> {
+    this.cerrarPago();
     this.aviso.open(
       [`Pago ${r.refPago} registrado (recibo ${r.refRecibo}).`, ...r.avisos].join(' '),
       'Cerrar',
       { duration: 8000 },
     );
     await this.cargar(this.id());
+    await this.cargarRecibos(this.id());
+    this.vista.set(`recibo-${r.idRecibo}`);
     this.pago.emit();
   }
 

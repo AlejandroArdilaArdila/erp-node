@@ -7,12 +7,16 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { Decimal } from '@erp/shared';
+import { TransaccionesLegado } from '@erp/database';
+import { DocumentosService } from '@erp/domain/documentos';
+import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { type FacturaXmlDian, leerFacturaDian, type LineaXmlDian } from './factura-xml-dian.js';
+import { carpetaFacturaProveedor } from './carpeta-factura-proveedor.js';
 import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.service.js';
 import type { TienePermisoCompras } from './alcance-compras.service.js';
 import {
+  type HomologacionXml,
   ImportacionXmlCompraRepositorio,
   type ProductoEmparejado,
   type ProveedorXml,
@@ -69,10 +73,23 @@ const esquemaCrear = z
  * duplicada también por CUFE; el NIT se compara exacto; no crea terceros con un INSERT incompleto
  * (el proveedor debe existir); valores con decimal exacto y SQL con parámetros.
  *
- * Sin portar (siguen en integros): crear productos nuevos desde el cargue (aquí se elige uno
- * existente o queda como línea libre), guardar la homologación, repartir impuestos de cabecera
+ * Homologación: cuando se elige para un código del proveedor un producto distinto del que se
+ * encontró (o no se encontró ninguno), se guarda en `llx_productos_homologados` con el NIT, para
+ * que el próximo cargue lo encuentre solo; la que tenía ese código con otro producto se borra.
+ * Corrige integros: la fecha de la homologación en hora local (integros usaba CURRENT_TIMESTAMP,
+ * UTC en el servidor) y, si no se puede guardar, la factura queda creada con un aviso en vez de
+ * perderse el cargue.
+ *
+ * El archivo que se subió (XML o ZIP de la DIAN) queda adjunto en los documentos de la factura
+ * (integros solo lo dejaba en una carpeta temporal); si no se puede adjuntar, la factura queda y se
+ * avisa.
+ *
+ * Producto nuevo: la web lo crea antes con la ficha de producto (`POST /api/web/productos`, mismas
+ * reglas y permiso `produit.creer`) y llega aquí como el producto elegido.
+ *
+ * Sin portar (siguen en integros): repartir impuestos de cabecera
  * (ICL, IBUA…) y el flete por línea, descuento de pie de factura, facturas en otra moneda, compras
- * por almacén, centros de costos y adjuntar el XML a la factura.
+ * por almacén y centros de costos.
  */
 @Injectable()
 export class ImportacionXmlCompraService {
@@ -81,6 +98,9 @@ export class ImportacionXmlCompraService {
   constructor(
     private readonly repositorio: ImportacionXmlCompraRepositorio,
     private readonly edicion: FacturasProveedorEdicionService,
+    private readonly transacciones: TransaccionesLegado,
+    private readonly reloj: Reloj,
+    private readonly documentos: DocumentosService,
   ) {}
 
   private archivo(
@@ -265,6 +285,76 @@ export class ImportacionXmlCompraService {
       });
       throw error;
     }
-    return { id: creada.id, ref: creada.ref, lineas: lineas.length, avisos: p.avisos };
+    const avisos = [...p.avisos];
+    await this.adjuntar(actor, creada, a, avisos);
+    const homologaciones = this.homologaciones(lineas, eleccion);
+    if (homologaciones.length) {
+      const ahora = formatearFechaHora(this.reloj.ahora());
+      try {
+        await this.transacciones.ejecutar(async (tx) => {
+          for (const h of homologaciones) {
+            await this.repositorio.guardarHomologacion(tx, h, f.nit, ahora);
+          }
+        });
+      } catch (e) {
+        // La factura ya está bien creada: no se borra por esto.
+        // Solo el código del error: el mensaje de la consulta lleva sus parámetros.
+        const codigo = (e as { cause?: { code?: string }; code?: string }).cause?.code;
+        this.log.error(
+          `Cargue XML ${f.numero}: no se guardó la homologación (${codigo ?? 'error'})`,
+        );
+        avisos.push(
+          'La factura quedó creada, pero no se pudo guardar la homologación de los productos: en el próximo cargue habrá que elegirlos de nuevo.',
+        );
+      }
+    }
+    return { id: creada.id, ref: creada.ref, lineas: lineas.length, avisos };
+  }
+
+  /** El archivo de la DIAN en los documentos del borrador (al validar se mueve con la carpeta). */
+  private async adjuntar(
+    actor: UsuarioAutenticado,
+    creada: { id: number; ref: string },
+    a: { originalname: string; buffer: Buffer; size: number } | undefined,
+    avisos: string[],
+  ): Promise<void> {
+    try {
+      await this.documentos.subir(
+        carpetaFacturaProveedor(creada.id, creada.ref),
+        a,
+        actor.id,
+        actor.entity,
+      );
+    } catch (e) {
+      const r = e instanceof HttpException ? (e.getResponse() as { error?: string }) : null;
+      this.log.warn(`Cargue XML ${creada.ref}: no se adjuntó el archivo (${r?.error ?? 'error'})`);
+      avisos.push(
+        `La factura quedó creada, pero no se pudo adjuntar el archivo${r?.error ? ` (${r.error})` : ''}: adjúntelo desde Dolibarr si lo necesita.`,
+      );
+    }
+  }
+
+  /**
+   * Líneas con código en las que se eligió un producto distinto del encontrado (o no se encontró
+   * ninguno). Un código repetido en el XML cuenta una vez (la primera elección).
+   */
+  private homologaciones(
+    lineas: LineaXmlPropuesta[],
+    eleccion: Map<number, { idProducto: number | null }>,
+  ): HomologacionXml[] {
+    const r = new Map<string, HomologacionXml>();
+    for (const l of lineas) {
+      const e = eleccion.get(l.indice);
+      const codigo = l.codigo.trim();
+      if (!e || e.idProducto === null || codigo === '' || r.has(codigo)) continue;
+      if (l.producto?.id === e.idProducto) continue;
+      r.set(codigo, {
+        codigo,
+        descripcion: l.descripcion.trim(),
+        idProducto: e.idProducto,
+        idAnterior: l.producto?.fuente === 'homologacion' ? l.producto.id : null,
+      });
+    }
+    return [...r.values()];
   }
 }

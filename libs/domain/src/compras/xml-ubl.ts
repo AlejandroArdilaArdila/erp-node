@@ -1,10 +1,11 @@
 import { inflateRawSync } from 'node:zlib';
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 /**
- * Lector mínimo de XML para los documentos UBL de la DIAN (factura de proveedor): elementos,
- * atributos, texto, CDATA y entidades. Los prefijos de espacio de nombres se quitan (`cbc:ID` →
- * `ID`): en UBL no hay dos elementos con el mismo nombre local y distinto significado en un mismo
- * nivel. Sin DTD ni entidades externas (no se resuelven: no hay XXE).
+ * Lectura de los documentos UBL de la DIAN (factura de proveedor) con fast-xml-parser, convertida a
+ * un árbol simple de nodos. Los prefijos de espacio de nombres se quitan (`cbc:ID` → `ID`): en UBL
+ * no hay dos elementos con el mismo nombre local y distinto significado en un mismo nivel. Sin DTD
+ * (un DOCTYPE se rechaza: los documentos de la DIAN no lo traen y así no hay entidades declaradas).
  */
 export interface NodoXml {
   nombre: string;
@@ -13,90 +14,60 @@ export interface NodoXml {
   texto: string;
 }
 
-const ENTIDADES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
-const sinPrefijo = (n: string) => n.slice(n.indexOf(':') + 1);
-
-function decodificar(t: string): string {
-  return t.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (m, e: string) => {
-    if (e.startsWith('#x')) return String.fromCodePoint(Number.parseInt(e.slice(2), 16));
-    if (e.startsWith('#')) return String.fromCodePoint(Number.parseInt(e.slice(1), 10));
-    return ENTIDADES[e] ?? m;
-  });
-}
-
 export class XmlInvalido extends Error {}
 
-export function leerXml(xml: string): NodoXml {
-  const raiz: NodoXml = { nombre: '#raiz', attrs: {}, hijos: [], texto: '' };
-  const pila: NodoXml[] = [raiz];
-  let i = xml.charCodeAt(0) === 0xfeff ? 1 : 0;
-  const n = xml.length;
-  while (i < n) {
-    const lt = xml.indexOf('<', i);
-    const actual = pila[pila.length - 1];
-    if (lt === -1) {
-      actual.texto += decodificar(xml.slice(i));
-      break;
-    }
-    if (lt > i) actual.texto += decodificar(xml.slice(i, lt));
-    if (xml.startsWith('<!--', lt)) {
-      const fin = xml.indexOf('-->', lt + 4);
-      if (fin === -1) throw new XmlInvalido('Comentario sin cerrar');
-      i = fin + 3;
-    } else if (xml.startsWith('<![CDATA[', lt)) {
-      const fin = xml.indexOf(']]>', lt + 9);
-      if (fin === -1) throw new XmlInvalido('CDATA sin cerrar');
-      actual.texto += xml.slice(lt + 9, fin);
-      i = fin + 3;
-    } else if (xml.startsWith('<?', lt)) {
-      const fin = xml.indexOf('?>', lt + 2);
-      if (fin === -1) throw new XmlInvalido('Declaración sin cerrar');
-      i = fin + 2;
-    } else if (xml.startsWith('<!', lt)) {
-      // DOCTYPE: no se admite (los documentos de la DIAN no lo traen).
-      throw new XmlInvalido('El XML trae DOCTYPE');
-    } else if (xml[lt + 1] === '/') {
-      const fin = xml.indexOf('>', lt);
-      if (fin === -1) throw new XmlInvalido('Etiqueta sin cerrar');
-      const nombre = sinPrefijo(xml.slice(lt + 2, fin).trim());
-      const cerrado = pila.pop();
-      if (!cerrado || cerrado === raiz || cerrado.nombre !== nombre) {
-        throw new XmlInvalido(`Cierre inesperado de ${nombre}`);
-      }
-      i = fin + 1;
-    } else {
-      // Etiqueta de apertura: el fin es el primer '>' fuera de comillas.
-      let j = lt + 1;
-      let comilla = '';
-      while (j < n) {
-        const c = xml[j];
-        if (comilla) {
-          if (c === comilla) comilla = '';
-        } else if (c === '"' || c === "'") comilla = c;
-        else if (c === '>') break;
-        j++;
-      }
-      if (j >= n) throw new XmlInvalido('Etiqueta sin cerrar');
-      let cuerpo = xml.slice(lt + 1, j);
-      const vacia = cuerpo.endsWith('/');
-      if (vacia) cuerpo = cuerpo.slice(0, -1);
-      const m = /^([^\s/>]+)/.exec(cuerpo);
-      if (!m) throw new XmlInvalido('Etiqueta sin nombre');
-      const nodo: NodoXml = { nombre: sinPrefijo(m[1]), attrs: {}, hijos: [], texto: '' };
-      for (const a of cuerpo
-        .slice(m[0].length)
-        .matchAll(/([^\s=]+)\s*=\s*("([^"]*)"|'([^']*)')/g)) {
-        nodo.attrs[sinPrefijo(a[1])] = decodificar(a[3] ?? a[4] ?? '');
-      }
-      actual.hijos.push(nodo);
-      if (!vacia) pila.push(nodo);
-      i = j + 1;
+/** Elemento de `preserveOrder`: `{ nombre: hijos[], ':@': atributos }` o `{ '#text': texto }`. */
+type ElementoFxp = Record<string, unknown>;
+
+const ATRIBUTOS = ':@';
+const TEXTO = '#text';
+/** DOCTYPE en el prólogo (tras la declaración, comentarios o instrucciones de proceso). */
+const CON_DOCTYPE = /^\uFEFF?\s*(?:(?:<\?[\s\S]*?\?>|<!--[\s\S]*?-->)\s*)*<!DOCTYPE/i;
+
+const lector = new XMLParser({
+  preserveOrder: true,
+  removeNSPrefix: true,
+  ignoreAttributes: false,
+  attributeNamePrefix: '',
+  parseTagValue: false,
+  parseAttributeValue: false,
+  trimValues: false,
+  processEntities: true,
+  htmlEntities: true,
+  ignoreDeclaration: true,
+  ignorePiTags: true,
+});
+
+function aNodo(e: ElementoFxp): NodoXml | null {
+  const nombre = Object.keys(e).find((k) => k !== ATRIBUTOS && k !== TEXTO);
+  if (nombre === undefined) return null;
+  const nodo: NodoXml = { nombre, attrs: {}, hijos: [], texto: '' };
+  for (const [k, v] of Object.entries((e[ATRIBUTOS] ?? {}) as Record<string, unknown>)) {
+    nodo.attrs[k] = String(v);
+  }
+  for (const h of (e[nombre] ?? []) as ElementoFxp[]) {
+    if (TEXTO in h) nodo.texto += String(h[TEXTO]);
+    else {
+      const n = aNodo(h);
+      if (n) nodo.hijos.push(n);
     }
   }
-  if (pila.length !== 1) throw new XmlInvalido('Faltan cierres de etiquetas');
-  const doc = raiz.hijos[0];
-  if (!doc) throw new XmlInvalido('El archivo no tiene contenido XML');
-  return doc;
+  return nodo;
+}
+
+export function leerXml(xml: string): NodoXml {
+  if (CON_DOCTYPE.test(xml)) throw new XmlInvalido('El XML trae DOCTYPE');
+  const valido = XMLValidator.validate(xml);
+  if (valido !== true) {
+    const { line, col } = valido.err;
+    throw new XmlInvalido(`El XML está mal formado (línea ${line}, columna ${col}).`);
+  }
+  const elementos = lector.parse(xml) as ElementoFxp[];
+  for (const e of elementos) {
+    const nodo = aNodo(e);
+    if (nodo) return nodo;
+  }
+  throw new XmlInvalido('El archivo no tiene contenido XML');
 }
 
 /** Hijo directo por nombre local (o por ruta `A/B/C`). */

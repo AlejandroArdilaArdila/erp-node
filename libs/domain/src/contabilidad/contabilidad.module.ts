@@ -23,9 +23,18 @@ import { RetencionesRecibidasRepositorio } from './retenciones-recibidas.reposit
 import { RetencionesRecibidasService } from './retenciones-recibidas.service.js';
 import { CierreFiscalRepositorio } from './cierre-fiscal.repositorio.js';
 import { CierreFiscalService } from './cierre-fiscal.service.js';
+import { ActivosFijosRepositorio } from './activos-fijos.repositorio.js';
+import { ActivosFijosService } from './activos-fijos.service.js';
+import { ActivosRegistrosRepositorio } from './activos-registros.repositorio.js';
+import { ActivosRegistrosService } from './activos-registros.service.js';
+import { DepreciacionesRepositorio } from './depreciaciones.repositorio.js';
+import { DepreciacionesService } from './depreciaciones.service.js';
 import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
 import { NotasContablesService } from './notas-contables.service.js';
+import { NotaContablePdfService } from './nota-contable-pdf.service.js';
 import { NotasGeneradasService } from './notas-generadas.service.js';
+import { PucImportacionRepositorio } from './puc-importacion.repositorio.js';
+import { PucImportacionService } from './puc-importacion.service.js';
 import { PucRepositorio } from './puc.repositorio.js';
 import { PucService } from './puc.service.js';
 import { OperacionBloqueosService } from './operacion-bloqueos.service.js';
@@ -68,13 +77,22 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     InformacionTributariaService,
     PucRepositorio,
     PucService,
+    PucImportacionRepositorio,
+    PucImportacionService,
     PlantillasContablesRepositorio,
     PlantillasContablesService,
     NotasContablesRepositorio,
     NotasContablesService,
+    NotaContablePdfService,
     NotasGeneradasService,
     CierreFiscalRepositorio,
     CierreFiscalService,
+    DepreciacionesRepositorio,
+    DepreciacionesService,
+    ActivosFijosRepositorio,
+    ActivosFijosService,
+    ActivosRegistrosRepositorio,
+    ActivosRegistrosService,
     RetencionesRecibidasRepositorio,
     RetencionesRecibidasService,
     RetencionesConsolidacionRepositorio,
@@ -86,7 +104,10 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RetencionesTarjetasService,
   ],
   exports: [
+    ActivosFijosService,
+    ActivosRegistrosService,
     CierreFiscalService,
+    DepreciacionesService,
     RetencionesRecibidasService,
     RetencionesConsolidacionService,
     RetencionesAjusteService,
@@ -94,7 +115,9 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RetencionesSolicitudesService,
     RetencionesTarjetasService,
     NotasContablesService,
+    NotaContablePdfService,
     PucService,
+    PucImportacionService,
     PlantillasContablesService,
     InformacionTributariaService,
     RegistrosContablesService,

@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import type { TipoDocumento } from './apariencia/color';
 import { AdjuntosApi } from './pestanas-ficha';
 import { abrirVistaPrevia, tipoVistaPrevia, urlVistaPrevia } from './vista-previa';
 
@@ -40,6 +41,8 @@ import { abrirVistaPrevia, tipoVistaPrevia, urlVistaPrevia } from './vista-previ
         class="avatar"
         [class.inactivo]="inactivo()"
         [attr.data-tono]="tono()"
+        [attr.data-doc]="tipoDocumento()"
+        [class.con-tipo]="tipoDocumento() !== null"
         [style.background]="color()"
       >
         @if (icono(); as i) {
@@ -99,6 +102,12 @@ import { abrirVistaPrevia, tipoVistaPrevia, urlVistaPrevia } from './vista-previ
     .avatar.inactivo {
       background: var(--mat-sys-surface-container-highest);
       color: var(--mat-sys-on-surface-variant);
+    }
+    /* Documento: el color representativo de su tipo (Apariencia), también en borrador. */
+    .avatar.con-tipo {
+      background: var(--erp-doc-fondo);
+      color: var(--erp-doc-texto);
+      border-left: 4px solid var(--erp-doc);
     }
     .texto {
       display: flex;
@@ -186,6 +195,8 @@ export class ResumenFicha {
   /** Color del recuadro sin imagen (p. ej. el de una categoría). */
   readonly color = input<string | null>(null);
   readonly tono = input<'primario' | 'terciario'>('primario');
+  /** Tipo de documento: el recuadro toma su color (nucleo/apariencia/color.ts, TipoDocumento). */
+  readonly tipoDocumento = input<TipoDocumento | null>(null);
   /** URL de la ficha en la API: su primera imagen es la miniatura (null: sin imagen). */
   readonly documentos = input<string | null>(null);
 

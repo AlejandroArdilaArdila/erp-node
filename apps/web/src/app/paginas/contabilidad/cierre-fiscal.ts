@@ -8,12 +8,14 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import { MatAutocompleteModule } from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatTabsModule } from '@angular/material/tabs';
 import {
   FilterService,
   type GridComponent,
@@ -25,6 +27,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { type EleccionPdfNota, OpcionesPdfNota, urlPdfNota } from './opciones-pdf-nota';
 import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
@@ -40,6 +43,7 @@ import {
   type VistaPreviaCierre,
 } from './cierre-fiscal-api';
 import { pesosLibro } from './contabilidad-api';
+import { DepreciacionesCierre } from './depreciaciones-cierre';
 
 const ESTADOS: Record<number, string> = { 0: 'Borrador', 10: 'Validado', 20: 'Anulado' };
 
@@ -56,13 +60,15 @@ type LineaVista = Omit<LineaCierre, 'debito' | 'credito'> & {
 type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
 
 /**
- * Cierre fiscal (reemplaza cierreFiscal.php de integros, sin la pestaña de depreciaciones): cuentas
+ * Cierre fiscal (reemplaza cierreFiscal.php de integros; la pestaña Depreciaciones es
+ * DepreciacionesCierre): cuentas
  * de utilidad y pérdida, vista previa de las clases 4 a 7 por cuenta y tercero, generar la nota de
  * cierre (periodo 13 si la empresa cierra periodos) e historial con anular. Lectura con
  * integros.contabilidad.read; escribir con integros.cierreFiscal.write.
  *
  * Vista previa e historial son grillas (`cierre-fiscal-vista-previa`, `cierre-fiscal-historial`).
- * En el historial, ↑/↓ con el foco en la grilla eligen el cierre y X anula el seleccionado. Las
+ * En el historial, ↑/↓ con el foco en la grilla eligen el cierre, I abre su PDF (el de integros:
+ * carta u oficio, una o dos copias) y X anula el seleccionado. Las
  * grillas traen sus teclas (F filtrar, G ir a la grilla, C columnas, T vista), pero en esta página
  * F (fecha de la nota) y G (generar cierre) siguen siendo de sus campos, que se registran antes.
  */
@@ -71,6 +77,7 @@ type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
   imports: [
     Atajo,
     BarraGrilla,
+    DepreciacionesCierre,
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
@@ -79,11 +86,21 @@ type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
+    MatTabsModule,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <mat-tab-group
+      animationDuration="0ms"
+      mat-stretch-tabs="false"
+      [selectedIndex]="pestana()"
+      (selectedIndexChange)="pestana.set($event)"
+    >
+      <mat-tab label="Cierre fiscal">
+        <ng-template matTabContent>
+          <div class="contenido">
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -409,8 +426,17 @@ type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
             </e-column>
           </e-columns>
         </ejs-grid>
-        @if (puedeEscribir()) {
-          <div class="fila">
+        <div class="fila">
+          <button
+            mat-stroked-button
+            erpAtajo="I"
+            erpAtajoEtiqueta="PDF del cierre seleccionado"
+            [disabled]="!seleccionado()"
+            (click)="verPdf()"
+          >
+            <mat-icon>picture_as_pdf</mat-icon> PDF del cierre seleccionado
+          </button>
+          @if (puedeEscribir()) {
             <button
               mat-stroked-button
               class="peligro"
@@ -420,16 +446,26 @@ type CierreVista = CierreFila & { periodo: string; estadoTexto: string };
             >
               <mat-icon>block</mat-icon> Anular cierre seleccionado
             </button>
-          </div>
-        }
+          }
+        </div>
       }
     </section>
+          </div>
+        </ng-template>
+      </mat-tab>
+      <mat-tab label="Depreciaciones">
+        <ng-template matTabContent>
+          <erp-depreciaciones-cierre />
+        </ng-template>
+      </mat-tab>
+    </mat-tab-group>
   `,
   styles: `
-    :host {
+    .contenido {
       display: flex;
       flex-direction: column;
       gap: 1rem;
+      padding-top: 1rem;
     }
     h2 {
       margin: 0 0 0.5rem;
@@ -539,6 +575,8 @@ export class CierreFiscal implements OnInit {
   protected readonly puedeEscribir = computed(() =>
     this.sesion.tiene('integros.cierreFiscal.write'),
   );
+  /** 0 cierre fiscal, 1 depreciaciones. */
+  protected readonly pestana = signal(0);
   protected readonly error = signal<string | null>(null);
   protected readonly aviso = signal<string | null>(null);
   protected readonly ocupado = signal(false);
@@ -570,7 +608,7 @@ export class CierreFiscal implements OnInit {
   protected readonly historial = signal<CierreFila[]>([]);
   /** Id del cierre seleccionado en la grilla del historial (null: ninguno). */
   protected readonly sel = signal<number | null>(null);
-  private readonly seleccionado = computed(
+  protected readonly seleccionado = computed(
     () => this.historial().find((h) => h.id === this.sel()) ?? null,
   );
   protected readonly anulable = computed(() => {
@@ -738,6 +776,27 @@ export class CierreFiscal implements OnInit {
 
   protected marcarResultado(e: RowDataBoundEventArgs): void {
     if ((e.data as LineaVista | undefined)?.esResultado) e.row?.classList.add('resultado');
+  }
+
+  /** El PDF de la nota del cierre seleccionado, en otra pestaña. */
+  protected async verPdf(): Promise<void> {
+    const h = this.seleccionado();
+    if (!h) return;
+    const o = await firstValueFrom(
+      this.dialogo
+        .open<OpcionesPdfNota, unknown, EleccionPdfNota>(OpcionesPdfNota, {
+          data: { titulo: `PDF del cierre ${h.ref}`, columnas: false },
+          width: '28rem',
+        })
+        .afterClosed(),
+    );
+    if (o) {
+      window.open(
+        urlPdfNota(`/api/web/contabilidad/cierre-fiscal/${h.id}/pdf`, o),
+        '_blank',
+        'noopener',
+      );
+    }
   }
 
   /** La fila elegida (clic o ↑/↓, que maneja VistaGrilla) es la que anula X. */

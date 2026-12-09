@@ -4,6 +4,7 @@ import {
   computed,
   DestroyRef,
   effect,
+  forwardRef,
   inject,
   input,
   output,
@@ -53,6 +54,7 @@ import {
   type ProductoCompra,
   TIPOS_DOLIBARR,
   TIPOS_FACTURA_PROVEEDOR,
+  tipoDocumentoCompra,
 } from './compras-api';
 import {
   type DatosCabeceraFactura,
@@ -61,12 +63,14 @@ import {
   DialogoLineaFactura,
   type DatosMotivoCierre,
   DialogoAnularNota,
-  crearNotaDeFactura,
 } from './dialogos-factura-proveedor';
 import { decimalCorto } from './numeros-compra';
 import { PestanaMovimientosFacturaProveedor } from './movimientos-factura-proveedor';
 import { PedidoLineaOrden } from './pedido-linea-orden';
 import { PagoEgresoProveedor } from './pago-egreso-proveedor';
+import { NotaCreditoProveedor, type NotaProveedorCreada } from './nota-credito-proveedor';
+import { FichaEgreso } from '../egresos/ficha-egreso';
+import { type PestanaTitulo, PestanasTitulo } from '../../nucleo/pestanas-titulo';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import {
@@ -80,9 +84,16 @@ import {
   type CorreoSoporte,
   type DatosCorreoSoporte,
 } from './correo-documento-soporte';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 export type PestanaFactura =
-  'factura' | 'productos' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
+  | 'factura'
+  | 'informacion'
+  | 'productos'
+  | 'movimientos'
+  | 'dian'
+  | 'documentos'
+  | 'eventos';
 type Linea = FichaFacturaProveedor['lineas'][number];
 
 /** "el documento soporte" o "la nota de ajuste", para los mensajes. */
@@ -95,20 +106,29 @@ const nombreSoporte = (f: { tipo: string }): string =>
  * de egreso que la pagan, descuentos aplicados, documentos relacionados, DIAN (documento soporte o
  * RADIAN), asiento registrado, documentos y eventos.
  *
- * Teclas: P pagar con comprobante de egreso; U anular el último egreso validado (los demás con su
- * botón Anular en la tabla de pagos); D nota crédito de la factura; X anular la factura con nota
- * crédito (en una nota crédito, anularla); V validar el borrador (factura, nota crédito o documento soporte); B abandonar
- * la factura (borra su asiento); E reabrir la abandonada; T transmitir el documento soporte a la
- * DIAN; F su PDF y C enviarlo por correo.
+ * Pestañas junto al título (como la factura de venta): D abre la nota crédito (o de ajuste) y P el
+ * pago con comprobante de egreso, cada uno en su pestaña ámbar que ocupa todo el espacio y conserva
+ * lo escrito al cambiar de pestaña; creada la nota (en borrador) o registrado el egreso, la pestaña
+ * pasa a mostrarlo. Las notas crédito y los egresos existentes van como pestañas de consulta. F
+ * vuelve a la factura. En la pestaña Factura la grilla de productos es lo único que se desplaza;
+ * pagos, documentos relacionados e información van en «Pagos e información».
+ *
+ * Teclas: U anular el último egreso validado (los demás con su botón Anular en la tabla de pagos);
+ * X anular la factura con nota crédito (en una nota crédito, anularla); V validar el borrador
+ * (factura, nota crédito o documento soporte); B abandonar la factura (borra su asiento); E
+ * reabrir la abandonada; T transmitir el documento soporte a la DIAN; I su PDF y C enviarlo por
+ * correo.
  *
  * Líneas y pagos son grillas con filtros por columna, exportar y vista (claves
  * `compras-ficha-factura-lineas` y `compras-ficha-factura-pagos`); en los pagos los descuentos
- * aplicados (notas crédito) van como filas sin estado. Las letras de la ficha (F, C, T) ganan a las
+ * aplicados (notas crédito) van como filas sin estado. Las letras de la ficha (C, T) ganan a las
  * de la barra de la grilla.
  */
+
 @Component({
   selector: 'erp-ficha-factura-proveedor',
   imports: [
+    CeldaProducto,
     BarraGrilla,
     ClicFila,
     DocumentosRelacionados,
@@ -130,6 +150,10 @@ const nombreSoporte = (f: { tipo: string }): string =>
     PestanaMovimientosFacturaProveedor,
     PedidoLineaOrden,
     PagoEgresoProveedor,
+    NotaCreditoProveedor,
+    FichaEgreso,
+    forwardRef(() => FichaFacturaProveedorComponente),
+    PestanasTitulo,
     Atajo,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
@@ -146,10 +170,24 @@ const nombreSoporte = (f: { tipo: string }): string =>
       <p>La factura {{ r }} fue eliminada.</p>
     }
     @if (f(); as f) {
+      <!-- Dentro de otra ficha (la nota en su pestaña) no hay panel que muestre sus pestañas. -->
+      @if (anidada() && pestanasTitulo().length > 0) {
+        <erp-pestanas-titulo
+          class="pestanas-propias"
+          [titulo]="tipos[f.tipo] + ' ' + f.ref"
+          [pestanas]="pestanasTitulo()"
+          [activa]="pestanaActiva()"
+          (elegir)="elegirPestana($event)"
+          (cerrarPestana)="cerrarPestana($event)"
+        />
+      }
+      <!-- La factura; con otra pestaña del título abierta queda oculta (conserva su estado). -->
+      <div class="vista-factura" [class.oculta]="vista() !== 'factura'">
       <erp-resumen-ficha
         [titulo]="tipos[f.tipo] + ' ' + f.ref"
         [detalle]="'Creada por ' + (f.usuario ?? '—') + ' el ' + fecha(f.creada)"
         icono="request_page"
+        [tipoDocumento]="tipoDoc(f.tipo)"
         [inactivo]="f.estado === 'abandonada' || f.estado === 'borrador'"
       >
         <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
@@ -190,8 +228,8 @@ const nombreSoporte = (f: { tipo: string }): string =>
             @if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
               <a
                 mat-stroked-button
-                erpAtajo="F"
-                erpAtajoEtiqueta="PDF del documento"
+                erpAtajo="I"
+                erpAtajoEtiqueta="PDF del documento (imprimir)"
                 [href]="'/api/web/compras/facturas/' + f.id + '/pdf-soporte'"
                 target="_blank"
                 rel="noopener"
@@ -215,11 +253,13 @@ const nombreSoporte = (f: { tipo: string }): string =>
                 mat-stroked-button
                 erpAtajo="D"
                 [erpAtajoEtiqueta]="
-                  f.tipo === 'soporte'
-                    ? 'Nota de ajuste del documento soporte'
-                    : 'Nota crédito de la factura'
+                  notaAbierta()
+                    ? 'Ir a la nota'
+                    : f.tipo === 'soporte'
+                      ? 'Nota de ajuste del documento soporte'
+                      : 'Nota crédito de la factura'
                 "
-                (click)="notaCredito(f)"
+                (click)="abrirNota()"
                 [disabled]="ocupado()"
               >
                 <mat-icon>undo</mat-icon>
@@ -275,8 +315,8 @@ const nombreSoporte = (f: { tipo: string }): string =>
               <button
                 mat-flat-button
                 erpAtajo="P"
-                erpAtajoEtiqueta="Pagar con comprobante de egreso"
-                (click)="pagando.set(!pagando())"
+                [erpAtajoEtiqueta]="pagoAbierto() ? 'Ir al pago' : 'Pagar con comprobante de egreso'"
+                (click)="abrirPago()"
                 [disabled]="ocupado()"
               >
                 <mat-icon>payments</mat-icon> Pagar
@@ -322,15 +362,6 @@ const nombreSoporte = (f: { tipo: string }): string =>
           </div>
         }
       </erp-resumen-ficha>
-
-      @if (pagando() && f.acciones.pagar && f.idTercero) {
-        <erp-pago-egreso-proveedor
-          [idProveedor]="f.idTercero"
-          [idFactura]="f.id"
-          (registrado)="alPagar(f.id, $event)"
-          (cancelar)="pagando.set(false)"
-        />
-      }
 
       <div class="cabecera">
         <div class="izquierda">
@@ -474,6 +505,8 @@ const nombreSoporte = (f: { tipo: string }): string =>
       <mat-tab-nav-panel #panel class="panel">
         @switch (pestana()) {
           @case ('factura') {
+            <!-- Productos y totales llenan lo visible: la grilla es lo único que se desplaza. -->
+            <div class="zona-lineas">
             @if (f.acciones.lineas) {
               <div class="agregar">
                 <mat-form-field class="buscador">
@@ -528,13 +561,15 @@ const nombreSoporte = (f: { tipo: string }): string =>
                 </button>
               </div>
             }
+            <div class="grilla-lineas">
             <ejs-grid
               erpVistaGrilla="compras-ficha-factura-lineas"
               #vistaL="vistaGrilla"
               [dataSource]="filasLineas()"
               locale="es"
-              [allowPaging]="f.lineas.length > 50"
-              [pageSettings]="{ pageSize: 50, pageSizes: [25, 50, 100, 500] }"
+              height="100%"
+              [allowPaging]="f.lineas.length > 500"
+              [pageSettings]="{ pageSize: 500, pageSizes: [100, 500, 1000] }"
               [allowSorting]="true"
               [allowFiltering]="true"
               [filterSettings]="{
@@ -564,18 +599,19 @@ const nombreSoporte = (f: { tipo: string }): string =>
               <e-columns>
                 <e-column field="producto" headerText="Producto" width="320">
                   <ng-template #template let-l>
-                    @if (l.ref && l.idProducto) {
-                      <a [href]="'/v/productos/' + l.idProducto" target="_blank" rel="noopener"
-                        ><strong>{{ l.ref }}</strong></a
-                      >
-                    }
-                    {{ l.nombre ?? l.descripcion }}
-                    @if (l.regalo) {
-                      <span class="chip">Regalo</span>
-                    }
-                    @if (l.centroCostos) {
-                      <span class="pista">Centro de costos: {{ l.centroCostos }}</span>
-                    }
+                    <erp-celda-producto
+                      [nombre]="l.nombre ?? l.descripcion"
+                      [ref]="l.ref"
+                      [idProducto]="l.idProducto"
+                      [codigoBarras]="l.codigoBarras"
+                    >
+                      @if (l.regalo) {
+                        <span class="chip">Regalo</span>
+                      }
+                      @if (l.centroCostos) {
+                        <span class="pista">Centro de costos: {{ l.centroCostos }}</span>
+                      }
+                    </erp-celda-producto>
                   </ng-template>
                   <ng-template #filterTemplate>
                     <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosL" />
@@ -687,6 +723,7 @@ const nombreSoporte = (f: { tipo: string }): string =>
                 }
               </e-columns>
             </ejs-grid>
+            </div>
 
             <div class="totales">
               <dl>
@@ -706,8 +743,10 @@ const nombreSoporte = (f: { tipo: string }): string =>
                 <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
               </dl>
             </div>
-
-            <h3>Pagos (comprobantes de egreso)</h3>
+            </div>
+          }
+          @case ('informacion') {
+            <h3 class="primero">Pagos (comprobantes de egreso)</h3>
             @if (f.egresos.length === 0 && f.creditos.length === 0) {
               <p class="vacio">Sin pagos registrados.</p>
             } @else {
@@ -985,9 +1024,119 @@ const nombreSoporte = (f: { tipo: string }): string =>
           }
         }
       </mat-tab-nav-panel>
+      </div>
+      <!-- Documentos en pestañas junto al título: los que se crean (se conservan al cambiar de
+           pestaña) y los ya creados (notas crédito y comprobantes de egreso), solo el que se mira. -->
+      @if (notaAbierta()) {
+        <erp-nota-credito-proveedor
+          [class.oculta]="vista() !== 'nota-nueva'"
+          [idFactura]="f.id"
+          [refFactura]="f.ref"
+          (creada)="notaCreada($event)"
+          (cancelar)="cerrarNota()"
+        />
+      }
+      @if (pagoAbierto() && f.idTercero) {
+        <div class="vista-doc vista-pago" [class.oculta]="vista() !== 'pago-nuevo'">
+          <header class="encabezado-pago">
+            <mat-icon>payments</mat-icon>
+            <div>
+              <span class="tipo">Comprobante de egreso</span>
+              <strong>Pago de la factura {{ f.ref }}</strong>
+            </div>
+          </header>
+          <erp-pago-egreso-proveedor
+            [idProveedor]="f.idTercero"
+            [idFactura]="f.id"
+            (registrado)="alPagar(f.id, $event)"
+            (cancelar)="cerrarPago()"
+          />
+        </div>
+      }
+      @if (documentoVisto(); as d) {
+        <div class="vista-doc documento">
+          @if (d.tipo === 'nota') {
+            <erp-ficha-factura-proveedor
+              [id]="d.id"
+              [anidada]="true"
+              (cambiada)="alCambiarNota(f.id)"
+            />
+          } @else {
+            <erp-ficha-egreso [id]="d.id" (cambiado)="alCambiarEgreso(f.id)" />
+          }
+        </div>
+      }
     }
   `,
   styles: `
+    .vista-factura {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+    .oculta {
+      display: none !important;
+    }
+    /* Documento en su pestaña: ocupa la ficha y se desplaza solo. */
+    .vista-doc {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+    }
+    .vista-doc.documento {
+      padding: 0.5rem 0;
+    }
+    .vista-pago {
+      padding: 0.75rem 1rem;
+      background: var(--erp-nota-fondo);
+      border-top: 3px solid var(--erp-nota);
+    }
+    .vista-pago ::ng-deep .pago {
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    /* El encabezado de la pestaña ya dice qué es. */
+    .vista-pago ::ng-deep .pago > h3 {
+      display: none;
+    }
+    .encabezado-pago {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      margin-bottom: 0.5rem;
+      color: var(--erp-nota);
+    }
+    .encabezado-pago div {
+      display: flex;
+      flex-direction: column;
+    }
+    .encabezado-pago .tipo {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    h3.primero {
+      margin-top: 0;
+    }
+    .pestanas-propias {
+      flex: none;
+      margin-bottom: 0.5rem;
+    }
+    /* Productos y totales llenan lo visible del panel; la grilla se desplaza sola. */
+    .zona-lineas {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 18rem;
+    }
+    .grilla-lineas {
+      flex: 1;
+      min-height: 0;
+    }
     .agregar {
       display: flex;
       flex-wrap: wrap;
@@ -1250,23 +1399,69 @@ export class FichaFacturaProveedorComponente {
   readonly id = input.required<number>();
   /** Pestaña al abrir (la factura recién creada abre la grilla de productos). */
   readonly pestanaInicial = input<PestanaFactura | null>(null);
+  /** Va dentro de otra ficha (la nota en su pestaña): muestra ella misma sus pestañas. */
+  readonly anidada = input(false);
   /** Título para el panel ("ref · proveedor"). */
   readonly cargada = output<string>();
   /** La cabecera cambió (para recargar el listado). */
   readonly cambiada = output<void>();
   /** El borrador se eliminó. */
   readonly eliminada = output<void>();
-  /** Abrir otra factura (la nota crédito recién creada). */
+  /** Abrir otra factura (la nota de anulación recién creada). */
   readonly abrir = output<number>();
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
   protected readonly ocupado = signal(false);
-  /** Formulario de pago con egreso abierto. */
-  protected readonly pagando = signal(false);
+  /** Nota crédito (o de ajuste) en creación: va en su propia pestaña, junto al título. */
+  readonly notaAbierta = signal(false);
+  /** Pago con comprobante de egreso en creación, también en su pestaña. */
+  readonly pagoAbierto = signal(false);
+  /**
+   * Lo que se ve a todo el espacio de la ficha: la factura, un documento en creación
+   * ('nota-nueva', 'pago-nuevo') o uno ya creado ('nota-<id>', 'egreso-<id>').
+   */
+  readonly vista = signal<string>('factura');
+  /** Pestañas junto al título para el panel lateral o la ventana (ver PestanasTitulo). */
+  readonly pestanasTitulo = computed<PestanaTitulo[]>(() => {
+    const f = this.f();
+    const nota = f?.tipo === 'soporte' ? 'Nota de ajuste' : 'Nota crédito';
+    return [
+      ...(this.notaAbierta()
+        ? [{ id: 'nota-nueva', texto: nota, icono: 'undo', cerrable: true }]
+        : []),
+      ...(this.pagoAbierto()
+        ? [{ id: 'pago-nuevo', texto: 'Pagar', icono: 'payments', cerrable: true }]
+        : []),
+      // Las notas crédito de la factura (tipo 2 de Dolibarr); en una nota, su factura no.
+      ...(f?.relacionadas ?? [])
+        .filter((r) => r.tipo === 2)
+        .map((r) => ({
+          id: `nota-${r.id}`,
+          texto: r.ref,
+          icono: 'undo',
+          ayuda: `${this.tiposDolibarr[r.tipo] ?? 'Nota crédito'} ${r.ref}`,
+          tono: 'documento' as const,
+        })),
+      ...(f?.egresos ?? []).map((e) => ({
+        id: `egreso-${e.id}`,
+        texto: e.ref,
+        icono: 'payments',
+        ayuda: `Comprobante de egreso ${e.ref}${e.estado === 'anulado' ? ' (anulado)' : ''}`,
+        tono: 'documento' as const,
+      })),
+    ];
+  });
+  readonly pestanaActiva = computed(() => (this.vista() === 'factura' ? null : this.vista()));
+  /** Nota o egreso ya creado que se está mirando. */
+  protected readonly documentoVisto = computed(() => {
+    const m = /^(nota|egreso)-(\d+)$/.exec(this.vista());
+    return m ? { tipo: m[1] as 'nota' | 'egreso', id: Number(m[2]) } : null;
+  });
   /** Ref. del borrador recién eliminado (la ficha queda vacía). */
   protected readonly eliminadaRef = signal<string | null>(null);
 
   protected readonly tipos = TIPOS_FACTURA_PROVEEDOR;
+  protected readonly tipoDoc = tipoDocumentoCompra;
   protected readonly tiposDolibarr = TIPOS_DOLIBARR;
   protected readonly estados = ESTADOS_FACTURA_PROVEEDOR;
   protected readonly estadoDian: Record<string, string> = {
@@ -1330,7 +1525,7 @@ export class FichaFacturaProveedorComponente {
     (this.f()?.lineas ?? [])
       .map((l) => ({
         ...l,
-        producto: `${l.ref ?? ''} ${l.nombre ?? l.descripcion ?? ''}`.trim(),
+        producto: [l.ref, l.nombre ?? l.descripcion, l.codigoBarras].filter(Boolean).join(' '),
         cantidadN: Number(l.cantidad),
         precioN: Number(l.precio),
         descuentoTexto: l.descuentoMonto
@@ -1392,6 +1587,9 @@ export class FichaFacturaProveedorComponente {
       const id = this.id();
       untracked(() => {
         this.pestana.set(this.pestanaInicial() ?? 'factura');
+        this.notaAbierta.set(false);
+        this.pagoAbierto.set(false);
+        this.vista.set('factura');
         this.totalVirtual.set(null);
         void this.cargar(id);
       });
@@ -1405,25 +1603,60 @@ export class FichaFacturaProveedorComponente {
     await this.cargar(id);
   }
 
-  /** Nota crédito de la factura: el panel para elegir los productos; creada, se abre. */
-  protected async notaCredito(f: FichaFacturaProveedor): Promise<void> {
-    this.ocupado.set(true);
-    this.error.set(null);
-    try {
-      const r = await crearNotaDeFactura(this.dialogo, this.api, f.id);
-      if (!r) return;
-      this.aviso.open(
-        `${r.soporte ? 'Nota de ajuste' : 'Nota crédito'} ${r.ref} creada en borrador.`,
-        'Cerrar',
-        { duration: 5000 },
-      );
-      this.cambiada.emit();
-      this.abrir.emit(r.id);
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-    } finally {
-      this.ocupado.set(false);
-    }
+  protected abrirNota(): void {
+    this.notaAbierta.set(true);
+    this.vista.set('nota-nueva');
+  }
+
+  protected abrirPago(): void {
+    this.pagoAbierto.set(true);
+    this.vista.set('pago-nuevo');
+  }
+
+  /** Pestaña elegida junto al título: `null` es la factura. */
+  elegirPestana(id: string | null): void {
+    this.vista.set(id !== null && this.pestanasTitulo().some((p) => p.id === id) ? id : 'factura');
+  }
+
+  /** La × de una pestaña: solo las de documentos en creación se cierran. */
+  cerrarPestana(id: string): void {
+    if (id === 'nota-nueva') this.cerrarNota();
+    if (id === 'pago-nuevo') this.cerrarPago();
+  }
+
+  cerrarNota(): void {
+    this.notaAbierta.set(false);
+    if (this.vista() === 'nota-nueva') this.vista.set('factura');
+  }
+
+  cerrarPago(): void {
+    this.pagoAbierto.set(false);
+    if (this.vista() === 'pago-nuevo') this.vista.set('factura');
+  }
+
+  /** Creada la nota (en borrador), su pestaña pasa a mostrarla para revisarla y validarla. */
+  protected async notaCreada(r: NotaProveedorCreada): Promise<void> {
+    this.cerrarNota();
+    this.aviso.open(
+      `${r.soporte ? 'Nota de ajuste' : 'Nota crédito'} ${r.ref} creada en borrador.`,
+      'Cerrar',
+      { duration: 5000 },
+    );
+    this.cambiada.emit();
+    await this.cargar(this.id());
+    this.vista.set(`nota-${r.id}`);
+  }
+
+  /** La nota abierta en su pestaña cambió (validada, anulada…): la factura se recarga. */
+  protected async alCambiarNota(id: number): Promise<void> {
+    this.cambiada.emit();
+    await this.cargar(id);
+  }
+
+  /** Se anuló el egreso abierto en su pestaña: la factura vuelve a quedar pendiente. */
+  protected async alCambiarEgreso(id: number): Promise<void> {
+    this.cambiada.emit();
+    await this.cargar(id);
   }
 
   /**
@@ -1869,8 +2102,9 @@ export class FichaFacturaProveedorComponente {
     }
   }
 
+  /** Registrado el pago, su pestaña pasa a mostrar el comprobante de egreso creado. */
   protected async alPagar(id: number, r: EgresoRegistrado): Promise<void> {
-    this.pagando.set(false);
+    this.cerrarPago();
     const pagadas = r.pagadas.length;
     this.aviso.open(
       `Comprobante de egreso ${r.ref} registrado.${pagadas > 0 ? ` ${pagadas === 1 ? 'Una factura quedó pagada' : `${pagadas} facturas quedaron pagadas`}.` : ''}`,
@@ -1879,6 +2113,7 @@ export class FichaFacturaProveedorComponente {
     );
     this.cambiada.emit();
     await this.cargar(id);
+    if (this.f()?.egresos.some((e) => e.id === r.idEgreso)) this.vista.set(`egreso-${r.idEgreso}`);
   }
 
   /** El egreso validado más reciente: lleva la letra U. */
@@ -1981,7 +2216,11 @@ export class FichaFacturaProveedorComponente {
     this.error.set(null);
     try {
       const f = await this.api.ficha(id);
-      if (this.f()?.id !== f.id) this.pagando.set(false);
+      if (this.f()?.id !== f.id) {
+        this.notaAbierta.set(false);
+        this.pagoAbierto.set(false);
+        this.vista.set('factura');
+      }
       this.f.set(f);
       // La grilla solo existe en borrador editable.
       if (!this.pestanas().some((p) => p.id === this.pestana())) this.pestana.set('factura');
@@ -2027,6 +2266,7 @@ export class FichaFacturaProveedorComponente {
   protected pestanas(): Array<{ id: PestanaFactura; texto: string }> {
     return [
       { id: 'factura', texto: 'Factura' },
+      { id: 'informacion', texto: 'Pagos e información' },
       // La grilla por línea es de facturas (la nota crédito cambia sus líneas en la tabla).
       ...(this.f()?.acciones.lineas &&
       this.f()?.tipo !== 'nota_credito' &&

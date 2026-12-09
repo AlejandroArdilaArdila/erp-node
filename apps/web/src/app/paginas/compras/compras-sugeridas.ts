@@ -49,6 +49,7 @@ import { FichaProductoPestanas } from '../productos/ficha-producto-pestanas';
 import { ExcelComprasSugeridas } from './excel-compras-sugeridas';
 import { FormulasComprasSugeridas } from './formulas-compras-sugeridas';
 import { HistorialComprasSugeridas, NotasAnalisis } from './historial-compras-sugeridas';
+import { OrdenesCreadasSugeridas } from './ordenes-creadas-sugeridas';
 import {
   type ConfiguracionGrilla,
   ConfiguracionComprasSugeridas,
@@ -75,6 +76,7 @@ import {
   proveedoresDistintos,
 } from './pedido-sugeridas';
 import { celdaDestino, esTeclaDeNavegacion } from './navegacion-celdas';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 const NUMEROS = [
   'precioMostrado',
@@ -132,6 +134,7 @@ const cantidad = (n: number | null | undefined) =>
 @Component({
   selector: 'erp-compras-sugeridas',
   imports: [
+    CeldaProducto,
     GridModule,
     Atajo,
     ClicFila,
@@ -151,6 +154,7 @@ const cantidad = (n: number | null | undefined) =>
     FichaProductoPestanas,
       FormulasComprasSugeridas,
       HistorialComprasSugeridas,
+      OrdenesCreadasSugeridas,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -199,6 +203,15 @@ const cantidad = (n: number | null | undefined) =>
           (click)="historialAbierto.set(true)"
         >
           <mat-icon>history</mat-icon> Historial
+        </button>
+        <button
+          mat-stroked-button
+          erpAtajo="O"
+          erpAtajoEtiqueta="Órdenes creadas desde aquí"
+          matTooltip="Las órdenes de compra que se crearon desde esta grilla, con su estado actual"
+          (click)="ordenesCreadasAbiertas.set(true)"
+        >
+          <mat-icon>receipt_long</mat-icon> Órdenes creadas
         </button>
         <button
           mat-stroked-button
@@ -523,14 +536,33 @@ const cantidad = (n: number | null | undefined) =>
                 />
               </ng-template>
             </e-column>
-            <e-column field="ref" headerText="Ref." width="130">
+            <e-column field="ref" headerText="Ref." width="130" [visible]="false">
               <ng-template #filterTemplate>
                 <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
               </ng-template>
             </e-column>
             <e-column field="producto" headerText="Producto" width="260">
+              <ng-template #template let-p>
+                <erp-celda-producto
+                  [nombre]="p.producto"
+                  [ref]="p.ref"
+                  [idProducto]="p.id"
+                  [codigoBarras]="p.codigoBarras"
+                />
+              </ng-template>
               <ng-template #filterTemplate>
                 <erp-filtro-columna campo="producto" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="codigoBarras"
+              headerText="Código de barras"
+              width="160"
+              [visible]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="codigoBarras" tipo="texto" [filtros]="c.filtros" />
               </ng-template>
             </e-column>
             <e-column field="proveedor" headerText="Proveedor" width="200">
@@ -870,6 +902,15 @@ const cantidad = (n: number | null | undefined) =>
         (cerrar)="cerrar()"
       >
         <erp-ficha-producto-pestanas [id]="f" (cambiado)="c.cargar()" />
+      </erp-panel-lateral>
+    }
+    @if (ordenesCreadasAbiertas()) {
+      <erp-panel-lateral
+        titulo="Órdenes creadas"
+        subtitulo="Compras sugeridas"
+        (cerrar)="ordenesCreadasAbiertas.set(false)"
+      >
+        <erp-ordenes-creadas-sugeridas />
       </erp-panel-lateral>
     }
     @if (historialAbierto()) {
@@ -1232,6 +1273,8 @@ export class ComprasSugeridas implements OnInit {
     });
   }
 
+  /** Panel de las órdenes creadas desde la grilla (pestaña "Historial de órdenes" de integros). */
+  protected readonly ordenesCreadasAbiertas = signal(false);
   /** Panel del historial de análisis. */
   protected readonly historialAbierto = signal(false);
   protected readonly guardandoAnalisis = signal(false);

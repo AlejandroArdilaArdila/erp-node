@@ -45,6 +45,7 @@ function crear(
   const repositorio = {
     extrafields: vi.fn().mockResolvedValue([]),
     consultar: vi.fn().mockResolvedValue({ filas: [], total: 0 }),
+    resumen: vi.fn().mockResolvedValue({ documentos: 3 }),
     ficha: vi.fn().mockResolvedValue(opciones.ficha === undefined ? FICHA : opciones.ficha),
     lineas: vi.fn().mockResolvedValue([]),
     egresos: vi.fn().mockResolvedValue([]),
@@ -79,6 +80,7 @@ function crear(
     new AlcanceComprasService(constantesFalsas as never, almacenes as never),
     radian as never,
     documentos as never,
+    { ahora: () => new Date(2026, 11, 8, 23, 30) },
   );
   return { servicio, repositorio, almacenes, radian, documentos };
 }
@@ -185,6 +187,35 @@ describe('FacturasProveedorService', () => {
     expect(definicion.campos).toHaveProperty('almacen');
     await expect(
       servicio.consultar(
+        USUARIO,
+        {
+          desde: 0,
+          cantidad: 50,
+          filtros: [{ campo: 'notaPrivada', operador: 'contiene', valores: ['x'] }],
+        },
+        () => false,
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('resumen (KPI): mismos filtros validados y alcance que la grilla; vencido contra hoy local', async () => {
+    const { servicio, repositorio } = crear();
+    const filtros = [{ campo: 'estado', operador: 'igual', valores: ['pendiente', 'parcial'] }];
+    await expect(
+      servicio.resumen(USUARIO, { desde: 100, cantidad: 50, filtros }, () => false),
+    ).resolves.toEqual({ documentos: 3 });
+    const [consulta, alcance, , hoy] = repositorio.resumen.mock.calls[0] as [
+      { filtros: unknown[] },
+      unknown,
+      unknown,
+      string,
+    ];
+    expect(consulta.filtros).toHaveLength(1);
+    expect(alcance).toEqual({ entidad: 1, comercial: 7, almacenes: [5, 8] });
+    // 11:30 p. m. del 8 de diciembre en hora local: sigue siendo el 8 (no el 9 de UTC).
+    expect(hoy).toBe('2026-12-08');
+    await expect(
+      servicio.resumen(
         USUARIO,
         {
           desde: 0,

@@ -29,6 +29,9 @@ import {
   FacturaContableWebService,
   FacturasWebService,
   type MovimientosFactura,
+  type NotaCreditoWebRegistrada,
+  NotasCreditoWebService,
+  type OpcionesNotaCreditoWeb,
   type PagoRegistrado,
   PagosFacturasService,
   type FichaFacturaWeb,
@@ -46,6 +49,7 @@ export class FacturasWebController {
     private readonly pagos: PagosFacturasService,
     private readonly contable: FacturaContableWebService,
     private readonly costosEdicion: CostosFacturaWebService,
+    private readonly notas: NotasCreditoWebService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -71,6 +75,16 @@ export class FacturasWebController {
   @ApiResponse({ status: 400, description: '{ error: "Consulta inválida (…)." }' })
   async consulta(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.facturas.consultar(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Post('consulta/resumen')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Indicadores (KPI) del listado de facturas de venta con los filtros de la grilla',
+  })
+  @ApiResponse({ status: 400, description: '{ error: "Consulta inválida (…)." }' })
+  async resumen(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.facturas.resumen(actor, cuerpo, await this.tiene(actor));
   }
 
   @Get('columnas')
@@ -277,6 +291,37 @@ export class FacturasWebController {
     @Query() consulta: { desde?: string; cantidad?: string },
   ) {
     return this.facturas.eventos(actor, id, consulta, await this.tiene(actor));
+  }
+
+  @Get(':id/nota-credito')
+  @ApiOperation({
+    summary: 'Para la nota crédito de la factura: líneas con lo ya devuelto, bodegas y saldo',
+  })
+  opcionesNotaCredito(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<OpcionesNotaCreditoWeb> {
+    return this.notas.opciones(actor, id);
+  }
+
+  @Post(':id/nota-credito')
+  @ApiOperation({
+    summary:
+      'Crear y validar una nota crédito de la factura (facture.creer; asiento, cruce y JSON DIAN como integros)',
+  })
+  @ApiBody({
+    schema: {
+      example: { lineas: [{ idLinea: 9123, cantidad: '1' }], bodega: 1, motivo: 'Devolución' },
+    },
+  })
+  @ApiResponse({ status: 409, description: '{ error } factura con retenciones, cantidad mayor…' })
+  async crearNotaCredito(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<NotaCreditoWebRegistrada> {
+    const tiene = await this.tiene(actor);
+    return this.notas.crear(actor, id, cuerpo, tiene('facture.creer'));
   }
 
   @Get(':id/movimientos-contables')

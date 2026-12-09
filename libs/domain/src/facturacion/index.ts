@@ -2,9 +2,14 @@
 export { FacturacionModule } from './facturacion.module.js';
 export {
   type CuentaBancaria,
+  type FacturaDeApertura,
+  type FacturaPorRefLocal,
   type FacturaPos,
+  type FacturaSincronizada,
   FacturasPosService,
   type FiltroFacturasPos,
+  type ImpuestoPorTasa,
+  type VentaPorProducto,
 } from './facturas-pos.service.js';
 export { type RespuestaVentaPos, VentaPosService } from './venta-pos.service.js';
 export { CarteraService, type FacturaCartera } from './cartera.service.js';
@@ -36,6 +41,11 @@ export {
   type PuntosParaDetalle,
 } from './detalle-factura.service.js';
 export { NotasCreditoService } from './notas-credito.service.js';
+export {
+  type NotaCreditoWebRegistrada,
+  NotasCreditoWebService,
+  type OpcionesNotaCreditoWeb,
+} from './notas-credito-web.service.js';
 export { type FuentesListadoFacturas, ListadoFacturasService } from './listado-facturas.service.js';
 export { ColaDianService } from './cola-dian.service.js';
 export { TransaccionesDianService } from './transacciones-dian.service.js';
@@ -49,7 +59,11 @@ export {
   type ResumenEnvioDian,
 } from './envio-dian.service.js';
 // Facturas de venta de la aplicación web (consulta).
-export type { FacturaFila, FichaFactura } from './facturas-web.repositorio.js';
+export type {
+  FacturaFila,
+  FichaFactura,
+  ResumenFacturasVenta,
+} from './facturas-web.repositorio.js';
 export {
   type FichaFacturaWeb,
   FacturasWebService,
@@ -99,3 +113,16 @@ export type {
   PresupuestoFila,
 } from './presupuestos.repositorio.js';
 export { PresupuestosService } from './presupuestos.service.js';
+export {
+  type AccionesPresupuesto,
+  PresupuestosEdicionService,
+  type ResultadoPresupuesto,
+} from './presupuestos-edicion.service.js';
+export {
+  type FormularioCorreoPresupuesto,
+  PresupuestosDocumentoService,
+} from './presupuestos-documento.service.js';
+export {
+  FacturaDesdePresupuestoService,
+  type FormularioFacturaPresupuesto,
+} from './factura-desde-presupuesto.service.js';

@@ -44,6 +44,7 @@ import {
   PromocionesApi,
   type ResultadoProductos,
 } from './promociones-api';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 type Linea = FichaPromocion['lineas'][number];
 type LineaDescuento = FichaPromocion['lineasDescuento'][number];
@@ -79,6 +80,7 @@ const limpio = (v: string | number | null | undefined) => {
 @Component({
   selector: 'erp-editor-productos-promocion',
   imports: [
+    CeldaProducto,
     Atajo,
     BarraGrilla,
     FiltroColumnaComponente,
@@ -309,7 +311,11 @@ const limpio = (v: string | number | null | undefined) => {
           </e-column>
           <e-column field="busqueda" headerText="Producto" width="280">
             <ng-template #template let-x>
-              <strong>{{ x.ref }}</strong> {{ x.nombre }}
+              <erp-celda-producto
+                [nombre]="x.nombre"
+                [ref]="x.ref"
+                [idProducto]="x.idProducto"
+              />
             </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />

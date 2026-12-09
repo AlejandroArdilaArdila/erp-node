@@ -7,6 +7,7 @@ import {
   type LegacyDb,
   ordenGrilla,
   PREFIJO_LEGADO,
+  sqlCodigosBarras,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 import type { DefinicionExtrafield } from './campos-extra.js';
@@ -48,6 +49,25 @@ const ESTADO_DIAN = `(CASE ${TRANSACCION('estado')}
   WHEN '1' THEN 'aceptada' WHEN '0' THEN 'rechazada'
   WHEN '-1' THEN 'pendiente' ELSE IF(${TRANSACCION('estado')} IS NULL, 'sin', 'pendiente') END)`;
 
+/** Saldo por cobrar: solo en las validadas sin pagar (las demás no evalúan las subconsultas). */
+const PENDIENTE = `(CASE WHEN f.fk_statut IN (1) AND f.paye = 0 THEN f.total_ttc - ${PAGADO} ELSE 0 END)`;
+
+/** Indicadores (KPI) del listado de facturas de venta con los filtros de la grilla. */
+export interface ResumenFacturasVenta {
+  documentos: number;
+  borradores: number;
+  /** Total de las validadas (con las notas crédito restando), texto decimal. */
+  total: string;
+  /** Saldo de las facturas validadas sin pagar (sin las notas crédito, que van aparte) y cuántas son. */
+  pendiente: string;
+  porCobrar: number;
+  /** Parte del saldo con vencimiento anterior a hoy. */
+  vencido: string;
+  /** Total de las notas crédito validadas (negativo) y cuántas son. */
+  notasCredito: string;
+  cantidadNotas: number;
+}
+
 /** Columnas del listado (expresiones fijas: el usuario elige campo, operador y valores). */
 export const CAMPOS_FACTURA = {
   id: { sql: 'f.rowid', tipo: 'numero' },
@@ -69,10 +89,7 @@ export const CAMPOS_FACTURA = {
   iva: { sql: 'f.total_tva', tipo: 'numero' },
   total: { sql: 'f.total_ttc', tipo: 'numero' },
   pagado: { sql: PAGADO, tipo: 'numero' },
-  pendiente: {
-    sql: `(CASE WHEN f.fk_statut IN (1) AND f.paye = 0 THEN f.total_ttc - ${PAGADO} ELSE 0 END)`,
-    tipo: 'numero',
-  },
+  pendiente: { sql: PENDIENTE, tipo: 'numero' },
   estado: {
     sql: ESTADO,
     tipo: 'lista',
@@ -354,6 +371,59 @@ export class FacturasWebRepositorio {
    * `comercial`: sin `societe.client.voir`, solo las facturas de los terceros de los que ese
    * usuario es comercial (como compta/facture/list.php); null = todas.
    */
+  /** Facturas que ve el usuario con esos filtros (comercial: solo las de sus terceros). */
+  private dondeListado(
+    campos: Record<string, CampoGrilla>,
+    c: ConsultaGrilla,
+    entity: number,
+    comercial: number | null,
+  ): SQL {
+    const soloComercial =
+      comercial === null
+        ? sql``
+        : sql` AND EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc
+              WHERE sc.fk_soc = f.fk_soc AND sc.fk_user = ${comercial})`;
+    return sql`f.entity IN (0, ${entity})${soloComercial} AND ${condicionesGrilla(campos, c.filtros)}`;
+  }
+
+  /**
+   * Indicadores del listado con los mismos filtros (todas las filas, no solo la página): documentos
+   * y borradores, total validado (las notas crédito restan), por cobrar y vencido a `hoy`, y notas
+   * crédito validadas.
+   */
+  async resumen(
+    c: ConsultaGrilla,
+    entity: number,
+    adicionales: ColumnasListadoFactura,
+    comercial: number | null,
+    hoy: string,
+  ): Promise<ResumenFacturasVenta> {
+    const campos = { ...CAMPOS_FACTURA, ...adicionales.campos };
+    const where = this.dondeListado(campos, c, entity, comercial);
+    const [r] = await this.filas(
+      sql`SELECT COUNT(*) AS documentos,
+                 COALESCE(SUM(f.fk_statut = 0), 0) AS borradores,
+                 CAST(COALESCE(SUM(CASE WHEN f.fk_statut IN (1, 2) THEN f.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS total,
+                 CAST(COALESCE(SUM(CASE WHEN f.type <> 2 THEN ${sql.raw(PENDIENTE)} ELSE 0 END), 0) AS DECIMAL(24,2)) AS pendiente,
+                 COALESCE(SUM(f.type <> 2 AND f.fk_statut = 1 AND f.paye = 0), 0) AS por_cobrar,
+                 CAST(COALESCE(SUM(CASE WHEN f.type <> 2 AND f.fk_statut = 1 AND f.paye = 0 AND f.date_lim_reglement < ${hoy}
+                   THEN f.total_ttc - ${sql.raw(PAGADO)} ELSE 0 END), 0) AS DECIMAL(24,2)) AS vencido,
+                 CAST(COALESCE(SUM(CASE WHEN f.type = 2 AND f.fk_statut IN (1, 2) THEN f.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS notas_credito,
+                 COALESCE(SUM(f.type = 2 AND f.fk_statut IN (1, 2)), 0) AS cantidad_notas
+          FROM ${DESDE} WHERE ${where}`,
+    );
+    return {
+      documentos: n(r?.documentos),
+      borradores: n(r?.borradores),
+      total: texto(r?.total) ?? '0.00',
+      pendiente: texto(r?.pendiente) ?? '0.00',
+      porCobrar: n(r?.por_cobrar),
+      vencido: texto(r?.vencido) ?? '0.00',
+      notasCredito: texto(r?.notas_credito) ?? '0.00',
+      cantidadNotas: n(r?.cantidad_notas),
+    };
+  }
+
   async consultar(
     c: ConsultaGrilla,
     entity: number,
@@ -361,12 +431,7 @@ export class FacturasWebRepositorio {
     comercial: number | null = null,
   ): Promise<{ filas: FilaListadoFactura[]; total: number }> {
     const campos = { ...CAMPOS_FACTURA, ...adicionales.campos };
-    const soloComercial =
-      comercial === null
-        ? sql``
-        : sql` AND EXISTS (SELECT 1 FROM ${t('societe_commerciaux')} sc
-              WHERE sc.fk_soc = f.fk_soc AND sc.fk_user = ${comercial})`;
-    const where = sql`f.entity IN (0, ${entity})${soloComercial} AND ${condicionesGrilla(campos, c.filtros)}`;
+    const where = this.dondeListado(campos, c, entity, comercial);
     // Los alias son nombres de campo validados (letras, números y _), nunca texto del usuario.
     const extra = Object.entries(adicionales.seleccion)
       .filter(([campo]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(campo))
@@ -459,6 +524,7 @@ export class FacturasWebRepositorio {
   async lineas(id: number) {
     const filas = await this.filas(
       sql`SELECT d.rowid, d.fk_product, p.ref, COALESCE(NULLIF(d.label, ''), p.label) AS nombre,
+                 ${sql.raw(sqlCodigosBarras('p'))} AS codigos,
                  d.description, CAST(d.qty AS DECIMAL(24,4)) AS qty, CAST(d.subprice AS DECIMAL(24,2)) AS pu,
                  CAST(d.remise_percent AS DECIMAL(7,2)) AS descuento, CAST(d.tva_tx AS DECIMAL(7,2)) AS iva,
                  CAST(d.total_ht AS DECIMAL(24,2)) AS subtotal, CAST(d.total_tva AS DECIMAL(24,2)) AS total_iva,
@@ -471,6 +537,7 @@ export class FacturasWebRepositorio {
       idProducto: n(f.fk_product) || null,
       ref: texto(f.ref),
       nombre: texto(f.nombre),
+      codigoBarras: texto(f.codigos),
       descripcion: texto(f.description),
       cantidad: texto(f.qty) ?? '0',
       precio: texto(f.pu) ?? '0.00',

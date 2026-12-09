@@ -1,5 +1,13 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
+import { PestanasTitulo } from '../../nucleo/pestanas-titulo';
 import { FichaOrdenCompraComponente } from './ficha-orden-compra';
 
 /**
@@ -8,16 +16,28 @@ import { FichaOrdenCompraComponente } from './ficha-orden-compra';
  */
 @Component({
   selector: 'erp-ventana-orden-compra',
-  imports: [MatIconModule, FichaOrdenCompraComponente],
+  imports: [MatIconModule, FichaOrdenCompraComponente, PestanasTitulo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header>
       <mat-icon>shopping_bag</mat-icon>
       <span>Orden de compra</span>
+      @if (ficha(); as fi) {
+        @if (fi.pestanasTitulo().length > 0) {
+          <erp-pestanas-titulo
+            class="pestanas"
+            [titulo]="nombre()"
+            [pestanas]="fi.pestanasTitulo()"
+            [activa]="fi.pestanaActiva()"
+            (elegir)="fi.elegirPestana($event)"
+            (cerrarPestana)="fi.cerrarPestana($event)"
+          />
+        }
+      }
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-orden-compra [id]="n" />
+        <erp-ficha-orden-compra [id]="n" (cargada)="nombre.set($event)" />
       } @else {
         <p>Orden no válida.</p>
       }
@@ -39,6 +59,10 @@ import { FichaOrdenCompraComponente } from './ficha-orden-compra';
       color: var(--mat-sys-primary);
       font: var(--mat-sys-title-medium);
     }
+    .pestanas {
+      margin-left: 1rem;
+      color: var(--mat-sys-on-surface);
+    }
     main {
       flex: 1;
       min-height: 0;
@@ -48,6 +72,9 @@ import { FichaOrdenCompraComponente } from './ficha-orden-compra';
   `,
 })
 export class VentanaOrdenCompra {
+  /** «ref · proveedor» de la orden cargada (pestaña principal cuando hay otras). */
+  protected readonly nombre = signal('Orden de compra');
+  protected readonly ficha = viewChild(FichaOrdenCompraComponente);
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
   protected readonly idNumero = computed(() => {

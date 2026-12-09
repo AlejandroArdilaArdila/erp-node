@@ -15,6 +15,7 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { type PestanaTitulo, PestanasTitulo } from './pestanas-titulo';
 
 export type LadoPanel = 'derecha' | 'izquierda';
 
@@ -85,7 +86,7 @@ export class PreferenciasPanel {
  */
 @Component({
   selector: 'erp-panel-lateral',
-  imports: [MatButtonModule, MatIconModule, MatTooltipModule],
+  imports: [MatButtonModule, MatIconModule, MatTooltipModule, PestanasTitulo],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     '[class.izquierda]': 'prefs.lado() === "izquierda"',
@@ -107,7 +108,17 @@ export class PreferenciasPanel {
           @if (subtitulo()) {
             <span class="subtitulo">{{ subtitulo() }}</span>
           }
-          <h2>{{ titulo() }}</h2>
+          @if (pestanas().length > 0) {
+            <erp-pestanas-titulo
+              [titulo]="titulo()"
+              [pestanas]="pestanas()"
+              [activa]="pestanaActiva()"
+              (elegir)="elegirPestana.emit($event)"
+              (cerrarPestana)="cerrarPestana.emit($event)"
+            />
+          } @else {
+            <h2>{{ titulo() }}</h2>
+          }
         </div>
         <div class="botones">
           <button
@@ -266,6 +277,14 @@ export class PanelLateral {
   /** Ruta de la ficha sola (sin menú) para "Abrir en una ventana nueva"; sin ella no se ofrece. */
   readonly urlVentana = input<string | null>(null);
   readonly cerrar = output<void>();
+  /**
+   * Pestañas junto al título (p. ej. la nota crédito de la factura): con alguna, el título es la
+   * pestaña principal (`null`).
+   */
+  readonly pestanas = input<PestanaTitulo[]>([]);
+  readonly pestanaActiva = input<string | null>(null);
+  readonly elegirPestana = output<string | null>();
+  readonly cerrarPestana = output<string>();
 
   protected readonly prefs = inject(PreferenciasPanel);
   private readonly doc = inject(DOCUMENT);

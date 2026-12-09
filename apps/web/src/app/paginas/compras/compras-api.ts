@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import type { TipoDocumento } from '../../nucleo/apariencia/color';
 import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
 import type { TendenciaCompra, UrgenciaCompra } from './compras-sugeridas-api';
 
@@ -337,6 +338,8 @@ export interface FichaFacturaProveedor extends FacturaProveedorFila {
     idProducto: number | null;
     ref: string | null;
     nombre: string | null;
+    /** Códigos de barras del producto, separados por ", ". */
+    codigoBarras?: string | null;
     descripcion: string | null;
     cantidad: string;
     precio: string;
@@ -461,6 +464,20 @@ export const TIPOS_FACTURA_PROVEEDOR: Record<TipoFacturaProveedor, string> = {
   nota_ajuste: 'Nota de ajuste (DS)',
   anticipo: 'Anticipo',
 };
+/** Color de documento (Apariencia) de un tipo de factura de proveedor. */
+export function tipoDocumentoCompra(tipo: TipoFacturaProveedor): TipoDocumento {
+  switch (tipo) {
+    case 'soporte':
+      return 'documento-soporte';
+    case 'nota_credito':
+    case 'nota_ajuste':
+      return 'nota-credito';
+    case 'anticipo':
+      return 'anticipo';
+    default:
+      return 'factura-compra';
+  }
+}
 /** Tipo de Dolibarr (documentos relacionados). */
 export const TIPOS_DOLIBARR: Record<number, string> = {
   0: 'Factura',
@@ -551,6 +568,11 @@ export class ComprasApi {
     return firstValueFrom(
       this.http.post<{ filas: FacturaProveedorFila[]; total: number }>(`${BASE}/consulta`, c),
     );
+  }
+
+  /** Indicadores (KPI) con los mismos filtros de la consulta. */
+  resumen(c: ConsultaServidor): Promise<ResumenFacturasProveedor> {
+    return firstValueFrom(this.http.post<ResumenFacturasProveedor>(`${BASE}/consulta/resumen`, c));
   }
 
   /** Lee el XML o ZIP de la DIAN (no crea nada). */
@@ -867,6 +889,8 @@ export interface FichaOrdenCompra extends OrdenCompraFila {
     idProducto: number | null;
     ref: string | null;
     nombre: string | null;
+    /** Códigos de barras del producto, separados por ", ". */
+    codigoBarras?: string | null;
     descripcion: string | null;
     cantidad: string;
     recibido: string;
@@ -1355,4 +1379,18 @@ export interface ResultadoOrdenCompra {
   id: number;
   ref: string;
   estado: EstadoOrdenCompra;
+}
+
+/** Indicadores (KPI) del listado con los filtros de la grilla (`POST …/consulta/resumen`). */
+export interface ResumenFacturasProveedor {
+  documentos: number;
+  borradores: number;
+  /** Total de las validadas (las notas crédito restan). Texto decimal. */
+  total: string;
+  pendiente: string;
+  porPagar: number;
+  vencido: string;
+  /** Total (negativo) y cantidad de las notas crédito validadas. */
+  notasCredito: string;
+  cantidadNotas: number;
 }

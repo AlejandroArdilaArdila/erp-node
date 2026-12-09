@@ -11,15 +11,67 @@ import type { UsuarioAutenticado } from './usuario-autenticado.js';
 const HEX = /^#[0-9a-f]{6}$/;
 const color = z.string().trim().toLowerCase().regex(HEX, 'Color inválido (formato #rrggbb).');
 
+const opcional = color.nullish().transform((v) => v ?? null);
+
+/** Listados que tienen indicadores (KPI) encima de la grilla. */
+export const LISTADOS_CON_KPI = ['facturas-proveedor', 'facturas-venta'] as const;
+const umbral = z
+  .number({ message: 'Umbral inválido.' })
+  .min(-100, 'Umbral inválido.')
+  .max(1000, 'Umbral inválido.')
+  .nullish()
+  .transform((v) => v ?? null);
+
 const esquema = z
   .object({
     primario: color,
-    secundario: color.nullish().transform((v) => v ?? null),
-    terciario: color.nullish().transform((v) => v ?? null),
+    secundario: opcional,
+    terciario: opcional,
+    // Zonas y estados (null = el de fábrica): fondo del menú lateral, de la barra superior, de la
+    // fila seleccionada en las grillas, de la insignia del rol; botón principal y valores negativos.
+    menu: opcional,
+    barra: opcional,
+    seleccion: opcional,
+    insignia: opcional,
+    accion: opcional,
+    negativo: opcional,
+    // Indicadores (null = el de fábrica): semáforo del costo (fondos), salud del margen (texto) y
+    // enlaces a documentos; umbrales del margen en %.
+    sube: opcional,
+    baja: opcional,
+    igual: opcional,
+    margenAlto: opcional,
+    margenMedio: opcional,
+    margenBajo: opcional,
+    enlace: opcional,
+    umbralMargenAlto: umbral,
+    umbralMargenBajo: umbral,
+    // Color representativo de cada tipo de documento.
+    docFacturaVenta: opcional,
+    docFacturaCompra: opcional,
+    docNotaCredito: opcional,
+    docSoporte: opcional,
+    docAnticipo: opcional,
+    // Listados con los indicadores (KPI) apagados por el administrador; los demás los muestran.
+    kpisApagados: z
+      .array(z.enum(LISTADOS_CON_KPI, { message: 'Listado desconocido.' }))
+      .max(20)
+      .nullish()
+      .transform((v) => (v ? [...new Set(v)].sort() : [])),
   })
-  .strict();
+  .strict()
+  .refine(
+    (p) =>
+      p.umbralMargenAlto === null ||
+      p.umbralMargenBajo === null ||
+      p.umbralMargenBajo <= p.umbralMargenAlto,
+    { message: 'El margen bajo no puede ser mayor que el alto.' },
+  );
 
-/** Colores de la interfaz: el principal y, si se eligen, el secundario y el terciario. */
+/**
+ * Colores de la interfaz: el principal y, si se eligen, el secundario, el terciario y los de cada
+ * zona (menú, barra, selección, insignia del rol, botón principal y negativos).
+ */
 export type PaletaInterfaz = z.infer<typeof esquema>;
 
 export interface Apariencia {
@@ -29,6 +81,12 @@ export interface Apariencia {
   hayLogo: boolean;
   /** Hay logotipo cuadrado (Configuración > Empresa, "Logotipo (cuadriculado)"): favicon y encabezado. */
   hayLogoCuadrado: boolean;
+  /**
+   * Separadores del filtro "contiene" de las grillas, como en Dolibarr (Integros > Configuración):
+   * `y` = SEPARADOR_BUSQUEDA (por defecto "/", todas las partes), `o` = SEPARADOR_BUSQUEDA_O (por
+   * defecto ";", cualquiera de las opciones). Vacío = apagado.
+   */
+  separadoresBusqueda: { y: string; o: string };
 }
 
 /**
@@ -75,12 +133,22 @@ export class AparienciaService {
   ) {}
 
   async leer(entity: number): Promise<Apariencia> {
-    const [valor, logo, cuadrado] = await Promise.all([
+    const [valor, logo, cuadrado, constantes] = await Promise.all([
       this.preferencias.leer(0, entity, PARAM),
       this.rutaLogo(entity, 'MAIN_INFO_SOCIETE_LOGO', false),
       this.rutaLogoCuadrado(entity, 'grande'),
+      this.constantes.valores(['SEPARADOR_BUSQUEDA', 'SEPARADOR_BUSQUEDA_O']),
     ]);
-    return { paleta: aPaleta(valor), hayLogo: logo !== null, hayLogoCuadrado: cuadrado !== null };
+    return {
+      paleta: aPaleta(valor),
+      hayLogo: logo !== null,
+      hayLogoCuadrado: cuadrado !== null,
+      // Sin la constante, el valor por defecto de Dolibarr; definida y vacía, apagado.
+      separadoresBusqueda: {
+        y: constantes.get('SEPARADOR_BUSQUEDA') ?? '/',
+        o: constantes.get('SEPARADOR_BUSQUEDA_O') ?? ';',
+      },
+    };
   }
 
   async guardar(actor: UsuarioAutenticado, entrada: unknown): Promise<Apariencia> {

@@ -27,3 +27,13 @@ describe('DIAN_ENVIO_DESDE', () => {
     }
   });
 });
+
+describe('NOMINA_WEB', () => {
+  it('apagada si no está en el entorno del cliente', () => {
+    expect(esquemaEnv.parse(BASE).NOMINA_WEB).toBe(false);
+  });
+
+  it('se enciende con true', () => {
+    expect(esquemaEnv.parse({ ...BASE, NOMINA_WEB: 'true' }).NOMINA_WEB).toBe(true);
+  });
+});

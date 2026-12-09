@@ -659,6 +659,73 @@ completo de Material 3 y los colores de las grillas de Syncfusion se calculan de
 (tonos con contraste AA; los tonos claros se suavizan). Los colores y el logo se leen sin sesión
 (`GET /api/web/apariencia`, `/logo`) porque la pantalla de ingreso también los usa.
 
+- **Zonas y estados (2026-12-08):** la paleta guarda además, cada uno opcional (null = el de
+  fábrica), el fondo del menú lateral, el de la barra superior, el de la fila seleccionada en todas
+  las grillas, el de la insignia del rol, el botón principal (`mat-flat-button`) y el color de los
+  valores negativos. Del fondo se calcula el texto que se lee sobre él (blanco si el contraste con
+  blanco es ≥ 3; si no, un tono oscuro del mismo matiz). Se aplican como variables `--erp-menu-*`,
+  `--erp-barra-*`, `--erp-seleccion-*`, `--erp-insignia-*`, `--erp-negativo` y los tokens del botón
+  relleno de Material (`nucleo/apariencia/color.ts`, `variablesZonas`).
+- **Paletas sugeridas:** "Sugerir paletas" arma, por cada uno de los dos colores más vivos del logo
+  (o del principal si no hay logo), cuatro paletas completas: clara, menú oscuro de la marca, menú
+  pizarra (#0f172a con insignia índigo #eef2ff) y barra de la marca. Si el logo trae un verde, va al
+  botón principal.
+- **Insignia del rol:** la barra superior muestra "Administrador" o "SuperAdmin". SuperAdmin es el
+  administrador de Dolibarr con `llx_user.entity = 0`; `GET /api/web/sesion` entrega `superadmin`.
+- **Negativos en rojo:** `VistaGrilla` marca con `erp-negativo` las celdas de columnas alineadas a la
+  derecha cuyo valor es menor que cero (número o decimal en texto). Vale para todas las grillas con
+  `erpVistaGrilla`; los totales de las fichas, fuera de las grillas, todavía no.
+- **Indicadores y tipos de documento (2026-12-08):** la paleta guarda también los fondos del
+  semáforo del costo (subió #fee2e2, bajó #dcfce7, igual #f1f5f9), los colores de la salud del margen
+  (alto esmeralda, estándar gris oscuro, bajo ámbar) con sus umbrales (alto > 12 %, bajo < 8 %; entre
+  ambos, incluidos, estándar), el azul de los enlaces (#2563eb) y un color por tipo de documento
+  (factura de venta, factura de compra, nota crédito, documento soporte, anticipo). Siempre hay
+  variables (`variablesIndicadores`): las elegidas o las de fábrica. Clases globales en `styles.scss`:
+  `erp-semaforo[data-tendencia]`, `erp-margen[data-salud]`, `erp-enlace` (y los enlaces de las
+  grillas) y `erp-tipo-doc[data-doc]`.
+  - Cambios de precio: "Compra nueva" con el semáforo, "Venta − compra" con la salud del margen y
+    "Origen" como enlace a la factura de proveedor (`/v/facturas-proveedor/<id>`).
+  - Listados de facturas de venta y de proveedor: el tipo como etiqueta con su color; las fichas de
+    ambas, el recuadro del documento (`erp-resumen-ficha [tipoDocumento]`).
+  - Una paleta sugerida desde el logo cambia solo la base y las zonas; los indicadores y documentos
+    elegidos se conservan.
+
+### Aplicación web: producto en dos líneas en las grillas (2026-12-08)
+
+- **Celda de producto** (`erp-celda-producto`, `nucleo/celda-producto.ts`): el nombre en la primera
+  línea y, en la segunda, la referencia (enlace a la ficha del producto, en pestaña nueva; el clic no
+  abre el panel de la fila) y el código de barras. Con varios códigos se ve el primero y "+N"; la lista
+  completa queda en el tooltip. Chips y pistas de la línea (Regalo, centro de costos, precomandas,
+  "Nuevo para el proveedor") van al final de la segunda línea.
+- **Dónde:** líneas de factura de venta, factura de proveedor y orden de compra; existencias,
+  movimientos de stock, cambios de precio y compras sugeridas; nueva orden, pedido por línea, nuevo
+  traslado y productos de promociones.
+- **Servidor:** las consultas de esas grillas devuelven `codigoBarras` (todos los de
+  `llx_product_barcode`, separados por ", ", con `sqlCodigosBarras(alias)` de `@erp/database`). En
+  existencias, movimientos, cambios de precio y sugeridas la columna Ref queda oculta por defecto (sigue
+  en Columnas para filtrar u ordenar) y hay una columna oculta "Código de barras" filtrable. En las
+  fichas el filtro de la columna Producto también busca por código de barras.
+
+### Aplicación web: filtros rápidos e indicadores (KPI) de los listados (2026-12-08)
+
+Facturas de proveedor y facturas de venta:
+
+- **Filtros rápidos:** encima de la grilla, Todas, Facturas, Notas crédito, Documentos soporte (o
+  Anticipos en venta), Pendientes de pago y Borradores; y segmentos de fecha (Hoy, Esta semana de
+  lunes a domingo, Este mes, Mes anterior, Este trimestre, Este año) sobre la columna Fecha. Ponen los
+  mismos filtros de las columnas Tipo, Estado y Fecha (se ven en la barra de filtros y se quitan igual);
+  un rango puesto a mano en la columna se muestra como "Rango propio". Componente
+  `erp-barra-filtros-rapidos` (`nucleo/grilla/filtros-rapidos.ts`), reutilizable en otros listados.
+- **Indicadores:** documentos (y borradores), total validado (las notas crédito restan), pendiente
+  de pago / por cobrar y cuánto está vencido a hoy (solo facturas; las notas crédito van aparte) y
+  notas crédito validadas. Los calcula el servidor con los mismos filtros, el mismo alcance (almacenes,
+  comercial) y la misma validación de la consulta: `POST /api/web/compras/facturas/consulta/resumen` y
+  `POST /api/web/facturas/consulta/resumen`. "Vencido" se compara con hoy en hora local (`Reloj`). El
+  saldo solo se calcula en las validadas sin pagar (CASE), para no recorrer los pagos de todo el
+  historial.
+- **Administración › Apariencia:** "Indicadores de los listados" enciende o apaga los KPI de cada
+  listado para todos (`kpisApagados` en `ERP_WEB_APARIENCIA`; encendidos por defecto).
+
 - **Configuración:** `DOL_DOCUMENTS_ROOT` faltaba en el `.env` de producción. Las pestañas
   Documentos (terceros, usuarios, productos) respondían "No está configurada la carpeta de
   documentos". Quedó en `/var/www/erp-mercaboy/erp/documents` (2026-12-01).
@@ -1513,7 +1580,10 @@ Corrige integros:
   subconsulta.
 
 Para la etapa de escritura (crear, aprobar, pedir, recibir) y las compras sugeridas, integros tiene
-además estos problemas, encontrados al leer su código (todavía no se corrigen, porque son acciones):
+además estos problemas, encontrados al leer su código. **Corregidos (revisado el 2026-12-08)** en
+las etapas 2 y 3 de órdenes y en Compras sugeridas (ver sus tablas "Corrige integros"); de la
+última viñeta, lo pedido en órdenes abiertas se resta ("En camino"), el plazo de entrega y el stock
+de alerta siguen sin usarse:
 
 - `api_ordenescompra.class.php` ~990: arma el SQL con el producto y el tercero de la petición sin
   convertirlos a número, antes de revisar el permiso `creer`.
@@ -1579,16 +1649,16 @@ Corrige integros (verificado en su código; tests en `ordenes-compra-edicion.ser
 
 Pendiente o distinto:
 
-- erp-node no genera el PDF de la orden (modelo `cornas`): al validar se borra el del borrador y
-  hay que generarlo desde Dolibarr si se necesita.
+- El PDF de la orden lo genera erp-node con su propio formato (etapa B, botón PDF en cualquier
+  estado). No usa el modelo `cornas` de Dolibarr y no se guarda en los documentos de la orden.
 - Aprobar con `INTEGROS_STOCK_INCREASE_ON_ORDER` (stock al aprobar) responde 409: se hace en
   Dolibarr (mercaboy no lo tiene activo). Lo mismo validar con una numeración distinta de muguet.
 - Los precios de compra por almacén (`PRECIOS_COMPRA_POR_ALMACEN`) no se usan: se toma la tarifa
   general del proveedor (mercaboy no lo tiene activo).
 - La pestaña Historial lee `llx_commande_fournisseur_log`, que ni Dolibarr ni integros escriben:
   siempre está vacía. El historial real está en Eventos.
-- Pedir, recibir y clasificar: etapa 3 (abajo). Compras sugeridas y crear la factura desde la orden
-  siguen en integros.
+- Pedir, recibir y clasificar (etapa 3), Compras sugeridas y crear la factura desde la orden
+  (facturas de proveedor, etapa 2a) ya están en erp-node.
 
 ### Aplicación web: Compras → Órdenes de compra, etapa 3 (pedir, recibir y clasificar)
 
@@ -1720,7 +1790,6 @@ siguen con cero diferencias; aplican el script en sus copias.
 
 Pendiente:
 
-- Etapa B: PDF institucional de la orden, que se pueda ver antes de validar.
 - Sin decidir: cantidad mínima del proveedor, alerta cuando el precio sube respecto a la última
   compra, productos marcados como no comprables y bonificaciones.
 
@@ -1815,9 +1884,6 @@ Corrige integros (tests en `compras-sugeridas.service.spec.ts`):
 
 Pendiente o distinto:
 
-- Crear órdenes de compra desde la grilla: hecho en la etapa 2 (abajo).
-  Las fórmulas por proveedor, el historial, los informes en Excel por proveedor y la configuración
-  de la fuente del precio van en la etapa 3. Mientras tanto siguen en integros.
 - El filtro por centro de costos (`MAIN_INFO_COSTCENTER` sin almacenes) no está; mercaboy no lo usa.
 - No usa el plazo de entrega del proveedor ni el stock mínimo de alerta (`seuil_stock_alerte`), igual
   que integros.
@@ -1870,8 +1936,8 @@ Corrige integros (tests en `compras-sugeridas-ordenes.service.spec.ts`):
 - Una orden que falla (por ejemplo, sin almacén) no impide las demás. Se informa su error y las ya
   creadas quedan. Un error interno se registra en el log y no se muestra el detalle.
 
-Pendiente: las fórmulas por proveedor, la pestaña del historial, los informes en Excel por
-proveedor y la configuración de la fuente del precio (etapa 3) siguen en integros.
+Las fórmulas por proveedor, el historial, los informes en Excel por proveedor y la configuración
+de la fuente del precio están en la etapa 3 (abajo).
 
 ### Aplicación web: Compras → Facturas de proveedor, etapa 2a (borrador desde la orden)
 
@@ -1915,8 +1981,7 @@ Corrige integros (tests en `facturas-proveedor-edicion.service.spec.ts`):
 
 Pendiente o distinto:
 
-- Etapa 2b (líneas y retenciones, y crear sin orden: secciones siguientes). Igual que en
-  integros, crear desde la orden no calcula retenciones: quedan en 0 hasta cambiar una línea o
+- Igual que en integros, crear desde la orden no calcula retenciones: quedan en 0 hasta cambiar una línea o
   pulsar "Recalcular retenciones".
 - Con centros de costos por bodega (`MAIN_INFO_COSTCENTER` + `INTEGROS_CC_REGLAS`) o una orden en
   otra moneda, la factura desde la orden responde 409 y se crea en Dolibarr.
@@ -2076,9 +2141,6 @@ Corrige integros (tests en `facturas-proveedor-validacion.service.spec.ts` y
 
 Pendiente o distinto:
 
-- Etapa 3b (hecha, ver abajo): asiento contable de compra, ruta HTTP y botón Validar.
-- Etapa 3c: cuenta de cobro (documento soporte y DIAN), notas crédito (series y cruce con la factura
-  anulada; el borrador ya está, ver "Notas crédito de proveedor") y anticipos.
 - Responden 409 y se validan en Dolibarr: otra numeración distinta de cactus, numeración por almacén
   (`PRECIOS_MASCARA_COMPRA_POR_ALMACEN`), stock al validar la factura (pide bodega), campos del
   tercero obligatorios por configuración (`SOCIETE_*_INVOICE_MANDATORY`) y el módulo integrospresta
@@ -2146,7 +2208,6 @@ Pendiente o distinto:
   en Dolibarr. Mercaboy no las tiene activas.
 - No se porta la revisión de licencia (`$mysoc->idprof1 == CODLICENCE`): en integros, con un NIT
   distinto del licenciado, el asiento falla ("Nit [...] no cuenta con permisos...") y no se valida.
-- Etapa 3c: cuenta de cobro (tipo de documento 3), notas crédito y anticipos.
 
 ### Aplicación web: Compras → Facturas de proveedor por línea (como la orden de compra)
 
@@ -2193,12 +2254,15 @@ observación. `EgresosProveedorService` hace en una transacción lo que integros
 permisos: `sql/2026-12-05_egresos-proveedor.sql` (INSERT en el detalle y los métodos de pago del
 egreso).
 
-Sin pagos de Dolibarr (decisión 2026-12-04): no se crean `paiementfourn`,
-`paiementfourn_facturefourn` ni `integros_paiement_rel`; la línea de banco se enlaza al egreso
-(`payment_egreso_libre`, la convención de integros para egresos sin pago de Dolibarr). Mientras
-integros siga en uso: su pantalla de egresos calcula lo pendiente con los pagos de Dolibarr, así que
-una factura **pagada en parte** desde erp-node le aparece allá con todo el saldo (las pagadas del todo
-quedan cerradas y no aparecen).
+La línea de banco se enlaza al egreso (`payment_egreso_libre`). **Pagos de Dolibarr (desde el
+2026-12-08, convivencia con integros):** cada factura o nota crédito del egreso lleva su pago de
+Dolibarr (`paiementfourn` `SPAYaamm-nnnn`, `paiementfourn_facturefourn` e `integros_paiement_rel`),
+como integros, sin línea de banco propia. Así la pantalla de egresos de integros, la de pagos de
+Dolibarr y los informes que restan `paiementfourn` ven lo pagado (antes una factura pagada en parte
+desde erp-node aparecía allá con todo el saldo). Script: `sql/2026-12-08_egresos-pagos-dolibarr.sql`.
+Los egresos hechos en erp-node antes de esta versión no tendrían pago de Dolibarr; revisado en
+producción el 2026-12-08 con `sql/2026-12-08_egresos-sin-pago-dolibarr-consulta.sql`: no hay ninguno,
+no hace falta completar pagos.
 
 | Corrige integros                       | Antes                                                                                                                                                                             | erp-node                                                                                                                                 |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2210,8 +2274,8 @@ quedan cerradas y no aparecen).
 | Pasos sueltos                          | En `fourn/paiement.php` el pago se confirmaba antes del asiento: si el asiento fallaba quedaba un pago huérfano.                                                                  | Una sola transacción.                                                                                                                    |
 | `PREDEFINED_PAYMENT_MODE` vacío        | La validación tipo 1 fallaba sin mensaje (devolvía null).                                                                                                                         | No hace falta (sin pagos de Dolibarr); el tipo de la línea de banco sale de él o, si falta, LIQ/VIR.                                     |
 
-Pendiente (4c): anticipos, notas crédito y egresos libres. Ya están pagar varias facturas desde el
-listado (botón **Pagar a proveedor**, letra A) y el descuento por pronto pago (abajo).
+Pagar varias facturas desde el listado (botón **Pagar a proveedor**, letra A), el descuento por
+pronto pago, los egresos libres, los anticipos y las notas crédito están en las secciones de abajo.
 
 ### Aplicación web: Compras → Anular el comprobante de egreso de un pago a proveedor (etapa 4b)
 
@@ -2314,9 +2378,8 @@ Retenciones de la nota (tipo de documento 5, como integros): con factura de orig
 retención que la factura practicó (aunque la nota no llegue a la base mínima); sin origen, el valor
 absoluto contra la base mínima. Los valores quedan negativos y el total neto también.
 
-Pendiente: validar (etapa 2), anular una factura con nota crédito y su cruce (etapa 3), aplicar la nota
-en el comprobante de egreso y anular ese egreso (etapas 4c-NC), anular la nota y la nota de ajuste del
-documento soporte.
+Validar, anular una factura con su cruce, aplicar la nota en el egreso y anular la nota están en las
+etapas siguientes; la nota de ajuste del documento soporte, en DS5.
 
 ### Aplicación web: Compras → Notas crédito de proveedor, etapa 2 (validar)
 
@@ -2368,7 +2431,7 @@ documento soporte.
 | CIIU de la nota de anulación | Vacío: el reteICA se liquidaba con el CIIU principal del proveedor.                                                                           | Hereda el de la factura.                                                       |
 | Nota aplicada de más         | El egreso no revisaba que la nota alcanzara ni que las notas no pasaran las facturas.                                                         | 409 si pasa su saldo; 400 si las notas pasan las facturas.                     |
 
-Pendiente: la nota de ajuste del documento soporte. La nota de una factura abandonada sigue en
+La nota de ajuste del documento soporte está en DS5. La nota de una factura abandonada sigue en
 Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" viejo de integros
 (confirm_canceled de una factura de compra), que erp-node no porta; mercaboy no tiene ninguna.
 
@@ -2490,8 +2553,17 @@ Dolibarr por decisión del usuario (2026-12-06): solo la produce el "Anular" vie
 | Hora             | `tms` con la hora UTC del MySQL; la pantalla la mostraba 5 horas corrida. | Hora local (los de integros quedan en UTC).     |
 | Avisos           | "¡Análisis guardado!" aunque la API fallara.                              | Muestra el error.                               |
 
-Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola); la pestaña "Historial de
-órdenes" de integros todavía no se muestra en erp-node.
+Pendiente: no hay columna de empresa en la tabla (mercaboy tiene una sola).
+
+**Órdenes creadas (2026-12-08):** la pestaña "Historial de órdenes" de integros
+(`listHistorialOrdenes`) es el botón **Órdenes creadas** (O) de Compras sugeridas: grilla del
+servidor con cada orden creada desde la grilla (proveedor, almacén, período, productos) y su
+referencia, estado y total actuales; clic o Enter abre la orden. `POST
+/api/web/compras/sugeridas/ordenes-creadas/consulta` (`fournisseur.commande.lire`). Lee
+`llx_integros_compras_ordenes_historial`, que erp-node ya escribía al crear las órdenes: sin SQL.
+Corrige integros: no filtraba la empresa ni el alcance del usuario; aquí, las reglas del listado de
+órdenes (comercial y almacenes). La fecha se guarda en hora local (integros y erp-node hasta ahora
+dejaban el `CURRENT_TIMESTAMP` de MySQL, en UTC: las filas anteriores quedan cinco horas adelante).
 
 ### Aplicación web: Compras → Compras sugeridas, etapa 3b (fórmulas por proveedor)
 
@@ -2605,8 +2677,8 @@ Cambios que se notan:
 | Ficha de factura de venta               | Registrar pago a medio llenar se conservaba | Se limpia al cambiar de pestaña (las pestañas se cargan al abrirlas).        |
 | Notas contables › editor                | Tabla de movimientos                        | Grilla editable: flechas arriba/abajo dentro de las casillas.                |
 
-Pendiente: la grilla principal de la toma física aún no guarda la vista; los diálogos de Compras
-siguen siendo modales; con varias grillas en una pantalla, las letras F/G/C/T son de la primera.
+Pendiente: la grilla principal de la toma física aún no guarda la vista (los diálogos de Compras ya
+abren como panel lateral, 04c74fe); con varias grillas en una pantalla, las letras F/G/C/T son de la primera.
 
 ### Aplicación web: Contabilidad → Retenciones que me practicaron, fase 2b
 
@@ -2783,10 +2855,11 @@ Rutas `POST /api/web/compras/facturas/xml/leer` y `xml/crear` (multipart: `archi
 El producto de cada código se busca en este orden: homologación de integros
 (`llx_productos_homologados`, con el NIT), referencia del proveedor en sus precios de compra,
 referencia del producto y código de barras. El servidor vuelve a leer el archivo al crear (no confía
-en lo que manda el navegador). Sin GRANT nuevo: el CUFE se guarda en `facture_fourn_extrafields`,
-que ya se escribía; sonda `sql/diagnostico/probar-cargue-xml-compra.mts` con los permisos de
-producción. El XML se lee con un lector propio y mínimo (`xml-ubl.ts`: sin DOCTYPE ni entidades
-externas, ZIP con tope al descomprimir) porque la instalación de una librería XML quedó sin aprobar.
+en lo que manda el navegador). El CUFE se guarda en `facture_fourn_extrafields`, que ya se escribía; sonda `sql/diagnostico/probar-cargue-xml-compra.mts` con los permisos de
+producción. El XML se lee con fast-xml-parser (`xml-ubl.ts`, desde el 2026-12-07; antes un lector
+propio): se valida que esté bien formado y se rechaza el DOCTYPE, así no hay entidades declaradas ni
+externas. El ZIP se sigue leyendo con zlib de Node y un tope al descomprimir (fflate no permite
+limitar lo que infla un ZIP malicioso).
 
 Corrige integros (`cargar_facturas.lib.php`, `api_factura` `setProdFactures`):
 
@@ -2801,11 +2874,40 @@ Corrige integros (`cargar_facturas.lib.php`, `api_factura` `setProdFactures`):
   factura a medias, y el mensaje dice qué línea del XML falló.
 - Emparejaba también por nombre del producto (no es único); ahora no.
 
-Sin portar (se hacen en integros): crear productos nuevos desde el cargue, guardar la homologación
-(necesita GRANT sobre `llx_productos_homologados`), repartir impuestos distintos del IVA (INC, ICL,
+**Homologación (2026-12-08):** al crear, si para un código del proveedor se eligió un producto
+distinto del encontrado (o no se encontró ninguno), se guarda en `llx_productos_homologados` con el
+NIT, como integros (producto + referencia del XML + NIT: se actualiza si ya existe, si no se
+inserta), y el próximo XML lo trae solo. Si el código estaba homologado a otro producto de ese NIT,
+esa fila se borra (`eliminarHomologacionAnterior`); las históricas sin NIT no se tocan. Las líneas
+que se dejan iguales, libres o sin código no guardan nada. **Requiere** `sql/2026-12-08_xml-homologacion.sql`
+(INSERT, UPDATE, DELETE sobre `llx_productos_homologados`); sin él la factura se crea igual y se
+avisa que la homologación no se guardó. Entre varias homologaciones del mismo código y NIT gana la
+más reciente. Corrige integros: la fecha de la homologación en hora local (integros guardaba
+`CURRENT_TIMESTAMP`, UTC en el servidor), SQL con parámetros, y un fallo al homologar ya no pierde la
+factura cargada.
+
+**Archivo adjunto (2026-12-08):** el archivo que se subió (XML o ZIP de la DIAN, tal cual) queda en
+los documentos de la factura (`documents/fournisseur/facture/<id%10>/<(id/10)%10>/<ref>`, con su
+fila en `llx_ecm_files`); al validar se mueve con la carpeta. Integros solo lo dejaba en
+`documents/integros/temp/`. Respeta el máximo de subida (`MAIN_UPLOAD_DOC`); si no se puede
+adjuntar, la factura queda creada y se avisa. Sin GRANT nuevo (`llx_ecm_files` ya tenía INSERT).
+
+**Producto nuevo (2026-12-08):** en la línea elegida, **Producto nuevo (N)** abre en el mismo
+panel la ficha de producto en modo nuevo con la referencia (el código del proveedor si sirve como
+referencia), el nombre (la descripción del XML), el tipo, el código de barras (si el código es un
+EAN de 8 a 14 dígitos) y la plantilla contable si una sola tiene el IVA de la línea. Al guardarla
+el producto se crea con las reglas de la ficha (`POST /api/web/productos`, permiso
+`produit.creer`; el botón solo sale con ese permiso) y queda elegido para la línea; al crear la
+factura se guarda la homologación si el código no lo encuentra solo. Corrige integros: creaba el
+producto con un INSERT incompleto (sin precio de venta, código de barras, evento ni aviso al POS) y
+con SQL sin escapar. Diferencias: el producto se crea al guardar la ficha, no con la factura (si
+después no se crea la factura, el producto queda); un nombre repetido se admite (integros lo
+rechazaba; la ficha de Productos tampoco lo exige único); el IVA de la plantilla contra el de la
+línea lo revisa la factura al agregar la línea, igual que con un producto existente.
+
+Sin portar (se hacen en integros): repartir impuestos distintos del IVA (INC, ICL,
 IBUA…), descuentos y cargos de cabecera (fletes) y retenciones del XML (se avisan para completarlos
-en la ficha), facturas en otra moneda, compras por almacén, centros de costos y adjuntar el XML a la
-factura.
+en la ficha), facturas en otra moneda, compras por almacén y centros de costos.
 
 ### Aplicación web: Ventas → Presupuestos (etapa A: listado y ficha)
 
@@ -2822,10 +2924,227 @@ Las «cotizaciones» del POS no son presupuestos de Dolibarr: son facturas en bo
 en `facture_extrafields` (ya portadas en `cotizaciones.service.ts` para apipos). En mercaboy
 `llx_propal` está vacía hoy.
 
-Pendiente (etapa B, necesita GRANT de INSERT/UPDATE/DELETE sobre `llx_propal`, `llx_propaldet`,
-`llx_propal_extrafields` y `llx_element_element`): crear y editar el borrador, líneas, validar
-(numeración `mod_propale_marbre`), cerrar firmado o no firmado, crear la factura desde el
-presupuesto, PDF (`cyan`) y correo. Mientras tanto se hacen en Dolibarr.
+Etapa B (abajo): crear y editar el borrador, líneas, validar, volver a borrador y eliminar.
+Pendiente (etapa C): cerrar firmado o no firmado (en integros, firmar crea el pedido de venta y
+envía correos), clasificar facturado, reabrir, crear la factura desde el presupuesto, PDF (`cyan`)
+y correo. Mientras tanto se hacen en Dolibarr.
+
+### Aplicación web: Ventas → Presupuestos (etapa B: crear y editar)
+
+Pedido del 2026-12-07 («sigue con la etapa B de presupuestos»). Imita la ficha de cotizaciones de
+integros (`custom/integros/src/cotizaciones/card.php`, que reemplaza a `comm/propal/card.php`) con
+su auditoría (`llx_integros_auditoria_cambios` y los eventos «Cotización X …» de la agenda).
+
+- **Nuevo presupuesto (N)** en el listado: cliente (B), fecha, días de validez
+  (`PROPALE_VALIDITY_DURATION`), entrega, ref. del cliente, condiciones (las del cliente) y notas;
+  G o Ctrl+S crean el borrador y el panel pasa a su ficha.
+- **Ficha:** A agrega un producto (precio de venta, o el escrito con o sin IVA; descuento en % o
+  en pesos sin IVA; IVA; descripción), ✎/✕ cambian o quitan líneas, M modifica la cabecera (validado:
+  solo ref. del cliente y notas), D valida (`mod_propale_marbre`, PR<aamm>-<nnnn>), B vuelve a
+  borrador (conserva la ref.), X elimina. En los diálogos, G o Ctrl+S guardan.
+- Rutas bajo `/api/web/presupuestos`: `GET opciones|clientes|productos`, `POST /`, `PATCH :id`,
+  `DELETE :id`, `POST|PATCH|DELETE :id/lineas[/:idLinea]`, `POST :id/validar|borrador`. Permisos:
+  `propale.creer` (validar también, sin permisos avanzados), eliminar en borrador con `creer` o
+  siempre con `propale.supprimer`.
+- **Script:** `sql/2026-12-07_presupuestos-escrituras.sql` (INSERT/UPDATE/DELETE en `llx_propal` y
+  `llx_propaldet`; DELETE en sus extrafields, `llx_element_contact` y `llx_categorie_propal`).
+- Comparador `sql/diagnostico/comparar-presupuestos.mts` (banco `php/presupuestos-copia.php`): 26
+  operaciones, cero diferencias; tres ESPERADAS (las correcciones de abajo).
+
+| Tema                         | integros                                                                                                            | erp-node                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Precio mínimo al editar      | La revisión se hace antes de definir `$price_base_type`: nunca aplica y deja bajar una línea por debajo del mínimo. | **Corrige:** la misma revisión que al agregar (`CantBeLessThanMinPrice[InclTax]`). |
+| Editar sin cambiar el precio | La línea digitada con IVA pasa a precio sin IVA (`subprice_ttc` = 0) y el total puede moverse unos centavos.        | **Corrige:** conserva el precio con IVA de la línea.                               |
+| Validar sin líneas           | Valida un presupuesto vacío.                                                                                        | **Corrige:** pide al menos una línea.                                              |
+| Eliminar con documentos      | Elimina aunque ya haya facturas o pedidos creados desde él (se pierde el vínculo).                                  | **Corrige:** no lo elimina.                                                        |
+| Volver a borrador            | «Modificar» desde validado.                                                                                         | Igual (desde validado; reabrir uno cerrado: etapa C1).                             |
+| Descuento en pesos           | `prepararDescuento` con el precio sin IVA del formulario.                                                           | Igual; con precio con IVA se rechaza (integros lo ignoraba en silencio).           |
+| Líneas libres                | Rechazadas en mercaboy (`MAIN_DISABLE_FREE_LINES`).                                                                 | No se ofrecen.                                                                     |
+| PDF                          | Se regenera en cada acción (`MAIN_DISABLE_PDF_AUTOUPDATE` apagado) y la auditoría registra el archivo.              | Sin PDF todavía (etapa C): no hay entradas `archivo_` en la auditoría.             |
+| Otros                        | Contactos, cambiar de cliente, clonar, proyecto, disponibilidad, origen, almacén de venta.                          | Siguen en Dolibarr.                                                                |
+
+### Aplicación web: Ventas → Presupuestos (etapa C1: cerrar, facturado y reabrir)
+
+Pedido del 2026-12-07 («sigue con la etapa C de presupuestos»). La etapa C se parte en tres:
+**C1** (esta) cerrar firmado / no firmado, clasificar facturado y reabrir; **C2** el PDF (modelo
+cyan) y el envío por correo; **C3** la factura desde el presupuesto.
+
+- **Ficha:** F cierra un presupuesto validado como firmado o no firmado, con una nota que se suma a la
+  privada (G o Ctrl+S); Z clasifica facturado uno firmado; O reabre uno firmado, no firmado o
+  facturado (vuelve a validado). Permiso `propale.creer` (`propale.propal_advance.close` con permisos
+  avanzados), como `$usercanclose` de la ficha.
+- **Firmar crea el pedido de venta** como el trigger `propalCloseSigned` de integros
+  (`Commande::createFromProposal`): borrador `(PROV<id>)` con las líneas, condiciones, notas y campos
+  adicionales comunes del presupuesto, el vínculo y su auditoría («Pedido (PROVn): documento vinculado
+  (Cotización …)»). Si el presupuesto ya tiene pedido no crea otro. El tercero queda como cliente
+  (`Societe::setAsCustomer`). Vive en el dominio pedidos (`PedidoDesdePresupuestoService`); el
+  controlador se lo pasa al cierre porque pedidos depende (por productos y terceros) de facturación.
+- Rutas: `POST /api/web/presupuestos/:id/cerrar` (`{ estado: 'firmado' | 'no_firmado', nota }`),
+  `POST :id/facturado`, `POST :id/reabrir`.
+- **Script:** `sql/2026-12-07_presupuestos-cierre.sql` (INSERT en `llx_commande_extrafields`; lo
+  demás ya estaba concedido).
+- Comparador `sql/diagnostico/comparar-presupuestos.mts`: 32 operaciones (cerrar firmado con pedido,
+  facturado, reabrir, no firmado, reabrir, firmar de nuevo sin otro pedido), cero diferencias con los
+  permisos de producción; también compara el pedido, sus líneas, campos adicionales, el vínculo y el
+  tercero.
+- Las piezas comunes de la auditoría de ventas (formato de la foto, campos adicionales, diferencias,
+  título del evento) pasaron a `@erp/dolibarr` (`auditoria/auditoria-ventas.ts`). Las listas `select`
+  muestran la etiqueta de la opción («Productos basicos»).
+
+| Tema                          | integros                                                                                                                            | erp-node                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Pedido que no se puede crear  | El presupuesto queda firmado igual y la falla se anota en la nota privada («ATENCIÓN: no se pudo crear… debe crearse manualmente»). | **Corrige:** el cierre se hace entero o no se hace; el error se muestra y el presupuesto sigue validado. |
+| Correo al cerrar              | `notificarRespuestaCotizacion` solo envía cuando el cliente firma en la página pública.                                             | Igual: cerrar desde la ficha no envía correo.                                                            |
+| Stock al crear el pedido      | Con `STOCK_MUST_BE_ENOUGH_FOR_ORDER` revisa el stock antes de crear el pedido (apagado en mercaboy).                                | Con esa opción encendida pide firmar en Dolibarr.                                                        |
+| Factura de anticipo al firmar | Solo con la opción oculta `PROPOSAL_SUGGEST_DOWN_PAYMENT_INVOICE_CREATION` (apagada).                                               | No se ofrece; la factura desde el presupuesto es la etapa C3.                                            |
+| PDF                           | Cerrar regenera el PDF.                                                                                                             | No regenera nada: el PDF se genera al pedirlo (etapa C2).                                                |
+| Anular                        | «Anular presupuesto» desde validado.                                                                                                | Sigue en Dolibarr.                                                                                       |
+
+### Aplicación web: Ventas → Presupuestos (etapa C2: PDF y correo)
+
+Pedido del 2026-12-07 («sigue con la etapa C2 de presupuestos»).
+
+- **PDF** (`GET /api/web/presupuestos/:id/pdf`, P en la ficha): modelo `cotizacion_simple` de integros
+  (`pdf_cotizacion_simple`), elegido por el usuario en lugar del `cyan` configurado. Tiene la misma caja,
+  columnas, totales y condiciones (`integros_pdf_variablesDocumento`), firma del comercial, logo,
+  imagen del formato y la marca de agua de borrador. El comparador confronta el contenido con el PHP real.
+- **Correo** (`GET`/`POST :id/correo`, E en la ficha, solo validado o firmado; permiso
+  `propal_advance.send` con permisos avanzados):
+  - Tiene remitente, cliente y contactos, otros correos, copia, plantilla (`propal_send`, la
+    predeterminada o ninguna), asunto, mensaje y PDF adjunto.
+  - Reemplaza las variables de Dolibarr y las de integros (`__ONLINE_SIGN_URL__`, `__TOTAL_TTC_FMT__`,
+    `__PROPAL_LINES_TABLE__`…).
+  - Registra el evento `AC_PROPAL_SENTBYMAIL` con su auditoría, igual que `PROPAL_SENTBYMAIL`.
+  - El correo sale fuera de la transacción. Si falla no se registra nada.
+- **Variable nueva** `DOLIBARR_URL_PUBLICA`: la raíz pública de Dolibarr para el enlace de firma en
+  línea. Dolibarr y erp-node están en hosts distintos. Ya quedó en el `.env` de producción.
+- El comparador suma 5 operaciones: la nota pública con variables, el PDF en borrador y validado,
+  enviar al cliente y a un contacto con copia y PDF, y enviar firmado a un correo escrito sin PDF.
+  Da cero diferencias con los permisos de producción. No hace falta un GRANT nuevo.
+
+| Tema                              | integros                                                     | erp-node                                                                                                                                        |
+| --------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contactos destinatarios           | Acepta cualquier id de contacto que llegue en el formulario. | **Corrige integros:** solo contactos del cliente del presupuesto (prueba de regresión).                                                         |
+| Descripción de la línea en el PDF | Junta en una línea los saltos de la descripción.             | **Corrige integros:** conserva los saltos, sin líneas vacías (prueba de regresión).                                                             |
+| Hora en la auditoría              | `dol_print_date(..., 'dayhour')`: 12 horas con AM/PM.        | **Corrige erp-node:** la auditoría de presupuestos y de facturas de proveedor mostraba 24 horas; ahora usa AM/PM (prueba con vectores del PHP). |
+| PDF guardado                      | Se genera y se guarda en `documents/propale/<ref>/`.         | Se genera al pedirlo y no se guarda. La pestaña Documentos de Dolibarr no lo muestra hasta que se regenere allá.                                |
+| Modelo                            | `cyan` (el configurado).                                     | `cotizacion_simple`, por decisión del usuario.                                                                                                  |
+| Variables no soportadas           | Quedan en el texto sin aviso.                                | Se avisan en el formulario y quedan sin reemplazar.                                                                                             |
+| Editor del mensaje                | CKEditor.                                                    | Vista previa y edición del HTML como texto.                                                                                                     |
+
+### Aplicación web: Ventas → Presupuestos (etapa C3: factura desde el presupuesto)
+
+Pedido del 2026-12-07 («sigue con la etapa C3 de presupuestos»).
+
+- **Crear factura** (`GET`/`POST /api/web/presupuestos/:id/factura`, C en la ficha). Solo se ofrece con el
+  presupuesto firmado, si los presupuestos son facturables y el usuario tiene el permiso «Crear facturas».
+- Hace lo mismo que `custom/integros/facture/card.php` con `origin=propal`: crea una factura estándar al
+  100 % en borrador, con ref provisional `(PROVn)`.
+  - Toma las líneas elegidas, la fecha (sin pasar de hoy) y la condición de pago (la del presupuesto o
+    la del cliente).
+  - La cuenta bancaria viene del presupuesto o del cliente y queda fija.
+  - El modo de pago es `PREDEFINED_PAYMENT_MODE` y el modelo, `FACTURE_ADDON_PDF`.
+  - Copia los campos adicionales visibles del presupuesto.
+  - Lleva los campos de integros: tipo de factura (`integrosFiltrarOpcionesTipoFac`), CIIU aplicado,
+    método de pago con la cuenta y contacto.
+  - Crea el vínculo presupuesto → factura.
+  - Registra la auditoría de factura nueva (`BILL_CREATE` de integros: evento `AC_BILL_MODIFY` y fila
+    en `facturas_cliente`).
+  - Al terminar, abre la factura en la web.
+- La validación de la factura (y la DIAN) sigue en Dolibarr.
+- El comparador suma 4 operaciones: facturar sin firmar, con fecha futura, todas las líneas con cuenta y
+  contacto, y una sola línea con notas y otro CIIU. Da cero diferencias con los permisos de producción.
+  No hace falta un GRANT nuevo: las tablas de factura ya tenían permiso por las ventas del POS.
+- **Refactor:** la foto de auditoría de facturas (proveedor y cliente) pasó a `@erp/dolibarr`
+  (`auditoria-facturas.ts`), igual que `vencimientoPago`. Facturación no puede importar compras.
+
+| Tema                                | integros                                                                                           | erp-node                                                                                                       |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Contacto de la factura              | Acepta cualquier id de contacto que llegue en el formulario.                                       | **Corrige integros:** solo contactos del cliente (prueba de regresión).                                        |
+| Ninguna línea elegida               | Crea la factura vacía.                                                                             | **Corrige integros:** pide al menos una línea (prueba de regresión).                                           |
+| Etiquetas de columnas en auditoría  | `integrosAuditoriaEtiquetaColumna` traduce alias, dni, address2…                                   | **Corrige erp-node:** la auditoría de ventas usaba el nombre de la columna; ahora usa las mismas etiquetas.    |
+| Campos adicionales fecha/fecha-hora | `dol_print_date` (`day` / `dayhour`).                                                              | **Corrige erp-node:** la foto de auditoría los mostraba crudos (prueba de regresión).                          |
+| Anticipo, porcentaje, situación     | La ficha permite factura de anticipo, por porcentaje o de situación.                               | Solo la estándar al 100 %. Las otras siguen en Dolibarr (en producción no se ha facturado ningún presupuesto). |
+| Precio por almacén, centro de costo | Resuelve el almacén y el centro del usuario (`PRECIOS_VENTA_POR_ALMACEN`, `MAIN_INFO_COSTCENTER`). | Con esas opciones activas, rechaza y manda a Dolibarr (hoy están apagadas).                                    |
+| PDF de la factura                   | Lo genera al crearla.                                                                              | No lo genera; se regenera en Dolibarr.                                                                         |
+| Líneas con precio negativo          | Las copia.                                                                                         | Rechaza y manda a Dolibarr (descuentos de cliente aplicados como línea).                                       |
+| Otros campos del formulario         | Proyecto, plantilla de factura recurrente, moneda, retención en garantía, etc.                     | Solo los campos que usa la ficha de integros en Mercaboy.                                                      |
+| Remitente                           | Usuario, empresa, robot, alias y otros correos configurados.                                       | Solo usuario, empresa y robot.                                                                                 |
+| Texto HTML en el PDF                | TCPDF dibuja el HTML de las notas.                                                                 | Se dibuja como texto plano, con párrafos y saltos.                                                             |
+
+### Aplicación web: Ventas → Nota crédito desde la ficha de la factura
+
+Pedido del 2026-12-07. Botón **Nota crédito (D)** en la ficha de la factura de venta (validada o
+pagada, permiso `facture.creer`): cantidades por línea (O devuelve todo lo que queda), bodega que
+recibe la mercancía (B, si `INTEGROS_STOCK_DECREASE_ON_INVOICE`), motivo (M); G o Ctrl+S crean la
+nota ya validada. Script: `sql/2026-12-07_notas-credito-venta.sql`.
+
+| Tema                        | integros                                                                                                                              | erp-node                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Flujo                       | Borrador con todas las líneas, se ajusta y se valida aparte (elige la resolución).                                                    | Un paso: se eligen las cantidades y se crea validada; la resolución es la de notas crédito que corresponde al prefijo de la factura (como la nota del POS).          |
+| Cantidades                  | Acepta devolver más de lo facturado.                                                                                                  | **Corrige:** por producto, no más de lo facturado menos lo ya devuelto en notas validadas.                                                                           |
+| Línea parcial               | Impuestos especiales (ICUI, IBUA…) quedan los de la línea completa.                                                                   | **Corrige:** en proporción a la cantidad devuelta. La línea se recalcula con calcul_price_total y su descuento; la completa copia los totales de la factura negados. |
+| Consecutivo                 | getNextRefposNew sin candado.                                                                                                         | Contador por prefijo con candado (H1, igual que la nota del POS).                                                                                                    |
+| Envío a la DIAN             | `envioInicialDian` transmite en la misma petición.                                                                                    | Se arma el JSON después del commit y lo transmite el envío programado (como las notas del POS).                                                                      |
+| Cruce con la factura        | Flujo B: si la nota es igual a lo pendiente, dos pagos sin banco; si la factura ya estaba pagada, reembolso por la única cuenta real. | Igual en el cruce. Factura ya pagada: **no** se reembolsa sola; se avisa para reembolsar desde la nota (integros hace lo mismo cuando no puede decidir la cuenta).   |
+| Retenciones, lotes y series | calcularRetencionesFactura en la nota; pide las series al validar.                                                                    | **Sin portar:** con retenciones o productos con lote/serie se pide hacerla en integros.                                                                              |
+
+**Permisos (producción):** `erp_node` no tiene EXECUTE sobre `fn_pos_dian_line_ht_from_ttc`,
+`fn_dian_detalle_linea`, `fn_dian_texto_plano` ni `fn_pos_tva_valida`, que usa el armado del JSON de
+la DIAN de las notas **y de la venta nativa del POS**. El script las concede. Revisar si alguna venta
+o nota del POS nativa quedó sin JSON.
+
+### Aplicación web: Cierre fiscal → Depreciaciones
+
+Pedido del 2026-12-07: la pestaña Depreciaciones del cierre fiscal (cierreFiscal.js y los endpoints
+`depreciacion-*` de api_cierrefiscal) pasa a la web, como pestaña «Depreciaciones» junto a «Cierre
+fiscal». Tres vistas: cuotas por activo que terminan hasta el 31/12 del año, historial por año y
+historial por activo de un año. Al abrir un activo, el panel lateral muestra su cronograma del año:
+se contabiliza la primera cuota pendiente (asiento `depreciacion_activo` con fecha del último día de
+la cuota, doc_ref `PTE-AA-PP-NNNN`, gasto al débito con el centro de costo del activo si
+MAIN_INFO_COSTCENTER, depreciación acumulada al crédito), se revierte la última contabilizada (borra
+su asiento) y, en los activos por producción, se registran las unidades de cada período. Si la cuota
+que sigue cae en otro año, el panel ofrece ir a ese año. Los activos fijos y sus cronogramas se
+siguen creando en integros. No se portaron «contabilizar el año» ni «revertir el año»
+(`depreciacion-contabilizar` y `depreciacion-revertir`): la pantalla de integros no los usaba.
+
+Correcciones frente a integros (con test):
+
+- Permiso `integros.cierreFiscal.write` para contabilizar, revertir y registrar unidades (integros no
+  revisaba permisos). El cronograma, las cuotas y las unidades solo de activos de la entidad.
+- Las cuotas se contabilizan en orden también en la API (integros solo lo imponía en la pantalla) y
+  se revierten de la última hacia atrás.
+- Las cuotas del activo se bloquean (FOR UPDATE) y el cambio de estado es condicionado: dos usuarios
+  a la vez no duplican el asiento (integros podía contabilizar dos veces la misma cuota).
+- Periodo cerrado: se rechaza con el mensaje del cierre al contabilizar y al revertir (integros solo
+  tenía el error del trigger).
+- Las cuentas de gasto y de depreciación acumulada del activo deben estar configuradas y existir en
+  el plan de cuentas.
+- Unidades de producción: solo en activos por producción (integros las aceptaba en cualquier método y
+  pisaba su cronograma); exige las del período anterior (sin ellas integros tomaba 0 como valor en
+  libros inicial); no cambia un período si hay posteriores contabilizados; la cuota no baja el valor
+  en libros por debajo del salvamento (integros dejaba la depreciación completa y solo topaba el
+  valor final, y el asiento iba por más); recalcula en cadena los períodos siguientes que ya tenían
+  unidades. Montos en decimal exacto.
+- La entidad del asiento y del registro de unidades es la del usuario (integros escribía 1 en el
+  asiento y 0 en las unidades y en el cronograma, porque ActivosFijos no carga su entidad sin
+  multicompany; por eso las consultas filtran por la entidad del activo, no la del cronograma).
+- Auditoría (módulo activos_fijos, pestaña «Cierre fiscal - Depreciación»): se registra la parte de
+  la foto del activo que cambia (cronograma, períodos contabilizados, unidades y asientos), con los
+  mismos campos y textos que integros.
+
+Comparado con integros en copias (`sql/diagnostico/comparar-depreciaciones.mts`, erp-node con el
+usuario limitado; crea tres activos —línea recta con centro de costo, por producción y suma de
+dígitos que cruza de año— y su cronograma con integros): vista previa, contabilizar (asientos con
+todas sus columnas, estados y auditoría), revertir (mensaje de «hay posteriores» y la última),
+unidades (cronograma y `llx_integros_depreciacion_unidades`), contabilizar sin unidades, historial
+del año, por años y cronograma del activo: todo idéntico salvo las correcciones de arriba. Permisos
+nuevos en `sql/2026-12-07_depreciaciones.sql` (UPDATE en `llx_integros_depreciacion_cronograma`,
+INSERT en `llx_integros_depreciacion_unidades`).
+
+Letras: Q cuotas hasta el año, Y historial por año, V historial por activo, A año, B buscar; Enter
+en una fila abre el activo (o el año). En el panel: K contabilizar la cuota que sigue, R revertir la
+última, U unidades, D descripción, S guardar unidades (también Ctrl+S).
 
 ### Avisos a los POS: API key del receptor cifrada
 
@@ -2834,6 +3153,398 @@ presupuesto, PDF (`cyan`) y correo. Mientras tanto se hacen en Dolibarr.
 (el registro decía "sin destinatario"). Ahora se descifra como `getDolGlobalString`. Nuevo en
 `@erp/dolibarr`: `cifrarDolibarr` (dolEncrypt con IV aleatorio) y `constanteSensibleDolibarr`, y en
 configuración `ConstantesService.guardar` (réplica de `dolibarr_set_const`, cifra las sensibles).
+
+### Aplicación web: informes de ventas (reemplaza custom/informes: resumen_ventas, ventas_productos, ventas_cliente y ventas_productos_por_mes)
+
+`/api/web/informes/ventas` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                                | Permiso (`informes.informes.…`) | Reemplaza                                                                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST resumen/consulta`                                                             | `ver_informe_resumen_ventas`    | `ResumenVentasApi::listResumenVentas`                                                      |
+| `POST productos/consulta`, `GET productos/costo`                                    | `ver_informe_ventas_productos`  | `VentasProductosApi::listVentasProductos`, `costoConfig`                                   |
+| `POST clientes/consulta`, `POST clientes/facturas`                                  | `ver_informe_compras_cliente`   | `VentasClienteApi::listVentasCliente`, `detalleFacturasGrilla`                             |
+| `POST productos-mes/consulta`, `POST productos-mes/dias`, `GET productos-mes/costo` | `ver_informe_ventas_productos`  | `VentasProductosPorMesApi::listVentasProductosPorMes`, `listDetalleDiario…`, `costoConfig` |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros` del
+informe (periodo obligatorio, usuarios, categorías, centros de costo, cliente, caja, producto,
+modo de la rentabilidad). Montos como texto decimal. El costo y el margen salen de una sola
+librería, `libs/domain/src/informes/costos/costos-sql.ts` (traducción de `costo_fuentes.lib.php` y
+`margen.lib.php`): las 7 fuentes de costo con su cadena de respaldo, impuestos especiales, flete,
+participación del almacén, costo con IVA y fórmula del margen (`PRECIOS_TIPO_MARGEN`). La fuente
+y el IVA se leen de las constantes de cada informe; cambiarlos y exportar ya se hace en la web (ver
+"pantallas de los informes"). No requiere script SQL.
+
+**Verificación** (2026-12-01): `sql/diagnostico/comparar-informes-ventas.mts` compara contra el
+informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, que
+arranca Dolibarr por CLI con la conexión limitada a lecturas, sin commit y en READ ONLY, y las
+constantes solo en memoria). En mercaboy: **83 de 83 casos iguales** (fila por fila, orden,
+conteo y totales): todas las fuentes de costo × IVA × fórmula del margen, filtros de fila y de
+totales, orden, paginación, usuarios, categorías, cliente, caja, producto y los detalles. Sin
+datos para probar: centros de costo (mercaboy no tiene) y compras o precios de proveedor (las
+fuentes que los usan caen a su respaldo).
+
+- **Resumen de ventas, `ONLY_FULL_GROUP_BY`:** el SQL original selecciona `LPAD(MONTH(datef))` y
+  un `CASE` del mes agrupando por `MONTH(datef)`; con el `sql_mode` del servidor MySQL lo rechaza
+  (error 1055) y **el informe de Dolibarr sale vacío** (confirmado con el PHP real: 0 filas).
+  erp-node agrupa por lo mismo que selecciona. **Revisar en producción.**
+- **Inyección SQL en los informes de Dolibarr:** Ventas de productos pega las fechas en el SQL sin
+  escapar (`BETWEEN '$startDate' AND '$endDate'`), y `whereFiltersSyncfusion`
+  (libsIntegros/php/where_syncfusion.lib.php, la usan muchos informes) pega el **nombre del campo**
+  que manda el navegador cuando no está en el mapa (`$campoMap[...] ?? $pred['field']`). En
+  erp-node los campos son fijos y los valores van como parámetros. Conviene corregirlo en Dolibarr
+  mientras siga en uso.
+- **Ventas de productos devolvía su SQL** en la respuesta (`"sql" => $sql`). erp-node no.
+- **Precio de proveedor del periodo** (costo por defecto de Ventas de productos): comparaba
+  `datec BETWEEN 'desde' AND 'hasta'` sobre una fecha con hora y dejaba fuera el último día;
+  erp-node incluye el día completo.
+- **Ventas por mes con la página vacía:** el original devolvía los totales del pie en 0; erp-node
+  devuelve los de los grupos filtrados.
+- **Detalle diario de Ventas por mes:** agrupa por `f.datef` (ya es DATE) en lugar de
+  `DATE(f.datef)`, que con `ONLY_FULL_GROUP_BY` también fallaría.
+- **Entidad:** los cuatro filtraban `entity = 1` fijo; erp-node usa la entidad del usuario.
+- **Ventas por cliente** ya no crea una tabla temporal por consulta (el agregado va en la misma
+  consulta con funciones de ventana), así que erp-node no necesita `CREATE TEMPORARY TABLES`.
+
+### Aplicación web: informes de inventario (reemplaza custom/informes: inventario, mercancia_agotada, reabastecimiento y ajustes_salida)
+
+`/api/web/informes/inventario` (informes), solo consulta; cada ruta con el permiso del menú del
+informe: `existencias/consulta`, `GET existencias/costo` y `GET existencias/productos?q=`
+(`ver_informe_inventario`), `mercancia-agotada/consulta` (`ver_informe_mercancia_agotada`),
+`reabastecimiento/consulta` (`ver_informe_reabastecimiento`) y `ajustes-salida/consulta`
+(`ver_informe_ajustes_de_salida`). Respetan `STOCK_SUPPORTS_SERVICES`, los productos excluidos de
+los informes e `INFORMES_OCULTAR_DESCODIFICADOS`, como el original. Inventario además lee
+`INFORMES_INVENTARIO_COSTO` (fuente del costo), `_COSTO_IVA`, `_ALMACENES` ('todos' o 'suyos'),
+`PRECIOS_TIPO_MARGEN` e `INTEGROS_ALMACENES_PADRES_SUCURSALES`. Cambiar esa configuración
+(`POST costoConfig`) y exportar ya se hace en la web. No requiere script SQL.
+
+Inventario se portó desde la versión **instalada** del informe (`/var/www/erp-mercaboy`, la más
+nueva: costo con IVA, modo "solo sus almacenes", columnas en venta / en compra), no desde la copia
+de `modbk`, que es anterior.
+
+**Verificación** (2026-12-02): `sql/diagnostico/comparar-informes-inventario.mts`, contra el PHP
+real sobre mercaboy: **33 de 33 casos iguales**:
+
+- 918 filas de mercancía agotada, 5.030 productos de reabastecimiento y 4.121 ajustes; filtros,
+  orden, paginación, usuario, un día y totales.
+- Inventario, 5.030 filas: cada fuente de costo, con IVA, margen por rentabilidad, solo sus
+  almacenes, servicios y descodificados, filtros, orden, página 2, categoría, productos y totales.
+- El selector de productos con los separadores Y/O y la configuración del costo.
+
+- **Inventario repite productos y no muestra los últimos.** Los movimientos sin lote se guardan
+  unos con lote `''` y otros con `NULL`, y el original los agrupa por separado. Un producto sin
+  lotes con los dos tipos sale dos veces: entradas en una fila y salidas en la otra.
+  - El conteo sí agrupa bien, así que la grilla cree que hay menos filas y **nunca muestra las
+    últimas**: en mercaboy faltan 354 de 5.384.
+  - Los totales suman dos veces el costo de esos productos. En mercaboy el costo total sale en
+    **$3.544 millones y es de $3.262 millones**.
+  - erp-node, sin lote, suma todos los movimientos del producto en el almacén; con lote, solo los
+    de ese lote.
+  - **Revisar en producción.**
+- **Mercancía agotada no funciona en Dolibarr:** agrupa por producto, proveedor y almacén pero
+  selecciona sin agregar el stock, la ref. del proveedor y la última compra; con
+  `ONLY_FULL_GROUP_BY` MySQL lo rechaza y la grilla sale vacía (el error va en la respuesta).
+  erp-node toma esos valores con `MAX` (uno por grupo) y da lo mismo que el SQL original sin esa
+  regla. **Revisar en producción.**
+- **Ajustes de salida, inyección SQL:** las fechas iban pegadas al SQL sin escapar; además el rango
+  terminaba en `23:59:59`. erp-node usa parámetros y el día completo. No devuelve `fk_origin` ni
+  `origintype` (el informe solo trae movimientos sin origen: siempre vacíos).
+- **Entidad:** inventario no filtraba la entidad de productos ni de almacenes, mercancía agotada
+  filtraba `entity = 1` fijo y reabastecimiento no filtraba; erp-node usa la entidad del usuario.
+- **Inventario, otros cambios:**
+  - los totales llegan en todas las páginas, no solo en la primera;
+  - los códigos de barras van como lista;
+  - en el selector de productos, `%` y `_` son literales, no comodines.
+- **Separadores de búsqueda en las grillas.** En Dolibarr, "contiene" de cualquier columna de
+  texto parte el valor por `SEPARADOR_BUSQUEDA` (Y, `/`) y `SEPARADOR_BUSQUEDA_O` (O, `;`). La
+  grilla de erp-node no lo hace en el servidor: el front lo arma con los filtros (valores de un
+  filtro = O, filtros entre sí = Y; "a;b/c" = (a O b) Y (a O c)). El selector de productos sí los
+  aplica en el servidor, como el original.
+- **Pendiente de decidir:** reabastecimiento promedia también las facturas de compra en borrador
+  (el original no filtra su estado); se mantuvo igual.
+
+### Aplicación web: comparativo anual de ventas y ventas mensuales por cliente (reemplaza custom/informes: comparativo_ventas_anual y ventas_mensuales_cliente)
+
+`/api/web/informes/ventas` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                  | Permiso (`informes.informes.…`)    | Reemplaza                                                         |
+| --------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------- |
+| `POST comparativo-anual/consulta`, `GET comparativo-anual/categorias` | `ver_informe_comparativoVentasYvY` | `ComparativoVentasYvYApi::listVentasComparativo`, `getCategorias` |
+| `POST mensuales-cliente/consulta`, `GET mensuales-cliente/categorias` | `ver_informe_compras_cliente`      | `VentasGeneralesClientesApi::listVentasCliente`, `getCategorias`  |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros`.
+Comparativo: `modo` (cliente/producto), `metrica` (monto/cantidad), `anios`, `meses`, categorías de
+cliente y `tipoCliente`; las columnas son dinámicas (`anio2026`, `anio2026Mes11`, `variacion`, con
+`null` = "Nuevo") y la respuesta trae `totales` de todas las filas y los años y meses consultados.
+Mensuales: `modo` (anio/rango), `anio` o `fechaDesde`/`fechaHasta` (incluidas), categorías de
+producto, `tipoCliente` y centros de costo; por cliente, ene…dic, total, % de participación, valor
+ponderado y % ponderado, con los filtros aplicados en el mismo momento que el original (NIT y
+cliente sobre las líneas; meses y total sobre las sumas; los % sobre las filas calculadas). Montos
+como texto decimal. La grilla se exporta desde la web; el Excel anual y trimestral del original,
+con su formato propio, sigue en Dolibarr. No requiere script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-ventas-comparativos.mts` compara
+contra el informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`,
+en solo lectura). En mercaboy: **26 de 26 casos iguales** (fila por fila, orden, conteo y totales):
+modo cliente/producto × monto/cantidad, uno, dos y tres años, año completo, orden por nombre, año y
+variación, paginación, filtros de texto, de sumas y de %, año y rango (con el día final), tipo de
+cliente y categorías. Un filtro "contiene" encuentra además las palabras con tilde (la base es
+`utf8mb4_general_ci`, como todas las grillas web; el original filtraba en PHP). Sin datos para
+probar: notas crédito, ventas de años anteriores (toda variación sale "Nuevo"), asociados y
+accionistas, categorías de cliente, centros de costo, productos excluidos y otras entidades.
+
+- **Entidad:** el comparativo tenía `entity = 1` fijo y Ventas mensuales no filtraba por entidad
+  (sumaba todas); las categorías del comparativo, `entity IN (0, 1)`. erp-node usa la del usuario.
+- **Inyección SQL en Ventas mensuales por cliente:** `tipo_cliente` se pegaba como nombre de
+  columna (`se.{tipo_cliente} = 1`). erp-node solo acepta asociado, accionista o
+  asociado_accionista (400 si no). Conviene corregirlo en Dolibarr mientras siga en uso.
+- **Comparativo en cantidad:** las notas crédito SUMABAN su cantidad (`fd.qty` es positiva en una
+  nota crédito); erp-node las resta, como en el monto.
+- **Pie del comparativo:** la grilla sumaba solo la página visible; erp-node devuelve `totales`
+  (y la variación total) de todas las filas filtradas.
+- **Ventas mensuales sin terceros sin extrafields:** el `JOIN societe_extrafields` obligatorio
+  dejaba por fuera, sin avisar, las ventas de terceros sin esa fila; erp-node solo lo exige al
+  filtrar por tipo de cliente.
+- Montos, % y ponderados en DECIMAL (no float); periodo por rango de `datef` (no `YEAR()`);
+  `getCategorias` de Ventas mensuales sin `GROUP BY` inválido con `ONLY_FULL_GROUP_BY`.
+- **Por decidir:** el comparativo por cliente solo cuenta terceros con `client` 1 o 3 (hoy deja
+  fuera 6 de 16 clientes con facturas en mercaboy, que sí salen en Ventas mensuales); se mantuvo.
+  En Ventas mensuales un rango que cruza de año suma el mismo mes de los dos años en una columna
+  (como el original), y el modo rango exige las dos fechas (el original caía al año).
+
+### Aplicación web: informes de compras (reemplaza custom/informes: resumen_compras, compras_proveedor, compras_mensuales_proveedor y comparativo_compras_anual)
+
+`/api/web/informes/compras` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                           | Permiso (`informes.informes.…`)     | Reemplaza                                                                     |
+| ------------------------------------------------------------------------------ | ----------------------------------- | ----------------------------------------------------------------------------- |
+| `POST resumen/consulta`, `GET resumen/proveedores`                             | `ver_informe_resumen_compras`       | `ResumencomprasApi::listResumenCompras`, `getTerceros`                        |
+| `POST proveedor/consulta`, `GET proveedor/proveedores`, `GET proveedor/margen` | `ver_informe_compras_proveedor`     | `ComprasProveedorApi::listComprasProveedor`, `getTerceros`, `getMargenConfig` |
+| `POST mensuales/consulta`                                                      | `ver_informe_compras_proveedor`     | `ComprasGeneralesProveedorApi::listComprasProveedor`                          |
+| `POST comparativo/consulta`                                                    | `ver_informe_comparativoComprasYvY` | `ComparativoComprasYvYApi::listComprasComparativo`                            |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros` del
+informe (periodo, proveedor, categorías de producto y de proveedor, año, tipo de proveedor,
+centros de costo; en el comparativo `modo`, `metrica`, `anios` y `meses`, que definen las columnas
+`anio2026`, `anio2026mes11` y `variacion`). Montos como texto decimal; cada informe devuelve
+también los `totales` del pie. El margen de Compras por proveedor lee
+`INFORMES_COMPRAS_MARGEN_PRECIO`, `INFORMES_COMPRAS_MARGEN_TIPO` y `PRECIOS_TIPO_MARGEN`; cambiarlos
+y exportar ya se hace en la web. No requiere script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-compras.mts` compara contra el
+informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, en
+solo lectura, con las constantes reales y los cambios de cada caso solo en memoria). En mercaboy:
+**40 de 40 casos iguales** (fila por fila, orden, conteo y totales): precio de la ficha o último
+vendido × margen en pesos o % × fórmula, orden, filtros, paginación, un día, almacén por padre,
+centros de costo, proveedor, categorías de producto y de proveedor, tipo de proveedor, modo
+producto/proveedor y métrica cantidad/monto. Resumen de compras se compara contra la misma
+consulta de su `prepareTemporaryTable` (su PHP hace `TRUNCATE`/`INSERT` en una tabla temporal,
+que el arnés de solo lectura no deja pasar). Sin datos para probar: notas crédito de compra,
+centros de costo, proveedores asociados/accionistas o sin extrafields, compras del año anterior
+(toda variación sale "Nuevo") y productos excluidos o descodificados.
+
+- **Compras mensuales: inyección SQL y filtros que fallan.** El tipo de proveedor se pegaba en el
+  SQL (`se.{$tipo_proveedor} = 1`); erp-node solo acepta `asociado`, `accionista` y
+  `asociado_accionista`. Filtrar una columna de totales (meses, total, %) **hace fallar el
+  informe en Dolibarr** (HTTP 500: `whereFiltersSyncfusion` se llama con 5 argumentos pero recibe
+  4, y el `SUM()` termina en el `WHERE`; confirmado con el PHP real). erp-node filtra sobre los
+  totales, y los % sobre el %, no sobre el total como hacía el original.
+- **Compras mensuales: proveedores sin extrafields y notas crédito de abandonadas.** El
+  `INNER JOIN` con `societe_extrafields` dejaba por fuera, sin aviso, a los proveedores sin esa
+  fila (ahora `LEFT JOIN`). Además no excluía las notas crédito de facturas abandonadas, como sí
+  lo hacen los demás informes de compras; ahora sí. **Confirmar con el equipo.**
+- **Signo de las notas crédito de compra.** Resumen de compras sumaba `total_ttc` tal como estaba
+  guardado (hay notas crédito guardadas en positivo), y el Comparativo sumaba la cantidad y el
+  monto de las notas crédito como si fueran compras. En erp-node restan siempre, con el mismo
+  criterio que Compras mensuales (`-ABS`). **Confirmar con el equipo.**
+- **Entidad fija o ausente:** Compras por proveedor y Compras mensuales no filtraban por entidad, y
+  el Comparativo usaba `entity = 1`. En erp-node, la entidad del usuario.
+- **Pie TOTAL de Resumen de compras en 0:** el JS lee `grandTotal`, que el PHP nunca envía.
+  erp-node devuelve `totales` en los cuatro informes.
+- Resumen de compras ya no pasa por una tabla `TEMPORARY` llenada fila por fila con `float`;
+  Compras mensuales y el Comparativo ordenan y paginan en SQL (antes traían todas las filas a
+  PHP); el almacén de Compras por proveedor sale del primer movimiento por `rowid` (antes
+  `LIMIT 1` sin `ORDER BY`).
+
+### Aplicación web: informes de rentabilidad (reemplaza custom/informes: utilidad_factura, margen_producto e ingresos_cliente)
+
+`/api/web/informes/rentabilidad` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr:
+
+| Ruta                                                                                              | Permiso (`informes.informes.…`) | Reemplaza                                                            |
+| ------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------- |
+| `POST utilidad/consulta`, `GET utilidad/margen`, `GET utilidad/terceros`                          | `ver_informe_utilidad_factura`  | `UtilidadfacturaApi::listUtilidad`, `getMargenConfig`, `getTerceros` |
+| `POST margen-producto/consulta`, `GET margen-producto/margen`                                     | `ver_informe_margen_producto`   | `MargenporproductoApi::listMargenPorProducto`, `getMargenConfig`     |
+| `GET margen-producto/terceros`, `GET margen-producto/productos`, `GET margen-producto/categorias` | `ver_informe_margen_producto`   | `MargenporproductoApi::getTerceros`, `getProductos`, `getCategorias` |
+| `POST ingresos-cliente/consulta`                                                                  | `ver_informe_ingresos_cliente`  | `InformesApi::ingresosPorCliente` (api_informes.class.php)           |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros` del
+informe (periodo; cliente, agrupación y "solo con costos" en Utilidad real; cliente, producto,
+categorías y tipos en Margen por producto; agrupación en Ingresos por cliente, cuyo periodo es
+opcional como en el original pero va con las dos fechas o ninguna). Montos como texto decimal. El
+costo y el margen salen de `libs/domain/src/informes/costos/costos-sql.ts` (las fuentes de costo
+con su cadena de respaldo, participación del almacén y fórmula `PRECIOS_TIPO_MARGEN`); la fuente y
+la forma del margen (pesos o %) se leen de `INFORMES_UTILIDAD_COSTO`/`_TIPO` (por defecto: costo
+de la venta, %) e `INFORMES_MARGEN_COSTO`/`_TIPO` (por defecto: costo de la venta, pesos).
+Cambiarlas y exportar ya se hace en la web. Ingresos por cliente ahora devuelve los totales
+de todo lo filtrado (la grilla de Dolibarr sumaba solo la página visible). No requiere script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-rentabilidad.mts` compara contra
+el informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, en
+solo lectura, con los permisos del informe y las constantes solo en memoria). En mercaboy: **76 de
+76 casos iguales** (fila por fila, orden, conteo y totales): las 6 fuentes de costo × margen en
+pesos / % utilidad / % rentabilidad en Utilidad real y Margen por producto, las 5 agrupaciones de
+Utilidad real, las 3 de Ingresos por cliente con y sin periodo, filtros, orden, paginación,
+cliente, producto, tipos, categorías y los selectores. Sin datos para probar: costos vinculados
+(`llx_integros_factura_costo` vacía), notas crédito, clientes con varios comerciales y productos
+en dos de las categorías elegidas.
+
+- **Permisos:** las APIs de Margen por producto e Ingresos por cliente no verificaban ningún
+  permiso (solo el menú lo ocultaba); erp-node exige `ver_informe_margen_producto` y
+  `ver_informe_ingresos_cliente`.
+- **Ingresos por cliente:** `f.entity = 1` fijo → la entidad del usuario; agrupado solo por
+  cliente unía con `llx_societe_commerciaux` y **multiplicaba el ingreso y las facturas** de un
+  cliente con varios comerciales (ya no se une); el total sin IVA (`grand_total_ht`) nunca se
+  calculaba (siempre 0); un comercial con nombre o apellido NULL salía como "Sin comercial
+  asignado"; los filtros usaban `whereFiltersSyncfusion` no estricto (inyección por el nombre del
+  campo). **Por decidir:** agrupado por cliente+comercial o por comercial, un cliente con varios
+  comerciales cuenta completo en cada uno, así que la suma de la grilla lo cuenta dos veces (se
+  mantuvo como el original).
+- **Margen por producto:** el filtro de categorías era un INNER JOIN con `categorie_product` que
+  repetía la línea (y el conteo) si el producto estaba en dos de las categorías elegidas; ahora es
+  un EXISTS. El selector de clientes dejaba fuera a los "cliente y prospecto" (`client = 3`), que
+  Utilidad real sí listaba.
+- **Selectores:** la búsqueda iba pegada al SQL con `%`/`_` como comodines; ahora es literal y
+  como parámetro.
+- **Utilidad real, por decidir:** un costo vinculado a la factura se reparte entre todas sus líneas
+  (también las de productos excluidos de los informes), así que la parte de esas líneas no aparece
+  en el informe. Se mantuvo como el original.
+
+### Aplicación web: edades de cartera de clientes y proveedores (reemplaza custom/informes: edades_clientes y edades_proveedores)
+
+`/api/web/informes/edades` (informes), solo consulta. Cada informe exige el permiso de su menú en
+Dolibarr (el mismo que pide `verificarPermiso` en las pestañas):
+
+| Ruta                                                                                                                       | Permiso (`informes.informes.…`) | Reemplaza                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `POST clientes/consulta`, `POST clientes/por-tercero`, `POST clientes/proyeccion`, `GET clientes/terceros/:id`             | `ver_informe_edades_terceros`   | `EdadestercerosApi::listEdadesTerceros`, `edadesPorTercero`, `edadesProyeccion`, `fichaTerceroEdades` (clientes)   |
+| `POST proveedores/consulta`, `POST proveedores/por-tercero`, `POST proveedores/proyeccion`, `GET proveedores/terceros/:id` | `ver_informe_edades_proveedor`  | `EdadestercerosApi::listEdadesSuplier`, `edadesPorTercero`, `edadesProyeccion`, `fichaTerceroEdades` (proveedores) |
+
+Cuerpo: la consulta de la grilla (`desde`, `cantidad`, `orden`, `filtros`) más `parametros`
+(`fechaCorte` 'Y-m-d', por defecto hoy; `tercero` para la lista de documentos de la ficha); la
+ficha recibe `?fechaCorte=`. Montos como texto decimal. Mismas reglas que el original: cartera
+desde los asientos de `integros_accounting_bookkeeping` (cuentas tipo 13/14, saldos iniciales con
+documento como factura), saldo = total − pagos, notas crédito en negativo (ABS(total) − ABS(pagos)),
+rangos 1–30/31–60/61–90/>90, estado y "posible redondeo" (≤ 100 con pagos); corte en el pasado =
+cartera reconstruida a esa fecha (documentos y pagos hasta el corte, cerrados después cuentan).
+Se exporta desde la web. No requiere script SQL.
+
+**Verificación** (2026-12-05): `sql/diagnostico/comparar-informes-edades.mts` compara contra el
+informe REAL de Dolibarr sobre la misma base (`sql/diagnostico/php/informe-dolibarr.php`, solo
+lectura, con un envoltorio temporal que solo le da al usuario en memoria los permisos de ver
+edades). En mercaboy: **68 de 68 casos iguales** (fila por fila, orden, conteo, totales, corte):
+por documento con 7 cortes pasados/hoy/futuros, orden, filtros de columnas del asiento y
+calculadas, paginación, documentos de un tercero, por tercero, proyección y la ficha (datos,
+resumen, pagos y mes a mes). Sin datos para probar: edades de **clientes con saldo** (todas las
+facturas de mercaboy están pagadas el mismo día por el POS: 0 filas en ambos), notas crédito y
+saldos iniciales en cartera, cupo, origen de pago distinto de "Pago directo" y pagos a proveedores
+en la ficha. **Revisar con una base con cartera de clientes antes de producción.**
+
+- **Dinero en DOUBLE:** `total_ttc`, `amount` y `cupo_base` son DOUBLE y el original restaba,
+  comparaba (`> 1`) y sumaba en coma flotante. erp-node lo hace en DECIMAL exacto.
+- **Hoy en UTC:** el PHP no tiene `date.timezone` (usa UTC): entre las 19:00 y las 24:00 de
+  Colombia el corte por defecto era **mañana** (un día más de mora y "hoy" se trataba como
+  futuro). erp-node usa la hora local (TZ). Una fecha de corte inválida ahora es 400 (antes se
+  tomaba hoy sin avisar).
+- **Días completos:** "hasta el corte" era `<= 'corte 23:59:59'`, y los 12 meses de pagos
+  `p.datep > fecha` (incluía el día anterior salvo la medianoche, mientras las facturas lo
+  excluían). erp-node usa días completos en ambos.
+- **Entidad:** el original no filtraba por entidad; erp-node usa la del usuario.
+- **Pagos de la ficha:** el encabezado del recibo de caja / egreso se unía con LEFT JOIN y podía
+  repetir el pago; erp-node usa EXISTS y desempata pagos de la misma fecha. El medio de pago salía
+  con entidades HTML (`domiciliaci&oacute;n`); erp-node lo da en texto plano.
+- **Por decidir:** el valor vencido de clientes cuenta las facturas sin fecha de vencimiento y el
+  de proveedores no; las notas crédito en modo normal no excluyen borradores; la traducción de
+  condición/medio de pago es fija en es_CO (Dolibarr usa el idioma del usuario). Se dejó como el
+  original.
+
+### Aplicación web: pantallas de los informes (2026-12-08)
+
+`/m/informes` muestra los 23 informes de las secciones anteriores, cada uno con el permiso de su
+menú en Dolibarr. Cada informe es una entrada del menú lateral, en el grupo Informes con
+subtítulos por área (2026-12-08). La ruta `/m/informes` la abre cualquiera de esos permisos. Parámetros, grilla del servidor con filtros, orden y vista, totales
+del pie y detalle en panel lateral: facturas de una fila cliente×producto, ventas por día de
+productos por cliente y la ficha de cartera del tercero.
+
+- **Exportar ya no sigue en Dolibarr:** Excel y CSV desde la grilla, con todas las filas filtradas
+  (hasta 50.000). Lo que dicen las secciones anteriores sobre exportar queda reemplazado.
+- **PDF de todos los informes (2026-12-08):** botón PDF (atajo P) en la grilla. Saca lo que se ve:
+  columnas visibles en el orden y ancho de la vista, filas filtradas y ordenadas, valores como en
+  pantalla y totales. Arriba van la empresa (logo, nombre y NIT), el título, la descripción y las
+  condiciones (parámetros, filtros de columna y la nota del costo). Usa el diseño del PDF general
+  de Dolibarr: A4 horizontal y cabecera verde azulado repetida en cada página. Tiene como máximo
+  5.000 filas; si hay más, avisa que se exporte a Excel. Lo arma
+  `POST /api/web/informes/pdf` con cualquier permiso de informes y no consulta datos: recibe lo
+  que el navegador ya mostró (cuerpo de hasta 8 MB solo en esa ruta). Diferencia con Dolibarr: lo
+  tienen todos los informes, no solo los que lo traían.
+- **Configuración del costo y el margen (2026-12-08):** botón Configuración (atajo O) en Ventas
+  de productos, Ventas por mes, Existencias, Compras por proveedor, Utilidad real y Margen por
+  producto. Un panel lateral cambia, para todos los usuarios, lo mismo que los `costoConfig` y
+  `margenConfig` de Dolibarr: fuente del costo, IVA del costo, almacenes, precio de comparación y
+  forma del margen. `POST` en la misma ruta del `GET` de cada informe (`productos/costo`,
+  `productos-mes/costo`, `existencias/costo`, `proveedor/margen`, `utilidad/margen`,
+  `margen-producto/margen`). Guarda con `dolibarr_set_const` en `llx_const`, solo lo que cambia
+  y en una transacción; erp-node ya tenía el GRANT, así que **no requiere SQL**. Los permisos son
+  los mismos de Dolibarr: el del informe, salvo Ventas por mes (`export_informe_ventas_productos`)
+  e Inventario (`export_informe_inventario`), que piden el de exportar. Diferencias con Dolibarr:
+  - Las fuentes del costo no traen su descripción larga, que en Dolibarr cambia según la
+    instalación. El IVA y los almacenes sí la traen.
+  - Ventas por cliente no tiene configuración: en Dolibarr la rentabilidad solo salía en su Excel
+    y su PDF, y la grilla web no la muestra.
+  - La fórmula del margen % (`PRECIOS_TIPO_MARGEN`) se sigue cambiando en la configuración de
+    precios.
+- **¿Cómo se calculó? (2026-12-08):** en Ventas por producto (columna Margen %) y en Ventas de
+  productos por cliente (columna Rentabilidad) un ícono en la celda abre en el panel lateral la
+  explicación de la rentabilidad. En Ventas por producto también se abre con clic o Enter en la
+  fila. En Ventas de productos por cliente, el detalle de la fila trae el botón (atajo M).
+  Reemplaza `explicarRentabilidad` (`custom/informes/lib/explicar_margen.lib.php` y
+  `libsIntegros/js/explicarMargen.js`): `POST /api/web/informes/ventas/productos/explicar`
+  (`{ idProducto, parametros }`) y `POST …/productos-mes/explicar` (`{ idProducto, idCliente,
+parametros }`), los dos con `ver_informe_ventas_productos`. Usan el mismo costo, signos y
+  filtros de la grilla. Los montos se calculan con decimal exacto en el servidor, también los
+  valores por unidad que el modal calculaba en el navegador. **Sin SQL ni GRANT:** lee las mismas
+  tablas que la grilla. Diferencias con Dolibarr:
+  - Corrige `f.entity = 1` fijo (usa la entidad del usuario) y pasa las fechas como parámetros.
+  - Los montos por unidad se dividen por la cantidad con su signo (Dolibarr, por el valor
+    absoluto): solo cambia si en el periodo hubo más devoluciones que ventas.
+  - Va en el panel lateral, no en un modal. Las 5 ventas que más bajan la rentabilidad salen en
+    una grilla; doble clic abre la factura en erp-node.
+  - Las filas por día del detalle de Ventas de productos por cliente todavía no tienen su propio
+    "¿Cómo se calculó?". La explicación del producto y el cliente cubre todo el periodo.
+  - El aviso de la fuente "Costo registrado en la venta" dice que se cambie en Configuración, no
+    en el botón Costo.
+- **Existencias, varios productos (2026-12-08):** el parámetro Productos busca por ref, nombre o
+  código de barras y agrega cada elegido como un chip (se quita con su ×). Vacío = todos, como en
+  Dolibarr. La API ya recibía la lista (hasta 500). El PDF lista los productos de la consulta.
+- **API nueva:** `GET /api/web/informes/opciones`, de solo lectura y con cualquier permiso de
+  informes. Devuelve usuarios (también los inactivos, marcados), categorías de producto y de
+  proveedor y centros de costo (solo si `MAIN_INFO_COSTCENTER = 1`; si no, el parámetro no
+  aparece). Existe porque las pantallas de usuarios y categorías piden otros permisos. Lee
+  `llx_user`, `llx_categorie` y `llx_integros_centros_costos`, que ya leen otros módulos: no
+  requiere GRANT nuevo.
+- **Separadores de búsqueda (2026-12-08):** todas las grillas web los aplican en "contiene", como
+  `where_syncfusion.lib.php`: primero se parte por O (`SEPARADOR_BUSQUEDA_O`, por defecto `;`) y
+  cada opción por Y (`SEPARADOR_BUSQUEDA`, por defecto `/`); una constante vacía lo apaga. La web
+  lee las constantes de la empresa en `GET /api/web/apariencia` (`separadoresBusqueda`) y
+  convierte la búsqueda en filtros de la API: a O (b Y c) = (a O b) Y (a O c). Con más de 20
+  combinaciones busca el texto tal cual. "No contiene" y los demás operadores no se parten, igual
+  que en Dolibarr.
+- Diferencias de la pantalla con Dolibarr:
+  - Ventas de productos por cliente en modo "pesos" muestra el margen en pesos en la columna
+    Rentabilidad, que es la que filtra y ordena. El % sigue a su lado.
+  - Ajustes de inventario muestra el tipo como E/S.
 
 ### Aplicación web: perfil de nómina y cuentas bancarias del usuario (reemplaza custom/nomina: admin/perfil_nomina.php y admin/user_bank.php)
 
@@ -3019,6 +3730,335 @@ de `@erp/shared`.
   (`DateTime.toString()` y `toIso8601String()`). Carbon también acepta textos
   como `now`, `tomorrow` u `11/28/2026`; con esos, erp-node responde
   "no es una fecha valida".
+
+### Aplicación web: Contabilidad → PDF de la nota contable y del cierre fiscal
+
+Pedido del 2026-12-07 («sigue con lo pendiente de contabilidad»).
+
+- **El PDF del cierre fiscal es el de la nota contable.** integros usa `dowloadPdf` tipo 3
+  (`Documentos::descargarDocumento`) para los dos. Ahora sale de la web:
+  - En la ficha de la nota, con **P**: carta u oficio, 1 o 2 copias por página, columna Detalle
+    (descripción de las líneas libres) y columna Cuenta.
+  - En el historial del cierre fiscal, con **I** sobre el cierre seleccionado: carta u oficio y copias.
+  - Rutas `GET /api/web/contabilidad/notas/:id/pdf` (permiso de notas) y
+    `GET /api/web/contabilidad/cierre-fiscal/:id/pdf` (lectura de contabilidad; solo notas de cierre).
+- **Misma maquetación que TCPDF.** `LienzoTcpdf` (`@erp/dolibarr`) imita lo que usa integros:
+  - Los anchos de Helvetica son los de la tabla de TCPDF, no los del AFM de Adobe (la í, por ejemplo).
+  - Corta las líneas como `getNumLines`.
+  - Usa los márgenes y el salto automático del constructor de TCPDF.
+  - Calcula el alto de la celda HTML de las observaciones como `writeHTMLCell` (`<br>`, `<p>`,
+    negrita), con vectores medidos en TCPDF.
+  - pdfkit pinta el resultado.
+- **Comparador** `comparar-nota-contable-pdf.mts`. Corre el `Documentos` real de integros con un TCPDF que
+  anota cada celda (`php/nota-contable-pdf.php`) y compara celda por celda: página, posición, tamaño,
+  fuente, texto y líneas. Los casos son nota corta en carta y oficio, con y sin columnas, un cierre de 320
+  líneas en carta y oficio (11 páginas), un borrador sin asiento y dos copias. Da cero diferencias
+  (tolerancia de 0,011 mm por redondeo). En producción todavía no hay notas: el comparador las crea en la copia.
+- No se guarda el PDF. integros solo lo guardaba en la descarga en ZIP, que luego lo borraba.
+
+| Tema                         | integros                                                                                                                                                            | erp-node                                                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Asiento de la nota           | Lo busca solo por `doc_ref`. Cualquier documento de otro tipo con la misma ref se cuela en la tabla y en los totales.                                               | **Corrige integros:** por `doc_type nota_contable` y `piece_num` (comparador: caso «otro documento con la misma ref»). |
+| Orden de las líneas          | Sin `ORDER BY`: MySQL las devuelve en el orden de un índice, no en el del asiento.                                                                                  | **Corrige integros:** en el orden del asiento (`rowid`).                                                               |
+| Última línea de la celda     | Cuando el alto de la fila es justo el del texto, TCPDF no dibuja la última línea de la celda más alta (`maxh` y redondeo): nombres de cuenta largos salen cortados. | **Corrige integros:** dibuja todas las líneas (en el comparador, 512 celdas cortadas en integros).                     |
+| Segunda copia                | La ref, «Nota contable No» y la fecha de la segunda copia van en posición fija, encima de las de la primera.                                                        | **Corrige integros:** van en la cabecera de su copia (prueba de regresión).                                            |
+| Columna Facturas             | La consulta de la nota no trae facturas: la columna sale siempre vacía.                                                                                             | Igual (vacía).                                                                                                         |
+| Negrita en las observaciones | La dibuja.                                                                                                                                                          | Se escribe como texto normal. El alto es el de integros. Las notas de erp-node guardan texto sin formato.              |
+| Logo                         | `mycompany/logos/<logo>` o `theme/common/logos/<logo>`.                                                                                                             | Solo `mycompany/logos/<logo>`.                                                                                         |
+
+### Aplicación web: Configuración → Plan de cuentas → importar y exportar Excel
+
+Pedido del 2026-12-07 («sigue con lo pendiente de contabilidad»).
+
+- **Qué reemplaza.** Porta el asistente de importación de `puc_conf.php` (la revisión `importar=1`, la
+  plantilla `importar=2`, la exportación `importar=3`) y `api_integrosconf::cargarArchivo`.
+  - En el plan de cuentas: **X** exporta el PUC a Excel y **M** abre el asistente.
+  - El asistente tiene dos modos:
+    - **Solo auxiliares**: columnas A código y B nombre.
+    - **Reemplazar todo el plan**: plantilla de 15 columnas.
+  - Al elegir el archivo, la grilla muestra cada fila con su estado.
+  - Al seleccionar una fila, abajo se editan su tarifa y su base, o los nombres de los padres que le
+    faltan (**D** los crea).
+  - Una casilla decide si las cuentas ya registradas toman el nombre del Excel.
+- **Rutas.** Todas llevan el permiso `integros.configuracion.write`, como el plan de cuentas.
+  - `GET …/puc/plantilla?modo=` y `GET …/puc/exportacion`.
+  - `POST …/puc/importacion/revision`: el archivo; no guarda nada.
+  - `POST …/puc/importacion`: los auxiliares revisados, con los padres a crear.
+  - `POST …/puc/importacion/reemplazo`: el archivo con `confirmar=1`.
+  - No hace falta GRANT: `cuentas_contables` y la auditoría ya tenían INSERT, UPDATE y DELETE.
+- **Auditoría, como integros.**
+  - Cada cuenta creada o cambiada queda en el módulo `puc`, pestaña `importacion`.
+  - El resumen del plan va en `puc_plan`: cantidad, activas, ocultas y huella.
+- **Comparador** `comparar-puc-importacion.mts`.
+  - Por el lado de integros corre su código real: la revisión de `puc_conf.php`, lo que hace `confPuc.js`
+    y `cargarArchivo`.
+  - Por el lado de erp-node corre el servicio con los permisos de producción.
+  - Compara los conteos, el estado de cada fila, el plan que queda y la auditoría.
+  - Casos:
+    - auxiliares nuevas, existentes y sin padre;
+    - con y sin cambio de nombres;
+    - crear una cadena de dos padres y uno suelto;
+    - reemplazo completo del plan real con cambios.
+  - Resultado: cero diferencias.
+  - En el modo completo, el banco corre el TRUNCATE de integros sin revisar llaves (ver la primera fila de
+    la tabla).
+
+| Tema                                                            | integros                                                                                                                                                                                                                                                              | erp-node                                                                                                                                                                                                                                                                                            |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reemplazo completo en mercaboy                                  | El `TRUNCATE` falla por la llave de `llx_formatos_exogenas` y integros no lo revisa: inserta el plan nuevo encima del viejo y todo queda duplicado (comparador: 6.111 cuentas en vez de 3.056). Donde sí funciona, confirma solo y no se deshace si una cuenta falla. | **Corrige integros:** todo va en la transacción. Las cuentas que siguen conservan su rowid (las exógenas apuntan a él), las nuevas se insertan y las que no vienen se borran.                                                                                                                       |
+| Reemplazo que deja cuentas en uso sin crear                     | Lo hace.                                                                                                                                                                                                                                                              | **Corrige integros:** si el archivo no trae una cuenta que usa el sistema, no hace nada (409) y la revisión la muestra. Cuenta como uso: movimientos, plantillas, bancos, ICA, ReteICA, retenciones, cuentas por defecto, exógenas y constantes.                                                    |
+| Reemplazo con filas malas                                       | Inserta lo que llegue: textos donde van números, códigos repetidos o de niveles que no existen. La revisión busca los padres en el plan que va a borrar.                                                                                                              | **Corrige integros:** las filas con errores detienen el reemplazo. Un padre que no está en el archivo, un id de catálogo inexistente o un padre que no sigue la regla del código solo avisan, porque el plan real los tiene (60 cuentas con grupos borrados, 5 padres fuera de regla y 1 huérfana). |
+| Estado y concepto de autorretención en el reemplazo             | Todas quedan activas y sin concepto (la plantilla no los trae).                                                                                                                                                                                                       | **Corrige integros:** se conservan los del código que sigue.                                                                                                                                                                                                                                        |
+| Nombres con espacios a los lados (modo completo)                | Los guarda tal cual.                                                                                                                                                                                                                                                  | Los quita (trim de PHP: el espacio duro se conserva, como en la auditoría).                                                                                                                                                                                                                         |
+| Padre vacío en la plantilla completa                            | Queda NULL.                                                                                                                                                                                                                                                           | Se deduce del código.                                                                                                                                                                                                                                                                               |
+| Auxiliares: código repetido en el archivo                       | Lo inserta dos veces.                                                                                                                                                                                                                                                 | **Corrige integros:** la segunda fila sale inválida.                                                                                                                                                                                                                                                |
+| Auxiliares: código de un nivel que no existe (p. ej. 3 dígitos) | Lo inserta sin padre ni configuración.                                                                                                                                                                                                                                | **Corrige integros:** inválido; nombre de más de 100 caracteres, también.                                                                                                                                                                                                                           |
+| Auxiliares: cuenta de 2 dígitos                                 | Queda como raíz, sin padre.                                                                                                                                                                                                                                           | **Corrige integros:** cuelga de su clase, como en la ficha.                                                                                                                                                                                                                                         |
+| Padres a crear                                                  | Acepta cualquier prefijo como padre.                                                                                                                                                                                                                                  | **Corrige integros:** cada padre cuelga del inmediato, que existe o también se crea.                                                                                                                                                                                                                |
+| Datos de la importación                                         | Confía en lo que calcula el navegador: padre, tipo, grupo, repetida, sin padre.                                                                                                                                                                                       | **Corrige integros:** el servidor vuelve a revisar el archivo contra la base dentro de la transacción.                                                                                                                                                                                              |
+| Exportación: «Tarifa (%)»                                       | Lleva la fracción (0,11).                                                                                                                                                                                                                                             | **Corrige integros:** mismo valor con formato de porcentaje (11,00 %).                                                                                                                                                                                                                              |
+| Auditoría del PUC (también la ficha)                            | El trim de PHP conserva el espacio duro de los nombres.                                                                                                                                                                                                               | **Corrige erp-node:** la foto usaba el trim de JavaScript; ahora el de PHP.                                                                                                                                                                                                                         |
+| Exportar el JSON de auxiliares para otro ambiente               | Botón que descarga padres y cuentas para `scripts/importar_puc_auxiliares_json.php`.                                                                                                                                                                                  | No se portó: la importación de auxiliares hace lo mismo en cada empresa.                                                                                                                                                                                                                            |
+| Plantilla de auxiliares                                         | No existe: solo la de 15 columnas.                                                                                                                                                                                                                                    | Se agrega una de dos columnas (código y nombre).                                                                                                                                                                                                                                                    |
+
+### Aplicación web: Contabilidad → Activos fijos
+
+Pedido del 2026-12-07 («sigue con activos fijos y sus cronogramas»).
+
+- **Qué reemplaza.** Porta `activosfijos_list.php` de integros:
+  - la lista `getActivosFijosSF`;
+  - la ficha `getActivoByIdSF` y `getCronogramaSF`;
+  - crear y editar con `saveActivoSF`, que calcula el cronograma como `Depreciacion::generarCronograma` y
+    `guardarCronograma`.
+  - Los cuatro métodos: línea recta, suma de dígitos, saldo decreciente doble y por producción.
+- **Cómo se usa.**
+  - En Contabilidad, pestaña Activos fijos: **N** crea un activo.
+  - Clic o Enter en un activo abre el panel con su ficha y, debajo, su cronograma.
+  - Las cuotas se siguen contabilizando en Cierre fiscal → Depreciaciones.
+- **Permisos.** Ver con `integros.activosfijos.read` y guardar con `integros.activosfijos.write` («Ver» y
+  «Crear/Actualizar Activos Fijos»; la API de integros no los revisaba).
+- **Script de permisos.** `sql/2026-12-07_activos-fijos.sql`:
+  - INSERT y UPDATE del activo;
+  - INSERT y DELETE del cronograma.
+- **Numeración.** La referencia sale de la máscara `INTEGROS_ACTIVOSFIJOS_MASCARA`. Mercaboy no la tiene, así
+  que hoy no se puede crear un activo ni en integros ni aquí: hay que configurarla en el módulo Integros (por
+  ejemplo `AF{mm}{yy}-{0000000}`). La pantalla lo avisa.
+- **Comparador** `comparar-activos-fijos.mts`.
+  - Corre el `saveActivoSF` real de integros con el cuerpo que arma `listActivosFijos.js` contra el servicio
+    con los permisos de producción.
+  - Casos:
+    - crear uno por método: con vehículo, póliza, fecha de inicio propia, residuo de redondeo y capacidad;
+    - editar solo el nombre;
+    - cambiar la vida útil;
+    - cambiar el valor con una cuota contabilizada.
+  - Compara el activo columna por columna, el cronograma y la auditoría campo por campo.
+  - Resultado: cero diferencias, salvo las correcciones de la tabla.
+
+| Tema                                                                                                       | integros                                                                                                                           | erp-node                                                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Última cuota de línea recta y suma de dígitos                                                              | Redondea cada cuota y la suma no da el costo menos el salvamento: con 1.000 en 3 meses quedan 999,99 depreciados y 0,01 en libros. | **Corrige integros:** la última cuota se lleva el residuo. Se deprecia exactamente el costo menos el salvamento y el valor final en libros es el salvamento.                                                                                             |
+| Cronograma que no se puede calcular (valor 0, salvamento mayor que el costo, por producción sin capacidad) | Guarda el activo igual y responde «Activo creado pero el cronograma falló».                                                        | **Corrige integros:** valida antes de escribir. El activo y su cronograma van en la misma transacción.                                                                                                                                                   |
+| Editar un activo con cuotas contabilizadas                                                                 | Deja cambiar valor, vida útil y método; el cronograma queda viejo («no regenerado»).                                               | **Corrige integros:** no deja cambiar lo que define el cronograma (valor, salvamento, vida útil, método, capacidad y mes de inicio). Sí deja cambiar el nombre, las cuentas y los demás datos. Para cambiar la depreciación hay que revertir las cuotas. |
+| Editar un activo sin cambiar la depreciación                                                               | Borra y vuelve a insertar el cronograma. Se pierden las unidades de producción registradas que aún no se contabilizaron.           | **Corrige integros:** solo regenera si cambió lo que define el cronograma; con unidades registradas aplica la misma regla que con cuotas contabilizadas.                                                                                                 |
+| Entidad del cronograma                                                                                     | Queda en 0 (`ActivosFijos` no carga su entidad sin multicompany).                                                                  | **Corrige integros:** la del usuario. El cronograma se borra por activo, así que también reemplaza el que dejó integros.                                                                                                                                 |
+| Cuentas                                                                                                    | Ofrece las cuentas activas, también las que tienen subcuentas. No valida en el servidor.                                           | **Corrige integros:** las tres cuentas deben existir, estar activas y no tener subcuentas. Responsable, centro de costo, vehículo, inmueble y póliza deben existir.                                                                                      |
+| Centro de costo obligatorio (`MAIN_INFO_COSTCENTER`)                                                       | Solo lo exige el navegador.                                                                                                        | **Corrige integros:** lo exige el servidor.                                                                                                                                                                                                              |
+| Ubicación al editar                                                                                        | El formulario no manda la ubicación y queda en NULL.                                                                               | **Corrige integros:** se conserva.                                                                                                                                                                                                                       |
+| Vehículo, inmueble o póliza desmarcados                                                                    | Guarda el id elegido antes aunque la marca esté apagada.                                                                           | Con la marca apagada queda 0.                                                                                                                                                                                                                            |
+| Capacidad sin método por producción                                                                        | Guarda 0 (el formulario manda 0).                                                                                                  | Queda NULL.                                                                                                                                                                                                                                              |
+| Referencia                                                                                                 | Dos activos creados a la vez pueden tomar el mismo consecutivo.                                                                    | **Corrige integros:** se toma bajo candado.                                                                                                                                                                                                              |
+| «Dep. acumulada» de la lista                                                                               | Estimación: valor ÷ vida × meses desde el ingreso, sin salvamento ni método.                                                       | **Corrige integros:** suma de las cuotas contabilizadas, y el valor en libros que queda.                                                                                                                                                                 |
+| Vida útil                                                                                                  | Sin límite (la columna es SMALLINT).                                                                                               | Entre 1 y 1.200 meses.                                                                                                                                                                                                                                   |
+| Inmuebles, vehículos y pólizas                                                                             | Tienen sus propias listas y fichas.                                                                                                | Pendiente: siguen en integros. Aquí solo se eligen para el activo.                                                                                                                                                                                       |
+| Regenerar cronogramas en lote (`regenerar-cronogramas`) y borrar activos                                   | Existen en la API, sin botón en la pantalla Syncfusion.                                                                            | No se portaron.                                                                                                                                                                                                                                          |
+
+### Aplicación web: Contabilidad → Activos fijos → Inmuebles, Vehículos y Pólizas
+
+Pedido del 2026-12-07 («sigue con inmuebles, vehículos y pólizas»).
+
+- **Qué reemplaza.** `listInmuebles.js`, `listVehiculos.js` y `listPolizas.js` de integros: la lista
+  (`getXxxSF`), la ficha (`getXxxByIdSF`) y crear o editar (`saveXxxSF`).
+  - La pestaña Activos fijos de Contabilidad ahora tiene sub-pestañas: Activos, Inmuebles, Vehículos
+    y Pólizas.
+  - **N** crea; clic o Enter abre el panel, que muestra también los activos fijos que lo tienen asociado.
+- **Permisos.** Los de integros: `activosfijosinmuebles`, `activosfijosvehiculos` y `polizas` (read para
+  ver, write para crear y editar). La API de integros no los revisaba.
+- **Script de permisos.** `sql/2026-12-07_activos-registros.sql`: INSERT y UPDATE en las tres tablas.
+- **Comparador** `comparar-activos-registros.mts`: corre los `saveXxxSF` reales con el cuerpo de las
+  pantallas de integros.
+  - Pasos: crear uno de cada tipo, editarlos, guardar sin cambios y un vehículo sin fechas.
+  - Compara todas las columnas y la auditoría campo por campo: cero diferencias, salvo las correcciones
+    de la tabla.
+
+| Tema                                           | integros                                                                                                          | erp-node                                                                                                                                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Vehículo sin modelo, o con letras en el modelo | El modelo es un número (SMALLINT) y el formulario manda texto: el guardado falla con «Error creando el vehículo». | **Corrige integros:** el modelo es el año (1900–2100) y es opcional.                                                                                                                    |
+| Vehículo sin fecha de matrícula o de licencia  | Guarda la fecha de hoy («para respetar el NOT NULL», pero las columnas aceptan NULL).                             | **Corrige integros:** quedan vacías.                                                                                                                                                    |
+| Póliza sin vigencia                            | Guarda hoy como inicio y como fin.                                                                                | **Corrige integros:** las dos fechas son obligatorias y el fin no puede ser anterior al inicio.                                                                                         |
+| Placa, referencia o póliza repetida            | No revisa: el mismo vehículo puede quedar dos veces y asociado a activos distintos.                               | **Corrige integros:** no deja repetir la placa (sin importar guiones, espacios ni mayúsculas), la referencia del inmueble ni la póliza en la misma aseguradora. Se revisa bajo candado. |
+| Editar un registro que no existe               | Responde «actualizado correctamente».                                                                             | **Corrige integros:** 404.                                                                                                                                                              |
+| Textos más largos que la columna               | El guardado falla con un error genérico.                                                                          | Se avisa el máximo de cada campo.                                                                                                                                                       |
+| Monto asegurado                                | `floatval`.                                                                                                       | Decimal exacto.                                                                                                                                                                         |
+| Lista                                          | Todas las entidades.                                                                                              | Solo la del usuario, con cuántos activos usan cada registro y, en las pólizas, si están vigentes, vencidas o por iniciar.                                                               |
+| Eliminar                                       | Solo por la API (`deleteActivo`), sin botón en la pantalla.                                                       | No se portó.                                                                                                                                                                            |
+
+### Aplicación web: Punto de venta → Aperturas y cierres, etapa P1 (consulta)
+
+Pedido del 2026-12-07 («sigue con lo pendiente de la migración»). Contabilidad quedó completa. De los
+módulos que seguían «en migración», Punto de venta es el más usado (pedidos de venta: mercaboy no tiene
+ninguno).
+
+- **Qué reemplaza.** `integrospos/backend/cierres/cierres.php` y `getCierres` de `CierresApi`, en
+  lectura.
+  - Una fila por cajero y día, con sus cajas.
+  - Debajo, las sesiones del día elegido.
+  - Con clic o Enter en una sesión, su informe de cierre en un panel. Es `obtenerDatosCierreApertura`,
+    el mismo informe ya portado para el POS.
+- **Permiso.** `integrospos.aperturas.read`, el del menú. La API de integros solo exigía una DOLAPIKEY.
+- **Sin script SQL.** Solo lee.
+- **Comparador** `comparar-aperturas-cierres.mts`: corre el `getCierres` real (agrupado y por sesión)
+  sobre una copia con casos agregados (nota crédito, entradas/salidas, medio de pago editado, error de
+  sincronización). Da cero diferencias en 12 sesiones y 10 días, salvo las correcciones.
+- **Siguen en integros:**
+  - P2: el cuadre (guardar, cerrar y reabrir, con su historial). Ver la sección siguiente.
+  - P3: los PDF (por fila, por día y del rango).
+  - Abrir y cerrar la caja desde el backend.
+  - Los datos que reportó el POS (`getDatosPOSVerificado`).
+
+| Tema                         | integros                                                                                                                                           | erp-node                                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Facturas que cuentan         | Todas las de la apertura, también borradores y abandonadas.                                                                                        | **Corrige integros:** solo validadas o pagadas, como el informe de cierre.                             |
+| Entradas y salidas           | Las del usuario entre la hora de apertura y la de cierre: con dos cajas del mismo cajero a la vez se mezclan.                                      | **Corrige integros:** las de la apertura (`fk_apertura`), como el informe de cierre y el POS.          |
+| Notas crédito                | En el día, por `pos_source` = apertura y misma fecha; en la sesión, por `pos_source` = usuario o apertura y la hora. Pueden no coincidir entre sí. | **Corrige integros:** las de la apertura (`fk_apertura` de la nota), iguales en el día y en la sesión. |
+| Estado del día               | `MAX(estado)`: con una sesión cerrada y otra abierta, el día sale «Cerrado».                                                                       | **Corrige integros:** abierto mientras alguna sesión lo esté, y sin fecha de cierre.                   |
+| Almacén en varias sucursales | La lista por sesión repite la fila.                                                                                                                | **Corrige integros:** una fila por sesión, con las sucursales unidas.                                  |
+| Fechas del filtro            | Se arman dentro del SQL con el texto recibido (inyección).                                                                                         | **Corrige integros:** parámetros; rango de hasta un año (por defecto, los últimos 30 días).            |
+| Montos                       | `float`.                                                                                                                                           | Decimal exacto.                                                                                        |
+| Respuesta                    | Devuelve el SQL ejecutado.                                                                                                                         | No lo devuelve.                                                                                        |
+
+### Aplicación web: Punto de venta → Aperturas y cierres, etapa P2 (cuadre de caja)
+
+Sigue de P1 (pedido del 2026-12-07, «sigue con lo pendiente de la migración»).
+
+- **Qué reemplaza.** El diálogo «Cuadre de caja» de `cierres.php` y, de `CierresApi`: `guardarCuadre`,
+  `cerrarCuadre`, `abrirCuadre`, `getLogCuadre`, `getFacturasPostCuadre` y `getMetodosPago`.
+- **Pantalla.** Al abrir una sesión, el panel muestra arriba su cuadre y debajo el informe de cierre.
+  - Una grilla con todos los medios de pago: sistema, contado (con máscara) y diferencia. Debajo, el
+    total contado, el total de la caja y la diferencia.
+  - El sistema por medio es lo vendido con ese medio más las entradas y menos las salidas hechas con
+    él. El efectivo es el resto del total de la caja, como integros.
+  - Botones: Guardar (G o Ctrl+S), Cerrar cuadre (K), Abrir cuadre (A) y Ver cambios (H). En
+    «Contado», ↑/↓ y Enter pasan de un medio a otro.
+  - Debajo, las facturas sincronizadas después del cuadre y, con H, el historial.
+  - La grilla de sesiones tiene la columna «Cuadre» (abierto o cerrado, con candado).
+- **Permisos.** Ver: `integrospos.aperturas.read`. Guardar y cerrar: `integrospos.cierre.write`
+  («Crear cierres»). Reabrir: `integrospos.reabrirCuadre.write`, como integros.
+  - La API de integros solo pedía una DOLAPIKEY para guardar y cerrar.
+  - En mercaboy todos los que tienen «Aperturas/cierres» tienen también «Crear cierres»: nadie pierde
+    acceso.
+- **Script de permisos.** `sql/2026-12-07_pos-cuadre.sql`: INSERT en `llx_integrospos_cuadre_log`.
+  - erp_node ya tenía UPDATE en la tabla de sesiones y los permisos de la auditoría.
+- **Comparador** `comparar-cuadre-caja.mts`: corre la `CierresApi` real con el cuerpo de
+  `listCierres.js`.
+  - Pasos: guardar, guardar sin cambios, cambiar medios, cerrar con lo escrito, guardar cerrado,
+    abrir, abrir abierto, guardar sin medios, historial y facturas posteriores.
+  - Compara las columnas del cuadre, el historial y la auditoría campo por campo: cero diferencias.
+    Hay dos esperadas, de las correcciones.
+
+| Tema                                 | integros                                                                                                         | erp-node                                                                                                                                  |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Caja abierta                         | La API guarda y cierra el cuadre (solo la pantalla lo impide).                                                   | **Corrige integros:** 409 «La caja está abierta: el cuadre se registra cuando se cierre.».                                                |
+| Cerrar con lo escrito                | Dos llamadas (guardar y cerrar): si la segunda falla, queda guardado y abierto.                                  | **Corrige integros:** una sola operación, con la sesión bloqueada. El historial y la auditoría quedan igual (editar y cerrar).            |
+| Nombre del medio                     | Lo manda la pantalla, y decide cuál es el efectivo.                                                              | **Corrige integros:** sale de la cuenta bancaria. El efectivo sigue siendo el primer medio con «efec» en el nombre.                       |
+| Medio repetido, negativo o inválido  | Se guarda; la auditoría pisa el repetido.                                                                        | **Corrige integros:** 400 con el motivo. Hasta dos decimales y dentro de DECIMAL(15,2). Los ceros no se guardan, como la pantalla.        |
+| Concurrencia                         | Lee, compara y escribe sin transacción.                                                                          | **Corrige integros:** la sesión se bloquea (FOR UPDATE) y todo va en una transacción.                                                     |
+| Hora del historial y de la auditoría | `dol_now()` con el PHP del servidor sin zona horaria: UTC.                                                       | **Corrige integros:** hora local. Las filas que ya escribió integros siguen en UTC: en mercaboy hay una (sesión 14, 2026-12-03).          |
+| Facturas después del cuadre          | Compara `fechas` (la llena MySQL en UTC) con la hora del historial. Las notas crédito, también por `pos_source`. | La hora del historial se pasa a UTC para comparar y la de sincronización se muestra en hora local. Las notas, por `fk_apertura`, como P1. |
+| Montos                               | `float`.                                                                                                         | Decimal exacto; el JSON del cuadre se escribe desde el decimal.                                                                           |
+
+- **Siguen en integros:** P3, los PDF (por fila, por día y del rango). También abrir y cerrar la caja
+  desde el backend y los datos que reportó el POS (`getDatosPOSVerificado`).
+
+### Aplicación web: Punto de venta → Aperturas y cierres, etapa P3 (PDF del cierre)
+
+Sigue de P2 (pedido del 2026-12-08, «sigue con P3, los PDF del cierre»).
+
+- **Qué reemplaza.** Los botones de PDF de `listCierres.js` que se ven: por sesión
+  (`downloadPdfFilaDB`) y por cajero y día (`downloadPdfFilaAgrupadoDB`, agrupado o detallado), con el
+  diseño de `PDFexport` (`PDFAperturaCierre.class.php`).
+- **Pantalla.**
+  - En el panel de la sesión: «PDF del cierre» (P).
+  - Sobre las sesiones del día: «PDF del día (una hoja por sesión)» (D) y «PDF del día (agrupado)» (U).
+  - Se abren en otra pestaña.
+- **Diseño.** Mismo contenido, orden, medidas y colores que integros:
+  - encabezado con la empresa, el logo y el cajero, y pie con «Página X de Y»;
+  - marca de agua «NO VÁLIDO» si la caja está abierta, falta el cuadre o no se ha cerrado;
+  - resumen de cierre con la columna CUADRE (diferencia por medio frente a lo esperado);
+  - resumen general, resúmenes por producto externo y por categoría, impuestos y observaciones;
+  - tablas de facturas, notas y entradas/salidas, y «Datos no sincronizados».
+  - Se dibuja con pdfkit y DejaVu Sans, la fuente de integros (Helvetica si el servidor no la tiene).
+  - No es el mismo archivo, pero cada texto cae en la misma hoja y a la misma altura.
+- **Permiso.** `integrospos.aperturas.read`, el de la lista. La API de integros solo exigía una
+  DOLAPIKEY.
+- **Sin script SQL.** Solo lee; el comparador corre erp-node con el usuario MySQL limitado.
+- **Comparador** `comparar-cierre-pdf.mts`. Registra el texto de cada celda del PDF real de integros
+  (`PDFexport` por subclase), con su hoja y altura, y lo compara con el de erp-node.
+  - Casos: cuadre cerrado, entradas/salidas con medio, nota crédito, pendientes del POS, caja
+    abierta, sesión inexistente, día detallado con dos sesiones y día sin sesiones.
+  - Resultado: cero diferencias en texto, orden, hoja y altura (hasta 990 textos y 8 hojas). Hay dos
+    esperadas, de las correcciones.
+- **Siguen en integros:**
+  - ~~El informe del rango~~: portado, ver «Informe de cierres del rango» abajo.
+  - El modo «comparar POS y ERP» (constante `PDF_COMPARAR_POS_ERP`, apagada en mercaboy).
+  - Los PDF con los datos del POS (`downloadPdfFila`, `downloadPdfFilaAgrupado`), ocultos en la
+    pantalla.
+
+| Tema                    | integros                                                                                                                    | erp-node                                                                                                                                         |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Pendientes del POS      | Pinta como «no sincronizado» todo lo que el POS marcó así al cerrar, aunque ya haya llegado, y lo suma otra vez al sistema. | **Corrige integros:** como su `_procesarDatosParaPDF`, solo lo que no está en el ERP (por `ref_local`; los movimientos por tipo, monto y texto). |
+| Facturas que cuentan    | Todas las de la apertura, también borradores y abandonadas (también en impuestos y resúmenes).                              | **Corrige integros:** solo validadas o pagadas, como P1.                                                                                         |
+| Día agrupado: validez   | No evalúa el cuadre: sin columna CUADRE y sin «NO VÁLIDO», aunque una caja esté abierta.                                    | **Corrige integros:** no válido si alguna caja está abierta, sin cuadre o con el cuadre sin cerrar; la columna suma los cuadres.                 |
+| Día agrupado: contado   | Suma vacío como $0.                                                                                                         | **Corrige integros:** «—» si ninguna sesión tiene contado.                                                                                       |
+| Día agrupado: secciones | Sin impuestos, sin observaciones y sin pendientes del POS; con una caja abierta muestra la hora de cierre de otra.          | **Corrige integros:** impuestos sumados por tasa, observaciones de todas y sus pendientes; con una caja abierta, «en curso».                     |
+| Sesiones del día        | `DATE(fecha_apertura) = 'día'` armado en el SQL con el texto recibido.                                                      | **Corrige integros:** rango con parámetros; cajero y día validados (400).                                                                        |
+| Nombre del cajero       | `CONCAT(firstname, ' ', lastname)`: con el nombre vacío queda un espacio delante.                                           | Sin espacios sobrantes.                                                                                                                          |
+| Hora de «Generado»      | `date()` del PHP del servidor sin zona horaria: UTC.                                                                        | **Corrige integros:** hora local.                                                                                                                |
+| Montos                  | `float`.                                                                                                                    | Decimal exacto; se redondea solo al escribir.                                                                                                    |
+
+#### Informe de cierres del rango (P3, `downloadPdf`)
+
+Pedido del 2026-12-08: «sigue con el informe de cierres por rango».
+
+- **Qué reemplaza.** El botón «PDF» de la barra de `listCierres.js` (diálogo comprimido o detallado):
+  «Informe de Cierres» con el **resumen general de ventas** al comienzo.
+  - El resumen trae periodo y total, ventas por cajero, por día (si hay más de uno), medios de
+    pago, transacciones, impuestos y los resúmenes por producto externo y por categoría.
+  - Comprimido: un bloque por cajero y día, con base, estado, fechas, total, medios, resumen
+    general, resúmenes e impuestos.
+  - Detallado: una hoja por sesión.
+- **Pantalla.** En la barra de Aperturas y cierres: «Informe de cierres» (I) y «Informe detallado»
+  (O).
+  - Cubren el rango consultado. Con filtros en la tabla, solo las cajas que muestra (integros
+    mandaba los filtros de su grilla).
+  - Se abre en otra pestaña.
+- **API.** `POST /api/web/pos/aperturas/pdf-rango` con `{ desde, hasta, modo, ids? }`. Va por POST
+  porque lleva las sesiones de la tabla filtrada. Hasta un año y 5000 sesiones.
+- **Comparador** `comparar-cierre-pdf.mts` (los mismos datos de P3):
+  - Comprimido del 27 al 30 de noviembre: igual en texto, hoja y altura.
+  - Detallado del 2 al 3 de diciembre (6 sesiones, 17 hojas, 1667 textos): igual. La hoja del
+    resumen se compara con la de integros; las de cada sesión, con el PDF de la sesión de integros.
+  - Esperadas: la base sumada del día y el rango sin sesiones.
+
+| Tema                             | integros                                                                                                                     | erp-node                                                                                       |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Detallado: datos de cada hoja    | Arma cada hoja con lo que reportó el POS (`_procesarDatosParaPDF`): otra cosa que el PDF de la fila.                         | **Corrige integros:** los datos del ERP, la misma hoja que el PDF de la sesión.                |
+| Detallado: casillas de tipos     | El diálogo pide Electrónicas, POS, Borrador y Notas crédito, pero `downloadPdf` no las usa en el detallado: no cambian nada. | No se ofrecen.                                                                                 |
+| Comprimido: base del día         | La de la sesión más reciente del cajero ese día.                                                                             | **Corrige integros:** la suma de las bases del día, como el PDF del día agrupado.              |
+| Comprimido: estado del día       | El de la sesión más reciente: «Cerrado» aunque otra del día siga abierta.                                                    | **Corrige integros:** «Abierto» si alguna sigue abierta (y sin hora de cierre, como integros). |
+| Comprimido: total por bloque     | `(int)`: trunca los centavos.                                                                                                | Redondea, como el resto del informe.                                                           |
+| Rango sin sesiones               | Arma un PDF con el resumen vacío (periodo « al »).                                                                           | 404 «No hay cierres en ese rango.»                                                             |
+| Fechas y filtros                 | `BETWEEN` y filtros de la grilla armados en el SQL con el texto recibido.                                                    | **Corrige integros:** días validados (hasta un año) y sesiones por id con parámetros.          |
+| Facturas que cuentan e impuestos | Todas las de la apertura, también borradores y abandonadas.                                                                  | Solo validadas o pagadas, como el resto de P3.                                                 |
 
 ### Aplicación web: jornada horaria y aprobación de horas extra (reemplaza custom/nomina: api_jornada, api_aprobacionhoras y getUserSelect de api_horasextra)
 
@@ -3604,3 +4644,194 @@ Pendiente / por decidir:
   fusiona PDFs (TCPDI): dibuja todas las nóminas en un documento, cada una desde página nueva.
 - Límites nuevos: 60 nóminas por petición (las que no existen se saltan) y 4.500 filas en el Excel
   (413).
+
+### Aplicación web: pantallas de nómina N0 y N1 (configuración, perfil y cuentas del empleado)
+
+Pantallas web sobre la API de nómina de la etapa 1 (ver `docs/nomina.md`, "Pantallas web"). Solo se
+muestran con `NOMINA_WEB=true` (la sesión devuelve `funciones: ['nomina']`).
+
+- Configuración: "Bonos y Deducciones" e "Información bancaria básica" de `configuracion.php` quedan
+  en una sola grilla de empleados; el panel del empleado edita banco, bonos y deducciones.
+- Seguridad social y Conceptos: grilla + panel con el tercero y las cuentas por rol (búsqueda en el
+  PUC). La columna "Configuración por roles" cuenta los roles con cuentas.
+- Perfil de Nómina: cada dato se guarda al cambiarlo, como en Dolibarr. Pendientes en Dolibarr:
+  jornada horaria (N7), certificado 220 (etapa 5) y soportes de las deducciones.
+- **Decisión pendiente:** la búsqueda de terceros del perfil y de las libranzas usa la de
+  configuración (`nomina.empleados.write`); quien solo tiene `nomina.liquidador.write` no ve
+  sugerencias. ¿Abrirla a ese permiso?
+- SQL que corre el usuario antes de encender: `sql/2026-12-08_nomina-escrituras.sql`.
+
+### Aplicación web: listado de nómina e historial (N2)
+
+- Liquidaciones: reemplaza la grilla de `liquidador_list.php` (filtro de año y mes, tarjetas del
+  año). El panel de una liquidación muestra sus totales y los empleados; sin validar permite quitar un
+  empleado o eliminar la liquidación (`nomina.liquidador.delete`, queda en el historial).
+- Pendiente para N3 (liquidador): crear, editar, validar, separar por centro de costo, descargar
+  Excel / PDF / colillas (ZIP) y el asistente de "¿qué falta?" de la configuración.
+- Historial: liquidaciones (clic: cambios campo a campo) y acciones de los usuarios
+  (`logs_list.php`). Mismos datos que Dolibarr.
+
+### Nómina: cálculo de la liquidación en el servidor (N3a: calcNetPay de nomina2.js)
+
+En Dolibarr el liquidador calcula en el navegador y la API guarda lo que llega. `libs/domain/src/
+nomina/calculo/` lleva al servidor el cálculo por empleado (salario devengado con incapacidades y
+descansos de vacaciones, auxilio de transporte, extras, devengos, salud, pensión, fondo de
+solidaridad, deducciones y neto) y el período y los días trabajados, con los mismos redondeos que el
+JavaScript (`nrnd`, `parseInt`). Comparador `sql/diagnostico/comparar-nomina-calculo.mts`: ejecuta las
+funciones originales de `nomina2.js` (con moment.js) en Node; 200.000 casos generados, cero
+diferencias.
+
+Corrige Dolibarr:
+
+- Coma flotante: un valor exacto terminado en ,5 (p. ej. auxilio 249.095 / 30 × 15 = 124.547,5)
+  quedaba en ,4999… y bajaba; con `Decimal` sube (1 peso, o 10 en el fondo de solidaridad). En el
+  comparador, 2,7 % de los casos, todos clasificados como esperados.
+- Un valor que llegara como texto se concatenaba en vez de sumarse (`7 + "3.75"` = `"73.75"` días):
+  el servidor trabaja con números.
+
+Decisiones pendientes (hoy se replican tal cual):
+
+- `nrnd` deja en 0 todo lo menor que 1 peso, **incluido un neto negativo** (deducciones mayores que
+  lo devengado): ¿mostrar el saldo negativo o un aviso en vez de pagar 0 en silencio?
+- `origenIncapacidad === 1` es estricto: si llega `'1'` como texto la incapacidad se paga como ARL.
+- Incapacidad EPS al 66,67 % sin el piso del salario mínimo diario (solo es 100 % si el salario es el
+  mínimo).
+- Tiempo parcial: suma `(salario / 30 × 7 / 6) × 4,33` a cualquier número de días y no cotiza salud;
+  confirmar la regla con nómina.
+
+### Nómina: novedades y horas extra del liquidador en el servidor (N3b)
+
+`calculo/novedades.ts` (recalcularNovedades, cargarRecurrentesPeriodo, checkInteresesCesantias) y
+`calculo/horas-extra.ts` (calcValorHE, dominicalSoloRecargo, _revalorizarDominicales con la fórmula
+única de `recargos/`). El comparador `comparar-nomina-calculo.mts` ejecuta la función original
+`recalcularNovedades` con las respuestas de las consultas simuladas, y las de horas extra: sin
+diferencias.
+
+Corrige Dolibarr (diferencias esperadas en el comparador):
+
+- Licencias y vacaciones: el mismo redondeo exacto de ,5 que N3a.
+- Dominicales con detalle por días: el JavaScript redondeaba cada día y sumaba; ahora la categoría se
+  redondea una vez (regla única de `docs/nomina-reglas-horas-extra.md`). 1 a 2 pesos; en el
+  comparador, 17 % de los casos de horas extra.
+
+Pendiente: las libranzas del período (`abrirLibranza`) van con la pantalla del liquidador (N3d).
+
+### Nómina: retención en la fuente del liquidador en el servidor (N3c)
+
+`calculo/retencion.ts`: los cuatro caminos de `abrirRetencion` en `nomina2.js` (el cálculo vive ahí,
+no en `FuncNomina.js`): honorarios (valor del servidor), procedimiento 1 (asistente de 4 pasos con la
+tabla del art. 383), procedimiento 2 fuera de junio y diciembre (porcentaje guardado) y en esos meses
+(recálculo semestral), con el modo quincenal (dividida / completa). Los valores que el usuario digita
+en los catálogos del asistente entran como parámetro. El comparador ejecuta el asistente original
+(cada paso avanza solo): 50.000 casos sin diferencias; esperadas por coma flotante (≤ 1 peso, o 1.000
+en los pasos que el procedimiento 2 redondea a miles).
+
+En mercaboy (copia del 2026-12-07) ningún empleado tiene método de retención y ninguna de las 343
+liquidaciones guardadas tiene retención: lo de abajo no ha afectado pagos.
+
+Decisiones pendientes (hoy se replica tal cual):
+
+- **Procedimiento 2: el porcentaje sale dividido otra vez por la base en UVT**
+  (`(retención / base) / UVT de la base × 100`). Con una base de $10.000.000 el porcentaje es 0,06 %
+  en vez de 12,88 %: la retención queda en unos $6.000 en vez de $1.288.000. Parece un error; confirmar
+  con contabilidad antes de corregirlo.
+- Salud y pensión no constitutivas: siempre el 4 % del salario básico, no lo descontado en la nómina
+  (ni el 0 de pensionados o aprendices).
+- La renta exenta del 25 % se limita solo con el tope mensual de 420 UVT (procedimiento 1) o 5.040
+  UVT (procedimiento 2); no aplica el tope anual de 790 UVT.
+- `nrnd(·, 3)` redondea a miles los pasos del procedimiento 2 y la licencia (no a 3 decimales).
+
+### Nómina: liquidador en el servidor, `POST /api/web/nomina/liquidacion/calcular` (N3d-1)
+
+`LiquidadorService.calcular` arma la nómina del período sin el navegador: empleados del centro de
+costo (con sus descendientes), configuración del año, novedades, vacaciones, prima, intereses,
+recurrentes, horas extra y valores digitados por empleado, y la retención si se pide (con los
+catálogos del asistente). Devuelve las filas con la forma de `nomina2.js`, listas para `POST
+/nominas`. No escribe. Permiso `nomina.liquidador.read`.
+
+Validación con datos reales (copia del banco): la primera quincena de abril de 2026 calculada en el
+servidor contra la liquidación NOM-2026-4-I guardada desde Dolibarr: 48 de 48 empleados iguales salvo
+**1 peso** de auxilio de transporte (249.095 / 30 × 15 = 124.547,5: Dolibarr paga 124.547 por coma
+flotante, el servidor 124.548).
+
+**Decidido (usuario, 2026-12-09):** se deja el redondeo exacto (124.548): 1 peso más por quincena
+que Dolibarr a quien recibe auxilio, y en general los valores exactos terminados en ,5 suben.
+
+Pendiente: horas automáticas de turnos (prefetchRecargosRotativos; mercaboy no usa turnos), libranzas
+del período (hoy como valor digitado) y que `POST /nominas` recalcule en el servidor en vez de confiar
+en los valores que llegan.
+
+### Aplicación web: liquidador de nómina (N3d-2)
+
+Pestaña Liquidaciones → "Nueva liquidación" (`nomina.liquidador.write`): período (año, mes, quincena o
+semana), centro de costo, fecha de pago (el cierre, hacia atrás si cae en domingo o en sábado L-V) y la
+grilla de empleados calculada en el servidor (`POST /liquidacion/calcular`). Clic en un empleado:
+panel con días a descontar, excluir, horas extra por tipo, devengos y deducciones digitados y "Calcular
+retención". Guarda con `POST /nominas` (activa o borrador) y, si es activa, recalcula la provisión del
+mes (`POST /provisiones/recalcular-por-nomina`), como Dolibarr.
+
+Corrige / cambia:
+
+- El cuerpo JSON de `/web/nomina/nominas` y `/web/nomina/liquidacion` admite hasta 4 MB (con el límite
+  por defecto de 100 KB, 48 empleados ya no cabían: 112 KB).
+
+Verificado en el banco: mayo de 2026 quincena 1 calculado y guardado como borrador (NOM-2026-5-I):
+el neto y la fila de un empleado con 2 horas extra y un bono quedan iguales a lo calculado.
+
+Pendiente (sigue en Dolibarr o por hacer):
+
+- Editar una liquidación guardada (rehidratar lo digitado: `:id/borrador`), separar por centro de
+  costo, plantilla Excel de novedades, desprendibles (ZIP / correo), Excel y PDF.
+- Retención: los valores de los catálogos del asistente (rentas de trabajo, no constitutivos, exentas)
+  aún no se digitan en la web; se calcula con ellos en cero.
+- Libranzas del período automáticas y horas automáticas de turnos.
+- Validar y contabilizar (etapa 5).
+
+### Aplicación web: editar liquidaciones guardadas (N3d-3) y desgloses del guardado
+
+- `GET /api/web/nomina/liquidacion/:id/edicion` (`LiquidadorService.abrir`, como hidratarBorrador):
+  período, centro de costo, fecha de pago y lo digitado de cada empleado (horas, devengos,
+  deducciones, días quitados con su motivo, salario básico guardado y el detalle de los ocasionales).
+  Los activos que no estaban en la liquidación quedan excluidos; al calcular la editada entran también
+  los guardados que hoy están inactivos. En la web: "Editar en el liquidador" (o "Ver", si está
+  validada) en el detalle de una liquidación; el período queda fijo.
+- Corrige lo publicado en N3d-2 (nadie había podido guardar en producción: falta el GRANT): la fila
+  no llevaba los desgloses que el guardado registra por concepto. Ahora lleva
+  `deduccionesRecurrentesJson` y `bonosRecurrentesDetalle` (recurrentes por concepto), `vacacionesDetalle`
+  (pagos de vacaciones: sin él se podrían volver a pagar), `bonosOcasionalesJson` /
+  `deduccionesOcasionalesJson` (concepto y cuenta; una línea con el concepto por defecto si no hay
+  detalle) y el motivo del ajuste de días. Las libranzas dejan de digitarse: llegan de la pantalla con
+  sus cuotas y se abonan al guardar, como en Dolibarr.
+- La web ya no guarda "borradores": siempre guarda activa (editable hasta validarla), como el
+  liquidador de Dolibarr.
+
+Verificado en el banco: NOM-2026-4-I (guardada en Dolibarr) reabierta y recalculada: 48 de 49 iguales
+(±1 peso; el otro es un empleado al que la prueba le cambió la fecha de ingreso). NOM-2026-5-I guardada,
+reabierta (recupera horas, bono y salario), editada (deducción ocasional con concepto y 1 día menos con
+motivo) y guardada sobre la misma liquidación: 48 filas, sin duplicados, conceptos registrados.
+
+**Pendiente en la API de guardar (de la etapa 4):** `POST /nominas` acepta `status: 0`, pero esas filas
+quedan invisibles para el guardado y el borrador (solo miran estados 1 y 2): un segundo guardado del
+mismo período falla por referencia duplicada. ¿Quitar el estado 0 o tratarlo como los demás?
+
+### Aplicación web: catálogos del asistente de retención en el liquidador
+
+- Con "Calcular retención" activo, el panel del empleado muestra los catálogos que aplican (mensuales
+  en el procedimiento 1, semestrales en el 2 en junio y diciembre: `GET /conceptos/catalogos/:tipo`)
+  para digitar rentas de trabajo, ingresos no constitutivos y rentas exentas, y un resumen de la
+  depuración (ingresos, después de no constitutivos, después de exentas, base).
+- Corrige la fila del guardado (como `_retRenderPaso4`): procedimiento 1 en `retencionJson` con el
+  detalle, `uvtwithholdingbase`, `withholdingbasepractice` y las listas "id-valor"; procedimiento 2 con
+  las listas en `retencionJson` y el detalle en `retfntconfiguration` (antes iba todo en
+  `retencionJson` y el guardado habría registrado una retención con campos del procedimiento 1).
+- En mercaboy (copia del 2026-12-07) los catálogos están vacíos: el asistente no muestra conceptos
+  (igual que en Dolibarr). Verificado en el banco con un concepto digitado por la API: la lista llega
+  al guardado y la nómina queda con su retención.
+
+Pendiente:
+
+- **Procedimiento 2:** `nomina2.js` manda la configuración semestral como `retfntconfiguration`,
+  pero el guardado (como el PHP) solo lee `retfntsconfiguration`: el porcentaje recalculado en junio y
+  diciembre nunca se guarda en el perfil. Se replica; decidir junto con el error del porcentaje (N3c).
+- Al editar una liquidación guardada, la retención no se recupera (tampoco en Dolibarr): hay que volver
+  a activar "Calcular retención" y digitar los catálogos.

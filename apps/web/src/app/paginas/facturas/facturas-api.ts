@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import type { TipoDocumento } from '../../nucleo/apariencia/color';
 import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
 
 export type EstadoFactura = 'borrador' | 'pendiente' | 'parcial' | 'pagada' | 'abandonada';
@@ -73,6 +74,8 @@ export interface FichaFactura extends FacturaFila {
     idProducto: number | null;
     ref: string | null;
     nombre: string | null;
+    /** Códigos de barras del producto, separados por ", ". */
+    codigoBarras?: string | null;
     descripcion: string | null;
     cantidad: string;
     precio: string;
@@ -154,6 +157,12 @@ export const TIPOS_FACTURA: Record<number, string> = {
   3: 'Anticipo',
   5: 'Situación',
 };
+/** Color de documento (Apariencia) de un tipo de factura de venta. */
+export function tipoDocumentoVenta(tipo: number): TipoDocumento {
+  if (tipo === 2) return 'nota-credito';
+  if (tipo === 3) return 'anticipo';
+  return 'factura-venta';
+}
 export const TIPOS_FACTURACION: Record<string, string> = {
   '1': 'Electrónica',
   '2': 'POS',
@@ -200,6 +209,46 @@ export interface PagoRegistrado {
   refPago: string;
   idRecibo: number;
   refRecibo: string;
+  avisos: string[];
+}
+
+/** Línea de la factura para la nota crédito, con lo ya devuelto. */
+export interface LineaNotaCredito {
+  id: number;
+  idProducto: number | null;
+  tipoProducto: number;
+  ref: string | null;
+  etiqueta: string | null;
+  descripcion: string | null;
+  cantidad: string;
+  subprecio: string;
+  descuento: string;
+  iva: string;
+  totalSinIva: string;
+  totalIva: string;
+  totalConIva: string;
+  devuelta: string;
+  conLote: boolean;
+}
+
+export interface OpcionesNotaCredito {
+  bloqueo: string | null;
+  lineas: LineaNotaCredito[];
+  bodegas: Array<{ id: number; nombre: string }>;
+  bodega: number | null;
+  pendiente: string;
+  notas: string;
+  total: string;
+  devuelveInventario: boolean;
+}
+
+export interface NotaCreditoRegistrada {
+  idNota: number;
+  ref: string;
+  total: string;
+  estadoAsiento: number;
+  mensajeAsiento: string | null;
+  cruce: 'cruzada' | 'saldo_a_favor' | 'reembolso_pendiente';
   avisos: string[];
 }
 
@@ -313,6 +362,11 @@ export class FacturasApi {
     );
   }
 
+  /** Indicadores (KPI) con los mismos filtros de la consulta. */
+  resumen(c: ConsultaServidor): Promise<ResumenFacturasVenta> {
+    return firstValueFrom(this.http.post<ResumenFacturasVenta>(`${BASE}/consulta/resumen`, c));
+  }
+
   ficha(id: number): Promise<FichaFactura> {
     return firstValueFrom(this.http.get<FichaFactura>(`${BASE}/${id}`));
   }
@@ -389,6 +443,17 @@ export class FacturasApi {
     return firstValueFrom(this.http.delete(`${BASE}/costos/tipos/${id}`));
   }
 
+  opcionesNotaCredito(id: number): Promise<OpcionesNotaCredito> {
+    return firstValueFrom(this.http.get<OpcionesNotaCredito>(`${BASE}/${id}/nota-credito`));
+  }
+
+  crearNotaCredito(
+    id: number,
+    n: { lineas: Array<{ idLinea: number; cantidad: string }>; bodega: number; motivo: string },
+  ): Promise<NotaCreditoRegistrada> {
+    return firstValueFrom(this.http.post<NotaCreditoRegistrada>(`${BASE}/${id}/nota-credito`, n));
+  }
+
   opcionesPago(idTercero: number): Promise<OpcionesPago> {
     return firstValueFrom(
       this.http.get<OpcionesPago>(`${BASE}/pagos/opciones`, { params: { tercero: idTercero } }),
@@ -406,4 +471,18 @@ export class FacturasApi {
   }): Promise<PagoRegistrado> {
     return firstValueFrom(this.http.post<PagoRegistrado>(`${BASE}/pagos`, p));
   }
+}
+
+/** Indicadores (KPI) del listado con los filtros de la grilla (`POST …/consulta/resumen`). */
+export interface ResumenFacturasVenta {
+  documentos: number;
+  borradores: number;
+  /** Total de las validadas (las notas crédito restan). Texto decimal. */
+  total: string;
+  pendiente: string;
+  porCobrar: number;
+  vencido: string;
+  /** Total (negativo) y cantidad de las notas crédito validadas. */
+  notasCredito: string;
+  cantidadNotas: number;
 }

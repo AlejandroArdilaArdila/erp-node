@@ -6,6 +6,8 @@ export interface UsuarioAutenticado {
   nombre: string;
   admin: boolean;
   entity: number;
+  /** Administrador de todas las entidades (llx_user.entity = 0). Solo para mostrarlo. */
+  superadmin?: boolean;
 }
 
 /**

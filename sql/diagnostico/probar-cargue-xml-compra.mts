@@ -5,12 +5,15 @@
  *   X2  crear: borrador con la cabecera del XML, las líneas (una libre) y el CUFE.
  *   X3  el mismo XML otra vez: duplicada (por número y por CUFE), no se crea.
  *   X4  una línea que falla (IVA que no existe): el borrador se borra.
+ *   X6  el archivo subido queda en los documentos del borrador, con su fila en llx_ecm_files.
+ *   X5  elegir otro producto para un código: se guarda la homologación con el NIT y el próximo
+ *       XML la trae; cambiarla otra vez borra la anterior (una sola fila por código y NIT).
  *
  *   npx tsx --tsconfig tsconfig.json sql/diagnostico/probar-cargue-xml-compra.mts
  */
 await import('../../libs/shared/src/config/cargar-env.js');
 const { execFileSync } = await import('node:child_process');
-const { rmSync, mkdirSync } = await import('node:fs');
+const { existsSync, rmSync, mkdirSync } = await import('node:fs');
 const { tmpdir } = await import('node:os');
 const { join } = await import('node:path');
 const { createPool } = await import('mysql2/promise');
@@ -130,6 +133,7 @@ const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limit
 const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA, [
   'sql/2026-12-05_facturas-proveedor-borrador.sql',
   'sql/2026-12-05_facturas-proveedor-lineas.sql',
+  'sql/2026-12-08_xml-homologacion.sql',
 ]);
 const conexion = pool(limitado.usuario, limitado.clave);
 const db = drizzle({ client: conexion, schema: esquema, mode: 'default' }) as never;
@@ -142,6 +146,13 @@ const almacenes = new AlmacenesService(new AlmacenesRepositorio(db));
 const config = new AppConfig({
   get: (k: string) => (k === 'DOL_DOCUMENTS_ROOT' ? DOCS : env[k]),
 } as never);
+const documentos = new DocumentosService(
+  new DocumentosRepositorio(db),
+  transacciones,
+  constantes,
+  config,
+  reloj,
+);
 const edicion = new FacturasProveedorEdicionService(
   new FacturasProveedorEdicionRepositorio(),
   new FacturasProveedorRepositorio(db),
@@ -150,12 +161,18 @@ const edicion = new FacturasProveedorEdicionService(
   constantes,
   new AlcanceComprasService(constantes, almacenes),
   almacenes,
-  new DocumentosService(new DocumentosRepositorio(db), transacciones, constantes, config, reloj),
+  documentos,
   reloj,
   new RetencionesCompraService(new RetencionesCompraRepositorio(), constantes),
   new RetencionesCompraRepositorio(),
 );
-const servicio = new ImportacionXmlCompraService(new ImportacionXmlCompraRepositorio(db), edicion);
+const servicio = new ImportacionXmlCompraService(
+  new ImportacionXmlCompraRepositorio(db),
+  edicion,
+  transacciones,
+  reloj,
+  documentos,
+);
 const admin = { id: 1, login: 'admin', nombre: 'Admin', admin: true, entity: 1 };
 const todo = () => true;
 
@@ -216,6 +233,26 @@ try {
     lineas,
   );
 
+  const carpeta = join(
+    DOCS,
+    'fournisseur/facture',
+    `${c.id % 10}`,
+    `${Math.floor(c.id / 10) % 10}`,
+    c.ref,
+  );
+  const indice = mysql(
+    `SELECT CONCAT_WS(':', filepath, filename, src_object_type, src_object_id) FROM llx_ecm_files
+      WHERE src_object_type = 'invoice_supplier' AND src_object_id = ${c.id}`,
+  );
+  revisar(
+    'X6 XML adjunto',
+    existsSync(join(carpeta, 'ad.xml')) &&
+      indice ===
+        `fournisseur/facture/${c.id % 10}/${Math.floor(c.id / 10) % 10}/${c.ref}:ad.xml:invoice_supplier:${c.id}` &&
+      !c.avisos.some((a) => /adjuntar/.test(a)),
+    { indice, avisos: c.avisos },
+  );
+
   const dup = await error(servicio.crear(admin, archivo(xml(numero, cufe)), { lineas: [] }, todo));
   revisar('X3 duplicada por número', /ya está registrada/.test(dup), dup);
   const dupCufe = await error(
@@ -233,6 +270,56 @@ try {
     'X4 línea que falla: sin borrador',
     falla !== '' && mysql('SELECT COUNT(*) FROM llx_facture_fourn') === antes,
     falla,
+  );
+
+  // X5: el código del producto por referencia se homologa a otro producto y luego se cambia.
+  const homologar = async (sufijo: string, idProducto: number) => {
+    const r = await servicio.crear(
+      admin,
+      archivo(xml(`${numero}${sufijo}`, `${cufe}${sufijo}`)),
+      { lineas: [{ indice: 1, idProducto }] },
+      todo,
+    );
+    const filas = mysql(
+      `SELECT CONCAT_WS(':', fk_product, fk_homologado, tipo, origen_homologacion, TRIM(fk_ref_facture))
+         FROM llx_productos_homologados
+        WHERE TRIM(fk_ref_facture) = '${refProducto as string}' AND nit_proveedor = '${nitProv as string}'`,
+    );
+    const otra = await servicio.leer(
+      admin,
+      archivo(xml(`${numero}L${sufijo}`, `L${sufijo}`)),
+      todo,
+    );
+    return { r, filas, linea: otra.lineas[1]?.producto };
+  };
+  const h1 = await homologar('H', Number(idPorProv));
+  revisar(
+    'X5 homologación guardada',
+    h1.filas === `${idPorProv}:${idPorProv}:1:1:${refProducto as string}` &&
+      !h1.r.avisos.some((a) => /homologación/.test(a)),
+    h1,
+  );
+  revisar(
+    'X5 el próximo XML la trae',
+    h1.linea?.id === Number(idPorProv) && h1.linea.fuente === 'homologacion',
+    h1.linea,
+  );
+  const h2 = await homologar('I', Number(idPorRef));
+  revisar(
+    'X5 cambiarla borra la anterior',
+    h2.filas === `${idPorRef}:${idPorRef}:1:1:${refProducto as string}` &&
+      h2.linea?.id === Number(idPorRef),
+    h2,
+  );
+  // Hora local de la aplicación (TZ), no la del servidor MySQL (UTC).
+  const fecha = mysql(
+    `SELECT DATE_FORMAT(MAX(fecha_ultima_homologacion), '%Y-%m-%dT%H:%i:%s')
+       FROM llx_productos_homologados WHERE nit_proveedor = '${nitProv as string}'`,
+  );
+  revisar(
+    'X5 fecha en hora local',
+    Math.abs(new Date(fecha).getTime() - Date.now()) < 120_000,
+    fecha,
   );
 } catch (e) {
   fallas++;

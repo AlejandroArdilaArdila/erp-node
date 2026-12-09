@@ -12,6 +12,8 @@ Object.assign(process.env, {
   LEGACY_DB_USER: 'test',
   DOLIBARR_INSTANCE_KEY: 'clave-de-prueba',
   POS_ACTUALIZACION_URL_BASE: 'https://apipos.pruebas.test/',
+  // Las rutas de nómina se prueban encendidas (en producción van apagadas por defecto).
+  NOMINA_WEB: 'true',
   SWAGGER_ENABLED: 'true',
   SWAGGER_USER: 'equipo',
   SWAGGER_PASSWORD: 'clave-docs-de-prueba-123',

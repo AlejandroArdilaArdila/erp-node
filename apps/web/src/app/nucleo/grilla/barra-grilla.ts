@@ -30,10 +30,12 @@ import type { VistaGrilla } from './vista-grilla';
       [filtrosActivos]="filtrosActivos()"
       [exportable]="exportable()"
       [conCsv]="conCsv()"
+      [conPdf]="conPdf()"
       [ayudaExcel]="ayudaExcel()"
       [ocupado]="ocupado()"
       (excel)="excel.emit()"
       (csv)="csv.emit()"
+      (pdf)="pdf.emit()"
       (recargar)="recargar.emit()"
       (quitarFiltros)="quitarFiltros.emit()"
     />
@@ -85,10 +87,13 @@ export class BarraGrilla {
   readonly exportable = input(true);
   /** Sin botón CSV (ver BotonesGrilla). */
   readonly conCsv = input(true);
+  /** Con botón PDF (ver BotonesGrilla). */
+  readonly conPdf = input(false);
   readonly ayudaExcel = input('Exportar a Excel (con los filtros aplicados)');
   readonly ocupado = input(false);
   readonly excel = output();
   readonly csv = output();
+  readonly pdf = output();
   readonly recargar = output();
   readonly quitarFiltros = output();
 

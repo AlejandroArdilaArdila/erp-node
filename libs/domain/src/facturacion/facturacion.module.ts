@@ -4,6 +4,12 @@ import { PagosFacturasRepositorio } from './pagos-facturas.repositorio.js';
 import { PagosFacturasService } from './pagos-facturas.service.js';
 import { PresupuestosRepositorio } from './presupuestos.repositorio.js';
 import { PresupuestosService } from './presupuestos.service.js';
+import { PresupuestosEdicionRepositorio } from './presupuestos-edicion.repositorio.js';
+import { PresupuestosEdicionService } from './presupuestos-edicion.service.js';
+import { PresupuestosDocumentoRepositorio } from './presupuestos-documento.repositorio.js';
+import { PresupuestosDocumentoService } from './presupuestos-documento.service.js';
+import { FacturaDesdePresupuestoRepositorio } from './factura-desde-presupuesto.repositorio.js';
+import { FacturaDesdePresupuestoService } from './factura-desde-presupuesto.service.js';
 import { RecibosCajaRepositorio } from './recibos-caja.repositorio.js';
 import { RecibosCajaService } from './recibos-caja.service.js';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
@@ -41,6 +47,7 @@ import { ListadoFacturasService } from './listado-facturas.service.js';
 import { TransaccionesDianRepositorio } from './transacciones-dian.repositorio.js';
 import { TransaccionesDianService } from './transacciones-dian.service.js';
 import { NotasCreditoService } from './notas-credito.service.js';
+import { NotasCreditoWebService } from './notas-credito-web.service.js';
 import { DomiciliosRepositorio } from './domicilios.repositorio.js';
 import { DomiciliosService } from './domicilios.service.js';
 import { TransaccionesDatafonoRepositorio } from './transacciones-datafono.repositorio.js';
@@ -81,6 +88,7 @@ import { VentaPosService } from './venta-pos.service.js';
     DetalleFacturaRepositorio,
     DetalleFacturaService,
     NotasCreditoService,
+    NotasCreditoWebService,
     ListadoFacturasRepositorio,
     ListadoFacturasService,
     TransaccionesDianRepositorio,
@@ -102,6 +110,12 @@ import { VentaPosService } from './venta-pos.service.js';
     RecibosCajaService,
     PresupuestosRepositorio,
     PresupuestosService,
+    PresupuestosEdicionRepositorio,
+    PresupuestosEdicionService,
+    PresupuestosDocumentoRepositorio,
+    PresupuestosDocumentoService,
+    FacturaDesdePresupuestoRepositorio,
+    FacturaDesdePresupuestoService,
     VentasProductosRepositorio,
     VentasProductosService,
     EnvioFacturaService,
@@ -119,6 +133,9 @@ import { VentaPosService } from './venta-pos.service.js';
     PagosFacturasService,
     RecibosCajaService,
     PresupuestosService,
+    PresupuestosEdicionService,
+    PresupuestosDocumentoService,
+    FacturaDesdePresupuestoService,
     VentasProductosService,
     ResumenClienteService,
     ResumenProveedorService,
@@ -130,6 +147,7 @@ import { VentaPosService } from './venta-pos.service.js';
     TransaccionesDatafonoService,
     DetalleFacturaService,
     NotasCreditoService,
+    NotasCreditoWebService,
     ListadoFacturasService,
     TransaccionesDianService,
     ColaDianService,

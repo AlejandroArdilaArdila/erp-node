@@ -47,14 +47,26 @@ describe('leerXml', () => {
     expect(n.attrs.x).toBe('1 & 2');
     expect(textoDe(n, 'T')).toBe('uno <dos> ñ');
     expect(textoDe(n, 'c')).toBe('<x>');
+    // Un texto con un elemento en medio se junta; el elemento vacío no tiene texto.
+    const m = leerXml('<?xml version="1.0"?><R>a<v/>b<w></w></R>');
+    expect(m.texto).toBe('ab');
+    expect(m.hijos.map((h) => [h.nombre, h.texto])).toEqual([
+      ['v', ''],
+      ['w', ''],
+    ]);
   });
 
   it('rechaza DOCTYPE (sin entidades externas) y XML mal cerrado', () => {
     expect(() =>
       leerXml('<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x>&e;</x>'),
     ).toThrow(XmlInvalido);
-    expect(() => leerXml('<a><b></a>')).toThrow(XmlInvalido);
+    // También detrás de la declaración y de un comentario.
+    expect(() =>
+      leerXml('<?xml version="1.0"?>\n<!-- c -->\n<!doctype x [<!ENTITY e "zzz">]><x>&e;</x>'),
+    ).toThrow(/DOCTYPE/);
+    expect(() => leerXml('<a><b></a>')).toThrow(/mal formado \(línea 1, columna 7\)/);
     expect(() => leerXml('<a>')).toThrow(XmlInvalido);
+    expect(() => leerXml('')).toThrow(XmlInvalido);
   });
 });
 

@@ -95,11 +95,13 @@ const sumar = (xs: string[]): string =>
         </p>
       }
       @if (m.movimientos.length > 0) {
+        <div class="grilla">
         <ejs-grid
           erpVistaGrilla="factura-movimientos"
           #vista="vistaGrilla"
           [dataSource]="filas()"
           locale="es"
+          height="100%"
           [allowSorting]="true"
           [allowFiltering]="true"
           [filterSettings]="{
@@ -178,6 +180,7 @@ const sumar = (xs: string[]): string =>
             </e-column>
           </e-columns>
         </ejs-grid>
+        </div>
         <div class="totales">
           @if (filtros.filtros().size) {
             <span>Filas filtradas</span>
@@ -204,6 +207,20 @@ const sumar = (xs: string[]): string =>
     }
   `,
   styles: `
+    /* Llena lo visible de la pestaña: la grilla se desplaza sola; avisos y totales quedan fijos. */
+    :host {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 18rem;
+    }
+    :host > * {
+      flex-shrink: 0;
+    }
+    :host > .grilla {
+      flex: 1 1 0;
+      min-height: 8rem;
+    }
     .aviso {
       display: flex;
       align-items: flex-start;
@@ -235,7 +252,6 @@ const sumar = (xs: string[]): string =>
       flex-wrap: wrap;
       gap: 0.4rem 1.5rem;
       padding: 0.5rem 0.6rem;
-      margin-bottom: 0.75rem;
       background: var(--mat-sys-surface-container-high);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;

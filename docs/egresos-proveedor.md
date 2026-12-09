@@ -1,9 +1,22 @@
 # Pago de facturas de proveedor con comprobante de egreso (compras etapa 4a)
 
-Decisión del usuario (2026-12-04): los pagos a proveedores son **solo comprobantes de egreso de
-integros** (`llx_integros_comprobantes_egresos*`); no se usan los pagos de Dolibarr
-(`llx_paiementfourn`). Lo pagado de una factura en erp-node sale de los egresos validados
-(`PAGADO_FACTURA_PROVEEDOR` en `facturas-proveedor.repositorio.ts`).
+Decisión del usuario (2026-12-04): los pagos a proveedores son **comprobantes de egreso de
+integros** (`llx_integros_comprobantes_egresos*`). Lo pagado de una factura en erp-node sale de los
+egresos validados (`PAGADO_FACTURA_PROVEEDOR` en `facturas-proveedor.repositorio.ts`).
+
+Cambio del 2026-12-08 (convivencia con integros, decisión del usuario): el egreso también crea el
+**pago de Dolibarr** de cada factura o nota crédito, como `registrarPagoFactura` de integros
+(`paiementfourn` con ref `SPAYaamm-nnnn` de `mod_supplier_payment_bronan`, su fila en
+`paiementfourn_facturefourn` y la de `integros_paiement_rel`, naturaleza `normal`). Motivo: la
+pantalla de egresos de integros (`listarFacturasPendientes`), la de pagos de Dolibarr y los informes
+de erp-node que restan `paiementfourn` (tablero, edades, documentos de proveedor) mostraban con todo
+el saldo una factura pagada en parte desde erp-node. El valor de cada pago es lo que erp-node cuenta
+como pagado: el valor de la factura (más el ajuste del descuento por pronto pago, que la cierra) y,
+en la nota crédito, el valor en negativo. Sin línea de banco propia (`fk_bank` 0): el dinero sale
+con las líneas del egreso, una por medio de pago. Modo de pago: `PREDEFINED_PAYMENT_MODE` o, si está
+vacía, el del código del medio (LIQ o VIR). Con otra numeración de pagos (`SUPPLIER_PAYMENT_ADDON`
+distinto de bronan) se responde 409. Script: `sql/2026-12-08_egresos-pagos-dolibarr.sql`. La
+anulación ya borraba estos pagos (los que dejaba integros).
 
 ## Qué hace integros
 
@@ -104,8 +117,10 @@ Iguales en todos los escenarios:
 
 Diferencias **esperadas**:
 
-- integros crea pagos de Dolibarr (`paiementfourn`, su relación con la factura e
-  `integros_paiement_rel`) y enlaza la línea de banco al pago; erp-node la enlaza al egreso;
+- los dos crean el pago de Dolibarr de cada factura (desde el 2026-12-08; lo pagado por factura
+  es igual), pero integros enlaza la línea de banco al pago y erp-node al egreso (`fk_bank` 0 en el
+  pago); en el pronto pago integros lo parte en dos (valor `normal` y ajuste `cruce_mixto`) y
+  erp-node deja uno;
 - integros deja una línea de banco por factura y "cuadra" la segunda cuenta con otra línea; erp-node
   deja una por medio de pago (el total por cuenta es el mismo);
 - con pago parcial, integros deja además el evento "pago registrado" de la factura, que sale del

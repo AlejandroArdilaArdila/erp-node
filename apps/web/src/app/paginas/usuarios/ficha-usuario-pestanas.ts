@@ -17,13 +17,15 @@ import { FichaUsuario } from './ficha-usuario';
 import { GruposUsuario, TokensUsuario } from './pestanas-usuario';
 import { DocumentosFicha, EventosFicha, NotasFicha } from '../../nucleo/pestanas-ficha';
 import { PestanaEnMigracion } from '../../nucleo/pestana-en-migracion';
+import { CuentasEmpleado } from '../nomina/cuentas-empleado';
+import { PerfilNominaUsuario } from '../nomina/perfil-nomina-usuario';
 import { TerminalUsuarioComponente } from './terminal-usuario';
 import { nombreUsuario, PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
 
 /**
  * Ficha de usuario con las pestañas de Dolibarr (user/card.php y su cabecera user_prepare_head):
  * Usuario, Permisos, Grupos, Notas, Documentos, Eventos, Tokens API y Terminal POS; Perfil de
- * Nómina y RRHH y Banco se ven como "en migración" (se migran con Nómina). Configuración de
+ * Nómina y RRHH y Banco con la nómina encendida (NOMINA_WEB) y si no "en migración". Configuración de
  * interfaz y Sitios de agenda externos solo afectan a Dolibarr: se omiten (decisión del equipo).
  * Cada pestaña carga sus datos al abrirla.
  */
@@ -41,6 +43,8 @@ import { nombreUsuario, PestanasUsuarioApi, type UsuarioFicha } from './usuarios
     DocumentosFicha,
     EventosFicha,
     PestanaEnMigracion,
+    CuentasEmpleado,
+    PerfilNominaUsuario,
     TerminalUsuarioComponente,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -122,14 +126,22 @@ import { nombreUsuario, PestanasUsuarioApi, type UsuarioFicha } from './usuarios
         @if (sesion.tiene('nomina.liquidador.write')) {
           <mat-tab label="Perfil de Nómina">
             <ng-template matTabContent>
-              <erp-pestana-en-migracion titulo="Perfil de Nómina" modulo="Nómina" />
+              @if (sesion.encendida('nomina')) {
+                <erp-perfil-nomina-usuario [idUsuario]="n" />
+              } @else {
+                <erp-pestana-en-migracion titulo="Perfil de Nómina" modulo="Nómina" />
+              }
             </ng-template>
           </mat-tab>
         }
         @if (sesion.tiene('nomina')) {
           <mat-tab label="RRHH y Banco">
             <ng-template matTabContent>
-              <erp-pestana-en-migracion titulo="RRHH y Banco" modulo="Nómina" />
+              @if (sesion.encendida('nomina')) {
+                <erp-cuentas-empleado [idUsuario]="n" />
+              } @else {
+                <erp-pestana-en-migracion titulo="RRHH y Banco" modulo="Nómina" />
+              }
             </ng-template>
           </mat-tab>
         }

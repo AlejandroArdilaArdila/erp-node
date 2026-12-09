@@ -11,6 +11,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { PeriodosCerradosService } from '@erp/domain/contabilidad';
 import { DocumentosService } from '@erp/domain/documentos';
+import { carpetaFacturaProveedor } from './carpeta-factura-proveedor.js';
 import { TransaccionesDianService } from '@erp/domain/facturacion';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
@@ -264,12 +265,7 @@ export class FacturasProveedorValidacionService {
     if (refVieja !== r.ref) {
       try {
         await this.documentos.renombrarCarpeta(
-          {
-            modulo: `fournisseur/facture/${id % 10}/${Math.floor(id / 10) % 10}`,
-            id,
-            subcarpeta: refVieja,
-            tipoObjeto: 'invoice_supplier',
-          },
+          carpetaFacturaProveedor(id, refVieja),
           r.ref,
           actor.entity,
         );

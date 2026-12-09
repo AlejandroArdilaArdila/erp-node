@@ -22,6 +22,8 @@ import { ListadoProductosRepositorio } from './listado-productos.repositorio.js'
 import { ListadoProductosService } from './listado-productos.service.js';
 import { PreciosEventoRepositorio } from './precios-evento.repositorio.js';
 import { PreciosEventoService } from './precios-evento.service.js';
+import { ResumenCierreProductosRepositorio } from './resumen-cierre-productos.repositorio.js';
+import { ResumenCierreProductosService } from './resumen-cierre-productos.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
@@ -58,6 +60,8 @@ import { ProductosService } from './productos.service.js';
     TiempoRealModule,
   ],
   providers: [
+    ResumenCierreProductosRepositorio,
+    ResumenCierreProductosService,
     FichaProductoRepositorio,
     FichaProductoService,
     CambiosPrecioRepositorio,
@@ -95,6 +99,7 @@ import { ProductosService } from './productos.service.js';
     PreciosEventoService,
   ],
   exports: [
+    ResumenCierreProductosService,
     PromocionesTercerosService,
     PromocionesWebService,
     PromocionesEstadoService,

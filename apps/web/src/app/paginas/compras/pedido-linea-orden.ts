@@ -60,6 +60,7 @@ import {
   recalcular,
   totalConIva,
 } from './pedido-linea-logica';
+import { CeldaProducto } from '../../nucleo/celda-producto';
 
 /** Lo que cambia entre la orden de compra y la factura de proveedor (la grilla es la misma). */
 interface Documento {
@@ -97,6 +98,7 @@ interface Documento {
 @Component({
   selector: 'erp-pedido-linea-orden',
   imports: [
+    CeldaProducto,
     Atajo,
     FiltroColumnaComponente,
     FormsModule,
@@ -226,22 +228,21 @@ interface Documento {
                 <erp-filtro-columna campo="busqueda" tipo="texto" [filtros]="filtros" />
               </ng-template>
               <ng-template #template let-f>
-                <div class="producto">
-                  <span class="nombre">{{ f.nombre }}</span>
-                  <small>
-                    {{ f.ref }}{{ f.codigosBarras.length ? ' · ' + f.codigosBarras.join(', ') : '' }}
-                    @if (!f.delProveedor) {
-                      <span
-                        class="etiqueta nuevo"
-                        [matTooltip]="textos().nuevo"
-                        >Nuevo para el proveedor</span
-                      >
-                    }
-                    @if (!f.enLinea && d.linea) {
-                      <span class="etiqueta">Fuera de la línea</span>
-                    }
-                  </small>
-                </div>
+                <erp-celda-producto
+                  [nombre]="f.nombre"
+                  [ref]="f.ref"
+                  [idProducto]="f.id"
+                  [codigosBarras]="f.codigosBarras"
+                >
+                  @if (!f.delProveedor) {
+                    <span class="etiqueta nuevo" [matTooltip]="textos().nuevo"
+                      >Nuevo para el proveedor</span
+                    >
+                  }
+                  @if (!f.enLinea && d.linea) {
+                    <span class="etiqueta">Fuera de la línea</span>
+                  }
+                </erp-celda-producto>
               </ng-template>
             </e-column>
             <e-column

@@ -64,11 +64,13 @@ type FilaMovimiento = MovimientoFacturaProveedor & {
         </p>
       } @else {
         <p class="aviso ok"><mat-icon>verified</mat-icon> Asiento registrado en contabilidad.</p>
+        <div class="grilla">
         <ejs-grid
           erpVistaGrilla="compras-factura-movimientos"
           #vista="vistaGrilla"
           [dataSource]="filas()"
           locale="es"
+          height="100%"
           [allowSorting]="true"
           [allowFiltering]="true"
           [filterSettings]="{
@@ -149,6 +151,7 @@ type FilaMovimiento = MovimientoFacturaProveedor & {
             </e-column>
           </e-columns>
         </ejs-grid>
+        </div>
         <div class="totales">
           <span>Totales{{ filtros.filtros().size ? ' (filas filtradas)' : '' }}</span>
           <span
@@ -162,6 +165,20 @@ type FilaMovimiento = MovimientoFacturaProveedor & {
     }
   `,
   styles: `
+    /* Llena la pestaña: la grilla toma el alto que queda y se desplaza sola. */
+    :host {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-height: 18rem;
+    }
+    :host > * {
+      flex-shrink: 0;
+    }
+    :host > .grilla {
+      flex: 1 1 0;
+      min-height: 8rem;
+    }
     .aviso {
       display: flex;
       align-items: center;

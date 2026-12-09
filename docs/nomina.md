@@ -19,3 +19,46 @@ pendientes: `docs/pendientes-equipo.md` (secciones "Aplicación web: ... nómina
 Fuera de la etapa 1 a propósito: certificados (`generar-certificado`, `certificado220`), soportes de
 deducciones (archivos), `delete-nomina-user` (etapa 4), `YearHolidays` (servicio externo) y los
 borrados masivos `eraseAll*` de setup.php.
+
+**Encendido por cliente** (mercaboy: encendida el 2026-12-09): las rutas `/api/web/nomina/...` responden 404 mientras `NOMINA_WEB` no
+sea `true` en el entorno del cliente (apagadas por defecto; las pruebas e2e las encienden). Antes de
+encenderlas en un cliente: aplicar el script de permisos (GRANT) de las tablas que escribe nómina,
+probarlo con el usuario de producción y aprobar los comparadores de las etapas 2 y 4.
+
+## Pantallas web
+
+La sesión web (`GET /api/web/sesion`) devuelve `funciones: ['nomina']` con `NOMINA_WEB=true`; la web
+muestra Nómina (menú Personas) y las pestañas de nómina de la ficha del usuario solo entonces, si no
+"en migración". Permisos de escritura: `sql/2026-12-08_nomina-escrituras.sql` (probado con los
+comparadores de perfil y configuración y los permisos de producción: cero diferencias).
+
+| Etapa web | Pantallas                                                                                                                                                                                               | Estado             |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| N0        | Función encendida en la sesión, menú, script GRANT                                                                                                                                                      | Hecha (2026-12-09) |
+| N1        | Nómina: Empleados (banco, bonos y deducciones), Seguridad social, Conceptos, Valores del año, Ajustes. Ficha del usuario: Perfil de Nómina (datos, libranzas, deducciones, liquidaciones), RRHH y Banco | Hecha (2026-12-09) |
+| N2        | Listado de nóminas e historial de acciones                                                                                                                                                              | Hecha (2026-12-09) |
+| N3        | Liquidar (antes, comparador de la liquidación en cero diferencias)                                                                                                                                      | Pendiente          |
+| N4–N7     | Provisiones; vacaciones, prima y cesantías; novedades y retiro; turnos, jornada y horas extra                                                                                                           | Pendiente          |
+
+N2: pestañas Liquidaciones (año y mes, tarjetas por estado, panel con totales y empleados; quitar
+un empleado o eliminar la liquidación sin validar con `nomina.liquidador.delete`) e Historial
+(liquidaciones con sus cambios campo a campo y acciones de los usuarios), con
+`nomina.liquidador.read`. Crear, editar, validar y descargar (Excel, PDF, colillas) son de N3.
+
+N3 (liquidar) va por partes, porque en Dolibarr el cálculo se hace **en el navegador**
+(`js/nomina2.js`, ~6.000 líneas, y `js/FuncNomina.js` para la retención) y el servidor solo guarda lo
+que llega. En erp-node el cálculo pasa al servidor (`libs/domain/src/nomina/calculo/`) y se compara
+contra el JavaScript original ejecutado en Node:
+
+| Parte | Alcance                                                                                      | Estado                                                                                       |
+| ----- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| N3a   | Nómina por empleado (`calcNetPay` y sus funciones), período y días trabajados                | Hecha (2026-12-09): `comparar-nomina-calculo.mts`, 200.000 casos sin diferencias             |
+| N3b   | Novedades → días, valor de horas extra, recurrentes, libranzas, vacaciones, prima, intereses | Hecha (2026-12-09) salvo libranzas (con la pantalla, N3d): mismo comparador, sin diferencias |
+| N3c   | Retención en la fuente (asistente de `nomina2.js`)                                           | Hecha (2026-12-09): mismo comparador, sin diferencias                                        |
+| N3d   | Pantalla del liquidador (crear y editar; guarda con `POST /nominas`)                         | Hecha (2026-12-09): crear y editar (o ver la validada) en la web; validar sigue en Dolibarr  |
+
+Validar la nómina sigue en Dolibarr: contabiliza (etapa 5).
+
+Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
+solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada
+horaria del perfil, certificado 220, soportes de las deducciones y todo lo de las etapas N2–N7.

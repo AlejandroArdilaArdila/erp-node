@@ -113,6 +113,23 @@
   font-weight: 700;
 }
 
+// Fila seleccionada o activa: el color de Administración › Apariencia (--erp-seleccion-*); sin
+// elegirlo, el del tema. También con el puntero encima, para que no se pierda al pasar.
+.e-grid td.e-active,
+.e-grid.e-gridhover
+  tr.e-row:not(.e-disable-gridhover):not(.e-detailrow):hover
+  td.e-active.e-rowcell:not(.e-updatedtd) {
+  background: var(--erp-seleccion-fondo, rgba(var(--color-sf-primary-container), 0.65));
+  color: var(--erp-seleccion-texto, rgba(var(--color-sf-on-surface-variant)));
+}
+
+// Valores negativos en rojo (clase que pone VistaGrilla en las celdas numéricas menores que cero).
+.e-grid td.e-rowcell.erp-negativo,
+.e-grid td.e-summarycell.erp-negativo,
+.erp-negativo {
+  color: var(--erp-negativo, #dc2626) !important;
+}
+
 /* Sin esquinas redondeadas (igual que Material, ver styles.scss). */
 .e-grid,
 .e-grid .e-toolbar,

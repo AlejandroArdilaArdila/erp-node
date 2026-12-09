@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   type OnInit,
@@ -26,7 +27,13 @@ import { map } from 'rxjs';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
+import { AparienciaService } from '../../nucleo/apariencia/apariencia.service';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
+import { ResumenListado } from '../../nucleo/grilla/resumen-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
+import { formatoPesos } from '../terceros/formato-tercero';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { SesionService } from '../../nucleo/sesion.service';
@@ -38,7 +45,9 @@ import {
   type FacturaFila,
   FacturasApi,
   ORDENABLES_FACTURA,
+  type ResumenFacturasVenta,
   TIPOS_FACTURA,
+  tipoDocumentoVenta,
   TIPOS_FACTURACION,
 } from './facturas-api';
 import { FichaFacturaComponente } from './ficha-factura';
@@ -83,7 +92,9 @@ const opciones = (m: Record<string | number, string>) =>
     ClicFila,
     MatIconModule,
     BarraGrilla,
+    BarraFiltrosRapidos,
     FiltroColumnaComponente,
+    IndicadoresListado,
     VistaGrilla,
     PanelLateral,
     FichaFacturaComponente,
@@ -98,6 +109,14 @@ const opciones = (m: Record<string | number, string>) =>
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
+    @if (kpisActivos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="resumen.cargando()"
+        [error]="resumen.error()"
+      />
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       @if (columnasListas()) {
@@ -186,7 +205,11 @@ const opciones = (m: Record<string | number, string>) =>
             </ng-template>
           </e-column>
           <e-column field="tipo" headerText="Tipo" width="130">
-            <ng-template #template let-fila>{{ tipos[fila.tipo] ?? fila.tipo }}</ng-template>
+            <ng-template #template let-fila
+              ><span class="erp-tipo-doc" [attr.data-doc]="tipoDoc(fila.tipo)">{{
+                tipos[fila.tipo] ?? fila.tipo
+              }}</span></ng-template
+            >
             <ng-template #filterTemplate>
               <erp-filtro-columna
                 campo="tipo"
@@ -338,9 +361,18 @@ const opciones = (m: Record<string | number, string>) =>
         [titulo]="titulo()"
         subtitulo="Factura de venta"
         [urlVentana]="'/v/facturas/' + f"
+        [pestanas]="ficha.pestanasTitulo()"
+        [pestanaActiva]="ficha.pestanaActiva()"
+        (elegirPestana)="ficha.elegirPestana($event)"
+        (cerrarPestana)="ficha.cerrarPestana($event)"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-factura [id]="f" (cargada)="nombreAbierto.set($event)" (pago)="c.cargar()" />
+        <erp-ficha-factura
+          #ficha
+          [id]="f"
+          (cargada)="nombreAbierto.set($event)"
+          (pago)="c.cargar()"
+        />
       </erp-panel-lateral>
     }
   `,
@@ -423,6 +455,7 @@ export class ListadoFacturas implements OnInit {
   private readonly vista = viewChild(VistaGrilla);
 
   protected readonly tipos = TIPOS_FACTURA;
+  protected readonly tipoDoc = tipoDocumentoVenta;
   protected readonly facturacion = TIPOS_FACTURACION;
   protected readonly opcionesTipo = opciones(TIPOS_FACTURA);
   protected readonly opcionesFacturacion = opciones(TIPOS_FACTURACION);
@@ -456,6 +489,79 @@ export class ListadoFacturas implements OnInit {
     return fila ? `${fila.ref} · ${fila.tercero ?? ''}` : (this.nombreAbierto() ?? 'Factura');
   });
 
+  /** Filtros rápidos (los mismos de las columnas Tipo y Estado). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todas', filtros: { tipo: null, estado: null } },
+    {
+      etiqueta: 'Facturas',
+      filtros: { tipo: { tipo: 'lista', valores: ['0', '1', '5'] }, estado: null },
+    },
+    {
+      etiqueta: 'Notas crédito',
+      filtros: { tipo: { tipo: 'lista', valores: ['2'] }, estado: null },
+    },
+    {
+      etiqueta: 'Anticipos',
+      filtros: { tipo: { tipo: 'lista', valores: ['3'] }, estado: null },
+    },
+    {
+      etiqueta: 'Pendientes de pago',
+      filtros: { tipo: null, estado: { tipo: 'lista', valores: ['pendiente', 'parcial'] } },
+    },
+    {
+      etiqueta: 'Borradores',
+      filtros: { tipo: null, estado: { tipo: 'lista', valores: ['borrador'] } },
+    },
+  ];
+
+  private readonly apariencia = inject(AparienciaService);
+  /** KPI encendidos para este listado (Administración › Apariencia). */
+  protected readonly kpisActivos = computed(() => this.apariencia.kpiActivo('facturas-venta'));
+  protected readonly resumen = new ResumenListado<ResumenFacturasVenta>((q) =>
+    this.api.resumen(q),
+  );
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.resumen.datos();
+    const vacio = '—';
+    const veces = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+    return [
+      {
+        titulo: 'Documentos',
+        valor: r ? String(r.documentos) : vacio,
+        detalle: r ? veces(r.borradores, 'borrador', 'borradores') : undefined,
+        icono: 'description',
+        tono: 'info',
+      },
+      {
+        titulo: 'Total vendido',
+        valor: r ? formatoPesos(r.total) : vacio,
+        detalle: 'Facturas menos notas crédito',
+        icono: 'functions',
+      },
+      {
+        titulo: 'Por cobrar',
+        valor: r ? formatoPesos(r.pendiente) : vacio,
+        detalle: r ? veces(r.porCobrar, 'factura', 'facturas') : undefined,
+        icono: 'pending_actions',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Vencido',
+        valor: r ? formatoPesos(r.vencido) : vacio,
+        detalle: 'Por cobrar con vencimiento pasado',
+        icono: 'event_busy',
+        tono: 'alerta',
+      },
+      {
+        titulo: 'Notas crédito',
+        valor: r ? formatoPesos(r.notasCredito) : vacio,
+        detalle: r ? veces(r.cantidadNotas, 'nota validada', 'notas validadas') : undefined,
+        icono: 'undo',
+        tono: 'exito',
+      },
+    ];
+  });
+
   constructor() {
     inject(Syncfusion).preparar();
     let primera = true;
@@ -467,6 +573,13 @@ export class ListadoFacturas implements OnInit {
       }
       untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
     });
+    // Indicadores: cada vez que la grilla recarga (filtros, guardados…), con la misma consulta.
+    effect(() => {
+      this.c.datos();
+      if (!this.kpisActivos()) return;
+      untracked(() => this.resumen.pedirPronto(this.c.consultaActual()));
+    });
+    inject(DestroyRef).onDestroy(() => this.resumen.detener());
   }
 
   async ngOnInit(): Promise<void> {

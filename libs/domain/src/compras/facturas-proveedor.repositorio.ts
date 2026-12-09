@@ -7,6 +7,7 @@ import {
   type LegacyDb,
   ordenGrilla,
   PREFIJO_LEGADO,
+  sqlCodigosBarras,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 import type { DefinicionExtrafield } from '@erp/domain/facturacion';
@@ -299,6 +300,22 @@ const noCero = (v: unknown) => {
   return x === null || Number(x) === 0 ? null : x;
 };
 
+/** Indicadores (KPI) del listado de facturas de proveedor con los filtros de la grilla. */
+export interface ResumenFacturasProveedor {
+  documentos: number;
+  borradores: number;
+  /** Total de las validadas (con las notas crédito restando), texto decimal. */
+  total: string;
+  /** Saldo de las facturas validadas sin pagar (sin las notas crédito, que van aparte) y cuántas son. */
+  pendiente: string;
+  porPagar: number;
+  /** Parte del saldo con vencimiento anterior a hoy. */
+  vencido: string;
+  /** Total de las notas crédito validadas (negativo) y cuántas son. */
+  notasCredito: string;
+  cantidadNotas: number;
+}
+
 /**
  * Facturas de proveedor de la aplicación web (consulta): listado, ficha y lo que la rodea
  * (líneas, egresos que la pagan, descuentos, documentos relacionados, asiento y eventos). Lee
@@ -359,6 +376,44 @@ export class FacturasProveedorRepositorio {
         for (const k of claves) fila[k] = texto(f[k]);
         return fila;
       }),
+    };
+  }
+
+  /**
+   * Indicadores del listado con los mismos filtros (todas las filas, no solo la página): cuántos
+   * documentos y borradores; total validado (las notas crédito restan: su total es negativo); lo
+   * pendiente de pago y cuánto de eso está vencido a `hoy`; y las notas crédito validadas. El saldo
+   * solo se calcula en las validadas sin pagar (el CASE no evalúa las subconsultas en las demás).
+   */
+  async resumen(
+    c: ConsultaGrilla,
+    alcance: AlcanceFacturasProveedor,
+    adicionales: ColumnasListadoFacturaProveedor,
+    hoy: string,
+  ): Promise<ResumenFacturasProveedor> {
+    const campos = { ...CAMPOS_FACTURA_PROVEEDOR, ...adicionales.campos };
+    const where = sql`${condicionAlcance(alcance)} AND ${condicionesGrilla(campos, c.filtros)}`;
+    const [r] = await this.filas(
+      sql`SELECT COUNT(*) AS documentos,
+                 COALESCE(SUM(f.fk_statut = 0), 0) AS borradores,
+                 CAST(COALESCE(SUM(CASE WHEN f.fk_statut IN (1, 2) THEN f.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS total,
+                 CAST(COALESCE(SUM(CASE WHEN f.type <> 2 THEN ${sql.raw(PENDIENTE)} ELSE 0 END), 0) AS DECIMAL(24,2)) AS pendiente,
+                 COALESCE(SUM(f.type <> 2 AND f.fk_statut = 1 AND f.paye = 0), 0) AS por_pagar,
+                 CAST(COALESCE(SUM(CASE WHEN f.type <> 2 AND f.fk_statut = 1 AND f.paye = 0 AND f.date_lim_reglement < ${hoy}
+                   THEN f.total_ttc - ${sql.raw(PAGADO_FACTURA_PROVEEDOR)} ELSE 0 END), 0) AS DECIMAL(24,2)) AS vencido,
+                 CAST(COALESCE(SUM(CASE WHEN f.type = 2 AND f.fk_statut IN (1, 2) THEN f.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS notas_credito,
+                 COALESCE(SUM(f.type = 2 AND f.fk_statut IN (1, 2)), 0) AS cantidad_notas
+          FROM ${DESDE} WHERE ${where}`,
+    );
+    return {
+      documentos: n(r?.documentos),
+      borradores: n(r?.borradores),
+      total: texto(r?.total) ?? '0.00',
+      pendiente: texto(r?.pendiente) ?? '0.00',
+      porPagar: n(r?.por_pagar),
+      vencido: texto(r?.vencido) ?? '0.00',
+      notasCredito: texto(r?.notas_credito) ?? '0.00',
+      cantidadNotas: n(r?.cantidad_notas),
     };
   }
 
@@ -465,6 +520,7 @@ export class FacturasProveedorRepositorio {
     const filas = await this.filas(
       sql`SELECT d.rowid, d.fk_product, COALESCE(NULLIF(d.ref, ''), p.ref) AS ref,
                  COALESCE(NULLIF(d.label, ''), p.label) AS nombre, d.description,
+                 ${sql.raw(sqlCodigosBarras('p'))} AS codigos,
                  CAST(d.qty AS DECIMAL(24,4)) AS qty, CAST(d.pu_ht AS DECIMAL(24,4)) AS pu,
                  CAST(d.pu_ttc AS DECIMAL(24,4)) AS pu_ttc, CAST(d.remise_percent AS DECIMAL(7,2)) AS descuento,
                  CAST(d.tva_tx AS DECIMAL(7,3)) AS iva, CAST(d.localtax1_tx AS DECIMAL(7,3)) AS inc,
@@ -485,6 +541,7 @@ export class FacturasProveedorRepositorio {
       idProducto: n(f.fk_product) || null,
       ref: texto(f.ref),
       nombre: texto(f.nombre),
+      codigoBarras: texto(f.codigos),
       descripcion: texto(f.description),
       cantidad: texto(f.qty) ?? '0',
       precio: texto(f.pu) ?? '0',

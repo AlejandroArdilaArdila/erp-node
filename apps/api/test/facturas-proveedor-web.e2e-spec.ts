@@ -39,6 +39,7 @@ const pdfSoporte = {
 };
 const facturas = {
   consultar: vi.fn(async () => ({ filas: [], total: 0 })),
+  resumen: vi.fn(async () => ({ documentos: 2, total: '100.00' })),
   columnas: vi.fn(async () => ({ columnas: [{ campo: 'almacen' }], definicion: {} })),
   ficha: vi.fn(async () => ({ id: 52, ref: 'SI2610-0036' })),
   movimientos: vi.fn(async () => []),
@@ -121,6 +122,22 @@ describe('Facturas de proveedor web (e2e)', () => {
     await con(http().post('/api/web/compras/facturas/consulta'), SIN).send({}).expect(403);
     await con(http().get('/api/web/compras/facturas/52'), SIN).expect(403);
     expect(facturas.consultar).not.toHaveBeenCalled();
+  });
+
+  it('resumen (KPI) del listado: misma sesión y permiso que la consulta', async () => {
+    await http()
+      .post('/api/web/compras/facturas/consulta/resumen')
+      .set('x-erp-web', '1')
+      .expect(401);
+    await con(http().post('/api/web/compras/facturas/consulta/resumen'), SIN).send({}).expect(403);
+    await con(http().post('/api/web/compras/facturas/consulta/resumen'), LECTOR)
+      .send({ cantidad: 5 })
+      .expect(200, { documentos: 2, total: '100.00' });
+    expect(facturas.resumen).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      { cantidad: 5 },
+      expect.any(Function),
+    );
   });
 
   it('listado, columnas, ficha y pestañas con el verificador de permisos de la sesión', async () => {

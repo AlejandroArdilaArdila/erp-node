@@ -106,3 +106,145 @@ export class CierreFiscalApi {
     return firstValueFrom(this.http.post<CierreFila[]>(`${BASE}/${id}/anular`, {}));
   }
 }
+
+export type EstadoDepreciacion = 'completo' | 'pendiente' | 'parcial' | 'omitido';
+
+export interface ActivoDepreciacion {
+  id: number;
+  ref: string;
+  label: string;
+  metodo: string;
+  metodoTexto: string;
+  unidadProduccion: string;
+  periodos: number;
+  pendientes: number;
+  contabilizados: number;
+  montoPendiente: string;
+  montoContabilizado: string;
+  estado: EstadoDepreciacion;
+}
+
+export interface ResumenDepreciacion {
+  activos: number;
+  total: string;
+  contabilizado: string;
+  pendiente: string;
+}
+
+export interface AnioDepreciacion {
+  anio: number;
+  activos: number;
+  periodos: number;
+  pendientes: number;
+  contabilizados: number;
+  montoPendiente: string;
+  montoContabilizado: string;
+  anioYaPaso: boolean;
+  estado: EstadoDepreciacion;
+}
+
+export interface PeriodoDepreciacion {
+  id: number;
+  periodo: number;
+  fechaInicio: string;
+  fechaFin: string;
+  valorLibrosInicio: string | null;
+  depreciacionPeriodo: string | null;
+  depreciacionAcumulada: string | null;
+  valorLibrosFin: string | null;
+  tasa: string | null;
+  unidades: string | null;
+  estado: number;
+}
+
+export type PeriodoCronograma = PeriodoDepreciacion & {
+  puedeContabilizar: boolean;
+  puedeRevertir: boolean;
+  pideUnidades: boolean;
+};
+
+export interface CronogramaActivo {
+  activo: {
+    id: number;
+    ref: string;
+    label: string;
+    metodo: string;
+    metodoTexto: string;
+    unidadProduccion: string;
+    capacidad: string | null;
+  };
+  periodos: PeriodoCronograma[];
+  siguiente: { id: number; periodo: number; fechaFin: string } | null;
+  ultima: { id: number; periodo: number; fechaFin: string } | null;
+  sinUnidades: { id: number; periodo: number; fechaFin: string } | null;
+}
+
+const DEP = `${BASE}/depreciaciones`;
+
+/** Depreciaciones del cierre fiscal (`/api/web/contabilidad/cierre-fiscal/depreciaciones`). */
+@Injectable({ providedIn: 'root' })
+export class DepreciacionesApi {
+  private readonly http = inject(HttpClient);
+
+  vistaPrevia(
+    anio: number,
+  ): Promise<{ anio: number; activos: ActivoDepreciacion[]; resumen: ResumenDepreciacion }> {
+    return firstValueFrom(
+      this.http.get<{ anio: number; activos: ActivoDepreciacion[]; resumen: ResumenDepreciacion }>(
+        DEP,
+        { params: { anio } },
+      ),
+    );
+  }
+
+  historial(anio: number): Promise<{
+    anio: number;
+    anioYaPaso: boolean;
+    activos: ActivoDepreciacion[];
+    resumen: ResumenDepreciacion;
+  }> {
+    return firstValueFrom(
+      this.http.get<{
+        anio: number;
+        anioYaPaso: boolean;
+        activos: ActivoDepreciacion[];
+        resumen: ResumenDepreciacion;
+      }>(`${DEP}/historial`, { params: { anio } }),
+    );
+  }
+
+  anios(): Promise<AnioDepreciacion[]> {
+    return firstValueFrom(this.http.get<AnioDepreciacion[]>(`${DEP}/anios`));
+  }
+
+  cronograma(idActivo: number, anio: number): Promise<CronogramaActivo> {
+    return firstValueFrom(
+      this.http.get<CronogramaActivo>(`${DEP}/activos/${idActivo}`, { params: { anio } }),
+    );
+  }
+
+  contabilizar(idPeriodo: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${DEP}/periodos/${idPeriodo}/contabilizar`, {}),
+    );
+  }
+
+  revertir(idPeriodo: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${DEP}/periodos/${idPeriodo}/revertir`, {}),
+    );
+  }
+
+  guardarUnidades(
+    idPeriodo: number,
+    unidades: string,
+    descripcion: string,
+  ): Promise<{ mensaje: string; periodo: PeriodoDepreciacion }> {
+    return firstValueFrom(
+      this.http.put<{ mensaje: string; periodo: PeriodoDepreciacion }>(
+        `${DEP}/periodos/${idPeriodo}/unidades`,
+        { unidades, descripcion },
+      ),
+    );
+  }
+}
