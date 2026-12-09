@@ -960,3 +960,5 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Verificación:** unitarias (5 del correo), `npm run check` (4108 + 432), `web:test` (178) y banco
   con un SMTP falso local en el puerto 2525 (la copia apuntó a él y se restauró al terminar): dos
   envíos correctos, historial registrado. No se envió ningún correo real.
+
+- **Publicado (2026-12-09):** con la autorización del usuario, API (health 200; formulario de correo sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
