@@ -928,3 +928,5 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   el guardado como borrador (el estado 0 de la API deja filas huérfanas: pendiente).
 - **Verificación:** unitarias (6), `npm run check` (4099 + 432), `web:test` (178) y banco (reabrir
   NOM-2026-4-I y editar y volver a guardar NOM-2026-5-I).
+
+- **Publicado (2026-12-09):** con la autorización del usuario, API (`npm run build`, `pm2 reload`, health 200; `/liquidacion/:id/edicion` sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
