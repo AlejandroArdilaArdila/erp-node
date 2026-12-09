@@ -1141,3 +1141,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   medianoche) y rechazar; el banco quedó sin solicitudes. Pruebas solo de lo tocado: comparador,
   tipos de la web y `ng build`. La API no cambió y no hace falta GRANT nuevo (`UPDATE` de
   `llx_integrostime_horas_extra` está en `2026-12-08_nomina-escrituras.sql`).
+
+- **T8a publicada (2026-12-09):** con la autorización del usuario, solo la web (`npm run web:build`;
+  la API no cambió, sin recargar pm2). `/api/health` ok; sin sesión, pendientes e historial dan 401 y
+  aprobar/rechazar dan 403; la pestaña está en el paquete publicado.
