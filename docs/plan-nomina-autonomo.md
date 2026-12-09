@@ -34,6 +34,8 @@ T9 (decidido con el usuario el 2026-12-09): orden T9a PILA (archivo plano, compa
 del PHP), T9b certificado 220 (datos y PDF) y T9c nómina electrónica. mercaboy todavía no transmite
 nómina electrónica: T9c es habilitarla, no migrar envíos existentes.
 T9a (PILA) publicada (67676af): comparador 39 iguales, 0 diferencias, 3 esperadas; sin GRANT nuevo.
+T9b (certificado 220) hecha sin publicar: comparador 15 iguales, 0 diferencias, 10 esperadas; sin
+GRANT nuevo (solo lee).
 
 T4 y T5 crean documentos contables: van con comparador del libro (como validar y contabilizar) y no
 se publican si el comparador no queda en cero. Si una tarea se bloquea, se anota el motivo aquí y se

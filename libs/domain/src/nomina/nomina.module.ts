@@ -21,6 +21,8 @@ import { LiquidacionContratoService } from './liquidacion-contrato/liquidacion-c
 import { ProvisionesRepositorio } from './provisiones/provisiones.repositorio.js';
 import { PagosEntidadesService } from './provisiones/pagos-entidades.service.js';
 import { ProvisionesService } from './provisiones/provisiones.service.js';
+import { Certificado220Repositorio } from './certificado220/certificado220.repositorio.js';
+import { Certificado220Service } from './certificado220/certificado220.service.js';
 import { PilaRepositorio } from './pila/pila.repositorio.js';
 import { PilaService } from './pila/pila.service.js';
 import { PrimasRepositorio } from './primas/primas.repositorio.js';
@@ -123,8 +125,13 @@ const PRESTACIONES = [
   PagosEntidadesService,
 ];
 
-/** Etapa 5: planilla PILA. */
-const SEGURIDAD_SOCIAL = [PilaRepositorio, PilaService];
+/** Etapa 5: planilla PILA y certificado de ingresos y retenciones (220). */
+const SEGURIDAD_SOCIAL = [
+  PilaRepositorio,
+  PilaService,
+  Certificado220Repositorio,
+  Certificado220Service,
+];
 
 /**
  * Dominio nómina: reemplaza custom/nomina de Dolibarr por etapas (docs/nomina.md). Etapa 1: perfil
@@ -169,6 +176,7 @@ const SEGURIDAD_SOCIAL = [PilaRepositorio, PilaService];
     ProvisionesService,
     PagosEntidadesService,
     PilaService,
+    Certificado220Service,
   ],
 })
 export class NominaModule {}

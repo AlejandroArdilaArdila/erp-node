@@ -5168,3 +5168,40 @@ Correcciones:
   pasa a mayúscula las tildes).
 - Guardar la configuración no validaba el rowid de las entidades (400 "Entidad inválida") y no era
   una transacción.
+
+### Aplicación web: certificado de ingresos y retenciones, Formulario 220 (T9b; reemplaza Certificado220.service.php y certificado220 / certificado220/pdf de api_perfil)
+
+`Certificado220Service` (`libs/domain/src/nomina/certificado220`): reglas puras en `certificado220.ts`
+(casillas 36 a 75, redondeo a miles como `round($v, -3)`, totales 52, 67, 74 y 75, período), SQL en
+`certificado220.repositorio.ts` y el formulario en PDF carta con pdfkit en `certificado220-pdf.ts`
+(las mismas secciones que el HTML de TCPDF, en una página). Rutas, con `nomina.liquidador.write`
+como el resto del perfil (la API de Dolibarr no revisaba permisos):
+`GET /api/web/nomina/perfil/:idUsuario/certificado220?anio` (`{ status: 1, anios, datos }` o
+`{ status: 0, msg, anios: [] }`) y `POST /api/web/nomina/perfil/:idUsuario/certificado220/pdf`
+(`{ anio, numeroFormulario, casillas }`; devuelve el PDF, no base64). En la web: sub-pestaña
+"Certificado 220" del Perfil de Nómina, con el año, el número de formulario, las casillas editables
+(redondeo a miles al salir, totales al momento), la ayuda de cada casilla (instructivo DIAN y de
+dónde sale) y el PDF. Atajos: A año, N número, R recalcular, P PDF.
+
+- Comparador `sql/diagnostico/comparar-nomina-certificado220.mts`: 15 iguales, 0 diferencias, 10
+  esperadas. Con los datos del origen, y luego con las nóminas activas fuera de las dos copias y casos
+  sembrados: prima, vacaciones y cesantías pagadas por egreso (validado, anulado y de otro año),
+  anticipos de prima y de vacaciones (y un pago de vacaciones por nómina que no cuenta), liquidación
+  de contrato con fila guardada (y una anulada) y sin ella, contrato de servicios, nombres compuestos,
+  tipo de documento 0 y usuario inexistente; casillas del PDF con las de pantalla y errores del PDF.
+- Sin GRANT nuevo: solo lee.
+
+Correcciones:
+
+- Sumaba toda nómina con `status <> 0`: también las activas sin liquidar (status 1) y las anuladas
+  (status 3). El certificado es de pagos hechos: ahora solo las liquidadas (status 2), en los años,
+  las casillas, el período y el promedio de seis meses (casilla 59).
+- La liquidación de contrato se recalculaba con `getLiquidation` y los datos de hoy (salario, nóminas
+  y novedades pueden haber cambiado desde el pago). Ahora se usan los valores guardados al pagarla
+  (`llx_nomina_liquidacion_contrato`, no anulada, egreso validado en el año). Solo si se pagó antes
+  de que existiera esa tabla (sin fila) se recalcula como en Dolibarr.
+- Con el NIT guardado como "830075637-4" en MAIN_INFO_SIREN, el DV quedaba pegado al número y se
+  calculaba otro DV. Ahora se quita (como en PILA).
+- La fecha de expedición era `date('Y-m-d')` del servidor sin zona horaria (UTC): ahora la local.
+- Las casillas que llegaban de la pantalla se tomaban sin validar (texto → 0, negativos al PDF): ahora
+  400 "Las casillas deben ser valores en pesos, sin signo negativo."

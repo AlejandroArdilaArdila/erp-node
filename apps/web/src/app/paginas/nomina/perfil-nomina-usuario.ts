@@ -22,6 +22,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
+import { Certificado220Perfil } from './certificado220-perfil';
 import { JornadaPerfil } from './jornada-perfil';
 import { LibranzasPerfil } from './libranzas-perfil';
 import { LiquidacionesPerfil } from './liquidaciones-perfil';
@@ -108,8 +109,8 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
 /**
  * Perfil de nómina del empleado: pestaña "Perfil de Nómina" de la ficha del usuario (reemplaza
  * custom/nomina/admin/perfil_nomina.php). Cada dato se guarda al cambiarlo, como en Dolibarr.
- * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Jornada horaria y Liquidaciones.
- * El certificado 220 sigue en Dolibarr (etapa 5 de docs/nomina.md). Cambiar la semana hábil limpia
+ * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Jornada horaria, Liquidaciones y
+ * Certificado 220 (ingresos y retenciones). Cambiar la semana hábil limpia
  * la jornada si tiene franjas o perfil (como perfil.js), para no dejar franjas en días no hábiles.
  */
 @Component({
@@ -118,6 +119,7 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
     CampoBuscar,
     FormsModule,
     InputMoneda,
+    Certificado220Perfil,
     JornadaPerfil,
     LibranzasPerfil,
     LiquidacionesPerfil,
@@ -268,10 +270,6 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
               </mat-form-field>
             </div>
           </section>
-          <p class="ayuda">
-            <mat-icon>info</mat-icon> El certificado de ingresos y retenciones (220) todavía se
-            maneja en el ERP actual.
-          </p>
         </mat-tab>
         <mat-tab label="Libranzas y deducciones">
           <ng-template matTabContent>
@@ -320,6 +318,11 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
         <mat-tab label="Liquidaciones">
           <ng-template matTabContent>
             <erp-liquidaciones-perfil [idUsuario]="idUsuario()" />
+          </ng-template>
+        </mat-tab>
+        <mat-tab label="Certificado 220">
+          <ng-template matTabContent>
+            <erp-certificado220-perfil [idUsuario]="idUsuario()" />
           </ng-template>
         </mat-tab>
       </mat-tab-group>

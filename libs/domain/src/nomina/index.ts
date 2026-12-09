@@ -132,5 +132,11 @@ export {
   type ResultadoPagoEntidad,
 } from './provisiones/pagos-entidades.service.js';
 // Etapa 5: planilla PILA.
+export {
+  type ArchivoCertificado220,
+  Certificado220Service,
+  type DatosCertificado220,
+  type RespuestaCertificado220,
+} from './certificado220/certificado220.service.js';
 export { type ConfigPilaRespuesta, type EntidadMesPila, PilaService } from './pila/pila.service.js';
 export type { ResultadoPila } from './pila/pila.js';

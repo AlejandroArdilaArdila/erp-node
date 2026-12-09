@@ -8,6 +8,8 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -19,6 +21,7 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  Certificado220Service,
   CuentasUsuarioService,
   PerfilNominaService,
   type TienePermisoNomina,
@@ -41,6 +44,7 @@ export class NominaPerfilWebController {
   constructor(
     private readonly perfil: PerfilNominaService,
     private readonly cuentas: CuentasUsuarioService,
+    private readonly certificado220: Certificado220Service,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -146,6 +150,54 @@ export class NominaPerfilWebController {
     @Body() cuerpo: unknown,
   ) {
     return this.perfil.liquidaciones(actor, idUsuario, cuerpo);
+  }
+
+  // ── Certificado de ingresos y retenciones (Formulario 220) ─────────────────────────────
+
+  @Get(':idUsuario/certificado220')
+  @PermisoWeb(PERFIL)
+  @ApiOperation({
+    summary:
+      'Datos del certificado 220 del año (o el más reciente con nómina liquidada): retenedor, trabajador, período y casillas 36 a 75 redondeadas a miles',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      '{ status: 1, anios, datos } o { status: 0, msg, anios: [] } si no aplica (sin nómina o contrato de servicios u honorarios)',
+  })
+  certificado(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
+    @Query('anio') anio?: string,
+  ) {
+    return this.certificado220.consultar(actor, idUsuario, anio);
+  }
+
+  @Post(':idUsuario/certificado220/pdf')
+  @HttpCode(200)
+  @PermisoWeb(PERFIL)
+  @ApiOperation({
+    summary:
+      'PDF del formulario 220 con las casillas ajustadas en pantalla (los totales se recalculan)',
+  })
+  @ApiBody({
+    schema: { example: { anio: 2026, numeroFormulario: '', casillas: { '37': 0, '55': 0 } } },
+  })
+  @ApiResponse({ status: 400, description: '{ error } año o casillas inválidos' })
+  @ApiResponse({
+    status: 404,
+    description: '{ error: "No hay nómina del año … para este empleado" }',
+  })
+  async certificadoPdf(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idUsuario', ParseIntPipe) idUsuario: number,
+    @Body() cuerpo: Record<string, unknown> | undefined,
+  ) {
+    const a = await this.certificado220.pdf(actor, idUsuario, cuerpo ?? {});
+    return new StreamableFile(a.contenido, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${a.nombre}"`,
+    });
   }
 
   // ── Cuentas bancarias (RRHH y Banco) ────────────────────────────────────────────────────

@@ -2,12 +2,20 @@ import { type HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 /**
- * Descarga un archivo de la API (PDF, Excel, ZIP). Con error, la respuesta llega como
- * Blob: se lee el JSON para mostrar el mensaje del servidor.
+ * Descarga un archivo de la API (PDF, Excel, ZIP). Con `cuerpo` se pide por POST. Con error, la
+ * respuesta llega como Blob: se lee el JSON para mostrar el mensaje del servidor.
  */
-export async function descargarArchivo(http: HttpClient, url: string): Promise<void> {
+export async function descargarArchivo(
+  http: HttpClient,
+  url: string,
+  cuerpo?: unknown,
+): Promise<void> {
   try {
-    const r = await firstValueFrom(http.get(url, { responseType: 'blob', observe: 'response' }));
+    const r = await firstValueFrom(
+      cuerpo === undefined
+        ? http.get(url, { responseType: 'blob', observe: 'response' })
+        : http.post(url, cuerpo, { responseType: 'blob', observe: 'response' }),
+    );
     const nombre =
       /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? 'archivo';
     const enlace = document.createElement('a');

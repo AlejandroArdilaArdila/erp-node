@@ -1210,3 +1210,10 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
   pila/revisar y pila/config responden 403 y pila/archivo 401. Falta cargar en mercaboy los códigos
   PILA de las entidades y la actividad económica ARL (desde el panel).
+
+- **T9b hecha sin publicar (2026-12-09):** certificado de ingresos y retenciones (Formulario 220):
+  dominio `nomina/certificado220` (casillas, PDF carta con pdfkit), rutas `perfil/:id/certificado220`
+  y `certificado220/pdf`, sub-pestaña "Certificado 220" en el Perfil de Nómina. Comparador 15 iguales,
+  0 diferencias, 10 esperadas (solo nóminas liquidadas, liquidación de contrato guardada, NIT sin DV,
+  casillas validadas). Sin GRANT nuevo. Probado en el banco: pestaña, edición de casillas, ayuda y
+  descarga del PDF.
