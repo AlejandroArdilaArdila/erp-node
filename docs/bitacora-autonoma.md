@@ -940,3 +940,14 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
   terminar; el perfil de prueba se dejó como estaba).
 
 - **Publicado (2026-12-09):** con la autorización del usuario, API (health 200; catálogos sin sesión 401) y web (`web:build`, `restorecon`, sitio 200).
+
+### Nómina: Excel, PDF y desprendibles (2026-12-09)
+
+- Pedido del usuario: "sigue con los desprendibles, Excel y PDF de la nómina".
+- Antes: el script GRANT no daba INSERT en las tres tablas de detalle de la retención (corregido,
+  28995d5).
+- `DocumentosNominaService` (Excel con `crearXlsx`, PDF con `tablaInformePdf`, desprendible con
+  pdfkit, ZIP con `crearZip`), rutas de descarga y botones en el detalle.
+- **Verificación:** unitarias (3), `npm run check` (4103 + 432), `web:test` (178) y banco con
+  NOM-2026-4-I: Excel (49 empleados + totales), PDF resumen (consolidado $53.730.895 = neto de la
+  liquidación), desprendible individual y ZIP con 49 PDF.

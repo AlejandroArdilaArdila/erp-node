@@ -121,3 +121,9 @@ export type {
 } from './edades/edades.repositorio.js';
 export { type OpcionesInformes, OpcionesInformesService } from './opciones-informes.service.js';
 export { MAX_FILAS_PDF, PdfInformesService } from './pdf/pdf-informes.service.js';
+// PDF de tabla con el encabezado de la empresa (también lo usan otros dominios: nómina).
+export {
+  type EncabezadoEmpresaPdf,
+  tablaInformePdf,
+  type TablaInformePdf,
+} from './pdf/tabla-informe-pdf.js';

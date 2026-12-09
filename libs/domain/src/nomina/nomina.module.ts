@@ -1,3 +1,5 @@
+import { DocumentosNominaRepositorio } from './documentos/documentos-nomina.repositorio.js';
+import { DocumentosNominaService } from './documentos/documentos-nomina.service.js';
 import { LiquidadorService } from './liquidador/liquidador.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
@@ -82,6 +84,8 @@ const LIQUIDACION = [
   ConceptosRepositorio,
   ConceptosService,
   LiquidadorService,
+  DocumentosNominaRepositorio,
+  DocumentosNominaService,
 ];
 
 /** Etapa 4: prestaciones sociales (fórmulas en ./prestaciones). */
@@ -116,6 +120,7 @@ const PRESTACIONES = [
   ],
   exports: [
     LiquidadorService,
+    DocumentosNominaService,
     PerfilNominaService,
     CuentasUsuarioService,
     ...SERVICIOS_CONFIGURACION_NOMINA,

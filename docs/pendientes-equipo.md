@@ -4747,3 +4747,32 @@ Pendiente:
   diciembre nunca se guarda en el perfil. Se replica; decidir junto con el error del porcentaje (N3c).
 - Al editar una liquidación guardada, la retención no se recupera (tampoco en Dolibarr): hay que volver
   a activar "Calcular retención" y digitar los catálogos.
+
+### Aplicación web: Excel, PDF y desprendibles de una liquidación (reemplaza exportXlsx, exportPdf, exportDesprendibles y getPdfPayroll)
+
+`DocumentosNominaService` y `GET /api/web/nomina/nominas/:id/excel | pdf | desprendibles` y
+`:id/empleados/:idFila/desprendible` (`nomina.liquidador.read`). En la web, botones en el detalle de
+la liquidación y un ícono por empleado.
+
+- Excel: las columnas de exportXlsx (con título y fila de totales), hasta 4.500 empleados.
+- PDF resumen: un renglón por empleado y el consolidado, con el PDF de tabla de los informes
+  (`tablaInformePdf`, ahora en la API pública de informes).
+- Desprendible: el formato de `writeFilePayroll` (empleado, devengado, deducciones, neto,
+  observaciones de incapacidades, licencias e inasistencias del período y firmas). ZIP con uno por
+  empleado ("cédula apellidos nombres.pdf"). Se generan en memoria: no se escriben en documents.
+
+Corrige Dolibarr:
+
+- "Salario Básico Mensual" mostraba el salario de hoy del usuario: ahora el básico guardado en la
+  nómina (lo mismo en el PDF resumen, que mostraba el salario devengado).
+- Intereses de cesantías: solo salían en la segunda quincena de enero por un `=` en vez de `==`;
+  ahora los de la fila, si los hay. Se agrega la línea "Total devengado".
+- `retencionJson` del detalle (las listas de retención) no se usan en el desprendible: igual que
+  Dolibarr (que las consultaba pero no las imprimía).
+
+Script GRANT corregido el mismo día: guardar una nómina con retención inserta en
+`retenciones_renta_trabajo`, `retenciones_no_constitutivos` y `retenciones_rentas_exentas` (solo
+tenían DELETE).
+
+Pendiente: enviar los desprendibles por correo (`desprendibles-correo-datos`,
+`desprendible-correo-enviar`).

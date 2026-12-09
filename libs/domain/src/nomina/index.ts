@@ -71,6 +71,11 @@ export * as prestaciones from './prestaciones/index.js';
 export * as recargos from './recargos/index.js';
 // Cálculo de la liquidación por empleado (lo que hacía nomina2.js en el navegador).
 export * as calculo from './calculo/index.js';
+// Documentos de una liquidación: Excel, PDF, desprendibles y su ZIP.
+export {
+  type ArchivoNomina,
+  DocumentosNominaService,
+} from './documentos/documentos-nomina.service.js';
 // N3d: el liquidador en el servidor (calcula la nómina del período sin el navegador).
 export {
   CAMPOS_MANUALES,

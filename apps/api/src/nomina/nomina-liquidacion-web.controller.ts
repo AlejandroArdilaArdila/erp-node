@@ -8,6 +8,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -17,7 +18,12 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { NominasConsultasService, NominasService } from '@erp/domain/nomina';
+import {
+  type ArchivoNomina,
+  DocumentosNominaService,
+  NominasConsultasService,
+  NominasService,
+} from '@erp/domain/nomina';
 
 /** Permisos del liquidador (modNomina: liquidador read/write/delete/deletePayroll). */
 const LEER = 'nomina.liquidador.read';
@@ -45,7 +51,51 @@ export class NominaLiquidacionWebController {
   constructor(
     private readonly nominas: NominasService,
     private readonly consultas: NominasConsultasService,
+    private readonly documentos: DocumentosNominaService,
   ) {}
+
+  private static archivo(a: ArchivoNomina): StreamableFile {
+    return new StreamableFile(a.contenido, {
+      type: a.tipo,
+      disposition: `attachment; filename="${a.nombre}"`,
+    });
+  }
+
+  @Get(':id/excel')
+  @PermisoWeb(LEER)
+  @ApiOperation({ summary: 'Excel con el detalle de la liquidación (exportXlsx)' })
+  @ApiResponse({ status: 404, description: '{ error } la liquidación no existe' })
+  async excel(@Param('id', ParseIntPipe) id: number) {
+    return NominaLiquidacionWebController.archivo(await this.documentos.excel(id));
+  }
+
+  @Get(':id/pdf')
+  @PermisoWeb(LEER)
+  @ApiOperation({ summary: 'PDF resumen de la liquidación (exportPdf)' })
+  async pdf(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return NominaLiquidacionWebController.archivo(await this.documentos.pdf(id, actor.login));
+  }
+
+  @Get(':id/desprendibles')
+  @PermisoWeb(LEER)
+  @ApiOperation({
+    summary: 'ZIP con el desprendible de pago de cada empleado (exportDesprendibles)',
+  })
+  async desprendibles(@Param('id', ParseIntPipe) id: number) {
+    return NominaLiquidacionWebController.archivo(await this.documentos.desprendiblesZip(id));
+  }
+
+  @Get(':id/empleados/:idFila/desprendible')
+  @PermisoWeb(LEER)
+  @ApiOperation({
+    summary: 'Desprendible de pago de un empleado de la liquidación (getPdfPayroll)',
+  })
+  async desprendible(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idFila', ParseIntPipe) idFila: number,
+  ) {
+    return NominaLiquidacionWebController.archivo(await this.documentos.desprendible(id, idFila));
+  }
 
   @Post()
   @HttpCode(200)

@@ -24,7 +24,10 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { HttpClient } from '@angular/common/http';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
+import { descargarArchivo } from '../../nucleo/descargar-archivo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
@@ -105,6 +108,7 @@ const pesos = (t: string | null | undefined) =>
 @Component({
   selector: 'erp-detalle-liquidacion',
   imports: [
+    Atajo,
     BarraGrilla,
     ClicFila,
     FiltroColumnaComponente,
@@ -132,6 +136,20 @@ const pesos = (t: string | null | undefined) =>
         </div>
       }
     </section>
+    <div class="descargas">
+      <button mat-stroked-button type="button" erpAtajo="X" [disabled]="descargando()" (click)="descargar('excel')">
+        <mat-icon>table_view</mat-icon> Excel
+      </button>
+      <button mat-stroked-button type="button" erpAtajo="Q" [disabled]="descargando()" (click)="descargar('pdf')">
+        <mat-icon>picture_as_pdf</mat-icon> PDF resumen
+      </button>
+      <button mat-stroked-button type="button" erpAtajo="D" [disabled]="descargando()" (click)="descargar('desprendibles')">
+        <mat-icon>folder_zip</mat-icon> Desprendibles (ZIP)
+      </button>
+      @if (descargando()) {
+        <span class="ayuda">Generando…</span>
+      }
+    </div>
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -226,6 +244,18 @@ const pesos = (t: string | null | undefined) =>
               <erp-filtro-columna campo="t_total_neto" tipo="numero" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
+          <e-column headerText="" width="60" [allowFiltering]="false" [allowSorting]="false">
+            <ng-template #template let-f>
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Desprendible de pago"
+                (click)="$event.stopPropagation(); descargarDesprendible(f)"
+              >
+                <mat-icon>receipt_long</mat-icon>
+              </button>
+            </ng-template>
+          </e-column>
           <e-column
             headerText=""
             width="70"
@@ -249,7 +279,7 @@ const pesos = (t: string | null | undefined) =>
     </div>
     <div class="acciones">
       <span class="ayuda"
-        >Validar y descargar las colillas siguen en el ERP actual.</span
+        >Validar y enviar los desprendibles por correo siguen en el ERP actual.</span
       >
       @if (puedeAbrir()) {
         <button
@@ -296,6 +326,12 @@ const pesos = (t: string | null | undefined) =>
     .resumen .neto strong {
       color: var(--mat-sys-primary);
     }
+    .descargas {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
     .acciones {
       display: flex;
       justify-content: space-between;
@@ -325,6 +361,8 @@ export class DetalleLiquidacion implements OnInit {
   readonly abrirLiquidador = output<number>();
 
   protected readonly error = signal<string | null>(null);
+  protected readonly descargando = signal(false);
+  private readonly http = inject(HttpClient);
   private readonly datos = signal<Record<string, string | null> | null>(null);
   protected readonly totales = computed(() => {
     const d = this.datos();
@@ -362,6 +400,28 @@ export class DetalleLiquidacion implements OnInit {
     } catch (e) {
       this.error.set(mensajeDeError(e));
     }
+  }
+
+  private async bajar(url: string): Promise<void> {
+    this.descargando.set(true);
+    this.error.set(null);
+    try {
+      await descargarArchivo(this.http, url);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.descargando.set(false);
+    }
+  }
+
+  protected descargar(que: 'excel' | 'pdf' | 'desprendibles'): Promise<void> {
+    return this.bajar(`/api/web/nomina/nominas/${this.liquidacion().llt_rowid}/${que}`);
+  }
+
+  protected descargarDesprendible(f: Fila): Promise<void> {
+    return this.bajar(
+      `/api/web/nomina/nominas/${this.liquidacion().llt_rowid}/empleados/${f.t_rowid}/desprendible`,
+    );
   }
 
   protected fecha(t: string | null): string {
