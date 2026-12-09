@@ -1087,3 +1087,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **Verificación:** `npm run check` (4155 + 436), `web:test` (178), banco: registrar 2025, ver el
   historial, eliminarlas desde la pantalla (la copia quedó sin cesantías) y la proyección de 2026.
 - No necesita GRANT nuevo (`llx_cesantias` está en `sql/2026-12-08_nomina-escrituras.sql`).
+
+- **T6c publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`,
+  `pm2 reload`, health 200; `cesantias/por-liquidar`, `cesantias/historial` y `POST cesantias` sin
+  sesión 403) y web (`web:build`, `restorecon`). T6 completa.
