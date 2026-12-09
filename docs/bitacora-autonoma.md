@@ -1238,3 +1238,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   egreso. Comparador: 2 iguales, 0 diferencias, 105 esperadas (fase 3 en febrero con egresos). Solo
   se probó lo tocado: 22 pruebas del módulo, tipos, ESLint, prettier, compilación aparte de API y web
   y la pestaña en el banco de capturas. Sin GRANT nuevo. La copia `mercaboy_prueba_ne` se borró.
+
+- **T9c2 publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2 reload
+  de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
+  electronica/previa y electronica/xml responden 401.
