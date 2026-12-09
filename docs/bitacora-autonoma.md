@@ -1267,3 +1267,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   usuario, API y web compiladas y `erp-node-mercaboy` recargado (commit `93f40da`). Salud ok; sin
   sesión, envíos DIAN y ZIP responden 401 y subir documentos 403. Sigue: los mismos ajustes en la
   factura de compra donde apliquen.
+
+- **Factura de compra y filtro de envíos DIAN publicados (2026-12-09):** con la autorización del
+  usuario, API y web compiladas y `erp-node-mercaboy` recargado (commit `1b4ab02`). Salud ok; sin
+  sesión, envíos DIAN de venta y compra responden 401 y subir/eliminar documentos de compra 403.
