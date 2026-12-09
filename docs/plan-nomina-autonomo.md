@@ -36,7 +36,7 @@ nómina electrónica: T9c es habilitarla, no migrar envíos existentes.
 T9a (PILA) publicada (67676af): comparador 39 iguales, 0 diferencias, 3 esperadas; sin GRANT nuevo.
 T9b (certificado 220) publicada (aea0189): comparador 15 iguales, 0 diferencias, 10 esperadas; sin
 GRANT nuevo (solo lee).
-T9c (nómina electrónica) en partes: T9c1 vista previa sin firmar con las nóminas validadas del mes
+T9c (nómina electrónica) en partes: T9c1 (publicada, 2e8a595) vista previa sin firmar con las nóminas validadas del mes
 (conceptos, totales, avisos y XML NominaIndividual; comparador contra getPreXml): 1 igual, 0
 diferencias, 98 esperadas; sin GRANT nuevo (solo lee). T9c2: lo pagado por egreso en el mes
 (anticipos de vacaciones y de prima, prima y cesantías pagadas con egreso, liquidación de contrato).
