@@ -187,6 +187,8 @@ export interface FichaFactura extends FacturaFila {
   facturaOrigen: string | null;
   validada: string | null;
   validadaPor: string | null;
+  /** Cuenta bancaria de la factura (fk_account). */
+  cuentaBancaria: string | null;
   /** Campos adicionales de integros que se muestran (texto o número en texto). */
   extras: {
     retefuente: string | null;
@@ -481,6 +483,7 @@ export class FacturasWebRepositorio {
                  CAST(ef.ibua AS DECIMAL(24,2)) AS ibua, CAST(ef.icl AS DECIMAL(24,2)) AS icl,
                  CAST(ef.adv AS DECIMAL(24,2)) AS adv, CAST(ef.otros_impuestos AS DECIMAL(24,2)) AS otros_impuestos,
                  ef.orden_compra, ef.nota_facturacion, ef.metodoPago, ef.error_contable,
+                 ba.label AS cuenta_bancaria,
                  DATE_FORMAT(ef.comprobante_validado, '%Y-%m-%d %H:%i:%s') AS comprobante_validado
           FROM ${DESDE}
           LEFT JOIN ${t('facture')} fo ON fo.rowid = f.fk_facture_source
@@ -501,6 +504,7 @@ export class FacturasWebRepositorio {
       facturaOrigen: texto(f.origen),
       validada: texto(f.validada),
       validadaPor: texto(f.validada_por),
+      cuentaBancaria: texto(f.cuenta_bancaria),
       extras: {
         retefuente: cero(f.retefuente),
         reteiva: cero(f.reteiva),
@@ -528,10 +532,19 @@ export class FacturasWebRepositorio {
                  d.description, CAST(d.qty AS DECIMAL(24,4)) AS qty, CAST(d.subprice AS DECIMAL(24,2)) AS pu,
                  CAST(d.remise_percent AS DECIMAL(7,2)) AS descuento, CAST(d.tva_tx AS DECIMAL(7,2)) AS iva,
                  CAST(d.total_ht AS DECIMAL(24,2)) AS subtotal, CAST(d.total_tva AS DECIMAL(24,2)) AS total_iva,
-                 CAST(d.total_ttc AS DECIMAL(24,2)) AS total, d.product_type
+                 CAST(d.total_ttc AS DECIMAL(24,2)) AS total, d.product_type,
+                 CAST(de.impuesto_consumo AS DECIMAL(24,2)) AS impuesto_consumo,
+                 CAST(de.icui AS DECIMAL(24,2)) AS icui, CAST(de.ibua AS DECIMAL(24,2)) AS ibua,
+                 CAST(de.icl AS DECIMAL(24,2)) AS icl, CAST(de.adv AS DECIMAL(24,2)) AS adv,
+                 CAST(de.otros_impuestos AS DECIMAL(24,2)) AS otros_impuestos
           FROM ${t('facturedet')} d LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
+          LEFT JOIN ${t('facturedet_extrafields')} de ON de.fk_object = d.rowid
           WHERE d.fk_facture = ${id} ORDER BY d.rang, d.rowid`,
     );
+    const cero = (v: unknown) => {
+      const x = texto(v);
+      return x === null || Number(x) === 0 ? null : x;
+    };
     return filas.map((f) => ({
       id: n(f.rowid),
       idProducto: n(f.fk_product) || null,
@@ -547,7 +560,70 @@ export class FacturasWebRepositorio {
       totalIva: texto(f.total_iva) ?? '0.00',
       total: texto(f.total) ?? '0.00',
       servicio: n(f.product_type) === 1,
+      // Impuestos especiales de la línea (integros los guarda por línea en facturedet_extrafields)
+      impuestoConsumo: cero(f.impuesto_consumo),
+      icui: cero(f.icui),
+      ibua: cero(f.ibua),
+      icl: cero(f.icl),
+      adv: cero(f.adv),
+      otrosImpuestos: cero(f.otros_impuestos),
     }));
+  }
+
+  /**
+   * Valores de los campos extra de la factura (expresiones de columnasExtra sobre el alias `ef`);
+   * los nombres de columna ya vienen validados.
+   */
+  async valoresExtra(id: number, campos: Array<{ campo: string; sql: string; fecha: boolean }>) {
+    if (campos.length === 0) return {} as Record<string, string | null>;
+    const columnas = campos
+      .map((c) =>
+        c.fecha
+          ? `DATE_FORMAT(${c.sql}, '%Y-%m-%d %H:%i:%s') AS \`${c.campo}\``
+          : `${c.sql} AS \`${c.campo}\``,
+      )
+      .join(', ');
+    const [f] = await this.filas(
+      sql`SELECT ${sql.raw(columnas)} FROM ${t('facture_extrafields')} ef WHERE ef.fk_object = ${id}`,
+    );
+    return Object.fromEntries(campos.map((c) => [c.campo, texto(f?.[c.campo])]));
+  }
+
+  /**
+   * Envíos de la factura al facturador electrónico (llx_facturacione_log_dian, uno por intento):
+   * fecha, tipo de documento, si quedó aprobado y la respuesta de la DIAN (log_txt).
+   */
+  async enviosDian(id: number) {
+    const filas = await this.filas(
+      sql`SELECT rowid, DATE_FORMAT(COALESCE(fecha_envio, tms), '%Y-%m-%d %H:%i:%s') AS fecha,
+                 tipo_factura, estado, log_txt
+          FROM ${t('facturacione_log_dian')} WHERE fk_facture = ${id} ORDER BY rowid DESC LIMIT 200`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      fecha: texto(f.fecha),
+      tipo: n(f.tipo_factura),
+      aprobado: n(f.estado) === 1,
+      texto: texto(f.log_txt) ?? '',
+    }));
+  }
+
+  /** id_dian y nombre del archivo del último envío (para pedir el ZIP al facturador). */
+  async archivoDian(id: number): Promise<{ numero: string | null; archivo: string | null }> {
+    for (const tabla of [
+      'facturacione_config_factura_transaccion_dian',
+      'facturacione_config_factura_pos_transaccion_dian',
+    ]) {
+      const [f] = await this.filas(
+        sql`SELECT id_dian, file_name FROM ${t(tabla)} WHERE fk_factura = ${id}
+            ORDER BY rowid DESC LIMIT 1`,
+      );
+      if (f) {
+        const numero = (texto(f.id_dian) ?? '').trim();
+        return { numero: numero || null, archivo: (texto(f.file_name) ?? '').trim() || null };
+      }
+    }
+    return { numero: null, archivo: null };
   }
 
   async pagos(id: number) {

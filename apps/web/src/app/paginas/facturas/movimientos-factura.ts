@@ -66,17 +66,19 @@ const sumar = (xs: string[]): string =>
     }
     @if (m(); as m) {
       @switch (m.estado) {
+        <!-- Registrado y vista previa van en la barra de la grilla; sin movimientos, aquí. -->
         @case ('registrado') {
-          <p class="aviso ok"><mat-icon>verified</mat-icon> Asiento registrado en contabilidad.</p>
+          @if (m.movimientos.length === 0) {
+            <p class="aviso ok"><mat-icon>verified</mat-icon> Asiento registrado en contabilidad.</p>
+          }
         }
         @case ('vista_previa') {
-          <p class="aviso info">
-            <mat-icon>visibility</mat-icon>
-            <span
-              ><strong>Factura sin contabilizar.</strong> Vista previa del asiento que se generaría
-              con la configuración contable actual.</span
-            >
-          </p>
+          @if (m.movimientos.length === 0) {
+            <p class="aviso info">
+              <mat-icon>visibility</mat-icon>
+              <span><strong>Factura sin contabilizar.</strong> Sin asiento que generar.</span>
+            </p>
+          }
         }
         @case ('error') {
           <p class="aviso error" role="alert">
@@ -126,7 +128,20 @@ const sumar = (xs: string[]): string =>
               (csv)="exportar(vista, 'csv')"
               (recargar)="cargar()"
               (quitarFiltros)="filtros.limpiar()"
-            />
+            >
+              @if (m.estado === 'registrado') {
+                <span class="estado ok"
+                  ><mat-icon>verified</mat-icon> Asiento registrado en contabilidad.</span
+                >
+              } @else if (m.estado === 'vista_previa') {
+                <span
+                  class="estado info"
+                  title="Vista previa del asiento que se generaría con la configuración contable actual."
+                  ><mat-icon>visibility</mat-icon> Factura sin contabilizar: vista previa del
+                  asiento.</span
+                >
+              }
+            </erp-barra-grilla>
           </ng-template>
           <e-columns>
             <e-column field="cuenta" headerText="Código" width="120">
@@ -228,6 +243,29 @@ const sumar = (xs: string[]): string =>
       padding: 0.7rem 1rem;
       margin: 0 0 0.75rem;
       background: var(--mat-sys-surface-container-high);
+    }
+    /* Estado del asiento a la izquierda de la barra de la grilla. */
+    .estado {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.15rem 0.6rem;
+      font-size: 0.85rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .estado mat-icon {
+      font-size: 1.1rem;
+      width: 1.1rem;
+      height: 1.1rem;
+    }
+    .estado.ok {
+      background: var(--erp-exito-fondo);
+      color: var(--erp-exito);
+    }
+    .estado.info {
+      background: var(--erp-info-fondo);
+      color: var(--erp-info);
     }
     .aviso.info {
       background: var(--erp-info-fondo);

@@ -1,7 +1,9 @@
 import {
+  BadGatewayException,
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type { ReadStream } from 'node:fs';
@@ -12,6 +14,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { formatearFecha, Reloj } from '@erp/shared';
 import { type CarpetaDocumentos, DocumentosService } from '@erp/domain/documentos';
 import { DocumentoDianService } from './documento-dian.service.js';
+import { detalleRespuestaDian, TIPOS_ENVIO_DIAN } from './respuesta-dian-detalle.js';
 import {
   CAMPOS_FACTURA,
   type ColumnasListadoFactura,
@@ -87,7 +90,40 @@ export interface FichaFacturaWeb extends FichaFactura {
   creditos: Awaited<ReturnType<Repo['creditosAplicados']>>;
   relacionadas: Awaited<ReturnType<Repo['relacionadas']>>;
   dian: Awaited<ReturnType<Repo['dian']>>;
+  /** Campos extra que Dolibarr muestra en la ficha y tienen valor (los demás no van). */
+  otrosDatos: Array<{ etiqueta: string; valor: string; tipo: ColumnaExtra['tipo'] }>;
 }
+
+/** Envío de la factura al facturador y lo que respondió la DIAN. */
+export interface EnvioDianFactura {
+  id: number;
+  fecha: string | null;
+  documento: string;
+  aprobado: boolean;
+  detalle: ReturnType<typeof detalleRespuestaDian>;
+}
+
+/** Campos extra que la ficha ya muestra en otro lugar (totales, cabecera o información). */
+const EXTRAS_YA_MOSTRADOS = new Set([
+  'impuesto_consumo',
+  'otros_impuestos',
+  'icui',
+  'adv',
+  'icl',
+  'ibua',
+  'retefuente',
+  'reteica',
+  'reteiva',
+  'autorretencion',
+  'metodoPago',
+  'efectivo',
+  'regreso',
+  'nota_facturacion',
+  'orden_compra',
+  'error_contable',
+  'comprobante_validado',
+  'tipo_fac',
+]);
 
 /**
  * Facturas de venta de la aplicación web, en consulta (reemplaza compta/facture/list.php, la
@@ -98,6 +134,8 @@ export interface FichaFacturaWeb extends FichaFactura {
  */
 @Injectable()
 export class FacturasWebService {
+  private readonly logger = new Logger(FacturasWebService.name);
+
   constructor(
     private readonly repositorio: FacturasWebRepositorio,
     private readonly documentosDian: DocumentoDianService,
@@ -111,6 +149,56 @@ export class FacturasWebService {
    * $arrayfields que aplican (según los módulos activos) y los campos extra de la factura que
    * Dolibarr deja mostrar en listados.
    */
+  /** Definiciones de campos extra de la factura y el contexto para evaluar sus condiciones. */
+  private async extrafields(actor: UsuarioAutenticado, tiene: TienePermisoFactura) {
+    const definiciones = await this.repositorio.extrafields('facture', actor.entity);
+    const v = await this.constantes.valores(
+      constantesUsadas(definiciones.flatMap((d) => [d.enabled, d.list, d.perms])),
+    );
+    const ctx = {
+      constante: (k: string) => v.get(k),
+      tienePermiso: (p: string) => tiene(p),
+      admin: actor.admin,
+    };
+    return { definiciones, ctx };
+  }
+
+  /**
+   * Campos extra que Dolibarr muestra en la ficha (extrafields_view), con su valor en texto
+   * (listas con el texto de la opción, sellist con la etiqueta del registro); sin los vacíos ni
+   * los que la ficha ya muestra en otro lugar.
+   */
+  private async otrosDatos(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoFactura,
+  ): Promise<FichaFacturaWeb['otrosDatos']> {
+    const { definiciones, ctx } = await this.extrafields(actor, tiene);
+    const campos = columnasExtra(definiciones, ctx, PREFIJO_LEGADO, 'ficha').filter(
+      ({ columna }) => !EXTRAS_YA_MOSTRADOS.has(columna.campo.slice(3)),
+    );
+    const valores = await this.repositorio.valoresExtra(
+      id,
+      campos.map(({ columna, campo }) => ({
+        campo: columna.campo,
+        sql: campo.sql,
+        fecha: columna.tipo === 'fecha',
+      })),
+    );
+    const salida: FichaFacturaWeb['otrosDatos'] = [];
+    for (const { columna } of campos) {
+      const crudo = valores[columna.campo];
+      if (crudo === null || crudo === undefined || crudo.trim() === '') continue;
+      const valor =
+        columna.tipo === 'lista'
+          ? (columna.opciones?.find((o) => o.valor === crudo)?.texto ?? crudo)
+          : crudo;
+      if (valor.trim() === '') continue;
+      salida.push({ etiqueta: columna.etiqueta, valor, tipo: columna.tipo });
+    }
+    return salida;
+  }
+
   async columnas(
     actor: UsuarioAutenticado,
     tiene: TienePermisoFactura,
@@ -234,16 +322,117 @@ export class FacturasWebService {
     tiene: TienePermisoFactura,
   ): Promise<FichaFacturaWeb> {
     const f = await this.factura(actor, id);
-    const [lineas, pagos, creditos, relacionadas, dian] = await Promise.all([
+    const [lineas, pagos, creditos, relacionadas, dian, otrosDatos] = await Promise.all([
       this.repositorio.lineas(id),
       this.repositorio.pagos(id),
       this.repositorio.creditosAplicados(id),
       this.repositorio.relacionadas(id),
       this.repositorio.dian(id),
+      this.otrosDatos(actor, id, tiene),
     ]);
     // La nota privada es interna: como en Dolibarr, solo con permiso de editar facturas.
     const privada = actor.admin || tiene('facture.creer') ? f.notaPrivada : null;
-    return { ...f, notaPrivada: privada, lineas, pagos, creditos, relacionadas, dian };
+    return {
+      ...f,
+      extras: { ...f.extras, ...impuestosDeLineas(f.extras, lineas) },
+      notaPrivada: privada,
+      lineas,
+      pagos,
+      creditos,
+      relacionadas,
+      dian,
+      otrosDatos,
+    };
+  }
+
+  // ── DIAN: envíos y ZIP ──────────────────────────────────────────────────────────────────
+
+  /** Envíos de la factura al facturador, del más reciente al primero, con la respuesta leída. */
+  async enviosDian(actor: UsuarioAutenticado, id: number): Promise<EnvioDianFactura[]> {
+    await this.factura(actor, id);
+    return (await this.repositorio.enviosDian(id)).map((e) => ({
+      id: e.id,
+      fecha: e.fecha,
+      documento: TIPOS_ENVIO_DIAN[e.tipo] ?? 'Documento',
+      aprobado: e.aprobado,
+      detalle: detalleRespuestaDian(e.texto),
+    }));
+  }
+
+  /** Un envío con la respuesta completa tal como quedó guardada. */
+  async envioDian(
+    actor: UsuarioAutenticado,
+    id: number,
+    idEnvio: number,
+  ): Promise<EnvioDianFactura & { texto: string }> {
+    await this.factura(actor, id);
+    const e = (await this.repositorio.enviosDian(id)).find((x) => x.id === idEnvio);
+    if (!e) throw new NotFoundException({ error: 'El envío no existe.' });
+    return {
+      id: e.id,
+      fecha: e.fecha,
+      documento: TIPOS_ENVIO_DIAN[e.tipo] ?? 'Documento',
+      aprobado: e.aprobado,
+      detalle: detalleRespuestaDian(e.texto),
+      texto: e.texto,
+    };
+  }
+
+  /**
+   * ZIP del documento electrónico (XML firmado y AttachedDocument) que guarda el facturador
+   * (custom/integros/ajax/pdf_factura.php?tipo=zip): se pide con el número del envío y la ApiKey,
+   * y se devuelve con el nombre del archivo de la DIAN. Nada se escribe en disco.
+   */
+  async zip(actor: UsuarioAutenticado, id: number): Promise<{ nombre: string; contenido: Buffer }> {
+    const f = await this.factura(actor, id);
+    if (f.estado === 'borrador') {
+      throw new ConflictException({
+        error: 'La factura está en borrador: no tiene ZIP de la DIAN.',
+      });
+    }
+    const v = await this.constantes.valores(['FACTURACIONE_MYPARAM8', 'FACTURACIONE_APIKEY']);
+    const url = (v.get('FACTURACIONE_MYPARAM8') ?? '').trim().replace(/\/+$/, '');
+    const apiKey = (v.get('FACTURACIONE_APIKEY') ?? '').trim();
+    if (url === '' || apiKey === '') {
+      throw new ConflictException({
+        error:
+          'Configure la URL API y la ApiKey del facturador electrónico (Integros > Configuración > Ajustes software FE).',
+      });
+    }
+    const dian = await this.repositorio.archivoDian(id);
+    const numero = dian.numero ?? f.ref;
+    let cuerpo: string;
+    try {
+      const r = await fetch(
+        `${url}/factura/zip?${new URLSearchParams({ numero, formato: 'base64' })}`,
+        {
+          headers: { apikey: apiKey, Accept: 'application/json' },
+          signal: AbortSignal.timeout(60_000),
+        },
+      );
+      cuerpo = await r.text();
+    } catch (e) {
+      this.logger.warn(
+        `Sin conexión con el facturador (ZIP): ${e instanceof Error ? e.name : 'error'}`,
+      );
+      throw new BadGatewayException({ error: 'Sin conexión con el facturador electrónico.' });
+    }
+    const datos = primerObjetoJson(cuerpo);
+    const base64 = typeof datos?.base64 === 'string' ? datos.base64 : '';
+    if (!datos || Number(datos.status ?? 0) !== 1 || base64 === '') {
+      const m = typeof datos?.message === 'string' && datos.message.trim() ? datos.message : '';
+      throw new BadGatewayException({
+        error: `El facturador no entregó el ZIP de la factura ${numero}${m ? `: ${m}` : '.'}`,
+      });
+    }
+    const contenido = Buffer.from(base64, 'base64');
+    if (contenido.subarray(0, 2).toString('latin1') !== 'PK') {
+      throw new BadGatewayException({
+        error: `El facturador devolvió un archivo que no es ZIP (factura ${numero}).`,
+      });
+    }
+    const nombre = dian.archivo ? `${dian.archivo}.zip` : `${f.ref}.zip`;
+    return { nombre: nombre.replace(/[^\w.-]+/g, '_'), contenido };
   }
 
   /** PDF de la factura validada (el mismo que entrega el POS y el link público). */
@@ -264,11 +453,43 @@ export class FacturasWebService {
     return { modulo: 'facture', id: f.id, subcarpeta: f.ref, tipoObjeto: 'facture' };
   }
 
-  async listarDocumentos(actor: UsuarioAutenticado, id: number) {
+  /** Subir y borrar documentos: con permiso de editar facturas (facture.creer), como Dolibarr. */
+  private puedeEditarDocumentos(actor: UsuarioAutenticado, tiene: TienePermisoFactura) {
+    return actor.admin || tiene('facture.creer');
+  }
+
+  async listarDocumentos(actor: UsuarioAutenticado, id: number, tiene: TienePermisoFactura) {
     const f = await this.factura(actor, id);
     const r = await this.documentos.listar(this.carpeta(f), actor.entity);
-    // Solo consulta por ahora: subir y borrar siguen en Dolibarr.
-    return { ...r, editable: false };
+    return { ...r, editable: this.puedeEditarDocumentos(actor, tiene) };
+  }
+
+  async subirDocumento(
+    actor: UsuarioAutenticado,
+    id: number,
+    archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+    tiene: TienePermisoFactura,
+  ) {
+    if (!this.puedeEditarDocumentos(actor, tiene)) {
+      throw new ForbiddenException({ error: 'No tiene permiso para agregar documentos.' });
+    }
+    const f = await this.factura(actor, id);
+    await this.documentos.subir(this.carpeta(f), archivo, actor.id, actor.entity);
+    return this.listarDocumentos(actor, id, tiene);
+  }
+
+  async eliminarDocumento(
+    actor: UsuarioAutenticado,
+    id: number,
+    nombre: string,
+    tiene: TienePermisoFactura,
+  ) {
+    if (!this.puedeEditarDocumentos(actor, tiene)) {
+      throw new ForbiddenException({ error: 'No tiene permiso para eliminar documentos.' });
+    }
+    const f = await this.factura(actor, id);
+    await this.documentos.eliminar(this.carpeta(f), nombre, actor.entity);
+    return this.listarDocumentos(actor, id, tiene);
   }
 
   async abrirDocumento(
@@ -300,4 +521,61 @@ export class FacturasWebService {
     );
     return this.repositorio.eventos(id, todos ? null : actor.id, desde, cantidad);
   }
+}
+
+/** El primer objeto JSON de la respuesta (el facturador en modo dev agrega HTML después). */
+function primerObjetoJson(texto: string): Record<string, unknown> | null {
+  const probar = (t: string) => {
+    try {
+      const v: unknown = JSON.parse(t);
+      return v !== null && typeof v === 'object' && !Array.isArray(v)
+        ? (v as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const directo = probar(texto);
+  if (directo) return directo;
+  const inicio = texto.indexOf('{');
+  if (inicio < 0) return null;
+  let nivel = 0;
+  let enTexto = false;
+  for (let i = inicio; i < texto.length; i++) {
+    const c = texto[i];
+    if (enTexto) {
+      if (c === '\\') i++;
+      else if (c === '"') enTexto = false;
+    } else if (c === '"') enTexto = true;
+    else if (c === '{') nivel++;
+    else if (c === '}' && --nivel === 0) return probar(texto.slice(inicio, i + 1));
+  }
+  return null;
+}
+
+const IMPUESTOS_ESPECIALES = [
+  'impuestoConsumo',
+  'icui',
+  'ibua',
+  'icl',
+  'adv',
+  'otrosImpuestos',
+] as const;
+
+/**
+ * Impuestos especiales de la factura: el valor de la factura y, si no lo tiene, la suma de sus
+ * líneas (integros los guarda por línea). Corrige la primera versión de la ficha: solo leía el de
+ * la factura, que el POS no llena, y no los mostraba.
+ */
+export function impuestosDeLineas(
+  extras: FichaFactura['extras'],
+  lineas: Array<Partial<Record<(typeof IMPUESTOS_ESPECIALES)[number], string | null>>>,
+): Partial<FichaFactura['extras']> {
+  const salida: Partial<FichaFactura['extras']> = {};
+  for (const k of IMPUESTOS_ESPECIALES) {
+    if (extras[k] !== null) continue;
+    const centavos = lineas.reduce((s, l) => s + Math.round(Number(l[k] ?? 0) * 100), 0);
+    if (centavos !== 0) salida[k] = (centavos / 100).toFixed(2);
+  }
+  return salida;
 }

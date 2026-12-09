@@ -51,6 +51,10 @@ export interface FichaFactura extends FacturaFila {
   facturaOrigen: string | null;
   validada: string | null;
   validadaPor: string | null;
+  /** Cuenta bancaria de la factura (la que se propone al pagar). */
+  cuentaBancaria?: string | null;
+  /** Otros campos extra de la factura con valor (los de integros que no tienen lugar propio). */
+  otrosDatos?: Array<{ etiqueta: string; valor: string; tipo: string }>;
   extras: Record<
     | 'retefuente'
     | 'reteiva'
@@ -85,6 +89,13 @@ export interface FichaFactura extends FacturaFila {
     totalIva: string;
     total: string;
     servicio: boolean;
+    /** Impuestos especiales de la línea (null si no aplican). */
+    impuestoConsumo?: string | null;
+    icui?: string | null;
+    ibua?: string | null;
+    icl?: string | null;
+    adv?: string | null;
+    otrosImpuestos?: string | null;
   }>;
   pagos: Array<{
     id: number;
@@ -114,6 +125,26 @@ export interface FichaFactura extends FacturaFila {
     fecha: string | null;
     pos: boolean;
   } | null;
+}
+
+/** Envío a la DIAN (`GET /api/web/facturas/:id/dian/envios`) con la respuesta leída. */
+export interface EnvioDianFactura {
+  id: number;
+  fecha: string | null;
+  documento: string;
+  aprobado: boolean;
+  detalle: {
+    valido: boolean | null;
+    codigo: string | null;
+    descripcion: string | null;
+    mensaje: string | null;
+    clave: string | null;
+    archivo: string | null;
+    errores: string[];
+    esXml: boolean;
+  };
+  /** Respuesta completa tal como quedó guardada (solo en el detalle de un envío). */
+  texto?: string;
 }
 
 /** Columna del listado además de las de siempre (otra de Dolibarr o un campo extra `ex_*`). */
@@ -369,6 +400,14 @@ export class FacturasApi {
 
   ficha(id: number): Promise<FichaFactura> {
     return firstValueFrom(this.http.get<FichaFactura>(`${BASE}/${id}`));
+  }
+
+  enviosDian(id: number): Promise<EnvioDianFactura[]> {
+    return firstValueFrom(this.http.get<EnvioDianFactura[]>(`${BASE}/${id}/dian/envios`));
+  }
+
+  envioDian(id: number, envio: number): Promise<EnvioDianFactura> {
+    return firstValueFrom(this.http.get<EnvioDianFactura>(`${BASE}/${id}/dian/envios/${envio}`));
   }
 
   movimientosContables(id: number): Promise<MovimientosFactura> {

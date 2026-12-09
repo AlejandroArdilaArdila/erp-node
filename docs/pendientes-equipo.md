@@ -5291,3 +5291,27 @@ Correcciones:
 - La liquidación de contrato se reportaba en el mes de la fecha de retiro aunque no se hubiera pagado
   (egreso sin validar). Ahora va en el mes en que se pagó (fecha de pago o, sin ella, la del egreso
   validado), como el resto de pagos (DIAN: mes del pago o abono).
+
+### Aplicación web: ficha de la factura de venta, ajustes del usuario (2026-12-09)
+
+- Impuestos especiales (impuesto al consumo, ICUI, IBUA, ICL, ADV, otros): integros los guarda por
+  línea (`llx_facturedet_extrafields`) y la cabecera suele quedar en cero, así que la ficha no los
+  mostraba. Ahora cada impuesto que tenga alguna línea sale como columna de las líneas y su suma en
+  los totales (si la cabecera trae el valor, se respeta ese). Prueba en
+  `facturas-web-impuestos.spec.ts`.
+- Cabecera: "Pago debido en", método de pago (el mismo detalle del listado), efectivo recibido,
+  regreso, cuenta bancaria, nota de la factura y los demás campos extra de la factura visibles en la
+  ficha de integros (`llx_extrafields`, list 1, 3, 4 o 5).
+- Botón ZIP: lo pide al facturador (`FACTURACIONE_MYPARAM8/factura/zip`, ApiKey
+  `FACTURACIONE_APIKEY`) con el número del último envío; no escribe en disco. Si el facturador no lo
+  entrega responde 502; sin configuración, 409.
+- Pestaña DIAN: envíos de `llx_facturacione_log_dian` (fecha, documento, aprobado o rechazado y la
+  respuesta leída: IsValid, StatusCode, descripción, mensaje, CUFE/CUDE, archivo y reglas), con el
+  detalle completo en un panel. Probado en el banco con respuestas SOAP simuladas (aprobada y
+  rechazada).
+- Pagos e información: grilla sin barra, filtros ni exportar; cada pago enlaza su recibo de caja (con
+  el permiso de recibos). Se quitó la pestaña "Recibos de caja".
+- Movimientos contables: el estado del asiento va en la barra de la grilla.
+- Documentos: subir (arrastrar o elegir) y eliminar con `facture.creer`; vista previa como en las
+  demás fichas. Sin GRANT nuevo (`llx_ecm_files` ya tiene permisos).
+- Barra de las líneas: "N productos en esta factura" (o "nota").

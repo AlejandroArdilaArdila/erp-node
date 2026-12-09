@@ -46,7 +46,6 @@ import { type DocumentoRelacionado, DocumentosRelacionados } from './documentos-
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { PestanaMovimientosFactura } from './movimientos-factura';
 import { RegistrarPago } from './registrar-pago';
-import { RecibosFactura } from './recibos-factura';
 import { NotaCreditoFactura } from './nota-credito-factura';
 import type { PestanaTitulo } from '../../nucleo/pestanas-titulo';
 import { Atajo } from '../../nucleo/atajos/atajo';
@@ -54,11 +53,13 @@ import type { NotaCreditoRegistrada, PagoRegistrado } from './facturas-api';
 import { FichaRecibo } from '../recibos/ficha-recibo';
 import { RecibosApi, type ReciboDeFactura } from '../recibos/recibos-api';
 import { CeldaProducto } from '../../nucleo/celda-producto';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { MetodosPagoCelda } from './metodos-pago-celda';
+import type { EnvioDianFactura } from './facturas-api';
 
 export type PestanaFacturaVenta =
   | 'factura'
   | 'informacion'
-  | 'recibos'
   | 'movimientos'
   | 'costos'
   | 'dian'
@@ -85,7 +86,20 @@ interface FilaPago {
   cuenta: string;
   valor: string;
   valorN: number;
+  /** Recibo de caja del pago (con el permiso de recibos). */
+  idRecibo: number | null;
+  recibo: string | null;
 }
+
+/** Impuestos especiales de las líneas (columna solo si alguna línea lo tiene). */
+const IMPUESTOS_LINEA = [
+  ['impuestoConsumo', 'Imp. consumo'],
+  ['icui', 'ICUI'],
+  ['ibua', 'IBUA'],
+  ['icl', 'ICL'],
+  ['adv', 'ADV'],
+  ['otrosImpuestos', 'Otros imp.'],
+] as const;
 
 /**
  * Ficha de una factura de venta en consulta (la ficha de integros, compta/facture/card.php, en
@@ -115,7 +129,8 @@ interface FilaPago {
     DocumentosFicha,
     EventosFicha,
     RegistrarPago,
-    RecibosFactura,
+    MetodosPagoCelda,
+    PanelLateral,
     NotaCreditoFactura,
     FichaRecibo,
     forwardRef(() => FichaFacturaComponente),
@@ -185,6 +200,17 @@ interface FilaPago {
             >
               <mat-icon>picture_as_pdf</mat-icon> PDF
             </a>
+            @if (f.estadoDian !== 'sin') {
+              <a
+                mat-stroked-button
+                [href]="'/api/web/facturas/' + f.id + '/zip'"
+                download
+                erpAtajo="Z"
+                erpAtajoEtiqueta="Descargar el ZIP de la DIAN"
+              >
+                <mat-icon>folder_zip</mat-icon> ZIP
+              </a>
+            }
           }
         </ng-container>
       </erp-resumen-ficha>
@@ -212,7 +238,7 @@ interface FilaPago {
             <dd>{{ fecha(f.fecha) }}</dd>
           </div>
           <div>
-            <dt>Vence</dt>
+            <dt>Pago debido en</dt>
             <dd>{{ fecha(f.vencimiento) }}</dd>
           </div>
           <div>
@@ -220,9 +246,31 @@ interface FilaPago {
             <dd>{{ f.condicionPago ?? '—' }}</dd>
           </div>
           <div>
-            <dt>Modo de pago</dt>
-            <dd>{{ f.modoPago ?? f.extras.metodoPago ?? '—' }}</dd>
+            <dt>Método de pago</dt>
+            <dd>
+              @if (f.resumenPago) {
+                <erp-metodos-pago-celda [resumen]="f.resumenPago" />
+              } @else {
+                {{ f.modoPago ?? '—' }}
+              }
+            </dd>
           </div>
+          @if (f.resumenPago?.efectivo; as e) {
+            <div>
+              <dt>Efectivo recibido</dt>
+              <dd>{{ pesos(e.recibido) }}</dd>
+            </div>
+            <div>
+              <dt>Regreso</dt>
+              <dd>{{ pesos(e.cambio) }}</dd>
+            </div>
+          }
+          @if (f.cuentaBancaria) {
+            <div>
+              <dt>Cuenta bancaria</dt>
+              <dd>{{ f.cuentaBancaria }}</dd>
+            </div>
+          }
           @if (f.refCliente) {
             <div>
               <dt>Ref. cliente</dt>
@@ -237,6 +285,20 @@ interface FilaPago {
                   f.facturaOrigen
                 }}</a>
               </dd>
+            </div>
+          }
+          @for (o of f.otrosDatos ?? []; track o.etiqueta) {
+            <div>
+              <dt>{{ o.etiqueta }}</dt>
+              <dd>
+                {{ o.tipo === 'fecha' ? fecha(o.valor) : o.tipo === 'numero' ? numero(o.valor) : o.valor }}
+              </dd>
+            </div>
+          }
+          @if (f.extras.notaFacturacion) {
+            <div class="ancho">
+              <dt>Nota de la factura</dt>
+              <dd class="nota">{{ f.extras.notaFacturacion }}</dd>
             </div>
           }
         </dl>
@@ -318,7 +380,9 @@ interface FilaPago {
                   (csv)="exportarLineas(vistaLineas, 'csv')"
                   (recargar)="recargar()"
                   (quitarFiltros)="filtrosLineas.limpiar()"
-                />
+                >
+                  <span class="conteo">{{ conteoLineas(f) }}</span>
+                </erp-barra-grilla>
               </ng-template>
               <e-columns>
                 <e-column field="producto" headerText="Producto" width="320">
@@ -388,6 +452,18 @@ interface FilaPago {
                     <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtrosLineas" />
                   </ng-template>
                 </e-column>
+                @for (c of impuestosLineas(); track c[0]) {
+                  <e-column
+                    [field]="c[0] + 'N'"
+                    [headerText]="c[1]"
+                    [allowFiltering]="false"
+                    width="120"
+                    textAlign="Right"
+                    type="number"
+                  >
+                    <ng-template #template let-l>{{ l[c[0]] ? pesos(l[c[0]]) : '' }}</ng-template>
+                  </e-column>
+                }
                 <e-column
                   field="totalN"
                   headerText="Total"
@@ -426,62 +502,35 @@ interface FilaPago {
             @if (f.pagos.length === 0 && f.creditos.length === 0) {
               <p class="vacio">Sin pagos registrados.</p>
             } @else {
+              <!-- Pocos registros: grilla sin barra, filtros ni exportar. -->
               <ejs-grid
-                erpVistaGrilla="factura-pagos"
-                #vistaPagos="vistaGrilla"
                 [dataSource]="pagosVista()"
                 locale="es"
                 [allowSorting]="true"
-                [allowFiltering]="true"
-                [filterSettings]="{
-                  type: 'FilterBar',
-                  showFilterBarOperator: false,
-                  showFilterBarStatus: false,
-                }"
                 [allowResizing]="true"
-                [allowReordering]="true"
-                [showColumnChooser]="true"
                 gridLines="Both"
                 [enableHover]="true"
               >
-                <ng-template #toolbarTemplate>
-                  <erp-barra-grilla
-                    [vista]="vistaPagos"
-                    [filtrosActivos]="filtrosPagos.filtros().size"
-                    [exportable]="true"
-                    [ocupado]="cargando()"
-                    (excel)="exportarPagos(vistaPagos, 'excel')"
-                    (csv)="exportarPagos(vistaPagos, 'csv')"
-                    (recargar)="recargar()"
-                    (quitarFiltros)="filtrosPagos.limpiar()"
-                  />
-                </ng-template>
                 <e-columns>
                   <e-column field="fechaIso" headerText="Fecha" width="150">
                     <ng-template #template let-p>{{ p.fecha ? fecha(p.fecha) : '' }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="fechaIso" tipo="fecha" [filtros]="filtrosPagos" />
+                  </e-column>
+                  <e-column field="referencia" headerText="Ref." width="240" />
+                  <e-column field="recibo" headerText="Recibo de caja" width="170">
+                    <ng-template #template let-p>
+                      @if (p.idRecibo) {
+                        <a
+                          href=""
+                          class="enlace"
+                          (click)="$event.preventDefault(); verRecibo(p.idRecibo)"
+                          [title]="'Abrir el recibo de caja ' + p.recibo"
+                          >{{ p.recibo }}</a
+                        >
+                      }
                     </ng-template>
                   </e-column>
-                  <e-column field="referencia" headerText="Ref." width="260">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna
-                        campo="referencia"
-                        tipo="texto"
-                        [filtros]="filtrosPagos"
-                      />
-                    </ng-template>
-                  </e-column>
-                  <e-column field="modo" headerText="Modo" width="140">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="modo" tipo="texto" [filtros]="filtrosPagos" />
-                    </ng-template>
-                  </e-column>
-                  <e-column field="cuenta" headerText="Cuenta" width="180">
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="cuenta" tipo="texto" [filtros]="filtrosPagos" />
-                    </ng-template>
-                  </e-column>
+                  <e-column field="modo" headerText="Modo" width="140" />
+                  <e-column field="cuenta" headerText="Cuenta" width="180" />
                   <e-column
                     field="valorN"
                     headerText="Valor"
@@ -490,17 +539,12 @@ interface FilaPago {
                     type="number"
                   >
                     <ng-template #template let-p>{{ pesos(p.valor) }}</ng-template>
-                    <ng-template #filterTemplate>
-                      <erp-filtro-columna campo="valorN" tipo="numero" [filtros]="filtrosPagos" />
-                    </ng-template>
                   </e-column>
                 </e-columns>
               </ejs-grid>
               <div class="totales">
                 <dl>
-                  <dt class="fuerte">
-                    Total {{ filtrosPagos.filtros().size ? 'filtrado' : 'pagos y créditos' }}
-                  </dt>
+                  <dt class="fuerte">Total pagos y créditos</dt>
                   <dd class="fuerte moneda">{{ pesos(totalPagos()) }}</dd>
                 </dl>
               </div>
@@ -531,10 +575,6 @@ interface FilaPago {
                 <dt>Error contable</dt>
                 <dd class="negativo">{{ f.extras.errorContable }}</dd>
               }
-              @if (f.extras.notaFacturacion) {
-                <dt>Nota de facturación</dt>
-                <dd>{{ f.extras.notaFacturacion }}</dd>
-              }
               @if (f.notaPublica) {
                 <dt>Nota pública</dt>
                 <dd class="nota">{{ sinHtml(f.notaPublica) }}</dd>
@@ -544,14 +584,6 @@ interface FilaPago {
                 <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
               }
             </dl>
-          }
-          @case ('recibos') {
-            <erp-recibos-factura
-              [idFactura]="f.id"
-              [puedePagar]="puedePagar(f)"
-              (pagar)="abrirPago()"
-              (cambiado)="recargar()"
-            />
           }
           @case ('movimientos') {
             <erp-movimientos-factura [idFactura]="f.id" />
@@ -596,6 +628,47 @@ interface FilaPago {
               </dl>
             } @else {
               <p class="vacio">Esta factura no tiene envío a la DIAN.</p>
+            }
+            <h3>Envíos a la DIAN</h3>
+            @if (enviosDian() === null) {
+              <mat-progress-bar mode="indeterminate" />
+            } @else if (enviosDian()!.length === 0) {
+              <p class="vacio">Sin envíos registrados.</p>
+            } @else {
+              <ejs-grid
+                [dataSource]="enviosDian()!"
+                locale="es"
+                [allowSorting]="true"
+                [allowResizing]="true"
+                gridLines="Both"
+                [enableHover]="true"
+              >
+                <e-columns>
+                  <e-column field="fecha" headerText="Fecha" width="160">
+                    <ng-template #template let-e>{{ fecha(e.fecha) }}</ng-template>
+                  </e-column>
+                  <e-column field="documento" headerText="Documento" width="190" />
+                  <e-column field="aprobado" headerText="Resultado" width="150">
+                    <ng-template #template let-e>
+                      <span class="chip" [attr.data-dian]="e.aprobado ? 'aceptada' : 'rechazada'">{{
+                        e.aprobado ? 'Aprobado' : 'Rechazado'
+                      }}</span>
+                    </ng-template>
+                  </e-column>
+                  <e-column headerText="Respuesta" width="380">
+                    <ng-template #template let-e>
+                      {{ resumenEnvio(e) }}
+                    </ng-template>
+                  </e-column>
+                  <e-column headerText="" width="130" textAlign="Center">
+                    <ng-template #template let-e>
+                      <button mat-button type="button" (click)="verEnvio(f.id, e.id)">
+                        <mat-icon>visibility</mat-icon> Detalle
+                      </button>
+                    </ng-template>
+                  </e-column>
+                </e-columns>
+              </ejs-grid>
             }
           }
           @case ('documentos') {
@@ -643,6 +716,59 @@ interface FilaPago {
             <erp-ficha-recibo [id]="d.id" [enPanel]="true" (cambiado)="cargarRecibos(f.id)" />
           }
         </div>
+      }
+      @if (envioVisto(); as e) {
+        <erp-panel-lateral
+          [titulo]="'Respuesta de la DIAN · ' + e.documento"
+          [subtitulo]="fecha(e.fecha)"
+          (cerrar)="envioVisto.set(null)"
+        >
+          <div class="envio">
+            <div class="dian" [attr.data-dian]="e.aprobado ? 'aceptada' : 'rechazada'">
+              <mat-icon>{{ e.aprobado ? 'verified' : 'cancel' }}</mat-icon>
+              <div>
+                <strong>{{ e.aprobado ? 'Documento aprobado' : 'Documento rechazado' }}</strong>
+                @if (e.detalle.descripcion) {
+                  <span>{{ e.detalle.descripcion }}</span>
+                }
+              </div>
+            </div>
+            <dl class="info">
+              @if (e.detalle.valido !== null) {
+                <dt>Válido (IsValid)</dt>
+                <dd>{{ e.detalle.valido ? 'Sí' : 'No' }}</dd>
+              }
+              @if (e.detalle.codigo) {
+                <dt>Código de estado</dt>
+                <dd>{{ e.detalle.codigo }}</dd>
+              }
+              @if (e.detalle.mensaje) {
+                <dt>Mensaje</dt>
+                <dd>{{ e.detalle.mensaje }}</dd>
+              }
+              @if (e.detalle.clave) {
+                <dt>{{ f.tipo === 2 ? 'CUDE' : 'CUFE' }}</dt>
+                <dd class="codigo">{{ e.detalle.clave }}</dd>
+              }
+              @if (e.detalle.archivo) {
+                <dt>Archivo</dt>
+                <dd>{{ e.detalle.archivo }}</dd>
+              }
+            </dl>
+            @if (e.detalle.errores.length > 0) {
+              <h3>Reglas y notificaciones</h3>
+              <ul class="errores">
+                @for (x of e.detalle.errores; track $index) {
+                  <li>{{ x }}</li>
+                }
+              </ul>
+            }
+            @if (e.texto) {
+              <h3>{{ e.detalle.esXml ? 'Respuesta completa (XML)' : 'Respuesta del facturador' }}</h3>
+              <pre class="crudo">{{ e.detalle.esXml ? xmlLegible(e.texto) : e.texto }}</pre>
+            }
+          </div>
+        </erp-panel-lateral>
       }
     }
   `,
@@ -911,6 +1037,35 @@ interface FilaPago {
       display: flex;
       flex-direction: column;
     }
+    .conteo {
+      font-size: 0.85rem;
+      font-weight: 500;
+      color: var(--mat-sys-on-surface-variant);
+      white-space: nowrap;
+    }
+    .datos .ancho {
+      grid-column: 1 / -1;
+    }
+    .enlace {
+      color: var(--mat-sys-primary);
+    }
+    .envio {
+      padding: 0.75rem 1rem;
+    }
+    .errores {
+      margin: 0;
+      padding-left: 1.2rem;
+      font-size: 0.9rem;
+    }
+    .crudo {
+      max-height: 24rem;
+      overflow: auto;
+      padding: 0.6rem;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+      background: var(--mat-sys-surface-container);
+    }
     .dian[data-dian='aceptada'] {
       background: var(--erp-exito-fondo);
       color: var(--erp-exito);
@@ -991,7 +1146,10 @@ export class FichaFacturaComponente {
   protected readonly cargando = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly filtrosLineas = new FiltrosGrilla();
-  protected readonly filtrosPagos = new FiltrosGrilla();
+  /** Envíos a la DIAN (se piden al abrir la pestaña DIAN); null mientras cargan. */
+  protected readonly enviosDian = signal<EnvioDianFactura[] | null>(null);
+  /** Envío abierto en el panel con la respuesta completa. */
+  protected readonly envioVisto = signal<EnvioDianFactura | null>(null);
   protected readonly pestana = signal<PestanaFacturaVenta>('factura');
 
   /** Líneas para la grilla: texto del producto y números solo para ordenar y filtrar. */
@@ -1005,14 +1163,22 @@ export class FichaFacturaComponente {
         descuentoN: Number(l.descuento),
         ivaN: Number(l.iva),
         totalN: Number(l.total),
+        ...Object.fromEntries(IMPUESTOS_LINEA.map(([k]) => [`${k}N`, Number(l[k] ?? 0)])),
       }))
       .filter((l) => this.filtrosLineas.cumple(l as unknown as Record<string, unknown>)),
   );
 
-  /** Pagos y créditos aplicados en una sola grilla (los créditos sin fecha ni modo). */
+  /** Impuestos especiales que tiene alguna línea: una columna por cada uno. */
+  protected readonly impuestosLineas = computed(() => {
+    const lineas = this.f()?.lineas ?? [];
+    return IMPUESTOS_LINEA.filter(([k]) => lineas.some((l) => l[k] !== null && l[k] !== undefined));
+  });
+
+  /** Pagos y créditos aplicados en una sola grilla; cada pago con su recibo de caja. */
   protected readonly pagosVista = computed<FilaPago[]>(() => {
     const f = this.f();
     if (!f) return [];
+    const recibos = new Map(this.recibos().map((r) => [r.idPago, r]));
     const pagos: FilaPago[] = f.pagos.map((p) => ({
       clave: `p${p.id}`,
       fecha: p.fecha,
@@ -1022,6 +1188,8 @@ export class FichaFacturaComponente {
       cuenta: p.cuenta ?? '',
       valor: p.valor,
       valorN: Number(p.valor),
+      idRecibo: recibos.get(p.id)?.id ?? null,
+      recibo: recibos.get(p.id)?.ref ?? null,
     }));
     const creditos: FilaPago[] = f.creditos.map((c) => ({
       clave: `c${c.id}`,
@@ -1032,10 +1200,10 @@ export class FichaFacturaComponente {
       cuenta: '',
       valor: c.valor,
       valorN: Number(c.valor),
+      idRecibo: null,
+      recibo: null,
     }));
-    return [...pagos, ...creditos].filter((p) =>
-      this.filtrosPagos.cumple(p as unknown as Record<string, unknown>),
-    );
+    return [...pagos, ...creditos];
   });
 
   /** Doble clic o Ctrl+Enter en una línea: abre su producto. */
@@ -1085,9 +1253,74 @@ export class FichaFacturaComponente {
         this.pagoAbierto.set(false);
         this.vista.set('factura');
         this.recibos.set([]);
+        this.enviosDian.set(null);
+        this.envioVisto.set(null);
         void this.cargar(id);
       });
     });
+    effect(() => {
+      if (this.pestana() !== 'dian') return;
+      const id = this.id();
+      untracked(() => {
+        if (this.enviosDian() === null) void this.cargarEnvios(id);
+      });
+    });
+  }
+
+  private async cargarEnvios(id: number): Promise<void> {
+    try {
+      const e = await this.api.enviosDian(id);
+      if (this.id() === id) this.enviosDian.set(e);
+    } catch (e) {
+      this.enviosDian.set([]);
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 8000 });
+    }
+  }
+
+  /** Detalle de un envío en el panel lateral (con la respuesta completa). */
+  protected async verEnvio(id: number, envio: number): Promise<void> {
+    try {
+      this.envioVisto.set(await this.api.envioDian(id, envio));
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 8000 });
+    }
+  }
+
+  /** Lo esencial de la respuesta en una línea. */
+  protected resumenEnvio(e: EnvioDianFactura): string {
+    const d = e.detalle;
+    const partes = [d.codigo ? `[${d.codigo}]` : '', d.descripcion ?? d.mensaje ?? ''];
+    if (d.errores.length > 0) partes.push(`(${d.errores.length} regla(s) o notificación(es))`);
+    return partes.filter(Boolean).join(' ') || '—';
+  }
+
+  /** XML con una etiqueta por línea y sangría, para leer la respuesta de la DIAN. */
+  protected xmlLegible(xml: string): string {
+    let nivel = 0;
+    return xml
+      .replace(/>\s*</g, '>\n<')
+      .split('\n')
+      .map((linea) => {
+        const cierra = /^<\//.test(linea);
+        const abreYCierra = /^<[^!?/][^>]*>.*<\/[^>]+>$/.test(linea) || /\/>$/.test(linea);
+        if (cierra) nivel = Math.max(0, nivel - 1);
+        const salida = '  '.repeat(nivel) + linea;
+        if (!cierra && !abreYCierra && /^<[^!?]/.test(linea)) nivel++;
+        return salida;
+      })
+      .join('\n');
+  }
+
+  /** El recibo de caja de un pago, en su pestaña junto al título. */
+  protected verRecibo(idRecibo: number): void {
+    this.vista.set(`recibo-${idRecibo}`);
+  }
+
+  /** «35 productos en esta factura» a la izquierda de la barra de las líneas. */
+  protected conteoLineas(f: FichaFactura): string {
+    const n = f.lineas.length;
+    const doc = f.tipo === 2 ? 'nota' : 'factura';
+    return `${n.toLocaleString('es-CO')} ${n === 1 ? 'producto' : 'productos'} en esta ${doc}`;
   }
 
   private async cargar(id: number): Promise<void> {
@@ -1112,7 +1345,7 @@ export class FichaFacturaComponente {
       const r = await this.recibosApi.deFactura(id);
       if (this.id() === id) this.recibos.set(r);
     } catch {
-      // Sin recibos en pestañas: siguen en «Recibos de caja».
+      // Sin recibos: los pagos quedan sin enlace a su recibo.
     }
   }
 
@@ -1124,22 +1357,11 @@ export class FichaFacturaComponente {
     void vista.exportar(formato, this.lineasVista(), 'factura-lineas');
   }
 
-  protected exportarPagos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
-    void vista.exportar(
-      formato,
-      this.pagosVista().map((p) => ({ ...p, fechaIso: p.fecha ? this.fecha(p.fecha) : '' })),
-      'factura-pagos',
-    );
-  }
-
   /** Pestañas de la cabecera; Costos y Eventos según los permisos. */
   protected pestanas(): Array<{ id: PestanaFacturaVenta; texto: string }> {
     return [
       { id: 'factura', texto: 'Factura' },
       { id: 'informacion', texto: 'Pagos e información' },
-      ...(this.sesion.tiene('integros.recibos.write')
-        ? [{ id: 'recibos' as const, texto: 'Recibos de caja' }]
-        : []),
       { id: 'movimientos', texto: 'Movimientos contables' },
       ...(this.sesion.tiene('integros.costosfactura.read')
         ? [{ id: 'costos' as const, texto: 'Costos y utilidad' }]

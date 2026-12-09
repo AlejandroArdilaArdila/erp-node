@@ -12,9 +12,13 @@ import {
   Put,
   Query,
   StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import {
   PermisoWeb,
   SesionWebGuard,
@@ -24,6 +28,7 @@ import {
 } from '@erp/domain/auth';
 import {
   type CatalogosCostos,
+  type EnvioDianFactura,
   CostosFacturaWebService,
   type CostosUtilidadFactura,
   FacturaContableWebService,
@@ -261,13 +266,72 @@ export class FacturasWebController {
     });
   }
 
+  @Get(':id/zip')
+  @ApiOperation({ summary: 'ZIP del documento electrónico (lo entrega el facturador)' })
+  @ApiResponse({ status: 409, description: '{ error } borrador o facturador sin configurar' })
+  @ApiResponse({ status: 502, description: '{ error } el facturador no entregó el ZIP' })
+  async zip(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<StreamableFile> {
+    const r = await this.facturas.zip(actor, id);
+    return new StreamableFile(r.contenido, {
+      type: 'application/zip',
+      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
+  }
+
+  @Get(':id/dian/envios')
+  @ApiOperation({ summary: 'Envíos de la factura a la DIAN con la respuesta leída' })
+  enviosDian(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<EnvioDianFactura[]> {
+    return this.facturas.enviosDian(actor, id);
+  }
+
+  @Get(':id/dian/envios/:envio')
+  @ApiOperation({ summary: 'Un envío con la respuesta completa de la DIAN' })
+  @ApiResponse({ status: 404, description: '{ error: "El envío no existe." }' })
+  envioDian(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('envio', ParseIntPipe) envio: number,
+  ) {
+    return this.facturas.envioDian(actor, id, envio);
+  }
+
   @Get(':id/documentos')
   @ApiOperation({ summary: 'Documentos de la factura (documents/facture/<ref>)' })
-  listarDocumentos(
+  async listarDocumentos(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    return this.facturas.listarDocumentos(actor, id);
+    return this.facturas.listarDocumentos(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/documentos')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_SUBIDA, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Subir un documento (campo "archivo"; facture.creer)' })
+  @ApiResponse({ status: 409, description: '{ error: "Ya existe un documento …" }' })
+  @ApiResponse({ status: 413, description: 'Archivo demasiado grande' })
+  async subirDocumento(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+  ) {
+    return this.facturas.subirDocumento(actor, id, archivo, await this.tiene(actor));
+  }
+
+  @Delete(':id/documentos/:nombre')
+  @ApiOperation({ summary: 'Eliminar un documento (facture.creer)' })
+  async eliminarDocumento(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('nombre') nombre: string,
+  ) {
+    return this.facturas.eliminarDocumento(actor, id, nombre, await this.tiene(actor));
   }
 
   @Get(':id/documentos/:nombre')

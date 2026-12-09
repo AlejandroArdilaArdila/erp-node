@@ -230,6 +230,11 @@ export function columnasExtra(
   definiciones: DefinicionExtrafield[],
   ctx: ContextoCondicion,
   prefijo: string,
+  /**
+   * listado: los que Dolibarr muestra en listados (list ≠ 0 y |list| ≠ 3); ficha: los que muestra
+   * en la ficha en consulta (|list| 1, 3, 4 o 5; 0 es oculto y 2 solo listado).
+   */
+  donde: 'listado' | 'ficha' = 'listado',
 ): Array<{ columna: ColumnaExtra; campo: CampoGrilla }> {
   const salida: Array<{ columna: ColumnaExtra; campo: CampoGrilla }> = [];
   for (const d of [...definiciones].sort((a, b) => a.pos - b.pos || a.name.localeCompare(b.name))) {
@@ -244,7 +249,8 @@ export function columnasExtra(
     }
     const lista = d.list && d.list.trim() !== '' ? evaluarCondicion(d.list, ctx) : 0;
     const nLista = typeof lista === 'number' ? lista : lista === true ? 1 : Number(lista ?? 0) || 0;
-    if (nLista === 0 || Math.abs(nLista) === 3) continue;
+    if (donde === 'listado' && (nLista === 0 || Math.abs(nLista) === 3)) continue;
+    if (donde === 'ficha' && ![1, 3, 4, 5].includes(Math.abs(nLista))) continue;
     if (d.perms && d.perms.trim() !== '') {
       const p = evaluarCondicion(d.perms, ctx);
       if (p === undefined || p === false || p === 0 || p === null) continue;

@@ -65,6 +65,7 @@ export type {
   ResumenFacturasVenta,
 } from './facturas-web.repositorio.js';
 export {
+  type EnvioDianFactura,
   type FichaFacturaWeb,
   FacturasWebService,
   type TienePermisoFactura,
