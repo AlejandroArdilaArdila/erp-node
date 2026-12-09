@@ -1221,3 +1221,9 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T9b publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2 reload
   de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin sesión,
   certificado220 responde 401 y certificado220/pdf 403.
+
+- **T9c1 hecha (2026-12-09), sin publicar:** vista previa de la nómina electrónica sin firmar
+  (`NominaElectronicaService`, pestaña "Nómina electrónica"). Comparador contra getPreXml: 1 igual, 0
+  diferencias, 98 esperadas; 18 pruebas del módulo; tipos, ESLint y compilación aislada de API y web;
+  revisada en el banco de capturas (febrero: 49 empleados, 3 listos, el resto sin fecha de ingreso).
+  La copia `mercaboy_prueba_ne` se borró al terminar.

@@ -60,7 +60,9 @@ contra el JavaScript original ejecutado en Node:
 | N3e   | Validar y contabilizar (asiento `nomina`), simular y revertir                                | Hecha (2026-12-09): `comparar-nomina-contabilizar.mts`, sin diferencias                      |
 
 Validar la nómina (con su asiento contable) ya está en la web (N3e). De la etapa 5, la planilla PILA
-(T9a) y el certificado 220 (T9b) ya están en la web; sigue en Dolibarr la nómina electrónica (T9c).
+(T9a) y el certificado 220 (T9b) ya están en la web, y la vista previa sin firmar de la nómina
+electrónica (T9c1, pestaña "Nómina electrónica"); falta lo pagado por egreso (T9c2) y firmar y enviar
+a la DIAN (T9c3, con el usuario).
 
 Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
 solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada

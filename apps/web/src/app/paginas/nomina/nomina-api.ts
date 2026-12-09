@@ -1391,6 +1391,45 @@ const NOMINAS = `${BASE}/nominas`;
 const CONF = `${BASE}/configuracion`;
 
 /** Llamadas a la API de nómina (apagada con 404 mientras NOMINA_WEB no esté encendida). */
+/** Documento de nómina electrónica de un empleado en el mes (vista previa sin firmar). */
+export interface DocumentoNominaElectronica {
+  fk_user: number;
+  nombre: string;
+  cedula: string;
+  consecutivo: number;
+  periodo_inicio: string;
+  periodo_fin: string;
+  fecha_ingreso: string;
+  dias: number;
+  devengados: string;
+  deducciones: string;
+  neto: string;
+  listo: boolean;
+  avisos: string[];
+  conceptos: Array<{
+    grupo: 'devengado' | 'deduccion';
+    concepto: string;
+    cantidad: string;
+    valor: string;
+  }>;
+}
+
+/** Vista previa de la nómina electrónica del mes. */
+export interface PreviaNominaElectronica {
+  status: 0 | 1;
+  anio: number;
+  mes: number;
+  avisos: string[];
+  resumen: {
+    empleados: number;
+    listos: number;
+    devengados: string;
+    deducciones: string;
+    neto: string;
+  };
+  empleados: DocumentoNominaElectronica[];
+}
+
 /** Datos del certificado de ingresos y retenciones (Formulario 220). */
 export interface DatosCertificado220 {
   anio: number;
@@ -1873,6 +1912,19 @@ export class NominaApi {
     cuerpo: { anio: number; numeroFormulario: string; casillas: Record<string, string> },
   ): Promise<void> {
     return descargarArchivo(this.http, `${BASE}/perfil/${idUsuario}/certificado220/pdf`, cuerpo);
+  }
+  nominaElectronica(anio: number, mes: number): Promise<PreviaNominaElectronica> {
+    return firstValueFrom(
+      this.http.get<PreviaNominaElectronica>(`${BASE}/electronica/previa`, {
+        params: { anio: String(anio), mes: String(mes) },
+      }),
+    );
+  }
+  descargarXmlNominaElectronica(anio: number, mes: number, idUsuario: number): Promise<void> {
+    return descargarArchivo(
+      this.http,
+      `${BASE}/electronica/xml?anio=${anio}&mes=${mes}&usuario=${idUsuario}`,
+    );
   }
   descargarPila(anio: number, mes: number): Promise<void> {
     return descargarArchivo(

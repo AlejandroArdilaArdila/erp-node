@@ -23,6 +23,8 @@ import { PagosEntidadesService } from './provisiones/pagos-entidades.service.js'
 import { ProvisionesService } from './provisiones/provisiones.service.js';
 import { Certificado220Repositorio } from './certificado220/certificado220.repositorio.js';
 import { Certificado220Service } from './certificado220/certificado220.service.js';
+import { NominaElectronicaRepositorio } from './electronica/nomina-electronica.repositorio.js';
+import { NominaElectronicaService } from './electronica/nomina-electronica.service.js';
 import { PilaRepositorio } from './pila/pila.repositorio.js';
 import { PilaService } from './pila/pila.service.js';
 import { PrimasRepositorio } from './primas/primas.repositorio.js';
@@ -125,12 +127,14 @@ const PRESTACIONES = [
   PagosEntidadesService,
 ];
 
-/** Etapa 5: planilla PILA y certificado de ingresos y retenciones (220). */
+/** Etapa 5: planilla PILA, certificado de ingresos y retenciones (220) y nómina electrónica. */
 const SEGURIDAD_SOCIAL = [
   PilaRepositorio,
   PilaService,
   Certificado220Repositorio,
   Certificado220Service,
+  NominaElectronicaRepositorio,
+  NominaElectronicaService,
 ];
 
 /**
@@ -177,6 +181,7 @@ const SEGURIDAD_SOCIAL = [
     PagosEntidadesService,
     PilaService,
     Certificado220Service,
+    NominaElectronicaService,
   ],
 })
 export class NominaModule {}

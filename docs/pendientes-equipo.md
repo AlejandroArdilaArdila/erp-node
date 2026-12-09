@@ -5205,3 +5205,59 @@ Correcciones:
 - La fecha de expedición era `date('Y-m-d')` del servidor sin zona horaria (UTC): ahora la local.
 - Las casillas que llegaban de la pantalla se tomaban sin validar (texto → 0, negativos al PDF): ahora
   400 "Las casillas deben ser valores en pesos, sin signo negativo."
+
+### Aplicación web: nómina electrónica, vista previa sin firmar (T9c1; reemplaza Liquidador::getPreXml de custom/nomina)
+
+`NominaElectronicaService` (`libs/domain/src/nomina/electronica`): reglas puras en
+`nomina-electronica.ts` (conceptos, totales, avisos, XML NominaIndividual y CUNE), SQL en
+`nomina-electronica.repositorio.ts`. Un documento por empleado con las nóminas validadas que terminan
+en el mes, armado con las columnas guardadas de cada nómina (lo que se pagó). Rutas, con
+`nomina.liquidador.read`: `GET /api/web/nomina/electronica/previa?anio&mes` (resumen, avisos del mes
+y por empleado: conceptos, devengados, deducciones, neto, `listo` y lo que hay que revisar) y
+`GET /api/web/nomina/electronica/xml?anio&mes&usuario` (XML sin firmar). En la web: pestaña "Nómina
+electrónica" de Nómina con año y mes, tarjetas del mes, la grilla por empleado y un panel con los
+conceptos y la descarga del XML. Atajos: A año, M mes, Enter o clic abre el detalle, X descarga el
+XML.
+
+- Comparador `sql/diagnostico/comparar-nomina-electronica.mts`: 1 igual, 0 diferencias, 98 esperadas.
+  Enero de 2026 con los datos del origen y febrero con casos sembrados (incapacidad común, licencia por
+  luto, bono ocasional, libranza con & en la descripción, retención y deducción ocasional, intereses
+  de cesantías pagados en la nómina y contrato de servicios); además, cada documento de erp-node
+  cuadra y es XML bien formado (xmllint). El puente PHP carga la clase con getTrm sin consultar
+  superfinanciera.gov.co y con `SET SESSION` en vez de `SET GLOBAL sql_mode`.
+- Sin GRANT nuevo: solo lee.
+- Falta (T9c2): lo pagado por egreso en el mes (anticipos de vacaciones y de prima, prima y cesantías
+  pagadas con egreso, liquidación de contrato), que el PHP sí agregaba. Falta (T9c3, con el usuario):
+  numeración definitiva (hoy el consecutivo provisional es la última nómina del mes, como el PHP),
+  firma, envío, validación contra los XSD de la DIAN y el tipo de trabajador de los aprendices (hoy
+  12, etapa lectiva).
+- Para revisar con quien conozca el anexo técnico: el período de nómina (se toma 1 semanal, 4
+  quincenal y 5 mensual) y los nombres de atributos de viáticos (`ViaticoManuAlojS`).
+
+Correcciones:
+
+- `<Basico>` llevaba el devengado total, con el auxilio, que también salía en `<Transporte>`: la suma
+  de los conceptos no daba el total y la DIAN lo rechaza. Ahora cada concepto sale de lo que guardó la
+  nómina y el documento se marca "Revisar" si no cuadra con lo pagado.
+- Incapacidades y licencias se recalculaban con salario/30 (y 66,7 % para la EPS); ahora es lo pagado
+  en la nómina, repartido entre los registros por sus días.
+- Las horas extras se buscaban en `llx_horas_extras` (vacía en mercaboy) y cada fila se repetía en los
+  cuatro tipos; las pagadas en la nómina no salían aunque estaban en el total. Ahora cada tipo (HED,
+  HEN, HRN, HEDDF, HRDDF, HENDF, HRNDF) con su cantidad y valor pagado.
+- El bono ocasional y los intereses de cesantías pagados en la nómina no sumaban al total devengado;
+  la deducción ocasional, el ICA, las sanciones y los anticipos descontados no sumaban a las
+  deducciones.
+- Agrupaba por empleado y tomaba las fechas de una sola quincena (período 1 al 15 con los valores del
+  mes). Ahora el período va de la primera a la última nómina y lleva todas las fechas de pago.
+- Una nómina contaba en el mes en que empezaba y en el que terminaba; ahora solo en el que termina.
+- Los contratos de prestación de servicios y por honorarios salían como contrato 3; ahora no llevan
+  documento. El de aprendizaje salía como 5 (prácticas): ahora 4. El de tiempo parcial (110) quedaba
+  sin tipo: ahora se marca para revisar.
+- La quincenal salía con período 5 (mensual) y la mensual con 4.
+- El CUNE de la vista previa se armaba sin PIN ni ambiente y el SoftwareID era uno fijo que no es el de
+  la empresa; el Empleador llevaba los nombres del representante legal como si fuera persona natural.
+- Los textos no se escapaban (una dirección o libranza con & o ' rompía el XML).
+- `fetchAllByMonth` cambiaba `sql_mode` con `SET GLOBAL` en el servidor compartido; erp-node no lo
+  necesita.
+- Avisa lo que la DIAN rechazaría: sin fecha de ingreso (o posterior al período), sin documento, sin
+  tipo de contrato equivalente o sin departamento y ciudad del trabajo.

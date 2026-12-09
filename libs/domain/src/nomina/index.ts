@@ -140,3 +140,8 @@ export {
 } from './certificado220/certificado220.service.js';
 export { type ConfigPilaRespuesta, type EntidadMesPila, PilaService } from './pila/pila.service.js';
 export type { ResultadoPila } from './pila/pila.js';
+export {
+  NominaElectronicaService,
+  type PreviaNominaElectronica,
+} from './electronica/nomina-electronica.service.js';
+export type { FilaDocumentoNe } from './electronica/nomina-electronica.js';

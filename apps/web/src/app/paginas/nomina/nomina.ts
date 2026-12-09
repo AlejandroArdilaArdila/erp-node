@@ -6,6 +6,7 @@ import { EnMigracion } from '../en-migracion/en-migracion';
 import { AjustesNomina } from './ajustes-nomina';
 import { ConceptosNomina } from './conceptos-nomina';
 import { TurnosNomina } from './turnos-nomina';
+import { ElectronicaNomina } from './electronica-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { HorasExtraNomina } from './horas-extra-nomina';
@@ -26,14 +27,16 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
  * (administradores), Provisiones, Novedades, Vacaciones y Cesantías (nomina.empleados.read) y
  * Primas (nomina.liquidador.read), Retiro (los dos permisos) y Horas extra
- * (nomina.horas_extra.read) y Turnos: conceptos (nomina.turnos.read). El cuadro de turnos y el
- * fichaje, y el PDF y el egreso del retiro, siguen en Dolibarr.
+ * (nomina.horas_extra.read), Turnos (nomina.turnos.read) y la vista previa de la nómina
+ * electrónica (nomina.liquidador.read). El PDF y el egreso del retiro y el envío de la nómina
+ * electrónica a la DIAN siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-nomina',
   imports: [
     AjustesNomina,
     ConceptosNomina,
+    ElectronicaNomina,
     EmpleadosNomina,
     EnMigracion,
     HistorialNomina,
@@ -128,6 +131,15 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
                 ><mat-icon class="icono-pestana">person_remove</mat-icon> Retiro</ng-template
               >
               <ng-template matTabContent><erp-retiro-nomina /></ng-template>
+            </mat-tab>
+          }
+          @if (verListado()) {
+            <mat-tab>
+              <ng-template mat-tab-label
+                ><mat-icon class="icono-pestana">description</mat-icon> Nómina
+                electrónica</ng-template
+              >
+              <ng-template matTabContent><erp-electronica-nomina /></ng-template>
             </mat-tab>
           }
           @if (verTurnos()) {

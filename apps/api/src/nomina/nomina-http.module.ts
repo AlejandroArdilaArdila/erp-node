@@ -11,6 +11,7 @@ import { NominaLiquidacionContratoWebController } from './nomina-liquidacion-con
 import { NominaLiquidacionDatosWebController } from './nomina-liquidacion-datos-web.controller.js';
 import { NominaLiquidacionWebController } from './nomina-liquidacion-web.controller.js';
 import { NominaNovedadesWebController } from './nomina-novedades-web.controller.js';
+import { NominaElectronicaWebController } from './nomina-electronica-web.controller.js';
 import { NominaPerfilWebController } from './nomina-perfil-web.controller.js';
 import { NominaPrimasWebController } from './nomina-primas-web.controller.js';
 import { NominaProvisionesWebController } from './nomina-provisiones-web.controller.js';
@@ -21,6 +22,7 @@ import { NominaApagadaMiddleware } from './nomina-apagada.middleware.js';
 
 const CONTROLADORES = [
   NominaPerfilWebController,
+  NominaElectronicaWebController,
   NominaConfiguracionWebController,
   NominaConfiguracionAjustesWebController,
   NominaValoresAnualesWebController,
