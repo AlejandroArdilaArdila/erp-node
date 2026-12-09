@@ -41,6 +41,17 @@ export class NominaLiquidacionDatosWebController {
     private readonly liquidador: LiquidadorService,
   ) {}
 
+  @Get(':id/edicion')
+  @PermisoWeb(VER)
+  @ApiOperation({
+    summary:
+      'Una liquidación guardada lista para editar en el liquidador web (hidratarBorrador): período, centro de costo, fecha de pago y lo digitado por empleado',
+  })
+  @ApiResponse({ status: 404, description: '{ error } la liquidación no existe' })
+  edicion(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.liquidador.abrir(actor, id);
+  }
+
   @Post('calcular')
   @HttpCode(200)
   @PermisoWeb(VER)

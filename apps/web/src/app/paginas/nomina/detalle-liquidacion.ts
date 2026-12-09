@@ -249,8 +249,18 @@ const pesos = (t: string | null | undefined) =>
     </div>
     <div class="acciones">
       <span class="ayuda"
-        >Para editar, validar o descargar las colillas use el liquidador del ERP actual.</span
+        >Validar y descargar las colillas siguen en el ERP actual.</span
       >
+      @if (puedeAbrir()) {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="abrirLiquidador.emit(liquidacion().llt_rowid)"
+        >
+          <mat-icon>{{ liquidacion().llt_status === 2 ? 'visibility' : 'edit' }}</mat-icon>
+          {{ liquidacion().llt_status === 2 ? 'Ver en el liquidador' : 'Editar en el liquidador' }}
+        </button>
+      }
       @if (puedeBorrar()) {
         <button mat-stroked-button type="button" class="peligro" (click)="eliminar()">
           <mat-icon>delete</mat-icon> Eliminar liquidación
@@ -311,6 +321,8 @@ export class DetalleLiquidacion implements OnInit {
 
   readonly liquidacion = input.required<LiquidacionNomina>();
   readonly eliminada = output<void>();
+  /** Abrir esta liquidación en el liquidador web (editar, o ver si está validada). */
+  readonly abrirLiquidador = output<number>();
 
   protected readonly error = signal<string | null>(null);
   private readonly datos = signal<Record<string, string | null> | null>(null);
@@ -318,6 +330,7 @@ export class DetalleLiquidacion implements OnInit {
     const d = this.datos();
     return TOTALES.map(([clave, etiqueta]) => ({ clave, etiqueta, valor: pesos(d?.[clave]) }));
   });
+  protected readonly puedeAbrir = computed(() => this.sesion.tiene('nomina.liquidador.write'));
   /** Sin validar y con permiso de borrar (como el listado de Dolibarr). */
   protected readonly puedeBorrar = computed(
     () => this.liquidacion().llt_status !== 2 && this.sesion.tiene('nomina.liquidador.delete'),

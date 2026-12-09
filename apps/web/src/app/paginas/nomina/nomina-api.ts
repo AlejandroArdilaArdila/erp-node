@@ -383,6 +383,8 @@ export interface PantallaLiquidador {
   usaCentroCosto: boolean;
   centrosCostos: Array<{ rowid: number; fk_padre: number; titulo: string }>;
   advertenciasHorasExtra: string[];
+  /** Empleados del grupo de nómina (solo se usan rowid y nombre). */
+  aData: Array<{ rowid: number; nombre?: string }>;
 }
 
 export const CATEGORIAS_HORAS = [
@@ -414,7 +416,6 @@ export const CAMPOS_DEVENGO = [
 ] as const;
 export const CAMPOS_DEDUCCION = [
   ['deduccionOcasional', 'Deducción ocasional'],
-  ['libranza', 'Libranzas del período'],
   ['anticiposNegativos', 'Descontar anticipo'],
   ['sancionPrivada', 'Sanción privada'],
   ['sancionPublica', 'Sanción pública'],
@@ -424,9 +425,21 @@ export type CampoManual =
   | (typeof CAMPOS_DEVENGO)[number][0]
   | (typeof CAMPOS_DEDUCCION)[number][0];
 
+export interface DetalleOcasional {
+  concepto?: string | null;
+  valor: string | number;
+  cuenta?: string | null;
+}
+
 export interface ManualEmpleado {
   excluido?: boolean;
   ajusteDias?: number;
+  ajusteMotivo?: string;
+  /** Salario básico guardado en la liquidación que se edita. */
+  salario?: string;
+  detalleHoras?: Array<{ tipo: string; fecha?: string; horas: number }>;
+  bonosOcasionalesJson?: DetalleOcasional[];
+  deduccionesOcasionalesJson?: DetalleOcasional[];
   horas?: Partial<Record<CategoriaHoras, number>>;
   valores?: Partial<Record<CampoManual, string>>;
   retencion?: { catalogos?: Record<string, Record<string, string>> };
@@ -448,6 +461,18 @@ export interface ResultadoCalculo {
   diasComercial: number;
   tipoNomina: number;
   filas: FilaLiquidador[];
+}
+
+export interface LiquidacionAbierta {
+  id: number;
+  ref: string;
+  soloLectura: boolean;
+  anio: number;
+  mes: number;
+  periodo: number;
+  centroCosto: number;
+  fechaPago: string;
+  empleados: Record<string, ManualEmpleado>;
 }
 
 export interface RespuestaGuardarNomina {
@@ -737,18 +762,22 @@ export class NominaApi {
     mes: number;
     periodo: number;
     centroCosto: number;
+    idLiquidacion: number;
     empleados: Record<string, ManualEmpleado>;
   }): Promise<ResultadoCalculo> {
     return firstValueFrom(
       this.http.post<ResultadoCalculo>(`${BASE}/liquidacion/calcular`, entrada),
     );
   }
+  abrirLiquidacion(id: number): Promise<LiquidacionAbierta> {
+    return firstValueFrom(this.http.get<LiquidacionAbierta>(`${BASE}/liquidacion/${id}/edicion`));
+  }
   guardarNomina(cuerpo: {
     starttimepayroll: string;
     endtimepay: string;
     paytime: string;
     centroCosto: number;
-    status: 0 | 1;
+    status: 1;
     idLiquidacion: number;
     aPayroll: Array<Record<string, unknown>>;
   }): Promise<RespuestaGuardarNomina> {

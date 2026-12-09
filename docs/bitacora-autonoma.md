@@ -920,3 +920,11 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 
 - Decisión del usuario: se deja el redondeo exacto de ,5 (auxilio 124.548 en vez de 124.547).
 - Publicado con su autorización: API y web con el cálculo en el servidor y el liquidador.
+
+### Nómina N3d-3: editar liquidaciones guardadas (2026-12-09)
+
+- `GET /liquidacion/:id/edicion` y "Editar en el liquidador" en el detalle. Corrige los desgloses que
+  faltaban en las filas de N3d-2 (recurrentes, vacaciones, ocasionales, libranzas automáticas) y quita
+  el guardado como borrador (el estado 0 de la API deja filas huérfanas: pendiente).
+- **Verificación:** unitarias (6), `npm run check` (4099 + 432), `web:test` (178) y banco (reabrir
+  NOM-2026-4-I y editar y volver a guardar NOM-2026-5-I).

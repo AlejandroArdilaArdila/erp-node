@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   inject,
+  input,
   type OnInit,
   output,
   signal,
@@ -36,6 +37,7 @@ import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
   type FilaLiquidador,
+  type LiquidacionAbierta,
   type ManualEmpleado,
   NominaApi,
   type PantallaLiquidador,
@@ -92,11 +94,12 @@ const iso = (d: Date) =>
 /**
  * Liquidador de nómina en la web (reemplaza el liquidador v2 de liquidador_list.php / nomina2.js):
  * el cálculo lo hace el servidor (POST /liquidacion/calcular) y aquí se elige el período, se digitan
- * las novedades de cada empleado (panel) y se guarda (POST /nominas, y después la provisión del mes,
- * como Dolibarr). Validar y contabilizar siguen en el ERP actual.
+ * las novedades de cada empleado (panel) y se guarda activa (POST /nominas, y después la provisión del
+ * mes, como Dolibarr). Abierta desde el detalle de una liquidación, la edita (o solo la muestra si
+ * está validada). Validar y contabilizar siguen en el ERP actual.
  *
  * Atajos: A año, M mes, Q quincena o semana, O centro de costo, D fecha de pago, U recalcular,
- * K guardar la nómina, B guardar como borrador, X volver al listado (y los de la grilla).
+ * K guardar la nómina, X volver al listado (y los de la grilla).
  */
 @Component({
   selector: 'erp-liquidador-nomina',
@@ -124,7 +127,13 @@ const iso = (d: Date) =>
       <button mat-button type="button" erpAtajo="X" (click)="volver.emit(false)">
         <mat-icon>arrow_back</mat-icon> Volver al listado
       </button>
-      <h2>Nueva liquidación</h2>
+      <h2>
+        @if (abierta_(); as a) {
+          {{ a.soloLectura ? 'Viendo' : 'Editando' }}: {{ a.ref }}
+        } @else {
+          Nueva liquidación
+        }
+      </h2>
     </div>
     @if (ocupado()) {
       <mat-progress-bar mode="indeterminate" />
@@ -139,7 +148,7 @@ const iso = (d: Date) =>
       <div class="periodo">
         <mat-form-field class="corto">
           <mat-label>Año</mat-label>
-          <mat-select erpAtajo="A" [(ngModel)]="anio" (selectionChange)="cambioPeriodo()">
+          <mat-select erpAtajo="A" [(ngModel)]="anio" [disabled]="!!abierta_()" (selectionChange)="cambioPeriodo()">
             @for (a of anios(); track a) {
               <mat-option [value]="a">{{ a }}</mat-option>
             }
@@ -147,7 +156,7 @@ const iso = (d: Date) =>
         </mat-form-field>
         <mat-form-field class="corto">
           <mat-label>Mes</mat-label>
-          <mat-select erpAtajo="M" [(ngModel)]="mes" (selectionChange)="cambioPeriodo()">
+          <mat-select erpAtajo="M" [(ngModel)]="mes" [disabled]="!!abierta_()" (selectionChange)="cambioPeriodo()">
             @for (m of meses; track $index) {
               <mat-option [value]="$index + 1">{{ m }}</mat-option>
             }
@@ -156,7 +165,7 @@ const iso = (d: Date) =>
         @if (p.payTerm !== 3) {
           <mat-form-field class="corto">
             <mat-label>{{ p.payTerm === 2 ? 'Quincena' : 'Semana' }}</mat-label>
-            <mat-select erpAtajo="Q" [(ngModel)]="periodo" (selectionChange)="cambioPeriodo()">
+            <mat-select erpAtajo="Q" [(ngModel)]="periodo" [disabled]="!!abierta_()" (selectionChange)="cambioPeriodo()">
               @for (n of periodos(); track n) {
                 <mat-option [value]="n">{{ n }}</mat-option>
               }
@@ -166,7 +175,7 @@ const iso = (d: Date) =>
         @if (p.usaCentroCosto) {
           <mat-form-field>
             <mat-label>Centro de costo</mat-label>
-            <mat-select erpAtajo="O" [(ngModel)]="centroCosto" (selectionChange)="cambioPeriodo()">
+            <mat-select erpAtajo="O" [(ngModel)]="centroCosto" [disabled]="!!abierta_()" (selectionChange)="cambioPeriodo()">
               <mat-option [value]="0">Todos</mat-option>
               @for (c of p.centrosCostos; track c.rowid) {
                 <mat-option [value]="c.rowid">{{ c.titulo }}</mat-option>
@@ -176,7 +185,14 @@ const iso = (d: Date) =>
         }
         <mat-form-field class="corto">
           <mat-label>Fecha de pago</mat-label>
-          <input matInput type="date" erpAtajo="D" name="pago" [(ngModel)]="fechaPago" />
+          <input
+            matInput
+            type="date"
+            erpAtajo="D"
+            name="pago"
+            [disabled]="soloLectura()"
+            [(ngModel)]="fechaPago"
+          />
         </mat-form-field>
         <button mat-stroked-button type="button" erpAtajo="U" (click)="calcular()">
           <mat-icon>calculate</mat-icon> Recalcular
@@ -276,13 +292,14 @@ const iso = (d: Date) =>
       </ejs-grid>
     </div>
     <div class="acciones">
-      <span class="ayuda">Clic o Enter en un empleado para sus novedades. Validar sigue en el ERP actual.</span>
-      <button mat-stroked-button type="button" erpAtajo="B" [disabled]="!puedeGuardar()" (click)="guardar(0)">
-        <mat-icon>save_as</mat-icon> Guardar como borrador
-      </button>
-      <button mat-flat-button type="button" erpAtajo="K" [disabled]="!puedeGuardar()" (click)="guardar(1)">
+      <span class="ayuda"
+        >Clic o Enter en un empleado para sus novedades. Validar sigue en el ERP actual.</span
+      >
+      @if (!soloLectura()) {
+      <button mat-flat-button type="button" erpAtajo="K" [disabled]="!puedeGuardar()" (click)="guardar()">
         <mat-icon>save</mat-icon> Guardar nómina
       </button>
+      }
     </div>
     @if (abierta(); as f) {
       <erp-panel-lateral
@@ -407,6 +424,10 @@ export class LiquidadorNomina implements OnInit {
   private readonly dialogo = inject(MatDialog);
   /** Se volvió al listado; `true` si se guardó una nómina. */
   readonly volver = output<boolean>();
+  /** Liquidación guardada que se abre para editar (o ver, si está validada). */
+  readonly idLiquidacion = input<number | null>(null);
+  protected readonly abierta_ = signal<LiquidacionAbierta | null>(null);
+  protected readonly soloLectura = computed(() => this.abierta_()?.soloLectura === true);
 
   protected readonly meses = MESES;
   protected readonly pantalla = signal<PantallaLiquidador | null>(null);
@@ -477,7 +498,7 @@ export class LiquidadorNomina implements OnInit {
       .map(([id]) => this.nombres.get(Number(id)) ?? `#${id}`),
   );
   protected readonly puedeGuardar = computed(
-    () => !this.ocupado() && (this.resultado()?.filas.length ?? 0) > 0,
+    () => !this.ocupado() && !this.soloLectura() && (this.resultado()?.filas.length ?? 0) > 0,
   );
   protected readonly urlFila = (f: Fila): string | null => '/v/usuarios/' + f.rowid;
 
@@ -490,8 +511,22 @@ export class LiquidadorNomina implements OnInit {
     try {
       const p = await this.api.pantallaLiquidador();
       this.pantalla.set(p);
+      for (const e of p.aData) this.nombres.set(e.rowid, e.nombre ?? `#${e.rowid}`);
       this.anio = p.currentYear;
       if (p.payTerm === 3) this.periodo = 1;
+      const id = this.idLiquidacion();
+      if (id) {
+        const a = await this.api.abrirLiquidacion(id);
+        this.abierta_.set(a);
+        this.anio = a.anio;
+        this.mes = a.mes;
+        this.periodo = a.periodo;
+        this.centroCosto = a.centroCosto;
+        this.fechaPago = a.fechaPago;
+        this.manuales.set(
+          Object.fromEntries(Object.entries(a.empleados).map(([k, v]) => [Number(k), v])),
+        );
+      }
     } catch (e) {
       this.error.set(mensajeDeError(e));
       this.ocupado.set(false);
@@ -526,6 +561,7 @@ export class LiquidadorNomina implements OnInit {
         mes: this.mes,
         periodo: this.periodo,
         centroCosto: this.centroCosto,
+        idLiquidacion: this.abierta_()?.id ?? 0,
         empleados: this.manuales(),
       });
       for (const f of r.filas) this.nombres.set(f.rowid, f.nombre);
@@ -567,14 +603,14 @@ export class LiquidadorNomina implements OnInit {
     );
   }
 
-  protected async guardar(status: 0 | 1): Promise<void> {
+  protected async guardar(): Promise<void> {
     const r = this.resultado();
     if (!r || !this.fechaPago) {
       this.error.set('Elija la fecha de pago.');
       return;
     }
     const si = await confirmar(this.dialogo, {
-      titulo: status === 1 ? 'Guardar nómina' : 'Guardar borrador',
+      titulo: 'Guardar nómina',
       mensaje: `¿Guardar la nómina del ${r.inicioPeriodo} al ${r.finPeriodo} con ${r.filas.length} empleados y un neto de ${this.total('pagoNeto')}? Se paga el ${this.fechaPago}.`,
       aceptar: 'Guardar',
     });
@@ -587,18 +623,18 @@ export class LiquidadorNomina implements OnInit {
         endtimepay: r.finPeriodo,
         paytime: this.fechaPago,
         centroCosto: this.centroCosto,
-        status,
-        idLiquidacion: 0,
+        // Siempre activa, como el liquidador de Dolibarr: se puede editar hasta validarla.
+        status: 1,
+        idLiquidacion: this.abierta_()?.id ?? 0,
         aPayroll: r.filas.map((f) => f.fila),
       });
       let mensaje = g.message;
-      if (status === 1) {
-        try {
-          const p = await this.api.recalcularProvisiones(r.inicioPeriodo);
-          if (p.status !== 200) mensaje += ` Provisión: ${p.message}`;
-        } catch (e) {
-          mensaje += ` La provisión del mes no se recalculó: ${mensajeDeError(e)}`;
-        }
+      // Después de guardar, la provisión del mes (supplies), como Dolibarr.
+      try {
+        const p = await this.api.recalcularProvisiones(r.inicioPeriodo);
+        if (p.status !== 200) mensaje += ` Provisión: ${p.message}`;
+      } catch (e) {
+        mensaje += ` La provisión del mes no se recalculó: ${mensajeDeError(e)}`;
       }
       this.aviso.open(mensaje, 'Cerrar', { duration: 8000 });
       this.volver.emit(true);

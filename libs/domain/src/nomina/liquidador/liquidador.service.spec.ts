@@ -34,14 +34,47 @@ const pantalla = {
   ],
 };
 
-function servicio() {
+function servicio(extra: Record<string, unknown> = {}) {
   const datos = {
-    pantalla: () => Promise.resolve(pantalla),
+    pantalla: (_a: unknown, id: number) =>
+      Promise.resolve({
+        ...pantalla,
+        liqInicialId: id,
+        liqInicialRef: id ? 'NOM-2026-4-I' : '',
+        liqInicialReadonly: false,
+        yearInicial: 2026,
+        mesInicial: 4,
+        periodoInicial: 1,
+        liqInicialCentroCosto: 0,
+        fechaPagoInicial: '2026-04-15',
+      }),
+    empleadosLiquidacion: () =>
+      Promise.resolve([{ rowid: 9, nombre: 'Inactivo', salary: '2000000', statut: 0 }]),
+    borrador: () =>
+      Promise.resolve({
+        1: {
+          salary: '2300000',
+          diurna: '2',
+          bonoOcasional: '50000',
+          bonosOcasionalesJson: [{ concepto: 'Meta', valor: '50000', cuenta: '' }],
+          ajusteDias: { dias: '1', motivo: 'Permiso' },
+          heDetalle: [],
+        },
+        9: { salary: '2000000' },
+      }),
+    ...extra,
     vacaciones: () => Promise.resolve({}),
     primas: () => Promise.resolve({}),
     interesesCesantias: () => Promise.resolve({}),
     recurrentesPeriodo: () =>
-      Promise.resolve({ 2: { bonosRecurrentes: '100000', deduccionesRecurrentes: '0' } }),
+      Promise.resolve({
+        2: {
+          bonosRecurrentes: '100000',
+          bonosRecurrentesJson: { 4: { rowid: 4, value: '100000', valueSet: '100000' } },
+          deduccionesRecurrentes: '0',
+          deduccionesRecurrentesJson: {},
+        },
+      }),
     retencion: () => Promise.resolve({}),
   } as unknown as LiquidacionDatosService;
   const novedades = {
@@ -90,5 +123,54 @@ describe('LiquidadorService.calcular', () => {
         empleados: { '1': { valores: { bonoOcasional: '-5' } } },
       }),
     ).rejects.toThrow();
+  });
+
+  it('desgloses para el guardado: recurrentes, ocasionales y vacaciones', async () => {
+    const r = await servicio().calcular(actor, {
+      anio: 2026,
+      mes: 4,
+      periodo: 1,
+      empleados: { '1': { valores: { bonoOcasional: '30000' } } },
+    });
+    const ana = r.filas[0].fila;
+    expect(ana.bonosOcasionalesJson).toEqual([
+      { concepto: 'Bono%20ocasional', valor: '30000', cuenta: '' },
+    ]);
+    expect(ana.vacacionesDetalle).toEqual([]);
+    const luis = r.filas[1].fila;
+    expect(luis.bonosRecurrentesDetalle).toEqual([{ id: 4, valor: '100000' }]);
+    expect(luis.deduccionesRecurrentesJson).toEqual({});
+  });
+});
+
+describe('LiquidadorService.abrir', () => {
+  it('lo digitado de cada empleado, el salario guardado y los activos que no estaban, excluidos', async () => {
+    const a = await servicio().abrir(actor, 7);
+    expect(a).toMatchObject({ id: 7, ref: 'NOM-2026-4-I', anio: 2026, mes: 4, periodo: 1 });
+    expect(a.empleados['1']).toMatchObject({
+      horas: { diurna: 2 },
+      valores: { bonoOcasional: '50000' },
+      salario: '2300000',
+      ajusteDias: 1,
+      ajusteMotivo: 'Permiso',
+    });
+    expect(a.empleados['2']).toEqual({ excluido: true });
+    expect(a.empleados['3']).toEqual({ excluido: true });
+  });
+  it('al calcular la editada entran los guardados inactivos y el salario guardado', async () => {
+    const s = servicio();
+    const a = await s.abrir(actor, 7);
+    const r = await s.calcular(actor, {
+      anio: 2026,
+      mes: 4,
+      periodo: 1,
+      idLiquidacion: 7,
+      empleados: a.empleados,
+    });
+    expect(r.filas.map((f) => f.rowid)).toEqual([1, 9]);
+    expect(r.filas[0].fila.salary).toBe('2300000');
+    expect(r.filas[0].fila.bonosOcasionalesJson).toEqual([
+      { concepto: 'Meta', valor: '50000', cuenta: '' },
+    ]);
   });
 });

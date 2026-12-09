@@ -126,11 +126,11 @@ const MESES = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (liquidando()) {
-      <erp-liquidador-nomina (volver)="alVolver($event)" />
+      <erp-liquidador-nomina [idLiquidacion]="idLiquidador()" (volver)="alVolver($event)" />
     } @else {
     <div class="cabecera-listado">
       @if (puedeLiquidar()) {
-        <button mat-flat-button type="button" class="nueva" erpAtajo="N" (click)="liquidando.set(true)">
+        <button mat-flat-button type="button" class="nueva" erpAtajo="N" (click)="abrirLiquidador(null)">
           <mat-icon>add</mat-icon> Nueva liquidación
         </button>
       }
@@ -320,7 +320,11 @@ const MESES = [
         (cerrar)="abierta.set(null)"
       >
         @for (x of [l]; track x.llt_rowid) {
-          <erp-detalle-liquidacion [liquidacion]="x" (eliminada)="eliminada()" />
+          <erp-detalle-liquidacion
+            [liquidacion]="x"
+            (eliminada)="eliminada()"
+            (abrirLiquidador)="abrirLiquidador($event)"
+          />
         }
       </erp-panel-lateral>
     }
@@ -378,6 +382,8 @@ export class ListadoNominas implements OnInit {
   protected readonly estados = ESTADOS_LIQUIDACION;
   /** El liquidador abierto (en vez del listado). */
   protected readonly liquidando = signal(false);
+  /** La liquidación guardada que se abrió en el liquidador (null: una nueva). */
+  protected readonly idLiquidador = signal<number | null>(null);
   protected readonly puedeLiquidar = computed(() => this.sesion.tiene('nomina.liquidador.write'));
   protected readonly meses = MESES;
   private readonly hoy = new Date();
@@ -441,6 +447,12 @@ export class ListadoNominas implements OnInit {
   protected abrir(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
     if (f) this.abierta.set(f.original);
+  }
+
+  protected abrirLiquidador(id: number | null): void {
+    this.abierta.set(null);
+    this.idLiquidador.set(id);
+    this.liquidando.set(true);
   }
 
   protected alVolver(guardada: boolean): void {

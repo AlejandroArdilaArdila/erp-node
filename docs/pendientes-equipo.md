@@ -4698,3 +4698,30 @@ Pendiente (sigue en Dolibarr o por hacer):
   aún no se digitan en la web; se calcula con ellos en cero.
 - Libranzas del período automáticas y horas automáticas de turnos.
 - Validar y contabilizar (etapa 5).
+
+### Aplicación web: editar liquidaciones guardadas (N3d-3) y desgloses del guardado
+
+- `GET /api/web/nomina/liquidacion/:id/edicion` (`LiquidadorService.abrir`, como hidratarBorrador):
+  período, centro de costo, fecha de pago y lo digitado de cada empleado (horas, devengos,
+  deducciones, días quitados con su motivo, salario básico guardado y el detalle de los ocasionales).
+  Los activos que no estaban en la liquidación quedan excluidos; al calcular la editada entran también
+  los guardados que hoy están inactivos. En la web: "Editar en el liquidador" (o "Ver", si está
+  validada) en el detalle de una liquidación; el período queda fijo.
+- Corrige lo publicado en N3d-2 (nadie había podido guardar en producción: falta el GRANT): la fila
+  no llevaba los desgloses que el guardado registra por concepto. Ahora lleva
+  `deduccionesRecurrentesJson` y `bonosRecurrentesDetalle` (recurrentes por concepto), `vacacionesDetalle`
+  (pagos de vacaciones: sin él se podrían volver a pagar), `bonosOcasionalesJson` /
+  `deduccionesOcasionalesJson` (concepto y cuenta; una línea con el concepto por defecto si no hay
+  detalle) y el motivo del ajuste de días. Las libranzas dejan de digitarse: llegan de la pantalla con
+  sus cuotas y se abonan al guardar, como en Dolibarr.
+- La web ya no guarda "borradores": siempre guarda activa (editable hasta validarla), como el
+  liquidador de Dolibarr.
+
+Verificado en el banco: NOM-2026-4-I (guardada en Dolibarr) reabierta y recalculada: 48 de 49 iguales
+(±1 peso; el otro es un empleado al que la prueba le cambió la fecha de ingreso). NOM-2026-5-I guardada,
+reabierta (recupera horas, bono y salario), editada (deducción ocasional con concepto y 1 día menos con
+motivo) y guardada sobre la misma liquidación: 48 filas, sin duplicados, conceptos registrados.
+
+**Pendiente en la API de guardar (de la etapa 4):** `POST /nominas` acepta `status: 0`, pero esas filas
+quedan invisibles para el guardado y el borrador (solo miran estados 1 y 2): un segundo guardado del
+mismo período falla por referencia duplicada. ¿Quitar el estado 0 o tratarlo como los demás?

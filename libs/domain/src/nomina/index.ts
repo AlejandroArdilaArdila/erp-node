@@ -76,6 +76,7 @@ export {
   CAMPOS_MANUALES,
   type EntradaCalculo,
   type FilaCalculada,
+  type LiquidacionAbierta,
   LiquidadorService,
   type ManualEmpleado,
   type ResultadoCalculo,
