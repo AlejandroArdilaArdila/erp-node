@@ -373,6 +373,89 @@ export const ORDENABLES_LOG = ['fullname', 'empleado', 'descripcion', 'tms'];
 
 const pagina = <T>(r: PaginaNomina<T>) => ({ filas: r.rowData, total: r.count });
 
+
+// ---- Liquidador (N3d) ----
+
+export interface PantallaLiquidador {
+  payTerm: number;
+  currentYear: number;
+  semanaHabil: number;
+  usaCentroCosto: boolean;
+  centrosCostos: Array<{ rowid: number; fk_padre: number; titulo: string }>;
+  advertenciasHorasExtra: string[];
+}
+
+export const CATEGORIAS_HORAS = [
+  ['diurna', 'Extra diurna'],
+  ['extraNocturna', 'Extra nocturna'],
+  ['nocturna', 'Recargo nocturno'],
+  ['dominical', 'Dominical / festivo'],
+  ['dominicalNocturna', 'Dominical nocturno'],
+  ['dominicalExtra', 'Extra dominical diurna'],
+  ['dominicalExtraNocturna', 'Extra dominical nocturna'],
+] as const;
+export type CategoriaHoras = (typeof CATEGORIAS_HORAS)[number][0];
+
+/** Valores que nómina digita en una fila (devengos y deducciones de nomina2.js). */
+export const CAMPOS_DEVENGO = [
+  ['bonoOcasional', 'Bono ocasional'],
+  ['bonificacion', 'Bonificación'],
+  ['dotacion', 'Dotación'],
+  ['helpPay', 'Auxilio salarial'],
+  ['helpPayNs', 'Auxilio no salarial'],
+  ['viaticos', 'Viáticos salariales'],
+  ['viaticosNs', 'Viáticos no salariales'],
+  ['primaNs', 'Prima no salarial'],
+  ['teletrabajo', 'Auxilio de teletrabajo'],
+  ['apoyo_sostenimiento', 'Apoyo de sostenimiento'],
+  ['anticipos', 'Anticipo salarial'],
+  ['indemnizacion', 'Indemnización'],
+  ['reintegro', 'Reintegro'],
+] as const;
+export const CAMPOS_DEDUCCION = [
+  ['deduccionOcasional', 'Deducción ocasional'],
+  ['libranza', 'Libranzas del período'],
+  ['anticiposNegativos', 'Descontar anticipo'],
+  ['sancionPrivada', 'Sanción privada'],
+  ['sancionPublica', 'Sanción pública'],
+  ['retencionIca', 'Retención de ICA'],
+] as const;
+export type CampoManual =
+  | (typeof CAMPOS_DEVENGO)[number][0]
+  | (typeof CAMPOS_DEDUCCION)[number][0];
+
+export interface ManualEmpleado {
+  excluido?: boolean;
+  ajusteDias?: number;
+  horas?: Partial<Record<CategoriaHoras, number>>;
+  valores?: Partial<Record<CampoManual, string>>;
+  retencion?: { catalogos?: Record<string, Record<string, string>> };
+}
+
+export interface FilaLiquidador {
+  rowid: number;
+  nombre: string;
+  /** La fila con la forma de nomina2.js (montos como texto decimal). */
+  fila: Record<string, unknown>;
+  retencion: string | null;
+}
+
+export interface ResultadoCalculo {
+  inicio: string;
+  fin: string;
+  inicioPeriodo: string;
+  finPeriodo: string;
+  diasComercial: number;
+  tipoNomina: number;
+  filas: FilaLiquidador[];
+}
+
+export interface RespuestaGuardarNomina {
+  message: string;
+  id_liquidacion: number;
+  usuarios_ingresados: Record<string, string>;
+}
+
 const BASE = '/api/web/nomina';
 const NOMINAS = `${BASE}/nominas`;
 const CONF = `${BASE}/configuracion`;
@@ -641,6 +724,42 @@ export class NominaApi {
   async acciones(q: ConsultaServidor): Promise<{ filas: AccionUsuario[]; total: number }> {
     return pagina(
       await firstValueFrom(this.http.post<PaginaNomina<AccionUsuario>>(`${NOMINAS}/log/consulta`, q)),
+    );
+  }
+
+
+  // Liquidador
+  pantallaLiquidador(): Promise<PantallaLiquidador> {
+    return firstValueFrom(this.http.get<PantallaLiquidador>(`${BASE}/liquidacion/pantalla`));
+  }
+  calcularNomina(entrada: {
+    anio: number;
+    mes: number;
+    periodo: number;
+    centroCosto: number;
+    empleados: Record<string, ManualEmpleado>;
+  }): Promise<ResultadoCalculo> {
+    return firstValueFrom(
+      this.http.post<ResultadoCalculo>(`${BASE}/liquidacion/calcular`, entrada),
+    );
+  }
+  guardarNomina(cuerpo: {
+    starttimepayroll: string;
+    endtimepay: string;
+    paytime: string;
+    centroCosto: number;
+    status: 0 | 1;
+    idLiquidacion: number;
+    aPayroll: Array<Record<string, unknown>>;
+  }): Promise<RespuestaGuardarNomina> {
+    return firstValueFrom(this.http.post<RespuestaGuardarNomina>(NOMINAS, cuerpo));
+  }
+  recalcularProvisiones(starttimepayroll: string): Promise<{ message: string; status: number }> {
+    return firstValueFrom(
+      this.http.post<{ message: string; status: number }>(
+        `${BASE}/provisiones/recalcular-por-nomina`,
+        { starttimepayroll, status: 1 },
+      ),
     );
   }
 

@@ -37,6 +37,14 @@ export function configurarApp(app: NestExpressApplication): void {
     `/${config.http.prefijo}/web/informes/pdf`,
     (req: Request, res: Response, sig: NextFunction) => jsonPdf(req, res, sig),
   );
+  // La nómina guarda una fila completa por empleado (aPayroll, como Dolibarr) y el liquidador manda lo
+  // digitado de todos: con unas decenas de empleados ya pasan los 100 KB por defecto.
+  const jsonNomina = express.json({ limit: '4mb' });
+  for (const ruta of ['web/nomina/nominas', 'web/nomina/liquidacion']) {
+    app.use(`/${config.http.prefijo}/${ruta}`, (req: Request, res: Response, sig: NextFunction) =>
+      jsonNomina(req, res, sig),
+    );
+  }
   app.setGlobalPrefix(config.http.prefijo);
   app.useGlobalPipes(crearValidationPipe());
   app.useGlobalFilters(new HttpExceptionFilter(!config.esProduccion));

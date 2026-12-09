@@ -905,3 +905,13 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Verificación:** unitarias (3), `npm run check` (4096 + 432) y banco: abril 2026 quincena 1
   contra NOM-2026-4-I (guardada desde Dolibarr): 48 de 48 iguales salvo 1 peso de auxilio (redondeo
   exacto de ,5; decisión pendiente).
+
+### Nómina N3d-2: liquidador en la web (2026-12-09)
+
+- "Nueva liquidación" en la pestaña Liquidaciones: período, grilla calculada en el servidor, panel de
+  novedades por empleado, guardar activa o borrador (+ provisión del mes).
+- Hallazgo en el banco: el guardado de 48 empleados (112 KB) superaba el límite JSON de 100 KB: límite
+  de 4 MB para las rutas de nómina (como el PDF de informes).
+- **Verificación:** `npm run check` (4096 + 432), `web:test` (178) y banco: liquidador con 48
+  empleados, panel (2 horas extra + bono recalculan), borrador NOM-2026-5-I guardado igual a lo
+  calculado. Editar guardadas, catálogos de retención y exportaciones quedan pendientes.

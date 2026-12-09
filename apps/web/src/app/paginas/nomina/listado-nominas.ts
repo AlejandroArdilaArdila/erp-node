@@ -10,6 +10,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
@@ -29,9 +30,11 @@ import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { DetalleLiquidacion } from './detalle-liquidacion';
+import { LiquidadorNomina } from './liquidador-nomina';
 import {
   type EstadisticasNomina,
   type EstadoLiquidacion,
@@ -97,7 +100,9 @@ const MESES = [
  * las tarjetas por estado del año. Clic o Enter en una liquidación: panel con sus totales y sus
  * empleados. Crear, editar, validar y descargar siguen en el liquidador del ERP actual (etapa N3).
  *
- * Atajos: A año, M mes (y los de la grilla).
+ * "Nueva liquidación" abre el liquidador (liquidador-nomina.ts) en lugar del listado.
+ *
+ * Atajos: N nueva liquidación, A año, M mes (y los de la grilla).
  */
 @Component({
   selector: 'erp-listado-nominas',
@@ -109,6 +114,8 @@ const MESES = [
     FiltroColumnaComponente,
     FormsModule,
     GridModule,
+    LiquidadorNomina,
+    MatButtonModule,
     MatFormFieldModule,
     MatIconModule,
     MatSelectModule,
@@ -118,7 +125,15 @@ const MESES = [
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (liquidando()) {
+      <erp-liquidador-nomina (volver)="alVolver($event)" />
+    } @else {
     <div class="cabecera-listado">
+      @if (puedeLiquidar()) {
+        <button mat-flat-button type="button" class="nueva" erpAtajo="N" (click)="liquidando.set(true)">
+          <mat-icon>add</mat-icon> Nueva liquidación
+        </button>
+      }
       <mat-form-field class="corto">
         <mat-label>Año</mat-label>
         <mat-select erpAtajo="A" [ngModel]="anio()" (ngModelChange)="anio.set($event)">
@@ -309,6 +324,7 @@ const MESES = [
         }
       </erp-panel-lateral>
     }
+    }
   `,
   styles:
     ESTILOS_GRILLA +
@@ -321,6 +337,9 @@ const MESES = [
     }
     .corto {
       width: 9rem;
+    }
+    .nueva {
+      margin: 0.5rem 0 1.25rem;
     }
     .tarjetas {
       display: flex;
@@ -352,10 +371,14 @@ const MESES = [
 })
 export class ListadoNominas implements OnInit {
   private readonly api = inject(NominaApi);
+  private readonly sesion = inject(SesionService);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 
   protected readonly estados = ESTADOS_LIQUIDACION;
+  /** El liquidador abierto (en vez del listado). */
+  protected readonly liquidando = signal(false);
+  protected readonly puedeLiquidar = computed(() => this.sesion.tiene('nomina.liquidador.write'));
   protected readonly meses = MESES;
   private readonly hoy = new Date();
   protected readonly anios = Array.from({ length: 8 }, (_, i) => this.hoy.getFullYear() + 1 - i);
@@ -418,6 +441,11 @@ export class ListadoNominas implements OnInit {
   protected abrir(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
     if (f) this.abierta.set(f.original);
+  }
+
+  protected alVolver(guardada: boolean): void {
+    this.liquidando.set(false);
+    if (guardada) this.recargar();
   }
 
   protected eliminada(): void {

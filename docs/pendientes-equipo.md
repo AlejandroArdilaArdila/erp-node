@@ -4672,3 +4672,29 @@ redondeo exacto (1 peso más por quincena) o se paga como Dolibarr?
 Pendiente: horas automáticas de turnos (prefetchRecargosRotativos; mercaboy no usa turnos), libranzas
 del período (hoy como valor digitado) y que `POST /nominas` recalcule en el servidor en vez de confiar
 en los valores que llegan.
+
+### Aplicación web: liquidador de nómina (N3d-2)
+
+Pestaña Liquidaciones → "Nueva liquidación" (`nomina.liquidador.write`): período (año, mes, quincena o
+semana), centro de costo, fecha de pago (el cierre, hacia atrás si cae en domingo o en sábado L-V) y la
+grilla de empleados calculada en el servidor (`POST /liquidacion/calcular`). Clic en un empleado:
+panel con días a descontar, excluir, horas extra por tipo, devengos y deducciones digitados y "Calcular
+retención". Guarda con `POST /nominas` (activa o borrador) y, si es activa, recalcula la provisión del
+mes (`POST /provisiones/recalcular-por-nomina`), como Dolibarr.
+
+Corrige / cambia:
+
+- El cuerpo JSON de `/web/nomina/nominas` y `/web/nomina/liquidacion` admite hasta 4 MB (con el límite
+  por defecto de 100 KB, 48 empleados ya no cabían: 112 KB).
+
+Verificado en el banco: mayo de 2026 quincena 1 calculado y guardado como borrador (NOM-2026-5-I):
+el neto y la fila de un empleado con 2 horas extra y un bono quedan iguales a lo calculado.
+
+Pendiente (sigue en Dolibarr o por hacer):
+
+- Editar una liquidación guardada (rehidratar lo digitado: `:id/borrador`), separar por centro de
+  costo, plantilla Excel de novedades, desprendibles (ZIP / correo), Excel y PDF.
+- Retención: los valores de los catálogos del asistente (rentas de trabajo, no constitutivos, exentas)
+  aún no se digitan en la web; se calcula con ellos en cero.
+- Libranzas del período automáticas y horas automáticas de turnos.
+- Validar y contabilizar (etapa 5).
