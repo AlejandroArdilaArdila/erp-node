@@ -8,6 +8,7 @@ import { ConceptosNomina } from './conceptos-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { ListadoNominas } from './listado-nominas';
+import { CesantiasNomina } from './cesantias-nomina';
 import { PrimasNomina } from './primas-nomina';
 import { ProvisionesNomina } from './provisiones-nomina';
 import { SeguridadSocialNomina } from './seguridad-social-nomina';
@@ -19,8 +20,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * encendida (NOMINA_WEB); si no, "en migración" y se sigue usando en Dolibarr. Se migra por etapas
  * (docs/nomina.md): Liquidaciones e Historial (nomina.liquidador.read), Configuración (empleados,
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
- * (administradores), Provisiones, Vacaciones (nomina.empleados.read) y Primas (nomina.liquidador.read).
- * Cesantías, novedades y turnos siguen en Dolibarr.
+ * (administradores), Provisiones, Vacaciones y Cesantías (nomina.empleados.read) y Primas
+ * (nomina.liquidador.read). Novedades y turnos siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-nomina',
@@ -33,6 +34,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     ListadoNominas,
     MatIconModule,
     MatTabsModule,
+    CesantiasNomina,
     PrimasNomina,
     ProvisionesNomina,
     SeguridadSocialNomina,
@@ -47,7 +49,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> Cesantías, novedades y turnos todavía se hacen en el ERP actual.
+          <mat-icon>info</mat-icon> Novedades y turnos todavía se hacen en el ERP actual.
         </p>
       </header>
       @if (verListado() || verVacaciones() || verConfiguracion() || admin()) {
@@ -76,6 +78,12 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             <mat-tab>
               <ng-template mat-tab-label><mat-icon class="icono-pestana">redeem</mat-icon> Primas</ng-template>
               <ng-template matTabContent><erp-primas-nomina /></ng-template>
+            </mat-tab>
+          }
+          @if (verVacaciones()) {
+            <mat-tab>
+              <ng-template mat-tab-label><mat-icon class="icono-pestana">account_balance</mat-icon> Cesantías</ng-template>
+              <ng-template matTabContent><erp-cesantias-nomina /></ng-template>
             </mat-tab>
           }
           @if (verConfiguracion()) {

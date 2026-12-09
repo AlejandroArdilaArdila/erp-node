@@ -4983,3 +4983,25 @@ Correcciones:
 - **Pendiente:** mercaboy no tiene 2021–2026 en "Nomina Año Fiscal" (la nómina usa las constantes).
   Conviene cargarlos en "Valores del año" para que los años anteriores se calculen con sus propios
   valores.
+
+### Aplicación web: cesantías e intereses (T6c: comparador y pantalla)
+
+Pestaña "Cesantías" en Nómina (`nomina.empleados.read`; registrar `.write`, eliminar `.delete`) sobre
+`/api/web/nomina/cesantias`: por liquidar del año elegido (días, auxilio, base, cesantías e intereses
+calculados por el servidor; la base se puede corregir a mano y el servidor recalcula), registrar el
+año (solo si ya terminó; el año en curso se muestra como proyección al 31 de diciembre), historial
+con eliminar (si no está pagada) y pendientes de pago.
+
+- Comparador `sql/diagnostico/comparar-nomina-cesantias.mts` (puente
+  `sql/diagnostico/php/nomina-cesantias-copia.php`): 11 comparaciones contra el PHP real, cero
+  diferencias y 7 esperadas. Registra 2025 (año cerrado; el banco no tiene nóminas de 2025) y lee
+  2026 (en curso). Para comparar las fórmulas aplica al PHP la corrección del auxilio (base +
+  auxilio, cesantías = base × días ÷ 360, intereses = cesantías × días × 12 % ÷ 360).
+- Esperadas: sin nóminas en el año la base lleva el auxilio de transporte (el PHP, solo el salario);
+  el año en curso se corta al 31/12 con días 360 (el PHP cortaba hoy con los días liquidados); quien
+  entra después del año no sale; registrar dos veces 409; eliminar sin cesantías 404 (el PHP decía
+  que las había eliminado); erp-node no registra un año que no ha terminado.
+- **Siguen en Dolibarr:** consignar al fondo con egreso (`registrarEgresoCesantias`).
+- **Pendiente:** sin la fila del año en "Valores del año", el auxilio sale de las constantes (valores
+  de hoy): las cesantías de 2025 se calcularían con el auxilio de 2026 (249.095 en vez de 200.000).
+  Cargar 2021–2026 en "Valores del año" antes de registrar años anteriores.

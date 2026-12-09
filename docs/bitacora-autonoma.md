@@ -1074,3 +1074,16 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T6b publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`,
   `pm2 reload`, health 200; `primas/estadisticas` sin sesión 401, `POST primas` y
   `primas/pendientes/consulta` sin sesión 403) y web (`web:build`, `restorecon`).
+
+### Plan desasistido de nómina: T6c cesantías (2026-12-09)
+
+- Pedido del usuario: "sí, sigue con T6c".
+- Comparador `comparar-nomina-cesantias.mts` contra el PHP real: 11 comparaciones, cero diferencias
+  (7 esperadas: las correcciones ya documentadas de cesantías). La corrección del auxilio del año
+  (T6b) también aplica aquí.
+- Pestaña "Cesantías" en Nómina: por liquidar (base manual recalculada por el servidor, registrar
+  el año cerrado), historial con eliminar y pendientes de pago. Consignar al fondo sigue en
+  Dolibarr.
+- **Verificación:** `npm run check` (4155 + 436), `web:test` (178), banco: registrar 2025, ver el
+  historial, eliminarlas desde la pantalla (la copia quedó sin cesantías) y la proyección de 2026.
+- No necesita GRANT nuevo (`llx_cesantias` está en `sql/2026-12-08_nomina-escrituras.sql`).
