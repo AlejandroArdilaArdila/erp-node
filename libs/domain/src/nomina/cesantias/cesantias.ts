@@ -36,7 +36,7 @@ export interface EmpleadoCesantias {
   novedades: readonly NovedadNoComputable[];
 }
 
-/** Salario mínimo y auxilio de transporte del año (llx_c_nomina_configuracion). */
+/** Salario mínimo y auxilio de transporte del año (ParametrosNominaService.valoresAnio). */
 export interface ValoresAnio {
   smmlv: Decimal;
   auxilio: Decimal;

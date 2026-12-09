@@ -226,6 +226,24 @@ export class BaseNominaRepositorio {
   }
 
   /**
+   * Salario mínimo y auxilio de transporte del año fiscal exacto (llx_c_nomina_configuracion), como
+   * texto; null si ese año no está configurado.
+   */
+  async valoresAnioFiscal(
+    anio: number,
+    ej: LegacyEjecutor = this.db,
+  ): Promise<{ smmlv: string; auxilio: string } | null> {
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT CAST(salario_minimo AS CHAR) AS smmlv, CAST(auxilio_transporte AS CHAR) AS aux
+          FROM ${t('c_nomina_configuracion')} WHERE anio_fiscal = ${anio} LIMIT 1`,
+    );
+    const smmlv = texto(f?.smmlv);
+    const auxilio = texto(f?.aux);
+    return smmlv && auxilio ? { smmlv, auxilio } : null;
+  }
+
+  /**
    * Grupo de usuarios de nómina (nomina_getOrCreateGroupId, sin crearlo nunca): el de la constante
    * NOMINA_GROUP_ID si existe en la entidad; si no, el grupo llamado "Nómina" (la colación de la
    * base no distingue mayúsculas ni tildes, así que también encuentra el "NOMINA" de siempre).

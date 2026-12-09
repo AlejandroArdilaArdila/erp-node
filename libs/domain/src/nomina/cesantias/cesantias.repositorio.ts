@@ -15,7 +15,7 @@ import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import { diaSql, listaIds } from '../comun/sql.js';
 import { entero, enteroONulo, texto } from '../comun/valores.js';
 import type { NovedadNoComputable } from '../prestaciones/index.js';
-import { EGRESO_VALIDADO, type EmpleadoCesantias, type ValoresAnio } from './cesantias.js';
+import { EGRESO_VALIDADO, type EmpleadoCesantias } from './cesantias.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;
@@ -124,17 +124,6 @@ export class CesantiasRepositorio {
       (await this.base.tablaExiste('integros_comprobantes_egresos', ej)) &&
       (await this.base.columnaExiste('cesantias', 'fk_egreso', ej))
     );
-  }
-
-  /** Salario mínimo y auxilio del año (o del último año anterior configurado). */
-  async valoresAnio(anio: number): Promise<ValoresAnio | null> {
-    const [f] = await this.filas(
-      this.db,
-      sql`SELECT CAST(salario_minimo AS CHAR) AS smmlv, CAST(auxilio_transporte AS CHAR) AS aux
-          FROM ${t('c_nomina_configuracion')} WHERE anio_fiscal <= ${anio}
-          ORDER BY anio_fiscal DESC LIMIT 1`,
-    );
-    return f ? { smmlv: dec(f.smmlv), auxilio: dec(f.aux) } : null;
   }
 
   /** WHERE común: empleados activos del grupo de nómina con ingreso, con contrato laboral. */

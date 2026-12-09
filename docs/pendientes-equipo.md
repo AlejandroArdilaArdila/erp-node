@@ -4953,3 +4953,33 @@ Correcciones:
 - Corrige Dolibarr: `vacacionesUsuario` y el historial pedían `v.support`, columna que no existe en
   la tabla de vacaciones de mercaboy: la consulta fallaba (en el PHP también). El repositorio solo la
   pide si existe (`columnaExiste`) y si no devuelve `support` nulo.
+
+### Aplicación web: primas de servicios (T6b: comparador y pantalla)
+
+Pestaña "Primas" en Nómina (`nomina.liquidador.read`; registrar `.write`, eliminar `.delete`) sobre
+`/api/web/nomina/primas`: por registrar del año y semestre elegidos (con base manual por empleado y
+registrar todo el semestre), historial por semestre con su detalle y eliminar (si ninguna está
+pagada), pendientes de pago y anticipos (causado, anticipado, disponible y la liquidación previa del
+anticipo), con tarjetas del semestre.
+
+- Comparador `sql/diagnostico/comparar-nomina-primas.mts` (puente
+  `sql/diagnostico/php/nomina-primas-copia.php`): 34 comparaciones contra el PHP real, cero
+  diferencias y 4 esperadas (registrar dos veces, mensaje de eliminar con el número de filas,
+  eliminar sin primas 404 y unos pesos por el auxilio). Prepara cinco empleados con nóminas del
+  primer semestre de 2026 (uno de prestación de servicios, que no causa prima).
+- Diferencia esperada de unos pesos por empleado: erp-node suma a la base el auxilio de transporte
+  vigente del año (249.095) y el PHP promediaba el que pagaron las quincenas (124.547 × 2).
+- **Siguen en Dolibarr:** pagar la prima con egreso (`registrarEgresoPrima`), registrar y anular
+  anticipos (`registrarAnticipoPrima`, `anularAnticipoPrima`) y el Excel.
+
+Correcciones:
+
+- Primas y cesantías tomaban el salario mínimo y el auxilio del último año configurado en "Nomina
+  Año Fiscal" (`llx_c_nomina_configuracion`), que en mercaboy termina en 2020: con el mínimo de 2020
+  (877.802) un salario de 1.759.905 superaba dos mínimos y la base de la prima quedaba **sin auxilio
+  de transporte** (prima de 879.953 en vez de 1.004.500 en el semestre). Ahora las dos usan
+  `ParametrosNominaService.valoresAnio`, la regla del liquidador: la fila de ese año y, si no está,
+  las constantes `SALARIO_MINIMO` y `AUXILIO_TRANSPORTE`.
+- **Pendiente:** mercaboy no tiene 2021–2026 en "Nomina Año Fiscal" (la nómina usa las constantes).
+  Conviene cargarlos en "Valores del año" para que los años anteriores se calculen con sus propios
+  valores.

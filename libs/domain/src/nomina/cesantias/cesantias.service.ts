@@ -168,7 +168,7 @@ export class CesantiasService {
   }
 
   private async valores(anio: number) {
-    const v = await this.repo.valoresAnio(anio);
+    const v = await this.parametros.valoresAnio(anio);
     if (!v)
       throw new ConflictException({
         error: `No hay salario mínimo ni auxilio de transporte configurados para ${anio} (Valores anuales de nómina).`,

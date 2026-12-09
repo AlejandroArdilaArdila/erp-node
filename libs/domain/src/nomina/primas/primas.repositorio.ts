@@ -311,15 +311,6 @@ export class PrimasRepositorio {
     return new Map(f.map((o) => [entero(o.fk_user), dinero(o.total)]));
   }
 
-  /** SMMLV y auxilio de transporte del año (o del último año configurado antes de ese). */
-  async valoresAnio(anio: number): Promise<{ smmlv: Decimal; auxilio: Decimal } | null> {
-    const [o] = await this.filas(
-      sql`SELECT salario_minimo, auxilio_transporte FROM ${t('c_nomina_configuracion')}
-          ORDER BY (anio_fiscal <= ${anio}) DESC, anio_fiscal DESC LIMIT 1`,
-    );
-    return o ? { smmlv: dinero(o.salario_minimo), auxilio: dinero(o.auxilio_transporte) } : null;
-  }
-
   /** Anticipado vigente (egreso validado) por empleado en el semestre; null = todos. */
   async anticiposVigentes(
     anio: number,

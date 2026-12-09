@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { LegacyEjecutor } from '@erp/database';
 import { ConstantesService } from '@erp/domain/configuracion';
-import { phpEntero } from '@erp/shared';
+import { Decimal, phpEntero } from '@erp/shared';
 import { BaseNominaRepositorio } from './base-nomina.repositorio.js';
 import { type Festivos, tipoNomina } from './calendario.js';
 import { aniosEntre } from './fechas.js';
@@ -56,6 +56,20 @@ const NOMBRES = [
   'RIESGO_ARL_MINIMO',
 ];
 
+/** Salario mínimo y auxilio de transporte mensual de un año. */
+export interface ValoresDelAnio {
+  smmlv: Decimal;
+  auxilio: Decimal;
+}
+
+/** Texto numérico positivo a Decimal; null si no lo es. */
+const positivo = (v: string | undefined): Decimal | null => {
+  const t = (v ?? '').trim();
+  if (!/^\d+(\.\d+)?$/.test(t)) return null;
+  const d = Decimal.desdeTexto(t);
+  return d.mayorQue(Decimal.desdeTexto('0')) ? d : null;
+};
+
 /** Interpreta las constantes de nómina (los valores por omisión son los del PHP). */
 export function parametrosDe(v: ReadonlyMap<string, string>): ParametrosNomina {
   const horasMes = phpEntero(v.get('HORAS_MES')) || 240;
@@ -93,6 +107,24 @@ export class ParametrosNominaService {
   async idGrupoNomina(entidad: number, ej?: LegacyEjecutor): Promise<number | null> {
     const { idGrupoConstante } = await this.parametros();
     return this.base.grupoNomina(idGrupoConstante, entidad, ej);
+  }
+
+  /**
+   * Salario mínimo y auxilio de transporte del año, con la regla del liquidador
+   * (getDatosLiquidador): la fila de ese año en "Nomina Año Fiscal" (llx_c_nomina_configuracion) y,
+   * si no está, las constantes SALARIO_MINIMO y AUXILIO_TRANSPORTE. null si no hay ninguno.
+   *
+   * Corrige Dolibarr: primas y cesantías tomaban el último año configurado anterior (en mercaboy,
+   * 2020): con el mínimo de 2020 un salario de 1.759.905 superaba dos mínimos y la base quedaba sin
+   * auxilio de transporte, aunque la nómina sí lo pagaba.
+   */
+  async valoresAnio(anio: number, ej?: LegacyEjecutor): Promise<ValoresDelAnio | null> {
+    const f = await this.base.valoresAnioFiscal(anio, ej);
+    if (f) return { smmlv: Decimal.desdeTexto(f.smmlv), auxilio: Decimal.desdeTexto(f.auxilio) };
+    const c = await this.constantes.valores(['SALARIO_MINIMO', 'AUXILIO_TRANSPORTE']);
+    const smmlv = positivo(c.get('SALARIO_MINIMO'));
+    const auxilio = positivo(c.get('AUXILIO_TRANSPORTE'));
+    return smmlv && auxilio ? { smmlv, auxilio } : null;
   }
 
   /** Festivos de los años que toca el rango. */

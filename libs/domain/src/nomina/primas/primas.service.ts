@@ -165,7 +165,7 @@ export class PrimasService {
         this.repo.vacaciones(ids, desde, hasta),
         this.repo.bonosRecurrentes(ids, fin),
         this.repo.anticiposVigentes(anio, semestre, ids),
-        this.repo.valoresAnio(anio),
+        this.parametros.valoresAnio(anio),
       ]);
     const datos = new Map<number, { entrada: EntradaPrima; vacaciones: RangoPrima[] }>();
     for (const e of empleados) {

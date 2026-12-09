@@ -1055,3 +1055,18 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **T6a publicada (2026-12-09):** el usuario corrió `sql/2026-12-08_nomina-escrituras.sql`; API
   (`npm run build`, `pm2 reload`, health 200; `vacaciones/estadisticas` sin sesión 401, `POST
 vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:build`, `restorecon`).
+
+### Plan desasistido de nómina: T6b primas (2026-12-09)
+
+- Pedido del usuario: "sigamos por favor".
+- Comparador `comparar-nomina-primas.mts` contra el PHP real: 34 comparaciones, cero diferencias (4
+  esperadas). Encontró que primas y cesantías tomaban el salario mínimo de 2020 (último año de
+  `llx_c_nomina_configuracion` en mercaboy) y dejaban la base sin auxilio de transporte: corregido
+  con `ParametrosNominaService.valoresAnio` (regla del liquidador) y prueba de regresión.
+- Pestaña "Primas" en Nómina: por registrar (base manual, registrar el semestre), historial con
+  detalle y eliminar, pendientes de pago y anticipos (liquidación previa). Pagos con egreso y
+  anticipos siguen en Dolibarr.
+- **Verificación:** `npm run check` (4155 + 436), `web:test` (178), banco: registrar las primas del
+  primer semestre de 2026, ver el detalle, eliminarlas y calcular un anticipo (la copia del banco
+  quedó con fecha de ingreso y contrato en los empleados 78, 79, 80 y 82).
+- No necesita GRANT nuevo (`llx_prima` está en `sql/2026-12-08_nomina-escrituras.sql`, ya corrido).

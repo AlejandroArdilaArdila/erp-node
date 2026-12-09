@@ -62,19 +62,21 @@ function crear(sobre: Record<string, unknown> = {}, hoy = new Date(2026, 0, 20, 
     interesesRegistrados: vi.fn(async () => new Map([[3, d('264000')]])),
     ...sobre,
   };
-  const parametros = { idGrupoNomina: vi.fn(async () => 9) };
+  // valoresAnio vive en ParametrosNominaService; se arma con el de `sobre` para poder cambiarlo
+  const { valoresAnio, ...delRepo } = repo;
+  const parametros = { idGrupoNomina: vi.fn(async () => 9), valoresAnio };
   const soportes = { foto: vi.fn(async () => 'ana_mini.jpg') };
   const transacciones = {
     ejecutar: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn('tx')),
   } as unknown as TransaccionesLegado;
   const servicio = new CesantiasService(
-    repo as unknown as CesantiasRepositorio,
+    delRepo as unknown as CesantiasRepositorio,
     parametros as unknown as ParametrosNominaService,
     soportes as unknown as SoportesNovedadService,
     transacciones,
     { ahora: () => hoy },
   );
-  return { repo, parametros, servicio };
+  return { repo: delRepo, parametros, servicio };
 }
 
 const error = async (p: Promise<unknown>) =>
