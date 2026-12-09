@@ -88,6 +88,43 @@ export class ConsultaStockService {
     return { producto: datos, ...calcularKardex(historia, desde, pmp) };
   }
 
+  // ── Para otros dominios (dotación de nómina): solo lectura ──────────────────────────────
+
+  /** Bodegas abiertas para elegir de dónde sale o a dónde vuelve un producto. */
+  bodegasAbiertas(entity: number) {
+    return this.repositorio.bodegasAbiertas(entity);
+  }
+
+  /** Existencia de cada producto en la bodega (texto decimal; '0' si no hay fila). */
+  async existenciasEn(productos: readonly number[], bodega: number): Promise<Map<number, string>> {
+    const ids = [...new Set(productos)].filter((p) => p > 0);
+    const out = new Map(ids.map((id) => [id, '0']));
+    if (ids.length === 0 || bodega <= 0) return out;
+    for (const f of await this.repositorio.existenciasEn(ids, bodega)) out.set(f.id, f.existencia);
+    return out;
+  }
+
+  /** Ficha corta (ref, nombre, tipo, lotes) de los productos de la entidad. */
+  productosPorIds(ids: readonly number[], entity: number) {
+    const lista = [...new Set(ids)].filter((p) => p > 0);
+    return lista.length ? this.repositorio.productosPorIds(lista, entity) : Promise.resolve([]);
+  }
+
+  /** Productos almacenables sin lote (búsqueda), más los ya elegidos. */
+  buscarAlmacenables(entity: number, buscar: string | undefined, incluir: readonly number[]) {
+    const q = (buscar ?? '').trim().slice(0, 100);
+    return this.repositorio.buscarAlmacenables(
+      q,
+      [...new Set(incluir)].filter((p) => p > 0),
+      entity,
+    );
+  }
+
+  /** Causas de movimiento de integros activas, con su cuenta contable. */
+  causasActivas() {
+    return this.repositorio.causasActivas();
+  }
+
   buscarProductos(entity: number, buscar: string | undefined) {
     const q = (buscar ?? '').trim().slice(0, 100);
     return q ? this.repositorio.buscarProductos(q, entity) : Promise.resolve([]);
