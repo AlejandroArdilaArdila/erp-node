@@ -915,3 +915,8 @@ erp-node-mercaboy`, health 200; nómina sigue en 404 por `NOMINA_WEB` apagada) y
 - **Verificación:** `npm run check` (4096 + 432), `web:test` (178) y banco: liquidador con 48
   empleados, panel (2 horas extra + bono recalculan), borrador NOM-2026-5-I guardado igual a lo
   calculado. Editar guardadas, catálogos de retención y exportaciones quedan pendientes.
+
+### Publicación de N3 (2026-12-09)
+
+- Decisión del usuario: se deja el redondeo exacto de ,5 (auxilio 124.548 en vez de 124.547).
+- Publicado con su autorización: API y web con el cálculo en el servidor y el liquidador.

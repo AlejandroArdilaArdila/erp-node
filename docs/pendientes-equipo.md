@@ -4666,8 +4666,8 @@ servidor contra la liquidación NOM-2026-4-I guardada desde Dolibarr: 48 de 48 e
 **1 peso** de auxilio de transporte (249.095 / 30 × 15 = 124.547,5: Dolibarr paga 124.547 por coma
 flotante, el servidor 124.548).
 
-**Decisión pendiente:** ese peso aparece en cada quincena a todos los que reciben auxilio. ¿Se deja el
-redondeo exacto (1 peso más por quincena) o se paga como Dolibarr?
+**Decidido (usuario, 2026-12-09):** se deja el redondeo exacto (124.548): 1 peso más por quincena
+que Dolibarr a quien recibe auxilio, y en general los valores exactos terminados en ,5 suben.
 
 Pendiente: horas automáticas de turnos (prefetchRecargosRotativos; mercaboy no usa turnos), libranzas
 del período (hoy como valor digitado) y que `POST /nominas` recalcule en el servidor en vez de confiar
