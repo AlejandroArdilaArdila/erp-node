@@ -1,4 +1,5 @@
 import { TODOS_INFORMES } from '../paginas/informes/todos-informes';
+import { SECCIONES_NOMINA } from '../paginas/nomina/secciones-nomina';
 
 /**
  * Menú de la aplicación: un grupo por área y una entrada por módulo, con el permiso de Dolibarr
@@ -195,16 +196,23 @@ export const MENU: GrupoMenu[] = [
     ],
   },
   {
+    titulo: 'Nómina',
+    icono: 'payments',
+    // Cada sección de nómina es una entrada, por área (/m/nomina?vista=…, con su permiso).
+    modulos: SECCIONES_NOMINA.map((s) => ({
+      clave: 'nomina',
+      titulo: s.titulo,
+      icono: s.icono,
+      permiso: s.permiso,
+      dolibarr: 'NOMINA',
+      consulta: { vista: s.clave },
+      seccion: s.area,
+    })),
+  },
+  {
     titulo: 'Personas',
     icono: 'person',
     modulos: [
-      {
-        clave: 'nomina',
-        titulo: 'Nómina',
-        icono: 'payments',
-        permiso: 'nomina',
-        dolibarr: 'NOMINA',
-      },
       {
         clave: 'tiempo',
         titulo: 'Control de tiempo',

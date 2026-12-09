@@ -426,12 +426,23 @@ const dia = (t: string | null) => (t ? t.slice(0, 10) : '');
   styles:
     ESTILOS_GRILLA +
     `
+    /* Las pestañas ocupan el alto disponible (no más): el desplazamiento lo lleva la grilla. */
+    mat-tab-group {
+      flex: 1;
+      min-height: 0;
+    }
+    mat-tab-group ::ng-deep .mat-mdc-tab-body-wrapper {
+      flex: 1;
+      min-height: 0;
+    }
     mat-tab-group ::ng-deep .mat-mdc-tab-body-content {
+      box-sizing: border-box;
+      height: 100%;
+      overflow: hidden;
       padding-top: 0.75rem;
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
-      min-height: 26rem;
     }
   `,
 })

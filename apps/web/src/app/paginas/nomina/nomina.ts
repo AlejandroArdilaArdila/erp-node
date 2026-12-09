@@ -1,6 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { MatIconModule } from '@angular/material/icon';
-import { MatTabsModule } from '@angular/material/tabs';
+import { ActivatedRoute } from '@angular/router';
+import { map } from 'rxjs';
+import { type SeccionNomina, SECCIONES_NOMINA } from './secciones-nomina';
 import { SesionService } from '../../nucleo/sesion.service';
 import { EnMigracion } from '../en-migracion/en-migracion';
 import { AjustesNomina } from './ajustes-nomina';
@@ -21,7 +24,8 @@ import { VacacionesNomina } from './vacaciones-nomina';
 import { ValoresAnualesNomina } from './valores-anuales-nomina';
 
 /**
- * Nómina (reemplaza el menú Nómina de custom/nomina). Solo se muestra si el cliente la tiene
+ * Nómina (reemplaza el menú Nómina de custom/nomina): grupo propio del menú lateral, una entrada
+ * por sección (/m/nomina?vista=<clave>, ver secciones-nomina.ts). Solo se muestra si el cliente la tiene
  * encendida (NOMINA_WEB); si no, "en migración" y se sigue usando en Dolibarr. Se migra por etapas
  * (docs/nomina.md): Liquidaciones e Historial (nomina.liquidador.read), Configuración (empleados,
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
@@ -43,7 +47,6 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     HorasExtraNomina,
     ListadoNominas,
     MatIconModule,
-    MatTabsModule,
     CesantiasNomina,
     NovedadesNomina,
     PrimasNomina,
@@ -60,140 +63,70 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <erp-en-migracion clave="nomina" />
     } @else {
       <header class="cabecera">
-        <h1><mat-icon>payments</mat-icon> Nómina</h1>
+        <h1>
+          <mat-icon>{{ actual()?.icono ?? 'payments' }}</mat-icon> Nómina{{
+            actual() ? ' · ' + actual()!.titulo : ''
+          }}
+        </h1>
         <p class="aviso">
           <mat-icon>info</mat-icon> El PDF y el egreso del retiro todavía se hacen en el ERP actual.
         </p>
       </header>
-      @if (
-        verListado() ||
-        verVacaciones() ||
-        verHorasExtra() ||
-        verTurnos() ||
-        verConfiguracion() ||
-        admin()
-      ) {
-        <mat-tab-group class="pestanas" animationDuration="0ms" mat-stretch-tabs="false">
-          @if (verListado()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">receipt_long</mat-icon> Liquidaciones</ng-template
-              >
-              <ng-template matTabContent><erp-listado-nominas /></ng-template>
-            </mat-tab>
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">history</mat-icon> Historial</ng-template
-              >
-              <ng-template matTabContent><erp-historial-nomina /></ng-template>
-            </mat-tab>
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">savings</mat-icon> Provisiones</ng-template
-              >
-              <ng-template matTabContent><erp-provisiones-nomina /></ng-template>
-            </mat-tab>
+      @if (actual(); as v) {
+        <!-- Una sección a la vez (se elige en el menú lateral, grupo Nómina): ocupa el alto
+             disponible y cada grilla lleva su propio desplazamiento. -->
+        <section class="contenido">
+          @switch (v.clave) {
+            @case ('liquidaciones') {
+              <erp-listado-nominas />
+            }
+            @case ('historial') {
+              <erp-historial-nomina />
+            }
+            @case ('provisiones') {
+              <erp-provisiones-nomina />
+            }
+            @case ('electronica') {
+              <erp-electronica-nomina />
+            }
+            @case ('novedades') {
+              <erp-novedades-nomina />
+            }
+            @case ('vacaciones') {
+              <erp-vacaciones-nomina />
+            }
+            @case ('primas') {
+              <erp-primas-nomina />
+            }
+            @case ('cesantias') {
+              <erp-cesantias-nomina />
+            }
+            @case ('retiro') {
+              <erp-retiro-nomina />
+            }
+            @case ('turnos') {
+              <erp-turnos-nomina />
+            }
+            @case ('horas-extra') {
+              <erp-horas-extra-nomina />
+            }
+            @case ('empleados') {
+              <erp-empleados-nomina />
+            }
+            @case ('seguridad-social') {
+              <erp-seguridad-social-nomina />
+            }
+            @case ('conceptos') {
+              <erp-conceptos-nomina />
+            }
+            @case ('valores-anuales') {
+              <erp-valores-anuales-nomina />
+            }
+            @case ('ajustes') {
+              <erp-ajustes-nomina />
+            }
           }
-          @if (verVacaciones()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">event_busy</mat-icon> Novedades</ng-template
-              >
-              <!-- Al abrir la pestaña: su grilla está en la raíz y Syncfusion no se puede dibujar fuera del documento -->
-              <ng-template matTabContent><erp-novedades-nomina /></ng-template>
-            </mat-tab>
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">beach_access</mat-icon> Vacaciones</ng-template
-              >
-              <ng-template matTabContent><erp-vacaciones-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (verListado()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">redeem</mat-icon> Primas</ng-template
-              >
-              <ng-template matTabContent><erp-primas-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (verVacaciones()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">account_balance</mat-icon> Cesantías</ng-template
-              >
-              <ng-template matTabContent><erp-cesantias-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (verListado() && verVacaciones()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">person_remove</mat-icon> Retiro</ng-template
-              >
-              <ng-template matTabContent><erp-retiro-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (verListado()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">description</mat-icon> Nómina
-                electrónica</ng-template
-              >
-              <ng-template matTabContent><erp-electronica-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (verTurnos()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">calendar_view_week</mat-icon> Turnos</ng-template
-              >
-              <ng-template matTabContent><erp-turnos-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (verHorasExtra()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">more_time</mat-icon> Horas extra</ng-template
-              >
-              <ng-template matTabContent><erp-horas-extra-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (verConfiguracion()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">badge</mat-icon> Empleados</ng-template
-              >
-              <ng-template matTabContent><erp-empleados-nomina /></ng-template>
-            </mat-tab>
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">health_and_safety</mat-icon> Seguridad
-                social</ng-template
-              >
-              <ng-template matTabContent><erp-seguridad-social-nomina /></ng-template>
-            </mat-tab>
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">category</mat-icon> Conceptos</ng-template
-              >
-              <ng-template matTabContent><erp-conceptos-nomina /></ng-template>
-            </mat-tab>
-          }
-          @if (admin()) {
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">event_note</mat-icon> Valores del año</ng-template
-              >
-              <ng-template matTabContent><erp-valores-anuales-nomina /></ng-template>
-            </mat-tab>
-            <mat-tab>
-              <ng-template mat-tab-label
-                ><mat-icon class="icono-pestana">tune</mat-icon> Ajustes</ng-template
-              >
-              <ng-template matTabContent><erp-ajustes-nomina /></ng-template>
-            </mat-tab>
-          }
-        </mat-tab-group>
+        </section>
       } @else {
         <p>
           Su usuario no tiene permisos de nómina para estas pantallas (ver liquidaciones o
@@ -237,32 +170,39 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       height: 100%;
       min-height: 0;
     }
-    /* Las grillas de cada pestaña ocupan todo el alto disponible */
-    .pestanas {
+    /* La sección ocupa el resto del alto; el desplazamiento lo llevan sus grillas. */
+    .contenido {
+      display: flex;
+      flex-direction: column;
       flex: 1;
       min-height: 0;
     }
-    .pestanas ::ng-deep .mat-mdc-tab-body-wrapper {
+    .contenido > * {
       flex: 1;
       min-height: 0;
-    }
-    .pestanas ::ng-deep .mat-mdc-tab-body-content {
-      height: 100%;
-      box-sizing: border-box;
-      padding-top: 1rem;
-    }
-    .icono-pestana {
-      margin-right: 0.4rem;
     }
   `,
 })
 export class NominaPagina {
   private readonly sesion = inject(SesionService);
+  private readonly ruta = inject(ActivatedRoute);
   protected readonly encendida = computed(() => this.sesion.encendida('nomina'));
-  protected readonly admin = computed(() => this.sesion.usuario()?.admin === true);
-  protected readonly verListado = computed(() => this.sesion.tiene('nomina.liquidador.read'));
-  protected readonly verVacaciones = computed(() => this.sesion.tiene('nomina.empleados.read'));
-  protected readonly verHorasExtra = computed(() => this.sesion.tiene('nomina.horas_extra.read'));
-  protected readonly verTurnos = computed(() => this.sesion.tiene('nomina.turnos.read'));
-  protected readonly verConfiguracion = computed(() => this.sesion.tiene('nomina.empleados.write'));
+  private readonly vista = toSignal(this.ruta.queryParamMap.pipe(map((q) => q.get('vista'))), {
+    initialValue: null,
+  });
+
+  /** Secciones que el usuario puede abrir (Retiro pide además ver empleados). */
+  private readonly permitidas = computed(() =>
+    SECCIONES_NOMINA.filter(
+      (s) =>
+        this.sesion.tiene(s.permiso) &&
+        (s.clave !== 'retiro' || this.sesion.tiene('nomina.empleados.read')),
+    ),
+  );
+
+  /** La sección elegida en el menú o, sin elegir (o sin permiso), la primera permitida. */
+  protected readonly actual = computed<SeccionNomina | null>(() => {
+    const p = this.permitidas();
+    return p.find((s) => s.clave === this.vista()) ?? p[0] ?? null;
+  });
 }

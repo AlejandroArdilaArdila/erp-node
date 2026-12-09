@@ -23,4 +23,16 @@ describe('Menú', () => {
     expect(informes.permiso.split('|')).toContain('informes.informes.ver_informe_inventario');
     expect(informes.permiso.split('|')).toContain('informes.informes.ver_informe_edades_terceros');
   });
+
+  it('Nómina es un grupo propio: cada sección es una entrada con su permiso', () => {
+    const nomina = MENU.find((g) => g.titulo === 'Nómina')!.modulos;
+    expect(nomina.every((m) => m.clave === 'nomina' && m.consulta?.['vista'])).toBe(true);
+    expect(nomina[0]).toMatchObject({ consulta: { vista: 'liquidaciones' }, seccion: 'Liquidación' });
+    const personas = MENU.find((g) => g.titulo === 'Personas')!.modulos;
+    expect(personas.some((m) => m.clave === 'nomina')).toBe(false);
+    const ruta = MODULOS.find((m) => m.clave === 'nomina')!;
+    expect(ruta.permiso.split('|')).toEqual(
+      expect.arrayContaining(['nomina.liquidador.read', 'nomina.turnos.read', 'admin']),
+    );
+  });
 });
