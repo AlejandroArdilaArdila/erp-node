@@ -1178,3 +1178,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   Enter, vincular (casilla de solo consulta), desvincular, limpiar y pasar a la 2.ª quincena; banco
   restaurado. Pruebas solo de lo tocado (47 de turnos, tipos, lint, `ng build`). El usuario autorizó
   publicar esta etapa y seguir con otras mientras almorzaba.
+
+- **T8c2 publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2
+  reload de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin
+  sesión, las siete rutas del cuadro responden 403.
