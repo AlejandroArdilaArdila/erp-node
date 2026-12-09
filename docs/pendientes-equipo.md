@@ -4185,10 +4185,23 @@ Pendiente / por decidir:
 - **Corregido en erp-node (T8c2):** abrir un período que ya existía gastaba un id del
   autoincremento de `llx_nomina_turnos_periodo` (INSERT IGNORE); ahora busca antes de crear. Lo
   vigila el comparador del cuadro (compara los ids de los períodos).
-- **Para T8c3:** confirmar el exceso semanal escribe con `ON DUPLICATE KEY UPDATE` en
-  `llx_nomina_turnos_exceso_semana`, que solo tiene GRANT INSERT; verificar con el comparador si
-  hace falta UPDATE.
-- El fichaje (T8c3) sigue en el ERP actual.
+- **T8c3, fichaje y exceso semanal en la web (2026-12-09):** vista "Fichaje" de la pestaña Turnos
+  (turno contra marcación real por día, con las marcaciones en el panel) y, en el Cuadro, las
+  marcaciones del día, "Sí trabajó (sin fichaje)" y el panel del exceso semanal al abrir el nombre
+  del empleado (consultar y confirmar cuántas horas se pagan). Comparador
+  `sql/diagnostico/comparar-nomina-turnos-fichaje.mts` contra `TurnosApi` real (con marcaciones de
+  integrostime de prueba): 30 iguales, 0 diferencias, 4 esperadas; también compara
+  `recargos-rotativos`, que la web no muestra (lo usa la liquidación).
+- **Corregido en erp-node (T8c3):** "marcaciones del día" sin una entrada ese día devolvía la entrada
+  y la salida del día siguiente, y el informe de fichaje le asignaba a un día sin entrada la salida
+  del día siguiente. Los dos lo hacía igual el PHP. La salida del día siguiente ahora solo cuenta
+  como la de un turno nocturno que entró ese día. Tests de regresión en `turnos.service.spec.ts`.
+  Confirmar sin fichaje uno que no existe: 404 (el PHP, 400). La hora de la confirmación del
+  exceso se guarda en hora local (el PHP, en UTC).
+- **Permiso nuevo (T8c3):** confirmar el exceso semanal bloquea la fila (SELECT … FOR UPDATE) y
+  escribe con INSERT … ON DUPLICATE KEY UPDATE en `llx_nomina_turnos_exceso_semana`; las dos exigen
+  UPDATE y producción solo tenía INSERT. Script `sql/2026-12-09_nomina-turnos-exceso.sql`; sin él
+  el comparador falla con "SELECT with locking clause command denied" (`SIN_GRANT_NUEVO=1`).
 
 ### Aplicación web: novedades: incapacidades, licencias e inasistencias (reemplaza custom/nomina: api_inasistencias y los borrados / listados de api_nomina)
 

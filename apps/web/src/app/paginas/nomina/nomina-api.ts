@@ -1142,7 +1142,51 @@ export interface ExcesoSemanaTurnos {
   programadas: string;
   trabajadas: string;
   exceso: string;
-  confirmado: { horas: string; nota: string | null; usuario: string; fecha: string } | false | null;
+  diasNoCuentan: Array<{ fecha: string; motivo: string }>;
+  confirmado: {
+    horas: string;
+    horas_calculadas: string;
+    nota: string | null;
+    usuario: string;
+    fecha: string | null;
+  } | null;
+  /** El exceso calculado cambió después de confirmarlo: hay que volver a confirmar. */
+  cambio: boolean;
+}
+
+/** Exceso semanal de un empleado con los días trabajados (web/nomina/turnos/exceso-semana). */
+export interface ExcesoEmpleadoTurnos {
+  limite: number;
+  semanas: Array<
+    ExcesoSemanaTurnos & {
+      dias: Array<{ fecha: string; horas: string; hora_inicio: string; hora_fin: string }>;
+    }
+  >;
+}
+
+/** Turno asignado contra la marcación real de un día (web/nomina/turnos/informe-fichaje). */
+export interface FilaFichajeTurnos {
+  fk_user: number;
+  empleado: string;
+  fecha: string;
+  turno_codigo: string;
+  turno_color: string | null;
+  turno_desc: string | null;
+  es_laborable: number;
+  entrada: string | null;
+  salida: string | null;
+  horas_reales: string | null;
+  /** 1 fichó como se esperaba; 0 no (o fichó un día no laborable); null no aplica. */
+  coincide: number | null;
+}
+
+/** Marcación de integrostime de un día (web/nomina/turnos/marcaciones-dia). */
+export interface MarcacionTurnos {
+  tipo: number;
+  tipo_label: string;
+  fecha_hora: string;
+  origen: string | null;
+  observaciones: string | null;
 }
 
 /** El período del cuadro de turnos (web/nomina/turnos/abrir-periodo). */
@@ -2216,6 +2260,60 @@ export class NominaApi {
         periodo_inicio: inicio,
         periodo_fin: fin,
         fk_rol: idRol,
+      }),
+    );
+  }
+
+  // Turnos rotativos: fichaje y exceso semanal
+  informeFichajeTurnos(inicio: string, fin: string): Promise<FilaFichajeTurnos[]> {
+    return firstValueFrom(
+      this.http.post<FilaFichajeTurnos[]>(`${BASE}/turnos/informe-fichaje`, { inicio, fin }),
+    );
+  }
+
+  marcacionesDiaTurnos(idUsuario: number, fecha: string): Promise<MarcacionTurnos[]> {
+    return firstValueFrom(
+      this.http.post<MarcacionTurnos[]>(`${BASE}/turnos/marcaciones-dia`, {
+        fk_user: idUsuario,
+        fecha,
+      }),
+    );
+  }
+
+  /** El coordinador confirma que un día laborable sin marcación sí se trabajó. */
+  confirmarSinFichajeTurno(id: number): Promise<{ status: 'ok' }> {
+    return firstValueFrom(
+      this.http.post<{ status: 'ok' }>(`${BASE}/turnos/confirmar-sin-fichaje`, { id }),
+    );
+  }
+
+  excesoSemanaTurnos(
+    idUsuario: number,
+    inicio: string,
+    fin: string,
+  ): Promise<ExcesoEmpleadoTurnos> {
+    return firstValueFrom(
+      this.http.post<ExcesoEmpleadoTurnos>(`${BASE}/turnos/exceso-semana`, {
+        fk_user: idUsuario,
+        inicio,
+        fin,
+      }),
+    );
+  }
+
+  /** Cuántas horas del exceso de la semana se pagan como extra (0: ninguna, queda registrado). */
+  confirmarExcesoSemanaTurno(
+    idUsuario: number,
+    semana: string,
+    horas: string,
+    nota: string,
+  ): Promise<{ success: true }> {
+    return firstValueFrom(
+      this.http.post<{ success: true }>(`${BASE}/turnos/confirmar-exceso-semana`, {
+        fk_user: idUsuario,
+        semana_inicio: semana,
+        horas,
+        nota,
       }),
     );
   }

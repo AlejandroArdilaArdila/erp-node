@@ -893,7 +893,9 @@ export class TurnosService {
       for (const m of hoy) {
         if (m.tipo === 4 && (!entrada || m.fechaHora > entrada)) salida = m.fechaHora;
       }
-      salida ??= manana.find((m) => m.tipo === 4)?.fechaHora ?? null;
+      // La salida del día siguiente es la de un turno nocturno: solo cuenta si ese día entró.
+      // Corrige Dolibarr: sin entrada le asignaba al día la salida del día siguiente.
+      if (entrada) salida ??= manana.find((m) => m.tipo === 4)?.fechaHora ?? null;
       const horasReales =
         entrada && salida
           ? Decimal.desdeTexto(String(segundos(entrada, salida)))
@@ -938,8 +940,9 @@ export class TurnosService {
       origen: m.origen,
       observaciones: m.observaciones,
     }));
-    const ini = todas.findIndex((m) => m.tipo === 1);
-    if (ini < 0) return todas;
+    // Corrige Dolibarr: sin entrada ese día tomaba la del día siguiente y mostraba sus marcas
+    const ini = todas.findIndex((m) => m.tipo === 1 && m.fecha_hora.startsWith(fecha));
+    if (ini < 0) return todas.filter((m) => m.fecha_hora.startsWith(fecha));
     const salida = todas.findIndex((m, i) => i >= ini && m.tipo === 4);
     return todas.slice(ini, salida < 0 ? todas.length : salida + 1);
   }

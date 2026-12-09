@@ -45,6 +45,8 @@ import {
   type CambioCeldaTurno,
   type ConceptoTurno,
   type DiaTurnos,
+  type ExcesoEmpleadoTurnos,
+  type MarcacionTurnos,
   NominaApi,
   type PeriodoTurnos,
   type SemanaMesTurnos,
@@ -114,7 +116,8 @@ const fechaLarga = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(
  * Atajos: P / S período anterior / siguiente, A año, M mes, Q quincena o semana, O rol, U vincular
  * o desvincular, X limpiar. En la grilla las flechas mueven la casilla y Enter (o clic) abre el
  * panel del día: O concepto, G guardar, Q quitar el turno, I / F horas manuales, H guardarlas y
- * S quitarlas.
+ * S quitarlas, T confirmar que trabajó sin fichar. Clic o Enter en el nombre abre su exceso
+ * semanal: W semana, H horas, N nota y G confirmar.
  */
 @Component({
   selector: 'erp-cuadro-turnos',
@@ -507,6 +510,42 @@ const fechaLarga = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(
             </div>
           }
 
+          <h3>Marcaciones del día</h3>
+          @if (marcaciones().length === 0) {
+            <p class="ayuda">Sin marcaciones en integrostime.</p>
+          } @else {
+            <ul class="historial">
+              @for (m of marcaciones(); track $index) {
+                <li>
+                  <strong>{{ m.tipo_label }}</strong> {{ m.fecha_hora }}
+                  <span class="ayuda"
+                    >· {{ m.origen || 'sin origen' }}
+                    @if (m.observaciones) {
+                      · {{ m.observaciones }}
+                    }
+                  </span>
+                </li>
+              }
+            </ul>
+          }
+          @if (c.turno?.es_laborable && !c.turno?.fichado && !c.turno?.bloqueada) {
+            @if (c.turno?.confirmado_sin_fichaje) {
+              <p class="aviso"><mat-icon>task_alt</mat-icon> Confirmado: trabajó sin fichar.</p>
+            } @else if (puedeEditar() && !periodo()?.vinculado) {
+              <div class="acciones">
+                <button
+                  mat-stroked-button
+                  type="button"
+                  erpAtajo="T"
+                  [disabled]="ocupado()"
+                  (click)="confirmarSinFichaje(c)"
+                >
+                  <mat-icon>task_alt</mat-icon> Sí trabajó (sin fichaje)
+                </button>
+              </div>
+            }
+          }
+
           @if (errorPanel(); as e) {
             <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
           }
@@ -531,6 +570,111 @@ const fechaLarga = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(
                 </li>
               }
             </ul>
+          }
+        </div>
+      </erp-panel-lateral>
+    }
+
+    @if (exceso(); as x) {
+      <erp-panel-lateral
+        [titulo]="x.fila.empleado"
+        subtitulo="Exceso semanal"
+        (cerrar)="exceso.set(null)"
+      >
+        <div class="formulario">
+          @if (!x.datos) {
+            <mat-progress-bar mode="indeterminate" />
+          } @else {
+            <p class="ayuda">
+              Semanas que tocan el período. Pasa del límite ({{ x.datos.limite }} h) lo trabajado de
+              lunes a domingo; nómina confirma cuántas de esas horas se pagan como extra.
+            </p>
+            @for (s of x.datos.semanas; track s.semana_inicio) {
+              <div class="semana" [class.con-exceso]="numero(s.exceso) > 0">
+                <strong>{{ fechaLarga(s.semana_inicio) }} – {{ fechaLarga(s.semana_fin) }}</strong>
+                <span
+                  >Programadas {{ horas(numero(s.programadas)) }} h · trabajadas
+                  {{ horas(numero(s.trabajadas)) }} h · exceso
+                  <strong>{{ horas(numero(s.exceso)) }} h</strong></span
+                >
+                @if (s.confirmado; as k) {
+                  <span class="ayuda"
+                    >Confirmadas {{ horas(numero(k.horas)) }} h por {{ k.usuario }}
+                    @if (k.fecha) {
+                      el {{ k.fecha }}
+                    }
+                    @if (k.nota) {
+                      · {{ k.nota }}
+                    }
+                  </span>
+                  @if (s.cambio) {
+                    <span class="alerta">El exceso cambió después de confirmarlo.</span>
+                  }
+                }
+                @for (d of s.diasNoCuentan; track d.fecha) {
+                  <span class="ayuda">{{ fechaLarga(d.fecha) }} no cuenta: {{ d.motivo }}</span>
+                }
+              </div>
+            } @empty {
+              <p class="ayuda">Sin turnos laborables en esas semanas.</p>
+            }
+            @if (puedeEditar() && semanasConExceso().length > 0) {
+              <h3>Confirmar horas extra</h3>
+              <mat-form-field>
+                <mat-label>Semana</mat-label>
+                <mat-select
+                  erpAtajo="W"
+                  [value]="semanaElegida()"
+                  (selectionChange)="elegirSemana($event.value)"
+                >
+                  @for (s of semanasConExceso(); track s.semana_inicio) {
+                    <mat-option [value]="s.semana_inicio"
+                      >{{ fechaLarga(s.semana_inicio) }} ({{ horas(numero(s.exceso)) }} h de
+                      exceso)</mat-option
+                    >
+                  }
+                </mat-select>
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Horas que se pagan como extra</mat-label>
+                <input
+                  matInput
+                  erpAtajo="H"
+                  name="horasExceso"
+                  inputmode="decimal"
+                  (focus)="$any($event.target).select()"
+                  [(ngModel)]="horasExceso"
+                />
+                <mat-hint>0 deja registrado que no se pagan.</mat-hint>
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Nota</mat-label>
+                <input
+                  matInput
+                  erpAtajo="N"
+                  name="notaExceso"
+                  maxlength="255"
+                  [(ngModel)]="notaExceso"
+                />
+              </mat-form-field>
+              <div class="acciones">
+                <button
+                  mat-flat-button
+                  type="button"
+                  erpAtajo="G"
+                  [disabled]="ocupado() || !semanaElegida() || !horasExcesoValidas()"
+                  (click)="confirmarExceso(x.fila)"
+                >
+                  <mat-icon>check</mat-icon> Confirmar
+                </button>
+              </div>
+            }
+          }
+          @if (errorPanel(); as e) {
+            <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+          }
+          @if (ocupado()) {
+            <mat-progress-bar mode="indeterminate" />
           }
         </div>
       </erp-panel-lateral>
@@ -671,6 +815,16 @@ const fechaLarga = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(
       justify-content: flex-end;
       gap: 0.5rem;
     }
+    .semana {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      padding: 0.5rem;
+      background: var(--mat-sys-surface-container);
+    }
+    .semana.con-exceso {
+      border-left: 3px solid #b26a00;
+    }
     .historial {
       margin: 0;
       padding-left: 1.25rem;
@@ -773,6 +927,18 @@ export class CuadroTurnos {
   private readonly conceptosPorRol = new Map<number, ConceptoTurno[]>();
   protected manualDesde = '';
   protected manualHasta = '';
+  protected readonly marcaciones = signal<MarcacionTurnos[]>([]);
+
+  protected readonly exceso = signal<{
+    fila: FilaCuadro;
+    datos: ExcesoEmpleadoTurnos | null;
+  } | null>(null);
+  protected readonly semanasConExceso = computed(() =>
+    (this.exceso()?.datos?.semanas ?? []).filter((s) => numero(s.exceso) > 0),
+  );
+  protected readonly semanaElegida = signal<string | null>(null);
+  protected horasExceso = '';
+  protected notaExceso = '';
 
   constructor() {
     inject(Syncfusion).preparar();
@@ -909,11 +1075,17 @@ export class CuadroTurnos {
   }
 
   private abrirCelda(fila: FilaCuadro, campo: string): void {
+    if (campo === 'empleado') {
+      void this.abrirExceso(fila);
+      return;
+    }
     const dia = this.periodo()?.dias.find((d) => clave(d.fecha) === campo);
     if (!dia || this.ocupado()) return;
     const turno = this.turnoDe(fila, dia.fecha);
     this.errorPanel.set(null);
     this.historial.set([]);
+    this.marcaciones.set([]);
+    this.exceso.set(null);
     this.conceptoElegido.set(turno?.fk_turno_tipo ?? null);
     this.manualDesde = turno?.horas_manual_inicio ?? turno?.hora_inicio ?? '';
     this.manualHasta = turno?.horas_manual_fin ?? turno?.hora_fin ?? '';
@@ -931,10 +1103,14 @@ export class CuadroTurnos {
           lista.filter((k) => !SOLO_AUTOMATICOS.has(k.codigo)),
         );
       }
-      const historial = await this.api.historialCeldaTurno(fila.id, dia.fecha);
+      const [historial, marcaciones] = await Promise.all([
+        this.api.historialCeldaTurno(fila.id, dia.fecha),
+        this.api.marcacionesDiaTurnos(fila.id, dia.fecha),
+      ]);
       if (this.celda()?.fila.id !== fila.id || this.celda()?.dia.fecha !== dia.fecha) return;
       this.conceptosCelda.set(this.conceptosPorRol.get(rol) ?? []);
       this.historial.set(historial);
+      this.marcaciones.set(marcaciones);
     } catch (e) {
       this.errorPanel.set(mensajeDeError(e));
     }
@@ -942,6 +1118,74 @@ export class CuadroTurnos {
 
   protected cerrarPanel(): void {
     this.celda.set(null);
+  }
+
+  /** Panel del exceso semanal del empleado en las semanas que tocan el período. */
+  private async abrirExceso(fila: FilaCuadro): Promise<void> {
+    const p = this.periodo();
+    if (!p || this.ocupado()) return;
+    this.celda.set(null);
+    this.errorPanel.set(null);
+    this.exceso.set({ fila, datos: null });
+    try {
+      const datos = await this.api.excesoSemanaTurnos(fila.id, p.periodo_inicio, p.periodo_fin);
+      if (this.exceso()?.fila.id !== fila.id) return;
+      this.exceso.set({ fila, datos });
+      const primera = datos.semanas.find((s) => numero(s.exceso) > 0) ?? null;
+      this.elegirSemana(primera?.semana_inicio ?? null);
+    } catch (e) {
+      this.errorPanel.set(mensajeDeError(e));
+    }
+  }
+
+  protected elegirSemana(semana: string | null): void {
+    this.semanaElegida.set(semana);
+    const s = this.semanasConExceso().find((x) => x.semana_inicio === semana);
+    this.horasExceso = s ? String(numero(s.confirmado?.horas ?? s.exceso)) : '';
+    this.notaExceso = s?.confirmado?.nota ?? '';
+  }
+
+  /** Lo que acepta el servidor: hasta 2 decimales, entre 0 y el exceso de la semana. */
+  protected horasExcesoValidas(): boolean {
+    const t = String(this.horasExceso ?? '')
+      .trim()
+      .replace(',', '.');
+    const s = this.semanasConExceso().find((x) => x.semana_inicio === this.semanaElegida());
+    return !!s && /^\d{1,3}(\.\d{1,2})?$/.test(t) && Number(t) <= numero(s.exceso);
+  }
+
+  protected async confirmarExceso(fila: FilaCuadro): Promise<void> {
+    const semana = this.semanaElegida();
+    if (!semana) return;
+    const horas = String(this.horasExceso).trim().replace(',', '.');
+    this.ocupado.set(true);
+    this.errorPanel.set(null);
+    try {
+      await this.api.confirmarExcesoSemanaTurno(fila.id, semana, horas, this.notaExceso.trim());
+      this.snack.open(
+        `Confirmadas ${horasTexto(Number(horas))} h de exceso de ${fila.empleado}`,
+        'Cerrar',
+        { duration: 4000 },
+      );
+      await this.recargar();
+      this.ocupado.set(false);
+      const actualizada = this.filas().find((f) => f.id === fila.id) ?? fila;
+      await this.abrirExceso(actualizada);
+    } catch (e) {
+      this.errorPanel.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected confirmarSinFichaje(c: Celda): Promise<void> {
+    if (!c.turno) return Promise.resolve();
+    const id = c.turno.id;
+    return this.cambiar(
+      c,
+      () => this.api.confirmarSinFichajeTurno(id),
+      `Confirmado que ${c.fila.empleado} trabajó el ${ddmm(c.dia.fecha)}`,
+    );
   }
 
   /** Hace un cambio, vuelve a abrir el período y deja el panel en el mismo día, ya actualizado. */

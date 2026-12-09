@@ -59,8 +59,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
       <header class="cabecera">
         <h1><mat-icon>payments</mat-icon> Nómina</h1>
         <p class="aviso">
-          <mat-icon>info</mat-icon> El fichaje de turnos, y el PDF y el egreso del retiro, todavía
-          se hacen en el ERP actual.
+          <mat-icon>info</mat-icon> El PDF y el egreso del retiro todavía se hacen en el ERP actual.
         </p>
       </header>
       @if (

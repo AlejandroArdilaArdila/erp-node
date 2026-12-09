@@ -1182,3 +1182,12 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **T8c2 publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`, pm2
   reload de erp-node-mercaboy) y web (`npm run web:build`, restorecon). Salud `{"ok":true}`; sin
   sesión, las siete rutas del cuadro responden 403.
+
+- **T8c3 hecha, sin publicar (2026-12-09):** fichaje y exceso semanal en la web (vista "Fichaje",
+  marcaciones y "Sí trabajó" en el panel del día, panel del exceso al abrir el nombre). Comparador
+  `comparar-nomina-turnos-fichaje.mts`: 30 iguales, 0 diferencias, 4 esperadas. Destapó que hace
+  falta GRANT UPDATE en `llx_nomina_turnos_exceso_semana` (script
+  `sql/2026-12-09_nomina-turnos-exceso.sql`). En el banco aparecieron dos errores heredados del PHP
+  (marcaciones y salida del día siguiente sin entrada), corregidos con tests. Banco restaurado.
+  Pruebas solo de lo tocado (49 de turnos, tipos, lint, `ng build`). No se publica hasta que el
+  usuario corra el GRANT.

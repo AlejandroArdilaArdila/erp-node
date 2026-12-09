@@ -817,6 +817,42 @@ describe('TurnosService: marcaciones', () => {
     ]);
   });
 
+  it('marcaciones del día sin entrada ese día: no muestra las del día siguiente (corrige Dolibarr)', async () => {
+    const { servicio } = crear({
+      marcas: vi.fn(async () => [
+        marca(4, '2026-12-09 18:00:00'),
+        marca(1, '2026-12-10 06:00:00'),
+        marca(4, '2026-12-10 18:00:00'),
+      ]),
+    });
+    const r = await servicio.marcacionesDia({ fk_user: 1, fecha: '2026-12-09' });
+    expect(r.map((m) => [m.tipo_label, m.fecha_hora])).toEqual([
+      ['Salida jornada', '2026-12-09 18:00:00'],
+    ]);
+    const vacio = crear({
+      marcas: vi.fn(async () => [marca(1, '2026-12-10 06:00:00'), marca(4, '2026-12-10 18:00:00')]),
+    });
+    expect(await vacio.servicio.marcacionesDia({ fk_user: 1, fecha: '2026-12-09' })).toEqual([]);
+  });
+
+  it('informe: un día sin entrada no toma la salida del día siguiente (corrige Dolibarr)', async () => {
+    const { servicio } = crear({
+      asignacionesInforme: vi.fn(async () => [
+        {
+          idUsuario: 1,
+          fecha: '2026-12-06',
+          codigo: 'F',
+          color: '#b71c1c',
+          descripcion: 'Festivo',
+          esLaborable: false,
+        },
+      ]),
+      marcas: vi.fn(async () => [marca(1, '2026-12-07 06:00:00'), marca(4, '2026-12-07 18:00:00')]),
+    });
+    const [r] = await servicio.informeFichaje({ inicio: '2026-12-06', fin: '2026-12-06' });
+    expect(r).toMatchObject({ entrada: null, salida: null, horas_reales: null, coincide: null });
+  });
+
   it('informe: la salida del turno nocturno es del día siguiente', async () => {
     const { servicio } = crear({
       asignacionesInforme: vi.fn(async () => [
