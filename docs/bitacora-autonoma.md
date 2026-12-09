@@ -1128,3 +1128,5 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   aprobada).
 - No necesita GRANT nuevo: el comparador corrió con los permisos de
   `sql/2026-12-08_nomina-escrituras.sql` (`llx_user_extrafields`).
+
+- **T7b publicada (2026-12-09):** con la autorización del usuario, API (`npm run build`) y web (`npm run web:build`) compiladas y `erp-node-mercaboy` recargado (commit 330baec). `/api/health` ok; sin sesión, `GET liquidacion-contrato/79` da 401 y aprobar/reiniciar dan 403. Con esto T7 queda completa. Por pedido del usuario, antes de publicar solo se corrieron las pruebas del módulo (27 unitarias), tipos y lint de lo tocado.
