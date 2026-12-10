@@ -22,6 +22,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/presupuestos/presupuestos').then((m) => m.PresupuestosPagina),
   pedidos: () => import('./paginas/pedidos/pedidos').then((m) => m.PedidosPagina),
   gastos: () => import('./paginas/viaticos/viaticos').then((m) => m.ViaticosPagina),
+  'gastos-configuracion': () =>
+    import('./paginas/viaticos/config-viaticos').then((m) => m.ConfigViaticos),
   precios: () => import('./paginas/precios/cambios-precio').then((m) => m.CambiosPrecio),
   contabilidad: () =>
     import('./paginas/contabilidad/contabilidad').then((m) => m.ContabilidadPagina),

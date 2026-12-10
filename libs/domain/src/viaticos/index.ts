@@ -27,3 +27,9 @@ export {
 export { type BancoViatico } from './pagos-viatico.repositorio.js';
 export { LegalizacionViaticoService } from './legalizacion-viatico.service.js';
 export { CobroNominaViaticoService } from './cobro-nomina-viatico.service.js';
+export {
+  type ConfiguracionViatico,
+  ConfiguracionViaticoService,
+  type CuentaConfigViatico,
+  type PermisoViaticoInfo,
+} from './configuracion-viatico.service.js';

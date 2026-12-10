@@ -6121,3 +6121,21 @@ Correcciones:
 - **Anular a medias:** anular no revisaba el resultado de borrar las cuotas ni de desactivar la
   deducción; ahora todo va en una transacción.
 - **Entidad:** un viático de otra entidad se podía cobrar o anular; ahora responde que no existe.
+
+## Gastos y viáticos GV5: configuración
+
+erp-node reemplaza `admin/setup.php` (cuentas contables, tipo de nota de la legalización si la
+numeración va por tipo y días de alerta) y `admin/permisos.php` (guía de permisos con quién los
+tiene hoy y grupos de ejemplo) en Finanzas › Configuración de viáticos, solo para administradores.
+Quién tiene cada permiso lo da el dominio de usuarios (`GruposPermisosService.titularesDeModulo`).
+Comparador: `sql/diagnostico/comparar-viaticos-config.mts` contra las páginas reales (8 iguales,
+0 diferencias, 6 esperadas: coinciden las constantes guardadas, el estado de cada cuenta, los
+mensajes y la tabla de permisos). No hace falta script de permisos.
+
+Correcciones:
+- **Guardado a medias:** con los días de alerta fuera de rango, setup.php ya había guardado las
+  cuentas y luego mostraba el error. erp-node revisa todo antes y no guarda nada.
+- **Cuentas que no sirven:** setup.php guardaba cuentas inexistentes, inactivas o con subcuentas y
+  solo después las marcaba en rojo; también aceptaba la cuenta de anticipos de clientes o
+  proveedores de Integros › Contabilidad, con la que la legalización falla al validar la nota (ver
+  GV4a). erp-node las rechaza al guardar.

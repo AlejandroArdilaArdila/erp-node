@@ -405,3 +405,56 @@ export class ViaticosApi {
     return `${BASE}/${id}/gastos/${idGasto}`;
   }
 }
+
+export interface CuentaConfigViatico {
+  constante: string;
+  titulo: string;
+  ayuda: string;
+  codigo: string;
+  nombre: string;
+  error: string;
+}
+
+export interface ConfiguracionViatico {
+  cuentas: CuentaConfigViatico[];
+  porTipo: boolean;
+  tipoNota: number | null;
+  tipos: Array<{ id: number; etiqueta: string }>;
+  errorTipo: string;
+  diasAlerta: number;
+}
+
+export interface PermisosViatico {
+  permisos: Array<{
+    clave: string;
+    titulo: string;
+    explicacion: string;
+    seccion: string;
+    grupos: string[];
+    usuarios: number;
+  }>;
+  ejemplos: Array<{ nombre: string; para: string; permisos: string[] }>;
+}
+
+/** Configuración de Gastos y viáticos (solo administradores). */
+@Injectable({ providedIn: 'root' })
+export class ConfigViaticosApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/viaticos-configuracion';
+
+  leer(): Promise<ConfiguracionViatico> {
+    return firstValueFrom(this.http.get<ConfiguracionViatico>(this.base));
+  }
+
+  guardar(d: {
+    cuentas: Record<string, string>;
+    tipoNota: number | null;
+    diasAlerta: number;
+  }): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.put<{ mensaje: string }>(this.base, d));
+  }
+
+  permisos(): Promise<PermisosViatico> {
+    return firstValueFrom(this.http.get<PermisosViatico>(`${this.base}/permisos`));
+  }
+}

@@ -234,6 +234,13 @@ export const MENU: GrupoMenu[] = [
         permiso: 'gastosviaticos.solicitudes.show_list_viaticos',
         dolibarr: 'GASTOSVIATICOS',
       },
+      {
+        clave: 'gastos-configuracion',
+        titulo: 'Configuración de viáticos',
+        icono: 'tune',
+        permiso: 'admin',
+        dolibarr: 'GASTOSVIATICOS',
+      },
     ],
   },
   {
