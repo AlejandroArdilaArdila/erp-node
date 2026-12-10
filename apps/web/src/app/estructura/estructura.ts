@@ -514,7 +514,7 @@ export class Estructura {
   /** Cerrar sesión siempre pide confirmación (un clic por error saca al usuario de lo que hacía). */
   protected ayudaRol(superadmin: boolean): string {
     return superadmin
-      ? 'Superadministrador: administra todas las empresas (entidades) de Dolibarr'
+      ? 'Superadministrador: administra todas las empresas (entidades)'
       : 'Administrador de la empresa: tiene todos los permisos';
   }
 

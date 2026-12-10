@@ -184,7 +184,7 @@ const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
               [matTooltip]="
                 cat()?.cerrarEnWeb
                   ? ''
-                  : 'Con contabilización automática el cierre se hace en Dolibarr'
+                  : 'Con contabilización automática el cierre se hace en el ERP clásico'
               "
             >
               <mat-icon>task_alt</mat-icon> Cerrar toma

@@ -45,7 +45,7 @@ export const FUENTES: Record<
     etiqueta: 'Costo promedio (PMP)',
     conIva: false,
     descripcion:
-      'Costo promedio ponderado del producto (campo PMP de la ficha). Dolibarr lo recalcula con cada entrada de inventario por compra, promediando el costo de lo que ya había con el de lo que entra. Es el costo real de lo que tienes en bodega. Ya incluye los impuestos especiales (ICUI, IBUA, ICL, ADV, impuesto al consumo, otros) y el flete de las compras.',
+      'Costo promedio ponderado del producto (campo PMP de la ficha). El ERP lo recalcula con cada entrada de inventario por compra, promediando el costo de lo que ya había con el de lo que entra. Es el costo real de lo que tienes en bodega. Ya incluye los impuestos especiales (ICUI, IBUA, ICL, ADV, impuesto al consumo, otros) y el flete de las compras.',
   },
   ultima_factura: {
     etiqueta: 'Última factura de compra',

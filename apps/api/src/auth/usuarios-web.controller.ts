@@ -202,7 +202,9 @@ export class UsuariosWebController {
 
   @Put(':id/permisos/:idPermiso')
   @PermisoWeb('user.user.creer')
-  @ApiOperation({ summary: 'Conceder un permiso (y el "leer" del que depende, como Dolibarr)' })
+  @ApiOperation({
+    summary: 'Conceder un permiso (y el "leer" del que depende, como en el ERP clásico)',
+  })
   concederPermiso(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
@@ -280,7 +282,8 @@ export class UsuariosWebController {
 
   @Get(':id/eventos')
   @ApiOperation({
-    summary: 'Eventos: asignados al usuario (como Dolibarr) o sobre el usuario (?filtro=sobre)',
+    summary:
+      'Eventos: asignados al usuario (como en el ERP clásico) o sobre el usuario (?filtro=sobre)',
   })
   async eventos(
     @UsuarioActual() actor: UsuarioAutenticado,
@@ -309,7 +312,7 @@ export class UsuariosWebController {
   // ── Documentos ───────────────────────────────────────────────────────────────────────────
 
   @Get(':id/documentos')
-  @ApiOperation({ summary: 'Documentos del usuario (carpeta documents/users/<id> de Dolibarr)' })
+  @ApiOperation({ summary: 'Documentos del usuario (carpeta documents/users/<id> del ERP)' })
   async documentos(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,

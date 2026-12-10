@@ -346,7 +346,7 @@ describe('pestaña Precios', () => {
       );
       const vista = await servicio.precios(actor, 10, {}, true);
       expect(vista.editable).toBe(false);
-      expect(vista.noSoportado).toMatch(/Dolibarr/);
+      expect(vista.noSoportado).toMatch(/ERP clásico/);
     }
   });
 });

@@ -39,7 +39,7 @@ export class PedidosController {
   /** Portado de OrdenVentaController@crear (apipos). */
   @Post('api.php/integrospos/ordenventa/crear')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Crea una orden de venta de Dolibarr en borrador "(PROVn)"' })
+  @ApiOperation({ summary: 'Crea una orden de venta en borrador "(PROVn)"' })
   @ApiResponse({ status: 401, description: 'Faltan datos o cliente/producto inexistente' })
   @ApiResponse({ status: 403, description: 'employeeId de otro usuario sin ser administrador' })
   async crearOrden(

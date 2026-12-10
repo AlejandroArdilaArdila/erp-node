@@ -740,7 +740,7 @@ type PestanaOrden = 'orden' | 'informacion' | 'pedir' | 'historial' | 'documento
               </ejs-grid>
             }
             @if (o.recepciones.length > 0) {
-              <h3>Recepciones de Dolibarr</h3>
+              <h3>Recepciones del ERP clásico</h3>
               <ejs-grid
                 erpVistaGrilla="compras-ficha-orden-recepciones"
                 #vistaR="vistaGrilla"

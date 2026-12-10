@@ -229,7 +229,7 @@ export class TercerosWebController {
   }
 
   @Get(':id/documentos')
-  @ApiOperation({ summary: 'Documentos del tercero (carpeta documents/societe/<id> de Dolibarr)' })
+  @ApiOperation({ summary: 'Documentos del tercero (carpeta documents/societe/<id> del ERP)' })
   async documentos(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,

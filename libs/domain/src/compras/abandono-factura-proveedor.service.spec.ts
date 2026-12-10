@@ -134,7 +134,7 @@ describe('AbandonoFacturaProveedorService (integrosAbandonarFacturaFourn)', () =
         { motivo: 'abandon' },
         CREAR,
       ),
-    ).rejects.toMatchObject(error(/en Dolibarr/));
+    ).rejects.toMatchObject(error(/en el ERP clásico/));
     await expect(
       crear().servicio.abandonar(USUARIO, 64, { motivo: 'abandon' }, () => false),
     ).rejects.toMatchObject(error(/No tiene permiso/));

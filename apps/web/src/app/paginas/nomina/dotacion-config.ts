@@ -99,7 +99,7 @@ const general = (c: ConfigDotacionWeb): General => ({
     }
     @if (sinTablas(); as m) {
       <p class="aviso" role="status">
-        <mat-icon>system_update</mat-icon> {{ m }} Actualice el módulo Nómina en Dolibarr
+        <mat-icon>system_update</mat-icon> {{ m }} Actualice el módulo de Nómina en el ERP clásico
         (Configuración › Módulos) para crear las tablas de dotación.
       </p>
     }
@@ -176,7 +176,7 @@ const general = (c: ConfigDotacionWeb): General => ({
                           <mat-option [value]="a.id">{{ a.label }}</mat-option>
                         }
                       </mat-select>
-                      <mat-hint>Se diseña en Dolibarr (Nómina › Documentos).</mat-hint>
+                      <mat-hint>Se diseña en el ERP clásico (Nómina › Documentos).</mat-hint>
                     </mat-form-field>
                   </section>
                   <section class="tarjeta">
@@ -306,7 +306,7 @@ const general = (c: ConfigDotacionWeb): General => ({
                         [(ngModel)]="f.dias"
                       />
                       <mat-hint
-                        >0 = no recordar. Los envía la tarea programada de Dolibarr.</mat-hint
+                        >0 = no recordar. Los envía la tarea programada del ERP.</mat-hint
                       >
                     </mat-form-field>
                   </section>

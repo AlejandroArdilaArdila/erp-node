@@ -76,7 +76,7 @@ const enteroONull = (v: string | number | null | undefined) => {
       @if (!promocion() && opciones()?.siguienteCodigo; as codigo) {
         <p class="nota">
           Código: <strong>{{ codigo }}</strong> (se asigna al crear). La promoción queda en edición:
-          después agregue clientes y productos en Dolibarr y lánce­la desde aquí.
+          después agregue clientes y productos en el ERP clásico y lánce­la desde aquí.
         </p>
       }
       <h3>Promoción</h3>

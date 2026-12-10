@@ -489,7 +489,7 @@ export class FacturasProveedorEdicionService {
       // integrosCCDeDocumento (centro de costos por bodega): pendiente en erp-node.
       throw new ConflictException({
         error:
-          'Con centros de costos por bodega, la factura desde la orden se crea por ahora en Dolibarr.',
+          'Con centros de costos por bodega, la factura desde la orden se crea por ahora en el ERP clásico.',
       });
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
@@ -503,7 +503,7 @@ export class FacturasProveedorEdicionService {
       const tasa = o.tasaMoneda ?? '1';
       if (moneda !== monedaEmpresa || Decimal.desdeValorPhp(tasa).toString() !== '1') {
         throw new ConflictException({
-          error: 'La orden está en otra moneda: su factura se crea por ahora en Dolibarr.',
+          error: 'La orden está en otra moneda: su factura se crea por ahora en el ERP clásico.',
         });
       }
       // integros, solo con compras por almacén (PRECIOS_COMPRA_POR_ALMACEN): el del usuario (sin
@@ -623,12 +623,12 @@ export class FacturasProveedorEdicionService {
     // Las líneas con compras por almacén y el centro de costos elegido a mano siguen en Dolibarr.
     if (await this.alcances.comprasPorAlmacen()) {
       throw new ConflictException({
-        error: 'Con compras por almacén, la factura sin orden se crea por ahora en Dolibarr.',
+        error: 'Con compras por almacén, la factura sin orden se crea por ahora en el ERP clásico.',
       });
     }
     if (activa(cfg.get('MAIN_INFO_COSTCENTER'))) {
       throw new ConflictException({
-        error: 'Con centros de costos, la factura sin orden se crea por ahora en Dolibarr.',
+        error: 'Con centros de costos, la factura sin orden se crea por ahora en el ERP clásico.',
       });
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
@@ -833,12 +833,12 @@ export class FacturasProveedorEdicionService {
     ]);
     if (await this.alcances.comprasPorAlmacen()) {
       throw new ConflictException({
-        error: 'Con compras por almacén, la nota crédito se crea por ahora en Dolibarr.',
+        error: 'Con compras por almacén, la nota crédito se crea por ahora en el ERP clásico.',
       });
     }
     if (activa(cfg.get('MAIN_INFO_COSTCENTER'))) {
       throw new ConflictException({
-        error: 'Con centros de costos, la nota crédito se crea por ahora en Dolibarr.',
+        error: 'Con centros de costos, la nota crédito se crea por ahora en el ERP clásico.',
       });
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
@@ -1399,7 +1399,8 @@ export class FacturasProveedorEdicionService {
     const { cfg, margen, moneda } = await this.configuracionLineas();
     if (e.idProducto !== null && (await this.alcances.comprasPorAlmacen())) {
       throw new ConflictException({
-        error: 'Con precios de compra por almacén, los productos se agregan por ahora en Dolibarr.',
+        error:
+          'Con precios de compra por almacén, los productos se agregan por ahora en el ERP clásico.',
       });
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
@@ -1653,7 +1654,8 @@ export class FacturasProveedorEdicionService {
     const { cfg, margen, moneda } = await this.configuracionLineas();
     if (await this.alcances.comprasPorAlmacen()) {
       throw new ConflictException({
-        error: 'Con precios de compra por almacén, los productos se agregan por ahora en Dolibarr.',
+        error:
+          'Con precios de compra por almacén, los productos se agregan por ahora en el ERP clásico.',
       });
     }
     const ahora = formatearFechaHora(this.reloj.ahora());
@@ -1832,7 +1834,7 @@ export class FacturasProveedorEdicionService {
         error:
           f.tipo === 2
             ? 'Las líneas de una nota crédito se cambian en su tabla, no en la grilla por línea.'
-            : 'Las líneas de los anticipos y facturas de reemplazo se cambian por ahora en Dolibarr.',
+            : 'Las líneas de los anticipos y facturas de reemplazo se cambian por ahora en el ERP clásico.',
       });
     }
     return f;

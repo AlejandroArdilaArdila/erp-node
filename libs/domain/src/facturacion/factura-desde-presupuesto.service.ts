@@ -213,7 +213,7 @@ export class FacturaDesdePresupuestoService {
         )
       ) {
         throw new ConflictException({
-          error: 'El presupuesto tiene líneas con precio negativo: facturelo desde Dolibarr.',
+          error: 'El presupuesto tiene líneas con precio negativo: facturelo desde el ERP clásico.',
         });
       }
 
@@ -391,7 +391,7 @@ export class FacturaDesdePresupuestoService {
     ) {
       throw new ConflictException({
         error:
-          'Con precio de venta por almacén o centros de costo, la factura se crea desde Dolibarr.',
+          'Con precio de venta por almacén o centros de costo, la factura se crea desde el ERP clásico.',
       });
     }
     // El botón «Crear factura» solo aparece firmado y si los presupuestos son facturables.

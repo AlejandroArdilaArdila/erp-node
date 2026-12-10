@@ -329,7 +329,7 @@ export class ImportacionXmlCompraService {
       const r = e instanceof HttpException ? (e.getResponse() as { error?: string }) : null;
       this.log.warn(`Cargue XML ${creada.ref}: no se adjuntó el archivo (${r?.error ?? 'error'})`);
       avisos.push(
-        `La factura quedó creada, pero no se pudo adjuntar el archivo${r?.error ? ` (${r.error})` : ''}: adjúntelo desde Dolibarr si lo necesita.`,
+        `La factura quedó creada, pero no se pudo adjuntar el archivo${r?.error ? ` (${r.error})` : ''}: adjúntelo desde el ERP clásico si lo necesita.`,
       );
     }
   }

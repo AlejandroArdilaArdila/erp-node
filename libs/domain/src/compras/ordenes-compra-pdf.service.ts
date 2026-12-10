@@ -75,7 +75,7 @@ export class OrdenesCompraPdfService {
     const monedaEmpresa = v.get('MAIN_MONNAIE') || 'COP';
     if (extra.moneda && extra.moneda !== monedaEmpresa) {
       throw new ConflictException({
-        error: `La orden ${o.ref} está en ${extra.moneda}: su PDF en otra moneda se genera en Dolibarr.`,
+        error: `La orden ${o.ref} está en ${extra.moneda}: su PDF en otra moneda se genera en el ERP clásico.`,
       });
     }
     const pais = (v.get('MAIN_INFO_SOCIETE_COUNTRY') ?? '').split(':')[2] ?? '';

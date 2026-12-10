@@ -208,7 +208,7 @@ export class PresupuestosDocumentoService {
     const monedaEmpresa = v.get('MAIN_MONNAIE') || 'COP';
     if (p.moneda && p.moneda !== monedaEmpresa) {
       throw new ConflictException({
-        error: `El presupuesto ${p.ref} está en ${p.moneda}: su PDF en otra moneda se genera en Dolibarr.`,
+        error: `El presupuesto ${p.ref} está en ${p.moneda}: su PDF en otra moneda se genera en el ERP clásico.`,
       });
     }
     const idComercial = (await this.repositorio.comercial(id)) ?? (p.idAutor || null);

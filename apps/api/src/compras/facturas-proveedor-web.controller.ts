@@ -330,7 +330,7 @@ export class FacturasProveedorWebController {
   @Post(':id/anular-nota')
   @ApiOperation({
     summary:
-      'Anular la nota crédito (confirm_canceled de integros): asiento contrario de hoy, pagos de Dolibarr desvinculados, nota privada y abandonada con su motivo',
+      'Anular la nota crédito (confirm_canceled de integros): asiento contrario de hoy, pagos del ERP desvinculados, nota privada y abandonada con su motivo',
   })
   @ApiBody({ schema: { example: { motivo: 'abandon', comentario: 'Se registró dos veces' } } })
   @ApiResponse({

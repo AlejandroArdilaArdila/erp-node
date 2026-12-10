@@ -144,7 +144,7 @@ export class PagosEntidadesService {
     if (lineas.some((l) => l.fk_centro_costos !== null && l.fk_centro_costos > 0)) {
       return {
         status: 0,
-        msg: `Lo que se debe a ${ent.nombre} está repartido por centro de costo, y el egreso de la aplicación web aún no lo maneja: regístralo en Dolibarr.`,
+        msg: `Lo que se debe a ${ent.nombre} está repartido por centro de costo, y el egreso de la aplicación web aún no lo maneja: regístralo en el ERP clásico.`,
       };
     }
 

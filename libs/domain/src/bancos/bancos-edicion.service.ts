@@ -354,7 +354,7 @@ export class BancosEdicionService {
         if (docs.documentos.length > 0) {
           throw new ConflictException({
             error:
-              'La cuenta tiene documentos: su referencia no se puede cambiar aquí (cámbiela en Dolibarr, que mueve la carpeta).',
+              'La cuenta tiene documentos: su referencia no se puede cambiar aquí (cámbiela en el ERP clásico, que mueve la carpeta).',
           });
         }
       }

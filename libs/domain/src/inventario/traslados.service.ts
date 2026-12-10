@@ -292,7 +292,7 @@ export class TrasladosService {
       const correcciones = await this.repositorio.correccionesVigentes(tx, id, e.ref);
       if (correcciones.length > 0) {
         throw new ConflictException({
-          error: `El traslado ${e.ref} tiene correcciones (${correcciones.join(', ')}): anúlelas primero en Dolibarr.`,
+          error: `El traslado ${e.ref} tiene correcciones (${correcciones.join(', ')}): anúlelas primero en el ERP clásico.`,
         });
       }
       const lineas = [...(await this.repositorio.lineas(tx, id))].sort(

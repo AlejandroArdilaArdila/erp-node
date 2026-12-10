@@ -101,7 +101,7 @@ export class AbandonoFacturaProveedorService {
     if (abandonoNoSoportado(await this.constantes.valores([...CONSTANTES_ABANDONO]))) {
       throw new ConflictException({
         error:
-          'Con stock al validar la factura o el módulo de contabilidad de Dolibarr, la factura se abandona por ahora en Dolibarr.',
+          'Con stock al validar la factura o el módulo de contabilidad, la factura se abandona por ahora en el ERP clásico.',
       });
     }
     const ahora = formatearFechaHora(this.reloj.ahora());

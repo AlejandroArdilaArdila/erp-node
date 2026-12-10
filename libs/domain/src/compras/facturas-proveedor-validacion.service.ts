@@ -191,7 +191,7 @@ export class FacturasProveedorValidacionService {
       }
       if (f.tipo !== 0 && f.tipo !== 2) {
         throw new ConflictException({
-          error: 'Los anticipos y facturas de reemplazo se validan por ahora en Dolibarr.',
+          error: 'Los anticipos y facturas de reemplazo se validan por ahora en el ERP clásico.',
         });
       }
       refVieja = f.ref;
@@ -302,7 +302,7 @@ export class FacturasProveedorValidacionService {
     if (abandonoNoSoportado(await this.constantes.valores([...CONSTANTES_ABANDONO]))) {
       throw new ConflictException({
         error:
-          'Con stock al validar la factura o el módulo de contabilidad de Dolibarr, la factura se reabre por ahora en Dolibarr.',
+          'Con stock al validar la factura o el módulo de contabilidad, la factura se reabre por ahora en el ERP clásico.',
       });
     }
     const cfg = await this.configuracion();
@@ -637,7 +637,7 @@ export class FacturasProveedorValidacionService {
     if (!o) throw new ConflictException({ error: 'La factura de origen de la nota no existe.' });
     if (o.estado === 3) {
       throw new ConflictException({
-        error: `La factura de origen ${o.ref} está abandonada: la nota se cruza con ella al validar y por ahora se valida en Dolibarr.`,
+        error: `La factura de origen ${o.ref} está abandonada: la nota se cruza con ella al validar y por ahora se valida en el ERP clásico.`,
       });
     }
     if (o.estado !== 1 && o.estado !== 2) {
@@ -734,7 +734,7 @@ export class FacturasProveedorValidacionService {
     if (numeracion !== 'mod_facture_fournisseur_cactus') {
       throw new ConflictException({
         error: numeracion
-          ? 'La numeración de facturas de proveedor configurada no está disponible aquí: valide la factura en Dolibarr.'
+          ? 'La numeración de facturas de proveedor configurada no está disponible aquí: valide la factura en el ERP clásico.'
           : 'No está configurada la numeración de facturas de proveedor.',
       });
     }
@@ -757,7 +757,7 @@ export class FacturasProveedorValidacionService {
     if (stockAlValidar || otra || reglasCentroCostos) {
       throw new ConflictException({
         error:
-          'La configuración de la empresa para validar facturas de proveedor no está disponible aquí: valide la factura en Dolibarr.',
+          'La configuración de la empresa para validar facturas de proveedor no está disponible aquí: valide la factura en el ERP clásico.',
       });
     }
     return {

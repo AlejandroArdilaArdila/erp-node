@@ -52,7 +52,7 @@ describe('FamiliaService', () => {
     const { servicio } = crear({ instalada: vi.fn(async () => false) });
     expect(await error(servicio.empleado(actor, 3))).toMatchObject({
       status: 503,
-      error: expect.stringContaining('actualizar el módulo Nómina'),
+      error: expect.stringContaining('actualizar el módulo de Nómina'),
     });
     expect(await servicio.variablesEmpleado(1, 3)).toMatchObject({ '[NUMERO_HIJOS]': '0' });
   });

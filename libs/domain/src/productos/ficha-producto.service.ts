@@ -543,9 +543,9 @@ export class FichaProductoService {
     };
     const noSoportado =
       v.get('PRODUIT_MULTIPRICES') || v.get('PRODUIT_CUSTOMER_PRICES_BY_QTY_MULTIPRICES')
-        ? 'Esta instalación usa varios niveles de precio: por ahora cámbielo en Dolibarr.'
+        ? 'Esta instalación usa varios niveles de precio: por ahora cámbielo en el ERP clásico.'
         : v.get('PRECIOS_VENTA_POR_ALMACEN')
-          ? 'Esta instalación usa precio por almacén: por ahora cámbielo en Dolibarr.'
+          ? 'Esta instalación usa precio por almacén: por ahora cámbielo en el ERP clásico.'
           : null;
     return {
       noSoportado,

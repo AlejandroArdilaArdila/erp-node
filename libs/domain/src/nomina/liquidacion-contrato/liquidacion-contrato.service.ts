@@ -373,7 +373,7 @@ export class LiquidacionContratoService {
     const datos = await this.calcular(empleado, guardada, recalculo);
     return {
       status: 'ok',
-      message: 'Liquidación aprobada. El PDF todavía se genera desde Dolibarr.',
+      message: 'Liquidación aprobada. El PDF todavía se genera desde el ERP clásico.',
       pdf_pendiente: true,
       liquidacion: { ...datos, razon },
     };
@@ -411,7 +411,7 @@ export class LiquidacionContratoService {
         throw new ConflictException({
           error:
             'La liquidación ya tiene egreso y nota contable. Su anulación contable aún no está ' +
-            'migrada: reiníciela desde Dolibarr.',
+            'migrada: reiníciela desde el ERP clásico.',
         });
       }
       await this.repo.reiniciar(tx, id, conAjustes);

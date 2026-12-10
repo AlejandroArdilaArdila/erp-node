@@ -78,7 +78,7 @@ interface Formulario {
     @if (sinTablas(); as m) {
       <p class="aviso" role="status">
         <mat-icon>system_update</mat-icon> {{ m }} Pide al administrador que actualice el módulo
-        Nómina en Dolibarr.
+        de Nómina.
       </p>
     }
     @if (error(); as e) {

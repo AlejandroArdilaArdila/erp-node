@@ -698,7 +698,7 @@ export class PresupuestosEdicionService {
     if ((cfg.get('PROPALE_ADDON') ?? '').trim() !== 'mod_propale_marbre') {
       throw new ConflictException({
         error:
-          'La numeración de presupuestos configurada no está disponible aquí: valide el presupuesto en Dolibarr.',
+          'La numeración de presupuestos configurada no está disponible aquí: valide el presupuesto en el ERP clásico.',
       });
     }
     await this.visible(actor, id, tiene);
@@ -859,7 +859,7 @@ export class PresupuestosEdicionService {
     if (firmado && activa(cfg.get('STOCK_MUST_BE_ENOUGH_FOR_ORDER'))) {
       throw new ConflictException({
         error:
-          'Con el control de stock al crear pedidos activo, firme el presupuesto en Dolibarr: aquí no se revisa el stock.',
+          'Con el control de stock al crear pedidos activo, firme el presupuesto en el ERP clásico: aquí no se revisa el stock.',
       });
     }
     await this.visible(actor, id, tiene);

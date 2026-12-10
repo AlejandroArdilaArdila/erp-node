@@ -117,7 +117,7 @@ export class PagosNominaService {
     // Fuera de la transacción: periodo abierto, máscaras de egresos y notas.
     const previo = await this.motor.previo(actor, entrada.fecha, ORIGEN_BLOQUEO);
     const numeracion = o.conNota
-      ? await this.generadas.numeracion('registre el pago desde Dolibarr')
+      ? await this.generadas.numeracion('registre el pago desde el ERP clásico')
       : null;
     const empresa = o.conNota ? await this.notas.empresa() : '';
 

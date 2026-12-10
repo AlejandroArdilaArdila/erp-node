@@ -37,7 +37,7 @@ export class NominaFamiliaWebController {
   @Get('empleado/:idUsuario')
   @ApiOperation({ summary: 'Personas del empleado por tipo y catálogos del formulario' })
   @ApiResponse({ status: 404, description: '{ error } empleado de otra entidad o inexistente' })
-  @ApiResponse({ status: 503, description: '{ error } falta actualizar el módulo en Dolibarr' })
+  @ApiResponse({ status: 503, description: '{ error } falta actualizar el módulo de Nómina' })
   empleado(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('idUsuario', ParseIntPipe) idUsuario: number,

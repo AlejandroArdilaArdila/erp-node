@@ -122,7 +122,7 @@ const MAX_ACTA = 10 * 1024 * 1024;
     @if (sinTablas(); as m) {
       <p class="aviso" role="status">
         <mat-icon>system_update</mat-icon> {{ m }} Pida al administrador que actualice el módulo
-        Nómina en Dolibarr.
+        de Nómina.
       </p>
     }
     @if (error(); as e) {
@@ -184,7 +184,7 @@ const MAX_ACTA = 10 * 1024 * 1024;
       </div>
       <p class="pista">
         Lista de quién tiene derecho en cada fecha límite. Registre lo que se entregó a cada
-        persona; el acta en PDF se genera en el ERP actual (Dolibarr) y aquí se descarga y se sube
+        persona; el acta en PDF se genera en el ERP clásico y aquí se descarga y se sube
         firmada.
       </p>
       @if (!d.activa) {
@@ -200,7 +200,7 @@ const MAX_ACTA = 10 * 1024 * 1024;
       @if (!d.acta) {
         <p class="alerta">
           <mat-icon>warning</mat-icon> No hay un formato de acta activo: revise los documentos de la
-          configuración de nómina en Dolibarr.
+          configuración de nómina en el ERP clásico.
         </p>
       }
       @if (!d.periodos.length) {
@@ -425,7 +425,7 @@ const MAX_ACTA = 10 * 1024 * 1024;
                   <button
                     mat-icon-button
                     type="button"
-                    matTooltip="Descargar el acta (la genera Dolibarr)"
+                    matTooltip="Descargar el acta (la genera el ERP clásico)"
                     [attr.aria-label]="'Descargar el acta de ' + f.nombre"
                     [disabled]="f.estado !== 'ENTREGADO' || !f.tiene_acta || ocupado()"
                     (click)="$event.stopPropagation(); descargar(f, 'acta')"
