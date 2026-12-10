@@ -6006,3 +6006,28 @@ Correcciones (las esperadas del comparador van primero):
 - **Permisos:** editar un gasto exigía solo «Registrar gastos» (`saveGasto` servía para los dos);
   erp-node pide «Editar gastos» para cambiarlo.
 - **Tipos de soporte:** solo pdf, jpg, jpeg y png, como el PHP, con el tope de `MAIN_UPLOAD_DOC`.
+
+## Gastos y viáticos GV3a: desembolso y pago del exceso
+
+erp-node reemplaza `desembolsar`, `anularDesembolso`, `pagarExceso`, `anularExceso` y `mediosPago`
+de api_viaticos (ViaticosContabilidad). El egreso libre (tipo 3, a nombre del solicitante) lo
+registra, valida y anula el motor de egresos que ya usan Compras y Nómina, en la misma transacción
+que cambia el viático y deja el historial. Comparador: `sql/diagnostico/comparar-viaticos-desembolso.mts`
+(61 iguales, 0 diferencias, 1 esperada: coinciden el egreso, sus medios, líneas y asiento, lo que
+mueve el banco, la anulación y el historial). Permiso nuevo: `sql/2026-12-10_viaticos-desembolso.sql`.
+
+Correcciones:
+- **Texto del historial del desembolso** (la esperada del comparador): el PHP escribe el valor con
+  `price()` («$300 000»); erp-node como el resto del módulo («$ 300.000»).
+- **Hora de entrega del dinero:** era la UTC del servidor (`date('H:i:s')`); ahora la de Colombia.
+- **Doble desembolso:** la revisión del egreso vigente iba fuera de la transacción; dos clics o dos
+  personas a la vez podían generar dos egresos. erp-node bloquea el viático (bajo el candado del
+  consecutivo de egresos) y revisa dentro.
+- **Medios de pago:** el PHP aceptaba centavos y media peseta de diferencia con el monto; erp-node
+  exige pesos enteros y la suma exacta (las columnas de monto son enteras).
+- **Entidad:** el viático de otra entidad se podía desembolsar o anular; ahora responde que no existe.
+- **Solicitante inactivo:** el PHP solo exigía que existiera; el motor de egresos exige un usuario
+  activo, como en cualquier egreso de la web. Sin caso en mercaboy; queda anotado por si aparece.
+- **Anular el pago del exceso con el periodo cerrado:** como cualquier egreso de la web, se anula
+  con el asiento contrario fechado hoy. El desembolso, igual que en el PHP, no se anula si su
+  asiento está en un periodo cerrado.

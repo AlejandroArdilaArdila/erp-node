@@ -19,3 +19,9 @@ export {
   type SoportesDeGasto,
 } from './gastos-viatico.service.js';
 export { type CuentaGasto, type OpcionGasto } from './gastos-viatico.repositorio.js';
+export {
+  MSG_DESEMBOLSO_PERIODO_CERRADO,
+  type PagoViaticoHecho,
+  PagosViaticoService,
+} from './pagos-viatico.service.js';
+export { type BancoViatico } from './pagos-viatico.repositorio.js';

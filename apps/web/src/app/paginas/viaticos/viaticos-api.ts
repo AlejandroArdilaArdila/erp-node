@@ -134,6 +134,19 @@ export interface FichaViatico {
     nominas: Array<{ ref: string; validada: boolean; valor: string }>;
   } | null;
   motivoGastosBloqueados: string;
+  /** Acciones contables que aplican según el estado y los permisos (el servidor las revisa). */
+  acciones: {
+    desembolsar: boolean;
+    anularDesembolso: boolean;
+    legalizar: boolean;
+    revertirLegalizacion: boolean;
+    reintegro: boolean;
+    anularReintegro: boolean;
+    cobrarNomina: boolean;
+    anularCobroNomina: boolean;
+    pagarExceso: boolean;
+    anularExceso: boolean;
+  };
   permisos: {
     guardarGasto: boolean;
     editarGasto: boolean;
@@ -142,6 +155,25 @@ export interface FichaViatico {
     verEgreso: boolean;
     pdf: boolean;
   };
+}
+
+/** Banco abierto con cuenta contable, de donde sale el dinero. */
+export interface BancoViatico {
+  id: number;
+  nombre: string;
+  cuenta: string;
+}
+
+/** Fecha y bancos de un desembolso o del pago del exceso (los valores suman el monto exacto). */
+export interface PagoViatico {
+  fecha: string;
+  medios: Array<{ idCuenta: number; valor: string }>;
+}
+
+export interface PagoViaticoHecho {
+  mensaje: string;
+  idDoc: number;
+  ref: string;
 }
 
 /** Lo que se envía al crear o editar la solicitud (al editar, solo lo que cambia). */
@@ -311,6 +343,28 @@ export class ViaticosApi {
 
   eliminarGasto(id: number, idGasto: number): Promise<{ mensaje: string }> {
     return firstValueFrom(this.http.delete<{ mensaje: string }>(`${BASE}/${id}/gastos/${idGasto}`));
+  }
+
+  // ── Desembolso y pago del exceso ──────────────────────────────────────────────────────────
+
+  bancosPago(): Promise<BancoViatico[]> {
+    return firstValueFrom(this.http.get<BancoViatico[]>(`${BASE}/pagos/bancos`));
+  }
+
+  desembolsar(id: number, p: PagoViatico): Promise<PagoViaticoHecho> {
+    return firstValueFrom(this.http.post<PagoViaticoHecho>(`${BASE}/${id}/desembolsar`, p));
+  }
+
+  anularDesembolso(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-desembolso`, {}));
+  }
+
+  pagarExceso(id: number, p: PagoViatico): Promise<PagoViaticoHecho> {
+    return firstValueFrom(this.http.post<PagoViaticoHecho>(`${BASE}/${id}/pagar-exceso`, p));
+  }
+
+  anularExceso(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-exceso`, {}));
   }
 
   /** URL base de los soportes del gasto (pestaña de documentos: GET/POST `<base>/documentos`). */

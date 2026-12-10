@@ -26,6 +26,7 @@ import {
 import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import {
   GastosViaticoService,
+  PagosViaticoService,
   SolicitudesViaticoService,
   type TienePermisoViatico,
   ViaticosService,
@@ -46,6 +47,7 @@ export class ViaticosWebController {
     private readonly viaticos: ViaticosService,
     private readonly solicitudes: SolicitudesViaticoService,
     private readonly gastos: GastosViaticoService,
+    private readonly pagos: PagosViaticoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -261,5 +263,72 @@ export class ViaticosWebController {
     @Param('nombre') nombre: string,
   ) {
     return this.gastos.eliminarSoporte(actor, id, idGasto, nombre, await this.tiene(actor));
+  }
+
+  @Get('pagos/bancos')
+  @ApiOperation({
+    summary: 'Bancos abiertos con cuenta contable para desembolsar o pagar el exceso',
+  })
+  async bancos(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.pagos.bancos(actor, await this.tiene(actor));
+  }
+
+  @Post(':id/desembolsar')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Desembolsa el viático aprobado: genera y valida el egreso y lo deja en Desembolsado (exige «Desembolsar»)',
+  })
+  @ApiBody({
+    schema: { example: { fecha: '2026-12-10', medios: [{ idCuenta: 1, valor: '300000' }] } },
+  })
+  @ApiResponse({ status: 409, description: 'No está aprobado, ya tiene egreso o falta configurar' })
+  async desembolsar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.pagos.desembolsar(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/anular-desembolso')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Anula el egreso del desembolso y el viático vuelve a Aprobado (exige «Anular desembolso»)',
+  })
+  async anularDesembolso(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.pagos.anularDesembolso(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/pagar-exceso')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Paga al empleado lo que gastó de más con un egreso validado (viático legalizado)',
+  })
+  @ApiBody({
+    schema: { example: { fecha: '2026-12-10', medios: [{ idCuenta: 1, valor: '50000' }] } },
+  })
+  async pagarExceso(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.pagos.pagarExceso(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/anular-exceso')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Anula el egreso del exceso; la deuda con el empleado vuelve a quedar pendiente',
+  })
+  async anularExceso(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.pagos.anularExceso(actor, id, await this.tiene(actor));
   }
 }

@@ -31,11 +31,13 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { type DatosDialogoGasto, DialogoGasto, DialogoSoportesGasto } from './dialogo-gasto';
+import { type DatosDialogoPagoViatico, DialogoPagoViatico } from './dialogo-pago-viatico';
 import { type DatosDialogoViatico, DialogoViatico } from './dialogo-viatico';
 import {
   type DocumentoViatico,
   type GastoViatico,
   type FichaViatico as Ficha,
+  type PagoViaticoHecho,
   type SolicitudViatico,
   ViaticosApi,
 } from './viaticos-api';
@@ -54,7 +56,8 @@ const ESTADO_CUOTA: Record<string, string> = {
  * reintegro, egreso del exceso), el asiento (real o el que se generaría), el cobro por nómina y el
  * historial. Sobre la solicitud: editar (M), solicitar (S), aprobar (A), anular y eliminar. Con el
  * viático desembolsado: registrar gastos (R), editarlos (doble clic), eliminarlos y sus soportes.
- * El desembolso, la legalización y lo demás siguen en el ERP actual.
+ * Desembolsar (D) y anular el desembolso; con el viático legalizado, pagar lo gastado de más (X) y
+ * anular ese pago. La legalización, el reintegro y el cobro por nómina siguen en el ERP actual.
  */
 @Component({
   selector: 'erp-ficha-viatico',
@@ -76,8 +79,58 @@ const ESTADO_CUOTA: Record<string, string> = {
     }
     @if (ficha(); as f) {
       @if (acciones(); as a) {
-        @if (a.editar || a.solicitar || a.aprobar || a.anular || a.eliminar) {
+        @if (
+          a.editar ||
+          a.solicitar ||
+          a.aprobar ||
+          a.anular ||
+          a.eliminar ||
+          f.acciones.desembolsar ||
+          f.acciones.anularDesembolso ||
+          f.acciones.pagarExceso ||
+          f.acciones.anularExceso
+        ) {
           <div class="acciones">
+            @if (f.acciones.desembolsar) {
+              <button
+                mat-flat-button
+                erpAtajo="D"
+                [disabled]="ocupado()"
+                (click)="pagar(f, 'desembolso')"
+              >
+                <mat-icon>payments</mat-icon> Desembolsar
+              </button>
+            }
+            @if (f.acciones.pagarExceso) {
+              <button
+                mat-flat-button
+                erpAtajo="X"
+                [disabled]="ocupado()"
+                (click)="pagar(f, 'exceso')"
+              >
+                <mat-icon>payments</mat-icon> Pagar el exceso
+              </button>
+            }
+            @if (f.acciones.anularDesembolso) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                [disabled]="ocupado()"
+                (click)="anularDesembolso(f)"
+              >
+                <mat-icon>undo</mat-icon> Anular desembolso
+              </button>
+            }
+            @if (f.acciones.anularExceso) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                [disabled]="ocupado()"
+                (click)="anularExceso(f)"
+              >
+                <mat-icon>undo</mat-icon> Anular pago del exceso
+              </button>
+            }
             @if (a.editar) {
               <button mat-stroked-button erpAtajo="M" [disabled]="ocupado()" (click)="editar(f)">
                 <mat-icon>edit</mat-icon> Editar
@@ -737,6 +790,75 @@ export class FichaViatico {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  /** Desembolsar o pagar el exceso: el panel genera el egreso y devuelve su referencia. */
+  protected async pagar(f: Ficha, tipo: DatosDialogoPagoViatico['tipo']): Promise<void> {
+    const v = f.viatico;
+    const r = await firstValueFrom(
+      this.dialogo
+        .open<DialogoPagoViatico, DatosDialogoPagoViatico, PagoViaticoHecho>(DialogoPagoViatico, {
+          data: {
+            tipo,
+            id: v.id,
+            ref: v.ref,
+            solicitante: v.solicitante,
+            monto: tipo === 'desembolso' ? v.montoAprobado : f.totales.porPagar,
+            desde: (tipo === 'desembolso' ? v.fechaAprobacion : v.fechaEntrega)?.slice(0, 10) ?? null,
+          },
+        })
+        .afterClosed(),
+    );
+    if (!r) return;
+    this.aviso.open(`${v.ref}: ${r.mensaje}`, 'Cerrar', { duration: 6000 });
+    this.cambiada.emit();
+    await this.cargar();
+  }
+
+  private async anularPago(
+    f: Ficha,
+    titulo: string,
+    mensaje: string,
+    llamar: () => Promise<{ mensaje: string }>,
+  ): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo,
+      mensaje,
+      aceptar: 'Anular',
+      icono: 'undo',
+      peligro: true,
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await llamar();
+      this.aviso.open(`${f.viatico.ref}: ${r.mensaje}`, 'Cerrar', { duration: 6000 });
+      this.cambiada.emit();
+      await this.cargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected anularDesembolso(f: Ficha): Promise<void> {
+    return this.anularPago(
+      f,
+      'Anular el desembolso',
+      `Se anula el egreso del desembolso de ${f.viatico.ref} (con su asiento y el movimiento del banco) y el viático vuelve a Aprobado.`,
+      () => this.api.anularDesembolso(f.viatico.id),
+    );
+  }
+
+  protected anularExceso(f: Ficha): Promise<void> {
+    return this.anularPago(
+      f,
+      'Anular el pago del exceso',
+      `Se anula el egreso con que se pagó lo gastado de más en ${f.viatico.ref}; la deuda con el empleado vuelve a quedar pendiente.`,
+      () => this.api.anularExceso(f.viatico.id),
+    );
   }
 
   protected saldoTexto(f: Ficha): string {
