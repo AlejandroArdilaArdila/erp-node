@@ -17,6 +17,7 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
+import { FacturaDesdePedidoService } from '@erp/domain/facturacion';
 import {
   PedidosEdicionService,
   PedidosWebService,
@@ -24,9 +25,9 @@ import {
 } from '@erp/domain/pedidos';
 
 /**
- * Pedidos de venta de la aplicación web: listado, ficha (PD1) y cambios de estado (PD2). Permiso
- * de Dolibarr «Leer pedidos de clientes» (commande.lire); cada acción exige además el suyo. Crear,
- * editar, facturar y el PDF siguen en Dolibarr.
+ * Pedidos de venta de la aplicación web: listado, ficha (PD1), cambios de estado (PD2) y la
+ * factura en borrador desde el pedido (PD3). Permiso de Dolibarr «Leer pedidos de clientes»
+ * (commande.lire); cada acción exige además el suyo. Crear, editar y el PDF siguen en Dolibarr.
  */
 @ApiTags('Web: pedidos')
 @Controller('web/pedidos')
@@ -36,6 +37,7 @@ export class PedidosWebController {
   constructor(
     private readonly pedidos: PedidosWebService,
     private readonly edicion: PedidosEdicionService,
+    private readonly factura: FacturaDesdePedidoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -126,5 +128,29 @@ export class PedidosWebController {
   @ApiOperation({ summary: 'Eliminar el pedido (sin facturas ni despachos vinculados)' })
   async borrar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.edicion.borrar(actor, id, await this.tiene(actor));
+  }
+
+  @Get(':id/factura')
+  @ApiOperation({
+    summary: 'Formulario de la factura desde el pedido: condición, modo, contacto y líneas',
+  })
+  @ApiResponse({ status: 409, description: '{ error } el pedido no se puede facturar' })
+  async formularioFactura(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.factura.formulario(actor, id, await this.tiene(actor), this.edicion);
+  }
+
+  @Post(':id/factura')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Crear la factura en borrador con las líneas elegidas del pedido' })
+  @ApiResponse({ status: 409, description: '{ error } el pedido no se puede facturar' })
+  async crearFactura(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.factura.crear(actor, id, cuerpo, await this.tiene(actor), this.edicion);
   }
 }

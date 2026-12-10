@@ -468,12 +468,20 @@ export class PedidoDesdePresupuestoRepositorio {
   /** integrosAuditoriaAgregar('pedidos_venta', 'order', …). */
   async registrarAuditoria(
     tx: LegacyTx,
-    a: { idPedido: number; idEvento: number; idUsuario: number; ahora: string; cambios: string },
+    a: {
+      idPedido: number;
+      idEvento: number;
+      idUsuario: number;
+      ahora: string;
+      cambios: string;
+      /** La página de integros que hizo el cambio (por defecto, la ficha del pedido). */
+      pagina?: string;
+    },
   ): Promise<void> {
     await tx.execute(
       sql`INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
             fk_actioncomm, fk_user, datec, cambios)
-          VALUES ('pedidos_venta', '/commande/card.php', 'order', ${a.idPedido}, ${a.idEvento || null},
+          VALUES ('pedidos_venta', ${a.pagina ?? '/commande/card.php'}, 'order', ${a.idPedido}, ${a.idEvento || null},
             ${a.idUsuario}, ${a.ahora}, ${a.cambios})`,
     );
   }

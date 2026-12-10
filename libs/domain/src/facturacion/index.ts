@@ -128,6 +128,10 @@ export {
   type FormularioFacturaPresupuesto,
 } from './factura-desde-presupuesto.service.js';
 export {
+  FacturaDesdePedidoService,
+  type FormularioFacturaPedido,
+} from './factura-desde-pedido.service.js';
+export {
   detalleRespuestaDian,
   TIPOS_ENVIO_DIAN,
   type DetalleRespuestaDian,

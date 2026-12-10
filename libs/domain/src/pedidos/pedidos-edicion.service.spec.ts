@@ -60,8 +60,8 @@ describe('prefijoMarbre', () => {
 });
 
 describe('acciones de la ficha', () => {
-  it('validado: volver a borrador, entregar, anular y clasificar facturado', async () => {
-    const { s } = servicio();
+  it('validado: volver a borrador, entregar, anular, clasificar facturado y facturar', async () => {
+    const { s } = servicio({ MAIN_MODULE_FACTURE: '1' });
     const a = await s.acciones(
       admin,
       { estado: 1, facturado: false, totalConIva: '100', lineas: 2 },
@@ -76,7 +76,18 @@ describe('acciones de la ficha', () => {
       facturado: true,
       noFacturado: false,
       eliminar: true,
+      facturar: true,
     });
+  });
+
+  it('sin el módulo de facturas o con WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER no se factura', async () => {
+    const p = { estado: 1, facturado: false, totalConIva: '100', lineas: 2 };
+    expect((await servicio().s.acciones(admin, p, () => true)).facturar).toBe(false);
+    const { s } = servicio({
+      MAIN_MODULE_FACTURE: '1',
+      WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER: '1',
+    });
+    expect((await s.acciones(admin, p, () => true)).facturar).toBe(false);
   });
 
   it('borrador sin líneas no se valida; sin «Eliminar» no se elimina', async () => {

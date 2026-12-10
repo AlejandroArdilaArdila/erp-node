@@ -17,6 +17,42 @@ async function afectadas(tx: LegacyTx, consulta: SQL): Promise<number> {
   return (r as unknown as { affectedRows: number }).affectedRows;
 }
 
+/** Línea del pedido para facturar (commandedet con sus campos adicionales de integros). */
+export interface LineaPedidoFacturar {
+  id: number;
+  idProducto: number | null;
+  refProducto: string | null;
+  etiqueta: string | null;
+  descripcion: string;
+  codigoIva: string;
+  iva: string;
+  localtax1: string;
+  localtax2: string;
+  cantidad: string;
+  descuento: string;
+  precio: string;
+  tipo: number;
+  inicio: string | null;
+  fin: string | null;
+  infoBits: number;
+  precioCompra: string;
+  idPrecioProveedor: number | null;
+  codigoEspecial: number;
+  unidad: number | null;
+  /** commandedet_extrafields.status = 1: ya salió en una factura. */
+  facturada: boolean;
+  tipoDescuento: string;
+  montoDescuento: string;
+}
+
+/** Lo que la ficha usa para facturar: condición y modo de pago (del pedido o del cliente). */
+export interface CabeceraPedidoFacturar {
+  condicionPago: number | null;
+  modoPago: number | null;
+  moneda: string | null;
+  cliente: string;
+}
+
 /** Pedido bloqueado para cambiarlo (FOR UPDATE). */
 export interface PedidoBloqueado {
   id: number;
@@ -107,6 +143,106 @@ export class PedidosEdicionRepositorio {
              OR (fk_target = ${id} AND targettype = 'commande' AND sourcetype = 'facture')`,
     );
     return n(f?.c);
+  }
+
+  /** Condición y modo de pago del pedido o, si no tiene, los del cliente (card.php validarCrearFactura). */
+  async cabeceraFacturar(tx: LegacyTx, id: number): Promise<CabeceraPedidoFacturar> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT c.fk_cond_reglement, c.fk_mode_reglement, c.multicurrency_code,
+                 s.cond_reglement, s.mode_reglement, s.nom
+          FROM ${t('commande')} c JOIN ${t('societe')} s ON s.rowid = c.fk_soc
+          WHERE c.rowid = ${id}`,
+    );
+    const positivo = (v: unknown) => (n(v) > 0 ? n(v) : null);
+    return {
+      condicionPago: positivo(f?.fk_cond_reglement) ?? positivo(f?.cond_reglement),
+      modoPago: positivo(f?.fk_mode_reglement) ?? positivo(f?.mode_reglement),
+      moneda: texto(f?.multicurrency_code),
+      cliente: texto(f?.nom) ?? '',
+    };
+  }
+
+  /** El primer contacto «Cliente» (CUSTOMER, externo) del pedido: liste_contact(-1, 'external'). */
+  async contactoCliente(tx: LegacyTx, id: number): Promise<number | null> {
+    const [f] = await filas(
+      tx,
+      sql`SELECT ec.fk_socpeople FROM ${t('element_contact')} ec
+          JOIN ${t('c_type_contact')} tc ON tc.rowid = ec.fk_c_type_contact
+          WHERE ec.element_id = ${id} AND tc.element = 'commande' AND tc.source = 'external'
+            AND tc.code = 'CUSTOMER'
+          ORDER BY ec.rowid LIMIT 1`,
+    );
+    return f ? n(f.fk_socpeople) : null;
+  }
+
+  /** Líneas del pedido en el orden de confirmProducts.php (por rowid). */
+  async lineasFacturar(tx: LegacyTx, id: number): Promise<LineaPedidoFacturar[]> {
+    const r = await filas(
+      tx,
+      sql`SELECT d.rowid, d.fk_product, p.ref AS ref_producto, d.label, d.description,
+                 d.vat_src_code, CAST(d.tva_tx AS CHAR) AS tva_tx,
+                 CAST(d.localtax1_tx AS CHAR) AS localtax1_tx,
+                 CAST(d.localtax2_tx AS CHAR) AS localtax2_tx, CAST(d.qty AS CHAR) AS qty,
+                 CAST(d.remise_percent AS CHAR) AS remise_percent,
+                 CAST(d.subprice AS DECIMAL(24,8)) AS subprice, d.product_type, d.date_start,
+                 d.date_end, d.info_bits, CAST(d.buy_price_ht AS DECIMAL(24,8)) AS buy_price_ht,
+                 d.fk_product_fournisseur_price, d.special_code, d.fk_unit,
+                 e.status, e.tipo_descuento, CAST(e.monto_descuento AS DECIMAL(24,8)) AS monto
+          FROM ${t('commandedet')} d
+          LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
+          LEFT JOIN ${t('commandedet_extrafields')} e ON e.fk_object = d.rowid
+          WHERE d.fk_commande = ${id}
+          ORDER BY d.rowid`,
+    );
+    return r.map((f) => ({
+      id: n(f.rowid),
+      idProducto: n(f.fk_product) > 0 ? n(f.fk_product) : null,
+      refProducto: texto(f.ref_producto),
+      etiqueta: texto(f.label),
+      descripcion: texto(f.description) ?? '',
+      codigoIva: texto(f.vat_src_code) ?? '',
+      iva: texto(f.tva_tx) ?? '0',
+      localtax1: texto(f.localtax1_tx) ?? '0',
+      localtax2: texto(f.localtax2_tx) ?? '0',
+      cantidad: texto(f.qty) ?? '0',
+      descuento: texto(f.remise_percent) ?? '0',
+      precio: texto(f.subprice) ?? '0',
+      tipo: n(f.product_type),
+      inicio: texto(f.date_start),
+      fin: texto(f.date_end),
+      infoBits: n(f.info_bits),
+      precioCompra: texto(f.buy_price_ht) ?? '0',
+      idPrecioProveedor:
+        n(f.fk_product_fournisseur_price) > 0 ? n(f.fk_product_fournisseur_price) : null,
+      codigoEspecial: n(f.special_code),
+      unidad: n(f.fk_unit) > 0 ? n(f.fk_unit) : null,
+      facturada: n(f.status) === 1,
+      tipoDescuento: texto(f.tipo_descuento) ?? '0',
+      montoDescuento: texto(f.monto) ?? '0',
+    }));
+  }
+
+  /**
+   * confirmProducts.php: las líneas facturadas quedan con status 1 y la factura (crea la fila de
+   * campos adicionales si no existe; fk_object es único).
+   */
+  async marcarLineasFacturadas(tx: LegacyTx, ids: number[], idFactura: number): Promise<void> {
+    for (const id of [...ids].sort((a, b) => a - b)) {
+      await tx.execute(
+        sql`INSERT INTO ${t('commandedet_extrafields')} (tms, fk_object, import_key, status, fk_facture)
+            VALUES (NOW(), ${id}, NULL, 1, ${idFactura})
+            ON DUPLICATE KEY UPDATE status = 1, fk_facture = ${idFactura}`,
+      );
+    }
+  }
+
+  /** add_object_linked('order') de la factura: el pedido es el origen. */
+  async vincularFactura(tx: LegacyTx, id: number, idFactura: number): Promise<void> {
+    await tx.execute(
+      sql`INSERT INTO ${t('element_element')} (fk_source, sourcetype, fk_target, targettype)
+          VALUES (${id}, 'commande', ${idFactura}, 'facture')`,
+    );
   }
 
   /** Commande::countNbOfShipments. */

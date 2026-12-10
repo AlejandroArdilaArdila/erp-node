@@ -16,6 +16,7 @@ export {
 export { PedidosWebService, type TienePermisoPedido } from './pedidos-web.service.js';
 export {
   type AccionesPedido,
+  type PedidoParaFacturar,
   PedidosEdicionService,
   type ResultadoPedido,
 } from './pedidos-edicion.service.js';

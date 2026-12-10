@@ -5803,3 +5803,22 @@ familia del empleado. Todo es API: todavía no tienen pantalla en la web.
   y sus extrafields).
 - Comparador `sql/diagnostico/comparar-pedidos-acciones.mts`: 13 iguales, 0 diferencias, 2
   esperadas.
+
+## Pedidos de venta PD3: factura desde el pedido (confirmProducts.php)
+
+erp-node crea la factura en borrador como `custom/integros/src/ordenes/venta/confirmProducts.php`
+(comparador `sql/diagnostico/comparar-pedidos-facturar.mts`: 3 iguales, 0 diferencias, 2
+esperadas). Correcciones respecto a integros:
+
+- **Volvía a facturar una línea ya facturada.** La pantalla deshabilita las líneas con status 1,
+  pero el servidor no lo revisaba: con el id de una línea facturada creaba otra factura. erp-node
+  responde 409.
+- **El tipo de la línea se perdía.** confirmProducts.php no pasaba `product_type`, etiqueta,
+  unidad ni precio de compra a la línea de la factura: un servicio quedaba como producto. erp-node
+  los copia del pedido.
+- **Sumaba líneas distintas.** Juntaba las del mismo producto y precio aunque tuvieran distinto
+  descuento (la sumada tomaba el de la primera) y juntaba las líneas libres de igual precio. erp-node
+  solo junta las del mismo producto, precio, descuento, IVA y descuento de integros.
+
+Siguen en Dolibarr: facturar varios pedidos a la vez (la lista de órdenes), la validación de precios
+(`INTEGROS_VALIDACION_PRECIOS_ORDENES`) y los pedidos en otra moneda.

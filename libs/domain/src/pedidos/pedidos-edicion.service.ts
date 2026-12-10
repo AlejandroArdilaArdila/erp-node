@@ -13,7 +13,12 @@ import { diferenciasAuditoria, type FotoAuditoria } from '@erp/dolibarr';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { fotoPedido, textoEventoPedido } from './pedido-auditoria.js';
 import { PedidoDesdePresupuestoRepositorio } from './pedido-desde-presupuesto.repositorio.js';
-import { type PedidoBloqueado, PedidosEdicionRepositorio } from './pedidos-edicion.repositorio.js';
+import {
+  type CabeceraPedidoFacturar,
+  type LineaPedidoFacturar,
+  type PedidoBloqueado,
+  PedidosEdicionRepositorio,
+} from './pedidos-edicion.repositorio.js';
 import { type PedidoDetalle, PedidosWebRepositorio } from './pedidos-web.repositorio.js';
 import type { TienePermisoPedido } from './pedidos-web.service.js';
 
@@ -44,6 +49,18 @@ export interface ResultadoPedido {
   facturado: boolean;
 }
 
+/** El pedido listo para facturar (bloqueado en la transacción de quien llama). */
+export interface PedidoParaFacturar extends CabeceraPedidoFacturar {
+  id: number;
+  ref: string;
+  refCliente: string | null;
+  idTercero: number;
+  contacto: number | null;
+  lineas: LineaPedidoFacturar[];
+  /** Foto de auditoría de antes (pestaña «Facturar pedidos»). */
+  antes: FotoAuditoria;
+}
+
 /** Acciones que la ficha ofrece al usuario según el estado del pedido y sus permisos. */
 export interface AccionesPedido {
   validar: boolean;
@@ -54,6 +71,8 @@ export interface AccionesPedido {
   facturado: boolean;
   noFacturado: boolean;
   eliminar: boolean;
+  /** «Crear factura» (card.php validarCrearFactura → confirmProducts.php). */
+  facturar: boolean;
 }
 
 /**
@@ -92,8 +111,9 @@ export class PedidosEdicionService {
       { estado, facturado: f.facturado, totalConIva: f.total, lineas: f.lineas.length },
       tiene,
     );
-    // Con facturas vinculadas no se elimina (ver borrar).
-    return { ...a, eliminar: a.eliminar && f.facturas.length === 0 };
+    // Con facturas vinculadas no se elimina ni vuelve a borrador (ver borrar y aBorrador).
+    const sinFacturas = f.facturas.length === 0;
+    return { ...a, eliminar: a.eliminar && sinFacturas, aBorrador: a.aBorrador && sinFacturas };
   }
 
   /** Lo que la ficha puede ofrecer (los botones de la ficha de integros). */
@@ -107,6 +127,8 @@ export class PedidosEdicionService {
       'ORDER_DONT_REOPEN_BILLED',
       'ORDER_DISABLE_CLASSIFY_BILLED_FROM_ORDER',
       'WORKFLOW_BILL_ON_SHIPMENT',
+      'MAIN_MODULE_FACTURE',
+      'WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER',
     ]);
     const crear = actor.admin || tiene('commande.creer');
     const avanzado = (accion: string) =>
@@ -130,6 +152,13 @@ export class PedidosEdicionService {
       facturado: clasificar && !p.facturado && !p.totalConIva.startsWith('-'),
       noFacturado: clasificar && p.facturado,
       eliminar: actor.admin || tiene('commande.supprimer'),
+      facturar:
+        p.estado > 0 &&
+        !p.facturado &&
+        !p.totalConIva.startsWith('-') &&
+        activa(cfg.get('MAIN_MODULE_FACTURE')) &&
+        (actor.admin || tiene('facture.creer')) &&
+        !activa(cfg.get('WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER')),
     };
   }
 
@@ -437,6 +466,85 @@ export class PedidosEdicionService {
     return { ok: true, ref };
   }
 
+  /**
+   * card.php validarCrearFactura: el pedido validado, en proceso o entregado, sin clasificar
+   * facturado y con total no negativo; condición y modo de pago del pedido o del cliente. Bloquea
+   * el pedido en la transacción de quien llama y toma la foto de auditoría de antes.
+   */
+  async paraFacturar(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    id: number,
+  ): Promise<PedidoParaFacturar> {
+    const p = await this.bloquear(tx, id, actor.entity);
+    if (p.estado <= 0 || p.facturado || Number(p.totalConIva) < 0) {
+      throw new ConflictException({
+        error: 'Solo se factura un pedido validado que no esté clasificado como facturado.',
+      });
+    }
+    const cfg = await this.constantes.valores([
+      'MAIN_MONNAIE',
+      'WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER',
+      'INTEGROS_VALIDACION_PRECIOS_ORDENES',
+    ]);
+    if (activa(cfg.get('WORKFLOW_DISABLE_CREATE_INVOICE_FROM_ORDER'))) {
+      throw new ConflictException({ error: 'La empresa no crea facturas desde los pedidos.' });
+    }
+    // Con validación de precios, confirmProducts.php vuelve a tomar los precios del producto o del
+    // cliente: eso sigue en Dolibarr.
+    if (activa(cfg.get('INTEGROS_VALIDACION_PRECIOS_ORDENES'))) {
+      throw new ConflictException({
+        error: 'Con validación de precios de las órdenes, facture el pedido desde Dolibarr.',
+      });
+    }
+    const c = await this.repositorio.cabeceraFacturar(tx, id);
+    const monedaEmpresa = (cfg.get('MAIN_MONNAIE') ?? '').trim() || 'COP';
+    if (c.moneda && c.moneda !== monedaEmpresa) {
+      throw new ConflictException({
+        error: 'El pedido está en otra moneda: facturelo desde Dolibarr.',
+      });
+    }
+    const faltan: string[] = [];
+    if (c.condicionPago === null) faltan.push("El campo 'Términos de pago' es obligatorio");
+    if (c.modoPago === null) faltan.push("El campo 'Método de pago' es obligatorio");
+    if (faltan.length > 0) throw new ConflictException({ error: faltan.join(' ') });
+    return {
+      ...c,
+      id: p.id,
+      ref: p.ref,
+      refCliente: p.refCliente,
+      idTercero: p.idTercero,
+      contacto: await this.repositorio.contactoCliente(tx, id),
+      lineas: await this.repositorio.lineasFacturar(tx, id),
+      antes: await this.foto(tx, id, actor.entity),
+    };
+  }
+
+  /**
+   * confirmProducts.php después de crear la factura: el vínculo pedido → factura, las líneas
+   * facturadas (status 1 y la factura) y la auditoría del pedido (pestaña «Facturar pedidos»).
+   */
+  async registrarFactura(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    pedido: PedidoParaFacturar,
+    idFactura: number,
+    lineas: number[],
+    ahora: string,
+  ): Promise<void> {
+    await this.repositorio.vincularFactura(tx, pedido.id, idFactura);
+    await this.repositorio.marcarLineasFacturadas(tx, lineas, idFactura);
+    await this.auditar(tx, actor, pedido, pedido.antes, ahora, 0, undefined, {
+      nombre: 'Facturar pedidos',
+      pagina: '/custom/integros/src/ordenes/venta/confirmProducts.php',
+    });
+  }
+
+  /** Pedido visible para el usuario (comercial: solo los de sus clientes). */
+  async exigirVisible(actor: UsuarioAutenticado, id: number, tiene: TienePermisoPedido) {
+    await this.visible(actor, id, tiene);
+  }
+
   private exigir(
     actor: UsuarioAutenticado,
     tiene: TienePermisoPedido,
@@ -555,6 +663,7 @@ export class PedidosEdicionService {
     ahora: string,
     idEventoAccion: number,
     despuesDado?: FotoAuditoria,
+    pestana?: { nombre: string; pagina: string },
   ) {
     const despues = despuesDado ?? (await this.foto(tx, p.id, actor.entity));
     const cambios = diferenciasAuditoria(antes, despues);
@@ -573,6 +682,7 @@ export class PedidosEdicionService {
           { ref: despues.get('ref')?.valor ?? p.ref, refCliente: p.refCliente },
           cambios,
           false,
+          pestana?.nombre,
         );
         idEvento = await this.repositorio.registrarEvento(tx, {
           codigo: 'AC_ORDER_MODIFY',
@@ -592,6 +702,7 @@ export class PedidosEdicionService {
       idUsuario: actor.id,
       ahora,
       cambios: JSON.stringify(cambios),
+      pagina: pestana?.pagina,
     });
   }
 

@@ -224,15 +224,16 @@ export function textoEventoPedido(
   pedido: { ref: string; refCliente: string | null },
   cambios: CambioAuditoria[],
   nuevo: boolean,
+  pestana = 'Pedido',
 ): { etiqueta: string; nota: string } {
   const titulo = tituloVentas(cambios, { titulos: TITULOS_PEDIDO, femenino: false });
   const etiqueta = recortarAuditoria(
-    `Pedido ${pedido.ref}${titulo !== '' ? `: ${titulo}` : ` ${nuevo ? 'creado' : 'modificado'} (Pedido)`}`,
+    `Pedido ${pedido.ref}${titulo !== '' ? `: ${titulo}` : ` ${nuevo ? 'creado' : 'modificado'} (${pestana})`}`,
     250,
   );
   const detalle = [
     `Pedido ${pedido.ref}${pedido.refCliente ? ` - ${pedido.refCliente}` : ''}`,
-    'Pestaña: Pedido',
+    `Pestaña: ${pestana}`,
     ...cambios.map(
       (c) =>
         `${c.etiqueta}: ${recortarAuditoria(c.antes === '' ? '(vacío)' : c.antes, 80)} -> ${recortarAuditoria(c.despues === '' ? '(vacío)' : c.despues, 80)}`,

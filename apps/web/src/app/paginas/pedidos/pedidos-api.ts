@@ -96,6 +96,25 @@ export interface AccionesPedido {
   facturado: boolean;
   noFacturado: boolean;
   eliminar: boolean;
+  /** «Crear factura» en borrador con las líneas pendientes. */
+  facturar: boolean;
+}
+
+/** Lo que muestra «Crear factura» del pedido (GET /api/web/pedidos/:id/factura). */
+export interface FormularioFacturaPedido {
+  ref: string;
+  cliente: string;
+  fecha: string;
+  condicionPago: string;
+  modoPago: string;
+  contacto: string | null;
+  lineas: Array<{
+    id: number;
+    descripcion: string;
+    cantidad: string;
+    totalSinIva: string;
+    facturada: boolean;
+  }>;
 }
 
 /** Cambio de estado del pedido (rutas POST /api/web/pedidos/:id/<accion>). */
@@ -151,6 +170,17 @@ export class PedidosApi {
     return firstValueFrom(
       this.http.post<{ id: number; ref: string }>(`${BASE}/${id}/${accion}`, {}),
     );
+  }
+
+  formularioFactura(id: number): Promise<FormularioFacturaPedido> {
+    return firstValueFrom(this.http.get<FormularioFacturaPedido>(`${BASE}/${id}/factura`));
+  }
+
+  crearFactura(
+    id: number,
+    f: { fecha: string; lineas: number[] },
+  ): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(this.http.post<{ id: number; ref: string }>(`${BASE}/${id}/factura`, f));
   }
 
   borrar(id: number): Promise<{ ok: true; ref: string }> {

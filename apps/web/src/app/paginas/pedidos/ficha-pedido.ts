@@ -13,6 +13,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { firstValueFrom } from 'rxjs';
 import {
   FilterService,
   GridModule,
@@ -31,9 +32,11 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { FacturaPedido, type DatosFacturaPedido } from './factura-pedido';
 import {
   type AccionPedido,
   type DocumentoVinculadoPedido,
+  type FormularioFacturaPedido,
   type LineaPedido,
   type PedidoFicha,
   PedidosApi,
@@ -76,8 +79,8 @@ interface FilaVinculada {
 /**
  * Ficha de un pedido de venta (commande/card.php): cabecera, líneas, totales, facturas y
  * presupuestos vinculados y notas, con los cambios de estado de la ficha de integros (validar,
- * volver a borrador, entregar, anular, reabrir, clasificar facturado y eliminar). Crear, editar,
- * facturar y el PDF siguen en Dolibarr.
+ * volver a borrador, entregar, anular, reabrir, clasificar facturado y eliminar) y la factura en
+ * borrador con las líneas pendientes (F). Crear, editar y el PDF siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-ficha-pedido',
@@ -109,6 +112,17 @@ interface FilaVinculada {
         @if (p.acciones.aBorrador) {
           <button mat-stroked-button erpAtajo="B" (click)="aBorrador(p)" [disabled]="ocupado()">
             <mat-icon>undo</mat-icon> Volver a borrador
+          </button>
+        }
+        @if (p.acciones.facturar) {
+          <button
+            mat-flat-button
+            erpAtajo="F"
+            erpAtajoEtiqueta="Crear la factura"
+            (click)="crearFactura(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>receipt_long</mat-icon> Crear factura
           </button>
         }
         @if (p.acciones.cerrar) {
@@ -377,7 +391,7 @@ interface FilaVinculada {
           <p class="nota"><strong>Privada:</strong> {{ n }}</p>
         }
       }
-      <p class="tenue">Crear y editar pedidos, facturarlos y el PDF siguen en el ERP actual.</p>
+      <p class="tenue">Crear y editar pedidos y el PDF siguen en el ERP actual.</p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
     }
@@ -609,6 +623,35 @@ export class FichaPedido {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  protected async crearFactura(p: PedidoFicha): Promise<void> {
+    this.error.set(null);
+    this.ocupado.set(true);
+    let formulario: FormularioFacturaPedido;
+    try {
+      formulario = await this.api.formularioFactura(p.id);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const r = await firstValueFrom(
+      this.dialogo
+        .open<FacturaPedido, DatosFacturaPedido, { id: number; ref: string }>(FacturaPedido, {
+          data: { id: p.id, formulario },
+          width: '70rem',
+        })
+        .afterClosed(),
+    );
+    if (!r) return;
+    this.aviso.open(`${p.ref}: se creó la factura ${r.ref} en borrador.`, 'Cerrar', {
+      duration: 8000,
+    });
+    window.open(`/v/facturas/${r.id}`, '_blank', 'noopener');
+    this.cambiada.emit();
+    await this.recargar();
   }
 
   private async ejecutar(

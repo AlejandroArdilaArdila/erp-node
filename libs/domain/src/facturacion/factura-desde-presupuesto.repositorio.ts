@@ -35,7 +35,8 @@ export interface CabeceraFacturaNueva {
   /** datef: AAAA-MM-DD. */
   fecha: string;
   vencimiento: string;
-  vencimientoGarantia: string;
+  /** null: retained_warranty_date_limit vacío (Facture::create sin la ficha). */
+  vencimientoGarantia: string | null;
   notaPrivada: string;
   notaPublica: string;
   refCliente: string | null;
@@ -43,8 +44,11 @@ export interface CabeceraFacturaNueva {
   idProyecto: number | null;
   condicionPago: number;
   modoPago: number;
-  modeloPdf: string;
+  /** null: sin modelo (FactureIntegros::create desde confirmProducts.php no lo pone). */
+  modeloPdf: string | null;
   moneda: string;
+  /** subtype: 0 desde la ficha de facturas; null desde Facture::create sin la ficha. */
+  subtipo?: number | null;
 }
 
 /** Línea de la factura nueva (FactureLigne::insert), con los totales ya calculados. */
@@ -144,7 +148,7 @@ export class FacturaDesdePresupuestoRepositorio {
             fk_input_reason, situation_cycle_ref, situation_counter, situation_final, fk_incoterms,
             location_incoterms, fk_multicurrency, multicurrency_code, multicurrency_tx,
             retained_warranty, retained_warranty_date_limit, retained_warranty_fk_cond_reglement, ip)
-          VALUES ('(PROV)', ${c.entidad}, NULL, 0, 0, ${c.idTercero}, ${c.ahora}, ${c.fecha}, NULL,
+          VALUES ('(PROV)', ${c.entidad}, NULL, 0, ${c.subtipo === undefined ? 0 : c.subtipo}, ${c.idTercero}, ${c.ahora}, ${c.fecha}, NULL,
             ${c.notaPrivada || null}, ${c.notaPublica || null}, ${c.refCliente || null},
             ${positivo(c.cuenta)}, NULL, NULL, 0, NULL, NULL, ${c.idUsuario}, ${positivo(c.idProyecto)},
             ${c.condicionPago}, ${c.modoPago}, ${c.vencimiento}, ${c.modeloPdf}, NULL, NULL, NULL, 0, 0,
@@ -211,6 +215,45 @@ export class FacturaDesdePresupuestoRepositorio {
     );
   }
 
+  /** add_contact(id, 'BILLING', 'external') de la factura. */
+  async agregarContactoFacturacion(
+    tx: LegacyTx,
+    idFactura: number,
+    idContacto: number,
+    ahora: string,
+  ) {
+    const [tipo] = await filas(
+      tx,
+      sql`SELECT rowid FROM ${t('c_type_contact')}
+          WHERE element = 'facture' AND source = 'external' AND code = 'BILLING' AND active = 1
+          ORDER BY rowid LIMIT 1`,
+    );
+    if (!tipo) return;
+    await tx.execute(
+      sql`INSERT INTO ${t('element_contact')} (element_id, fk_socpeople, datecreate, statut,
+            fk_c_type_contact)
+          VALUES (${idFactura}, ${idContacto}, ${ahora}, 4, ${n(tipo.rowid)})`,
+    );
+  }
+
+  /** Nombre del modo de pago (c_paiement). */
+  async modoPago(tx: LegacyTx, id: number): Promise<string | null> {
+    const [f] = await filas(tx, sql`SELECT libelle FROM ${t('c_paiement')} WHERE id = ${id}`);
+    return texto(f?.libelle);
+  }
+
+  /** insertExtraFields de una línea de la factura (FactureIntegros::addline siempre crea la fila). */
+  async crearExtrasLinea(tx: LegacyTx, idLinea: number, valores: Record<string, string | null>) {
+    const campos = Object.keys(valores).filter((c) => /^[a-z_0-9]+$/i.test(c));
+    await tx.execute(
+      sql`INSERT INTO ${t('facturedet_extrafields')} (${sql.raw(['fk_object', ...campos].join(', '))})
+          VALUES (${sql.join(
+            [sql`${idLinea}`, ...campos.map((c) => sql`${valores[c] ?? null}`)],
+            sql`, `,
+          )})`,
+    );
+  }
+
   /** ExtraFields::fetch_name_optionals_label de facture y facturedet (orden por pos). */
   async definicionesExtras(
     tx: LegacyTx,
@@ -226,7 +269,7 @@ export class FacturaDesdePresupuestoRepositorio {
       await filas(
         tx,
         sql`SELECT name, label, type, elementtype, param, list, fieldcomputed, fielddefault, enabled, entity
-            FROM ${t('extrafields')} WHERE elementtype IN ('facture', 'facturedet') ORDER BY pos`,
+            FROM ${t('extrafields')} WHERE elementtype IN ('facture', 'facturedet') ORDER BY pos, rowid`,
       )
     ).filter((f) => ['0', String(entidad)].includes(String(texto(f.entity) ?? '')));
     const def = (f: Fila): DefinicionExtra => ({
