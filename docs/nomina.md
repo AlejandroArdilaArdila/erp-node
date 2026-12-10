@@ -97,3 +97,58 @@ administrador), como `api_familia`. Rutas `/api/web/nomina/familia/...`:
 `[TELEFONO_EMERGENCIA]`, `[NUMERO_HIJOS]` y `[PERSONAS_A_CARGO]` para cuando se porten los documentos
 del empleado. La marca _dependiente_ es informativa (no toca la retención). La impresión del
 listado es de la pantalla (web), no de la API.
+
+### Dotación (`nomina/dotacion`, Dolibarr 906b1f5, efca100, a5e4b71, c8016e7 y ff3fa24)
+
+Dotación de ley por periodos (fechas límite configurables): quién tiene derecho (tipo de contrato,
+tope en salarios mínimos y antigüedad, o decisión manual), qué recibe (grupos por cargo con sus
+elementos y tallas) y cómo (física, vale o tarjeta). Tablas `llx_nomina_dotacion_*` (12, las de
+`sql/llx_nomina_dotacion*.sql` del módulo). Rutas `/api/web/nomina/dotacion/...`:
+
+Configuración, **solo administradores** (403 si no; como `api_dotacion::_admin`), y ficha del
+empleado con `nomina.liquidador.write`:
+
+| Método y ruta                                              | Qué hace                                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET config` / `POST config/guardar`                       | Configuración general (constantes `NOMINA_DOTACION_*`), validada y guardada en una transacción |
+| `GET emisores` / `POST emisores/guardar`, `eliminar`       | Emisores de vales y tarjetas (tercero opcional)                                                |
+| `GET terceros?q=&id=`, `GET productos?q=&ids=`             | Búsquedas para el emisor y para ligar productos del inventario                                 |
+| `GET elementos` / `POST elementos/guardar`, `eliminar`     | Elementos (prenda, calzado, EPP) con sus productos por talla                                   |
+| `GET grupos` / `POST grupos/guardar`, `copiar`, `eliminar` | Grupos por cargo: cargos, elementos y cantidades, forma propia                                 |
+| `GET empleado/:idUsuario` / `POST empleado/guardar`        | Ficha: derecho (criterios), decisión manual, grupo, forma y tallas                             |
+
+Entregas: leer con `nomina.dotacion.read`, registrar con `nomina.dotacion.write`:
+
+| Método y ruta                                                                           | Qué hace                                                                          |
+| --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `GET periodos`                                                                          | Periodos, fechas sugeridas, emisores, formas, acta, bodegas y `puede_registrar`   |
+| `POST periodos/abrir`                                                                   | Crea el periodo y arma la lista de quién tiene derecho (avisa a quienes entregan) |
+| `POST periodos/guardar`, `actualizar`                                                   | Nombre, valor y nota; rehacer la lista (solo las pendientes)                      |
+| `POST periodos/estado`, `eliminar`                                                      | Cerrar o reabrir; eliminar solo sin entregas registradas                          |
+| `GET periodos/:id/entregas`, `GET entregas/:id`                                         | Lista del periodo; una entrega con sus elementos                                  |
+| `POST entregas/registrar`                                                               | Entregada (física, vale o tarjeta), no entregada con motivo o pendiente           |
+| `POST entregas/registrar-varias`                                                        | Varias pendientes como entregadas con la misma fecha (`hechas`, `omitidas`)       |
+| `POST entregas/inventario`                                                              | Producto y existencia por elemento según la talla y la bodega                     |
+| `GET entregas/:id/devoluciones`, `POST entregas/devolucion`, `POST devoluciones/anular` | Devoluciones (cambio de talla, retiro, defecto u otro)                            |
+| `GET entregas/:id/acta`                                                                 | Variables y filas del acta (`[PERIODO]`, `[FECHA_ENTREGA]`, filas `EL_*`)         |
+| `POST entregas/acta-firmada`                                                            | Sube el acta firmada (PDF, JPG o PNG en base64, hasta 10 MB)                      |
+| `GET entregas/:id/archivo?cual=acta\|firmada`                                           | Descarga el acta generada (por Dolibarr) o la firmada                             |
+| `GET empleado/:idUsuario/paz-y-salvo?hasta=`                                            | Estado de la dotación para el paz y salvo (`[DOTACION_RESUMEN]`, filas `DT_*`)    |
+
+Inventario: con `NOMINA_DOTACION_STOCK` y el módulo de stock activos, la entrega física saca de la
+bodega el producto de cada talla con el código `DOTE-<id>` y cada devolución entra (o cambia de
+talla) con `DOTD-<id>`. Al guardar se **concilia** lo ya movido con ese código (volver a guardar no
+duplica; pasar a pendiente devuelve todo). Los movimientos se hacen con `MovimientosStockService`
+del dominio inventario (mismos candados y PMP). Con la contabilización automática de integros
+encendida (`INTEGROS_STOCK_CONTABILIZAR_AUTO`) cualquier movimiento responde 409: esa entrega se
+registra en Dolibarr, que genera el asiento.
+
+Avisos (app y/o correo, según `NOMINA_DOTACION_AVISO_*`): al abrir un periodo, a quienes entregan; al
+registrar una entrega, al empleado. Los recordatorios antes de la fecha límite siguen en el cron de
+Dolibarr. El PDF del acta (y las actas unidas) los sigue generando Dolibarr con el diseñador de
+documentos.
+
+Pantallas web (`apps/web/src/app/paginas/nomina/dotacion*.ts`): pestaña **Dotación** del Perfil de
+Nómina (ficha y, con `nomina.dotacion.read`, lo recibido para el paz y salvo), **Entregas de
+dotación** (Prestaciones y novedades) y **Configuración de dotación** (Configuración, solo
+administradores). El acta se descarga si Dolibarr ya la generó; generarla y unir varias sigue allá.

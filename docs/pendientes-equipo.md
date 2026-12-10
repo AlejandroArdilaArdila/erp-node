@@ -5822,3 +5822,45 @@ esperadas). Correcciones respecto a integros:
 
 Siguen en Dolibarr: facturar varios pedidos a la vez (la lista de órdenes), la validación de precios
 (`INTEGROS_VALIDACION_PRECIOS_ORDENES`) y los pedidos en otra moneda.
+
+### Aplicación web: dotación (reemplaza custom/nomina: api_dotacion, nomina_dotacion, nomina_dotacion_entregas, nomina_dotacion_stock y nomina_dotacion_avisos; Dolibarr 906b1f5, efca100, a5e4b71, c8016e7 y ff3fa24)
+
+Solo API: `/api/web/nomina/dotacion` (configuración, emisores, elementos, grupos por cargo, ficha del
+empleado, periodos, entregas, devoluciones, datos del acta, acta firmada y paz y salvo). Detalle y
+permisos en `docs/nomina.md`.
+
+**Requiere actualizar el módulo nómina en Dolibarr antes de usarse:** las 12 tablas
+`llx_nomina_dotacion_*` (`sql/llx_nomina_dotacion*.sql` del módulo) no existen todavía en
+producción; las crea Dolibarr al actualizar el módulo. Mientras tanto todas las rutas responden 503
+con `{ error }`. erp-node no las crea (nunca `CREATE`/`ALTER` sobre la base de Dolibarr). Los
+repositorios se escribieron contra el esquema de esos `.sql`; conviene una prueba manual contra la
+copia de pruebas apenas el módulo esté actualizado allí.
+
+Corrige Dolibarr:
+
+- Guardar la configuración general y guardar un elemento con sus productos escribían por partes (si
+  una referencia fallaba quedaba guardado a medias): ahora se valida todo (emisor, acta, bodega,
+  causa) y se escribe en una sola transacción.
+- La ficha de dotación no revisaba que el empleado fuera de la entidad: ahora 404.
+- Sin candados: dos registros a la vez de la misma entrega podían descontar el inventario dos veces y
+  dos devoluciones a la vez podían devolver más de lo entregado. Ahora se bloquean (`FOR UPDATE`)
+  periodo → entrega → productos (en orden de id), y la conciliación del inventario se hace dentro
+  de la misma transacción.
+- La devolución revisaba lo disponible por fila, sin sumar dos filas del mismo elemento (se podía
+  devolver más de lo entregado en una sola devolución): ahora se acumula.
+- La antigüedad mínima restaba meses con desborde de fin de mes (31 de mayo − 3 meses = 3 de marzo):
+  ahora queda en el último día del mes (28 de febrero).
+- Errores con el status propio: periodo o entrega inexistente 404 (antes 400).
+
+Pendiente:
+
+- **PDF del acta de entrega y actas unidas** (`POST entregas/acta`, `entregas/actas-unidas`): usan el
+  diseñador de documentos del empleado (`NominaDocumentos`, plantillas docx), que no está portado.
+  Siguen en Dolibarr; la API expone sus datos (`GET entregas/:id/acta`) y descarga el PDF ya
+  generado. Igual el paz y salvo: sus variables están en `GET empleado/:id/paz-y-salvo`.
+- Recordatorios antes de la fecha límite (`cronRecordatorios`): siguen en el cron de Dolibarr.
+- Movimientos de inventario con la contabilización automática de integros encendida: responden 409
+  (se registran en Dolibarr, que genera el asiento), como la toma física web.
+- La `alerta` de la contabilización automática del movimiento siempre va vacía (con la
+  contabilización automática encendida la API responde 409 en lugar de mover).
+- Las pantallas web (configuración, ficha y entregas) no hacen parte de esta entrega.

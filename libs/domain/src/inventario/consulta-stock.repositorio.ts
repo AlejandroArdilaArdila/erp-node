@@ -438,6 +438,99 @@ export class ConsultaStockRepositorio {
     }));
   }
 
+  // ── Para otros dominios (dotación de nómina) ─────────────────────────────────────────────
+
+  /** Bodegas abiertas (statut = 1) de la entidad, por ref. */
+  async bodegasAbiertas(entity: number) {
+    const filas = await this.filas(
+      sql`SELECT rowid, ref, lieu FROM ${sql.raw(`${P}entrepot`)}
+          WHERE entity IN (0, ${entity}) AND statut = 1 ORDER BY ref`,
+    );
+    return filas.map((f) => ({ id: n(f.rowid), ref: texto(f.ref) ?? '', lugar: texto(f.lieu) }));
+  }
+
+  /** Existencia (reel, texto decimal) de cada producto en una bodega; sin fila no aparece. */
+  async existenciasEn(productos: readonly number[], bodega: number) {
+    if (productos.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT fk_product, CAST(reel AS CHAR) AS reel FROM ${sql.raw(`${P}product_stock`)}
+          WHERE fk_entrepot = ${bodega}
+            AND fk_product IN (${sql.join(
+              productos.map((p) => sql`${p}`),
+              sql`, `,
+            )})`,
+    );
+    return filas.map((f) => ({ id: n(f.fk_product), existencia: texto(f.reel) ?? '0' }));
+  }
+
+  /** Ref, nombre, tipo (0 producto, 1 servicio) y si va por lotes de los productos de la entidad. */
+  async productosPorIds(ids: readonly number[], entity: number) {
+    if (ids.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT rowid, ref, label, fk_product_type, tobatch FROM ${sql.raw(`${P}product`)}
+          WHERE entity IN (0, ${entity})
+            AND rowid IN (${sql.join(
+              ids.map((p) => sql`${p}`),
+              sql`, `,
+            )})`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      nombre: texto(f.label) ?? '',
+      tipo: n(f.fk_product_type),
+      porLotes: n(f.tobatch) > 0,
+    }));
+  }
+
+  /** Productos almacenables sin lote por ref, nombre o código de barras, más los de `incluir`. */
+  async buscarAlmacenables(buscar: string, incluir: readonly number[], entity: number) {
+    const patron = `%${buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const coincide =
+      buscar === ''
+        ? null
+        : sql`(p.ref LIKE ${patron} OR p.label LIKE ${patron} OR p.barcode LIKE ${patron})`;
+    const ids =
+      incluir.length > 0
+        ? sql`p.rowid IN (${sql.join(
+            incluir.map((i) => sql`${i}`),
+            sql`, `,
+          )})`
+        : null;
+    const filtro =
+      ids && coincide
+        ? sql`AND (${ids} OR ${coincide})`
+        : ids
+          ? sql`AND ${ids}`
+          : coincide
+            ? sql`AND ${coincide}`
+            : sql``;
+    const filas = await this.filas(
+      sql`SELECT p.rowid, p.ref, p.label FROM ${sql.raw(`${P}product`)} p
+          WHERE p.entity IN (0, ${entity}) AND p.fk_product_type = 0 AND p.tobatch = 0 ${filtro}
+          ORDER BY p.ref LIMIT 40`,
+    );
+    return filas.map((f) => ({ id: n(f.rowid), ref: texto(f.ref) ?? '', nombre: texto(f.label) }));
+  }
+
+  /** Causas de stock de integros activas con su cuenta contable ([] si el módulo no las tiene). */
+  async causasActivas(): Promise<Array<{ codigo: string; nombre: string; cuenta: string | null }>> {
+    const [t] = await this.filas(
+      sql`SELECT COUNT(*) AS n FROM information_schema.tables
+          WHERE table_schema = DATABASE() AND table_name = ${`${P}integros_causas_stock`}`,
+    );
+    if (!n(t?.n)) return [];
+    const filas = await this.filas(
+      sql`SELECT codigo, nombre, cuenta_contable FROM ${sql.raw(`${P}integros_causas_stock`)}
+          WHERE estado = 1 ORDER BY nombre`,
+    );
+    return filas.map((f) => ({
+      codigo: texto(f.codigo) ?? '',
+      nombre: texto(f.nombre) ?? '',
+      cuenta: texto(f.cuenta_contable),
+    }));
+  }
+
   /** Productos por ref, nombre o código de barras (para elegir el del kárdex). */
   async buscarProductos(buscar: string, entity: number) {
     const patron = `%${buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;

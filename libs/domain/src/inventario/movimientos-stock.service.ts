@@ -56,6 +56,27 @@ export class MovimientosStockService {
     return (await this.repositorio.deOrigen(tx, tipo, id)) > 0;
   }
 
+  /**
+   * Neto movido con un código propio (inventorycode, p. ej. DOTE-12 de la dotación de nómina):
+   * cantidad por producto y bodega, en texto decimal; solo los distintos de 0.
+   */
+  async netoPorCodigo(
+    tx: LegacyTx,
+    codigo: string,
+  ): Promise<Array<{ idProducto: number; idAlmacen: number; neto: string }>> {
+    const r = await this.repositorio.netoPorCodigo(tx, codigo);
+    return r.map((f) => ({
+      idProducto: entero(f.fk_product),
+      idAlmacen: entero(f.fk_entrepot),
+      neto: typeof f.neto === 'string' ? f.neto : typeof f.neto === 'number' ? String(f.neto) : '0',
+    }));
+  }
+
+  /** true si ya hay movimientos con ese código (inventorycode). */
+  hayConCodigo(tx: LegacyTx, codigo: string): Promise<boolean> {
+    return this.repositorio.hayConCodigo(tx, codigo);
+  }
+
   /** Producto bloqueado (PMP, costo, si va por lotes), o null si no existe. */
   async bloquearProducto(tx: LegacyTx, idProducto: number) {
     const p = await this.repositorio.productoBloqueado(tx, idProducto);
