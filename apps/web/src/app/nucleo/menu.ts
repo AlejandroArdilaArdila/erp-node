@@ -112,18 +112,87 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'STOCK',
       },
       {
-        clave: 'bodega',
-        titulo: 'Bodega (EWM)',
-        icono: 'local_shipping',
-        permiso: 'integrosewm',
-        dolibarr: 'INTEGROSEWM',
-      },
-      {
         clave: 'categorias',
         titulo: 'Categorías',
         icono: 'category',
         permiso: 'categorie.lire',
         dolibarr: 'CATEGORIE',
+      },
+    ],
+  },
+  {
+    titulo: 'Bodega (EWM)',
+    icono: 'shelves',
+    modulos: [
+      {
+        clave: 'bodega-diseno',
+        titulo: 'Diseño de la bodega',
+        icono: 'shelves',
+        permiso: 'integrosewm.integrosewm.ver_bodegas',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-recepciones',
+        titulo: 'Recepciones',
+        icono: 'move_to_inbox',
+        permiso: 'integrosewm.integrosewm.recepciones',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-almacenados',
+        titulo: 'Almacenados',
+        icono: 'inventory_2',
+        permiso: 'integrosewm.integrosewm.almacenados',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-salidas',
+        titulo: 'Salidas',
+        icono: 'outbox',
+        permiso: 'integrosewm.integrosewm.salidas',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-existencias',
+        titulo: 'Informe de existencias',
+        icono: 'fact_check',
+        permiso: 'integrosewm.integrosewm.ver_existencias',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-movimientos',
+        titulo: 'Movimientos de bodega',
+        icono: 'swap_horiz',
+        permiso: 'integrosewm.integrosewm.ver_movimientos',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-inventario',
+        titulo: 'Inventario de bodega',
+        icono: 'checklist',
+        permiso: 'integrosewm.integrosewm.inventario',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-remisiones-entrada',
+        titulo: 'Remisiones de entrada',
+        icono: 'input',
+        permiso: 'integrosewm.integrosewm.ver_remisiones_entrada',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-remisiones-salida',
+        titulo: 'Remisiones de salida',
+        icono: 'output',
+        permiso: 'integrosewm.integrosewm.ver_remisiones_salida',
+        dolibarr: 'INTEGROSEWM',
+      },
+      {
+        clave: 'bodega-cargar-remisiones',
+        titulo: 'Cargar remisiones',
+        icono: 'upload_file',
+        permiso: 'integrosewm.integrosewm.cargue_remisiones',
+        dolibarr: 'INTEGROSEWM',
       },
     ],
   },
@@ -393,6 +462,12 @@ export const MODULOS: ModuloMenu[] = MENU.flatMap((g) => {
     const [m] = ms as [ModuloMenu, ...ModuloMenu[]];
     if (ms.length === 1) return m;
     const permisos = [...new Set(ms.map((x) => x.permiso))];
-    return { clave: m.clave, titulo: g.titulo, icono: g.icono, permiso: permisos.join('|'), dolibarr: m.dolibarr };
+    return {
+      clave: m.clave,
+      titulo: g.titulo,
+      icono: g.icono,
+      permiso: permisos.join('|'),
+      dolibarr: m.dolibarr,
+    };
   });
 });

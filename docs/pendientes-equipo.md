@@ -6139,3 +6139,38 @@ Correcciones:
   solo después las marcaba en rojo; también aceptaba la cuenta de anticipos de clientes o
   proveedores de Integros › Contabilidad, con la que la legalización falla al validar la nota (ver
   GV4a). erp-node las rechaza al guardar.
+
+## Bodega (EWM) EW1: diseño de la bodega (pasillos, racks y categorías)
+
+erp-node reemplaza `custom/integrosewm/src/pasillos/pasillosform.php` (y `lib/pasillos.lib.php`) en
+Bodega (EWM) › Diseño de la bodega: el plano de cada almacén con sus pasillos (arrastrar para
+moverlos, girar de a 90°), la grilla de pasillos con sus racks y lo ubicado, y el panel de racks
+de cada lado. Suma las categorías de rack (`llx_c_categorias_rack`), que en integros solo se
+editaban en el diccionario de Dolibarr y sin las cuales no se podía configurar un rack. Ver pide
+«Ver gestión de bodegas»; cambiar, además «Gestionar pasillos». La recepción de mercancía al
+validar una compra (`ewm_bodega_inicial`) ya la hacía erp-node desde la validación de facturas de
+compra. Comparador: `sql/diagnostico/comparar-bodega-diseno.mts` contra las funciones reales de
+`pasillos.lib.php` (8 iguales, 0 diferencias, 6 esperadas). Script de permisos:
+`sql/2026-12-10_bodega-diseno.sql`.
+
+Correcciones:
+- **Código repetido:** el pasillo se identifica por una letra, pero el PHP solo revisaba en el
+  navegador que no se repitiera en el almacén; erp-node lo revisa en el servidor.
+- **Quitar un lado con producto:** la revisión de `updateAisleCodeEdit` unía `ubicacion_id` (el
+  rack) con el id del pasillo y nunca bloqueaba; además, si se quitaban los dos lados a la vez, no
+  borraba ningún rack. erp-node no deja quitar un lado con producto ubicado y borra el rack del lado
+  que se quita si está vacío.
+- **Eliminar con producto:** `deletePasillo` eliminaba el pasillo aunque tuviera producto ubicado y
+  dejaba sus racks sueltos. erp-node no lo deja si hay producto y borra los racks con el pasillo.
+- **Racks:** `saveconfiguracion` armaba el SQL con lo que llegara (sin validar números ni categoría),
+  guardaba lo que podía y respondía éxito; permitía dejar el rack con menos niveles o estibas que la
+  posición más alta con producto. erp-node valida enteros positivos y categoría activa, rechaza
+  reducir por debajo de una posición ocupada y guarda todo o nada.
+- **Pasillos encimados:** todos los pasillos nuevos nacían en (100, 100), uno encima de otro;
+  erp-node pone el nuevo a la derecha del que está más a la derecha.
+- **Mover sin permiso y clave en la página:** mover un pasillo solo pedía sesión, y la página
+  ponía la api key del usuario en el JavaScript. erp-node exige «Gestionar pasillos» y usa la sesión
+  web.
+- **Ocupación:** la columna `ocupacion` de pasillos y racks nunca se actualizaba; erp-node calcula
+  la ocupación de cada rack con lo ubicado (posiciones con producto sobre niveles × estibas) y la
+  pinta con los colores del plano del ERP clásico.

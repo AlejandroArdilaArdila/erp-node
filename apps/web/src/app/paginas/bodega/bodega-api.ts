@@ -1,0 +1,155 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+export type LadoRack = 'izquierdo' | 'derecho';
+
+export interface RackBodega {
+  id: number;
+  idPasillo: number;
+  lado: LadoRack;
+  niveles: number;
+  estibas: number;
+  capacidad: number;
+  idCategoria: number | null;
+  unidades: number;
+  posiciones: number;
+  nivelMaximo: number;
+  estibaMaxima: number;
+}
+
+export interface PasilloBodega {
+  id: number;
+  idAlmacen: number | null;
+  codigo: string;
+  tipo: string;
+  capacidad: number | null;
+  color: string;
+  rackIzquierdo: boolean;
+  rackDerecho: boolean;
+  posicion: string | null;
+  racks: RackBodega[];
+}
+
+export interface CategoriaRack {
+  id: number;
+  nombre: string;
+  activa: boolean;
+}
+
+export interface AlmacenBodega {
+  id: number;
+  nombre: string;
+  abierto: boolean;
+}
+
+export interface VistaBodega {
+  almacenes: AlmacenBodega[];
+  categorias: CategoriaRack[];
+  pasillos: PasilloBodega[];
+  puedeEditar: boolean;
+}
+
+export interface PasilloEntrada {
+  idAlmacen: number;
+  codigo: string;
+  tipo: string;
+  capacidad: number | null;
+  color: string;
+  rackIzquierdo: boolean;
+  rackDerecho: boolean;
+}
+
+export interface RackEntrada {
+  niveles: number;
+  estibas: number;
+  capacidad: number;
+  idCategoria: number;
+}
+
+/** Bodega (EWM) · Diseño de la bodega: /api/web/bodega. */
+@Injectable({ providedIn: 'root' })
+export class BodegaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega';
+
+  vista(idAlmacen: number | null): Promise<VistaBodega> {
+    const q = idAlmacen === null ? '' : `?almacen=${idAlmacen}`;
+    return firstValueFrom(this.http.get<VistaBodega>(`${this.base}/diseno${q}`));
+  }
+
+  guardarPasillo(id: number | null, p: PasilloEntrada): Promise<{ id: number; mensaje: string }> {
+    return firstValueFrom(
+      id === null
+        ? this.http.post<{ id: number; mensaje: string }>(`${this.base}/pasillos`, p)
+        : this.http.put<{ id: number; mensaje: string }>(`${this.base}/pasillos/${id}`, p),
+    );
+  }
+
+  moverPasillo(id: number, left: number, top: number, angle: number): Promise<{ ok: true }> {
+    return firstValueFrom(
+      this.http.patch<{ ok: true }>(`${this.base}/pasillos/${id}/posicion`, { left, top, angle }),
+    );
+  }
+
+  eliminarPasillo(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.delete<{ mensaje: string }>(`${this.base}/pasillos/${id}`));
+  }
+
+  guardarRacks(
+    id: number,
+    racks: { izquierdo: RackEntrada | null; derecho: RackEntrada | null },
+  ): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.put<{ mensaje: string }>(`${this.base}/pasillos/${id}/racks`, racks),
+    );
+  }
+
+  guardarCategoria(
+    id: number | null,
+    c: { nombre: string; activa: boolean },
+  ): Promise<{ id: number; mensaje: string }> {
+    return firstValueFrom(
+      id === null
+        ? this.http.post<{ id: number; mensaje: string }>(`${this.base}/categorias`, c)
+        : this.http.put<{ id: number; mensaje: string }>(`${this.base}/categorias/${id}`, c),
+    );
+  }
+}
+
+/** Ancho y alto del pasillo en el plano (misma geometría que el ERP clásico, canvasUtils.js). */
+export function tamanoPasillo(p: PasilloBodega): { ancho: number; alto: number; niveles: number } {
+  const lados = (p.rackIzquierdo ? 1 : 0) + (p.rackDerecho ? 1 : 0);
+  const pos = leerPosicion(p.posicion);
+  const nivelesRacks = Math.max(0, ...p.racks.map((r) => r.niveles));
+  const niveles = nivelesRacks || Number(pos['niveles']) || 3;
+  const ancho = lados === 0 ? 40 + 20 : lados * 50 + 40 + 6 * 2 + 10 * 2;
+  const alto = niveles * 35 + 20;
+  const sx = Number(pos['scaleX']) || 1;
+  const sy = Number(pos['scaleY']) || 1;
+  return { ancho: ancho * sx, alto: alto * sy, niveles };
+}
+
+export function leerPosicion(json: string | null): Record<string, unknown> {
+  if (!json) return {};
+  try {
+    const v = JSON.parse(json) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Color de ocupación del ERP clásico (colorPorPorcentaje), con amarillo legible. */
+export function colorOcupacion(porcentaje: number): string {
+  if (porcentaje <= 0) return '#cfd8dc';
+  if (porcentaje <= 25) return '#0d6efd';
+  if (porcentaje <= 50) return '#f2c200';
+  if (porcentaje <= 85) return '#2e9d4f';
+  return '#d32f2f';
+}
+
+export function ocupacionRack(r: RackBodega): number {
+  const total = r.niveles * r.estibas;
+  return total > 0 ? Math.round((r.posiciones / total) * 100) : 0;
+}

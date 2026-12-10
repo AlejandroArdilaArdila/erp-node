@@ -27,8 +27,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   precios: () => import('./paginas/precios/cambios-precio').then((m) => m.CambiosPrecio),
   contabilidad: () =>
     import('./paginas/contabilidad/contabilidad').then((m) => m.ContabilidadPagina),
-  'tiempo-mi-jornada': () =>
-    import('./paginas/control-tiempo/mi-jornada').then((m) => m.MiJornada),
+  'bodega-diseno': () => import('./paginas/bodega/diseno-bodega').then((m) => m.DisenoBodega),
+  'tiempo-mi-jornada': () => import('./paginas/control-tiempo/mi-jornada').then((m) => m.MiJornada),
   'tiempo-horarios': () =>
     import('./paginas/control-tiempo/horarios-tiempo').then((m) => m.HorariosTiempo),
   'tiempo-alertas': () =>
@@ -125,7 +125,8 @@ export const routes: Routes = [
         title: 'Pedido · Integros ERP',
         canActivate: [permisoGuard],
         data: { permiso: 'commande.lire' },
-        loadComponent: () => import('./paginas/pedidos/ventana-pedido').then((m) => m.VentanaPedido),
+        loadComponent: () =>
+          import('./paginas/pedidos/ventana-pedido').then((m) => m.VentanaPedido),
       },
       {
         path: 'viaticos/:id',
