@@ -1298,3 +1298,11 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   autorización del usuario, API (`npm run build`) y web (`npm run web:build`, `restorecon`),
   `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión `web/control-tiempo/horarios`
   responde 401. Commit `9e50e99`. Sin permisos nuevos (solo lectura).
+
+- **Control de tiempo · Mi jornada (CT3a) hecha sin publicar (2026-12-10):** estado del día,
+  marcar y "¿Emergencia?" en `web/control-tiempo/mi-jornada`; `TurnosService.asignarDesdeFichaje`
+  escribe el turno que elige un rotativo. Comparador `comparar-tiempo-mi-jornada.mts`: 30 iguales,
+  0 diferencias, 2 esperadas (hora local en vez de UTC; origen `web`). Necesita
+  `sql/2026-12-10_tiempo-marcar.sql` (INSERT sobre `llx_integrostime_registro` y
+  `llx_integrostime_registro_intento`) antes de publicar. Quedan para CT3b: horas extra, justificar
+  salidas tardías y programación del rotativo.

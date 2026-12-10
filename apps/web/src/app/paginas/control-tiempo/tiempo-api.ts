@@ -199,3 +199,77 @@ export class HorariosTiempoApi {
     return firstValueFrom(this.http.get<HorarioEmpleadoFila[]>('/api/web/control-tiempo/horarios'));
   }
 }
+
+// ── Mi jornada ─────────────────────────────────────────────────────────────────────────────
+
+export interface LineaJornada {
+  tipo: number;
+  descripcion: string;
+  color: string;
+  icono: string;
+  horaEsperada: string | null;
+  hecho: boolean;
+  hora: string | null;
+  observaciones: string | null;
+  alerta: boolean;
+  motivoAlerta: string | null;
+  reservado: boolean;
+  motivoReserva: string | null;
+  excepcion: boolean;
+}
+
+export interface EstadoMiJornada {
+  fecha: string;
+  puedeEscribir: boolean;
+  marcaPorLector: boolean;
+  rotativo: boolean;
+  siguiente: { id: number; descripcion: string; color: string; icono: string } | null;
+  jornadaCompleta: boolean;
+  turnoPlanificado: {
+    codigo: string;
+    descripcion: string;
+    color: string | null;
+    rango: string | null;
+  } | null;
+  conceptosElegibles: { id: number; etiqueta: string }[];
+  reservada: { id: number; tipo: number; descripcion: string; motivo: string | null } | null;
+  linea: LineaJornada[];
+  hoy: { minutosBrutos: number; minutosAlmuerzo: number; horasNetas: number };
+  semana: { numero: number; horasNetas: number; horasEsperadas: number; porcentaje: number };
+  mes: { horasNetas: number; dias: number; horasEsperadas: number; alerta: boolean };
+}
+
+export interface ResultadoMarcar {
+  id: number;
+  tipo: number;
+  descripcion: string;
+  alerta: boolean;
+  mensaje: string;
+  siguienteTipo: number;
+  siguienteDescripcion: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class MiJornadaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/control-tiempo/mi-jornada';
+
+  estado(): Promise<EstadoMiJornada> {
+    return firstValueFrom(this.http.get<EstadoMiJornada>(this.base));
+  }
+
+  marcar(datos: {
+    tipo: number;
+    observaciones: string;
+    turno: number;
+    comentarioTurno: string;
+  }): Promise<ResultadoMarcar> {
+    return firstValueFrom(this.http.post<ResultadoMarcar>(`${this.base}/marcar`, datos));
+  }
+
+  excepcion(tipo: number, motivo: string): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${this.base}/excepcion`, { tipo, motivo }),
+    );
+  }
+}

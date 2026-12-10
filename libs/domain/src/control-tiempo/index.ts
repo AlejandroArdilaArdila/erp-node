@@ -29,3 +29,10 @@ export {
   type HorarioEmpleadoFila,
   HorariosTiempoService,
 } from './horarios-tiempo.service.js';
+export {
+  type EstadoMiJornada,
+  type LineaJornada,
+  MiJornadaService,
+  ORIGEN_WEB,
+  type ResultadoMarcar,
+} from './mi-jornada.service.js';

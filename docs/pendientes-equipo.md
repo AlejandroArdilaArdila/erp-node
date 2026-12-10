@@ -5439,3 +5439,34 @@ y toma una jornada por empleado (la activa de menor id, como `getHorasSemanaEspe
 "Alertas de incumplimiento" reemplaza `alertas_list.php` con la misma consulta de Registros
 filtrada por alerta. Comparador `sql/diagnostico/comparar-tiempo-horarios.mts`: 9 iguales, 0
 diferencias, 1 esperada (la lista vacía sin integrosac; con la tabla creada coincide fila por fila).
+
+## Control de tiempo: Mi jornada en la web (2026-12-10)
+
+"Control de tiempo → Mi jornada" reemplaza `custom/integrostime/index.php` y las rutas `estado`,
+`turno-hoy`, `marcar` y `excepcion` de su API para el usuario de la sesión: la siguiente marcación,
+la línea de tiempo de hoy, el turno del rotativo, "¿Emergencia?" y las horas de hoy, la semana y el
+mes. Siguen en el ERP actual las horas extra, justificar salidas tardías, la programación del
+rotativo y la foto del lector. La app móvil sigue marcando por la API del PHP. Comparador
+`sql/diagnostico/comparar-tiempo-mi-jornada.mts` (la clase real `IntegrosTime` contra
+`MiJornadaService`): 30 iguales, 0 diferencias, 2 esperadas.
+
+- **Hora local.** El PHP guarda la marcación con `$db->idate(dol_now())` y el servidor no tiene zona
+  horaria: queda en UTC (5 horas adelante) y las alertas la comparan con el horario local (una
+  salida a las 21:26 quedaba como "Salió temprano: 873 min"). erp-node guarda la hora local. Las
+  marcas de la app siguen en UTC mientras la app use el PHP (ver "Registros en la web").
+- **"¿Emergencia?" de un rotativo.** Al completar la fila reservada el PHP evaluaba la alerta sin el
+  turno del día (caía al horario por defecto del tipo); erp-node usa el turno, como en una marcación
+  normal.
+- **Comentario del turno elegido.** El PHP reemplazaba las observaciones de la entrada por el
+  comentario; erp-node las junta ("observaciones | comentario").
+- **Doble clic.** Dos peticiones casi simultáneas podían pasar las dos la validación de la
+  secuencia; erp-node marca de a una por empleado (`GET_LOCK`) y guarda la marcación, su intento y
+  el turno elegido en una sola transacción.
+- **Origen.** Las marcaciones de la web quedan con origen `web` (las de la app, `app`; las del
+  lector, `lector`).
+- Los días se leen por rango de `fecha_hora`, no con `DATE(fecha_hora)`.
+
+Permiso nuevo: marcar crea la marcación y su intento, y `erp_node` no tenía INSERT sobre
+`llx_integrostime_registro` ni `llx_integrostime_registro_intento`:
+`sql/2026-12-10_tiempo-marcar.sql`. El comparador confirma que sin él falla con "INSERT command
+denied". El turno que elige un rotativo usa los permisos de Turnos que ya tiene.

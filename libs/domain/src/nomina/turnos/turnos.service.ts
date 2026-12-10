@@ -654,6 +654,33 @@ export class TurnosService {
     });
   }
 
+  /**
+   * Turno que eligió un rotativo al marcar Entrada sin nada planificado (Control de tiempo,
+   * escribirAsignacionDesdeFichaje): crea la celda con su log, dentro de la transacción de la
+   * marcación. Nunca pisa una celda ya ocupada ni escribe en un período vinculado.
+   */
+  async asignarDesdeFichaje(
+    tx: LegacyEjecutor,
+    a: { idUsuario: number; fecha: string; idTipo: number; idRegistro: number; idActor: number },
+  ): Promise<'creada' | 'vinculado' | 'ocupada'> {
+    if (await this.repo.vinculadoParaFecha(tx, a.fecha)) return 'vinculado';
+    if (await this.repo.asignacionDelDia(tx, a.idUsuario, a.fecha)) return 'ocupada';
+    const concepto = await this.repo.concepto(tx, a.idTipo);
+    const ahora = this.ahora();
+    const id = await this.repo.crearAsignacion(tx, { ...a, ahora });
+    await this.repo.registrarLog(tx, {
+      idAsignacion: id,
+      idUsuario: a.idUsuario,
+      fecha: a.fecha,
+      accion: 1,
+      anterior: null,
+      nuevo: concepto?.codigo ?? null,
+      idActor: a.idActor,
+      ahora,
+    });
+    return 'creada';
+  }
+
   /** Baja lógica del turno de una celda (eliminar-asignacion). */
   async eliminarAsignacion(actor: UsuarioAutenticado, cuerpo: unknown): Promise<{ success: true }> {
     const id = entero(((cuerpo ?? {}) as Cuerpo).id);

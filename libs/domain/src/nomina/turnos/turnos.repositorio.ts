@@ -580,6 +580,8 @@ export class TurnosRepositorio {
       idActor: number;
       ahora: string;
       origen?: Partial<Record<ColumnaNovedad, number>>;
+      /** Marcación de Control de tiempo que la creó (rotativo que eligió su turno). */
+      idRegistro?: number;
     },
   ): Promise<number> {
     const o = a.origen ?? {};
@@ -587,10 +589,10 @@ export class TurnosRepositorio {
       tx,
       sql`INSERT INTO ${t('nomina_turnos_asignacion')}
             (fk_user, fecha, fk_turno_tipo, fk_user_creat, active, fk_vacacion, fk_incapacidad,
-             fk_licencia, fk_inasistencia, tms)
+             fk_licencia, fk_inasistencia, fk_integrostime_registro, tms)
           VALUES (${a.idUsuario}, ${a.fecha}, ${a.idTipo}, ${a.idActor}, 1,
                   ${o.fk_vacacion ?? null}, ${o.fk_incapacidad ?? null}, ${o.fk_licencia ?? null},
-                  ${o.fk_inasistencia ?? null}, ${a.ahora})`,
+                  ${o.fk_inasistencia ?? null}, ${a.idRegistro ?? null}, ${a.ahora})`,
     );
   }
 
