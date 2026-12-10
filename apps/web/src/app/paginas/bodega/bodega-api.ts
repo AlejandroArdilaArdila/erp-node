@@ -359,3 +359,70 @@ export class SalidasBodegaApi {
     );
   }
 }
+
+export interface ExistenciaBodega {
+  id: number;
+  idProducto: number;
+  ref: string;
+  etiqueta: string;
+  lote: string;
+  cantidad: number;
+  almacen: string;
+  pasillo: string;
+  lado: LadoRack;
+  nivel: number;
+  estiba: number;
+}
+
+export interface MovimientoBodega {
+  id: number;
+  fecha: string;
+  tipo: 'Recepción' | 'Movimiento' | 'Salida';
+  idProducto: number | null;
+  ref: string;
+  etiqueta: string;
+  lote: string;
+  cantidad: number;
+  origen: string;
+  destino: string;
+  usuario: string;
+}
+
+/** Bodega (EWM) · Informes: /api/web/bodega/existencias y /movimientos. */
+@Injectable({ providedIn: 'root' })
+export class InformesBodegaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega';
+
+  existencias(): Promise<{ filas: ExistenciaBodega[]; puedeExportar: boolean }> {
+    return firstValueFrom(
+      this.http.get<{ filas: ExistenciaBodega[]; puedeExportar: boolean }>(
+        `${this.base}/existencias`,
+      ),
+    );
+  }
+
+  movimientos(
+    desde: string,
+    hasta: string,
+  ): Promise<{
+    desde: string;
+    hasta: string;
+    filas: MovimientoBodega[];
+    truncado: boolean;
+    puedeExportar: boolean;
+  }> {
+    const q = new URLSearchParams();
+    if (desde) q.set('desde', desde);
+    if (hasta) q.set('hasta', hasta);
+    return firstValueFrom(
+      this.http.get<{
+        desde: string;
+        hasta: string;
+        filas: MovimientoBodega[];
+        truncado: boolean;
+        puedeExportar: boolean;
+      }>(`${this.base}/movimientos?${q.toString()}`),
+    );
+  }
+}

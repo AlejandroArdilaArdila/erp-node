@@ -6247,3 +6247,19 @@ Correcciones del ERP clásico:
 - **Producto o lote equivocado:** aceptaba sacar de una posición con otro producto u otro lote.
 - **Concurrencia:** bloquea la remisión y las posiciones (por id) y resta con UPDATE condicionado.
 - **Fechas:** el movimiento quedaba en UTC; ahora en hora de Colombia.
+
+## Bodega (EWM) EW3a: informe de existencias y movimientos de bodega
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_existencias.php` y
+`src/movimientos/listado_movimientos.php` (`listExistencias` y `listMovimientos` de
+`class/api_bodega.class.php`). Comparador: `sql/diagnostico/comparar-bodega-informes.mts`
+(5 iguales, 0 diferencias, 1 esperada). Correcciones del ERP clásico:
+
+- **Origen de un movimiento entre posiciones:** mostraba el nivel y la estiba del destino (los toma de
+  la fila de ubicación, que es la de destino). La tabla no guarda los del origen, así que erp-node
+  muestra solo el rack de origen.
+- **Filtros como SQL:** `listExistencias` y `listMovimientos` pegaban en la consulta el `where` que
+  manda el navegador (inyección SQL). En erp-node se filtra en la grilla y por un rango de fechas.
+- **Movimientos sin rango:** se pedían de a 50 sin límite de fechas; erp-node consulta un rango
+  (por defecto el mes actual, máximo un año) y avisa si pasa de 5.000.
+- **Exportar a PDF:** sigue en el ERP clásico; la web exporta a Excel y CSV con los filtros.

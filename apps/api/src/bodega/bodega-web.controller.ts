@@ -22,6 +22,7 @@ import {
 import {
   AlmacenadosBodegaService,
   BodegaService,
+  InformesBodegaService,
   RecepcionesBodegaService,
   SalidasBodegaService,
   type TienePermisoBodega,
@@ -52,6 +53,7 @@ export class BodegaWebController {
     private readonly recepciones: RecepcionesBodegaService,
     private readonly almacenados: AlmacenadosBodegaService,
     private readonly salidas: SalidasBodegaService,
+    private readonly informes: InformesBodegaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -232,5 +234,23 @@ export class BodegaWebController {
     @Body() cuerpo: unknown,
   ) {
     return this.salidas.despachar(actor, await this.tiene(actor), id, cuerpo);
+  }
+
+  @Get('existencias')
+  @ApiOperation({ summary: 'Informe de existencias: lo ubicado en cada posición de la bodega' })
+  async existencias(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.informes.existencias(actor, await this.tiene(actor));
+  }
+
+  @Get('movimientos')
+  @ApiOperation({
+    summary: 'Movimientos de la bodega entre dos fechas (AAAA-MM-DD; por defecto, el mes actual)',
+  })
+  async movimientos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+  ) {
+    return this.informes.movimientos(actor, await this.tiene(actor), desde, hasta);
   }
 }

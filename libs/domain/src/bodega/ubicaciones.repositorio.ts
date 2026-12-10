@@ -83,6 +83,21 @@ export interface UbicadoConPosicion extends UbicadoFila {
   idAlmacen: number | null;
 }
 
+/** Un movimiento de la bodega con los racks de origen y destino y la posición de su fila. */
+export interface MovimientoBodegaFila {
+  id: number;
+  tipo: number;
+  cantidad: number;
+  fecha: string;
+  idUsuario: number | null;
+  idProducto: number | null;
+  idLote: number | null;
+  nivel: number | null;
+  estiba: number | null;
+  origen: { lado: 'izquierdo' | 'derecho'; pasillo: string; idAlmacen: number | null } | null;
+  destino: { lado: 'izquierdo' | 'derecho'; pasillo: string; idAlmacen: number | null } | null;
+}
+
 /**
  * Lo ubicado en la bodega de integrosewm: la mercancía recibida por ubicar
  * (llx_ewm_bodega_inicial), lo que hay en cada posición (llx_ewm_product_ubicacion: ubicacion_id
@@ -225,6 +240,66 @@ export class UbicacionesRepositorio {
           ORDER BY p.name, r.orientacion, nivel, estiba, u.rowid`,
     );
     return filas.map((f) => this.conPosicionDe(f));
+  }
+
+  /** Todo lo ubicado (con cantidad) en los racks, de cualquier almacén. */
+  async ubicadoTodo(): Promise<UbicadoConPosicion[]> {
+    const filas = await this.filas(
+      sql`SELECT u.rowid, u.ubicacion_id, u.product_id, u.fk_product_batch, u.qty,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.nivel')) AS SIGNED) AS nivel,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.estiba')) AS SIGNED) AS estiba,
+                 r.orientacion, r.pasillo_id, p.name, p.almacen_id
+          FROM ${t('ewm_product_ubicacion')} u
+          JOIN ${t('ewm_rack')} r ON r.rowid = u.ubicacion_id
+          JOIN ${t('ewm_pasillo')} p ON p.rowid = r.pasillo_id
+          WHERE u.qty > 0
+          ORDER BY p.almacen_id, p.name, r.orientacion, nivel, estiba, u.rowid`,
+    );
+    return filas.map((f) => this.conPosicionDe(f));
+  }
+
+  /** Movimientos entre dos fechas (inclusive), los más recientes primero; a lo sumo `limite`. */
+  async movimientos(desde: string, hasta: string, limite: number): Promise<MovimientoBodegaFila[]> {
+    const filas = await this.filas(
+      sql`SELECT m.rowid, m.tipo_movimiento, m.qty, m.fk_user,
+                 DATE_FORMAT(m.fecha_movimiento, '%Y-%m-%d %H:%i:%s') AS fecha,
+                 u.product_id, u.fk_product_batch,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.nivel')) AS SIGNED) AS nivel,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.estiba')) AS SIGNED) AS estiba,
+                 ro.orientacion AS o_lado, po.name AS o_pasillo, po.almacen_id AS o_almacen,
+                 rd.orientacion AS d_lado, pd.name AS d_pasillo, pd.almacen_id AS d_almacen
+          FROM ${t('ewm_producto_movimiento')} m
+          LEFT JOIN ${t('ewm_product_ubicacion')} u ON u.rowid = m.producto_ubicacion_id
+          LEFT JOIN ${t('ewm_rack')} ro ON ro.rowid = m.ubicacion_origen_id
+          LEFT JOIN ${t('ewm_pasillo')} po ON po.rowid = ro.pasillo_id
+          LEFT JOIN ${t('ewm_rack')} rd ON rd.rowid = m.ubicacion_destino_id
+          LEFT JOIN ${t('ewm_pasillo')} pd ON pd.rowid = rd.pasillo_id
+          WHERE m.fecha_movimiento >= ${desde + ' 00:00:00'}
+            AND m.fecha_movimiento < DATE_ADD(${hasta}, INTERVAL 1 DAY)
+          ORDER BY m.fecha_movimiento DESC, m.rowid DESC
+          LIMIT ${limite}`,
+    );
+    const rack = (lado: unknown, pasillo: unknown, almacen: unknown) =>
+      pasillo === null || pasillo === undefined
+        ? null
+        : {
+            lado: n(lado) === 2 ? ('derecho' as const) : ('izquierdo' as const),
+            pasillo: texto(pasillo),
+            idAlmacen: nulo(almacen),
+          };
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      tipo: n(f.tipo_movimiento),
+      cantidad: n(f.qty),
+      fecha: texto(f.fecha),
+      idUsuario: nulo(f.fk_user),
+      idProducto: nulo(f.product_id),
+      idLote: nulo(f.fk_product_batch),
+      nivel: nulo(f.nivel),
+      estiba: nulo(f.estiba),
+      origen: rack(f.o_lado, f.o_pasillo, f.o_almacen),
+      destino: rack(f.d_lado, f.d_pasillo, f.d_almacen),
+    }));
   }
 
   /** Lo ubicado (con cantidad) de los productos pedidos, en cualquier almacén. */

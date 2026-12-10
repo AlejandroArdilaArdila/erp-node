@@ -34,3 +34,10 @@ export {
   SalidasBodegaService,
   type UbicacionSalida,
 } from './salidas-bodega.service.js';
+export {
+  type ExistenciaBodega,
+  type InformeExistencias,
+  type InformeMovimientos,
+  InformesBodegaService,
+  type MovimientoBodega,
+} from './informes-bodega.service.js';
