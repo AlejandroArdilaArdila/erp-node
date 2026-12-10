@@ -1,16 +1,24 @@
 import { Module } from '@nestjs/common';
+import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ListasMaterialesRepositorio } from './listas-materiales.repositorio.js';
 import { ListasMaterialesService } from './listas-materiales.service.js';
+import { PuestosTrabajoRepositorio } from './puestos-trabajo.repositorio.js';
+import { PuestosTrabajoService } from './puestos-trabajo.service.js';
 
 /**
- * Dominio fabricación (área Product Manager, docs/product-manager.md): listas de materiales. Lee la
- * configuración; los productos, unidades y puestos de las líneas van con LEFT JOIN en su
- * repositorio. Ningún otro dominio depende de este.
+ * Dominio fabricación (área Product Manager, docs/product-manager.md): listas de materiales y
+ * puestos de trabajo. Lee la configuración y los grupos de usuarios (auth); los productos, unidades
+ * y puestos de las líneas van con LEFT JOIN en su repositorio. Ningún otro dominio depende de este.
  */
 @Module({
-  imports: [ConfiguracionModule],
-  providers: [ListasMaterialesRepositorio, ListasMaterialesService],
-  exports: [ListasMaterialesService],
+  imports: [AuthModule, ConfiguracionModule],
+  providers: [
+    ListasMaterialesRepositorio,
+    ListasMaterialesService,
+    PuestosTrabajoRepositorio,
+    PuestosTrabajoService,
+  ],
+  exports: [ListasMaterialesService, PuestosTrabajoService],
 })
 export class FabricacionModule {}

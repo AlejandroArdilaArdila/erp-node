@@ -13,3 +13,10 @@ export {
   type LineaListaMateriales,
   ListasMaterialesService,
 } from './listas-materiales.service.js';
+export type { PuestoTrabajoFila, TipoPuesto, UsosPuesto } from './puestos-trabajo.repositorio.js';
+export {
+  type ElementoPuesto,
+  type FichaPuestoTrabajo,
+  type OpcionesPuestoTrabajo,
+  PuestosTrabajoService,
+} from './puestos-trabajo.service.js';

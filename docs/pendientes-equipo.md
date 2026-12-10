@@ -5876,3 +5876,30 @@ Pendiente:
 - La ficha de integros no muestra las líneas cuyo producto ya no existe (en mercavil, 2 por lista);
   la web sí, con "Producto no encontrado". Conviene limpiar esas líneas en la fase 2b.
 - Sin permiso de exportación propio del módulo: quien ve las listas puede exportar la grilla.
+
+## Product Manager, fase 3: puestos de trabajo (2026-12-10)
+
+Listado y ficha con edición de `llx_workstation_workstation` (con sus grupos de usuarios y
+máquinas): crear, editar, activar/desactivar y eliminar, permisos `workstation.workstation.read`,
+`.write` y `.delete`. Escrituras: `sql/2026-12-10_fabricacion-web.sql` (sección fase 3).
+Comparador contra el clásico listo pero sin correr: `sql/diagnostico/comparar-puestos-trabajo.mts`
+(ver `docs/product-manager.md`).
+
+Corrige Dolibarr:
+
+- Ref repetida: la tabla no tiene índice único y el clásico la acepta (409). Ref vacía al editar: el
+  clásico la guarda (400); al crear, vacía toma la siguiente `WKSTATION-NNNN`.
+- La siguiente ref se calcula al guardar y bajo candado; el clásico la calcula al abrir el
+  formulario y dos personas creando a la vez obtienen la misma.
+- Tarifas por hora negativas o no numéricas y operarios negativos o con decimales: 400 (el clásico
+  los guarda tal cual con `price2num`).
+- Grupos de usuarios o recursos inexistentes: 400 (el clásico guarda el id).
+- Eliminar revisa productos, líneas de listas de materiales y de órdenes de fabricación aunque el
+  módulo BOM o MRP esté apagado, y explica quién lo usa (el clásico dice `ErrorRecordHasChildren`).
+
+Pendiente:
+
+- Clonar puesto, pestañas Notas y Documentos: no se migraron (en mercavil hay 1 puesto, sin notas
+  ni documentos).
+- Puesto por defecto de un servicio (`llx_product.fk_default_workstation`): sigue solo en el
+  clásico; la web lo respeta al eliminar.

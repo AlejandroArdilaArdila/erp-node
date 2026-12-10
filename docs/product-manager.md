@@ -4,7 +4,7 @@ Plan por fases para llevar a la aplicación web lo que hoy se hace en el ERP cl�
 Productos/Servicios, BOM (listas de materiales), Workstation (puestos de trabajo) y MRP (órdenes de
 fabricación). Rama de trabajo: `feat/product-manager`.
 
-Estado: fases 0, 1 y 2a hechas (2026-12-10). Las demás, pendientes.
+Estado: fases 0, 1, 2a y 3 hechas (2026-12-10). Las demás, pendientes.
 
 ## Fases
 
@@ -13,7 +13,7 @@ Estado: fases 0, 1 y 2a hechas (2026-12-10). Las demás, pendientes.
 | 0    | Preparación, sin lógica de negocio: este documento, esquema `libs/database/src/legacy/schema/fabricacion.ts`, `sql/2026-12-10_fabricacion-web.sql` (SELECT; escrituras comentadas por fase) y línea base `sql/diagnostico/linea-base-pm.sql`.                                                                                                                                                                                            | No            |
 | 1    | Servicios en el listado y la ficha de productos: columna y filtro Tipo, stock vacío para servicios, campo Duración (solo servicios), no convertir en servicio un producto con existencias, permisos `service.*` por tipo.                                                                                                                                                                                                                | No            |
 | 2a   | Hecha. Listas de materiales, solo lectura: listado, ficha con líneas y costo (port de `Bom::calculateCosts`: componentes a `cost_price`/PMP, sublistas recursivas, servicios de mano de obra por duración × tarifa del puesto).                                                                                                                                                                                                          | No            |
-| 3    | Puestos de trabajo: listado y ficha (tipo, operarios, tarifas hora operario/máquina), usados por el costo de 2a y por las líneas de servicio.                                                                                                                                                                                                                                                                                            | No            |
+| 3    | Hecha. Puestos de trabajo: listado y ficha con edición (tipo, operarios, tarifas hora operario/máquina, grupos de usuarios, máquinas), activar/desactivar y eliminar si no se usa.                                                                                                                                                                                                                                                       | No            |
 | 2b   | Edición de listas de materiales: crear, editar líneas (cantidad, congelada, eficiencia, unidad, puesto), validar, cancelar.                                                                                                                                                                                                                                                                                                              | No            |
 | 4a   | Órdenes de fabricación sin stock: crear desde una lista (líneas `toconsume`/`toproduce`), editar en borrador, validar, cancelar. Ref única por entidad con consecutivo bloqueado al final de la transacción.                                                                                                                                                                                                                             | No            |
 | 4b   | Consumir y producir: movimientos con `MovimientosStockService.registrar` (sin cambiar su firma), candado por OF, productos bloqueados `FOR UPDATE` ordenados por id, y las protecciones de `custom/integros/class/integros_mrp_proteccion.class.php` (no volver a borrador con movimientos, no duplicar un producto ya consumido, no editar un consumo registrado sin ajustar stock, no borrar una producción, revertir con una salida). | Sí            |
@@ -127,6 +127,83 @@ Corrige Dolibarr (3 casos "DIFERENCIA" del spec, con aviso en la línea; ver
 
 No se hizo: costos en el listado (exigiría calcular cada lista), documentos/notas/eventos de la
 lista, árbol de necesidades (`getNetNeedsTree`). La edición es la fase 2b.
+
+## Fase 3: decisiones (puestos de trabajo)
+
+- API `apps/api/src/fabricacion/puestos-trabajo-web.controller.ts`, base
+  `/api/web/fabricacion/puestos-trabajo`: `POST consulta` (grilla), `GET opciones` (grupos de
+  usuarios, recursos y la ref que tomaría uno nuevo), `GET :id`, `POST`, `PUT :id`, `PUT :id/estado`
+  (`{ activo }`) y `DELETE :id`. Permisos de `llx_rights_def` (módulo `workstation`):
+  `workstation.workstation.read` (691) para ver, `.write` (692) para opciones, crear, editar y
+  activar/desactivar, `.delete` (693) para eliminar. Web: menú "Productos e inventario → Puestos de
+  trabajo" (`/m/puestos-trabajo`, módulo `WORKSTATION`) junto a Listas de materiales, ficha en panel
+  lateral y en ventana (`/v/puestos-trabajo/:id`). En la ficha de una lista de materiales, el puesto
+  de una línea de servicio enlaza a la ficha del puesto (con permiso de ver puestos).
+- Dominio: `puestos-trabajo.repositorio.ts` / `.service.ts` en `libs/domain/src/fabricacion`. El
+  módulo importa ahora `AuthModule` para los grupos de usuarios (`GruposPermisosService.listarGrupos`:
+  opciones y validación); los nombres de grupos y recursos de la ficha y la columna "Grupos de
+  usuarios" van con JOIN en el repositorio, como 2a. Los recursos (`llx_resource`) no tienen dominio
+  propio: se leen aquí.
+- Campos: ref, etiqueta (`label`), tipo (`HUMAN` Humano, `MACHINE` Máquina, `BOTH` Humano y
+  máquina), estado (1 activo, 0 inactivo; al crear, por defecto activo), operarios requeridos,
+  tarifas por hora del operario y de la máquina (DOUBLE: se leen con CAST a DECIMAL y se escriben
+  como texto decimal validado, nunca `number`), grupos de usuarios
+  (`llx_workstation_workstation_usergroup`) y máquinas (`llx_workstation_workstation_resource`). La
+  tabla no tiene descripción; las notas pública y privada (pestaña Notas del clásico) no se migraron.
+- Numeración: `mod_workstation_standard` (en mercavil no hay `WORKSTATION_WORKSTATION_ADDON`, así que
+  es la estándar): `WKSTATION-` + MAX del número de **toda** la tabla (el clásico no filtra por
+  entidad) + 1, a 4 dígitos. Se calcula dentro de `TransaccionesLegado.ejecutarConBloqueo`
+  ('puestos-trabajo'), que también serializa la revisión de ref única al crear y editar. Si el ERP
+  clásico usa otra numeración, la web exige escribir la ref (`siguienteRef` = null).
+- Como el clásico: la ref se limpia con las reglas de `dol_string_nospecial` (espacios, `/`, `:`,
+  `,`, `;`, comillas… pasan a `_`); `PUT` sin `grupos`/`recursos` los conserva (como
+  `Workstation::update` fuera de la ficha) y con `[]` los quita; activar/desactivar solo cambia
+  `status` (`setStatusCommon`); eliminar borra grupos, recursos y vínculos de `llx_element_element`
+  (no hay tabla de campos adicionales en la base); la ficha oculta operarios y grupos en un puesto
+  de máquina y las máquinas en uno humano, pero los datos se conservan y se envían (el formulario
+  del clásico solo los oculta con JavaScript).
+- Eventos y auditoría: el clásico no genera ninguno para puestos (no hay códigos `WORKSTATION_*` en
+  `llx_c_action_trigger`, ningún trigger de integros los maneja y la auditoría de integros solo
+  cubre la página de configuración `admin/workstation.php`). La web tampoco.
+- Hooks: integros no tiene hooks sobre `workstationcard` ni sobre la clase Workstation.
+- Prueba de solo lectura en mercavil031126: `sql/diagnostico/probar-puestos-trabajo.mts` (sesión
+  READ ONLY): 1 puesto, WKSTATION-0001 "PRUEBA", humano, 1 operario, sin tarifas, activo, grupo
+  SUPERVISORES, sin máquinas ni usos; 11 grupos elegibles, 0 recursos; siguiente ref WKSTATION-0002.
+
+Corrige Dolibarr (ver `docs/pendientes-equipo.md`):
+
+1. Ref obligatoria y única en la entidad: la tabla no tiene índice único y el clásico acepta una ref
+   repetida, o vacía si se borra en el formulario (al crear, la web toma la siguiente si se deja
+   vacía; al editar, 400). Repetida: 409.
+2. La ref se calcula al guardar, bajo candado; el clásico la calcula al abrir el formulario, así que
+   dos personas creando a la vez obtienen la misma.
+3. Tarifas negativas o que no son número y operarios negativos o con decimales: 400 (el clásico los
+   guarda: `price2num` sin validar).
+4. Grupos y recursos inexistentes: 400 (el clásico guarda el id que llegue).
+5. Eliminar: además de productos (puesto por defecto), líneas de listas de materiales y de órdenes de
+   fabricación, revisa esas tablas aunque el módulo BOM o MRP esté apagado (el clásico las omite).
+   409 con el detalle (`usos`) y un mensaje claro en vez de `ErrorRecordHasChildren`.
+
+Comparador contra el ERP clásico (no se ha corrido: CREA dos copias de mercaboy y escribe en
+ellas): `sql/diagnostico/comparar-puestos-trabajo.mts` con `sql/diagnostico/php/puestos-trabajo-copia.php`
+(Workstation real, una operación por proceso). En un servidor de pruebas con espacio para dos copias,
+`.env` de erp-node con `LEGACY_DB_USER`/`LEGACY_DB_PASSWORD` de un usuario que pueda crear bases y
+`php83`:
+
+```bash
+npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-puestos-trabajo.mts
+```
+
+Vuelca `mercaboy`, crea `mercaboy_prueba_puestos_php` y `_erp`, corre en las dos crear (ref por
+numeración, grupos, tarifa), crear con ref repetida y con tarifa negativa (ESPERADA), editar a
+máquina con ref con caracteres especiales, editar con ref vacía (ESPERADA), desactivar, activar,
+eliminar usado por un producto (los dos rechazan) y eliminar libre; compara puesto, grupos,
+recursos y vínculos tras cada paso y al final borra las dos copias. Esperado: "Cero diferencias."
+con 3 ESPERADA.
+
+No se hizo: clonar (botón "Clonar" del clásico), pestañas Notas, Documentos y Agenda del puesto
+(la agenda siempre está vacía: no hay eventos), y la columna/selector de puesto por defecto en la
+ficha de servicios (`llx_product.fk_default_workstation`; se puede sumar con la fase 2b).
 
 ## Línea base (mercavil031126, solo lectura, 2026-12-10)
 

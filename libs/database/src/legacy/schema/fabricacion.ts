@@ -1,4 +1,4 @@
-import { datetime, double, int, smallint, varchar } from 'drizzle-orm/mysql-core';
+import { datetime, double, int, smallint, timestamp, varchar } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /*
@@ -100,8 +100,9 @@ export const lineasOrdenFabricacion = tablaLegado('mrp_production', {
 });
 
 /**
- * llx_workstation_workstation: puesto de trabajo. type: 'HUMAN', 'MACHINE' o 'BOTH'.
- * status: 1 activo, 0 inactivo. thm_*: tarifa por hora estimada (DOUBLE).
+ * llx_workstation_workstation: puesto de trabajo (fase 3). type: 'HUMAN', 'MACHINE' o 'BOTH'.
+ * status: 1 activo, 0 inactivo. thm_*: tarifa por hora estimada (DOUBLE). Sin índice único en ref:
+ * erp-node revisa que no se repita (bajo candado). tms se actualiza solo (ON UPDATE).
  */
 export const puestosTrabajo = tablaLegado('workstation_workstation', {
   rowid: int('rowid').primaryKey().autoincrement(),
@@ -113,4 +114,22 @@ export const puestosTrabajo = tablaLegado('workstation_workstation', {
   nbOperatorsRequired: int('nb_operators_required'),
   thmOperatorEstimated: double('thm_operator_estimated'),
   thmMachineEstimated: double('thm_machine_estimated'),
+  dateCreation: datetime('date_creation', { mode: 'string' }).notNull(),
+  tms: timestamp('tms', { mode: 'string' }),
+  fkUserCreat: int('fk_user_creat').notNull(),
+  fkUserModif: int('fk_user_modif'),
+});
+
+/** llx_workstation_workstation_usergroup: grupos de usuarios (operarios) de un puesto. */
+export const gruposPuestoTrabajo = tablaLegado('workstation_workstation_usergroup', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkWorkstation: int('fk_workstation'),
+  fkUsergroup: int('fk_usergroup'),
+});
+
+/** llx_workstation_workstation_resource: recursos (máquinas, llx_resource) de un puesto. */
+export const recursosPuestoTrabajo = tablaLegado('workstation_workstation_resource', {
+  rowid: int('rowid').primaryKey().autoincrement(),
+  fkWorkstation: int('fk_workstation'),
+  fkResource: int('fk_resource'),
 });
