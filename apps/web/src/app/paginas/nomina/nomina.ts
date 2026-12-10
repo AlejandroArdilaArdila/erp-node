@@ -10,6 +10,7 @@ import { AjustesNomina } from './ajustes-nomina';
 import { ConceptosNomina } from './conceptos-nomina';
 import { TurnosNomina } from './turnos-nomina';
 import { ElectronicaNomina } from './electronica-nomina';
+import { ContactosNomina } from './contactos-nomina';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { HorasExtraNomina } from './horas-extra-nomina';
@@ -41,6 +42,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     AjustesNomina,
     ConceptosNomina,
     ElectronicaNomina,
+    ContactosNomina,
     EmpleadosNomina,
     EnMigracion,
     HistorialNomina,
@@ -109,6 +111,9 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             }
             @case ('horas-extra') {
               <erp-horas-extra-nomina />
+            }
+            @case ('contactos') {
+              <erp-contactos-nomina />
             }
             @case ('empleados') {
               <erp-empleados-nomina />

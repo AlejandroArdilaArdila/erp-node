@@ -24,6 +24,7 @@ import { mensajeDeError } from '../../nucleo/sesion.service';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
 import { Certificado220Perfil } from './certificado220-perfil';
 import { JornadaPerfil } from './jornada-perfil';
+import { FamiliaPerfil } from './familia-perfil';
 import { LibranzasPerfil } from './libranzas-perfil';
 import { LiquidacionesPerfil } from './liquidaciones-perfil';
 import { NominaApi, type OpcionLista, type PerfilNomina } from './nomina-api';
@@ -120,6 +121,7 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
     FormsModule,
     InputMoneda,
     Certificado220Perfil,
+    FamiliaPerfil,
     JornadaPerfil,
     LibranzasPerfil,
     LiquidacionesPerfil,
@@ -313,6 +315,11 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
         <mat-tab label="Jornada horaria">
           <ng-template matTabContent>
             <erp-jornada-perfil [idUsuario]="idUsuario()" />
+          </ng-template>
+        </mat-tab>
+        <mat-tab label="Familia">
+          <ng-template matTabContent>
+            <erp-familia-perfil [idUsuario]="idUsuario()" />
           </ng-template>
         </mat-tab>
         <mat-tab label="Liquidaciones">
