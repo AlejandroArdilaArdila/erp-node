@@ -52,6 +52,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/fabricacion/listado-listas-materiales').then(
       (m) => m.ListadoListasMateriales,
     ),
+  'puestos-trabajo': () =>
+    import('./paginas/fabricacion/listado-puestos-trabajo').then((m) => m.ListadoPuestosTrabajo),
   categorias: () => import('./paginas/categorias/categorias').then((m) => m.CategoriasPagina),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
   grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
@@ -190,6 +192,16 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./paginas/fabricacion/ventana-lista-materiales').then(
             (m) => m.VentanaListaMateriales,
+          ),
+      },
+      {
+        path: 'puestos-trabajo/:id',
+        title: 'Puesto de trabajo · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'workstation.workstation.read' },
+        loadComponent: () =>
+          import('./paginas/fabricacion/ventana-puesto-trabajo').then(
+            (m) => m.VentanaPuestoTrabajo,
           ),
       },
       {

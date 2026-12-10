@@ -119,6 +119,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'BOM',
       },
       {
+        clave: 'puestos-trabajo',
+        titulo: 'Puestos de trabajo',
+        icono: 'precision_manufacturing',
+        permiso: 'workstation.workstation.read',
+        dolibarr: 'WORKSTATION',
+      },
+      {
         clave: 'bodega',
         titulo: 'Bodega (EWM)',
         icono: 'local_shipping',

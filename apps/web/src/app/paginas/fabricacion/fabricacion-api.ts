@@ -124,3 +124,114 @@ export class FabricacionApi {
     return firstValueFrom(this.http.get<FichaListaMateriales>(`${BASE}/${id}`));
   }
 }
+
+// ── Puestos de trabajo (fase 3) ───────────────────────────────────────────────────────────
+
+/** Tipo de puesto (llx_workstation_workstation.type). */
+export type TipoPuesto = 'HUMAN' | 'MACHINE' | 'BOTH';
+
+/** Fila del listado (contrato de `POST /api/web/fabricacion/puestos-trabajo/consulta`). */
+export interface PuestoTrabajoFila {
+  id: number;
+  ref: string;
+  etiqueta: string | null;
+  /** 'HUMAN', 'MACHINE', 'BOTH' (o lo que haya en la base). */
+  tipo: string | null;
+  operarios: number | null;
+  /** Tarifas por hora estimadas, texto decimal. */
+  tarifaOperario: string | null;
+  tarifaMaquina: string | null;
+  /** Nombres de los grupos de usuarios, separados por coma. */
+  grupos: string | null;
+  /** 1 activo, 0 inactivo. */
+  estado: number;
+  creado: string | null;
+  modificado: string | null;
+}
+
+/** Columnas por las que el servidor puede ordenar. */
+export const ORDENABLES_PUESTO_TRABAJO = [
+  'id',
+  'ref',
+  'etiqueta',
+  'tipo',
+  'operarios',
+  'tarifaOperario',
+  'tarifaMaquina',
+  'grupos',
+  'estado',
+  'creado',
+  'modificado',
+] as const;
+
+/** Grupo o recurso del puesto; `nombre` null si ya no existe. */
+export interface ElementoPuesto {
+  id: number;
+  nombre: string | null;
+}
+
+/** Ficha (contrato de `GET /api/web/fabricacion/puestos-trabajo/:id`). */
+export interface FichaPuestoTrabajo extends Omit<PuestoTrabajoFila, 'grupos'> {
+  creadoPor: string | null;
+  modificadoPor: string | null;
+  grupos: ElementoPuesto[];
+  recursos: ElementoPuesto[];
+}
+
+/** Datos para crear o editar. Tarifas: texto decimal con punto, o null. */
+export interface DatosPuesto {
+  ref: string;
+  etiqueta: string;
+  tipo: TipoPuesto;
+  operarios: number | null;
+  tarifaOperario: string | null;
+  tarifaMaquina: string | null;
+  grupos: number[];
+  recursos: number[];
+}
+
+export interface OpcionesPuestoTrabajo {
+  grupos: Array<{ id: number; nombre: string }>;
+  recursos: Array<{ id: number; nombre: string }>;
+  /** Ref que tomaría uno nuevo; null si hay que escribirla. */
+  siguienteRef: string | null;
+}
+
+const PUESTOS = '/api/web/fabricacion/puestos-trabajo';
+
+@Injectable({ providedIn: 'root' })
+export class PuestosTrabajoApi {
+  private readonly http = inject(HttpClient);
+
+  puestos(c: ConsultaServidor): Promise<{ filas: PuestoTrabajoFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: PuestoTrabajoFila[]; total: number }>(`${PUESTOS}/consulta`, c),
+    );
+  }
+
+  puesto(id: number): Promise<FichaPuestoTrabajo> {
+    return firstValueFrom(this.http.get<FichaPuestoTrabajo>(`${PUESTOS}/${id}`));
+  }
+
+  opciones(): Promise<OpcionesPuestoTrabajo> {
+    return firstValueFrom(this.http.get<OpcionesPuestoTrabajo>(`${PUESTOS}/opciones`));
+  }
+
+  crear(d: DatosPuesto & { estado: 0 | 1 }): Promise<FichaPuestoTrabajo> {
+    return firstValueFrom(this.http.post<FichaPuestoTrabajo>(PUESTOS, d));
+  }
+
+  actualizar(id: number, d: DatosPuesto): Promise<FichaPuestoTrabajo> {
+    return firstValueFrom(this.http.put<FichaPuestoTrabajo>(`${PUESTOS}/${id}`, d));
+  }
+
+  cambiarEstado(id: number, activo: boolean): Promise<FichaPuestoTrabajo> {
+    return firstValueFrom(
+      this.http.put<FichaPuestoTrabajo>(`${PUESTOS}/${id}/estado`, { activo }),
+    );
+  }
+
+  eliminar(id: number): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`${PUESTOS}/${id}`));
+  }
+}

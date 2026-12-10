@@ -11,6 +11,7 @@ import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import type { LineaListaMateriales } from './fabricacion-api';
 import { textoAviso, textoOrigen, textoProducto } from './textos-lista-materiales';
@@ -27,6 +28,8 @@ interface Fila {
   eficiencia: number;
   sublista: string;
   puesto: string;
+  /** Id del puesto si existe (enlace a su ficha). */
+  idPuesto: number | null;
   horas: number | null;
   costoUnitario: number;
   origen: string;
@@ -48,6 +51,7 @@ function aFila(l: LineaListaMateriales): Fila {
     eficiencia: Number(l.eficiencia),
     sublista: l.refSublista ?? (l.idSublista ? `#${l.idSublista} (no existe)` : ''),
     puesto: l.puesto ?? (l.idPuesto ? `#${l.idPuesto} (no existe)` : ''),
+    idPuesto: l.puesto !== null ? l.idPuesto : null,
     horas: l.horas === null ? null : Number(l.horas),
     costoUnitario: Number(l.costoUnitario),
     origen: textoOrigen(l.origenCosto),
@@ -137,6 +141,21 @@ function aFila(l: LineaListaMateriales): Fila {
           </e-column>
           @if (servicios()) {
             <e-column field="puesto" headerText="Puesto de trabajo" width="200">
+              <ng-template #template let-fila>
+                @if (fila.idPuesto !== null && verPuestos()) {
+                  <a
+                    class="enlace"
+                    [href]="'/v/puestos-trabajo/' + fila.idPuesto"
+                    target="_blank"
+                    rel="noopener"
+                    matTooltip="Abrir la ficha del puesto en una pestaña nueva"
+                    (click)="$event.stopPropagation()"
+                    >{{ fila.puesto }}</a
+                  >
+                } @else {
+                  {{ fila.puesto }}
+                }
+              </ng-template>
               <ng-template #filterTemplate>
                 <erp-filtro-columna campo="puesto" tipo="texto" [filtros]="filtros" />
               </ng-template>
@@ -226,6 +245,13 @@ function aFila(l: LineaListaMateriales): Fila {
     }
   `,
   styles: `
+    .enlace {
+      color: var(--mat-sys-primary);
+      text-decoration: none;
+    }
+    .enlace:hover {
+      text-decoration: underline;
+    }
     .vacio {
       display: flex;
       align-items: center;
@@ -258,9 +284,15 @@ function aFila(l: LineaListaMateriales): Fila {
   `,
 })
 export class LineasListaMateriales {
+  private readonly sesion = inject(SesionService);
   readonly lineas = input.required<LineaListaMateriales[]>();
   /** Pestaña Servicios (unidad, puesto, horas) o Productos (eficiencia, lista hija). */
   readonly servicios = input(false);
+
+  /** Enlace a la ficha del puesto solo con permiso de ver puestos de trabajo. */
+  protected readonly verPuestos = computed(() =>
+    this.sesion.tiene('workstation.workstation.read'),
+  );
 
   protected readonly filtros = new FiltrosGrilla();
   protected readonly opcionesSiNo = [
