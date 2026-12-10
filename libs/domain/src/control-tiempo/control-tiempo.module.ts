@@ -4,6 +4,7 @@ import { NominaModule } from '@erp/domain/nomina';
 import { HorasExtraJornadaRepositorio } from './horas-extra-jornada.repositorio.js';
 import { HorasExtraJornadaService } from './horas-extra-jornada.service.js';
 import { FotosLector } from './lector-fotos.archivos.js';
+import { LectorConfigService } from './lector-config.service.js';
 import { LectorRepositorio } from './lector.repositorio.js';
 import { LectorService } from './lector.service.js';
 import { HorariosTiempoRepositorio } from './horarios-tiempo.repositorio.js';
@@ -28,6 +29,7 @@ import { RegistrosTiempoService } from './registros-tiempo.service.js';
     LectorRepositorio,
     FotosLector,
     LectorService,
+    LectorConfigService,
   ],
   exports: [
     RegistrosTiempoService,
@@ -35,6 +37,7 @@ import { RegistrosTiempoService } from './registros-tiempo.service.js';
     MiJornadaService,
     HorasExtraJornadaService,
     LectorService,
+    LectorConfigService,
   ],
 })
 export class ControlTiempoModule {}

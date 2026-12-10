@@ -50,3 +50,8 @@ export {
   LectorService,
   type ResultadoFotoLote,
 } from './lector.service.js';
+export {
+  type ConfiguracionLector,
+  LectorConfigService,
+  MODOS_VERIFICACION,
+} from './lector-config.service.js';

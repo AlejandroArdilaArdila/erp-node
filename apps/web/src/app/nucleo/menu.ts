@@ -289,6 +289,13 @@ export const MENU: GrupoMenu[] = [
         permiso: 'integrostime.dispositivo.read',
         dolibarr: 'INTEGROSTIME',
       },
+      {
+        clave: 'tiempo-lector-config',
+        titulo: 'Configuración del lector',
+        icono: 'settings_remote',
+        permiso: 'admin',
+        dolibarr: 'INTEGROSTIME',
+      },
     ],
   },
   {

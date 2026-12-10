@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { unzipSync } from 'fflate';
 import { z } from 'zod';
 import { TransaccionesLegado } from '@erp/database';
@@ -496,6 +501,56 @@ export class LectorService {
       });
     }
     return { resultados };
+  }
+
+  /**
+   * "Eliminar empleados" de la configuración del lector: desvincula a todos los vinculados que no
+   * son administradores del equipo. El ERP actual lo hacía desde el navegador, uno por uno; aquí va
+   * en una sola transacción (si algo falla no queda la mitad hecha).
+   */
+  async desvincularTodos(
+    actor: UsuarioAutenticado,
+  ): Promise<{ desvinculados: number; encolados: number; mensaje: string }> {
+    if (!actor.admin) throw new ForbiddenException({ error: 'No autorizado' });
+    const r = await this.transacciones.ejecutarConBloqueo(BLOQUEO, async (tx) => {
+      const mapeos = await this.repo.mapeosNoAdmin(tx);
+      const borrados: number[] = [];
+      let encolados = 0;
+      for (const m of mapeos) {
+        if (!m.sincronizado) {
+          await this.repo.borrarMapeo(tx, m.idUsuario);
+          borrados.push(m.idUsuario);
+          continue;
+        }
+        await this.repo.crearComando(tx, {
+          tipo: ELIMINAR_USUARIO,
+          idUsuario: m.idUsuario,
+          numero: m.numero,
+          parametros: {},
+          ahora: this.ahora(),
+          actor: actor.id,
+        });
+        encolados++;
+      }
+      return { borrados, encolados };
+    });
+    for (const id of r.borrados) await this.fotos.borrar(id);
+    const total = r.borrados.length + r.encolados;
+    if (total === 0) {
+      return {
+        desvinculados: 0,
+        encolados: 0,
+        mensaje: 'No hay empleados para eliminar (los administradores del lector se conservan).',
+      };
+    }
+    const partes = [];
+    if (r.borrados.length > 0) partes.push(`${r.borrados.length} desvinculados de una vez`);
+    if (r.encolados > 0) partes.push(`${r.encolados} encolados para eliminar del lector`);
+    return {
+      desvinculados: r.borrados.length,
+      encolados: r.encolados,
+      mensaje: `${total} ${total === 1 ? 'empleado' : 'empleados'}: ${partes.join(' y ')}.`,
+    };
   }
 
   /**

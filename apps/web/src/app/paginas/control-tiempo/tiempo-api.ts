@@ -490,3 +490,75 @@ export class LectorApi {
     );
   }
 }
+
+export interface ConexionLector {
+  host: string;
+  puerto: number;
+  https: boolean;
+  usuario: string;
+  tieneClave: boolean;
+  fdidRostro: number;
+  modoVerificacion: string;
+}
+
+export interface ReglasLector {
+  guardarImagen: boolean;
+  minutosIntervalo: number;
+  registrarHorasExtra: boolean;
+  emailExito: boolean;
+  emailFallo: boolean;
+}
+
+export interface MensajesLector {
+  activos: boolean;
+  exito: string;
+  fallo: string;
+  desconocido: string;
+}
+
+export interface ConfiguracionLector {
+  conexion: ConexionLector;
+  modos: Array<{ valor: string; etiqueta: string }>;
+  soportaHuella: boolean;
+  reglas: ReglasLector;
+  mensajes: MensajesLector;
+  empleadosNoAdmin: number;
+}
+
+/** /api/web/control-tiempo/lector/configuracion (admin/dispositivo.php). Solo administradores. */
+@Injectable({ providedIn: 'root' })
+export class ConfigLectorApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/control-tiempo/lector/configuracion';
+
+  configuracion(): Promise<ConfiguracionLector> {
+    return firstValueFrom(this.http.get<ConfiguracionLector>(this.base));
+  }
+
+  guardarConexion(
+    datos: Omit<ConexionLector, 'tieneClave'> & { clave: string },
+  ): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.put<{ mensaje: string }>(`${this.base}/conexion`, datos));
+  }
+
+  guardarReglas(datos: ReglasLector): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.put<{ mensaje: string }>(`${this.base}/reglas`, datos));
+  }
+
+  guardarMensajes(datos: MensajesLector): Promise<EncolarLector> {
+    return firstValueFrom(this.http.post<EncolarLector>(`${this.base}/mensajes`, datos));
+  }
+
+  probar(tipo: 'test_ping' | 'test_conexion'): Promise<EncolarLector> {
+    return firstValueFrom(this.http.post<EncolarLector>(`${this.base}/probar`, { tipo }));
+  }
+
+  eliminarEmpleados(): Promise<{ desvinculados: number; encolados: number; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ desvinculados: number; encolados: number; mensaje: string }>(
+        `${this.base}/eliminar-empleados`,
+        {},
+      ),
+    );
+  }
+}

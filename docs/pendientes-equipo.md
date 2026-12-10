@@ -5517,3 +5517,33 @@ comparaciones, 0 diferencias, 3 esperadas.
   `llx_integrostime_dispositivo_empleado`; INSERT en `llx_integrostime_dispositivo_comando`).
 - **Pendiente (CT4b):** la configuración del lector (`admin/dispositivo.php`: datos del equipo,
   probar conexión, mensajes y borrado en bloque) sigue en el ERP actual.
+
+## Control de tiempo: configuración del lector en la web (2026-12-10)
+
+Pantalla `Control de tiempo → Configuración del lector` (reemplaza
+`custom/integrostime/admin/dispositivo.php` y `admin/dispositivo_ajax.php`). Solo administradores,
+como el ERP actual. Comparador: `sql/diagnostico/comparar-tiempo-lector-config.mts` (AJAX real por
+`php/tiempo-lector-config-copia.php`).
+
+Correcciones respecto al ERP actual:
+
+- **IP o host del lector validada.** El ERP actual guardaba cualquier texto (`http://…/isapi`,
+  espacios) y el agente fallaba después al conectar. Ahora solo IP o nombre de equipo.
+- **Puerto 0 o fuera de rango.** El ERP actual lo cambiaba en silencio por 80; ahora pide un puerto
+  entre 1 y 65535.
+- **Minutos entre marcaciones negativos.** El ERP actual los cambiaba en silencio por 0; ahora avisa
+  (y el máximo es 1440, un día).
+- **Guardar es todo o nada.** El ERP actual guardaba cada constante por separado (y los mensajes:
+  primero encolaba y luego guardaba); un error a la mitad dejaba la configuración mezclada.
+- **"Eliminar empleados" en una sola transacción.** El ERP actual lo hacía desde el navegador, uno
+  por uno; si se cerraba la página a la mitad quedaba hecho en parte.
+- **La clave del lector nunca llega al navegador.** Se guarda cifrada (dolcrypt), igual que
+  `dolibarr_set_const`, y el PHP la lee igual (lo comprueba el comparador).
+
+Hallazgo sin corregir (para el equipo del agente):
+
+- **El método de verificación no se aplica.** `INTEGROSTIME_HIKVISION_VERIFY_MODE` se guarda pero ni
+  `sync_usuario` ni el agente (`agente/hikvision_agente_comandos.php`) lo envían al lector
+  (`userVerifyMode`): el equipo sigue con el método que tenga configurado localmente. Hace falta que
+  el agente lo lea de `/integrostime/config-lector` o que viaje en los parámetros de la
+  sincronización.

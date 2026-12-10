@@ -143,6 +143,21 @@ export class LectorRepositorio {
     return f ? this.aMapeo(f) : null;
   }
 
+  /**
+   * listarMapeosNoAdmin: los vinculados al lector sin permiso de administrador en el equipo
+   * (borrado en bloque), ordenados por id para bloquear siempre en el mismo orden.
+   */
+  async mapeosNoAdmin(ej: LegacyEjecutor | null): Promise<MapeoLector[]> {
+    const r = await this.filas(
+      ej,
+      sql`SELECT fk_user, employee_no, sincronizado, es_admin, pin
+          FROM ${t('integrostime_dispositivo_empleado')}
+          WHERE status = 1 AND es_admin = 0
+          ORDER BY fk_user`,
+    );
+    return r.map((f) => this.aMapeo(f));
+  }
+
   async mapeoPorNumero(ej: LegacyEjecutor | null, numero: string): Promise<MapeoLector | null> {
     const [f] = await this.filas(
       ej,

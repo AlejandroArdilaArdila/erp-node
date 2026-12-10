@@ -32,6 +32,7 @@ function crear(mapeos: MapeoLector[] = [], fotoGuardada: Buffer | null = null) {
     insertarMapeo: vi.fn(async () => undefined),
     actualizarMapeo: vi.fn(async () => undefined),
     borrarMapeo: vi.fn(async () => undefined),
+    mapeosNoAdmin: vi.fn(async () => mapeos.filter((m) => !m.esAdmin)),
     crearComando: vi.fn(async (_tx: unknown, c: (typeof comandos)[number]) => {
       comandos.push(c);
       return 40 + comandos.length;
@@ -265,5 +266,23 @@ describe('Fotos y resultados del lector', () => {
       '{"localUIRight":true}',
     );
     expect(resumenResultado('completado', null)).toBeNull();
+  });
+
+  it('elimina en bloque: borra los que no llegaron al lector y encola el resto; solo admin', async () => {
+    const { servicio, repo, fotos, comandos } = crear([
+      mapeo(3, '7', false),
+      mapeo(5, '8', true),
+      { ...mapeo(6, '9', true), esAdmin: true },
+    ]);
+    expect(await error(servicio.desvincularTodos({ ...actor, admin: false }))).toBe(
+      'No autorizado',
+    );
+    const r = await servicio.desvincularTodos(actor);
+    expect(r).toMatchObject({ desvinculados: 1, encolados: 1 });
+    expect(repo.borrarMapeo).toHaveBeenCalledWith('tx', 3);
+    expect(fotos.borrar).toHaveBeenCalledWith(3);
+    expect(comandos).toEqual([
+      expect.objectContaining({ tipo: 'eliminar_usuario', idUsuario: 5, numero: '8' }),
+    ]);
   });
 });
