@@ -83,7 +83,30 @@ export interface PedidoFicha extends PedidoFila {
   lineas: LineaPedido[];
   facturas: DocumentoVinculadoPedido[];
   presupuestos: DocumentoVinculadoPedido[];
+  /** Lo que el usuario puede hacer con el pedido en su estado. */
+  acciones: AccionesPedido;
 }
+
+export interface AccionesPedido {
+  validar: boolean;
+  aBorrador: boolean;
+  cerrar: boolean;
+  anular: boolean;
+  reabrir: boolean;
+  facturado: boolean;
+  noFacturado: boolean;
+  eliminar: boolean;
+}
+
+/** Cambio de estado del pedido (rutas POST /api/web/pedidos/:id/<accion>). */
+export type AccionPedido =
+  | 'validar'
+  | 'borrador'
+  | 'cerrar'
+  | 'anular'
+  | 'reabrir'
+  | 'facturado'
+  | 'no-facturado';
 
 export const ORDENABLES_PEDIDO = [
   'id',
@@ -122,5 +145,15 @@ export class PedidosApi {
 
   ficha(id: number): Promise<PedidoFicha> {
     return firstValueFrom(this.http.get<PedidoFicha>(`${BASE}/${id}`));
+  }
+
+  accion(id: number, accion: AccionPedido): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string }>(`${BASE}/${id}/${accion}`, {}),
+    );
+  }
+
+  borrar(id: number): Promise<{ ok: true; ref: string }> {
+    return firstValueFrom(this.http.delete<{ ok: true; ref: string }>(`${BASE}/${id}`));
   }
 }

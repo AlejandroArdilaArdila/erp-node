@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -16,12 +17,16 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { PedidosWebService, type TienePermisoPedido } from '@erp/domain/pedidos';
+import {
+  PedidosEdicionService,
+  PedidosWebService,
+  type TienePermisoPedido,
+} from '@erp/domain/pedidos';
 
 /**
- * Pedidos de venta de la aplicación web (PD1): listado y ficha de consulta. Permiso de Dolibarr
- * «Leer pedidos de clientes» (commande.lire). Crear, editar, validar, cerrar, anular, facturar y el
- * PDF siguen en Dolibarr.
+ * Pedidos de venta de la aplicación web: listado, ficha (PD1) y cambios de estado (PD2). Permiso
+ * de Dolibarr «Leer pedidos de clientes» (commande.lire); cada acción exige además el suyo. Crear,
+ * editar, facturar y el PDF siguen en Dolibarr.
  */
 @ApiTags('Web: pedidos')
 @Controller('web/pedidos')
@@ -30,6 +35,7 @@ import { PedidosWebService, type TienePermisoPedido } from '@erp/domain/pedidos'
 export class PedidosWebController {
   constructor(
     private readonly pedidos: PedidosWebService,
+    private readonly edicion: PedidosEdicionService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -47,9 +53,78 @@ export class PedidosWebController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Ficha: cabecera, líneas, facturas y presupuestos vinculados' })
+  @ApiOperation({
+    summary: 'Ficha: cabecera, líneas, facturas y presupuestos vinculados, y acciones permitidas',
+  })
   @ApiResponse({ status: 404, description: '{ error } el pedido no existe o no está a su alcance' })
   async ficha(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
-    return this.pedidos.ficha(actor, id, await this.tiene(actor));
+    const tiene = await this.tiene(actor);
+    const ficha = await this.pedidos.ficha(actor, id, tiene);
+    return { ...ficha, acciones: await this.edicion.accionesDeFicha(actor, ficha, tiene) };
+  }
+
+  @Post(':id/validar')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Validar el borrador (ref definitiva, CommandeIntegros::valid)' })
+  @ApiResponse({ status: 409, description: '{ error } no está en borrador, sin líneas o stock' })
+  async validar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.edicion.validar(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/borrador')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Volver a borrador un pedido validado sin facturas (setDraft)' })
+  async aBorrador(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.aBorrador(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/cerrar')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Clasificar como entregado (cloture)' })
+  async cerrar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.edicion.cerrar(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/anular')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Anular un pedido validado (cancel)' })
+  async anular(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.edicion.anular(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/reabrir')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Reabrir un pedido entregado o anulado (set_reopen)' })
+  async reabrir(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.edicion.reabrir(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/facturado')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Clasificar como facturado (classifyBilled)' })
+  async facturado(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.clasificarFacturado(actor, id, true, await this.tiene(actor));
+  }
+
+  @Post(':id/no-facturado')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Clasificar como no facturado (classifyUnBilled)' })
+  async noFacturado(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.clasificarFacturado(actor, id, false, await this.tiene(actor));
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Eliminar el pedido (sin facturas ni despachos vinculados)' })
+  async borrar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.edicion.borrar(actor, id, await this.tiene(actor));
   }
 }

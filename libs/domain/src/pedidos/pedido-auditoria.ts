@@ -1,8 +1,7 @@
 /**
  * Foto de auditoría del pedido de venta como la de integros (custom/integros/lib/
- * ventas_tabs_cambios.lib.php, tipo 'pedido'). Solo la usa la creación del pedido desde un
- * presupuesto: un pedido recién creado no tiene contactos, movimientos de stock, correos, archivos
- * ni enlaces, así que la foto no los consulta.
+ * ventas_tabs_cambios.lib.php, tipo 'pedido'): cabecera, líneas, contactos, movimientos de stock,
+ * vínculos, correos y enlaces. Los archivos de la carpeta no entran (como en la del presupuesto).
  */
 
 import {
@@ -12,6 +11,7 @@ import {
   type FilaExtra,
   type FotoAuditoria,
   fechaAuditoria,
+  fechaHoraAuditoria,
   fotoExtrasAuditoria,
   numeroAuditoria,
   ponerEnFoto,
@@ -64,8 +64,32 @@ export interface DatosFotoPedido {
     totalConIva: string | null;
     extras: FilaExtra | null;
   }>;
+  contactos: Array<{ id: number; codigo: string; rol: string; persona: string }>;
+  stock: Array<{
+    id: number;
+    valor: string | null;
+    lote: string | null;
+    producto: string;
+    bodega: string;
+  }>;
   vinculos: Array<{ id: number; texto: string }>;
+  correos: Array<{
+    id: number;
+    fecha: string | null;
+    para: string | null;
+    copia: string | null;
+    asunto: string | null;
+  }>;
+  enlaces: Array<{ id: number; url: string; etiqueta: string }>;
 }
+
+const ROLES: Record<string, string> = {
+  BILLING: 'Contacto de facturación',
+  CUSTOMER: 'Contacto de seguimiento',
+  SHIPPING: 'Contacto de entrega',
+  SALESREPFOLL: 'Comercial responsable',
+  DELIVERY: 'Lugar de entrega',
+};
 
 const ESTADOS_PEDIDO: Record<number, string> = {
   [-1]: 'Anulado',
@@ -164,7 +188,34 @@ export function fotoPedido(
     ponerEnFoto(f, `${k}rang`, `${pre}Posición`, String(l.rang));
     fotoExtrasAuditoria(f, extras.linea, l.extras, `${k}options_`, pre);
   }
+  for (const c of d.contactos) {
+    ponerEnFoto(f, `contacto_${c.id}`, ROLES[c.codigo] ?? c.rol, c.persona);
+  }
+  for (const m of d.stock) {
+    ponerEnFoto(
+      f,
+      `stock_${m.id}`,
+      `Movimiento de stock #${m.id}`,
+      `${m.producto} - ${m.bodega}: ${numeroAuditoria(m.valor)}${m.lote ? ` (lote/serie ${m.lote})` : ''}`,
+    );
+  }
   for (const v of d.vinculos) ponerEnFoto(f, `vinculo_${v.id}`, 'Documento vinculado', v.texto);
+  for (const c of d.correos) {
+    ponerEnFoto(
+      f,
+      `correo_${c.id}`,
+      'Correo enviado',
+      `${fechaHoraAuditoria(c.fecha)} - para: ${c.para ?? ''}${c.copia ? ` - copia: ${c.copia}` : ''}${c.asunto ? ` - ${c.asunto}` : ''}`,
+    );
+  }
+  for (const e of d.enlaces) {
+    ponerEnFoto(
+      f,
+      `enlace_${e.id}`,
+      'Enlace',
+      `${e.etiqueta !== '' ? `${e.etiqueta} - ` : ''}${e.url}`,
+    );
+  }
   return f;
 }
 

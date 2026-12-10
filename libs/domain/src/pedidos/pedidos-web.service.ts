@@ -17,7 +17,8 @@ export type TienePermisoPedido = (permiso: string) => boolean;
  * vinculados. El permiso (commande.lire) lo exige el controlador; sin societe.client.voir solo se
  * ven los pedidos de los terceros de los que el usuario es comercial (como Dolibarr).
  *
- * Aún en Dolibarr: crear y editar, validar, cerrar, anular, facturar y PDF.
+ * Los cambios de estado están en PedidosEdicionService. Aún en Dolibarr: crear y editar,
+ * facturar y PDF.
  */
 @Injectable()
 export class PedidosWebService {

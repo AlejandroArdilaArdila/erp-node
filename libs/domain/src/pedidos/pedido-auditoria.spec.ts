@@ -30,7 +30,11 @@ const base = {
   totalDivisa: '0',
   extras: null,
   lineas: [],
+  contactos: [],
+  stock: [],
   vinculos: [],
+  correos: [],
+  enlaces: [],
 };
 const sinExtras = { cabecera: [], linea: [] };
 

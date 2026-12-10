@@ -236,6 +236,8 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
         <erp-ficha-pedido
           [id]="a.id"
           (cargada)="abierto.set({ id: a.id, ref: $event.ref, tercero: $event.tercero })"
+          (cambiada)="c.cargar()"
+          (eliminada)="eliminado()"
         />
       </erp-panel-lateral>
     }
@@ -340,6 +342,11 @@ export class PedidosPagina {
   protected abrir(e: RecordClickEventArgs): void {
     const f = e.rowData as FilaGrilla | undefined;
     if (f) this.abierto.set({ id: f.id, ref: f.ref, tercero: f.tercero });
+  }
+
+  protected eliminado(): void {
+    this.abierto.set(null);
+    void this.c.cargar();
   }
 
   protected exportar(formato: 'excel' | 'csv'): Promise<void> {

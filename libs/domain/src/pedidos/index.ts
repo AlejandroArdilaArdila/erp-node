@@ -14,3 +14,8 @@ export {
   type PedidoFila,
 } from './pedidos-web.repositorio.js';
 export { PedidosWebService, type TienePermisoPedido } from './pedidos-web.service.js';
+export {
+  type AccionesPedido,
+  PedidosEdicionService,
+  type ResultadoPedido,
+} from './pedidos-edicion.service.js';

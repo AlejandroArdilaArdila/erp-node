@@ -9,7 +9,10 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   FilterService,
   GridModule,
@@ -18,6 +21,8 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
@@ -27,6 +32,7 @@ import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import {
+  type AccionPedido,
   type DocumentoVinculadoPedido,
   type LineaPedido,
   type PedidoFicha,
@@ -68,13 +74,23 @@ interface FilaVinculada {
 }
 
 /**
- * Ficha de consulta de un pedido de venta (commande/card.php): cabecera, líneas, totales,
- * facturas y presupuestos vinculados y notas. Crear, editar, validar, cerrar, anular, facturar y
- * el PDF siguen en Dolibarr.
+ * Ficha de un pedido de venta (commande/card.php): cabecera, líneas, totales, facturas y
+ * presupuestos vinculados y notas, con los cambios de estado de la ficha de integros (validar,
+ * volver a borrador, entregar, anular, reabrir, clasificar facturado y eliminar). Crear, editar,
+ * facturar y el PDF siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-ficha-pedido',
-  imports: [BarraGrilla, ClicFila, FiltroColumnaComponente, GridModule, MatIconModule, VistaGrilla],
+  imports: [
+    Atajo,
+    BarraGrilla,
+    ClicFila,
+    FiltroColumnaComponente,
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    VistaGrilla,
+  ],
   providers: [SortService, FilterService, ToolbarService, ResizeService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -82,6 +98,74 @@ interface FilaVinculada {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (ficha(); as p) {
+      <div class="acciones">
+        @if (p.acciones.validar) {
+          <button mat-flat-button erpAtajo="D" (click)="validar(p)" [disabled]="ocupado()">
+            <mat-icon>check</mat-icon> Validar
+          </button>
+        } @else if (p.estado === 'borrador' && p.lineas.length === 0) {
+          <span class="tenue">El pedido no tiene líneas: agréguelas en el ERP actual.</span>
+        }
+        @if (p.acciones.aBorrador) {
+          <button mat-stroked-button erpAtajo="B" (click)="aBorrador(p)" [disabled]="ocupado()">
+            <mat-icon>undo</mat-icon> Volver a borrador
+          </button>
+        }
+        @if (p.acciones.cerrar) {
+          <button
+            mat-flat-button
+            erpAtajo="G"
+            erpAtajoEtiqueta="Clasificar como entregado"
+            (click)="cerrar(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>local_shipping</mat-icon> Entregado
+          </button>
+        }
+        @if (p.acciones.facturado) {
+          <button mat-stroked-button erpAtajo="Z" (click)="facturado(p, true)" [disabled]="ocupado()">
+            <mat-icon>receipt_long</mat-icon> Clasificar facturado
+          </button>
+        }
+        @if (p.acciones.noFacturado) {
+          <button
+            mat-stroked-button
+            erpAtajo="N"
+            (click)="facturado(p, false)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>money_off</mat-icon> Clasificar no facturado
+          </button>
+        }
+        @if (p.acciones.reabrir) {
+          <button mat-stroked-button erpAtajo="O" (click)="reabrir(p)" [disabled]="ocupado()">
+            <mat-icon>lock_open</mat-icon> Reabrir
+          </button>
+        }
+        @if (p.acciones.anular) {
+          <button
+            mat-stroked-button
+            class="peligro"
+            erpAtajo="U"
+            erpAtajoEtiqueta="Anular el pedido"
+            (click)="anular(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>block</mat-icon> Anular
+          </button>
+        }
+        @if (p.acciones.eliminar) {
+          <button
+            mat-stroked-button
+            class="peligro"
+            erpAtajo="X"
+            (click)="borrar(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>delete</mat-icon> Eliminar
+          </button>
+        }
+      </div>
       <dl class="datos">
         <div>
           <dt>Cliente</dt>
@@ -293,10 +377,7 @@ interface FilaVinculada {
           <p class="nota"><strong>Privada:</strong> {{ n }}</p>
         }
       }
-      <p class="tenue">
-        Crear y editar pedidos, validarlos, cerrarlos, anularlos, facturarlos y el PDF siguen en
-        el ERP actual.
-      </p>
+      <p class="tenue">Crear y editar pedidos, facturarlos y el PDF siguen en el ERP actual.</p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
     }
@@ -325,6 +406,16 @@ interface FilaVinculada {
       margin: 0;
     }
     .anulado {
+      color: var(--mat-sys-error);
+    }
+    .acciones {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .peligro {
       color: var(--mat-sys-error);
     }
     h3 {
@@ -357,9 +448,16 @@ interface FilaVinculada {
 })
 export class FichaPedido {
   private readonly api = inject(PedidosApi);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   readonly id = input.required<number>();
   /** Al cargar: la referencia y el cliente, para el título del panel o la ventana. */
   readonly cargada = output<{ ref: string; tercero: string | null }>();
+  /** Cambió de estado: el listado se recarga. */
+  readonly cambiada = output<void>();
+  /** Se eliminó: el panel se cierra. */
+  readonly eliminada = output<void>();
+  protected readonly ocupado = signal(false);
 
   protected readonly pesos = (v: string | number) => formatoPesos(String(v));
   protected readonly numero = (v: string | number) =>
@@ -429,6 +527,116 @@ export class FichaPedido {
       this.cargada.emit({ ref: p.ref, tercero: p.tercero });
     } catch (e) {
       this.ficha.set(null);
+      this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async validar(p: PedidoFicha): Promise<void> {
+    const provisional = /^\(?PROV/i.test(p.ref);
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Validar el pedido',
+      mensaje: `${p.ref} ${provisional ? 'toma su número definitivo' : 'conserva su número'} y queda validado. Ya no se cambian sus líneas.`,
+      aceptar: 'Validar',
+      icono: 'check',
+    });
+    if (ok) await this.ejecutar(p, 'validar', (ref) => `${ref}: validado.`);
+  }
+
+  protected async aBorrador(p: PedidoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Volver a borrador',
+      mensaje: `${p.ref} vuelve a borrador (conserva su número) para cambiarlo.`,
+      aceptar: 'Volver a borrador',
+      icono: 'undo',
+    });
+    if (ok) await this.ejecutar(p, 'borrador', (ref) => `${ref} volvió a borrador.`);
+  }
+
+  protected async cerrar(p: PedidoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Clasificar como entregado',
+      mensaje: `${p.ref} queda entregado (cerrado).`,
+      aceptar: 'Entregado',
+      icono: 'local_shipping',
+    });
+    if (ok) await this.ejecutar(p, 'cerrar', (ref) => `${ref}: entregado.`);
+  }
+
+  protected async anular(p: PedidoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Anular el pedido',
+      mensaje: `${p.ref} queda anulado. Se puede reabrir después.`,
+      aceptar: 'Anular',
+      peligro: true,
+      icono: 'block',
+    });
+    if (ok) await this.ejecutar(p, 'anular', (ref) => `${ref}: anulado.`);
+  }
+
+  protected async reabrir(p: PedidoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Reabrir el pedido',
+      mensaje: `${p.ref} vuelve a validado${p.facturado ? ' y deja de estar clasificado como facturado' : ''}.`,
+      aceptar: 'Reabrir',
+      icono: 'lock_open',
+    });
+    if (ok) await this.ejecutar(p, 'reabrir', (ref) => `${ref}: reabierto.`);
+  }
+
+  protected async facturado(p: PedidoFicha, facturado: boolean): Promise<void> {
+    await this.ejecutar(p, facturado ? 'facturado' : 'no-facturado', (ref) =>
+      facturado ? `${ref}: clasificado como facturado.` : `${ref}: clasificado como no facturado.`,
+    );
+  }
+
+  protected async borrar(p: PedidoFicha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar el pedido',
+      mensaje: `Se elimina ${p.ref} con sus líneas, contactos y documentos. No se puede deshacer.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+      icono: 'delete',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.borrar(p.id);
+      this.aviso.open(`${p.ref} eliminado.`, 'Cerrar', { duration: 5000 });
+      this.eliminada.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  private async ejecutar(
+    p: PedidoFicha,
+    accion: AccionPedido,
+    mensaje: (ref: string) => string,
+  ): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.accion(p.id, accion);
+      this.aviso.open(mensaje(r.ref), 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.recargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** Recarga sin borrar la ficha si falla (el error se muestra arriba). */
+  private async recargar(): Promise<void> {
+    try {
+      const p = await this.api.ficha(this.id());
+      this.ficha.set(p);
+      this.cargada.emit({ ref: p.ref, tercero: p.tercero });
+    } catch (e) {
       this.error.set(mensajeDeError(e));
     }
   }

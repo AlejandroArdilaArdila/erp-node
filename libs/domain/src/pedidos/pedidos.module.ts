@@ -1,9 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { DocumentosModule } from '@erp/domain/documentos';
 import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
 import { PedidoDesdePresupuestoRepositorio } from './pedido-desde-presupuesto.repositorio.js';
 import { PedidoDesdePresupuestoService } from './pedido-desde-presupuesto.service.js';
+import { PedidosEdicionRepositorio } from './pedidos-edicion.repositorio.js';
+import { PedidosEdicionService } from './pedidos-edicion.service.js';
 import { PedidosRepositorio } from './pedidos.repositorio.js';
 import { PedidosService } from './pedidos.service.js';
 import { PedidosWebRepositorio } from './pedidos-web.repositorio.js';
@@ -14,7 +17,7 @@ import { PedidosWebService } from './pedidos-web.service.js';
  * desde un presupuesto firmado.
  */
 @Module({
-  imports: [ConfiguracionModule, ProductosModule, TercerosModule],
+  imports: [ConfiguracionModule, DocumentosModule, ProductosModule, TercerosModule],
   providers: [
     PedidosRepositorio,
     PedidosService,
@@ -22,7 +25,14 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidoDesdePresupuestoService,
     PedidosWebRepositorio,
     PedidosWebService,
+    PedidosEdicionRepositorio,
+    PedidosEdicionService,
   ],
-  exports: [PedidosService, PedidoDesdePresupuestoService, PedidosWebService],
+  exports: [
+    PedidosService,
+    PedidoDesdePresupuestoService,
+    PedidosWebService,
+    PedidosEdicionService,
+  ],
 })
 export class PedidosModule {}

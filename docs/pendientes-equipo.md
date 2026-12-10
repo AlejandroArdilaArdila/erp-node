@@ -5783,3 +5783,23 @@ familia del empleado. Todo es API: todavía no tienen pantalla en la web.
   de Dolibarr": el PHP crea 2 `llx_paiementfourn`, erp-node 1) en "anticipo con dos medios". Sale
   igual sin la mezcla. Además, a ese comparador le faltaba el script
   `2026-12-08_egresos-pagos-dolibarr.sql`.
+
+## Pedidos de venta PD2: cambios de estado (2026-12-10)
+
+- **Corrige integros: no elimina un pedido con facturas vinculadas.** `CommandeIntegros::delete`
+  lo borraba y quitaba el vínculo (la factura quedaba sin su pedido). erp-node responde 409.
+- **Clasificar no facturado un pedido en borrador:** Dolibarr responde éxito sin cambiar nada
+  (`UPDATE … AND fk_statut > 0`); erp-node avisa que en borrador no se clasifica.
+- **Stock con el pedido:** si la empresa descuenta stock al validar el pedido
+  (`INTEGROS_STOCK_DECREASE_ON_ORDER` / `_BOTH` o `STOCK_CALCULATE_ON_VALIDATE_ORDER`), validar,
+  volver a borrador, anular y eliminar se rechazan en erp-node y siguen en Dolibarr. Mercaboy
+  descuenta en la factura, así que no le aplica.
+- **Volver a borrador con una factura vinculada al revés** (`facture → commande`): integros solo
+  revisa `commande → facture` y lo permite; erp-node hace lo mismo (sin cambio).
+- **Foto de auditoría del pedido:** ahora incluye contactos, movimientos de stock, todos los
+  vínculos, correos y enlaces, como `integrosVentasTabsFoto('pedido')`; no incluye los archivos de
+  la carpeta (igual que la del presupuesto).
+- **Permisos:** `sql/2026-12-10_pedidos-acciones.sql` (DELETE en `llx_commande`, `llx_commandedet`
+  y sus extrafields).
+- Comparador `sql/diagnostico/comparar-pedidos-acciones.mts`: 13 iguales, 0 diferencias, 2
+  esperadas.
