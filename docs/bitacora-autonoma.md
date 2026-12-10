@@ -1383,5 +1383,9 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
   `sql/2026-12-10_nomina-pagos-familia.sql`; la de `llx_nomina_empleado_familia` falló porque la
   tabla no existe (el módulo de nómina de Dolibarr en mercaboy no la trae): correrla cuando exista;
   mientras tanto las rutas de familia responden 503. API y web compiladas, `pm2 reload
-  erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egresos 401; sin
+erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egresos 401; sin
   errores en el registro. Commit e2bd5d5.
+
+- **Nómina · pantallas de pagos publicadas (2026-12-10):** con la autorización del usuario, solo la web
+  (`npm run web:build`, restorecon). Commit 3110909: pagar/anular el anticipo de vacaciones y consignar
+  cesantías al fondo con el orquestador de pagos de Yeison. Sin sesión las rutas de pagos responden 403.
