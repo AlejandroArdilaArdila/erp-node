@@ -7,6 +7,8 @@ import { NominaConfiguracionAjustesWebController } from './nomina-configuracion-
 import { NominaConfiguracionWebController } from './nomina-configuracion-web.controller.js';
 import { NominaDesprendiblesWebController } from './nomina-desprendibles-web.controller.js';
 import { NominaExportacionesWebController } from './nomina-exportaciones-web.controller.js';
+import { NominaDotacionEntregasWebController } from './nomina-dotacion-entregas-web.controller.js';
+import { NominaDotacionWebController } from './nomina-dotacion-web.controller.js';
 import { NominaFamiliaWebController } from './nomina-familia-web.controller.js';
 import { NominaHorasExtraWebController } from './nomina-horas-extra-web.controller.js';
 import { NominaJornadaWebController } from './nomina-jornada-web.controller.js';
@@ -46,6 +48,8 @@ const CONTROLADORES = [
   NominaExportacionesWebController,
   NominaPagosWebController,
   NominaFamiliaWebController,
+  NominaDotacionWebController,
+  NominaDotacionEntregasWebController,
 ];
 
 /** Nómina en la aplicación web (reemplaza custom/nomina de Dolibarr). */

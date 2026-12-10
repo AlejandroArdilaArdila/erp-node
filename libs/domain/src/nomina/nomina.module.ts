@@ -15,6 +15,8 @@ import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ComprasModule, MotorEgresosModule } from '@erp/domain/compras';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
+import { InformesModule } from '@erp/domain/informes';
+import { InventarioModule } from '@erp/domain/inventario';
 import { BaseNominaRepositorio } from './comun/base-nomina.repositorio.js';
 import { ParametrosNominaService } from './comun/parametros-nomina.service.js';
 import { LiquidacionContratoRepositorio } from './liquidacion-contrato/liquidacion-contrato.repositorio.js';
@@ -39,6 +41,13 @@ import { ConceptosService } from './conceptos/conceptos.service.js';
 import { DesprendiblesRepositorio } from './desprendibles/desprendibles.repositorio.js';
 import { DesprendiblesService } from './desprendibles/desprendibles.service.js';
 import { ExportacionesNominaService } from './exportaciones/exportaciones.service.js';
+import { ActasDotacionArchivos } from './dotacion/actas-dotacion.archivos.js';
+import { AvisosDotacion } from './dotacion/avisos-dotacion.js';
+import { DotacionEntregasRepositorio } from './dotacion/dotacion-entregas.repositorio.js';
+import { DotacionEntregasService } from './dotacion/dotacion-entregas.service.js';
+import { DotacionRepositorio } from './dotacion/dotacion.repositorio.js';
+import { DotacionService } from './dotacion/dotacion.service.js';
+import { InventarioDotacion } from './dotacion/inventario-dotacion.js';
 import { FamiliaRepositorio } from './familia/familia.repositorio.js';
 import { FamiliaService } from './familia/familia.service.js';
 import {
@@ -153,8 +162,18 @@ const SEGURIDAD_SOCIAL = [
  */
 const SALIDAS = [DesprendiblesRepositorio, DesprendiblesService, ExportacionesNominaService];
 
-/** Datos del empleado: familia (contactos de emergencia, hijos y referencias). */
-const EMPLEADO = [FamiliaRepositorio, FamiliaService];
+/** Datos del empleado: familia (contactos de emergencia, hijos y referencias) y dotación. */
+const EMPLEADO = [
+  FamiliaRepositorio,
+  FamiliaService,
+  DotacionRepositorio,
+  DotacionEntregasRepositorio,
+  InventarioDotacion,
+  AvisosDotacion,
+  ActasDotacionArchivos,
+  DotacionService,
+  DotacionEntregasService,
+];
 
 /**
  * Orquestador único de pagos de nómina (docs/nomina-pagos.md): todo egreso de nómina pasa por
@@ -180,6 +199,8 @@ const PAGOS = [
     ConfiguracionModule,
     ContabilidadModule,
     DocumentosModule,
+    InformesModule,
+    InventarioModule,
     MotorEgresosModule,
   ],
   providers: [
@@ -226,6 +247,8 @@ const PAGOS = [
     ExportacionesNominaService,
     PagosNominaService,
     FamiliaService,
+    DotacionService,
+    DotacionEntregasService,
   ],
 })
 export class NominaModule {}

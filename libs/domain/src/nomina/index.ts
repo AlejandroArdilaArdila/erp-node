@@ -165,3 +165,6 @@ export { ORIGENES_PAGO, type OrigenPago } from './pagos/pagos-nomina.js';
 // Familia del empleado: contactos de emergencia, hijos y referencias (api_familia).
 export { FamiliaService, MENSAJE_FAMILIA_SIN_TABLA } from './familia/familia.service.js';
 export type { FamiliaPorTipo, PersonaFamilia } from './familia/familia.js';
+// Dotación: configuración, entregas por periodo, devoluciones, acta y paz y salvo (api_dotacion).
+export { DotacionService, MENSAJE_DOTACION_SIN_TABLAS } from './dotacion/dotacion.service.js';
+export { DotacionEntregasService } from './dotacion/dotacion-entregas.service.js';

@@ -44,6 +44,26 @@ export class MovimientosStockRepositorio {
     return Number(f?.n ?? 0);
   }
 
+  /** Neto movido con un código (inventorycode) por producto y bodega; solo los distintos de 0. */
+  async netoPorCodigo(tx: LegacyTx, codigo: string): Promise<Fila[]> {
+    return filas(
+      tx,
+      sql`SELECT fk_product, fk_entrepot, CAST(SUM(value) AS CHAR) AS neto
+          FROM ${t('stock_mouvement')} WHERE inventorycode = ${codigo}
+          GROUP BY fk_product, fk_entrepot HAVING SUM(value) <> 0
+          ORDER BY fk_product, fk_entrepot`,
+    );
+  }
+
+  /** ¿Hay algún movimiento con ese código (inventorycode)? */
+  async hayConCodigo(tx: LegacyTx, codigo: string): Promise<boolean> {
+    const r = await filas(
+      tx,
+      sql`SELECT 1 AS si FROM ${t('stock_mouvement')} WHERE inventorycode = ${codigo} LIMIT 1`,
+    );
+    return r.length > 0;
+  }
+
   /** Existencias del producto en todas las bodegas, bloqueadas, por rowid. */
   existenciasBloqueadas(tx: LegacyTx, idProducto: number): Promise<Fila[]> {
     return filas(
