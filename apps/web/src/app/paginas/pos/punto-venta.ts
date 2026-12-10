@@ -25,7 +25,7 @@ import { AperturasCierres } from './aperturas-cierres';
       </mat-tab-group>
     } @else {
       <p class="aviso">
-        <mat-icon>info</mat-icon> Las demás pantallas del punto de venta siguen en Dolibarr; para
+        <mat-icon>info</mat-icon> Las demás pantallas del punto de venta siguen en el ERP clásico; para
         ver las aperturas y cierres se necesita el permiso «Aperturas/cierres» de Integros POS.
       </p>
     }

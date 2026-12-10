@@ -229,7 +229,7 @@ const ROLES: Array<{ rol: Rol; titulo: string; ayuda: string }> = [
         } @else {
           <p class="aviso">
             <mat-icon>image_not_supported</mat-icon>
-            No hay logo cargado. Súbalo en Dolibarr (Configuración › Empresa/Organización) para
+            No hay logo cargado. Súbalo en el ERP clásico (Configuración › Empresa/Organización) para
             sugerir los colores; mientras tanto puede elegirlos a mano.
           </p>
         }

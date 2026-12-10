@@ -178,7 +178,7 @@ const estilosComunes = `
     }
     @if (teniaFormato()) {
       <p class="aviso">
-        <mat-icon>info</mat-icon> Estas notas tenían formato (negritas, colores) en Dolibarr; aquí
+        <mat-icon>info</mat-icon> Estas notas tenían formato (negritas, colores) en el ERP clásico; aquí
         se editan como texto y al guardar el formato se pierde.
       </p>
     }

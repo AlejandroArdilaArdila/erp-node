@@ -95,7 +95,7 @@ export class FacturasWebController {
   @Get('columnas')
   @ApiOperation({
     summary:
-      'Columnas del listado además de las de siempre: las demás de Dolibarr y los campos extra de la factura',
+      'Columnas del listado además de las de siempre: las demás del ERP clásico y los campos extra de la factura',
   })
   async columnas(@UsuarioActual() actor: UsuarioAutenticado) {
     return (await this.facturas.columnas(actor, await this.tiene(actor))).columnas;

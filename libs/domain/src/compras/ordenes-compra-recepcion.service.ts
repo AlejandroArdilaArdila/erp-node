@@ -416,7 +416,7 @@ export class OrdenesCompraRecepcionService {
     }
     if (cfg.moduloRecepcion) {
       throw new ConflictException({
-        error: 'Esta empresa usa el módulo Recepciones: reciba la orden en Dolibarr.',
+        error: 'Esta empresa usa el módulo Recepciones: reciba la orden en el ERP clásico.',
       });
     }
     const e = validar(esquemaRecibir, entrada);
@@ -455,7 +455,7 @@ export class OrdenesCompraRecepcionService {
         porLinea.set(l.id, (porLinea.get(l.id) ?? Decimal.CERO).sumar(cantidad));
         if (cfg.mueveStock && cfg.lotes && l.porLotes) {
           throw new ConflictException({
-            error: `${l.ref ?? ''} va por lotes o series: reciba la orden en Dolibarr.`,
+            error: `${l.ref ?? ''} va por lotes o series: reciba la orden en el ERP clásico.`,
           });
         }
       }
@@ -537,7 +537,7 @@ export class OrdenesCompraRecepcionService {
       if (!d) throw new NotFoundException({ error: 'Esa recepción no existe.' });
       if (d.idRecepcion !== null) {
         throw new ConflictException({
-          error: 'Viene de una recepción de Dolibarr: deshágala desde esa recepción.',
+          error: 'Viene de una recepción del ERP clásico: deshágala desde esa recepción.',
         });
       }
       const linea = (await this.repositorio.lineasPorRecibir(tx, id, false)).find(

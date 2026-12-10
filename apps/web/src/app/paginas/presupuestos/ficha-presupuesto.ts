@@ -513,7 +513,7 @@ const ESTADO_FACTURA: Record<number, string> = {
         }
       }
       <p class="tenue">
-        La factura se crea en borrador; validarla (y enviarla a la DIAN) se hace en Dolibarr.
+        La factura se crea en borrador; validarla (y enviarla a la DIAN) se hace en el ERP clásico.
       </p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>

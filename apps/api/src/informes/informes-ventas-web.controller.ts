@@ -279,7 +279,7 @@ export class InformesVentasWebController {
   @PermisoWeb('informes.informes.export_informe_ventas_productos')
   @ApiOperation({
     summary:
-      'Cambia la fuente del costo y su IVA de Ventas por mes (permiso de exportar, como en Dolibarr)',
+      'Cambia la fuente del costo y su IVA de Ventas por mes (permiso de exportar, como en el ERP clásico)',
   })
   @ApiBody({ schema: { example: { fuente: 'pmp', iva: 'sin' } } })
   guardarCostoProductosMes(

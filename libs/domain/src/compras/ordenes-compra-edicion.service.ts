@@ -746,7 +746,7 @@ export class OrdenesCompraEdicionService {
     if (modulo !== 'mod_commande_fournisseur_muguet') {
       throw new ConflictException({
         error: modulo
-          ? 'La numeración de órdenes de compra configurada no está disponible aquí: valide la orden en Dolibarr.'
+          ? 'La numeración de órdenes de compra configurada no está disponible aquí: valide la orden en el ERP clásico.'
           : 'No está configurada la numeración de órdenes de compra.',
       });
     }
@@ -1209,7 +1209,8 @@ export class OrdenesCompraEdicionService {
     if (regla.stockAlAprobar) {
       // Pendiente: el ingreso de stock al aprobar (con bodega y lotes) sigue en Dolibarr.
       throw new ConflictException({
-        error: 'Esta empresa ingresa el inventario al aprobar la orden: apruébela en Dolibarr.',
+        error:
+          'Esta empresa ingresa el inventario al aprobar la orden: apruébela en el ERP clásico.',
       });
     }
     const doble =

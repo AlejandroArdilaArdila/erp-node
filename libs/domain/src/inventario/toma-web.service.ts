@@ -382,7 +382,7 @@ export class TomaWebService {
     if ((await this.configuracion()).contabilizarAuto) {
       throw new ConflictException({
         error:
-          'La contabilización automática del inventario está activa: cierre esta toma en Dolibarr, que hace el asiento.',
+          'La contabilización automática del inventario está activa: cierre esta toma en el ERP clásico, que hace el asiento.',
       });
     }
     return this.transacciones.conBloqueo(this.candado(k), async () => {
@@ -625,7 +625,7 @@ export class TomaWebService {
       }
       if (await this.repositorio.contabilizada(tx, id)) {
         throw new ConflictException({
-          error: `La toma ${e.ref} ya está contabilizada: anúlela en Dolibarr, que revierte el asiento.`,
+          error: `La toma ${e.ref} ya está contabilizada: anúlela en el ERP clásico, que revierte el asiento.`,
         });
       }
       const etiqueta = `Anulacion de Toma física nro ${e.ref}`;

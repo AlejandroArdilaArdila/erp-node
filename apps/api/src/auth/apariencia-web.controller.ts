@@ -39,7 +39,7 @@ export class AparienciaWebController {
   }
 
   @Get('logo')
-  @ApiOperation({ summary: 'Logo de la empresa (Configuración > Empresa de Dolibarr)' })
+  @ApiOperation({ summary: 'Logo de la empresa (Configuración > Empresa del ERP)' })
   @ApiResponse({ status: 404, description: '{ error: "No hay logo de la empresa." }' })
   async logo(): Promise<StreamableFile> {
     const l = await this.apariencia.logo(ENTIDAD_PUBLICA);

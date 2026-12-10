@@ -48,7 +48,7 @@ import { InventarioDotacion } from './inventario-dotacion.js';
 
 /** Mensaje cuando Dolibarr aún no creó las tablas (módulo nómina sin actualizar). */
 export const MENSAJE_DOTACION_SIN_TABLAS =
-  'La dotación aún no está disponible: falta actualizar el módulo Nómina en Dolibarr.';
+  'La dotación aún no está disponible: falta actualizar el módulo de Nómina.';
 
 /** Entidad de las constantes del módulo (dolibarr_set_const con conf->entity). */
 const ENTIDAD_CONST = 1;

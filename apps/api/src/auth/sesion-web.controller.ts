@@ -53,7 +53,7 @@ export class SesionWebController {
   @HttpCode(200)
   @UseGuards(LimiteSolicitudesGuard)
   @LimiteSolicitudes(20)
-  @ApiOperation({ summary: 'Iniciar sesión con el usuario y la clave de Dolibarr' })
+  @ApiOperation({ summary: 'Iniciar sesión con el usuario y la clave del ERP' })
   @ApiBody({ schema: { example: { usuario: 'cajero1', clave: '********' } } })
   @ApiResponse({ status: 200, description: '{ usuario: { id, login, nombre, admin } } + cookie' })
   @ApiResponse({ status: 401, description: '{ error: "Usuario o clave incorrectos." }' })

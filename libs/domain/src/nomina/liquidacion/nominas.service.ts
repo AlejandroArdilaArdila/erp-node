@@ -444,7 +444,7 @@ export class NominasService {
   private exigirTabla(tablas: Set<string>, tabla: string) {
     if (!tablas.has(tabla))
       throw new InternalServerErrorException({
-        error: `Falta la tabla ${tabla}: reinicialice el módulo de nómina en Dolibarr.`,
+        error: `Falta la tabla ${tabla}: hay que actualizar el módulo de Nómina.`,
       });
   }
 

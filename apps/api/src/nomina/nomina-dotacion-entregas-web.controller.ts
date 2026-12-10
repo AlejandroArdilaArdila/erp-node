@@ -41,7 +41,7 @@ export class NominaDotacionEntregasWebController {
   @Get('periodos')
   @PermisoWeb(LEER)
   @ApiOperation({ summary: 'Periodos, fechas sugeridas, emisores, formas e inventario' })
-  @ApiResponse({ status: 503, description: '{ error } falta actualizar el módulo en Dolibarr' })
+  @ApiResponse({ status: 503, description: '{ error } falta actualizar el módulo de Nómina' })
   async periodos(@UsuarioActual() actor: UsuarioAutenticado) {
     return this.entregas.periodos(actor, await this.sesiones.tienePermiso(actor, ESCRIBIR));
   }
@@ -185,7 +185,9 @@ export class NominaDotacionEntregasWebController {
 
   @Get('entregas/:id/acta')
   @PermisoWeb(LEER)
-  @ApiOperation({ summary: 'Variables y filas del acta de entrega (el PDF lo genera Dolibarr)' })
+  @ApiOperation({
+    summary: 'Variables y filas del acta de entrega (el PDF lo genera el ERP clásico)',
+  })
   datosActa(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.entregas.datosActa(actor, id);
   }

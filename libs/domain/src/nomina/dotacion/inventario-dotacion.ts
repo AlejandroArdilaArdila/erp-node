@@ -6,7 +6,7 @@ import { claveStock, diferenciasStock, normalizarMedida, type Resultado } from '
 
 /** Mensaje cuando la contabilización automática del inventario exige el asiento de Dolibarr. */
 export const MENSAJE_CONTABILIZAR_AUTO =
-  'La contabilización automática del inventario está activa: registre este movimiento de dotación en Dolibarr, que hace el asiento.';
+  'La contabilización automática del inventario está activa: registre este movimiento de dotación en el ERP clásico, que hace el asiento.';
 
 /**
  * Inventario de la dotación física (NominaDotacionStock de custom/nomina) sobre los servicios del

@@ -62,7 +62,7 @@ export class InformesInventarioWebController {
   @PermisoWeb('informes.informes.export_informe_inventario')
   @ApiOperation({
     summary:
-      'Cambia la fuente del costo, el IVA y los almacenes del Inventario (permiso de exportar, como en Dolibarr)',
+      'Cambia la fuente del costo, el IVA y los almacenes del Inventario (permiso de exportar, como en el ERP clásico)',
   })
   @ApiBody({ schema: { example: { fuente: 'costo', iva: 'sin', almacenes: 'todos' } } })
   guardarCostoInventario(

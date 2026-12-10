@@ -74,7 +74,7 @@ export class DocumentoSoportePdfService {
     const f = await this.facturas.ficha(actor, id, tiene);
     if (!esDocumentoSoporte(f.tipo)) {
       throw new ConflictException({
-        error: `${f.ref} no es un documento soporte: su PDF se genera en Dolibarr.`,
+        error: `${f.ref} no es un documento soporte: su PDF se genera en el ERP clásico.`,
       });
     }
     const [extra, v] = await Promise.all([

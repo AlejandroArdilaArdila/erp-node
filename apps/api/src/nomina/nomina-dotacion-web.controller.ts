@@ -37,7 +37,7 @@ export class NominaDotacionWebController {
   @Get('config')
   @ApiOperation({ summary: 'Configuración general, catálogos y listas (solo administradores)' })
   @ApiResponse({ status: 403, description: '{ error } no es administrador' })
-  @ApiResponse({ status: 503, description: '{ error } falta actualizar el módulo en Dolibarr' })
+  @ApiResponse({ status: 503, description: '{ error } falta actualizar el módulo de Nómina' })
   config(@UsuarioActual() actor: UsuarioAutenticado) {
     return this.dotacion.config(actor);
   }

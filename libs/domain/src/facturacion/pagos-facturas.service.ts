@@ -271,7 +271,7 @@ export class PagosFacturasService {
         }
         if (f.tipo !== 0 && f.tipo !== 1) {
           throw new ConflictException({
-            error: `La factura ${f.ref} no es una factura de venta (las notas crédito y anticipos siguen en Dolibarr).`,
+            error: `La factura ${f.ref} no es una factura de venta (las notas crédito y anticipos siguen en el ERP clásico).`,
           });
         }
         if (f.idTercero !== idTercero) {
@@ -350,7 +350,7 @@ export class PagosFacturasService {
           );
           if (plantilla.length > 1) {
             throw new ConflictException({
-              error: `La factura ${f.ref} tiene productos con distintas cuentas por cobrar en su plantilla contable: regístrela en Dolibarr.`,
+              error: `La factura ${f.ref} tiene productos con distintas cuentas por cobrar en su plantilla contable: regístrela en el ERP clásico.`,
             });
           }
           cuentas = plantilla;
@@ -678,7 +678,7 @@ export class PagosFacturasService {
       poner('fk_soc', 'Cliente', tercero.nombre);
       poner('amount', 'Valor recibido', dineroAuditoria(total));
       poner('observacion', 'Observaciones', e.nota);
-      poner('fk_paiement', 'Pago de Dolibarr', refPago);
+      poner('fk_paiement', 'Pago asociado', refPago);
       poner('fk_user_creat', 'Creado por', actor.login);
       for (const p of e.facturas) {
         poner(

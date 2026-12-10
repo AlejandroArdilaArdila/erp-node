@@ -27,7 +27,7 @@ const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 /** Mensaje cuando Dolibarr aún no creó la tabla (módulo nómina sin actualizar). */
 export const MENSAJE_FAMILIA_SIN_TABLA =
-  'La familia del empleado aún no está disponible: falta actualizar el módulo Nómina en Dolibarr.';
+  'La familia del empleado aún no está disponible: falta actualizar el módulo de Nómina.';
 
 const objeto = (v: unknown): Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};

@@ -405,7 +405,9 @@ describe('OrdenesCompraEdicionService: validar', () => {
       {},
       { constantes: { COMMANDE_SUPPLIER_ADDON_NUMBER: 'mod_commande_fournisseur_orchidee' } },
     );
-    await expect(servicio.validar(USUARIO, 1, {}, TODOS)).rejects.toMatchObject(error(/Dolibarr/));
+    await expect(servicio.validar(USUARIO, 1, {}, TODOS)).rejects.toMatchObject(
+      error(/ERP clásico/),
+    );
   });
 
   it('sin líneas o con un producto que ya no se compra: 409', async () => {
@@ -479,7 +481,9 @@ describe('OrdenesCompraEdicionService: aprobar, rechazar, borrador y borrar', ()
   it('con stock al aprobar (INTEGROS_STOCK_INCREASE_ON_ORDER) se aprueba en Dolibarr: 409', async () => {
     const opciones = { constantes: { INTEGROS_STOCK_INCREASE_ON_ORDER: '1' } };
     const { servicio, repositorio } = crear({ estado: 1, ref: 'PO1' }, opciones);
-    await expect(servicio.aprobar(USUARIO, 1, {}, TODOS)).rejects.toMatchObject(error(/Dolibarr/));
+    await expect(servicio.aprobar(USUARIO, 1, {}, TODOS)).rejects.toMatchObject(
+      error(/ERP clásico/),
+    );
     expect(repositorio.aprobar).not.toHaveBeenCalled();
   });
 

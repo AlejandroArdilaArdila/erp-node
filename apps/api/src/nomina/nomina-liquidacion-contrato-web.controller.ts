@@ -96,7 +96,8 @@ export class NominaLiquidacionContratoWebController {
   @ApiOperation({ summary: 'Reiniciar la liquidación (liquidation/rollback)' })
   @ApiResponse({
     status: 409,
-    description: '{ error } periodo contable cerrado, o ya tiene egreso (anular desde Dolibarr)',
+    description:
+      '{ error } periodo contable cerrado, o ya tiene egreso (anular desde el ERP clásico)',
   })
   reiniciar(
     @UsuarioActual() actor: UsuarioAutenticado,
