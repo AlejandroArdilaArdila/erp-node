@@ -37,6 +37,7 @@ import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { PagoNomina } from './pago-nomina';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
@@ -102,6 +103,8 @@ interface FilaPendiente {
   dias: number;
   base: number;
   valor: number;
+  /** Valor exacto (texto decimal) para el pago. */
+  valorTexto: string;
   intereses: number;
 }
 
@@ -148,6 +151,7 @@ const aPendiente = (c: CesantiaPendienteEgreso): FilaPendiente => ({
   dias: c.dias_trabajados,
   base: n(c.base_cesantias),
   valor: n(c.valor_cesantias),
+  valorTexto: c.valor_cesantias,
   intereses: n(c.interes_cesantias),
 });
 
@@ -155,7 +159,7 @@ const aPendiente = (c: CesantiaPendienteEgreso): FilaPendiente => ({
  * Cesantías e intereses de cesantías (el menú "Liquidar Cesantías" de custom/nomina): por liquidar
  * del año (el servidor calcula días, base, cesantías e intereses; aquí solo se puede corregir la
  * base, y el servidor recalcula), registrar el año cuando ya terminó, historial con eliminar y
- * pendientes de pago. Pagar con egreso (consignación al fondo) sigue en el ERP actual. Los
+ * pendientes de pago, con consignar al fondo (egreso del orquestador de pagos) y anularlo. Los
  * intereses los paga la nómina de enero.
  *
  * Atajos: G registrar; en el panel de la base, B base y A aplicar.
@@ -178,6 +182,7 @@ const aPendiente = (c: CesantiaPendienteEgreso): FilaPendiente => ({
     MatProgressBarModule,
     MatSelectModule,
     MatTooltipModule,
+    PagoNomina,
     PanelLateral,
     VistaGrilla,
   ],
@@ -416,10 +421,22 @@ const aPendiente = (c: CesantiaPendienteEgreso): FilaPendiente => ({
                 </ng-template>
               </e-column>
               <e-column field="egreso" headerText="Egreso" width="150" [allowSorting]="false" [allowFiltering]="false" />
-              @if (puedeBorrar()) {
+              @if (puedeBorrar() || puedePagar()) {
                 <e-column headerText="Acciones" width="100" [allowFiltering]="false" [allowSorting]="false">
                   <ng-template #template let-f>
-                    @if (!f.pagada) {
+                    @if (f.pagada && puedePagar()) {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        matTooltip="Anular la consignación al fondo"
+                        [attr.aria-label]="'Anular la consignación de ' + f.ces_ref"
+                        [disabled]="ocupado()"
+                        (click)="$event.stopPropagation(); anularConsignacion(f)"
+                      >
+                        <mat-icon>money_off</mat-icon>
+                      </button>
+                    }
+                    @if (!f.pagada && puedeBorrar()) {
                       <button
                         mat-icon-button
                         type="button"
@@ -440,8 +457,8 @@ const aPendiente = (c: CesantiaPendienteEgreso): FilaPendiente => ({
       }
       @case ('pendientes') {
         <p class="ayuda">
-          Cesantías registradas sin egreso validado. Consignarlas al fondo (egreso) sigue en el ERP actual;
-          los intereses los paga la nómina de enero.
+          Cesantías registradas sin egreso validado. Consignarlas al fondo genera y valida el egreso a nombre
+          del fondo del empleado; los intereses los paga la nómina de enero.
         </p>
         @if (cP.error(); as e) {
           <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -496,10 +513,45 @@ const aPendiente = (c: CesantiaPendienteEgreso): FilaPendiente => ({
               <e-column field="base" headerText="Base" width="130" textAlign="Right" format="N0" [allowSorting]="false" [allowFiltering]="false" />
               <e-column field="valor" headerText="Cesantías" width="130" textAlign="Right" format="N0" [allowSorting]="false" [allowFiltering]="false" />
               <e-column field="intereses" headerText="Intereses" width="120" textAlign="Right" format="N0" [allowSorting]="false" [allowFiltering]="false" />
+              @if (puedePagar()) {
+                <e-column headerText="Acciones" width="100" [allowFiltering]="false" [allowSorting]="false">
+                  <ng-template #template let-f>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      matTooltip="Consignar al fondo"
+                      [attr.aria-label]="'Consignar al fondo ' + f.ces_ref"
+                      [disabled]="ocupado()"
+                      (click)="$event.stopPropagation(); aConsignar.set(f)"
+                    >
+                      <mat-icon>payments</mat-icon>
+                    </button>
+                  </ng-template>
+                </e-column>
+              }
             </e-columns>
           </ejs-grid>
         </div>
       }
+    }
+
+    @if (aConsignar(); as f) {
+      <erp-panel-lateral [titulo]="f.ces_ref + ' · ' + f.fullname" subtitulo="Consignar cesantías al fondo" (cerrar)="aConsignar.set(null)">
+        <div class="formulario">
+          <p class="ayuda">
+            Fondo: <strong>{{ f.fondo || 'sin fondo configurado' }}</strong> · año {{ f.anio }} · {{ f.dias }} días.
+            El egreso queda a nombre del fondo; sus líneas, a nombre del empleado (pasivo provisionado y la
+            diferencia al gasto).
+          </p>
+          <erp-pago-nomina
+            origen="cesantias-fondo"
+            [id]="f.ces_rowid"
+            titulo="Consignar"
+            [neto]="f.valorTexto"
+            (pagado)="consignado($event)"
+          />
+        </div>
+      </erp-panel-lateral>
     }
 
     @if (editandoBase(); as f) {
@@ -615,6 +667,8 @@ export class CesantiasNomina {
   protected readonly ocupado = signal(false);
   protected readonly puedeRegistrar = computed(() => this.sesion.tiene('nomina.empleados.write'));
   protected readonly puedeBorrar = computed(() => this.sesion.tiene('nomina.empleados.delete'));
+  protected readonly puedePagar = computed(() => this.sesion.tiene('nomina.liquidador.write'));
+  protected readonly aConsignar = signal<FilaPendiente | null>(null);
   protected readonly sinVentana = (): string | null => null;
   protected readonly miles = (t: string | number) =>
     Number(t).toLocaleString('es-CO', { maximumFractionDigits: 0 });
@@ -754,6 +808,33 @@ export class CesantiasNomina {
       );
       const omitidos = r.omitidos.length ? `; ${r.omitidos.length} en 0 no se registraron` : '';
       this.snack.open(`${r.message} (${r.rows}${omitidos})`, 'Cerrar', { duration: 6000 });
+      this.recargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected consignado(r: { mensaje: string }): void {
+    this.aConsignar.set(null);
+    this.snack.open(r.mensaje, 'Cerrar', { duration: 8000 });
+    this.recargar();
+  }
+
+  protected async anularConsignacion(f: FilaHistorial): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Anular la consignación al fondo',
+      mensaje: `Se anula el egreso ${f.egreso} (reversa del asiento y del banco) y la cesantía ${f.ces_ref} vuelve a quedar pendiente de pago. Solo se puede con el periodo abierto y sin conciliar el banco.`,
+      aceptar: 'Anular la consignación',
+      peligro: true,
+    });
+    if (!si) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.anularPagoNomina('cesantias-fondo', f.ces_rowid);
+      this.snack.open(r.mensaje, 'Cerrar', { duration: 8000 });
       this.recargar();
     } catch (e) {
       this.error.set(mensajeDeError(e));

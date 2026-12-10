@@ -36,6 +36,8 @@ import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { PagoNomina } from './pago-nomina';
+import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
@@ -157,7 +159,7 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
  * Vacaciones (el menú "Liquidar Vacaciones" de custom/nomina, vacaciones_list.php): empleados con su
  * saldo, programar vacaciones (el servidor calcula el último día con la jornada, los festivos, los
  * turnos y las licencias, y el valor), historial con eliminar, y las pendientes de pago con lo que
- * pagaría el anticipo. Pagar el anticipo (egreso) sigue en el ERP actual.
+ * pagaría el anticipo y pagarlo con egreso (orquestador de pagos de nómina), o anular ese pago.
  *
  * Atajos en el panel: I inicio, D días, G guardar.
  */
@@ -169,6 +171,7 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
     ClicFila,
     FiltroColumnaComponente,
     FormsModule,
+    InputMoneda,
     GridModule,
     MatButtonModule,
     MatButtonToggleModule,
@@ -178,6 +181,7 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
     MatInputModule,
     MatProgressBarModule,
     MatTooltipModule,
+    PagoNomina,
     PanelLateral,
     VistaGrilla,
   ],
@@ -265,7 +269,7 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
               <e-column field="diasCausados" headerText="Días causados" width="130" textAlign="Right" format="N2" [allowSorting]="false" [allowFiltering]="false" />
               <e-column field="diasTomados" headerText="Días tomados" width="120" textAlign="Right" format="N0" [allowSorting]="false" [allowFiltering]="false" />
               <e-column field="diasDisponibles" headerText="Días disponibles" width="140" textAlign="Right" format="N0" [allowSorting]="false" [allowFiltering]="false" />
-              @if (puedeRegistrar()) {
+              @if (puedeRegistrar() || puedePagar()) {
                 <e-column headerText="Acciones" width="100" [allowFiltering]="false" [allowSorting]="false">
                   <ng-template #template let-f>
                     <button
@@ -376,7 +380,19 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
               @if (puedeRegistrar()) {
                 <e-column headerText="Acciones" width="100" [allowFiltering]="false" [allowSorting]="false">
                   <ng-template #template let-f>
-                    @if (!f.pagada) {
+                    @if (f.estado_pago === 'Pagada por anticipo' && puedePagar()) {
+                      <button
+                        mat-icon-button
+                        type="button"
+                        matTooltip="Anular el pago del anticipo"
+                        [attr.aria-label]="'Anular el pago del anticipo de ' + f.vac_ref"
+                        [disabled]="ocupado()"
+                        (click)="$event.stopPropagation(); anularAnticipo(f)"
+                      >
+                        <mat-icon>money_off</mat-icon>
+                      </button>
+                    }
+                    @if (!f.pagada && puedeRegistrar()) {
                       <button
                         mat-icon-button
                         type="button"
@@ -398,7 +414,7 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
       @case ('pendientes') {
         <p class="ayuda">
           Vacaciones sin pagar: la nómina del periodo las paga, o se pagan por anticipado. Aquí se ve lo
-          que pagaría el anticipo; registrar ese egreso sigue en el ERP actual.
+          que pagaría el anticipo y pagarlo con egreso (nota de causación y egreso validados).
         </p>
         @if (cP.error(); as e) {
           <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -535,6 +551,15 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
           @if (a.error) {
             <p class="error" role="alert"><mat-icon>error</mat-icon> {{ a.error }}</p>
           }
+          <div class="retencion">
+            <mat-form-field>
+              <mat-label>Retención en la fuente</mat-label>
+              <input matInput erpMoneda erpAtajo="R" name="retencion" [(ngModel)]="retencionAnticipo" />
+            </mat-form-field>
+            <button mat-stroked-button type="button" erpAtajo="L" (click)="verAnticipo(a.fila)">
+              <mat-icon>calculate</mat-icon> Recalcular
+            </button>
+          </div>
           @if (a.datos; as d) {
             <table class="liquidacion">
               <tbody>
@@ -548,7 +573,22 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
             </table>
             <p class="ayuda">{{ d.dias_descanso }} día(s) de descanso dentro del periodo.</p>
           }
-          <p class="ayuda">Registrar el egreso del anticipo sigue en el ERP actual.</p>
+          @if (a.datos; as d) {
+            @if (puedePagar()) {
+              @for (n of [d.neto + '|' + a.retencion]; track n) {
+                <erp-pago-nomina
+                  origen="anticipo-vacaciones"
+                  [id]="a.fila.vac_rowid"
+                  titulo="Pagar el anticipo"
+                  [neto]="d.neto"
+                  [retencion]="a.retencion ?? null"
+                  (pagado)="anticipoPagado($event)"
+                />
+              }
+            } @else {
+              <p class="ayuda">Pagar el anticipo requiere el permiso de escritura del liquidador.</p>
+            }
+          }
         </div>
       </erp-panel-lateral>
     }
@@ -623,6 +663,11 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
       display: flex;
       justify-content: flex-end;
     }
+    .retencion {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
     .liquidacion {
       border-collapse: collapse;
       width: 100%;
@@ -661,7 +706,10 @@ export class VacacionesNomina implements OnInit {
   protected readonly errorPanel = signal<string | null>(null);
   protected readonly ocupado = signal(false);
   protected readonly aProgramar = signal<FilaEmpleado | null>(null);
+  protected retencionAnticipo = '';
+  protected readonly puedePagar = computed(() => this.sesion.tiene('nomina.liquidador.write'));
   protected readonly anticipo = signal<{
+    retencion?: string;
     fila: FilaPendiente;
     datos: AnticipoVacacionesWeb | null;
     error: string | null;
@@ -794,12 +842,41 @@ export class VacacionesNomina implements OnInit {
   }
 
   protected async verAnticipo(f: FilaPendiente): Promise<void> {
-    this.anticipo.set({ fila: f, datos: null, error: null });
+    if (this.anticipo()?.fila !== f) this.retencionAnticipo = '';
+    const retencion = String(Number.parseFloat(this.retencionAnticipo || '0') || 0);
+    this.anticipo.set({ fila: f, datos: null, error: null, retencion });
     try {
-      const d = await this.api.anticipoVacaciones(f.vac_rowid, 0);
-      this.anticipo.set({ fila: f, datos: d, error: null });
+      const d = await this.api.anticipoVacaciones(f.vac_rowid, Number(retencion));
+      this.anticipo.set({ fila: f, datos: d, error: null, retencion });
     } catch (e) {
-      this.anticipo.set({ fila: f, datos: null, error: mensajeDeError(e) });
+      this.anticipo.set({ fila: f, datos: null, error: mensajeDeError(e), retencion });
+    }
+  }
+
+  protected anticipoPagado(r: { mensaje: string }): void {
+    this.anticipo.set(null);
+    this.snack.open(r.mensaje, 'Cerrar', { duration: 8000 });
+    this.recargar();
+  }
+
+  protected async anularAnticipo(f: FilaRegistro): Promise<void> {
+    const si = await confirmar(this.dialogo, {
+      titulo: 'Anular el pago del anticipo',
+      mensaje: `Se anula el egreso ${f.ref_egreso} y su nota de causación (reversa del asiento y del banco). La vacación ${f.vac_ref} vuelve a quedar pendiente de pago. Solo se puede con el periodo abierto y sin conciliar el banco.`,
+      aceptar: 'Anular el pago',
+      peligro: true,
+    });
+    if (!si) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.anularPagoNomina('anticipo-vacaciones', f.rowid);
+      this.snack.open(r.mensaje, 'Cerrar', { duration: 8000 });
+      this.recargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
     }
   }
 
