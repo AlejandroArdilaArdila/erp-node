@@ -1409,3 +1409,10 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   `sql/2026-12-10_pedidos-acciones.sql` (verificado con SHOW GRANTS). API (`npm run build`) y web
   (`npm run web:build`) compiladas, `pm2 reload erp-node-mercaboy`. Health ok; sin sesión validar,
   anular, reabrir, no-facturado y eliminar responden 403. Commit e2d4424.
+
+- **Pedidos de venta PD3a publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_pedidos-factura.sql` (verificado con SHOW GRANTS: INSERT en
+  `llx_element_contact` y `llx_commandedet_extrafields`). API (`npm run build`) y web
+  (`npm run web:build`) compiladas, `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión
+  `GET /api/web/pedidos/:id/factura` 401 y `POST` 403. Sin facturas creadas en producción.
+  Commit c472ac6.
