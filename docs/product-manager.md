@@ -4,7 +4,7 @@ Plan por fases para llevar a la aplicación web lo que hoy se hace en el ERP cl�
 Productos/Servicios, BOM (listas de materiales), Workstation (puestos de trabajo) y MRP (órdenes de
 fabricación). Rama de trabajo: `feat/product-manager`.
 
-Estado: fases 0, 1, 2a y 3 hechas (2026-12-10). Las demás, pendientes.
+Estado: fases 0, 1, 2a, 3 y 2b hechas (2026-12-10). Las demás, pendientes.
 
 ## Fases
 
@@ -14,7 +14,7 @@ Estado: fases 0, 1, 2a y 3 hechas (2026-12-10). Las demás, pendientes.
 | 1    | Servicios en el listado y la ficha de productos: columna y filtro Tipo, stock vacío para servicios, campo Duración (solo servicios), no convertir en servicio un producto con existencias, permisos `service.*` por tipo.                                                                                                                                                                                                                | No            |
 | 2a   | Hecha. Listas de materiales, solo lectura: listado, ficha con líneas y costo (port de `Bom::calculateCosts`: componentes a `cost_price`/PMP, sublistas recursivas, servicios de mano de obra por duración × tarifa del puesto).                                                                                                                                                                                                          | No            |
 | 3    | Hecha. Puestos de trabajo: listado y ficha con edición (tipo, operarios, tarifas hora operario/máquina, grupos de usuarios, máquinas), activar/desactivar y eliminar si no se usa.                                                                                                                                                                                                                                                       | No            |
-| 2b   | Edición de listas de materiales: crear, editar líneas (cantidad, congelada, eficiencia, unidad, puesto), validar, cancelar.                                                                                                                                                                                                                                                                                                              | No            |
+| 2b   | Hecha. Edición de listas de materiales: crear, editar cabecera y líneas (cantidad, congelada, eficiencia, unidad, puesto, posición), validar, volver a borrador, desactivar, reabrir, clonar y eliminar.                                                                                                                                                                                                                                 | No            |
 | 4a   | Órdenes de fabricación sin stock: crear desde una lista (líneas `toconsume`/`toproduce`), editar en borrador, validar, cancelar. Ref única por entidad con consecutivo bloqueado al final de la transacción.                                                                                                                                                                                                                             | No            |
 | 4b   | Consumir y producir: movimientos con `MovimientosStockService.registrar` (sin cambiar su firma), candado por OF, productos bloqueados `FOR UPDATE` ordenados por id, y las protecciones de `custom/integros/class/integros_mrp_proteccion.class.php` (no volver a borrador con movimientos, no duplicar un producto ya consumido, no editar un consumo registrado sin ajustar stock, no borrar una producción, revertir con una salida). | Sí            |
 | 5    | Variantes de producto: **aplazada**. Las variantes viven en el contrato del POS (catálogo, códigos, venta) y no se tocan hasta tener un plan acordado con el equipo del POS.                                                                                                                                                                                                                                                             | —             |
@@ -204,6 +204,91 @@ con 3 ESPERADA.
 No se hizo: clonar (botón "Clonar" del clásico), pestañas Notas, Documentos y Agenda del puesto
 (la agenda siempre está vacía: no hay eventos), y la columna/selector de puesto por defecto en la
 ficha de servicios (`llx_product.fk_default_workstation`; se puede sumar con la fase 2b).
+
+## Fase 2b: decisiones (edición de listas de materiales)
+
+- API en el mismo controlador de 2a (`apps/api/src/fabricacion/listas-materiales-web.controller.ts`,
+  base `/api/web/fabricacion/listas-materiales`): `GET opciones` (bodegas, unidades, puestos activos,
+  si el módulo de puestos está encendido y si la numeración es la estándar), `POST productos`
+  (buscador: `texto`, `tipo` 0/1, `fabricables`, `idLista` para no ofrecer el producto que fabrica
+  la lista; trae unidad, puesto por defecto y las listas que fabrican cada producto), `POST` (crear),
+  `PUT :id` (cabecera), `POST :id/lineas`, `PUT :id/lineas/:idLinea`, `DELETE :id/lineas/:idLinea`,
+  `POST :id/validar|borrador|desactivar|reabrir`, `POST :id/clonar` y `DELETE :id`. Todo con
+  `bom.write` (652) salvo eliminar: `bom.delete` (653) en cualquier estado o `bom.write` en borrador
+  (`$permissiontodelete` de `bom_card.php`). Las escrituras devuelven la ficha completa (con costo).
+- Dominio: `lista-materiales-reglas.ts` (estados y transiciones, numeración, posiciones, foto de
+  auditoría; puras y probadas), `listas-materiales-edicion.repositorio.ts` y
+  `listas-materiales-edicion.service.ts` en `libs/domain/src/fabricacion`.
+- Web: en "Productos e inventario → Listas de materiales" (`/m/listas-materiales`), botón **Nueva
+  lista** (atajo N, con `bom.write`); la ficha (panel lateral y `/v/listas-materiales/:id`) tiene
+  la barra de acciones según el estado: borrador → Modificar, Validar (deshabilitado sin líneas o si
+  la numeración no es la estándar), Clonar, Eliminar; validada → Volver a borrador, Desactivar,
+  Clonar; cancelada → Reabrir, Clonar. En borrador, las pestañas Productos y Servicios tienen
+  "Agregar producto/servicio" y editar/eliminar por fila (diálogo con buscador, lista hija,
+  cantidad, cantidad fija, no mueve stock, eficiencia para productos, unidad, puesto para servicios
+  y posición al editar). Clonar abre la copia. La ficha muestra además duración estimada y
+  descripción.
+- Estados (`bom_card.php` / clase Bom): crear deja borrador (0) con ref `(PROV<id>)` (primero
+  `(PROV)` y luego con el id, como `createCommon`), eficiencia de cabecera 1. Validar solo desde
+  borrador, con al menos una línea y el producto a fabricar existente; volver a borrador desde
+  validada; desactivar validada → 9 (`BOM_CLOSE`); reabrir 9 → validada. Editar cabecera y líneas,
+  agregar y eliminar líneas: solo en borrador (409 con mensaje).
+- Numeración (`mod_bom_standard`, la de mercavil en `BOM_ADDON`): `BOM` + `yymm` de la **fecha de
+  creación** + `-` + (máximo del número de las refs `BOM____-%` de la entidad + 1) a 4 dígitos (sin
+  relleno desde 9999). Se calcula al validar, dentro de `ejecutarConBloqueo('listas-materiales')`
+  (que también serializa crear y clonar). Una lista con ref ya definitiva (volvió a borrador) la
+  conserva. Si `BOM_ADDON` no es `mod_bom_standard`, la web no valida (409) y el botón lo explica.
+- Líneas (`Bom::addLine`/`updateLine`/`deleteLine`): posición al final (o la indicada, corriendo las
+  demás), al cambiar de posición se reordenan las otras y al eliminar se compactan. La unidad por
+  defecto es la del producto (como el formulario de `bom_card.php`; el REST de integros mandaba 0) y
+  en servicios el puesto por defecto del servicio (`fk_default_workstation`; el diálogo lo propone
+  si está activo). Eficiencia
+  de servicios: 1. El puesto solo en servicios y con el módulo de puestos encendido; uno nuevo debe
+  estar activo (el que ya tiene la línea se conserva aunque esté inactivo). La lista hija debe
+  fabricar el producto de la línea. Editar no cambia producto ni lista hija (como `updateLine`); lo
+  omitido se conserva.
+- Clonar (`createFromClone`): borrador `(PROV<id>)`, etiqueta "Copia de …", mismas líneas, bajo el
+  candado.
+- Eliminar (`deleteCommon`): líneas y sus extracampos, vínculos en `llx_element_element`,
+  extracampos de la cabecera y la cabecera; después del commit, la carpeta de documentos
+  (`DocumentosService.eliminarCarpeta`, mejor esfuerzo).
+- Validar renombra la carpeta de documentos `(PROVn)` → ref definitiva (`renombrarCarpeta`, después
+  del commit, mejor esfuerzo); no regenera el PDF.
+- Eventos de agenda (si `MAIN_MODULE_AGENDA` y la constante `MAIN_AGENDA_ACTIONAUTO_<código>`
+  están activas; en mercavil lo están VALIDATE, UNVALIDATE, CLOSE, REOPEN y DELETE): `AC_BOM_*`,
+  tipo `AC_OTH_AUTO`, `elementtype` `bom@bom`, título y nota como los textos es_CO del clásico
+  ("Lista de materiales validada", "… no validada", "… deshabilitada", "Reabrir lista de
+  materiales", "… eliminada"), con su fila en `llx_actioncomm_resources`. Auditoría de integros
+  (`llx_integros_auditoria_cambios`, módulo `bom`, foto de la ficha antes y después) en cada acción
+  que cambie algo, ligada al evento de la acción o a uno `AC_BOM_MODIFY` si esa constante está
+  activa (en mercavil no), como `integrosAuditoriaTabsEvento`.
+- Cantidades y eficiencias: `Decimal` y texto con hasta 8 decimales, nunca `number`. Duración de la
+  cabecera en segundos enteros (la web la pide en horas y minutos).
+- GRANT: `sql/2026-12-10_fabricacion-web.sql`, sección "Fase 2b".
+
+Corrige Dolibarr (ver `docs/pendientes-equipo.md`):
+
+1. Cantidad (cabecera y líneas) 0, negativa o no numérica: 400 (el clásico la guarda con
+   `price2num` sin validar).
+2. Eficiencia de una línea fuera de (0, 1]: 400 (el clásico la cambia en silencio por 1).
+3. Producto, bodega, unidad, puesto de trabajo y lista hija deben existir en la entidad (el clásico
+   guarda el id que llegue); el producto a fabricar no puede ser materia prima ni línea de su
+   propia lista.
+4. Lista hija que es la misma lista o que ya la contiene (ciclo): 400 (el clásico no revisa la
+   misma lista y el costo luego no termina).
+5. Eliminar una línea solo en borrador (`deleteLine` solo revisa `status < 0`).
+6. Eliminar una lista usada como hija por otra lista o con órdenes de fabricación: 409 con el
+   detalle (el clásico la borra y deja esas referencias rotas).
+7. Clonar no copia la fecha ni el usuario de validación (ni de modificación) del original.
+8. La ref definitiva se calcula bajo candado en la transacción (el clásico puede dar la misma a dos
+   validaciones simultáneas).
+
+No se hizo: pestañas Notas, Documentos y Agenda de la lista; generar el PDF; extracampos (en
+mercavil no hay definidos); evento `BOM_CREATE`/`BOM_MODIFY` propio (desactivados en mercavil; la
+auditoría sí se registra); árbol de necesidades; selector de puesto por defecto en la ficha de
+servicios (se usa el que ya tenga). Comparador contra el ERP clásico: no se escribió (las reglas
+quedan cubiertas por las pruebas unitarias y e2e); conviene uno, como el de puestos, antes de
+publicar si se quiere validar la numeración y los eventos contra el PHP real.
 
 ## Línea base (mercavil031126, solo lectura, 2026-12-10)
 

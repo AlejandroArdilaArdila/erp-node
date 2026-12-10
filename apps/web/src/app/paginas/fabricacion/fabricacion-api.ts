@@ -91,6 +91,9 @@ export interface FichaListaMateriales {
   existeProducto: boolean;
   cantidad: string;
   eficiencia: string | null;
+  descripcion: string | null;
+  /** Duración estimada en segundos. */
+  duracion: number | null;
   idBodega: number | null;
   bodega: string | null;
   creado: string | null;
@@ -108,6 +111,65 @@ export interface FichaListaMateriales {
   };
 }
 
+/** Opciones del formulario de la lista y de sus líneas (`GET …/opciones`). */
+export interface OpcionesListaMateriales {
+  bodegas: Array<{ id: number; nombre: string; abierta: boolean }>;
+  unidades: Array<{ id: number; nombre: string; tipo: string | null }>;
+  /** Puestos activos; vacío si el módulo de puestos de trabajo está apagado. */
+  puestos: Array<{ id: number; nombre: string }>;
+  puestosActivos: boolean;
+  /** false: la lista se valida en el ERP clásico (otra numeración). */
+  numeracionDisponible: boolean;
+}
+
+/** Producto o servicio del buscador, con su unidad, su puesto y las listas que lo fabrican. */
+export interface ProductoElegible {
+  id: number;
+  ref: string;
+  nombre: string | null;
+  /** 0 producto, 1 servicio. */
+  tipo: number;
+  idUnidad: number | null;
+  idPuesto: number | null;
+  listas: Array<{ id: number; ref: string; etiqueta: string | null }>;
+}
+
+/** Cabecera para crear o editar. Cantidad: texto decimal con punto. Duración en segundos. */
+export interface DatosListaMateriales {
+  etiqueta: string;
+  tipo: 0 | 1;
+  idProducto: number;
+  cantidad: string;
+  descripcion: string | null;
+  duracion: number | null;
+  idBodega: number | null;
+}
+
+export interface DatosLineaNueva {
+  idProducto: number;
+  idSublista: number | null;
+  cantidad: string;
+  cantidadCongelada: boolean;
+  sinMovimientoStock: boolean;
+  eficiencia: string | null;
+  /** Omitida: la del producto. */
+  idUnidad?: number | null;
+  /** Omitido: el puesto por defecto del servicio. */
+  idPuesto?: number | null;
+}
+
+export interface DatosLineaEditada {
+  cantidad: string;
+  cantidadCongelada: boolean;
+  sinMovimientoStock: boolean;
+  eficiencia?: string;
+  idUnidad: number | null;
+  idPuesto?: number | null;
+  posicion: number;
+}
+
+export type AccionEstadoLista = 'validar' | 'borrador' | 'desactivar' | 'reabrir';
+
 const BASE = '/api/web/fabricacion/listas-materiales';
 
 @Injectable({ providedIn: 'root' })
@@ -122,6 +184,55 @@ export class FabricacionApi {
 
   lista(id: number): Promise<FichaListaMateriales> {
     return firstValueFrom(this.http.get<FichaListaMateriales>(`${BASE}/${id}`));
+  }
+
+  opciones(): Promise<OpcionesListaMateriales> {
+    return firstValueFrom(this.http.get<OpcionesListaMateriales>(`${BASE}/opciones`));
+  }
+
+  productos(b: {
+    texto: string;
+    tipo?: 0 | 1;
+    fabricables?: boolean;
+    idLista?: number;
+  }): Promise<ProductoElegible[]> {
+    return firstValueFrom(this.http.post<ProductoElegible[]>(`${BASE}/productos`, b));
+  }
+
+  crear(d: DatosListaMateriales): Promise<FichaListaMateriales> {
+    return firstValueFrom(this.http.post<FichaListaMateriales>(BASE, d));
+  }
+
+  editar(id: number, d: DatosListaMateriales): Promise<FichaListaMateriales> {
+    return firstValueFrom(this.http.put<FichaListaMateriales>(`${BASE}/${id}`, d));
+  }
+
+  agregarLinea(id: number, d: DatosLineaNueva): Promise<FichaListaMateriales> {
+    return firstValueFrom(this.http.post<FichaListaMateriales>(`${BASE}/${id}/lineas`, d));
+  }
+
+  editarLinea(id: number, idLinea: number, d: DatosLineaEditada): Promise<FichaListaMateriales> {
+    return firstValueFrom(
+      this.http.put<FichaListaMateriales>(`${BASE}/${id}/lineas/${idLinea}`, d),
+    );
+  }
+
+  eliminarLinea(id: number, idLinea: number): Promise<FichaListaMateriales> {
+    return firstValueFrom(
+      this.http.delete<FichaListaMateriales>(`${BASE}/${id}/lineas/${idLinea}`),
+    );
+  }
+
+  cambiarEstado(id: number, accion: AccionEstadoLista): Promise<FichaListaMateriales> {
+    return firstValueFrom(this.http.post<FichaListaMateriales>(`${BASE}/${id}/${accion}`, {}));
+  }
+
+  clonar(id: number): Promise<FichaListaMateriales> {
+    return firstValueFrom(this.http.post<FichaListaMateriales>(`${BASE}/${id}/clonar`, {}));
+  }
+
+  eliminar(id: number): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`${BASE}/${id}`));
   }
 }
 

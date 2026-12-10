@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
@@ -18,6 +19,7 @@ import { textoAviso, textoOrigen, textoProducto } from './textos-lista-materiale
 
 /** Fila de la grilla: números para ordenar y filtrar, textos para mostrar. */
 interface Fila {
+  id: number;
   posicion: number;
   producto: string;
   existeProducto: boolean;
@@ -41,6 +43,7 @@ const siNo = (v: boolean) => (v ? 'Sí' : 'No');
 
 function aFila(l: LineaListaMateriales): Fila {
   return {
+    id: l.id,
     posicion: l.posicion,
     producto: textoProducto(l.refProducto, l.nombreProducto, l.idProducto),
     existeProducto: l.existeProducto,
@@ -61,8 +64,9 @@ function aFila(l: LineaListaMateriales): Fila {
 }
 
 /**
- * Líneas de una lista de materiales (pestañas Productos y Servicios de la ficha), solo lectura:
- * grilla del núcleo con filtro por columna, orden, vista y exportación, en el navegador.
+ * Líneas de una lista de materiales (pestañas Productos y Servicios de la ficha): grilla del núcleo
+ * con filtro por columna, orden, vista y exportación, en el navegador. Con `editable` (lista en
+ * borrador y permiso de escribir) cada fila tiene editar y eliminar; la ficha hace el resto.
  */
 @Component({
   selector: 'erp-lineas-lista-materiales',
@@ -70,6 +74,7 @@ function aFila(l: LineaListaMateriales): Fila {
     BarraGrilla,
     FiltroColumnaComponente,
     GridModule,
+    MatButtonModule,
     MatIconModule,
     MatTooltipModule,
     VistaGrilla,
@@ -113,6 +118,37 @@ function aFila(l: LineaListaMateriales): Fila {
           />
         </ng-template>
         <e-columns>
+          @if (editable()) {
+            <e-column
+              headerText=""
+              width="96"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+              [allowReordering]="false"
+              [showInColumnChooser]="false"
+            >
+              <ng-template #template let-f>
+                <button
+                  mat-icon-button
+                  class="mini"
+                  matTooltip="Editar línea"
+                  [attr.aria-label]="'Editar ' + f.producto"
+                  (click)="accion($event, f.id, 'editar')"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  class="mini peligro"
+                  matTooltip="Eliminar línea"
+                  [attr.aria-label]="'Eliminar ' + f.producto"
+                  (click)="accion($event, f.id, 'eliminar')"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </ng-template>
+            </e-column>
+          }
           <e-column field="posicion" headerText="#" width="70" textAlign="Right" [visible]="false">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="posicion" tipo="numero" [filtros]="filtros" />
@@ -245,6 +281,19 @@ function aFila(l: LineaListaMateriales): Fila {
     }
   `,
   styles: `
+    .mini {
+      width: 32px;
+      height: 32px;
+      padding: 4px;
+    }
+    .mini mat-icon {
+      font-size: 20px;
+      width: 20px;
+      height: 20px;
+    }
+    .peligro {
+      color: var(--mat-sys-error);
+    }
     .enlace {
       color: var(--mat-sys-primary);
       text-decoration: none;
@@ -288,6 +337,10 @@ export class LineasListaMateriales {
   readonly lineas = input.required<LineaListaMateriales[]>();
   /** Pestaña Servicios (unidad, puesto, horas) o Productos (eficiencia, lista hija). */
   readonly servicios = input(false);
+  /** Muestra editar y eliminar en cada fila. */
+  readonly editable = input(false);
+  readonly editar = output<LineaListaMateriales>();
+  readonly eliminar = output<LineaListaMateriales>();
 
   /** Enlace a la ficha del puesto solo con permiso de ver puestos de trabajo. */
   protected readonly verPuestos = computed(() =>
@@ -313,6 +366,12 @@ export class LineasListaMateriales {
 
   constructor() {
     inject(Syncfusion).preparar();
+  }
+
+  protected accion(e: Event, id: number, que: 'editar' | 'eliminar'): void {
+    e.stopPropagation();
+    const l = this.lineas().find((x) => x.id === id);
+    if (l) (que === 'editar' ? this.editar : this.eliminar).emit(l);
   }
 
   protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {

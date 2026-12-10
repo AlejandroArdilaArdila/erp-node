@@ -5903,3 +5903,33 @@ Pendiente:
   ni documentos).
 - Puesto por defecto de un servicio (`llx_product.fk_default_workstation`): sigue solo en el
   clásico; la web lo respeta al eliminar.
+
+## Product Manager, fase 2b: edición de listas de materiales (2026-12-10)
+
+Crear, modificar cabecera y líneas, validar (ref `BOMyymm-nnnn`), volver a borrador, desactivar,
+reabrir, clonar y eliminar listas de materiales desde la web, con `bom.write` / `bom.delete`, eventos
+de agenda y auditoría de integros como el clásico. Escrituras: `sql/2026-12-10_fabricacion-web.sql`
+(sección fase 2b). Detalle en `docs/product-manager.md`.
+
+Corrige Dolibarr:
+
+- Cantidades 0, negativas o no numéricas (cabecera y líneas): 400; el clásico las guarda.
+- Eficiencia de línea fuera de (0, 1]: 400; el clásico la cambia por 1 sin avisar.
+- Producto, bodega, unidad, puesto y lista hija deben existir; el producto a fabricar no puede ser
+  materia prima ni una línea de su propia lista; la lista hija no puede ser la misma lista ni una
+  que ya la contiene (ciclo).
+- Eliminar una línea solo en borrador (el clásico solo revisa `status < 0`).
+- Eliminar una lista usada como hija o con órdenes de fabricación: 409 con el detalle (el clásico
+  la borra y deja referencias rotas).
+- Clonar no copia fecha ni usuario de validación del original.
+- La ref definitiva se calcula bajo candado al validar.
+
+Pendiente:
+
+- Ejecutar los GRANT de la fase 2b antes de publicar.
+- Pestañas Notas, Documentos y Agenda de la lista; generar el PDF al validar (la carpeta de
+  documentos sí se renombra a la ref definitiva).
+- Validar con una numeración distinta de `mod_bom_standard`: solo en el clásico.
+- Comparador contra el clásico sin escribir.
+- Las líneas cuyo producto ya no existe (2 por lista en mercavil, fase 2a) ya se pueden eliminar
+  desde la web con la lista en borrador.

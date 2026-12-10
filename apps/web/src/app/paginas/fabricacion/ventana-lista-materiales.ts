@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { Router } from '@angular/router';
 import { MatIconModule } from '@angular/material/icon';
 import { FichaListaMateriales } from './ficha-lista-materiales';
 
@@ -17,7 +18,11 @@ import { FichaListaMateriales } from './ficha-lista-materiales';
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-lista-materiales [id]="n" />
+        <erp-ficha-lista-materiales
+          [id]="n"
+          (eliminado)="cerrarVentana()"
+          (creado)="abrirCopia($event.id)"
+        />
       } @else {
         <p>Lista de materiales no válida.</p>
       }
@@ -48,10 +53,20 @@ import { FichaListaMateriales } from './ficha-lista-materiales';
   `,
 })
 export class VentanaListaMateriales {
+  private readonly router = inject(Router);
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
   protected readonly idNumero = computed(() => {
     const n = Number(this.id());
     return Number.isInteger(n) && n > 0 ? n : null;
   });
+
+  protected cerrarVentana(): void {
+    window.close();
+  }
+
+  /** Lista clonada: esta ventana pasa a su ficha. */
+  protected abrirCopia(id: number): void {
+    void this.router.navigate(['/v/listas-materiales', id]);
+  }
 }

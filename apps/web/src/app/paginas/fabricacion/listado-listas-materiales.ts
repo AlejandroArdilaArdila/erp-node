@@ -10,6 +10,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
@@ -22,16 +24,20 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import {
   FabricacionApi,
+  type FichaListaMateriales as Ficha,
   type ListaMaterialesFila,
   ORDENABLES_LISTA_MATERIALES,
 } from './fabricacion-api';
@@ -62,15 +68,17 @@ const aFila = (f: ListaMaterialesFila): Fila => ({
 });
 
 /**
- * Listas de materiales (reemplaza bom/bom_list.php del ERP clásico), solo lectura: grilla con
- * datos del servidor (`POST /api/web/fabricacion/listas-materiales/consulta`) y la ficha en el panel
- * lateral (productos, servicios y costo).
+ * Listas de materiales (reemplaza bom/bom_list.php del ERP clásico): grilla con datos del servidor
+ * (`POST /api/web/fabricacion/listas-materiales/consulta`) y la ficha en el panel lateral
+ * (productos, servicios y costo; crear y modificar con bom.write).
  */
 @Component({
   selector: 'erp-listado-listas-materiales',
   imports: [
+    Atajo,
     GridModule,
     ClicFila,
+    MatButtonModule,
     MatIconModule,
     BarraGrilla,
     FiltroColumnaComponente,
@@ -84,6 +92,12 @@ const aFila = (f: ListaMaterialesFila): Fila => ({
     <header class="cabecera">
       <h1><mat-icon>account_tree</mat-icon> Listas de materiales</h1>
       <span class="total">{{ c.datos().count }} listas</span>
+      <span class="espacio"></span>
+      @if (puedeCrear()) {
+        <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
+          <mat-icon>add</mat-icon> Nueva lista
+        </button>
+      }
     </header>
 
     @if (c.error(); as e) {
@@ -251,10 +265,17 @@ const aFila = (f: ListaMaterialesFila): Fila => ({
       <erp-panel-lateral
         [titulo]="tituloFicha()"
         subtitulo="Lista de materiales"
-        [urlVentana]="'/v/listas-materiales/' + f"
+        [urlVentana]="f === 'nuevo' ? null : '/v/listas-materiales/' + f"
         (cerrar)="cerrar()"
       >
-        <erp-ficha-lista-materiales [id]="f" (cargada)="nombreAbierto.set($event.ref)" />
+        <erp-ficha-lista-materiales
+          [id]="f"
+          (cargada)="nombreAbierto.set(titulo($event))"
+          (cambiado)="refrescar($event)"
+          (creado)="creado($event)"
+          (eliminado)="eliminado()"
+          (cancelado)="cerrar()"
+        />
       </erp-panel-lateral>
     }
   `,
@@ -280,6 +301,9 @@ const aFila = (f: ListaMaterialesFila): Fila => ({
       h1 mat-icon {
         color: var(--mat-sys-primary);
       }
+      .espacio {
+        flex: 1;
+      }
       .total {
         color: var(--mat-sys-on-surface-variant);
       }
@@ -294,6 +318,9 @@ export class ListadoListasMateriales implements OnInit {
   private readonly api = inject(FabricacionApi);
   private readonly ruta = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly dialogo = inject(MatDialog);
+  private readonly sesion = inject(SesionService);
+  private readonly fichaComp = viewChild(FichaListaMateriales);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 
@@ -301,18 +328,21 @@ export class ListadoListasMateriales implements OnInit {
   protected readonly tipos = TIPOS_LISTA;
   protected readonly estado = textoEstado;
   protected readonly tipo = textoTipo;
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('bom.write'));
   protected readonly c = new CargadorGrilla<ListaMaterialesFila, Fila>(
     (q) => this.api.listas(q),
     aFila,
     ORDENABLES_LISTA_MATERIALES,
   );
 
-  /** Ficha abierta (de ?ficha=). */
+  /** Ficha abierta: id, 'nuevo' o null (de ?ficha=). */
   protected readonly ficha = toSignal(
     this.ruta.queryParamMap.pipe(
-      map((p) => {
-        const n = Number(p.get('ficha'));
-        return Number.isInteger(n) && n > 0 ? n : null;
+      map((p): number | 'nuevo' | null => {
+        const v = p.get('ficha');
+        if (v === 'nuevo') return 'nuevo';
+        const n = Number(v);
+        return v && Number.isInteger(n) && n > 0 ? n : null;
       }),
     ),
     { initialValue: null },
@@ -321,9 +351,12 @@ export class ListadoListasMateriales implements OnInit {
   protected readonly nombreAbierto = signal<string | null>(null);
   protected readonly tituloFicha = computed(() => {
     const f = this.ficha();
+    if (f === 'nuevo') return 'Nueva lista de materiales';
+    // Lo último que dijo la ficha (cambia al validar) y, si aún no cargó, la fila de la grilla.
+    const abierto = this.nombreAbierto();
+    if (abierto) return abierto;
     const fila = this.c.datos().result.find((x) => x.id === f);
-    if (fila) return fila.etiqueta ? `${fila.ref} · ${fila.etiqueta}` : fila.ref;
-    return this.nombreAbierto() ?? 'Lista de materiales';
+    return fila ? this.titulo(fila) : 'Lista de materiales';
   });
 
   constructor() {
@@ -343,16 +376,56 @@ export class ListadoListasMateriales implements OnInit {
     void this.c.cargar();
   }
 
+  protected titulo(l: { ref: string; etiqueta: string | null }): string {
+    return l.etiqueta ? `${l.ref} · ${l.etiqueta}` : l.ref;
+  }
+
   /** Doble clic: la ficha en una pestaña independiente. */
   protected readonly urlFila = (f: Fila): string | null => '/v/listas-materiales/' + f.id;
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;
-    if (f) void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: f.id } });
+    if (f) this.abrir(f.id);
   }
 
-  protected cerrar(): void {
+  protected abrir(id: number | 'nuevo'): void {
+    if (id !== this.ficha()) this.nombreAbierto.set(null);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: id } });
+  }
+
+  protected async cerrar(): Promise<void> {
+    if (this.fichaComp()?.sucio()) {
+      const ok = await confirmar(this.dialogo, {
+        titulo: 'Cambios sin guardar',
+        mensaje: 'Si cierra la ficha se perderán los cambios.',
+        aceptar: 'Cerrar sin guardar',
+        cancelar: 'Seguir editando',
+      });
+      if (!ok) return;
+    }
     this.nombreAbierto.set(null);
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
+  }
+
+  /** Se guardó: la grilla vuelve a pedir la página actual. */
+  protected refrescar(l: Ficha): void {
+    this.nombreAbierto.set(this.titulo(l));
+    void this.c.cargar();
+  }
+
+  /** Lista nueva o clonada: se abre su ficha. */
+  protected creado(l: Ficha): void {
+    this.refrescar(l);
+    void this.router.navigate([], {
+      relativeTo: this.ruta,
+      queryParams: { ficha: l.id },
+      replaceUrl: this.ficha() === 'nuevo',
+    });
+  }
+
+  protected eliminado(): void {
+    this.nombreAbierto.set(null);
+    void this.c.cargar();
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ficha: null } });
   }
 

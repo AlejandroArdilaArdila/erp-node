@@ -63,3 +63,49 @@ export function textoCalculo(l: LineaListaMateriales): string {
       return 'Cantidad × costo (servicio sin duración)';
   }
 }
+
+/** Cantidad del formulario: mayor que 0, hasta 15 enteros y 8 decimales (coma o punto). */
+const CANTIDAD = /^\d{1,15}([.,]\d{1,8})?$/;
+export function cantidadValida(texto: string): boolean {
+  const s = texto.trim();
+  return CANTIDAD.test(s) && Number(s.replace(',', '.')) > 0;
+}
+
+/** Eficiencia de una línea de producto: mayor que 0 y hasta 1. */
+export function eficienciaValida(texto: string): boolean {
+  const s = texto.trim();
+  if (!CANTIDAD.test(s)) return false;
+  const n = Number(s.replace(',', '.'));
+  return n > 0 && n <= 1;
+}
+
+/** Segundos de la duración estimada a horas y minutos del formulario. */
+export function horasMinutos(segundos: number | null): { horas: string; minutos: string } {
+  if (segundos === null) return { horas: '', minutos: '' };
+  const total = Math.floor(segundos / 60);
+  return { horas: String(Math.floor(total / 60)), minutos: String(total % 60) };
+}
+
+/** Horas y minutos del formulario a segundos; null si ambos vacíos, NaN si no son válidos. */
+export function segundosDe(horas: string, minutos: string): number | null {
+  const h = horas.trim();
+  const m = minutos.trim();
+  if (!h && !m) return null;
+  if ((h && !/^\d{1,6}$/.test(h)) || (m && !/^\d{1,4}$/.test(m))) return Number.NaN;
+  return (Number(h || '0') * 60 + Number(m || '0')) * 60;
+}
+
+/** Duración en segundos como texto ('2 h 30 min'). */
+export function textoDuracion(segundos: number | null): string {
+  if (segundos === null) return '';
+  const { horas, minutos } = horasMinutos(segundos);
+  const partes = [];
+  if (horas !== '0') partes.push(`${horas} h`);
+  if (minutos !== '0' || partes.length === 0) partes.push(`${minutos} min`);
+  return partes.join(' ');
+}
+
+/** Texto decimal del servidor sin ceros de sobra: '2.00000000' → '2'; '0.50000000' → '0.5'. */
+export function decimalLimpio(t: string): string {
+  return t.includes('.') ? t.replace(/0+$/, '').replace(/\.$/, '') : t;
+}
