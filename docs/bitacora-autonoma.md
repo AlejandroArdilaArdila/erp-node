@@ -1454,3 +1454,9 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   llx_gastosviaticos_historial). API y web compiladas, `erp-node-mercaboy` recargado; health ok;
   sin sesión pagos/bancos 401 y desembolsar, anular-desembolso, pagar-exceso y anular-exceso 403;
   la web publicada trae el panel de pago del viático. Commit 8d36c51.
+
+- **Gastos y viáticos GV3b publicada (2026-12-10):** con la autorización del usuario, API y web
+  compiladas y `erp-node-mercaboy` recargado, junto con la mezcla de "Textos: sin mencionar Dolibarr"
+  de Yeison (8b30276) y el ajuste de mensajes de pedidos (9d9a4d8). Health ok; reintegro y
+  anular-reintegro responden 403 sin sesión; la ficha publicada trae "Registrar reintegro". Sin
+  script de permisos.
