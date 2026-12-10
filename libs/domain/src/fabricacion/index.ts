@@ -8,6 +8,14 @@ export {
   type OrigenCosto,
 } from './costo-lista.js';
 export type { ListaMaterialesFila } from './listas-materiales.repositorio.js';
+export type { AccionEstado } from './lista-materiales-reglas.js';
+export type { ProductoLista } from './listas-materiales-edicion.repositorio.js';
+export {
+  ListasMaterialesEdicionService,
+  type OpcionesListaMateriales,
+  type PermisosEliminar,
+  type ProductoElegible,
+} from './listas-materiales-edicion.service.js';
 export {
   type FichaListaMateriales,
   type LineaListaMateriales,

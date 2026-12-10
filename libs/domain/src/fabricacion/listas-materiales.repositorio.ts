@@ -83,6 +83,9 @@ export interface CabeceraLeida {
   nombreProducto: string | null;
   cantidad: string | null;
   eficiencia: string | null;
+  descripcion: string | null;
+  /** Duración estimada en segundos (texto decimal), null si no tiene. */
+  duracion: string | null;
   idBodega: number | null;
   bodega: string | null;
   creado: string | null;
@@ -201,6 +204,8 @@ export class ListasMaterialesRepositorio {
         nombreProducto: productos.label,
         cantidad: decimal(b.qty),
         eficiencia: decimal(b.efficiency),
+        descripcion: b.description,
+        duracion: decimal(b.duration),
         idBodega: b.fkWarehouse,
         bodega: almacenes.ref,
         creado: fecha(b.dateCreation),

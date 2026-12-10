@@ -1,4 +1,4 @@
-import { datetime, double, int, smallint, timestamp, varchar } from 'drizzle-orm/mysql-core';
+import { datetime, double, int, smallint, text, timestamp, varchar } from 'drizzle-orm/mysql-core';
 import { tablaLegado } from './tabla-legado.js';
 
 /*
@@ -20,6 +20,7 @@ export const listasMateriales = tablaLegado('bom_bom', {
   bomtype: int('bomtype'),
   label: varchar('label', { length: 255 }),
   fkProduct: int('fk_product'),
+  description: text('description'),
   fkWarehouse: int('fk_warehouse'),
   qty: double('qty', { precision: 24, scale: 8 }),
   efficiency: double('efficiency', { precision: 24, scale: 8 }),

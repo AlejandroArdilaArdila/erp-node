@@ -53,10 +53,15 @@ export interface LineaListaMateriales {
   avisos: AvisoCosto[];
 }
 
-export interface FichaListaMateriales extends Omit<CabeceraLeida, 'cantidad' | 'eficiencia'> {
+export interface FichaListaMateriales extends Omit<
+  CabeceraLeida,
+  'cantidad' | 'eficiencia' | 'duracion'
+> {
   existeProducto: boolean;
   cantidad: string;
   eficiencia: string | null;
+  /** Duración estimada en segundos enteros (Bom::$duration), null si no tiene. */
+  duracion: number | null;
   productos: LineaListaMateriales[];
   servicios: LineaListaMateriales[];
   costo: {
@@ -203,6 +208,7 @@ export class ListasMaterialesService {
       existeProducto: cabecera.idProducto !== null && cabecera.refProducto !== null,
       cantidad: limpio(cabecera.cantidad ?? '0'),
       eficiencia: cabecera.eficiencia === null ? null : limpio(cabecera.eficiencia),
+      duracion: cabecera.duracion === null ? null : Math.trunc(Number(cabecera.duracion)),
       // Como la ficha del ERP clásico: servicios los de tipo servicio; el resto (y los productos
       // que ya no existen) en productos.
       productos: salida.filter((_, i) => !esServicio(lineas[i])),
