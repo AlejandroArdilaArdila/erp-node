@@ -80,7 +80,8 @@ interface FilaVinculada {
  * Ficha de un pedido de venta (commande/card.php): cabecera, líneas, totales, facturas y
  * presupuestos vinculados y notas, con los cambios de estado de la ficha de integros (validar,
  * volver a borrador, entregar, anular, reabrir, clasificar facturado y eliminar) y la factura en
- * borrador con las líneas pendientes (F). Crear, editar y el PDF siguen en Dolibarr.
+ * borrador con las líneas pendientes (F) y el PDF (P, formato orden_venta_simple). Crear y
+ * editar siguen en Dolibarr.
  */
 @Component({
   selector: 'erp-ficha-pedido',
@@ -156,6 +157,16 @@ interface FilaVinculada {
             <mat-icon>lock_open</mat-icon> Reabrir
           </button>
         }
+        <a
+          mat-stroked-button
+          erpAtajo="P"
+          erpAtajoEtiqueta="Ver el PDF"
+          [href]="'/api/web/pedidos/' + p.id + '/pdf'"
+          target="_blank"
+          rel="noopener"
+        >
+          <mat-icon>picture_as_pdf</mat-icon> PDF
+        </a>
         @if (p.acciones.anular) {
           <button
             mat-stroked-button
@@ -391,7 +402,7 @@ interface FilaVinculada {
           <p class="nota"><strong>Privada:</strong> {{ n }}</p>
         }
       }
-      <p class="tenue">Crear y editar pedidos y el PDF siguen en el ERP actual.</p>
+      <p class="tenue">Crear y editar pedidos siguen en el ERP actual.</p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
     }

@@ -7,6 +7,8 @@ import { PedidoDesdePresupuestoRepositorio } from './pedido-desde-presupuesto.re
 import { PedidoDesdePresupuestoService } from './pedido-desde-presupuesto.service.js';
 import { PedidosEdicionRepositorio } from './pedidos-edicion.repositorio.js';
 import { PedidosEdicionService } from './pedidos-edicion.service.js';
+import { PedidoPdfRepositorio } from './pedido-pdf.repositorio.js';
+import { PedidosPdfService } from './pedidos-pdf.service.js';
 import { PedidosRepositorio } from './pedidos.repositorio.js';
 import { PedidosService } from './pedidos.service.js';
 import { PedidosWebRepositorio } from './pedidos-web.repositorio.js';
@@ -27,12 +29,15 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidosWebService,
     PedidosEdicionRepositorio,
     PedidosEdicionService,
+    PedidoPdfRepositorio,
+    PedidosPdfService,
   ],
   exports: [
     PedidosService,
     PedidoDesdePresupuestoService,
     PedidosWebService,
     PedidosEdicionService,
+    PedidosPdfService,
   ],
 })
 export class PedidosModule {}

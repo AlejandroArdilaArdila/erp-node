@@ -7,6 +7,7 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -20,14 +21,15 @@ import {
 import { FacturaDesdePedidoService } from '@erp/domain/facturacion';
 import {
   PedidosEdicionService,
+  PedidosPdfService,
   PedidosWebService,
   type TienePermisoPedido,
 } from '@erp/domain/pedidos';
 
 /**
  * Pedidos de venta de la aplicación web: listado, ficha (PD1), cambios de estado (PD2) y la
- * factura en borrador desde el pedido (PD3). Permiso de Dolibarr «Leer pedidos de clientes»
- * (commande.lire); cada acción exige además el suyo. Crear, editar y el PDF siguen en Dolibarr.
+ * factura en borrador desde el pedido y el PDF (PD3). Permiso de Dolibarr «Leer pedidos de
+ * clientes» (commande.lire); cada acción exige además el suyo. Crear y editar siguen en Dolibarr.
  */
 @ApiTags('Web: pedidos')
 @Controller('web/pedidos')
@@ -39,6 +41,7 @@ export class PedidosWebController {
     private readonly edicion: PedidosEdicionService,
     private readonly factura: FacturaDesdePedidoService,
     private readonly sesiones: SesionWebService,
+    private readonly documento: PedidosPdfService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoPedido> {
@@ -63,6 +66,20 @@ export class PedidosWebController {
     const tiene = await this.tiene(actor);
     const ficha = await this.pedidos.ficha(actor, id, tiene);
     return { ...ficha, acciones: await this.edicion.accionesDeFicha(actor, ficha, tiene) };
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({ summary: 'PDF del pedido (formato orden_venta_simple de integros)' })
+  @ApiResponse({ status: 409, description: '{ error } el pedido está en otra moneda' })
+  async pdf(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<StreamableFile> {
+    const r = await this.documento.pdf(actor, id, await this.tiene(actor));
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
   }
 
   @Post(':id/validar')

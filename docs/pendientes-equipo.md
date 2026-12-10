@@ -5823,6 +5823,25 @@ esperadas). Correcciones respecto a integros:
 Siguen en Dolibarr: facturar varios pedidos a la vez (la lista de órdenes), la validación de precios
 (`INTEGROS_VALIDACION_PRECIOS_ORDENES`) y los pedidos en otra moneda.
 
+## Pedidos de venta PD3b: PDF del pedido (pdf_orden_venta_simple)
+
+erp-node genera el PDF del pedido con el formato `orden_venta_simple` de integros (el que usan las
+órdenes de venta), no con `eratosthene` de Dolibarr (el `COMMANDE_ADDON_PDF` configurado), igual que
+el presupuesto usa `cotizacion_simple`. Se genera al pedirlo y no se guarda en los documentos del
+pedido. Comparador `sql/diagnostico/comparar-pedidos-pdf.mts` (con los permisos de producción): 20
+iguales, 0 diferencias, 2 esperadas. Correcciones respecto a integros:
+
+- **Juntaba en una línea la descripción de la línea.** `dol_string_nohtmltag` quitaba los saltos;
+  erp-node los conserva, como en el presupuesto y la orden de compra.
+- **«Un billón pesos m/cte».** El valor en letras solo agregaba «de» tras millón/millones; erp-node
+  también tras billón/billones.
+
+No se muestran las retenciones ni los impuestos de los campos adicionales del pedido (IBUA, ICUI,
+retefuente…): `llx_commande_extrafields` de mercaboy no tiene esas columnas. El texto libre de los
+pedidos (`ORDER_FREE_TEXT`) solo reemplaza `__FROM_NAME__` y `__FROM_EMAIL__`; el resto de variables
+de Dolibarr (`pdf_getSubstitutionArray`) quedan como están. Sigue en Dolibarr el PDF de pedidos en
+otra moneda (erp-node responde 409).
+
 ### Aplicación web: dotación (reemplaza custom/nomina: api_dotacion, nomina_dotacion, nomina_dotacion_entregas, nomina_dotacion_stock y nomina_dotacion_avisos; Dolibarr 906b1f5, efca100, a5e4b71, c8016e7 y ff3fa24)
 
 Solo API: `/api/web/nomina/dotacion` (configuración, emisores, elementos, grupos por cargo, ficha del

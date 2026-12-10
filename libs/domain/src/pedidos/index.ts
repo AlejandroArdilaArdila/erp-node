@@ -20,3 +20,4 @@ export {
   PedidosEdicionService,
   type ResultadoPedido,
 } from './pedidos-edicion.service.js';
+export { PedidosPdfService } from './pedidos-pdf.service.js';
