@@ -1286,3 +1286,10 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **Tienda en línea · Clientes y Promociones publicadas (2026-12-10):** con la autorización del
   usuario, API (`npm run build`), web (`npm run web:build`) y `pm2 reload erp-node-mercaboy`; salud
   `{"ok":true}`; rutas sin sesión 401/403. Commits `1fdfeaf` y `acdecc2`.
+
+- **Control de tiempo · Registros publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_tiempo-registros.sql` (verificado: `erp_node` tiene UPDATE sobre
+  `llx_integrostime_registro`); API (`npm run build`) y web (`npm run web:build`, `restorecon`),
+  `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión las rutas de
+  `web/control-tiempo/registros` responden 401/403. Commit `2c9ca58`. Control de tiempo es grupo
+  propio del menú; Mi jornada, Estado de horarios, Alertas y Lector biométrico siguen "En migración".
