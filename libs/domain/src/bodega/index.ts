@@ -22,3 +22,8 @@ export {
   type RecepcionGuardada,
   RecepcionesBodegaService,
 } from './recepciones-bodega.service.js';
+export {
+  type AlmacenadosAlmacen,
+  AlmacenadosBodegaService,
+  type ProductoAlmacenado,
+} from './almacenados-bodega.service.js';

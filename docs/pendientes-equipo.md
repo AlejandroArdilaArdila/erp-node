@@ -6205,3 +6205,25 @@ Correcciones:
   Colombia. La página ya no pone la api key del usuario en el JavaScript.
 - **Plano:** quien tiene Recepciones, Almacenados o Salidas ve los pasillos aunque no tenga «Ver
   gestión de bodegas» (antes la API no revisaba permisos).
+
+## Bodega (EWM) EW2b: productos almacenados
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_almacenados.php` (y `setMercanciaAlmacenada`
+y `getProductsAlmacenados` de `class/api_bodega.class.php`) en Bodega (EWM) › Almacenados: la grilla
+de lo ubicado en los racks del almacén (posición, producto, lote y cantidad) y mover de una posición
+a otra eligiendo la fila de origen, la cantidad y la casilla de destino. Ver pide «Ver gestión de
+bodegas» o «Almacenados»; mover, «Almacenados». Comparador:
+`sql/diagnostico/comparar-bodega-almacenados.mts` contra `setMercanciaAlmacenada` real (12 iguales,
+0 diferencias, 3 esperadas). No hace falta script de permisos (usa el de EW2a).
+
+Correcciones:
+- **Mover a otro almacén:** el ERP clásico dejaba mover a un pasillo de otro almacén, con lo que el
+  producto quedaba ubicado en un almacén distinto del que tiene su stock. erp-node lo rechaza y pide
+  un traslado de inventario.
+- **Posición inexistente o la misma:** aceptaba un nivel o estiba que el rack no tiene, y mover a la
+  misma posición (restaba y sumaba en la misma fila y dejaba un movimiento). erp-node lo rechaza.
+- **Concurrencia:** leía la cantidad de origen y escribía el resultado; dos personas moviendo a la vez
+  podían dejar cantidades equivocadas. erp-node bloquea las filas y resta con UPDATE condicionado.
+- **Listado:** mostraba el stock total del producto en el almacén (o del lote), no lo que hay en cada
+  posición; erp-node muestra cada posición con su cantidad.
+- **Hora:** la fecha de la ubicación nueva y del movimiento se guardaba en UTC; ahora es la de Colombia.

@@ -247,3 +247,49 @@ export class RecepcionesBodegaApi {
     );
   }
 }
+
+export interface ProductoAlmacenado {
+  id: number;
+  idProducto: number;
+  ref: string;
+  etiqueta: string;
+  lote: string;
+  cantidad: number;
+  idPasillo: number;
+  pasillo: string;
+  idRack: number;
+  lado: LadoRack;
+  nivel: number;
+  estiba: number;
+}
+
+export interface MovimientoPosicion {
+  idUbicacion: number;
+  idRack: number;
+  nivel: number;
+  estiba: number;
+  cantidad: number;
+}
+
+/** Bodega (EWM) · Productos almacenados: /api/web/bodega/almacenados. */
+@Injectable({ providedIn: 'root' })
+export class AlmacenadosBodegaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega/almacenados';
+
+  almacenados(idAlmacen: number): Promise<{ productos: ProductoAlmacenado[]; puedeMover: boolean }> {
+    return firstValueFrom(
+      this.http.get<{ productos: ProductoAlmacenado[]; puedeMover: boolean }>(
+        `${this.base}?almacen=${idAlmacen}`,
+      ),
+    );
+  }
+
+  mover(movimientos: MovimientoPosicion[]): Promise<{ mensaje: string; unidades: number }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string; unidades: number }>(`${this.base}/movimientos`, {
+        movimientos,
+      }),
+    );
+  }
+}

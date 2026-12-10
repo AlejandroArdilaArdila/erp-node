@@ -20,6 +20,7 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  AlmacenadosBodegaService,
   BodegaService,
   RecepcionesBodegaService,
   type TienePermisoBodega,
@@ -48,6 +49,7 @@ export class BodegaWebController {
   constructor(
     private readonly bodega: BodegaService,
     private readonly recepciones: RecepcionesBodegaService,
+    private readonly almacenados: AlmacenadosBodegaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -181,5 +183,26 @@ export class BodegaWebController {
     @Body() cuerpo: unknown,
   ) {
     return this.recepciones.recibir(actor, await this.tiene(actor), idFactura, cuerpo);
+  }
+
+  @Get('almacenados')
+  @ApiOperation({ summary: 'Lo ubicado en los racks de un almacén (posición, producto y lote)' })
+  async listarAlmacenados(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('almacen', ParseIntPipe) almacen: number,
+  ) {
+    return this.almacenados.almacenados(actor, await this.tiene(actor), almacen);
+  }
+
+  @Post('almacenados/movimientos')
+  @ApiOperation({ summary: 'Mueve producto de una posición a otra del mismo almacén' })
+  @ApiBody({
+    schema: {
+      example: { movimientos: [{ idUbicacion: 5, idRack: 12, nivel: 2, estiba: 1, cantidad: 10 }] },
+    },
+  })
+  @ApiResponse({ status: 409, description: '{ error: "En pasillo A, nivel 1, estiba 2 hay 5…" }' })
+  async moverProductos(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.almacenados.mover(actor, await this.tiene(actor), cuerpo);
   }
 }

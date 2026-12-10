@@ -61,6 +61,14 @@ export interface UbicadoFila {
   cantidad: number;
 }
 
+/** Fila de ubicación con su rack y pasillo. */
+export interface UbicadoConPosicion extends UbicadoFila {
+  lado: 'izquierdo' | 'derecho';
+  idPasillo: number;
+  codigoPasillo: string;
+  idAlmacen: number | null;
+}
+
 /**
  * Lo ubicado en la bodega de integrosewm: la mercancía recibida por ubicar
  * (llx_ewm_bodega_inicial), lo que hay en cada posición (llx_ewm_product_ubicacion: ubicacion_id
@@ -187,6 +195,67 @@ export class UbicacionesRepositorio {
       idLote: nulo(f.fk_product_batch),
       cantidad: n(f.qty),
     }));
+  }
+
+  /** Lo ubicado (con cantidad) en los pasillos del almacén, con su posición. */
+  async ubicadoEnAlmacen(idAlmacen: number): Promise<UbicadoConPosicion[]> {
+    const filas = await this.filas(
+      sql`SELECT u.rowid, u.ubicacion_id, u.product_id, u.fk_product_batch, u.qty,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.nivel')) AS SIGNED) AS nivel,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.estiba')) AS SIGNED) AS estiba,
+                 r.orientacion, r.pasillo_id, p.name, p.almacen_id
+          FROM ${t('ewm_product_ubicacion')} u
+          JOIN ${t('ewm_rack')} r ON r.rowid = u.ubicacion_id
+          JOIN ${t('ewm_pasillo')} p ON p.rowid = r.pasillo_id
+          WHERE p.almacen_id = ${idAlmacen} AND u.qty > 0
+          ORDER BY p.name, r.orientacion, nivel, estiba, u.rowid`,
+    );
+    return filas.map((f) => this.conPosicionDe(f));
+  }
+
+  /** Filas de ubicación pedidas con su rack y pasillo, FOR UPDATE ordenadas por id. */
+  async ubicacionesParaMover(
+    tx: LegacyEjecutor,
+    ids: readonly number[],
+  ): Promise<UbicadoConPosicion[]> {
+    if (ids.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT u.rowid, u.ubicacion_id, u.product_id, u.fk_product_batch, u.qty,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.nivel')) AS SIGNED) AS nivel,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.estiba')) AS SIGNED) AS estiba,
+                 r.orientacion, r.pasillo_id, p.name, p.almacen_id
+          FROM ${t('ewm_product_ubicacion')} u
+          LEFT JOIN ${t('ewm_rack')} r ON r.rowid = u.ubicacion_id
+          LEFT JOIN ${t('ewm_pasillo')} p ON p.rowid = r.pasillo_id
+          WHERE u.rowid IN (${lista(ids)}) ORDER BY u.rowid FOR UPDATE`,
+      tx,
+    );
+    return filas.map((f) => this.conPosicionDe(f));
+  }
+
+  private conPosicionDe(f: Fila): UbicadoConPosicion {
+    return {
+      id: n(f.rowid),
+      idRack: n(f.ubicacion_id),
+      nivel: n(f.nivel),
+      estiba: n(f.estiba),
+      idProducto: n(f.product_id),
+      idLote: nulo(f.fk_product_batch),
+      cantidad: n(f.qty),
+      lado: n(f.orientacion) === 2 ? 'derecho' : 'izquierdo',
+      idPasillo: n(f.pasillo_id),
+      codigoPasillo: texto(f.name),
+      idAlmacen: nulo(f.almacen_id),
+    };
+  }
+
+  /** Resta si alcanza (UPDATE condicionado); false si no alcanzó. */
+  async restarUbicacion(tx: LegacyEjecutor, id: number, cantidad: number): Promise<boolean> {
+    const [r] = await tx.execute(
+      sql`UPDATE ${t('ewm_product_ubicacion')} SET qty = qty - ${cantidad}
+          WHERE rowid = ${id} AND qty >= ${cantidad}`,
+    );
+    return Number((r as unknown as { affectedRows: number }).affectedRows) === 1;
   }
 
   /** La fila de ese producto y lote en esa posición, FOR UPDATE (null si no hay). */
