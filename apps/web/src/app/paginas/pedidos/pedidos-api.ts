@@ -1,0 +1,126 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
+
+const BASE = '/api/web/pedidos';
+
+export type EstadoPedido = 'anulado' | 'borrador' | 'validado' | 'en_proceso' | 'entregado';
+
+export const ESTADOS_PEDIDO: Record<EstadoPedido, string> = {
+  anulado: 'Anulado',
+  borrador: 'Borrador',
+  validado: 'Validado',
+  en_proceso: 'En proceso',
+  entregado: 'Entregado',
+};
+
+/** Valor de la columna estado en el servidor (fk_statut de Dolibarr). */
+export const CODIGO_ESTADO_PEDIDO: Record<EstadoPedido, string> = {
+  anulado: '-1',
+  borrador: '0',
+  validado: '1',
+  en_proceso: '2',
+  entregado: '3',
+};
+
+/** Estado con la marca de facturado, como Dolibarr («Validado - Facturado»). */
+export const textoEstadoPedido = (estado: EstadoPedido, facturado: boolean): string =>
+  ESTADOS_PEDIDO[estado] + (facturado ? ' · Facturado' : '');
+
+/** Fila de `POST /api/web/pedidos/consulta`. Montos: texto decimal. */
+export interface PedidoFila {
+  id: number;
+  ref: string;
+  refCliente: string | null;
+  idTercero: number;
+  tercero: string | null;
+  nit: string | null;
+  fecha: string | null;
+  entrega: string | null;
+  totalSinIva: string;
+  iva: string;
+  total: string;
+  estado: EstadoPedido;
+  facturado: boolean;
+  origen: string | null;
+  autor: string | null;
+  fechaCreacion: string | null;
+  fechaValidacion: string | null;
+  fechaCierre: string | null;
+}
+
+export interface LineaPedido {
+  id: number;
+  idProducto: number | null;
+  ref: string | null;
+  producto: string | null;
+  descripcion: string | null;
+  servicio: boolean;
+  cantidad: string;
+  precio: string;
+  descuento: string;
+  iva: string;
+  totalSinIva: string;
+  totalIva: string;
+  total: string;
+}
+
+export interface DocumentoVinculadoPedido {
+  id: number;
+  ref: string;
+  estado: number;
+  total: string;
+}
+
+export interface PedidoFicha extends PedidoFila {
+  condicionPago: string | null;
+  modoPago: string | null;
+  notaPublica: string | null;
+  notaPrivada: string | null;
+  validador: string | null;
+  cerrador: string | null;
+  lineas: LineaPedido[];
+  facturas: DocumentoVinculadoPedido[];
+  presupuestos: DocumentoVinculadoPedido[];
+}
+
+export const ORDENABLES_PEDIDO = [
+  'id',
+  'ref',
+  'refCliente',
+  'tercero',
+  'nit',
+  'fecha',
+  'entrega',
+  'totalSinIva',
+  'iva',
+  'total',
+  'estado',
+  'facturado',
+  'origen',
+  'autor',
+  'fechaCreacion',
+  'fechaValidacion',
+  'fechaCierre',
+] as const;
+
+@Injectable({ providedIn: 'root' })
+export class PedidosApi {
+  private readonly http = inject(HttpClient);
+
+  consultar(
+    c: ConsultaServidor,
+  ): Promise<{ filas: PedidoFila[]; total: number; sinIva: string; conIva: string }> {
+    return firstValueFrom(
+      this.http.post<{ filas: PedidoFila[]; total: number; sinIva: string; conIva: string }>(
+        `${BASE}/consulta`,
+        c,
+      ),
+    );
+  }
+
+  ficha(id: number): Promise<PedidoFicha> {
+    return firstValueFrom(this.http.get<PedidoFicha>(`${BASE}/${id}`));
+  }
+}

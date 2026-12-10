@@ -6,3 +6,11 @@ export {
   PedidoDesdePresupuestoService,
   type PresupuestoOrigen,
 } from './pedido-desde-presupuesto.service.js';
+export {
+  type DocumentoVinculado,
+  type EstadoPedido,
+  type LineaPedido,
+  type PedidoDetalle,
+  type PedidoFila,
+} from './pedidos-web.repositorio.js';
+export { PedidosWebService, type TienePermisoPedido } from './pedidos-web.service.js';

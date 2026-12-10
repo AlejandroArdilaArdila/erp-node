@@ -6,6 +6,8 @@ import { PedidoDesdePresupuestoRepositorio } from './pedido-desde-presupuesto.re
 import { PedidoDesdePresupuestoService } from './pedido-desde-presupuesto.service.js';
 import { PedidosRepositorio } from './pedidos.repositorio.js';
 import { PedidosService } from './pedidos.service.js';
+import { PedidosWebRepositorio } from './pedidos-web.repositorio.js';
+import { PedidosWebService } from './pedidos-web.service.js';
 
 /**
  * Dominio pedidos: órdenes de venta (llx_commande), preórdenes (integrospresta) y pedidos creados
@@ -18,7 +20,9 @@ import { PedidosService } from './pedidos.service.js';
     PedidosService,
     PedidoDesdePresupuestoRepositorio,
     PedidoDesdePresupuestoService,
+    PedidosWebRepositorio,
+    PedidosWebService,
   ],
-  exports: [PedidosService, PedidoDesdePresupuestoService],
+  exports: [PedidosService, PedidoDesdePresupuestoService, PedidosWebService],
 })
 export class PedidosModule {}
