@@ -12,3 +12,10 @@ export {
   type OpcionesSolicitudViatico,
   SolicitudesViaticoService,
 } from './solicitudes-viatico.service.js';
+export {
+  type GastoEdicion,
+  GastosViaticoService,
+  type OpcionesGastoViatico,
+  type SoportesDeGasto,
+} from './gastos-viatico.service.js';
+export { type CuentaGasto, type OpcionGasto } from './gastos-viatico.repositorio.js';

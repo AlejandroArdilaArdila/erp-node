@@ -8,9 +8,14 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
   SesionWebGuard,
@@ -18,11 +23,14 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
+import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import {
+  GastosViaticoService,
   SolicitudesViaticoService,
   type TienePermisoViatico,
   ViaticosService,
 } from '@erp/domain/viaticos';
+import { archivoDocumento } from '../comun/archivo-documento.js';
 
 /**
  * Gastos y viáticos de la aplicación web (reemplaza custom/gastosviaticos: viaticos_list.php y
@@ -37,6 +45,7 @@ export class ViaticosWebController {
   constructor(
     private readonly viaticos: ViaticosService,
     private readonly solicitudes: SolicitudesViaticoService,
+    private readonly gastos: GastosViaticoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -119,5 +128,138 @@ export class ViaticosWebController {
   @ApiResponse({ status: 404, description: 'No existe o es de otra entidad' })
   async ficha(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.viaticos.ficha(actor, id, await this.tiene(actor));
+  }
+
+  // ── Gastos (solo con el viático desembolsado) ──────────────────────────────────────────
+
+  @Get('gastos/opciones')
+  @ApiOperation({ summary: 'Si se pide centro de costos, usuarios responsables y grupos con base' })
+  async opcionesGasto(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.gastos.opciones(actor, await this.tiene(actor));
+  }
+
+  @Get('gastos/cuentas')
+  @ApiOperation({
+    summary: 'Cuentas contables activas de movimiento (máximo 30), con grupo y tarifa',
+  })
+  cuentasGasto(@Query('q') q?: string) {
+    return this.gastos.cuentas(q);
+  }
+
+  @Get('gastos/centros')
+  @ApiOperation({ summary: 'Centros de costos (permiso «Elegir el centro de costo»)' })
+  async centrosGasto(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q?: string) {
+    return this.gastos.centros(actor, await this.tiene(actor), q);
+  }
+
+  @Get('gastos/terceros')
+  @ApiOperation({ summary: 'Terceros para el responsable del gasto (máximo 30)' })
+  tercerosGasto(@Query('q') q?: string) {
+    return this.gastos.terceros(q);
+  }
+
+  @Post(':id/gastos')
+  @HttpCode(201)
+  @ApiOperation({ summary: 'Registrar un gasto (permiso «Registrar gastos»)' })
+  @ApiBody({
+    schema: {
+      example: {
+        concepto: 'Almuerzo con el cliente',
+        fecha: '2026-12-10',
+        valor: '45000',
+        cuenta: '51959501',
+        tipoResponsable: 2,
+        idResponsable: 15,
+        sinSoporte: false,
+      },
+    },
+  })
+  @ApiResponse({ status: 409, description: 'El viático no está desembolsado' })
+  async crearGasto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.gastos.crear(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Get(':id/gastos/:idGasto')
+  @ApiOperation({ summary: 'Gasto para editarlo' })
+  async gasto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idGasto', ParseIntPipe) idGasto: number,
+  ) {
+    return this.gastos.gasto(actor, id, idGasto, await this.tiene(actor));
+  }
+
+  @Patch(':id/gastos/:idGasto')
+  @ApiOperation({ summary: 'Editar un gasto (mismos campos que al registrarlo)' })
+  async editarGasto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idGasto', ParseIntPipe) idGasto: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.gastos.editar(actor, id, idGasto, cuerpo, await this.tiene(actor));
+  }
+
+  @Delete(':id/gastos/:idGasto')
+  @ApiOperation({ summary: 'Eliminar un gasto y sus soportes' })
+  async eliminarGasto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idGasto', ParseIntPipe) idGasto: number,
+  ) {
+    return this.gastos.eliminar(actor, id, idGasto, await this.tiene(actor));
+  }
+
+  @Get(':id/gastos/:idGasto/documentos')
+  @ApiOperation({ summary: 'Soportes del gasto (permiso «Ver los soportes de los gastos»)' })
+  async soportes(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idGasto', ParseIntPipe) idGasto: number,
+  ) {
+    return this.gastos.soportes(actor, id, idGasto, await this.tiene(actor));
+  }
+
+  @Post(':id/gastos/:idGasto/documentos')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: MAX_BYTES_SUBIDA, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Agregar un soporte (campo "archivo": pdf, jpg, jpeg o png)' })
+  async subirSoporte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idGasto', ParseIntPipe) idGasto: number,
+    @UploadedFile() archivo: { originalname: string; buffer: Buffer; size: number } | undefined,
+  ) {
+    return this.gastos.subirSoporte(actor, id, idGasto, archivo, await this.tiene(actor));
+  }
+
+  @Get(':id/gastos/:idGasto/documentos/:nombre')
+  @ApiOperation({ summary: 'Descargar un soporte (?ver=1: vista previa)' })
+  async descargarSoporte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idGasto', ParseIntPipe) idGasto: number,
+    @Param('nombre') nombre: string,
+    @Query('ver') ver?: string,
+  ): Promise<StreamableFile> {
+    return archivoDocumento(
+      await this.gastos.abrirSoporte(actor, id, idGasto, nombre, await this.tiene(actor)),
+      ver,
+    );
+  }
+
+  @Delete(':id/gastos/:idGasto/documentos/:nombre')
+  @ApiOperation({ summary: 'Quitar un soporte del gasto' })
+  async eliminarSoporte(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idGasto', ParseIntPipe) idGasto: number,
+    @Param('nombre') nombre: string,
+  ) {
+    return this.gastos.eliminarSoporte(actor, id, idGasto, nombre, await this.tiene(actor));
   }
 }

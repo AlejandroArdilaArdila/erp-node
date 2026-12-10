@@ -279,6 +279,20 @@ export function contarSoportes(v: unknown): number {
   return e && typeof e === 'object' ? Object.keys(e).length : 0;
 }
 
+/** Nombres de los archivos de soporte del gasto (columna JSON `evidencia`), en su orden. */
+export function listaSoportes(v: unknown): string[] {
+  let e: unknown = v;
+  if (typeof v === 'string') {
+    try {
+      e = JSON.parse(v);
+    } catch {
+      return [];
+    }
+  }
+  const valores = Array.isArray(e) ? e : e && typeof e === 'object' ? Object.values(e) : [];
+  return valores.filter((x): x is string => typeof x === 'string' && x !== '');
+}
+
 /** Lectura de Gastos y viáticos (custom/gastosviaticos) para la web. */
 @Injectable()
 export class ViaticosRepositorio {

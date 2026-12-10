@@ -5973,3 +5973,36 @@ Correcciones (las esperadas del comparador van primero):
 - **Mensajes:** sin los prefijos repetidos («Error al guardar el viático: Error al guardar: …»).
 - **Numeración:** si `GASTOS_VIATICOS_MASCARA` no está configurada, erp-node lo avisa (el PHP
   guardaba la referencia `ErrorBadMask`).
+
+## Gastos y viáticos GV2b: gastos del viático y sus soportes
+
+erp-node reemplaza `saveGasto`, `editarGasto`, `eliminarGasto`, `obtenerEvidenciasGasto` y
+`eliminarEvidencia` de api_viaticos (gastosviaticos.lib.php: saveGasto, updateGasto, deleteGasto,
+getEvidenciasGasto y deleteEvidencia). Los soportes se guardan en la misma carpeta del ERP actual
+(`htdocs/custom/gastosviaticos/documentos_anexos`, con el prefijo de `uniqid()`), así que los dos
+los ven. Comparador: `sql/diagnostico/comparar-viaticos-gastos.mts` (12 iguales, 0 diferencias,
+5 esperadas; los soportes se prueban solo del lado de erp-node, en una carpeta temporal, porque el
+PHP no recibe archivos desde la consola). Permiso nuevo: `sql/2026-12-10_viaticos-gastos.sql`.
+
+Correcciones (las esperadas del comparador van primero):
+- **Editar un gasto lo marcaba «sin soporte»:** `updateGasto` ponía `gastos_sin_soporte`, la
+  ubicación, el centro de costos y el responsable en 1 cuando no llegaban (el formulario no los
+  manda), y la revisión para legalizar contaba todo gasto editado como «sin soporte». erp-node
+  conserva lo guardado; «sin soporte» es una casilla del formulario.
+- **Cuenta con subcuentas, fecha futura:** solo las impedía el navegador; el servidor las
+  aceptaba. erp-node exige una cuenta activa de movimiento y una fecha hasta hoy.
+- **Quitar un soporte cuyo archivo ya no está** fallaba («No se encontró la ruta del archivo.») y
+  lo dejaba en la lista para siempre; erp-node lo quita.
+- **Monto gastado:** se sumaba y restaba por partes (crear no usaba transacción: si fallaba a
+  mitad quedaba descuadrado) y lo gastado de más no volvía a 0 al bajar un gasto. erp-node lo
+  recalcula con la suma de los gastos, en la misma transacción.
+- **Centro de costos:** con centros activos, un usuario sin «Elegir el centro de costo» no podía
+  guardar (se le exigía un campo que no veía); ahora conserva el guardado.
+- **Validaciones del servidor:** que la cuenta, el centro, el tercero y el usuario existan; que la
+  cuenta con base tenga tarifa (solo lo revisaba el navegador); concepto de hasta 200 caracteres.
+- **Archivos huérfanos:** al eliminar el gasto sus soportes quedaban en el disco; ahora se borran.
+- **Gasto de otro viático:** las rutas del PHP llevan solo el id del gasto; erp-node revisa que
+  sea del viático de la ruta y de la entidad del usuario.
+- **Permisos:** editar un gasto exigía solo «Registrar gastos» (`saveGasto` servía para los dos);
+  erp-node pide «Editar gastos» para cambiarlo.
+- **Tipos de soporte:** solo pdf, jpg, jpeg y png, como el PHP, con el tope de `MAIN_UPLOAD_DOC`.

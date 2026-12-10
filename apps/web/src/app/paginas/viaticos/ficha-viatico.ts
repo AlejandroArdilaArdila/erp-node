@@ -30,9 +30,11 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { type DatosDialogoGasto, DialogoGasto, DialogoSoportesGasto } from './dialogo-gasto';
 import { type DatosDialogoViatico, DialogoViatico } from './dialogo-viatico';
 import {
   type DocumentoViatico,
+  type GastoViatico,
   type FichaViatico as Ficha,
   type SolicitudViatico,
   ViaticosApi,
@@ -50,8 +52,9 @@ const ESTADO_CUOTA: Record<string, string> = {
  * Ficha de consulta de un viático (detalle_viatico.php): datos, totales, revisión para legalizar,
  * gastos con sus soportes, documentos contables (egreso, nota de legalización, recibo del
  * reintegro, egreso del exceso), el asiento (real o el que se generaría), el cobro por nómina y el
- * historial. Sobre la solicitud: editar (M), solicitar (S), aprobar (A), anular y eliminar; el
- * desembolso, la legalización y lo demás siguen en el ERP actual.
+ * historial. Sobre la solicitud: editar (M), solicitar (S), aprobar (A), anular y eliminar. Con el
+ * viático desembolsado: registrar gastos (R), editarlos (doble clic), eliminarlos y sus soportes.
+ * El desembolso, la legalización y lo demás siguen en el ERP actual.
  */
 @Component({
   selector: 'erp-ficha-viatico',
@@ -197,6 +200,7 @@ const ESTADO_CUOTA: Record<string, string> = {
         [showColumnChooser]="true"
         gridLines="Both"
         [enableHover]="true"
+        (recordDoubleClick)="abrirGasto(f, $any($event.rowData))"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -207,6 +211,17 @@ const ESTADO_CUOTA: Record<string, string> = {
             (recargar)="cargar()"
           >
             <span class="conteo">{{ conteoGastos() }}</span>
+            @if (puedeGastos().registrar) {
+              <button
+                mat-flat-button
+                erpAtajo="R"
+                erpAtajoEtiqueta="Registrar gasto"
+                [disabled]="ocupado()"
+                (click)="registrarGasto(f)"
+              >
+                <mat-icon>add</mat-icon> Registrar gasto
+              </button>
+            }
           </erp-barra-grilla>
         </ng-template>
         <e-columns>
@@ -232,6 +247,49 @@ const ESTADO_CUOTA: Record<string, string> = {
               <span [class.negativo]="x.sinSoporte">{{ x.soporteTexto }}</span>
             </ng-template>
           </e-column>
+          @if (puedeGastos().alguna) {
+            <e-column
+              headerText="Acciones"
+              width="140"
+              textAlign="Center"
+              [allowSorting]="false"
+              [showInColumnChooser]="false"
+            >
+              <ng-template #template let-x>
+                @if (puedeGastos().editar) {
+                  <button
+                    mat-icon-button
+                    matTooltip="Editar el gasto"
+                    [attr.aria-label]="'Editar el gasto ' + x.concepto"
+                    (click)="editarGasto(f, x)"
+                  >
+                    <mat-icon>edit</mat-icon>
+                  </button>
+                }
+                @if (puedeGastos().soportes) {
+                  <button
+                    mat-icon-button
+                    matTooltip="Soportes"
+                    [attr.aria-label]="'Soportes del gasto ' + x.concepto"
+                    (click)="verSoportes(f, x)"
+                  >
+                    <mat-icon>attach_file</mat-icon>
+                  </button>
+                }
+                @if (puedeGastos().eliminar) {
+                  <button
+                    mat-icon-button
+                    class="peligro"
+                    matTooltip="Eliminar el gasto"
+                    [attr.aria-label]="'Eliminar el gasto ' + x.concepto"
+                    (click)="eliminarGasto(f, x)"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                }
+              </ng-template>
+            </e-column>
+          }
         </e-columns>
       </ejs-grid>
 
@@ -493,6 +551,19 @@ export class FichaViatico {
     };
   });
   protected readonly ficha = signal<Ficha | null>(null);
+  /** Qué se puede hacer con los gastos: según los permisos y si el viático está desembolsado. */
+  protected readonly puedeGastos = computed(() => {
+    const f = this.ficha();
+    const libre = !!f && !f.motivoGastosBloqueados;
+    const p = f?.permisos;
+    const r = {
+      registrar: libre && !!p?.guardarGasto,
+      editar: libre && !!p?.editarGasto,
+      eliminar: libre && !!p?.eliminarGasto,
+      soportes: !!p?.verSoportes,
+    };
+    return { ...r, alguna: r.editar || r.eliminar || r.soportes };
+  });
   protected readonly error = signal<string | null>(null);
   protected readonly pesos = (v: string | number) => formatoPesos(String(v));
   protected readonly negativo = (v: string) => v.trim().startsWith('-');
@@ -679,6 +750,87 @@ export class FichaViatico {
       this.gastos().map((g) => ({ ...g })),
       `viatico-${this.ficha()?.viatico.ref ?? this.id()}-gastos`,
     );
+  }
+
+  private async dialogoGasto(f: Ficha, idGasto?: number): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    let opciones;
+    try {
+      opciones = await this.api.opcionesGasto();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const cambio = await firstValueFrom(
+      this.dialogo
+        .open<DialogoGasto, DatosDialogoGasto, boolean>(DialogoGasto, {
+          data: {
+            idViatico: f.viatico.id,
+            ref: f.viatico.ref,
+            idGasto,
+            opciones,
+            verSoportes: f.permisos.verSoportes,
+          },
+        })
+        .afterClosed(),
+    );
+    if (cambio !== false) await this.recargarGastos();
+  }
+
+  /** Cambió un gasto: el monto gastado cambia también en el listado. */
+  private async recargarGastos(): Promise<void> {
+    await this.cargar();
+    this.cambiada.emit();
+  }
+
+  protected registrarGasto(f: Ficha): void {
+    void this.dialogoGasto(f);
+  }
+
+  protected editarGasto(f: Ficha, g: GastoViatico): void {
+    void this.dialogoGasto(f, g.id);
+  }
+
+  /** Doble clic: editar si se puede; si no, ver sus soportes. */
+  protected abrirGasto(f: Ficha, g: GastoViatico | undefined): void {
+    if (!g) return;
+    if (this.puedeGastos().editar) this.editarGasto(f, g);
+    else if (this.puedeGastos().soportes) this.verSoportes(f, g);
+  }
+
+  protected verSoportes(f: Ficha, g: GastoViatico): void {
+    void firstValueFrom(
+      this.dialogo
+        .open(DialogoSoportesGasto, {
+          data: { base: this.api.baseSoportes(f.viatico.id, g.id), concepto: g.concepto },
+        })
+        .afterClosed(),
+    ).then(() => this.cargar());
+  }
+
+  protected async eliminarGasto(f: Ficha, g: GastoViatico): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar el gasto',
+      mensaje: `«${g.concepto}» por ${this.pesos(g.valor)} se borra con sus soportes y no se puede recuperar.`,
+      aceptar: 'Eliminar',
+      icono: 'delete',
+      peligro: true,
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.eliminarGasto(f.viatico.id, g.id);
+      this.aviso.open(r.mensaje, 'Cerrar', { duration: 4000 });
+      await this.recargarGastos();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   /** Un clic en una fila no abre nada (la ficha es de consulta). */

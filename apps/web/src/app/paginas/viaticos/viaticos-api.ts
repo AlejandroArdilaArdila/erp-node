@@ -134,6 +134,14 @@ export interface FichaViatico {
     nominas: Array<{ ref: string; validada: boolean; valor: string }>;
   } | null;
   motivoGastosBloqueados: string;
+  permisos: {
+    guardarGasto: boolean;
+    editarGasto: boolean;
+    eliminarGasto: boolean;
+    verSoportes: boolean;
+    verEgreso: boolean;
+    pdf: boolean;
+  };
 }
 
 /** Lo que se envía al crear o editar la solicitud (al editar, solo lo que cambia). */
@@ -158,6 +166,58 @@ export interface ResultadoViatico {
   id: number;
   ref: string;
   mensaje: string;
+}
+
+/** Gasto que se registra o edita (`POST`/`PATCH /api/web/viaticos/:id/gastos`). Pesos enteros. */
+export interface GastoEscrito {
+  concepto: string;
+  fecha: string;
+  valor: string;
+  base: string | null;
+  cuenta: string;
+  idCentroCostos: number | null;
+  /** 2 tercero, 1 usuario. */
+  tipoResponsable: number;
+  idResponsable: number | null;
+  sinSoporte: boolean;
+}
+
+/** Gasto guardado, para editarlo. */
+export interface GastoEdicion {
+  id: number;
+  idViatico: number;
+  concepto: string;
+  fecha: string;
+  valor: string;
+  base: string;
+  cuenta: string;
+  cuentaNombre: string | null;
+  idCentroCostos: number;
+  centroCostos: string | null;
+  tipoResponsable: number;
+  idResponsable: number;
+  responsable: string | null;
+  sinSoporte: boolean;
+}
+
+export interface OpcionesGastoViatico {
+  /** Se pide el centro de costos (activo y con permiso de elegirlo). */
+  centros: boolean;
+  usuarios: Array<{ id: number; nombre: string }>;
+  gruposConBase: number[];
+}
+
+export interface CuentaGasto {
+  codigo: string;
+  nombre: string;
+  grupo: number;
+  /** Tarifa (0.15 = 15 %). */
+  porcentaje: string;
+}
+
+export interface OpcionGasto {
+  id: number;
+  nombre: string;
 }
 
 export const ORDENABLES_VIATICO = [
@@ -213,5 +273,48 @@ export class ViaticosApi {
     return firstValueFrom(
       this.http.delete<{ ok: true; ref: string; mensaje: string }>(`${BASE}/${id}`),
     );
+  }
+
+  // ── Gastos ──────────────────────────────────────────────────────────────────────────────
+
+  opcionesGasto(): Promise<OpcionesGastoViatico> {
+    return firstValueFrom(this.http.get<OpcionesGastoViatico>(`${BASE}/gastos/opciones`));
+  }
+
+  cuentasGasto(q: string): Promise<CuentaGasto[]> {
+    return firstValueFrom(this.http.get<CuentaGasto[]>(`${BASE}/gastos/cuentas`, { params: { q } }));
+  }
+
+  centrosGasto(q: string): Promise<OpcionGasto[]> {
+    return firstValueFrom(this.http.get<OpcionGasto[]>(`${BASE}/gastos/centros`, { params: { q } }));
+  }
+
+  tercerosGasto(q: string): Promise<OpcionGasto[]> {
+    return firstValueFrom(
+      this.http.get<OpcionGasto[]>(`${BASE}/gastos/terceros`, { params: { q } }),
+    );
+  }
+
+  gasto(id: number, idGasto: number): Promise<GastoEdicion> {
+    return firstValueFrom(this.http.get<GastoEdicion>(`${BASE}/${id}/gastos/${idGasto}`));
+  }
+
+  crearGasto(id: number, g: GastoEscrito): Promise<{ id: number; mensaje: string }> {
+    return firstValueFrom(this.http.post<{ id: number; mensaje: string }>(`${BASE}/${id}/gastos`, g));
+  }
+
+  editarGasto(id: number, idGasto: number, g: GastoEscrito): Promise<{ id: number; mensaje: string }> {
+    return firstValueFrom(
+      this.http.patch<{ id: number; mensaje: string }>(`${BASE}/${id}/gastos/${idGasto}`, g),
+    );
+  }
+
+  eliminarGasto(id: number, idGasto: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.delete<{ mensaje: string }>(`${BASE}/${id}/gastos/${idGasto}`));
+  }
+
+  /** URL base de los soportes del gasto (pestaña de documentos: GET/POST `<base>/documentos`). */
+  baseSoportes(id: number, idGasto: number): string {
+    return `${BASE}/${id}/gastos/${idGasto}`;
   }
 }

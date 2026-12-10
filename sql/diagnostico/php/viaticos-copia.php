@@ -9,7 +9,9 @@
  *
  * Acciones: listado (la consulta base de /listado, sin filtros, por rowid), resumen y ficha, con
  * los permisos del usuario indicado; nuevo, actualizar y borrar (nuevoViatico, actualizarViatico y
- * borrarViatico) con los campos de `post`, como los manda el formulario. Imprime una línea JSON ({error} si la API lanza una
+ * borrarViatico) con los campos de `post`, como los manda el formulario; gasto, eliminarGasto y
+ * eliminarEvidencia (saveGasto, eliminarGasto y eliminarEvidencia), sin archivo: el PHP los guarda
+ * en la carpeta real del sitio con move_uploaded_file. Imprime una línea JSON ({error} si la API lanza una
  * excepción). Nunca usar con la base real.
  */
 if (PHP_SAPI !== 'cli') exit(1);
@@ -60,6 +62,15 @@ try {
 			foreach ((array) ($o['post'] ?? array()) as $k => $v) $_POST[$k] = $_GET[$k] = $v;
 			$metodo = array('nuevo' => 'nuevoViatico', 'actualizar' => 'actualizarViatico', 'borrar' => 'borrarViatico')[$o['accion']];
 			$salida = $api->$metodo();
+			break;
+		case 'gasto':
+		case 'eliminarGasto':
+		case 'eliminarEvidencia':
+			// Sin archivo: el PHP los mueve con move_uploaded_file a la carpeta real del sitio.
+			foreach ((array) ($o['post'] ?? array()) as $k => $v) $_POST[$k] = $_GET[$k] = $v;
+			if ($o['accion'] === 'gasto') $salida = $api->saveGasto();
+			elseif ($o['accion'] === 'eliminarEvidencia') $salida = $api->eliminarEvidencia((int) ($o['post']['id'] ?? 0));
+			else $api->eliminarGasto(); // imprime su JSON y termina
 			break;
 		default:
 			fwrite(STDERR, "Acción no permitida\n");
