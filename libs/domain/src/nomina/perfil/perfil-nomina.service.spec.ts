@@ -63,14 +63,16 @@ function crear() {
     foto: vi.fn(async () => new Map()),
     registrar: vi.fn(async () => []),
   };
+  const cuentaPago = { sincronizarClasico: vi.fn(async () => undefined) };
   const servicio = new PerfilNominaService(
     repo as never,
     cuentas as never,
     auditoria as never,
     { ejecutar: (fn: (tx: unknown) => unknown) => fn({}) } as never,
     { ahora: () => new Date(2026, 11, 8, 15, 4, 5) },
+    cuentaPago as never,
   );
-  return { servicio, repo, cuentas, auditoria };
+  return { servicio, repo, cuentas, auditoria, cuentaPago };
 }
 
 describe('PerfilNominaService', () => {
@@ -159,17 +161,20 @@ describe('PerfilNominaService', () => {
   });
 
   it('Corrige Dolibarr: cuenta predeterminada de otro usuario → 404 (no quita la actual)', async () => {
-    const { servicio, cuentas } = crear();
+    const { servicio, cuentas, cuentaPago } = crear();
     await expect(
       servicio.actualizarCampo(actor, 3, 'selectfk_bank', { valor: 8 }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(cuentas.marcarPredeterminada).not.toHaveBeenCalled();
+    expect(cuentaPago.sincronizarClasico).not.toHaveBeenCalled();
     await expect(
       servicio.actualizarCampo(actor, 3, 'selectfk_bank', { valor: '2' }),
     ).resolves.toEqual({
       msg: 'Cuenta predeterminada actualizada',
     });
     expect(cuentas.marcarPredeterminada).toHaveBeenCalledWith({}, 2, 3);
+    // La nueva predeterminada se copia al ERP clásico en la misma transacción.
+    expect(cuentaPago.sincronizarClasico).toHaveBeenCalledWith({}, 3);
     await expect(servicio.actualizarCampo(actor, 3, 'selectfk_bank', { valor: 0 })).rejects.toThrow(
       BadRequestException,
     );

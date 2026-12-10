@@ -73,6 +73,8 @@ import { NovedadesService } from './novedades/novedades.service.js';
 import { SoportesNovedadService } from './novedades/soportes-novedad.js';
 import { AuditoriaUsuarioNominaRepositorio } from './perfil/auditoria-usuario-nomina.repositorio.js';
 import { AuditoriaUsuarioNominaService } from './perfil/auditoria-usuario-nomina.service.js';
+import { CuentaPagoEmpleadoRepositorio } from './perfil/cuenta-pago-empleado.repositorio.js';
+import { CuentaPagoEmpleadoService } from './perfil/cuenta-pago-empleado.service.js';
 import { CuentasUsuarioRepositorio } from './perfil/cuentas-usuario.repositorio.js';
 import { CuentasUsuarioService } from './perfil/cuentas-usuario.service.js';
 import { PerfilNominaRepositorio } from './perfil/perfil-nomina.repositorio.js';
@@ -92,6 +94,8 @@ const PERFIL = [
   PerfilNominaService,
   CuentasUsuarioRepositorio,
   CuentasUsuarioService,
+  CuentaPagoEmpleadoRepositorio,
+  CuentaPagoEmpleadoService,
 ];
 
 /** Etapa 2: jornada horaria, aprobación de horas extra, turnos rotativos y novedades. */
@@ -224,6 +228,7 @@ const PAGOS = [
     CorreoNominaService,
     PerfilNominaService,
     CuentasUsuarioService,
+    CuentaPagoEmpleadoService,
     ...SERVICIOS_CONFIGURACION_NOMINA,
     JornadaService,
     HorasExtraService,

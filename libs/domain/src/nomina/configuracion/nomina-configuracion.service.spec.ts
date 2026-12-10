@@ -2,6 +2,9 @@ import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import type { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
+import { type CuentaRrhh, resolverCuentaPago } from '../perfil/cuenta-pago-empleado.js';
+import type { CuentaPagoEmpleadoService } from '../perfil/cuenta-pago-empleado.service.js';
+import type { PerfilNominaService } from '../perfil/perfil-nomina.service.js';
 import type { Foto } from './auditoria-nomina.js';
 import type { NominaConfiguracionRepositorio } from './nomina-configuracion.repositorio.js';
 import { NominaConfiguracionService } from './nomina-configuracion.service.js';
@@ -9,14 +12,29 @@ import { NominaConfiguracionService } from './nomina-configuracion.service.js';
 const actor = { id: 7, login: 'ana', admin: false, entity: 1 } as unknown as UsuarioAutenticado;
 const foto = (valor: string): Foto => new Map([['x', { etiqueta: 'X', valor }]]);
 
+const CUENTA: CuentaRrhh = {
+  id: 0,
+  banco: 'Bancolombia',
+  numero: null,
+  predeterminada: false,
+  idBancoAch: null,
+  nombreBancoAch: null,
+  codigoBanco: null,
+  tipoCuenta: null,
+};
+
 function crear(sobre: Record<string, unknown> = {}) {
   let estado = 'antes';
   const repo = {
     esEmpleado: vi.fn(async () => true),
     bancosAbiertos: vi.fn(async () => [{ id: 2, label: 'Daviplata' }]),
-    actualizarBanco: vi.fn(async () => {
+    actualizarCuentaEmpresa: vi.fn(async () => {
       estado = 'después';
     }),
+    empleados: vi.fn(async () => ({
+      filas: [{ id: 135, nombre: 'Ana', idCuentaEmpresa: '2', cuentaEmpresa: 'Daviplata' }],
+      total: 1,
+    })),
     fotoEmpleado: vi.fn(async () => foto(estado)),
     fotoSeguridadSocial: vi.fn(async () => foto(estado)),
     fotoConceptos: vi.fn(async () => foto(estado)),
@@ -48,14 +66,27 @@ function crear(sobre: Record<string, unknown> = {}) {
   } as unknown as TransaccionesLegado;
   const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
   // deduccionesDeViaticos vive en la base común de nómina: el mismo fake hace de las dos.
+  const rrhh: CuentaRrhh[] = [
+    { ...CUENTA, id: 4, numero: '111', predeterminada: false },
+    { ...CUENTA, id: 9, numero: '0222', predeterminada: true, tipoCuenta: 'D' },
+  ];
+  const cuentaPago = {
+    deEmpleados: vi.fn(
+      async (ids: number[]) => new Map(ids.map((i) => [i, resolverCuentaPago(rrhh, null)])),
+    ),
+    detalle: vi.fn(async () => ({ cuentaPago: resolverCuentaPago(rrhh, null), cuentas: rrhh })),
+  };
+  const perfil = { elegirCuentaPredeterminada: vi.fn(async () => ({ msg: 'ok' })) };
   const servicio = new NominaConfiguracionService(
     repo as unknown as NominaConfiguracionRepositorio,
     transacciones,
     reloj,
     { idGrupoNomina: vi.fn(async () => 5) } as unknown as ParametrosNominaService,
     repo as unknown as BaseNominaRepositorio,
+    cuentaPago as unknown as CuentaPagoEmpleadoService,
+    perfil as unknown as PerfilNominaService,
   );
-  return { repo, servicio };
+  return { repo, servicio, cuentaPago, perfil };
 }
 
 const error = async (p: Promise<unknown>) => {
@@ -69,13 +100,22 @@ const error = async (p: Promise<unknown>) => {
 };
 
 describe('NominaConfiguracionService', () => {
-  it('banco: audita nomina_empleados con hora local y lo que cambió', async () => {
+  it('empleados: cada fila lleva su cuenta de pago (la de RRHH y Banco) y las cuentas de la empresa', async () => {
+    const { servicio, cuentaPago } = crear();
+    const r = await servicio.empleados({ desde: 0, cantidad: 50 });
+    expect(cuentaPago.deEmpleados).toHaveBeenCalledWith([135]);
+    expect(r.cuentasEmpresa).toEqual([{ id: 2, label: 'Daviplata' }]);
+    expect(r.filas[0]).toMatchObject({
+      id: 135,
+      cuentaEmpresa: 'Daviplata',
+      cuentaPago: { origen: 'predeterminada', idCuenta: 9, numero: '0222', tipoCuenta: 'D' },
+    });
+  });
+
+  it('cuenta de la empresa: audita nomina_empleados con hora local y lo que cambió', async () => {
     const { repo, servicio } = crear();
-    await servicio.actualizarBanco(actor, 135, { idBanco: 2, tipoCuenta: 'Cuenta de ahorro' });
-    expect(repo.actualizarBanco).toHaveBeenCalledWith('tx', 135, [
-      { columna: 'fk_bank', valor: '2' },
-      { columna: 'account_type', valor: 'Cuenta de ahorro' },
-    ]);
+    await servicio.actualizarCuentaEmpresa(actor, 135, { idCuentaEmpresa: 2 });
+    expect(repo.actualizarCuentaEmpresa).toHaveBeenCalledWith('tx', 135, 2);
     expect(repo.registrarAuditoria).toHaveBeenCalledWith('tx', {
       modulo: 'nomina_empleados',
       card: '/custom/nomina/configuracion.php',
@@ -85,23 +125,66 @@ describe('NominaConfiguracionService', () => {
       ahora: '2026-12-08 09:30:00',
       cambios: [{ campo: 'x', etiqueta: 'X', antes: 'antes', despues: 'después' }],
     });
+    await servicio.actualizarCuentaEmpresa(actor, 135, { idCuentaEmpresa: null });
+    expect(repo.actualizarCuentaEmpresa).toHaveBeenLastCalledWith('tx', 135, null);
   });
 
   // Corrige Dolibarr: "actualizar" respondía éxito aunque el usuario no fuera empleado de nómina.
-  it('banco: 404 si no es empleado de nómina', async () => {
+  it('cuenta de la empresa: 404 si no es empleado de nómina', async () => {
     const { servicio } = crear({ esEmpleado: vi.fn(async () => false) });
-    expect(await error(servicio.actualizarBanco(actor, 5, { numeroCuenta: '1' }))).toEqual({
-      status: 404,
-      error: 'El empleado no existe o no es de nómina.',
-    });
+    expect(await error(servicio.actualizarCuentaEmpresa(actor, 5, { idCuentaEmpresa: 2 }))).toEqual(
+      { status: 404, error: 'El empleado no existe o no es de nómina.' },
+    );
   });
 
-  it('banco: rechaza bancos cerrados o inexistentes y tipos de cuenta desconocidos', async () => {
+  it('cuenta de la empresa: rechaza cuentas cerradas o inexistentes', async () => {
+    const { servicio, repo } = crear();
+    expect(
+      (await error(servicio.actualizarCuentaEmpresa(actor, 135, { idCuentaEmpresa: 99 }))).status,
+    ).toBe(400);
+    expect(repo.actualizarCuentaEmpresa).not.toHaveBeenCalled();
+  });
+
+  // Fuente única: el número y el tipo de la cuenta del empleado ya no se guardan en la configuración.
+  it('cuenta de la empresa: número o tipo de cuenta del empleado → 400 (se editan en RRHH y Banco)', async () => {
+    const { servicio, repo } = crear();
+    for (const cuerpo of [
+      { numeroCuenta: '1' },
+      { idCuentaEmpresa: 2, tipoCuenta: 'Cuenta de ahorro' },
+    ]) {
+      expect(await error(servicio.actualizarCuentaEmpresa(actor, 135, cuerpo))).toEqual({
+        status: 400,
+        error: 'El número y el tipo de cuenta del empleado se editan en RRHH y Banco.',
+      });
+    }
+    expect(repo.actualizarCuentaEmpresa).not.toHaveBeenCalled();
+  });
+
+  it('cuentas del empleado: la de pago y sus cuentas de RRHH y Banco con la predeterminada', async () => {
     const { servicio } = crear();
-    expect((await error(servicio.actualizarBanco(actor, 135, { idBanco: 99 }))).status).toBe(400);
-    expect((await error(servicio.actualizarBanco(actor, 135, { tipoCuenta: 'Otra' }))).status).toBe(
-      400,
+    const r = await servicio.cuentasEmpleado(135);
+    expect(r.cuentaPago).toMatchObject({ origen: 'predeterminada', idCuenta: 9 });
+    expect(r.cuentas).toEqual([
+      { id: 4, etiqueta: 'Bancolombia — 111 (Ahorros)', predeterminada: false },
+      { id: 9, etiqueta: 'Bancolombia — 0222 (Corriente)', predeterminada: true },
+    ]);
+    const { servicio: otro } = crear({ esEmpleado: vi.fn(async () => false) });
+    expect((await error(otro.cuentasEmpleado(5))).status).toBe(404);
+  });
+
+  it('cuenta predeterminada: usa la misma operación del perfil (transacción, candado y copia)', async () => {
+    const { servicio, perfil } = crear();
+    const r = await servicio.elegirCuentaPredeterminada(actor, 135, { idCuenta: 4 });
+    expect(perfil.elegirCuentaPredeterminada).toHaveBeenCalledWith(actor, 135, 4);
+    expect(r.cuentas).toHaveLength(2);
+    expect(
+      (await error(servicio.elegirCuentaPredeterminada(actor, 135, { idCuenta: 'x' }))).status,
+    ).toBe(400);
+    const { servicio: otro, perfil: p2 } = crear({ esEmpleado: vi.fn(async () => false) });
+    expect((await error(otro.elegirCuentaPredeterminada(actor, 5, { idCuenta: 4 }))).status).toBe(
+      404,
     );
+    expect(p2.elegirCuentaPredeterminada).not.toHaveBeenCalled();
   });
 
   // Corrige Dolibarr: el valor se convertía con (float) y "abc" quedaba en 0.
