@@ -35,4 +35,13 @@ describe('Menú', () => {
       expect.arrayContaining(['nomina.liquidador.read', 'nomina.turnos.read', 'admin']),
     );
   });
+
+  it('Listas de materiales va en Productos e inventario con el permiso bom.read', () => {
+    const grupo = MENU.find((g) => g.titulo === 'Productos e inventario')!.modulos;
+    expect(grupo.find((m) => m.clave === 'listas-materiales')).toMatchObject({
+      titulo: 'Listas de materiales',
+      permiso: 'bom.read',
+      dolibarr: 'BOM',
+    });
+  });
 });

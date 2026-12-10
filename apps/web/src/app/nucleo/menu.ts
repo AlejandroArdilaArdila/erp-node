@@ -112,6 +112,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'STOCK',
       },
       {
+        clave: 'listas-materiales',
+        titulo: 'Listas de materiales',
+        icono: 'account_tree',
+        permiso: 'bom.read',
+        dolibarr: 'BOM',
+      },
+      {
         clave: 'bodega',
         titulo: 'Bodega (EWM)',
         icono: 'local_shipping',

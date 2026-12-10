@@ -1,0 +1,293 @@
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
+import {
+  FilterService,
+  GridModule,
+  SortService,
+  ToolbarService,
+} from '@syncfusion/ej2-angular-grids';
+import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
+import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
+import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { Syncfusion } from '../../nucleo/syncfusion';
+import type { LineaListaMateriales } from './fabricacion-api';
+import { textoAviso, textoOrigen, textoProducto } from './textos-lista-materiales';
+
+/** Fila de la grilla: números para ordenar y filtrar, textos para mostrar. */
+interface Fila {
+  posicion: number;
+  producto: string;
+  existeProducto: boolean;
+  cantidad: number;
+  unidad: string;
+  congelada: string;
+  sinStock: string;
+  eficiencia: number;
+  sublista: string;
+  puesto: string;
+  horas: number | null;
+  costoUnitario: number;
+  origen: string;
+  costoTotal: number;
+  avisos: string;
+}
+
+const siNo = (v: boolean) => (v ? 'Sí' : 'No');
+
+function aFila(l: LineaListaMateriales): Fila {
+  return {
+    posicion: l.posicion,
+    producto: textoProducto(l.refProducto, l.nombreProducto, l.idProducto),
+    existeProducto: l.existeProducto,
+    cantidad: Number(l.cantidad),
+    unidad: l.unidad ?? '',
+    congelada: siNo(l.cantidadCongelada),
+    sinStock: siNo(l.sinMovimientoStock),
+    eficiencia: Number(l.eficiencia),
+    sublista: l.refSublista ?? (l.idSublista ? `#${l.idSublista} (no existe)` : ''),
+    puesto: l.puesto ?? (l.idPuesto ? `#${l.idPuesto} (no existe)` : ''),
+    horas: l.horas === null ? null : Number(l.horas),
+    costoUnitario: Number(l.costoUnitario),
+    origen: textoOrigen(l.origenCosto),
+    costoTotal: Number(l.costoTotal),
+    avisos: l.avisos.map(textoAviso).join(' '),
+  };
+}
+
+/**
+ * Líneas de una lista de materiales (pestañas Productos y Servicios de la ficha), solo lectura:
+ * grilla del núcleo con filtro por columna, orden, vista y exportación, en el navegador.
+ */
+@Component({
+  selector: 'erp-lineas-lista-materiales',
+  imports: [
+    BarraGrilla,
+    FiltroColumnaComponente,
+    GridModule,
+    MatIconModule,
+    MatTooltipModule,
+    VistaGrilla,
+  ],
+  providers: [SortService, FilterService, ToolbarService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (lineas().length === 0) {
+      <p class="vacio">
+        <mat-icon>inventory</mat-icon>
+        {{ servicios() ? 'La lista no tiene servicios.' : 'La lista no tiene productos.' }}
+      </p>
+    } @else {
+      <ejs-grid
+        [erpVistaGrilla]="servicios() ? 'lista-materiales-servicios' : 'lista-materiales-productos'"
+        #vista="vistaGrilla"
+        [dataSource]="filas()"
+        locale="es"
+        [allowSorting]="true"
+        [allowFiltering]="true"
+        [filterSettings]="{
+          type: 'FilterBar',
+          showFilterBarOperator: false,
+          showFilterBarStatus: false,
+        }"
+        [allowResizing]="true"
+        [allowReordering]="true"
+        [showColumnChooser]="true"
+        gridLines="Both"
+        [enableHover]="true"
+      >
+        <ng-template #toolbarTemplate>
+          <erp-barra-grilla
+            [vista]="vista"
+            [filtrosActivos]="filtros.filtros().size"
+            [exportable]="true"
+            (excel)="exportar(vista, 'excel')"
+            (csv)="exportar(vista, 'csv')"
+            (recargar)="filtros.limpiar()"
+            (quitarFiltros)="filtros.limpiar()"
+          />
+        </ng-template>
+        <e-columns>
+          <e-column field="posicion" headerText="#" width="70" textAlign="Right" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="posicion" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="producto" [headerText]="servicios() ? 'Servicio' : 'Producto'" width="280">
+            <ng-template #template let-f>
+              <span [class.huerfano]="!f.existeProducto">{{ f.producto }}</span>
+              @if (f.avisos) {
+                <mat-icon class="aviso" [matTooltip]="f.avisos">warning</mat-icon>
+              }
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="cantidad" headerText="Cantidad" width="110" textAlign="Right" format="N4">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="cantidad" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="unidad" headerText="Unidad" width="100" [visible]="servicios()">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="unidad" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          @if (servicios()) {
+            <e-column field="puesto" headerText="Puesto de trabajo" width="200">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="puesto" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="horas" headerText="Horas" width="100" textAlign="Right" format="N4">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="horas" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+          } @else {
+            <e-column
+              field="eficiencia"
+              headerText="Eficiencia"
+              width="110"
+              textAlign="Right"
+              format="N4"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="eficiencia" tipo="numero" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="sublista" headerText="Lista hija" width="150">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="sublista" tipo="texto" [filtros]="filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="congelada" headerText="Cantidad fija" width="130" textAlign="Center">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="congelada"
+                  tipo="lista"
+                  [filtros]="filtros"
+                  [opciones]="opcionesSiNo"
+                />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="sinStock"
+              headerText="No mueve stock"
+              width="140"
+              textAlign="Center"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="sinStock"
+                  tipo="lista"
+                  [filtros]="filtros"
+                  [opciones]="opcionesSiNo"
+                />
+              </ng-template>
+            </e-column>
+          }
+          <e-column
+            field="costoUnitario"
+            headerText="Costo unitario"
+            width="140"
+            textAlign="Right"
+            format="N2"
+          >
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="costoUnitario" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="origen" headerText="Origen del costo" width="190" [visible]="false">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="origen" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column
+            field="costoTotal"
+            headerText="Costo total"
+            width="140"
+            textAlign="Right"
+            format="N2"
+          >
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="costoTotal" tipo="numero" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+        </e-columns>
+      </ejs-grid>
+      <div class="total">
+        <span>Costo de {{ servicios() ? 'los servicios' : 'los productos' }}</span>
+        <strong>{{ total() }}</strong>
+      </div>
+    }
+  `,
+  styles: `
+    .vacio {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .huerfano {
+      color: var(--mat-sys-error);
+      font-style: italic;
+    }
+    .aviso {
+      font-size: 1.1rem;
+      width: 1.1rem;
+      height: 1.1rem;
+      vertical-align: middle;
+      margin-left: 0.25rem;
+      color: #9a5b00;
+    }
+    .total {
+      display: flex;
+      justify-content: flex-end;
+      gap: 1rem;
+      padding: 0.45rem 0.75rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-top: 0;
+      background: var(--mat-sys-surface-container-high);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+  `,
+})
+export class LineasListaMateriales {
+  readonly lineas = input.required<LineaListaMateriales[]>();
+  /** Pestaña Servicios (unidad, puesto, horas) o Productos (eficiencia, lista hija). */
+  readonly servicios = input(false);
+
+  protected readonly filtros = new FiltrosGrilla();
+  protected readonly opcionesSiNo = [
+    { valor: 'Sí', texto: 'Sí' },
+    { valor: 'No', texto: 'No' },
+  ];
+  protected readonly filas = computed(() =>
+    this.lineas()
+      .map(aFila)
+      .filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>)),
+  );
+  /** Suma de los costos de las líneas (sin redondear por línea, como el total de la lista). */
+  protected readonly total = computed(() =>
+    this.lineas()
+      .reduce((s, l) => s + Number(l.costoTotal), 0)
+      .toLocaleString('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+  );
+
+  constructor() {
+    inject(Syncfusion).preparar();
+  }
+
+  protected exportar(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
+    void vista.exportar(
+      formato,
+      this.filas(),
+      this.servicios() ? 'lista-materiales-servicios' : 'lista-materiales-productos',
+    );
+  }
+}
