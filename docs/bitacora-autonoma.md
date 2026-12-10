@@ -1347,3 +1347,10 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
   (`npm run web:build`) compiladas, `erp-node-mercaboy` recargado; `/api/health` ok; sin sesión
   las rutas de `web/control-tiempo/lector` responden 401/403. Commit de la etapa: `3cff58c`.
   Sigue CT4b (configuración del lector), con el usuario.
+
+- **CT4b configuración del lector hecha sin publicar (2026-12-10, `e43f6dc`):** pantalla
+  `tiempo-lector-config` (solo administradores) con conexión, reglas, mensajes, diagnóstico y
+  eliminar empleados. Comparador contra el AJAX real: 37 comparaciones, 34 iguales, 0 diferencias,
+  3 esperadas. Pruebas: 19 del lector (8 nuevas), menú web, tipos, estilo y compilación aparte; en
+  el banco, guardar reglas y probar ping con respuesta simulada del agente; banco restaurado. Sin
+  script de permisos nuevo (`llx_const` ya tiene INSERT/DELETE). Falta publicar.

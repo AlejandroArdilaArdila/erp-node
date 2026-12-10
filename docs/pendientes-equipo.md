@@ -5545,5 +5545,5 @@ Hallazgo sin corregir (para el equipo del agente):
 - **El método de verificación no se aplica.** `INTEGROSTIME_HIKVISION_VERIFY_MODE` se guarda pero ni
   `sync_usuario` ni el agente (`agente/hikvision_agente_comandos.php`) lo envían al lector
   (`userVerifyMode`): el equipo sigue con el método que tenga configurado localmente. Hace falta que
-  el agente lo lea de `/integrostime/config-lector` o que viaje en los parámetros de la
+  el agente lo lea de `GET /integrostime/config` (API del ERP actual) o que viaje en los parámetros de la
   sincronización.
