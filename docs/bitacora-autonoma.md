@@ -1360,3 +1360,9 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
   `/api/health` ok; sin sesión `web/control-tiempo/lector/configuracion` responde 401 y sus
   escrituras 403. Commit de la etapa: `e43f6dc`. Control de tiempo queda migrado en la web (las
   rutas del agente siguen en el ERP actual).
+
+- **Tienda en línea · Configuración hecha sin publicar (2026-12-10, `a7b7f6e`):** pantalla
+  `tienda-configuracion` (solo administradores). Comparador contra `admin/setup.php` real: 17
+  comparaciones, 14 iguales, 0 diferencias, 3 esperadas. Pruebas: 22 de la tienda (8 nuevas),
+  tipos, estilo y compilación aparte; en el banco, con la tienda apuntando a un servidor falso
+  local, "Probar conexión" y Guardar sin cambios; banco restaurado. Sin script de permisos.
