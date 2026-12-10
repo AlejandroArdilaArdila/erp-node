@@ -4,7 +4,7 @@ Plan por fases para llevar a la aplicación web lo que hoy se hace en el ERP cl�
 Productos/Servicios, BOM (listas de materiales), Workstation (puestos de trabajo) y MRP (órdenes de
 fabricación). Rama de trabajo: `feat/product-manager`.
 
-Estado: fase 0 y fase 1 hechas (2026-12-10). Las demás, pendientes.
+Estado: fases 0, 1 y 2a hechas (2026-12-10). Las demás, pendientes.
 
 ## Fases
 
@@ -12,7 +12,7 @@ Estado: fase 0 y fase 1 hechas (2026-12-10). Las demás, pendientes.
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | 0    | Preparación, sin lógica de negocio: este documento, esquema `libs/database/src/legacy/schema/fabricacion.ts`, `sql/2026-12-10_fabricacion-web.sql` (SELECT; escrituras comentadas por fase) y línea base `sql/diagnostico/linea-base-pm.sql`.                                                                                                                                                                                            | No            |
 | 1    | Servicios en el listado y la ficha de productos: columna y filtro Tipo, stock vacío para servicios, campo Duración (solo servicios), no convertir en servicio un producto con existencias, permisos `service.*` por tipo.                                                                                                                                                                                                                | No            |
-| 2a   | Listas de materiales, solo lectura: listado, ficha con líneas y costo (port de `Bom::calculateCosts`: componentes a `cost_price`/PMP, sublistas recursivas, servicios de mano de obra por duración × tarifa del puesto).                                                                                                                                                                                                                 | No            |
+| 2a   | Hecha. Listas de materiales, solo lectura: listado, ficha con líneas y costo (port de `Bom::calculateCosts`: componentes a `cost_price`/PMP, sublistas recursivas, servicios de mano de obra por duración × tarifa del puesto).                                                                                                                                                                                                          | No            |
 | 3    | Puestos de trabajo: listado y ficha (tipo, operarios, tarifas hora operario/máquina), usados por el costo de 2a y por las líneas de servicio.                                                                                                                                                                                                                                                                                            | No            |
 | 2b   | Edición de listas de materiales: crear, editar líneas (cantidad, congelada, eficiencia, unidad, puesto), validar, cancelar.                                                                                                                                                                                                                                                                                                              | No            |
 | 4a   | Órdenes de fabricación sin stock: crear desde una lista (líneas `toconsume`/`toproduce`), editar en borrador, validar, cancelar. Ref única por entidad con consecutivo bloqueado al final de la transacción.                                                                                                                                                                                                                             | No            |
@@ -79,6 +79,54 @@ Contratos de los POS y escritores de stock que ya funcionan en producción:
   (`produit.lire` y `service.lire`). Con la columna Tipo el filtro es un clic.
 - Lo que no cambia: la lista de cambios de precio (`CambiosPrecioService`) no revisa `service.*`
   (su permiso es el de Precios); el listado mixto muestra servicios con `produit.lire`.
+
+## Fase 2a: decisiones (listas de materiales, solo lectura)
+
+- Dominio nuevo `libs/domain/src/fabricacion/` (módulo `FabricacionModule`, importa solo
+  `ConfiguracionModule`; ningún dominio depende de él). API `POST
+/api/web/fabricacion/listas-materiales/consulta` (grilla, mismo patrón que los demás listados) y
+  `GET /api/web/fabricacion/listas-materiales/:id` (ficha), permiso `bom.read` (`llx_rights_def`
+  651, módulo `bom`). Web: menú "Productos e inventario → Listas de materiales" (`/m/listas-materiales`,
+  módulo `BOM`), ficha en panel lateral y en ventana (`/v/listas-materiales/:id`) con pestañas
+  Productos, Servicios y Costo.
+- Producto a fabricar y productos de las líneas con LEFT JOIN: en mercavil031126 las 2 listas
+  apuntan al producto 20 y a los productos 14 y 15, que no existen; salen como "Producto no
+  encontrado (#id)" con costo 0, y el costo de la lista es 4260 (igual que el ERP clásico).
+- Líneas separadas como la ficha de integros (`fetchLinesbytypeproduct`): servicios las de
+  `fk_product_type` distinto de 0; el resto en productos. Diferencia: integros no muestra en ninguna
+  grilla las líneas cuyo producto ya no existe; aquí van en Productos con aviso.
+- Costo: `costo-lista.ts`, port de `Bom::calculateCosts` con `Decimal`. Decimales de
+  `MAIN_MAX_DECIMALS_UNIT`/`TOT` (por defecto 5/2, como `Conf::setValues`; mercavil tiene 2/2) y
+  puestos según `MAIN_MODULE_WORKSTATION`. Reglas: `cost_price` si no es NULL, si no PMP; si da 0, el
+  menor precio de proveedor activo con descuento (un `cost_price` en 0 salta el PMP, como el PHP);
+  producto = costo × cantidad / eficiencia; sublista recursiva = costo unitario de la hija ×
+  cantidad / eficiencia; servicio = horas × (tarifa operario + máquina) con puesto, o horas /
+  duración × costo, o cantidad × costo sin duración (la eficiencia no cuenta en servicios).
+- Vectores: `sql/diagnostico/generar-vectores-costo-lista.php` corre el PHP real (master.inc.php,
+  sesión MySQL READ ONLY, solo SELECT; productos, precios de proveedor, unidades, puestos y listas
+  hijas servidos en memoria, nada se guarda) y sus resultados están congelados en
+  `costo-lista.spec.ts` (16 casos: merma, sublista, sublista anidada, servicio con puesto, con el
+  módulo de puestos apagado, por duración, costo NULL → PMP, PMP 0 → proveedor, producto
+  inexistente, redondeo, cantidad negativa/cero). Los 13 casos normales coinciden exactos en total y
+  unitario (líneas a 6 decimales). Hooks: integros (`actions_integros.class.php`, contexto
+  `bomcard`) solo reemplaza la ficha; ningún módulo define `calculateCostsBom`, así que el costo de
+  integros es el de Dolibarr (su API `bom/lines` calcula por tipo de línea, mismo valor por línea).
+- Prueba de solo lectura en la copia: `sql/diagnostico/probar-listas-materiales.mts`.
+
+Corrige Dolibarr (3 casos "DIFERENCIA" del spec, con aviso en la línea; ver
+`docs/pendientes-equipo.md`):
+
+1. Servicio sin unidad: el PHP (`CUnits::fetch` sin id) toma la PRIMERA fila de `llx_c_units`
+   (tonelada, escala 3). Aquí la línea no tiene horas.
+2. Servicio con unidad que no es de tiempo: el PHP usa su escala como segundos (gramos, escala −3,
+   dan costo negativo). Aquí no tiene horas.
+3. Puesto (o sublista) inexistente: el PHP corta el cálculo (total a medias, unitario 0). Aquí la
+   línea vale 0 y se calculan las demás. También: producto inexistente con el tipo del producto
+   anterior (aquí siempre producto), ciclo de sublistas (el PHP no termina) y eficiencia 0 (el PHP
+   falla): la línea vale 0 con aviso.
+
+No se hizo: costos en el listado (exigiría calcular cada lista), documentos/notas/eventos de la
+lista, árbol de necesidades (`getNetNeedsTree`). La edición es la fase 2b.
 
 ## Línea base (mercavil031126, solo lectura, 2026-12-10)
 

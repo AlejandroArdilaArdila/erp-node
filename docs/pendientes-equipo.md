@@ -5853,3 +5853,26 @@ Pendiente:
 
 - Un usuario con solo `service.*` (sin `produit.lire`) no entra al área de productos en la web.
 - La lista de cambios de precio no revisa `service.*` (usa el permiso de Precios).
+
+## Product Manager, fase 2a: listas de materiales en solo lectura (2026-12-10)
+
+Listado y ficha (productos, servicios y costo) de `llx_bom_bom`, permiso `bom.read`. No escribe en
+la base. Costo: port de `Bom::calculateCosts` probado con vectores del PHP real
+(`sql/diagnostico/generar-vectores-costo-lista.php`).
+
+Corrige Dolibarr (el costo puede diferir del clásico solo en estos casos; la línea lleva aviso):
+
+- Línea de servicio sin unidad: el clásico toma la escala de la primera fila de `llx_c_units`
+  (tonelada) y calcula horas sin sentido; aquí la línea no tiene horas (con puesto o duración, 0).
+- Unidad que no es de tiempo en un servicio: el clásico usa su escala como segundos (gramos dan
+  costo negativo); aquí no tiene horas.
+- Puesto de trabajo o lista hija inexistente: el clásico corta el cálculo (total parcial, costo
+  unitario 0); aquí la línea vale 0 y se suman las demás.
+- Producto inexistente: el clásico lo calcula con el tipo del producto de la línea anterior; aquí es
+  producto. Sublistas en ciclo (el clásico no termina) y eficiencia 0 (el clásico falla): línea en 0.
+
+Pendiente:
+
+- La ficha de integros no muestra las líneas cuyo producto ya no existe (en mercavil, 2 por lista);
+  la web sí, con "Producto no encontrado". Conviene limpiar esas líneas en la fase 2b.
+- Sin permiso de exportación propio del módulo: quien ve las listas puede exportar la grilla.
