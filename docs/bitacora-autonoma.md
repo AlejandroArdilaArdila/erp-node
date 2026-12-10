@@ -1376,3 +1376,12 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
   (`npm run web:build`) compiladas, `pm2 reload erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión
   GET categorías 401, guardar y asociar por nombre 403. Commit 8d49af6. Con esto todas las pantallas
   de la tienda están en la web; falta el motor de envío (con el usuario y una tienda de pruebas).
+
+- **Mezcla de feat/nomina (Yeison) publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-08_egresos-pagos-dolibarr.sql` (faltaba en producción: INSERT en
+  `llx_paiementfourn` y `llx_paiementfourn_facturefourn`) y la línea de `llx_cesantias` de
+  `sql/2026-12-10_nomina-pagos-familia.sql`; la de `llx_nomina_empleado_familia` falló porque la
+  tabla no existe (el módulo de nómina de Dolibarr en mercaboy no la trae): correrla cuando exista;
+  mientras tanto las rutas de familia responden 503. API y web compiladas, `pm2 reload
+  erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egresos 401; sin
+  errores en el registro. Commit e2bd5d5.
