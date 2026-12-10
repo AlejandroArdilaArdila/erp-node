@@ -371,6 +371,16 @@ export class ViaticosApi {
     return firstValueFrom(this.http.post<PagoViaticoHecho>(`${BASE}/${id}/reintegro`, p));
   }
 
+  legalizar(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/legalizar`, {}));
+  }
+
+  revertirLegalizacion(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${BASE}/${id}/revertir-legalizacion`, {}),
+    );
+  }
+
   anularReintegro(id: number): Promise<{ mensaje: string }> {
     return firstValueFrom(
       this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-reintegro`, {}),

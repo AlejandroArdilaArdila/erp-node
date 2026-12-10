@@ -6063,3 +6063,38 @@ Correcciones:
 Pendiente (sigue en el ERP actual): si el viático tiene **cobro por nómina**, el pago del resto del
 saldo también quita de nómina las cuotas pendientes; erp-node lo rechaza con un aviso y se hace en
 el ERP actual hasta GV4 (cobro por nómina).
+
+## Gastos y viáticos GV4a: legalizar y revertir la legalización
+
+erp-node reemplaza `legalizar` y `revertirLegalizacion` de api_viaticos (ViaticosContabilidad). La
+nota contable la crea, numera, contabiliza y anula el motor de notas generadas de contabilidad
+(`NotasGeneradasService.crearValidada` y `NotasContablesService.anularGenerada`) en la misma
+transacción que cierra o reabre el viático. Comparador:
+`sql/diagnostico/comparar-viaticos-legalizacion.mts` (55 iguales, 0 diferencias, 19 esperadas:
+coinciden el viático, la nota con sus movimientos y el asiento, la anulación al revertir y el
+historial). Corrió con los permisos de producción: no hace falta script nuevo.
+
+Correcciones:
+- **Cuenta de anticipos de Contabilidad:** si la cuenta de anticipos de viáticos (o la de un gasto)
+  es la de anticipos de clientes o proveedores de Integros › Contabilidad
+  (`INTEGROS_CUENTA_ANTICIPO_RECIBOCAJA` / `_EGRESO`), la validación de la nota exige un proveedor
+  y crea o cruza anticipos: el PHP fallaba con «Línea N (anticipo): elige el proveedor del
+  anticipo». erp-node no la usa y dice qué cuenta cambiar. Para los anticipos de viáticos conviene
+  una cuenta propia (p. ej. 133015 A trabajadores).
+- **Fecha de la nota y del cierre:** era la UTC del servidor (después de las 19:00 ya el día
+  siguiente); ahora la de Colombia.
+- **Doble legalización:** la revisión iba fuera de la transacción; dos clics o un gasto registrado
+  a la vez podían legalizar dos veces o con otro total. erp-node bloquea el viático y revisa dentro;
+  si los gastos cambiaron, pide volver a abrirlo.
+- **Cuentas de los gastos:** `guardarNotaContable` no revisaba que existieran ni fueran de
+  movimiento (solo la revisión de la pantalla); ahora también al crear la nota.
+- **Entidad:** el viático de otra entidad se podía legalizar o revertir.
+
+Diferencias aceptadas:
+- La auditoría de la nota: el PHP la crea en borrador y audita solo la validación; el motor de
+  erp-node la audita completa como creada y validada.
+- Un viático no desembolsado responde solo «No se puede legalizar: Solo se legaliza un viático
+  desembolsado.», sin el resto de la revisión.
+
+Sigue en el ERP clásico: revertir un viático legalizado **antes** de la nota contable (asiento
+interno `gastos_viaticos`): el PHP borraba ese asiento sin revisar el periodo cerrado.

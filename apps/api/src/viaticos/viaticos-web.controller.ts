@@ -26,6 +26,7 @@ import {
 import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import {
   GastosViaticoService,
+  LegalizacionViaticoService,
   PagosViaticoService,
   SolicitudesViaticoService,
   type TienePermisoViatico,
@@ -48,6 +49,7 @@ export class ViaticosWebController {
     private readonly solicitudes: SolicitudesViaticoService,
     private readonly gastos: GastosViaticoService,
     private readonly pagos: PagosViaticoService,
+    private readonly legalizacion: LegalizacionViaticoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -359,5 +361,31 @@ export class ViaticosWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.pagos.anularReintegro(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/legalizar')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Legaliza el viático desembolsado con una nota contable validada (gastos, anticipo y la diferencia con el empleado)',
+  })
+  @ApiResponse({ status: 409, description: '{ error: "No se puede legalizar: …" }' })
+  async legalizar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.legalizacion.legalizar(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/revertir-legalizacion')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Anula la nota de legalización y devuelve el viático a Desembolsado',
+  })
+  async revertirLegalizacion(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.legalizacion.revertir(actor, id, await this.tiene(actor));
   }
 }

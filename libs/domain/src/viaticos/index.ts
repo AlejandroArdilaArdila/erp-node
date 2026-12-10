@@ -25,3 +25,4 @@ export {
   PagosViaticoService,
 } from './pagos-viatico.service.js';
 export { type BancoViatico } from './pagos-viatico.repositorio.js';
+export { LegalizacionViaticoService } from './legalizacion-viatico.service.js';

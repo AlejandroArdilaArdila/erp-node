@@ -57,8 +57,8 @@ const ESTADO_CUOTA: Record<string, string> = {
  * historial. Sobre la solicitud: editar (M), solicitar (S), aprobar (A), anular y eliminar. Con el
  * viático desembolsado: registrar gastos (R), editarlos (doble clic), eliminarlos y sus soportes.
  * Desembolsar (D) y anular el desembolso; con el viático legalizado, pagar lo gastado de más (X) y
- * anular ese pago, y registrar o anular el reintegro del saldo. La legalización y el cobro por
- * nómina (con el pago del resto) siguen en el ERP actual.
+ * anular ese pago, y registrar o anular el reintegro del saldo. Legalizar (L) con nota contable y
+ * revertir la legalización. El cobro por nómina (con el pago del resto) sigue en el ERP actual.
  */
 @Component({
   selector: 'erp-ficha-viatico',
@@ -88,6 +88,8 @@ const ESTADO_CUOTA: Record<string, string> = {
           a.eliminar ||
           f.acciones.desembolsar ||
           f.acciones.anularDesembolso ||
+          f.acciones.legalizar ||
+          f.acciones.revertirLegalizacion ||
           f.acciones.pagarExceso ||
           f.acciones.anularExceso ||
           f.acciones.reintegro ||
@@ -102,6 +104,17 @@ const ESTADO_CUOTA: Record<string, string> = {
                 (click)="pagar(f, 'desembolso')"
               >
                 <mat-icon>payments</mat-icon> Desembolsar
+              </button>
+            }
+            @if (f.acciones.legalizar) {
+              <button
+                mat-flat-button
+                erpAtajo="L"
+                [disabled]="ocupado() || hayErrores(f)"
+                [title]="hayErrores(f) ? 'Corrige lo marcado en la revisión para legalizar.' : ''"
+                (click)="legalizar(f)"
+              >
+                <mat-icon>task_alt</mat-icon> Legalizar
               </button>
             }
             @if (f.acciones.pagarExceso) {
@@ -132,6 +145,16 @@ const ESTADO_CUOTA: Record<string, string> = {
                 (click)="anularDesembolso(f)"
               >
                 <mat-icon>undo</mat-icon> Anular desembolso
+              </button>
+            }
+            @if (f.acciones.revertirLegalizacion) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                [disabled]="ocupado()"
+                (click)="revertirLegalizacion(f)"
+              >
+                <mat-icon>undo</mat-icon> Revertir legalización
               </button>
             }
             @if (f.acciones.anularExceso) {
@@ -851,14 +874,13 @@ export class FichaViatico {
     titulo: string,
     mensaje: string,
     llamar: () => Promise<{ mensaje: string }>,
-  ): Promise<void> {
-    const ok = await confirmar(this.dialogo, {
-      titulo,
-      mensaje,
+    boton: { aceptar: string; icono: string; peligro: boolean } = {
       aceptar: 'Anular',
       icono: 'undo',
       peligro: true,
-    });
+    },
+  ): Promise<void> {
+    const ok = await confirmar(this.dialogo, { titulo, mensaje, ...boton });
     if (!ok) return;
     this.ocupado.set(true);
     this.error.set(null);
@@ -892,6 +914,33 @@ export class FichaViatico {
     );
   }
 
+  protected legalizar(f: Ficha): Promise<void> {
+    const saldo = Number(f.totales.saldo);
+    const resto =
+      saldo > 0
+        ? ` Quedan ${this.pesos(f.totales.saldo)} por cobrar al empleado.`
+        : saldo < 0
+          ? ` Quedan ${this.pesos(String(-saldo))} por pagar al empleado.`
+          : '';
+    return this.anularPago(
+      f,
+      'Legalizar el viático',
+      `Se genera y valida la nota contable de la legalización de ${f.viatico.ref} (gastos por ${this.pesos(f.totales.gastado)} contra el anticipo) y el viático queda Legalizado.${resto}`,
+      () => this.api.legalizar(f.viatico.id),
+      { aceptar: 'Legalizar', icono: 'task_alt', peligro: false },
+    );
+  }
+
+  protected revertirLegalizacion(f: Ficha): Promise<void> {
+    return this.anularPago(
+      f,
+      'Revertir la legalización',
+      `Se anula la nota contable de la legalización de ${f.viatico.ref} (con su asiento) y el viático vuelve a Desembolsado para corregir los gastos.`,
+      () => this.api.revertirLegalizacion(f.viatico.id),
+      { aceptar: 'Revertir', icono: 'undo', peligro: true },
+    );
+  }
+
   protected anularReintegro(f: Ficha): Promise<void> {
     return this.anularPago(
       f,
@@ -899,6 +948,10 @@ export class FichaViatico {
       `Se anula el recibo de caja del reintegro de ${f.viatico.ref} (con su asiento y el movimiento del banco); el saldo vuelve a quedar pendiente.`,
       () => this.api.anularReintegro(f.viatico.id),
     );
+  }
+
+  protected hayErrores(f: Ficha): boolean {
+    return f.validaciones.some((v) => v.nivel === 'error');
   }
 
   protected saldoTexto(f: Ficha): string {

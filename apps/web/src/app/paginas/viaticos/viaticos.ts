@@ -65,7 +65,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
  * servidor con filtros por columna y exportar. Clic o Enter abre la ficha de consulta en el panel;
  * doble clic o Ctrl+Enter, en su ventana (/v/viaticos/:id). Sin «Ver los viáticos de todos», solo
  * los propios. «Nuevo viático» (N) crea la solicitud; editarla, aprobarla, anularla y eliminarla se
- * hace desde la ficha. Legalizar y el cobro por nómina siguen en el ERP actual.
+ * hace desde la ficha. El cobro por nómina sigue en el ERP actual.
  */
 @Component({
   selector: 'erp-viaticos',
@@ -122,7 +122,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
     <p class="nota">
-      <mat-icon>info</mat-icon> Legalizar y el cobro por nómina siguen en el ERP actual.
+      <mat-icon>info</mat-icon> El cobro por nómina sigue en el ERP actual.
     </p>
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid

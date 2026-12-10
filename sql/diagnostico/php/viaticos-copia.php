@@ -89,6 +89,8 @@ try {
 		case 'anularExceso':
 		case 'reintegro':
 		case 'anularReintegro':
+		case 'legalizar':
+		case 'revertirLegalizacion':
 			dol_include_once('/gastosviaticos/class/viaticos_contabilidad.class.php');
 			$c = new ViaticosContabilidad($db);
 			$id = (int) ($o['id'] ?? 0);
@@ -97,7 +99,7 @@ try {
 			if ($o['accion'] === 'desembolsar') $salida = $c->desembolsar($id, $fecha, $metodos, $user);
 			elseif ($o['accion'] === 'pagarExceso') $salida = $c->pagarExceso($id, $fecha, $metodos, $user);
 			elseif ($o['accion'] === 'reintegro') $salida = $c->generarReintegro($id, $fecha, $metodos, $user);
-			else $salida = $c->{$o['accion']}($id, $user);
+			else $salida = $c->{$o['accion']}($id, $user); // anular*, legalizar, revertirLegalizacion
 			break;
 		default:
 			fwrite(STDERR, "Acción no permitida\n");

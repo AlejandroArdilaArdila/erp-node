@@ -2,9 +2,11 @@ import { Module } from '@nestjs/common';
 import { MotorEgresosModule } from '@erp/domain/compras';
 import { MotorRecibosCajaModule } from '@erp/domain/facturacion';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { GastosViaticoRepositorio } from './gastos-viatico.repositorio.js';
 import { GastosViaticoService } from './gastos-viatico.service.js';
+import { LegalizacionViaticoService } from './legalizacion-viatico.service.js';
 import { PagosViaticoRepositorio } from './pagos-viatico.repositorio.js';
 import { PagosViaticoService } from './pagos-viatico.service.js';
 import { SoportesGastoArchivos } from './soportes-gasto.archivos.js';
@@ -15,7 +17,13 @@ import { ViaticosService } from './viaticos.service.js';
 
 /** Dominio viáticos: solicitudes, gastos y documentos contables de custom/gastosviaticos. */
 @Module({
-  imports: [ConfiguracionModule, DocumentosModule, MotorEgresosModule, MotorRecibosCajaModule],
+  imports: [
+    ConfiguracionModule,
+    ContabilidadModule,
+    DocumentosModule,
+    MotorEgresosModule,
+    MotorRecibosCajaModule,
+  ],
   providers: [
     ViaticosRepositorio,
     ViaticosService,
@@ -26,7 +34,14 @@ import { ViaticosService } from './viaticos.service.js';
     SoportesGastoArchivos,
     PagosViaticoRepositorio,
     PagosViaticoService,
+    LegalizacionViaticoService,
   ],
-  exports: [ViaticosService, SolicitudesViaticoService, GastosViaticoService, PagosViaticoService],
+  exports: [
+    ViaticosService,
+    SolicitudesViaticoService,
+    GastosViaticoService,
+    PagosViaticoService,
+    LegalizacionViaticoService,
+  ],
 })
 export class ViaticosModule {}
