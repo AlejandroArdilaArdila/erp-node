@@ -1486,3 +1486,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Bodega (EWM) EW2c salidas publicada (2026-12-10):** con la autorización del usuario, API y web
   compiladas y erp-node-mercaboy recargado. Health ok; sin sesión las rutas de salidas responden
   401/403; el componente está en el dist y pm2 no muestra errores. Sin GRANT nuevo. Commit 11bb691.
+
+- **Bodega (EWM) EW3a informes publicada (2026-12-10):** con la autorización del usuario, API y web
+  compiladas y erp-node-mercaboy recargado. Health ok; sin sesión existencias y movimientos
+  responden 401; los componentes están en el dist y pm2 no muestra errores. Solo lee. Commit ebffe0c.
