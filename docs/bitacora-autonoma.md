@@ -1399,3 +1399,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   (`npm run web:build`, restorecon). Commit 3e74796: ZIP y PDF combinado de varias liquidaciones, ZIP de
   desprendibles elegidos y documentos por empleado; `descargarArchivo` lee `filename*=UTF-8''`.
   Con esto todas las rutas de la API de Yeison tienen pantalla.
+
+- **Pedidos de venta PD1 publicada (2026-12-10):** con la autorización del usuario, API y web
+  (`npm run build`, `npm run web:build`, restorecon, `pm2 reload erp-node-mercaboy`). Commit f53a73f:
+  listado y ficha de consulta de pedidos (web/pedidos, commande.lire). Comparador contra Commande de
+  Dolibarr 81/0. Solo lectura: sin GRANT.
