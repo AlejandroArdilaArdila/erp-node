@@ -1431,3 +1431,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   permisos. Verificado: `/api/health` ok; sin sesión, buscar productos 401 y agregar, cambiar y
   quitar líneas 403; la ficha publicada trae «Agregar producto». Con esto Pedidos de venta queda
   completo en la web (commit 4a4bd2b).
+
+- **Gastos y viáticos GV1 publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`)
+  y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Salud ok; sin sesión, resumen y ficha
+  401 y consulta 403. Solo lee: sin script de permisos (commit ec91b02).
