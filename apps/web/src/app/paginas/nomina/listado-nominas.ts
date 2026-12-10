@@ -197,6 +197,9 @@ const MESES = [
         [showColumnChooser]="true"
         gridLines="Both"
         [enableHover]="true"
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
+        (rowSelected)="contarSeleccion()"
+        (rowDeselected)="contarSeleccion()"
         (dataStateChange)="c.cargar($event)"
         [urlFila]="sinVentana"
         (clicFila)="abrir($event)"
@@ -210,10 +213,33 @@ const MESES = [
             (csv)="exportar('csv')"
             (recargar)="recargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            <span class="seleccion">{{ seleccionados() }} elegidas</span>
+            <button
+              mat-stroked-button
+              type="button"
+              erpAtajo="Z"
+              erpAtajoEtiqueta="ZIP con el PDF de cada liquidación elegida"
+              [disabled]="seleccionados() === 0 || descargando()"
+              (click)="descargarElegidas('zip')"
+            >
+              <mat-icon>folder_zip</mat-icon> PDF de cada una (ZIP)
+            </button>
+            <button
+              mat-stroked-button
+              type="button"
+              erpAtajo="U"
+              erpAtajoEtiqueta="Un solo PDF con las liquidaciones elegidas"
+              [disabled]="seleccionados() === 0 || descargando()"
+              (click)="descargarElegidas('pdf-combinado')"
+            >
+              <mat-icon>picture_as_pdf</mat-icon> PDF combinado
+            </button>
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
-          <e-column field="llt_rowid" headerText="ID" width="90" textAlign="Right" [visible]="false">
+          <e-column type="checkbox" width="50" />
+          <e-column field="llt_rowid" [isPrimaryKey]="true" headerText="ID" width="90" textAlign="Right" [visible]="false">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="llt_rowid" tipo="numero" [filtros]="c.filtros" />
             </ng-template>
@@ -405,6 +431,11 @@ const MESES = [
   styles:
     ESTILOS_GRILLA +
     `
+    .seleccion {
+      margin-right: 0.5rem;
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.85rem;
+    }
     .cabecera-listado {
       display: flex;
       flex-wrap: wrap;
@@ -480,6 +511,8 @@ export class ListadoNominas implements OnInit {
   /** El panel se abrió desde la acción Egreso de la fila: abre el panel del egreso. */
   protected readonly egresoAlAbrir = signal(false);
   protected readonly descargando = signal(false);
+  /** Liquidaciones marcadas con la casilla. */
+  protected readonly seleccionados = signal(0);
   private readonly http = inject(HttpClient);
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
@@ -548,6 +581,24 @@ export class ListadoNominas implements OnInit {
       this.validarAlAbrir.set(false);
       this.egresoAlAbrir.set(false);
       this.abierta.set(f.original);
+    }
+  }
+
+  protected contarSeleccion(): void {
+    this.seleccionados.set(this.grilla()?.getSelectedRecords().length ?? 0);
+  }
+
+  /** Varias liquidaciones: ZIP con el PDF de cada una o un solo PDF (web/nomina/exportaciones). */
+  protected async descargarElegidas(que: 'zip' | 'pdf-combinado'): Promise<void> {
+    const ids = ((this.grilla()?.getSelectedRecords() ?? []) as Fila[]).map((f) => f.llt_rowid);
+    if (!ids.length) return;
+    this.descargando.set(true);
+    try {
+      await descargarArchivo(this.http, `/api/web/nomina/exportaciones/${que}`, { ids });
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    } finally {
+      this.descargando.set(false);
     }
   }
 

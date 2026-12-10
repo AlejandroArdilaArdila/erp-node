@@ -33,6 +33,8 @@ import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
+import { PanelLateral } from '../../nucleo/panel-lateral';
+import { DocumentosFicha } from '../../nucleo/pestanas-ficha';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
@@ -124,6 +126,8 @@ const pesos = (t: string | null | undefined) =>
     MatButtonModule,
     MatIconModule,
     MatTooltipModule,
+    DocumentosFicha,
+    PanelLateral,
     ValidacionNomina,
     VistaGrilla,
   ],
@@ -155,6 +159,15 @@ const pesos = (t: string | null | undefined) =>
       <button mat-stroked-button type="button" erpAtajo="D" [disabled]="descargando()" (click)="descargar('desprendibles')">
         <mat-icon>folder_zip</mat-icon> Desprendibles (ZIP)
       </button>
+      <button
+        mat-stroked-button
+        type="button"
+        erpAtajo="Z"
+        [disabled]="descargando() || seleccionados() === 0"
+        (click)="desprendiblesElegidos()"
+      >
+        <mat-icon>checklist</mat-icon> Desprendibles elegidos ({{ seleccionados() }})
+      </button>
       @if (puedeEnviar()) {
         <button mat-stroked-button type="button" erpAtajo="B" (click)="correo.set(!correo())">
           <mat-icon>forward_to_inbox</mat-icon> Enviar por correo
@@ -180,6 +193,15 @@ const pesos = (t: string | null | undefined) =>
         (cerrar)="validacion.set(false)"
         (validada)="alValidar($event)"
       />
+    }
+    @if (documentos(); as d) {
+      <erp-panel-lateral
+        titulo="Documentos"
+        [subtitulo]="d.t_ref + ' · ' + d.fullname"
+        (cerrar)="documentos.set(null)"
+      >
+        <erp-documentos-ficha [base]="'/api/web/nomina/desprendibles/' + d.t_rowid" />
+      </erp-panel-lateral>
     }
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -209,6 +231,9 @@ const pesos = (t: string | null | undefined) =>
         [enableHover]="true"
         (dataStateChange)="c.cargar($event)"
         [urlFila]="urlFila"
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
+        (rowSelected)="contarSeleccion()"
+        (rowDeselected)="contarSeleccion()"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -222,6 +247,8 @@ const pesos = (t: string | null | undefined) =>
           />
         </ng-template>
         <e-columns>
+          <e-column type="checkbox" width="50" />
+          <e-column field="t_rowid" [isPrimaryKey]="true" headerText="Id" width="80" [visible]="false" [allowFiltering]="false" />
           <e-column field="t_ref" headerText="Referencia" width="170" [visible]="false">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="t_ref" tipo="texto" [filtros]="c.filtros" />
@@ -284,6 +311,15 @@ const pesos = (t: string | null | undefined) =>
                 (click)="$event.stopPropagation(); descargarDesprendible(f)"
               >
                 <mat-icon>receipt_long</mat-icon>
+              </button>
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Documentos"
+                [attr.aria-label]="'Documentos de la liquidación de ' + f.fullname"
+                (click)="$event.stopPropagation(); documentos.set(f)"
+              >
+                <mat-icon>folder_open</mat-icon>
               </button>
             </ng-template>
           </e-column>
@@ -421,6 +457,10 @@ export class DetalleLiquidacion implements OnInit {
 
   protected readonly error = signal<string | null>(null);
   protected readonly descargando = signal(false);
+  /** Filas marcadas con la casilla (para el ZIP de desprendibles elegidos). */
+  protected readonly seleccionados = signal(0);
+  /** Fila cuyos documentos están abiertos en el panel. */
+  protected readonly documentos = signal<Fila | null>(null);
   /** El formulario para enviar los desprendibles por correo abierto. */
   protected readonly correo = signal(false);
   /** Solo nóminas liquidadas (validadas), como Dolibarr. */
@@ -494,6 +534,28 @@ export class DetalleLiquidacion implements OnInit {
 
   protected descargar(que: 'excel' | 'pdf' | 'desprendibles'): Promise<void> {
     return this.bajar(`/api/web/nomina/nominas/${this.liquidacion().llt_rowid}/${que}`);
+  }
+
+  protected contarSeleccion(): void {
+    this.seleccionados.set(this.grilla()?.getSelectedRecords().length ?? 0);
+  }
+
+  /** ZIP con los desprendibles de las filas marcadas (POST desprendibles/zip). */
+  protected desprendiblesElegidos(): Promise<void> {
+    const ids = ((this.grilla()?.getSelectedRecords() ?? []) as Fila[]).map((f) => f.t_rowid);
+    return this.bajarPost('/api/web/nomina/desprendibles/zip', { ids });
+  }
+
+  private async bajarPost(url: string, cuerpo: unknown): Promise<void> {
+    this.descargando.set(true);
+    this.error.set(null);
+    try {
+      await descargarArchivo(this.http, url, cuerpo);
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.descargando.set(false);
+    }
   }
 
   protected descargarDesprendible(f: Fila): Promise<void> {
