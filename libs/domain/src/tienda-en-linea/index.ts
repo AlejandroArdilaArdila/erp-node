@@ -32,3 +32,9 @@ export {
   type PromocionTiendaFila,
   type ResumenPromocionesTienda,
 } from './promociones-tienda.repositorio.js';
+export {
+  CAMPOS_TIENDA,
+  type ConfiguracionTienda,
+  type PruebaConexionTienda,
+  TiendaConfigService,
+} from './tienda-config.service.js';

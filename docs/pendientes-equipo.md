@@ -5547,3 +5547,21 @@ Hallazgo sin corregir (para el equipo del agente):
   (`userVerifyMode`): el equipo sigue con el método que tenga configurado localmente. Hace falta que
   el agente lo lea de `GET /integrostime/config` (API del ERP actual) o que viaje en los parámetros de la
   sincronización.
+
+## Tienda en línea: configuración en la web (2026-12-10)
+
+Pantalla `Tienda en línea → Configuración` (reemplaza `custom/integrosecommerce/admin/setup.php`).
+Solo administradores, como el ERP actual. Comparador: `sql/diagnostico/comparar-tienda-config.mts`
+(página real por `php/tienda-config-copia.php`). "Probar conexión" y la lista de categorías de la
+tienda solo hacen GET a su API de integración; el envío sigue en la tarea programada del ERP actual.
+
+Correcciones respecto al ERP actual:
+
+- **El prefijo del externalId no se puede cambiar si ya hay productos en la tienda.** El ERP actual
+  solo lo advertía en el texto: al cambiarlo, la siguiente sincronización creaba los productos otra
+  vez con el prefijo nuevo (duplicados en la tienda).
+- **Prefijo con caracteres no permitidos.** El ERP actual los quitaba en silencio ("M B!" → "MB");
+  ahora avisa.
+- **Máximo de imágenes fuera de 1 a 10.** El ERP actual lo cambiaba en silencio; ahora avisa.
+- **La clave de API nunca llega al navegador.** Se guarda cifrada (dolcrypt) y la tarea del ERP
+  actual la lee igual (lo comprueba el comparador).

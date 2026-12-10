@@ -265,3 +265,61 @@ export class PromocionesTiendaApi {
     );
   }
 }
+
+export interface ConfiguracionTienda {
+  url: string;
+  tieneClave: boolean;
+  habilitado: boolean;
+  pausado: boolean;
+  categoriaRaiz: number | null;
+  categoriaExcluir: number | null;
+  categoriaDefecto: string;
+  campos: string[];
+  camposDisponibles: Array<{ valor: string; etiqueta: string }>;
+  ivaCero: 'exento' | '0';
+  bodegas: number[];
+  controlarStock: boolean;
+  exigirImagen: boolean;
+  maxImagenes: number;
+  prefijo: string;
+  prefijoEnUso: boolean;
+  contactoDocTercero: boolean;
+}
+
+export type DatosConfiguracionTienda = Omit<
+  ConfiguracionTienda,
+  'tieneClave' | 'camposDisponibles' | 'prefijoEnUso'
+> & { clave: string };
+
+/** /api/web/tienda-en-linea/configuracion (admin/setup.php). Solo administradores. */
+@Injectable({ providedIn: 'root' })
+export class ConfigTiendaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/tienda-en-linea/configuracion';
+
+  configuracion(): Promise<ConfiguracionTienda> {
+    return firstValueFrom(this.http.get<ConfiguracionTienda>(this.base));
+  }
+
+  guardar(datos: DatosConfiguracionTienda): Promise<{ mensaje: string; avisos: string[] }> {
+    return firstValueFrom(this.http.put<{ mensaje: string; avisos: string[] }>(this.base, datos));
+  }
+
+  probar(): Promise<{ ok: boolean; mensaje: string; avisos: string[] }> {
+    return firstValueFrom(
+      this.http.post<{ ok: boolean; mensaje: string; avisos: string[] }>(`${this.base}/probar`, {}),
+    );
+  }
+
+  categoriasTienda(): Promise<{
+    categorias: Array<{ slug: string; nombre: string }> | null;
+    error: string | null;
+  }> {
+    return firstValueFrom(
+      this.http.get<{
+        categorias: Array<{ slug: string; nombre: string }> | null;
+        error: string | null;
+      }>(`${this.base}/categorias-tienda`),
+    );
+  }
+}

@@ -41,6 +41,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/tienda-en-linea/promociones-tienda').then((m) => m.PromocionesTienda),
   'tienda-productos': () =>
     import('./paginas/tienda-en-linea/productos-tienda').then((m) => m.ProductosTienda),
+  'tienda-configuracion': () =>
+    import('./paginas/tienda-en-linea/config-tienda').then((m) => m.ConfigTienda),
   promociones: () =>
     import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
   stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),
