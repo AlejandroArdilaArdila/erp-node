@@ -1499,3 +1499,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Bodega (EWM) EW4a remisiones (consulta) publicada (2026-12-10):** con la autorización del
   usuario, API y web compiladas y `erp-node-mercaboy` recargado. `/api/health` ok; sin sesión las
   rutas `remisiones/salida`, `remisiones/entrada` y la ficha responden 401. Solo lee; sin GRANT.
+
+- **Bodega (EWM) EW4b1 validar y eliminar remisiones publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_bodega-remisiones.sql` (verificado con SHOW GRANTS: DELETE en las cuatro tablas de
+  remisiones). API y web compiladas y `erp-node-mercaboy` recargado. `/api/health` ok; sin sesión
+  validar y eliminar responden 403 y el listado 401.
