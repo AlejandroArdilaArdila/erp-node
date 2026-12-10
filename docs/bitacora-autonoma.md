@@ -1478,3 +1478,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Bodega (EWM) EW2a recepciones publicada (2026-12-10):** el usuario corrió
   `sql/2026-12-10_bodega-recepciones.sql` (verificado con SHOW GRANTS); API y web compiladas,
   erp-node-mercaboy recargado; health ok, rutas de recepciones responden 401/403 sin sesión.
+
+- **Bodega (EWM) EW2b almacenados publicada (2026-12-10):** con la autorización del usuario, API y
+  web compiladas, erp-node-mercaboy recargado; health ok, rutas de almacenados responden 401/403 sin
+  sesión. Sin script de permisos nuevo.
