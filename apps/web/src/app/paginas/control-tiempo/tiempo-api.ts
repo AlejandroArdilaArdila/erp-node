@@ -180,3 +180,22 @@ export class RegistrosTiempoApi {
     return firstValueFrom(this.http.delete<{ ok: true }>(`${BASE}/${id}`));
   }
 }
+
+export type EstadoHorario = 'configurado' | 'rotativo' | 'falta';
+export interface HorarioEmpleadoFila {
+  id: number;
+  nombre: string;
+  login: string;
+  estado: EstadoHorario;
+  detalle: string;
+}
+
+/** Control de tiempo · Estado de horarios (/api/web/control-tiempo/horarios). */
+@Injectable({ providedIn: 'root' })
+export class HorariosTiempoApi {
+  private readonly http = inject(HttpClient);
+
+  estado(): Promise<HorarioEmpleadoFila[]> {
+    return firstValueFrom(this.http.get<HorarioEmpleadoFila[]>('/api/web/control-tiempo/horarios'));
+  }
+}

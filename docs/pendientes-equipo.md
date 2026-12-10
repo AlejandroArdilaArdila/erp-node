@@ -5426,3 +5426,16 @@ actual; corregirlo exige decidir con qué hora quedaron las marcas existentes an
 
 Permiso nuevo: eliminar anula la marcación (`UPDATE … SET status = 0`), y `erp_node` solo tenía
 SELECT sobre `llx_integrostime_registro`: `sql/2026-12-10_tiempo-registros.sql`.
+
+## Control de tiempo: Estado de horarios vacío en mercaboy (2026-12-10)
+
+`custom/integrostime/horarios_list.php` une `llx_iac_schedule_profile` para mostrar el nombre del
+perfil de horario, y esa tabla solo existe con integrosac instalado. En mercaboy la consulta falla y
+la página muestra la lista vacía, con 0 configurados, 0 rotativos y 0 sin configurar. Además, con
+varias jornadas un empleado salía repetido.
+
+**erp-node:** "Control de tiempo → Estado de horarios" solo consulta los perfiles si la tabla existe
+y toma una jornada por empleado (la activa de menor id, como `getHorasSemanaEsperadas`).
+"Alertas de incumplimiento" reemplaza `alertas_list.php` con la misma consulta de Registros
+filtrada por alerta. Comparador `sql/diagnostico/comparar-tiempo-horarios.mts`: 9 iguales, 0
+diferencias, 1 esperada (la lista vacía sin integrosac; con la tabla creada coincide fila por fila).

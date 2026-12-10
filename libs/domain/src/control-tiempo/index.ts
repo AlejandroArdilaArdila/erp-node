@@ -24,3 +24,8 @@ export {
   periodoTiempo,
   RegistrosTiempoService,
 } from './registros-tiempo.service.js';
+export {
+  type EstadoHorario,
+  type HorarioEmpleadoFila,
+  HorariosTiempoService,
+} from './horarios-tiempo.service.js';
