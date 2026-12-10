@@ -1,0 +1,175 @@
+import { HttpClient } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
+
+const BASE = '/api/web/viaticos';
+
+/** Estados del viático (llx_gastosviaticos_solicitud_viaticos.estado). */
+export const ESTADOS_VIATICO: Record<number, string> = {
+  0: 'Borrador',
+  1: 'Solicitado',
+  2: 'Aprobado',
+  3: 'Desembolsado',
+  4: 'Legalizado',
+  5: 'Anulado',
+};
+
+/** Fila de `POST /api/web/viaticos/consulta`. Montos: texto decimal. */
+export interface ViaticoFila {
+  id: number;
+  ref: string;
+  estado: number;
+  estadoTexto: string;
+  solicitante: string;
+  aprobador: string;
+  descripcion: string;
+  fechaSolicitud: string | null;
+  fechaAprobacion: string | null;
+  fechaEntrega: string | null;
+  fechaCierre: string | null;
+  montoSolicitado: string;
+  montoAprobado: string;
+  montoGastado: string;
+  /** Aprobado − gastado; solo desembolsados y legalizados. Negativo: gastó de más. */
+  saldo: string | null;
+  idEgreso: number | null;
+  refEgreso: string | null;
+  diasAbierto: number | null;
+}
+
+export interface ResumenViaticos {
+  anio: number;
+  diasAlerta: number;
+  porAprobar: number;
+  montoPorAprobar: string;
+  sinLegalizar: number;
+  saldoAbierto: string;
+  vencidos: number;
+  legalizadoAnio: string;
+  cantLegalizadoAnio: number;
+}
+
+export interface GastoViatico {
+  id: number;
+  fecha: string | null;
+  concepto: string;
+  tercero: string | null;
+  cuenta: string;
+  cuentaNombre: string | null;
+  centroCostos: string | null;
+  valor: string;
+  base: string;
+  sinSoporte: boolean;
+  soportes: number;
+}
+
+export interface DocumentoViatico {
+  tipo: 'egreso' | 'nota' | 'recibo';
+  titulo: string;
+  id: number;
+  ref: string;
+  existe: boolean;
+  anulado: boolean;
+  valor: string | null;
+  fecha: string | null;
+}
+
+export interface LineaAsientoViatico {
+  cuenta: string;
+  nombre: string | null;
+  debito: string;
+  credito: string;
+}
+
+export interface CuotaCobroViatico {
+  id: number;
+  desde: string;
+  hasta: string;
+  valor: string;
+  estado: 'aplicada' | 'en_borrador' | 'pendiente';
+}
+
+export interface FichaViatico {
+  viatico: {
+    id: number;
+    ref: string;
+    estado: number;
+    estadoTexto: string;
+    idSolicitante: number;
+    solicitante: string;
+    aprobador: string;
+    descripcion: string;
+    montoSolicitado: string;
+    montoAprobado: string;
+    fechaSolicitud: string | null;
+    fechaAprobacion: string | null;
+    fechaEntrega: string | null;
+    fechaCierre: string | null;
+  };
+  totales: {
+    aprobado: string;
+    gastado: string;
+    saldo: string;
+    sinSoporte: string;
+    cantSinSoporte: number;
+    porCobrar: string;
+    porPagar: string;
+  };
+  gastos: GastoViatico[];
+  documentos: DocumentoViatico[];
+  asiento: { real: boolean; lineas: LineaAsientoViatico[] };
+  validaciones: Array<{ nivel: 'ok' | 'aviso' | 'error'; texto: string }>;
+  historial: Array<{ fecha: string; accion: string; detalle: string; usuario: string }>;
+  cobroNomina: {
+    id: number;
+    etiqueta: string;
+    activo: boolean;
+    cuotas: CuotaCobroViatico[];
+    total: string;
+    aplicado: string;
+    programado: string;
+    pendiente: string;
+    cuotasPorDescontar: string;
+    nominas: Array<{ ref: string; validada: boolean; valor: string }>;
+  } | null;
+  motivoGastosBloqueados: string;
+}
+
+export const ORDENABLES_VIATICO = [
+  'id',
+  'ref',
+  'estado',
+  'solicitante',
+  'aprobador',
+  'descripcion',
+  'fechaSolicitud',
+  'fechaAprobacion',
+  'fechaEntrega',
+  'fechaCierre',
+  'montoSolicitado',
+  'montoAprobado',
+  'montoGastado',
+  'saldo',
+  'refEgreso',
+  'diasAbierto',
+] as const;
+
+@Injectable({ providedIn: 'root' })
+export class ViaticosApi {
+  private readonly http = inject(HttpClient);
+
+  consultar(c: ConsultaServidor): Promise<{ filas: ViaticoFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: ViaticoFila[]; total: number }>(`${BASE}/consulta`, c),
+    );
+  }
+
+  resumen(): Promise<ResumenViaticos> {
+    return firstValueFrom(this.http.get<ResumenViaticos>(`${BASE}/resumen`));
+  }
+
+  ficha(id: number): Promise<FichaViatico> {
+    return firstValueFrom(this.http.get<FichaViatico>(`${BASE}/${id}`));
+  }
+}

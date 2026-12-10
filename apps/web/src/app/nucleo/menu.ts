@@ -231,7 +231,7 @@ export const MENU: GrupoMenu[] = [
         clave: 'gastos',
         titulo: 'Gastos y viáticos',
         icono: 'receipt_long',
-        permiso: 'gastosviaticos',
+        permiso: 'gastosviaticos.solicitudes.show_list_viaticos',
         dolibarr: 'GASTOSVIATICOS',
       },
     ],

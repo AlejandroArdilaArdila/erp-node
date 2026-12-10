@@ -5929,3 +5929,19 @@ Pendiente:
 - La `alerta` de la contabilización automática del movimiento siempre va vacía (con la
   contabilización automática encendida la API responde 409 en lugar de mover).
 - Las pantallas web (configuración, ficha y entregas) no hacen parte de esta entrega.
+
+## Gastos y viáticos GV1: listado, resumen y ficha de consulta (custom/gastosviaticos)
+
+erp-node muestra el listado (`viaticos_list.php`), las tarjetas de resumen y la ficha
+(`detalle_viatico.php`) con las mismas reglas de visibilidad de `api_viaticos`. Comparador:
+`sql/diagnostico/comparar-viaticos.mts` (18 iguales, 0 diferencias, 1 esperada).
+
+- **Ficha de otra entidad:** `api_viaticos::ficha` buscaba el viático solo por id, sin revisar la
+  entidad; erp-node responde 404 («El viático no existe.»). Es la diferencia esperada del comparador.
+- **Fecha de hoy:** las revisiones para legalizar (fechas de gastos futuras, días abierto) usaban la
+  fecha UTC del servidor; después de las 19:00 ya era el día siguiente. erp-node usa la hora local.
+- **Texto heredado sin cambiar:** «Falta configurar la cuenta de cuenta por pagar al empleado…»
+  repite «cuenta» porque así lo arma `ViaticosContabilidad::cuentaConfigurada`; se mantuvo igual
+  para que el comparador coincida. Se puede pulir cuando la legalización pase a erp-node (GV4).
+- Siguen en el ERP actual: crear y editar la solicitud, aprobar, desembolsar, legalizar, reintegro,
+  pago del exceso, cobro por nómina, soportes, PDF y la configuración (GV2–GV5).

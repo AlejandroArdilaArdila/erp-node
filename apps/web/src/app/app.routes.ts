@@ -21,6 +21,7 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   presupuestos: () =>
     import('./paginas/presupuestos/presupuestos').then((m) => m.PresupuestosPagina),
   pedidos: () => import('./paginas/pedidos/pedidos').then((m) => m.PedidosPagina),
+  gastos: () => import('./paginas/viaticos/viaticos').then((m) => m.ViaticosPagina),
   precios: () => import('./paginas/precios/cambios-precio').then((m) => m.CambiosPrecio),
   contabilidad: () =>
     import('./paginas/contabilidad/contabilidad').then((m) => m.ContabilidadPagina),
@@ -123,6 +124,14 @@ export const routes: Routes = [
         canActivate: [permisoGuard],
         data: { permiso: 'commande.lire' },
         loadComponent: () => import('./paginas/pedidos/ventana-pedido').then((m) => m.VentanaPedido),
+      },
+      {
+        path: 'viaticos/:id',
+        title: 'Viático · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'gastosviaticos.solicitudes.view_viatico' },
+        loadComponent: () =>
+          import('./paginas/viaticos/ventana-viatico').then((m) => m.VentanaViatico),
       },
       {
         path: 'recibos/:id',
