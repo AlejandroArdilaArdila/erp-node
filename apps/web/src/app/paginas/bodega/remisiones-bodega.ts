@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   input,
+  output,
   type OnInit,
   signal,
   untracked,
@@ -13,9 +14,11 @@ import {
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import {
   FilterService,
   GridModule,
@@ -25,6 +28,7 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -45,7 +49,7 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
 /** Ficha de consulta de una remisión: datos, líneas con sus lotes, totales y notas. */
 @Component({
   selector: 'erp-ficha-remision',
-  imports: [BarraGrilla, GridModule, MatIconModule, VistaGrilla],
+  imports: [Atajo, BarraGrilla, GridModule, MatButtonModule, MatIconModule, VistaGrilla],
   providers: [SortService, FilterService, ToolbarService, ResizeService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -53,6 +57,26 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
     @if (ficha(); as r) {
+      @if (r.puedeCambiar && r.fkStatut === 0) {
+        <div class="acciones">
+          @if (r.lineas.length > 0) {
+            <button mat-flat-button erpAtajo="D" (click)="validar(r)" [disabled]="ocupado()">
+              <mat-icon>check</mat-icon> Validar
+            </button>
+          } @else {
+            <span class="tenue">La remisión no tiene líneas: agréguelas para validarla.</span>
+          }
+          <button
+            mat-stroked-button
+            class="peligro"
+            erpAtajo="X"
+            (click)="eliminar(r)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>delete</mat-icon> Eliminar
+          </button>
+        </div>
+      }
       <dl class="datos">
         <dt>Estado</dt>
         <dd>
@@ -147,7 +171,7 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
         </dl>
       }
       <p class="aviso">
-        <mat-icon>info</mat-icon> Crear, editar y validar remisiones sigue en el ERP clásico.
+        <mat-icon>info</mat-icon> Crear y editar remisiones y sus líneas sigue en el ERP clásico.
       </p>
     } @else if (!error()) {
       <p class="aviso">Cargando…</p>
@@ -182,6 +206,18 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
     .conteo {
       font-weight: 500;
     }
+    .acciones {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .peligro {
+      color: var(--mat-sys-error);
+    }
+    .tenue {
+      color: var(--mat-sys-on-surface-variant);
+    }
     .error,
     .aviso {
       display: flex;
@@ -200,9 +236,17 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
 export class FichaRemisionBodega {
   private readonly api = inject(RemisionesBodegaApi);
 
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
+
   readonly tipo = input.required<TipoRemision>();
   readonly id = input.required<number>();
+  /** Se validó: la grilla recarga. */
+  readonly cambiada = output<{ ref: string }>();
+  /** Se eliminó: la grilla recarga y el panel se cierra. */
+  readonly eliminada = output<void>();
 
+  protected readonly ocupado = signal(false);
   protected readonly ficha = signal<FichaRemision | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly pesos = pesos;
@@ -226,6 +270,51 @@ export class FichaRemisionBodega {
     } catch (e) {
       this.ficha.set(null);
       this.error.set(mensajeDeError(e));
+    }
+  }
+
+  protected async validar(r: FichaRemision): Promise<void> {
+    const provisional = /^\(?PROV/i.test(r.ref);
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Validar la remisión',
+      mensaje: `${r.ref} ${provisional ? 'toma su número definitivo' : 'conserva su número'} y queda validada, lista para facturar.`,
+      aceptar: 'Validar',
+      icono: 'check',
+    });
+    if (!ok) return;
+    await this.accion(async () => {
+      const res = await this.api.validar(this.tipo(), r.id);
+      this.aviso.open(res.mensaje, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit({ ref: res.ref });
+      await this.cargar();
+    });
+  }
+
+  protected async eliminar(r: FichaRemision): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar la remisión',
+      mensaje: `Se elimina ${r.ref} con sus líneas. No se puede deshacer.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+      icono: 'delete',
+    });
+    if (!ok) return;
+    await this.accion(async () => {
+      const res = await this.api.eliminar(this.tipo(), r.id);
+      this.aviso.open(res.mensaje, 'Cerrar', { duration: 5000 });
+      this.eliminada.emit();
+    });
+  }
+
+  private async accion(trabajo: () => Promise<void>): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await trabajo();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
     }
   }
 
@@ -348,7 +437,12 @@ const PLANTILLA = `
       [subtitulo]="titulo"
       (cerrar)="abierta.set(null)"
     >
-      <erp-ficha-remision [tipo]="tipo" [id]="a.id" />
+      <erp-ficha-remision
+        [tipo]="tipo"
+        [id]="a.id"
+        (cambiada)="abierta.set({ id: a.id, ref: $event.ref, tercero: a.tercero }); cargar()"
+        (eliminada)="abierta.set(null); cargar()"
+      />
     </erp-panel-lateral>
   }
 `;

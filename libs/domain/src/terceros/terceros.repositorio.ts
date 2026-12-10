@@ -1,6 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { contactos, LEGACY_DB, type LegacyDb, terceros, tercerosComerciales } from '@erp/database';
-import { and, asc, eq, inArray, like, or } from 'drizzle-orm';
+import {
+  contactos,
+  LEGACY_DB,
+  type LegacyDb,
+  type LegacyEjecutor,
+  terceros,
+  tercerosComerciales,
+} from '@erp/database';
+import { and, asc, eq, inArray, like, or, sql } from 'drizzle-orm';
 
 export interface ProveedorAsignado {
   id: number;
@@ -12,6 +19,16 @@ export interface ProveedorAsignado {
 @Injectable()
 export class TercerosRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+
+  /** Societe::setAsCustomer: cliente (1), o cliente y prospecto (3) si lo era y se conservan. */
+  async marcarCliente(tx: LegacyEjecutor, idTercero: number, conservarProspecto: boolean) {
+    await tx
+      .update(terceros)
+      .set({
+        client: conservarProspecto ? sql`CASE WHEN client IN (2, 3) THEN 3 ELSE 1 END` : 1,
+      })
+      .where(eq(terceros.rowid, idTercero));
+  }
 
   /** Proveedores (fournisseur = 1) donde el usuario figura como vendedor. */
   async proveedoresAsignados(idUsuario: number): Promise<ProveedorAsignado[]> {

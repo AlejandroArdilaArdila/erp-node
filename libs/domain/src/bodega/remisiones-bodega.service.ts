@@ -75,6 +75,8 @@ export interface FichaRemision extends RemisionListado {
   notaPublica: string;
   notaPrivada: string;
   lineas: LineaRemision[];
+  /** «Crear remisiones de …»: puede validar o eliminar el borrador. */
+  puedeCambiar: boolean;
 }
 
 const dec = (v: string) => Decimal.desdeTexto(v || '0').toString();
@@ -220,6 +222,7 @@ export class RemisionesBodegaService {
       notaPublica: cabecera.notaPublica,
       notaPrivada: cabecera.notaPrivada,
       lineas: await this.lineasConNombres(lineas),
+      puedeCambiar: this.puede(actor, tiene, `create_remisiones_${tipo}`),
     };
   }
 

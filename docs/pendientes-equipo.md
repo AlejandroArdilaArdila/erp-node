@@ -6299,3 +6299,28 @@ Corrige integros (`class/api_remision.class.php` y `api_remisionFourn.class.php`
 - **Anulada:** la remisión anulada (`fk_statut` 3) salía como «Estado no seteado».
 - **Inyección SQL:** el filtro `where`, `orderBy`, `limit` y las fechas del rango llegaban de la
   petición y se pegaban en la consulta. En erp-node se filtra en la grilla y por fechas validadas.
+
+## Bodega (EWM) · EW4b1 validar y eliminar remisiones
+
+erp-node: en la ficha de la remisión (salida y entrada), **Validar** (D) un borrador con líneas y
+**Eliminar** (X) un borrador. Exige «Crear remisiones de salida/entrada» (el ERP clásico pedía los
+permisos de facturas de proveedor). Comparador: `sql/diagnostico/comparar-bodega-remisiones-acciones.mts`
+(11 iguales, 0 diferencias, 6 esperadas). Permiso nuevo: `sql/2026-12-10_bodega-remisiones.sql`.
+
+Corrige integros (`class/remision.class.php` y `remision_fourn.class.php`, copias de la clase de facturas):
+
+- **Validar dispara el evento de facturas (`BILL_VALIDATE`) con la remisión.** La rutina de integros
+  `billValidate` toma el número de la remisión como si fuera el de una factura: a la **factura con
+  ese mismo número** le quita el bloqueo de usuario y la marca de pedido (comprobado en el
+  comparador) y puede ajustarle las líneas de regalo. También deja al prospecto solo como cliente
+  (1) y, con períodos bloqueados en modo «rechazar», aplica a la remisión el bloqueo contable de
+  facturas. erp-node no dispara nada de facturas: valida, numera y marca al cliente como lo hace
+  `Societe::setAsCustomer` (el prospecto queda «cliente y prospecto», 3).
+- **Anular (`setCanceled`)**, sin botón en la ficha, desvincula los descuentos de la factura cuyo
+  número coincide con el de la remisión (`societe_remise_except.fk_facture = id de la remisión`).
+  erp-node no ofrece anular.
+- La clase valida una remisión **sin líneas** o **ya validada** (cambia el validador y la fecha); la
+  ficha solo escondía el botón. erp-node lo rechaza.
+- La remisión de **entrada** marcaba al **proveedor como cliente** (`setAsCustomer`). erp-node no.
+- Sin máscara de numeración (`INTEGROSEWM_REMISIONES_SALIDA_MASCARA` / `…_ENTRADA_MASCARA`) el ERP
+  clásico fallaba sin mensaje; erp-node pide configurarla.

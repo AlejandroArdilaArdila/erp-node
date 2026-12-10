@@ -26,6 +26,7 @@ import {
   ConteoBodegaService,
   InformesBodegaService,
   RecepcionesBodegaService,
+  RemisionesAccionesService,
   RemisionesBodegaService,
   SalidasBodegaService,
   type TienePermisoBodega,
@@ -60,6 +61,7 @@ export class BodegaWebController {
     private readonly informes: InformesBodegaService,
     private readonly conteo: ConteoBodegaService,
     private readonly remisiones: RemisionesBodegaService,
+    private readonly accionesRemision: RemisionesAccionesService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -301,5 +303,29 @@ export class BodegaWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.remisiones.ficha(actor, await this.tiene(actor), tipo, id);
+  }
+
+  @Post('remisiones/:tipo/:id/validar')
+  @ApiOperation({ summary: 'Valida el borrador: toma el número con la máscara de remisiones' })
+  @ApiResponse({
+    status: 409,
+    description: '{ error: "Agregue al menos una línea antes de validar." }',
+  })
+  async validarRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.accionesRemision.validar(actor, await this.tiene(actor), tipo, id);
+  }
+
+  @Delete('remisiones/:tipo/:id')
+  @ApiOperation({ summary: 'Elimina una remisión en borrador con sus líneas' })
+  async eliminarRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.accionesRemision.eliminar(actor, await this.tiene(actor), tipo, id);
   }
 }

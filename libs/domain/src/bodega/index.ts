@@ -50,3 +50,4 @@ export {
   RemisionesBodegaService,
 } from './remisiones-bodega.service.js';
 export { type TipoRemision } from './remisiones.repositorio.js';
+export { MASCARA_REMISION, RemisionesAccionesService } from './remisiones-acciones.service.js';

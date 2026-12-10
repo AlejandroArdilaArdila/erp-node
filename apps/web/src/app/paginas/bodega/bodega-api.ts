@@ -510,6 +510,7 @@ export interface FichaRemision extends RemisionListado {
   notaPublica: string;
   notaPrivada: string;
   lineas: LineaRemision[];
+  puedeCambiar: boolean;
 }
 
 export interface ListadoRemisiones {
@@ -538,5 +539,18 @@ export class RemisionesBodegaApi {
 
   ficha(tipo: TipoRemision, id: number): Promise<FichaRemision> {
     return firstValueFrom(this.http.get<FichaRemision>(`${this.base}/${tipo}/${id}`));
+  }
+
+  validar(tipo: TipoRemision, id: number): Promise<{ id: number; ref: string; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string; mensaje: string }>(
+        `${this.base}/${tipo}/${id}/validar`,
+        {},
+      ),
+    );
+  }
+
+  eliminar(tipo: TipoRemision, id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.delete<{ mensaje: string }>(`${this.base}/${tipo}/${id}`));
   }
 }

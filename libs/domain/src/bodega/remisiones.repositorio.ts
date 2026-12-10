@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { LEGACY_DB, type LegacyDb, PREFIJO_LEGADO } from '@erp/database';
+import { LEGACY_DB, type LegacyDb, type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 
 type Fila = Record<string, unknown>;
@@ -83,9 +83,14 @@ const dinero = (col: string) => raw(`CAST(COALESCE(${col}, 0) AS DECIMAL(24,8))`
 export class RemisionesRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
 
-  private async filas(consulta: SQL): Promise<Fila[]> {
-    const [resultado] = (await this.db.execute(consulta)) as unknown as [Fila[]];
+  private async filas(consulta: SQL, tx?: LegacyEjecutor): Promise<Fila[]> {
+    const [resultado] = (await (tx ?? this.db).execute(consulta)) as unknown as [Fila[]];
     return resultado;
+  }
+
+  private async afectadas(tx: LegacyEjecutor, consulta: SQL): Promise<number> {
+    const [r] = (await tx.execute(consulta)) as unknown as [{ affectedRows: number }];
+    return r.affectedRows;
   }
 
   private columnas(tipo: TipoRemision): SQL {
@@ -181,5 +186,81 @@ export class RemisionesRepositorio {
       esServicio: n(f.product_type) === 1,
       lotes: texto(f.detalle_lotes),
     }));
+  }
+
+  /** Lo necesario para cambiar el estado, bloqueando la remisión (FOR UPDATE). */
+  async paraCambiar(
+    tx: LegacyEjecutor,
+    tipo: TipoRemision,
+    entity: number,
+    id: number,
+  ): Promise<{
+    id: number;
+    ref: string;
+    idTercero: number;
+    fkStatut: number;
+    idFactura: number | null;
+    lineas: number;
+  } | null> {
+    const c = TABLAS[tipo];
+    const filas = await this.filas(
+      sql`SELECT r.rowid, r.ref, r.fk_soc, r.fk_statut, r.${raw(c.factura)} AS fk_factura
+          FROM ${tabla(c.cabecera)} r WHERE r.rowid = ${id} AND r.entity = ${entity} FOR UPDATE`,
+      tx,
+    );
+    const f = filas[0];
+    if (!f) return null;
+    const [cuenta] = await this.filas(
+      sql`SELECT COUNT(*) AS n FROM ${tabla(c.detalle)} WHERE ${raw(c.fk)} = ${id}`,
+      tx,
+    );
+    return {
+      id: n(f.rowid),
+      ref: texto(f.ref),
+      idTercero: n(f.fk_soc),
+      fkStatut: n(f.fk_statut),
+      idFactura: nulo(f.fk_factura),
+      lineas: n(cuenta?.n),
+    };
+  }
+
+  /** Referencias de la entidad que cumplen el patrón de la máscara (para el consecutivo). */
+  async refs(tx: LegacyEjecutor, tipo: TipoRemision, entity: number, like: string) {
+    const filas = await this.filas(
+      sql`SELECT ref FROM ${tabla(TABLAS[tipo].cabecera)} WHERE ref LIKE ${like} AND entity = ${entity}`,
+      tx,
+    );
+    return filas.map((f) => texto(f.ref));
+  }
+
+  /** Borrador → validada con su número definitivo. false si ya no estaba en borrador. */
+  async validar(
+    tx: LegacyEjecutor,
+    tipo: TipoRemision,
+    id: number,
+    ref: string,
+    idUsuario: number,
+    ahora: string,
+  ): Promise<boolean> {
+    return (
+      (await this.afectadas(
+        tx,
+        sql`UPDATE ${tabla(TABLAS[tipo].cabecera)}
+            SET ref = ${ref}, fk_statut = 1, fk_user_valid = ${idUsuario}, date_valid = ${ahora}
+            WHERE rowid = ${id} AND fk_statut = 0`,
+      )) > 0
+    );
+  }
+
+  /** Borra el borrador y sus líneas. false si ya no estaba en borrador. */
+  async eliminar(tx: LegacyEjecutor, tipo: TipoRemision, id: number): Promise<boolean> {
+    const c = TABLAS[tipo];
+    await tx.execute(sql`DELETE FROM ${tabla(c.detalle)} WHERE ${raw(c.fk)} = ${id}`);
+    return (
+      (await this.afectadas(
+        tx,
+        sql`DELETE FROM ${tabla(c.cabecera)} WHERE rowid = ${id} AND fk_statut = 0`,
+      )) > 0
+    );
   }
 }

@@ -14,7 +14,7 @@ $copia = getenv('COPIA');
 if (!$copia || strpos($copia, 'prueba') === false) { fwrite(STDERR, "COPIA debe ser una base de prueba\n"); exit(1); }
 $p = json_decode((string) getenv('PETICION'), true);
 if (!is_array($p)) { fwrite(STDERR, "PETICION debe ser un JSON\n"); exit(1); }
-$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'remision:getRemisiones', 'remision:getRemisionDetalles', 'remisionFourn:getRemisionesFourn', 'remisionFourn:getRemisionDetalles', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
+$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'remision:getRemisiones', 'remision:getRemisionDetalles', 'remisionFourn:getRemisionesFourn', 'remisionFourn:getRemisionDetalles', 'clase:validar', 'clase:eliminar', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
 $funcion = (string) ($p['funcion'] ?? '');
 if (!in_array($funcion, $funciones, true)) { fwrite(STDERR, "Función no permitida\n"); exit(1); }
 
@@ -48,6 +48,21 @@ class EntradaPrueba
 }
 
 ob_start();
+if (strpos($funcion, 'clase:') === 0) {
+	// Lo que hace la ficha (src/remisiones/card.php y remisionesFourn/card.php) al confirmar
+	// «Validar» (validate sin almacén) o «Eliminar» (delete) sobre class/remision*.class.php.
+	$datos = (array) ($p['datos'] ?? array());
+	require_once $raiz.'core/lib/functions2.lib.php';
+	$entrada = ($datos['tipo'] ?? '') === 'entrada';
+	require_once $raiz.'custom/integrosewm/class/'.($entrada ? 'remision_fourn' : 'remision').'.class.php';
+	$obj = $entrada ? new RemisionFourn($db) : new Remision($db);
+	$obj->fetch((int) $datos['id']);
+	$obj->fetch_thirdparty();
+	$r = substr($funcion, 6) === 'validar' ? $obj->validate($user, '', 0) : $obj->delete($user);
+	ob_end_clean();
+	echo json_encode(array('salida' => array('resultado' => $r, 'error' => $obj->error))), "\n";
+	exit(0);
+}
 if (strpos($funcion, 'remision') === 0) {
 	// Métodos de class/api_remision.class.php y api_remisionFourn.class.php (listado y detalle).
 	require_once $raiz.'api/class/api.class.php';

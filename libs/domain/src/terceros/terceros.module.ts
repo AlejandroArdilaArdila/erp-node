@@ -1,6 +1,7 @@
 import { AccesoTercerosRepositorio } from './acceso-terceros.repositorio.js';
 import { AccesoTercerosService } from './acceso-terceros.service.js';
 import { Injectable, Module } from '@nestjs/common';
+import type { LegacyEjecutor } from '@erp/database';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { DocumentosModule } from '@erp/domain/documentos';
@@ -36,6 +37,14 @@ import { type ProveedorAsignado, TercerosRepositorio } from './terceros.reposito
 @Injectable()
 export class TercerosService {
   constructor(private readonly repositorio: TercerosRepositorio) {}
+
+  /**
+   * Marca al tercero como cliente dentro de la transacción de quien llama (al validar un
+   * documento de venta). Con `conservarProspecto`, el prospecto queda «cliente y prospecto».
+   */
+  marcarComoCliente(tx: LegacyEjecutor, idTercero: number, conservarProspecto: boolean) {
+    return this.repositorio.marcarCliente(tx, idTercero, conservarProspecto);
+  }
 
   /** Tercero para un pedido (por id o documento), o null. */
   paraPedido(filtro: { id: number } | { siren: string }) {
