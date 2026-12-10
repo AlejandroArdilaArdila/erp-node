@@ -342,3 +342,151 @@ export class MiJornadaApi {
     );
   }
 }
+
+/** Empleado activo con su estado en el lector biométrico (sin el PIN). */
+export interface EmpleadoLector {
+  idUsuario: number;
+  login: string;
+  nombres: string;
+  apellidos: string;
+  cargo: string | null;
+  email: string | null;
+  celular: string | null;
+  numero: string;
+  sincronizado: boolean;
+  tieneHuella: boolean;
+  tieneRostro: boolean;
+  fechaSync: string | null;
+  esAdmin: boolean;
+  tienePin: boolean;
+  tieneFoto: boolean;
+}
+
+export interface ListadoLector {
+  empleados: EmpleadoLector[];
+  soportaHuella: boolean;
+}
+
+export interface ComandoLector {
+  id: number;
+  tipo: string;
+  idUsuario: number;
+  empleado: string;
+  numero: string | null;
+  estado: string;
+  resultado: string | null;
+  fechaCreacion: string;
+  fechaProcesado: string | null;
+}
+
+export interface EncolarLector {
+  idComando: number;
+  mensaje: string;
+}
+
+export interface ResultadoFotoLote {
+  archivo: string;
+  numero: string;
+  ok: boolean;
+  error?: string;
+  idUsuario?: number;
+  idComando?: number | null;
+  pendienteSync?: boolean;
+}
+
+export interface HistorialLector {
+  fecha: string;
+  tipos: TipoMarcacion[];
+  marcaciones: RegistroTiempoFila[];
+  intentos: IntentoTiempoFila[];
+}
+
+@Injectable({ providedIn: 'root' })
+export class LectorApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/control-tiempo/lector';
+
+  empleados(): Promise<ListadoLector> {
+    return firstValueFrom(this.http.get<ListadoLector>(`${this.base}/empleados`));
+  }
+
+  urlFoto(id: number, version: number): string {
+    return `${this.base}/empleados/${id}/foto?v=${version}`;
+  }
+
+  historial(id: number, fecha: string): Promise<HistorialLector> {
+    return firstValueFrom(
+      this.http.get<HistorialLector>(`${this.base}/empleados/${id}/historial`, {
+        params: { fecha },
+      }),
+    );
+  }
+
+  comandos(limite = 100): Promise<ComandoLector[]> {
+    return firstValueFrom(
+      this.http.get<ComandoLector[]>(`${this.base}/comandos`, { params: { limite } }),
+    );
+  }
+
+  comando(id: number): Promise<ComandoLector> {
+    return firstValueFrom(this.http.get<ComandoLector>(`${this.base}/comandos/${id}`));
+  }
+
+  vincular(id: number, numero: string): Promise<{ numero: string; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ numero: string; mensaje: string }>(
+        `${this.base}/empleados/${id}/vincular`,
+        { numero },
+      ),
+    );
+  }
+
+  acceso(id: number, datos: { pin?: string; esAdmin?: boolean }): Promise<EncolarLector> {
+    return firstValueFrom(
+      this.http.put<EncolarLector>(`${this.base}/empleados/${id}/acceso`, datos),
+    );
+  }
+
+  sincronizar(id: number): Promise<EncolarLector> {
+    return firstValueFrom(
+      this.http.post<EncolarLector>(`${this.base}/empleados/${id}/sincronizar`, {}),
+    );
+  }
+
+  sincronizarVarios(ids: number[]): Promise<{ encolados: number; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ encolados: number; mensaje: string }>(`${this.base}/sincronizar`, { ids }),
+    );
+  }
+
+  huella(id: number, dedo: number): Promise<EncolarLector> {
+    return firstValueFrom(
+      this.http.post<EncolarLector>(`${this.base}/empleados/${id}/huella`, { dedo }),
+    );
+  }
+
+  rostro(id: number, foto: File): Promise<EncolarLector> {
+    const datos = new FormData();
+    datos.append('foto', foto);
+    return firstValueFrom(
+      this.http.post<EncolarLector>(`${this.base}/empleados/${id}/rostro`, datos),
+    );
+  }
+
+  fotosLote(zip: File): Promise<{ resultados: ResultadoFotoLote[] }> {
+    const datos = new FormData();
+    datos.append('zip', zip);
+    return firstValueFrom(
+      this.http.post<{ resultados: ResultadoFotoLote[] }>(`${this.base}/fotos-lote`, datos),
+    );
+  }
+
+  desvincular(id: number): Promise<{ mensaje: string; idComando: number | null }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string; idComando: number | null }>(
+        `${this.base}/empleados/${id}/desvincular`,
+        {},
+      ),
+    );
+  }
+}

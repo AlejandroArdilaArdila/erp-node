@@ -1330,3 +1330,14 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   `llx_integrostime_horas_extra`). API (`npm run build`) y web (`npm run web:build`), `pm2 reload
 erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:id` (GET) 401,
   registrar, cambiar y justificar 403. No se registraron horas extra en producción.
+
+- **Control de tiempo · Lector biométrico (CT4a) hecha (2026-12-10), sin publicar:**
+  `LectorService`, `LectorRepositorio` y `FotosLector` (fotos en
+  `DOL_DOCUMENTS_ROOT/integrostime/rostros`, con el dueño de la carpeta del módulo), rutas en
+  `web/control-tiempo/lector` y la pantalla `tiempo-lector` (empleados con panel por empleado y
+  comandos recientes). El agente local sigue con la API REST del ERP actual. Comparador
+  `comparar-tiempo-lector.mts` (puente `php/tiempo-lector-copia.php`): 23 comparaciones, 0
+  diferencias, 3 esperadas; con `SIN_SCRIPT=1` vincular falla con "INSERT command denied".
+  Pruebas solo de lo tocado: 11 nuevas del lector (28 del módulo), prueba del menú, tipos, lint y
+  formato, compilación aparte; en el banco vinculé, sincronicé y simulé la respuesta del agente, y
+  lo dejé como estaba. Falta que el usuario corra `sql/2026-12-10_tiempo-lector.sql`.

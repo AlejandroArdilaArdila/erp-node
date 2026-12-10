@@ -43,3 +43,10 @@ export {
   HorasExtraJornadaService,
 } from './horas-extra-jornada.service.js';
 export type { SalidaTardia } from './reglas-horas-extra.js';
+export {
+  type ComandoLector,
+  type EmpleadoLector,
+  type ListadoLector,
+  LectorService,
+  type ResultadoFotoLote,
+} from './lector.service.js';

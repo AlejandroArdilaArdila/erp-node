@@ -5490,3 +5490,30 @@ del rotativo pasaron a la web (`HorasExtraJornadaService`). Comparador
   Colombia; el ERP actual corre en UTC, y después de las 19:00 ya tomaba el día siguiente.
 - **Permiso:** `sql/2026-12-10_tiempo-horas-extra.sql` (INSERT en
   `llx_integrostime_horas_extra`).
+
+## Control de tiempo: lector biométrico en la web (2026-12-10)
+
+La pantalla del lector (`dispositivo_list.php`, `dispositivo_comandos_list.php` y su AJAX) pasó a
+erp-node (`LectorService`). Solo deja comandos en `llx_integrostime_dispositivo_comando`: el agente
+local los sigue tomando por la API REST del ERP actual (`/comandos/pendientes`, `/resultado`,
+eventos), que no se migró. Comparador `sql/diagnostico/comparar-tiempo-lector.mts`: 23
+comparaciones, 0 diferencias, 3 esperadas.
+
+- **El PIN no sale del servidor.** El ERP actual mostraba el PIN de cada empleado en la grilla y
+  devolvía al navegador los parámetros de cada comando (con el PIN y las fotos en base64). La web
+  muestra solo si tiene PIN y un resumen del resultado, sin fotos.
+- **Sincronizar sin número.** El ERP actual encolaba la sincronización de un empleado sin
+  employeeNo; erp-node la rechaza ("Este empleado no tiene employeeNo asignado todavía.").
+- **Cambiar el número de quien ya está en el lector.** El ERP actual lo permitía y el lector se
+  quedaba con el número viejo; erp-node pide desvincular primero.
+- **Nro Empleado solo letras y números** (hasta 32, el tamaño de la columna).
+- **Números repetidos.** Vincular se hace de a uno (GET_LOCK): antes dos personas vinculando a la
+  vez podían sacar el mismo "siguiente número" y la segunda fallaba con un error de base de datos.
+  Una fila inactiva del empleado se reactiva en vez de fallar por la clave única.
+- **Fotos.** Un archivo que no es imagen se rechaza (el ERP actual lo guardaba y lo mandaba al
+  lector tal cual); la reducción (640 px, hasta 200 KB) se hace con sharp. Fotos por lote limita
+  lo que se descomprime a 200 MB.
+- **Permiso:** `sql/2026-12-10_tiempo-lector.sql` (INSERT, UPDATE y DELETE en
+  `llx_integrostime_dispositivo_empleado`; INSERT en `llx_integrostime_dispositivo_comando`).
+- **Pendiente (CT4b):** la configuración del lector (`admin/dispositivo.php`: datos del equipo,
+  probar conexión, mensajes y borrado en bloque) sigue en el ERP actual.

@@ -77,6 +77,11 @@ export class RegistrosTiempoService {
     return { tipos, empleados };
   }
 
+  /** Tipos de marcación (para mostrar el nombre del tipo de cada fila). */
+  tipos(): Promise<TipoMarcacion[]> {
+    return this.repositorio.tipos();
+  }
+
   private async valoresTipo(): Promise<string[]> {
     return (await this.repositorio.tipos()).map((t) => String(t.id));
   }

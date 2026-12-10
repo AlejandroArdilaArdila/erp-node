@@ -29,6 +29,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/control-tiempo/horarios-tiempo').then((m) => m.HorariosTiempo),
   'tiempo-alertas': () =>
     import('./paginas/control-tiempo/alertas-tiempo').then((m) => m.AlertasTiempo),
+  'tiempo-lector': () =>
+    import('./paginas/control-tiempo/lector-tiempo').then((m) => m.LectorTiempo),
   'tiempo-registros': () =>
     import('./paginas/control-tiempo/registros-tiempo').then((m) => m.RegistrosTiempo),
   'tienda-clientes': () =>
