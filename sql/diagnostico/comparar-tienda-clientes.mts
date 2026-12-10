@@ -118,7 +118,7 @@ const php = (get: Record<string, unknown>, post: Record<string, unknown> = {}): 
     'php83',
     [
       '-d',
-      'date.timezone=America/Bogota',
+      'date.timezone=UTC',
       '-d',
       'error_reporting=0',
       'sql/diagnostico/php/tienda-copia.php',

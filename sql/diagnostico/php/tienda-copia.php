@@ -4,8 +4,9 @@
  * (productos.php, clientes.php o promociones.php: listado y acciones), como el usuario indicado. Lo
  * llaman los comparadores comparar-tienda-*.mts.
  *
+ *   (date.timezone=UTC, como el PHP de producción, que no tiene zona horaria)
  *   COPIA=mercaboy_prueba_tienda_php PETICION='{"get":{"estado":"todos"},"post":{}}' \
- *     php83 -d date.timezone=America/Bogota tienda-productos-copia.php
+ *     php83 -d date.timezone=UTC tienda-copia.php
  *
  * Imprime un JSON: ids de la página (toselect), total de la lista, texto del resumen y redirección.
  * Nunca usar con la base real. Las acciones que llaman a la tienda (sync, syncpending, sincronizar,
@@ -62,12 +63,22 @@ register_shutdown_function(function () {
 	}
 	preg_match_all('/name="toselect\[\]" value="(\d+)"/', $h, $m);
 	preg_match_all('/action=sync&(?:amp;)?id=(\d*)&/', $h, $f);
+	// Celdas de cada fila de la tabla (texto).
+	preg_match_all('/<tr class="oddeven">(.*?)<\/tr>/s', $h, $tr);
+	$tabla = array();
+	foreach ($tr[1] as $fila) {
+		preg_match_all('/<td[^>]*>(.*?)<\/td>/s', $fila, $td);
+		$tabla[] = array_map(function ($c) {
+			return trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags(str_replace('<br>', ' | ', $c)), ENT_QUOTES, 'UTF-8')));
+		}, $td[1]);
+	}
 	preg_match('/<div class="info">(.*?)<\/div>/s', $h, $i);
 	preg_match('/totalnboflines[^>]*>\s*\(?(\d+)\)?/', $h, $t);
 	echo json_encode(array(
 		'ids' => array_map('intval', $m[1]),
 		// Id de cada fila (0: vacío, la fila nunca entró a la cola y q.rowid NULL pisó el suyo).
 		'filas' => array_map('intval', $f[1]),
+		'tabla' => $tabla,
 		'total' => isset($t[1]) ? (int) $t[1] : null,
 		'resumen' => isset($i[1]) ? trim(preg_replace('/\s+/', ' ', strip_tags(str_replace('<br>', ' | ', $i[1])))) : null,
 		'redireccion' => $redir,

@@ -5386,3 +5386,14 @@ los que nunca entraron a la cola el id queda vacío. Además el total de la list
 bien (comparador `sql/diagnostico/comparar-tienda-clientes.mts`: 19 iguales, 0 diferencias, 8
 esperadas por estos dos errores). Agrega "Marcar pendientes" para los elegidos (la tarea
 programada los envía) en lugar del envío inmediato, que sigue en el ERP actual.
+
+## Tienda en línea: promociones en la web (2026-12-10)
+
+"Tienda en línea → Promociones" reemplaza la consulta de `custom/integrosecommerce/promociones.php`
+(comparador `sql/diagnostico/comparar-tienda-promociones.mts`, tabla fila por fila: 11 iguales, 0
+diferencias). Agrega el estado "Pendiente de envío" con el mismo SQL de
+`EcommerceSync::syncChangedPromotions` (activas porcentuales vigentes nunca enviadas, y enviadas que
+cambiaron después) y avisa si `INTEGROSECOMMERCE_PROMOCIONES_MANUAL` desactiva el envío automático.
+Enviar ya y borrar de la tienda siguen en el ERP actual. Los comparadores de la tienda corren el PHP
+con `date.timezone=UTC`, como el de producción: con la zona de Bogotá, `jdate()` toma como hora
+local las fechas que el módulo guarda en UTC.

@@ -26,3 +26,9 @@ export {
   TIPOS_CLIENTE_TIENDA,
   type TipoClienteTienda,
 } from './clientes-tienda.repositorio.js';
+export { PromocionesTiendaService } from './promociones-tienda.service.js';
+export {
+  ESTADOS_PROMOCION_TIENDA,
+  type PromocionTiendaFila,
+  type ResumenPromocionesTienda,
+} from './promociones-tienda.repositorio.js';

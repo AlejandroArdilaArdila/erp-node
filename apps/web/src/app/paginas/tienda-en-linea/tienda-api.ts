@@ -195,3 +195,73 @@ export class ClientesTiendaApi {
     );
   }
 }
+
+/** Situación de una promoción frente a la tienda. */
+export const ESTADOS_PROMOCION_TIENDA: Record<string, string> = {
+  pendiente: 'Pendiente de envío',
+  enviada: 'En la tienda',
+  error: 'Con error',
+  noSeEnvia: 'No se envía',
+  sinEnviar: 'Sin enviar',
+};
+
+export const ORDENABLES_PROMOCION_TIENDA = [
+  'id',
+  'codigo',
+  'descripcion',
+  'activa',
+  'porcentaje',
+  'descuento',
+  'inicio',
+  'fin',
+  'productos',
+  'idTienda',
+  'ultimaAccion',
+  'fechaEnvio',
+] as const;
+
+export interface PromocionTiendaFila {
+  id: number;
+  codigo: string | null;
+  descripcion: string | null;
+  estadoErp: number;
+  tipo: number;
+  descuento: string | null;
+  inicio: string | null;
+  fin: string | null;
+  productos: number;
+  estado: string;
+  idTienda: number | null;
+  ultimaAccion: string | null;
+  fechaEnvio: string | null;
+  error: string | null;
+  fechaError: string | null;
+}
+
+export interface ResumenPromocionesTienda {
+  pendientes: number;
+  enviadas: number;
+  errores: number;
+  activasPorcentaje: number;
+  envioManual: boolean;
+}
+
+const PROMOCIONES = '/api/web/tienda-en-linea/promociones';
+
+@Injectable({ providedIn: 'root' })
+export class PromocionesTiendaApi {
+  private readonly http = inject(HttpClient);
+
+  resumen(): Promise<ResumenPromocionesTienda> {
+    return firstValueFrom(this.http.get<ResumenPromocionesTienda>(`${PROMOCIONES}/resumen`));
+  }
+
+  consultar(c: ConsultaServidor): Promise<{ filas: PromocionTiendaFila[]; total: number }> {
+    return firstValueFrom(
+      this.http.post<{ filas: PromocionTiendaFila[]; total: number }>(
+        `${PROMOCIONES}/consulta`,
+        c,
+      ),
+    );
+  }
+}
