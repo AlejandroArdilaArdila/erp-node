@@ -1324,3 +1324,9 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   diferencias, 11 esperadas). Pruebas solo de lo tocado: 24 + 1 nueva, tipos, lint y formato,
   compilación aparte; en el banco registré, cambié y justifiqué desde los paneles y lo dejé como
   estaba. Falta que el usuario corra `sql/2026-12-10_tiempo-horas-extra.sql`.
+
+- **Control de tiempo · Mi jornada: horas extra (CT3b) publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_tiempo-horas-extra.sql` (verificado con SHOW GRANTS: INSERT y UPDATE en
+  `llx_integrostime_horas_extra`). API (`npm run build`) y web (`npm run web:build`), `pm2 reload
+erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:id` (GET) 401,
+  registrar, cambiar y justificar 403. No se registraron horas extra en producción.
