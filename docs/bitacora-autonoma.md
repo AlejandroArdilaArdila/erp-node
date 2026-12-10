@@ -1425,3 +1425,9 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Pedidos de venta PD4a publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`)
   y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Health ok; sin sesión opciones y
   clientes responden 401, crear y editar 403. Sin script de permisos. Commit 5e12f7f.
+
+- **Pedidos de venta PD4b publicada (2026-12-10):** con la autorización del usuario, API
+  (`npm run build`) y web (`npm run web:build`), recarga de `erp-node-mercaboy`. Sin script de
+  permisos. Verificado: `/api/health` ok; sin sesión, buscar productos 401 y agregar, cambiar y
+  quitar líneas 403; la ficha publicada trae «Agregar producto». Con esto Pedidos de venta queda
+  completo en la web (commit 4a4bd2b).
