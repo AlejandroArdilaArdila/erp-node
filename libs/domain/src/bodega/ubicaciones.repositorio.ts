@@ -1,0 +1,267 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { LEGACY_DB, type LegacyDb, type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
+import { type SQL, sql } from 'drizzle-orm';
+
+const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
+type Fila = Record<string, unknown>;
+const texto = (v: unknown): string =>
+  v === null || v === undefined ? '' : typeof v === 'string' ? v : `${v as number}`;
+const n = (v: unknown) => Number(v ?? 0);
+const nulo = (v: unknown) => (v === null || v === undefined ? null : n(v));
+const lista = (ids: readonly number[]) =>
+  sql.join(
+    ids.map((i) => sql`${i}`),
+    sql`, `,
+  );
+
+/** Tipos de llx_ewm_producto_movimiento.tipo_movimiento (api_bodega.class.php). */
+export const TIPO_MOVIMIENTO = { recepcion: 0, almacen: 1, salida: 2 } as const;
+
+/** Estado de llx_ewm_bodega_inicial: 0 pendiente, 10 almacenada por completo. */
+export const RECEPCION_COMPLETA = 10;
+
+/** Línea de mercancía por ubicar (llx_ewm_bodega_inicial). */
+export interface LineaRecepcion {
+  id: number;
+  idProducto: number;
+  idFactura: number;
+  cantidad: number;
+  almacenada: number;
+  estado: number;
+  idLote: number | null;
+  fechaIngreso: string;
+}
+
+/** Factura con mercancía por ubicar. */
+export interface FacturaPendiente {
+  idFactura: number;
+  lineas: number;
+  unidades: number;
+  fechaIngreso: string;
+}
+
+/** Rack con su pasillo (para validar una posición). */
+export interface RackDePosicion {
+  id: number;
+  idPasillo: number;
+  codigoPasillo: string;
+  idAlmacen: number | null;
+  niveles: number;
+  estibas: number;
+}
+
+/** Lo ubicado en una posición (rack, nivel, estiba) por producto y lote. */
+export interface UbicadoFila {
+  id: number;
+  idRack: number;
+  nivel: number;
+  estiba: number;
+  idProducto: number;
+  idLote: number | null;
+  cantidad: number;
+}
+
+/**
+ * Lo ubicado en la bodega de integrosewm: la mercancía recibida por ubicar
+ * (llx_ewm_bodega_inicial), lo que hay en cada posición (llx_ewm_product_ubicacion: ubicacion_id
+ * es el rack y coordenada lleva pasillo, rack, nivel y estiba) y sus movimientos
+ * (llx_ewm_producto_movimiento). No toca el stock de los almacenes.
+ */
+@Injectable()
+export class UbicacionesRepositorio {
+  constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
+
+  private async filas(consulta: SQL, ej: LegacyEjecutor | LegacyDb = this.db): Promise<Fila[]> {
+    const [r] = await ej.execute(consulta);
+    return r as unknown as Fila[];
+  }
+
+  private lineaDe(f: Fila): LineaRecepcion {
+    return {
+      id: n(f.rowid),
+      idProducto: n(f.producto_id),
+      idFactura: n(f.factura_id),
+      cantidad: n(f.qty),
+      almacenada: n(f.qty_almacenado),
+      estado: n(f.estado),
+      idLote: nulo(f.fk_product_batch),
+      fechaIngreso: texto(f.fecha),
+    };
+  }
+
+  /** Facturas con líneas por ubicar, la más reciente primero. */
+  async facturasPendientes(): Promise<FacturaPendiente[]> {
+    const filas = await this.filas(
+      sql`SELECT factura_id, COUNT(*) AS lineas,
+                 SUM(qty - COALESCE(qty_almacenado, 0)) AS unidades,
+                 DATE_FORMAT(MIN(fecha_ingreso), '%Y-%m-%d %H:%i:%s') AS fecha
+          FROM ${t('ewm_bodega_inicial')}
+          WHERE estado <> ${RECEPCION_COMPLETA} AND qty > COALESCE(qty_almacenado, 0)
+          GROUP BY factura_id ORDER BY factura_id DESC`,
+    );
+    return filas.map((f) => ({
+      idFactura: n(f.factura_id),
+      lineas: n(f.lineas),
+      unidades: n(f.unidades),
+      fechaIngreso: texto(f.fecha),
+    }));
+  }
+
+  /** Líneas de la factura (todas: también las ya ubicadas); con `tx`, FOR UPDATE por id. */
+  async lineasFactura(idFactura: number, tx?: LegacyEjecutor): Promise<LineaRecepcion[]> {
+    const filas = await this.filas(
+      sql`SELECT rowid, producto_id, factura_id, qty, COALESCE(qty_almacenado, 0) AS qty_almacenado,
+                 estado, fk_product_batch,
+                 DATE_FORMAT(fecha_ingreso, '%Y-%m-%d %H:%i:%s') AS fecha
+          FROM ${t('ewm_bodega_inicial')} WHERE factura_id = ${idFactura}
+          ORDER BY rowid ${tx ? sql`FOR UPDATE` : sql``}`,
+      tx,
+    );
+    return filas.map((f) => this.lineaDe(f));
+  }
+
+  async sumarAlmacenada(
+    tx: LegacyEjecutor,
+    id: number,
+    cantidad: number,
+    completa: boolean,
+  ): Promise<void> {
+    await tx.execute(
+      sql`UPDATE ${t('ewm_bodega_inicial')}
+          SET qty_almacenado = COALESCE(qty_almacenado, 0) + ${cantidad}
+              ${completa ? sql`, estado = ${RECEPCION_COMPLETA}` : sql``}
+          WHERE rowid = ${id}`,
+    );
+  }
+
+  /** Racks pedidos con su pasillo. */
+  async racksDePosicion(ids: readonly number[], tx?: LegacyEjecutor): Promise<RackDePosicion[]> {
+    if (ids.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT r.rowid, r.pasillo_id, r.niveles, r.estibas, p.name, p.almacen_id
+          FROM ${t('ewm_rack')} r JOIN ${t('ewm_pasillo')} p ON p.rowid = r.pasillo_id
+          WHERE r.rowid IN (${lista(ids)}) ORDER BY r.rowid ${tx ? sql`FOR UPDATE` : sql``}`,
+      tx,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      idPasillo: n(f.pasillo_id),
+      codigoPasillo: texto(f.name),
+      idAlmacen: nulo(f.almacen_id),
+      niveles: n(f.niveles),
+      estibas: n(f.estibas),
+    }));
+  }
+
+  /** Racks del pasillo (orientacion 1 izquierdo, 2 derecho), ordenados por id. */
+  async racksDelPasillo(idPasillo: number) {
+    const filas = await this.filas(
+      sql`SELECT rowid, orientacion, niveles, estibas FROM ${t('ewm_rack')}
+          WHERE pasillo_id = ${idPasillo} ORDER BY rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      orientacion: n(f.orientacion),
+      niveles: n(f.niveles),
+      estibas: n(f.estibas),
+    }));
+  }
+
+  /** Lo ubicado (con cantidad) en los racks pedidos. */
+  async ubicadoEnRacks(ids: readonly number[]): Promise<UbicadoFila[]> {
+    if (ids.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT rowid, ubicacion_id, product_id, fk_product_batch, qty,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(coordenada, '$.nivel')) AS SIGNED) AS nivel,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(coordenada, '$.estiba')) AS SIGNED) AS estiba
+          FROM ${t('ewm_product_ubicacion')}
+          WHERE ubicacion_id IN (${lista(ids)}) AND qty > 0
+          ORDER BY ubicacion_id, nivel, estiba, rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      idRack: n(f.ubicacion_id),
+      nivel: n(f.nivel),
+      estiba: n(f.estiba),
+      idProducto: n(f.product_id),
+      idLote: nulo(f.fk_product_batch),
+      cantidad: n(f.qty),
+    }));
+  }
+
+  /** La fila de ese producto y lote en esa posición, FOR UPDATE (null si no hay). */
+  async ubicacionExistente(
+    tx: LegacyEjecutor,
+    idRack: number,
+    nivel: number,
+    estiba: number,
+    idProducto: number,
+    idLote: number | null,
+  ): Promise<number | null> {
+    const filas = await this.filas(
+      sql`SELECT rowid FROM ${t('ewm_product_ubicacion')}
+          WHERE ubicacion_id = ${idRack} AND product_id = ${idProducto}
+            AND fk_product_batch <=> ${idLote}
+            AND CAST(JSON_UNQUOTE(JSON_EXTRACT(coordenada, '$.nivel')) AS SIGNED) = ${nivel}
+            AND CAST(JSON_UNQUOTE(JSON_EXTRACT(coordenada, '$.estiba')) AS SIGNED) = ${estiba}
+          ORDER BY rowid LIMIT 1 FOR UPDATE`,
+      tx,
+    );
+    return filas.length ? n(filas[0].rowid) : null;
+  }
+
+  async sumarUbicacion(tx: LegacyEjecutor, id: number, cantidad: number): Promise<void> {
+    await tx.execute(
+      sql`UPDATE ${t('ewm_product_ubicacion')} SET qty = qty + ${cantidad} WHERE rowid = ${id}`,
+    );
+  }
+
+  async crearUbicacion(
+    tx: LegacyEjecutor,
+    u: {
+      idProducto: number;
+      idRack: number;
+      idPasillo: number;
+      nivel: number;
+      estiba: number;
+      cantidad: number;
+      idLote: number | null;
+      ahora: string;
+    },
+  ): Promise<number> {
+    // Mismo orden de claves que registrarUbicacion (recepciones.lib.php).
+    const coordenada = JSON.stringify({
+      pasillo_id: u.idPasillo,
+      rack_id: u.idRack,
+      nivel: u.nivel,
+      estiba: u.estiba,
+    });
+    const [r] = await tx.execute(
+      sql`INSERT INTO ${t('ewm_product_ubicacion')}
+            (product_id, ubicacion_id, qty, fecha_asignacion, coordenada, fk_product_batch)
+          VALUES (${u.idProducto}, ${u.idRack}, ${u.cantidad}, ${u.ahora}, ${coordenada}, ${u.idLote})`,
+    );
+    return Number((r as unknown as { insertId: number }).insertId);
+  }
+
+  async registrarMovimiento(
+    tx: LegacyEjecutor,
+    m: {
+      idUbicacion: number;
+      tipo: number;
+      cantidad: number;
+      idRackOrigen: number | null;
+      idRackDestino: number | null;
+      ahora: string;
+      idUsuario: number;
+    },
+  ): Promise<void> {
+    await tx.execute(
+      sql`INSERT INTO ${t('ewm_producto_movimiento')}
+            (producto_ubicacion_id, tipo_movimiento, qty, ubicacion_origen_id,
+             ubicacion_destino_id, fecha_movimiento, fk_user)
+          VALUES (${m.idUbicacion}, ${m.tipo}, ${m.cantidad}, ${m.idRackOrigen},
+                  ${m.idRackDestino}, ${m.ahora}, ${m.idUsuario})`,
+    );
+  }
+}

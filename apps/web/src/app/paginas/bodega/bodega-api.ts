@@ -153,3 +153,97 @@ export function ocupacionRack(r: RackBodega): number {
   const total = r.niveles * r.estibas;
   return total > 0 ? Math.round((r.posiciones / total) * 100) : 0;
 }
+
+export interface FacturaPorUbicar {
+  id: number;
+  ref: string;
+  refProveedor: string;
+  proveedor: string;
+  lineas: number;
+  unidades: number;
+  fechaIngreso: string;
+}
+
+export interface LineaPorUbicar {
+  id: number;
+  idProducto: number;
+  ref: string;
+  etiqueta: string;
+  idLote: number | null;
+  lote: string;
+  cantidad: number;
+  almacenada: number;
+  pendiente: number;
+  completa: boolean;
+  fechaIngreso: string;
+}
+
+export interface RecepcionFactura {
+  factura: { id: number; ref: string; refProveedor: string; proveedor: string };
+  lineas: LineaPorUbicar[];
+  puedeRecibir: boolean;
+}
+
+export interface CeldaRack {
+  nivel: number;
+  estiba: number;
+  unidades: number;
+  productos: Array<{
+    idProducto: number;
+    ref: string;
+    etiqueta: string;
+    lote: string;
+    cantidad: number;
+  }>;
+}
+
+export interface RackConPosiciones {
+  id: number;
+  lado: LadoRack;
+  niveles: number;
+  estibas: number;
+  celdas: CeldaRack[];
+}
+
+export interface Asignacion {
+  idLinea: number;
+  idRack: number;
+  nivel: number;
+  estiba: number;
+  cantidad: number;
+}
+
+/** Bodega (EWM) · Recepciones y posiciones de los racks: /api/web/bodega. */
+@Injectable({ providedIn: 'root' })
+export class RecepcionesBodegaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega';
+
+  facturas(): Promise<FacturaPorUbicar[]> {
+    return firstValueFrom(this.http.get<FacturaPorUbicar[]>(`${this.base}/recepciones`));
+  }
+
+  recepcion(idFactura: number): Promise<RecepcionFactura> {
+    return firstValueFrom(
+      this.http.get<RecepcionFactura>(`${this.base}/recepciones/${idFactura}`),
+    );
+  }
+
+  posiciones(idPasillo: number): Promise<RackConPosiciones[]> {
+    return firstValueFrom(
+      this.http.get<RackConPosiciones[]>(`${this.base}/pasillos/${idPasillo}/posiciones`),
+    );
+  }
+
+  recibir(
+    idFactura: number,
+    asignaciones: Asignacion[],
+  ): Promise<{ mensaje: string; unidades: number; lineasCompletas: number }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string; unidades: number; lineasCompletas: number }>(
+        `${this.base}/recepciones/${idFactura}`,
+        { asignaciones },
+      ),
+    );
+  }
+}

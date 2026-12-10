@@ -14,7 +14,7 @@ $copia = getenv('COPIA');
 if (!$copia || strpos($copia, 'prueba') === false) { fwrite(STDERR, "COPIA debe ser una base de prueba\n"); exit(1); }
 $p = json_decode((string) getenv('PETICION'), true);
 if (!is_array($p)) { fwrite(STDERR, "PETICION debe ser un JSON\n"); exit(1); }
-$funciones = array('sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
+$funciones = array('api:setMercanciaRecibida', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
 $funcion = (string) ($p['funcion'] ?? '');
 if (!in_array($funcion, $funciones, true)) { fwrite(STDERR, "Función no permitida\n"); exit(1); }
 
@@ -36,6 +36,18 @@ $_REQUEST = array_merge($_GET, $_POST);
 require_once $raiz.'custom/integrosewm/lib/pasillos.lib.php';
 
 ob_start();
+if (strpos($funcion, 'api:') === 0) {
+	// Método de class/api_bodega.class.php (lo que llama la pantalla por la API REST).
+	require_once $raiz.'api/class/api.class.php';
+	require_once $raiz.'custom/integrosewm/class/api_bodega.class.php';
+	$GLOBALS['user'] = $user;
+	$api = new BodegaApi();
+	$metodo = substr($funcion, 4);
+	$r = $api->$metodo();
+	ob_end_clean();
+	echo json_encode(array('salida' => $r)), "\n";
+	exit(0);
+}
 $r = $funcion === 'listDatapasillos' ? listDatapasillos((string) ($p['almacen'] ?? '')) : $funcion();
 $impreso = ob_get_clean();
 $salida = is_string($r) && $r !== '' ? $r : $impreso;

@@ -6174,3 +6174,34 @@ Correcciones:
 - **Ocupación:** la columna `ocupacion` de pasillos y racks nunca se actualizaba; erp-node calcula
   la ocupación de cada rack con lo ubicado (posiciones con producto sobre niveles × estibas) y la
   pinta con los colores del plano del ERP clásico.
+
+## Bodega (EWM) EW2a: recepciones
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_recepciones.php` (y `setMercanciaRecibida`,
+`listMercanciaRecibida` y `getFacturasProveedor` de `class/api_bodega.class.php`) en Bodega (EWM) ›
+Recepciones: se elige la factura de compra con mercancía por ubicar, la línea y la casilla (nivel,
+estiba) de un rack del pasillo, y se guarda. Pide «Recepciones». Comparador:
+`sql/diagnostico/comparar-bodega-recepciones.mts` contra `setMercanciaRecibida` real (12 iguales,
+0 diferencias, 10 esperadas). Script de permisos: `sql/2026-12-10_bodega-recepciones.sql`.
+
+Decisión del usuario (2026-12-10): en erp-node EWM solo ubica.
+
+Correcciones:
+- **Stock contado dos veces:** recibir sumaba la cantidad directo a `llx_product_stock`,
+  `llx_product.stock` y `llx_product_batch`, sin movimiento de inventario (sin rastro ni costo
+  promedio), aunque en mercaboy el stock ya entra con la recepción de la orden de compra. erp-node
+  no toca el stock del almacén: solo ubica.
+- **Lo ubicado de cada línea no se guardaba:** `qty_almacenado` nunca se actualizaba, así que no se
+  podía recibir una factura por partes (la pantalla exigía ubicar todo de una vez). erp-node lo guarda
+  y marca la línea completa (estado 10) al ubicar toda su cantidad.
+- **Validación solo en el navegador:** el servidor aceptaba ubicar más de lo recibido, en un nivel o
+  estiba que el rack no tiene, y volver a ubicar una línea ya completa. erp-node lo rechaza, todo o
+  nada.
+- **Una fila por recepción:** cada recepción creaba una fila nueva aunque el producto ya estuviera en
+  esa posición; erp-node suma a la del mismo producto y lote.
+- **Facturas:** el buscador mostraba solo 4 facturas, de cualquier entidad, y armaba el SQL con lo que
+  se escribía; erp-node lista todas las de la entidad con su proveedor y lo pendiente.
+- **Hora y clave:** la fecha de la ubicación y del movimiento se guardaba en UTC; ahora es la de
+  Colombia. La página ya no pone la api key del usuario en el JavaScript.
+- **Plano:** quien tiene Recepciones, Almacenados o Salidas ve los pasillos aunque no tenga «Ver
+  gestión de bodegas» (antes la API no revisaba permisos).

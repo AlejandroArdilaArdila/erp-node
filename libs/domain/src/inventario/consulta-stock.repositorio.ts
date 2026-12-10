@@ -463,6 +463,19 @@ export class ConsultaStockRepositorio {
     return filas.map((f) => ({ id: n(f.fk_product), existencia: texto(f.reel) ?? '0' }));
   }
 
+  /** Número de lote (llx_product_batch.batch) de cada lote pedido. */
+  async lotesPorIds(ids: readonly number[]) {
+    if (ids.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT rowid, batch FROM ${sql.raw(`${P}product_batch`)}
+          WHERE rowid IN (${sql.join(
+            ids.map((i) => sql`${i}`),
+            sql`, `,
+          )})`,
+    );
+    return filas.map((f) => ({ id: n(f.rowid), lote: texto(f.batch) ?? '' }));
+  }
+
   /** Ref, nombre, tipo (0 producto, 1 servicio) y si va por lotes de los productos de la entidad. */
   async productosPorIds(ids: readonly number[], entity: number) {
     if (ids.length === 0) return [];

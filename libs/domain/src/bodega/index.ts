@@ -13,3 +13,12 @@ export {
   type PasilloFila,
   type RackFila,
 } from './bodega.repositorio.js';
+export {
+  type CeldaRack,
+  type FacturaPorUbicar,
+  type LineaPorUbicar,
+  type RackConPosiciones,
+  type RecepcionFactura,
+  type RecepcionGuardada,
+  RecepcionesBodegaService,
+} from './recepciones-bodega.service.js';

@@ -19,7 +19,11 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { BodegaService, type TienePermisoBodega } from '@erp/domain/bodega';
+import {
+  BodegaService,
+  RecepcionesBodegaService,
+  type TienePermisoBodega,
+} from '@erp/domain/bodega';
 
 const EJEMPLO_PASILLO = {
   idAlmacen: 2,
@@ -43,6 +47,7 @@ const EJEMPLO_PASILLO = {
 export class BodegaWebController {
   constructor(
     private readonly bodega: BodegaService,
+    private readonly recepciones: RecepcionesBodegaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -134,5 +139,47 @@ export class BodegaWebController {
     @Body() cuerpo: unknown,
   ) {
     return this.bodega.guardarCategoria(actor, await this.tiene(actor), id, cuerpo);
+  }
+
+  @Get('pasillos/:id/posiciones')
+  @ApiOperation({ summary: 'Racks del pasillo con lo ubicado en cada posición (nivel, estiba)' })
+  async posiciones(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.recepciones.posiciones(actor, await this.tiene(actor), id);
+  }
+
+  @Get('recepciones')
+  @ApiOperation({ summary: 'Facturas de compra con mercancía por ubicar en la bodega' })
+  async facturasPendientes(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.recepciones.facturasPendientes(actor, await this.tiene(actor));
+  }
+
+  @Get('recepciones/:idFactura')
+  @ApiOperation({ summary: 'Líneas de la factura con lo pendiente de ubicar' })
+  async recepcion(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idFactura', ParseIntPipe) idFactura: number,
+  ) {
+    return this.recepciones.recepcion(actor, await this.tiene(actor), idFactura);
+  }
+
+  @Post('recepciones/:idFactura')
+  @ApiOperation({
+    summary: 'Ubica mercancía de la factura en posiciones de la bodega (no mueve el stock)',
+  })
+  @ApiBody({
+    schema: {
+      example: { asignaciones: [{ idLinea: 1, idRack: 3, nivel: 1, estiba: 2, cantidad: 10 }] },
+    },
+  })
+  @ApiResponse({ status: 409, description: '{ error: "Una línea tiene 5 unidades por ubicar…" }' })
+  async recibir(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idFactura', ParseIntPipe) idFactura: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.recepciones.recibir(actor, await this.tiene(actor), idFactura, cuerpo);
   }
 }

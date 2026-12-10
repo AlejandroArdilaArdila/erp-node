@@ -27,6 +27,8 @@ export const permisoBodega = (clave: string) => `integrosewm.integrosewm.${clave
 
 const MSG_VER = 'No tiene permiso para ver la gestión de bodegas.';
 const MSG_EDITAR = 'No tiene permiso para gestionar pasillos.';
+/** Permisos con los que se ve el plano de la bodega. */
+export const PERMISOS_LECTURA = ['ver_bodegas', 'recepciones', 'almacenados', 'salidas'];
 
 /** Posición del pasillo en el plano por defecto (sendDataAisleCode). */
 const POSICION_INICIAL = { top: 100, left: 100, width: 100, height: 50 };
@@ -134,7 +136,10 @@ export class BodegaService {
   }
 
   private exigir(actor: UsuarioAutenticado, tiene: TienePermisoBodega, editar: boolean) {
-    if (!this.puede(actor, tiene, 'ver_bodegas')) throw new ForbiddenException({ error: MSG_VER });
+    // El plano también lo necesitan quienes reciben, almacenan o despachan.
+    if (!PERMISOS_LECTURA.some((c) => this.puede(actor, tiene, c))) {
+      throw new ForbiddenException({ error: MSG_VER });
+    }
     if (editar && !this.puede(actor, tiene, 'pasillos')) {
       throw new ForbiddenException({ error: MSG_EDITAR });
     }

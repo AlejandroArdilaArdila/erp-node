@@ -104,6 +104,13 @@ export class ConsultaStockService {
     return out;
   }
 
+  /** Número de lote de cada lote pedido (los que no existen no aparecen). */
+  async lotesPorIds(ids: readonly number[]): Promise<Map<number, string>> {
+    const lista = [...new Set(ids)].filter((p) => p > 0);
+    if (lista.length === 0) return new Map();
+    return new Map((await this.repositorio.lotesPorIds(lista)).map((f) => [f.id, f.lote]));
+  }
+
   /** Ficha corta (ref, nombre, tipo, lotes) de los productos de la entidad. */
   productosPorIds(ids: readonly number[], entity: number) {
     const lista = [...new Set(ids)].filter((p) => p > 0);
