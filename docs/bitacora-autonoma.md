@@ -1435,3 +1435,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Gastos y viáticos GV1 publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`)
   y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Salud ok; sin sesión, resumen y ficha
   401 y consulta 403. Solo lee: sin script de permisos (commit ec91b02).
+
+- **Gastos y viáticos GV2a publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_viaticos-solicitudes.sql` (verificado con SHOW GRANTS). API y web compiladas,
+  `pm2 reload erp-node-mercaboy`. Salud ok; sin sesión, opciones 401 y crear, editar y eliminar 403
+  (commit cb1543c).
