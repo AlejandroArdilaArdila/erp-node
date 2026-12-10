@@ -10,6 +10,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { CANDADO_EGRESOS, MotorEgresosService } from '@erp/domain/compras';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { CANDADO_RECIBOS, MotorRecibosCajaService } from '@erp/domain/facturacion';
+import { DeduccionesProgramadasService, type EstadoDeduccion } from '@erp/domain/nomina';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import {
@@ -27,12 +28,6 @@ const LEGALIZADO = 4;
 const CUENTA_ANTICIPO = 'GASTOSVIATICOS_CUENTA_ANTICIPO';
 const CUENTA_EXCESO = 'GASTOSVIATICOS_CUENTA_EXCESO';
 const CUENTA_CXC = 'GASTOSVIATICOS_CUENTA_CXC';
-/**
- * El cobro del saldo por nómina (GV4) sigue en el ERP actual: si el empleado paga el resto, el
- * recibo también quita de nómina las cuotas pendientes, y eso aún no lo hace erp-node.
- */
-export const MSG_REINTEGRO_CON_COBRO =
-  'Este viático tiene cobro por nómina: el pago del resto del saldo se registra por ahora en el ERP actual.';
 /** Origen para el registro de periodos cerrados. */
 const ORIGEN = 'gastosviaticos';
 const MSG_REINIT =
@@ -126,6 +121,7 @@ export class PagosViaticoService {
     private readonly constantes: ConstantesService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly deducciones: DeduccionesProgramadasService,
   ) {}
 
   private puede(actor: UsuarioAutenticado, tiene: TienePermisoViatico, clave: string): boolean {
@@ -493,8 +489,14 @@ export class PagosViaticoService {
       return { mensaje: `El egreso del exceso ${r.ref} quedó anulado.` };
     });
   }
-  /** Revisiones del reintegro; devuelve el saldo que el empleado devuelve (en pesos). */
-  private async revisarReintegro(v: ViaticoParaPago, tx?: LegacyTx): Promise<string> {
+  /**
+   * Revisiones del reintegro; devuelve el saldo que el empleado devuelve (en pesos), descontado lo
+   * que ya pagó por nómina, y el cobro por nómina vigente (si lo hay, el recibo paga el resto).
+   */
+  private async revisarReintegro(
+    v: ViaticoParaPago,
+    tx: LegacyTx,
+  ): Promise<{ saldo: string; cobro: EstadoDeduccion | null }> {
     const c = (e: string) => new ConflictException({ error: e });
     if (v.estado !== LEGALIZADO) {
       throw c('Primero legaliza el viático: ahí queda el saldo que el empleado debe.');
@@ -502,10 +504,13 @@ export class PagosViaticoService {
     if (await this.vigente(0, v.idReciboReintegro, tx)) {
       throw c(`${v.ref} ya tiene recibo de reintegro.`);
     }
-    if (v.idDeduccionNomina !== null) throw c(MSG_REINTEGRO_CON_COBRO);
-    const saldo = BigInt(v.montoAprobado) - BigInt(v.gastado);
-    if (saldo <= 0n) throw c('No hay saldo por cobrar al empleado.');
-    return saldo.toString();
+    const ded =
+      v.idDeduccionNomina !== null ? await this.deducciones.estado(tx, v.idDeduccionNomina) : null;
+    let saldo = Decimal.desdeTexto(v.montoAprobado).restar(Decimal.desdeTexto(v.gastado));
+    if (ded) saldo = saldo.restar(ded.aplicado);
+    saldo = saldo.redondear(0);
+    if (!saldo.mayorQue(Decimal.CERO)) throw c('No hay saldo por cobrar al empleado.');
+    return { saldo: saldo.toString(), cobro: ded?.activa ? ded : null };
   }
 
   /**
@@ -523,7 +528,9 @@ export class PagosViaticoService {
     const cols = await this.viaticos.columnas();
     if (!cols.has('fk_deduccion_nomina')) throw new ConflictException({ error: MSG_REINIT });
     const antes = await this.viatico(actor, tiene, id, cols);
-    const saldo = await this.revisarReintegro(antes);
+    const { saldo } = await this.transacciones.ejecutar(async (tx) =>
+      this.revisarReintegro(await this.viatico(actor, tiene, id, cols, tx), tx),
+    );
     const e = leerPagoViatico(cuerpo);
     this.revisarPago(
       e,
@@ -540,7 +547,8 @@ export class PagosViaticoService {
 
     return this.transacciones.ejecutarConBloqueos([CANDADO_RECIBOS], async (tx) => {
       const v = await this.viatico(actor, tiene, id, cols, tx);
-      if ((await this.revisarReintegro(v, tx)) !== saldo) {
+      const { saldo: ahoraSaldo, cobro } = await this.revisarReintegro(v, tx);
+      if (ahoraSaldo !== saldo) {
         throw new ConflictException({
           error: `Los gastos de ${v.ref} cambiaron: vuelve a abrir el viático.`,
         });
@@ -550,7 +558,9 @@ export class PagosViaticoService {
           error: `La legalización de ${v.ref} cambió: vuelve a abrir el viático.`,
         });
       }
-      const observacion = `Reintegro del saldo del viático ${v.ref}`;
+      const observacion = cobro
+        ? `Pago del resto del saldo del viático ${v.ref}`
+        : `Reintegro del saldo del viático ${v.ref}`;
       const rc = await this.recibos.registrarLibreEnTx(
         tx,
         actor,
@@ -583,6 +593,29 @@ export class PagosViaticoService {
         tipoDoc: 'recibo',
         idDoc: rc.idRecibo,
       });
+      if (cobro) {
+        // El empleado pagó el resto: se quitan de nómina las cuotas que faltaban.
+        const quitadas = await this.deducciones.quitarPendientes(tx, cobro);
+        await this.repo.historial(tx, {
+          entity: actor.entity,
+          idViatico: v.id,
+          fecha: formatearFechaHora(this.reloj.ahora()),
+          idUsuario: actor.id,
+          accion: 'cierra_cobro_nomina',
+          detalle: `Pagó el resto con el recibo ${rc.ref}: se quitaron ${quitadas} cuota(s) pendientes de nómina`,
+          tipoDoc: 'deduccion_nomina',
+          idDoc: cobro.id,
+        });
+        return {
+          mensaje:
+            `El empleado pagó el resto: se generó y validó el recibo ${rc.ref} por ${pesosViatico(saldo)} y se quitaron de nómina las cuotas que faltaban.` +
+            (cobro.cuotas.some((q) => q.estado === 'en_borrador')
+              ? ' Hay una nómina en borrador que ya traía una cuota: vuelve a guardarla para que no la descuente.'
+              : ''),
+          idDoc: rc.idRecibo,
+          ref: rc.ref,
+        };
+      }
       return {
         mensaje: `Se generó y validó el recibo de reintegro ${rc.ref} por ${pesosViatico(saldo)}.`,
         idDoc: rc.idRecibo,

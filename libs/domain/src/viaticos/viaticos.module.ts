@@ -4,8 +4,10 @@ import { MotorRecibosCajaModule } from '@erp/domain/facturacion';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
+import { DeduccionesProgramadasModule } from '@erp/domain/nomina';
 import { GastosViaticoRepositorio } from './gastos-viatico.repositorio.js';
 import { GastosViaticoService } from './gastos-viatico.service.js';
+import { CobroNominaViaticoService } from './cobro-nomina-viatico.service.js';
 import { LegalizacionViaticoService } from './legalizacion-viatico.service.js';
 import { PagosViaticoRepositorio } from './pagos-viatico.repositorio.js';
 import { PagosViaticoService } from './pagos-viatico.service.js';
@@ -20,6 +22,7 @@ import { ViaticosService } from './viaticos.service.js';
   imports: [
     ConfiguracionModule,
     ContabilidadModule,
+    DeduccionesProgramadasModule,
     DocumentosModule,
     MotorEgresosModule,
     MotorRecibosCajaModule,
@@ -35,6 +38,7 @@ import { ViaticosService } from './viaticos.service.js';
     PagosViaticoRepositorio,
     PagosViaticoService,
     LegalizacionViaticoService,
+    CobroNominaViaticoService,
   ],
   exports: [
     ViaticosService,
@@ -42,6 +46,7 @@ import { ViaticosService } from './viaticos.service.js';
     GastosViaticoService,
     PagosViaticoService,
     LegalizacionViaticoService,
+    CobroNominaViaticoService,
   ],
 })
 export class ViaticosModule {}

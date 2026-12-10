@@ -207,6 +207,14 @@ export class PagosViaticoRepositorio {
        WHERE rowid = ${id}`);
   }
 
+  /** Deducción de nómina que cobra el saldo del viático (null la desamarra). */
+  async fijarDeduccion(tx: LegacyEjecutor, id: number, idDeduccion: number | null): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('gastosviaticos_solicitud_viaticos')}
+         SET fk_deduccion_nomina = ${idDeduccion}
+       WHERE rowid = ${id}`);
+  }
+
   /** Gastos del viático en el orden de la nota de legalización (fecha y rowid). */
   async gastosLegalizacion(tx: LegacyEjecutor, id: number): Promise<GastoLegalizacion[]> {
     const f = await this.filas(

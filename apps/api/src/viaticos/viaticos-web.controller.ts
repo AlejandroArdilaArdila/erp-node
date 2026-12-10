@@ -25,6 +25,7 @@ import {
 } from '@erp/domain/auth';
 import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import {
+  CobroNominaViaticoService,
   GastosViaticoService,
   LegalizacionViaticoService,
   PagosViaticoService,
@@ -50,6 +51,7 @@ export class ViaticosWebController {
     private readonly gastos: GastosViaticoService,
     private readonly pagos: PagosViaticoService,
     private readonly legalizacion: LegalizacionViaticoService,
+    private readonly cobro: CobroNominaViaticoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -387,5 +389,32 @@ export class ViaticosWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.legalizacion.revertir(actor, id, await this.tiene(actor));
+  }
+
+  @Post(':id/cobrar-nomina')
+  @HttpCode(200)
+  @ApiOperation({
+    summary:
+      'Programa el cobro del saldo del viático legalizado por nómina, en cuotas (con autorización del empleado)',
+  })
+  @ApiBody({ schema: { example: { desde: '2026-12-01', cuotas: 2, autorizado: true } } })
+  async cobrarNomina(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.cobro.cobrar(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/anular-cobro-nomina')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Anula el cobro por nómina si ninguna nómina validada lo descontó',
+  })
+  async anularCobroNomina(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.cobro.anular(actor, id, await this.tiene(actor));
   }
 }

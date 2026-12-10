@@ -6098,3 +6098,26 @@ Diferencias aceptadas:
 
 Sigue en el ERP clásico: revertir un viático legalizado **antes** de la nota contable (asiento
 interno `gastos_viaticos`): el PHP borraba ese asiento sin revisar el periodo cerrado.
+
+## Gastos y viáticos GV4b: cobro del saldo por nómina
+
+erp-node reemplaza `cobrarNomina`, `anularCobroNomina` y el pago del resto de `reintegro` de
+api_viaticos (ViaticosContabilidad: cobrarPorNomina, anularCobroNomina y generarReintegro con cobro
+vigente). Las cuotas las programa un servicio nuevo de nómina, `DeduccionesProgramadasService`
+(`@erp/domain/nomina`): crea o reutiliza la deducción recurrente (`llx_c_deducciones_recurrentes`)
+y una cuota por período en `llx_user_deductions`, dentro de la transacción del viático. Comparador:
+`sql/diagnostico/comparar-viaticos-cobro-nomina.mts` (72 iguales, 0 diferencias, 0 esperadas:
+coinciden los rechazos, el viático, la deducción con sus cuotas y el historial, también con una
+nómina validada sembrada que ya descontó una cuota). Los permisos sobre las tablas de deducciones ya
+están en `sql/2026-12-08_nomina-escrituras.sql`: no hace falta script nuevo.
+
+Correcciones:
+- **Tipo de nómina por defecto:** sin `TIPO_NOMINA` configurado, el PHP programaba las cuotas por
+  quincenas, pero la liquidación de nómina toma mensual por defecto, así que una cuota quincenal
+  podía no caer en ninguna nómina o caer dos en la misma. erp-node usa el mismo tipo que la
+  liquidación. En mercaboy está configurado (quincenal), así que allí no cambia nada.
+- **Doble cobro:** la revisión y la programación iban fuera de una transacción; dos clics podían
+  programar el cobro dos veces. Ahora se bloquean el viático y la deducción.
+- **Anular a medias:** anular no revisaba el resultado de borrar las cuotas ni de desactivar la
+  deducción; ahora todo va en una transacción.
+- **Entidad:** un viático de otra entidad se podía cobrar o anular; ahora responde que no existe.

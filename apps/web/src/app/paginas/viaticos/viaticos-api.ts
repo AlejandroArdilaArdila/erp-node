@@ -371,6 +371,19 @@ export class ViaticosApi {
     return firstValueFrom(this.http.post<PagoViaticoHecho>(`${BASE}/${id}/reintegro`, p));
   }
 
+  cobrarNomina(
+    id: number,
+    c: { desde: string; cuotas: number; autorizado: boolean },
+  ): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/cobrar-nomina`, c));
+  }
+
+  anularCobroNomina(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-cobro-nomina`, {}),
+    );
+  }
+
   legalizar(id: number): Promise<{ mensaje: string }> {
     return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/legalizar`, {}));
   }
