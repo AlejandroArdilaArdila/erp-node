@@ -23,6 +23,7 @@ export const SECCIONES_NOMINA: SeccionNomina[] = [
   { clave: 'vacaciones', titulo: 'Vacaciones', icono: 'beach_access', permiso: EMPLEADOS, area: 'Prestaciones y novedades' },
   { clave: 'primas', titulo: 'Primas', icono: 'redeem', permiso: LIQUIDADOR, area: 'Prestaciones y novedades' },
   { clave: 'cesantias', titulo: 'Cesantías', icono: 'account_balance', permiso: EMPLEADOS, area: 'Prestaciones y novedades' },
+  { clave: 'dotacion', titulo: 'Entregas de dotación', icono: 'checkroom', permiso: 'nomina.dotacion.read', area: 'Prestaciones y novedades' },
   { clave: 'retiro', titulo: 'Retiro', icono: 'person_remove', permiso: LIQUIDADOR, area: 'Prestaciones y novedades' },
   { clave: 'turnos', titulo: 'Turnos', icono: 'calendar_view_week', permiso: 'nomina.turnos.read', area: 'Tiempo' },
   { clave: 'horas-extra', titulo: 'Horas extra', icono: 'more_time', permiso: 'nomina.horas_extra.read', area: 'Tiempo' },
@@ -31,5 +32,6 @@ export const SECCIONES_NOMINA: SeccionNomina[] = [
   { clave: 'seguridad-social', titulo: 'Seguridad social', icono: 'health_and_safety', permiso: 'nomina.empleados.write', area: 'Configuración' },
   { clave: 'conceptos', titulo: 'Conceptos', icono: 'category', permiso: 'nomina.empleados.write', area: 'Configuración' },
   { clave: 'valores-anuales', titulo: 'Valores del año', icono: 'event_note', permiso: 'admin', area: 'Configuración' },
+  { clave: 'dotacion-config', titulo: 'Configuración de dotación', icono: 'inventory_2', permiso: 'admin', area: 'Configuración' },
   { clave: 'ajustes', titulo: 'Ajustes', icono: 'tune', permiso: 'admin', area: 'Configuración' },
 ];

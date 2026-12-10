@@ -23,6 +23,7 @@ import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
 import { Certificado220Perfil } from './certificado220-perfil';
+import { DotacionPerfil } from './dotacion-perfil';
 import { JornadaPerfil } from './jornada-perfil';
 import { FamiliaPerfil } from './familia-perfil';
 import { LibranzasPerfil } from './libranzas-perfil';
@@ -110,8 +111,8 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
 /**
  * Perfil de nómina del empleado: pestaña "Perfil de Nómina" de la ficha del usuario (reemplaza
  * custom/nomina/admin/perfil_nomina.php). Cada dato se guarda al cambiarlo, como en Dolibarr.
- * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Jornada horaria, Liquidaciones y
- * Certificado 220 (ingresos y retenciones). Cambiar la semana hábil limpia
+ * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Jornada horaria, Familia,
+ * Dotación, Liquidaciones y Certificado 220 (ingresos y retenciones). Cambiar la semana hábil limpia
  * la jornada si tiene franjas o perfil (como perfil.js), para no dejar franjas en días no hábiles.
  */
 @Component({
@@ -121,6 +122,7 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
     FormsModule,
     InputMoneda,
     Certificado220Perfil,
+    DotacionPerfil,
     FamiliaPerfil,
     JornadaPerfil,
     LibranzasPerfil,
@@ -320,6 +322,11 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
         <mat-tab label="Familia">
           <ng-template matTabContent>
             <erp-familia-perfil [idUsuario]="idUsuario()" />
+          </ng-template>
+        </mat-tab>
+        <mat-tab label="Dotación">
+          <ng-template matTabContent>
+            <erp-dotacion-perfil [idUsuario]="idUsuario()" />
           </ng-template>
         </mat-tab>
         <mat-tab label="Liquidaciones">

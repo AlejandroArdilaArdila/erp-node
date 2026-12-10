@@ -11,6 +11,8 @@ import { ConceptosNomina } from './conceptos-nomina';
 import { TurnosNomina } from './turnos-nomina';
 import { ElectronicaNomina } from './electronica-nomina';
 import { ContactosNomina } from './contactos-nomina';
+import { DotacionConfig } from './dotacion-config';
+import { DotacionEntregas } from './dotacion-entregas';
 import { EmpleadosNomina } from './empleados-nomina';
 import { HistorialNomina } from './historial-nomina';
 import { HorasExtraNomina } from './horas-extra-nomina';
@@ -32,8 +34,9 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * seguridad social y conceptos, con nomina.empleados.write), Ajustes y Valores del año
  * (administradores), Provisiones, Novedades, Vacaciones y Cesantías (nomina.empleados.read) y
  * Primas (nomina.liquidador.read), Retiro (los dos permisos) y Horas extra
- * (nomina.horas_extra.read), Turnos (nomina.turnos.read) y la vista previa de la nómina
- * electrónica (nomina.liquidador.read). El PDF y el egreso del retiro y el envío de la nómina
+ * (nomina.horas_extra.read), Turnos (nomina.turnos.read), la vista previa de la nómina
+ * electrónica (nomina.liquidador.read), Entregas de dotación (nomina.dotacion.read) y su
+ * configuración (administradores). El PDF y el egreso del retiro y el envío de la nómina
  * electrónica a la DIAN siguen en Dolibarr.
  */
 @Component({
@@ -43,6 +46,8 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     ConceptosNomina,
     ElectronicaNomina,
     ContactosNomina,
+    DotacionConfig,
+    DotacionEntregas,
     EmpleadosNomina,
     EnMigracion,
     HistorialNomina,
@@ -103,6 +108,9 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             @case ('cesantias') {
               <erp-cesantias-nomina />
             }
+            @case ('dotacion') {
+              <erp-dotacion-entregas />
+            }
             @case ('retiro') {
               <erp-retiro-nomina />
             }
@@ -126,6 +134,9 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             }
             @case ('valores-anuales') {
               <erp-valores-anuales-nomina />
+            }
+            @case ('dotacion-config') {
+              <erp-dotacion-config />
             }
             @case ('ajustes') {
               <erp-ajustes-nomina />

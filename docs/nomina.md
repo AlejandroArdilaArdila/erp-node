@@ -147,3 +147,8 @@ Avisos (app y/o correo, según `NOMINA_DOTACION_AVISO_*`): al abrir un periodo, 
 registrar una entrega, al empleado. Los recordatorios antes de la fecha límite siguen en el cron de
 Dolibarr. El PDF del acta (y las actas unidas) los sigue generando Dolibarr con el diseñador de
 documentos.
+
+Pantallas web (`apps/web/src/app/paginas/nomina/dotacion*.ts`): pestaña **Dotación** del Perfil de
+Nómina (ficha y, con `nomina.dotacion.read`, lo recibido para el paz y salvo), **Entregas de
+dotación** (Prestaciones y novedades) y **Configuración de dotación** (Configuración, solo
+administradores). El acta se descarga si Dolibarr ya la generó; generarla y unir varias sigue allá.
