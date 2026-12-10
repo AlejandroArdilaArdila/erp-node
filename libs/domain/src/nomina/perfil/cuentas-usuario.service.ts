@@ -9,6 +9,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { AuditoriaUsuarioNominaService } from './auditoria-usuario-nomina.service.js';
+import { CuentaPagoEmpleadoService } from './cuenta-pago-empleado.service.js';
 import {
   type BancoAch,
   type CuentaUsuario,
@@ -53,6 +54,7 @@ export class CuentasUsuarioService {
     private readonly auditoria: AuditoriaUsuarioNominaService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly cuentaPago: CuentaPagoEmpleadoService,
   ) {}
 
   /** Ver la pestaña: user/user_bank.php (user.user.lire, administrador o el propio usuario). */
@@ -140,6 +142,8 @@ export class CuentasUsuarioService {
       }
       const antes = await this.auditoria.foto(tx, id, 'banco', actor.entity);
       const r = await cambio(tx);
+      // Mientras conviva el ERP clásico: la cuenta que manda, copiada a los campos que lee el PHP.
+      await this.cuentaPago.sincronizarClasico(tx, id);
       await this.auditoria.registrar(tx, {
         pestana: 'banco',
         idUsuario: id,

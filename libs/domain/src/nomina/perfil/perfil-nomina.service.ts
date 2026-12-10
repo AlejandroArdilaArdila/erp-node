@@ -4,6 +4,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { AuditoriaUsuarioNominaService } from './auditoria-usuario-nomina.service.js';
 import { CAMPOS_PERFIL, esColumnaUsuario, valorCampo } from './campos-perfil.js';
+import { CuentaPagoEmpleadoService } from './cuenta-pago-empleado.service.js';
 import { CuentasUsuarioRepositorio } from './cuentas-usuario.repositorio.js';
 import {
   CAMPOS_LIQUIDACIONES,
@@ -136,6 +137,7 @@ export class PerfilNominaService {
     private readonly auditoria: AuditoriaUsuarioNominaService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly cuentaPago: CuentaPagoEmpleadoService,
   ) {}
 
   private noExiste(): never {
@@ -280,7 +282,7 @@ export class PerfilNominaService {
     entrada: unknown,
   ): Promise<{ msg: string }> {
     const valor = (entrada as { valor?: unknown } | null)?.valor;
-    if (campo === 'selectfk_bank') return this.cuentaPredeterminada(actor, id, valor);
+    if (campo === 'selectfk_bank') return this.elegirCuentaPredeterminada(actor, id, valor);
     const def = Object.hasOwn(CAMPOS_PERFIL, campo) ? CAMPOS_PERFIL[campo] : undefined;
     if (!def) throw new BadRequestException({ error: `Campo no válido: ${campo}.` });
     const nuevo = valorCampo(campo, def, valor);
@@ -313,8 +315,11 @@ export class PerfilNominaService {
     return { msg: `Campo ${campo} actualizado correctamente` };
   }
 
-  /** saveUserRibField('selectfk_bank'): la cuenta bancaria predeterminada del empleado. */
-  private async cuentaPredeterminada(
+  /**
+   * saveUserRibField('selectfk_bank'): la cuenta bancaria predeterminada del empleado (la cuenta de
+   * pago de la nómina). También la usa la configuración de nómina. Quien llama revisa el permiso.
+   */
+  async elegirCuentaPredeterminada(
     actor: UsuarioAutenticado,
     id: number,
     valor: unknown,
@@ -330,6 +335,8 @@ export class PerfilNominaService {
         throw new NotFoundException({ error: 'La cuenta bancaria no existe.' });
       }
       await this.cuentas.marcarPredeterminada(tx, idCuenta, id);
+      // Mientras conviva el ERP clásico: la nueva predeterminada, copiada a los campos del PHP.
+      await this.cuentaPago.sincronizarClasico(tx, id);
     });
     return { msg: 'Cuenta predeterminada actualizada' };
   }

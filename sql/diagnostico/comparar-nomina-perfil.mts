@@ -28,6 +28,10 @@ const { AuditoriaUsuarioNominaRepositorio } =
   await import('../../libs/domain/src/nomina/perfil/auditoria-usuario-nomina.repositorio.js');
 const { AuditoriaUsuarioNominaService } =
   await import('../../libs/domain/src/nomina/perfil/auditoria-usuario-nomina.service.js');
+const { CuentaPagoEmpleadoRepositorio } =
+  await import('../../libs/domain/src/nomina/perfil/cuenta-pago-empleado.repositorio.js');
+const { CuentaPagoEmpleadoService } =
+  await import('../../libs/domain/src/nomina/perfil/cuenta-pago-empleado.service.js');
 const { PerfilNominaRepositorio } =
   await import('../../libs/domain/src/nomina/perfil/perfil-nomina.repositorio.js');
 const { PerfilNominaService } =
@@ -129,8 +133,31 @@ const auditoria = new AuditoriaUsuarioNominaService(
 const repoPerfil = new PerfilNominaRepositorio(dbErp);
 const repoCuentas = new CuentasUsuarioRepositorio(dbErp);
 const reloj = new Reloj();
-const perfil = new PerfilNominaService(repoPerfil, repoCuentas, auditoria, transacciones, reloj);
-const cuentas = new CuentasUsuarioService(repoCuentas, repoPerfil, auditoria, transacciones, reloj);
+// Fuente única de la cuenta de pago: copia la predeterminada a account_number / account_type.
+const cuentaPago = new CuentaPagoEmpleadoService(new CuentaPagoEmpleadoRepositorio(dbErp));
+const perfil = new PerfilNominaService(
+  repoPerfil,
+  repoCuentas,
+  auditoria,
+  transacciones,
+  reloj,
+  cuentaPago,
+);
+const cuentas = new CuentasUsuarioService(
+  repoCuentas,
+  repoPerfil,
+  auditoria,
+  transacciones,
+  reloj,
+  cuentaPago,
+);
+/**
+ * Compatibilidad con el ERP clásico (fuente única, 2026-12-10): erp-node copia la cuenta de pago a
+ * llx_user_extrafields.account_number / account_type (y la auditoría de la pestaña lo registra);
+ * Dolibarr no. Solo cuando cambia la cuenta que manda.
+ */
+const COPIA_CLASICO =
+  'erp-node copia la cuenta predeterminada a account_number / account_type (ERP clásico); Dolibarr no';
 const admin = { id: 1, login: 'Integros365', nombre: 'Admin', admin: true, entity: 1 } as never;
 const todo = () => true;
 
@@ -437,6 +464,7 @@ const OPS: Array<() => Promise<Op>> = [
         todo,
       ),
     usuario: EMPLEADO,
+    esperada: COPIA_CLASICO,
   }),
   async () => ({
     nombre: 'crear segunda cuenta (tipo inválido → ahorros)',
@@ -461,7 +489,9 @@ const OPS: Array<() => Promise<Op>> = [
       ),
     usuario: EMPLEADO,
     esperada:
-      'Dolibarr deja dos cuentas predeterminadas (default_rib = 1); erp-node deja solo la nueva',
+      'Dolibarr deja dos cuentas predeterminadas (default_rib = 1); erp-node deja solo la nueva (y la copia: ' +
+      COPIA_CLASICO +
+      ')',
   }),
   async () => {
     const id = await cuentaDe(EMPLEADO, '123-456');
@@ -483,12 +513,14 @@ const OPS: Array<() => Promise<Op>> = [
       },
       erp: () => cuentas.guardar(admin, EMPLEADO, id, datos, todo),
       usuario: EMPLEADO,
+      esperada: COPIA_CLASICO,
     };
   },
   async () => {
     const id = await cuentaDe(EMPLEADO, '123-456');
     return actualizar(EMPLEADO, 'selectfk_bank', id, {
       nombre: 'cuenta predeterminada (selectfk_bank)',
+      esperada: COPIA_CLASICO,
     });
   },
   async () => {
@@ -511,6 +543,7 @@ const OPS: Array<() => Promise<Op>> = [
       },
       erp: () => cuentas.eliminar(admin, EMPLEADO, id, todo),
       usuario: EMPLEADO,
+      esperada: COPIA_CLASICO,
     };
   },
   async () => ({

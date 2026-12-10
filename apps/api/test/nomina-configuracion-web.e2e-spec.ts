@@ -21,8 +21,13 @@ const sesiones = {
   perfil: vi.fn(async (u: { id: number }) => ({ permisos: PERMISOS[u.id] ?? [] })),
 };
 const configuracion = {
-  empleados: vi.fn(async () => ({ filas: [], total: 0, bancos: [], tiposCuenta: [] })),
-  actualizarBanco: vi.fn(async () => ({ ok: true })),
+  empleados: vi.fn(async () => ({ filas: [], total: 0, cuentasEmpresa: [] })),
+  actualizarCuentaEmpresa: vi.fn(async () => ({ ok: true })),
+  cuentasEmpleado: vi.fn(async () => ({ cuentaPago: { origen: 'predeterminada' }, cuentas: [] })),
+  elegirCuentaPredeterminada: vi.fn(async () => ({
+    cuentaPago: { origen: 'predeterminada', idCuenta: 11 },
+    cuentas: [],
+  })),
   bonos: vi.fn(async () => ({ asignados: [], catalogo: [] })),
   guardarBonos: vi.fn(async () => ({ asignados: [], catalogo: [] })),
   deducciones: vi.fn(async () => ({ asignadas: [], catalogo: [] })),
@@ -76,9 +81,14 @@ describe('Configuración de nómina web (e2e)', () => {
     await http().get('/api/web/nomina/ajustes').expect(401);
     await http().get('/api/web/nomina/valores-anuales').expect(401);
     await http()
-      .put('/api/web/nomina/configuracion/empleados/3/banco')
+      .put('/api/web/nomina/configuracion/empleados/3/cuenta-empresa')
       .set('Cookie', `erp_sesion=${NOMINA}`)
-      .send({ idBanco: 2 })
+      .send({ idCuentaEmpresa: 2 })
+      .expect(403);
+    await http()
+      .put('/api/web/nomina/configuracion/empleados/3/cuenta-predeterminada')
+      .set('Cookie', `erp_sesion=${NOMINA}`)
+      .send({ idCuenta: 11 })
       .expect(403);
   });
 
@@ -90,7 +100,12 @@ describe('Configuración de nómina web (e2e)', () => {
       .send({})
       .expect(403);
     await con(http().get('/api/web/nomina/configuracion/terceros?q=sura'), LECTOR).expect(403);
+    await con(http().get('/api/web/nomina/configuracion/empleados/3/cuentas'), LECTOR).expect(403);
+    await con(http().put('/api/web/nomina/configuracion/empleados/3/cuenta-predeterminada'), LECTOR)
+      .send({ idCuenta: 11 })
+      .expect(403);
     expect(configuracion.empleados).not.toHaveBeenCalled();
+    expect(configuracion.elegirCuentaPredeterminada).not.toHaveBeenCalled();
     expect(configuracion.guardarDeducciones).not.toHaveBeenCalled();
   });
 
@@ -99,10 +114,16 @@ describe('Configuración de nómina web (e2e)', () => {
       .send({ desde: 0, cantidad: 50 })
       .expect(200);
     expect(configuracion.empleados).toHaveBeenCalledWith({ desde: 0, cantidad: 50 });
-    await con(http().put('/api/web/nomina/configuracion/empleados/135/banco'), NOMINA)
-      .send({ idBanco: 2 })
+    await con(http().put('/api/web/nomina/configuracion/empleados/135/cuenta-empresa'), NOMINA)
+      .send({ idCuentaEmpresa: 2 })
       .expect(200, { ok: true });
-    expect(configuracion.actualizarBanco).toHaveBeenCalledWith(quien, 135, { idBanco: 2 });
+    expect(configuracion.actualizarCuentaEmpresa).toHaveBeenCalledWith(quien, 135, {
+      idCuentaEmpresa: 2,
+    });
+    // La ruta vieja con número y tipo de cuenta ya no existe (fuente única: RRHH y Banco).
+    await con(http().put('/api/web/nomina/configuracion/empleados/135/banco'), NOMINA)
+      .send({ idBanco: 2, numeroCuenta: '1' })
+      .expect(404);
     await con(http().get('/api/web/nomina/configuracion/empleados/135/bonos'), NOMINA).expect(200);
     expect(configuracion.bonos).toHaveBeenCalledWith(135);
     const bonos = { bonos: [{ idConcepto: 2, valor: '150000' }], eliminados: [7] };
@@ -118,6 +139,27 @@ describe('Configuración de nómina web (e2e)', () => {
       .expect(200);
     expect(configuracion.guardarDeducciones).toHaveBeenCalledWith(quien, 112, { eliminados: [3] });
     await con(http().get('/api/web/nomina/configuracion/empleados/x/bonos'), NOMINA).expect(400);
+  });
+
+  it('cuenta de pago: ver las cuentas de RRHH y Banco y elegir la predeterminada', async () => {
+    await con(http().get('/api/web/nomina/configuracion/empleados/135/cuentas'), NOMINA).expect(
+      200,
+      {
+        cuentaPago: { origen: 'predeterminada' },
+        cuentas: [],
+      },
+    );
+    expect(configuracion.cuentasEmpleado).toHaveBeenCalledWith(135);
+    await con(
+      http().put('/api/web/nomina/configuracion/empleados/135/cuenta-predeterminada'),
+      NOMINA,
+    )
+      .send({ idCuenta: 11 })
+      .expect(200);
+    expect(configuracion.elegirCuentaPredeterminada).toHaveBeenCalledWith(quien, 135, {
+      idCuenta: 11,
+    });
+    await con(http().get('/api/web/nomina/configuracion/empleados/x/cuentas'), NOMINA).expect(400);
   });
 
   it('seguridad social, conceptos y combos', async () => {

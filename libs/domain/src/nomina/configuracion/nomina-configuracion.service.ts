@@ -7,6 +7,13 @@ import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import { motivoViatico } from '../comun/deducciones-externas.js';
 import { esFecha } from '../comun/fechas.js';
 import { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
+import {
+  type CuentaPagoEmpleado,
+  type CuentaRrhh,
+  resolverCuentaPago,
+} from '../perfil/cuenta-pago-empleado.js';
+import { CuentaPagoEmpleadoService } from '../perfil/cuenta-pago-empleado.service.js';
+import { PerfilNominaService } from '../perfil/perfil-nomina.service.js';
 import { diferencias, type Foto } from './auditoria-nomina.js';
 import {
   type BonoAsignado,
@@ -25,16 +32,6 @@ import {
 /** Entidad de Dolibarr ($conf->entity). */
 const ENTIDAD = 1;
 const CARD = '/custom/nomina/configuracion.php';
-
-/** Tipos de cuenta que ofrece la pantalla (los mismos textos que guarda Dolibarr). */
-export const TIPOS_CUENTA = [
-  'Cuenta de ahorro',
-  'Cuenta exprés',
-  'Cuenta de nómina',
-  'Cuenta corriente',
-  'Certificado de depósito o CDT',
-  'Cuenta para pensión',
-] as const;
 
 const DECIMAL = /^\d{1,20}(\.\d{1,2})?$/;
 
@@ -85,18 +82,10 @@ const ESQUEMA_DEDUCCIONES = z.object({
   eliminados: z.array(z.coerce.number().int().positive()).max(200).default([]),
 });
 
-const textoONulo = (max: number) =>
-  z
-    .union([z.string().max(max), z.number(), z.null()])
-    .transform((v) => (v === null ? null : String(v)));
-
-const ESQUEMA_BANCO = z
-  .object({
-    idBanco: z.union([z.number().int().positive(), z.null()]).optional(),
-    tipoCuenta: z.union([z.enum(TIPOS_CUENTA), z.null()]).optional(),
-    numeroCuenta: textoONulo(100).optional(),
-  })
+const ESQUEMA_CUENTA_EMPRESA = z
+  .object({ idCuentaEmpresa: z.union([z.number().int().positive(), z.null()]) })
   .strict();
+const ESQUEMA_PREDETERMINADA = z.object({ idCuenta: z.number().int().positive() }).strict();
 
 const cuenta = z
   .union([z.string().max(32), z.null()])
@@ -135,21 +124,44 @@ function validar<T extends z.ZodTypeAny>(esquema: T, entrada: unknown): z.output
   return r.data;
 }
 
+const sinCuenta = (): CuentaPagoEmpleado => resolverCuentaPago([], null);
+
+/** "Banco — número (Ahorros)", como la lista de cuentas del perfil de nómina. */
+function etiquetaCuenta(c: CuentaRrhh): string {
+  const banco = (c.nombreBancoAch ?? '').trim() || (c.banco ?? '').trim();
+  const tipo = c.tipoCuenta === 'D' ? 'Corriente' : 'Ahorros';
+  return `${banco || 'Sin banco'} — ${(c.numero ?? '').trim() || 'sin número'} (${tipo})`;
+}
+
 /** Valor que se guarda en el catálogo de deducciones (texto, como (float) de PHP: sin ceros de más). */
 const valorCatalogo = (v: string) => (v.includes('.') ? v.replace(/\.?0+$/, '') : v);
 
+/** Empleado de la grilla con la cuenta a la que se le paga (de RRHH y Banco). */
+export interface EmpleadoConCuenta extends EmpleadoNomina {
+  cuentaPago: CuentaPagoEmpleado;
+}
+
 export interface PantallaEmpleados {
-  filas: EmpleadoNomina[];
+  filas: EmpleadoConCuenta[];
   total: number;
-  bancos: Array<{ id: number; label: string }>;
-  tiposCuenta: readonly string[];
+  /** Cuentas abiertas de la empresa, para elegir desde cuál se le paga. */
+  cuentasEmpresa: Array<{ id: number; label: string }>;
+}
+
+/** Cuentas de RRHH y Banco del empleado, para elegir la predeterminada desde la configuración. */
+export interface CuentasEmpleadoNomina {
+  cuentaPago: CuentaPagoEmpleado;
+  cuentas: Array<{ id: number; etiqueta: string; predeterminada: boolean }>;
 }
 
 /**
  * Configuración de nómina (custom/nomina/configuracion.php y class/api_configuracion.class.php):
- * cuenta bancaria, bonos y deducciones recurrentes de los empleados del grupo NOMINA, entidades de
- * seguridad social (tercero y cuentas por rol) y cuentas de los conceptos por rol. Cada guardado deja
- * la auditoría de integros que tomaba nominaViaticosAuditoriaDesdeApi('configuracion').
+ * cuenta de la empresa para pagar, cuenta de pago del empleado (solo se muestra y se elige la
+ * predeterminada: los datos son los de RRHH y Banco), bonos y deducciones recurrentes de los
+ * empleados del grupo NOMINA, entidades de seguridad social (tercero y cuentas por rol) y cuentas
+ * de los conceptos por rol. Cada guardado deja la auditoría de integros que tomaba
+ * nominaViaticosAuditoriaDesdeApi('configuracion'). Elegir la cuenta predeterminada usa la operación
+ * del perfil de nómina (su auditoría es la de la pestaña del usuario).
  *
  * Corrige Dolibarr:
  *  - La API no exigía ningún permiso (cualquier usuario con api key cambiaba cuentas y deducciones de
@@ -174,6 +186,8 @@ export class NominaConfiguracionService {
     private readonly reloj: Reloj,
     private readonly parametros: ParametrosNominaService,
     private readonly base: BaseNominaRepositorio,
+    private readonly cuentaPago: CuentaPagoEmpleadoService,
+    private readonly perfil: PerfilNominaService,
   ) {}
 
   private ahora(): string {
@@ -244,45 +258,73 @@ export class NominaConfiguracionService {
   async empleados(entrada: unknown): Promise<PantallaEmpleados> {
     const consulta = validarConsulta(CAMPOS_EMPLEADOS, entrada);
     const idGrupo = await this.parametros.idGrupoNomina(ENTIDAD);
-    const [lista, bancos] = await Promise.all([
+    const [lista, cuentasEmpresa] = await Promise.all([
       idGrupo === null
         ? { filas: [], total: 0 }
         : this.repositorio.empleados(idGrupo, ENTIDAD, consulta),
       this.repositorio.bancosAbiertos(ENTIDAD),
     ]);
-    return { ...lista, bancos, tiposCuenta: TIPOS_CUENTA };
+    const cuentas = await this.cuentaPago.deEmpleados(lista.filas.map((f) => f.id));
+    const filas = lista.filas.map((f) => ({
+      ...f,
+      cuentaPago: cuentas.get(f.id) ?? sinCuenta(),
+    }));
+    return { filas, total: lista.total, cuentasEmpresa };
   }
 
-  /** Banco, tipo y número de cuenta del empleado (solo los campos que llegan). */
-  async actualizarBanco(actor: UsuarioAutenticado, idUsuario: number, entrada: unknown) {
-    const datos = validar(ESQUEMA_BANCO, entrada);
+  /**
+   * Cuenta de la empresa desde la que se le paga al empleado (llx_user_extrafields.fk_bank). El
+   * número y el tipo de la cuenta del empleado ya no se guardan aquí: son los de RRHH y Banco.
+   */
+  async actualizarCuentaEmpresa(actor: UsuarioAutenticado, idUsuario: number, entrada: unknown) {
+    const e = entrada !== null && typeof entrada === 'object' ? entrada : {};
+    if ('tipoCuenta' in e || 'numeroCuenta' in e) {
+      throw new BadRequestException({
+        error: 'El número y el tipo de cuenta del empleado se editan en RRHH y Banco.',
+      });
+    }
+    const { idCuentaEmpresa } = validar(ESQUEMA_CUENTA_EMPRESA, entrada);
     await this.exigirEmpleado(idUsuario);
     if (
-      datos.idBanco !== undefined &&
-      datos.idBanco !== null &&
-      !(await this.repositorio.bancosAbiertos(ENTIDAD)).some((b) => b.id === datos.idBanco)
+      idCuentaEmpresa !== null &&
+      !(await this.repositorio.bancosAbiertos(ENTIDAD)).some((b) => b.id === idCuentaEmpresa)
     ) {
       throw new BadRequestException({ error: 'La cuenta bancaria no existe o está cerrada.' });
     }
-    const cambios: Array<{
-      columna: 'fk_bank' | 'account_type' | 'account_number';
-      valor: string | null;
-    }> = [];
-    if (datos.idBanco !== undefined)
-      cambios.push({
-        columna: 'fk_bank',
-        valor: datos.idBanco === null ? null : String(datos.idBanco),
-      });
-    if (datos.tipoCuenta !== undefined)
-      cambios.push({ columna: 'account_type', valor: datos.tipoCuenta });
-    if (datos.numeroCuenta !== undefined)
-      cambios.push({ columna: 'account_number', valor: datos.numeroCuenta });
-    if (cambios.length > 0) {
-      await this.conAuditoria(actor, this.auditoriaEmpleado(idUsuario), (tx) =>
-        this.repositorio.actualizarBanco(tx, idUsuario, cambios),
-      );
-    }
+    await this.conAuditoria(actor, this.auditoriaEmpleado(idUsuario), (tx) =>
+      this.repositorio.actualizarCuentaEmpresa(tx, idUsuario, idCuentaEmpresa),
+    );
     return { ok: true };
+  }
+
+  /** Cuenta de pago del empleado y sus cuentas de RRHH y Banco (para elegir la predeterminada). */
+  async cuentasEmpleado(idUsuario: number): Promise<CuentasEmpleadoNomina> {
+    await this.exigirEmpleado(idUsuario);
+    const { cuentaPago, cuentas } = await this.cuentaPago.detalle(idUsuario);
+    return {
+      cuentaPago,
+      cuentas: cuentas.map((c) => ({
+        id: c.id,
+        etiqueta: etiquetaCuenta(c),
+        predeterminada: c.id === cuentaPago.idCuenta && cuentaPago.origen === 'predeterminada',
+      })),
+    };
+  }
+
+  /**
+   * Elige la cuenta predeterminada del empleado (la de pago): la misma operación de RRHH y Banco y
+   * del perfil de nómina (bloquea al usuario y la cuenta, transacción, auditoría del perfil y copia
+   * al ERP clásico).
+   */
+  async elegirCuentaPredeterminada(
+    actor: UsuarioAutenticado,
+    idUsuario: number,
+    entrada: unknown,
+  ): Promise<CuentasEmpleadoNomina> {
+    const { idCuenta } = validar(ESQUEMA_PREDETERMINADA, entrada);
+    await this.exigirEmpleado(idUsuario);
+    await this.perfil.elegirCuentaPredeterminada(actor, idUsuario, idCuenta);
+    return this.cuentasEmpleado(idUsuario);
   }
 
   // ------------------------------------------------------------------ bonos (bonos / setBonuses)

@@ -37,14 +37,14 @@ muestra Nómina (menú Personas) y las pestañas de nómina de la ficha del usua
 "en migración". Permisos de escritura: `sql/2026-12-08_nomina-escrituras.sql` (probado con los
 comparadores de perfil y configuración y los permisos de producción: cero diferencias).
 
-| Etapa web | Pantallas                                                                                                                                                                                               | Estado                        |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| N0        | Función encendida en la sesión, menú, script GRANT                                                                                                                                                      | Hecha (2026-12-09)            |
-| N1        | Nómina: Empleados (banco, bonos y deducciones), Seguridad social, Conceptos, Valores del año, Ajustes. Ficha del usuario: Perfil de Nómina (datos, libranzas, deducciones, liquidaciones), RRHH y Banco | Hecha (2026-12-09)            |
-| N2        | Listado de nóminas e historial de acciones                                                                                                                                                              | Hecha (2026-12-09)            |
-| N3        | Liquidar (antes, comparador de la liquidación en cero diferencias)                                                                                                                                      | Pendiente                     |
-| N4        | Provisiones: comparador de la API (N4a), pantalla (N4b); pagos a entidades (N4c)                                                                                                                        | N4a y N4b hechas (2026-12-09) |
-| N5–N7     | Vacaciones, prima y cesantías; novedades y retiro; turnos, jornada y horas extra                                                                                                                        | Pendiente                     |
+| Etapa web | Pantallas                                                                                                                                                                                                        | Estado                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| N0        | Función encendida en la sesión, menú, script GRANT                                                                                                                                                               | Hecha (2026-12-09)            |
+| N1        | Nómina: Empleados (cuenta de pago, bonos y deducciones), Seguridad social, Conceptos, Valores del año, Ajustes. Ficha del usuario: Perfil de Nómina (datos, libranzas, deducciones, liquidaciones), RRHH y Banco | Hecha (2026-12-09)            |
+| N2        | Listado de nóminas e historial de acciones                                                                                                                                                                       | Hecha (2026-12-09)            |
+| N3        | Liquidar (antes, comparador de la liquidación en cero diferencias)                                                                                                                                               | Pendiente                     |
+| N4        | Provisiones: comparador de la API (N4a), pantalla (N4b); pagos a entidades (N4c)                                                                                                                                 | N4a y N4b hechas (2026-12-09) |
+| N5–N7     | Vacaciones, prima y cesantías; novedades y retiro; turnos, jornada y horas extra                                                                                                                                 | Pendiente                     |
 
 N2: pestañas Liquidaciones (año y mes, tarjetas por estado, panel con totales y empleados; quitar
 un empleado o eliminar la liquidación sin validar con `nomina.liquidador.delete`) e Historial
@@ -72,6 +72,20 @@ falta firmar y enviar a la DIAN (T9c3, con el usuario).
 Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
 solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada
 horaria del perfil, certificado 220, soportes de las deducciones y todo lo de las etapas N2–N7.
+
+## Cuenta bancaria del empleado: una sola fuente
+
+La cuenta a la que se le paga al empleado es su **cuenta predeterminada de RRHH y Banco**
+(`llx_user_rib` + `llx_user_rib_extrafields`). Todo lo que la necesite la pide a
+`CuentaPagoEmpleadoService` (`libs/domain/src/nomina/perfil/cuenta-pago-empleado*.ts`): predeterminada
+(la de mayor id si hay varias) → única cuenta → campos viejos `llx_user_extrafields.account_number` /
+`account_type` marcada "sin cuenta en RRHH". La configuración de nómina solo la muestra, deja elegir la
+predeterminada y enlaza a RRHH y Banco; `fk_bank` es la cuenta **de la empresa** para pagar.
+
+Mientras conviva el ERP clásico, cada cambio de cuentas copia la que manda a `account_number` /
+`account_type` en la misma transacción (el liquidador PHP lee de ahí). **Se quita cuando se apague el
+ERP clásico.** Detalle y datos de mercaboy: `docs/pendientes-equipo.md` ("Nómina: cuenta bancaria del
+empleado con una sola fuente").
 
 ## Datos del empleado: familia y dotación (solo API)
 

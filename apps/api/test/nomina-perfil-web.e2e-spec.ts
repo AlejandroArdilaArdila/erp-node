@@ -84,6 +84,11 @@ describe('Perfil de nómina web (e2e)', () => {
       .send({ valor: '41' })
       .expect(200, { msg: 'Campo eps actualizado correctamente' });
     expect(perfil.actualizarCampo).toHaveBeenCalledWith(quien, 3, 'eps', { valor: '41' });
+    // Cuenta predeterminada (la de pago de la nómina): el mismo campo de api_perfil.
+    await con(http().put('/api/web/nomina/perfil/3/campos/selectfk_bank'), NOMINA)
+      .send({ valor: 11 })
+      .expect(200);
+    expect(perfil.actualizarCampo).toHaveBeenCalledWith(quien, 3, 'selectfk_bank', { valor: 11 });
     await con(http().post('/api/web/nomina/perfil/3/libranzas'), NOMINA)
       .send({ valor: '150000', cuotas: 10 })
       .expect(201, { msg: 'Libranza agregada', libranzas_list: [] });
