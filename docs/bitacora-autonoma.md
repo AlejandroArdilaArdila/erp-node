@@ -1306,3 +1306,9 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   `sql/2026-12-10_tiempo-marcar.sql` (INSERT sobre `llx_integrostime_registro` y
   `llx_integrostime_registro_intento`) antes de publicar. Quedan para CT3b: horas extra, justificar
   salidas tardías y programación del rotativo.
+
+- **Control de tiempo · Mi jornada (CT3a) publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_tiempo-marcar.sql` (verificado: `erp_node` tiene INSERT sobre
+  `llx_integrostime_registro` y `llx_integrostime_registro_intento`); API (`npm run build`) y web
+  (`npm run web:build`, `restorecon`), `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión
+  `web/control-tiempo/mi-jornada` responde 401 y marcar/excepcion 403. Commit `15cb679`.
