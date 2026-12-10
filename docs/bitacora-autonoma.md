@@ -1421,3 +1421,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   (`npm run build`) y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Sin script de
   permisos. Salud `{"ok":true}`; sin sesión `GET /api/web/pedidos/:id/pdf` responde 401. Commit
   c088810 (PDF orden_venta_simple, botón P en la ficha).
+
+- **Pedidos de venta PD4a publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`)
+  y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Health ok; sin sesión opciones y
+  clientes responden 401, crear y editar 403. Sin script de permisos. Commit 5e12f7f.
