@@ -1440,3 +1440,11 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   `sql/2026-12-10_viaticos-solicitudes.sql` (verificado con SHOW GRANTS). API y web compiladas,
   `pm2 reload erp-node-mercaboy`. Salud ok; sin sesión, opciones 401 y crear, editar y eliminar 403
   (commit cb1543c).
+
+- **Gastos y viáticos GV2b publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_viaticos-gastos.sql` (verificado con SHOW GRANTS: INSERT, UPDATE, DELETE en
+  llx_gastosviaticos_gastos). API (`npm run build`) y web (`npm run web:build`) compiladas,
+  `pm2 reload erp-node-mercaboy`. Health `{"ok":true}`; sin sesión: opciones, cuentas, gasto y
+  soportes 401; registrar, editar, eliminar y subir soporte 403. La carpeta de soportes de
+  producción es `/var/www/erp-mercaboy/erp/htdocs/custom/gastosviaticos/documentos_anexos`
+  (dirname de DOL_DOCUMENTS_ROOT), la misma del ERP actual. Commits 469c252 y 6053367.
