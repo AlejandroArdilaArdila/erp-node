@@ -1293,3 +1293,8 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión las rutas de
   `web/control-tiempo/registros` responden 401/403. Commit `2c9ca58`. Control de tiempo es grupo
   propio del menú; Mi jornada, Estado de horarios, Alertas y Lector biométrico siguen "En migración".
+
+- **Control de tiempo · Estado de horarios y Alertas publicadas (2026-12-10):** con la
+  autorización del usuario, API (`npm run build`) y web (`npm run web:build`, `restorecon`),
+  `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión `web/control-tiempo/horarios`
+  responde 401. Commit `9e50e99`. Sin permisos nuevos (solo lectura).
