@@ -22,6 +22,7 @@ import {
 import {
   AlmacenadosBodegaService,
   BodegaService,
+  ConteoBodegaService,
   InformesBodegaService,
   RecepcionesBodegaService,
   SalidasBodegaService,
@@ -54,6 +55,7 @@ export class BodegaWebController {
     private readonly almacenados: AlmacenadosBodegaService,
     private readonly salidas: SalidasBodegaService,
     private readonly informes: InformesBodegaService,
+    private readonly conteo: ConteoBodegaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -252,5 +254,24 @@ export class BodegaWebController {
     @Query('hasta') hasta?: string,
   ) {
     return this.informes.movimientos(actor, await this.tiene(actor), desde, hasta);
+  }
+
+  @Get('conteos')
+  @ApiOperation({ summary: 'Lo ubicado en el almacén para contarlo (inventario de bodega)' })
+  async posicionesConteo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('almacen', ParseIntPipe) almacen: number,
+  ) {
+    return this.conteo.posiciones(actor, await this.tiene(actor), almacen);
+  }
+
+  @Post('conteos')
+  @ApiOperation({
+    summary: 'Ajusta lo ubicado en cada posición a lo contado (no mueve el stock del almacén)',
+  })
+  @ApiBody({ schema: { example: { ajustes: [{ idUbicacion: 5, sistema: 12, contado: 10 }] } } })
+  @ApiResponse({ status: 409, description: '{ error: "…la cantidad cambió mientras contaba…" }' })
+  async ajustarConteo(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.conteo.ajustar(actor, await this.tiene(actor), cuerpo);
   }
 }

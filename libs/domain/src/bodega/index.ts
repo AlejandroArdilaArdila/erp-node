@@ -41,3 +41,4 @@ export {
   InformesBodegaService,
   type MovimientoBodega,
 } from './informes-bodega.service.js';
+export { ConteoBodegaService, type PosicionConteo } from './conteo-bodega.service.js';

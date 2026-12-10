@@ -15,7 +15,8 @@ const lista = (ids: readonly number[]) =>
   );
 
 /** Tipos de llx_ewm_producto_movimiento.tipo_movimiento (api_bodega.class.php). */
-export const TIPO_MOVIMIENTO = { recepcion: 0, almacen: 1, salida: 2 } as const;
+/** tipo_movimiento: 0, 1 y 2 son del ERP clásico; 3 (ajuste por conteo) es de erp-node. */
+export const TIPO_MOVIMIENTO = { recepcion: 0, almacen: 1, salida: 2, conteo: 3 } as const;
 
 /** Estado de llx_ewm_bodega_inicial: 0 pendiente, 10 almacenada por completo. */
 export const RECEPCION_COMPLETA = 10;
@@ -432,6 +433,20 @@ export class UbicacionesRepositorio {
       codigoPasillo: texto(f.name),
       idAlmacen: nulo(f.almacen_id),
     };
+  }
+
+  /** Deja la cantidad contada si la del sistema sigue igual; false si cambió mientras tanto. */
+  async fijarCantidad(
+    tx: LegacyEjecutor,
+    id: number,
+    sistema: number,
+    contado: number,
+  ): Promise<boolean> {
+    const [r] = await tx.execute(
+      sql`UPDATE ${t('ewm_product_ubicacion')} SET qty = ${contado}
+          WHERE rowid = ${id} AND qty = ${sistema}`,
+    );
+    return Number((r as unknown as { affectedRows: number }).affectedRows) === 1;
   }
 
   /** Resta si alcanza (UPDATE condicionado); false si no alcanzó. */

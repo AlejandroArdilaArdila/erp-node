@@ -6263,3 +6263,21 @@ erp-node reemplaza `custom/integrosewm/src/bodega/listado_existencias.php` y
 - **Movimientos sin rango:** se pedían de a 50 sin límite de fechas; erp-node consulta un rango
   (por defecto el mes actual, máximo un año) y avisa si pasa de 5.000.
 - **Exportar a PDF:** sigue en el ERP clásico; la web exporta a Excel y CSV con los filtros.
+
+## Bodega (EWM) EW3b: inventario de bodega (conteo por posición)
+
+`custom/integrosewm/src/inventario/` nunca quedó terminado en el ERP clásico: «nuevo» deja un
+`var_dump($user); exit;`, la carga de Excel solo llena `llx_ewm_inventario_temp` (que en mercaboy no
+existe) con el almacén 1 fijo e inyección SQL, nunca aplica nada, y el listado lee `llx_inventory`
+con una consulta que falla (`f.date_valid`). Por decisión del usuario (2026-12-10) erp-node lo hace
+nuevo y coherente con «la bodega solo ubica»:
+
+- Bodega (EWM) › Inventario de bodega: se elige almacén y pasillo, se anota lo contado en cada
+  posición y se guarda. Las posiciones sin contar no cambian.
+- Guardar fija `llx_ewm_product_ubicacion.qty` a lo contado (solo si la cantidad del sistema no
+  cambió mientras se contaba) y deja un movimiento `tipo_movimiento = 3` («Ajuste por conteo»;
+  el faltante sale de la posición y el sobrante entra). El stock del almacén no cambia.
+- El tipo 3 es nuevo: el listado de movimientos del ERP clásico lo lista sin fallar, pero no tiene
+  texto para él. Comparador: `sql/diagnostico/comparar-bodega-informes.mts`, sección 3.
+- Pendiente para otra etapa si hace falta: cargar el conteo desde Excel y registrar producto
+  encontrado en una posición vacía.

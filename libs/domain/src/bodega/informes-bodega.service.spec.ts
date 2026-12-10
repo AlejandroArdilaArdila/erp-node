@@ -124,3 +124,17 @@ describe('informes de la bodega', () => {
     expect((await s.movimientos(USUARIO, con('ver_movimientos'))).truncado).toBe(true);
   });
 });
+
+describe('informe de movimientos: ajustes por conteo', () => {
+  it('el faltante sale de la posición y el sobrante entra a ella', async () => {
+    const { s } = crear([
+      mov({ id: 1, tipo: 3, origen: rackA, destino: null, nivel: 1, estiba: 2 }),
+      mov({ id: 2, tipo: 3, origen: null, destino: rackA, nivel: 1, estiba: 2 }),
+    ]);
+    const r = await s.movimientos(USUARIO, con('ver_movimientos'));
+    expect(r.filas.map((f) => [f.tipo, f.origen, f.destino])).toEqual([
+      ['Ajuste por conteo', 'Principal › Pasillo A › izquierdo › N1 E2', 'Conteo (faltante)'],
+      ['Ajuste por conteo', 'Conteo (sobrante)', 'Principal › Pasillo A › izquierdo › N1 E2'],
+    ]);
+  });
+});

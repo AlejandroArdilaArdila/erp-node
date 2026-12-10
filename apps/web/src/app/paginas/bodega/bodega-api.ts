@@ -377,7 +377,7 @@ export interface ExistenciaBodega {
 export interface MovimientoBodega {
   id: number;
   fecha: string;
-  tipo: 'Recepción' | 'Movimiento' | 'Salida';
+  tipo: 'Recepción' | 'Movimiento' | 'Salida' | 'Ajuste por conteo';
   idProducto: number | null;
   ref: string;
   etiqueta: string;
@@ -423,6 +423,43 @@ export class InformesBodegaApi {
         truncado: boolean;
         puedeExportar: boolean;
       }>(`${this.base}/movimientos?${q.toString()}`),
+    );
+  }
+}
+
+export interface PosicionConteo {
+  id: number;
+  idProducto: number;
+  ref: string;
+  etiqueta: string;
+  lote: string;
+  cantidad: number;
+  idPasillo: number;
+  pasillo: string;
+  lado: LadoRack;
+  nivel: number;
+  estiba: number;
+}
+
+export interface AjusteConteo {
+  idUbicacion: number;
+  sistema: number;
+  contado: number;
+}
+
+/** Bodega (EWM) · Inventario de bodega: /api/web/bodega/conteos. */
+@Injectable({ providedIn: 'root' })
+export class ConteoBodegaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega/conteos';
+
+  posiciones(idAlmacen: number): Promise<PosicionConteo[]> {
+    return firstValueFrom(this.http.get<PosicionConteo[]>(`${this.base}?almacen=${idAlmacen}`));
+  }
+
+  ajustar(ajustes: AjusteConteo[]): Promise<{ mensaje: string; posiciones: number }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string; posiciones: number }>(this.base, { ajustes }),
     );
   }
 }

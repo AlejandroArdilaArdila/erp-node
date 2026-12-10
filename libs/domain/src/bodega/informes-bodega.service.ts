@@ -30,7 +30,7 @@ export interface ExistenciaBodega {
 export interface MovimientoBodega {
   id: number;
   fecha: string;
-  tipo: 'Recepción' | 'Movimiento' | 'Salida';
+  tipo: 'Recepción' | 'Movimiento' | 'Salida' | 'Ajuste por conteo';
   idProducto: number | null;
   ref: string;
   etiqueta: string;
@@ -58,6 +58,7 @@ const TIPOS = {
   [TIPO_MOVIMIENTO.recepcion]: 'Recepción',
   [TIPO_MOVIMIENTO.almacen]: 'Movimiento',
   [TIPO_MOVIMIENTO.salida]: 'Salida',
+  [TIPO_MOVIMIENTO.conteo]: 'Ajuste por conteo',
 } as const;
 
 /**
@@ -169,15 +170,21 @@ export class InformesBodegaService {
         const origen =
           m.tipo === TIPO_MOVIMIENTO.recepcion
             ? 'Proveedor'
-            : m.origen
-              ? rack(m.origen) + (m.tipo === TIPO_MOVIMIENTO.salida ? posicion(m) : '')
-              : '';
+            : m.tipo === TIPO_MOVIMIENTO.conteo
+              ? m.origen
+                ? rack(m.origen) + posicion(m)
+                : 'Conteo (sobrante)'
+              : m.origen
+                ? rack(m.origen) + (m.tipo === TIPO_MOVIMIENTO.salida ? posicion(m) : '')
+                : '';
         const destino =
           m.tipo === TIPO_MOVIMIENTO.salida
             ? 'Cliente'
-            : m.destino
-              ? rack(m.destino) + posicion(m)
-              : '';
+            : m.tipo === TIPO_MOVIMIENTO.conteo && !m.destino
+              ? 'Conteo (faltante)'
+              : m.destino
+                ? rack(m.destino) + posicion(m)
+                : '';
         return {
           id: m.id,
           fecha: m.fecha,

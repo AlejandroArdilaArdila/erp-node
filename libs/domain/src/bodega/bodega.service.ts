@@ -28,7 +28,13 @@ export const permisoBodega = (clave: string) => `integrosewm.integrosewm.${clave
 const MSG_VER = 'No tiene permiso para ver la gestión de bodegas.';
 const MSG_EDITAR = 'No tiene permiso para gestionar pasillos.';
 /** Permisos con los que se ve el plano de la bodega. */
-export const PERMISOS_LECTURA = ['ver_bodegas', 'recepciones', 'almacenados', 'salidas'];
+export const PERMISOS_LECTURA = [
+  'ver_bodegas',
+  'recepciones',
+  'almacenados',
+  'salidas',
+  'inventario',
+];
 
 /** Posición del pasillo en el plano por defecto (sendDataAisleCode). */
 const POSICION_INICIAL = { top: 100, left: 100, width: 100, height: 50 };

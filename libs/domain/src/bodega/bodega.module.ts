@@ -7,6 +7,7 @@ import { TercerosModule } from '@erp/domain/terceros';
 import { AlmacenadosBodegaService } from './almacenados-bodega.service.js';
 import { BodegaRepositorio } from './bodega.repositorio.js';
 import { BodegaService } from './bodega.service.js';
+import { ConteoBodegaService } from './conteo-bodega.service.js';
 import { InformesBodegaService } from './informes-bodega.service.js';
 import { RecepcionesBodegaService } from './recepciones-bodega.service.js';
 import { SalidasBodegaService } from './salidas-bodega.service.js';
@@ -23,6 +24,7 @@ import { UbicacionesRepositorio } from './ubicaciones.repositorio.js';
     AlmacenadosBodegaService,
     SalidasBodegaService,
     InformesBodegaService,
+    ConteoBodegaService,
   ],
   exports: [
     BodegaService,
@@ -30,6 +32,7 @@ import { UbicacionesRepositorio } from './ubicaciones.repositorio.js';
     AlmacenadosBodegaService,
     SalidasBodegaService,
     InformesBodegaService,
+    ConteoBodegaService,
   ],
 })
 export class BodegaModule {}

@@ -27,7 +27,7 @@ import { InformesBodegaApi, type MovimientoBodega } from './bodega-api';
 
 /**
  * Bodega (EWM) · Movimientos de bodega (reemplaza custom/integrosewm/src/movimientos/listado_movimientos.php):
- * recepciones, movimientos entre posiciones y salidas entre dos fechas (por defecto, el mes actual).
+ * recepciones, movimientos entre posiciones, salidas y ajustes por conteo entre dos fechas (por defecto, el mes actual).
  * Exportar exige «Exportar informe movimientos».
  *
  * Atajos: D desde, H hasta, B consultar (también Enter en las fechas).
@@ -85,6 +85,9 @@ import { InformesBodegaApi, type MovimientoBodega } from './bodega-api';
         </div>
         <div class="tarjeta">
           <span>Salidas</span><strong>{{ totales().salidas | number }}</strong>
+        </div>
+        <div class="tarjeta">
+          <span>Ajustes por conteo</span><strong>{{ totales().ajustes | number }}</strong>
         </div>
       </div>
     </header>
@@ -233,6 +236,7 @@ export class MovimientosBodega implements OnInit {
       recepciones: cuenta('Recepción'),
       movimientos: cuenta('Movimiento'),
       salidas: cuenta('Salida'),
+      ajustes: cuenta('Ajuste por conteo'),
     };
   });
 

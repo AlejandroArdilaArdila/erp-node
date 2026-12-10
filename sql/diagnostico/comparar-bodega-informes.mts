@@ -18,6 +18,8 @@ const { TransaccionesLegado } =
   await import('../../libs/database/src/transactions/transacciones-legado.service.js');
 const { UbicacionesRepositorio } =
   await import('../../libs/domain/src/bodega/ubicaciones.repositorio.js');
+const { ConteoBodegaService } =
+  await import('../../libs/domain/src/bodega/conteo-bodega.service.js');
 const { InformesBodegaService } =
   await import('../../libs/domain/src/bodega/informes-bodega.service.js');
 const { AlmacenesRepositorio } =
@@ -143,7 +145,7 @@ await db0.end();
 
 const db = pool(P);
 const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
-const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, P, []);
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, P, ['sql/2026-12-10_bodega-recepciones.sql']);
 borrarLimitado = () => borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
 const dbServicios = pool(P, limitado.usuario, limitado.clave);
 const dbErp = drizzle({ client: dbServicios, schema: esquema, mode: 'default' }) as never;
@@ -291,6 +293,41 @@ comparar(
 comparar('cantidad en el rango', mPhp.rows.length, mErp.filas.length);
 const dic = await servicio.movimientos(admin, todo, '2026-12-01', '2026-12-31');
 comparar('filtro por fechas (diciembre)', 3, dic.filas.length);
+
+console.log('\n3. Ajuste por conteo (erp-node) y lo que lee el ERP clásico después');
+const conteo = new ConteoBodegaService(
+  new UbicacionesRepositorio(dbErp),
+  { basicosPorIds: async () => nombres } as never,
+  { lotesPorIds: async () => new Map() } as never,
+  new TransaccionesLegado(dbErp, dbServicios as never),
+  new Reloj(),
+);
+await conteo.ajustar(admin, todo, {
+  ajustes: [
+    { idUbicacion: 1, sistema: 20, contado: 18 },
+    { idUbicacion: 3, sistema: 4, contado: 6 },
+  ],
+});
+const e2Php = JSON.parse(
+  String(php({ funcion: 'api:listExistencias', get: { sortBy: 'bi.rowid', sort: 'ASC' } })),
+) as { rowData: Array<Record<string, string>> };
+const e2Erp = await servicio.existencias(admin, todo);
+comparar(
+  'existencias después del conteo',
+  e2Php.rowData.map((f) => `${f['bi.rowid']}:${f['bi.qty']}`).sort(),
+  e2Erp.filas.map((f) => `${f.id}:${f.cantidad}`).sort(),
+);
+const m2Php = php({ funcion: 'api:listMovimientos', get: { limit: 'LIMIT 50 OFFSET 0' } }) as {
+  rows: Array<Record<string, string | null>>;
+};
+comparar(
+  'el ERP clásico lista los ajustes (tipo 3) sin fallar',
+  m2Php.rows
+    .filter((f) => f['m.tipo_movimiento'] === '3')
+    .map((f) => Number(f['m.qty']))
+    .sort(),
+  [2, 2],
+);
 
 console.log(`\n${iguales} iguales, ${diferencias} diferencias, ${esperadas} esperadas`);
 await db.end();
