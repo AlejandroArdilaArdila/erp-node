@@ -5470,3 +5470,23 @@ Permiso nuevo: marcar crea la marcación y su intento, y `erp_node` no tenía IN
 `llx_integrostime_registro` ni `llx_integrostime_registro_intento`:
 `sql/2026-12-10_tiempo-marcar.sql`. El comparador confirma que sin él falla con "INSERT command
 denied". El turno que elige un rotativo usa los permisos de Turnos que ya tiene.
+
+## Control de tiempo: horas extra en Mi jornada (2026-12-10)
+
+Registrar horas extra, cambiar una pendiente, justificar salidas tardías y ver los próximos turnos
+del rotativo pasaron a la web (`HorasExtraJornadaService`). Comparador
+`sql/diagnostico/comparar-tiempo-horas-extra.mts`: 19 comparaciones, 0 diferencias, 1 esperada.
+
+- **Actividad como texto.** El ERP actual guarda la actividad como HTML de su editor; la web
+  recibe texto y lo guarda escapado (`&lt;`, saltos como `<br>`), así que se lee bien en los dos.
+  Nómina → Horas extra mostraba ese HTML crudo (`<p>…</p>`); ahora lo muestra como texto
+  (`htmlATextoPlano`), con prueba.
+- **Justificar toma el rango de la marcación.** El ERP actual recibe el "desde" y el "hasta"
+  del navegador al justificar; erp-node solo recibe la fecha y vuelve a calcular el rango con la
+  salida y las horas manuales de Turnos, para que no se pueda justificar otro rato.
+- **Doble envío.** Registrar y justificar se hacen de a uno por empleado (GET_LOCK), y justificar
+  revisa dentro del bloqueo que la salida siga sin justificar.
+- **Fechas locales.** "Hoy", los últimos 30 días y los próximos 14 se calculan en hora de
+  Colombia; el ERP actual corre en UTC, y después de las 19:00 ya tomaba el día siguiente.
+- **Permiso:** `sql/2026-12-10_tiempo-horas-extra.sql` (INSERT en
+  `llx_integrostime_horas_extra`).

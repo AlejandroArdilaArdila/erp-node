@@ -1312,3 +1312,15 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
   `llx_integrostime_registro` y `llx_integrostime_registro_intento`); API (`npm run build`) y web
   (`npm run web:build`, `restorecon`), `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión
   `web/control-tiempo/mi-jornada` responde 401 y marcar/excepcion 403. Commit `15cb679`.
+
+- **Control de tiempo · Mi jornada: horas extra (CT3b) hecha (2026-12-10), sin publicar:**
+  `HorasExtraJornadaService` y su repositorio, rutas `extras`, `horas-extra` (POST, GET y PUT
+  `:id`) y `justificar-salida` en `web/control-tiempo/mi-jornada`, y en la pantalla las salidas
+  tardías por justificar, las horas extra de hoy (registrar con H y cambiar las pendientes) y los
+  próximos 14 turnos del rotativo. Nómina → Horas extra muestra la actividad como texto. Comparador
+  `comparar-tiempo-horas-extra.mts` (puente `php/tiempo-marcar-copia.php` ampliado): 19
+  comparaciones, 0 diferencias, 1 esperada (actividad escapada); con `SIN_SCRIPT=1` registrar
+  falla con "INSERT command denied". Comparador de Nómina → Horas extra sin cambios (0
+  diferencias, 11 esperadas). Pruebas solo de lo tocado: 24 + 1 nueva, tipos, lint y formato,
+  compilación aparte; en el banco registré, cambié y justifiqué desde los paneles y lo dejé como
+  estaba. Falta que el usuario corra `sql/2026-12-10_tiempo-horas-extra.sql`.

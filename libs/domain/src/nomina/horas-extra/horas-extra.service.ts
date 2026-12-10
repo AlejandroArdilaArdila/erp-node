@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
+import { htmlATextoPlano } from '@erp/dolibarr';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { esFecha } from '../comun/fechas.js';
@@ -59,7 +60,8 @@ function aSolicitud(f: SolicitudFila): SolicitudHorasExtra {
     hora_desde: f.desde,
     hora_hasta: f.hasta,
     horas_solicitadas: horasEntre(f.desde, f.hasta).toString(),
-    actividad: f.actividad,
+    // La actividad llega como HTML (editor del ERP actual) o texto escapado (Mi jornada web).
+    actividad: f.actividad === null ? null : htmlATextoPlano(f.actividad),
     estado: f.estado,
     horas_aprobadas:
       f.horasAprobadas === null ? null : Decimal.desdeTexto(f.horasAprobadas).toString(),

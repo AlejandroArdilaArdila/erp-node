@@ -63,6 +63,18 @@ describe('HorasExtraService (api_aprobacionhoras)', () => {
     expect(horasEntre('22:00', '01:00').toString()).toBe('3');
   });
 
+  it('muestra la actividad como texto (HTML del editor o escapada desde Mi jornada)', async () => {
+    const { servicio } = crear({
+      listar: vi.fn(async () => [
+        { ...fila, actividad: '<p>Conteo &amp; cierre</p>' },
+        { ...fila, id: 9, actividad: 'Caja &lt;2&gt;<br>Segunda' },
+      ]),
+    });
+    const [a, b] = await servicio.pendientes('2026-12-01', '2026-12-31');
+    expect(a?.actividad).toBe('Conteo & cierre');
+    expect(b?.actividad).toBe('Caja <2>\nSegunda');
+  });
+
   it('listados con el mismo formato del PHP', async () => {
     const { servicio, repo } = crear();
     const [s] = await servicio.pendientes('2026-12-01', '2026-12-31');

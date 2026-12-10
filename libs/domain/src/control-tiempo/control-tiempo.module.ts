@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { NominaModule } from '@erp/domain/nomina';
+import { HorasExtraJornadaRepositorio } from './horas-extra-jornada.repositorio.js';
+import { HorasExtraJornadaService } from './horas-extra-jornada.service.js';
 import { HorariosTiempoRepositorio } from './horarios-tiempo.repositorio.js';
 import { HorariosTiempoService } from './horarios-tiempo.service.js';
 import { MiJornadaRepositorio } from './mi-jornada.repositorio.js';
@@ -18,7 +20,14 @@ import { RegistrosTiempoService } from './registros-tiempo.service.js';
     HorariosTiempoService,
     MiJornadaRepositorio,
     MiJornadaService,
+    HorasExtraJornadaRepositorio,
+    HorasExtraJornadaService,
   ],
-  exports: [RegistrosTiempoService, HorariosTiempoService, MiJornadaService],
+  exports: [
+    RegistrosTiempoService,
+    HorariosTiempoService,
+    MiJornadaService,
+    HorasExtraJornadaService,
+  ],
 })
 export class ControlTiempoModule {}

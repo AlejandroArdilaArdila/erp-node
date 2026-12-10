@@ -11,6 +11,10 @@
  * reservada), excepcion (permitirSiguienteSinRestriccion), siguiente
  * (getSiguienteTipoPermitido), esperada (getHoraEsperadaTipo de cada tipo), horas
  * (calcularHorasDia) y horaActual (la hora con que guarda una marcación sin fecha_hora).
+ * Horas extra (comparar-tiempo-horas-extra.mts): horaExtra (registrarHoraExtra),
+ * actualizarHoraExtra, horasExtraDia (getHorasExtraDia), salidasTardias
+ * (getSalidasTardiasSinJustificar), justificar (justificarSalidaTardia) y programacion
+ * (getProgramacionProximosDias).
  * Imprime una línea JSON. Nunca usar con la base real; no envía correos.
  */
 if (PHP_SAPI !== 'cli') exit(1);
@@ -72,6 +76,31 @@ switch ($o['metodo'] ?? '') {
 	case 'horaActual':
 		// Fecha y hora (hasta la hora) con la que el ERP actual guarda una marcación "ahora".
 		$salida = array('hora' => substr($db->idate(dol_now()), 0, 13));
+		break;
+	case 'horaExtra':
+		$r = $it->registrarHoraExtra($usuario, $o['fecha'], $o['desde'], $o['hasta'], $o['actividad']);
+		$salida = $r < 0 ? array('error' => $it->error) : array('ok' => true);
+		break;
+	case 'actualizarHoraExtra':
+		$r = $it->actualizarHoraExtra((int) $o['id'], $usuario, $o['desde'], $o['hasta'], $o['actividad']);
+		$salida = $r < 0 ? array('error' => $it->error) : array('ok' => true);
+		break;
+	case 'horasExtraDia':
+		$salida = array();
+		foreach ($it->getHorasExtraDia($usuario, $o['fecha']) as $h) {
+			$h = (array) $h;
+			$salida[] = array('desde' => substr($h['hora_desde'], 0, 5), 'hasta' => substr($h['hora_hasta'], 0, 5), 'estado' => $h['estado']);
+		}
+		break;
+	case 'salidasTardias':
+		$salida = $it->getSalidasTardiasSinJustificar($usuario, 30);
+		break;
+	case 'justificar':
+		$r = $it->justificarSalidaTardia($usuario, $o['fecha'], $o['desde'], $o['hasta'], $o['actividad']);
+		$salida = $r < 0 ? array('error' => $it->error) : array('ok' => true);
+		break;
+	case 'programacion':
+		$salida = $it->getProgramacionProximosDias($usuario, 14);
 		break;
 	default:
 		fwrite(STDERR, "Método no permitido\n");

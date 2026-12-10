@@ -11,7 +11,29 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import { type EstadoMiJornada, type LineaJornada, MiJornadaApi } from './tiempo-api';
+import {
+  type EstadoMiJornada,
+  type ExtrasMiJornada,
+  type LineaJornada,
+  MiJornadaApi,
+} from './tiempo-api';
+
+/** Panel de horas extra: registrar nuevas, cambiar una pendiente o justificar una salida. */
+interface PanelHoras {
+  modo: 'nueva' | 'editar' | 'justificar';
+  id: number | null;
+  fecha: string;
+  /** En "justificar" el rango sale de la marcación y no se cambia. */
+  desde: string;
+  hasta: string;
+  motivo: string | null;
+}
+
+const ESTADOS: Record<string, string> = {
+  pendiente: 'Pendiente',
+  aprobado: 'Aprobada',
+  rechazado: 'Rechazada',
+};
 
 /** Ícono de Material para el ícono de Font Awesome del tipo de marcación. */
 function iconoDe(fa: string): string {
@@ -34,7 +56,9 @@ function horasMinutos(minutos: number): string {
  * Control de tiempo · Mi jornada (reemplaza custom/integrostime/index.php): la siguiente
  * marcación del día con su botón, la línea de tiempo de hoy (hora esperada, hora marcada y
  * alerta), el turno del rotativo y las horas de hoy, la semana y el mes. "¿Emergencia?" en un
- * evento pendiente deja la próxima lectura de ese evento sin restricciones.
+ * evento pendiente deja la próxima lectura de ese evento sin restricciones. También las horas
+ * extra de hoy (registrar y cambiar las pendientes), las salidas tardías por justificar de los
+ * últimos 30 días y, para rotativos, los turnos de los próximos 14 días.
  */
 @Component({
   selector: 'erp-mi-jornada',
@@ -218,12 +242,111 @@ function horasMinutos(minutos: number): string {
           Hoy: {{ brutas(e.hoy.minutosBrutos) }} en la empresa · almuerzo
           {{ brutas(e.hoy.minutosAlmuerzo) }} · <strong>{{ e.hoy.horasNetas | number: '1.2-2' }} h netas</strong>
         </p>
-        <p class="nota pie">
-          <mat-icon>info</mat-icon>
-          Las horas extra, justificar salidas tardías y la programación de tus turnos siguen en el
-          ERP actual (Control de tiempo → Mi jornada).
-        </p>
       </section>
+
+      @if (extras(); as x) {
+        @if (x.salidasTardias.length > 0) {
+          <section class="bloque tardias" aria-label="Salidas tardías sin justificar">
+            <h2><mat-icon>schedule</mat-icon> Salidas tardías sin justificar</h2>
+            <p class="ayuda">
+              Saliste después de la hora pactada y no hay horas extra registradas para ese rato.
+              Justifícalas para que queden pendientes de aprobación.
+            </p>
+            <ul>
+              @for (t of x.salidasTardias; track t.fecha) {
+                <li>
+                  <div class="detalle">
+                    <strong>{{ fechaTexto(t.fecha) }} · {{ t.horaDesde }} – {{ t.horaHasta }}</strong>
+                    <span class="observaciones">{{ t.motivoAlerta }}</span>
+                  </div>
+                  @if (e.puedeEscribir) {
+                    <button mat-stroked-button (click)="abrirJustificar(t.fecha, t.horaDesde, t.horaHasta, t.motivoAlerta)">
+                      <mat-icon>edit_note</mat-icon> Justificar
+                    </button>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
+        @if (x.permiteHorasExtra || x.horasExtra.length > 0) {
+          <section class="bloque" aria-label="Horas extra de hoy">
+            <div class="titulo-bloque">
+              <h2><mat-icon>more_time</mat-icon> Horas extra de hoy</h2>
+              @if (x.permiteHorasExtra && e.puedeEscribir) {
+                <button
+                  mat-stroked-button
+                  erpAtajo="H"
+                  [disabled]="!x.tieneEntradaYSalida"
+                  [matTooltip]="x.tieneEntradaYSalida ? '' : 'Primero marca Entrada y Salida de hoy'"
+                  (click)="abrirNueva(e.fecha)"
+                >
+                  <mat-icon>add</mat-icon> Registrar horas extra
+                </button>
+              }
+            </div>
+            @if (x.horasExtra.length === 0) {
+              <p class="ayuda">
+                No has registrado horas extra hoy.
+                @if (x.permiteHorasExtra && !x.tieneEntradaYSalida) {
+                  Se registran cuando el día ya tiene Entrada y Salida marcadas.
+                }
+              </p>
+            } @else {
+              <ul>
+                @for (h of x.horasExtra; track h.id) {
+                  <li
+                    [class.clic]="h.editable && e.puedeEscribir"
+                    [attr.tabindex]="h.editable && e.puedeEscribir ? 0 : null"
+                    (click)="abrirEditar(h.editable && e.puedeEscribir, h.id, h.fecha, h.desde, h.hasta, h.actividad)"
+                    (keydown.enter)="abrirEditar(h.editable && e.puedeEscribir, h.id, h.fecha, h.desde, h.hasta, h.actividad)"
+                  >
+                    <div class="detalle">
+                      <div class="fila">
+                        <strong class="hora">{{ h.desde }} – {{ h.hasta }}</strong>
+                        <span>{{ h.horas | number: '1.2-2' }} h</span>
+                        <span class="estado" [attr.data-estado]="h.estado">{{ estadoTexto(h.estado) }}</span>
+                      </div>
+                      <span class="observaciones">{{ h.actividad }}</span>
+                    </div>
+                    @if (h.editable && e.puedeEscribir) {
+                      <mat-icon class="editar" matTooltip="Cambiar">edit</mat-icon>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+          </section>
+        }
+
+        @if (x.programacion.length > 0) {
+          <section class="bloque" aria-label="Mis próximos turnos">
+            <h2><mat-icon>calendar_month</mat-icon> Mis próximos turnos</h2>
+            <div class="programacion">
+              @for (d of x.programacion; track d.fecha) {
+                <div
+                  class="dia"
+                  [class.hoy]="d.esHoy"
+                  [style.border-top-color]="d.color"
+                  [matTooltip]="d.descripcion ?? 'Sin turno asignado'"
+                >
+                  <span class="dia-nombre">{{ diaSemana(d.fecha) }}</span>
+                  <span class="dia-fecha">{{ diaMes(d.fecha) }}</span>
+                  @if (d.tieneTurno) {
+                    <strong>{{ d.codigo }}</strong>
+                    @if (d.horaInicio && d.horaFin) {
+                      <span class="dia-horas">{{ d.horaInicio }}–{{ d.horaFin }}</span>
+                    }
+                  } @else {
+                    <span class="dia-horas">—</span>
+                  }
+                </div>
+              }
+            </div>
+          </section>
+        }
+      }
     }
 
     @if (excepcion(); as x) {
@@ -257,6 +380,62 @@ function horasMinutos(minutos: number): string {
               type="submit"
               erpAtajo="G"
               [disabled]="guardando() || motivo.trim() === ''"
+            >
+              <mat-icon>save</mat-icon> Guardar
+            </button>
+          </div>
+        </form>
+      </erp-panel-lateral>
+    }
+
+    @if (panelHoras(); as p) {
+      <erp-panel-lateral
+        [titulo]="tituloPanel(p)"
+        subtitulo="Mi jornada"
+        (cerrar)="panelHoras.set(null)"
+      >
+        <form class="panel" (ngSubmit)="guardarHoras(p)" (keydown.control.s)="atajoHoras($event, p)">
+          @if (p.modo === 'justificar') {
+            <p>
+              Salida del <strong>{{ fechaTexto(p.fecha) }}</strong>: de {{ p.desde }} a
+              {{ p.hasta }}. {{ p.motivo }}
+            </p>
+          } @else {
+            <p>
+              Día <strong>{{ fechaTexto(p.fecha) }}</strong>. El rango no puede cruzarse con tu
+              horario trabajado de ese día.
+            </p>
+            <div class="rango">
+              <mat-form-field>
+                <mat-label>Desde</mat-label>
+                <input matInput type="time" erpAtajo="I" name="desde" required [(ngModel)]="p.desde" />
+              </mat-form-field>
+              <mat-form-field>
+                <mat-label>Hasta</mat-label>
+                <input matInput type="time" erpAtajo="F" name="hasta" required [(ngModel)]="p.hasta" />
+              </mat-form-field>
+            </div>
+          }
+          <mat-form-field>
+            <mat-label>Actividad realizada</mat-label>
+            <textarea
+              matInput
+              erpAtajo="A"
+              name="actividad"
+              rows="5"
+              maxlength="5000"
+              required
+              [(ngModel)]="actividad"
+            ></textarea>
+          </mat-form-field>
+          <p class="ayuda">Quedan pendientes hasta que las apruebe Nómina → Horas extra.</p>
+          <div class="botones">
+            <button mat-button type="button" (click)="panelHoras.set(null)">Cancelar</button>
+            <button
+              mat-flat-button
+              type="submit"
+              erpAtajo="G"
+              [disabled]="guardando() || actividad.trim() === '' || !p.desde || !p.hasta"
             >
               <mat-icon>save</mat-icon> Guardar
             </button>
@@ -439,15 +618,86 @@ function horasMinutos(minutos: number): string {
       margin: 0.5rem 0 0;
       font-size: 0.9rem;
     }
-    .pie {
-      margin-top: 0.75rem;
+    .bloque h2 {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      margin: 0 0 0.5rem;
+      font-size: 1.1rem;
+    }
+    .titulo-bloque {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    .titulo-bloque h2 {
+      margin-right: auto;
+    }
+    .bloque ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+    .tardias li {
+      border-color: var(--mat-sys-error);
+    }
+    li.clic {
+      cursor: pointer;
+    }
+    li.clic:hover,
+    li.clic:focus {
+      background: var(--mat-sys-surface-container);
+      outline: none;
+    }
+    .editar {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .ayuda {
+      margin: 0 0 0.5rem;
       font-size: 0.85rem;
       color: var(--mat-sys-on-surface-variant);
     }
-    .pie mat-icon {
-      font-size: 1.1rem;
-      width: 1.1rem;
-      height: 1.1rem;
+    .estado {
+      font-size: 0.8rem;
+      padding: 0 0.4rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+    }
+    .estado[data-estado='aprobado'] {
+      color: var(--mat-sys-primary);
+      border-color: var(--mat-sys-primary);
+    }
+    .estado[data-estado='rechazado'] {
+      color: var(--mat-sys-error);
+      border-color: var(--mat-sys-error);
+    }
+    .programacion {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+      gap: 0.25rem;
+    }
+    .dia {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 0.35rem 0.25rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-top-width: 4px;
+      font-size: 0.85rem;
+    }
+    .dia.hoy {
+      background: var(--mat-sys-secondary-container);
+    }
+    .dia-nombre,
+    .dia-horas {
+      font-size: 0.75rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .rango {
+      display: flex;
+      gap: 0.75rem;
     }
     .panel {
       display: flex;
@@ -475,11 +725,14 @@ export class MiJornada {
   protected readonly marcando = signal(false);
   protected readonly guardando = signal(false);
   protected readonly excepcion = signal<LineaJornada | null>(null);
+  protected readonly extras = signal<ExtrasMiJornada | null>(null);
+  protected readonly panelHoras = signal<PanelHoras | null>(null);
 
   protected observaciones = '';
   protected turno: number | null = null;
   protected comentarioTurno = '';
   protected motivo = '';
+  protected actividad = '';
 
   protected readonly icono = iconoDe;
   protected readonly brutas = horasMinutos;
@@ -496,7 +749,9 @@ export class MiJornada {
   async cargar(): Promise<void> {
     this.cargando.set(true);
     try {
-      this.estado.set(await this.api.estado());
+      const [estado, extras] = await Promise.all([this.api.estado(), this.api.extras()]);
+      this.estado.set(estado);
+      this.extras.set(extras);
       this.error.set(null);
     } catch (e) {
       this.error.set(mensajeDeError(e));
@@ -551,6 +806,74 @@ export class MiJornada {
       await this.cargar();
     } catch (e) {
       this.aviso.open(`No se pudo habilitar: ${mensajeDeError(e)}`, 'Cerrar', { duration: 8000 });
+    } finally {
+      this.guardando.set(false);
+    }
+  }
+
+  protected estadoTexto(estado: string): string {
+    return ESTADOS[estado] ?? estado;
+  }
+
+  protected diaSemana(fecha: string): string {
+    const nombres = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+    return nombres[new Date(`${fecha}T12:00:00`).getDay()] ?? '';
+  }
+
+  protected diaMes(fecha: string): string {
+    const [, m, d] = fecha.split('-');
+    return `${d}/${m}`;
+  }
+
+  protected tituloPanel(p: PanelHoras): string {
+    if (p.modo === 'justificar') return 'Justificar salida tardía';
+    return p.modo === 'nueva' ? 'Registrar horas extra' : 'Cambiar horas extra';
+  }
+
+  protected abrirNueva(fecha: string): void {
+    this.actividad = '';
+    this.panelHoras.set({ modo: 'nueva', id: null, fecha, desde: '', hasta: '', motivo: null });
+  }
+
+  protected abrirEditar(
+    editable: boolean,
+    id: number,
+    fecha: string,
+    desde: string,
+    hasta: string,
+    actividad: string,
+  ): void {
+    if (!editable) return;
+    this.actividad = actividad;
+    this.panelHoras.set({ modo: 'editar', id, fecha, desde, hasta, motivo: null });
+  }
+
+  protected abrirJustificar(fecha: string, desde: string, hasta: string, motivo: string): void {
+    this.actividad = '';
+    this.panelHoras.set({ modo: 'justificar', id: null, fecha, desde, hasta, motivo });
+  }
+
+  protected atajoHoras(evento: Event, p: PanelHoras): void {
+    evento.preventDefault();
+    void this.guardarHoras(p);
+  }
+
+  async guardarHoras(p: PanelHoras): Promise<void> {
+    if (this.guardando() || this.actividad.trim() === '') return;
+    this.guardando.set(true);
+    try {
+      const datos = { desde: p.desde, hasta: p.hasta, actividad: this.actividad.trim() };
+      const r =
+        p.modo === 'justificar'
+          ? await this.api.justificarSalida(p.fecha, datos.actividad)
+          : p.modo === 'editar' && p.id !== null
+            ? await this.api.actualizarHorasExtra(p.id, datos)
+            : await this.api.registrarHorasExtra({ fecha: p.fecha, ...datos });
+      this.panelHoras.set(null);
+      this.aviso.open(r.mensaje, 'Cerrar', { duration: 6000 });
+      await this.cargar();
+    } catch (e) {
+      this.aviso.open(`No se pudo guardar: ${mensajeDeError(e)}`, 'Cerrar', { duration: 8000 });
     } finally {
       this.guardando.set(false);
     }

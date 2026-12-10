@@ -249,6 +249,45 @@ export interface ResultadoMarcar {
   siguienteDescripcion: string;
 }
 
+/** Solicitud de horas extra propia (texto plano de la actividad). */
+export interface HoraExtraJornada {
+  id: number;
+  fecha: string;
+  desde: string;
+  hasta: string;
+  horas: number;
+  actividad: string;
+  estado: string;
+  editable: boolean;
+}
+
+/** Salida marcada después de la hora pactada, sin horas extra que la justifiquen. */
+export interface SalidaTardia {
+  fecha: string;
+  horaDesde: string;
+  horaHasta: string;
+  motivoAlerta: string;
+}
+
+export interface DiaProgramacion {
+  fecha: string;
+  esHoy: boolean;
+  tieneTurno: boolean;
+  codigo: string | null;
+  descripcion: string | null;
+  color: string;
+  horaInicio: string | null;
+  horaFin: string | null;
+}
+
+export interface ExtrasMiJornada {
+  permiteHorasExtra: boolean;
+  tieneEntradaYSalida: boolean;
+  horasExtra: HoraExtraJornada[];
+  salidasTardias: SalidaTardia[];
+  programacion: DiaProgramacion[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class MiJornadaApi {
   private readonly http = inject(HttpClient);
@@ -270,6 +309,36 @@ export class MiJornadaApi {
   excepcion(tipo: number, motivo: string): Promise<{ mensaje: string }> {
     return firstValueFrom(
       this.http.post<{ mensaje: string }>(`${this.base}/excepcion`, { tipo, motivo }),
+    );
+  }
+
+  extras(): Promise<ExtrasMiJornada> {
+    return firstValueFrom(this.http.get<ExtrasMiJornada>(`${this.base}/extras`));
+  }
+
+  registrarHorasExtra(datos: {
+    fecha: string;
+    desde: string;
+    hasta: string;
+    actividad: string;
+  }): Promise<{ id: number; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; mensaje: string }>(`${this.base}/horas-extra`, datos),
+    );
+  }
+
+  actualizarHorasExtra(
+    id: number,
+    datos: { desde: string; hasta: string; actividad: string },
+  ): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.put<{ mensaje: string }>(`${this.base}/horas-extra/${id}`, datos),
+    );
+  }
+
+  justificarSalida(fecha: string, actividad: string): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${this.base}/justificar-salida`, { fecha, actividad }),
     );
   }
 }

@@ -36,3 +36,10 @@ export {
   ORIGEN_WEB,
   type ResultadoMarcar,
 } from './mi-jornada.service.js';
+export {
+  type DiaProgramacion,
+  type ExtrasMiJornada,
+  type HoraExtraJornada,
+  HorasExtraJornadaService,
+} from './horas-extra-jornada.service.js';
+export type { SalidaTardia } from './reglas-horas-extra.js';
