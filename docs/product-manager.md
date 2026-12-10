@@ -4,7 +4,7 @@ Plan por fases para llevar a la aplicación web lo que hoy se hace en el ERP cl�
 Productos/Servicios, BOM (listas de materiales), Workstation (puestos de trabajo) y MRP (órdenes de
 fabricación). Rama de trabajo: `feat/product-manager`.
 
-Estado: fase 0 hecha (2026-12-10). Las demás, pendientes.
+Estado: fase 0 y fase 1 hechas (2026-12-10). Las demás, pendientes.
 
 ## Fases
 
@@ -54,6 +54,31 @@ Contratos de los POS y escritores de stock que ya funcionan en producción:
   `configuracion.ts`).
 - El script SQL solo da SELECT (erp_node ya lo tiene sobre toda la base: queda explícito). Las
   escrituras van comentadas con la fase que las necesita.
+
+## Fase 1: decisiones
+
+- **Tipo en el listado**: columna "Tipo" (Producto/Servicio) con filtro de lista; la API ya filtraba
+  por `tipo`. El Stock de un servicio se muestra vacío (no el número negativo que deja la venta POS).
+- **Duración** (`llx_product.duration`): mismo formato del ERP clásico, número entero + unidad de
+  `llx_c_units` tipo `time` (`s`, `mn`, `h`, `d`, `w`, `m`, `y`; p. ej. `8h`, `30mn`). También se
+  aceptan `i` y `min`, que `Product::getProductDurationHours` entiende. Solo se lee y escribe en
+  servicios; en productos la columna no se toca. Valores sin número (`h`, `0s`, `0`, vacío: 1.086
+  filas en la copia) se leen como "sin duración"; al borrarla se guarda vacío (`''`).
+- **No convertir en servicio un producto con existencias** (Corrige el ERP clásico, que lo permite
+  con `setValueFrom` sin revisar nada): 409 si alguna fila de `llx_product_stock` es distinta de 0.
+- **Permisos `service.*`**: el ERP clásico (`product/card.php` y `custom/integros/product/card.php`)
+  exige `service.lire` / `creer` / `supprimer` para ver, editar y eliminar un servicio. La web aplica
+  la misma regla **además** de `produit.*` (la entrada al área sigue siendo `produit.lire`): ver la
+  ficha o sus pestañas de un servicio exige `service.lire`; crear, editar, cambiar precio, notas y
+  documentos de un servicio (o convertir en servicio) exige `service.creer`; eliminarlo,
+  `service.supprimer`. El listado mixto se queda como en el clásico (`produit|service`). Pendiente
+  para el equipo: un usuario con solo `service.*` (sin `produit.lire`) no entra al área en la web.
+- Menú "Servicios" (listado prefiltrado): no se hizo. El menú admite parámetros (`consulta`), pero
+  la entrada "Productos y servicios" (sin parámetros) quedaría marcada a la vez, abrir una ficha
+  reemplaza los parámetros de la URL y el menú no sabe exigir dos permisos a la vez
+  (`produit.lire` y `service.lire`). Con la columna Tipo el filtro es un clic.
+- Lo que no cambia: la lista de cambios de precio (`CambiosPrecioService`) no revisa `service.*`
+  (su permiso es el de Precios); el listado mixto muestra servicios con `produit.lire`.
 
 ## Línea base (mercavil031126, solo lectura, 2026-12-10)
 

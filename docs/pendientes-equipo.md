@@ -5825,3 +5825,31 @@ Pendiente:
 - La `alerta` de la contabilización automática del movimiento siempre va vacía (con la
   contabilización automática encendida la API responde 409 en lugar de mover).
 - Las pantallas web (configuración, ficha y entregas) no hacen parte de esta entrega.
+
+## Product Manager, fase 1: servicios en el listado y la ficha de productos (2026-12-10)
+
+Plan del área en `docs/product-manager.md`. Sin tocar stock ni contratos del POS.
+
+- Listado: columna y filtro "Tipo" (Producto/Servicio); el Stock de un servicio sale vacío (la venta
+  POS les descuenta stock y quedan en negativo: 11 servicios en la copia mercavil031126).
+- Ficha: campo Duración (`llx_product.duration`, número entero + unidad, p. ej. `8h`, `30mn`), solo
+  en servicios; en productos la columna no se toca.
+
+Corrige Dolibarr:
+
+- Convertir en servicio un producto con existencias distintas de cero en `llx_product_stock`: el
+  clásico lo cambia sin revisar (`setValueFrom`) y el inventario queda por fuera de existencias y
+  tomas físicas (que solo cuentan productos). Ahora 409 con las bodegas y cantidades: hay que llevar
+  el inventario a cero antes.
+
+Mismo comportamiento que el clásico (antes la web no lo aplicaba):
+
+- Un servicio exige además `service.lire` (ver la ficha, precios, notas, documentos, eventos),
+  `service.creer` (crear, editar, cambiar precio, notas, documentos, convertir en servicio) y
+  `service.supprimer` (eliminar). En mercaboy hay grupos con `produit.creer` sin `service.creer`:
+  esos usuarios ya no pueden editar servicios en la web (tampoco en el clásico).
+
+Pendiente:
+
+- Un usuario con solo `service.*` (sin `produit.lire`) no entra al área de productos en la web.
+- La lista de cambios de precio no revisa `service.*` (usa el permiso de Precios).

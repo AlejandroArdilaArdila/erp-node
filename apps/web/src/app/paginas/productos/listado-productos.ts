@@ -60,7 +60,8 @@ type FilaGrilla = Omit<
   precioSinIva: number;
   iva: number;
   costo: number | null;
-  stock: number;
+  /** Vacío en los servicios (no manejan inventario; la venta POS les deja stock negativo). */
+  stock: number | null;
   stockAlerta: number | null;
   creado: Date | null;
   modificado: Date | null;
@@ -160,6 +161,21 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
           <e-column field="nombre" headerText="Etiqueta" width="300">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="nombre" tipo="texto" [filtros]="filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="tipo" headerText="Tipo" width="120">
+            <ng-template #template let-fila>
+              <span class="tipo" [class.servicio]="fila.tipo === 1">{{
+                fila.tipo === 1 ? 'Servicio' : 'Producto'
+              }}</span>
+            </ng-template>
+            <ng-template #filterTemplate>
+              <erp-filtro-columna
+                campo="tipo"
+                tipo="lista"
+                [filtros]="filtros"
+                [opciones]="tipos"
+              />
             </ng-template>
           </e-column>
           <e-column field="codigoBarras" headerText="Código de barras" width="170">
@@ -394,6 +410,12 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
       background: var(--mat-sys-surface-variant);
       color: var(--mat-sys-on-surface-variant);
     }
+    .tipo {
+      font-size: 0.85rem;
+    }
+    .tipo.servicio {
+      color: var(--mat-sys-tertiary);
+    }
     .estado.activo {
       background: var(--erp-exito-fondo);
       color: var(--erp-exito);
@@ -444,6 +466,10 @@ export class ListadoProductos implements OnInit {
   protected readonly siNo = [
     { valor: '1', texto: 'Sí' },
     { valor: '0', texto: 'No' },
+  ];
+  protected readonly tipos = [
+    { valor: '0', texto: 'Producto' },
+    { valor: '1', texto: 'Servicio' },
   ];
   protected readonly puedeExportar = computed(() => this.sesion.tiene('produit.export'));
 
@@ -506,6 +532,7 @@ export class ListadoProductos implements OnInit {
         formato,
         filas.map((f) => ({
           ...aFila(f),
+          tipo: f.tipo === 1 ? 'Servicio' : 'Producto',
           publicado: f.publicado ? 'Sí' : 'No',
           ecommerce: f.ecommerce ? 'Sí' : 'No',
           enVenta: f.enVenta ? 'Sí' : 'No',
@@ -588,7 +615,7 @@ function aFila(f: ProductoFila): FilaGrilla {
     precioSinIva: Number(f.precioSinIva),
     iva: Number(f.iva),
     costo: aNumero(f.costo),
-    stock: Number(f.stock),
+    stock: f.tipo === 1 ? null : Number(f.stock),
     stockAlerta: aNumero(f.stockAlerta),
     creado: aFecha(f.creado),
     modificado: aFecha(f.modificado),

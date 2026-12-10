@@ -90,13 +90,13 @@ export class ProductosWebController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Ficha del producto' })
+  @ApiOperation({ summary: 'Ficha del producto (un servicio exige además service.lire)' })
   @ApiResponse({ status: 404, description: '{ error: "El producto no existe." }' })
-  ficha(
+  async ficha(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
   ): Promise<ProductoFicha> {
-    return this.fichas.ficha(actor, id);
+    return this.fichas.ficha(actor, id, await this.tiene(actor));
   }
 
   @Post()
@@ -115,43 +115,48 @@ export class ProductosWebController {
     },
   })
   @ApiResponse({ status: 409, description: '{ error } ref o código de barras repetido' })
-  crear(
+  async crear(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Body() cuerpo: unknown,
   ): Promise<ProductoFicha> {
-    return this.fichas.crear(actor, cuerpo);
+    return this.fichas.crear(actor, cuerpo, await this.tiene(actor));
   }
 
   @Put(':id')
   @PermisoWeb('produit.creer')
   @ApiOperation({ summary: 'Editar producto (el precio se cambia en la pestaña Precios)' })
-  actualizar(
+  @ApiResponse({
+    status: 409,
+    description: '{ error } ref o código repetido, o convertir en servicio con existencias',
+  })
+  @ApiResponse({ status: 403, description: '{ error } un servicio exige service.creer' })
+  async actualizar(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
     @Body() cuerpo: unknown,
   ): Promise<ProductoFicha> {
-    return this.fichas.actualizar(actor, id, cuerpo);
+    return this.fichas.actualizar(actor, id, cuerpo, await this.tiene(actor));
   }
 
   @Get(':id/eliminable')
   @PermisoWeb('produit.supprimer')
   @ApiOperation({ summary: '¿Se puede eliminar? (no debe usarse en documentos ni movimientos)' })
-  eliminable(
+  async eliminable(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
   ): Promise<EliminableProducto> {
-    return this.fichas.eliminable(actor, id);
+    return this.fichas.eliminable(actor, id, await this.tiene(actor));
   }
 
   @Delete(':id')
   @HttpCode(204)
   @PermisoWeb('produit.supprimer')
   @ApiOperation({ summary: 'Eliminar producto sin uso (409 con el motivo si se usa)' })
-  eliminar(
+  async eliminar(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
   ): Promise<void> {
-    return this.fichas.eliminar(actor, id);
+    return this.fichas.eliminar(actor, id, await this.tiene(actor));
   }
 
   // ── Precios ─────────────────────────────────────────────────────────────────────────────
@@ -163,8 +168,7 @@ export class ProductosWebController {
     @Param('id', ParseIntPipe) id: number,
     @Query() consulta: { desde?: string; cantidad?: string },
   ): Promise<PreciosProducto> {
-    const tiene = await this.tiene(actor);
-    return this.fichas.precios(actor, id, consulta, tiene('produit.creer'));
+    return this.fichas.precios(actor, id, consulta, await this.tiene(actor));
   }
 
   @Put(':id/precio')
@@ -175,12 +179,12 @@ export class ProductosWebController {
   @ApiBody({ schema: { example: { precioVenta: '10950', precioMinimo: '10000', margen: '18.5' } } })
   @ApiResponse({ status: 400, description: '{ error } mínimo mayor que el precio, margen máximo…' })
   @ApiResponse({ status: 409, description: '{ error } multiprecios o precio por almacén' })
-  cambiarPrecio(
+  async cambiarPrecio(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
     @Body() cuerpo: unknown,
   ): Promise<ProductoFicha> {
-    return this.fichas.cambiarPrecio(actor, id, cuerpo);
+    return this.fichas.cambiarPrecio(actor, id, cuerpo, await this.tiene(actor));
   }
 
   // ── Notas, documentos y eventos ─────────────────────────────────────────────────────────
@@ -249,7 +253,10 @@ export class ProductosWebController {
     @Param('nombre') nombre: string,
     @Query('ver') ver?: string,
   ): Promise<StreamableFile> {
-    return archivoDocumento(await this.pestanas.abrirDocumento(actor, id, nombre), ver);
+    return archivoDocumento(
+      await this.pestanas.abrirDocumento(actor, id, nombre, await this.tiene(actor)),
+      ver,
+    );
   }
 
   @Delete(':id/documentos/:nombre')

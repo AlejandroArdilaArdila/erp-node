@@ -13,9 +13,14 @@ import { AvisosPosService, escaparHtml } from '@erp/domain/tiempo-real';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { FichaProductoRepositorio, type ProductoFicha } from './ficha-producto.repositorio.js';
+import {
+  type AccionServicio,
+  exigirPermisoServicio,
+  puedeConServicio,
+  type TienePermisoProducto,
+} from './permisos-servicio.js';
 
-/** Quien consulta: permiso de Dolibarr `modulo.permiso[.subpermiso]` (o el administrador). */
-export type TienePermisoProducto = (permiso: string) => boolean;
+export type { TienePermisoProducto } from './permisos-servicio.js';
 
 const esquemaNotas = z
   .object({
@@ -44,7 +49,8 @@ const corto = (t: string | null) => {
 /**
  * Pestañas Notas, Documentos y Eventos del producto (product/note.php, document.php y la agenda
  * de integros). Ver con produit.lire; cambiar notas y documentos con produit.creer; eventos con
- * agenda.myactions.read (sin agenda.allactions.read, solo los del usuario).
+ * agenda.myactions.read (sin agenda.allactions.read, solo los del usuario). Un servicio exige
+ * además service.lire / service.creer, como el ERP clásico (permisos-servicio.ts).
  *
  * Los documentos viven en documents/produit/<ref> (ahí están las fotos que usan el POS y la tienda
  * en línea): subir o borrar una imagen marca la imagen pendiente en la tienda y avisa a los POS
@@ -61,14 +67,28 @@ export class PestanasProductoService {
     private readonly reloj: Reloj,
   ) {}
 
-  private async producto(actor: UsuarioAutenticado, id: number): Promise<ProductoFicha> {
+  /** El producto, con el permiso de servicios si es un servicio (`service.<accion>`). */
+  private async producto(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoProducto,
+    accion: AccionServicio = 'lire',
+  ): Promise<ProductoFicha> {
     const p = await this.productos.ficha(this.productos.ejecutorLectura(), id, actor.entity);
     if (!p) throw new NotFoundException({ error: 'El producto no existe.' });
+    if (!actor.admin) exigirPermisoServicio(p.tipo, accion, tiene);
     return p;
   }
 
-  private puedeEditar(actor: UsuarioAutenticado, tiene: TienePermisoProducto): boolean {
-    return actor.admin || tiene('produit.creer');
+  /** produit.creer y, si es un servicio, service.creer. */
+  private puedeEditar(
+    actor: UsuarioAutenticado,
+    tiene: TienePermisoProducto,
+    p?: ProductoFicha,
+  ): boolean {
+    return (
+      actor.admin || (tiene('produit.creer') && (!p || puedeConServicio(p.tipo, 'creer', tiene)))
+    );
   }
 
   private exigirEdicion(actor: UsuarioAutenticado, tiene: TienePermisoProducto): void {
@@ -80,9 +100,9 @@ export class PestanasProductoService {
   // ── Notas ────────────────────────────────────────────────────────────────────────────────
 
   async notas(actor: UsuarioAutenticado, id: number, tiene: TienePermisoProducto) {
-    await this.producto(actor, id);
+    const p = await this.producto(actor, id, tiene);
     const notas = await this.productos.notas(this.productos.ejecutorLectura(), id);
-    return { ...notas, editable: this.puedeEditar(actor, tiene) };
+    return { ...notas, editable: this.puedeEditar(actor, tiene, p) };
   }
 
   async guardarNotas(
@@ -105,6 +125,7 @@ export class PestanasProductoService {
       await this.productos.bloquear(tx, id);
       const p = await this.productos.ficha(tx, id, actor.entity);
       if (!p) throw new NotFoundException({ error: 'El producto no existe.' });
+      if (!actor.admin) exigirPermisoServicio(p.tipo, 'creer', tiene);
       const antes = await this.productos.notas(tx, id);
       const cambios = [
         {
@@ -158,9 +179,9 @@ export class PestanasProductoService {
   }
 
   async listarDocumentos(actor: UsuarioAutenticado, id: number, tiene: TienePermisoProducto) {
-    const p = await this.producto(actor, id);
+    const p = await this.producto(actor, id, tiene);
     const r = await this.documentos.listar(this.carpeta(p), actor.entity);
-    return { ...r, editable: this.puedeEditar(actor, tiene) };
+    return { ...r, editable: this.puedeEditar(actor, tiene, p) };
   }
 
   async subirDocumento(
@@ -170,7 +191,7 @@ export class PestanasProductoService {
     tiene: TienePermisoProducto,
   ) {
     this.exigirEdicion(actor, tiene);
-    const p = await this.producto(actor, id);
+    const p = await this.producto(actor, id, tiene, 'creer');
     await this.documentos.subir(this.carpeta(p), archivo, actor.id, actor.entity);
     if (archivo && IMAGEN.test(archivo.originalname))
       await this.imagenCambiada(p, 'Imagen añadida');
@@ -181,8 +202,9 @@ export class PestanasProductoService {
     actor: UsuarioAutenticado,
     id: number,
     nombre: string,
+    tiene: TienePermisoProducto,
   ): Promise<{ flujo: ReadStream; nombre: string; tamano: number }> {
-    const p = await this.producto(actor, id);
+    const p = await this.producto(actor, id, tiene);
     return this.documentos.abrir(this.carpeta(p), nombre);
   }
 
@@ -193,7 +215,7 @@ export class PestanasProductoService {
     tiene: TienePermisoProducto,
   ) {
     this.exigirEdicion(actor, tiene);
-    const p = await this.producto(actor, id);
+    const p = await this.producto(actor, id, tiene, 'creer');
     await this.documentos.eliminar(this.carpeta(p), nombre, actor.entity);
     if (IMAGEN.test(nombre)) await this.imagenCambiada(p, 'Imagen eliminada');
     return this.listarDocumentos(actor, id, tiene);
@@ -233,7 +255,7 @@ export class PestanasProductoService {
     if (!todos && !tiene('agenda.myactions.read')) {
       throw new ForbiddenException({ error: 'No tiene permiso para ver la agenda.' });
     }
-    await this.producto(actor, id);
+    await this.producto(actor, id, tiene);
     const desde = Math.max(0, Number.parseInt(consulta.desde ?? '0', 10) || 0);
     const cantidad = Math.min(
       100,
