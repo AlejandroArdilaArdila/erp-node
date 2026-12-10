@@ -1282,3 +1282,7 @@ vacaciones/empleados` y `DELETE vacaciones/:id` sin sesión 403) y web (`web:bui
 - **Tienda en línea · Productos a sincronizar publicada (2026-12-09):** con la autorización del
   usuario, API (`npm run build`), web (`npm run web:build`) y `pm2 reload erp-node-mercaboy`; salud
   `{"ok":true}`; rutas sin sesión 401/403. Commit `337dbc3`.
+
+- **Tienda en línea · Clientes y Promociones publicadas (2026-12-10):** con la autorización del
+  usuario, API (`npm run build`), web (`npm run web:build`) y `pm2 reload erp-node-mercaboy`; salud
+  `{"ok":true}`; rutas sin sesión 401/403. Commits `1fdfeaf` y `acdecc2`.
