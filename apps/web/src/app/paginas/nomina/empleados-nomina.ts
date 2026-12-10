@@ -29,10 +29,27 @@ import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { EditorEmpleadoNomina } from './editor-empleado-nomina';
 import { type EmpleadoNomina, NominaApi, type Opcion, ORDENABLES_EMPLEADOS } from './nomina-api';
 
+/** Fila de la grilla: la cuenta de pago (de RRHH y Banco) en columnas. */
+interface FilaEmpleado extends EmpleadoNomina {
+  banco: string;
+  tipoCuenta: string;
+  numeroCuenta: string;
+  aviso: string;
+}
+
+const aFila = (f: EmpleadoNomina): FilaEmpleado => ({
+  ...f,
+  banco: f.cuentaPago.banco,
+  tipoCuenta: f.cuentaPago.tipoCuentaTexto,
+  numeroCuenta: f.cuentaPago.numero,
+  aviso: f.cuentaPago.aviso ?? '',
+});
+
 /**
  * Empleados de la nómina con su cuenta de pago (Configuraciones → "Bonos y Deducciones" e
- * "Información bancaria básica" de custom/nomina/configuracion.php, en una sola grilla). Clic o
- * Enter en un empleado: panel con su banco, bonos y deducciones.
+ * "Información bancaria básica" de custom/nomina/configuracion.php, en una sola grilla). La cuenta
+ * del empleado es la predeterminada de RRHH y Banco (fuente única); la grilla avisa a quien no
+ * tiene. Clic o Enter en un empleado: panel con su cuenta, bonos y deducciones.
  */
 @Component({
   selector: 'erp-empleados-nomina',
@@ -101,7 +118,7 @@ import { type EmpleadoNomina, NominaApi, type Opcion, ORDENABLES_EMPLEADOS } fro
               <erp-filtro-columna campo="cedula" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
-          <e-column field="banco" headerText="Banco" width="220">
+          <e-column field="banco" headerText="Banco del empleado" width="200">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="banco" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
@@ -114,6 +131,18 @@ import { type EmpleadoNomina, NominaApi, type Opcion, ORDENABLES_EMPLEADOS } fro
           <e-column field="numeroCuenta" headerText="N° de cuenta" width="170">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="numeroCuenta" tipo="texto" [filtros]="c.filtros" />
+            </ng-template>
+          </e-column>
+          <e-column field="aviso" headerText="RRHH y Banco" width="200" [allowSorting]="false" [allowFiltering]="false">
+            <ng-template #template let-f>
+              @if (f.aviso) {
+                <span class="aviso-cuenta" [title]="f.aviso"><mat-icon>warning</mat-icon> {{ f.aviso }}</span>
+              }
+            </ng-template>
+          </e-column>
+          <e-column field="cuentaEmpresa" headerText="Cuenta de la empresa para pagar" width="230">
+            <ng-template #filterTemplate>
+              <erp-filtro-columna campo="cuentaEmpresa" tipo="texto" [filtros]="c.filtros" />
             </ng-template>
           </e-column>
           <e-column field="login" headerText="Usuario" width="140" [visible]="false" [allowSorting]="false" [allowFiltering]="false" />
@@ -130,33 +159,45 @@ import { type EmpleadoNomina, NominaApi, type Opcion, ORDENABLES_EMPLEADOS } fro
         @for (x of [e]; track x.id) {
           <erp-editor-empleado-nomina
           [empleado]="x"
-          [bancos]="bancos()"
-          [tiposCuenta]="tiposCuenta()"
+          [cuentasEmpresa]="cuentasEmpresa()"
           (guardado)="c.cargar()"
         />
         }
       </erp-panel-lateral>
     }
   `,
-  styles: ESTILOS_GRILLA,
+  styles: [
+    ESTILOS_GRILLA,
+    `
+      .aviso-cuenta {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        color: var(--mat-sys-error);
+      }
+      .aviso-cuenta mat-icon {
+        font-size: 1.1rem;
+        width: 1.1rem;
+        height: 1.1rem;
+      }
+    `,
+  ],
 })
 export class EmpleadosNomina implements OnInit {
   private readonly api = inject(NominaApi);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 
-  protected readonly bancos = signal<Opcion[]>([]);
-  protected readonly tiposCuenta = signal<string[]>([]);
-  protected readonly abierto = signal<EmpleadoNomina | null>(null);
+  protected readonly cuentasEmpresa = signal<Opcion[]>([]);
+  protected readonly abierto = signal<FilaEmpleado | null>(null);
 
-  protected readonly c = new CargadorGrilla<EmpleadoNomina, EmpleadoNomina>(
+  protected readonly c = new CargadorGrilla<EmpleadoNomina, FilaEmpleado>(
     async (q) => {
       const r = await this.api.empleados(q);
-      this.bancos.set(r.bancos);
-      this.tiposCuenta.set(r.tiposCuenta);
+      this.cuentasEmpresa.set(r.cuentasEmpresa);
       return r;
     },
-    (f) => f,
+    aFila,
     ORDENABLES_EMPLEADOS,
   );
 
@@ -178,21 +219,26 @@ export class EmpleadosNomina implements OnInit {
   }
 
   /** Doble clic: la ficha del usuario (con su perfil de nómina) en otra pestaña. */
-  protected readonly urlFila = (f: EmpleadoNomina): string | null => '/v/usuarios/' + f.id;
+  protected readonly urlFila = (f: FilaEmpleado): string | null => '/v/usuarios/' + f.id;
 
   protected abrir(e: RecordClickEventArgs): void {
-    const f = e.rowData as EmpleadoNomina | undefined;
+    const f = e.rowData as FilaEmpleado | undefined;
     if (f) this.abierto.set(f);
   }
 
   protected exportar(formato: 'excel' | 'csv'): Promise<void> {
-    return this.c.exportar(this.vista(), formato, 'nomina-empleados', (f) => ({
-      nombre: f.nombre,
-      cedula: f.cedula,
-      banco: f.banco,
-      tipoCuenta: f.tipoCuenta,
-      numeroCuenta: f.numeroCuenta,
-      login: f.login,
-    }));
+    return this.c.exportar(this.vista(), formato, 'nomina-empleados', (e) => {
+      const f = aFila(e);
+      return {
+        nombre: f.nombre,
+        cedula: f.cedula,
+        banco: f.banco,
+        tipoCuenta: f.tipoCuenta,
+        numeroCuenta: f.numeroCuenta,
+        aviso: f.aviso,
+        cuentaEmpresa: f.cuentaEmpresa,
+        login: f.login,
+      };
+    });
   }
 }

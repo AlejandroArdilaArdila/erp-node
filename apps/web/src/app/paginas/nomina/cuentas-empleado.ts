@@ -55,7 +55,8 @@ const TIPOS = [
 /**
  * Cuentas bancarias del empleado: pestaña "RRHH y Banco" de la ficha del usuario (reemplaza
  * user/bank.php con los campos de nómina: banco ACH de pago y tipo de cuenta). La primera que se
- * crea queda como predeterminada; la predeterminada se cambia en el perfil de nómina. Clic o Enter
+ * crea queda como predeterminada; la predeterminada (la cuenta a la que se le paga la nómina) se
+ * cambia en el perfil de nómina o en la configuración de nómina. Clic o Enter
  * en una cuenta la edita.
  *
  * Atajos: N nombre de la cuenta, A crear / guardar, X cancelar la edición; Ctrl+S guarda.

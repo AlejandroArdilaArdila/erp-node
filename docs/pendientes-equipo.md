@@ -3636,6 +3636,40 @@ mercaboy): 21 de 26 casos iguales, los otros 5 son correcciones esperadas.
   - `YearHolidays` llama al servicio externo date.nager.at.
   - `eraseAll*` son borrados masivos por GET.
 
+### Nómina: cuenta bancaria del empleado con una sola fuente (2026-12-10)
+
+Decisión del usuario: la cuenta a la que se le paga al empleado sale **solo** de su cuenta
+predeterminada en **RRHH y Banco** (`llx_user_rib` con `default_rib = 1` y
+`llx_user_rib_extrafields`: banco ACH, código y tipo S/D). Punto único en erp-node:
+`CuentaPagoEmpleadoService` (`libs/domain/src/nomina/perfil/cuenta-pago-empleado*.ts`).
+
+- **Regla**: la predeterminada (si quedaron varias, la de mayor id); si no hay, la única cuenta; si no
+  tiene cuentas (o tiene varias y ninguna predeterminada), los campos viejos
+  `llx_user_extrafields.account_number` / `account_type`, marcada "sin cuenta en RRHH" para que la web
+  lo avise.
+- **Configuración de nómina → Empleados**: ya no guarda número ni tipo de cuenta (la API responde 400
+  si llegan); muestra la cuenta de pago, deja elegir la predeterminada (la misma operación del perfil,
+  con candado y transacción) y abre RRHH y Banco del usuario. `llx_user_extrafields.fk_bank` es la
+  **cuenta de la empresa** desde la que se paga (`llx_bank_account`): sigue aparte, con ese nombre
+  ("Cuenta de la empresa para pagar"; ruta `PUT …/empleados/:id/cuenta-empresa`, antes `…/banco`).
+- **Compatibilidad con el ERP clásico (temporal)**: cada vez que se crea, edita o elimina una cuenta
+  en RRHH y Banco o cambia la predeterminada (RRHH y Banco, perfil de nómina o configuración), en la
+  **misma transacción** se copia la cuenta que manda a `llx_user_extrafields.account_number` y
+  `account_type` ("Cuenta de ahorro" / "Cuenta corriente", los textos de `html.bankInfo.php` y
+  `api_configuracion`), que es lo que lee el liquidador PHP (`liquidador.class.php`,
+  `api_nomina.class.php`). Si el empleado no tiene cuenta en RRHH y Banco no se toca nada.
+  **Quitar esta copia (`sincronizarClasico`) cuando se apague el ERP clásico.**
+- **Datos de mercaboy (2026-12-10, solo lectura)**: de 67 empleados activos del grupo NOMINA, los 67
+  tienen cuenta en RRHH y Banco; 60 coinciden con los campos viejos, **3 difieren** (en los tres el
+  número viejo perdió los ceros a la izquierda: el campo de Dolibarr era `type="number"`) y **4 no
+  tienen** número en los campos viejos. Ninguno depende solo de los campos viejos. Propuesta: no hace
+  falta tocarlos a mano; un script SQL revisado que copie la predeterminada de RRHH y Banco a
+  `account_number` / `account_type` de esos 7 (o volver a elegir su predeterminada en la
+  configuración, que hace la copia) deja al liquidador PHP igual que erp-node. Sin aplicar.
+- **Comparadores**: `comparar-nomina-perfil.mts` marca ESPERADA la copia a `account_number` /
+  `account_type` (Dolibarr no la hace); `comparar-nomina-configuracion.mts` marca ESPERADA el 400 al
+  mandar número o tipo de cuenta.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
