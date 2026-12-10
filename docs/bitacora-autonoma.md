@@ -1341,3 +1341,9 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
   Pruebas solo de lo tocado: 11 nuevas del lector (28 del módulo), prueba del menú, tipos, lint y
   formato, compilación aparte; en el banco vinculé, sincronicé y simulé la respuesta del agente, y
   lo dejé como estaba. Falta que el usuario corra `sql/2026-12-10_tiempo-lector.sql`.
+
+- **Control de tiempo · Lector biométrico (CT4a) publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_tiempo-lector.sql` (verificado con `SHOW GRANTS`); API (`npm run build`) y web
+  (`npm run web:build`) compiladas, `erp-node-mercaboy` recargado; `/api/health` ok; sin sesión
+  las rutas de `web/control-tiempo/lector` responden 401/403. Commit de la etapa: `3cff58c`.
+  Sigue CT4b (configuración del lector), con el usuario.
