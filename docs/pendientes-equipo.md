@@ -5858,8 +5858,35 @@ permisos de producción): 21 iguales, 0 diferencias, 3 esperadas. Correcciones r
 - **Un comercial sin «ver todos los clientes» podía crear pedidos para cualquier cliente** enviando el
   id. erp-node solo acepta los clientes que le corresponden.
 
-Agregar, cambiar y eliminar líneas sigue en el ERP actual hasta PD4b. Con
-`PRECIOS_VENTA_POR_ALMACEN` activo, crear sigue en el ERP actual (erp-node responde 409).
+Agregar, cambiar y eliminar líneas: ver PD4b. Con `PRECIOS_VENTA_POR_ALMACEN` activo, crear sigue
+en el ERP actual (erp-node responde 409).
+
+## Pedidos de venta PD4b: agregar, cambiar y quitar líneas (custom/integros/src/commande/card.php)
+
+erp-node agrega, cambia y quita productos de un pedido en borrador sin facturas como la ficha de
+integros (`addline`, `updateline`, `confirm_deleteline` sobre `Commande` de Dolibarr 24), con el
+descuento en % o en pesos (`tipo_descuento` / `monto_descuento`), la revisión del stock al agregar,
+el límite de la preorden al cambiar y la misma auditoría («línea agregada / editada / eliminada»).
+Comparador `sql/diagnostico/comparar-pedidos-lineas.mts` (con los permisos de producción): 24
+iguales, 0 diferencias, 3 esperadas. Correcciones respecto a integros:
+
+- **Precio mínimo al agregar sin el descuento:** el formulario manda `remise`/`remise_type` y no
+  `remise_percent`, así que la revisión del mínimo usaba 0 %. Con un descuento que dejaba el precio
+  bajo el mínimo, la línea se guardaba. erp-node revisa el precio con el descuento.
+- **Precio con IVA y descuento en pesos al cambiar:** integros convertía el monto a % sobre el
+  precio sin IVA del formulario, que va vacío, y guardaba 0 %. erp-node lo convierte con el precio
+  sin IVA que resulta del precio con IVA.
+- **Productos que no están en venta:** el buscador de integros no los ofrece, pero el servidor los
+  aceptaba. erp-node responde 400.
+- **Mensajes:** las claves sin traducir `CantBeLessThanMinPrice` y `ErrorCannotModifyOrderWithInvoices`
+  y el error vacío de agregar a un pedido validado son ahora textos claros.
+- **Estado de facturación de la línea:** al editar una línea sin fila de campos adicionales integros
+  deja `status` NULL; erp-node deja 0 (el valor por defecto). Para integros los dos son «sin
+  facturar»; el comparador los iguala.
+
+Siguen en el ERP actual (erp-node responde 409): agregar con `PRECIOS_VENTA_POR_ALMACEN` o con
+`PRECIOS_REDONDEO_TTC_MARGEN`, líneas con descuento con las reglas de redondeo de Precios activas
+(`PRECIOS_REDONDEO_REGLAS_ACTIVO`), y pedidos en otra moneda.
 
 ### Aplicación web: dotación (reemplaza custom/nomina: api_dotacion, nomina_dotacion, nomina_dotacion_entregas, nomina_dotacion_stock y nomina_dotacion_avisos; Dolibarr 906b1f5, efca100, a5e4b71, c8016e7 y ff3fa24)
 

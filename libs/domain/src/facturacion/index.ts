@@ -116,8 +116,12 @@ export type {
 export { PresupuestosService } from './presupuestos.service.js';
 export {
   type AccionesPresupuesto,
+  pesosMinimo,
+  precioLineaNueva,
   PresupuestosEdicionService,
   type ResultadoPresupuesto,
+  revisarPrecioMinimo,
+  valoresLinea,
 } from './presupuestos-edicion.service.js';
 export {
   type FormularioCorreoPresupuesto,

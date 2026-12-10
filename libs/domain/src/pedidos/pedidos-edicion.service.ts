@@ -75,6 +75,8 @@ export interface AccionesPedido {
   facturar: boolean;
   /** Los lápices de la cabecera y las notas (commande.creer). */
   editar: boolean;
+  /** Agregar, cambiar y quitar productos: borrador sin facturas (commande.creer). */
+  lineas: boolean;
 }
 
 /**
@@ -115,7 +117,12 @@ export class PedidosEdicionService {
     );
     // Con facturas vinculadas no se elimina ni vuelve a borrador (ver borrar y aBorrador).
     const sinFacturas = f.facturas.length === 0;
-    return { ...a, eliminar: a.eliminar && sinFacturas, aBorrador: a.aBorrador && sinFacturas };
+    return {
+      ...a,
+      eliminar: a.eliminar && sinFacturas,
+      aBorrador: a.aBorrador && sinFacturas,
+      lineas: a.lineas && sinFacturas,
+    };
   }
 
   /** Lo que la ficha puede ofrecer (los botones de la ficha de integros). */
@@ -144,6 +151,7 @@ export class PedidosEdicionService {
       !activa(cfg.get('WORKFLOW_BILL_ON_SHIPMENT'));
     return {
       editar: crear,
+      lineas: crear && p.estado === 0,
       validar: p.estado === 0 && p.lineas > 0 && avanzado('validate'),
       aBorrador: p.estado === 1 && crear,
       cerrar: (p.estado === 1 || p.estado === 2) && avanzado('close'),
@@ -546,6 +554,11 @@ export class PedidosEdicionService {
   /** Bloquea el pedido en la transacción de quien llama (404 si no existe). */
   async bloquearEnTx(tx: LegacyTx, id: number, entidad: number): Promise<PedidoBloqueado> {
     return this.bloquear(tx, id, entidad);
+  }
+
+  /** Facturas vinculadas al pedido en cualquier sentido. */
+  async facturasVinculadasEnTx(tx: LegacyTx, id: number): Promise<number> {
+    return this.repositorio.facturasVinculadas(tx, id);
   }
 
   /** Foto de auditoría del pedido (integrosVentasTabsFoto('pedido')). */

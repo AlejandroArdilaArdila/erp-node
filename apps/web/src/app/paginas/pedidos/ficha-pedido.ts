@@ -9,10 +9,18 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {
+  type MatAutocompleteSelectedEvent,
+  MatAutocompleteModule,
+} from '@angular/material/autocomplete';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
+import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
+import { MatInputModule } from '@angular/material/input';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import {
   FilterService,
@@ -32,6 +40,11 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { decimalCorto } from '../compras/numeros-compra';
+import {
+  type DatosLineaPresupuesto,
+  DialogoLineaPresupuesto,
+} from '../presupuestos/dialogos-presupuesto';
 import { type DatosCabeceraPedido, DialogoCabeceraPedido } from './dialogo-cabecera-pedido';
 import { FacturaPedido, type DatosFacturaPedido } from './factura-pedido';
 import {
@@ -40,7 +53,9 @@ import {
   type DocumentoVinculadoPedido,
   type FormularioFacturaPedido,
   type LineaPedido,
+  type LineaPedidoEntrada,
   type PedidoFicha,
+  type ProductoPedido,
   PedidosApi,
   textoEstadoPedido,
 } from './pedidos-api';
@@ -83,7 +98,7 @@ interface FilaVinculada {
  * presupuestos vinculados y notas, con los cambios de estado de la ficha de integros (validar,
  * volver a borrador, entregar, anular, reabrir, clasificar facturado y eliminar) y la factura en
  * borrador con las líneas pendientes (F), el PDF (P, formato orden_venta_simple) y la cabecera y
- * las notas (M). Agregar y cambiar productos sigue en Dolibarr.
+ * las notas (M). En borrador sin facturas se agregan (A), cambian y quitan productos.
  */
 @Component({
   selector: 'erp-ficha-pedido',
@@ -92,9 +107,14 @@ interface FilaVinculada {
     BarraGrilla,
     ClicFila,
     FiltroColumnaComponente,
+    FormsModule,
     GridModule,
+    MatAutocompleteModule,
     MatButtonModule,
+    MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
+    MatTooltipModule,
     VistaGrilla,
   ],
   providers: [SortService, FilterService, ToolbarService, ResizeService],
@@ -121,7 +141,7 @@ interface FilaVinculada {
             <mat-icon>check</mat-icon> Validar
           </button>
         } @else if (p.estado === 'borrador' && p.lineas.length === 0) {
-          <span class="tenue">El pedido no tiene líneas: agréguelas en el ERP actual.</span>
+          <span class="tenue">El pedido no tiene líneas: agréguelas para validarlo.</span>
         }
         @if (p.acciones.aBorrador) {
           <button mat-stroked-button erpAtajo="B" (click)="aBorrador(p)" [disabled]="ocupado()">
@@ -151,7 +171,12 @@ interface FilaVinculada {
           </button>
         }
         @if (p.acciones.facturado) {
-          <button mat-stroked-button erpAtajo="Z" (click)="facturado(p, true)" [disabled]="ocupado()">
+          <button
+            mat-stroked-button
+            erpAtajo="Z"
+            (click)="facturado(p, true)"
+            [disabled]="ocupado()"
+          >
             <mat-icon>receipt_long</mat-icon> Clasificar facturado
           </button>
         }
@@ -277,6 +302,47 @@ interface FilaVinculada {
       </dl>
 
       <h3>Líneas</h3>
+      @if (p.acciones.lineas) {
+        <mat-form-field class="agregar">
+          <mat-label>Agregar producto</mat-label>
+          <mat-icon matIconPrefix>add</mat-icon>
+          <input
+            matInput
+            erpAtajo="A"
+            erpAtajoEtiqueta="Agregar producto"
+            [ngModel]="buscar()"
+            (ngModelChange)="buscarProductos($event)"
+            [matAutocomplete]="autoProducto"
+            [disabled]="ocupado()"
+            placeholder="Referencia, nombre o código de barras"
+            autocomplete="off"
+          />
+          <mat-autocomplete
+            #autoProducto="matAutocomplete"
+            [displayWith]="sinTexto"
+            (optionSelected)="agregarLinea(p, $event)"
+          >
+            @for (x of candidatos(); track x.id) {
+              <mat-option [value]="x">
+                <span class="opcion">
+                  <span>{{ x.ref }} · {{ x.nombre }}</span>
+                  <small
+                    >{{ pesos(x.base === 'TTC' ? x.precioConIva : x.precio) }}
+                    {{ x.base === 'TTC' ? 'con IVA' : 'sin IVA' }} · IVA {{ numero(x.iva) }} %
+                    @if (!x.servicio) {
+                      · Stock {{ numero(x.stock) }}
+                    }
+                  </small>
+                </span>
+              </mat-option>
+            } @empty {
+              @if (buscar().trim().length >= 2) {
+                <mat-option disabled>Sin productos en venta con ese texto</mat-option>
+              }
+            }
+          </mat-autocomplete>
+        </mat-form-field>
+      }
       <ejs-grid
         erpVistaGrilla="pedido-lineas"
         #vistaLineas="vistaGrilla"
@@ -322,7 +388,12 @@ interface FilaVinculada {
             </ng-template>
           </e-column>
           <e-column field="cantidadN" headerText="Cant." width="90" textAlign="Right" type="number">
-            <ng-template #template let-x>{{ numero(x.cantidad) }}</ng-template>
+            <ng-template #template let-x
+              >{{ numero(x.cantidad) }}
+              @if (x.opcion) {
+                <small class="tenue">opción</small>
+              }
+            </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtrosLineas" />
             </ng-template>
@@ -346,7 +417,12 @@ interface FilaVinculada {
             textAlign="Right"
             type="number"
           >
-            <ng-template #template let-x>{{ numero(x.descuento) }}</ng-template>
+            <ng-template #template let-x
+              >{{ numero(x.descuento) }}
+              @if (x.tipoDescuento === 1) {
+                <small class="tenue">({{ pesos(x.montoDescuento) }})</small>
+              }
+            </ng-template>
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="descuentoN" tipo="numero" [filtros]="filtrosLineas" />
             </ng-template>
@@ -375,12 +451,45 @@ interface FilaVinculada {
               <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosLineas" />
             </ng-template>
           </e-column>
+          @if (p.acciones.lineas) {
+            <e-column
+              field="acciones"
+              headerText="Acciones"
+              width="110"
+              textAlign="Center"
+              [allowFiltering]="false"
+              [allowSorting]="false"
+            >
+              <ng-template #template let-x>
+                <button
+                  mat-icon-button
+                  (click)="editarLinea(p, x)"
+                  (keydown)="$event.stopPropagation()"
+                  [disabled]="ocupado()"
+                  [attr.aria-label]="'Cambiar ' + (x.ref ?? 'la línea')"
+                  matTooltip="Cambiar"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  (click)="borrarLinea(p, x)"
+                  (keydown)="$event.stopPropagation()"
+                  [disabled]="ocupado()"
+                  [attr.aria-label]="'Quitar ' + (x.ref ?? 'la línea')"
+                  matTooltip="Quitar"
+                >
+                  <mat-icon>close</mat-icon>
+                </button>
+              </ng-template>
+            </e-column>
+          }
         </e-columns>
       </ejs-grid>
       <div class="totales">
         <span>Sin IVA</span><strong class="moneda">{{ pesos(p.totalSinIva) }}</strong>
-        <span>IVA</span><strong class="moneda">{{ pesos(p.iva) }}</strong>
-        <span>Total</span><strong class="moneda">{{ pesos(p.total) }}</strong>
+        <span>IVA</span><strong class="moneda">{{ pesos(p.iva) }}</strong> <span>Total</span
+        ><strong class="moneda">{{ pesos(p.total) }}</strong>
       </div>
 
       @if (vinculados().length) {
@@ -427,7 +536,6 @@ interface FilaVinculada {
           <p class="nota"><strong>Privada:</strong> {{ n }}</p>
         }
       }
-      <p class="tenue">Agregar y cambiar productos del pedido sigue en el ERP actual.</p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
     }
@@ -435,6 +543,17 @@ interface FilaVinculada {
   styles: `
     :host {
       display: block;
+    }
+    .agregar {
+      width: 100%;
+    }
+    .opcion {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+    .opcion small {
+      color: var(--mat-sys-on-surface-variant);
     }
     .error {
       display: flex;
@@ -516,6 +635,11 @@ export class FichaPedido {
   protected readonly ficha = signal<PedidoFicha | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly filtrosLineas = new FiltrosGrilla();
+  protected readonly buscar = signal('');
+  protected readonly candidatos = signal<ProductoPedido[]>([]);
+  protected readonly sinTexto = () => '';
+  private espera?: ReturnType<typeof setTimeout>;
+  private peticion = 0;
 
   protected readonly lineas = computed<FilaLinea[]>(() =>
     (this.ficha()?.lineas ?? [])
@@ -759,6 +883,111 @@ export class FichaPedido {
     try {
       const r = await this.api.accion(p.id, accion);
       this.aviso.open(mensaje(r.ref), 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.recargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected buscarProductos(texto: string | ProductoPedido): void {
+    if (typeof texto !== 'string') return;
+    this.buscar.set(texto);
+    clearTimeout(this.espera);
+    this.espera = setTimeout(() => void this.pedirProductos(texto.trim()), 250);
+  }
+
+  private async pedirProductos(texto: string): Promise<void> {
+    const n = ++this.peticion;
+    if (texto.length < 2) {
+      this.candidatos.set([]);
+      return;
+    }
+    try {
+      const r = await this.api.productos(texto);
+      if (n === this.peticion) this.candidatos.set(r);
+    } catch (e) {
+      if (n === this.peticion) this.error.set(mensajeDeError(e));
+    }
+  }
+
+  private dialogoLinea(datos: DatosLineaPresupuesto) {
+    return firstValueFrom(
+      this.dialogo
+        .open<DialogoLineaPresupuesto, DatosLineaPresupuesto, LineaPedidoEntrada>(
+          DialogoLineaPresupuesto,
+          { data: datos },
+        )
+        .afterClosed(),
+    );
+  }
+
+  protected async agregarLinea(p: PedidoFicha, e: MatAutocompleteSelectedEvent): Promise<void> {
+    const x = e.option.value as ProductoPedido;
+    this.buscar.set('');
+    this.candidatos.set([]);
+    const conIva = x.base === 'TTC';
+    const l = await this.dialogoLinea({
+      titulo: `${x.ref} · ${x.nombre}`,
+      nueva: true,
+      cantidad: '1',
+      precio: '',
+      conIva,
+      precioVenta: this.numero(conIva ? x.precioConIva : x.precio),
+      descuento: '',
+      iva: decimalCorto(x.iva),
+      descripcion: '',
+      pesosSinPrecio: true,
+    });
+    if (!l) return;
+    await this.cambiarLineas(
+      p,
+      () => this.api.agregarLinea(p.id, { idProducto: x.id, ...l }),
+      'producto agregado',
+    );
+  }
+
+  protected async editarLinea(p: PedidoFicha, x: FilaLinea): Promise<void> {
+    const l = await this.dialogoLinea({
+      titulo: x.productoTexto || 'Línea',
+      nueva: false,
+      cantidad: decimalCorto(x.cantidad),
+      precio: decimalCorto(x.precio),
+      conIva: false,
+      precioVenta: null,
+      descuento: decimalCorto(x.descuento),
+      iva: decimalCorto(x.iva),
+      descripcion: x.descripcion ?? '',
+      pesosSinPrecio: true,
+      ...(x.tipoDescuento === 1 ? { montoDescuento: decimalCorto(x.montoDescuento) } : {}),
+    });
+    if (!l || Object.keys(l).length === 0) return;
+    await this.cambiarLineas(p, () => this.api.editarLinea(p.id, x.id, l), 'línea guardada');
+  }
+
+  protected async borrarLinea(p: PedidoFicha, x: FilaLinea): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Quitar la línea',
+      mensaje: `¿Quitar ${x.productoTexto || 'la línea'} de ${p.ref}?`,
+      aceptar: 'Quitar',
+      peligro: true,
+    });
+    if (!ok) return;
+    await this.cambiarLineas(p, () => this.api.borrarLinea(p.id, x.id), 'línea quitada');
+  }
+
+  private async cambiarLineas(
+    p: PedidoFicha,
+    f: () => Promise<unknown>,
+    mensaje: string,
+  ): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await f();
+      this.aviso.open(`${p.ref}: ${mensaje}.`, 'Cerrar', { duration: 4000 });
       this.cambiada.emit();
       await this.recargar();
     } catch (e) {

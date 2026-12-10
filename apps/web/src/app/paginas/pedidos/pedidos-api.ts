@@ -64,6 +64,36 @@ export interface LineaPedido {
   totalSinIva: string;
   totalIva: string;
   total: string;
+  /** 0 = descuento en %, 1 = en pesos sin IVA (montoDescuento). */
+  tipoDescuento: number;
+  montoDescuento: string;
+  /** Cantidad 0: la línea es una opción y no suma. */
+  opcion: boolean;
+}
+
+/** Producto del buscador de la ficha (GET /api/web/pedidos/productos). */
+export interface ProductoPedido {
+  id: number;
+  ref: string;
+  nombre: string;
+  codigoBarras: string | null;
+  servicio: boolean;
+  iva: string;
+  precio: string;
+  precioConIva: string;
+  base: 'HT' | 'TTC';
+  stock: string;
+}
+
+/** Cantidad, precio, descuento (% o en pesos), IVA y descripción de una línea. */
+export interface LineaPedidoEntrada {
+  cantidad?: string;
+  precio?: string | null;
+  precioIncluyeIva?: boolean;
+  descuento?: string | null;
+  descuentoMonto?: string | null;
+  iva?: string | null;
+  descripcion?: string | null;
 }
 
 export interface DocumentoVinculadoPedido {
@@ -108,6 +138,8 @@ export interface AccionesPedido {
   facturar: boolean;
   /** Cambiar la cabecera y las notas. */
   editar: boolean;
+  /** Agregar, cambiar y quitar productos (borrador sin facturas). */
+  lineas: boolean;
 }
 
 export interface OpcionPedido {
@@ -186,13 +218,7 @@ export interface FormularioFacturaPedido {
 
 /** Cambio de estado del pedido (rutas POST /api/web/pedidos/:id/<accion>). */
 export type AccionPedido =
-  | 'validar'
-  | 'borrador'
-  | 'cerrar'
-  | 'anular'
-  | 'reabrir'
-  | 'facturado'
-  | 'no-facturado';
+  'validar' | 'borrador' | 'cerrar' | 'anular' | 'reabrir' | 'facturado' | 'no-facturado';
 
 export const ORDENABLES_PEDIDO = [
   'id',
@@ -268,6 +294,22 @@ export class PedidosApi {
     f: { fecha: string; lineas: number[] },
   ): Promise<{ id: number; ref: string }> {
     return firstValueFrom(this.http.post<{ id: number; ref: string }>(`${BASE}/${id}/factura`, f));
+  }
+
+  productos(q: string): Promise<ProductoPedido[]> {
+    return firstValueFrom(this.http.get<ProductoPedido[]>(`${BASE}/productos`, { params: { q } }));
+  }
+
+  agregarLinea(id: number, l: LineaPedidoEntrada & { idProducto: number }): Promise<unknown> {
+    return firstValueFrom(this.http.post(`${BASE}/${id}/lineas`, l));
+  }
+
+  editarLinea(id: number, idLinea: number, l: LineaPedidoEntrada): Promise<unknown> {
+    return firstValueFrom(this.http.patch(`${BASE}/${id}/lineas/${idLinea}`, l));
+  }
+
+  borrarLinea(id: number, idLinea: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${BASE}/${id}/lineas/${idLinea}`));
   }
 
   borrar(id: number): Promise<{ ok: true; ref: string }> {

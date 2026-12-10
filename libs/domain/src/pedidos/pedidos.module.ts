@@ -9,6 +9,8 @@ import { PedidoDesdePresupuestoRepositorio } from './pedido-desde-presupuesto.re
 import { PedidoDesdePresupuestoService } from './pedido-desde-presupuesto.service.js';
 import { PedidosEdicionRepositorio } from './pedidos-edicion.repositorio.js';
 import { PedidosEdicionService } from './pedidos-edicion.service.js';
+import { PedidosLineasRepositorio } from './pedidos-lineas.repositorio.js';
+import { PedidosLineasService } from './pedidos-lineas.service.js';
 import { PedidoPdfRepositorio } from './pedido-pdf.repositorio.js';
 import { PedidosPdfService } from './pedidos-pdf.service.js';
 import { PedidosRepositorio } from './pedidos.repositorio.js';
@@ -35,6 +37,8 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidosPdfService,
     PedidosCabeceraRepositorio,
     PedidosCabeceraService,
+    PedidosLineasRepositorio,
+    PedidosLineasService,
   ],
   exports: [
     PedidosService,
@@ -43,6 +47,7 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidosEdicionService,
     PedidosPdfService,
     PedidosCabeceraService,
+    PedidosLineasService,
   ],
 })
 export class PedidosModule {}

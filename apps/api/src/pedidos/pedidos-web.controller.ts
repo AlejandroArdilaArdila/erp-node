@@ -24,6 +24,7 @@ import { FacturaDesdePedidoService } from '@erp/domain/facturacion';
 import {
   PedidosCabeceraService,
   PedidosEdicionService,
+  PedidosLineasService,
   PedidosPdfService,
   PedidosWebService,
   type TienePermisoPedido,
@@ -31,9 +32,9 @@ import {
 
 /**
  * Pedidos de venta de la aplicación web: listado, ficha (PD1), cambios de estado (PD2) y la
- * factura en borrador desde el pedido y el PDF (PD3), y crear el pedido y cambiar su cabecera
- * (PD4a). Permiso de Dolibarr «Leer pedidos de clientes» (commande.lire); cada acción exige además
- * el suyo. Las líneas se editan en Dolibarr.
+ * factura en borrador desde el pedido y el PDF (PD3), crear el pedido y cambiar su cabecera (PD4a)
+ * y sus productos (PD4b). Permiso de Dolibarr «Leer pedidos de clientes» (commande.lire); cada
+ * acción exige además el suyo.
  */
 @ApiTags('Web: pedidos')
 @Controller('web/pedidos')
@@ -47,6 +48,7 @@ export class PedidosWebController {
     private readonly sesiones: SesionWebService,
     private readonly documento: PedidosPdfService,
     private readonly cabecera: PedidosCabeceraService,
+    private readonly lineas: PedidosLineasService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoPedido> {
@@ -83,6 +85,48 @@ export class PedidosWebController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     return this.cabecera.contactos(actor, id, await this.tiene(actor));
+  }
+
+  @Get('productos')
+  @ApiOperation({ summary: 'Productos en venta por referencia, nombre o código de barras' })
+  async productos(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q: unknown) {
+    return this.lineas.buscarProductos(actor, q, await this.tiene(actor));
+  }
+
+  @Post(':id/lineas')
+  @ApiOperation({ summary: 'Agregar un producto al pedido en borrador (action=addline)' })
+  @ApiResponse({ status: 400, description: '{ error } precio mínimo, stock o datos inválidos' })
+  @ApiResponse({
+    status: 409,
+    description: '{ error } el pedido no está en borrador o tiene facturas',
+  })
+  async agregarLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.lineas.agregarLinea(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Patch(':id/lineas/:idLinea')
+  @ApiOperation({ summary: 'Cambiar una línea del pedido en borrador (action=updateline)' })
+  async editarLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.lineas.editarLinea(actor, id, idLinea, cuerpo, await this.tiene(actor));
+  }
+
+  @Delete(':id/lineas/:idLinea')
+  @ApiOperation({ summary: 'Quitar una línea del pedido en borrador (action=confirm_deleteline)' })
+  async borrarLinea(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+  ) {
+    return this.lineas.borrarLinea(actor, id, idLinea, await this.tiene(actor));
   }
 
   @Post()

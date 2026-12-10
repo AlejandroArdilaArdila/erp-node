@@ -109,7 +109,13 @@ const hoy = () => {
       </mat-form-field>
       <mat-form-field>
         <mat-label>Fecha</mat-label>
-        <input matInput type="date" required [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" />
+        <input
+          matInput
+          type="date"
+          required
+          [ngModel]="fecha()"
+          (ngModelChange)="fecha.set($event)"
+        />
       </mat-form-field>
       <mat-form-field>
         <mat-label>Fecha de entrega</mat-label>
@@ -173,7 +179,10 @@ const hoy = () => {
       @for (x of opciones()?.extras ?? []; track x.nombre) {
         <mat-form-field>
           <mat-label>{{ x.etiqueta }}</mat-label>
-          <mat-select [ngModel]="extras()[x.nombre] ?? null" (ngModelChange)="ponerExtra(x.nombre, $event)">
+          <mat-select
+            [ngModel]="extras()[x.nombre] ?? null"
+            (ngModelChange)="ponerExtra(x.nombre, $event)"
+          >
             <mat-option [value]="null">—</mat-option>
             @for (o of x.opciones; track o.valor) {
               <mat-option [value]="o.valor">{{ o.nombre }}</mat-option>
@@ -204,7 +213,7 @@ const hoy = () => {
       <button mat-flat-button erpAtajo="G" (click)="crear()" [disabled]="!listo() || ocupado()">
         <mat-icon>add</mat-icon> Crear borrador
       </button>
-      <span class="tenue">Los productos se agregan en el ERP actual, desde la ficha del pedido.</span>
+      <span class="tenue">Los productos se agregan después, desde la ficha del pedido.</span>
     </div>
   `,
   styles: `

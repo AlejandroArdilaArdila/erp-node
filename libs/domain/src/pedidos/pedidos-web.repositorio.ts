@@ -103,6 +103,11 @@ export interface LineaPedido {
   totalSinIva: string;
   totalIva: string;
   total: string;
+  /** Descuento de integros: % (0) o monto en pesos sin IVA (1). */
+  tipoDescuento: number;
+  montoDescuento: string;
+  /** Cantidad 0 al cambiarla: la línea queda como opción y no suma (special_code 3). */
+  opcion: boolean;
 }
 
 export interface DocumentoVinculado {
@@ -249,10 +254,13 @@ export class PedidosWebRepositorio {
     if (!f) return null;
     const [lineas, facturas, presupuestos] = await Promise.all([
       this.filas(
-        sql`SELECT d.rowid, d.fk_product, pr.ref, COALESCE(pr.label, d.label) AS label, d.description,
-                   d.product_type, d.qty, d.subprice, d.remise_percent, d.tva_tx,
-                   d.total_ht, d.total_tva, d.total_ttc
+        // e.* primero: sus columnas (tipo_descuento, monto_descuento) pueden no existir en otra
+        // empresa, y las de la línea que siguen pisan rowid.
+        sql`SELECT e.*, d.rowid, d.fk_product, pr.ref, COALESCE(pr.label, d.label) AS label,
+                   d.description, d.product_type, d.qty, d.subprice, d.remise_percent, d.tva_tx,
+                   d.total_ht, d.total_tva, d.total_ttc, d.special_code
             FROM ${t('commandedet')} d LEFT JOIN ${t('product')} pr ON pr.rowid = d.fk_product
+            LEFT JOIN ${t('commandedet_extrafields')} e ON e.fk_object = d.rowid
             WHERE d.fk_commande = ${id} ORDER BY d.rang, d.rowid`,
       ),
       this.filas(
@@ -311,6 +319,9 @@ export class PedidosWebRepositorio {
         totalSinIva: monto(l.total_ht),
         totalIva: monto(l.total_tva),
         total: monto(l.total_ttc),
+        tipoDescuento: n(l.tipo_descuento) === 1 ? 1 : 0,
+        montoDescuento: nulo(l.monto_descuento) ?? '0',
+        opcion: n(l.special_code) === 3,
       })),
       facturas: facturas.map(aVinculado),
       presupuestos: presupuestos.map(aVinculado),

@@ -78,6 +78,7 @@ describe('acciones de la ficha', () => {
       eliminar: true,
       facturar: true,
       editar: true,
+      lineas: false,
     });
   });
 

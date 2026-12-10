@@ -168,6 +168,10 @@ export interface DatosLineaPresupuesto {
   descuento: string;
   iva: string;
   descripcion: string;
+  /** Descuento actual en pesos sin IVA (tipo_descuento 1 del pedido): abre en pesos. */
+  montoDescuento?: string;
+  /** El servidor convierte el descuento en pesos con el precio que tenga (pedidos). */
+  pesosSinPrecio?: boolean;
 }
 
 /**
@@ -297,11 +301,11 @@ export class DialogoLineaPresupuesto {
   private readonly ref = inject(MatDialogRef<DialogoLineaPresupuesto, LineaPresupuestoEntrada>);
   protected readonly cantidad = signal(this.d.cantidad);
   protected readonly precio = signal(this.d.precio);
-  protected readonly descuento = signal(this.d.descuento);
+  protected readonly descuento = signal(this.d.montoDescuento ?? this.d.descuento);
   protected readonly iva = signal(this.d.iva);
   protected readonly descripcion = signal(this.d.descripcion);
   protected readonly conIva = signal(this.d.conIva);
-  protected readonly enPesos = signal(false);
+  protected readonly enPesos = signal(this.d.montoDescuento !== undefined);
   protected readonly cantidadValida = computed(() => decimalValido(this.cantidad()));
   protected readonly precioValido = computed(
     () => !this.precio().trim() || decimalValido(this.precio()),
@@ -310,14 +314,19 @@ export class DialogoLineaPresupuesto {
   protected readonly descuentoValido = computed(() => {
     const t = this.descuento().trim();
     if (!t) return true;
-    if (this.enPesos()) return decimalValido(t) && !!this.precio().trim() && !this.conIva();
+    if (this.enPesos()) {
+      return (
+        decimalValido(t) && (!!this.d.pesosSinPrecio || (!!this.precio().trim() && !this.conIva()))
+      );
+    }
     return decimalValido(t, { maximo: 100 });
   });
   protected readonly ivaValido = computed(
     () => !this.iva().trim() || decimalValido(this.iva(), { maximo: 100 }),
   );
   protected readonly valida = computed(
-    () => this.cantidadValida() && this.precioValido() && this.descuentoValido() && this.ivaValido(),
+    () =>
+      this.cantidadValida() && this.precioValido() && this.descuentoValido() && this.ivaValido(),
   );
 
   protected guardar(e: Event): void {
@@ -338,10 +347,15 @@ export class DialogoLineaPresupuesto {
       cantidad: aDecimal(this.cantidad()),
       ...(precioCambio ? { precio: aDecimal(precio), precioIncluyeIva: this.conIva() } : {}),
       ...(this.enPesos() && descuento
-        ? { descuentoMonto: aDecimal(descuento) }
+        ? this.d.nueva ||
+          this.d.montoDescuento === undefined ||
+          nuevo(descuento, this.d.montoDescuento) !== undefined
+          ? { descuentoMonto: aDecimal(descuento) }
+          : {}
         : this.d.nueva
           ? { descuento: descuento ? aDecimal(descuento) : null }
-          : nuevo(descuento || '0', this.d.descuento) !== undefined
+          : this.d.montoDescuento !== undefined ||
+              nuevo(descuento || '0', this.d.descuento) !== undefined
             ? { descuento: aDecimal(descuento || '0') }
             : {}),
       ...(this.d.nueva
