@@ -1466,3 +1466,5 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   responden 403 sin sesión; la ficha publicada trae "Revertir legalización". Sin script de
   permisos. Antes de usarla: revisar que GASTOSVIATICOS_CUENTA_ANTICIPO no sea la cuenta de
   anticipos a proveedores de Contabilidad.
+
+- **Gastos y viáticos GV4b publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`) y web (`npm run web:build`) compiladas y `erp-node-mercaboy` recargado. Salud `{"ok":true}`; sin sesión, cobrar-nomina y anular-cobro-nomina responden 403; la ficha publicada trae «Cobrar por nómina»; sin errores en pm2. Sin script de permisos (las deducciones ya tienen GRANT desde 2026-12-08).
