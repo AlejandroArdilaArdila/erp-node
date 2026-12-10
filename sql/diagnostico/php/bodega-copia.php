@@ -14,7 +14,7 @@ $copia = getenv('COPIA');
 if (!$copia || strpos($copia, 'prueba') === false) { fwrite(STDERR, "COPIA debe ser una base de prueba\n"); exit(1); }
 $p = json_decode((string) getenv('PETICION'), true);
 if (!is_array($p)) { fwrite(STDERR, "PETICION debe ser un JSON\n"); exit(1); }
-$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
+$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
 $funcion = (string) ($p['funcion'] ?? '');
 if (!in_array($funcion, $funciones, true)) { fwrite(STDERR, "Función no permitida\n"); exit(1); }
 
@@ -35,6 +35,18 @@ $_POST = (array) ($p['post'] ?? array());
 $_REQUEST = array_merge($_GET, $_POST);
 require_once $raiz.'custom/integrosewm/lib/pasillos.lib.php';
 
+/** php://input de prueba para los métodos de la API que leen el cuerpo de la petición. */
+class EntradaPrueba
+{
+	public static $cuerpo = '';
+	public $context;
+	private $pos = 0;
+	public function stream_open($ruta) { return $ruta === 'php://input'; }
+	public function stream_read($n) { $r = substr(self::$cuerpo, $this->pos, $n); $this->pos += strlen($r); return $r; }
+	public function stream_eof() { return $this->pos >= strlen(self::$cuerpo); }
+	public function stream_stat() { return array(); }
+}
+
 ob_start();
 if (strpos($funcion, 'api:') === 0) {
 	// Método de class/api_bodega.class.php (lo que llama la pantalla por la API REST).
@@ -43,7 +55,16 @@ if (strpos($funcion, 'api:') === 0) {
 	$GLOBALS['user'] = $user;
 	$api = new BodegaApi();
 	$metodo = substr($funcion, 4);
-	$r = isset($p['datos']) ? $api->$metodo($p['datos']) : $api->$metodo();
+	if (isset($p['cuerpo'])) {
+		// setMercanciaDespachada lee php://input: se lo da un envoltorio solo durante la llamada.
+		EntradaPrueba::$cuerpo = json_encode($p['cuerpo']);
+		stream_wrapper_unregister('php');
+		stream_wrapper_register('php', 'EntradaPrueba');
+		$r = $api->$metodo();
+		stream_wrapper_restore('php');
+	} else {
+		$r = isset($p['datos']) ? $api->$metodo($p['datos']) : $api->$metodo();
+	}
 	ob_end_clean();
 	echo json_encode(array('salida' => $r)), "\n";
 	exit(0);

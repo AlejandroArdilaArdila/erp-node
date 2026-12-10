@@ -6227,3 +6227,23 @@ Correcciones:
 - **Listado:** mostraba el stock total del producto en el almacén (o del lote), no lo que hay en cada
   posición; erp-node muestra cada posición con su cantidad.
 - **Hora:** la fecha de la ubicación nueva y del movimiento se guardaba en UTC; ahora es la de Colombia.
+
+## Bodega (EWM) EW2c: salidas
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_salidas.php` (y `getRemisiones`,
+`listProductosRemision` y `setMercanciaDespachada` de `class/api_bodega.class.php`) en Bodega (EWM) ›
+Salidas: se elige la remisión, de qué posiciones sale cada producto (o lote) y se despacha.
+Comparador: `sql/diagnostico/comparar-bodega-salidas.mts` (16 iguales, 0 diferencias, 6 esperadas).
+Correcciones del ERP clásico:
+
+- **Stock (decisión del usuario, 2026-12-10):** despachar restaba `product_stock.reel` y
+  `product_batch.qty` directo, sin movimiento de inventario, aunque la venta ya descuenta el stock
+  (`INTEGROS_STOCK_DECREASE_ON_INVOICE`): contaba dos veces. En erp-node la bodega solo cambia la
+  ubicación.
+- **Despacho a medias:** marcaba la remisión como despachada (`estado = 1`) aunque se tomara menos de
+  lo pedido. erp-node exige tomar exactamente lo de cada producto y lote.
+- **Remisiones en borrador:** el listado mostraba todas las de `estado = 0`, de cualquier entidad y
+  también en borrador o abandonadas. erp-node solo lista las validadas o cerradas de la entidad.
+- **Producto o lote equivocado:** aceptaba sacar de una posición con otro producto u otro lote.
+- **Concurrencia:** bloquea la remisión y las posiciones (por id) y resta con UPDATE condicionado.
+- **Fechas:** el movimiento quedaba en UTC; ahora en hora de Colombia.

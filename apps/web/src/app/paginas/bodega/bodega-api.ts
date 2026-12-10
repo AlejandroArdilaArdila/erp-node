@@ -293,3 +293,69 @@ export class AlmacenadosBodegaApi {
     );
   }
 }
+
+export interface RemisionSalida {
+  id: number;
+  ref: string;
+  cliente: string;
+  fecha: string;
+  lineas: number;
+  unidades: number;
+}
+
+export interface RenglonSalida {
+  clave: string;
+  idLinea: number;
+  idProducto: number;
+  ref: string;
+  etiqueta: string;
+  idLote: number | null;
+  lote: string;
+  cantidad: number;
+}
+
+export interface UbicacionSalida {
+  id: number;
+  idProducto: number;
+  idLote: number | null;
+  lote: string;
+  cantidad: number;
+  almacen: string;
+  pasillo: string;
+  lado: LadoRack;
+  nivel: number;
+  estiba: number;
+}
+
+export interface DetalleSalida {
+  remision: { id: number; ref: string; cliente: string };
+  renglones: RenglonSalida[];
+  ubicaciones: UbicacionSalida[];
+}
+
+export interface TomaSalida {
+  clave: string;
+  idUbicacion: number;
+  cantidad: number;
+}
+
+/** Bodega (EWM) · Salidas: /api/web/bodega/salidas. */
+@Injectable({ providedIn: 'root' })
+export class SalidasBodegaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega/salidas';
+
+  remisiones(): Promise<RemisionSalida[]> {
+    return firstValueFrom(this.http.get<RemisionSalida[]>(this.base));
+  }
+
+  detalle(id: number): Promise<DetalleSalida> {
+    return firstValueFrom(this.http.get<DetalleSalida>(`${this.base}/${id}`));
+  }
+
+  despachar(id: number, tomas: TomaSalida[]): Promise<{ mensaje: string; unidades: number }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string; unidades: number }>(`${this.base}/${id}`, { tomas }),
+    );
+  }
+}

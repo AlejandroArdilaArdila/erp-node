@@ -27,3 +27,10 @@ export {
   AlmacenadosBodegaService,
   type ProductoAlmacenado,
 } from './almacenados-bodega.service.js';
+export {
+  type DetalleSalida,
+  type RemisionSalida,
+  type RenglonSalida,
+  SalidasBodegaService,
+  type UbicacionSalida,
+} from './salidas-bodega.service.js';

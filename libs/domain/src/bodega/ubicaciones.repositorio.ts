@@ -61,6 +61,20 @@ export interface UbicadoFila {
   cantidad: number;
 }
 
+/** fk_statut de llx_integros_remision (remision.class.php). */
+export const REMISION_VALIDADA = 1;
+export const REMISION_CERRADA = 2;
+
+/** Remisión de salida por despachar de la bodega. */
+export interface RemisionPorDespachar {
+  id: number;
+  ref: string;
+  idTercero: number;
+  fecha: string;
+  lineas: number;
+  unidades: number;
+}
+
 /** Fila de ubicación con su rack y pasillo. */
 export interface UbicadoConPosicion extends UbicadoFila {
   lado: 'izquierdo' | 'derecho';
@@ -211,6 +225,102 @@ export class UbicacionesRepositorio {
           ORDER BY p.name, r.orientacion, nivel, estiba, u.rowid`,
     );
     return filas.map((f) => this.conPosicionDe(f));
+  }
+
+  /** Lo ubicado (con cantidad) de los productos pedidos, en cualquier almacén. */
+  async ubicadoDeProductos(ids: readonly number[]): Promise<UbicadoConPosicion[]> {
+    if (ids.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT u.rowid, u.ubicacion_id, u.product_id, u.fk_product_batch, u.qty,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.nivel')) AS SIGNED) AS nivel,
+                 CAST(JSON_UNQUOTE(JSON_EXTRACT(u.coordenada, '$.estiba')) AS SIGNED) AS estiba,
+                 r.orientacion, r.pasillo_id, p.name, p.almacen_id
+          FROM ${t('ewm_product_ubicacion')} u
+          JOIN ${t('ewm_rack')} r ON r.rowid = u.ubicacion_id
+          JOIN ${t('ewm_pasillo')} p ON p.rowid = r.pasillo_id
+          WHERE u.product_id IN (${lista(ids)}) AND u.qty > 0
+          ORDER BY u.product_id, p.almacen_id, p.name, r.orientacion, nivel, estiba, u.rowid`,
+    );
+    return filas.map((f) => this.conPosicionDe(f));
+  }
+
+  /** Remisiones de salida validadas o cerradas sin despachar de la bodega (estado 0). */
+  async remisionesPorDespachar(entity: number): Promise<RemisionPorDespachar[]> {
+    const filas = await this.filas(
+      sql`SELECT r.rowid, r.ref, r.fk_soc, DATE_FORMAT(r.datef, '%Y-%m-%d') AS fecha,
+                 COUNT(d.rowid) AS lineas, COALESCE(SUM(d.qty), 0) AS unidades
+          FROM ${t('integros_remision')} r
+          JOIN ${t('integros_remisiondet')} d ON d.fk_remision = r.rowid AND d.fk_product > 0
+            AND d.product_type = 0
+          WHERE r.entity = ${entity} AND COALESCE(r.estado, 0) = 0
+            AND r.fk_statut IN (${REMISION_VALIDADA}, ${REMISION_CERRADA})
+          GROUP BY r.rowid, r.ref, r.fk_soc, r.datef ORDER BY r.rowid DESC`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref),
+      idTercero: n(f.fk_soc),
+      fecha: texto(f.fecha),
+      lineas: n(f.lineas),
+      unidades: n(f.unidades),
+    }));
+  }
+
+  /** Cabecera de la remisión de la entidad; con `tx`, FOR UPDATE. */
+  async remision(
+    entity: number,
+    id: number,
+    tx?: LegacyEjecutor,
+  ): Promise<{
+    id: number;
+    ref: string;
+    idTercero: number;
+    estado: number;
+    fkStatut: number;
+  } | null> {
+    const filas = await this.filas(
+      sql`SELECT rowid, ref, fk_soc, COALESCE(estado, 0) AS estado, fk_statut
+          FROM ${t('integros_remision')} WHERE rowid = ${id} AND entity = ${entity}
+          ${tx ? sql`FOR UPDATE` : sql``}`,
+      tx,
+    );
+    const f = filas[0];
+    return f
+      ? {
+          id: n(f.rowid),
+          ref: texto(f.ref),
+          idTercero: n(f.fk_soc),
+          estado: n(f.estado),
+          fkStatut: n(f.fk_statut),
+        }
+      : null;
+  }
+
+  /** Líneas de producto (no servicios) de la remisión, con su detalle de lotes. */
+  async lineasRemision(
+    id: number,
+    tx?: LegacyEjecutor,
+  ): Promise<Array<{ id: number; idProducto: number; cantidad: number; lotes: string }>> {
+    const filas = await this.filas(
+      sql`SELECT rowid, fk_product, qty, detalle_lotes FROM ${t('integros_remisiondet')}
+          WHERE fk_remision = ${id} AND fk_product > 0 AND product_type = 0 ORDER BY rang, rowid`,
+      tx,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      idProducto: n(f.fk_product),
+      cantidad: n(f.qty),
+      lotes: texto(f.detalle_lotes),
+    }));
+  }
+
+  /** Marca la remisión despachada de la bodega; false si ya lo estaba. */
+  async marcarDespachada(tx: LegacyEjecutor, id: number): Promise<boolean> {
+    const [r] = await tx.execute(
+      sql`UPDATE ${t('integros_remision')} SET estado = 1
+          WHERE rowid = ${id} AND COALESCE(estado, 0) = 0`,
+    );
+    return Number((r as unknown as { affectedRows: number }).affectedRows) === 1;
   }
 
   /** Filas de ubicación pedidas con su rack y pasillo, FOR UPDATE ordenadas por id. */

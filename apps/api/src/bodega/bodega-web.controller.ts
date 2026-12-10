@@ -23,6 +23,7 @@ import {
   AlmacenadosBodegaService,
   BodegaService,
   RecepcionesBodegaService,
+  SalidasBodegaService,
   type TienePermisoBodega,
 } from '@erp/domain/bodega';
 
@@ -50,6 +51,7 @@ export class BodegaWebController {
     private readonly bodega: BodegaService,
     private readonly recepciones: RecepcionesBodegaService,
     private readonly almacenados: AlmacenadosBodegaService,
+    private readonly salidas: SalidasBodegaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -204,5 +206,31 @@ export class BodegaWebController {
   @ApiResponse({ status: 409, description: '{ error: "En pasillo A, nivel 1, estiba 2 hay 5…" }' })
   async moverProductos(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.almacenados.mover(actor, await this.tiene(actor), cuerpo);
+  }
+
+  @Get('salidas')
+  @ApiOperation({ summary: 'Remisiones de salida validadas por despachar de la bodega' })
+  async remisionesPorDespachar(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.salidas.remisiones(actor, await this.tiene(actor));
+  }
+
+  @Get('salidas/:id')
+  @ApiOperation({ summary: 'Productos de la remisión y las posiciones donde están' })
+  async salida(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.salidas.detalle(actor, await this.tiene(actor), id);
+  }
+
+  @Post('salidas/:id')
+  @ApiOperation({
+    summary: 'Despacha la remisión sacando su mercancía de las posiciones (no mueve el stock)',
+  })
+  @ApiBody({ schema: { example: { tomas: [{ clave: '15-0', idUbicacion: 5, cantidad: 3 }] } } })
+  @ApiResponse({ status: 409, description: '{ error: "Un producto de la remisión pide 4…" }' })
+  async despachar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.salidas.despachar(actor, await this.tiene(actor), id, cuerpo);
   }
 }
