@@ -1366,3 +1366,7 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
   comparaciones, 14 iguales, 0 diferencias, 3 esperadas. Pruebas: 22 de la tienda (8 nuevas),
   tipos, estilo y compilación aparte; en el banco, con la tienda apuntando a un servidor falso
   local, "Probar conexión" y Guardar sin cambios; banco restaurado. Sin script de permisos.
+
+- **Tienda en línea · Configuración publicada (2026-12-10):** con la autorización del usuario, API
+  (`npm run build`) y web (`npm run web:build`) compiladas, `erp-node-mercaboy` recargado;
+  `/api/health` ok; sin sesión `web/tienda-en-linea/configuracion` responde 401 y guardar y probar 403. Commit de la etapa: `a7b7f6e`.
