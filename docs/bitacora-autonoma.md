@@ -1370,3 +1370,9 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
 - **Tienda en línea · Configuración publicada (2026-12-10):** con la autorización del usuario, API
   (`npm run build`) y web (`npm run web:build`) compiladas, `erp-node-mercaboy` recargado;
   `/api/health` ok; sin sesión `web/tienda-en-linea/configuracion` responde 401 y guardar y probar 403. Commit de la etapa: `a7b7f6e`.
+
+- **Tienda en línea · Categorías de la tienda publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_tienda-categorias.sql` (verificado con SHOW GRANTS). API (`npm run build`) y web
+  (`npm run web:build`) compiladas, `pm2 reload erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión
+  GET categorías 401, guardar y asociar por nombre 403. Commit 8d49af6. Con esto todas las pantallas
+  de la tienda están en la web; falta el motor de envío (con el usuario y una tienda de pruebas).
