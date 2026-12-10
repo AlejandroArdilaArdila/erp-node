@@ -1404,3 +1404,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   (`npm run build`, `npm run web:build`, restorecon, `pm2 reload erp-node-mercaboy`). Commit f53a73f:
   listado y ficha de consulta de pedidos (web/pedidos, commande.lire). Comparador contra Commande de
   Dolibarr 81/0. Solo lectura: sin GRANT.
+
+- **Pedidos de venta PD2 publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_pedidos-acciones.sql` (verificado con SHOW GRANTS). API (`npm run build`) y web
+  (`npm run web:build`) compiladas, `pm2 reload erp-node-mercaboy`. Health ok; sin sesión validar,
+  anular, reabrir, no-facturado y eliminar responden 403. Commit e2d4424.
