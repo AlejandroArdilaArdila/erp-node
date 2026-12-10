@@ -1468,3 +1468,5 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   anticipos a proveedores de Contabilidad.
 
 - **Gastos y viáticos GV4b publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`) y web (`npm run web:build`) compiladas y `erp-node-mercaboy` recargado. Salud `{"ok":true}`; sin sesión, cobrar-nomina y anular-cobro-nomina responden 403; la ficha publicada trae «Cobrar por nómina»; sin errores en pm2. Sin script de permisos (las deducciones ya tienen GRANT desde 2026-12-08).
+
+- **Gastos y viáticos GV5 publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`) y web (`npm run web:build`) compiladas y `erp-node-mercaboy` recargado. Salud `{"ok":true}`; sin sesión, leer la configuración y los permisos responden 401 y guardar 403; la pantalla «Configuración de viáticos» está en el build; sin errores en pm2. Sin script de permisos. Con GV5, Gastos y viáticos queda completo en la web.
