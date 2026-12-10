@@ -1448,3 +1448,9 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   soportes 401; registrar, editar, eliminar y subir soporte 403. La carpeta de soportes de
   producción es `/var/www/erp-mercaboy/erp/htdocs/custom/gastosviaticos/documentos_anexos`
   (dirname de DOL_DOCUMENTS_ROOT), la misma del ERP actual. Commits 469c252 y 6053367.
+
+- **Gastos y viáticos GV3a publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_viaticos-desembolso.sql` (verificado con SHOW GRANTS: INSERT en
+  llx_gastosviaticos_historial). API y web compiladas, `erp-node-mercaboy` recargado; health ok;
+  sin sesión pagos/bancos 401 y desembolsar, anular-desembolso, pagar-exceso y anular-exceso 403;
+  la web publicada trae el panel de pago del viático. Commit 8d36c51.
