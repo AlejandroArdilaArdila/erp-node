@@ -1394,3 +1394,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   (`npm run web:build`, restorecon). Commit 37ea6ba: sub-pestaña Familia del Perfil de Nómina y
   "Contactos y familia" en el menú. En producción responden 503 con aviso hasta que Dolibarr cree
   `llx_nomina_empleado_familia` (luego, la línea pendiente de `sql/2026-12-10_nomina-pagos-familia.sql`).
+
+- **Nómina · descargas extra publicadas (2026-12-10):** con la autorización del usuario, solo la web
+  (`npm run web:build`, restorecon). Commit 3e74796: ZIP y PDF combinado de varias liquidaciones, ZIP de
+  desprendibles elegidos y documentos por empleado; `descargarArchivo` lee `filename*=UTF-8''`.
+  Con esto todas las rutas de la API de Yeison tienen pantalla.
