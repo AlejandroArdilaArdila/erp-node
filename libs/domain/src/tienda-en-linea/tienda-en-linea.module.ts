@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { CategoriasTiendaRepositorio } from './categorias-tienda.repositorio.js';
+import { CategoriasTiendaService } from './categorias-tienda.service.js';
 import { ClienteTienda } from './cliente-tienda.js';
 import { ClientesTiendaRepositorio } from './clientes-tienda.repositorio.js';
 import { ClientesTiendaService } from './clientes-tienda.service.js';
@@ -23,12 +25,15 @@ import { TiendaConfigService } from './tienda-config.service.js';
     TiendaConfigRepositorio,
     ClienteTienda,
     TiendaConfigService,
+    CategoriasTiendaRepositorio,
+    CategoriasTiendaService,
   ],
   exports: [
     ProductosTiendaService,
     ClientesTiendaService,
     PromocionesTiendaService,
     TiendaConfigService,
+    CategoriasTiendaService,
   ],
 })
 export class TiendaEnLineaModule {}

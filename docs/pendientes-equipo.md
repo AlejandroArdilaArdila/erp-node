@@ -5565,3 +5565,25 @@ Correcciones respecto al ERP actual:
 - **Máximo de imágenes fuera de 1 a 10.** El ERP actual lo cambiaba en silencio; ahora avisa.
 - **La clave de API nunca llega al navegador.** Se guarda cifrada (dolcrypt) y la tarea del ERP
   actual la lee igual (lo comprueba el comparador).
+
+## Tienda en línea: categorías de la tienda en la web (2026-12-10)
+
+Pantalla `Tienda en línea → Categorías de la tienda` (reemplaza
+`custom/integrosecommerce/admin/categorias.php`). Solo administradores. Comparador:
+`sql/diagnostico/comparar-tienda-categorias.mts` (página real por `php/tienda-categorias-copia.php`;
+las dos copias hablan con una tienda falsa local, `sql/diagnostico/tienda-falsa.mjs`). La lista de
+categorías de la tienda solo se lee (GET); el envío sigue en la tarea programada del ERP actual.
+Permiso nuevo: `sql/2026-12-10_tienda-categorias.sql`.
+
+Correcciones respecto al ERP actual:
+
+- **"Volver a enviar los productos" marcaba también los que no van a la tienda.** Ahora solo deja
+  pendientes los productos con E-Commerce = sí o que ya se enviaron alguna vez, igual que el stock.
+  El mensaje cuenta solo esos.
+- **Una categoría de la tienda que ya no existe se saltaba en silencio** ("0 categorías
+  actualizadas"). Ahora avisa cuál es y no guarda nada.
+- **"Asociar por nombre" podía asociar la categoría de e-commerce misma**, que la pantalla no
+  muestra (la lista la excluye pero la asociación automática la incluía). Ahora solo asocia las que
+  se ven.
+- **La cola de la tienda quedaba sin referencia** al marcar un producto que no estaba en ella; ahora
+  guarda la referencia del producto.

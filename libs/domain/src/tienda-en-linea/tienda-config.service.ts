@@ -69,6 +69,13 @@ export interface ConfiguracionTienda {
   contactoDocTercero: boolean;
 }
 
+/** Categoría (pasillo) de la tienda con sus subcategorías (GET /categorias de su API). */
+export interface CategoriaDeLaTienda {
+  slug: string;
+  nombre: string;
+  subcategorias: Array<{ slug: string; nombre: string }>;
+}
+
 export interface PruebaConexionTienda {
   ok: boolean;
   mensaje: string;
@@ -264,26 +271,41 @@ export class TiendaConfigService {
   /** storeCategories(): categorías de la tienda para elegir la de por defecto. */
   async categoriasTienda(
     actor: UsuarioAutenticado,
-  ): Promise<{ categorias: Array<{ slug: string; nombre: string }> | null; error: string | null }> {
+  ): Promise<{ categorias: CategoriaDeLaTienda[] | null; error: string | null }> {
     this.exigirAdmin(actor);
+    return this.arbolTienda();
+  }
+
+  /**
+   * Categorías (pasillos) de la tienda con sus subcategorías, o null con el error. Sin revisar el
+   * actor: lo usa también CategoriasTiendaService, que ya lo revisó.
+   */
+  async arbolTienda(): Promise<{ categorias: CategoriaDeLaTienda[] | null; error: string | null }> {
     let conexion: { url: string; clave: string };
     try {
       conexion = await this.conexion();
     } catch {
-      return { categorias: null, error: 'Sin conexión configurada.' };
+      return { categorias: null, error: 'falta configurar la dirección y la clave de API' };
     }
     const r = await this.cliente.obtener(conexion.url, conexion.clave, '/categorias', 10000);
     const lista = r.ok ? r.datos?.categorias : undefined;
     if (!Array.isArray(lista)) {
       return { categorias: null, error: r.error || 'La tienda no devolvió las categorías.' };
     }
+    const texto = (v: unknown) => (typeof v === 'string' ? v : '');
+    const objetos = (v: unknown) =>
+      Array.isArray(v)
+        ? v.filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+        : [];
     return {
-      categorias: lista
-        .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
-        .map((c) => {
-          const slug = typeof c.slug === 'string' ? c.slug : '';
-          return { slug, nombre: typeof c.nombre === 'string' ? c.nombre : slug };
-        })
+      categorias: objetos(lista)
+        .map((c) => ({
+          slug: texto(c.slug),
+          nombre: texto(c.nombre) || texto(c.slug),
+          subcategorias: objetos(c.subcategorias)
+            .map((s) => ({ slug: texto(s.slug), nombre: texto(s.nombre) || texto(s.slug) }))
+            .filter((s) => s.slug !== ''),
+        }))
         .filter((c) => c.slug !== ''),
       error: null,
     };

@@ -323,3 +323,55 @@ export class ConfigTiendaApi {
     );
   }
 }
+
+export interface CategoriaDeLaTienda {
+  slug: string;
+  nombre: string;
+  subcategorias: Array<{ slug: string; nombre: string }>;
+}
+
+export interface CategoriaTiendaFila {
+  id: number;
+  nombre: string;
+  ruta: string;
+  productos: number;
+  /** "pasillo/sub", "pasillo/" (toda la categoría) o "" (sin asociar). */
+  valor: string;
+  auto: boolean;
+}
+
+export interface PantallaCategoriasTienda {
+  categoriasTienda: CategoriaDeLaTienda[] | null;
+  error: string | null;
+  filas: CategoriaTiendaFila[];
+  conRaiz: boolean;
+  sinAsociar: number;
+}
+
+@Injectable({ providedIn: 'root' })
+export class CategoriasTiendaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/tienda-en-linea/categorias';
+
+  pantalla(): Promise<PantallaCategoriasTienda> {
+    return firstValueFrom(this.http.get<PantallaCategoriasTienda>(this.base));
+  }
+
+  guardar(
+    cambios: Array<{ id: number; valor: string }>,
+    reenviar: boolean,
+  ): Promise<{ actualizadas: number; productos: number; mensaje: string }> {
+    return firstValueFrom(
+      this.http.put<{ actualizadas: number; productos: number; mensaje: string }>(this.base, {
+        cambios,
+        reenviar,
+      }),
+    );
+  }
+
+  asociarPorNombre(): Promise<{ asociadas: number; mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ asociadas: number; mensaje: string }>(`${this.base}/asociar-por-nombre`, {}),
+    );
+  }
+}

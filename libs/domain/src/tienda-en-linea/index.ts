@@ -34,7 +34,14 @@ export {
 } from './promociones-tienda.repositorio.js';
 export {
   CAMPOS_TIENDA,
+  type CategoriaDeLaTienda,
   type ConfiguracionTienda,
   type PruebaConexionTienda,
   TiendaConfigService,
 } from './tienda-config.service.js';
+export {
+  type CategoriaErpTienda,
+  type CategoriaTiendaFila,
+  CategoriasTiendaService,
+  type PantallaCategoriasTienda,
+} from './categorias-tienda.service.js';
