@@ -1460,3 +1460,9 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   de Yeison (8b30276) y el ajuste de mensajes de pedidos (9d9a4d8). Health ok; reintegro y
   anular-reintegro responden 403 sin sesión; la ficha publicada trae "Registrar reintegro". Sin
   script de permisos.
+
+- **Gastos y viáticos GV4a publicada (2026-12-10):** con la autorización del usuario, API y web
+  compiladas y `erp-node-mercaboy` recargado. Health ok; legalizar y revertir-legalizacion
+  responden 403 sin sesión; la ficha publicada trae "Revertir legalización". Sin script de
+  permisos. Antes de usarla: revisar que GASTOSVIATICOS_CUENTA_ANTICIPO no sea la cuenta de
+  anticipos a proveedores de Contabilidad.
