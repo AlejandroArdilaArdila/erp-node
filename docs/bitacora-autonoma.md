@@ -1354,3 +1354,9 @@ erp-node-mercaboy`. Health `{"ok":true}`; sin sesión `extras` y `horas-extra/:i
   3 esperadas. Pruebas: 19 del lector (8 nuevas), menú web, tipos, estilo y compilación aparte; en
   el banco, guardar reglas y probar ping con respuesta simulada del agente; banco restaurado. Sin
   script de permisos nuevo (`llx_const` ya tiene INSERT/DELETE). Falta publicar.
+
+- **CT4b configuración del lector publicada (2026-12-10):** con la autorización del usuario, API
+  (`npm run build`) y web (`npm run web:build`) compiladas, `erp-node-mercaboy` recargado;
+  `/api/health` ok; sin sesión `web/control-tiempo/lector/configuracion` responde 401 y sus
+  escrituras 403. Commit de la etapa: `e43f6dc`. Control de tiempo queda migrado en la web (las
+  rutas del agente siguen en el ERP actual).
