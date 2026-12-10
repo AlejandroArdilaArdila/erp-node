@@ -251,16 +251,50 @@ export const MENU: GrupoMenu[] = [
     })),
   },
   {
+    titulo: 'Control de tiempo',
+    icono: 'schedule',
+    modulos: [
+      {
+        clave: 'tiempo-mi-jornada',
+        titulo: 'Mi jornada',
+        icono: 'fingerprint',
+        permiso: 'integrostime.registro.read',
+        dolibarr: 'INTEGROSTIME',
+      },
+      {
+        clave: 'tiempo-registros',
+        titulo: 'Registros',
+        icono: 'schedule',
+        permiso: 'integrostime.admin.read',
+        dolibarr: 'INTEGROSTIME',
+      },
+      {
+        clave: 'tiempo-horarios',
+        titulo: 'Estado de horarios',
+        icono: 'event_available',
+        permiso: 'integrostime.admin.read',
+        dolibarr: 'INTEGROSTIME',
+      },
+      {
+        clave: 'tiempo-alertas',
+        titulo: 'Alertas de incumplimiento',
+        icono: 'warning',
+        permiso: 'integrostime.admin.read',
+        dolibarr: 'INTEGROSTIME',
+      },
+      {
+        clave: 'tiempo-lector',
+        titulo: 'Lector biométrico',
+        icono: 'sensor_door',
+        permiso: 'integrostime.dispositivo.read',
+        dolibarr: 'INTEGROSTIME',
+      },
+    ],
+  },
+  {
     titulo: 'Personas',
     icono: 'person',
     modulos: [
-      {
-        clave: 'tiempo',
-        titulo: 'Control de tiempo',
-        icono: 'schedule',
-        permiso: 'integrostime',
-        dolibarr: 'INTEGROSTIME',
-      },
       {
         clave: 'agenda',
         titulo: 'Agenda',

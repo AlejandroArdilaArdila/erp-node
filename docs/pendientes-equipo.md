@@ -5397,3 +5397,32 @@ cambiaron después) y avisa si `INTEGROSECOMMERCE_PROMOCIONES_MANUAL` desactiva 
 Enviar ya y borrar de la tienda siguen en el ERP actual. Los comparadores de la tienda corren el PHP
 con `date.timezone=UTC`, como el de producción: con la zona de Bogotá, `jdate()` toma como hora
 local las fechas que el módulo guarda en UTC.
+
+## Control de tiempo: Registros en la web (2026-12-10)
+
+"Control de tiempo → Registros" reemplaza `custom/integrostime/registros_list.php` y su AJAX salvo
+"Importar" (encolar `importar_eventos` al lector) y el PDF, que siguen en el ERP actual. Comparador
+`sql/diagnostico/comparar-tiempo-registros.mts`: 22 iguales, 0 diferencias, 6 esperadas por estas
+correcciones:
+
+- **Turno de noche con horas negativas.** `getResumenPeriodo` agrupa las marcas por fecha: el día
+  con la salida de la madrugada (06:00) y la entrada de la noche (22:00) daba −16 h y restaba del
+  total del empleado. erp-node deja ese día incompleto, sin horas. Falta decidir cómo sumar un
+  turno que cruza la medianoche (en nómina, el fichaje de turnos ya lo une al día de la entrada).
+- **Cumplimiento ≈ 100 % siempre.** La vista mensual calculaba las semanas esperadas como
+  `round(horas netas / horas por semana)`, con las mismas horas trabajadas. erp-node usa las
+  semanas del período (días / 7).
+- **Usuarios desactivados.** Los resúmenes por día y por empleado los omitían aunque tuvieran marcas
+  en el período (el listado de marcaciones sí las mostraba). erp-node los incluye.
+- **Eliminar una marcación que no existe** respondía "ok"; erp-node responde 404 (y no anula las
+  reservadas por "¿Emergencia?", que no tienen hora).
+
+**Hora de las marcaciones mezclada (sin corregir, para el equipo).** Las marcaciones hechas desde
+la app se guardan con `$db->idate(dol_now())`, y el PHP del servidor no tiene zona horaria: quedan
+en **UTC** (en el banco, `fecha_hora` = `tms`, 22:45 para una marca de las 17:45). Las importadas
+del lector (`fechaHora` del evento) quedan en **hora local**. Las alertas de llegada tarde comparan
+esa hora UTC con el horario local. erp-node las muestra tal como están guardadas, igual que el ERP
+actual; corregirlo exige decidir con qué hora quedaron las marcas existentes antes de convertirlas.
+
+Permiso nuevo: eliminar anula la marcación (`UPDATE … SET status = 0`), y `erp_node` solo tenía
+SELECT sobre `llx_integrostime_registro`: `sql/2026-12-10_tiempo-registros.sql`.
