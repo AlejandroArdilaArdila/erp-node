@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { MotorEgresosModule } from '@erp/domain/compras';
+import { MotorRecibosCajaModule } from '@erp/domain/facturacion';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { GastosViaticoRepositorio } from './gastos-viatico.repositorio.js';
@@ -14,7 +15,7 @@ import { ViaticosService } from './viaticos.service.js';
 
 /** Dominio viáticos: solicitudes, gastos y documentos contables de custom/gastosviaticos. */
 @Module({
-  imports: [ConfiguracionModule, DocumentosModule, MotorEgresosModule],
+  imports: [ConfiguracionModule, DocumentosModule, MotorEgresosModule, MotorRecibosCajaModule],
   providers: [
     ViaticosRepositorio,
     ViaticosService,

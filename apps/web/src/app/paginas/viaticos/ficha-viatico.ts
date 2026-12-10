@@ -57,7 +57,8 @@ const ESTADO_CUOTA: Record<string, string> = {
  * historial. Sobre la solicitud: editar (M), solicitar (S), aprobar (A), anular y eliminar. Con el
  * viático desembolsado: registrar gastos (R), editarlos (doble clic), eliminarlos y sus soportes.
  * Desembolsar (D) y anular el desembolso; con el viático legalizado, pagar lo gastado de más (X) y
- * anular ese pago. La legalización, el reintegro y el cobro por nómina siguen en el ERP actual.
+ * anular ese pago, y registrar o anular el reintegro del saldo. La legalización y el cobro por
+ * nómina (con el pago del resto) siguen en el ERP actual.
  */
 @Component({
   selector: 'erp-ficha-viatico',
@@ -88,7 +89,9 @@ const ESTADO_CUOTA: Record<string, string> = {
           f.acciones.desembolsar ||
           f.acciones.anularDesembolso ||
           f.acciones.pagarExceso ||
-          f.acciones.anularExceso
+          f.acciones.anularExceso ||
+          f.acciones.reintegro ||
+          f.acciones.anularReintegro
         ) {
           <div class="acciones">
             @if (f.acciones.desembolsar) {
@@ -111,6 +114,16 @@ const ESTADO_CUOTA: Record<string, string> = {
                 <mat-icon>payments</mat-icon> Pagar el exceso
               </button>
             }
+            @if (f.acciones.reintegro && !f.cobroNomina) {
+              <button
+                mat-flat-button
+                erpAtajo="I"
+                [disabled]="ocupado()"
+                (click)="pagar(f, 'reintegro')"
+              >
+                <mat-icon>savings</mat-icon> Registrar reintegro
+              </button>
+            }
             @if (f.acciones.anularDesembolso) {
               <button
                 mat-stroked-button
@@ -129,6 +142,16 @@ const ESTADO_CUOTA: Record<string, string> = {
                 (click)="anularExceso(f)"
               >
                 <mat-icon>undo</mat-icon> Anular pago del exceso
+              </button>
+            }
+            @if (f.acciones.anularReintegro) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                [disabled]="ocupado()"
+                (click)="anularReintegro(f)"
+              >
+                <mat-icon>undo</mat-icon> Anular reintegro
               </button>
             }
             @if (a.editar) {
@@ -792,7 +815,10 @@ export class FichaViatico {
     }
   }
 
-  /** Desembolsar o pagar el exceso: el panel genera el egreso y devuelve su referencia. */
+  /**
+   * Desembolsar, pagar el exceso o registrar el reintegro: el panel genera el egreso (o el recibo)
+   * y devuelve su referencia.
+   */
   protected async pagar(f: Ficha, tipo: DatosDialogoPagoViatico['tipo']): Promise<void> {
     const v = f.viatico;
     const r = await firstValueFrom(
@@ -803,7 +829,12 @@ export class FichaViatico {
             id: v.id,
             ref: v.ref,
             solicitante: v.solicitante,
-            monto: tipo === 'desembolso' ? v.montoAprobado : f.totales.porPagar,
+            monto:
+              tipo === 'desembolso'
+                ? v.montoAprobado
+                : tipo === 'exceso'
+                  ? f.totales.porPagar
+                  : f.totales.porCobrar,
             desde: (tipo === 'desembolso' ? v.fechaAprobacion : v.fechaEntrega)?.slice(0, 10) ?? null,
           },
         })
@@ -858,6 +889,15 @@ export class FichaViatico {
       'Anular el pago del exceso',
       `Se anula el egreso con que se pagó lo gastado de más en ${f.viatico.ref}; la deuda con el empleado vuelve a quedar pendiente.`,
       () => this.api.anularExceso(f.viatico.id),
+    );
+  }
+
+  protected anularReintegro(f: Ficha): Promise<void> {
+    return this.anularPago(
+      f,
+      'Anular el reintegro',
+      `Se anula el recibo de caja del reintegro de ${f.viatico.ref} (con su asiento y el movimiento del banco); el saldo vuelve a quedar pendiente.`,
+      () => this.api.anularReintegro(f.viatico.id),
     );
   }
 

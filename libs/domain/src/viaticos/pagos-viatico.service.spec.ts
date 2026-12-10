@@ -4,6 +4,7 @@ import type { PagoIntegros, ViaticoParaPago } from './pagos-viatico.repositorio.
 import {
   leerPagoViatico,
   MSG_DESEMBOLSO_PERIODO_CERRADO,
+  MSG_REINTEGRO_CON_COBRO,
   PagosViaticoService,
   truncarComoDolibarr,
 } from './pagos-viatico.service.js';
@@ -42,6 +43,8 @@ const APROBADO: ViaticoParaPago = {
   idEgreso: null,
   idEgresoComplemento: null,
   idReciboReintegro: null,
+  idNotaLegalizacion: null,
+  idDeduccionNomina: null,
 };
 const DESEMBOLSADO: ViaticoParaPago = {
   ...APROBADO,
@@ -60,7 +63,7 @@ const PAGO = { fecha: '2026-12-09', medios: [{ idCuenta: 1, valor: '300000' }] }
 function crear(
   v: ViaticoParaPago | null,
   pagos: Record<number, PagoIntegros> = {},
-  cols = new Set(['fk_egreso_complemento', 'fk_recibo_reintegro']),
+  cols = new Set(['fk_egreso_complemento', 'fk_recibo_reintegro', 'fk_deduccion_nomina']),
 ) {
   const repo = {
     viatico: vi.fn().mockResolvedValue(v),
@@ -71,6 +74,7 @@ function crear(
     desembolsar: vi.fn().mockResolvedValue(true),
     anularDesembolso: vi.fn().mockResolvedValue(true),
     fijarComplemento: vi.fn(),
+    fijarReintegro: vi.fn(),
     historial: vi.fn(),
   };
   const viaticos = {
@@ -88,11 +92,17 @@ function crear(
       .mockResolvedValue({ idEgreso: 120, ref: 'CE2612-0120', pagadas: [] }),
     anularEnTx: vi.fn().mockResolvedValue({ idEgreso: 90, ref: 'CE2612-0090', reabiertas: [] }),
   };
+  const recibos = {
+    previo: vi.fn().mockResolvedValue({ mascara: 'RC{mm}{yy}-{0000000}', prueba: {} }),
+    registrarLibreEnTx: vi.fn().mockResolvedValue({ idRecibo: 40, ref: 'RC1226-0000040' }),
+    anularEnTx: vi.fn().mockResolvedValue({ idRecibo: 40, ref: 'RC1226-0000040', mensaje: '' }),
+  };
   const constantes = {
     valores: vi.fn().mockResolvedValue(
       new Map([
         ['GASTOSVIATICOS_CUENTA_ANTICIPO', '13301501'],
         ['GASTOSVIATICOS_CUENTA_EXCESO', '23809501'],
+        ['GASTOSVIATICOS_CUENTA_CXC', '13659501'],
       ]),
     ),
   };
@@ -109,12 +119,14 @@ function crear(
       repo as never,
       viaticos as never,
       motor as never,
+      recibos as never,
       constantes as never,
       transacciones as never,
       reloj,
     ),
     repo,
     motor,
+    recibos,
     candados,
   };
 }
@@ -368,5 +380,132 @@ describe('PagosViaticoService.anularExceso', () => {
     await expect(crear(LEGALIZADO).s.anularExceso(USUARIO, 5, TODO)).rejects.toMatchObject(
       e('VT2612-0005 no tiene el egreso del exceso vigente.'),
     );
+  });
+});
+
+describe('reintegro del saldo', () => {
+  const CON_SALDO: ViaticoParaPago = { ...LEGALIZADO, gastado: '250000' };
+  const REINTEGRO = { fecha: '2026-12-09', medios: [{ idCuenta: 1, valor: '50000' }] };
+
+  it('recibo libre por el saldo, al crédito de anticipos si no hay nota de legalización', async () => {
+    const { s, repo, recibos, candados } = crear(CON_SALDO);
+    const r = await s.reintegro(USUARIO, 5, REINTEGRO, TODO);
+    expect(r).toEqual({
+      mensaje: 'Se generó y validó el recibo de reintegro RC1226-0000040 por $ 50.000.',
+      idDoc: 40,
+      ref: 'RC1226-0000040',
+    });
+    expect(candados).toEqual([['recibos-caja-consecutivo']]);
+    const [, , rc] = recibos.registrarLibreEnTx.mock.calls[0] as [
+      unknown,
+      unknown,
+      { idUsuarioTercero: number; observacion: string; lineas: Array<Record<string, unknown>> },
+    ];
+    expect(rc.idUsuarioTercero).toBe(7);
+    expect(rc.observacion).toBe('Reintegro del saldo del viático VT2612-0005');
+    expect(rc.lineas[0]?.cuenta).toBe('13301501');
+    expect(String(rc.lineas[0]?.credito)).toBe('50000');
+    expect(rc.lineas[0]?.descripcion).toBe('Reintegro viático VT2612-0005 - Ana Pérez');
+    expect(repo.fijarReintegro).toHaveBeenCalledWith({}, 5, 40);
+    expect(repo.historial).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        accion: 'reintegro',
+        detalle: 'Reintegro del saldo del viático VT2612-0005: RC1226-0000040 por $ 50.000',
+        tipoDoc: 'recibo',
+        idDoc: 40,
+      }),
+    );
+  });
+
+  it('con nota de legalización va a la cuenta por cobrar al empleado', async () => {
+    const { s, recibos } = crear({ ...CON_SALDO, idNotaLegalizacion: 77 });
+    await s.reintegro(USUARIO, 5, REINTEGRO, TODO);
+    const [, , rc] = recibos.registrarLibreEnTx.mock.calls[0] as [
+      unknown,
+      unknown,
+      { lineas: Array<{ cuenta: string }> },
+    ];
+    expect(rc.lineas[0]?.cuenta).toBe('13659501');
+  });
+
+  it('rechaza sin legalizar, sin saldo, con cobro por nómina, ya reintegrado o mal sumado', async () => {
+    await expect(
+      crear(DESEMBOLSADO).s.reintegro(USUARIO, 5, REINTEGRO, TODO),
+    ).rejects.toMatchObject(e('Primero legaliza el viático'));
+    await expect(crear(LEGALIZADO).s.reintegro(USUARIO, 5, REINTEGRO, TODO)).rejects.toMatchObject(
+      e('No hay saldo por cobrar al empleado.'),
+    );
+    await expect(
+      crear({ ...CON_SALDO, idDeduccionNomina: 3 }).s.reintegro(USUARIO, 5, REINTEGRO, TODO),
+    ).rejects.toMatchObject(e(MSG_REINTEGRO_CON_COBRO));
+    await expect(
+      crear(
+        { ...CON_SALDO, idReciboReintegro: 40 },
+        {
+          40: { ref: 'RC1226-0000040', estado: 10, monto: '50000' },
+        },
+      ).s.reintegro(USUARIO, 5, REINTEGRO, TODO),
+    ).rejects.toMatchObject(e('VT2612-0005 ya tiene recibo de reintegro.'));
+    await expect(
+      crear(CON_SALDO).s.reintegro(
+        USUARIO,
+        5,
+        { fecha: '2026-12-09', medios: [{ idCuenta: 1, valor: '40000' }] },
+        TODO,
+      ),
+    ).rejects.toMatchObject(e('Los medios de pago suman $ 40.000 y el valor es $ 50.000.'));
+    await expect(
+      crear(CON_SALDO).s.reintegro(USUARIO, 5, { ...REINTEGRO, fecha: '2026-12-02' }, TODO),
+    ).rejects.toMatchObject(e('La fecha no puede ser anterior al desembolso (03/12/2026).'));
+  });
+
+  it('sin las columnas del módulo reinicializado pide reinicializar', async () => {
+    await expect(
+      crear(CON_SALDO, {}, new Set(['fk_egreso_complemento'])).s.reintegro(
+        USUARIO,
+        5,
+        REINTEGRO,
+        TODO,
+      ),
+    ).rejects.toMatchObject(e('Falta reinicializar el módulo Gastos y viáticos'));
+  });
+
+  it('pide el permiso de desembolsar', async () => {
+    await expect(
+      crear(CON_SALDO).s.reintegro(USUARIO, 5, REINTEGRO, con('anular_desembolso_viatico')),
+    ).rejects.toMatchObject(e('No tienes permiso para registrar reintegros.'));
+  });
+
+  it('anular: anula el recibo, lo desamarra y deja el historial', async () => {
+    const { s, repo, recibos } = crear(
+      { ...CON_SALDO, idReciboReintegro: 40 },
+      {
+        40: { ref: 'RC1226-0000040', estado: 10, monto: '50000' },
+      },
+    );
+    expect(await s.anularReintegro(USUARIO, 5, TODO)).toEqual({
+      mensaje: 'El recibo de reintegro RC1226-0000040 quedó anulado.',
+    });
+    expect(recibos.anularEnTx).toHaveBeenCalledWith({}, USUARIO, 40, 'gastosviaticos');
+    expect(repo.fijarReintegro).toHaveBeenCalledWith({}, 5, null);
+    expect(repo.historial).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        accion: 'anula_reintegro',
+        detalle: 'Anuló el recibo de reintegro RC1226-0000040',
+      }),
+    );
+  });
+
+  it('anular sin recibo vigente', async () => {
+    await expect(
+      crear(
+        { ...CON_SALDO, idReciboReintegro: 40 },
+        {
+          40: { ref: 'RC1226-0000040', estado: 20, monto: '50000' },
+        },
+      ).s.anularReintegro(USUARIO, 5, TODO),
+    ).rejects.toMatchObject(e('VT2612-0005 no tiene el recibo de reintegro vigente.'));
   });
 });

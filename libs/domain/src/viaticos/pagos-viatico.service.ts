@@ -9,6 +9,7 @@ import { type LegacyTx, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { CANDADO_EGRESOS, MotorEgresosService } from '@erp/domain/compras';
 import { ConstantesService } from '@erp/domain/configuracion';
+import { CANDADO_RECIBOS, MotorRecibosCajaService } from '@erp/domain/facturacion';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import {
@@ -25,6 +26,13 @@ const DESEMBOLSADO = 3;
 const LEGALIZADO = 4;
 const CUENTA_ANTICIPO = 'GASTOSVIATICOS_CUENTA_ANTICIPO';
 const CUENTA_EXCESO = 'GASTOSVIATICOS_CUENTA_EXCESO';
+const CUENTA_CXC = 'GASTOSVIATICOS_CUENTA_CXC';
+/**
+ * El cobro del saldo por nómina (GV4) sigue en el ERP actual: si el empleado paga el resto, el
+ * recibo también quita de nómina las cuotas pendientes, y eso aún no lo hace erp-node.
+ */
+export const MSG_REINTEGRO_CON_COBRO =
+  'Este viático tiene cobro por nómina: el pago del resto del saldo se registra por ahora en el ERP actual.';
 /** Origen para el registro de periodos cerrados. */
 const ORIGEN = 'gastosviaticos';
 const MSG_REINIT =
@@ -95,7 +103,8 @@ export interface PagoViaticoHecho {
 
 /**
  * Desembolso del viático y pago de lo que el empleado gastó de más, y sus anulaciones
- * (ViaticosContabilidad: desembolsar, anularDesembolso, pagarExceso y anularExceso). El egreso
+ * (ViaticosContabilidad: desembolsar, anularDesembolso, pagarExceso y anularExceso), y el
+ * reintegro del saldo con recibo de caja (generarReintegro y anularReintegro). El egreso
  * libre (tipo 3, a nombre del solicitante) lo registra, valida y anula el motor de egresos dentro
  * de la misma transacción que cambia el viático y deja el historial.
  *
@@ -113,6 +122,7 @@ export class PagosViaticoService {
     private readonly repo: PagosViaticoRepositorio,
     private readonly viaticos: ViaticosRepositorio,
     private readonly motor: MotorEgresosService,
+    private readonly recibos: MotorRecibosCajaService,
     private readonly constantes: ConstantesService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
@@ -481,6 +491,137 @@ export class PagosViaticoService {
         idDoc: idPago,
       });
       return { mensaje: `El egreso del exceso ${r.ref} quedó anulado.` };
+    });
+  }
+  /** Revisiones del reintegro; devuelve el saldo que el empleado devuelve (en pesos). */
+  private async revisarReintegro(v: ViaticoParaPago, tx?: LegacyTx): Promise<string> {
+    const c = (e: string) => new ConflictException({ error: e });
+    if (v.estado !== LEGALIZADO) {
+      throw c('Primero legaliza el viático: ahí queda el saldo que el empleado debe.');
+    }
+    if (await this.vigente(0, v.idReciboReintegro, tx)) {
+      throw c(`${v.ref} ya tiene recibo de reintegro.`);
+    }
+    if (v.idDeduccionNomina !== null) throw c(MSG_REINTEGRO_CON_COBRO);
+    const saldo = BigInt(v.montoAprobado) - BigInt(v.gastado);
+    if (saldo <= 0n) throw c('No hay saldo por cobrar al empleado.');
+    return saldo.toString();
+  }
+
+  /**
+   * Recibo de caja por el saldo que el empleado devuelve: débito a los bancos, crédito a la cuenta
+   * por cobrar (o a anticipos si el viático se legalizó antes de la nota contable). Viático
+   * legalizado.
+   */
+  async reintegro(
+    actor: UsuarioAutenticado,
+    id: number,
+    cuerpo: unknown,
+    tiene: TienePermisoViatico,
+  ): Promise<PagoViaticoHecho> {
+    this.exigir(actor, tiene, 'desembolsar_viatico', 'registrar reintegros');
+    const cols = await this.viaticos.columnas();
+    if (!cols.has('fk_deduccion_nomina')) throw new ConflictException({ error: MSG_REINIT });
+    const antes = await this.viatico(actor, tiene, id, cols);
+    const saldo = await this.revisarReintegro(antes);
+    const e = leerPagoViatico(cuerpo);
+    this.revisarPago(
+      e,
+      saldo,
+      { fecha: antes.fechaEntrega, texto: 'al desembolso' },
+      'el valor',
+      'La fecha',
+    );
+    const cuenta =
+      antes.idNotaLegalizacion !== null
+        ? await this.cuenta(CUENTA_CXC, 'cuenta por cobrar al empleado')
+        : await this.cuenta(CUENTA_ANTICIPO, 'anticipos de viáticos');
+    const previo = await this.recibos.previo(actor, e.fecha, ORIGEN);
+
+    return this.transacciones.ejecutarConBloqueos([CANDADO_RECIBOS], async (tx) => {
+      const v = await this.viatico(actor, tiene, id, cols, tx);
+      if ((await this.revisarReintegro(v, tx)) !== saldo) {
+        throw new ConflictException({
+          error: `Los gastos de ${v.ref} cambiaron: vuelve a abrir el viático.`,
+        });
+      }
+      if ((v.idNotaLegalizacion !== null) !== (antes.idNotaLegalizacion !== null)) {
+        throw new ConflictException({
+          error: `La legalización de ${v.ref} cambió: vuelve a abrir el viático.`,
+        });
+      }
+      const observacion = `Reintegro del saldo del viático ${v.ref}`;
+      const rc = await this.recibos.registrarLibreEnTx(
+        tx,
+        actor,
+        {
+          idUsuarioTercero: v.idSolicitante,
+          fecha: e.fecha,
+          observacion,
+          medios: e.medios,
+          lineas: [
+            {
+              cuenta,
+              detalle: `Reintegro viático ${v.ref}`,
+              descripcion: `Reintegro viático ${v.ref} - ${v.solicitante}`,
+              debito: Decimal.CERO,
+              credito: Decimal.desdeTexto(saldo),
+            },
+          ],
+          origen: ORIGEN,
+        },
+        previo,
+      );
+      await this.repo.fijarReintegro(tx, v.id, rc.idRecibo);
+      await this.repo.historial(tx, {
+        entity: actor.entity,
+        idViatico: v.id,
+        fecha: formatearFechaHora(this.reloj.ahora()),
+        idUsuario: actor.id,
+        accion: 'reintegro',
+        detalle: `${observacion}: ${rc.ref} por ${pesosViatico(saldo)}`,
+        tipoDoc: 'recibo',
+        idDoc: rc.idRecibo,
+      });
+      return {
+        mensaje: `Se generó y validó el recibo de reintegro ${rc.ref} por ${pesosViatico(saldo)}.`,
+        idDoc: rc.idRecibo,
+        ref: rc.ref,
+      };
+    });
+  }
+
+  /** Anula el recibo de reintegro (y su asiento); el saldo vuelve a quedar pendiente. */
+  async anularReintegro(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoViatico,
+  ): Promise<{ mensaje: string }> {
+    this.exigir(actor, tiene, 'anular_desembolso_viatico', 'anular reintegros');
+    const cols = await this.viaticos.columnas();
+    if (!cols.has('fk_deduccion_nomina')) throw new ConflictException({ error: MSG_REINIT });
+    await this.viatico(actor, tiene, id, cols);
+    return this.transacciones.ejecutarConBloqueos([CANDADO_RECIBOS], async (tx) => {
+      const v = await this.viatico(actor, tiene, id, cols, tx);
+      const idPago = v.idReciboReintegro;
+      if (idPago === null || !(await this.vigente(0, idPago, tx))) {
+        throw new ConflictException({
+          error: `${v.ref} no tiene el recibo de reintegro vigente.`,
+        });
+      }
+      const r = await this.recibos.anularEnTx(tx, actor, idPago, ORIGEN);
+      await this.repo.fijarReintegro(tx, v.id, null);
+      await this.repo.historial(tx, {
+        entity: actor.entity,
+        idViatico: v.id,
+        fecha: formatearFechaHora(this.reloj.ahora()),
+        idUsuario: actor.id,
+        accion: 'anula_reintegro',
+        detalle: `Anuló el recibo de reintegro ${r.ref}`,
+        tipoDoc: 'recibo',
+        idDoc: idPago,
+      });
+      return { mensaje: `El recibo de reintegro ${r.ref} quedó anulado.` };
     });
   }
 }

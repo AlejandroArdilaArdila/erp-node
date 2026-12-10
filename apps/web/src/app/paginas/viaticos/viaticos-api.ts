@@ -367,6 +367,16 @@ export class ViaticosApi {
     return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-exceso`, {}));
   }
 
+  reintegro(id: number, p: PagoViatico): Promise<PagoViaticoHecho> {
+    return firstValueFrom(this.http.post<PagoViaticoHecho>(`${BASE}/${id}/reintegro`, p));
+  }
+
+  anularReintegro(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-reintegro`, {}),
+    );
+  }
+
   /** URL base de los soportes del gasto (pestaña de documentos: GET/POST `<base>/documentos`). */
   baseSoportes(id: number, idGasto: number): string {
     return `${BASE}/${id}/gastos/${idGasto}`;

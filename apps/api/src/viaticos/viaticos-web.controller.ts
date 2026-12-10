@@ -331,4 +331,33 @@ export class ViaticosWebController {
   ) {
     return this.pagos.anularExceso(actor, id, await this.tiene(actor));
   }
+  @Post(':id/reintegro')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Recibo de caja validado por el saldo que el empleado devuelve (viático legalizado)',
+  })
+  @ApiBody({
+    schema: {
+      example: { fecha: '2026-12-10', medios: [{ idCuenta: 1, valor: '30000' }] },
+    },
+  })
+  async reintegro(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.pagos.reintegro(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Post(':id/anular-reintegro')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Anula el recibo de reintegro; el saldo vuelve a quedar pendiente',
+  })
+  async anularReintegro(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.pagos.anularReintegro(actor, id, await this.tiene(actor));
+  }
 }

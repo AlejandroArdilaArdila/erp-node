@@ -21,8 +21,11 @@ import { mensajeDeError } from '../../nucleo/sesion.service';
 import { type BancoViatico, type PagoViaticoHecho, ViaticosApi } from './viaticos-api';
 
 export interface DatosDialogoPagoViatico {
-  /** desembolso: el monto aprobado; exceso: lo que el empleado gastó de más. */
-  tipo: 'desembolso' | 'exceso';
+  /**
+   * desembolso: el monto aprobado; exceso: lo que el empleado gastó de más; reintegro: el saldo
+   * que el empleado devuelve.
+   */
+  tipo: TipoPagoViatico;
   id: number;
   ref: string;
   solicitante: string;
@@ -31,6 +34,39 @@ export interface DatosDialogoPagoViatico {
   /** Fecha mínima (aprobación o desembolso), YYYY-MM-DD. */
   desde: string | null;
 }
+
+export type TipoPagoViatico = 'desembolso' | 'exceso' | 'reintegro';
+
+/** Textos de cada tipo de pago. */
+const TEXTOS: Record<
+  TipoPagoViatico,
+  { titulo: string; monto: string; fecha: string; boton: string; ayuda: string }
+> = {
+  desembolso: {
+    titulo: 'Desembolsar',
+    monto: 'Monto aprobado',
+    fecha: 'Fecha del egreso',
+    boton: 'Desembolsar y validar el egreso',
+    ayuda:
+      'Se genera y valida un egreso a nombre de {s} (débito a anticipos de viáticos) y el viático queda Desembolsado.',
+  },
+  exceso: {
+    titulo: 'Pagar el exceso de',
+    monto: 'Gastó de más',
+    fecha: 'Fecha del egreso',
+    boton: 'Pagar y validar el egreso',
+    ayuda:
+      'Se genera y valida un egreso a nombre de {s} por lo que gastó de más (débito a la cuenta por pagar al empleado).',
+  },
+  reintegro: {
+    titulo: 'Reintegro de',
+    monto: 'Saldo que devuelve',
+    fecha: 'Fecha del recibo',
+    boton: 'Registrar y validar el recibo',
+    ayuda:
+      'Se genera y valida un recibo de caja a nombre de {s} por el saldo que devuelve: el dinero entra a los bancos elegidos (crédito a la cuenta por cobrar al empleado, o a anticipos de viáticos si se legalizó sin nota contable).',
+  },
+};
 
 interface Medio {
   idCuenta: number | null;
@@ -43,8 +79,9 @@ const enteros = (v: string) => (v || '0').replace(/\.0+$/, '');
 const pesosN = (v: string) => Number.parseInt(enteros(v), 10) || 0;
 
 /**
- * Desembolsar un viático aprobado o pagar lo que el empleado gastó de más: fecha y uno o varios
- * bancos cuyos valores suman el monto exacto. El servidor genera y valida el egreso a nombre del
+ * Desembolsar un viático aprobado, pagar lo que el empleado gastó de más o registrar el saldo que
+ * devuelve (reintegro): fecha y uno o varios bancos cuyos valores suman el monto exacto. El
+ * servidor genera y valida el egreso (o el recibo de caja, en el reintegro) a nombre del
  * solicitante y lo amarra al viático en una sola transacción.
  *
  * Atajos: F fecha, M otro banco, P (o Ctrl+S) pagar.
@@ -71,11 +108,11 @@ const pesosN = (v: string) => Number.parseInt(enteros(v), 10) || 0;
     <mat-dialog-content>
       <p class="ayuda">{{ ayuda }}</p>
       <p class="monto">
-        {{ d.tipo === 'desembolso' ? 'Monto aprobado' : 'Gastó de más' }}
+        {{ textos.monto }}
         <strong class="moneda">{{ pesos(d.monto) }}</strong>
       </p>
       <mat-form-field class="fecha">
-        <mat-label>Fecha del egreso</mat-label>
+        <mat-label>{{ textos.fecha }}</mat-label>
         <input
           matInput
           type="date"
@@ -210,14 +247,10 @@ export class DialogoPagoViatico implements OnInit {
   private readonly ref = inject(MatDialogRef<DialogoPagoViatico, PagoViaticoHecho>);
   private readonly api = inject(ViaticosApi);
 
-  protected readonly titulo =
-    this.d.tipo === 'desembolso' ? `Desembolsar ${this.d.ref}` : `Pagar el exceso de ${this.d.ref}`;
-  protected readonly boton =
-    this.d.tipo === 'desembolso' ? 'Desembolsar y validar el egreso' : 'Pagar y validar el egreso';
-  protected readonly ayuda =
-    this.d.tipo === 'desembolso'
-      ? `Se genera y valida un egreso a nombre de ${this.d.solicitante || 'el solicitante'} (débito a anticipos de viáticos) y el viático queda Desembolsado.`
-      : `Se genera y valida un egreso a nombre de ${this.d.solicitante || 'el solicitante'} por lo que gastó de más (débito a la cuenta por pagar al empleado).`;
+  protected readonly textos = TEXTOS[this.d.tipo];
+  protected readonly titulo = `${this.textos.titulo} ${this.d.ref}`;
+  protected readonly boton = this.textos.boton;
+  protected readonly ayuda = this.textos.ayuda.replace('{s}', this.d.solicitante || 'el solicitante');
   protected readonly maximo = hoy();
   protected fecha = hoy();
   protected readonly bancos = signal<BancoViatico[]>([]);
@@ -283,7 +316,9 @@ export class DialogoPagoViatico implements OnInit {
       const r =
         this.d.tipo === 'desembolso'
           ? await this.api.desembolsar(this.d.id, cuerpo)
-          : await this.api.pagarExceso(this.d.id, cuerpo);
+          : this.d.tipo === 'exceso'
+            ? await this.api.pagarExceso(this.d.id, cuerpo)
+            : await this.api.reintegro(this.d.id, cuerpo);
       this.ref.close(r);
     } catch (e) {
       this.error.set(mensajeDeError(e));

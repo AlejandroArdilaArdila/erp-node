@@ -70,6 +70,14 @@ export {
   FacturasWebService,
   type TienePermisoFactura,
 } from './facturas-web.service.js';
+// Motor de recibos de caja libres para otros dominios (viáticos), dentro de su transacción.
+export { MotorRecibosCajaModule } from './motor-recibos-caja.module.js';
+export {
+  CANDADO_RECIBOS,
+  type LineaReciboMotor,
+  MotorRecibosCajaService,
+  type ReciboLibreMotor,
+} from './motor-recibos-caja.service.js';
 // Registrar pagos de facturas de cliente con recibo de caja (aplicación web).
 export {
   armarConsecutivo,

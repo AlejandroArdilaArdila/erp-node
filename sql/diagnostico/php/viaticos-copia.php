@@ -87,6 +87,8 @@ try {
 		case 'anularDesembolso':
 		case 'pagarExceso':
 		case 'anularExceso':
+		case 'reintegro':
+		case 'anularReintegro':
 			dol_include_once('/gastosviaticos/class/viaticos_contabilidad.class.php');
 			$c = new ViaticosContabilidad($db);
 			$id = (int) ($o['id'] ?? 0);
@@ -94,6 +96,7 @@ try {
 			$metodos = (array) ($o['metodos'] ?? array());
 			if ($o['accion'] === 'desembolsar') $salida = $c->desembolsar($id, $fecha, $metodos, $user);
 			elseif ($o['accion'] === 'pagarExceso') $salida = $c->pagarExceso($id, $fecha, $metodos, $user);
+			elseif ($o['accion'] === 'reintegro') $salida = $c->generarReintegro($id, $fecha, $metodos, $user);
 			else $salida = $c->{$o['accion']}($id, $user);
 			break;
 		default:

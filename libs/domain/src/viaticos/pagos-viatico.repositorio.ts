@@ -36,6 +36,10 @@ export interface ViaticoParaPago {
   idEgreso: number | null;
   idEgresoComplemento: number | null;
   idReciboReintegro: number | null;
+  /** Nota contable de la legalización (con ella el saldo queda en la cuenta por cobrar). */
+  idNotaLegalizacion: number | null;
+  /** Deducción recurrente de nómina con la que se cobra el saldo. */
+  idDeduccionNomina: number | null;
 }
 
 /** Egreso (1) o recibo (0) de integros. */
@@ -52,9 +56,10 @@ export interface BancoViatico {
 }
 
 /**
- * Escrituras del desembolso y del pago del exceso del viático (ViaticosContabilidad: desembolsar,
- * anularDesembolso, pagarExceso, anularExceso y registrarHistorial). El egreso lo crea y anula el
- * motor de egresos de compras; aquí solo el viático y su historial.
+ * Escrituras del desembolso, del pago del exceso y del reintegro del viático (ViaticosContabilidad:
+ * desembolsar, anularDesembolso, pagarExceso, anularExceso, generarReintegro, anularReintegro y
+ * registrarHistorial). El egreso lo crea y anula el motor de egresos de compras y el recibo el de
+ * recibos de caja de facturación; aquí solo el viático y su historial.
  */
 @Injectable()
 export class PagosViaticoRepositorio {
@@ -82,7 +87,9 @@ export class PagosViaticoRepositorio {
                  DATE_FORMAT(sv.fecha_aprobacion, '%Y-%m-%d %H:%i:%s') AS fecha_aprobacion,
                  DATE_FORMAT(sv.fecha_entrega_dinero, '%Y-%m-%d %H:%i:%s') AS fecha_entrega_dinero,
                  sv.fk_egreso, ${col('fk_egreso_complemento')} AS fk_egreso_complemento,
-                 ${col('fk_recibo_reintegro')} AS fk_recibo_reintegro
+                 ${col('fk_recibo_reintegro')} AS fk_recibo_reintegro,
+                 ${col('fk_nota_legalizacion')} AS fk_nota_legalizacion,
+                 ${col('fk_deduccion_nomina')} AS fk_deduccion_nomina
             FROM ${t('gastosviaticos_solicitud_viaticos')} sv
            WHERE sv.rowid = ${id} AND sv.entity = ${entity} ${tx ? sql`FOR UPDATE` : sql``}`,
       tx,
@@ -114,6 +121,8 @@ export class PagosViaticoRepositorio {
       idEgreso: n(f.fk_egreso) || null,
       idEgresoComplemento: n(f.fk_egreso_complemento) || null,
       idReciboReintegro: n(f.fk_recibo_reintegro) || null,
+      idNotaLegalizacion: n(f.fk_nota_legalizacion) || null,
+      idDeduccionNomina: n(f.fk_deduccion_nomina) || null,
     };
   }
 
@@ -175,6 +184,14 @@ export class PagosViaticoRepositorio {
     await tx.execute(sql`
       UPDATE ${t('gastosviaticos_solicitud_viaticos')}
          SET fk_egreso_complemento = ${idEgreso}
+       WHERE rowid = ${id}`);
+  }
+
+  /** Recibo de reintegro amarrado al viático (null lo desamarra). */
+  async fijarReintegro(tx: LegacyEjecutor, id: number, idRecibo: number | null): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('gastosviaticos_solicitud_viaticos')}
+         SET fk_recibo_reintegro = ${idRecibo}
        WHERE rowid = ${id}`);
   }
 

@@ -6031,3 +6031,35 @@ Correcciones:
 - **Anular el pago del exceso con el periodo cerrado:** como cualquier egreso de la web, se anula
   con el asiento contrario fechado hoy. El desembolso, igual que en el PHP, no se anula si su
   asiento está en un periodo cerrado.
+
+## Gastos y viáticos GV3b: reintegro del saldo con recibo de caja
+
+erp-node reemplaza `generarReintegro` y `anularReintegro` de api_viaticos (ViaticosContabilidad). El
+recibo de caja libre (tipo 3, a nombre del solicitante, `tipo_fk_soc` 3) lo registra, valida y anula
+un motor nuevo de recibos de caja (`MotorRecibosCajaService` en facturación, módulo pequeño como el
+de egresos), en la misma transacción que amarra el recibo al viático y deja el historial.
+Comparador: `sql/diagnostico/comparar-viaticos-reintegro.mts` (70 iguales, 0 diferencias, 14
+esperadas: coinciden el recibo, sus medios y líneas, el asiento salvo el tipo de tercero, lo que
+entra al banco con su enlace, la auditoría del recibo, la anulación y el historial). Corrió con los
+permisos de producción: no hace falta script nuevo.
+
+Correcciones:
+- **Tercero del asiento del recibo** (esperada del comparador): integros escribe `tipo_tercero = 2`
+  (proveedor) con el id del usuario en `fk_tercero`, es decir, el asiento queda a nombre de la
+  sociedad que tenga ese mismo id. erp-node lo escribe como usuario (`tipo_tercero = 3`), como ya
+  hacen los egresos de un usuario. Los recibos de reintegro que ya generó integros siguen con 2.
+- **Doble reintegro:** la revisión del recibo vigente iba fuera de la transacción; dos clics podían
+  generar dos recibos. erp-node bloquea el viático (bajo el candado del consecutivo de recibos) y
+  revisa dentro.
+- **Medios de pago:** pesos enteros y suma exacta, como en GV3a.
+- **Cuenta de la línea:** el PHP no revisaba que existiera, fuera de movimiento ni estuviera activa;
+  el motor de recibos sí (como el de egresos).
+- **Consecutivo:** el PHP numeraba con `get_next_value` sin bloqueo; erp-node bloquea las referencias
+  del mes (`FOR UPDATE`) bajo el candado `recibos-caja-consecutivo`. El procedimiento del POS sigue
+  numerando con `MAX + 1` sin ese candado: el bloqueo de filas evita que los dos tomen el mismo
+  número a la vez, pero queda anotado por si aparece un duplicado.
+- **Entidad:** el viático de otra entidad ahora responde que no existe.
+
+Pendiente (sigue en el ERP actual): si el viático tiene **cobro por nómina**, el pago del resto del
+saldo también quita de nómina las cuotas pendientes; erp-node lo rechaza con un aviso y se hace en
+el ERP actual hasta GV4 (cobro por nómina).
