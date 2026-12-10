@@ -39,6 +39,10 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/bodega/movimientos-bodega').then((m) => m.MovimientosBodega),
   'bodega-inventario': () =>
     import('./paginas/bodega/inventario-bodega').then((m) => m.InventarioBodega),
+  'bodega-remisiones-salida': () =>
+    import('./paginas/bodega/remisiones-bodega').then((m) => m.RemisionesSalidaBodega),
+  'bodega-remisiones-entrada': () =>
+    import('./paginas/bodega/remisiones-bodega').then((m) => m.RemisionesEntradaBodega),
   'tiempo-mi-jornada': () => import('./paginas/control-tiempo/mi-jornada').then((m) => m.MiJornada),
   'tiempo-horarios': () =>
     import('./paginas/control-tiempo/horarios-tiempo').then((m) => m.HorariosTiempo),

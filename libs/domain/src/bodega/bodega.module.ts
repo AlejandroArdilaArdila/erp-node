@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ComprasModule } from '@erp/domain/compras';
+import { FacturacionModule } from '@erp/domain/facturacion';
 import { InventarioModule } from '@erp/domain/inventario';
 import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
@@ -9,13 +10,22 @@ import { BodegaRepositorio } from './bodega.repositorio.js';
 import { BodegaService } from './bodega.service.js';
 import { ConteoBodegaService } from './conteo-bodega.service.js';
 import { InformesBodegaService } from './informes-bodega.service.js';
+import { RemisionesBodegaService } from './remisiones-bodega.service.js';
+import { RemisionesRepositorio } from './remisiones.repositorio.js';
 import { RecepcionesBodegaService } from './recepciones-bodega.service.js';
 import { SalidasBodegaService } from './salidas-bodega.service.js';
 import { UbicacionesRepositorio } from './ubicaciones.repositorio.js';
 
 /** Dominio bodega: la bodega de integrosewm (pasillos, racks, categorías y ubicaciones). */
 @Module({
-  imports: [AuthModule, InventarioModule, ComprasModule, ProductosModule, TercerosModule],
+  imports: [
+    AuthModule,
+    InventarioModule,
+    ComprasModule,
+    FacturacionModule,
+    ProductosModule,
+    TercerosModule,
+  ],
   providers: [
     BodegaRepositorio,
     BodegaService,
@@ -25,6 +35,8 @@ import { UbicacionesRepositorio } from './ubicaciones.repositorio.js';
     SalidasBodegaService,
     InformesBodegaService,
     ConteoBodegaService,
+    RemisionesRepositorio,
+    RemisionesBodegaService,
   ],
   exports: [
     BodegaService,
@@ -33,6 +45,7 @@ import { UbicacionesRepositorio } from './ubicaciones.repositorio.js';
     SalidasBodegaService,
     InformesBodegaService,
     ConteoBodegaService,
+    RemisionesBodegaService,
   ],
 })
 export class BodegaModule {}

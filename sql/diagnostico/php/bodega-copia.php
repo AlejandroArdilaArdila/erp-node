@@ -14,7 +14,7 @@ $copia = getenv('COPIA');
 if (!$copia || strpos($copia, 'prueba') === false) { fwrite(STDERR, "COPIA debe ser una base de prueba\n"); exit(1); }
 $p = json_decode((string) getenv('PETICION'), true);
 if (!is_array($p)) { fwrite(STDERR, "PETICION debe ser un JSON\n"); exit(1); }
-$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
+$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'remision:getRemisiones', 'remision:getRemisionDetalles', 'remisionFourn:getRemisionesFourn', 'remisionFourn:getRemisionDetalles', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
 $funcion = (string) ($p['funcion'] ?? '');
 if (!in_array($funcion, $funciones, true)) { fwrite(STDERR, "Función no permitida\n"); exit(1); }
 
@@ -48,6 +48,18 @@ class EntradaPrueba
 }
 
 ob_start();
+if (strpos($funcion, 'remision') === 0) {
+	// Métodos de class/api_remision.class.php y api_remisionFourn.class.php (listado y detalle).
+	require_once $raiz.'api/class/api.class.php';
+	list($clase, $metodo) = explode(':', $funcion, 2);
+	require_once $raiz.'custom/integrosewm/class/api_'.$clase.'.class.php';
+	$GLOBALS['user'] = $user;
+	$api = $clase === 'remision' ? new RemisionApi() : new RemisionFournApi();
+	$r = isset($p['datos']) ? $api->$metodo($p['datos']) : $api->$metodo();
+	ob_end_clean();
+	echo json_encode(array('salida' => is_string($r) ? json_decode($r, true) : $r)), "\n";
+	exit(0);
+}
 if (strpos($funcion, 'api:') === 0) {
 	// Método de class/api_bodega.class.php (lo que llama la pantalla por la API REST).
 	require_once $raiz.'api/class/api.class.php';

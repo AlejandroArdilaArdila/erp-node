@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseEnumPipe,
   ParseIntPipe,
   Patch,
   Post,
@@ -25,8 +26,10 @@ import {
   ConteoBodegaService,
   InformesBodegaService,
   RecepcionesBodegaService,
+  RemisionesBodegaService,
   SalidasBodegaService,
   type TienePermisoBodega,
+  type TipoRemision,
 } from '@erp/domain/bodega';
 
 const EJEMPLO_PASILLO = {
@@ -56,6 +59,7 @@ export class BodegaWebController {
     private readonly salidas: SalidasBodegaService,
     private readonly informes: InformesBodegaService,
     private readonly conteo: ConteoBodegaService,
+    private readonly remisiones: RemisionesBodegaService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -273,5 +277,29 @@ export class BodegaWebController {
   @ApiResponse({ status: 409, description: '{ error: "…la cantidad cambió mientras contaba…" }' })
   async ajustarConteo(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.conteo.ajustar(actor, await this.tiene(actor), cuerpo);
+  }
+
+  @Get('remisiones/:tipo')
+  @ApiOperation({
+    summary:
+      'Remisiones de salida o de entrada entre dos fechas (AAAA-MM-DD; por defecto, el mes actual)',
+  })
+  async listadoRemisiones(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Query('desde') desde?: string,
+    @Query('hasta') hasta?: string,
+  ) {
+    return this.remisiones.listado(actor, await this.tiene(actor), tipo, desde, hasta);
+  }
+
+  @Get('remisiones/:tipo/:id')
+  @ApiOperation({ summary: 'Ficha de una remisión con sus líneas y lotes' })
+  async fichaRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.remisiones.ficha(actor, await this.tiene(actor), tipo, id);
   }
 }

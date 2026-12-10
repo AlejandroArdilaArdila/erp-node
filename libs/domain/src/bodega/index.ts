@@ -42,3 +42,11 @@ export {
   type MovimientoBodega,
 } from './informes-bodega.service.js';
 export { ConteoBodegaService, type PosicionConteo } from './conteo-bodega.service.js';
+export {
+  ESTADOS_REMISION,
+  type FichaRemision,
+  type LineaRemision,
+  type RemisionListado,
+  RemisionesBodegaService,
+} from './remisiones-bodega.service.js';
+export { type TipoRemision } from './remisiones.repositorio.js';

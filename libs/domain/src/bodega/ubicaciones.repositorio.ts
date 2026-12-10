@@ -14,7 +14,6 @@ const lista = (ids: readonly number[]) =>
     sql`, `,
   );
 
-/** Tipos de llx_ewm_producto_movimiento.tipo_movimiento (api_bodega.class.php). */
 /** tipo_movimiento: 0, 1 y 2 son del ERP clásico; 3 (ajuste por conteo) es de erp-node. */
 export const TIPO_MOVIMIENTO = { recepcion: 0, almacen: 1, salida: 2, conteo: 3 } as const;
 

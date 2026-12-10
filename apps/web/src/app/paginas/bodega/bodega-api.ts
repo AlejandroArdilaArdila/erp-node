@@ -463,3 +463,80 @@ export class ConteoBodegaApi {
     );
   }
 }
+
+export type TipoRemision = 'salida' | 'entrada';
+
+export interface RemisionListado {
+  id: number;
+  ref: string;
+  refTercero: string;
+  idTercero: number;
+  tercero: string;
+  fecha: string;
+  fechaLimite: string;
+  estado: string;
+  fkStatut: number;
+  despachada: boolean;
+  factura: string;
+  idFactura: number | null;
+  totalSinIva: string;
+  iva: string;
+  impoconsumo: string;
+  total: string;
+  creadoPor: string;
+}
+
+export interface LineaRemision {
+  id: number;
+  idProducto: number | null;
+  ref: string;
+  producto: string;
+  descripcion: string;
+  cantidad: string;
+  precio: string;
+  descuento: string;
+  iva: string;
+  totalSinIva: string;
+  total: string;
+  esServicio: boolean;
+  lotes: Array<{ lote: string; cantidad: string }>;
+}
+
+export interface FichaRemision extends RemisionListado {
+  creada: string;
+  modificada: string;
+  validada: string;
+  validadaPor: string;
+  notaPublica: string;
+  notaPrivada: string;
+  lineas: LineaRemision[];
+}
+
+export interface ListadoRemisiones {
+  desde: string;
+  hasta: string;
+  truncado: boolean;
+  puedeExportar: boolean;
+  totales: { cantidad: number; totalSinIva: string; iva: string; impoconsumo: string; total: string };
+  remisiones: RemisionListado[];
+}
+
+/** Bodega (EWM) · Remisiones de salida y de entrada: /api/web/bodega/remisiones/:tipo. */
+@Injectable({ providedIn: 'root' })
+export class RemisionesBodegaApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega/remisiones';
+
+  listado(tipo: TipoRemision, desde: string, hasta: string): Promise<ListadoRemisiones> {
+    const q = new URLSearchParams();
+    if (desde) q.set('desde', desde);
+    if (hasta) q.set('hasta', hasta);
+    return firstValueFrom(
+      this.http.get<ListadoRemisiones>(`${this.base}/${tipo}?${q.toString()}`),
+    );
+  }
+
+  ficha(tipo: TipoRemision, id: number): Promise<FichaRemision> {
+    return firstValueFrom(this.http.get<FichaRemision>(`${this.base}/${tipo}/${id}`));
+  }
+}

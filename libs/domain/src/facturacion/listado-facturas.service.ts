@@ -74,6 +74,12 @@ export class ListadoFacturasService {
     private readonly reloj: Reloj,
   ) {}
 
+  /** Referencia de cada factura de venta pedida (para enlazarla desde otros documentos). */
+  async refsPorIds(ids: number[]): Promise<Map<number, string>> {
+    const filas = await this.repositorio.refsPorIds([...new Set(ids)]);
+    return new Map(filas.map((f) => [f.id, f.ref]));
+  }
+
   /**
    * Portado de FacturacionService::listarApp (apipos), que atiende
    * facturepos/facturesPerUser, facturepos/facturesPerProduct y pos/factures/list.

@@ -6281,3 +6281,21 @@ nuevo y coherente con «la bodega solo ubica»:
   texto para él. Comparador: `sql/diagnostico/comparar-bodega-informes.mts`, sección 3.
 - Pendiente para otra etapa si hace falta: cargar el conteo desde Excel y registrar producto
   encontrado en una posición vacía.
+
+## Bodega (EWM) · EW4a remisiones de salida y de entrada (consulta)
+
+erp-node: Bodega (EWM) › Remisiones de salida y Remisiones de entrada (listado por rango de fechas
+y ficha de consulta en el panel). Crear, editar y validar remisiones sigue en el ERP clásico.
+Comparador: `sql/diagnostico/comparar-bodega-remisiones.mts` (10 iguales, 0 diferencias, 4 esperadas).
+
+Corrige integros (`class/api_remision.class.php` y `api_remisionFourn.class.php`):
+
+- **Fechas corridas un día:** el listado en pantalla sumaba un día a la fecha, la fecha límite, la
+  creación, la modificación y el cierre (`strtotime(... ' +1 day')`); solo la exportación salía bien.
+- **Uniones por el id equivocado:** el listado unía pagos (`paiement_facture`), campos de la factura
+  (`facture_extrafields`) y transacciones DIAN por el id de la **remisión**, no el de la factura:
+  mostraba datos de otra factura que tuviera ese mismo número.
+- **Sin entidad:** listaba remisiones de todas las entidades.
+- **Anulada:** la remisión anulada (`fk_statut` 3) salía como «Estado no seteado».
+- **Inyección SQL:** el filtro `where`, `orderBy`, `limit` y las fechas del rango llegaban de la
+  petición y se pegaban en la consulta. En erp-node se filtra en la grilla y por fechas validadas.
