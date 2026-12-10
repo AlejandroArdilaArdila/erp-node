@@ -136,6 +136,30 @@ export interface FichaViatico {
   motivoGastosBloqueados: string;
 }
 
+/** Lo que se envía al crear o editar la solicitud (al editar, solo lo que cambia). */
+export interface SolicitudViatico {
+  idSolicitante?: number;
+  montoSolicitado?: string;
+  montoAprobado?: string;
+  descripcion?: string;
+  fechaSolicitud?: string | null;
+  fechaAprobacion?: string | null;
+  estado?: number;
+}
+
+export interface OpcionesSolicitudViatico {
+  solicitantes: Array<{ id: number; nombre: string }>;
+  elegirSolicitante: boolean;
+  aprobar: boolean;
+  anular: boolean;
+}
+
+export interface ResultadoViatico {
+  id: number;
+  ref: string;
+  mensaje: string;
+}
+
 export const ORDENABLES_VIATICO = [
   'id',
   'ref',
@@ -171,5 +195,23 @@ export class ViaticosApi {
 
   ficha(id: number): Promise<FichaViatico> {
     return firstValueFrom(this.http.get<FichaViatico>(`${BASE}/${id}`));
+  }
+
+  opciones(): Promise<OpcionesSolicitudViatico> {
+    return firstValueFrom(this.http.get<OpcionesSolicitudViatico>(`${BASE}/opciones`));
+  }
+
+  crear(s: SolicitudViatico): Promise<ResultadoViatico> {
+    return firstValueFrom(this.http.post<ResultadoViatico>(BASE, s));
+  }
+
+  editar(id: number, s: SolicitudViatico): Promise<ResultadoViatico> {
+    return firstValueFrom(this.http.patch<ResultadoViatico>(`${BASE}/${id}`, s));
+  }
+
+  eliminar(id: number): Promise<{ ok: true; ref: string; mensaje: string }> {
+    return firstValueFrom(
+      this.http.delete<{ ok: true; ref: string; mensaje: string }>(`${BASE}/${id}`),
+    );
   }
 }

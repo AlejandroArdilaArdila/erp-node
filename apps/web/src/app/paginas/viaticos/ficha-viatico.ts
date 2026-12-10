@@ -9,8 +9,12 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
 import {
   GridModule,
   type RecordClickEventArgs,
@@ -18,13 +22,23 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
-import { type DocumentoViatico, type FichaViatico as Ficha, ViaticosApi } from './viaticos-api';
+import { type DatosDialogoViatico, DialogoViatico } from './dialogo-viatico';
+import {
+  type DocumentoViatico,
+  type FichaViatico as Ficha,
+  type SolicitudViatico,
+  ViaticosApi,
+} from './viaticos-api';
+
+const permiso = (clave: string) => `gastosviaticos.solicitudes.${clave}`;
 
 const ESTADO_CUOTA: Record<string, string> = {
   aplicada: 'Descontada',
@@ -36,11 +50,21 @@ const ESTADO_CUOTA: Record<string, string> = {
  * Ficha de consulta de un viático (detalle_viatico.php): datos, totales, revisión para legalizar,
  * gastos con sus soportes, documentos contables (egreso, nota de legalización, recibo del
  * reintegro, egreso del exceso), el asiento (real o el que se generaría), el cobro por nómina y el
- * historial. Las acciones siguen en el ERP actual.
+ * historial. Sobre la solicitud: editar (M), solicitar (S), aprobar (A), anular y eliminar; el
+ * desembolso, la legalización y lo demás siguen en el ERP actual.
  */
 @Component({
   selector: 'erp-ficha-viatico',
-  imports: [BarraGrilla, ClicFila, GridModule, MatIconModule, MatTooltipModule, VistaGrilla],
+  imports: [
+    Atajo,
+    BarraGrilla,
+    ClicFila,
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    MatTooltipModule,
+    VistaGrilla,
+  ],
   providers: [SortService, ToolbarService, ResizeService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -48,6 +72,42 @@ const ESTADO_CUOTA: Record<string, string> = {
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (ficha(); as f) {
+      @if (acciones(); as a) {
+        @if (a.editar || a.solicitar || a.aprobar || a.anular || a.eliminar) {
+          <div class="acciones">
+            @if (a.editar) {
+              <button mat-stroked-button erpAtajo="M" [disabled]="ocupado()" (click)="editar(f)">
+                <mat-icon>edit</mat-icon> Editar
+              </button>
+            }
+            @if (a.solicitar) {
+              <button mat-stroked-button erpAtajo="S" [disabled]="ocupado()" (click)="solicitar(f)">
+                <mat-icon>send</mat-icon> Solicitar
+              </button>
+            }
+            @if (a.aprobar) {
+              <button mat-flat-button erpAtajo="A" [disabled]="ocupado()" (click)="aprobar(f)">
+                <mat-icon>check</mat-icon> Aprobar
+              </button>
+            }
+            @if (a.anular) {
+              <button mat-stroked-button class="peligro" [disabled]="ocupado()" (click)="anular(f)">
+                <mat-icon>block</mat-icon> Anular
+              </button>
+            }
+            @if (a.eliminar) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                [disabled]="ocupado()"
+                (click)="eliminar(f)"
+              >
+                <mat-icon>delete</mat-icon> Eliminar
+              </button>
+            }
+          </div>
+        }
+      }
       <dl class="datos">
         <div>
           <dt>Solicitante</dt>
@@ -88,10 +148,12 @@ const ESTADO_CUOTA: Record<string, string> = {
         <span>Solicitado</span><strong class="moneda">{{ pesos(f.viatico.montoSolicitado) }}</strong>
         <span>Aprobado</span><strong class="moneda">{{ pesos(f.totales.aprobado) }}</strong>
         <span>Gastado</span><strong class="moneda">{{ pesos(f.totales.gastado) }}</strong>
-        <span>{{ saldoTexto(f) }}</span
-        ><strong class="moneda" [class.negativo]="negativo(f.totales.saldo)">{{
-          pesos(abs(f.totales.saldo))
-        }}</strong>
+        @if (f.viatico.estado === 3 || f.viatico.estado === 4) {
+          <span>{{ saldoTexto(f) }}</span
+          ><strong class="moneda" [class.negativo]="negativo(f.totales.saldo)">{{
+            pesos(abs(f.totales.saldo))
+          }}</strong>
+        }
         @if (f.totales.cantSinSoporte > 0) {
           <span>Sin soporte ({{ f.totales.cantSinSoporte }})</span
           ><strong class="moneda">{{ pesos(f.totales.sinSoporte) }}</strong>
@@ -318,6 +380,16 @@ const ESTADO_CUOTA: Record<string, string> = {
     :host {
       display: block;
     }
+    .acciones {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .peligro {
+      color: var(--mat-sys-error);
+    }
     .error {
       display: flex;
       align-items: center;
@@ -394,9 +466,32 @@ const ESTADO_CUOTA: Record<string, string> = {
 })
 export class FichaViatico {
   private readonly api = inject(ViaticosApi);
+  private readonly sesion = inject(SesionService);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   readonly id = input.required<number>();
   /** Al cargar: la referencia y el solicitante, para el título del panel o la ventana. */
   readonly cargada = output<{ ref: string; solicitante: string }>();
+  /** Cambió la solicitud: el listado se recarga. */
+  readonly cambiada = output<void>();
+  /** Se eliminó: el panel se cierra. */
+  readonly eliminada = output<void>();
+  protected readonly ocupado = signal(false);
+  /** Acciones de la solicitud según el estado y los permisos (el servidor vuelve a revisarlos). */
+  protected readonly acciones = computed(() => {
+    const f = this.ficha();
+    if (!f) return null;
+    const e = f.viatico.estado;
+    const t = (c: string) => this.sesion.tiene(permiso(c));
+    const editar = t('edit_viatico');
+    return {
+      editar: editar && e <= 3,
+      solicitar: editar && e === 0,
+      aprobar: editar && t('aprobar_viatico') && e <= 1,
+      anular: editar && t('anular_viatico') && e <= 2,
+      eliminar: t('delete_viatico') && e <= 2,
+    };
+  });
   protected readonly ficha = signal<Ficha | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly pesos = (v: string | number) => formatoPesos(String(v));
@@ -465,6 +560,111 @@ export class FichaViatico {
     } catch (e) {
       this.ficha.set(null);
       this.error.set(mensajeDeError(e));
+    }
+  }
+
+  private async dialogoSolicitud(
+    f: Ficha,
+    modo: DatosDialogoViatico['modo'],
+  ): Promise<SolicitudViatico | undefined> {
+    this.ocupado.set(true);
+    let opciones;
+    try {
+      opciones = await this.api.opciones();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return undefined;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const v = f.viatico;
+    return firstValueFrom(
+      this.dialogo
+        .open<DialogoViatico, DatosDialogoViatico, SolicitudViatico>(DialogoViatico, {
+          data: {
+            modo,
+            ref: v.ref,
+            opciones,
+            estado: v.estado,
+            valores: {
+              idSolicitante: v.idSolicitante,
+              montoSolicitado: v.montoSolicitado,
+              montoAprobado: v.montoAprobado,
+              descripcion: v.descripcion,
+              fechaSolicitud: v.fechaSolicitud ?? '',
+              fechaAprobacion: v.fechaAprobacion ?? '',
+            },
+          },
+        })
+        .afterClosed(),
+    );
+  }
+
+  private async guardar(f: Ficha, cambios: SolicitudViatico, texto: string): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.editar(f.viatico.id, cambios);
+      this.aviso.open(`${f.viatico.ref}: ${texto}`, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.cargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async editar(f: Ficha): Promise<void> {
+    const c = await this.dialogoSolicitud(f, 'editar');
+    if (c && Object.keys(c).length) await this.guardar(f, c, 'guardado.');
+  }
+
+  protected async aprobar(f: Ficha): Promise<void> {
+    const c = await this.dialogoSolicitud(f, 'aprobar');
+    if (c) await this.guardar(f, c, 'aprobado.');
+  }
+
+  protected async solicitar(f: Ficha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Solicitar el viático',
+      mensaje: `${f.viatico.ref} pasa de borrador a solicitado por ${this.pesos(f.viatico.montoSolicitado)}.`,
+      aceptar: 'Solicitar',
+      icono: 'send',
+    });
+    if (ok) await this.guardar(f, { estado: 1 }, 'solicitado.');
+  }
+
+  protected async anular(f: Ficha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Anular el viático',
+      mensaje: `${f.viatico.ref} queda anulado y ya no se puede cambiar.`,
+      aceptar: 'Anular',
+      icono: 'block',
+      peligro: true,
+    });
+    if (ok) await this.guardar(f, { estado: 5 }, 'anulado.');
+  }
+
+  protected async eliminar(f: Ficha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar el viático',
+      mensaje: `${f.viatico.ref} se borra y no se puede recuperar.`,
+      aceptar: 'Eliminar',
+      icono: 'delete',
+      peligro: true,
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.eliminar(f.viatico.id);
+      this.aviso.open(`${f.viatico.ref}: eliminado.`, 'Cerrar', { duration: 5000 });
+      this.eliminada.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
     }
   }
 

@@ -1,14 +1,19 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   signal,
   untracked,
   viewChild,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { firstValueFrom } from 'rxjs';
 import {
   FilterService,
   type GridComponent,
@@ -19,20 +24,23 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { type DatosDialogoViatico, DialogoViatico } from './dialogo-viatico';
 import { FichaViatico } from './ficha-viatico';
 import {
   ESTADOS_VIATICO,
   ORDENABLES_VIATICO,
   type ResumenViaticos,
+  type SolicitudViatico,
   type ViaticoFila,
   ViaticosApi,
 } from './viaticos-api';
@@ -56,16 +64,19 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
  * Gastos y viáticos (custom/gastosviaticos/viaticos_list.php): tarjetas de resumen y la grilla del
  * servidor con filtros por columna y exportar. Clic o Enter abre la ficha de consulta en el panel;
  * doble clic o Ctrl+Enter, en su ventana (/v/viaticos/:id). Sin «Ver los viáticos de todos», solo
- * los propios. Crear, aprobar, desembolsar y legalizar siguen en el ERP actual.
+ * los propios. «Nuevo viático» (N) crea la solicitud; editarla, aprobarla, anularla y eliminarla se
+ * hace desde la ficha. Desembolsar y legalizar siguen en el ERP actual.
  */
 @Component({
   selector: 'erp-viaticos',
   imports: [
+    Atajo,
     BarraGrilla,
     ClicFila,
     FichaViatico,
     FiltroColumnaComponente,
     GridModule,
+    MatButtonModule,
     MatIconModule,
     MatTooltipModule,
     PanelLateral,
@@ -101,13 +112,17 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
           </div>
         </div>
       }
+      @if (puedeCrear()) {
+        <button mat-flat-button erpAtajo="N" [disabled]="creando()" (click)="nuevo()">
+          <mat-icon>add</mat-icon> Nuevo viático
+        </button>
+      }
     </header>
     @if (c.error() ?? errorResumen(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
     <p class="nota">
-      <mat-icon>info</mat-icon> Aquí se consultan los viáticos. Crear, aprobar, desembolsar y
-      legalizar siguen en el ERP actual.
+      <mat-icon>info</mat-icon> Desembolsar, registrar gastos y legalizar siguen en el ERP actual.
     </p>
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid
@@ -261,6 +276,8 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
         <erp-ficha-viatico
           [id]="a.id"
           (cargada)="abierto.set({ id: a.id, ref: $event.ref, solicitante: $event.solicitante })"
+          (cambiada)="recargar()"
+          (eliminada)="eliminado()"
         />
       </erp-panel-lateral>
     }
@@ -347,6 +364,9 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
 })
 export class ViaticosPagina {
   private readonly api = inject(ViaticosApi);
+  private readonly sesion = inject(SesionService);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild<VistaGrilla>('vista');
 
@@ -369,6 +389,11 @@ export class ViaticosPagina {
       saldo: f.saldo === null ? null : Number(f.saldo),
     }),
     ORDENABLES_VIATICO,
+  );
+
+  protected readonly creando = signal(false);
+  protected readonly puedeCrear = computed(() =>
+    this.sesion.tiene('gastosviaticos.solicitudes.create_viatico'),
   );
 
   protected readonly urlViatico = (f: FilaGrilla): string => `/v/viaticos/${f.id}`;
@@ -401,6 +426,48 @@ export class ViaticosPagina {
   protected abrir(e: RecordClickEventArgs): void {
     const f = e.rowData as FilaGrilla | undefined;
     if (f) this.abierto.set({ id: f.id, ref: f.ref, solicitante: f.solicitante });
+  }
+
+  protected async nuevo(): Promise<void> {
+    this.creando.set(true);
+    try {
+      const opciones = await this.api.opciones();
+      const yo = this.sesion.usuario()?.id ?? opciones.solicitantes[0]?.id ?? 0;
+      const datos = await firstValueFrom(
+        this.dialogo
+          .open<DialogoViatico, DatosDialogoViatico, SolicitudViatico>(DialogoViatico, {
+            data: {
+              modo: 'nuevo',
+              ref: '',
+              opciones,
+              estado: 1,
+              valores: {
+                idSolicitante: yo,
+                montoSolicitado: '',
+                montoAprobado: '',
+                descripcion: '',
+                fechaSolicitud: new Date().toLocaleDateString('sv-SE'),
+                fechaAprobacion: '',
+              },
+            },
+          })
+          .afterClosed(),
+      );
+      if (!datos) return;
+      const r = await this.api.crear(datos);
+      this.aviso.open(`${r.ref}: viático creado.`, 'Cerrar', { duration: 5000 });
+      this.recargar();
+      this.abierto.set({ id: r.id, ref: r.ref, solicitante: '' });
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 8000 });
+    } finally {
+      this.creando.set(false);
+    }
+  }
+
+  protected eliminado(): void {
+    this.abierto.set(null);
+    this.recargar();
   }
 
   protected exportar(formato: 'excel' | 'csv'): Promise<void> {

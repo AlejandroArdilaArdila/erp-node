@@ -1,10 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -16,7 +18,11 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { type TienePermisoViatico, ViaticosService } from '@erp/domain/viaticos';
+import {
+  SolicitudesViaticoService,
+  type TienePermisoViatico,
+  ViaticosService,
+} from '@erp/domain/viaticos';
 
 /**
  * Gastos y viáticos de la aplicación web (reemplaza custom/gastosviaticos: viaticos_list.php y
@@ -30,6 +36,7 @@ import { type TienePermisoViatico, ViaticosService } from '@erp/domain/viaticos'
 export class ViaticosWebController {
   constructor(
     private readonly viaticos: ViaticosService,
+    private readonly solicitudes: SolicitudesViaticoService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -53,6 +60,55 @@ export class ViaticosWebController {
   })
   async resumen(@UsuarioActual() actor: UsuarioAutenticado) {
     return this.viaticos.resumen(actor, await this.tiene(actor));
+  }
+
+  @Get('opciones')
+  @ApiOperation({ summary: 'Solicitantes que se pueden elegir y permisos de aprobar y anular' })
+  async opciones(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.solicitudes.opciones(actor, await this.tiene(actor));
+  }
+
+  @Post()
+  @HttpCode(201)
+  @ApiOperation({ summary: 'Crear la solicitud (borrador, solicitado o, con «Aprobar», aprobado)' })
+  @ApiBody({
+    schema: {
+      example: {
+        idSolicitante: 7,
+        montoSolicitado: '500000',
+        descripcion: 'Viaje a Medellín',
+        fechaSolicitud: '2026-12-10',
+        estado: 1,
+      },
+    },
+  })
+  async crear(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.solicitudes.crear(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary:
+      'Editar la solicitud y cambiar su estado: solicitar, aprobar (monto y fecha) o anular. Solo cambia lo que se envía',
+  })
+  @ApiBody({
+    schema: { example: { estado: 2, montoAprobado: '450000', fechaAprobacion: '2026-12-10' } },
+  })
+  async editar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.solicitudes.editar(actor, id, cuerpo, await this.tiene(actor));
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Eliminar un viático en borrador, solicitado o aprobado' })
+  async eliminar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.solicitudes.eliminar(actor, id, await this.tiene(actor));
   }
 
   @Get(':id')

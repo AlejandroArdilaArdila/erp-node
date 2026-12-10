@@ -5945,3 +5945,31 @@ erp-node muestra el listado (`viaticos_list.php`), las tarjetas de resumen y la 
   para que el comparador coincida. Se puede pulir cuando la legalización pase a erp-node (GV4).
 - Siguen en el ERP actual: crear y editar la solicitud, aprobar, desembolsar, legalizar, reintegro,
   pago del exceso, cobro por nómina, soportes, PDF y la configuración (GV2–GV5).
+
+## Gastos y viáticos GV2a: crear, editar, aprobar, anular y eliminar la solicitud
+
+erp-node reemplaza `nuevoViatico`, `actualizarViatico` y `borrarViatico` (gastosviaticos.lib.php:
+newViatico, updateViatico, deleteViatico). Comparador:
+`sql/diagnostico/comparar-viaticos-solicitudes.mts` (21 iguales, 0 diferencias, 6 esperadas).
+Permiso nuevo: `sql/2026-12-10_viaticos-solicitudes.sql`.
+
+Correcciones (las esperadas del comparador van primero):
+- **Anular un viático sin desembolsar era imposible:** `actualizarViatico` rechazaba todo estado
+  ≥ 3 («Para desembolsar usa el botón…») y el anulado es 5. erp-node lo anula, con la fecha de
+  cierre de hoy (el PHP además la dejaba vacía: la ponía y la borraba después).
+- **Anular un desembolsado dejaba el viático anulado aunque respondía error:** `updateEstado`
+  guardaba el estado antes de las demás validaciones. erp-node valida todo y guarda en una sola
+  transacción; si algo falla, no cambia nada.
+- **Un borrador no se podía editar sin cambiarle el estado** («Estado no válido.»).
+- **El borrador nuevo quedaba con fecha de aprobación, entrega y cierre de hoy**; ahora vacías.
+- **Crear aprobado no revisaba el monto aprobado** (podía ser mayor a lo solicitado o cero).
+- **Entidad:** el viático nuevo no guardaba la entidad (quedaba en 1) y editar o eliminar no la
+  revisaba; ahora se guarda la del usuario y uno de otra entidad responde «El viático no existe.».
+- **Aprobador:** cambiaba en cada edición de un viático aprobado; ahora solo al aprobar.
+- **Solicitante:** podía ser un usuario inexistente o inactivo; ahora se revisa.
+- **Consecutivo:** se tomaba sin candado; dos a la vez podían repetir la referencia.
+- **Fechas:** el orden solicitud → aprobación → entrega → cierre se revisa por día (con la hora,
+  aprobar el mismo día podía quedar «antes» de la solicitud).
+- **Mensajes:** sin los prefijos repetidos («Error al guardar el viático: Error al guardar: …»).
+- **Numeración:** si `GASTOS_VIATICOS_MASCARA` no está configurada, erp-node lo avisa (el PHP
+  guardaba la referencia `ErrorBadMask`).

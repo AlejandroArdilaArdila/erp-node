@@ -8,7 +8,8 @@
  *     php83 -d date.timezone=UTC viaticos-copia.php
  *
  * Acciones: listado (la consulta base de /listado, sin filtros, por rowid), resumen y ficha, con
- * los permisos del usuario indicado. Imprime una línea JSON ({error} si la API lanza una
+ * los permisos del usuario indicado; nuevo, actualizar y borrar (nuevoViatico, actualizarViatico y
+ * borrarViatico) con los campos de `post`, como los manda el formulario. Imprime una línea JSON ({error} si la API lanza una
  * excepción). Nunca usar con la base real.
  */
 if (PHP_SAPI !== 'cli') exit(1);
@@ -52,6 +53,13 @@ try {
 			break;
 		case 'ficha':
 			$salida = $api->ficha((int) $o['id']);
+			break;
+		case 'nuevo':
+		case 'actualizar':
+		case 'borrar':
+			foreach ((array) ($o['post'] ?? array()) as $k => $v) $_POST[$k] = $_GET[$k] = $v;
+			$metodo = array('nuevo' => 'nuevoViatico', 'actualizar' => 'actualizarViatico', 'borrar' => 'borrarViatico')[$o['accion']];
+			$salida = $api->$metodo();
 			break;
 		default:
 			fwrite(STDERR, "Acción no permitida\n");
