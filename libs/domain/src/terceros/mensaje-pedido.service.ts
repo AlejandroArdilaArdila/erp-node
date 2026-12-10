@@ -94,7 +94,7 @@ export class MensajePedidoService {
 
     const de = await this.correo.remitente();
     if (de === '') {
-      return falla('No hay remitente configurado en Dolibarr (MAIN_MAIL_EMAIL_FROM)');
+      return falla('No hay remitente de correo configurado en el ERP (MAIN_MAIL_EMAIL_FROM)');
     }
 
     const adjunto =

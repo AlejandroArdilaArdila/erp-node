@@ -5818,6 +5818,110 @@ familia del empleado. Todo es API: todavía no tienen pantalla en la web.
   igual sin la mezcla. Además, a ese comparador le faltaba el script
   `2026-12-08_egresos-pagos-dolibarr.sql`.
 
+## Pedidos de venta PD2: cambios de estado (2026-12-10)
+
+- **Corrige integros: no elimina un pedido con facturas vinculadas.** `CommandeIntegros::delete`
+  lo borraba y quitaba el vínculo (la factura quedaba sin su pedido). erp-node responde 409.
+- **Clasificar no facturado un pedido en borrador:** Dolibarr responde éxito sin cambiar nada
+  (`UPDATE … AND fk_statut > 0`); erp-node avisa que en borrador no se clasifica.
+- **Stock con el pedido:** si la empresa descuenta stock al validar el pedido
+  (`INTEGROS_STOCK_DECREASE_ON_ORDER` / `_BOTH` o `STOCK_CALCULATE_ON_VALIDATE_ORDER`), validar,
+  volver a borrador, anular y eliminar se rechazan en erp-node y siguen en Dolibarr. Mercaboy
+  descuenta en la factura, así que no le aplica.
+- **Volver a borrador con una factura vinculada al revés** (`facture → commande`): integros solo
+  revisa `commande → facture` y lo permite; erp-node hace lo mismo (sin cambio).
+- **Foto de auditoría del pedido:** ahora incluye contactos, movimientos de stock, todos los
+  vínculos, correos y enlaces, como `integrosVentasTabsFoto('pedido')`; no incluye los archivos de
+  la carpeta (igual que la del presupuesto).
+- **Permisos:** `sql/2026-12-10_pedidos-acciones.sql` (DELETE en `llx_commande`, `llx_commandedet`
+  y sus extrafields).
+- Comparador `sql/diagnostico/comparar-pedidos-acciones.mts`: 13 iguales, 0 diferencias, 2
+  esperadas.
+
+## Pedidos de venta PD3: factura desde el pedido (confirmProducts.php)
+
+erp-node crea la factura en borrador como `custom/integros/src/ordenes/venta/confirmProducts.php`
+(comparador `sql/diagnostico/comparar-pedidos-facturar.mts`: 3 iguales, 0 diferencias, 2
+esperadas). Correcciones respecto a integros:
+
+- **Volvía a facturar una línea ya facturada.** La pantalla deshabilita las líneas con status 1,
+  pero el servidor no lo revisaba: con el id de una línea facturada creaba otra factura. erp-node
+  responde 409.
+- **El tipo de la línea se perdía.** confirmProducts.php no pasaba `product_type`, etiqueta,
+  unidad ni precio de compra a la línea de la factura: un servicio quedaba como producto. erp-node
+  los copia del pedido.
+- **Sumaba líneas distintas.** Juntaba las del mismo producto y precio aunque tuvieran distinto
+  descuento (la sumada tomaba el de la primera) y juntaba las líneas libres de igual precio. erp-node
+  solo junta las del mismo producto, precio, descuento, IVA y descuento de integros.
+
+Siguen en Dolibarr: facturar varios pedidos a la vez (la lista de órdenes), la validación de precios
+(`INTEGROS_VALIDACION_PRECIOS_ORDENES`) y los pedidos en otra moneda.
+
+## Pedidos de venta PD3b: PDF del pedido (pdf_orden_venta_simple)
+
+erp-node genera el PDF del pedido con el formato `orden_venta_simple` de integros (el que usan las
+órdenes de venta), no con `eratosthene` de Dolibarr (el `COMMANDE_ADDON_PDF` configurado), igual que
+el presupuesto usa `cotizacion_simple`. Se genera al pedirlo y no se guarda en los documentos del
+pedido. Comparador `sql/diagnostico/comparar-pedidos-pdf.mts` (con los permisos de producción): 20
+iguales, 0 diferencias, 2 esperadas. Correcciones respecto a integros:
+
+- **Juntaba en una línea la descripción de la línea.** `dol_string_nohtmltag` quitaba los saltos;
+  erp-node los conserva, como en el presupuesto y la orden de compra.
+- **«Un billón pesos m/cte».** El valor en letras solo agregaba «de» tras millón/millones; erp-node
+  también tras billón/billones.
+
+No se muestran las retenciones ni los impuestos de los campos adicionales del pedido (IBUA, ICUI,
+retefuente…): `llx_commande_extrafields` de mercaboy no tiene esas columnas. El texto libre de los
+pedidos (`ORDER_FREE_TEXT`) solo reemplaza `__FROM_NAME__` y `__FROM_EMAIL__`; el resto de variables
+de Dolibarr (`pdf_getSubstitutionArray`) quedan como están. Sigue en Dolibarr el PDF de pedidos en
+otra moneda (erp-node responde 409).
+
+## Pedidos de venta PD4a: crear el pedido y editar la cabecera (commande/card.php y note.php)
+
+erp-node crea el pedido en borrador `(PROVn)` y cambia su cabecera y sus notas como la ficha de
+integros (`Commande::create`, `set_date`, `setDeliveryDate`, `availability`, `demand_reason`,
+`setPaymentTerms`, `setPaymentMethods`, `set_ref_client`, `update_note`), con la misma auditoría y
+los mismos eventos de agenda. Comparador `sql/diagnostico/comparar-pedidos-cabecera.mts` (con los
+permisos de producción): 21 iguales, 0 diferencias, 3 esperadas. Correcciones respecto a Dolibarr:
+
+- **Cambiar la fecha de un pedido validado respondía «éxito» sin cambiar nada** (`set_date` solo
+  actualiza `fk_statut = 0`). erp-node responde 409: la fecha solo se cambia en borrador.
+- **Aceptaba un contacto de otro tercero.** erp-node exige que el contacto sea del cliente del pedido.
+- **Aceptaba ids de diccionario que no existen o están inactivos** (tiempo de entrega, origen,
+  condición y modo de pago). erp-node responde 400.
+- **Un comercial sin «ver todos los clientes» podía crear pedidos para cualquier cliente** enviando el
+  id. erp-node solo acepta los clientes que le corresponden.
+
+Agregar, cambiar y eliminar líneas: ver PD4b. Con `PRECIOS_VENTA_POR_ALMACEN` activo, crear sigue
+en el ERP actual (erp-node responde 409).
+
+## Pedidos de venta PD4b: agregar, cambiar y quitar líneas (custom/integros/src/commande/card.php)
+
+erp-node agrega, cambia y quita productos de un pedido en borrador sin facturas como la ficha de
+integros (`addline`, `updateline`, `confirm_deleteline` sobre `Commande` de Dolibarr 24), con el
+descuento en % o en pesos (`tipo_descuento` / `monto_descuento`), la revisión del stock al agregar,
+el límite de la preorden al cambiar y la misma auditoría («línea agregada / editada / eliminada»).
+Comparador `sql/diagnostico/comparar-pedidos-lineas.mts` (con los permisos de producción): 24
+iguales, 0 diferencias, 3 esperadas. Correcciones respecto a integros:
+
+- **Precio mínimo al agregar sin el descuento:** el formulario manda `remise`/`remise_type` y no
+  `remise_percent`, así que la revisión del mínimo usaba 0 %. Con un descuento que dejaba el precio
+  bajo el mínimo, la línea se guardaba. erp-node revisa el precio con el descuento.
+- **Precio con IVA y descuento en pesos al cambiar:** integros convertía el monto a % sobre el
+  precio sin IVA del formulario, que va vacío, y guardaba 0 %. erp-node lo convierte con el precio
+  sin IVA que resulta del precio con IVA.
+- **Productos que no están en venta:** el buscador de integros no los ofrece, pero el servidor los
+  aceptaba. erp-node responde 400.
+- **Mensajes:** las claves sin traducir `CantBeLessThanMinPrice` y `ErrorCannotModifyOrderWithInvoices`
+  y el error vacío de agregar a un pedido validado son ahora textos claros.
+- **Estado de facturación de la línea:** al editar una línea sin fila de campos adicionales integros
+  deja `status` NULL; erp-node deja 0 (el valor por defecto). Para integros los dos son «sin
+  facturar»; el comparador los iguala.
+
+Siguen en el ERP actual (erp-node responde 409): agregar con `PRECIOS_VENTA_POR_ALMACEN` o con
+`PRECIOS_REDONDEO_TTC_MARGEN`, líneas con descuento con las reglas de redondeo de Precios activas
+(`PRECIOS_REDONDEO_REGLAS_ACTIVO`), y pedidos en otra moneda.
+
 ### Aplicación web: dotación (reemplaza custom/nomina: api_dotacion, nomina_dotacion, nomina_dotacion_entregas, nomina_dotacion_stock y nomina_dotacion_avisos; Dolibarr 906b1f5, efca100, a5e4b71, c8016e7 y ff3fa24)
 
 Solo API: `/api/web/nomina/dotacion` (configuración, emisores, elementos, grupos por cargo, ficha del
@@ -5967,3 +6071,141 @@ Pendiente:
 - Comparador contra el clásico sin escribir.
 - Las líneas cuyo producto ya no existe (2 por lista en mercavil, fase 2a) ya se pueden eliminar
   desde la web con la lista en borrador.
+
+## Gastos y viáticos GV1: listado, resumen y ficha de consulta (custom/gastosviaticos)
+
+erp-node muestra el listado (`viaticos_list.php`), las tarjetas de resumen y la ficha
+(`detalle_viatico.php`) con las mismas reglas de visibilidad de `api_viaticos`. Comparador:
+`sql/diagnostico/comparar-viaticos.mts` (18 iguales, 0 diferencias, 1 esperada).
+
+- **Ficha de otra entidad:** `api_viaticos::ficha` buscaba el viático solo por id, sin revisar la
+  entidad; erp-node responde 404 («El viático no existe.»). Es la diferencia esperada del comparador.
+- **Fecha de hoy:** las revisiones para legalizar (fechas de gastos futuras, días abierto) usaban la
+  fecha UTC del servidor; después de las 19:00 ya era el día siguiente. erp-node usa la hora local.
+- **Texto heredado sin cambiar:** «Falta configurar la cuenta de cuenta por pagar al empleado…»
+  repite «cuenta» porque así lo arma `ViaticosContabilidad::cuentaConfigurada`; se mantuvo igual
+  para que el comparador coincida. Se puede pulir cuando la legalización pase a erp-node (GV4).
+- Siguen en el ERP actual: crear y editar la solicitud, aprobar, desembolsar, legalizar, reintegro,
+  pago del exceso, cobro por nómina, soportes, PDF y la configuración (GV2–GV5).
+
+## Gastos y viáticos GV2a: crear, editar, aprobar, anular y eliminar la solicitud
+
+erp-node reemplaza `nuevoViatico`, `actualizarViatico` y `borrarViatico` (gastosviaticos.lib.php:
+newViatico, updateViatico, deleteViatico). Comparador:
+`sql/diagnostico/comparar-viaticos-solicitudes.mts` (21 iguales, 0 diferencias, 6 esperadas).
+Permiso nuevo: `sql/2026-12-10_viaticos-solicitudes.sql`.
+
+Correcciones (las esperadas del comparador van primero):
+
+- **Anular un viático sin desembolsar era imposible:** `actualizarViatico` rechazaba todo estado
+  ≥ 3 («Para desembolsar usa el botón…») y el anulado es 5. erp-node lo anula, con la fecha de
+  cierre de hoy (el PHP además la dejaba vacía: la ponía y la borraba después).
+- **Anular un desembolsado dejaba el viático anulado aunque respondía error:** `updateEstado`
+  guardaba el estado antes de las demás validaciones. erp-node valida todo y guarda en una sola
+  transacción; si algo falla, no cambia nada.
+- **Un borrador no se podía editar sin cambiarle el estado** («Estado no válido.»).
+- **El borrador nuevo quedaba con fecha de aprobación, entrega y cierre de hoy**; ahora vacías.
+- **Crear aprobado no revisaba el monto aprobado** (podía ser mayor a lo solicitado o cero).
+- **Entidad:** el viático nuevo no guardaba la entidad (quedaba en 1) y editar o eliminar no la
+  revisaba; ahora se guarda la del usuario y uno de otra entidad responde «El viático no existe.».
+- **Aprobador:** cambiaba en cada edición de un viático aprobado; ahora solo al aprobar.
+- **Solicitante:** podía ser un usuario inexistente o inactivo; ahora se revisa.
+- **Consecutivo:** se tomaba sin candado; dos a la vez podían repetir la referencia.
+- **Fechas:** el orden solicitud → aprobación → entrega → cierre se revisa por día (con la hora,
+  aprobar el mismo día podía quedar «antes» de la solicitud).
+- **Mensajes:** sin los prefijos repetidos («Error al guardar el viático: Error al guardar: …»).
+- **Numeración:** si `GASTOS_VIATICOS_MASCARA` no está configurada, erp-node lo avisa (el PHP
+  guardaba la referencia `ErrorBadMask`).
+
+## Gastos y viáticos GV2b: gastos del viático y sus soportes
+
+erp-node reemplaza `saveGasto`, `editarGasto`, `eliminarGasto`, `obtenerEvidenciasGasto` y
+`eliminarEvidencia` de api_viaticos (gastosviaticos.lib.php: saveGasto, updateGasto, deleteGasto,
+getEvidenciasGasto y deleteEvidencia). Los soportes se guardan en la misma carpeta del ERP actual
+(`htdocs/custom/gastosviaticos/documentos_anexos`, con el prefijo de `uniqid()`), así que los dos
+los ven. Comparador: `sql/diagnostico/comparar-viaticos-gastos.mts` (12 iguales, 0 diferencias,
+5 esperadas; los soportes se prueban solo del lado de erp-node, en una carpeta temporal, porque el
+PHP no recibe archivos desde la consola). Permiso nuevo: `sql/2026-12-10_viaticos-gastos.sql`.
+
+Correcciones (las esperadas del comparador van primero):
+
+- **Editar un gasto lo marcaba «sin soporte»:** `updateGasto` ponía `gastos_sin_soporte`, la
+  ubicación, el centro de costos y el responsable en 1 cuando no llegaban (el formulario no los
+  manda), y la revisión para legalizar contaba todo gasto editado como «sin soporte». erp-node
+  conserva lo guardado; «sin soporte» es una casilla del formulario.
+- **Cuenta con subcuentas, fecha futura:** solo las impedía el navegador; el servidor las
+  aceptaba. erp-node exige una cuenta activa de movimiento y una fecha hasta hoy.
+- **Quitar un soporte cuyo archivo ya no está** fallaba («No se encontró la ruta del archivo.») y
+  lo dejaba en la lista para siempre; erp-node lo quita.
+- **Monto gastado:** se sumaba y restaba por partes (crear no usaba transacción: si fallaba a
+  mitad quedaba descuadrado) y lo gastado de más no volvía a 0 al bajar un gasto. erp-node lo
+  recalcula con la suma de los gastos, en la misma transacción.
+- **Centro de costos:** con centros activos, un usuario sin «Elegir el centro de costo» no podía
+  guardar (se le exigía un campo que no veía); ahora conserva el guardado.
+- **Validaciones del servidor:** que la cuenta, el centro, el tercero y el usuario existan; que la
+  cuenta con base tenga tarifa (solo lo revisaba el navegador); concepto de hasta 200 caracteres.
+- **Archivos huérfanos:** al eliminar el gasto sus soportes quedaban en el disco; ahora se borran.
+- **Gasto de otro viático:** las rutas del PHP llevan solo el id del gasto; erp-node revisa que
+  sea del viático de la ruta y de la entidad del usuario.
+- **Permisos:** editar un gasto exigía solo «Registrar gastos» (`saveGasto` servía para los dos);
+  erp-node pide «Editar gastos» para cambiarlo.
+- **Tipos de soporte:** solo pdf, jpg, jpeg y png, como el PHP, con el tope de `MAIN_UPLOAD_DOC`.
+
+## Gastos y viáticos GV3a: desembolso y pago del exceso
+
+erp-node reemplaza `desembolsar`, `anularDesembolso`, `pagarExceso`, `anularExceso` y `mediosPago`
+de api_viaticos (ViaticosContabilidad). El egreso libre (tipo 3, a nombre del solicitante) lo
+registra, valida y anula el motor de egresos que ya usan Compras y Nómina, en la misma transacción
+que cambia el viático y deja el historial. Comparador: `sql/diagnostico/comparar-viaticos-desembolso.mts`
+(61 iguales, 0 diferencias, 1 esperada: coinciden el egreso, sus medios, líneas y asiento, lo que
+mueve el banco, la anulación y el historial). Permiso nuevo: `sql/2026-12-10_viaticos-desembolso.sql`.
+
+Correcciones:
+
+- **Texto del historial del desembolso** (la esperada del comparador): el PHP escribe el valor con
+  `price()` («$300 000»); erp-node como el resto del módulo («$ 300.000»).
+- **Hora de entrega del dinero:** era la UTC del servidor (`date('H:i:s')`); ahora la de Colombia.
+- **Doble desembolso:** la revisión del egreso vigente iba fuera de la transacción; dos clics o dos
+  personas a la vez podían generar dos egresos. erp-node bloquea el viático (bajo el candado del
+  consecutivo de egresos) y revisa dentro.
+- **Medios de pago:** el PHP aceptaba centavos y media peseta de diferencia con el monto; erp-node
+  exige pesos enteros y la suma exacta (las columnas de monto son enteras).
+- **Entidad:** el viático de otra entidad se podía desembolsar o anular; ahora responde que no existe.
+- **Solicitante inactivo:** el PHP solo exigía que existiera; el motor de egresos exige un usuario
+  activo, como en cualquier egreso de la web. Sin caso en mercaboy; queda anotado por si aparece.
+- **Anular el pago del exceso con el periodo cerrado:** como cualquier egreso de la web, se anula
+  con el asiento contrario fechado hoy. El desembolso, igual que en el PHP, no se anula si su
+  asiento está en un periodo cerrado.
+
+## Gastos y viáticos GV3b: reintegro del saldo con recibo de caja
+
+erp-node reemplaza `generarReintegro` y `anularReintegro` de api_viaticos (ViaticosContabilidad). El
+recibo de caja libre (tipo 3, a nombre del solicitante, `tipo_fk_soc` 3) lo registra, valida y anula
+un motor nuevo de recibos de caja (`MotorRecibosCajaService` en facturación, módulo pequeño como el
+de egresos), en la misma transacción que amarra el recibo al viático y deja el historial.
+Comparador: `sql/diagnostico/comparar-viaticos-reintegro.mts` (70 iguales, 0 diferencias, 14
+esperadas: coinciden el recibo, sus medios y líneas, el asiento salvo el tipo de tercero, lo que
+entra al banco con su enlace, la auditoría del recibo, la anulación y el historial). Corrió con los
+permisos de producción: no hace falta script nuevo.
+
+Correcciones:
+
+- **Tercero del asiento del recibo** (esperada del comparador): integros escribe `tipo_tercero = 2`
+  (proveedor) con el id del usuario en `fk_tercero`, es decir, el asiento queda a nombre de la
+  sociedad que tenga ese mismo id. erp-node lo escribe como usuario (`tipo_tercero = 3`), como ya
+  hacen los egresos de un usuario. Los recibos de reintegro que ya generó integros siguen con 2.
+- **Doble reintegro:** la revisión del recibo vigente iba fuera de la transacción; dos clics podían
+  generar dos recibos. erp-node bloquea el viático (bajo el candado del consecutivo de recibos) y
+  revisa dentro.
+- **Medios de pago:** pesos enteros y suma exacta, como en GV3a.
+- **Cuenta de la línea:** el PHP no revisaba que existiera, fuera de movimiento ni estuviera activa;
+  el motor de recibos sí (como el de egresos).
+- **Consecutivo:** el PHP numeraba con `get_next_value` sin bloqueo; erp-node bloquea las referencias
+  del mes (`FOR UPDATE`) bajo el candado `recibos-caja-consecutivo`. El procedimiento del POS sigue
+  numerando con `MAX + 1` sin ese candado: el bloqueo de filas evita que los dos tomen el mismo
+  número a la vez, pero queda anotado por si aparece un duplicado.
+- **Entidad:** el viático de otra entidad ahora responde que no existe.
+
+Pendiente (sigue en el ERP actual): si el viático tiene **cobro por nómina**, el pago del resto del
+saldo también quita de nómina las cuotas pendientes; erp-node lo rechaza con un aviso y se hace en
+el ERP actual hasta GV4 (cobro por nómina).

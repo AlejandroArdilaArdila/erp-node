@@ -26,6 +26,7 @@ import { NominaHttpModule } from './nomina/nomina-http.module.js';
 import { SorteosHttpModule } from './sorteos/sorteos-http.module.js';
 import { TiendaEnLineaHttpModule } from './tienda-en-linea/tienda-en-linea-http.module.js';
 import { ControlTiempoHttpModule } from './control-tiempo/control-tiempo-http.module.js';
+import { ViaticosHttpModule } from './viaticos/viaticos-http.module.js';
 import { TercerosHttpModule } from './terceros/terceros-http.module.js';
 import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
 
@@ -54,6 +55,7 @@ import { TirillasHttpModule } from './tirillas/tirillas-http.module.js';
     SorteosHttpModule,
     TiendaEnLineaHttpModule,
     ControlTiempoHttpModule,
+    ViaticosHttpModule,
     TirillasHttpModule,
     TercerosHttpModule,
     CarruselHttpModule,

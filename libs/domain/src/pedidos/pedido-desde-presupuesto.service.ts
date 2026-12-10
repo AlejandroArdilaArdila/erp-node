@@ -98,7 +98,7 @@ export class PedidoDesdePresupuestoService {
       moneda,
     });
     const foto = async () =>
-      fotoPedido(await this.repositorio.datosFoto(tx, id, defs.listas, p.ref), defs, moneda);
+      fotoPedido(await this.repositorio.datosFoto(tx, id, defs.listas), defs, moneda);
     // Sin líneas no hay LINEORDER_INSERT: la foto de antes es la de ORDER_CREATE (vacía).
     const antes: FotoAuditoria =
       p.lineas.length > 0 ? await foto() : new Map<string, { etiqueta: string; valor: string }>();

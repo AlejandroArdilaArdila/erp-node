@@ -16,8 +16,7 @@ export async function descargarArchivo(
         ? http.get(url, { responseType: 'blob', observe: 'response' })
         : http.post(url, cuerpo, { responseType: 'blob', observe: 'response' }),
     );
-    const nombre =
-      /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? 'archivo';
+    const nombre = nombreDeArchivo(r.headers.get('Content-Disposition'));
     const enlace = document.createElement('a');
     enlace.href = URL.createObjectURL(r.body ?? new Blob());
     enlace.download = nombre;
@@ -35,4 +34,21 @@ export async function descargarArchivo(
     }
     throw e;
   }
+}
+
+/**
+ * Nombre del archivo en Content-Disposition: `filename*=UTF-8''<codificado>` (RFC 5987, el que usan
+ * los nombres con tildes) o `filename="<nombre>"`; sin ninguno, 'archivo'.
+ */
+export function nombreDeArchivo(cabecera: string | null): string {
+  const c = cabecera ?? '';
+  const extendido = /filename\*=UTF-8''([^;]+)/i.exec(c)?.[1];
+  if (extendido) {
+    try {
+      return decodeURIComponent(extendido.trim());
+    } catch {
+      // codificación inválida: se intenta el nombre simple
+    }
+  }
+  return /filename="([^"]+)"/.exec(c)?.[1] ?? 'archivo';
 }

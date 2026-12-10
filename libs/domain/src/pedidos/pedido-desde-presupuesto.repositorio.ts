@@ -11,6 +11,22 @@ const texto = (v: unknown): string | null =>
 const n = (v: unknown) => Number(v ?? 0);
 const positivo = (v: number | null | undefined) => (v && v > 0 ? v : null);
 const FECHA = (col: string) => sql.raw(`DATE_FORMAT(${col}, '%Y-%m-%d')`);
+const FECHA_HORA = (col: string) => sql.raw(`DATE_FORMAT(${col}, '%Y-%m-%d %H:%i:%s')`);
+
+/** integrosVentasTabsNombreVinculo: tabla y nombre del documento del otro lado del vínculo. */
+const NOMBRE_VINCULO: Record<string, [string, string]> = {
+  commande: ['commande', 'Pedido'],
+  propal: ['propal', 'Cotización'],
+  facture: ['facture', 'Factura'],
+  shipping: ['expedition', 'Despacho'],
+  remision: ['integros_remision', 'Remisión'],
+  order_supplier: ['commande_fournisseur', 'Orden de compra'],
+  invoice_supplier: ['facture_fourn', 'Factura de proveedor'],
+  supplier_proposal: ['supplier_proposal', 'Cotización de proveedor'],
+  fichinter: ['fichinter', 'Intervención'],
+  contrat: ['contrat', 'Contrato'],
+  reception: ['reception', 'Recepción'],
+};
 
 async function filas(tx: LegacyTx, consulta: SQL): Promise<Fila[]> {
   const [r] = await tx.execute(consulta);
@@ -44,6 +60,10 @@ export interface CabeceraPedidoNuevo {
   incoterms: number;
   lugarIncoterms: string | null;
   moneda: string;
+  /** Fecha del pedido (AAAA-MM-DD); sin ella, la de hoy (createFromProposal). */
+  fecha?: string;
+  /** Modelo de documento (la ficha manda COMMANDE_ADDON_PDF); sin él, vacío. */
+  modeloPdf?: string;
 }
 
 /** Línea del pedido nuevo (OrderLine::insert), con los totales ya calculados. */
@@ -101,7 +121,7 @@ export class PedidoDesdePresupuestoRepositorio {
             fk_incoterms, location_incoterms, entity, module_source, pos_source, fk_multicurrency,
             multicurrency_code, multicurrency_tx, import_key)
           VALUES ('(PROV)', ${c.idTercero}, ${c.ahora}, ${c.idUsuario}, ${positivo(c.idProyecto)},
-            ${c.ahora.slice(0, 10)}, 0, ${c.notaPrivada ?? ''}, ${c.notaPublica ?? ''}, NULL, ${c.refCliente}, '',
+            ${c.fecha ?? c.ahora.slice(0, 10)}, 0, ${c.notaPrivada ?? ''}, ${c.notaPublica ?? ''}, NULL, ${c.refCliente}, ${c.modeloPdf ?? ''},
             ${positivo(c.condicionPago)}, ${c.anticipo && Number(c.anticipo) !== 0 ? c.anticipo : null},
             ${positivo(c.modoPago)}, ${positivo(c.cuenta)}, ${positivo(c.disponibilidad)},
             ${positivo(c.origen)}, ${c.entrega}, ${positivo(c.direccionEntrega)},
@@ -244,7 +264,6 @@ export class PedidoDesdePresupuestoRepositorio {
     tx: LegacyTx,
     id: number,
     listas: Map<string, string>,
-    refPresupuesto: string,
   ): Promise<DatosFotoPedido | null> {
     const [f] = await filas(
       tx,
@@ -283,11 +302,49 @@ export class PedidoDesdePresupuestoRepositorio {
           FROM ${t('commandedet')} d LEFT JOIN ${t('product')} p ON p.rowid = d.fk_product
           WHERE d.fk_commande = ${id} ORDER BY d.rang, d.rowid`,
     );
-    // Un pedido nuevo solo tiene el vínculo con su presupuesto (la ref la da quien llama).
+    const contactos = await filas(
+      tx,
+      sql`SELECT ec.rowid, tc.code, tc.libelle,
+                 CASE WHEN tc.source = 'internal'
+                   THEN (SELECT TRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''), ' (', u.login, ')'))
+                         FROM ${t('user')} u WHERE u.rowid = ec.fk_socpeople)
+                   ELSE (SELECT TRIM(CONCAT(COALESCE(sp.firstname, ''), ' ', COALESCE(sp.lastname, '')))
+                         FROM ${t('socpeople')} sp WHERE sp.rowid = ec.fk_socpeople)
+                 END AS persona
+          FROM ${t('element_contact')} ec
+          JOIN ${t('c_type_contact')} tc ON tc.rowid = ec.fk_c_type_contact
+          WHERE ec.element_id = ${id} AND tc.element = 'commande'`,
+    );
+    const stock = await filas(
+      tx,
+      sql`SELECT m.rowid, m.value, m.batch, p.ref AS prod, e.ref AS bodega
+          FROM ${t('stock_mouvement')} m
+          LEFT JOIN ${t('product')} p ON p.rowid = m.fk_product
+          LEFT JOIN ${t('entrepot')} e ON e.rowid = m.fk_entrepot
+          WHERE m.fk_origin = ${id} AND m.origintype = 'commande'`,
+    );
     const vinculos = await filas(
       tx,
-      sql`SELECT rowid FROM ${t('element_element')}
-          WHERE fk_target = ${id} AND targettype = 'commande' AND sourcetype = 'propal'`,
+      sql`SELECT rowid, fk_source, sourcetype, fk_target, targettype FROM ${t('element_element')}
+          WHERE (fk_source = ${id} AND sourcetype = 'commande')
+             OR (fk_target = ${id} AND targettype = 'commande')`,
+    );
+    const textosVinculo: Array<{ id: number; texto: string }> = [];
+    for (const v of vinculos) {
+      const esOrigen = n(v.fk_source) === id && texto(v.sourcetype) === 'commande';
+      const tipo = (esOrigen ? texto(v.targettype) : texto(v.sourcetype)) ?? '';
+      const idOtro = esOrigen ? n(v.fk_target) : n(v.fk_source);
+      textosVinculo.push({ id: n(v.rowid), texto: await this.nombreVinculo(tx, tipo, idOtro) });
+    }
+    const correos = await filas(
+      tx,
+      sql`SELECT id, ${FECHA_HORA('datep')} AS fecha, email_to, email_tocc, email_subject
+          FROM ${t('actioncomm')}
+          WHERE fk_element = ${id} AND elementtype = 'order' AND code = 'AC_ORDER_SENTBYMAIL'`,
+    );
+    const enlaces = await filas(
+      tx,
+      sql`SELECT rowid, url, label FROM ${t('links')} WHERE objecttype = 'commande' AND objectid = ${id}`,
     );
     const extrasLineas = new Map<number, FilaExtra | null>();
     for (const l of lineas) {
@@ -341,11 +398,40 @@ export class PedidoDesdePresupuestoRepositorio {
         totalConIva: texto(l.total_ttc),
         extras: extrasLineas.get(n(l.rowid)) ?? null,
       })),
-      vinculos: vinculos.map((v) => ({
-        id: n(v.rowid),
-        texto: `Cotización ${refPresupuesto}`,
+      contactos: contactos.map((c) => ({
+        id: n(c.rowid),
+        codigo: texto(c.code) ?? '',
+        rol: texto(c.libelle) ?? '',
+        persona: texto(c.persona) ?? '',
+      })),
+      stock: stock.map((m) => ({
+        id: n(m.rowid),
+        valor: texto(m.value),
+        lote: texto(m.batch),
+        producto: texto(m.prod) ?? '',
+        bodega: texto(m.bodega) ?? '',
+      })),
+      vinculos: textosVinculo,
+      correos: correos.map((c) => ({
+        id: n(c.id),
+        fecha: texto(c.fecha),
+        para: texto(c.email_to),
+        copia: texto(c.email_tocc),
+        asunto: texto(c.email_subject),
+      })),
+      enlaces: enlaces.map((e) => ({
+        id: n(e.rowid),
+        url: texto(e.url) ?? '',
+        etiqueta: texto(e.label) ?? '',
       })),
     };
+  }
+
+  private async nombreVinculo(tx: LegacyTx, tipo: string, id: number): Promise<string> {
+    const def = NOMBRE_VINCULO[tipo];
+    if (!def) return `${tipo} #${id}`;
+    const [o] = await filas(tx, sql`SELECT ref FROM ${t(def[0])} WHERE rowid = ${id}`);
+    return `${def[1]} ${o ? (texto(o.ref) ?? '') : `#${id}`}`;
   }
 
   /** Evento AC_ORDER_MODIFY de la auditoría (ActionComm::create, sin tercero, como integros). */
@@ -386,12 +472,20 @@ export class PedidoDesdePresupuestoRepositorio {
   /** integrosAuditoriaAgregar('pedidos_venta', 'order', …). */
   async registrarAuditoria(
     tx: LegacyTx,
-    a: { idPedido: number; idEvento: number; idUsuario: number; ahora: string; cambios: string },
+    a: {
+      idPedido: number;
+      idEvento: number;
+      idUsuario: number;
+      ahora: string;
+      cambios: string;
+      /** La página de integros que hizo el cambio (por defecto, la ficha del pedido). */
+      pagina?: string;
+    },
   ): Promise<void> {
     await tx.execute(
       sql`INSERT INTO ${t('integros_auditoria_cambios')} (modulo, card, elementtype, fk_element,
             fk_actioncomm, fk_user, datec, cambios)
-          VALUES ('pedidos_venta', '/commande/card.php', 'order', ${a.idPedido}, ${a.idEvento || null},
+          VALUES ('pedidos_venta', ${a.pagina ?? '/commande/card.php'}, 'order', ${a.idPedido}, ${a.idEvento || null},
             ${a.idUsuario}, ${a.ahora}, ${a.cambios})`,
     );
   }

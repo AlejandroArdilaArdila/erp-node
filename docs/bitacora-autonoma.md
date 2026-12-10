@@ -1394,3 +1394,63 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   (`npm run web:build`, restorecon). Commit 37ea6ba: sub-pestaña Familia del Perfil de Nómina y
   "Contactos y familia" en el menú. En producción responden 503 con aviso hasta que Dolibarr cree
   `llx_nomina_empleado_familia` (luego, la línea pendiente de `sql/2026-12-10_nomina-pagos-familia.sql`).
+
+- **Nómina · descargas extra publicadas (2026-12-10):** con la autorización del usuario, solo la web
+  (`npm run web:build`, restorecon). Commit 3e74796: ZIP y PDF combinado de varias liquidaciones, ZIP de
+  desprendibles elegidos y documentos por empleado; `descargarArchivo` lee `filename*=UTF-8''`.
+  Con esto todas las rutas de la API de Yeison tienen pantalla.
+
+- **Pedidos de venta PD1 publicada (2026-12-10):** con la autorización del usuario, API y web
+  (`npm run build`, `npm run web:build`, restorecon, `pm2 reload erp-node-mercaboy`). Commit f53a73f:
+  listado y ficha de consulta de pedidos (web/pedidos, commande.lire). Comparador contra Commande de
+  Dolibarr 81/0. Solo lectura: sin GRANT.
+
+- **Pedidos de venta PD2 publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_pedidos-acciones.sql` (verificado con SHOW GRANTS). API (`npm run build`) y web
+  (`npm run web:build`) compiladas, `pm2 reload erp-node-mercaboy`. Health ok; sin sesión validar,
+  anular, reabrir, no-facturado y eliminar responden 403. Commit e2d4424.
+
+- **Pedidos de venta PD3a publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_pedidos-factura.sql` (verificado con SHOW GRANTS: INSERT en
+  `llx_element_contact` y `llx_commandedet_extrafields`). API (`npm run build`) y web
+  (`npm run web:build`) compiladas, `pm2 reload erp-node-mercaboy`. `/api/health` ok; sin sesión
+  `GET /api/web/pedidos/:id/factura` 401 y `POST` 403. Sin facturas creadas en producción.
+  Commit c472ac6.
+
+- **Pedidos de venta PD3b publicada (2026-12-10):** con la autorización del usuario, API
+  (`npm run build`) y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Sin script de
+  permisos. Salud `{"ok":true}`; sin sesión `GET /api/web/pedidos/:id/pdf` responde 401. Commit
+  c088810 (PDF orden_venta_simple, botón P en la ficha).
+
+- **Pedidos de venta PD4a publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`)
+  y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Health ok; sin sesión opciones y
+  clientes responden 401, crear y editar 403. Sin script de permisos. Commit 5e12f7f.
+
+- **Pedidos de venta PD4b publicada (2026-12-10):** con la autorización del usuario, API
+  (`npm run build`) y web (`npm run web:build`), recarga de `erp-node-mercaboy`. Sin script de
+  permisos. Verificado: `/api/health` ok; sin sesión, buscar productos 401 y agregar, cambiar y
+  quitar líneas 403; la ficha publicada trae «Agregar producto». Con esto Pedidos de venta queda
+  completo en la web (commit 4a4bd2b).
+
+- **Gastos y viáticos GV1 publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`)
+  y web (`npm run web:build`), `pm2 reload erp-node-mercaboy`. Salud ok; sin sesión, resumen y ficha
+  401 y consulta 403. Solo lee: sin script de permisos (commit ec91b02).
+
+- **Gastos y viáticos GV2a publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_viaticos-solicitudes.sql` (verificado con SHOW GRANTS). API y web compiladas,
+  `pm2 reload erp-node-mercaboy`. Salud ok; sin sesión, opciones 401 y crear, editar y eliminar 403
+  (commit cb1543c).
+
+- **Gastos y viáticos GV2b publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_viaticos-gastos.sql` (verificado con SHOW GRANTS: INSERT, UPDATE, DELETE en
+  llx_gastosviaticos_gastos). API (`npm run build`) y web (`npm run web:build`) compiladas,
+  `pm2 reload erp-node-mercaboy`. Health `{"ok":true}`; sin sesión: opciones, cuentas, gasto y
+  soportes 401; registrar, editar, eliminar y subir soporte 403. La carpeta de soportes de
+  producción es `/var/www/erp-mercaboy/erp/htdocs/custom/gastosviaticos/documentos_anexos`
+  (dirname de DOL_DOCUMENTS_ROOT), la misma del ERP actual. Commits 469c252 y 6053367.
+
+- **Gastos y viáticos GV3a publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_viaticos-desembolso.sql` (verificado con SHOW GRANTS: INSERT en
+  llx_gastosviaticos_historial). API y web compiladas, `erp-node-mercaboy` recargado; health ok;
+  sin sesión pagos/bancos 401 y desembolsar, anular-desembolso, pagar-exceso y anular-exceso 403;
+  la web publicada trae el panel de pago del viático. Commit 8d36c51.

@@ -9,6 +9,7 @@ import { PresupuestosEdicionService } from './presupuestos-edicion.service.js';
 import { PresupuestosDocumentoRepositorio } from './presupuestos-documento.repositorio.js';
 import { PresupuestosDocumentoService } from './presupuestos-documento.service.js';
 import { FacturaDesdePresupuestoRepositorio } from './factura-desde-presupuesto.repositorio.js';
+import { FacturaDesdePedidoService } from './factura-desde-pedido.service.js';
 import { FacturaDesdePresupuestoService } from './factura-desde-presupuesto.service.js';
 import { RecibosCajaRepositorio } from './recibos-caja.repositorio.js';
 import { RecibosCajaService } from './recibos-caja.service.js';
@@ -116,6 +117,7 @@ import { VentaPosService } from './venta-pos.service.js';
     PresupuestosDocumentoService,
     FacturaDesdePresupuestoRepositorio,
     FacturaDesdePresupuestoService,
+    FacturaDesdePedidoService,
     VentasProductosRepositorio,
     VentasProductosService,
     EnvioFacturaService,
@@ -136,6 +138,7 @@ import { VentaPosService } from './venta-pos.service.js';
     PresupuestosEdicionService,
     PresupuestosDocumentoService,
     FacturaDesdePresupuestoService,
+    FacturaDesdePedidoService,
     VentasProductosService,
     ResumenClienteService,
     ResumenProveedorService,
