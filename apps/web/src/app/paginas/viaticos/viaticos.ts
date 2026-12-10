@@ -122,7 +122,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
     <p class="nota">
-      <mat-icon>info</mat-icon> Desembolsar, registrar gastos y legalizar siguen en el ERP actual.
+      <mat-icon>info</mat-icon> Desembolsar y legalizar siguen en el ERP actual.
     </p>
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid
