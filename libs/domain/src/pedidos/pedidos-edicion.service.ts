@@ -192,7 +192,7 @@ export class PedidosEdicionService {
     if ((cfg.get('COMMANDE_ADDON') ?? 'mod_commande_marbre') !== 'mod_commande_marbre') {
       throw new ConflictException({
         error:
-          'La numeración de pedidos configurada no está disponible aquí: valide el pedido en Dolibarr.',
+          'La numeración de pedidos configurada no está disponible aquí: valide el pedido en el ERP clásico.',
       });
     }
     await this.visible(actor, id, tiene);
@@ -352,7 +352,7 @@ export class PedidosEdicionService {
     ]);
     if (activa(cfg.get('ORDER_REOPEN_TO_DRAFT'))) {
       throw new ConflictException({
-        error: 'La empresa reabre los pedidos a borrador: reábralo en Dolibarr.',
+        error: 'La empresa reabre los pedidos a borrador: reábralo en el ERP clásico.',
       });
     }
     await this.visible(actor, id, tiene);
@@ -505,14 +505,14 @@ export class PedidosEdicionService {
     // cliente: eso sigue en Dolibarr.
     if (activa(cfg.get('INTEGROS_VALIDACION_PRECIOS_ORDENES'))) {
       throw new ConflictException({
-        error: 'Con validación de precios de las órdenes, facture el pedido desde Dolibarr.',
+        error: 'Con validación de precios de las órdenes, facture el pedido desde el ERP clásico.',
       });
     }
     const c = await this.repositorio.cabeceraFacturar(tx, id);
     const monedaEmpresa = (cfg.get('MAIN_MONNAIE') ?? '').trim() || 'COP';
     if (c.moneda && c.moneda !== monedaEmpresa) {
       throw new ConflictException({
-        error: 'El pedido está en otra moneda: facturelo desde Dolibarr.',
+        error: 'El pedido está en otra moneda: factúrelo desde el ERP clásico.',
       });
     }
     const faltan: string[] = [];
@@ -683,7 +683,7 @@ export class PedidosEdicionService {
     ) {
       throw new ConflictException({
         error:
-          'La empresa mueve stock con los pedidos: haga este cambio desde el pedido en Dolibarr.',
+          'La empresa mueve stock con los pedidos: haga este cambio desde el pedido en el ERP clásico.',
       });
     }
   }

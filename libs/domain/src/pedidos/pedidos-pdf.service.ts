@@ -114,7 +114,7 @@ export class PedidosPdfService {
     const monedaEmpresa = v.get('MAIN_MONNAIE') || 'COP';
     if (p.moneda && p.moneda !== monedaEmpresa) {
       throw new ConflictException({
-        error: `El pedido ${p.ref} está en ${p.moneda}: su PDF en otra moneda se genera en Dolibarr.`,
+        error: `El pedido ${p.ref} está en ${p.moneda}: su PDF en otra moneda se genera en el ERP clásico.`,
       });
     }
     const variables = variablesPedido(p);
