@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   signal,
   untracked,
   viewChild,
 } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import {
   FilterService,
@@ -18,15 +21,19 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
+import { SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { FichaPedido } from './ficha-pedido';
+import { NuevoPedido } from './nuevo-pedido';
 import {
   CODIGO_ESTADO_PEDIDO,
   ESTADOS_PEDIDO,
@@ -57,18 +64,21 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
  * Ventas › Pedidos (commande/list.php): pedidos de venta de Dolibarr con filtros por columna, totales
  * de lo filtrado y exportar. Clic o Enter abre la ficha de consulta en el panel; doble clic o
  * Ctrl+Enter, en su ventana (/v/pedidos/:id). Sin «ver todos los clientes» (societe.client.voir),
- * solo los pedidos de los clientes del comercial, como Dolibarr. Crear, editar, validar, cerrar,
- * anular, facturar y el PDF siguen en Dolibarr.
+ * solo los pedidos de los clientes del comercial, como Dolibarr. «Nuevo pedido» (N) crea el
+ * borrador; sus productos se agregan en Dolibarr.
  */
 @Component({
   selector: 'erp-pedidos',
   imports: [
+    Atajo,
     BarraGrilla,
     ClicFila,
     FichaPedido,
     FiltroColumnaComponente,
     GridModule,
+    MatButtonModule,
     MatIconModule,
+    NuevoPedido,
     PanelLateral,
     VistaGrilla,
   ],
@@ -78,6 +88,12 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
     <header class="cabecera">
       <h1><mat-icon>inbox</mat-icon> Pedidos</h1>
       <span class="total">{{ c.datos().count }} pedidos</span>
+      <span class="espacio"></span>
+      @if (puedeCrear()) {
+        <button mat-flat-button erpAtajo="N" (click)="nuevo()">
+          <mat-icon>add</mat-icon> Nuevo pedido
+        </button>
+      }
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -228,17 +244,21 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
 
     @if (abierto(); as a) {
       <erp-panel-lateral
-        [titulo]="a.ref + (a.tercero ? ' · ' + a.tercero : '')"
+        [titulo]="a.id === 0 ? 'Nuevo pedido' : a.ref + (a.tercero ? ' · ' + a.tercero : '')"
         subtitulo="Pedido"
-        [urlVentana]="'/v/pedidos/' + a.id"
-        (cerrar)="abierto.set(null)"
+        [urlVentana]="a.id === 0 ? null : '/v/pedidos/' + a.id"
+        (cerrar)="cerrar()"
       >
-        <erp-ficha-pedido
-          [id]="a.id"
-          (cargada)="abierto.set({ id: a.id, ref: $event.ref, tercero: $event.tercero })"
-          (cambiada)="c.cargar()"
-          (eliminada)="eliminado()"
-        />
+        @if (a.id === 0) {
+          <erp-nuevo-pedido (creado)="creado($event)" />
+        } @else {
+          <erp-ficha-pedido
+            [id]="a.id"
+            (cargada)="abierto.set({ id: a.id, ref: $event.ref, tercero: $event.tercero })"
+            (cambiada)="c.cargar()"
+            (eliminada)="eliminado()"
+          />
+        }
       </erp-panel-lateral>
     }
   `,
@@ -299,6 +319,9 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
 })
 export class PedidosPagina {
   private readonly api = inject(PedidosApi);
+  private readonly sesion = inject(SesionService);
+  private readonly dialogo = inject(MatDialog);
+  private readonly formulario = viewChild(NuevoPedido);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild<VistaGrilla>('vista');
 
@@ -329,6 +352,8 @@ export class PedidosPagina {
     ORDENABLES_PEDIDO,
   );
 
+  protected readonly puedeCrear = computed(() => this.sesion.tiene('commande.creer'));
+
   protected readonly urlPedido = (f: FilaGrilla): string => `/v/pedidos/${f.id}`;
 
   constructor() {
@@ -342,6 +367,29 @@ export class PedidosPagina {
   protected abrir(e: RecordClickEventArgs): void {
     const f = e.rowData as FilaGrilla | undefined;
     if (f) this.abierto.set({ id: f.id, ref: f.ref, tercero: f.tercero });
+  }
+
+  protected nuevo(): void {
+    this.abierto.set({ id: 0, ref: '', tercero: null });
+  }
+
+  protected async cerrar(): Promise<void> {
+    if (this.formulario()?.sucio()) {
+      const ok = await confirmar(this.dialogo, {
+        titulo: 'Pedido sin guardar',
+        mensaje: 'Si cierra el formulario se pierde lo escrito.',
+        aceptar: 'Cerrar sin guardar',
+        cancelar: 'Seguir editando',
+      });
+      if (!ok) return;
+    }
+    this.abierto.set(null);
+  }
+
+  /** Se creó: la grilla lo muestra y el panel pasa a su ficha. */
+  protected creado(r: { id: number; ref: string }): void {
+    void this.c.cargar();
+    this.abierto.set({ id: r.id, ref: r.ref, tercero: null });
   }
 
   protected eliminado(): void {

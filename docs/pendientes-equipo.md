@@ -5842,6 +5842,25 @@ pedidos (`ORDER_FREE_TEXT`) solo reemplaza `__FROM_NAME__` y `__FROM_EMAIL__`; e
 de Dolibarr (`pdf_getSubstitutionArray`) quedan como están. Sigue en Dolibarr el PDF de pedidos en
 otra moneda (erp-node responde 409).
 
+## Pedidos de venta PD4a: crear el pedido y editar la cabecera (commande/card.php y note.php)
+
+erp-node crea el pedido en borrador `(PROVn)` y cambia su cabecera y sus notas como la ficha de
+integros (`Commande::create`, `set_date`, `setDeliveryDate`, `availability`, `demand_reason`,
+`setPaymentTerms`, `setPaymentMethods`, `set_ref_client`, `update_note`), con la misma auditoría y
+los mismos eventos de agenda. Comparador `sql/diagnostico/comparar-pedidos-cabecera.mts` (con los
+permisos de producción): 21 iguales, 0 diferencias, 3 esperadas. Correcciones respecto a Dolibarr:
+
+- **Cambiar la fecha de un pedido validado respondía «éxito» sin cambiar nada** (`set_date` solo
+  actualiza `fk_statut = 0`). erp-node responde 409: la fecha solo se cambia en borrador.
+- **Aceptaba un contacto de otro tercero.** erp-node exige que el contacto sea del cliente del pedido.
+- **Aceptaba ids de diccionario que no existen o están inactivos** (tiempo de entrega, origen,
+  condición y modo de pago). erp-node responde 400.
+- **Un comercial sin «ver todos los clientes» podía crear pedidos para cualquier cliente** enviando el
+  id. erp-node solo acepta los clientes que le corresponden.
+
+Agregar, cambiar y eliminar líneas sigue en el ERP actual hasta PD4b. Con
+`PRECIOS_VENTA_POR_ALMACEN` activo, crear sigue en el ERP actual (erp-node responde 409).
+
 ### Aplicación web: dotación (reemplaza custom/nomina: api_dotacion, nomina_dotacion, nomina_dotacion_entregas, nomina_dotacion_stock y nomina_dotacion_avisos; Dolibarr 906b1f5, efca100, a5e4b71, c8016e7 y ff3fa24)
 
 Solo API: `/api/web/nomina/dotacion` (configuración, emisores, elementos, grupos por cargo, ficha del

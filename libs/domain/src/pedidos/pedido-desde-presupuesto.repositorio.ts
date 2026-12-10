@@ -60,6 +60,10 @@ export interface CabeceraPedidoNuevo {
   incoterms: number;
   lugarIncoterms: string | null;
   moneda: string;
+  /** Fecha del pedido (AAAA-MM-DD); sin ella, la de hoy (createFromProposal). */
+  fecha?: string;
+  /** Modelo de documento (la ficha manda COMMANDE_ADDON_PDF); sin él, vacío. */
+  modeloPdf?: string;
 }
 
 /** Línea del pedido nuevo (OrderLine::insert), con los totales ya calculados. */
@@ -117,7 +121,7 @@ export class PedidoDesdePresupuestoRepositorio {
             fk_incoterms, location_incoterms, entity, module_source, pos_source, fk_multicurrency,
             multicurrency_code, multicurrency_tx, import_key)
           VALUES ('(PROV)', ${c.idTercero}, ${c.ahora}, ${c.idUsuario}, ${positivo(c.idProyecto)},
-            ${c.ahora.slice(0, 10)}, 0, ${c.notaPrivada ?? ''}, ${c.notaPublica ?? ''}, NULL, ${c.refCliente}, '',
+            ${c.fecha ?? c.ahora.slice(0, 10)}, 0, ${c.notaPrivada ?? ''}, ${c.notaPublica ?? ''}, NULL, ${c.refCliente}, ${c.modeloPdf ?? ''},
             ${positivo(c.condicionPago)}, ${c.anticipo && Number(c.anticipo) !== 0 ? c.anticipo : null},
             ${positivo(c.modoPago)}, ${positivo(c.cuenta)}, ${positivo(c.disponibilidad)},
             ${positivo(c.origen)}, ${c.entrega}, ${positivo(c.direccionEntrega)},

@@ -73,6 +73,8 @@ export interface AccionesPedido {
   eliminar: boolean;
   /** «Crear factura» (card.php validarCrearFactura → confirmProducts.php). */
   facturar: boolean;
+  /** Los lápices de la cabecera y las notas (commande.creer). */
+  editar: boolean;
 }
 
 /**
@@ -141,6 +143,7 @@ export class PedidosEdicionService {
       !activa(cfg.get('ORDER_DISABLE_CLASSIFY_BILLED_FROM_ORDER')) &&
       !activa(cfg.get('WORKFLOW_BILL_ON_SHIPMENT'));
     return {
+      editar: crear,
       validar: p.estado === 0 && p.lineas > 0 && avanzado('validate'),
       aBorrador: p.estado === 1 && crear,
       cerrar: (p.estado === 1 || p.estado === 2) && avanzado('close'),
@@ -540,6 +543,61 @@ export class PedidosEdicionService {
     });
   }
 
+  /** Bloquea el pedido en la transacción de quien llama (404 si no existe). */
+  async bloquearEnTx(tx: LegacyTx, id: number, entidad: number): Promise<PedidoBloqueado> {
+    return this.bloquear(tx, id, entidad);
+  }
+
+  /** Foto de auditoría del pedido (integrosVentasTabsFoto('pedido')). */
+  async fotoEnTx(tx: LegacyTx, id: number, entidad: number): Promise<FotoAuditoria> {
+    return this.foto(tx, id, entidad);
+  }
+
+  /**
+   * Guarda la auditoría de un cambio hecho por otro servicio del dominio (crear o cambiar la
+   * cabecera): evento AC_ORDER_MODIFY con el texto de integros y la fila de auditoría.
+   */
+  async auditarEnTx(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    p: Pick<PedidoBloqueado, 'id' | 'ref' | 'refCliente'>,
+    antes: FotoAuditoria,
+    ahora: string,
+    o: {
+      pestana?: { nombre: string; pagina: string };
+      nuevo?: boolean;
+      idEvento?: number;
+      /**
+       * Fuera de borrador, el trigger ORDER_MODIFY deja el evento genérico de la agenda
+       * («Registro <ref> modificado», con el tercero) y la auditoría se liga a él.
+       */
+      generico?: { idTercero: number };
+    } = {},
+  ) {
+    await this.auditar(
+      tx,
+      actor,
+      p,
+      antes,
+      ahora,
+      o.idEvento ?? 0,
+      undefined,
+      o.pestana,
+      o.nuevo,
+      o.generico,
+    );
+  }
+
+  /** Evento automático de la agenda (ORDER_CREATE…) si su constante está activa. */
+  async eventoAgendaEnTx(
+    tx: LegacyTx,
+    actor: UsuarioAutenticado,
+    accion: string,
+    e: { etiqueta: string; p: PedidoBloqueado; ahora: string },
+  ): Promise<number> {
+    return this.eventoAgenda(tx, actor, accion, e);
+  }
+
   /** Pedido visible para el usuario (comercial: solo los de sus clientes). */
   async exigirVisible(actor: UsuarioAutenticado, id: number, tiene: TienePermisoPedido) {
     await this.visible(actor, id, tiene);
@@ -664,6 +722,8 @@ export class PedidosEdicionService {
     idEventoAccion: number,
     despuesDado?: FotoAuditoria,
     pestana?: { nombre: string; pagina: string },
+    nuevo = false,
+    generico?: { idTercero: number },
   ) {
     const despues = despuesDado ?? (await this.foto(tx, p.id, actor.entity));
     const cambios = diferenciasAuditoria(antes, despues);
@@ -676,12 +736,28 @@ export class PedidosEdicionService {
       ]);
       if (
         activa(cfg.get('MAIN_MODULE_AGENDA')) &&
+        activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_ORDER_MODIFY')) &&
+        generico
+      ) {
+        const ref = despues.get('ref')?.valor ?? p.ref;
+        idEvento = await this.repositorio.registrarEvento(tx, {
+          codigo: 'AC_ORDER_MODIFY',
+          etiqueta: `Registro ${ref} modificado`,
+          nota: `Registro ${ref} modificado`,
+          idPedido: p.id,
+          idTercero: generico.idTercero,
+          idUsuario: actor.id,
+          entidad: actor.entity,
+          ahora,
+        });
+      } else if (
+        activa(cfg.get('MAIN_MODULE_AGENDA')) &&
         activa(cfg.get('MAIN_AGENDA_ACTIONAUTO_ORDER_MODIFY'))
       ) {
         const { etiqueta, nota } = textoEventoPedido(
           { ref: despues.get('ref')?.valor ?? p.ref, refCliente: p.refCliente },
           cambios,
-          false,
+          nuevo,
           pestana?.nombre,
         );
         idEvento = await this.repositorio.registrarEvento(tx, {

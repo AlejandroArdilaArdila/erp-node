@@ -77,6 +77,7 @@ describe('acciones de la ficha', () => {
       noFacturado: false,
       eliminar: true,
       facturar: true,
+      editar: true,
     });
   });
 

@@ -76,6 +76,14 @@ export interface DocumentoVinculadoPedido {
 export interface PedidoFicha extends PedidoFila {
   condicionPago: string | null;
   modoPago: string | null;
+  idCondicionPago: number | null;
+  idModoPago: number | null;
+  idDisponibilidad: number | null;
+  disponibilidad: string | null;
+  idOrigenSolicitud: number | null;
+  origenSolicitud: string | null;
+  /** Fecha y hora de entrega (AAAA-MM-DD HH:MM). */
+  entregaHora: string | null;
   notaPublica: string | null;
   notaPrivada: string | null;
   validador: string | null;
@@ -98,6 +106,65 @@ export interface AccionesPedido {
   eliminar: boolean;
   /** «Crear factura» en borrador con las líneas pendientes. */
   facturar: boolean;
+  /** Cambiar la cabecera y las notas. */
+  editar: boolean;
+}
+
+export interface OpcionPedido {
+  id: number;
+  nombre: string;
+}
+
+/** Listas del formulario (GET /api/web/pedidos/opciones). */
+export interface OpcionesPedido {
+  condicion: OpcionPedido[];
+  modo: OpcionPedido[];
+  disponibilidad: OpcionPedido[];
+  origen: OpcionPedido[];
+  /** Campos adicionales de lista que se piden al crear (p. ej. «Tipo de orden»). */
+  extras: Array<{
+    nombre: string;
+    etiqueta: string;
+    porDefecto: string | null;
+    opciones: Array<{ valor: string; nombre: string }>;
+  }>;
+}
+
+export interface ClientePedido {
+  id: number;
+  nombre: string;
+  alias: string | null;
+  documento: string | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+}
+
+/** Cabecera editable (PATCH /api/web/pedidos/:id). Vacío (null) quita el valor. */
+export interface CabeceraPedido {
+  fecha: string;
+  /** AAAA-MM-DD o AAAA-MM-DD HH:MM. */
+  entrega: string | null;
+  refCliente: string | null;
+  disponibilidad: number | null;
+  origen: number | null;
+  condicionPago: number | null;
+  modoPago: number | null;
+  notaPublica: string | null;
+  notaPrivada: string | null;
+}
+
+export interface PedidoNuevo extends Partial<Omit<CabeceraPedido, 'fecha'>> {
+  idCliente: number;
+  fecha: string;
+  idContacto?: number | null;
+  extras?: Record<string, string | null>;
+}
+
+export interface ResultadoPedido {
+  id: number;
+  ref: string;
+  estado: string;
+  facturado: boolean;
 }
 
 /** Lo que muestra «Crear factura» del pedido (GET /api/web/pedidos/:id/factura). */
@@ -160,6 +227,26 @@ export class PedidosApi {
         c,
       ),
     );
+  }
+
+  opciones(): Promise<OpcionesPedido> {
+    return firstValueFrom(this.http.get<OpcionesPedido>(`${BASE}/opciones`));
+  }
+
+  clientes(q: string): Promise<ClientePedido[]> {
+    return firstValueFrom(this.http.get<ClientePedido[]>(`${BASE}/clientes`, { params: { q } }));
+  }
+
+  contactos(idCliente: number): Promise<OpcionPedido[]> {
+    return firstValueFrom(this.http.get<OpcionPedido[]>(`${BASE}/clientes/${idCliente}/contactos`));
+  }
+
+  crear(p: PedidoNuevo): Promise<ResultadoPedido> {
+    return firstValueFrom(this.http.post<ResultadoPedido>(BASE, p));
+  }
+
+  editar(id: number, c: Partial<CabeceraPedido>): Promise<ResultadoPedido> {
+    return firstValueFrom(this.http.patch<ResultadoPedido>(`${BASE}/${id}`, c));
   }
 
   ficha(id: number): Promise<PedidoFicha> {

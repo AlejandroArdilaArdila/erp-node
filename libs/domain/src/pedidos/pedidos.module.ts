@@ -3,6 +3,8 @@ import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
+import { PedidosCabeceraRepositorio } from './pedidos-cabecera.repositorio.js';
+import { PedidosCabeceraService } from './pedidos-cabecera.service.js';
 import { PedidoDesdePresupuestoRepositorio } from './pedido-desde-presupuesto.repositorio.js';
 import { PedidoDesdePresupuestoService } from './pedido-desde-presupuesto.service.js';
 import { PedidosEdicionRepositorio } from './pedidos-edicion.repositorio.js';
@@ -31,6 +33,8 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidosEdicionService,
     PedidoPdfRepositorio,
     PedidosPdfService,
+    PedidosCabeceraRepositorio,
+    PedidosCabeceraService,
   ],
   exports: [
     PedidosService,
@@ -38,6 +42,7 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidosWebService,
     PedidosEdicionService,
     PedidosPdfService,
+    PedidosCabeceraService,
   ],
 })
 export class PedidosModule {}

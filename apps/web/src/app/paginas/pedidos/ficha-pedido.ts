@@ -32,9 +32,11 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { type DatosCabeceraPedido, DialogoCabeceraPedido } from './dialogo-cabecera-pedido';
 import { FacturaPedido, type DatosFacturaPedido } from './factura-pedido';
 import {
   type AccionPedido,
+  type CabeceraPedido,
   type DocumentoVinculadoPedido,
   type FormularioFacturaPedido,
   type LineaPedido,
@@ -80,8 +82,8 @@ interface FilaVinculada {
  * Ficha de un pedido de venta (commande/card.php): cabecera, líneas, totales, facturas y
  * presupuestos vinculados y notas, con los cambios de estado de la ficha de integros (validar,
  * volver a borrador, entregar, anular, reabrir, clasificar facturado y eliminar) y la factura en
- * borrador con las líneas pendientes (F) y el PDF (P, formato orden_venta_simple). Crear y
- * editar siguen en Dolibarr.
+ * borrador con las líneas pendientes (F), el PDF (P, formato orden_venta_simple) y la cabecera y
+ * las notas (M). Agregar y cambiar productos sigue en Dolibarr.
  */
 @Component({
   selector: 'erp-ficha-pedido',
@@ -103,6 +105,17 @@ interface FilaVinculada {
     }
     @if (ficha(); as p) {
       <div class="acciones">
+        @if (p.acciones.editar) {
+          <button
+            mat-stroked-button
+            erpAtajo="M"
+            erpAtajoEtiqueta="Modificar la cabecera"
+            (click)="editarCabecera(p)"
+            [disabled]="ocupado()"
+          >
+            <mat-icon>edit</mat-icon> Editar
+          </button>
+        }
         @if (p.acciones.validar) {
           <button mat-flat-button erpAtajo="D" (click)="validar(p)" [disabled]="ocupado()">
             <mat-icon>check</mat-icon> Validar
@@ -217,8 +230,20 @@ interface FilaVinculada {
         </div>
         <div>
           <dt>Entrega prevista</dt>
-          <dd>{{ p.entrega ?? '—' }}</dd>
+          <dd>{{ entregaTexto(p) }}</dd>
         </div>
+        @if (p.disponibilidad) {
+          <div>
+            <dt>Tiempo de entrega</dt>
+            <dd>{{ p.disponibilidad }}</dd>
+          </div>
+        }
+        @if (p.origenSolicitud) {
+          <div>
+            <dt>Origen de la solicitud</dt>
+            <dd>{{ p.origenSolicitud }}</dd>
+          </div>
+        }
         <div>
           <dt>Condición de pago</dt>
           <dd>{{ p.condicionPago ?? '—' }}</dd>
@@ -402,7 +427,7 @@ interface FilaVinculada {
           <p class="nota"><strong>Privada:</strong> {{ n }}</p>
         }
       }
-      <p class="tenue">Crear y editar pedidos siguen en el ERP actual.</p>
+      <p class="tenue">Agregar y cambiar productos del pedido sigue en el ERP actual.</p>
     } @else if (!error()) {
       <p class="tenue">Cargando…</p>
     }
@@ -663,6 +688,65 @@ export class FichaPedido {
     window.open(`/v/facturas/${r.id}`, '_blank', 'noopener');
     this.cambiada.emit();
     await this.recargar();
+  }
+
+  /** La entrega con su hora si no es medianoche (la ficha de Dolibarr la muestra así). */
+  protected entregaTexto(p: PedidoFicha): string {
+    const e = p.entregaHora;
+    if (!e) return '—';
+    return e.endsWith('00:00') ? e.slice(0, 10) : e;
+  }
+
+  protected async editarCabecera(p: PedidoFicha): Promise<void> {
+    this.ocupado.set(true);
+    let opciones;
+    try {
+      opciones = await this.api.opciones();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      return;
+    } finally {
+      this.ocupado.set(false);
+    }
+    const cambios = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCabeceraPedido, DatosCabeceraPedido, Partial<CabeceraPedido>>(
+          DialogoCabeceraPedido,
+          {
+            data: {
+              ref: p.ref,
+              borrador: p.estado === 'borrador',
+              anulado: p.estado === 'anulado',
+              opciones,
+              valores: {
+                fecha: p.fecha ?? '',
+                entrega: p.entregaHora,
+                refCliente: p.refCliente,
+                disponibilidad: p.idDisponibilidad,
+                origen: p.idOrigenSolicitud,
+                condicionPago: p.idCondicionPago,
+                modoPago: p.idModoPago,
+                notaPublica: p.notaPublica,
+                notaPrivada: p.notaPrivada,
+              },
+            },
+          },
+        )
+        .afterClosed(),
+    );
+    if (!cambios || Object.keys(cambios).length === 0) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.editar(p.id, cambios);
+      this.aviso.open(`${p.ref}: cabecera guardada.`, 'Cerrar', { duration: 5000 });
+      this.cambiada.emit();
+      await this.recargar();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   private async ejecutar(

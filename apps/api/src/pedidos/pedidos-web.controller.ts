@@ -6,7 +6,9 @@ import {
   HttpCode,
   Param,
   ParseIntPipe,
+  Patch,
   Post,
+  Query,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +22,7 @@ import {
 } from '@erp/domain/auth';
 import { FacturaDesdePedidoService } from '@erp/domain/facturacion';
 import {
+  PedidosCabeceraService,
   PedidosEdicionService,
   PedidosPdfService,
   PedidosWebService,
@@ -28,8 +31,9 @@ import {
 
 /**
  * Pedidos de venta de la aplicación web: listado, ficha (PD1), cambios de estado (PD2) y la
- * factura en borrador desde el pedido y el PDF (PD3). Permiso de Dolibarr «Leer pedidos de
- * clientes» (commande.lire); cada acción exige además el suyo. Crear y editar siguen en Dolibarr.
+ * factura en borrador desde el pedido y el PDF (PD3), y crear el pedido y cambiar su cabecera
+ * (PD4a). Permiso de Dolibarr «Leer pedidos de clientes» (commande.lire); cada acción exige además
+ * el suyo. Las líneas se editan en Dolibarr.
  */
 @ApiTags('Web: pedidos')
 @Controller('web/pedidos')
@@ -42,6 +46,7 @@ export class PedidosWebController {
     private readonly factura: FacturaDesdePedidoService,
     private readonly sesiones: SesionWebService,
     private readonly documento: PedidosPdfService,
+    private readonly cabecera: PedidosCabeceraService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoPedido> {
@@ -55,6 +60,47 @@ export class PedidosWebController {
   @ApiOperation({ summary: 'Listado con grilla del servidor y totales de lo filtrado' })
   async consulta(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.pedidos.consultar(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Get('opciones')
+  @ApiOperation({
+    summary: 'Listas del formulario: condiciones, modos, tiempos de entrega, orígenes y extras',
+  })
+  async opciones(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.cabecera.opciones(actor, await this.tiene(actor));
+  }
+
+  @Get('clientes')
+  @ApiOperation({ summary: 'Buscar clientes para un pedido nuevo (q: mínimo 2 letras)' })
+  async clientes(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q: unknown) {
+    return this.cabecera.buscarClientes(actor, q, await this.tiene(actor));
+  }
+
+  @Get('clientes/:id/contactos')
+  @ApiOperation({ summary: 'Contactos activos del cliente' })
+  async contactos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.cabecera.contactos(actor, id, await this.tiene(actor));
+  }
+
+  @Post()
+  @ApiOperation({ summary: 'Crear un pedido en borrador (ficha de integros, action=add)' })
+  @ApiResponse({ status: 400, description: '{ error } datos inválidos' })
+  async crear(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.cabecera.crear(actor, cuerpo, await this.tiene(actor));
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Cambiar la cabecera o las notas del pedido' })
+  @ApiResponse({ status: 409, description: '{ error } el estado no permite el cambio' })
+  async editar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.cabecera.editarCabecera(actor, id, cuerpo, await this.tiene(actor));
   }
 
   @Get(':id')

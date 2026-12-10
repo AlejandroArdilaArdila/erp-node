@@ -115,6 +115,16 @@ export interface DocumentoVinculado {
 export interface PedidoDetalle extends PedidoFila {
   condicionPago: string | null;
   modoPago: string | null;
+  idCondicionPago: number | null;
+  idModoPago: number | null;
+  /** Tiempo de entrega (c_availability). */
+  idDisponibilidad: number | null;
+  disponibilidad: string | null;
+  /** Origen de la solicitud (c_input_reason). */
+  idOrigenSolicitud: number | null;
+  origenSolicitud: string | null;
+  /** Fecha y hora de entrega (AAAA-MM-DD HH:MM). */
+  entregaHora: string | null;
   notaPublica: string | null;
   notaPrivada: string | null;
   validador: string | null;
@@ -222,10 +232,16 @@ export class PedidosWebRepositorio {
       sql`SELECT ${COLUMNAS}, c.note_public, c.note_private,
                  cr.code AS condicion_codigo, cr.libelle AS condicion,
                  cp.code AS modo_codigo, cp.libelle AS modo,
+                 c.fk_cond_reglement, c.fk_mode_reglement, c.fk_availability, c.fk_input_reason,
+                 av.code AS disponibilidad_codigo, av.label AS disponibilidad,
+                 ir.code AS origen_codigo, ir.label AS origen_solicitud,
+                 DATE_FORMAT(c.date_livraison, '%Y-%m-%d %H:%i') AS entrega_hora,
                  ${sql.raw(nombreUsuario('uv'))} AS validador, ${sql.raw(nombreUsuario('uc'))} AS cerrador
           FROM ${DESDE}
           LEFT JOIN ${t('c_payment_term')} cr ON cr.rowid = c.fk_cond_reglement
           LEFT JOIN ${t('c_paiement')} cp ON cp.id = c.fk_mode_reglement
+          LEFT JOIN ${t('c_availability')} av ON av.rowid = c.fk_availability
+          LEFT JOIN ${t('c_input_reason')} ir ON ir.rowid = c.fk_input_reason
           LEFT JOIN ${t('user')} uv ON uv.rowid = c.fk_user_valid
           LEFT JOIN ${t('user')} uc ON uc.rowid = c.fk_user_cloture
           WHERE c.rowid = ${id} AND ${this.alcance(entity, comercial)}`,
@@ -267,6 +283,16 @@ export class PedidosWebRepositorio {
       condicionPago:
         traduccionDolibarr(`PaymentCondition${texto(f.condicion_codigo)}`) ?? nulo(f.condicion),
       modoPago: traduccionDolibarr(`PaymentType${texto(f.modo_codigo)}`) ?? nulo(f.modo),
+      idCondicionPago: n(f.fk_cond_reglement) || null,
+      idModoPago: n(f.fk_mode_reglement) || null,
+      idDisponibilidad: n(f.fk_availability) || null,
+      disponibilidad:
+        traduccionDolibarr(`AvailabilityType${texto(f.disponibilidad_codigo)}`) ??
+        nulo(f.disponibilidad),
+      idOrigenSolicitud: n(f.fk_input_reason) || null,
+      origenSolicitud:
+        traduccionDolibarr(`DemandReasonType${texto(f.origen_codigo)}`) ?? nulo(f.origen_solicitud),
+      entregaHora: nulo(f.entrega_hora),
       notaPublica: nulo(f.note_public),
       notaPrivada: nulo(f.note_private),
       validador: nulo(f.validador),
