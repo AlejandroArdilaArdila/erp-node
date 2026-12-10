@@ -172,16 +172,16 @@ export class EgresosLibresRepositorio {
     return r as unknown as Fila[];
   }
 
-  private consultaTercero(tipo: TipoTerceroEgreso, condicion: SQL, cualquiera = false) {
+  private consultaTercero(tipo: TipoTerceroEgreso, condicion: SQL, sinRol = false) {
     if (tipo === 3) {
       return sql`SELECT u.rowid, TRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS nombre,
                         NULL AS codigo, NULLIF(TRIM(COALESCE(u.login, '')), '') AS documento
                  FROM ${t('user')} u
                  WHERE u.statut = 1 AND ${condicion}`;
     }
-    // Proveedores (fournisseur = 1) o clientes (client 1 o 3), activos; `cualquiera`: todo tercero
-    // activo (las entidades de nómina, que no siempre están marcadas como proveedor).
-    const deTipo = cualquiera
+    // Proveedores (fournisseur = 1) o clientes (client 1 o 3), activos.
+    // sinRol: fondos y entidades de seguridad social de Nómina, que no siempre son proveedores.
+    const deTipo = sinRol
       ? sql`1 = 1`
       : tipo === 2
         ? sql`s.fournisseur = 1`
@@ -204,10 +204,11 @@ export class EgresosLibresRepositorio {
     ej: LegacyEjecutor,
     tipo: TipoTerceroEgreso,
     id: number,
-    cualquiera = false,
+    /** Sociedad activa aunque no sea proveedor ni cliente. */
+    sinRol = false,
   ): Promise<TerceroEgreso | null> {
     const alias = tipo === 3 ? sql`u.rowid` : sql`s.rowid`;
-    const [f] = await this.filas(ej, this.consultaTercero(tipo, sql`${alias} = ${id}`, cualquiera));
+    const [f] = await this.filas(ej, this.consultaTercero(tipo, sql`${alias} = ${id}`, sinRol));
     return f ? this.mapearTercero(f) : null;
   }
 

@@ -5,6 +5,9 @@ import { NominaCesantiasWebController } from './nomina-cesantias-web.controller.
 import { NominaConceptosWebController } from './nomina-conceptos-web.controller.js';
 import { NominaConfiguracionAjustesWebController } from './nomina-configuracion-ajustes-web.controller.js';
 import { NominaConfiguracionWebController } from './nomina-configuracion-web.controller.js';
+import { NominaDesprendiblesWebController } from './nomina-desprendibles-web.controller.js';
+import { NominaExportacionesWebController } from './nomina-exportaciones-web.controller.js';
+import { NominaFamiliaWebController } from './nomina-familia-web.controller.js';
 import { NominaHorasExtraWebController } from './nomina-horas-extra-web.controller.js';
 import { NominaJornadaWebController } from './nomina-jornada-web.controller.js';
 import { NominaLiquidacionContratoWebController } from './nomina-liquidacion-contrato-web.controller.js';
@@ -12,6 +15,7 @@ import { NominaLiquidacionDatosWebController } from './nomina-liquidacion-datos-
 import { NominaLiquidacionWebController } from './nomina-liquidacion-web.controller.js';
 import { NominaNovedadesWebController } from './nomina-novedades-web.controller.js';
 import { NominaElectronicaWebController } from './nomina-electronica-web.controller.js';
+import { NominaPagosWebController } from './nomina-pagos-web.controller.js';
 import { NominaPerfilWebController } from './nomina-perfil-web.controller.js';
 import { NominaPrimasWebController } from './nomina-primas-web.controller.js';
 import { NominaProvisionesWebController } from './nomina-provisiones-web.controller.js';
@@ -38,6 +42,10 @@ const CONTROLADORES = [
   NominaLiquidacionDatosWebController,
   NominaTurnosWebController,
   NominaLiquidacionWebController,
+  NominaDesprendiblesWebController,
+  NominaExportacionesWebController,
+  NominaPagosWebController,
+  NominaFamiliaWebController,
 ];
 
 /** Nómina en la aplicación web (reemplaza custom/nomina de Dolibarr). */

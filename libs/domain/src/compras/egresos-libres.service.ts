@@ -13,12 +13,8 @@ import { armarConsecutivo } from '@erp/domain/facturacion';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import type { TienePermisoCompras } from './alcance-compras.service.js';
-import { errorPartidaDobleEgreso, type LibreEgreso, movimientosEgreso } from './asiento-egreso.js';
-import {
-  type CuentaLibre,
-  EgresosLibresRepositorio,
-  type TipoTerceroEgreso,
-} from './egresos-libres.repositorio.js';
+import { errorPartidaDobleEgreso, movimientosEgreso } from './asiento-egreso.js';
+import { EgresosLibresRepositorio, type TipoTerceroEgreso } from './egresos-libres.repositorio.js';
 import {
   EgresosProveedorRepositorio,
   type FacturaParaPagar,
@@ -28,19 +24,20 @@ import {
   type EgresoAnulado,
   EgresosProveedorService,
 } from './egresos-proveedor.service.js';
-import type { FotoFactura } from './factura-proveedor-auditoria.js';
 import { FacturasProveedorEdicionService } from './facturas-proveedor-edicion.service.js';
+import {
+  CANDADO_EGRESOS,
+  type EgresoLibreRegistrado,
+  MotorEgresosService,
+} from './motor-egresos.service.js';
+
+export type { EgresoLibreRegistrado } from './motor-egresos.service.js';
 
 const VALOR = /^\d{1,15}(\.\d{1,2})?$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const DOC_TYPE = 'certificado_egreso';
 const CERO = Decimal.CERO;
 const TIPOS: Record<string, TipoTerceroEgreso> = { cliente: 1, proveedor: 2, empleado: 3 };
-const NOMBRE_TIPO: Record<TipoTerceroEgreso, string> = {
-  1: 'Cliente',
-  2: 'Proveedor',
-  3: 'Usuario',
-};
 
 const dinero = (mensaje: string) =>
   z
@@ -108,13 +105,6 @@ const esquema = z
   })
   .strict();
 
-export interface EgresoLibreRegistrado {
-  idEgreso: number;
-  ref: string;
-  /** Facturas de proveedor que quedaron pagadas por sus líneas amarradas. */
-  pagadas: number[];
-}
-
 const esquemaAnticipo = z
   .object({
     idProveedor: z.number({ error: 'Elija el proveedor' }).int().positive(),
@@ -148,20 +138,6 @@ const esquemaAnticipo = z
 const SIN_CUENTA_ANTICIPO =
   'Debe configurar la cuenta contable de anticipo de Egreso en Configuración > Integros antes de continuar.';
 
-/** Línea ya revisada, con su cuenta del PUC y su banco (si mueve uno). */
-interface LineaRevisada {
-  cuenta: CuentaLibre;
-  detalle: string;
-  descripcion: string;
-  debito: Decimal;
-  credito: Decimal;
-  base: string | null;
-  idCuentaBancaria: number | null;
-  /** Banco que mueve la línea (su cuenta contable es de una cuenta bancaria). */
-  banco: { id: number; nombre: string; caja: boolean } | null;
-  factura: FacturaParaPagar | null;
-}
-
 /**
  * Comprobante de egreso libre (tipo 3): integros egresos_form.php con "Libre" (guardarPago y luego
  * validarPago, aquí en una transacción). El dinero sale de una o varias cuentas bancarias (o de
@@ -181,6 +157,7 @@ export class EgresosLibresService {
     private readonly constantes: ConstantesService,
     private readonly periodos: PeriodosCerradosService,
     private readonly reloj: Reloj,
+    private readonly motor: MotorEgresosService,
   ) {}
 
   /** integros.egresos.write ("Egresos Contables"): integros solo lo usa en el menú. */
@@ -305,26 +282,10 @@ export class EgresosLibresService {
       });
     }
 
-    const cerrado = await this.periodos.validarFecha(
-      actor.entity,
-      e.fecha,
-      DOC_TYPE,
-      'crear un documento con esa fecha',
-      { idUsuario: actor.id, origen: 'egresos-libres' },
-    );
-    if (cerrado) throw new ConflictException({ error: cerrado });
-    const cfg = await this.constantes.valores([
-      'INTEGROS_COMPROBANTEEGRESOS_MASCARA',
-      'INTEGROS_CUENTA_ANTICIPO_EGRESO',
-    ]);
-    const mascara = (cfg.get('INTEGROS_COMPROBANTEEGRESOS_MASCARA') ?? '').trim();
-    if (mascara === '') {
-      throw new ConflictException({
-        error: 'Por favor configure la MASCARA de numeración en el módulo.',
-      });
-    }
+    const previo = await this.motor.previo(actor, e.fecha, 'egresos-libres');
     // Decisión del usuario: un anticipo se hace con "Nuevo anticipo", no con una línea a su cuenta
     // (integros generaba un anticipo suelto, "ANTICIPO-GENERADO", que quedaba huérfano al anular).
+    const cfg = await this.constantes.valores(['INTEGROS_CUENTA_ANTICIPO_EGRESO']);
     const cuentaAnticipo = (cfg.get('INTEGROS_CUENTA_ANTICIPO_EGRESO') ?? '').trim();
     const aAnticipo = lineas.findIndex((l) => cuentaAnticipo !== '' && l.cuenta === cuentaAnticipo);
     if (aAnticipo >= 0) {
@@ -332,324 +293,28 @@ export class EgresosLibresService {
         error: `Línea ${aAnticipo + 1}: la cuenta ${cuentaAnticipo} es la de anticipos a proveedores; para un anticipo use "Nuevo anticipo".`,
       });
     }
-    const ahora = formatearFechaHora(this.reloj.ahora());
-    // validarPago numera con la fecha de hoy (get_next_value sin fecha).
-    const prueba = armarConsecutivo(mascara, ahora.slice(0, 10), []);
-    if (!prueba) {
-      throw new ConflictException({
-        error: `La máscara de numeración ${mascara} no la maneja aún la aplicación web: registre el egreso en integros.`,
-      });
-    }
 
-    return this.transacciones.ejecutarConBloqueo('egresos-consecutivo', async (tx) => {
-      const tercero = await this.libres.tercero(
+    // El cuerpo (tercero, cuentas, PUC, cruces, consecutivo, asiento, banco y auditoría) es el del
+    // motor de egresos, que también usa Nómina dentro de su propia transacción.
+    return this.transacciones.ejecutarConBloqueo(CANDADO_EGRESOS, async (tx) => {
+      const registrado = await this.motor.registrarLibreEnTx(
         tx,
-        tipoTercero,
-        e.idTercero,
-        opciones.terceroActivo === true,
-      );
-      if (!tercero) {
-        throw new NotFoundException({
-          error: `El ${NOMBRE_TIPO[tipoTercero].toLowerCase()} del egreso no existe o está inactivo.`,
-        });
-      }
-
-      // Cuentas bancarias de donde sale el dinero.
-      const cuentasBanco = new Map(
-        (await this.repositorio.cuentasBancariasPorId(tx, idsCuentas, actor.entity)).map((c) => [
-          c.id,
-          c,
-        ]),
-      );
-      for (const m of e.medios) {
-        const c = cuentasBanco.get(m.idCuenta);
-        if (!c || c.cerrada) {
-          throw new BadRequestException({
-            error: 'La cuenta de donde sale el dinero no existe o está cerrada.',
-          });
-        }
-        if (!c.contable) {
-          throw new ConflictException({
-            error: `La cuenta ${c.nombre} no tiene cuenta contable (${c.numeroCuenta || 'vacía'}): configúrela antes de usarla.`,
-          });
-        }
-      }
-
-      // Líneas: cuenta del PUC (hoja y activa), banco que mueven y factura que cruzan.
-      const puc = await this.libres.cuentas(tx, [...new Set(lineas.map((l) => l.cuenta))]);
-      const bancos = await this.libres.bancosPorCuenta(tx, actor.entity);
-      const idsFacturas = [
-        ...new Set(lineas.flatMap((l) => (l.idFactura ? [l.idFactura] : []))),
-      ].sort((a, b) => a - b);
-      const facturas = new Map(
-        (await this.repositorio.facturas(tx, idsFacturas, actor.entity, true)).map((f) => [
-          f.id,
-          f,
-        ]),
-      );
-      const revisadas: LineaRevisada[] = [];
-      for (const [i, l] of lineas.entries()) {
-        const n = i + 1;
-        const cuenta = puc.get(l.cuenta);
-        // Corrige integros: no revisaba que la cuenta existiera, fuera hoja ni estuviera activa.
-        if (!cuenta)
-          throw new ConflictException({
-            error: `Línea ${n}: la cuenta ${l.cuenta} no existe en el plan de cuentas.`,
-          });
-        if (!cuenta.activa)
-          throw new ConflictException({
-            error: `Línea ${n}: la cuenta ${l.cuenta} está inactiva.`,
-          });
-        if (!cuenta.hoja) {
-          throw new ConflictException({
-            error: `Línea ${n}: la cuenta ${l.cuenta} tiene subcuentas; use una de ellas.`,
-          });
-        }
-        let factura: FacturaParaPagar | null = null;
-        let banco: LineaRevisada['banco'] = null;
-        if (l.idFactura) {
-          factura = facturas.get(l.idFactura) ?? null;
-          if (!factura)
-            throw new NotFoundException({
-              error: `La factura de proveedor #${l.idFactura} no existe.`,
-            });
-          await this.revisarCruce(tx, n, l, factura, tipoTercero, e.idTercero);
-        } else {
-          const candidatos = bancos.get(l.cuenta.trim()) ?? [];
-          if (candidatos.length === 1) banco = candidatos[0] ?? null;
-          if (candidatos.length > 1) {
-            banco = candidatos.find((b) => b.id === l.idCuentaBancaria) ?? null;
-            if (!banco) {
-              throw new ConflictException({
-                error: `El comprobante mueve cuentas de bancos. Línea libre ${n} (cuenta ${l.cuenta}): elige a qué banco corresponde (${candidatos.map((b) => b.nombre).join(', ')}).`,
-              });
-            }
-          }
-        }
-        revisadas.push({
-          cuenta,
-          detalle: factura ? factura.ref : l.detalle,
-          descripcion: l.descripcion,
-          debito: l.debito,
-          credito: l.credito,
-          base: l.base || null,
-          idCuentaBancaria:
-            banco && (bancos.get(l.cuenta.trim()) ?? []).length > 1 ? banco.id : null,
-          banco,
-          factura,
-        });
-      }
-      // Lo cruzado de cada factura no pasa de su saldo.
-      for (const f of facturas.values()) {
-        const cruzado = suma(revisadas.filter((l) => l.factura?.id === f.id).map((l) => l.debito));
-        const falta = pendiente(f);
-        if (cruzado.mayorQue(falta)) {
-          throw new ConflictException({
-            error: `${f.ref}: cruza ${dineroEgreso(cruzado.toString())} y su saldo es ${dineroEgreso(falta.toString())}.`,
-          });
-        }
-      }
-
-      // Encabezado, medios y líneas (guardarPago tipo 3).
-      const antes = new Map<number, FotoFactura>();
-      for (const id of idsFacturas)
-        antes.set(id, await this.edicion.fotoAuditoria(tx, id, actor.entity));
-      const idEgreso = await this.repositorio.crearEgreso(tx, {
-        idProveedor: e.idTercero,
-        total: salida.toString(),
-        observacion: e.observacion,
-        fecha: `${e.fecha} 00:00:00`,
-        idUsuario: actor.id,
-        ahora,
-        tipo: 3,
-        tipoTercero,
-      });
-      for (const m of e.medios) {
-        await this.repositorio.metodoEgreso(tx, {
-          idEgreso,
-          idCuenta: m.idCuenta,
-          valor: m.valor,
-          cuentaContable: cuentasBanco.get(m.idCuenta)?.numeroCuenta ?? null,
-        });
-      }
-      for (const l of revisadas) {
-        await this.repositorio.movimientoEgreso(tx, {
-          idEgreso,
-          cuenta: l.cuenta.codigo,
-          detalle: l.detalle,
-          descripcion: l.descripcion,
-          debito: l.debito.toString(),
-          credito: l.credito.toString(),
-          idFactura: l.factura?.id ?? null,
-          base: l.base,
-          idCuentaBancaria: l.idCuentaBancaria,
-        });
-      }
-
-      // Validación: consecutivo bajo el candado y estado 10.
-      const existentes = await this.repositorio.refsEgreso(tx, prueba.like);
-      const ref = (armarConsecutivo(mascara, ahora.slice(0, 10), existentes) ?? prueba).ref;
-      await this.repositorio.validarEgreso(tx, { id: idEgreso, ref, idUsuario: actor.id, ahora });
-
-      // Asiento certificado_egreso: bancos al crédito y las líneas como getMovimientoLibre.
-      const libresAsiento: LibreEgreso[] = revisadas.map((l) => ({
-        cuenta: l.cuenta.codigo,
-        nombre: l.cuenta.nombre,
-        grupo: l.cuenta.grupo,
-        debito: l.debito.toString(),
-        credito: l.credito.toString(),
-        detalle: l.detalle,
-        descripcion: l.descripcion,
-        idFactura: l.factura?.id ?? null,
-        base: l.base,
-      }));
-      const movimientos = movimientosEgreso({
-        idEgreso,
-        // Subcuenta: integros pone el code_client en las líneas si el tercero es proveedor y en los
-        // bancos si es cliente.
-        codigoTercero: tipoTercero === 2 ? tercero.codigo : null,
-        subcuentaBancos: tipoTercero === 1 ? tercero.codigo : null,
-        medios: e.medios.map((m) => {
-          const c = cuentasBanco.get(m.idCuenta)?.contable;
-          return {
-            cuenta: c?.codigo ?? '',
-            nombre: c?.nombre ?? null,
-            grupo: c?.grupo ?? null,
-            valor: m.valor,
-          };
-        }),
-        facturas: [],
-        libres: libresAsiento,
-      });
-      const partida = errorPartidaDobleEgreso(movimientos);
-      if (partida) throw new ConflictException({ error: partida });
-      const fecha = await this.periodos.fechaParaContabilizar(tx, actor.entity, e.fecha, DOC_TYPE, {
-        idUsuario: actor.id,
-        origen: 'egresos-libres',
-        idDoc: idEgreso,
-        docRef: ref,
-      });
-      if ('error' in fecha) throw new ConflictException({ error: fecha.error });
-      try {
-        await this.repositorio.asiento(tx, {
-          idEgreso,
-          ref,
-          fecha: `${fecha.fecha} 00:00:00`,
-          fechaDocumento: `${fecha.original ?? fecha.fecha} 00:00:00`,
-          idProveedor: e.idTercero,
-          descripcion: e.observacion,
-          idUsuario: actor.id,
-          movimientos,
+        actor,
+        {
           tipoTercero,
-        });
-      } catch (err) {
-        const msg = await this.periodos.mensajeDesdeError(
-          actor.entity,
-          err,
-          'contabilizar este documento',
-        );
-        if (msg) throw new ConflictException({ error: msg });
-        throw err;
-      }
-
-      // Banco: lo que sale por cada medio más lo que mueven las líneas en cuentas de bancos, una
-      // línea por cuenta bancaria (integros: una por medio y luego "cuadra" con UPDATE o líneas
-      // sueltas; aquí el valor sale directo del asiento).
-      const porBanco = new Map<number, { monto: Decimal; caja: boolean }>();
-      for (const m of e.medios) {
-        const c = cuentasBanco.get(m.idCuenta);
-        porBanco.set(m.idCuenta, {
-          monto: CERO.restar(Decimal.desdeTexto(m.valor)),
-          caja: c?.caja ?? false,
-        });
-      }
-      for (const l of revisadas) {
-        if (!l.banco) continue;
-        const x = porBanco.get(l.banco.id) ?? { monto: CERO, caja: l.banco.caja };
-        porBanco.set(l.banco.id, { ...x, monto: x.monto.sumar(l.debito).restar(l.credito) });
-      }
-      // Corrige integros: la etiqueta llevaba el HTML de la observación y el enlace iba a Nómina.
-      const etiqueta =
-        e.observacion.trim() !== '' ? e.observacion.trim().slice(0, 250) : `Egreso ${ref}`;
-      for (const [idCuenta, b] of porBanco) {
-        if (!b.monto.redondear(2).absoluto().mayorQue(CERO)) continue;
-        await this.repositorio.lineaBanco(tx, {
-          idEgreso,
-          ref,
-          idCuenta,
+          idTercero: e.idTercero,
+          ...(opciones.terceroActivo === true ? { terceroSinRol: true } : {}),
           fecha: e.fecha,
-          valor: b.monto.absoluto().toString(),
-          monto: b.monto.redondear(2).toString(),
-          codigoModo: b.caja ? 'LIQ' : 'VIR',
-          idProveedor: e.idTercero,
-          nombreProveedor: tercero.nombre,
-          idUsuario: actor.id,
-          ahora,
-          etiqueta,
-          tipoTercero,
-        });
-      }
-
-      // Facturas que sus líneas dejan saldadas: pagadas, con su evento y auditoría.
-      const pagadas: number[] = [];
-      for (const f of facturas.values()) {
-        const cruzado = suma(revisadas.filter((l) => l.factura?.id === f.id).map((l) => l.debito));
-        if (pendiente(f).restar(cruzado).mayorQue(CERO)) continue;
-        await this.repositorio.marcarPagada(tx, f.id, actor.id, ahora);
-        await this.edicion.auditarPagada(tx, actor, f, antes.get(f.id) as FotoFactura, ahora);
-        pagadas.push(f.id);
-      }
-
-      // Auditoría del egreso (foto de integrosPagosTabsFoto).
-      const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> =
-        [];
-      const poner = (campo: string, et: string, v: string) => {
-        if (v !== '') cambios.push({ campo, etiqueta: et, antes: '', despues: v });
-      };
-      poner('ref', 'Referencia', ref);
-      poner('estado', 'Estado', 'Validado');
-      poner('fecha_recibido', 'Fecha de elaboración', e.fecha);
-      poner('tipo', 'Tipo', 'Libre');
-      poner(
-        'fk_soc',
-        'Tercero',
-        tercero.nombre ? `${NOMBRE_TIPO[tipoTercero]}: ${tercero.nombre}` : '',
+          observacion: e.observacion,
+          medios: e.medios,
+          lineas,
+          origen: 'egresos-libres',
+        },
+        previo,
+        this.edicion,
       );
-      poner('amount', 'Valor a pagar', dineroEgreso(salida.toString()));
-      poner('observacion', 'Observaciones', e.observacion);
-      poner('fk_user_creat', 'Creado por', actor.login);
-      for (const m of e.medios) {
-        poner(
-          `metodo_${m.idCuenta}`,
-          `Método de pago: ${cuentasBanco.get(m.idCuenta)?.nombre || `#${m.idCuenta}`}`,
-          dineroEgreso(m.valor),
-        );
-      }
-      const orden = new Map<string, number>();
-      for (const l of revisadas) {
-        const cta = l.cuenta.codigo;
-        const k = (orden.get(cta) ?? 0) + 1;
-        orden.set(cta, k);
-        const partes = [
-          ...(l.debito.mayorQue(CERO) ? [`Débito ${dineroEgreso(l.debito.toString())}`] : []),
-          ...(l.credito.mayorQue(CERO) ? [`Crédito ${dineroEgreso(l.credito.toString())}`] : []),
-          `Detalle: ${l.detalle}`,
-          `Descripción: ${l.descripcion}`,
-          ...(l.base && Decimal.desdeTexto(l.base).mayorQue(CERO)
-            ? [`Base: ${dineroEgreso(l.base)}`]
-            : []),
-          ...(l.factura ? [`Documento: ${l.factura.ref}`] : []),
-        ];
-        poner(
-          `mov_${cta}_${k}`,
-          `Línea contable ${`${cta} ${l.cuenta.nombre}`.trim()}${k > 1 ? ` (${k})` : ''}`,
-          partes.join(' · '),
-        );
-      }
-      await this.repositorio.auditoriaEgreso(tx, { idEgreso, idUsuario: actor.id, ahora, cambios });
-      if (alRegistrar) await alRegistrar(tx, { idEgreso, ref });
-
-      return { idEgreso, ref, pagadas };
+      if (alRegistrar) await alRegistrar(tx, registrado);
+      return registrado;
     });
   }
 
@@ -859,51 +524,6 @@ export class EgresosLibresService {
   ) {
     this.exigir(actor, tiene);
     return this.repositorio.anticiposConSaldo(idProveedor);
-  }
-
-  /**
-   * Línea amarrada a una factura de proveedor (procesarCrucesLineasComprobante): al débito de su
-   * cuenta por pagar principal, del mismo proveedor del egreso, factura validada con saldo.
-   */
-  private async revisarCruce(
-    tx: Parameters<EgresosProveedorRepositorio['cuentasPorPagarDelAsiento']>[0],
-    n: number,
-    l: { cuenta: string; debito: Decimal },
-    f: FacturaParaPagar,
-    tipoTercero: TipoTerceroEgreso,
-    idTercero: number,
-  ) {
-    if (tipoTercero !== 2 || f.idTercero !== idTercero) {
-      throw new ConflictException({
-        error: `Línea ${n}: la factura ${f.ref} no es del proveedor del egreso.`,
-      });
-    }
-    if (f.estado !== 1 || f.pagada || f.tipo !== 0) {
-      throw new ConflictException({
-        error: `Línea ${n}: la factura ${f.ref} no está pendiente de pago.`,
-      });
-    }
-    if (!l.debito.mayorQue(CERO)) {
-      throw new ConflictException({
-        error: `${f.ref}: la línea está al crédito y eso aumenta su saldo; para cruzarla va al débito.`,
-      });
-    }
-    const cuentas = await this.repositorio.cuentasPorPagarDelAsiento(tx, f.id, f.ref);
-    const principal = cuentas.reduce<(typeof cuentas)[number] | null>(
-      (m, c) =>
-        !m ||
-        Decimal.desdeTexto(c.neto ?? '0')
-          .absoluto()
-          .mayorQue(Decimal.desdeTexto(m.neto ?? '0').absoluto())
-          ? c
-          : m,
-      null,
-    );
-    if (!principal || principal.codigo !== l.cuenta) {
-      throw new ConflictException({
-        error: `Línea ${n}: para cruzar la factura ${f.ref} use su cuenta por pagar${principal ? ` (${principal.codigo})` : ''}.`,
-      });
-    }
   }
 
   /**

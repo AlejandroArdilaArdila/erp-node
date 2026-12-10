@@ -4491,8 +4491,8 @@ Pendiente / por decidir:
 - No se bloquea por nómina validada en esas fechas ni por saldo insuficiente (como el PHP).
 - Subir a `prestaciones/`: la excepción "tiempo parcial sin salud" y los aportes del empleador sobre
   el anticipo. Llevar la foto del empleado (`SoportesNovedadService.foto`) a `comun/`.
-- No portados: `registrarEgresoVacaciones`, `anularAnticipoVacaciones`, `getMetodosPago`
-  (contabilidad), `exportXlsx`; de `api_nomina`, `vacations*`, `vacationsAvailable`,
+- No portados: `getMetodosPago` (contabilidad), `exportXlsx` (`registrarEgresoVacaciones` y
+  `anularAnticipoVacaciones` pasaron al orquestador de pagos, `docs/nomina-pagos.md`); de `api_nomina`, `vacations*`, `vacationsAvailable`,
   `compare-dates` (solo los usa `vacaciones_cardcopy.php`) y `vacations-pdf` (sin llamadas).
 - Falta la foto "antes" de la auditoría (`nominaViaticosAuditoriaDesdeApi('vacaciones')`).
 
@@ -4588,6 +4588,12 @@ Corrige Dolibarr:
 - Reinicio en una transacción con `FOR UPDATE`; período contable cerrado responde 409 (antes HTTP 200
   con status 300).
 
+Igual que Dolibarr 0284074 (2026-12-04): lo pagado en nómina por vacaciones
+(`valor_vacaciones_periodo`) se cuenta desde la misma fecha que los días de vacaciones (la "desde" de
+Cuadrar valores, `desdeVacaciones`, si se movió). Antes contaba desde el inicio de prestaciones y
+restaba vacaciones pagadas antes de esa fecha, dejando el valor en 0. Prueba en
+`liquidacion-contrato.service.spec.ts`.
+
 Pendiente / por decidir:
 
 - El PDF (`pdf_generator_liquidador`) se sigue generando desde Dolibarr.
@@ -4682,6 +4688,94 @@ ausente (un día de menos por novedad) y la liquidación de contrato buscaba la 
 
 Los intereses de cesantías que recibe la pantalla de liquidación (`intereses-cesantias`) salen ahora
 del bloque de cesantías (`CesantiasService.interesesRegistrados`), en pesos enteros como antes.
+
+### Aplicación web: desprendible de pago de nómina (reemplaza custom/nomina: getPdfPayroll, exportDesprendibles, exportZipEmpleados, desprendibles-correo-datos, desprendible-correo-enviar y liquidador_document.php)
+
+Etapa 3 de nómina, solo API. `/api/web/nomina/desprendibles` (`:id` = fila del empleado en
+`llx_nomina_liquidador`, `:idNomina` = `llx_liquidaciones_totales`):
+
+- `GET :id/pdf` (en línea) y `GET :id/contenido` (lo que dice, sin dibujar): `nomina.liquidador.read`.
+- `GET nominas/:idNomina/zip` (un PDF por empleado no excluido, `<cédula> <apellidos> <nombres>.pdf`,
+  y `NO_GENERADOS.txt` con los que fallen) y `POST zip` `{ids}` (`Nomina_empleado_<id>.pdf`):
+  `nomina.liquidador.read`.
+- `GET nominas/:idNomina/correo[?fk_user=]` (remitentes, plantillas `nomina_send`, variables y
+  empleados con su correo validado, formato y MX): `nomina.liquidador.read`.
+- `POST nominas/:idNomina/correo` (UN empleado por llamada; `directo: 1` usa la plantilla y el
+  remitente predeterminados): `nomina.liquidador.write`. Deja el historial de la liquidación con la
+  acción `correo` (`NominasService.registrarAccion`).
+- `GET :id/documentos` y `GET :id/documentos/:nombre[?ver=1]` (`documents/nomina/liquidador/<ref>`,
+  solo consulta): `nomina.liquidador.read`.
+
+El contenido (`desprendibles/desprendible.ts`, puro) y el dibujo (`desprendible-pdf.ts`, pdfkit,
+Times, A4) van aparte: mismo orden, textos y tamaños que `writeFilePayroll`. El PDF se genera en
+memoria; el correo lo adjunta sin pasar por disco. El logo sale de `logoEmpresaPdf` (ahora exportado
+por `@erp/domain/compras`).
+
+Corrige Dolibarr:
+
+- Nada pedía permisos y el SQL se armaba interpolando el id.
+- **Total neto**: `$object->total_neto =+ $interes` cambiaba el neto por el interés de cesantías.
+  Ahora sale el `total_neto` guardado (que ya incluye los intereses) y la línea "Interés de
+  cesantías" sale de `intereses_cesantias` de la fila cuando es mayor que 0. Antes solo salía si el
+  período empezaba el 16 de enero, por `if ($conf->global->TIPO_NOMINA = 2)` (asignación, no
+  comparación) y leyendo `llx_cesantias` del año anterior.
+- **Salario básico**: el `basico` de la fila (el del período), no `u.salary` (el actual, que cambia
+  con los aumentos). Si la fila no lo trae, el actual.
+- **Días por novedad**: sumaba los días completos de toda incapacidad, licencia o inasistencia que
+  tocara el período, también la parte de otro período, y contaba la que regresaba el primer día
+  (`fin >= inicio`). Ahora la fecha final es el día de regreso (como Turnos y `novedadesNoComputables`)
+  y, si la novedad cruza el período, solo cuentan los días calendario de adentro; las observaciones
+  muestran esos mismos días.
+- La consulta de rentas exentas tenía un error de SQL (`re.rowid re.label`) y las tres consultas de
+  retenciones no se imprimían: no se portan.
+- El encabezado de la empresa con correo, web y teléfono se montaba sobre el título (Y fija 24): el
+  título baja si hace falta.
+- `exportZipEmpleados` omitía en silencio las filas que no se pudieran generar: ahora van en
+  `NO_GENERADOS.txt`; dos empleados con el mismo nombre ya no se pisan en el ZIP.
+- Los errores del envío (sin correo, correo inválido, sin remitente, sin asunto, correo desactivado,
+  fallo SMTP) salen como `{error, email}` con 4xx/503 en vez de `status: 0` con 200.
+
+Pendiente / por decidir:
+
+- **Permiso para enviar**: se pidió `nomina.liquidador.write` (el PHP no pedía nada). Confirmar.
+- **Formato de los valores**: `price()` en es_CO con al menos min(`MAIN_MAX_DECIMALS_UNIT`,
+  `MAIN_MAX_DECIMALS_TOT`) decimales (`1.750.905,00`). Comparar con un PDF real de Dolibarr de la
+  misma instalación (no se pudo ver el PDF generado: el servidor no tiene con qué rasterizarlo).
+- `addUserAction` ("El usuario X presionó el botón para Crear Liquidaciónes…", hora en formato de
+  12 h) no se porta: ver el PDF no deja rastro. ¿Hace falta registrarlo?
+- La pestaña Documentos es solo consulta (subir y borrar quedan para cuando haya pantalla).
+- Sin filtro por entidad, como el resto de la nómina (una entidad por instalación).
+- Variables de correo: solo las de `NominaCorreo::variables()`; las comunes de Dolibarr
+  (`__MYCOMPANY_*__`, `__USER_EMAIL__`…) no se sustituyen.
+- El MX se consulta con el DNS del servidor; si el DNS no responde se da el dominio por bueno.
+
+### Aplicación web: exportaciones del listado de nómina (reemplaza custom/nomina: exportXlsx, exportPdf, exportZipNominas y exportMergeNominas de api_nomina)
+
+Etapa 3 de nómina, solo API. `/api/web/nomina/exportaciones` (todas `POST`, `nomina.liquidador.read`,
+descarga como adjunto): `xlsx` (`{idNomina}`), `pdf` (`{idNomina}`), `zip` (`{ids}`, un PDF por
+nómina) y `pdf-combinado` (`{ids}`). Usan `NominasConsultasService.detalleCompleto`: el archivo trae
+lo mismo que la consulta en pantalla. Cada PDF deja su línea en `llx_user_historial`, como el PHP.
+
+Corrige Dolibarr:
+
+- TOTALES del Excel solo en algunas columnas: ahora todas las de dinero (prima, vacaciones,
+  licencias, otros devengos, intereses de cesantías).
+- Consolidado del PDF: "Bonificación ocasional" siempre 0, "Retención" mal sumada y "Otras
+  deducciones" con el valor del último empleado; ahora sumado con Decimal.
+- "Salario básico" mostraba el devengado (duplicado con "Salario devengado"); faltaban prima,
+  vacaciones, licencias y otros devengos (ahora en "Otros devengos") y los intereses de cesantías: el
+  total devengado y el neto ahora cuadran con sus columnas.
+- Las celdas medían 368 mm y se salían de la página; dos nóminas con la misma ref (o sin ref) se
+  pisaban en el ZIP; hora del log en formato de 12 horas; sin permisos.
+
+Pendiente / por decidir:
+
+- `CrearColillaXls.php` no se porta: nada lo llama y está roto (`$liquidacion` sin definir).
+  `excel_custom.modules.php` no lo usan estas exportaciones.
+- ZIP y PDF combinado no tenían quién los llamara en el PHP; se portaron igual. El combinado ya no
+  fusiona PDFs (TCPDI): dibuja todas las nóminas en un documento, cada una desde página nueva.
+- Límites nuevos: 60 nóminas por petición (las que no existen se saltan) y 4.500 filas en el Excel
+  (413).
 
 ### Aplicación web: pantallas de nómina N0 y N1 (configuración, perfil y cuentas del empleado)
 
@@ -5587,3 +5681,105 @@ Correcciones respecto al ERP actual:
   se ven.
 - **La cola de la tienda quedaba sin referencia** al marcar un producto que no estaba en ella; ahora
   guarda la referencia del producto.
+
+### Nómina: orquestador único de pagos, fase 1 (reemplaza custom/nomina: registrarEgresoVacaciones, anularAnticipoVacaciones y registrarEgresoCesantias)
+
+Todo egreso de nómina pasa por `PagosNominaService` (diseño en `docs/nomina-pagos.md`). Fase 1:
+anticipo de vacaciones y cesantías al fondo, registrar y anular, en
+`POST /api/web/nomina/pagos/:origen/:id` y `.../anular` con `nomina.liquidador.write`. El motor de
+egresos de compras queda en un módulo pequeño (`MotorEgresosModule`) que usan compras y nómina
+dentro de su propia transacción; las pruebas de compras siguen en verde.
+
+Corrige Dolibarr (cada uno con su prueba en `libs/domain/src/nomina/pagos/*.spec.ts`):
+
+- **Monto del navegador:** `registrarEgresoVacaciones` y `registrarEgresoCesantias` tomaban
+  `totalNeto` del navegador (vacaciones lo comparaba ±1; cesantías lo usaba tal cual como total del
+  egreso). Ahora el servidor recalcula (vacación guardada / `valor_cesantias`), `totalNeto` se ignora
+  y los medios deben sumar exactamente el neto («el monto del cliente se ignora», «los medios deben
+  sumar exactamente el neto»).
+- **Banco sin cuenta contable:** cesantías no lo revisaba (`errorBancosSinCuenta` solo estaba en
+  vacaciones). Ahora toda cuenta bancaria debe tener cuenta contable válida, antes de escribir nada
+  («banco sin cuenta contable»).
+- **Cesantías sin forma de anular:** el pago al fondo no se podía anular desde Nómina y el egreso
+  quedaba bloqueado en Egresos («lo generó Nómina»). Ahora se anula por la reversa del motor
+  («el pago al fondo se puede anular»).
+- **Pagar dos veces:** el PHP revisaba el egreso vigente sin bloquear la fila; dos clics simultáneos
+  podían generar dos egresos. Ahora la fila origen se bloquea (`FOR UPDATE`) bajo los candados de
+  egresos y notas («no paga dos veces»).
+- **Nota y egreso por separado:** cada uno se validaba con su propio `validarPago`; ahora nota,
+  egreso y vínculo van en una sola transacción, y las cuentas de la nota se revisan en el PUC
+  (existe, activa, sin subcuentas) («cuenta de la nota fuera del PUC»).
+- **Empresa del empleado:** el PHP no revisaba la entidad; la cesantía y la vacación se buscan solo
+  entre usuarios de la entidad de quien paga (en el SQL; sin prueba unitaria porque las pruebas no
+  usan base de datos).
+
+Decisiones tomadas (revisar):
+
+- Permiso: `nomina.liquidador.write` para pagar y anular (el PHP no pedía ninguno en estas rutas).
+- Sin máscara de notas por tipo (`INTEGROS_NOTACONTABLE_MASCARA_POR_TIPO`), la nota de causación
+  queda sin tipo (como `nominaTipoNotaCausacion`). Con máscara por tipo la web responde que aún no la
+  maneja (igual que las demás notas generadas): crear el tipo «Causación de nómina» sigue en Dolibarr.
+- Anular deja `fk_egreso` en la vacación / cesantía apuntando al egreso anulado (como el PHP): todas
+  las lecturas filtran por estado 10.
+- Un anticipo de vacaciones antiguo (egreso en `vacaciones.fk_egreso` sin fila en
+  `nomina_vacaciones_pagos`) no se anula desde aquí (como el PHP).
+
+Decisiones abiertas para el equipo:
+
+1. **Pago de más a un empleado** (fase 2, diferencias en nóminas ya pagadas): ¿deducción automática
+   en la siguiente nómina o cuenta por cobrar al empleado?
+2. **Anticipo pagado por fuera** (en efectivo o desde otro sistema): ¿se registra un egreso de
+   caja/banco o solo el registro del anticipo sin asiento?
+3. **¿Se permite anular egresos de nómina?** Hoy: sí, solo sin movimientos de banco conciliados y
+   con el periodo abierto. Con el periodo cerrado responde 409 (no hace asiento contrario como
+   Compras). ¿Se deja así, se permite la reversa con fecha de hoy o se prohíbe del todo?
+
+Pendiente (siguientes fases): neto de la nómina, prima y su anticipo, pagos a entidades de seguridad
+social, liquidación de contrato; las pantallas web (Angular) de pago y anulación.
+
+### Aplicación web: familia del empleado (reemplaza custom/nomina: api_familia y nomina_familia, Dolibarr 7542990)
+
+Solo API: `/api/web/nomina/familia` (empleado, guardar, eliminar, listado y su Excel), permiso
+`nomina.liquidador.write`. Detalle en `docs/nomina.md`.
+
+**Requiere actualizar el módulo nómina en Dolibarr antes de usarse:** la tabla
+`llx_nomina_empleado_familia` (`sql/llx_nomina_empleado_familia.sql` del módulo) no existe todavía en
+producción; la crea Dolibarr al actualizar el módulo. Mientras tanto las rutas responden 503 con
+`{ error }`. erp-node no la crea (nunca `CREATE`/`ALTER` sobre la base de Dolibarr).
+
+Corrige Dolibarr:
+
+- `empleado/{id}` y `guardar` no revisaban que el empleado fuera de la entidad (se podía registrar
+  familia a un usuario de otra entidad o inexistente): ahora 404 («empleado de otra entidad: 404»).
+- La regla del contacto principal se leía y escribía sin bloqueo: dos guardados a la vez podían dejar
+  dos principales o ninguno. Ahora la fila del empleado se bloquea (`FOR UPDATE`) en la transacción
+  de guardar y de eliminar («el primer contacto de emergencia queda principal, con el empleado
+  bloqueado»).
+- Errores con el status propio: registro inexistente 404 (antes 400).
+
+Pendiente:
+
+- Las variables en los documentos del empleado (`NominaDocumentos`) quedan listas en
+  `FamiliaService.variablesEmpleado`, pero los documentos del empleado aún no están portados.
+- La impresión del listado (grilla) es de la pantalla web, que no hace parte de esta entrega.
+
+## Mezcla de feat/nomina (Yeison) en feat/tablero-inicio (2026-12-10)
+
+Se mezclaron desprendibles y exportaciones, el orquestador de pagos de nómina (anticipo de
+vacaciones y cesantías al fondo), la corrección de vacaciones en la liquidación de contrato y la
+familia del empleado. Todo es API: todavía no tienen pantalla en la web.
+
+- **Egresos:** se tomó el motor de egresos de Yeison (`motor-egresos.service.ts`) y se le agregaron
+  los ganchos que usan Provisiones y el egreso de nómina (`alRegistrar`, `terceroActivo` →
+  `terceroSinRol`, `alAnular`), ejecutados en la misma transacción después del motor. Los
+  comparadores de egresos (libres, proveedor, nómina, pagos a entidades) dan 0 diferencias; se
+  actualizaron para pasar el motor.
+- **Permisos:** `sql/2026-12-10_nomina-pagos-familia.sql` (UPDATE de `llx_cesantias`; la tabla de
+  familia cuando exista).
+- **Dos mecanismos de pago conviven:** el egreso de nómina y los pagos a entidades de Provisiones
+  (nuestros, T4/T5) y el orquestador de Yeison (anticipo de vacaciones y cesantías al fondo). No se
+  pisan; a futuro conviene unificarlos en el orquestador.
+- **Hallazgo previo a la mezcla:** en `comparar-anticipos-proveedor.mts` queda 1 diferencia ("pagos
+  de Dolibarr": el PHP crea 2 `llx_paiementfourn`, erp-node 1) en "anticipo con dos medios". Sale
+  igual sin la mezcla. Además, a ese comparador le faltaba el script
+  `2026-12-08_egresos-pagos-dolibarr.sql`.

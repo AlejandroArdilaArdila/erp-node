@@ -58,6 +58,8 @@ const { EgresosProveedorRepositorio } =
   await import('../../libs/domain/src/compras/egresos-proveedor.repositorio.js');
 const { EgresosProveedorService } =
   await import('../../libs/domain/src/compras/egresos-proveedor.service.js');
+const { MotorEgresosService } =
+  await import('../../libs/domain/src/compras/motor-egresos.service.js');
 const { EgresosLibresRepositorio } =
   await import('../../libs/domain/src/compras/egresos-libres.repositorio.js');
 const { EgresosLibresService } =
@@ -137,6 +139,7 @@ const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, COPIA_ERP, [
   'sql/2026-12-05_egresos-proveedor.sql',
   'sql/2026-12-05_egresos-proveedor-anular.sql',
   'sql/2026-12-05_anticipos-proveedor.sql',
+  'sql/2026-12-08_egresos-pagos-dolibarr.sql',
 ]);
 const dbErpServicios = pool(COPIA_ERP, limitado.usuario, limitado.clave);
 const dbErp = drizzle({ client: dbErpServicios, schema: esquema, mode: 'default' }) as never;
@@ -167,6 +170,13 @@ const edicion = new FacturasProveedorEdicionService(
   new RetencionesCompraService(new RetencionesCompraRepositorio(), constantes),
   new RetencionesCompraRepositorio(),
 );
+const motor = new MotorEgresosService(
+  new EgresosLibresRepositorio(dbErp),
+  new EgresosProveedorRepositorio(dbErp),
+  constantes,
+  periodos,
+  reloj,
+);
 const servicio = new EgresosProveedorService(
   new EgresosProveedorRepositorio(dbErp),
   edicion,
@@ -174,6 +184,7 @@ const servicio = new EgresosProveedorService(
   constantes,
   periodos,
   reloj,
+  motor,
 );
 const libres = new EgresosLibresService(
   new EgresosLibresRepositorio(dbErp),
@@ -184,6 +195,7 @@ const libres = new EgresosLibresService(
   constantes,
   periodos,
   reloj,
+  motor,
 );
 const [usuario] = await q(dbPhp, 'SELECT login FROM llx_user WHERE rowid = 1');
 const admin = { id: 1, login: String(usuario?.login), nombre: 'Admin', admin: true, entity: 1 };

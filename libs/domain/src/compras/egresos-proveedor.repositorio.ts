@@ -555,7 +555,7 @@ export class EgresosProveedorRepositorio {
           const detalle = d ? (d[1] ?? '').trim() : m.detalle || null;
           const cantidad = d ? Number(d[2]) : null;
           return sql`(1, ${a.idEgreso}, ${a.fecha}, 'certificado_egreso', ${a.ref}, ${m.fkDoc || null},
-            ${m.amarreRef || null}, ${m.amarreTipo || null}, 0, ${detalle || null}, ${cantidad}, ${a.tipoTercero ?? 2}, ${a.idProveedor || 0}, '0',
+            ${m.amarreRef || null}, ${m.amarreTipo || null}, 0, ${detalle || null}, ${cantidad}, ${m.tercero?.tipo ?? a.tipoTercero ?? 2}, ${m.tercero?.id ?? (a.idProveedor || 0)}, '0',
             ${m.subcuenta || 'N/A'}, NULL, ${m.cuenta.trim() !== '' ? m.cuenta : '000000'},
             ${m.nombre || 'SIN CUENTA'}, ${m.etiqueta || a.descripcion}, ${m.base || 0},
             ${m.naturaleza === 'D' ? m.valor : 0}, ${m.naturaleza === 'D' ? 0 : m.valor}, NULL, ${m.naturaleza},
@@ -695,15 +695,23 @@ export class EgresosProveedorRepositorio {
       base?: string | null;
       /** Banco de la línea cuando su cuenta contable es de varias cuentas bancarias. */
       idCuentaBancaria?: number | null;
+      /**
+       * Tercero propio de la línea (columnas fk_soc y tipo_tercero de integros reinicializado; quien
+       * lo usa revisa antes que existan).
+       */
+      tercero?: { tipo: 2 | 3; id: number } | null;
+      centroCostos?: number | null;
     },
   ): Promise<void> {
     await tx.execute(
       sql`INSERT INTO ${t('integros_comprobantes_egresos_movimientos')} (fk_egreso, fk_cuenta_contable, detalle,
             base, tipo_detalle, fk_doc, descripcion, debito, credito, fk_centro_costos
-            ${m.idCuentaBancaria ? sql`, fk_bank_account` : sql``})
+            ${m.idCuentaBancaria ? sql`, fk_bank_account` : sql``}
+            ${m.tercero ? sql`, fk_soc, tipo_tercero` : sql``})
           VALUES (${m.idEgreso}, ${m.cuenta}, ${m.detalle}, ${m.base ?? null}, ${m.idFactura ? 'supplier_invoice' : null},
-            ${m.idFactura}, ${m.descripcion}, ${m.debito}, ${m.credito}, NULL
-            ${m.idCuentaBancaria ? sql`, ${m.idCuentaBancaria}` : sql``})`,
+            ${m.idFactura}, ${m.descripcion}, ${m.debito}, ${m.credito}, ${m.centroCostos ?? null}
+            ${m.idCuentaBancaria ? sql`, ${m.idCuentaBancaria}` : sql``}
+            ${m.tercero ? sql`, ${m.tercero.id}, ${m.tercero.tipo}` : sql``})`,
     );
   }
 

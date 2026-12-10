@@ -48,6 +48,54 @@ const TOTALES_DETALLE = [
   ['t_total_deducido', 'total_deducido'],
 ] as const;
 
+/** Una fila del detalle de una liquidación (detalleNomina) con los nombres de campo del PHP. */
+export function filaDetalleNomina(o: Record<string, unknown>): Record<string, unknown> {
+  const otros = flotante(o.total_devengado)
+    .restar(flotante(o.salario_devengado))
+    .restar(flotante(o.totalExtras))
+    .restar(flotante(o.auxilio_transporte))
+    .restar(flotante(o.bono))
+    .restar(flotante(o.valor_prima_periodo))
+    .restar(flotante(o.valor_vacaciones_periodo))
+    .restar(flotante(o.valor_licencia_periodo))
+    .redondear(2);
+  return {
+    t_rowid: entero(o.rowid),
+    t_ref: texto(o.ref),
+    fullname: texto(o.fullname),
+    t_fecha_liquidacion: texto(o.fecha_liquidacion),
+    t_total_devengado: texto(o.total_devengado),
+    t_dias_trabajados: texto(o.dias_trabajados),
+    t_dias_vacaciones: entero(o.dias_vacaciones),
+    t_dias_vacaciones_cal: entero(o.dias_vacaciones_cal),
+    t_dias_descanso_vacaciones: entero(o.dias_descanso_vacaciones),
+    t_fondo_solidaridad: texto(o.fondo_solidaridad),
+    t_bono: texto(o.bono),
+    t_bono_ocasional: texto(o.bono_ocasional),
+    t_salud: texto(o.salud),
+    t_pension: texto(o.pension),
+    t_total_neto: texto(o.total_neto),
+    ue_cedula: texto(o.cedula),
+    t_salario_devengado: texto(o.salario_devengado),
+    totalExtras: texto(o.totalExtras),
+    t_auxilio_transporte: texto(o.auxilio_transporte),
+    t_retencion: texto(o.retencion),
+    t_otras_deducciones: texto(o.otras_deducciones),
+    t_total_deducido: texto(o.total_deducido),
+    t_horas_extras_diurnas: texto(o.horas_extras_diurnas),
+    t_fk_user: entero(o.fk_user),
+    t_periodo_inicio: texto(o.periodo_inicio),
+    t_periodo_fin: texto(o.periodo_fin),
+    t_status: entero(o.status),
+    t_fk_egreso: o.fk_egreso === null ? null : entero(o.fk_egreso),
+    t_valor_prima_periodo: flotante(o.valor_prima_periodo).aNumero(),
+    t_valor_vacaciones_periodo: flotante(o.valor_vacaciones_periodo).aNumero(),
+    t_valor_licencia_periodo: flotante(o.valor_licencia_periodo).aNumero(),
+    t_intereses_cesantias: flotante(o.intereses_cesantias).aNumero(),
+    t_otros_devengos: otros.aNumero(),
+  };
+}
+
 /**
  * Consultas del listado de nómina (listNominas, totalNomina, detalleNomina, historial, log de
  * acciones y estadísticas de api_nomina.class.php). Las grillas usan la consulta común de la
@@ -129,55 +177,29 @@ export class NominasConsultasService {
     const rowData = filas.map((o) => {
       for (const [k, col] of TOTALES_DETALLE)
         totales.set(k, (totales.get(k) ?? Decimal.CERO).sumar(flotante(o[col])));
-      const otros = flotante(o.total_devengado)
-        .restar(flotante(o.salario_devengado))
-        .restar(flotante(o.totalExtras))
-        .restar(flotante(o.auxilio_transporte))
-        .restar(flotante(o.bono))
-        .restar(flotante(o.valor_prima_periodo))
-        .restar(flotante(o.valor_vacaciones_periodo))
-        .restar(flotante(o.valor_licencia_periodo))
-        .redondear(2);
-      return {
-        t_rowid: entero(o.rowid),
-        t_ref: texto(o.ref),
-        fullname: texto(o.fullname),
-        t_fecha_liquidacion: texto(o.fecha_liquidacion),
-        t_total_devengado: texto(o.total_devengado),
-        t_dias_trabajados: texto(o.dias_trabajados),
-        t_dias_vacaciones: entero(o.dias_vacaciones),
-        t_dias_vacaciones_cal: entero(o.dias_vacaciones_cal),
-        t_dias_descanso_vacaciones: entero(o.dias_descanso_vacaciones),
-        t_fondo_solidaridad: texto(o.fondo_solidaridad),
-        t_bono: texto(o.bono),
-        t_bono_ocasional: texto(o.bono_ocasional),
-        t_salud: texto(o.salud),
-        t_pension: texto(o.pension),
-        t_total_neto: texto(o.total_neto),
-        ue_cedula: texto(o.cedula),
-        t_salario_devengado: texto(o.salario_devengado),
-        totalExtras: texto(o.totalExtras),
-        t_auxilio_transporte: texto(o.auxilio_transporte),
-        t_retencion: texto(o.retencion),
-        t_otras_deducciones: texto(o.otras_deducciones),
-        t_total_deducido: texto(o.total_deducido),
-        t_horas_extras_diurnas: texto(o.horas_extras_diurnas),
-        t_fk_user: entero(o.fk_user),
-        t_periodo_inicio: texto(o.periodo_inicio),
-        t_periodo_fin: texto(o.periodo_fin),
-        t_status: entero(o.status),
-        t_fk_egreso: o.fk_egreso === null ? null : entero(o.fk_egreso),
-        t_valor_prima_periodo: flotante(o.valor_prima_periodo).aNumero(),
-        t_valor_vacaciones_periodo: flotante(o.valor_vacaciones_periodo).aNumero(),
-        t_valor_licencia_periodo: flotante(o.valor_licencia_periodo).aNumero(),
-        t_intereses_cesantias: flotante(o.intereses_cesantias).aNumero(),
-        t_otros_devengos: otros.aNumero(),
-      };
+      return filaDetalleNomina(o);
     });
     return {
       rowData,
       count: total,
       totals: Object.fromEntries([...totales].map(([k, v]) => [k, v.aNumero()])),
+    };
+  }
+
+  /**
+   * detalleNomina(exportar = true): TODAS las filas de la liquidación (sin paginar ni filtrar),
+   * para las exportaciones, con la fila de liquidaciones_totales. null si la liquidación no existe.
+   */
+  async detalleCompleto(id: number): Promise<{
+    liquidacion: Record<string, string | null>;
+    filas: Array<Record<string, unknown>>;
+  } | null> {
+    const l = await this.repo.liquidacion(id);
+    if (!l) return null;
+    const { filas } = await this.repo.detalle(id, false, null);
+    return {
+      liquidacion: Object.fromEntries(Object.entries(l).map(([k, v]) => [k, texto(v)])),
+      filas: filas.map(filaDetalleNomina),
     };
   }
 

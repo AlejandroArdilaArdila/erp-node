@@ -12,8 +12,9 @@ import { LiquidadorService } from './liquidador/liquidador.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
-import { ComprasModule } from '@erp/domain/compras';
+import { ComprasModule, MotorEgresosModule } from '@erp/domain/compras';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
+import { DocumentosModule } from '@erp/domain/documentos';
 import { BaseNominaRepositorio } from './comun/base-nomina.repositorio.js';
 import { ParametrosNominaService } from './comun/parametros-nomina.service.js';
 import { LiquidacionContratoRepositorio } from './liquidacion-contrato/liquidacion-contrato.repositorio.js';
@@ -35,6 +36,11 @@ import { CesantiasRepositorio } from './cesantias/cesantias.repositorio.js';
 import { CesantiasService } from './cesantias/cesantias.service.js';
 import { ConceptosRepositorio } from './conceptos/conceptos.repositorio.js';
 import { ConceptosService } from './conceptos/conceptos.service.js';
+import { DesprendiblesRepositorio } from './desprendibles/desprendibles.repositorio.js';
+import { DesprendiblesService } from './desprendibles/desprendibles.service.js';
+import { ExportacionesNominaService } from './exportaciones/exportaciones.service.js';
+import { FamiliaRepositorio } from './familia/familia.repositorio.js';
+import { FamiliaService } from './familia/familia.service.js';
 import {
   PROVEEDORES_CONFIGURACION_NOMINA,
   SERVICIOS_CONFIGURACION_NOMINA,
@@ -49,6 +55,10 @@ import { NominasService } from './liquidacion/nominas.service.js';
 import { RecalculoProvisionNomina } from './liquidacion/recalculo-provision.js';
 import { LiquidacionDatosRepositorio } from './liquidacion-datos/liquidacion-datos.repositorio.js';
 import { LiquidacionDatosService } from './liquidacion-datos/liquidacion-datos.service.js';
+import { OrigenAnticipoVacaciones } from './pagos/origen-anticipo-vacaciones.js';
+import { OrigenCesantiasFondo } from './pagos/origen-cesantias-fondo.js';
+import { PagosNominaRepositorio } from './pagos/pagos-nomina.repositorio.js';
+import { PagosNominaService } from './pagos/pagos-nomina.service.js';
 import { NovedadesRepositorio } from './novedades/novedades.repositorio.js';
 import { NovedadesService } from './novedades/novedades.service.js';
 import { SoportesNovedadService } from './novedades/soportes-novedad.js';
@@ -138,13 +148,40 @@ const SEGURIDAD_SOCIAL = [
 ];
 
 /**
+ * Etapa 3: desprendible de pago (PDF, ZIP, correo y documentos de la fila del empleado) y
+ * exportaciones del listado de nómina (Excel, PDF, ZIP y unión de nóminas).
+ */
+const SALIDAS = [DesprendiblesRepositorio, DesprendiblesService, ExportacionesNominaService];
+
+/** Datos del empleado: familia (contactos de emergencia, hijos y referencias). */
+const EMPLEADO = [FamiliaRepositorio, FamiliaService];
+
+/**
+ * Orquestador único de pagos de nómina (docs/nomina-pagos.md): todo egreso de nómina pasa por
+ * PagosNominaService, con el motor de egresos (MotorEgresosModule) y las notas generadas.
+ */
+const PAGOS = [
+  PagosNominaRepositorio,
+  OrigenAnticipoVacaciones,
+  OrigenCesantiasFondo,
+  PagosNominaService,
+];
+
+/**
  * Dominio nómina: reemplaza custom/nomina de Dolibarr por etapas (docs/nomina.md). Etapa 1: perfil
  * de nómina del usuario, cuentas bancarias, configuración y valores anuales. Etapa 2: jornada,
- * horas extra, turnos y novedades. Etapa 4: liquidación. Todos los bloques se apoyan en la base
- * común (./comun).
+ * horas extra, turnos y novedades. Etapa 3: desprendibles y exportaciones. Etapa 4: liquidación. Pagos: orquestador único de egresos de nómina. Todos los bloques se
+ * apoyan en la base común (./comun).
  */
 @Module({
-  imports: [AuthModule, ComprasModule, ConfiguracionModule, ContabilidadModule],
+  imports: [
+    AuthModule,
+    ComprasModule,
+    ConfiguracionModule,
+    ContabilidadModule,
+    DocumentosModule,
+    MotorEgresosModule,
+  ],
   providers: [
     ...COMUN,
     ...PERFIL,
@@ -153,6 +190,9 @@ const SEGURIDAD_SOCIAL = [
     ...LIQUIDACION,
     ...PRESTACIONES,
     ...SEGURIDAD_SOCIAL,
+    ...SALIDAS,
+    ...PAGOS,
+    ...EMPLEADO,
   ],
   exports: [
     LiquidadorService,
@@ -182,6 +222,10 @@ const SEGURIDAD_SOCIAL = [
     PilaService,
     Certificado220Service,
     NominaElectronicaService,
+    DesprendiblesService,
+    ExportacionesNominaService,
+    PagosNominaService,
+    FamiliaService,
   ],
 })
 export class NominaModule {}

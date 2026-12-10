@@ -7,7 +7,7 @@ Reemplaza el módulo `custom/nomina` de Dolibarr por etapas, de menos a más rie
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | Perfil de nómina del usuario y cuentas bancarias (`admin/perfil_nomina.php`, `admin/user_bank.php`); configuración (`configuracion.php`), ajustes (`admin/setup.php`) y valores anuales (diccionario "Nomina Año Fiscal") | API hecha (2026-12-08)                                                                                                                                                                                                                                                                                                                                                 |
 | 2     | Turnos, jornada, horas extra y su aprobación, novedades e inasistencias                                                                                                                                                   | API hecha (2026-12-08); faltan exportar / importar Excel de turnos                                                                                                                                                                                                                                                                                                     |
-| 3     | Historial de acciones y consulta de la liquidación (listado, colillas)                                                                                                                                                    | Pendiente                                                                                                                                                                                                                                                                                                                                                              |
+| 3     | Historial de acciones y consulta de la liquidación (listado, colillas)                                                                                                                                                    | En curso (2026-12-08): desprendible de pago hecho (PDF, ZIP de la nómina y de empleados, envío por correo, documentos de la fila); exportaciones del listado en `nomina/exportaciones`                                                                                                                                                                                 |
 | 4     | Liquidar nómina, provisiones, vacaciones, prima y cesantías                                                                                                                                                               | API hecha (2026-12-08): datos de la pantalla, conceptos, guardar y gestionar nóminas, vacaciones, primas, cesantías e intereses, provisiones y liquidación de contrato, sobre las reglas únicas de `nomina/prestaciones` (docs/nomina-reglas-prestaciones.md) y `nomina/recargos` (docs/nomina-reglas-horas-extra.md). Faltan PDF, Excel y la parte contable (etapa 5) |
 | 5     | Asientos contables (`NominaContable`), PILA, certificado 220 y nómina electrónica (DIAN)                                                                                                                                  | Pendiente                                                                                                                                                                                                                                                                                                                                                              |
 
@@ -15,6 +15,11 @@ Código: `libs/domain/src/nomina/` (dominio), `apps/api/src/nomina/` (controlado
 `/api/web/nomina/...`). Comparadores contra el PHP real en copias de mercaboy:
 `sql/diagnostico/comparar-nomina-*.mts`. Detalle de cada etapa, correcciones y decisiones
 pendientes: `docs/pendientes-equipo.md` (secciones "Aplicación web: ... nómina ...").
+
+**Pagos (egresos) de nómina:** todos pasan por el orquestador único `PagosNominaService`
+(`docs/nomina-pagos.md`). Fase 1 hecha (2026-12-09): anticipo de vacaciones y cesantías al fondo
+(registrar y anular, rutas `/api/web/nomina/pagos/...`). Faltan neto de la nómina, prima, entidades
+y liquidación de contrato.
 
 Fuera de la etapa 1 a propósito: certificados (`generar-certificado`, `certificado220`), soportes de
 deducciones (archivos), `delete-nomina-user` (etapa 4), `YearHolidays` (servicio externo) y los
@@ -67,3 +72,28 @@ falta firmar y enviar a la DIAN (T9c3, con el usuario).
 Recomendación: encender `NOMINA_WEB` en un cliente después de N1 y N2; la liquidación pasa a la web
 solo con el comparador de N3 en cero diferencias. En Dolibarr siguen, mientras tanto: jornada
 horaria del perfil, certificado 220, soportes de las deducciones y todo lo de las etapas N2–N7.
+
+## Datos del empleado: familia y dotación (solo API)
+
+Funciones nuevas del módulo Dolibarr (diciembre de 2026) portadas solo como API. **Sus tablas las crea
+Dolibarr al actualizar el módulo nómina**: mientras no se actualice, las rutas responden 503 con
+`{ error }` ("falta actualizar el módulo Nómina en Dolibarr"). erp-node nunca crea esas tablas.
+
+### Familia del empleado (`nomina/familia`, Dolibarr 7542990)
+
+Contactos de emergencia, hijos y personas a cargo, y referencias (`llx_nomina_empleado_familia`, una
+fila por persona; `tipo` = EMERGENCIA, CARGO o REFERENCIA). Permiso `nomina.liquidador.write` (o
+administrador), como `api_familia`. Rutas `/api/web/nomina/familia/...`:
+
+| Método y ruta             | Qué hace                                                                                            |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| `GET empleado/:idUsuario` | Personas del empleado por tipo y catálogos (tipos, documentos, parentescos sugeridos)               |
+| `POST guardar`            | Crear o editar (con `rowid`); siempre hay un contacto principal: el primero, o el que se marque     |
+| `POST eliminar`           | Borrar (`rowid`); si era el principal, pasa al siguiente contacto de emergencia                     |
+| `GET listado`             | Contactos de emergencia: `tipo` (EMERGENCIA, CARGO, REFERENCIA, TODOS, SIN_EMERGENCIA), `retirados` |
+| `POST listado/excel`      | Excel con las filas (`ids`) y columnas (`columnas`) visibles de la grilla                           |
+
+`FamiliaService.variablesEmpleado` deja listas las variables `[CONTACTO_EMERGENCIA]`,
+`[TELEFONO_EMERGENCIA]`, `[NUMERO_HIJOS]` y `[PERSONAS_A_CARGO]` para cuando se porten los documentos
+del empleado. La marca _dependiente_ es informativa (no toca la retención). La impresión del
+listado es de la pantalla (web), no de la API.

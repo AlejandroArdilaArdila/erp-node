@@ -621,6 +621,11 @@ export class NotasContablesService {
     actor: UsuarioAutenticado,
     id: number,
     origen: string,
+    /**
+     * Con un mensaje: si el asiento está en un periodo cerrado no se reversa, se responde 409 con
+     * ese mensaje (pagos de nómina).
+     */
+    soloPeriodoAbierto?: string,
   ): Promise<void> {
     const c = await this.repositorio.cabecera(id, tx, true);
     if (!c || c.estado === 20) return;
@@ -631,6 +636,7 @@ export class NotasContablesService {
       await this.empresa(),
       formatearFechaHora(this.reloj.ahora()),
       origen,
+      soloPeriodoAbierto,
     );
   }
 
@@ -641,6 +647,7 @@ export class NotasContablesService {
     empresa: string,
     ahora: string,
     origenBloqueo: string,
+    soloPeriodoAbierto?: string,
   ): Promise<void> {
     const id = c.id;
     const hoy = ahora.slice(0, 10);
@@ -652,6 +659,9 @@ export class NotasContablesService {
         await this.repositorio.fechasAsiento(tx, id),
         DOC_TYPE_NOTA,
       );
+      if (cerrado && soloPeriodoAbierto) {
+        throw new ConflictException({ error: soloPeriodoAbierto });
+      }
       if (cerrado) {
         const msg = await this.periodos.validarFecha(
           actor.entity,

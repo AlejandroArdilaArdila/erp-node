@@ -115,6 +115,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     RetencionesSolicitudesService,
     RetencionesTarjetasService,
     NotasContablesService,
+    NotasGeneradasService,
     NotaContablePdfService,
     PucService,
     PucImportacionService,

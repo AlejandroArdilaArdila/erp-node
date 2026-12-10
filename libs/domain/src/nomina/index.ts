@@ -145,3 +145,23 @@ export {
   type PreviaNominaElectronica,
 } from './electronica/nomina-electronica.service.js';
 export type { FilaDocumentoNe } from './electronica/nomina-electronica.js';
+// Etapa 3: desprendible de pago (getPdfPayroll, exportDesprendibles, exportZipEmpleados, correo).
+export {
+  DesprendiblesService,
+  type EnvioDesprendible,
+} from './desprendibles/desprendibles.service.js';
+export type { ContenidoDesprendible, EmpleadoCorreo } from './desprendibles/desprendible.js';
+// Etapa 3: exportaciones del listado de nómina (exportXlsx, exportPdf, exportZipNominas, exportMergeNominas).
+export { ExportacionesNominaService } from './exportaciones/exportaciones.service.js';
+// Orquestador único de pagos de nómina (docs/nomina-pagos.md), fase 1: anticipo de vacaciones y
+// cesantías al fondo.
+export {
+  MENSAJE_PERIODO_CERRADO,
+  type PagoNominaAnulado,
+  type PagoNominaRegistrado,
+  PagosNominaService,
+} from './pagos/pagos-nomina.service.js';
+export { ORIGENES_PAGO, type OrigenPago } from './pagos/pagos-nomina.js';
+// Familia del empleado: contactos de emergencia, hijos y referencias (api_familia).
+export { FamiliaService, MENSAJE_FAMILIA_SIN_TABLA } from './familia/familia.service.js';
+export type { FamiliaPorTipo, PersonaFamilia } from './familia/familia.js';

@@ -50,6 +50,7 @@ import { OrdenesCompraRepositorio } from './ordenes-compra.repositorio.js';
 import { OrdenesCompraService } from './ordenes-compra.service.js';
 import { RetencionesCompraRepositorio } from './retenciones-compra.repositorio.js';
 import { RetencionesCompraService } from './retenciones-compra.service.js';
+import { MotorEgresosModule } from './motor-egresos.module.js';
 
 /**
  * Dominio compras: órdenes de compra (llx_commande_fournisseur*), facturas de proveedor
@@ -65,6 +66,7 @@ import { RetencionesCompraService } from './retenciones-compra.service.js';
     DocumentosModule,
     FacturacionModule,
     InventarioModule,
+    MotorEgresosModule,
   ],
   providers: [
     ImportacionXmlCompraRepositorio,

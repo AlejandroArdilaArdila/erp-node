@@ -77,6 +77,10 @@ const { EgresosProveedorRepositorio } =
   await import('../../libs/domain/src/compras/egresos-proveedor.repositorio.js');
 const { EgresosProveedorService } =
   await import('../../libs/domain/src/compras/egresos-proveedor.service.js');
+const { EgresosLibresRepositorio } =
+  await import('../../libs/domain/src/compras/egresos-libres.repositorio.js');
+const { MotorEgresosService } =
+  await import('../../libs/domain/src/compras/motor-egresos.service.js');
 const { AppConfig } = await import('../../libs/shared/src/config/app-config.js');
 const { formatearFechaHora, Reloj } = await import('../../libs/shared/src/tiempo/reloj.js');
 
@@ -188,6 +192,13 @@ const edicion = new FacturasProveedorEdicionService(
   new RetencionesCompraService(new RetencionesCompraRepositorio(), constantes),
   new RetencionesCompraRepositorio(),
 );
+const motor = new MotorEgresosService(
+  new EgresosLibresRepositorio(dbErp),
+  new EgresosProveedorRepositorio(dbErp),
+  constantes,
+  periodos,
+  reloj,
+);
 const servicio = new EgresosProveedorService(
   new EgresosProveedorRepositorio(dbErp),
   edicion,
@@ -195,6 +206,7 @@ const servicio = new EgresosProveedorService(
   constantes,
   periodos,
   reloj,
+  motor,
 );
 const [usuario] = await q(dbPhp, 'SELECT login FROM llx_user WHERE rowid = 1');
 const admin = { id: 1, login: String(usuario?.login), nombre: 'Admin', admin: true, entity: 1 };

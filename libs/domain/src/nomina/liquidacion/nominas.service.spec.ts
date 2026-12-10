@@ -521,4 +521,29 @@ describe('NominasService: borrador, eliminar y auditoría', () => {
       error: 'Acción de historial no válida',
     });
   });
+
+  it('registrar una acción externa (correo del desprendible) en su transacción', async () => {
+    const { repo, transacciones, servicio } = crear();
+    expect(
+      await servicio.registrarAccion(7, {
+        accion: 'correo',
+        idLiquidacion: 12,
+        ref: 'NOM-2026-12-I',
+        inicio: '2026-12-01',
+        fin: '2026-12-15',
+        descripcion: 'Ana Pérez <ana@x.co>',
+      }),
+    ).toBe(40);
+    expect(transacciones.ejecutar).toHaveBeenCalled();
+    expect(repo.registrarHistorial).toHaveBeenCalledWith(
+      'tx',
+      expect.objectContaining({
+        accion: 'correo',
+        idAutor: 7,
+        ahora: '2026-12-08 15:04:05',
+        textoLog:
+          'Envió por correo el desprendible de la liquidación de nómina NOM-2026-12-I - Ana Pérez <ana@x.co>',
+      }),
+    );
+  });
 });
