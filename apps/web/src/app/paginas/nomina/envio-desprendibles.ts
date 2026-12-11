@@ -45,10 +45,11 @@ interface Fila {
 }
 
 /**
- * Enviar los desprendibles de una nómina liquidada por correo (desprendible_correo.js): remitente,
- * plantilla (nomina_send), asunto, copia y mensaje con variables; a todos los que tienen correo
- * válido (uno por uno, con el resultado de cada envío) o a un empleado. Cada envío queda en el
- * historial de la liquidación.
+ * Enviar los desprendibles de una nómina liquidada por correo (desprendible_correo.js): sale la
+ * cuenta de nómina del módulo de correo; plantilla (nomina_send), asunto, copia y mensaje con
+ * variables; a todos los que tienen correo válido (uno por uno, con el resultado de cada envío) o a
+ * un empleado. Cada correo queda en la cola (reintentos e historial) y en el historial de la
+ * liquidación.
  *
  * Atajos: O remitente, A asunto, M mensaje, S enviar a todos.
  */
@@ -88,20 +89,26 @@ interface Fila {
       }
       @if (datos(); as d) {
         <div class="campos">
-          <mat-form-field>
-            <mat-label>Remitente</mat-label>
+          <mat-form-field [class.con-nota]="!(d.remitentes ?? []).length">
+            <mat-label>Sale desde</mat-label>
             <mat-select erpAtajo="O" [(ngModel)]="remitente" name="remitente">
               @for (r of d.remitentes ?? []; track r.id) {
                 <mat-option [value]="r.id">{{ r.texto }}</mat-option>
               }
             </mat-select>
             @if (!(d.remitentes ?? []).length) {
-              <mat-hint>Sin remitentes: configure su correo o el de la empresa.</mat-hint>
+              <mat-hint
+                >Sin cuenta de correo para nómina: configúrela en Administración › Correo.</mat-hint
+              >
             }
           </mat-form-field>
           <mat-form-field>
             <mat-label>Plantilla</mat-label>
-            <mat-select [ngModel]="plantilla" (ngModelChange)="elegirPlantilla($event)" name="plantilla">
+            <mat-select
+              [ngModel]="plantilla"
+              (ngModelChange)="elegirPlantilla($event)"
+              name="plantilla"
+            >
               <mat-option [value]="0">Mensaje predeterminado</mat-option>
               @for (p of d.plantillas ?? []; track p.id) {
                 <mat-option [value]="p.id">{{ p.nombre }}</mat-option>
@@ -118,13 +125,19 @@ interface Fila {
           </mat-form-field>
           <mat-form-field class="ancho">
             <mat-label>Mensaje (HTML)</mat-label>
-            <textarea matInput erpAtajo="M" rows="6" name="mensaje" [(ngModel)]="mensaje"></textarea>
+            <textarea
+              matInput
+              erpAtajo="M"
+              rows="6"
+              name="mensaje"
+              [(ngModel)]="mensaje"
+            ></textarea>
             <mat-hint>Variables: {{ variables() }}</mat-hint>
           </mat-form-field>
         </div>
         <div class="acciones">
           <span class="ayuda">
-            {{ validos() }} de {{ filas().length }} con correo válido · {{ enviados() }} enviados
+            {{ validos() }} de {{ filas().length }} con correo válido · {{ enviados() }} en cola
           </span>
           <button
             mat-flat-button
@@ -147,7 +160,11 @@ interface Fila {
           height="320"
           [allowSorting]="true"
           [allowFiltering]="true"
-          [filterSettings]="{ type: 'FilterBar', showFilterBarOperator: false, showFilterBarStatus: false }"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
           [allowResizing]="true"
           [allowReordering]="true"
           [showColumnChooser]="true"
@@ -203,6 +220,9 @@ interface Fila {
     </section>
   `,
   styles: `
+    .con-nota {
+      margin-bottom: 2rem;
+    }
     .tarjeta {
       display: flex;
       flex-direction: column;
@@ -288,11 +308,19 @@ export class EnvioDesprendibles implements OnInit {
   protected mensaje = '';
   protected copia = '';
 
-  protected readonly variables = computed(() => Object.keys(this.datos()?.variables ?? {}).join(' '));
+  protected readonly variables = computed(() =>
+    Object.keys(this.datos()?.variables ?? {}).join(' '),
+  );
   protected readonly filas = computed<Fila[]>(() =>
     (this.datos()?.empleados ?? []).map((e) => {
       const r = this.resultados().get(e.rowid);
-      const clase: Fila['clase'] = r ? (r.ok ? 'enviado' : 'error') : e.emailValido ? 'pendiente' : 'invalido';
+      const clase: Fila['clase'] = r
+        ? r.ok
+          ? 'enviado'
+          : 'error'
+        : e.emailValido
+          ? 'pendiente'
+          : 'invalido';
       return {
         rowid: e.rowid,
         nombre: e.nombre,
@@ -307,8 +335,12 @@ export class EnvioDesprendibles implements OnInit {
   protected readonly filasFiltradas = computed(() =>
     this.filas().filter((f) => this.filtros.cumple(f as unknown as Record<string, unknown>)),
   );
-  protected readonly validos = computed(() => this.filas().filter((f) => f.clase !== 'invalido').length);
-  protected readonly enviados = computed(() => this.filas().filter((f) => f.clase === 'enviado').length);
+  protected readonly validos = computed(
+    () => this.filas().filter((f) => f.clase !== 'invalido').length,
+  );
+  protected readonly enviados = computed(
+    () => this.filas().filter((f) => f.clase === 'enviado').length,
+  );
 
   constructor() {
     inject(Syncfusion).preparar();
@@ -357,7 +389,10 @@ export class EnvioDesprendibles implements OnInit {
         message: this.mensaje,
         sendtocc: this.copia,
       });
-      r = { ok: x.status === 1, msg: x.status === 1 ? `Enviado a ${x.email ?? e.email}` : x.msg };
+      r = {
+        ok: x.status === 1,
+        msg: x.status === 1 ? `En cola para ${x.email ?? e.email}` : x.msg,
+      };
     } catch (err) {
       r = { ok: false, msg: mensajeDeError(err) };
     }
@@ -375,7 +410,9 @@ export class EnvioDesprendibles implements OnInit {
 
   /** Uno por uno (como el envío masivo de Dolibarr), solo a los de correo válido. */
   protected async enviarTodos(): Promise<void> {
-    const lista = this.filas().filter((f) => f.clase !== 'invalido').map((f) => f.original);
+    const lista = this.filas()
+      .filter((f) => f.clase !== 'invalido')
+      .map((f) => f.original);
     this.enviando.set(true);
     this.progreso.set(0);
     try {
@@ -396,4 +433,3 @@ export class EnvioDesprendibles implements OnInit {
     );
   }
 }
-

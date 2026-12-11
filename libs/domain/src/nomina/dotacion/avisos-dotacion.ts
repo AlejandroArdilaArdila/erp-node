@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { CorreoDolibarrService } from '@erp/domain/configuracion';
+import { CorreoService } from '@erp/domain/correo';
 import { NotificacionesService } from '@erp/domain/informes';
 import { Reloj } from '@erp/shared';
 import {
@@ -20,8 +20,8 @@ const escapar = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)
 /**
  * Avisos de dotación (NominaDotacionAvisos de custom/nomina): a quienes entregan al abrir un
  * periodo y al empleado cuando se registra su entrega. Canal 'app' = campana del inicio
- * (NotificacionesService), 'email' = correo con la configuración de Dolibarr. Se mandan después
- * del commit y nunca hacen fallar la operación. Los recordatorios diarios (cronRecordatorios)
+ * (NotificacionesService), 'email' = correo a la cola del módulo de correo (cuenta de nómina; CO4d).
+ * Se mandan después del commit y nunca hacen fallar la operación. Los recordatorios diarios (cronRecordatorios)
  * siguen en la tarea programada de Dolibarr.
  */
 @Injectable()
@@ -31,11 +31,12 @@ export class AvisosDotacion {
   constructor(
     private readonly repo: DotacionRepositorio,
     private readonly notificaciones: NotificacionesService,
-    private readonly correo: CorreoDolibarrService,
+    private readonly correo: CorreoService,
     private readonly reloj: Reloj,
   ) {}
 
   private async enviar(
+    entidad: number,
     usuarios: readonly number[],
     m: MensajeAviso,
     url: string | null,
@@ -63,10 +64,12 @@ export class AvisosDotacion {
         try {
           const para = await this.repo.correoUsuario(this.repo.ejecutorLectura(), u);
           if (!para) continue;
-          await this.correo.enviar({
-            from: await this.correo.remitente(),
-            to: para,
-            subject: m.titulo,
+          await this.correo.encolar({
+            entidad,
+            idUsuario: null,
+            tipo: 'nomina',
+            para: [para],
+            asunto: m.titulo,
             html,
           });
           if (!canales.includes('app')) n++;
@@ -94,6 +97,7 @@ export class AvisosDotacion {
     try {
       const usuarios = await this.entregadores(config, entidad);
       await this.enviar(
+        entidad,
         usuarios,
         avisoPeriodoAbierto(periodo, cuantos),
         URL_ENTREGAS,
@@ -106,9 +110,15 @@ export class AvisosDotacion {
   }
 
   /** Entrega registrada: al empleado (solo cuando pasa a entregada). */
-  async entregaRegistrada(config: ConfigDotacion, entrega: Entrega, periodo: string) {
+  async entregaRegistrada(
+    config: ConfigDotacion,
+    entidad: number,
+    entrega: Entrega,
+    periodo: string,
+  ) {
     try {
       await this.enviar(
+        entidad,
         [entrega.fk_user],
         avisoEntregaRegistrada(entrega, periodo),
         null,

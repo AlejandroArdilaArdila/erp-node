@@ -12,6 +12,7 @@ import { LiquidadorService } from './liquidador/liquidador.service.js';
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { CorreoModule } from '@erp/domain/correo';
 import { ComprasModule, MotorEgresosModule } from '@erp/domain/compras';
 import { ContabilidadModule } from '@erp/domain/contabilidad';
 import { DocumentosModule } from '@erp/domain/documentos';
@@ -202,6 +203,7 @@ const PAGOS = [
     ComprasModule,
     ConfiguracionModule,
     ContabilidadModule,
+    CorreoModule,
     DocumentosModule,
     InformesModule,
     InventarioModule,

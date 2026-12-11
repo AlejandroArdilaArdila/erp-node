@@ -6767,3 +6767,13 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Plantillas del ERP clásico en texto plano (sin HTML): ahora pasan a párrafos HTML al componer el correo (antes perdían los saltos de línea en la cola). Aplica a todos los documentos. | Corrección |
 | El remitente ya no se elige entre usuario, empresa y robot: sale la cuenta asignada a presupuestos en Administración › Correo (o la predeterminada). El evento de agenda muestra esa dirección como remitente. | Decisión |
 | El evento y la auditoría se registran al encolar; si el proveedor rechaza el correo, el historial del panel lo muestra como fallido y se puede reenviar. | Decisión |
+
+## Correo CO4d: nómina por la cola (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| Los desprendibles por correo (Nómina › Liquidaciones › Enviar por correo) dejan la configuración de correo del ERP clásico (`CorreoDolibarrService`) y pasan a la cola del módulo de correo: cuenta del tipo «Nómina» de Administración › Correo (o la predeterminada), reintentos e historial; cada envío lleva el lote `desprendibles-<id>`. Se conservan plantillas `nomina_send`, variables, copia y el historial de la liquidación. | Hecho |
+| El selector «Sale desde» ya no ofrece usuario, empresa y robot: muestra la cuenta de nómina. Sin cuenta activa, el envío responde «No hay una cuenta de correo activa para nómina: configúrela en Administración › Correo.». | Decisión |
+| La respuesta por empleado pasa de «Enviado» a «En cola»: el resultado final (enviado o fallido, con reintentos) se ve en Administración › Correo. El historial de la liquidación se registra al encolar. | Decisión |
+| Las rutas duplicadas de desprendibles (`/api/web/nomina/desprendibles/nominas/:id/correo`, de la mezcla de Yeison, que la web no usa) cambian igual para no dejar dos caminos de correo. | Hecho |
+| Los avisos de entrega de dotación también salen por la cola (tipo «Nómina»). | Hecho |

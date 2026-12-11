@@ -1,5 +1,7 @@
+import { BadRequestException } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import type { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
+import type { ConstantesService } from '@erp/domain/configuracion';
+import type { CorreoService, CuentasCorreoService } from '@erp/domain/correo';
 import type { DocumentosService } from '@erp/domain/documentos';
 import { type AppConfig, leerZip } from '@erp/shared';
 import type { NominasService } from '../liquidacion/nominas.service.js';
@@ -83,7 +85,14 @@ function crear(constantes: Record<string, string> = {}, nominaEstado = 2) {
     ...constantes,
   };
   const valores = { valores: vi.fn(async () => new Map(Object.entries(cfg))) };
-  const correo = { enviar: vi.fn(async () => undefined) };
+  const correo = {
+    encolar: vi.fn(async () => ({ id: 1, remitente: 'nomina@x.co', mensaje: 'En cola' })),
+  };
+  const cuentas = {
+    cuentaPara: vi.fn(async () =>
+      cfg['SIN_CUENTA'] ? null : { remitente: 'nomina@x.co', nombreRemitente: 'Nómina' },
+    ),
+  };
   const documentos = {
     listar: vi.fn(async () => ({ documentos: [], maximoBytes: 1 })),
     abrir: vi.fn(async () => ({ flujo: null, nombre: 'a.pdf', tamano: 1 })),
@@ -92,7 +101,8 @@ function crear(constantes: Record<string, string> = {}, nominaEstado = 2) {
   const servicio = new DesprendiblesService(
     repo as unknown as DesprendiblesRepositorio,
     valores as unknown as ConstantesService,
-    correo as unknown as CorreoDolibarrService,
+    correo as unknown as CorreoService,
+    cuentas as unknown as CuentasCorreoService,
     documentos as unknown as DocumentosService,
     nominas as unknown as NominasService,
     { dolibarrDocumentsRoot: '' } as AppConfig,
@@ -165,8 +175,9 @@ describe('DesprendiblesService', () => {
     const { servicio } = crear();
     const r = await servicio.correoDatos(actor, 12);
     expect(r.nomina).toEqual({ id: 12, ref: 'NOM-2026-12-I' });
-    expect(r.remitentes.map((x) => x.id)).toEqual(['user', 'company']);
-    expect(r.remitente).toBe('company');
+    // CO4d: sale la cuenta de correo de nómina.
+    expect(r.remitentes).toEqual([{ id: 'cuenta', texto: 'Nómina <nomina@x.co>' }]);
+    expect(r.remitente).toBe('cuenta');
     expect(r.plantillaNombre).toBe('Mensaje predeterminado');
     expect(r.empleados).toEqual([
       expect.objectContaining({ fk_user: 3, email: 'ana@x.co', emailValido: true, motivo: '' }),
@@ -205,18 +216,19 @@ describe('DesprendiblesService', () => {
         message:
           'Hola __EMPLEADO_NOMBRE__ (__PERIODO_INICIO__ al __PERIODO_FIN__) __USER_SIGNATURE__',
       }),
-    ).toEqual({ status: 1, msg: 'Enviado', email: 'ana@x.co' });
-    expect(correo.enviar).toHaveBeenCalledWith(
+    ).toEqual({ status: 1, msg: 'En cola', email: 'ana@x.co' });
+    expect(correo.encolar).toHaveBeenCalledWith(
       expect.objectContaining({
-        from: 'Mi Empresa <info@empresa.co>',
-        to: 'ana@x.co',
-        cc: 'jefe@x.co',
-        subject: 'Desprendible NOM-2026-12-I',
-        html: 'Hola Ana Pérez (01/12/2026 al 15/12/2026) --LG',
-        attachments: [
+        tipo: 'nomina',
+        para: ['ana@x.co'],
+        cc: ['jefe@x.co'],
+        asunto: 'Desprendible NOM-2026-12-I',
+        html: '<p>Hola Ana Pérez (01/12/2026 al 15/12/2026) --LG</p>',
+        lote: 'desprendibles-12',
+        adjuntos: [
           expect.objectContaining({
-            filename: 'Desprendible NOM-2026-12-I Ana Pérez.pdf',
-            contentType: 'application/pdf',
+            nombre: 'Desprendible NOM-2026-12-I Ana Pérez.pdf',
+            tipo: 'application/pdf',
           }),
         ],
       }),
@@ -234,10 +246,10 @@ describe('DesprendiblesService', () => {
   it('directo: plantilla y remitente predeterminados', async () => {
     const { servicio, correo } = crear();
     await servicio.enviarCorreo(actor, 12, { fk_user: 3, directo: true, sendto: 'otro@x.co' });
-    expect(correo.enviar).toHaveBeenCalledWith(
+    expect(correo.encolar).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: 'ana@x.co',
-        subject: 'Desprendible de pago NOM-2026-12-I',
+        para: ['ana@x.co'],
+        asunto: 'Desprendible de pago NOM-2026-12-I',
       }),
     );
   });
@@ -258,18 +270,22 @@ describe('DesprendiblesService', () => {
       await error(servicio.enviarCorreo(actor, 12, { ...base, fk_user: 3, sendtocc: 'malo' })),
     ).toEqual({ status: 422, error: 'El correo "malo" no es válido.', email: 'ana@x.co' });
     expect(
-      await error(servicio.enviarCorreo(actor, 12, { ...base, fk_user: 3, fromtype: 'x' })),
-    ).toMatchObject({ status: 422, error: 'Elige quién envía el correo.' });
-    expect(
       await error(servicio.enviarCorreo(actor, 12, { ...base, fk_user: 3, subject: ' ' })),
     ).toMatchObject({ status: 422, error: 'Escribe el asunto del correo.' });
-    correo.enviar.mockRejectedValueOnce(new Error('SMTP 535'));
+    correo.encolar.mockRejectedValueOnce(
+      new BadRequestException({ error: 'Los adjuntos pasan del límite de la cuenta.' }),
+    );
     expect(await error(servicio.enviarCorreo(actor, 12, { ...base, fk_user: 3 }))).toEqual({
-      status: 503,
-      error: 'No se pudo enviar el correo. Revisa la configuración de correo saliente.',
-      email: 'ana@x.co',
+      status: 400,
+      error: 'Los adjuntos pasan del límite de la cuenta.',
     });
     expect(nominas.registrarAccion).not.toHaveBeenCalled();
+
+    const sinCuenta = crear({ SIN_CUENTA: '1' });
+    expect(
+      await error(sinCuenta.servicio.enviarCorreo(actor, 12, { ...base, fk_user: 3 })),
+    ).toMatchObject({ status: 422, error: expect.stringContaining('Administración › Correo') });
+    expect(sinCuenta.correo.encolar).not.toHaveBeenCalled();
 
     const apagado = crear({ MAIN_DISABLE_ALL_MAILS: '1' });
     expect(
@@ -278,7 +294,7 @@ describe('DesprendiblesService', () => {
       status: 503,
       error: 'El envío de correos está desactivado en la configuración.',
     });
-    expect(apagado.correo.enviar).not.toHaveBeenCalled();
+    expect(apagado.correo.encolar).not.toHaveBeenCalled();
   });
 
   it('documentos de la fila: documents/nomina/liquidador/<ref>, solo consulta', async () => {
