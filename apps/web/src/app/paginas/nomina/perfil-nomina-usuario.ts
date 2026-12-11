@@ -20,13 +20,15 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { confirmar } from '../../nucleo/confirmacion';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
 import { Certificado220Perfil } from './certificado220-perfil';
 import { DotacionPerfil } from './dotacion-perfil';
 import { JornadaPerfil } from './jornada-perfil';
 import { FamiliaPerfil } from './familia-perfil';
 import { LibranzasPerfil } from './libranzas-perfil';
+import { PERMISO_APROBAR_VACACIONES } from './libro-vacaciones-api';
+import { LibroVacacionesEmpleado } from './libro-vacaciones-empleado';
 import { LiquidacionesPerfil } from './liquidaciones-perfil';
 import { NominaApi, type OpcionLista, type PerfilNomina } from './nomina-api';
 
@@ -111,7 +113,7 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
 /**
  * Perfil de nómina del empleado: pestaña "Perfil de Nómina" de la ficha del usuario (reemplaza
  * custom/nomina/admin/perfil_nomina.php). Cada dato se guarda al cambiarlo, como en Dolibarr.
- * Sub-pestañas: Configuración de nómina, Libranzas y deducciones, Jornada horaria, Familia,
+ * Sub-pestañas: Configuración de nómina, Vacaciones (libro de vacaciones), Libranzas y deducciones, Jornada horaria, Familia,
  * Dotación, Liquidaciones y Certificado 220 (ingresos y retenciones). Cambiar la semana hábil limpia
  * la jornada si tiene franjas o perfil (como perfil.js), para no dejar franjas en días no hábiles.
  */
@@ -126,6 +128,7 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
     FamiliaPerfil,
     JornadaPerfil,
     LibranzasPerfil,
+    LibroVacacionesEmpleado,
     LiquidacionesPerfil,
     MatButtonModule,
     MatFormFieldModule,
@@ -145,7 +148,12 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     @if (perfil(); as p) {
-      <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false">
+      <mat-tab-group
+        animationDuration="0ms"
+        mat-stretch-tabs="false"
+        [selectedIndex]="subpestana()"
+        (selectedIndexChange)="subpestana.set($event)"
+      >
         <mat-tab label="Configuración de nómina">
           <p class="ayuda">Cada dato se guarda al cambiarlo.</p>
           <section class="tarjeta">
@@ -275,6 +283,16 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
             </div>
           </section>
         </mat-tab>
+        @if (veVacaciones()) {
+          <mat-tab label="Vacaciones">
+            <ng-template matTabContent>
+              <erp-libro-vacaciones-empleado
+                [idUsuario]="idUsuario()"
+                [puedeAprobar]="puedeAprobar()"
+              />
+            </ng-template>
+          </mat-tab>
+        }
         <mat-tab label="Libranzas y deducciones">
           <ng-template matTabContent>
             <section class="tarjeta">
@@ -391,6 +409,17 @@ export class PerfilNominaUsuario implements OnInit {
   private readonly dialogo = inject(MatDialog);
 
   readonly idUsuario = input.required<number>();
+  /** 'vacaciones' abre la pestaña Vacaciones (enlace del Libro de vacaciones). */
+  readonly pestanaInicial = input<string | undefined>(undefined);
+  private readonly sesion = inject(SesionService);
+
+  /** Libro de vacaciones: la ve el propio empleado o quien puede aprobar (ERP clásico 93bcadc). */
+  protected readonly puedeAprobar = computed(() => this.sesion.tiene(PERMISO_APROBAR_VACACIONES));
+  protected readonly veVacaciones = computed(
+    () => this.puedeAprobar() || this.idUsuario() === this.sesion.usuario()?.id,
+  );
+  /** Vacaciones va justo después de Configuración de nómina (índice 1). */
+  protected readonly subpestana = signal(0);
 
   protected readonly secciones = SECCIONES;
   protected readonly deducciones = [
@@ -409,6 +438,7 @@ export class PerfilNominaUsuario implements OnInit {
     (await this.api.terceros(q)).map((t) => ({ valor: String(t.id), texto: t.label }));
 
   async ngOnInit(): Promise<void> {
+    if (this.pestanaInicial() === 'vacaciones' && this.veVacaciones()) this.subpestana.set(1);
     await this.cargar();
   }
 

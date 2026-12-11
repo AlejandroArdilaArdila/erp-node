@@ -26,15 +26,20 @@ import { TerminalUsuarioComponente } from './terminal-usuario';
 import { nombreUsuario, PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
 
 /** Pestañas que se pueden abrir de entrada (`?pestana=` de la ventana del usuario). */
-const PESTANAS_INICIALES: Record<string, string> = { banco: 'RRHH y Banco' };
+const PESTANAS_INICIALES: Record<string, string> = {
+  banco: 'RRHH y Banco',
+  // Libro de vacaciones: el nombre del empleado abre su perfil en la pestaña Vacaciones.
+  vacaciones: 'Perfil de Nómina',
+};
 
 /**
  * Ficha de usuario con las pestañas de Dolibarr (user/card.php y su cabecera user_prepare_head):
  * Usuario, Permisos, Grupos, Notas, Documentos, Eventos, Tokens API y Terminal POS; Perfil de
  * Nómina y RRHH y Banco con la nómina encendida (NOMINA_WEB) y si no "en migración". Configuración de
  * interfaz y Sitios de agenda externos solo afectan a Dolibarr: se omiten (decisión del equipo).
- * Cada pestaña carga sus datos al abrirla. `pestanaInicial` abre una pestaña al entrar (hoy 'banco':
- * RRHH y Banco, el enlace de la configuración de nómina).
+ * Cada pestaña carga sus datos al abrirla. `pestanaInicial` abre una pestaña al entrar ('banco':
+ * RRHH y Banco, el enlace de la configuración de nómina; 'vacaciones': Perfil de Nómina en su
+ * pestaña Vacaciones, el enlace del Libro de vacaciones).
  */
 @Component({
   selector: 'erp-ficha-usuario-pestanas',
@@ -134,7 +139,7 @@ const PESTANAS_INICIALES: Record<string, string> = { banco: 'RRHH y Banco' };
           <mat-tab label="Perfil de Nómina">
             <ng-template matTabContent>
               @if (sesion.encendida('nomina')) {
-                <erp-perfil-nomina-usuario [idUsuario]="n" />
+                <erp-perfil-nomina-usuario [idUsuario]="n" [pestanaInicial]="pestanaInicial()" />
               } @else {
                 <erp-pestana-en-migracion titulo="Perfil de Nómina" modulo="Nómina" />
               }
