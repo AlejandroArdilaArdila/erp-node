@@ -119,6 +119,12 @@ export class ConsultaStockService {
       : this.repositorio.productosParaDocumento({ buscar: q }, entity);
   }
 
+  /** Productos de la entidad con esas referencias exactas (para cargar un archivo). */
+  productosPorRefsParaDocumento(entity: number, refs: string[]) {
+    const unicas = [...new Set(refs.map((r) => r.trim()).filter((r) => r !== ''))];
+    return this.repositorio.productosParaDocumento({ refs: unicas }, entity);
+  }
+
   /** El producto para la línea de un documento, o null si no es de la entidad. */
   async productoParaDocumento(entity: number, id: number) {
     return (await this.repositorio.productosParaDocumento({ id }, entity))[0] ?? null;

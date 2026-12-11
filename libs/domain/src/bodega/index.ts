@@ -57,3 +57,9 @@ export {
   RemisionesEdicionService,
 } from './remisiones-edicion.service.js';
 export type { CondicionRemision } from './remisiones.repositorio.js';
+export {
+  type ArchivoCargue,
+  CargueRemisionesService,
+  type LineaCargue,
+  type VistaCargue,
+} from './cargue-remisiones.service.js';

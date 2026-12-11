@@ -45,7 +45,7 @@ export class TercerosRepositorio {
    * modo de pago que tiene para ventas o para compras.
    */
   async paraDocumento(
-    filtro: { buscar: string } | { id: number },
+    filtro: { buscar: string } | { id: number } | { documento: string },
     tipo: 'cliente' | 'proveedor',
     entity: number,
     tx?: LegacyEjecutor,
@@ -54,10 +54,12 @@ export class TercerosRepositorio {
     const condicion =
       'id' in filtro
         ? sql`s.rowid = ${filtro.id}`
-        : (() => {
-            const p = `%${filtro.buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-            return sql`(s.nom LIKE ${p} OR s.name_alias LIKE ${p} OR s.siren LIKE ${p})`;
-          })();
+        : 'documento' in filtro
+          ? sql`s.siren = ${filtro.documento}`
+          : (() => {
+              const p = `%${filtro.buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+              return sql`(s.nom LIKE ${p} OR s.name_alias LIKE ${p} OR s.siren LIKE ${p})`;
+            })();
     const rol = tipo === 'cliente' ? sql`s.client IN (1, 3)` : sql`s.fournisseur = 1`;
     const pago =
       tipo === 'cliente'

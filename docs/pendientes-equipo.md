@@ -6355,3 +6355,31 @@ Corrige integros (`src/remisiones*/card.php`, `class/api_remision*.class.php` sa
 - La ficha mostraba «Modificada» (tms) en la hora de MySQL (UTC); erp-node la muestra en hora local.
 - Sin cambio: en salida, sin modo de pago elegido toma `PREDEFINED_PAYMENT_MODE` como la ficha (que lo
   imponía aunque se eligiera otro; erp-node respeta el elegido).
+
+## Bodega (EWM) · EW4c cargar remisiones desde Excel
+
+erp-node: **Bodega (EWM) › Cargar remisiones** lee la plantilla de integros (B1 fecha, fila 5 el
+cliente con su NIT o cédula en B5, desde la fila 7 ref., cantidad, valor bruto, % descuento y %
+impuestos), muestra la revisión de cada fila y crea la remisión de salida en borrador con las filas
+válidas, en una sola transacción, con la condición y el modo de pago elegidos; la abre en el panel.
+Al confirmar se vuelve a leer el archivo en el servidor. Exige «Cargue de remisiones». La plantilla
+se descarga desde la pantalla. Comparador: `sql/diagnostico/comparar-bodega-cargue-remisiones.mts`
+(11 iguales, 0 diferencias, 3 esperadas). Sin permisos nuevos.
+
+Corrige integros (`class/procesar_remision_xlsx.php`):
+
+- **Cada línea guardaba el subtotal de la línea como precio unitario** (`subprice`) y dejaba vacíos
+  su total sin IVA y su total; la descripción iba con el nombre del producto y la etiqueta con la
+  ref.; todo quedaba como producto. erp-node guarda la línea igual que al agregarla a mano.
+- **El IVA se calculaba sobre el total de la línea** y no por unidad como en saveNewLine (en el
+  comparador, 185,18 contra 185,19): la misma remisión daba otro IVA según cómo se creara.
+- **La cabecera quedaba como «PROVn»** (sin los paréntesis de todo borrador) y sin condición ni modo
+  de pago elegidos, ni fecha límite.
+- **El cliente se buscaba solo por NIT**, sin revisar que fuera cliente ni que estuviera activo, y
+  tomaba uno cualquiera si varios tenían el mismo NIT; erp-node lo exige único, cliente y activo.
+- **Lo que se guardaba lo mandaba el navegador** (productos, cantidades e importes): erp-node vuelve
+  a leer el archivo en el servidor al confirmar.
+- **Productos por lotes sin lotes**: se guardaban sin repartir. erp-node marca la fila («agréguelo
+  desde la ficha») si el producto tiene lotes con existencia.
+- La fecha podía ser futura; la revisión marcaba como error el nombre, la dirección, la ciudad y el
+  teléfono del contacto (no se usan); no había límite de filas (erp-node: 500, como la ficha).

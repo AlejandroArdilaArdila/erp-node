@@ -14,7 +14,7 @@ $copia = getenv('COPIA');
 if (!$copia || strpos($copia, 'prueba') === false) { fwrite(STDERR, "COPIA debe ser una base de prueba\n"); exit(1); }
 $p = json_decode((string) getenv('PETICION'), true);
 if (!is_array($p)) { fwrite(STDERR, "PETICION debe ser un JSON\n"); exit(1); }
-$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'remision:getRemisiones', 'remision:getRemisionDetalles', 'remisionFourn:getRemisionesFourn', 'remisionFourn:getRemisionDetalles', 'clase:validar', 'clase:eliminar', 'clase:crear', 'clase:eliminarLinea', 'remision:postSaveProducto', 'remisionFourn:postSaveProducto', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
+$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'remision:getRemisiones', 'remision:getRemisionDetalles', 'remisionFourn:getRemisionesFourn', 'remisionFourn:getRemisionDetalles', 'clase:validar', 'clase:eliminar', 'clase:crear', 'clase:eliminarLinea', 'cargue:leer', 'cargue:guardar', 'remision:postSaveProducto', 'remisionFourn:postSaveProducto', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
 $funcion = (string) ($p['funcion'] ?? '');
 if (!in_array($funcion, $funciones, true)) { fwrite(STDERR, "Función no permitida\n"); exit(1); }
 
@@ -47,6 +47,26 @@ class EntradaPrueba
 	public function stream_stat() { return array(); }
 }
 
+if (strpos($funcion, 'cargue:') === 0) {
+	// class/procesar_remision_xlsx.php (Cargar remisiones): leer el Excel subido o guardar lo que
+	// envía la pantalla (remisionHeader e items) por php://input. El script imprime su JSON y sale.
+	if ($funcion === 'cargue:leer') {
+		$ruta = (string) ($p['archivo'] ?? '');
+		$_FILES = array('archivoRemision' => array('name' => basename($ruta), 'tmp_name' => $ruta, 'error' => UPLOAD_ERR_OK, 'size' => filesize($ruta)));
+	} else {
+		EntradaPrueba::$cuerpo = json_encode($p['cuerpo']);
+		stream_wrapper_unregister('php');
+		stream_wrapper_register('php', 'EntradaPrueba');
+	}
+	$GLOBALS['user'] = $user;
+	// El script carga main.inc.php (que en consola no sigue): se ejecuta desde el autoload, con el
+	// entorno ya cargado por master.inc.php.
+	$codigo = file_get_contents($raiz.'custom/integrosewm/class/procesar_remision_xlsx.php');
+	$codigo = substr($codigo, strpos($codigo, "if (file_exists(DOL_DOCUMENT_ROOT.'/custom/integrosewm/vendor/autoload.php'))"));
+	$codigo = preg_replace('/\?>\s*$/', '', $codigo);
+	eval($codigo);
+	exit(0);
+}
 ob_start();
 if (strpos($funcion, 'clase:') === 0) {
 	// Lo que hace la ficha (src/remisiones/card.php y remisionesFourn/card.php) al confirmar

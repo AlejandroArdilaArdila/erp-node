@@ -524,16 +524,22 @@ export class ConsultaStockRepositorio {
    * (`buscar`), o el producto `id`. Precio, IVA, si va por lotes (tobatch) y existencia total.
    */
   async productosParaDocumento(
-    filtro: { buscar: string } | { id: number },
+    filtro: { buscar: string } | { id: number } | { refs: string[] },
     entity: number,
   ): Promise<ProductoParaDocumento[]> {
+    if ('refs' in filtro && filtro.refs.length === 0) return [];
     const condicion =
       'id' in filtro
         ? sql`p.rowid = ${filtro.id}`
-        : (() => {
-            const patron = `%${filtro.buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-            return sql`(p.ref LIKE ${patron} OR p.label LIKE ${patron} OR p.barcode LIKE ${patron})`;
-          })();
+        : 'refs' in filtro
+          ? sql`p.ref IN (${sql.join(
+              filtro.refs.map((r) => sql`${r}`),
+              sql`, `,
+            )})`
+          : (() => {
+              const patron = `%${filtro.buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+              return sql`(p.ref LIKE ${patron} OR p.label LIKE ${patron} OR p.barcode LIKE ${patron})`;
+            })();
     const filas = await this.filas(
       sql`SELECT p.rowid, p.ref, p.label, p.description, p.fk_product_type, p.tobatch,
                  p.price_base_type, CAST(COALESCE(p.tva_tx, 0) AS DECIMAL(10,4)) AS tva_tx,
@@ -542,7 +548,7 @@ export class ConsultaStockRepositorio {
                  CAST(COALESCE(p.stock, 0) AS DECIMAL(24,8)) AS stock
           FROM ${sql.raw(`${P}product`)} p
           WHERE p.entity IN (0, ${entity}) AND ${condicion}
-          ORDER BY p.ref LIMIT 30`,
+          ORDER BY p.ref ${'refs' in filtro ? sql`` : sql`LIMIT 30`}`,
     );
     return filas.map((f) => ({
       id: n(f.rowid),

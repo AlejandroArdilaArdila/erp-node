@@ -10,9 +10,13 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
   SesionWebGuard,
@@ -22,7 +26,9 @@ import {
 } from '@erp/domain/auth';
 import {
   AlmacenadosBodegaService,
+  type ArchivoCargue,
   BodegaService,
+  CargueRemisionesService,
   ConteoBodegaService,
   InformesBodegaService,
   RecepcionesBodegaService,
@@ -64,6 +70,7 @@ export class BodegaWebController {
     private readonly remisiones: RemisionesBodegaService,
     private readonly accionesRemision: RemisionesAccionesService,
     private readonly edicionRemision: RemisionesEdicionService,
+    private readonly cargue: CargueRemisionesService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -281,6 +288,48 @@ export class BodegaWebController {
   @ApiResponse({ status: 409, description: '{ error: "…la cantidad cambió mientras contaba…" }' })
   async ajustarConteo(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.conteo.ajustar(actor, await this.tiene(actor), cuerpo);
+  }
+
+  @Get('remisiones/cargue/plantilla')
+  @ApiOperation({ summary: 'Plantilla de Excel para cargar una remisión de salida' })
+  plantillaCargue(): StreamableFile {
+    const contenido = this.cargue.plantilla();
+    return new StreamableFile(contenido, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: 'attachment; filename="plantilla_cargue_remision.xlsx"',
+      length: contenido.length,
+    });
+  }
+
+  @Get('remisiones/cargue/opciones')
+  @ApiOperation({ summary: 'Condiciones y modos de pago para la remisión cargada' })
+  async opcionesCargue(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.cargue.opciones(actor, await this.tiene(actor));
+  }
+
+  @Post('remisiones/cargue')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: 5 * 1024 * 1024, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Cargar una remisión de salida desde Excel ("archivo"): sin confirmar devuelve la revisión; ' +
+      'con confirmar=1 (e idCondicion, idModo, refTercero, notaPublica) crea el borrador',
+  })
+  @ApiResponse({
+    status: 400,
+    description: '{ error } archivo ilegible, sin cliente o sin productos',
+  })
+  @ApiResponse({ status: 403, description: '{ error } sin «Cargue de remisiones»' })
+  async cargarRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: Record<string, unknown> | undefined,
+    @UploadedFile() archivo: ArchivoCargue,
+  ) {
+    const tiene = await this.tiene(actor);
+    const c = cuerpo?.confirmar;
+    return c === '1' || c === 'true'
+      ? this.cargue.guardar(actor, tiene, archivo, cuerpo)
+      : this.cargue.leer(actor, tiene, archivo);
   }
 
   @Get('remisiones/:tipo')

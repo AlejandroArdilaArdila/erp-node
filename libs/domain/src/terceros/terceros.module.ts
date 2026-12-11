@@ -64,6 +64,14 @@ export class TercerosService {
     return (await this.repositorio.paraDocumento({ id }, tipo, entity, tx))[0] ?? null;
   }
 
+  /** Clientes o proveedores activos con ese documento (siren) exacto. */
+  porDocumentoParaDocumento(documento: string, tipo: 'cliente' | 'proveedor', entity: number) {
+    const d = documento.trim();
+    return d === ''
+      ? Promise.resolve([])
+      : this.repositorio.paraDocumento({ documento: d }, tipo, entity);
+  }
+
   /** Tercero para un pedido (por id o documento), o null. */
   paraPedido(filtro: { id: number } | { siren: string }) {
     return this.repositorio.paraPedido(filtro);

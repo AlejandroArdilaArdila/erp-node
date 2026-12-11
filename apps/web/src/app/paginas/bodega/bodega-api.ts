@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { descargarArchivo } from '../../nucleo/descargar-archivo';
 
 export type LadoRack = 'izquierdo' | 'derecho';
 
@@ -664,5 +665,89 @@ export class RemisionesBodegaApi {
 
   eliminarLinea(tipo: TipoRemision, id: number, idLinea: number): Promise<unknown> {
     return firstValueFrom(this.http.delete(`${this.base}/${tipo}/${id}/lineas/${idLinea}`));
+  }
+}
+
+export interface LineaCargue {
+  fila: number;
+  referencia: string;
+  idProducto: number | null;
+  producto: string;
+  cantidad: string;
+  precio: string;
+  descuento: string;
+  iva: string;
+  totalSinIva: string;
+  totalIva: string;
+  total: string;
+  valida: boolean;
+  mensaje: string;
+}
+
+export interface VistaCargue {
+  archivo: string;
+  fecha: string | null;
+  fechaTexto: string;
+  mensajeFecha: string;
+  tercero: {
+    documento: string;
+    nombreArchivo: string;
+    direccion: string;
+    ciudad: string;
+    telefono: string;
+    id: number | null;
+    nombre: string | null;
+    idCondicion: number | null;
+    idModo: number | null;
+    mensaje: string;
+  };
+  lineas: LineaCargue[];
+  validas: number;
+  totalSinIva: string;
+  totalIva: string;
+  total: string;
+}
+
+export interface DatosCargue {
+  idCondicion: number | null;
+  idModo: number | null;
+  refTercero: string;
+  notaPublica: string;
+}
+
+/** Cargar remisiones de salida desde Excel. */
+@Injectable({ providedIn: 'root' })
+export class CargueRemisionesApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/bodega/remisiones/cargue';
+
+  plantilla(): Promise<void> {
+    return descargarArchivo(this.http, `${this.base}/plantilla`);
+  }
+
+  opciones(): Promise<OpcionesRemision> {
+    return firstValueFrom(this.http.get<OpcionesRemision>(`${this.base}/opciones`));
+  }
+
+  leer(archivo: File): Promise<VistaCargue> {
+    const f = new FormData();
+    f.append('archivo', archivo);
+    return firstValueFrom(this.http.post<VistaCargue>(this.base, f));
+  }
+
+  guardar(
+    archivo: File,
+    d: DatosCargue,
+  ): Promise<{ id: number; ref: string; lineas: number; omitidas: number }> {
+    const f = new FormData();
+    f.append('archivo', archivo);
+    f.append('confirmar', '1');
+    if (d.idCondicion) f.append('idCondicion', String(d.idCondicion));
+    if (d.idModo) f.append('idModo', String(d.idModo));
+    if (d.refTercero.trim()) f.append('refTercero', d.refTercero.trim());
+    if (d.notaPublica.trim()) f.append('notaPublica', d.notaPublica.trim());
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string; lineas: number; omitidas: number }>(this.base, f),
+    );
   }
 }

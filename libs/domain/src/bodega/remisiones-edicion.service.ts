@@ -285,6 +285,47 @@ export class RemisionesEdicionService {
     return { id: idNuevo, ref: `(PROV${idNuevo})` };
   }
 
+  /**
+   * Crea el borrador con sus líneas en una sola transacción (cargar remisiones desde Excel). No
+   * revisa el permiso: lo exige quien llama (cargue_remisiones). Las líneas se revisan igual que
+   * al agregarlas a mano.
+   */
+  async crearConLineas(
+    actor: UsuarioAutenticado,
+    tipo: TipoRemision,
+    entradaCabecera: unknown,
+    lineas: Array<{ idProducto: number } & z.input<typeof esquemaCambiarLinea>>,
+  ): Promise<{ id: number; ref: string }> {
+    if (lineas.length === 0)
+      throw new BadRequestException({ error: 'No hay líneas para guardar.' });
+    if (lineas.length > MAX_LINEAS) {
+      throw new BadRequestException({ error: `Máximo ${MAX_LINEAS} líneas por remisión.` });
+    }
+    const c = await this.cabecera(actor, tipo, entradaCabecera);
+    const armadas: LineaRemisionGuardar[] = [];
+    for (const l of lineas) {
+      armadas.push(await this.armarLinea(actor, tipo, l.idProducto, validar(esquemaLinea, l)));
+    }
+    const moneda = await this.moneda();
+    const ahora = formatearFechaHora(this.reloj.ahora());
+    const idNuevo = await this.transacciones.ejecutar(async (tx) => {
+      await this.exigirTercero(tx, actor, tipo, c.idTercero);
+      const id = await this.repositorio.crear(tx, tipo, {
+        ...c,
+        entity: actor.entity,
+        idUsuario: actor.id,
+        ahora,
+        moneda,
+      });
+      for (const linea of armadas) {
+        await this.repositorio.agregarLinea(tx, tipo, id, linea, actor.id);
+      }
+      await this.repositorio.recalcularTotales(tx, tipo, id);
+      return id;
+    });
+    return { id: idNuevo, ref: `(PROV${idNuevo})` };
+  }
+
   /** Cambia la cabecera del borrador. */
   async cambiarCabecera(
     actor: UsuarioAutenticado,
