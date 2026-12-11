@@ -3,7 +3,10 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { EgresosLibresService, EgresosProveedorService } from '@erp/domain/compras';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
-import { descripcionHistorial, textoLogAccion } from '../liquidacion/liquidacion.js';
+import {
+  descripcionHistorial,
+  textoLogAccion,
+} from '../liquidacion/liquidacion-historial.reglas.js';
 import { LiquidacionRepositorio } from '../liquidacion/liquidacion.repositorio.js';
 import { EgresosNominaRepositorio, type FilaParaPagar } from './egresos-nomina.repositorio.js';
 

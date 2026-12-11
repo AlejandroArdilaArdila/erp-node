@@ -10,48 +10,51 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService } from '@erp/domain/configuracion';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import {
-  ACCIONES_AUDITORIA,
-  armarSnapshot,
   CAMPOS_TOTALES,
-  conceptosLiquidacion,
-  corto,
-  deduccionesNomina,
-  deduccionesRecurrentes,
-  descripcionHistorial,
-  devengos,
-  diferencias,
   enteroPhp,
   fechaIso,
   fechaPeriodo,
-  filasRetencionLista,
   flotante,
-  horasExtrasPorDia,
-  horasPorDia,
   leerEmpleado,
   leerPayroll,
   mesDe,
   mesesLiquidacion,
-  pagosLibranza,
-  pagosVacaciones,
   periodoVigencia,
   porcentajeArl,
   refBorrador,
   refEmpleado,
   refLiquidacion,
-  resumenEmpleadosNeto,
-  retencion,
-  retencionSemestral,
   sumaArl,
-  textoHistorial,
-  textoLogAccion,
-  bonosRecurrentes,
   str,
 } from './liquidacion.js';
 import {
-  LiquidacionRepositorio,
-  TABLAS_LIQUIDACION,
-  type TotalesLiquidacion,
-} from './liquidacion.repositorio.js';
+  ACCIONES_AUDITORIA,
+  armarSnapshot,
+  corto,
+  descripcionHistorial,
+  diferencias,
+  resumenEmpleadosNeto,
+  textoHistorial,
+  textoLogAccion,
+} from './liquidacion-historial.reglas.js';
+import {
+  conceptosLiquidacion,
+  deduccionesNomina,
+  deduccionesRecurrentes,
+  devengos,
+  filasRetencionLista,
+  horasExtrasPorDia,
+  horasPorDia,
+  pagosLibranza,
+  pagosVacaciones,
+  retencion,
+  retencionSemestral,
+  bonosRecurrentes,
+} from './liquidacion-detalle.reglas.js';
+import { LiquidacionDetalleRepositorio } from './liquidacion-detalle.repositorio.js';
+import { LiquidacionRepositorio } from './liquidacion.repositorio.js';
+import { type TotalesLiquidacion } from './liquidacion.tipos.js';
+import { TABLAS_LIQUIDACION } from './liquidacion.sql.js';
 import {
   RecalculoProvisionNomina,
   type ResultadoRecalculoProvision,
@@ -128,6 +131,7 @@ const MSG_VALIDADA =
 export class NominasService {
   constructor(
     private readonly repo: LiquidacionRepositorio,
+    private readonly detalles: LiquidacionDetalleRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly constantes: ConstantesService,
     private readonly provisiones: RecalculoProvisionNomina,
@@ -252,29 +256,29 @@ export class NominasService {
 
           const base = { ahora, idAutor: autor, idNomina: id, idUsuario: e.idUsuario };
           if (det.retencion && tablas.has('retenciones'))
-            await this.repo.insertarRetencion(tx, {
+            await this.detalles.insertarRetencion(tx, {
               ...base,
               valorMaximo: valorMaximoRetencion,
               ...det.retencion,
             });
           const semestral = retencionSemestral(crudo);
           if (semestral && tablas.has('retenciones_semestrales')) {
-            await this.repo.insertarRetencionSemestral(tx, { ...base, valores: semestral });
-            await this.repo.actualizarPorcentajeRetencion(
+            await this.detalles.insertarRetencionSemestral(tx, { ...base, valores: semestral });
+            await this.detalles.actualizarPorcentajeRetencion(
               tx,
               e.idUsuario,
               semestral.base_retencion_porcentaje ?? 0,
             );
           }
           if (tablas.has('retenciones_renta_trabajo'))
-            await this.repo.insertarListaRetencion(
+            await this.detalles.insertarListaRetencion(
               tx,
               'retenciones_renta_trabajo',
               base,
               det.rentaTrabajo,
             );
           if (tablas.has('retenciones_no_constitutivos'))
-            await this.repo.insertarListaRetencion(
+            await this.detalles.insertarListaRetencion(
               tx,
               'retenciones_no_constitutivos',
               base,
@@ -283,21 +287,21 @@ export class NominasService {
           const libranzas = pagosLibranza(crudo.libranza);
           if (libranzas.length) {
             this.exigirTabla(tablas, 'libranzas_pagos');
-            await this.repo.insertarPagosLibranza(tx, id, libranzas);
+            await this.detalles.insertarPagosLibranza(tx, id, libranzas);
           }
           if (det.deducciones) {
             this.exigirTabla(tablas, 'deducciones_nomina');
-            await this.repo.insertarDeduccionesNomina(tx, autor, id, det.deducciones);
+            await this.detalles.insertarDeduccionesNomina(tx, autor, id, det.deducciones);
           }
           this.exigirTabla(tablas, 'devengos_nomina');
-          await this.repo.insertarDevengos(tx, autor, id, det.devengos);
+          await this.detalles.insertarDevengos(tx, autor, id, det.devengos);
           const horasExtras = horasExtrasPorDia(crudo.horasExtrasPorDia, inicio, fin);
           if (horasExtras.length) {
             this.exigirTabla(tablas, 'horas_extras');
-            await this.repo.insertarHorasExtras(tx, id, horasExtras);
+            await this.detalles.insertarHorasExtras(tx, id, horasExtras);
           }
           if (tablas.has('retenciones_rentas_exentas'))
-            await this.repo.insertarListaRetencion(
+            await this.detalles.insertarListaRetencion(
               tx,
               'retenciones_rentas_exentas',
               base,
@@ -306,22 +310,22 @@ export class NominasService {
           const recurrentes = deduccionesRecurrentes(crudo.deduccionesRecurrentesJson);
           if (recurrentes.length) {
             this.exigirTabla(tablas, 'deducciones');
-            await this.repo.insertarDeduccionesRecurrentes(tx, base, recurrentes);
+            await this.detalles.insertarDeduccionesRecurrentes(tx, base, recurrentes);
           }
           const conceptos = conceptosLiquidacion(
             crudo,
-            await this.repo.nombresBonos(tx, [...bonosRecurrentes(crudo).keys()]),
+            await this.detalles.nombresBonos(tx, [...bonosRecurrentes(crudo).keys()]),
           );
           if (conceptos.length) {
             this.exigirTabla(tablas, 'nomina_liquidacion_conceptos');
-            await this.repo.insertarConceptos(tx, base, conceptos);
+            await this.detalles.insertarConceptos(tx, base, conceptos);
           }
           const horasDia = horasPorDia(crudo);
           // Solo para volver a mostrarlo: sin la tabla (módulo sin reinicializar) se guarda igual
           if (horasDia.length && tablas.has('nomina_liquidacion_horas_dia'))
-            await this.repo.insertarHorasDia(tx, base, horasDia);
+            await this.detalles.insertarHorasDia(tx, base, horasDia);
           if (tablas.has('nomina_vacaciones_pagos'))
-            await this.repo.insertarPagosVacaciones(
+            await this.detalles.insertarPagosVacaciones(
               tx,
               { ...base, fechaPago },
               pagosVacaciones(crudo.vacacionesDetalle, e.salario),
@@ -345,12 +349,12 @@ export class NominasService {
             tablas.has('nomina_base_cotizacion')
           ) {
             const mes = mesDe(inicio);
-            await this.repo.insertarBaseCotizacion(tx, {
+            await this.detalles.insertarBaseCotizacion(tx, {
               ahora,
               idUsuario: e.idUsuario,
               idNomina: id,
               basico: e.salario.toString(),
-              total: await this.repo.devengadoDelMes(tx, e.idUsuario, mes.desde, mes.hasta),
+              total: await this.detalles.devengadoDelMes(tx, e.idUsuario, mes.desde, mes.hasta),
               inicio,
               fin,
               mes: mes.mes,

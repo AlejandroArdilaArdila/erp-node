@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { type LegacyEjecutor, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
-import { descripcionHistorial, resumenEmpleadosNeto, textoLogAccion } from './liquidacion.js';
+import {
+  descripcionHistorial,
+  resumenEmpleadosNeto,
+  textoLogAccion,
+} from './liquidacion-historial.reglas.js';
 import { LiquidacionRepositorio } from './liquidacion.repositorio.js';
 import { type PlanSeparacion, planSeparacion } from './separar-centro-costo.js';
 import { SepararCentroCostoRepositorio } from './separar-centro-costo.repositorio.js';

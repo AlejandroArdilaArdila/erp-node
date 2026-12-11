@@ -12,7 +12,10 @@ import {
 import { esHtml } from '@erp/dolibarr';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { LiquidacionRepositorio } from '../liquidacion/liquidacion.repositorio.js';
-import { descripcionHistorial, textoLogAccion } from '../liquidacion/liquidacion.js';
+import {
+  descripcionHistorial,
+  textoLogAccion,
+} from '../liquidacion/liquidacion-historial.reglas.js';
 import { type EmpleadoCorreo, CorreoNominaRepositorio } from './correo-nomina.repositorio.js';
 import { DocumentosNominaService } from './documentos-nomina.service.js';
 

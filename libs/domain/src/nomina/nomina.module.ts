@@ -61,6 +61,8 @@ import { HorasExtraRepositorio } from './horas-extra/horas-extra.repositorio.js'
 import { HorasExtraService } from './horas-extra/horas-extra.service.js';
 import { JornadaRepositorio } from './jornada/jornada.repositorio.js';
 import { JornadaService } from './jornada/jornada.service.js';
+import { LiquidacionConsultasRepositorio } from './liquidacion/liquidacion-consultas.repositorio.js';
+import { LiquidacionDetalleRepositorio } from './liquidacion/liquidacion-detalle.repositorio.js';
 import { LiquidacionRepositorio } from './liquidacion/liquidacion.repositorio.js';
 import { NominasConsultasService } from './liquidacion/nominas-consultas.service.js';
 import { NominasService } from './liquidacion/nominas.service.js';
@@ -133,6 +135,8 @@ const LIQUIDACION = [
   LiquidacionDatosRepositorio,
   LiquidacionDatosService,
   LiquidacionRepositorio,
+  LiquidacionDetalleRepositorio,
+  LiquidacionConsultasRepositorio,
   RecalculoProvisionNomina,
   NominasService,
   NominasConsultasService,

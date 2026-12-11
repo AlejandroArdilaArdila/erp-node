@@ -7,7 +7,7 @@ import {
   descripcionHistorial,
   resumenEmpleadosNeto,
   textoLogAccion,
-} from '../liquidacion/liquidacion.js';
+} from '../liquidacion/liquidacion-historial.reglas.js';
 import { LiquidacionRepositorio } from '../liquidacion/liquidacion.repositorio.js';
 import { ProvisionesService } from '../provisiones/provisiones.service.js';
 import {

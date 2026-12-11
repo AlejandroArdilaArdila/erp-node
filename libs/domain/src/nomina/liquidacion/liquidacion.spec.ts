@@ -1,36 +1,40 @@
 import { Decimal } from '@erp/shared';
 import {
-  armarSnapshot,
-  conceptosLiquidacion,
-  deduccionesNomina,
-  deduccionesRecurrentes,
-  descripcionHistorial,
-  devengos,
-  diferencias,
   enteroPhp,
   esNumericoPhp,
   fechaPeriodo,
-  filasRetencionLista,
-  horasExtrasPorDia,
-  horasPorDia,
   leerEmpleado,
   leerPayroll,
   mesDe,
   mesesLiquidacion,
-  miles,
-  pagosLibranza,
-  pagosVacaciones,
   periodoVigencia,
   porcentajeArl,
   refBorrador,
   refEmpleado,
   refLiquidacion,
-  resumenEmpleadosNeto,
-  retencionSemestral,
   sumaArl,
+} from './liquidacion.js';
+import {
+  armarSnapshot,
+  descripcionHistorial,
+  diferencias,
+  miles,
+  resumenEmpleadosNeto,
   textoHistorial,
   textoLogAccion,
-} from './liquidacion.js';
+} from './liquidacion-historial.reglas.js';
+import {
+  conceptosLiquidacion,
+  deduccionesNomina,
+  deduccionesRecurrentes,
+  devengos,
+  filasRetencionLista,
+  horasExtrasPorDia,
+  horasPorDia,
+  pagosLibranza,
+  pagosVacaciones,
+  retencionSemestral,
+} from './liquidacion-detalle.reglas.js';
 
 const D = (t: string) => Decimal.desdeTexto(t);
 
