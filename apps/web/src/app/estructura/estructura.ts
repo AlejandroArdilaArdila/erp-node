@@ -296,26 +296,32 @@ function leerContraido(): boolean {
     .lateral.riel {
       width: 4.25rem;
     }
+    /* El menú desplaza solo su lista; el pie con el logo queda siempre visible abajo. */
     .columna-menu {
       display: flex;
       flex-direction: column;
-      min-height: 100%;
+      height: 100%;
+      overflow: hidden;
     }
     .columna-menu nav {
-      flex: 1;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
     }
     /* Pie del menú: Powered by Integros 365 (enlace a su sitio) y la versión del software. */
     .pie-menu {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 0.2rem;
-      padding: 0.75rem 0.5rem 0.6rem;
+      flex: none;
+      gap: 0.1rem;
+      padding: 0.4rem 0.5rem 0.35rem;
       border-top: 1px solid var(--erp-menu-borde, var(--mat-sys-outline-variant));
       color: var(--erp-menu-tenue, var(--mat-sys-on-surface-variant));
     }
     .pie-menu .powered {
-      font-size: 0.68rem;
+      font-size: 0.6rem;
       letter-spacing: 0.06em;
       text-transform: uppercase;
       opacity: 0.8;
@@ -335,14 +341,14 @@ function leerContraido(): boolean {
       outline-offset: 2px;
     }
     .logo-integros img {
-      width: 7.5rem;
+      width: 4.75rem;
       height: auto;
     }
     .pie-menu.angosto .logo-integros img.icono {
-      width: 2rem;
+      width: 1.6rem;
     }
     .pie-menu .version {
-      font-size: 0.7rem;
+      font-size: 0.62rem;
       font-variant-numeric: tabular-nums;
       opacity: 0.8;
     }
