@@ -1,8 +1,7 @@
 import { Decimal } from '@erp/shared';
 import { configDe } from './provisiones.js';
 import { auditoriaConceptos, conceptosDetalle } from './provisiones-auditoria.reglas.js';
-import { totalesVacios } from './provisiones-esperado.reglas.js';
-import { esperadoMes } from './provisiones-esperado.reglas.js';
+import { totalesVacios, esperadoMes } from './provisiones-esperado.reglas.js';
 import { type FilaNominaMes } from './provisiones.tipos.js';
 
 const d = (v: string | number) => Decimal.desdeTexto(String(v));

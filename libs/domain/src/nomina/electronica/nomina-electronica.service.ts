@@ -10,22 +10,24 @@ import { ProvisionesRepositorio } from '../provisiones/provisiones.repositorio.j
 import { rangoMes } from '../provisiones/provisiones.sql.js';
 import {
   armarDocumento,
-  type ClaveHora,
   CONTRATOS_SIN_NOMINA,
+  type FilaDocumentoNe,
+  filaDocumento,
+  SIN_PAGOS,
+} from './nomina-electronica.js';
+import { xmlNominaIndividual } from './nomina-electronica-xml.reglas.js';
+import {
+  type Generacion,
+  type LiquidacionNe,
+  type PagosEgresoNe,
+  type VacacionesEgresoNe,
   type DocumentoNe,
   type EmisorNe,
   type EmpleadoNe,
-  type FilaDocumentoNe,
-  filaDocumento,
-  type Generacion,
   type NominaNe,
-  type LiquidacionNe,
   type NovedadNe,
-  type PagosEgresoNe,
-  SIN_PAGOS,
-  type VacacionesEgresoNe,
-  xmlNominaIndividual,
-} from './nomina-electronica.js';
+  type ClaveHora,
+} from './nomina-electronica.tipos.js';
 import { type Fila, NominaElectronicaRepositorio } from './nomina-electronica.repositorio.js';
 
 const CONSTANTES = [
