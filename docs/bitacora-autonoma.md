@@ -1534,3 +1534,9 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   sesión `enviar-pendientes` y `enviar` responden 403. El envío automático sigue apagado
   (`TIENDA_ENVIO_COLA` no está en `tenants/mercaboy.env`); los botones de la pantalla envían a la
   tienda real.
+
+- **Tienda en línea EN2 clientes y promociones publicada (2026-12-11):** el usuario corrió
+  `sql/2026-12-11_tienda-envio-promociones.sql` (verificado con SHOW GRANTS); API y web compiladas
+  y `erp-node-mercaboy` recargado (7f7d958). Health ok; sin sesión las rutas de envío de clientes y
+  promociones responden 403. El envío automático sigue apagado (`TIENDA_ENVIO_COLA` sin definir en
+  `tenants/mercaboy.env`).
