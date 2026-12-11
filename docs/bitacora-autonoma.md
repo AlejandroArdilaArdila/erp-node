@@ -1521,3 +1521,10 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Agenda AG2 publicada (2026-12-11):** el usuario corrió `sql/2026-12-11_agenda-edicion.sql`
   (verificado con SHOW GRANTS). API y web compiladas, `erp-node-mercaboy` recargado; `/api/health`
   ok; sin sesión opciones responde 401 y crear/editar/mover/hecho/eliminar 403. Commit 509024d.
+
+- **Mezcla de Yeison publicada (2026-12-11):** commits de feat/product-manager (productos fase 0–1,
+  fabricación: listas de materiales 2a/2b y puestos de trabajo 3, cuenta única de pago en nómina),
+  mezclados en 961035d sin conflictos. El usuario corrió las 4 líneas de listas de materiales de
+  `sql/2026-12-10_fabricacion-web.sql` (verificado con SHOW GRANTS). Las de puestos de trabajo no se
+  corren: las tablas `llx_workstation_*` no existen en mercaboy (módulo apagado). API y web
+  compiladas, `erp-node-mercaboy` recargado; `/api/health` ok.
