@@ -1580,3 +1580,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   autorización del usuario se compiló la API y la web y se recargó erp-node-mercaboy. Health ok;
   sin sesión las rutas `:id/correo` de órdenes, pedidos y facturas de proveedor responden 401 (GET)
   y 403 (POST); la web trae el botón «Enviar». Sin GRANT nuevo.
+
+- **Correo CO4c2 presupuestos publicada (2026-12-11):** con la autorización del usuario se compiló
+  la API y la web y se recargó erp-node-mercaboy. Health ok; sin sesión `GET/POST
+  /api/web/presupuestos/:id/correo` responden 401 y 403; la ficha del presupuesto usa el panel
+  común de correo. Sin GRANT nuevo.
