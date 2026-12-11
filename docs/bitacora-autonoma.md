@@ -1601,3 +1601,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Pie del menú publicado (2026-12-11):** con la autorización del usuario, Powered by Integros 365
   con enlace a integros365.com y versión v0.1.0 (d936033) y favicon.png (1c9c03a). El sitio sirve
   integros365.png, integros365-icono.png y favicon.png (200); index.html pide favicon.png.
+
+- **Ajuste del pie del menú publicado (2026-12-11):** con la autorización del usuario, logo más
+  pequeño, pie siempre visible y desplazamiento solo de la lista (11e2823). Health ok; la web
+  publicada trae el estilo nuevo; versión compilada con el commit 11e2823.
