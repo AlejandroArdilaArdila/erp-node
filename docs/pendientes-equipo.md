@@ -6564,3 +6564,31 @@ ficha del ERP clásico. Comparador: `sql/diagnostico/comparar-agenda-edicion.mts
   también categorías y recordatorios del evento, como `ActionComm::delete`.
 - Siguen en el ERP clásico: proyecto y tarea del evento, recordatorios, eventos recurrentes,
   enviar el evento por correo y adjuntos.
+
+## Tienda en línea · EN1 motor de envío (productos)
+
+Porta el envío de productos de `custom/integrosecommerce/class/ecommercesync.class.php`
+(`syncPending`, `syncProducts`, `buildProductPayload`, conciliación y retiro) a erp-node, con el
+mismo contrato hacia la tienda (`/api/integracion/v1`: búsquedas, `POST /productos`,
+`POST /productos/lote`, lotes de 50 o 18 MB, uno a uno ante 413, reintentos por red). Comparador:
+`sql/diagnostico/comparar-tienda-envio.mts` contra una tienda falsa (10 iguales, 0 diferencias,
+2 esperadas).
+
+- **Hallazgo: nadie envía los pendientes.** En el ERP clásico el envío corre al final de cada
+  petición de Dolibarr y una tarea programada (`scripts/sync_pendientes.php` o la tarea de Dolibarr
+  `cronSyncPending`) recoge lo demás. En este servidor esa tarea no corre (no hay crontab y la tarea
+  de Dolibarr está desactivada), así que lo que marca erp-node (stock de ventas POS, precios…) queda
+  pendiente y no se envía. erp-node trae su propia tarea: `TIENDA_ENVIO_COLA=true` la enciende
+  (cada `TIENDA_ENVIO_INTERVALO_SEGUNDOS`, 300 por defecto) y respeta Habilitado/En pausa de la
+  configuración. Usa un candado (`GET_LOCK('envio-tienda')`): no corren dos envíos a la vez. Si se
+  enciende, no programar también `sync_pendientes.php`.
+- **Cambios que llegan durante el envío** (esperada): el ERP clásico limpiaba las marcas de
+  pendiente al terminar aunque el producto hubiera cambiado mientras se enviaba (p. ej. una venta
+  movió el stock), y ese cambio no se enviaba nunca. erp-node solo limpia la marca si no cambió
+  después de leer el producto.
+- **Última ejecución** (esperada): EN1 guarda `clientes: null`; los clientes y las promociones van
+  en EN2. Se guarda con DELETE + INSERT en `llx_const` (producción no tiene UPDATE en esa tabla).
+- Pantalla `Tienda en línea → Productos a sincronizar`: «Enviar pendientes ahora» (A, hasta unos
+  100 s), «Enviar ahora» (N) y «Reenviar imágenes» (M) de los elegidos (máximo 200), con el
+  resultado en la pantalla. «Encolar todos» pasa del atajo T al O: la T es de «Vista» en la barra de
+  la grilla.

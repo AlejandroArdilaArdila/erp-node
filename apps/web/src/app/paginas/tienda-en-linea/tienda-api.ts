@@ -86,6 +86,18 @@ export interface EstadoTienda {
 
 const BASE = '/api/web/tienda-en-linea/productos';
 
+/** Resultado de un envío a la tienda. */
+export interface ResumenEnvioTienda {
+  total: number;
+  creados: number;
+  actualizados: number;
+  retirados: number;
+  omitidos: number;
+  errores: number;
+  detalle: string[];
+  error: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class TiendaApi {
   private readonly http = inject(HttpClient);
@@ -106,6 +118,16 @@ export class TiendaApi {
 
   encolarTodos(): Promise<{ productos: number }> {
     return firstValueFrom(this.http.post<{ productos: number }>(`${BASE}/encolar-todos`, {}));
+  }
+
+  /** Envía ya los pendientes a la tienda (como la tarea programada). */
+  enviarPendientes(): Promise<ResumenEnvioTienda> {
+    return firstValueFrom(this.http.post<ResumenEnvioTienda>(`${BASE}/enviar-pendientes`, {}));
+  }
+
+  /** Envía ya los productos elegidos; `forzar` reenvía también las imágenes. */
+  enviar(ids: number[], forzar: boolean): Promise<ResumenEnvioTienda> {
+    return firstValueFrom(this.http.post<ResumenEnvioTienda>(`${BASE}/enviar`, { ids, forzar }));
   }
 
   excluir(ids: number[], excluir: boolean): Promise<{ productos: number }> {

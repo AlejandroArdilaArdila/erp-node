@@ -249,6 +249,15 @@ export class TiendaConfigService {
     return { url, clave };
   }
 
+  /** URL y clave guardadas (vacías si falta alguna), para el envío en segundo plano. */
+  async conexionGuardada(): Promise<{ url: string; clave: string }> {
+    const v = await this.constantes.valores([C.url, C.clave]);
+    const url = (v.get(C.url) ?? '').trim();
+    const cifrada = v.get(C.clave) ?? '';
+    const clave = cifrada === '' ? '' : this.constantes.descifrar(cifrada).trim();
+    return url === '' || clave === '' ? { url: '', clave: '' } : { url, clave };
+  }
+
   /** action=test: GET a la raíz de la API de integración con la clave guardada. */
   async probarConexion(actor: UsuarioAutenticado): Promise<PruebaConexionTienda> {
     this.exigirAdmin(actor);

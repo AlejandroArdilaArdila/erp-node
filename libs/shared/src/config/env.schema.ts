@@ -95,6 +95,11 @@ export const esquemaEnv = z
     // 15 minutos ejecuta los bloqueos programados y vuelve a bloquear las reaperturas vencidas, y
     // una vez al día verifica los vigentes. Apagarlo solo si el cron de Dolibarr los hace.
     BLOQUEOS_TRABAJOS: z.stringbool().default(true),
+    // Envío a la tienda en línea (integrosecommerce): cada intervalo manda los productos
+    // pendientes, como la tarea "sincronizar pendientes" del ERP clásico. Apagado por defecto; al
+    // encenderlo, la tarea del ERP clásico (cron sync_pendientes.php) debe quedar apagada.
+    TIENDA_ENVIO_COLA: z.stringbool().default(false),
+    TIENDA_ENVIO_INTERVALO_SEGUNDOS: z.coerce.number().int().min(60).max(3600).default(300),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.

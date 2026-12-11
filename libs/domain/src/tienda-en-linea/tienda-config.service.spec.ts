@@ -1,7 +1,7 @@
 import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { ConstantesService } from '@erp/domain/configuracion';
-import type { RespuestaTienda } from './cliente-tienda.js';
+import type { ClienteTienda, RespuestaTienda } from './cliente-tienda.js';
 import { baseApiTienda } from './cliente-tienda.js';
 import type { TiendaConfigRepositorio } from './tienda-config.repositorio.js';
 import { TiendaConfigService, urlTienda } from './tienda-config.service.js';
@@ -28,7 +28,7 @@ function crear(
     {
       ejecutar: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn('tx')),
     } as unknown as TransaccionesLegado,
-    cliente,
+    cliente as unknown as ClienteTienda,
   );
   return { servicio, guardadas, cliente };
 }

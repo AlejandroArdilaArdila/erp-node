@@ -7,24 +7,26 @@ import {
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
 import {
+  ColaTiendaService,
   type EstadoTienda,
   type ProductoTiendaFila,
   ProductosTiendaService,
+  type ResumenEnvioTienda,
 } from '@erp/domain/tienda-en-linea';
 
 /** Marcar, encolar y excluir (permiso "Sincronizar" del módulo integrosecommerce). */
 const SINCRONIZAR = 'integrosecommerce.sync';
 
-/**
- * Tienda en línea, productos a sincronizar (reemplaza custom/integrosecommerce/productos.php salvo
- * el envío inmediato a la tienda, que sigue en el ERP actual).
- */
+/** Tienda en línea, productos a sincronizar (reemplaza custom/integrosecommerce/productos.php). */
 @ApiTags('Web: tienda en línea')
 @Controller('web/tienda-en-linea/productos')
 @UseGuards(SesionWebGuard)
 @PermisoWeb('integrosecommerce.read')
 export class ProductosTiendaWebController {
-  constructor(private readonly productos: ProductosTiendaService) {}
+  constructor(
+    private readonly productos: ProductosTiendaService,
+    private readonly cola: ColaTiendaService,
+  ) {}
 
   @Get('estado')
   @ApiOperation({ summary: 'Estado de la sincronización y totales de la cola' })
@@ -76,5 +78,28 @@ export class ProductosTiendaWebController {
   @ApiBody({ schema: { example: { ids: [26], excluir: true } } })
   excluir(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.productos.excluir(actor.entity, cuerpo);
+  }
+
+  @Post('enviar-pendientes')
+  @HttpCode(200)
+  @PermisoWeb(SINCRONIZAR)
+  @ApiOperation({ summary: 'Enviar ya a la tienda los productos pendientes (hasta 100 s)' })
+  @ApiResponse({ status: 409, description: '{ error } ya hay un envío en curso' })
+  enviarPendientes(@UsuarioActual() actor: UsuarioAutenticado): Promise<ResumenEnvioTienda> {
+    return this.cola.enviarPendientesAhora(actor.entity);
+  }
+
+  @Post('enviar')
+  @HttpCode(200)
+  @PermisoWeb(SINCRONIZAR)
+  @ApiOperation({ summary: 'Enviar ya a la tienda los productos elegidos' })
+  @ApiBody({ schema: { example: { ids: [26, 5070], forzar: false } } })
+  @ApiResponse({ status: 409, description: '{ error } ya hay un envío en curso' })
+  async enviar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Body() cuerpo: unknown,
+  ): Promise<ResumenEnvioTienda> {
+    const e = await this.productos.paraEnviar(actor.entity, cuerpo);
+    return this.cola.enviarProductosAhora(e.ids, e.forzar);
   }
 }

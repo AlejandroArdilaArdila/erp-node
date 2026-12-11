@@ -44,6 +44,12 @@ const IDS = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(MAX_PRODUCTOS_ACCION),
 });
 const EXCLUIR = IDS.extend({ excluir: z.boolean() });
+/** "Enviar ahora" espera la respuesta de la tienda: hasta 200 productos por vez. */
+export const MAX_PRODUCTOS_ENVIO = 200;
+const ENVIAR = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(MAX_PRODUCTOS_ENVIO),
+  forzar: z.boolean().default(false),
+});
 
 function leer<T>(esquema: z.ZodType<T>, entrada: unknown): T {
   const r = esquema.safeParse(entrada ?? {});
@@ -166,5 +172,11 @@ export class ProductosTiendaService {
     const ids = await this.validarIds(entity, e.ids);
     await this.transacciones.ejecutar((tx) => this.repositorio.excluir(tx, entity, ids, e.excluir));
     return { productos: ids.length };
+  }
+
+  /** Productos elegidos para "Enviar ahora" (existen en la entidad). */
+  async paraEnviar(entity: number, entrada: unknown): Promise<{ ids: number[]; forzar: boolean }> {
+    const e = leer(ENVIAR, entrada);
+    return { ids: await this.validarIds(entity, e.ids), forzar: e.forzar };
   }
 }

@@ -37,6 +37,7 @@ import {
   type EstadoTienda,
   ORDENABLES_PRODUCTO_TIENDA,
   type ProductoTiendaFila,
+  type ResumenEnvioTienda,
   TiendaApi,
 } from './tienda-api';
 
@@ -120,25 +121,62 @@ const aFila = (f: ProductoTiendaFila): Fila => ({
       @if (puedeSincronizar()) {
         <button
           mat-stroked-button
-          erpAtajo="T"
+          erpAtajo="O"
           [disabled]="ocupado()"
           (click)="encolarTodos()"
           matTooltip="Marca como pendientes todos los productos con E-Commerce (datos, precio, imágenes y stock): primera sincronización o reenvío completo"
         >
           <mat-icon>playlist_add</mat-icon> Encolar todos
         </button>
+        <button
+          mat-flat-button
+          erpAtajo="A"
+          [disabled]="ocupado()"
+          (click)="enviarPendientes()"
+          matTooltip="Envía ya a la tienda todo lo pendiente (máximo unos 100 segundos; lo que falte sigue en la cola)"
+        >
+          <mat-icon>cloud_upload</mat-icon> Enviar pendientes ahora
+        </button>
       }
     </header>
     <p class="nota">
       <mat-icon>info</mat-icon>
-      La tarea programada del ERP actual envía los pendientes a la tienda cada pocos minutos.
+      Los pendientes se envían a la tienda automáticamente cada pocos minutos;
+      «Enviar pendientes ahora» los envía de inmediato.
       @if (estado()?.ultimaEjecucion; as u) {
         Última ejecución: {{ aFecha(u.fecha) | date: 'dd/MM/yyyy hh:mm a' }}, {{ u.total }} productos
         (creados {{ u.creados }}, actualizados {{ u.actualizados }}, retirados {{ u.retirados }},
         errores {{ u.errores }}).
       }
-      Enviar ya o reenviar imágenes sigue en el ERP actual (Tienda en línea → Productos).
     </p>
+    @if (resumen(); as r) {
+      <div class="resumen" role="status" [class.con-error]="r.error || r.errores > 0">
+        <mat-icon>{{ r.error ? 'cloud_off' : r.errores > 0 ? 'warning' : 'cloud_done' }}</mat-icon>
+        <div>
+          @if (r.error) {
+            <strong>{{ r.error }}</strong>
+          } @else {
+            <strong>
+              {{ r.total }} productos: creados {{ r.creados }}, actualizados {{ r.actualizados }},
+              retirados {{ r.retirados }}, omitidos {{ r.omitidos }}, errores {{ r.errores }}.
+            </strong>
+          }
+          @if (r.detalle.length > 0) {
+            <ul>
+              @for (d of r.detalle.slice(0, 20); track $index) {
+                <li>{{ d }}</li>
+              }
+              @if (r.detalle.length > 20) {
+                <li>… y {{ r.detalle.length - 20 }} más.</li>
+              }
+            </ul>
+          }
+        </div>
+        <button mat-icon-button erpAtajo="X" matTooltip="Cerrar el resultado" (click)="resumen.set(null)">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    }
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -189,6 +227,24 @@ const aFila = (f: ProductoTiendaFila): Fila => ({
                 matTooltip="Datos, precio, imágenes y stock quedan pendientes de enviar"
               >
                 <mat-icon>sync</mat-icon> Marcar pendientes
+              </button>
+              <button
+                mat-button
+                erpAtajo="N"
+                [disabled]="seleccionados() === 0 || ocupado()"
+                (click)="enviar(false)"
+                matTooltip="Envía ya los productos elegidos (máximo 200)"
+              >
+                <mat-icon>send</mat-icon> Enviar ahora
+              </button>
+              <button
+                mat-button
+                erpAtajo="M"
+                [disabled]="seleccionados() === 0 || ocupado()"
+                (click)="enviar(true)"
+                matTooltip="Envía ya los productos elegidos con todas sus imágenes, aunque no hayan cambiado"
+              >
+                <mat-icon>photo_library</mat-icon> Reenviar imágenes
               </button>
               <button
                 mat-button
@@ -455,6 +511,28 @@ const aFila = (f: ProductoTiendaFila): Fila => ({
     .contenedor-grilla.cargando {
       opacity: 0.6;
     }
+    .resumen {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      padding: 8px 12px;
+      margin: 0 0 8px;
+      border-left: 4px solid var(--mat-sys-primary);
+      background: var(--mat-sys-surface-container);
+    }
+    .resumen.con-error {
+      border-left-color: var(--mat-sys-error);
+    }
+    .resumen > div {
+      flex: 1;
+    }
+    .resumen ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      max-height: 140px;
+      overflow: auto;
+      font-size: 0.85rem;
+    }
     .seleccion {
       margin-right: 0.5rem;
       color: var(--mat-sys-on-surface-variant);
@@ -540,6 +618,7 @@ export class ProductosTienda implements OnInit {
   protected readonly estado = signal<EstadoTienda | null>(null);
   protected readonly ocupado = signal(false);
   protected readonly seleccionados = signal(0);
+  protected readonly resumen = signal<ResumenEnvioTienda | null>(null);
   protected readonly puedeSincronizar = computed(() =>
     this.sesion.tiene('integrosecommerce.sync'),
   );
@@ -623,6 +702,34 @@ export class ProductosTienda implements OnInit {
       () => this.api.excluir(ids, excluir),
       excluir ? 'excluidos de la sincronización automática' : 'incluidos de nuevo',
     );
+  }
+
+  private async enviarYMostrar(envio: () => Promise<ResumenEnvioTienda>): Promise<void> {
+    this.ocupado.set(true);
+    this.resumen.set(null);
+    try {
+      this.resumen.set(await envio());
+      this.grilla()?.clearSelection();
+      await this.recargar();
+    } catch (e) {
+      // 409: ya hay un envío en curso (la tarea automática u otra persona).
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected enviarPendientes(): Promise<void> {
+    return this.enviarYMostrar(() => this.api.enviarPendientes());
+  }
+
+  protected enviar(forzar: boolean): Promise<void> {
+    const ids = this.ids();
+    if (ids.length > 200) {
+      this.aviso.open('Elija máximo 200 productos para enviar ahora.', 'Cerrar', { duration: 5000 });
+      return Promise.resolve();
+    }
+    return this.enviarYMostrar(() => this.api.enviar(ids, forzar));
   }
 
   protected async encolarTodos(): Promise<void> {

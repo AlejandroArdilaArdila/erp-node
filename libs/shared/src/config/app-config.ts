@@ -121,6 +121,15 @@ export class AppConfig {
   }
 
   /** Cola de envío a la DIAN encendida (DIAN_ENVIO_COLA). */
+  /** Envío automático a la tienda en línea (TIENDA_ENVIO_COLA). */
+  get tiendaEnvioCola(): boolean {
+    return this.get('TIENDA_ENVIO_COLA');
+  }
+
+  get tiendaEnvioIntervaloSegundos(): number {
+    return this.get('TIENDA_ENVIO_INTERVALO_SEGUNDOS');
+  }
+
   get dianEnvioCola(): boolean {
     return this.get('DIAN_ENVIO_COLA');
   }
