@@ -1513,3 +1513,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   del usuario, API y web compiladas, erp-node-mercaboy recargado; health ok; sin sesión plantilla y
   opciones responden 401 y cargar 403. Sin GRANT nuevo. Commit 1c0e4cd. Con esto Bodega (EWM) queda
   completo en la web.
+
+- **Agenda AG1 calendario publicada (2026-12-11):** con la autorización del usuario, API y web
+  compiladas y `erp-node-mercaboy` recargado. Health ok; sin sesión `GET agenda`, `agenda/automaticos`
+  y `agenda/:id` responden 401. Solo lee, sin GRANT. Commit 45a2f94.
