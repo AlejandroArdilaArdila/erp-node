@@ -20,29 +20,33 @@ import {
 import {
   CANALES_AVISO,
   catalogos,
-  type ConfigDotacion,
   CONSTANTES_DOTACION,
-  contratosConDerecho,
   en,
-  type EmpleadoEvaluado,
-  evaluarEmpleado,
   FORMAS,
-  formaDe,
   FORMATOS_CARGA,
-  type Grupo,
-  leerConfig,
   lista,
-  medidasFicha,
   normalizarCargo,
-  productosTexto,
-  proximaFechaLimite,
   SUGERENCIAS_MEDIDA,
   TIPOS_ELEMENTO,
   TIPOS_EMISOR,
   TIPOS_MEDIDA,
-  validarConfig,
-  validarFichaEmpleado,
 } from './dotacion.js';
+import { productosTexto } from './dotacion-entregas.reglas.js';
+import {
+  type EmpleadoEvaluado,
+  evaluarEmpleado,
+  formaDe,
+  type Grupo,
+  medidasFicha,
+  validarFichaEmpleado,
+} from './dotacion-empleados.reglas.js';
+import {
+  proximaFechaLimite,
+  validarConfig,
+  type ConfigDotacion,
+  contratosConDerecho,
+  leerConfig,
+} from './dotacion-config.reglas.js';
 import { type DatosEmisor, DotacionRepositorio } from './dotacion.repositorio.js';
 import { InventarioDotacion } from './inventario-dotacion.js';
 

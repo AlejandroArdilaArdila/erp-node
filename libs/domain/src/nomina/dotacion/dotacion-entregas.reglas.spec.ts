@@ -1,22 +1,12 @@
 import { Decimal } from '@erp/shared';
+import { type DetalleEntrega, type Entrega } from './dotacion-actas.reglas.js';
 import {
-  claveStock,
-  contratosConDerecho,
   type ContextoRegistro,
-  type DetalleEntrega,
-  diferenciasStock,
-  type Entrega,
-  evaluarEmpleado,
-  extensionActa,
-  fechasSugeridas,
-  leerConfig,
-  mesesAntes,
   planRegistro,
+  claveStock,
+  diferenciasStock,
   productoPara,
-  proximaFechaLimite,
-  resumenPazYSalvo,
-  validarConfig,
-} from './dotacion.js';
+} from './dotacion-entregas.reglas.js';
 
 const D = (v: string) => Decimal.desdeTexto(v);
 
@@ -89,108 +79,6 @@ const contexto = (c: Partial<ContextoRegistro> = {}): ContextoRegistro => ({
   },
   emisores: [7],
   ...c,
-});
-
-describe('dotación: fechas', () => {
-  it('mesesAntes ajusta al último día del mes (Dolibarr se desbordaba al mes siguiente)', () => {
-    expect(mesesAntes('2026-05-31', 3)).toBe('2026-02-28');
-    expect(mesesAntes('2026-03-15', 3)).toBe('2025-12-15');
-    expect(mesesAntes('2024-05-31', 3)).toBe('2024-02-29');
-  });
-
-  it('próxima fecha límite y fechas sugeridas sin las ya abiertas ni las muy viejas', () => {
-    expect(proximaFechaLimite(['04-30', '08-31', '12-20'], '2026-09-01')).toBe('2026-12-20');
-    expect(proximaFechaLimite(['04-30', '08-31', '12-20'], '2026-12-21')).toBe('2027-04-30');
-    const s = fechasSugeridas(['04-30', '08-31', '12-20'], ['2026-08-31'], '2026-09-10');
-    expect(s.map((x) => x.fecha)).toEqual(['2026-12-20', '2027-04-30', '2027-08-31', '2027-12-20']);
-  });
-});
-
-describe('dotación: configuración', () => {
-  it('lee las constantes con los valores por defecto de Dolibarr', () => {
-    const c = leerConfig(new Map());
-    expect(c).toMatchObject({
-      activa: 0,
-      forma: 'TARJETA',
-      tope_smmlv: '2',
-      meses_minimos: 3,
-      fechas: ['04-30', '08-31', '12-20'],
-      contratos: null,
-      moduloStock: false,
-      contabilizarAuto: false,
-    });
-    const c2 = leerConfig(
-      new Map([
-        ['NOMINA_DOTACION_ACTIVA', '1'],
-        ['NOMINA_DOTACION_FORMA', 'FISICA'],
-        ['NOMINA_DOTACION_CONTRATOS', '1,3'],
-        ['MAIN_MODULE_STOCK', '1'],
-        ['INTEGROS_STOCK_CONTABILIZAR_AUTO', '1'],
-      ]),
-    );
-    expect(c2).toMatchObject({
-      activa: 1,
-      forma: 'FISICA',
-      contratos: [1, 3],
-      contabilizarAuto: true,
-    });
-  });
-
-  it('contratos con derecho: por defecto todos menos prestación, honorarios y aprendizaje', () => {
-    const filas = [
-      { id: 1, descripcion: 'Término indefinido' },
-      { id: 2, descripcion: 'Prestación de servicios' },
-      { id: 3, descripcion: 'Contrato de aprendizaje' },
-    ];
-    expect(contratosConDerecho(filas, null).map((c) => c.aplica)).toEqual([true, false, false]);
-    expect(contratosConDerecho(filas, [2]).map((c) => c.aplica)).toEqual([false, true, false]);
-  });
-
-  it('validarConfig rechaza una forma inválida sin escribir nada', () => {
-    const r = validarConfig({ activa: 1, forma: 'EFECTIVO' });
-    expect(r.ok).toBe(false);
-  });
-});
-
-describe('dotación: derecho del empleado', () => {
-  const cx = {
-    config: leerConfig(new Map([['NOMINA_DOTACION_ACTIVA', '1']])),
-    contratos: [{ id: 1, label: 'Indefinido', por_defecto: true, aplica: true }],
-    smmlv: { valor: D('1423500'), anio: 2026 },
-    gruposCargo: new Map([['AUXILIAR', 1]]),
-    fecha: '2026-04-30',
-  };
-  const base = {
-    fk_user: 3,
-    nombre: 'Ana',
-    cedula: '1',
-    job: ' auxiliar ',
-    activo: true,
-    salario: D('1500000'),
-    fechaIngreso: '2026-01-30',
-    tipoContrato: 1,
-    aplicaManual: null,
-    motivo: null,
-    grupoManual: null,
-    formaManual: null,
-  };
-
-  it('cumple contrato, tope de 2 SMMLV y 3 meses de antigüedad', () => {
-    const e = evaluarEmpleado(base, cx);
-    expect(e.criterios.map((c) => c.ok)).toEqual([true, true, true]);
-    expect(e).toMatchObject({ aplica: true, cargo: 'AUXILIAR', fk_grupo: 1, fk_grupo_cargo: 1 });
-  });
-
-  it('salario sobre el tope, ingreso reciente o decisión manual', () => {
-    expect(evaluarEmpleado({ ...base, salario: D('2847001') }, cx).aplica).toBe(false);
-    expect(evaluarEmpleado({ ...base, fechaIngreso: '2026-01-31' }, cx).aplica).toBe(false);
-    const manual = evaluarEmpleado(
-      { ...base, salario: D('9000000'), aplicaManual: 'SI', grupoManual: 2, formaManual: 'VALE' },
-      cx,
-    );
-    expect(manual).toMatchObject({ aplica: true, aplica_automatico: false, fk_grupo: 2 });
-    expect(manual.forma_manual).toBe('VALE');
-  });
 });
 
 describe('dotación: inventario', () => {
@@ -308,32 +196,5 @@ describe('dotación: registro de una entrega', () => {
       c,
     );
     expect(sinEmisor).toEqual({ ok: false, error: 'Elige el emisor de la tarjeta.' });
-  });
-});
-
-describe('dotación: acta y paz y salvo', () => {
-  it('extensionActa por los primeros bytes', () => {
-    expect(extensionActa(Buffer.from('%PDF-1.7'))).toBe('pdf');
-    expect(extensionActa(Buffer.from([0xff, 0xd8, 0xff, 0xe0]))).toBe('jpg');
-    expect(extensionActa(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBe('png');
-    expect(extensionActa(Buffer.from('GIF89a'))).toBeNull();
-  });
-
-  it('resumen del paz y salvo: recibidas, pendientes y no entregadas', () => {
-    const r = resumenPazYSalvo(true, [
-      {
-        periodo: 'Abril 2026',
-        entrega: entrega({ estado: 'ENTREGADO', fecha_entrega: '2026-04-20' }),
-      },
-      { periodo: 'Agosto 2026', entrega: entrega() },
-    ]);
-    expect(r.vars['[DOTACION_ESTADO]']).toBe('Tiene dotación pendiente');
-    expect(r.vars['[DOTACION_PENDIENTES]']).toBe('Agosto 2026');
-    expect(r.vars['[DOTACION_RESUMEN]']).toBe(
-      'Dotación: recibió la dotación de Abril 2026 (física, 20/04/2026); queda pendiente la de Agosto 2026.',
-    );
-    expect(r.listas[0]?.filas).toHaveLength(2);
-    expect(resumenPazYSalvo(false, []).vars['[DOTACION_RESUMEN]']).toBe('');
-    expect(resumenPazYSalvo(true, []).vars['[DOTACION_ESTADO]']).toBe('A paz y salvo en dotación');
   });
 });

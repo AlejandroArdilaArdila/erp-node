@@ -2,7 +2,8 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import type { LegacyTx } from '@erp/database';
 import { ConsultaStockService, MovimientosStockService } from '@erp/domain/inventario';
 import { Decimal, phpTrim } from '@erp/shared';
-import { claveStock, diferenciasStock, normalizarMedida, type Resultado } from './dotacion.js';
+import { normalizarMedida, type Resultado } from './dotacion.js';
+import { claveStock, diferenciasStock } from './dotacion-entregas.reglas.js';
 
 /** Mensaje cuando la contabilización automática del inventario exige el asiento de Dolibarr. */
 export const MENSAJE_CONTABILIZAR_AUTO =

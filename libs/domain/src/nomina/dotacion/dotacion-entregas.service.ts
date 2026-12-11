@@ -7,26 +7,32 @@ import { esFecha } from '../comun/fechas.js';
 import { ActasDotacionArchivos } from './actas-dotacion.archivos.js';
 import { AvisosDotacion } from './avisos-dotacion.js';
 import {
-  claveStock,
-  type ConfigDotacion,
-  datosActa,
   en,
-  type Entrega,
-  extensionActa,
-  fechasSugeridas,
   FORMAS,
-  formaDe,
-  inventarioActivo,
   lista,
   MAX_ACTA_FIRMADA,
   MOTIVOS_DEVOLUCION,
   nombrePeriodo,
   normalizarMedida,
+} from './dotacion.js';
+import {
+  datosActa,
+  type Entrega,
+  extensionActa,
+  resumenPazYSalvo,
+} from './dotacion-actas.reglas.js';
+import {
   planRegistro,
+  claveStock,
   productoPara,
   type ProductoElemento,
-  resumenPazYSalvo,
-} from './dotacion.js';
+} from './dotacion-entregas.reglas.js';
+import { formaDe } from './dotacion-empleados.reglas.js';
+import {
+  fechasSugeridas,
+  type ConfigDotacion,
+  inventarioActivo,
+} from './dotacion-config.reglas.js';
 import { DotacionEntregasRepositorio } from './dotacion-entregas.repositorio.js';
 import { DotacionRepositorio } from './dotacion.repositorio.js';
 import { DotacionService } from './dotacion.service.js';
