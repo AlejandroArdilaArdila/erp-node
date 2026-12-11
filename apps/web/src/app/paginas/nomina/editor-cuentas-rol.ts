@@ -14,7 +14,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
-import { type CuentasRol, NominaApi, type RolNomina } from './nomina-api';
+import { type CuentasRol, NominaConfiguracionApi, type RolNomina } from './configuracion/configuracion-api';
 
 /** Las cuentas que se editan de un rol (texto del código; vacío = sin cuenta). */
 export interface CuentasEditadas {
@@ -129,7 +129,7 @@ const CAMPOS: Array<{ campo: keyof CuentasEditadas; etiqueta: string; de100: boo
   `,
 })
 export class EditorCuentasRol implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaConfiguracionApi);
   private readonly aviso = inject(MatSnackBar);
 
   readonly roles = input.required<RolNomina[]>();

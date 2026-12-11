@@ -25,7 +25,7 @@ import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
-import { type LibranzaPerfil, NominaApi } from './nomina-api';
+import { type LibranzaPerfil, NominaPerfilApi } from './perfil/perfil-api';
 
 interface Fila {
   id: number;
@@ -201,7 +201,7 @@ interface Fila {
   `,
 })
 export class LibranzasPerfil {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaPerfilApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

@@ -29,7 +29,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import { type FilaFichajeTurnos, type MarcacionTurnos, NominaApi } from './nomina-api';
+import { type FilaFichajeTurnos, type MarcacionTurnos, NominaTurnosApi } from './turnos/turnos-api';
 
 interface FilaFichaje {
   idUsuario: number;
@@ -345,7 +345,7 @@ const hoy = () => {
   `,
 })
 export class FichajeTurnos {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaTurnosApi);
 
   protected readonly estados = ESTADOS;
   protected readonly siNo = SI_NO;

@@ -41,17 +41,8 @@ import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import {
-  type AnticipoVacacionesWeb,
-  type EmpleadoVacaciones,
-  type EstadisticasVacaciones,
-  NominaApi,
-  ORDENABLES_EMPLEADOS_VACACIONES,
-  ORDENABLES_REGISTROS_VACACIONES,
-  type RegistroVacaciones,
-  type SolicitudAprobadaLibro,
-  type VacacionPendientePago,
-} from './nomina-api';
+import { type AnticipoVacacionesWeb, type EmpleadoVacaciones, type EstadisticasVacaciones, NominaVacacionesApi, ORDENABLES_EMPLEADOS_VACACIONES, ORDENABLES_REGISTROS_VACACIONES, type RegistroVacaciones, type SolicitudAprobadaLibro, type VacacionPendientePago } from './vacaciones/vacaciones-api';
+import { NominaPagosApi } from './pagos/pagos-api';
 import { fechaCorta } from './libro-vacaciones-api';
 
 type Vista = 'empleados' | 'historial' | 'pendientes';
@@ -724,7 +715,8 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
   `,
 })
 export class VacacionesNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaVacacionesApi);
+  private readonly apiPagos = inject(NominaPagosApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
@@ -917,7 +909,7 @@ export class VacacionesNomina implements OnInit {
     this.ocupado.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.anularPagoNomina('anticipo-vacaciones', f.rowid);
+      const r = await this.apiPagos.anularPagoNomina('anticipo-vacaciones', f.rowid);
       this.snack.open(r.mensaje, 'Cerrar', { duration: 8000 });
       this.recargar();
     } catch (e) {

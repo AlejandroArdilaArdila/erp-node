@@ -14,7 +14,7 @@ import {
   textoCargo,
   textoPeriodo,
 } from './dotacion';
-import type { EntregaDotacion, PeriodoDotacion } from './nomina-api';
+import type { EntregaDotacion, PeriodoDotacion } from './dotacion/dotacion-api';
 
 const entrega = (e: Partial<EntregaDotacion>): EntregaDotacion => ({
   rowid: 1,

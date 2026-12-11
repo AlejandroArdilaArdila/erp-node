@@ -40,14 +40,7 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
-import {
-  type FormularioNovedad,
-  NominaApi,
-  type NovedadListado,
-  ORDENABLES_NOVEDADES,
-  type TipoLicencia,
-  type TipoNovedad,
-} from './nomina-api';
+import { type FormularioNovedad, NominaNovedadesApi, type NovedadListado, ORDENABLES_NOVEDADES, type TipoLicencia, type TipoNovedad } from './novedades/novedades-api';
 
 interface FilaNovedad {
   rowid: number;
@@ -420,7 +413,7 @@ interface Edicion {
   `,
 })
 export class NovedadesNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaNovedadesApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);

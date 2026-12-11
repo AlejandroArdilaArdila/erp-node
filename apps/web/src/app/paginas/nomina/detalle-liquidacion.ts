@@ -41,14 +41,8 @@ import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { EgresoNomina } from './egreso-nomina';
 import { EnvioDesprendibles } from './envio-desprendibles';
 import { ValidacionNomina } from './validacion-nomina';
-import {
-  type EmpleadoLiquidacion,
-  type EstadoLiquidacion,
-  type LiquidacionNomina,
-  NominaApi,
-  ORDENABLES_DETALLE,
-  type ResultadoValidarNomina,
-} from './nomina-api';
+import { type EmpleadoLiquidacion, type EstadoLiquidacion, type LiquidacionNomina, NominaLiquidacionApi, ORDENABLES_DETALLE, type ResultadoValidarNomina } from './liquidacion/liquidacion-api';
+import { NominaEgresosApi } from './egresos/egresos-api';
 
 interface Fila {
   t_rowid: number;
@@ -437,7 +431,8 @@ const pesos = (t: string | null | undefined) =>
   `,
 })
 export class DetalleLiquidacion implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidacionApi);
+  private readonly apiEgresos = inject(NominaEgresosApi);
   private readonly sesion = inject(SesionService);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
@@ -633,7 +628,7 @@ export class DetalleLiquidacion implements OnInit {
     this.revirtiendo.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.anularEgresosNomina(l.llt_rowid);
+      const r = await this.apiEgresos.anularEgresosNomina(l.llt_rowid);
       if (r.status === 1) this.aviso.open(r.msg, 'Cerrar', { duration: 6000 });
       else this.error.set(r.msg);
       void this.c.cargar();

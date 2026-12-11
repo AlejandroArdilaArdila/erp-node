@@ -31,12 +31,7 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
 import { type CuentasEditadas, EditorCuentasRol } from './editor-cuentas-rol';
-import {
-  type EntidadSeguridadSocial,
-  NominaApi,
-  ORDENABLES_SEGURIDAD_SOCIAL,
-  type RolNomina,
-} from './nomina-api';
+import { type EntidadSeguridadSocial, NominaConfiguracionApi, ORDENABLES_SEGURIDAD_SOCIAL, type RolNomina } from './configuracion/configuracion-api';
 
 type Fila = EntidadSeguridadSocial & { configuradas: string };
 
@@ -187,7 +182,7 @@ const configuradas = (e: EntidadSeguridadSocial, roles: number): string => {
   `,
 })
 export class SeguridadSocialNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaConfiguracionApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);

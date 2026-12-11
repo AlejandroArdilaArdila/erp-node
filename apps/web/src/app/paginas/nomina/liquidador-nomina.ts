@@ -35,14 +35,8 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import {
-  type FilaLiquidador,
-  type LiquidacionAbierta,
-  type ManualEmpleado,
-  NominaApi,
-  type PantallaLiquidador,
-  type ResultadoCalculo,
-} from './nomina-api';
+import { type FilaLiquidador, type LiquidacionAbierta, type ManualEmpleado, NominaLiquidadorApi, type PantallaLiquidador, type ResultadoCalculo } from './liquidador/liquidador-api';
+import { NominaProvisionesApi } from './provisiones/provisiones-api';
 import { NovedadesLiquidador } from './novedades-liquidador';
 
 const MESES = [
@@ -419,7 +413,8 @@ const iso = (d: Date) =>
   `,
 })
 export class LiquidadorNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidadorApi);
+  private readonly apiProvisiones = inject(NominaProvisionesApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
   /** Se volvió al listado; `true` si se guardó una nómina. */
@@ -631,7 +626,7 @@ export class LiquidadorNomina implements OnInit {
       let mensaje = g.message;
       // Después de guardar, la provisión del mes (supplies), como Dolibarr.
       try {
-        const p = await this.api.recalcularProvisiones(r.inicioPeriodo);
+        const p = await this.apiProvisiones.recalcularProvisiones(r.inicioPeriodo);
         if (p.status !== 200) mensaje += ` Provisión: ${p.message}`;
       } catch (e) {
         mensaje += ` La provisión del mes no se recalculó: ${mensajeDeError(e)}`;

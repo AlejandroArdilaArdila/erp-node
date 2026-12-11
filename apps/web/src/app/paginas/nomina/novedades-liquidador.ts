@@ -16,18 +16,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
-import {
-  CAMPOS_DEDUCCION,
-  CATALOGOS_RETENCION,
-  type CatalogosRetencion,
-  NominaApi,
-  CAMPOS_DEVENGO,
-  CATEGORIAS_HORAS,
-  type CampoManual,
-  type CategoriaHoras,
-  type FilaLiquidador,
-  type ManualEmpleado,
-} from './nomina-api';
+import { type CampoManual, CAMPOS_DEDUCCION, CAMPOS_DEVENGO, CATALOGOS_RETENCION, type CatalogosRetencion, type CategoriaHoras, CATEGORIAS_HORAS, type FilaLiquidador, type ManualEmpleado, NominaLiquidadorApi } from './liquidador/liquidador-api';
 
 const pesos = (v: unknown) =>
   '$ ' + Number(v ?? 0).toLocaleString('es-CO', { maximumFractionDigits: 2 });
@@ -276,7 +265,7 @@ const pesos = (v: unknown) =>
   `,
 })
 export class NovedadesLiquidador implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidadorApi);
   readonly f = input.required<FilaLiquidador>();
   readonly manual = input<ManualEmpleado | undefined>(undefined);
   readonly aplicar = output<ManualEmpleado>();

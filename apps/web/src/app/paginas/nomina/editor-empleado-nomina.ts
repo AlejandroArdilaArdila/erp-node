@@ -19,13 +19,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import {
-  type Asignacion,
-  type CuentasEmpleadoNomina,
-  type EmpleadoNomina,
-  NominaApi,
-  type Opcion,
-} from './nomina-api';
+import { type Asignacion, type CuentasEmpleadoNomina, type EmpleadoNomina, NominaConfiguracionApi } from './configuracion/configuracion-api';
+import { type Opcion } from './comun/api-comun';
 
 /** Fila editable de un bono o una deducción (concepto del catálogo o uno nuevo por nombre). */
 interface FilaAsignacion extends Asignacion {
@@ -424,7 +419,7 @@ const nueva = (): FilaAsignacion => ({
   `,
 })
 export class EditorEmpleadoNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaConfiguracionApi);
   private readonly aviso = inject(MatSnackBar);
 
   readonly empleado = input.required<EmpleadoNomina>();

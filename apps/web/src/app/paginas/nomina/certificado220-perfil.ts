@@ -20,7 +20,7 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { AYUDA_220 } from './certificado220-ayuda';
-import { type DatosCertificado220, NominaApi } from './nomina-api';
+import { type DatosCertificado220, NominaCertificado220Api } from './certificado220/certificado220-api';
 
 const INGRESOS: Array<[number, string]> = [
   [36, 'Pagos por salarios'],
@@ -287,7 +287,7 @@ const fecha = (f: string) => (f ? f.slice(0, 10).split('-').reverse().join('/') 
 export class Certificado220Perfil implements OnInit {
   readonly idUsuario = input.required<number>();
 
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaCertificado220Api);
   private readonly aviso = inject(MatSnackBar);
 
   protected readonly fecha = fecha;

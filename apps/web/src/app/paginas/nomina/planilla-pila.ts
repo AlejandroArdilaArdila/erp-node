@@ -30,7 +30,7 @@ import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import { type ConfigPila, NominaApi, type RevisionPila } from './nomina-api';
+import { type ConfigPila, NominaPilaApi, type RevisionPila } from './pila/pila-api';
 
 const MESES = [
   'Enero',
@@ -454,7 +454,7 @@ function mesAnterior(): { anio: number; mes: number } {
   `,
 })
 export class PlanillaPila implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaPilaApi);
   private readonly snack = inject(MatSnackBar);
 
   /** Mes con que se abre (0 = el mes anterior al de hoy). */

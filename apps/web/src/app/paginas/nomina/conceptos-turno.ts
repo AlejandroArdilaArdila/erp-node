@@ -36,12 +36,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import {
-  type ConceptoTurno,
-  type DatosConceptoTurno,
-  NominaApi,
-  type RolTurnos,
-} from './nomina-api';
+import { type ConceptoTurno, type DatosConceptoTurno, NominaTurnosApi, type RolTurnos } from './turnos/turnos-api';
 
 interface FilaConcepto {
   id: number;
@@ -478,7 +473,7 @@ const vacio = (rol: number | null): Formulario => ({
   `,
 })
 export class ConceptosTurno {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaTurnosApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);

@@ -36,7 +36,7 @@ import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
-import { type CatalogosDotacion, type ElementoDotacion, NominaApi } from './nomina-api';
+import { type CatalogosDotacion, type ElementoDotacion, NominaDotacionApi } from './dotacion/dotacion-api';
 
 /** Producto del inventario por talla ('' = cualquier talla). */
 interface FilaProducto {
@@ -354,7 +354,7 @@ interface Formulario {
   `,
 })
 export class DotacionElementos implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

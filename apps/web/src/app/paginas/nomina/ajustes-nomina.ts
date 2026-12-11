@@ -8,13 +8,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import {
-  NominaApi,
-  type OpcionAjuste,
-  type PantallaAjustes,
-  SECCIONES_AJUSTES,
-  type SeccionAjustes,
-} from './nomina-api';
+import { NominaConfiguracionApi, type OpcionAjuste, type PantallaAjustes, type SeccionAjustes, SECCIONES_AJUSTES } from './configuracion/configuracion-api';
 
 const TITULOS: Record<SeccionAjustes, string> = {
   general: 'General',
@@ -173,7 +167,7 @@ interface Campo {
   `,
 })
 export class AjustesNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaConfiguracionApi);
   private readonly aviso = inject(MatSnackBar);
 
   protected readonly secciones = SECCIONES_AJUSTES;

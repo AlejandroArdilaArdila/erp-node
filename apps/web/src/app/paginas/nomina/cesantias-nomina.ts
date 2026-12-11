@@ -41,14 +41,8 @@ import { PagoNomina } from './pago-nomina';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import {
-  type CesantiaPendienteEgreso,
-  type CesantiaPorLiquidar,
-  type CesantiaRegistrada,
-  NominaApi,
-  ORDENABLES_CESANTIAS_PENDIENTES,
-  ORDENABLES_HISTORIAL_CESANTIAS,
-} from './nomina-api';
+import { type CesantiaPendienteEgreso, type CesantiaPorLiquidar, type CesantiaRegistrada, NominaCesantiasApi, ORDENABLES_CESANTIAS_PENDIENTES, ORDENABLES_HISTORIAL_CESANTIAS } from './cesantias/cesantias-api';
+import { NominaPagosApi } from './pagos/pagos-api';
 
 type Vista = 'liquidar' | 'historial' | 'pendientes';
 
@@ -648,7 +642,8 @@ const aPendiente = (c: CesantiaPendienteEgreso): FilaPendiente => ({
   `,
 })
 export class CesantiasNomina {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaCesantiasApi);
+  private readonly apiPagos = inject(NominaPagosApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
@@ -833,7 +828,7 @@ export class CesantiasNomina {
     this.ocupado.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.anularPagoNomina('cesantias-fondo', f.ces_rowid);
+      const r = await this.apiPagos.anularPagoNomina('cesantias-fondo', f.ces_rowid);
       this.snack.open(r.mensaje, 'Cerrar', { duration: 8000 });
       this.recargar();
     } catch (e) {

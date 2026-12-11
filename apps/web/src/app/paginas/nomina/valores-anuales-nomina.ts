@@ -27,7 +27,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { NominaApi, type ValoresAnio } from './nomina-api';
+import { NominaConfiguracionApi, type ValoresAnio } from './configuracion/configuracion-api';
 
 interface Fila {
   id: number;
@@ -263,7 +263,7 @@ interface Fila {
   `,
 })
 export class ValoresAnualesNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaConfiguracionApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

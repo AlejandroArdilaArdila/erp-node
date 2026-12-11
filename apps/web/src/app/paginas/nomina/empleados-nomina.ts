@@ -27,7 +27,8 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { EditorEmpleadoNomina } from './editor-empleado-nomina';
-import { type EmpleadoNomina, NominaApi, type Opcion, ORDENABLES_EMPLEADOS } from './nomina-api';
+import { type EmpleadoNomina, NominaConfiguracionApi, ORDENABLES_EMPLEADOS } from './configuracion/configuracion-api';
+import { type Opcion } from './comun/api-comun';
 
 /** Fila de la grilla: la cuenta de pago (de RRHH y Banco) en columnas. */
 interface FilaEmpleado extends EmpleadoNomina {
@@ -184,7 +185,7 @@ const aFila = (f: EmpleadoNomina): FilaEmpleado => ({
   ],
 })
 export class EmpleadosNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaConfiguracionApi);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 

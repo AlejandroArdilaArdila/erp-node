@@ -36,13 +36,7 @@ import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { avisoCargosSinGrupo, textoCargo } from './dotacion';
-import {
-  type CatalogosDotacion,
-  type ElementoDotacion,
-  type GrupoDotacion,
-  type GruposDotacion,
-  NominaApi,
-} from './nomina-api';
+import { type CatalogosDotacion, type ElementoDotacion, type GrupoDotacion, type GruposDotacion, NominaDotacionApi } from './dotacion/dotacion-api';
 
 interface Formulario {
   rowid: number | null;
@@ -413,7 +407,7 @@ interface Formulario {
   `,
 })
 export class DotacionGrupos implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

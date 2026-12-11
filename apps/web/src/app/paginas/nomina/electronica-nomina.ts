@@ -30,11 +30,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import {
-  type DocumentoNominaElectronica,
-  NominaApi,
-  type PreviaNominaElectronica,
-} from './nomina-api';
+import { type DocumentoNominaElectronica, NominaElectronicaApi, type PreviaNominaElectronica } from './electronica/electronica-api';
 
 const MESES = [
   'Enero',
@@ -515,7 +511,7 @@ const aFila = (d: DocumentoNominaElectronica): FilaDocumento => ({
   `,
 })
 export class ElectronicaNomina {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaElectronicaApi);
 
   protected readonly meses = MESES;
   protected readonly estados = ESTADOS;

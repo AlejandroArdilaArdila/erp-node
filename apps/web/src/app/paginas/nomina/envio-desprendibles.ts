@@ -31,7 +31,7 @@ import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { type DatosCorreoNomina, type EmpleadoCorreoNomina, NominaApi } from './nomina-api';
+import { type DatosCorreoNomina, type EmpleadoCorreoNomina, NominaDesprendiblesApi } from './desprendibles/desprendibles-api';
 
 interface Fila {
   rowid: number;
@@ -287,7 +287,7 @@ interface Fila {
   `,
 })
 export class EnvioDesprendibles implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDesprendiblesApi);
 
   readonly idNomina = input.required<number>();
   readonly cerrar = output<void>();

@@ -34,7 +34,7 @@ import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { type BancoAch, type CuentaEmpleado, NominaApi } from './nomina-api';
+import { type BancoAch, type CuentaEmpleado, NominaPerfilApi } from './perfil/perfil-api';
 
 interface Fila {
   id: number;
@@ -268,7 +268,7 @@ const TIPOS = [
   `,
 })
 export class CuentasEmpleado implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaPerfilApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

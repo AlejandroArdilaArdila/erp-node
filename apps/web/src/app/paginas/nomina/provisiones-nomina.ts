@@ -38,14 +38,7 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { DetalleProvision } from './detalle-provision';
 import { PlanillaPila } from './planilla-pila';
-import {
-  type AuditoriaProvisionMes,
-  type EntidadPorPagar,
-  type EstadisticasProvisiones,
-  NominaApi,
-  ORDENABLES_PROVISIONES,
-  type ProvisionMes,
-} from './nomina-api';
+import { type AuditoriaProvisionMes, type EntidadPorPagar, type EstadisticasProvisiones, NominaProvisionesApi, ORDENABLES_PROVISIONES, type ProvisionMes } from './provisiones/provisiones-api';
 
 const MESES = [
   'Enero',
@@ -658,7 +651,7 @@ const maxAbs = (m: AuditoriaProvisionMes, k: 'dif_guardado' | 'dif_contable') =>
   `,
 })
 export class ProvisionesNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaProvisionesApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');

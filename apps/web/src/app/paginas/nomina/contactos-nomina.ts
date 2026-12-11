@@ -27,7 +27,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import { type FilaContacto, type FiltroFamilia, NominaApi } from './nomina-api';
+import { type FilaContacto, type FiltroFamilia, NominaFamiliaApi } from './familia/familia-api';
 
 const FILTROS: { id: FiltroFamilia; titulo: string; atajo: string }[] = [
   { id: 'EMERGENCIA', titulo: 'Emergencia', atajo: 'E' },
@@ -234,7 +234,7 @@ const FILTROS: { id: FiltroFamilia; titulo: string; atajo: string }[] = [
   `,
 })
 export class ContactosNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaFamiliaApi);
 
   protected readonly filtrosTipo = FILTROS;
   protected readonly filtro = signal<FiltroFamilia>('EMERGENCIA');

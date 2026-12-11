@@ -28,15 +28,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import {
-  type AccionUsuario,
-  type CambiosHistorial,
-  type HistorialLiquidacion,
-  NominaApi,
-  ORDENABLES_CAMBIOS,
-  ORDENABLES_HISTORIAL,
-  ORDENABLES_LOG,
-} from './nomina-api';
+import { type AccionUsuario, type CambiosHistorial, type HistorialLiquidacion, NominaLiquidacionApi, ORDENABLES_CAMBIOS, ORDENABLES_HISTORIAL, ORDENABLES_LOG } from './liquidacion/liquidacion-api';
 import { partirCambios } from './cambios-historial';
 
 /** Tipos de acción del historial (TIPO_ACCION_BADGE de nomina_list.js). */
@@ -181,7 +173,7 @@ function alFiltrar<F, G>(c: CargadorGrilla<F, G>, grilla: () => GridComponent | 
   `,
 })
 export class CambiosHistorialNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidacionApi);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 
@@ -447,7 +439,7 @@ const dia = (t: string | null) => (t ? t.slice(0, 10) : '');
   `,
 })
 export class HistorialNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidacionApi);
   private readonly grillaH = viewChild<GridComponent>('grillaH');
   private readonly grillaL = viewChild<GridComponent>('grillaL');
   private readonly vistaH = viewChild<VistaGrilla>('vistaH');

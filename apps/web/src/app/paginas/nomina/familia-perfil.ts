@@ -38,12 +38,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import {
-  type FamiliaEmpleado,
-  NominaApi,
-  type PersonaFamilia,
-  type TipoFamilia,
-} from './nomina-api';
+import { type FamiliaEmpleado, NominaFamiliaApi, type PersonaFamilia, type TipoFamilia } from './familia/familia-api';
 
 const TIPOS: { id: TipoFamilia; titulo: string; icono: string }[] = [
   { id: 'EMERGENCIA', titulo: 'Contactos de emergencia', icono: 'emergency' },
@@ -483,7 +478,7 @@ const vacio = (tipo: TipoFamilia): Formulario => ({
   `,
 })
 export class FamiliaPerfil implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaFamiliaApi);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

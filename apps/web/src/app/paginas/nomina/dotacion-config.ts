@@ -17,13 +17,7 @@ import { esSinTablas, fechaCorta, mesDiaATexto, textoAMesDia } from './dotacion'
 import { DotacionElementos } from './dotacion-elementos';
 import { DotacionEmisores } from './dotacion-emisores';
 import { DotacionGrupos } from './dotacion-grupos';
-import {
-  type CanalAvisoDotacion,
-  type ConfigDotacionWeb,
-  type EmisorDotacion,
-  NominaApi,
-  type RespuestaConfigDotacion,
-} from './nomina-api';
+import { type CanalAvisoDotacion, type ConfigDotacionWeb, type EmisorDotacion, NominaDotacionApi, type RespuestaConfigDotacion } from './dotacion/dotacion-api';
 
 type Vista = 'general' | 'emisores' | 'elementos' | 'grupos';
 
@@ -471,7 +465,7 @@ const general = (c: ConfigDotacionWeb): General => ({
   `,
 })
 export class DotacionConfig implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
   private readonly snack = inject(MatSnackBar);
 
   protected readonly vista = signal<Vista>('general');

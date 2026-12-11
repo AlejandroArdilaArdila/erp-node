@@ -34,7 +34,8 @@ import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { NominaApi } from './nomina-api';
+import { NominaEgresosApi } from './egresos/egresos-api';
+import { NominaLiquidacionApi } from './liquidacion/liquidacion-api';
 
 interface Fila {
   idFila: number;
@@ -244,7 +245,8 @@ const hoy = () => {
   `,
 })
 export class EgresoNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaEgresosApi);
+  private readonly apiLiquidacion = inject(NominaLiquidacionApi);
   private readonly grilla = viewChild<GridComponent>('grilla');
 
   readonly idNomina = input.required<number>();
@@ -283,7 +285,7 @@ export class EgresoNomina implements OnInit {
     try {
       const [bancos, empleados] = await Promise.all([
         this.api.bancosEgreso(),
-        this.api.empleadosLiquidacion(
+        this.apiLiquidacion.empleadosLiquidacion(
           this.idNomina(),
           { desde: 0, cantidad: 500, orden: { campo: 'fullname', descendente: false }, filtros: [] },
           true,

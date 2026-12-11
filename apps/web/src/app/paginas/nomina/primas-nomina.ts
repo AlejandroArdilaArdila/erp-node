@@ -41,19 +41,7 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { PagoNomina } from './pago-nomina';
-import {
-  type AnticipoPrimaEmpleado,
-  type EstadisticasPrimas,
-  type LiquidacionAnticipoPrima,
-  NominaApi,
-  ORDENABLES_ANTICIPOS_PRIMA,
-  ORDENABLES_HISTORIAL_PRIMAS,
-  ORDENABLES_PRIMAS_PENDIENTES_EGRESO,
-  type PrimaPendienteEgreso,
-  type PrimaPorRegistrar,
-  type PrimaRegistradaEmpleado,
-  type SemestrePrimas,
-} from './nomina-api';
+import { type AnticipoPrimaEmpleado, type EstadisticasPrimas, type LiquidacionAnticipoPrima, NominaPrimasApi, ORDENABLES_ANTICIPOS_PRIMA, ORDENABLES_HISTORIAL_PRIMAS, ORDENABLES_PRIMAS_PENDIENTES_EGRESO, type PrimaPendienteEgreso, type PrimaPorRegistrar, type PrimaRegistradaEmpleado, type SemestrePrimas } from './primas/primas-api';
 
 type Vista = 'registrar' | 'historial' | 'pendientes' | 'anticipos';
 
@@ -938,7 +926,7 @@ const FILAS_LIQUIDACION: Array<[keyof LiquidacionAnticipoPrima, string, boolean?
   `,
 })
 export class PrimasNomina {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaPrimasApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);

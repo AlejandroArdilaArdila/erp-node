@@ -27,7 +27,7 @@ import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import { type ErrorAsientoNomina, NominaApi, type ResultadoValidarNomina } from './nomina-api';
+import { type ErrorAsientoNomina, NominaLiquidacionApi, type ResultadoValidarNomina } from './liquidacion/liquidacion-api';
 
 /** Qué hacer con cada error (el campo solucion de NominaContable::procesar). */
 const SOLUCIONES: Record<string, string> = {
@@ -256,7 +256,7 @@ const pesos = (t: string | number | undefined) =>
   `,
 })
 export class ValidacionNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidacionApi);
 
   readonly idNomina = input.required<number>();
   readonly cerrar = output<void>();

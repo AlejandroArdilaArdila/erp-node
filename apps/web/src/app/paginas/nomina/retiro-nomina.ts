@@ -27,7 +27,8 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
-import { type LiquidacionRetiro, NominaApi, type ParametrosRetiro } from './nomina-api';
+import { type LiquidacionRetiro, NominaLiquidacionContratoApi, type ParametrosRetiro } from './liquidacion-contrato/liquidacion-contrato-api';
+import { NominaNovedadesApi } from './novedades/novedades-api';
 
 interface FilaConcepto {
   orden: number;
@@ -419,7 +420,8 @@ function conceptos(l: LiquidacionRetiro): FilaConcepto[] {
   `,
 })
 export class RetiroNomina {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidacionContratoApi);
+  private readonly apiNovedades = inject(NominaNovedadesApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
@@ -460,7 +462,7 @@ export class RetiroNomina {
   private calculados = '';
 
   protected readonly buscarEmpleado = async (q: string): Promise<OpcionBusqueda[]> =>
-    (await this.api.buscarEmpleadosNovedad(q)).map((u) => ({
+    (await this.apiNovedades.buscarEmpleadosNovedad(q)).map((u) => ({
       valor: String(u.rowid),
       texto: u.cedula ? `${u.fullname} (${u.cedula})` : u.fullname,
     }));

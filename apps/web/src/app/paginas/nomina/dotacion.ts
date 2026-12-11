@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import type { EntregaDotacion, PeriodoDotacion } from './nomina-api';
+import type { EntregaDotacion, PeriodoDotacion } from './dotacion/dotacion-api';
 
 /**
  * Textos y conversiones de las pantallas de dotación (configuración, ficha del empleado y

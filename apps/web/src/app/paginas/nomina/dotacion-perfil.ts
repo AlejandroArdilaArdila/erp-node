@@ -19,12 +19,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { esSinTablas, fechaCorta } from './dotacion';
-import {
-  type AplicaDotacion,
-  type FichaDotacion,
-  NominaApi,
-  type PazYSalvoDotacion,
-} from './nomina-api';
+import { type AplicaDotacion, type FichaDotacion, NominaDotacionApi, type PazYSalvoDotacion } from './dotacion/dotacion-api';
 
 const APLICA: { id: AplicaDotacion; label: string }[] = [
   { id: 'AUTO', label: 'Automático (según salario, antigüedad y contrato)' },
@@ -396,7 +391,7 @@ interface Formulario {
   `,
 })
 export class DotacionPerfil implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
   private readonly snack = inject(MatSnackBar);
   private readonly sesion = inject(SesionService);
 

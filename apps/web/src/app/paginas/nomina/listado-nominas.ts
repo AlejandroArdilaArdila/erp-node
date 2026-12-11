@@ -41,13 +41,7 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { DetalleLiquidacion } from './detalle-liquidacion';
 import { LiquidadorNomina } from './liquidador-nomina';
-import {
-  type EstadisticasNomina,
-  type EstadoLiquidacion,
-  type LiquidacionNomina,
-  NominaApi,
-  ORDENABLES_LIQUIDACIONES_NOMINA,
-} from './nomina-api';
+import { type EstadisticasNomina, type EstadoLiquidacion, type LiquidacionNomina, NominaLiquidacionApi, ORDENABLES_LIQUIDACIONES_NOMINA } from './liquidacion/liquidacion-api';
 
 export const ESTADOS_LIQUIDACION: Record<EstadoLiquidacion, string> = {
   0: 'Borrador',
@@ -494,7 +488,7 @@ const MESES = [
   `,
 })
 export class ListadoNominas implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaLiquidacionApi);
   private readonly sesion = inject(SesionService);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);

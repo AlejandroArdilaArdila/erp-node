@@ -33,7 +33,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import { NominaApi, type SolicitudHorasExtra } from './nomina-api';
+import { NominaHorasExtraApi, type SolicitudHorasExtra } from './horas-extra/horas-extra-api';
 
 type Vista = 'pendientes' | 'historial';
 
@@ -390,7 +390,7 @@ const horasTexto = (h: number) =>
   `,
 })
 export class HorasExtraNomina {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaHorasExtraApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
 

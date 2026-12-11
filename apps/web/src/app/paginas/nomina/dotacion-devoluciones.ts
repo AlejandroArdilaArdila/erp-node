@@ -24,12 +24,7 @@ import { confirmar } from '../../nucleo/confirmacion';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { fechaCorta } from './dotacion';
-import {
-  type DevolucionDotacion,
-  type EntregaCompletaDotacion,
-  type InfoPeriodosDotacion,
-  NominaApi,
-} from './nomina-api';
+import { type DevolucionDotacion, type EntregaCompletaDotacion, type InfoPeriodosDotacion, NominaDotacionApi } from './dotacion/dotacion-api';
 
 interface FilaDevolucion {
   fk_det: number;
@@ -334,7 +329,7 @@ interface Formulario {
   `,
 })
 export class DotacionDevoluciones implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

@@ -53,12 +53,7 @@ import {
 } from './dotacion';
 import { DotacionDevoluciones } from './dotacion-devoluciones';
 import { DotacionEntrega } from './dotacion-entrega';
-import {
-  type EntregaDotacion,
-  type InfoPeriodosDotacion,
-  NominaApi,
-  type PeriodoDotacion,
-} from './nomina-api';
+import { type EntregaDotacion, type InfoPeriodosDotacion, NominaDotacionApi, type PeriodoDotacion } from './dotacion/dotacion-api';
 
 /** Abrir un periodo (rowid null) o cambiar el elegido. */
 interface FormularioPeriodo {
@@ -695,7 +690,7 @@ const MAX_ACTA = 10 * 1024 * 1024;
   `,
 })
 export class DotacionEntregas implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
   private readonly sesion = inject(SesionService);

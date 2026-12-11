@@ -32,13 +32,7 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
-import {
-  type DetalleProvisionMes,
-  type ExplicacionProvision,
-  NominaApi,
-  type PagoEntidadesMes,
-  type PropuestaPilaEntidades,
-} from './nomina-api';
+import { type DetalleProvisionMes, type ExplicacionProvision, NominaProvisionesApi, type PagoEntidadesMes, type PropuestaPilaEntidades } from './provisiones/provisiones-api';
 import { type EntidadAPagar, PagoEntidad } from './pago-entidad';
 
 /** Bloques de conceptos del detalle, en el orden de provisiones_card.php. */
@@ -675,7 +669,7 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
   `,
 })
 export class DetalleProvision implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaProvisionesApi);
   private readonly sesion = inject(SesionService);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);

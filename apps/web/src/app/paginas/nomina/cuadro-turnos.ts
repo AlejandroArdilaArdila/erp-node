@@ -40,17 +40,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import {
-  type AsignacionTurno,
-  type CambioCeldaTurno,
-  type ConceptoTurno,
-  type DiaTurnos,
-  type ExcesoEmpleadoTurnos,
-  type MarcacionTurnos,
-  NominaApi,
-  type PeriodoTurnos,
-  type SemanaMesTurnos,
-} from './nomina-api';
+import { type AsignacionTurno, type CambioCeldaTurno, type ConceptoTurno, type DiaTurnos, type ExcesoEmpleadoTurnos, type MarcacionTurnos, NominaTurnosApi, type PeriodoTurnos, type SemanaMesTurnos } from './turnos/turnos-api';
 
 const MESES = [
   'Enero',
@@ -835,7 +825,7 @@ const fechaLarga = (f: string) => `${f.slice(8, 10)}/${f.slice(5, 7)}/${f.slice(
   `,
 })
 export class CuadroTurnos {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaTurnosApi);
   private readonly sesion = inject(SesionService);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);

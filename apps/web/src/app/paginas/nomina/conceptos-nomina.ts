@@ -27,7 +27,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { type CuentasEditadas, EditorCuentasRol } from './editor-cuentas-rol';
-import { type ConceptoNomina, NominaApi, ORDENABLES_CONCEPTOS, type RolNomina } from './nomina-api';
+import { type ConceptoNomina, NominaConfiguracionApi, ORDENABLES_CONCEPTOS, type RolNomina } from './configuracion/configuracion-api';
 
 type Fila = ConceptoNomina & { configuradas: string };
 
@@ -145,7 +145,7 @@ const configuradas = (c: ConceptoNomina, roles: number): string => {
   styles: ESTILOS_GRILLA,
 })
 export class ConceptosNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaConfiguracionApi);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 

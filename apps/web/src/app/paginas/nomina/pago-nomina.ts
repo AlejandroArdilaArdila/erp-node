@@ -19,7 +19,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import { NominaApi, type OrigenPagoNomina, type PagoNominaRegistrado } from './nomina-api';
+import { NominaEgresosApi } from './egresos/egresos-api';
+import { NominaPagosApi, type OrigenPagoNomina, type PagoNominaRegistrado } from './pagos/pagos-api';
 
 interface Medio {
   idCuenta: number | null;
@@ -182,7 +183,8 @@ const centavos = (v: string) => Math.round((Number.parseFloat(v || '0') || 0) * 
   `,
 })
 export class PagoNomina implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaEgresosApi);
+  private readonly apiPagos = inject(NominaPagosApi);
 
   readonly origen = input.required<OrigenPagoNomina>();
   readonly id = input.required<number>();
@@ -248,7 +250,7 @@ export class PagoNomina implements OnInit {
     this.pagando.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.pagarNomina(this.origen(), this.id(), {
+      const r = await this.apiPagos.pagarNomina(this.origen(), this.id(), {
         fecha: this.fecha,
         medios: this.medios().map((m) => ({ idCuenta: m.idCuenta ?? 0, valor: m.valor })),
         ...(this.retencion() !== null ? { retencion: this.retencion() ?? '0' } : {}),

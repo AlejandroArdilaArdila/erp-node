@@ -20,14 +20,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import {
-  type ConfigAjustesEntidades,
-  type MesCorreccion,
-  NominaApi,
-  type OpcionExcedente,
-  type OpcionesPagoEntidad,
-  type RespuestaPagoEntidad,
-} from './nomina-api';
+import { type ConfigAjustesEntidades, type MesCorreccion, NominaProvisionesApi, type OpcionesPagoEntidad, type OpcionExcedente, type RespuestaPagoEntidad } from './provisiones/provisiones-api';
 
 /** La entidad a pagar, como llega de pago-entidades. */
 export interface EntidadAPagar {
@@ -313,7 +306,7 @@ const hoy = () => {
   `,
 })
 export class PagoEntidad implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaProvisionesApi);
 
   readonly anio = input.required<number>();
   readonly mes = input.required<number>();

@@ -37,7 +37,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import { type JornadaEmpleado, NominaApi } from './nomina-api';
+import { type JornadaEmpleado, NominaJornadaApi } from './jornada/jornada-api';
 
 export const NOMBRES_DIA = [
   'Domingo',
@@ -416,7 +416,7 @@ interface Edicion {
   `,
 })
 export class JornadaPerfil implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaJornadaApi);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 

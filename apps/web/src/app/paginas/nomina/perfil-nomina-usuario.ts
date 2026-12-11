@@ -30,7 +30,9 @@ import { LibranzasPerfil } from './libranzas-perfil';
 import { PERMISO_APROBAR_VACACIONES } from './libro-vacaciones-api';
 import { LibroVacacionesEmpleado } from './libro-vacaciones-empleado';
 import { LiquidacionesPerfil } from './liquidaciones-perfil';
-import { NominaApi, type OpcionLista, type PerfilNomina } from './nomina-api';
+import { NominaPerfilApi, type OpcionLista, type PerfilNomina } from './perfil/perfil-api';
+import { NominaJornadaApi } from './jornada/jornada-api';
+import { NominaConfiguracionApi } from './configuracion/configuracion-api';
 
 type Tipo = 'dinero' | 'si-no' | 'fecha' | 'entero' | 'lista';
 type Listas = keyof Pick<
@@ -404,7 +406,9 @@ const SECCIONES: Array<{ titulo: string; campos: Campo[] }> = [
   `,
 })
 export class PerfilNominaUsuario implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaPerfilApi);
+  private readonly apiJornada = inject(NominaJornadaApi);
+  private readonly apiConfiguracion = inject(NominaConfiguracionApi);
   private readonly aviso = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 
@@ -435,7 +439,7 @@ export class PerfilNominaUsuario implements OnInit {
   private readonly listas = computed(() => this.perfil());
 
   protected readonly buscarTercero = async (q: string): Promise<OpcionBusqueda[]> =>
-    (await this.api.terceros(q)).map((t) => ({ valor: String(t.id), texto: t.label }));
+    (await this.apiConfiguracion.terceros(q)).map((t) => ({ valor: String(t.id), texto: t.label }));
 
   async ngOnInit(): Promise<void> {
     if (this.pestanaInicial() === 'vacaciones' && this.veVacaciones()) this.subpestana.set(1);
@@ -474,7 +478,7 @@ export class PerfilNominaUsuario implements OnInit {
    * (perfil.js hace lo mismo). Devuelve si hay que limpiarla, o null si se canceló.
    */
   private async limpiarJornadaAlCambiarSemana(): Promise<boolean | null> {
-    const j = await this.api.jornada(this.idUsuario());
+    const j = await this.apiJornada.jornada(this.idUsuario());
     if (!j.jornada || (!j.jornada.fk_iac_profile && j.segments.length === 0)) return false;
     const si = await confirmar(this.dialogo, {
       titulo: '¿Cambiar la semana hábil?',
@@ -508,7 +512,7 @@ export class PerfilNominaUsuario implements OnInit {
         limpiar = r;
       }
       const r = await this.api.guardarCampo(this.idUsuario(), campo, valor);
-      if (limpiar) await this.api.reiniciarJornada(this.idUsuario());
+      if (limpiar) await this.apiJornada.reiniciarJornada(this.idUsuario());
       this.aviso.open(limpiar ? `${r.msg} Jornada horaria limpia.` : r.msg, 'Cerrar', {
         duration: 3000,
       });

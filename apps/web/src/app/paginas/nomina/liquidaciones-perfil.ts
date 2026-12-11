@@ -24,7 +24,7 @@ import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
-import { type LiquidacionPerfil, NominaApi, ORDENABLES_LIQUIDACIONES } from './nomina-api';
+import { type LiquidacionPerfil, NominaPerfilApi, ORDENABLES_LIQUIDACIONES } from './perfil/perfil-api';
 
 interface Fila {
   rowid: number;
@@ -134,7 +134,7 @@ const aFila = (l: LiquidacionPerfil): Fila => ({
   styles: ESTILOS_GRILLA,
 })
 export class LiquidacionesPerfil implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaPerfilApi);
   private readonly grilla = viewChild<GridComponent>('grilla');
   private readonly vista = viewChild(VistaGrilla);
 

@@ -21,13 +21,7 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import {
-  type EntregaCompletaDotacion,
-  type EstadoEntregaDotacion,
-  type InfoPeriodosDotacion,
-  type InventarioEntregaDotacion,
-  NominaApi,
-} from './nomina-api';
+import { type EntregaCompletaDotacion, type EstadoEntregaDotacion, type InfoPeriodosDotacion, type InventarioEntregaDotacion, NominaDotacionApi } from './dotacion/dotacion-api';
 
 interface FilaElemento {
   rowid: number;
@@ -400,7 +394,7 @@ interface Formulario {
   `,
 })
 export class DotacionEntrega implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
 
   readonly idEntrega = input.required<number>();
   readonly info = input.required<InfoPeriodosDotacion>();

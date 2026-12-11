@@ -40,7 +40,7 @@ import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
 import { CampoBuscar, type OpcionBusqueda } from './campo-buscar';
 import { pesos } from './dotacion';
-import { type CatalogosDotacion, type EmisorDotacion, NominaApi } from './nomina-api';
+import { type CatalogosDotacion, type EmisorDotacion, NominaDotacionApi } from './dotacion/dotacion-api';
 
 interface Formulario {
   rowid: number | null;
@@ -344,7 +344,7 @@ interface Formulario {
   `,
 })
 export class DotacionEmisores implements OnInit {
-  private readonly api = inject(NominaApi);
+  private readonly api = inject(NominaDotacionApi);
   private readonly snack = inject(MatSnackBar);
   private readonly dialogo = inject(MatDialog);
 
