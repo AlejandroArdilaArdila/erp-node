@@ -1553,3 +1553,9 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Control de acceso IA3a horarios de usuarios y Mi horario publicada (2026-12-11):** con la
   autorización del usuario, API y web compiladas y erp-node-mercaboy recargado (ed64a0e). Health
   ok; sin sesión las rutas responden 401/403. Sin GRANT nuevo. Nada se bloquea todavía (IA3b).
+
+- **Control de acceso IA3b publicada (2026-12-11):** con la autorización del usuario, API y web
+  compiladas y erp-node-mercaboy recargado (c28439b). /api/health ok; sin sesión
+  web/sesion/horario y la configuración responden 401 y guardar/«Todos con 24 horas» 403; la web
+  trae el aviso de cierre. Sin GRANT nuevo (usa los de IA1). El control por horario queda
+  apagado hasta que el administrador lo encienda. Con esto integrosac queda completo en la web.
