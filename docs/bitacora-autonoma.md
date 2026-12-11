@@ -1508,3 +1508,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Bodega (EWM) EW4b2 crear y editar remisiones publicada (2026-12-11):** el usuario corrió
   `sql/2026-12-11_bodega-remisiones-edicion.sql` (verificado con SHOW GRANTS). API y web compiladas,
   erp-node-mercaboy recargado; health ok; sin sesión las rutas nuevas responden 401/403. Commit b247f23.
+
+- **Bodega (EWM) EW4c cargar remisiones desde Excel publicada (2026-12-11):** con la autorización
+  del usuario, API y web compiladas, erp-node-mercaboy recargado; health ok; sin sesión plantilla y
+  opciones responden 401 y cargar 403. Sin GRANT nuevo. Commit 1c0e4cd. Con esto Bodega (EWM) queda
+  completo en la web.
