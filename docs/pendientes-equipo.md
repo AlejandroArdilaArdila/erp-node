@@ -6699,7 +6699,7 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Los secretos (clave SMTP, secreto de la aplicación, llave de la cuenta de servicio) se guardan cifrados con la llave de la instancia y nunca vuelven al navegador. | Hecho |
 | Asignación de la cuenta de envío por tipo de documento, con cuenta por defecto. | Hecho |
 | Los 9 envíos existentes (facturas, presupuestos, retenciones, documento soporte, nómina, desprendibles, dotación, pedidos a terceros) siguen usando `CorreoDolibarrService` (constantes MAIN_MAIL_*) hasta CO4. | Pendiente CO4 |
-| Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5). | Pendiente |
+| Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5). | Hecho (CO2, CO3 y CO5) |
 
 ## Correo CO2: cola e historial (2026-12-11)
 
@@ -6755,7 +6755,7 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Documento soporte y nota de ajuste: el envío pasa de la configuración de correo del ERP clásico (`CorreoDolibarrService`, diálogo con para/asunto/mensaje) a la cola del módulo de correo: cuenta por documento, plantillas `invoice_supplier_send`, CC/CCO, historial y reintentos. Rutas `GET/POST /api/web/compras/facturas/:id/correo` (reemplazan `correo-soporte`). El evento de agenda AC_BILL_SUPPLIER_SENTBYMAIL se registra al encolar, con el remitente de la cuenta. | Hecho |
 | Borradores y documentos cancelados o anulados no se envían por correo (409), igual que facturas, recibos y egresos. | Decisión |
 | Si la orden o el pedido no tienen fecha de entrega, la fila «Entrega esperada» de la plantilla sugerida queda vacía. | Pendiente menor |
-| Presupuestos (CO4c2): su envío actual tiene más funciones (contactos del tercero, tabla de líneas `PROPAL_LINES_TABLE`, enlace de firma en línea, evento y auditoría); se pasa a la cola en una etapa aparte. | Pendiente |
+| Presupuestos (CO4c2): su envío actual tiene más funciones (contactos del tercero, tabla de líneas `PROPAL_LINES_TABLE`, enlace de firma en línea, evento y auditoría); se pasa a la cola en una etapa aparte. | Hecho (CO4c2) |
 
 ## Correo CO4c2: presupuestos por la cola (2026-12-11)
 
