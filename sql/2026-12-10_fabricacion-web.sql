@@ -6,8 +6,8 @@
 --  - llx_mrp_mo, llx_mrp_production: órdenes de fabricación (fase 4a sin stock, 4b con stock).
 --  - llx_c_units: unidades de las líneas (fk_unit) y de la duración de los servicios.
 --
--- Fase 0: solo SELECT (la fase 2b agrega las escrituras de las listas de materiales y la fase 3
--- las de los puestos de trabajo). erp_node ya
+-- Fase 0: solo SELECT (la fase 2b agrega las escrituras de las listas de materiales, la fase 3
+-- las de los puestos de trabajo y la fase 4a las de las órdenes de fabricación). erp_node ya
 -- tiene SELECT sobre toda la base (ver sql/2026-12-01_ficha-productos-web.sql); se declara explícito para que el área quede completa
 -- si algún día se le quita ese permiso general. GRANT es idempotente.
 --
@@ -52,9 +52,26 @@ GRANT SELECT, INSERT ON `mercaboy`.`llx_actioncomm_resources` TO 'erp_node'@'127
 GRANT INSERT ON `mercaboy`.`llx_integros_auditoria_cambios` TO 'erp_node'@'127.0.0.1';
 GRANT SELECT, UPDATE, DELETE ON `mercaboy`.`llx_ecm_files` TO 'erp_node'@'127.0.0.1';
 
+-- ── Fase 4a: órdenes de fabricación sin stock (crear, editar, líneas, estados, clonar, eliminar)
+-- Cabecera y líneas planeadas (a consumir / a producir). Al regenerar las líneas, eliminar una
+-- línea o la orden se borran también sus extracampos (las tablas existen aunque no haya
+-- extracampos definidos) y, al eliminar la orden, sus vínculos en llx_element_element.
+-- Validar, volver a borrador, cancelar, reabrir y cada cambio registran el evento de agenda
+-- (llx_actioncomm + llx_actioncomm_resources) y la auditoría de integros (concedidos en la fase
+-- 2b). Validar renombra la carpeta de documentos ((PROVn) → MOaamm-nnnn) y eliminar la borra
+-- (llx_ecm_files, concedido en la fase 2b).
+-- Solo se leen: llx_bom_bom, llx_bom_bomline, llx_product, llx_product_association (kits),
+-- llx_entrepot, llx_societe, llx_projet, llx_c_units, llx_workstation_workstation,
+-- llx_user, llx_const e information_schema.tables (cubiertos por el SELECT
+-- general). Ningún movimiento de stock: consumir y producir es la fase 4b.
+GRANT SELECT, INSERT, UPDATE, DELETE ON `mercaboy`.`llx_mrp_mo` TO 'erp_node'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE ON `mercaboy`.`llx_mrp_production` TO 'erp_node'@'127.0.0.1';
+GRANT SELECT, DELETE ON `mercaboy`.`llx_mrp_mo_extrafields` TO 'erp_node'@'127.0.0.1';
+GRANT SELECT, DELETE ON `mercaboy`.`llx_mrp_production_extrafields` TO 'erp_node'@'127.0.0.1';
+GRANT SELECT, DELETE ON `mercaboy`.`llx_element_element` TO 'erp_node'@'127.0.0.1';
+-- Solo si la base tiene llx_categorie_mo (mercavil no la tiene: el servicio la salta):
+-- GRANT SELECT, DELETE ON `mercaboy`.`llx_categorie_mo` TO 'erp_node'@'127.0.0.1';
+
 -- ── PENDIENTE: escrituras, se agregan (y se descomentan) en la fase que las use ─────────────
--- Fase 4a (órdenes de fabricación sin stock):
--- GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_mrp_mo` TO 'erp_node'@'127.0.0.1';
--- GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_mrp_production` TO 'erp_node'@'127.0.0.1';
 -- Fase 4b (consumir/producir): llx_stock_mouvement y llx_product_stock ya los da la toma física
 -- y los traslados; revisar al publicar 4b si falta alguno (p. ej. llx_product_lot si hay lotes).
