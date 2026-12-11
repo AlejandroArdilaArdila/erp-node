@@ -49,6 +49,18 @@ export interface PagoIntegros {
   monto: string;
 }
 
+/** Gasto con lo que lleva su línea en la nota de legalización. */
+export interface GastoLegalizacion {
+  concepto: string;
+  valor: string;
+  base: string;
+  cuenta: string;
+  idCentroCostos: number | null;
+  /** 2 proveedor (societe); cualquier otro valor, usuario. */
+  tipoTercero: number;
+  idTercero: number | null;
+}
+
 export interface BancoViatico {
   id: number;
   nombre: string;
@@ -193,6 +205,74 @@ export class PagosViaticoRepositorio {
       UPDATE ${t('gastosviaticos_solicitud_viaticos')}
          SET fk_recibo_reintegro = ${idRecibo}
        WHERE rowid = ${id}`);
+  }
+
+  /** Deducción de nómina que cobra el saldo del viático (null la desamarra). */
+  async fijarDeduccion(tx: LegacyEjecutor, id: number, idDeduccion: number | null): Promise<void> {
+    await tx.execute(sql`
+      UPDATE ${t('gastosviaticos_solicitud_viaticos')}
+         SET fk_deduccion_nomina = ${idDeduccion}
+       WHERE rowid = ${id}`);
+  }
+
+  /** Gastos del viático en el orden de la nota de legalización (fecha y rowid). */
+  async gastosLegalizacion(tx: LegacyEjecutor, id: number): Promise<GastoLegalizacion[]> {
+    const f = await this.filas(
+      sql`SELECT concepto, valor, base, fk_cuenta_contable, fk_centro_costos, tipo_tercero, fk_tercero
+            FROM ${t('gastosviaticos_gastos')} WHERE fk_solicitud = ${id}
+           ORDER BY fecha, rowid`,
+      tx,
+    );
+    return f.map((o) => ({
+      concepto: texto(o.concepto),
+      valor: pesos(o.valor),
+      base: pesos(o.base),
+      cuenta: texto(o.fk_cuenta_contable).trim(),
+      idCentroCostos: n(o.fk_centro_costos) || null,
+      tipoTercero: n(o.tipo_tercero),
+      idTercero: n(o.fk_tercero) || null,
+    }));
+  }
+
+  /** Desembolsado → Legalizado con su nota; false si ya no estaba desembolsado. */
+  async legalizar(
+    tx: LegacyEjecutor,
+    id: number,
+    l: { idNota: number; fechaCierre: string; gastado: string; extendido: string },
+  ): Promise<boolean> {
+    const [r] = await tx.execute(sql`
+      UPDATE ${t('gastosviaticos_solicitud_viaticos')}
+         SET estado = 4, fk_nota_legalizacion = ${l.idNota}, fecha_cierre = ${l.fechaCierre},
+             monto_gastado = ${l.gastado}, monto_extendido = ${l.extendido}
+       WHERE rowid = ${id} AND estado = 3`);
+    return n((r as unknown as { affectedRows: number }).affectedRows) > 0;
+  }
+
+  /** Legalizado → Desembolsado, sin nota ni fecha de cierre; false si ya no estaba legalizado. */
+  async revertirLegalizacion(tx: LegacyEjecutor, id: number): Promise<boolean> {
+    const [r] = await tx.execute(sql`
+      UPDATE ${t('gastosviaticos_solicitud_viaticos')}
+         SET estado = 3, fecha_cierre = NULL, fk_nota_legalizacion = NULL
+       WHERE rowid = ${id} AND estado = 4`);
+    return n((r as unknown as { affectedRows: number }).affectedRows) > 0;
+  }
+
+  /** Referencia y estado de una nota contable; null si no existe. */
+  async nota(tx: LegacyEjecutor, id: number): Promise<{ ref: string; estado: number } | null> {
+    const [o] = await this.filas(
+      sql`SELECT ref, estado FROM ${t('integros_notas_contables')} WHERE rowid = ${id}`,
+      tx,
+    );
+    return o ? { ref: texto(o.ref), estado: n(o.estado) } : null;
+  }
+
+  /** Si la deducción de nómina del cobro del saldo existe y está activa (cobroNomina). */
+  async cobroActivo(tx: LegacyEjecutor, id: number): Promise<boolean> {
+    const [o] = await this.filas(
+      sql`SELECT active FROM ${t('c_deducciones_recurrentes')} WHERE rowid = ${id}`,
+      tx,
+    );
+    return !!o && n(o.active) === 1;
   }
 
   /** Constancia en el historial del viático (ViaticosContabilidad::registrarHistorial). */

@@ -22,11 +22,28 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/presupuestos/presupuestos').then((m) => m.PresupuestosPagina),
   pedidos: () => import('./paginas/pedidos/pedidos').then((m) => m.PedidosPagina),
   gastos: () => import('./paginas/viaticos/viaticos').then((m) => m.ViaticosPagina),
+  'gastos-configuracion': () =>
+    import('./paginas/viaticos/config-viaticos').then((m) => m.ConfigViaticos),
   precios: () => import('./paginas/precios/cambios-precio').then((m) => m.CambiosPrecio),
   contabilidad: () =>
     import('./paginas/contabilidad/contabilidad').then((m) => m.ContabilidadPagina),
-  'tiempo-mi-jornada': () =>
-    import('./paginas/control-tiempo/mi-jornada').then((m) => m.MiJornada),
+  'bodega-diseno': () => import('./paginas/bodega/diseno-bodega').then((m) => m.DisenoBodega),
+  'bodega-recepciones': () =>
+    import('./paginas/bodega/recepciones-bodega').then((m) => m.RecepcionesBodega),
+  'bodega-almacenados': () =>
+    import('./paginas/bodega/almacenados-bodega').then((m) => m.AlmacenadosBodega),
+  'bodega-salidas': () => import('./paginas/bodega/salidas-bodega').then((m) => m.SalidasBodega),
+  'bodega-existencias': () =>
+    import('./paginas/bodega/existencias-bodega').then((m) => m.ExistenciasBodega),
+  'bodega-movimientos': () =>
+    import('./paginas/bodega/movimientos-bodega').then((m) => m.MovimientosBodega),
+  'bodega-inventario': () =>
+    import('./paginas/bodega/inventario-bodega').then((m) => m.InventarioBodega),
+  'bodega-remisiones-salida': () =>
+    import('./paginas/bodega/remisiones-bodega').then((m) => m.RemisionesSalidaBodega),
+  'bodega-remisiones-entrada': () =>
+    import('./paginas/bodega/remisiones-bodega').then((m) => m.RemisionesEntradaBodega),
+  'tiempo-mi-jornada': () => import('./paginas/control-tiempo/mi-jornada').then((m) => m.MiJornada),
   'tiempo-horarios': () =>
     import('./paginas/control-tiempo/horarios-tiempo').then((m) => m.HorariosTiempo),
   'tiempo-alertas': () =>
@@ -129,7 +146,8 @@ export const routes: Routes = [
         title: 'Pedido · Integros ERP',
         canActivate: [permisoGuard],
         data: { permiso: 'commande.lire' },
-        loadComponent: () => import('./paginas/pedidos/ventana-pedido').then((m) => m.VentanaPedido),
+        loadComponent: () =>
+          import('./paginas/pedidos/ventana-pedido').then((m) => m.VentanaPedido),
       },
       {
         path: 'viaticos/:id',

@@ -23,7 +23,7 @@ import { type BancoViatico, type PagoViaticoHecho, ViaticosApi } from './viatico
 export interface DatosDialogoPagoViatico {
   /**
    * desembolso: el monto aprobado; exceso: lo que el empleado gastó de más; reintegro: el saldo
-   * que el empleado devuelve.
+   * que el empleado devuelve; resto: lo que falta del saldo que se está cobrando por nómina.
    */
   tipo: TipoPagoViatico;
   id: number;
@@ -35,7 +35,7 @@ export interface DatosDialogoPagoViatico {
   desde: string | null;
 }
 
-export type TipoPagoViatico = 'desembolso' | 'exceso' | 'reintegro';
+export type TipoPagoViatico = 'desembolso' | 'exceso' | 'reintegro' | 'resto';
 
 /** Textos de cada tipo de pago. */
 const TEXTOS: Record<
@@ -65,6 +65,14 @@ const TEXTOS: Record<
     boton: 'Registrar y validar el recibo',
     ayuda:
       'Se genera y valida un recibo de caja a nombre de {s} por el saldo que devuelve: el dinero entra a los bancos elegidos (crédito a la cuenta por cobrar al empleado, o a anticipos de viáticos si se legalizó sin nota contable).',
+  },
+  resto: {
+    titulo: 'Pago del resto de',
+    monto: 'Falta por cobrar',
+    fecha: 'Fecha del recibo',
+    boton: 'Registrar y validar el recibo',
+    ayuda:
+      'El saldo se está cobrando por nómina y {s} paga lo que falta: se genera y valida un recibo de caja por ese valor y se quitan de nómina las cuotas que no se han descontado.',
   },
 };
 

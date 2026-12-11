@@ -30,6 +30,10 @@ import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import {
+  type DatosDialogoCobroNomina,
+  DialogoCobroNominaViatico,
+} from './dialogo-cobro-nomina-viatico';
 import { type DatosDialogoGasto, DialogoGasto, DialogoSoportesGasto } from './dialogo-gasto';
 import { type DatosDialogoPagoViatico, DialogoPagoViatico } from './dialogo-pago-viatico';
 import { type DatosDialogoViatico, DialogoViatico } from './dialogo-viatico';
@@ -57,8 +61,9 @@ const ESTADO_CUOTA: Record<string, string> = {
  * historial. Sobre la solicitud: editar (M), solicitar (S), aprobar (A), anular y eliminar. Con el
  * viático desembolsado: registrar gastos (R), editarlos (doble clic), eliminarlos y sus soportes.
  * Desembolsar (D) y anular el desembolso; con el viático legalizado, pagar lo gastado de más (X) y
- * anular ese pago, y registrar o anular el reintegro del saldo. La legalización y el cobro por
- * nómina (con el pago del resto) siguen en el ERP actual.
+ * anular ese pago, y registrar o anular el reintegro del saldo. Legalizar (L) con nota contable y
+ * revertir la legalización. Cobrar el saldo por nómina (B) en cuotas, anular ese cobro y, si el
+ * empleado paga lo que falta, «Pagar el resto» con recibo (quita las cuotas pendientes).
  */
 @Component({
   selector: 'erp-ficha-viatico',
@@ -88,6 +93,8 @@ const ESTADO_CUOTA: Record<string, string> = {
           a.eliminar ||
           f.acciones.desembolsar ||
           f.acciones.anularDesembolso ||
+          f.acciones.legalizar ||
+          f.acciones.revertirLegalizacion ||
           f.acciones.pagarExceso ||
           f.acciones.anularExceso ||
           f.acciones.reintegro ||
@@ -104,6 +111,17 @@ const ESTADO_CUOTA: Record<string, string> = {
                 <mat-icon>payments</mat-icon> Desembolsar
               </button>
             }
+            @if (f.acciones.legalizar) {
+              <button
+                mat-flat-button
+                erpAtajo="L"
+                [disabled]="ocupado() || hayErrores(f)"
+                [title]="hayErrores(f) ? 'Corrige lo marcado en la revisión para legalizar.' : ''"
+                (click)="legalizar(f)"
+              >
+                <mat-icon>task_alt</mat-icon> Legalizar
+              </button>
+            }
             @if (f.acciones.pagarExceso) {
               <button
                 mat-flat-button
@@ -114,15 +132,31 @@ const ESTADO_CUOTA: Record<string, string> = {
                 <mat-icon>payments</mat-icon> Pagar el exceso
               </button>
             }
-            @if (f.acciones.reintegro && !f.cobroNomina) {
-              <button
-                mat-flat-button
-                erpAtajo="I"
-                [disabled]="ocupado()"
-                (click)="pagar(f, 'reintegro')"
-              >
-                <mat-icon>savings</mat-icon> Registrar reintegro
+            @if (f.acciones.cobrarNomina) {
+              <button mat-flat-button erpAtajo="B" [disabled]="ocupado()" (click)="cobrarNomina(f)">
+                <mat-icon>event_repeat</mat-icon> Cobrar por nómina
               </button>
+            }
+            @if (f.acciones.reintegro) {
+              @if (f.cobroNomina?.activo) {
+                <button
+                  mat-flat-button
+                  erpAtajo="I"
+                  [disabled]="ocupado()"
+                  (click)="pagar(f, 'resto')"
+                >
+                  <mat-icon>savings</mat-icon> Pagar el resto
+                </button>
+              } @else {
+                <button
+                  mat-flat-button
+                  erpAtajo="I"
+                  [disabled]="ocupado()"
+                  (click)="pagar(f, 'reintegro')"
+                >
+                  <mat-icon>savings</mat-icon> Registrar reintegro
+                </button>
+              }
             }
             @if (f.acciones.anularDesembolso) {
               <button
@@ -134,6 +168,16 @@ const ESTADO_CUOTA: Record<string, string> = {
                 <mat-icon>undo</mat-icon> Anular desembolso
               </button>
             }
+            @if (f.acciones.revertirLegalizacion) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                [disabled]="ocupado()"
+                (click)="revertirLegalizacion(f)"
+              >
+                <mat-icon>undo</mat-icon> Revertir legalización
+              </button>
+            }
             @if (f.acciones.anularExceso) {
               <button
                 mat-stroked-button
@@ -142,6 +186,16 @@ const ESTADO_CUOTA: Record<string, string> = {
                 (click)="anularExceso(f)"
               >
                 <mat-icon>undo</mat-icon> Anular pago del exceso
+              </button>
+            }
+            @if (f.acciones.anularCobroNomina) {
+              <button
+                mat-stroked-button
+                class="peligro"
+                [disabled]="ocupado()"
+                (click)="anularCobroNomina(f)"
+              >
+                <mat-icon>undo</mat-icon> Anular cobro por nómina
               </button>
             }
             @if (f.acciones.anularReintegro) {
@@ -851,14 +905,13 @@ export class FichaViatico {
     titulo: string,
     mensaje: string,
     llamar: () => Promise<{ mensaje: string }>,
-  ): Promise<void> {
-    const ok = await confirmar(this.dialogo, {
-      titulo,
-      mensaje,
+    boton: { aceptar: string; icono: string; peligro: boolean } = {
       aceptar: 'Anular',
       icono: 'undo',
       peligro: true,
-    });
+    },
+  ): Promise<void> {
+    const ok = await confirmar(this.dialogo, { titulo, mensaje, ...boton });
     if (!ok) return;
     this.ocupado.set(true);
     this.error.set(null);
@@ -892,6 +945,33 @@ export class FichaViatico {
     );
   }
 
+  protected legalizar(f: Ficha): Promise<void> {
+    const saldo = Number(f.totales.saldo);
+    const resto =
+      saldo > 0
+        ? ` Quedan ${this.pesos(f.totales.saldo)} por cobrar al empleado.`
+        : saldo < 0
+          ? ` Quedan ${this.pesos(String(-saldo))} por pagar al empleado.`
+          : '';
+    return this.anularPago(
+      f,
+      'Legalizar el viático',
+      `Se genera y valida la nota contable de la legalización de ${f.viatico.ref} (gastos por ${this.pesos(f.totales.gastado)} contra el anticipo) y el viático queda Legalizado.${resto}`,
+      () => this.api.legalizar(f.viatico.id),
+      { aceptar: 'Legalizar', icono: 'task_alt', peligro: false },
+    );
+  }
+
+  protected revertirLegalizacion(f: Ficha): Promise<void> {
+    return this.anularPago(
+      f,
+      'Revertir la legalización',
+      `Se anula la nota contable de la legalización de ${f.viatico.ref} (con su asiento) y el viático vuelve a Desembolsado para corregir los gastos.`,
+      () => this.api.revertirLegalizacion(f.viatico.id),
+      { aceptar: 'Revertir', icono: 'undo', peligro: true },
+    );
+  }
+
   protected anularReintegro(f: Ficha): Promise<void> {
     return this.anularPago(
       f,
@@ -899,6 +979,36 @@ export class FichaViatico {
       `Se anula el recibo de caja del reintegro de ${f.viatico.ref} (con su asiento y el movimiento del banco); el saldo vuelve a quedar pendiente.`,
       () => this.api.anularReintegro(f.viatico.id),
     );
+  }
+
+  /** Programa el cobro del saldo por nómina (panel con desde, cuotas y autorización). */
+  protected async cobrarNomina(f: Ficha): Promise<void> {
+    const v = f.viatico;
+    const mensaje = await firstValueFrom(
+      this.dialogo
+        .open<DialogoCobroNominaViatico, DatosDialogoCobroNomina, string>(
+          DialogoCobroNominaViatico,
+          { data: { id: v.id, ref: v.ref, solicitante: v.solicitante, saldo: f.totales.porCobrar } },
+        )
+        .afterClosed(),
+    );
+    if (!mensaje) return;
+    this.aviso.open(`${v.ref}: ${mensaje}`, 'Cerrar', { duration: 6000 });
+    this.cambiada.emit();
+    await this.cargar();
+  }
+
+  protected anularCobroNomina(f: Ficha): Promise<void> {
+    return this.anularPago(
+      f,
+      'Anular el cobro por nómina',
+      `Se quitan de nómina las cuotas programadas para cobrar el saldo de ${f.viatico.ref}; el saldo vuelve a quedar pendiente.`,
+      () => this.api.anularCobroNomina(f.viatico.id),
+    );
+  }
+
+  protected hayErrores(f: Ficha): boolean {
+    return f.validaciones.some((v) => v.nivel === 'error');
   }
 
   protected saldoTexto(f: Ficha): string {

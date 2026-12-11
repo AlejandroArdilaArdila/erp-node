@@ -85,6 +85,23 @@ export class GruposPermisosService {
 
   // ── Permisos ─────────────────────────────────────────────────────────────────────────────
 
+  /**
+   * Quién tiene cada permiso del módulo, por clave `perms[.subperms]` (p. ej.
+   * `solicitudes.ver_todos_viaticos`): los grupos y cuántos usuarios lo tienen directamente.
+   */
+  async titularesDeModulo(
+    modulo: string,
+    entity: number,
+  ): Promise<Map<string, { grupos: string[]; usuarios: number }>> {
+    const filas = await this.repositorio.titulares(modulo, entity);
+    return new Map(
+      filas.map((f) => [
+        f.subperms ? `${f.perms}.${f.subperms}` : f.perms,
+        { grupos: f.grupos, usuarios: f.usuarios },
+      ]),
+    );
+  }
+
   async permisosDeUsuario(actor: UsuarioAutenticado, id: number): Promise<VistaPermisos> {
     const u = await this.usuarios.ficha(this.usuarios.ejecutorLectura(), id, actor.entity);
     if (!u) throw new NotFoundException({ error: 'El usuario no existe.' });

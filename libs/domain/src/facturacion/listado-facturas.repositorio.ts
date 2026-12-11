@@ -90,6 +90,15 @@ export class ListadoFacturasRepositorio {
   }
 
   /** Domicilio de cada factura (el primero por rowid) con la descripción de su tipo. */
+  /** Referencia de cada factura pedida. */
+  async refsPorIds(ids: number[]): Promise<Array<{ id: number; ref: string }>> {
+    if (ids.length === 0) return [];
+    return this.db
+      .select({ id: facturas.rowid, ref: facturas.ref })
+      .from(facturas)
+      .where(inArray(facturas.rowid, ids));
+  }
+
   async domicilios(ids: number[]): Promise<Map<number, DomicilioListado>> {
     if (ids.length === 0) return new Map();
     const filas = await this.db

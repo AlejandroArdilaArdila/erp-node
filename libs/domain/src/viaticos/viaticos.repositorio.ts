@@ -539,6 +539,15 @@ export class ViaticosRepositorio {
       : null;
   }
 
+  /** Tipos de nota contable activos con numeración propia (para la nota de la legalización). */
+  async tiposNota(): Promise<Array<{ id: number; etiqueta: string; mascara: string }>> {
+    const f = await this.filas(
+      sql`SELECT rowid, label, mascara FROM ${t('c_integros_tipos_nota_contable')}
+           WHERE active = 1 AND mascara <> '' ORDER BY label`,
+    );
+    return f.map((o) => ({ id: n(o.rowid), etiqueta: texto(o.label), mascara: texto(o.mascara) }));
+  }
+
   async tipoNota(id: number): Promise<{ activo: boolean; mascara: string } | null> {
     const [o] = await this.filas(
       sql`SELECT active, mascara FROM ${t('c_integros_tipos_nota_contable')} WHERE rowid = ${id}`,

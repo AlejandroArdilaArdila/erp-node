@@ -371,6 +371,29 @@ export class ViaticosApi {
     return firstValueFrom(this.http.post<PagoViaticoHecho>(`${BASE}/${id}/reintegro`, p));
   }
 
+  cobrarNomina(
+    id: number,
+    c: { desde: string; cuotas: number; autorizado: boolean },
+  ): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/cobrar-nomina`, c));
+  }
+
+  anularCobroNomina(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-cobro-nomina`, {}),
+    );
+  }
+
+  legalizar(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.post<{ mensaje: string }>(`${BASE}/${id}/legalizar`, {}));
+  }
+
+  revertirLegalizacion(id: number): Promise<{ mensaje: string }> {
+    return firstValueFrom(
+      this.http.post<{ mensaje: string }>(`${BASE}/${id}/revertir-legalizacion`, {}),
+    );
+  }
+
   anularReintegro(id: number): Promise<{ mensaje: string }> {
     return firstValueFrom(
       this.http.post<{ mensaje: string }>(`${BASE}/${id}/anular-reintegro`, {}),
@@ -380,5 +403,58 @@ export class ViaticosApi {
   /** URL base de los soportes del gasto (pestaña de documentos: GET/POST `<base>/documentos`). */
   baseSoportes(id: number, idGasto: number): string {
     return `${BASE}/${id}/gastos/${idGasto}`;
+  }
+}
+
+export interface CuentaConfigViatico {
+  constante: string;
+  titulo: string;
+  ayuda: string;
+  codigo: string;
+  nombre: string;
+  error: string;
+}
+
+export interface ConfiguracionViatico {
+  cuentas: CuentaConfigViatico[];
+  porTipo: boolean;
+  tipoNota: number | null;
+  tipos: Array<{ id: number; etiqueta: string }>;
+  errorTipo: string;
+  diasAlerta: number;
+}
+
+export interface PermisosViatico {
+  permisos: Array<{
+    clave: string;
+    titulo: string;
+    explicacion: string;
+    seccion: string;
+    grupos: string[];
+    usuarios: number;
+  }>;
+  ejemplos: Array<{ nombre: string; para: string; permisos: string[] }>;
+}
+
+/** Configuración de Gastos y viáticos (solo administradores). */
+@Injectable({ providedIn: 'root' })
+export class ConfigViaticosApi {
+  private readonly http = inject(HttpClient);
+  private readonly base = '/api/web/viaticos-configuracion';
+
+  leer(): Promise<ConfiguracionViatico> {
+    return firstValueFrom(this.http.get<ConfiguracionViatico>(this.base));
+  }
+
+  guardar(d: {
+    cuentas: Record<string, string>;
+    tipoNota: number | null;
+    diasAlerta: number;
+  }): Promise<{ mensaje: string }> {
+    return firstValueFrom(this.http.put<{ mensaje: string }>(this.base, d));
+  }
+
+  permisos(): Promise<PermisosViatico> {
+    return firstValueFrom(this.http.get<PermisosViatico>(`${this.base}/permisos`));
   }
 }

@@ -145,6 +145,17 @@ export class FacturasProveedorService {
     private readonly reloj: Reloj = new Reloj(),
   ) {}
 
+  /** Ref, ref del proveedor y proveedor de las facturas pedidas (las que no existen no aparecen). */
+  async refsPorIds(
+    ids: readonly number[],
+    entity: number,
+  ): Promise<Map<number, { ref: string; refProveedor: string; proveedor: string }>> {
+    const lista = [...new Set(ids)].filter((i) => i > 0);
+    if (lista.length === 0) return new Map();
+    const filas = await this.repositorio.refsPorIds(lista, entity);
+    return new Map(filas.map(({ id, ...resto }) => [id, resto]));
+  }
+
   /** Qué facturas puede ver el usuario. */
   alcance(
     actor: UsuarioAutenticado,

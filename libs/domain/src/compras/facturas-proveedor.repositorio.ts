@@ -330,6 +330,25 @@ export class FacturasProveedorRepositorio {
     return r as unknown as Fila[];
   }
 
+  /** Ref, ref del proveedor y nombre del proveedor de las facturas pedidas de la entidad. */
+  async refsPorIds(ids: readonly number[], entity: number) {
+    if (ids.length === 0) return [];
+    const filas = await this.filas(
+      sql`SELECT f.rowid, f.ref, f.ref_supplier, s.nom
+          FROM ${t('facture_fourn')} f LEFT JOIN ${t('societe')} s ON s.rowid = f.fk_soc
+          WHERE f.entity = ${entity} AND f.rowid IN (${sql.join(
+            ids.map((i) => sql`${i}`),
+            sql`, `,
+          )})`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      refProveedor: texto(f.ref_supplier) ?? '',
+      proveedor: texto(f.nom) ?? '',
+    }));
+  }
+
   /** Definición de los campos extra de un objeto (llx_extrafields), por posición. */
   async extrafields(elemento: string, entity: number): Promise<DefinicionExtrafield[]> {
     const f = await this.filas(

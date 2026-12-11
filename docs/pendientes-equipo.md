@@ -6209,3 +6209,264 @@ Correcciones:
 Pendiente (sigue en el ERP actual): si el viático tiene **cobro por nómina**, el pago del resto del
 saldo también quita de nómina las cuotas pendientes; erp-node lo rechaza con un aviso y se hace en
 el ERP actual hasta GV4 (cobro por nómina).
+
+## Gastos y viáticos GV4a: legalizar y revertir la legalización
+
+erp-node reemplaza `legalizar` y `revertirLegalizacion` de api_viaticos (ViaticosContabilidad). La
+nota contable la crea, numera, contabiliza y anula el motor de notas generadas de contabilidad
+(`NotasGeneradasService.crearValidada` y `NotasContablesService.anularGenerada`) en la misma
+transacción que cierra o reabre el viático. Comparador:
+`sql/diagnostico/comparar-viaticos-legalizacion.mts` (55 iguales, 0 diferencias, 19 esperadas:
+coinciden el viático, la nota con sus movimientos y el asiento, la anulación al revertir y el
+historial). Corrió con los permisos de producción: no hace falta script nuevo.
+
+Correcciones:
+- **Cuenta de anticipos de Contabilidad:** si la cuenta de anticipos de viáticos (o la de un gasto)
+  es la de anticipos de clientes o proveedores de Integros › Contabilidad
+  (`INTEGROS_CUENTA_ANTICIPO_RECIBOCAJA` / `_EGRESO`), la validación de la nota exige un proveedor
+  y crea o cruza anticipos: el PHP fallaba con «Línea N (anticipo): elige el proveedor del
+  anticipo». erp-node no la usa y dice qué cuenta cambiar. Para los anticipos de viáticos conviene
+  una cuenta propia (p. ej. 133015 A trabajadores).
+- **Fecha de la nota y del cierre:** era la UTC del servidor (después de las 19:00 ya el día
+  siguiente); ahora la de Colombia.
+- **Doble legalización:** la revisión iba fuera de la transacción; dos clics o un gasto registrado
+  a la vez podían legalizar dos veces o con otro total. erp-node bloquea el viático y revisa dentro;
+  si los gastos cambiaron, pide volver a abrirlo.
+- **Cuentas de los gastos:** `guardarNotaContable` no revisaba que existieran ni fueran de
+  movimiento (solo la revisión de la pantalla); ahora también al crear la nota.
+- **Entidad:** el viático de otra entidad se podía legalizar o revertir.
+
+Diferencias aceptadas:
+- La auditoría de la nota: el PHP la crea en borrador y audita solo la validación; el motor de
+  erp-node la audita completa como creada y validada.
+- Un viático no desembolsado responde solo «No se puede legalizar: Solo se legaliza un viático
+  desembolsado.», sin el resto de la revisión.
+
+Sigue en el ERP clásico: revertir un viático legalizado **antes** de la nota contable (asiento
+interno `gastos_viaticos`): el PHP borraba ese asiento sin revisar el periodo cerrado.
+
+## Gastos y viáticos GV4b: cobro del saldo por nómina
+
+erp-node reemplaza `cobrarNomina`, `anularCobroNomina` y el pago del resto de `reintegro` de
+api_viaticos (ViaticosContabilidad: cobrarPorNomina, anularCobroNomina y generarReintegro con cobro
+vigente). Las cuotas las programa un servicio nuevo de nómina, `DeduccionesProgramadasService`
+(`@erp/domain/nomina`): crea o reutiliza la deducción recurrente (`llx_c_deducciones_recurrentes`)
+y una cuota por período en `llx_user_deductions`, dentro de la transacción del viático. Comparador:
+`sql/diagnostico/comparar-viaticos-cobro-nomina.mts` (72 iguales, 0 diferencias, 0 esperadas:
+coinciden los rechazos, el viático, la deducción con sus cuotas y el historial, también con una
+nómina validada sembrada que ya descontó una cuota). Los permisos sobre las tablas de deducciones ya
+están en `sql/2026-12-08_nomina-escrituras.sql`: no hace falta script nuevo.
+
+Correcciones:
+- **Tipo de nómina por defecto:** sin `TIPO_NOMINA` configurado, el PHP programaba las cuotas por
+  quincenas, pero la liquidación de nómina toma mensual por defecto, así que una cuota quincenal
+  podía no caer en ninguna nómina o caer dos en la misma. erp-node usa el mismo tipo que la
+  liquidación. En mercaboy está configurado (quincenal), así que allí no cambia nada.
+- **Doble cobro:** la revisión y la programación iban fuera de una transacción; dos clics podían
+  programar el cobro dos veces. Ahora se bloquean el viático y la deducción.
+- **Anular a medias:** anular no revisaba el resultado de borrar las cuotas ni de desactivar la
+  deducción; ahora todo va en una transacción.
+- **Entidad:** un viático de otra entidad se podía cobrar o anular; ahora responde que no existe.
+
+## Gastos y viáticos GV5: configuración
+
+erp-node reemplaza `admin/setup.php` (cuentas contables, tipo de nota de la legalización si la
+numeración va por tipo y días de alerta) y `admin/permisos.php` (guía de permisos con quién los
+tiene hoy y grupos de ejemplo) en Finanzas › Configuración de viáticos, solo para administradores.
+Quién tiene cada permiso lo da el dominio de usuarios (`GruposPermisosService.titularesDeModulo`).
+Comparador: `sql/diagnostico/comparar-viaticos-config.mts` contra las páginas reales (8 iguales,
+0 diferencias, 6 esperadas: coinciden las constantes guardadas, el estado de cada cuenta, los
+mensajes y la tabla de permisos). No hace falta script de permisos.
+
+Correcciones:
+- **Guardado a medias:** con los días de alerta fuera de rango, setup.php ya había guardado las
+  cuentas y luego mostraba el error. erp-node revisa todo antes y no guarda nada.
+- **Cuentas que no sirven:** setup.php guardaba cuentas inexistentes, inactivas o con subcuentas y
+  solo después las marcaba en rojo; también aceptaba la cuenta de anticipos de clientes o
+  proveedores de Integros › Contabilidad, con la que la legalización falla al validar la nota (ver
+  GV4a). erp-node las rechaza al guardar.
+
+## Bodega (EWM) EW1: diseño de la bodega (pasillos, racks y categorías)
+
+erp-node reemplaza `custom/integrosewm/src/pasillos/pasillosform.php` (y `lib/pasillos.lib.php`) en
+Bodega (EWM) › Diseño de la bodega: el plano de cada almacén con sus pasillos (arrastrar para
+moverlos, girar de a 90°), la grilla de pasillos con sus racks y lo ubicado, y el panel de racks
+de cada lado. Suma las categorías de rack (`llx_c_categorias_rack`), que en integros solo se
+editaban en el diccionario de Dolibarr y sin las cuales no se podía configurar un rack. Ver pide
+«Ver gestión de bodegas»; cambiar, además «Gestionar pasillos». La recepción de mercancía al
+validar una compra (`ewm_bodega_inicial`) ya la hacía erp-node desde la validación de facturas de
+compra. Comparador: `sql/diagnostico/comparar-bodega-diseno.mts` contra las funciones reales de
+`pasillos.lib.php` (8 iguales, 0 diferencias, 6 esperadas). Script de permisos:
+`sql/2026-12-10_bodega-diseno.sql`.
+
+Correcciones:
+- **Código repetido:** el pasillo se identifica por una letra, pero el PHP solo revisaba en el
+  navegador que no se repitiera en el almacén; erp-node lo revisa en el servidor.
+- **Quitar un lado con producto:** la revisión de `updateAisleCodeEdit` unía `ubicacion_id` (el
+  rack) con el id del pasillo y nunca bloqueaba; además, si se quitaban los dos lados a la vez, no
+  borraba ningún rack. erp-node no deja quitar un lado con producto ubicado y borra el rack del lado
+  que se quita si está vacío.
+- **Eliminar con producto:** `deletePasillo` eliminaba el pasillo aunque tuviera producto ubicado y
+  dejaba sus racks sueltos. erp-node no lo deja si hay producto y borra los racks con el pasillo.
+- **Racks:** `saveconfiguracion` armaba el SQL con lo que llegara (sin validar números ni categoría),
+  guardaba lo que podía y respondía éxito; permitía dejar el rack con menos niveles o estibas que la
+  posición más alta con producto. erp-node valida enteros positivos y categoría activa, rechaza
+  reducir por debajo de una posición ocupada y guarda todo o nada.
+- **Pasillos encimados:** todos los pasillos nuevos nacían en (100, 100), uno encima de otro;
+  erp-node pone el nuevo a la derecha del que está más a la derecha.
+- **Mover sin permiso y clave en la página:** mover un pasillo solo pedía sesión, y la página
+  ponía la api key del usuario en el JavaScript. erp-node exige «Gestionar pasillos» y usa la sesión
+  web.
+- **Ocupación:** la columna `ocupacion` de pasillos y racks nunca se actualizaba; erp-node calcula
+  la ocupación de cada rack con lo ubicado (posiciones con producto sobre niveles × estibas) y la
+  pinta con los colores del plano del ERP clásico.
+
+## Bodega (EWM) EW2a: recepciones
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_recepciones.php` (y `setMercanciaRecibida`,
+`listMercanciaRecibida` y `getFacturasProveedor` de `class/api_bodega.class.php`) en Bodega (EWM) ›
+Recepciones: se elige la factura de compra con mercancía por ubicar, la línea y la casilla (nivel,
+estiba) de un rack del pasillo, y se guarda. Pide «Recepciones». Comparador:
+`sql/diagnostico/comparar-bodega-recepciones.mts` contra `setMercanciaRecibida` real (12 iguales,
+0 diferencias, 10 esperadas). Script de permisos: `sql/2026-12-10_bodega-recepciones.sql`.
+
+Decisión del usuario (2026-12-10): en erp-node EWM solo ubica.
+
+Correcciones:
+- **Stock contado dos veces:** recibir sumaba la cantidad directo a `llx_product_stock`,
+  `llx_product.stock` y `llx_product_batch`, sin movimiento de inventario (sin rastro ni costo
+  promedio), aunque en mercaboy el stock ya entra con la recepción de la orden de compra. erp-node
+  no toca el stock del almacén: solo ubica.
+- **Lo ubicado de cada línea no se guardaba:** `qty_almacenado` nunca se actualizaba, así que no se
+  podía recibir una factura por partes (la pantalla exigía ubicar todo de una vez). erp-node lo guarda
+  y marca la línea completa (estado 10) al ubicar toda su cantidad.
+- **Validación solo en el navegador:** el servidor aceptaba ubicar más de lo recibido, en un nivel o
+  estiba que el rack no tiene, y volver a ubicar una línea ya completa. erp-node lo rechaza, todo o
+  nada.
+- **Una fila por recepción:** cada recepción creaba una fila nueva aunque el producto ya estuviera en
+  esa posición; erp-node suma a la del mismo producto y lote.
+- **Facturas:** el buscador mostraba solo 4 facturas, de cualquier entidad, y armaba el SQL con lo que
+  se escribía; erp-node lista todas las de la entidad con su proveedor y lo pendiente.
+- **Hora y clave:** la fecha de la ubicación y del movimiento se guardaba en UTC; ahora es la de
+  Colombia. La página ya no pone la api key del usuario en el JavaScript.
+- **Plano:** quien tiene Recepciones, Almacenados o Salidas ve los pasillos aunque no tenga «Ver
+  gestión de bodegas» (antes la API no revisaba permisos).
+
+## Bodega (EWM) EW2b: productos almacenados
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_almacenados.php` (y `setMercanciaAlmacenada`
+y `getProductsAlmacenados` de `class/api_bodega.class.php`) en Bodega (EWM) › Almacenados: la grilla
+de lo ubicado en los racks del almacén (posición, producto, lote y cantidad) y mover de una posición
+a otra eligiendo la fila de origen, la cantidad y la casilla de destino. Ver pide «Ver gestión de
+bodegas» o «Almacenados»; mover, «Almacenados». Comparador:
+`sql/diagnostico/comparar-bodega-almacenados.mts` contra `setMercanciaAlmacenada` real (12 iguales,
+0 diferencias, 3 esperadas). No hace falta script de permisos (usa el de EW2a).
+
+Correcciones:
+- **Mover a otro almacén:** el ERP clásico dejaba mover a un pasillo de otro almacén, con lo que el
+  producto quedaba ubicado en un almacén distinto del que tiene su stock. erp-node lo rechaza y pide
+  un traslado de inventario.
+- **Posición inexistente o la misma:** aceptaba un nivel o estiba que el rack no tiene, y mover a la
+  misma posición (restaba y sumaba en la misma fila y dejaba un movimiento). erp-node lo rechaza.
+- **Concurrencia:** leía la cantidad de origen y escribía el resultado; dos personas moviendo a la vez
+  podían dejar cantidades equivocadas. erp-node bloquea las filas y resta con UPDATE condicionado.
+- **Listado:** mostraba el stock total del producto en el almacén (o del lote), no lo que hay en cada
+  posición; erp-node muestra cada posición con su cantidad.
+- **Hora:** la fecha de la ubicación nueva y del movimiento se guardaba en UTC; ahora es la de Colombia.
+
+## Bodega (EWM) EW2c: salidas
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_salidas.php` (y `getRemisiones`,
+`listProductosRemision` y `setMercanciaDespachada` de `class/api_bodega.class.php`) en Bodega (EWM) ›
+Salidas: se elige la remisión, de qué posiciones sale cada producto (o lote) y se despacha.
+Comparador: `sql/diagnostico/comparar-bodega-salidas.mts` (16 iguales, 0 diferencias, 6 esperadas).
+Correcciones del ERP clásico:
+
+- **Stock (decisión del usuario, 2026-12-10):** despachar restaba `product_stock.reel` y
+  `product_batch.qty` directo, sin movimiento de inventario, aunque la venta ya descuenta el stock
+  (`INTEGROS_STOCK_DECREASE_ON_INVOICE`): contaba dos veces. En erp-node la bodega solo cambia la
+  ubicación.
+- **Despacho a medias:** marcaba la remisión como despachada (`estado = 1`) aunque se tomara menos de
+  lo pedido. erp-node exige tomar exactamente lo de cada producto y lote.
+- **Remisiones en borrador:** el listado mostraba todas las de `estado = 0`, de cualquier entidad y
+  también en borrador o abandonadas. erp-node solo lista las validadas o cerradas de la entidad.
+- **Producto o lote equivocado:** aceptaba sacar de una posición con otro producto u otro lote.
+- **Concurrencia:** bloquea la remisión y las posiciones (por id) y resta con UPDATE condicionado.
+- **Fechas:** el movimiento quedaba en UTC; ahora en hora de Colombia.
+
+## Bodega (EWM) EW3a: informe de existencias y movimientos de bodega
+
+erp-node reemplaza `custom/integrosewm/src/bodega/listado_existencias.php` y
+`src/movimientos/listado_movimientos.php` (`listExistencias` y `listMovimientos` de
+`class/api_bodega.class.php`). Comparador: `sql/diagnostico/comparar-bodega-informes.mts`
+(5 iguales, 0 diferencias, 1 esperada). Correcciones del ERP clásico:
+
+- **Origen de un movimiento entre posiciones:** mostraba el nivel y la estiba del destino (los toma de
+  la fila de ubicación, que es la de destino). La tabla no guarda los del origen, así que erp-node
+  muestra solo el rack de origen.
+- **Filtros como SQL:** `listExistencias` y `listMovimientos` pegaban en la consulta el `where` que
+  manda el navegador (inyección SQL). En erp-node se filtra en la grilla y por un rango de fechas.
+- **Movimientos sin rango:** se pedían de a 50 sin límite de fechas; erp-node consulta un rango
+  (por defecto el mes actual, máximo un año) y avisa si pasa de 5.000.
+- **Exportar a PDF:** sigue en el ERP clásico; la web exporta a Excel y CSV con los filtros.
+
+## Bodega (EWM) EW3b: inventario de bodega (conteo por posición)
+
+`custom/integrosewm/src/inventario/` nunca quedó terminado en el ERP clásico: «nuevo» deja un
+`var_dump($user); exit;`, la carga de Excel solo llena `llx_ewm_inventario_temp` (que en mercaboy no
+existe) con el almacén 1 fijo e inyección SQL, nunca aplica nada, y el listado lee `llx_inventory`
+con una consulta que falla (`f.date_valid`). Por decisión del usuario (2026-12-10) erp-node lo hace
+nuevo y coherente con «la bodega solo ubica»:
+
+- Bodega (EWM) › Inventario de bodega: se elige almacén y pasillo, se anota lo contado en cada
+  posición y se guarda. Las posiciones sin contar no cambian.
+- Guardar fija `llx_ewm_product_ubicacion.qty` a lo contado (solo si la cantidad del sistema no
+  cambió mientras se contaba) y deja un movimiento `tipo_movimiento = 3` («Ajuste por conteo»;
+  el faltante sale de la posición y el sobrante entra). El stock del almacén no cambia.
+- El tipo 3 es nuevo: el listado de movimientos del ERP clásico lo lista sin fallar, pero no tiene
+  texto para él. Comparador: `sql/diagnostico/comparar-bodega-informes.mts`, sección 3.
+- Pendiente para otra etapa si hace falta: cargar el conteo desde Excel y registrar producto
+  encontrado en una posición vacía.
+
+## Bodega (EWM) · EW4a remisiones de salida y de entrada (consulta)
+
+erp-node: Bodega (EWM) › Remisiones de salida y Remisiones de entrada (listado por rango de fechas
+y ficha de consulta en el panel). Crear, editar y validar remisiones sigue en el ERP clásico.
+Comparador: `sql/diagnostico/comparar-bodega-remisiones.mts` (10 iguales, 0 diferencias, 4 esperadas).
+
+Corrige integros (`class/api_remision.class.php` y `api_remisionFourn.class.php`):
+
+- **Fechas corridas un día:** el listado en pantalla sumaba un día a la fecha, la fecha límite, la
+  creación, la modificación y el cierre (`strtotime(... ' +1 day')`); solo la exportación salía bien.
+- **Uniones por el id equivocado:** el listado unía pagos (`paiement_facture`), campos de la factura
+  (`facture_extrafields`) y transacciones DIAN por el id de la **remisión**, no el de la factura:
+  mostraba datos de otra factura que tuviera ese mismo número.
+- **Sin entidad:** listaba remisiones de todas las entidades.
+- **Anulada:** la remisión anulada (`fk_statut` 3) salía como «Estado no seteado».
+- **Inyección SQL:** el filtro `where`, `orderBy`, `limit` y las fechas del rango llegaban de la
+  petición y se pegaban en la consulta. En erp-node se filtra en la grilla y por fechas validadas.
+
+## Bodega (EWM) · EW4b1 validar y eliminar remisiones
+
+erp-node: en la ficha de la remisión (salida y entrada), **Validar** (D) un borrador con líneas y
+**Eliminar** (X) un borrador. Exige «Crear remisiones de salida/entrada» (el ERP clásico pedía los
+permisos de facturas de proveedor). Comparador: `sql/diagnostico/comparar-bodega-remisiones-acciones.mts`
+(11 iguales, 0 diferencias, 6 esperadas). Permiso nuevo: `sql/2026-12-10_bodega-remisiones.sql`.
+
+Corrige integros (`class/remision.class.php` y `remision_fourn.class.php`, copias de la clase de facturas):
+
+- **Validar dispara el evento de facturas (`BILL_VALIDATE`) con la remisión.** La rutina de integros
+  `billValidate` toma el número de la remisión como si fuera el de una factura: a la **factura con
+  ese mismo número** le quita el bloqueo de usuario y la marca de pedido (comprobado en el
+  comparador) y puede ajustarle las líneas de regalo. También deja al prospecto solo como cliente
+  (1) y, con períodos bloqueados en modo «rechazar», aplica a la remisión el bloqueo contable de
+  facturas. erp-node no dispara nada de facturas: valida, numera y marca al cliente como lo hace
+  `Societe::setAsCustomer` (el prospecto queda «cliente y prospecto», 3).
+- **Anular (`setCanceled`)**, sin botón en la ficha, desvincula los descuentos de la factura cuyo
+  número coincide con el de la remisión (`societe_remise_except.fk_facture = id de la remisión`).
+  erp-node no ofrece anular.
+- La clase valida una remisión **sin líneas** o **ya validada** (cambia el validador y la fecha); la
+  ficha solo escondía el botón. erp-node lo rechaza.
+- La remisión de **entrada** marcaba al **proveedor como cliente** (`setAsCustomer`). erp-node no.
+- Sin máscara de numeración (`INTEGROSEWM_REMISIONES_SALIDA_MASCARA` / `…_ENTRADA_MASCARA`) el ERP
+  clásico fallaba sin mensaje; erp-node pide configurarla.

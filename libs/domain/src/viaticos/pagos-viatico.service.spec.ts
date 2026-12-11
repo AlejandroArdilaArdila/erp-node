@@ -4,7 +4,6 @@ import type { PagoIntegros, ViaticoParaPago } from './pagos-viatico.repositorio.
 import {
   leerPagoViatico,
   MSG_DESEMBOLSO_PERIODO_CERRADO,
-  MSG_REINTEGRO_CON_COBRO,
   PagosViaticoService,
   truncarComoDolibarr,
 } from './pagos-viatico.service.js';
@@ -64,6 +63,7 @@ function crear(
   v: ViaticoParaPago | null,
   pagos: Record<number, PagoIntegros> = {},
   cols = new Set(['fk_egreso_complemento', 'fk_recibo_reintegro', 'fk_deduccion_nomina']),
+  cobro: unknown = null,
 ) {
   const repo = {
     viatico: vi.fn().mockResolvedValue(v),
@@ -112,6 +112,11 @@ function crear(
       candados.push(c);
       return fn({});
     },
+    ejecutar: (fn: (t: unknown) => unknown) => fn({}),
+  };
+  const deducciones = {
+    estado: vi.fn().mockResolvedValue(cobro),
+    quitarPendientes: vi.fn().mockResolvedValue(2),
   };
   const reloj = { ahora: () => new Date(2026, 11, 10, 21, 15, 0) };
   return {
@@ -123,10 +128,12 @@ function crear(
       constantes as never,
       transacciones as never,
       reloj,
+      deducciones as never,
     ),
     repo,
     motor,
     recibos,
+    deducciones,
     candados,
   };
 }
@@ -418,6 +425,57 @@ describe('reintegro del saldo', () => {
     );
   });
 
+  it('con cobro por nómina paga el resto y quita de nómina las cuotas que faltan', async () => {
+    const { Decimal } = await import('@erp/shared');
+    const cobro = {
+      id: 3,
+      activa: true,
+      aplicado: Decimal.desdeTexto('20000'),
+      programado: Decimal.CERO,
+      porDescontar: Decimal.desdeTexto('30000'),
+      cuotas: [
+        { id: 1, desde: '2026-11-01', hasta: '2026-11-30', valor: '20000', estado: 'aplicada' },
+        { id: 2, desde: '2026-12-01', hasta: '2026-12-31', valor: '30000', estado: 'en_borrador' },
+      ],
+    };
+    const { s, repo, recibos, deducciones } = crear(
+      { ...CON_SALDO, idNotaLegalizacion: 77, idDeduccionNomina: 3 },
+      {},
+      undefined,
+      cobro,
+    );
+    // Saldo 50.000 − 20.000 ya descontados = 30.000.
+    await expect(s.reintegro(USUARIO, 5, REINTEGRO, TODO)).rejects.toMatchObject(
+      e('Los medios de pago suman $ 50.000 y el valor es $ 30.000.'),
+    );
+    const r = await s.reintegro(
+      USUARIO,
+      5,
+      { fecha: '2026-12-09', medios: [{ idCuenta: 1, valor: '30000' }] },
+      TODO,
+    );
+    expect(r.mensaje).toBe(
+      'El empleado pagó el resto: se generó y validó el recibo RC1226-0000040 por $ 30.000 y se quitaron de nómina las cuotas que faltaban. Hay una nómina en borrador que ya traía una cuota: vuelve a guardarla para que no la descuente.',
+    );
+    const [, , rc] = recibos.registrarLibreEnTx.mock.calls[0] as [
+      unknown,
+      unknown,
+      { observacion: string },
+    ];
+    expect(rc.observacion).toBe('Pago del resto del saldo del viático VT2612-0005');
+    expect(deducciones.quitarPendientes).toHaveBeenCalledWith({}, cobro);
+    expect(repo.historial).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
+        accion: 'cierra_cobro_nomina',
+        detalle:
+          'Pagó el resto con el recibo RC1226-0000040: se quitaron 2 cuota(s) pendientes de nómina',
+        tipoDoc: 'deduccion_nomina',
+        idDoc: 3,
+      }),
+    );
+  });
+
   it('con nota de legalización va a la cuenta por cobrar al empleado', async () => {
     const { s, recibos } = crear({ ...CON_SALDO, idNotaLegalizacion: 77 });
     await s.reintegro(USUARIO, 5, REINTEGRO, TODO);
@@ -429,16 +487,13 @@ describe('reintegro del saldo', () => {
     expect(rc.lineas[0]?.cuenta).toBe('13659501');
   });
 
-  it('rechaza sin legalizar, sin saldo, con cobro por nómina, ya reintegrado o mal sumado', async () => {
+  it('rechaza sin legalizar, sin saldo, ya reintegrado o mal sumado', async () => {
     await expect(
       crear(DESEMBOLSADO).s.reintegro(USUARIO, 5, REINTEGRO, TODO),
     ).rejects.toMatchObject(e('Primero legaliza el viático'));
     await expect(crear(LEGALIZADO).s.reintegro(USUARIO, 5, REINTEGRO, TODO)).rejects.toMatchObject(
       e('No hay saldo por cobrar al empleado.'),
     );
-    await expect(
-      crear({ ...CON_SALDO, idDeduccionNomina: 3 }).s.reintegro(USUARIO, 5, REINTEGRO, TODO),
-    ).rejects.toMatchObject(e(MSG_REINTEGRO_CON_COBRO));
     await expect(
       crear(
         { ...CON_SALDO, idReciboReintegro: 40 },

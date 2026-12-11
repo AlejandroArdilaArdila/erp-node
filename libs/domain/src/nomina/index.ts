@@ -177,3 +177,10 @@ export type { FamiliaPorTipo, PersonaFamilia } from './familia/familia.js';
 // Dotación: configuración, entregas por periodo, devoluciones, acta y paz y salvo (api_dotacion).
 export { DotacionService, MENSAJE_DOTACION_SIN_TABLAS } from './dotacion/dotacion.service.js';
 export { DotacionEntregasService } from './dotacion/dotacion-entregas.service.js';
+export { DeduccionesProgramadasModule } from './deducciones-programadas/deducciones-programadas.module.js';
+export {
+  type CuotaProgramada,
+  DeduccionesProgramadasService,
+  type EstadoDeduccion,
+  periodosDeNomina,
+} from './deducciones-programadas/deducciones-programadas.service.js';

@@ -1454,3 +1454,53 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   llx_gastosviaticos_historial). API y web compiladas, `erp-node-mercaboy` recargado; health ok;
   sin sesión pagos/bancos 401 y desembolsar, anular-desembolso, pagar-exceso y anular-exceso 403;
   la web publicada trae el panel de pago del viático. Commit 8d36c51.
+
+- **Gastos y viáticos GV3b publicada (2026-12-10):** con la autorización del usuario, API y web
+  compiladas y `erp-node-mercaboy` recargado, junto con la mezcla de "Textos: sin mencionar Dolibarr"
+  de Yeison (8b30276) y el ajuste de mensajes de pedidos (9d9a4d8). Health ok; reintegro y
+  anular-reintegro responden 403 sin sesión; la ficha publicada trae "Registrar reintegro". Sin
+  script de permisos.
+
+- **Gastos y viáticos GV4a publicada (2026-12-10):** con la autorización del usuario, API y web
+  compiladas y `erp-node-mercaboy` recargado. Health ok; legalizar y revertir-legalizacion
+  responden 403 sin sesión; la ficha publicada trae "Revertir legalización". Sin script de
+  permisos. Antes de usarla: revisar que GASTOSVIATICOS_CUENTA_ANTICIPO no sea la cuenta de
+  anticipos a proveedores de Contabilidad.
+
+- **Gastos y viáticos GV4b publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`) y web (`npm run web:build`) compiladas y `erp-node-mercaboy` recargado. Salud `{"ok":true}`; sin sesión, cobrar-nomina y anular-cobro-nomina responden 403; la ficha publicada trae «Cobrar por nómina»; sin errores en pm2. Sin script de permisos (las deducciones ya tienen GRANT desde 2026-12-08).
+
+- **Gastos y viáticos GV5 publicada (2026-12-10):** con la autorización del usuario, API (`npm run build`) y web (`npm run web:build`) compiladas y `erp-node-mercaboy` recargado. Salud `{"ok":true}`; sin sesión, leer la configuración y los permisos responden 401 y guardar 403; la pantalla «Configuración de viáticos» está en el build; sin errores en pm2. Sin script de permisos. Con GV5, Gastos y viáticos queda completo en la web.
+
+- **Bodega (EWM) EW1 diseño de la bodega publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_bodega-diseno.sql` (verificado con SHOW GRANTS); API y web compiladas,
+  erp-node-mercaboy recargado; health ok, rutas `web/bodega` responden 401/403 sin sesión.
+
+- **Bodega (EWM) EW2a recepciones publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_bodega-recepciones.sql` (verificado con SHOW GRANTS); API y web compiladas,
+  erp-node-mercaboy recargado; health ok, rutas de recepciones responden 401/403 sin sesión.
+
+- **Bodega (EWM) EW2b almacenados publicada (2026-12-10):** con la autorización del usuario, API y
+  web compiladas, erp-node-mercaboy recargado; health ok, rutas de almacenados responden 401/403 sin
+  sesión. Sin script de permisos nuevo.
+
+- **Bodega (EWM) EW2c salidas publicada (2026-12-10):** con la autorización del usuario, API y web
+  compiladas y erp-node-mercaboy recargado. Health ok; sin sesión las rutas de salidas responden
+  401/403; el componente está en el dist y pm2 no muestra errores. Sin GRANT nuevo. Commit 11bb691.
+
+- **Bodega (EWM) EW3a informes publicada (2026-12-10):** con la autorización del usuario, API y web
+  compiladas y erp-node-mercaboy recargado. Health ok; sin sesión existencias y movimientos
+  responden 401; los componentes están en el dist y pm2 no muestra errores. Solo lee. Commit ebffe0c.
+
+- **Bodega (EWM) EW3b inventario de bodega publicada (2026-12-10):** con la autorización del
+  usuario, API y web compiladas y erp-node-mercaboy recargado. Health ok; sin sesión las rutas de
+  conteos responden 401/403; el componente está en el dist y pm2 no muestra errores. Sin GRANT
+  nuevo. Commit b269096.
+
+- **Bodega (EWM) EW4a remisiones (consulta) publicada (2026-12-10):** con la autorización del
+  usuario, API y web compiladas y `erp-node-mercaboy` recargado. `/api/health` ok; sin sesión las
+  rutas `remisiones/salida`, `remisiones/entrada` y la ficha responden 401. Solo lee; sin GRANT.
+
+- **Bodega (EWM) EW4b1 validar y eliminar remisiones publicada (2026-12-10):** el usuario corrió
+  `sql/2026-12-10_bodega-remisiones.sql` (verificado con SHOW GRANTS: DELETE en las cuatro tablas de
+  remisiones). API y web compiladas y `erp-node-mercaboy` recargado. `/api/health` ok; sin sesión
+  validar y eliminar responden 403 y el listado 401.

@@ -87,6 +87,50 @@ export class GruposPermisosRepositorio {
     }));
   }
 
+  /**
+   * Quién tiene cada permiso del módulo: los grupos (por nombre) y cuántos usuarios lo tienen
+   * directamente.
+   */
+  async titulares(
+    modulo: string,
+    entity: number,
+  ): Promise<Array<{ perms: string; subperms: string; grupos: string[]; usuarios: number }>> {
+    const defs = await this.filas(
+      this.db,
+      sql`SELECT id, perms, subperms FROM ${t('rights_def')}
+           WHERE module = ${modulo} AND entity = ${entity} ORDER BY id`,
+    );
+    if (defs.length === 0) return [];
+    const ids = defs.map((d) => n(d.id));
+    const grupos = await this.filas(
+      this.db,
+      sql`SELECT gr.fk_id, g.nom FROM ${t('usergroup_rights')} gr
+            INNER JOIN ${t('usergroup')} g ON g.rowid = gr.fk_usergroup
+           WHERE gr.fk_id IN (${sql.join(
+             ids.map((i) => sql`${i}`),
+             sql`, `,
+           )}) AND gr.entity = ${entity}
+           ORDER BY g.nom`,
+    );
+    const usuarios = await this.filas(
+      this.db,
+      sql`SELECT fk_id, COUNT(DISTINCT fk_user) AS n FROM ${t('user_rights')}
+           WHERE fk_id IN (${sql.join(
+             ids.map((i) => sql`${i}`),
+             sql`, `,
+           )}) AND entity = ${entity}
+           GROUP BY fk_id`,
+    );
+    return defs.map((d) => ({
+      perms: texto(d.perms) ?? '',
+      subperms: texto(d.subperms) ?? '',
+      grupos: [
+        ...new Set(grupos.filter((g) => n(g.fk_id) === n(d.id)).map((g) => texto(g.nom) ?? '')),
+      ],
+      usuarios: n(usuarios.find((u) => n(u.fk_id) === n(d.id))?.n),
+    }));
+  }
+
   /** Ids de permisos concedidos directamente al usuario o al grupo. */
   async concedidos(ej: LegacyEjecutor, d: DestinoPermisos, entity: number): Promise<number[]> {
     const filas = await this.filas(
