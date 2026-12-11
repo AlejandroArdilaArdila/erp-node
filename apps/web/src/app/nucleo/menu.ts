@@ -112,6 +112,20 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'STOCK',
       },
       {
+        clave: 'listas-materiales',
+        titulo: 'Listas de materiales',
+        icono: 'account_tree',
+        permiso: 'bom.read',
+        dolibarr: 'BOM',
+      },
+      {
+        clave: 'puestos-trabajo',
+        titulo: 'Puestos de trabajo',
+        icono: 'precision_manufacturing',
+        permiso: 'workstation.workstation.read',
+        dolibarr: 'WORKSTATION',
+      },
+      {
         clave: 'categorias',
         titulo: 'Categorías',
         icono: 'category',

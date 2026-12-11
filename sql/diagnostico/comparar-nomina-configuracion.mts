@@ -23,6 +23,10 @@ const { NominaConfiguracionRepositorio } =
   await import('../../libs/domain/src/nomina/configuracion/nomina-configuracion.repositorio.js');
 const { NominaConfiguracionService } =
   await import('../../libs/domain/src/nomina/configuracion/nomina-configuracion.service.js');
+const { CuentaPagoEmpleadoRepositorio } =
+  await import('../../libs/domain/src/nomina/perfil/cuenta-pago-empleado.repositorio.js');
+const { CuentaPagoEmpleadoService } =
+  await import('../../libs/domain/src/nomina/perfil/cuenta-pago-empleado.service.js');
 const { NominaAjustesRepositorio } =
   await import('../../libs/domain/src/nomina/configuracion/nomina-ajustes.repositorio.js');
 const { NominaAjustesService } =
@@ -115,12 +119,16 @@ const parametrosNomina = new ParametrosNominaService(
   new ConstantesService(new ConstantesRepositorio(dbErp), { dolibarrInstanceKey: '' } as never),
   baseNomina,
 );
+// Fuente única de la cuenta de pago (2026-12-10): la configuración solo muestra la de RRHH y Banco y
+// elige la predeterminada con el servicio del perfil (no se usa en estas operaciones).
 const configuracion = new NominaConfiguracionService(
   repoConf,
   transacciones,
   reloj,
   parametrosNomina,
   baseNomina,
+  new CuentaPagoEmpleadoService(new CuentaPagoEmpleadoRepositorio(dbErp)),
+  {} as never,
 );
 const ajustes = new NominaAjustesService(
   new NominaAjustesRepositorio(dbErp),
@@ -185,14 +193,14 @@ const anioErp = {
 
 const OPS: Op[] = [
   {
-    nombre: 'empleado: banco',
+    nombre: 'empleado: cuenta de la empresa para pagar (fk_bank)',
     php: async () => ({
       tipo: 'api',
       endpoint: 'actualizar',
       metodo: 'actualizar',
       cuerpo: { rowid: 135, elementId: 'fk_bank', value: '2' },
     }),
-    erp: () => configuracion.actualizarBanco(admin, 135, { idBanco: 2 }),
+    erp: () => configuracion.actualizarCuentaEmpresa(admin, 135, { idCuentaEmpresa: 2 }),
     aceptada: okApi,
   },
   {
@@ -203,8 +211,11 @@ const OPS: Op[] = [
       metodo: 'actualizar',
       cuerpo: { rowid: 135, elementId: 'account_type', value: 'Cuenta de ahorro' },
     }),
-    erp: () => configuracion.actualizarBanco(admin, 135, { tipoCuenta: 'Cuenta de ahorro' }),
+    erp: () =>
+      configuracion.actualizarCuentaEmpresa(admin, 135, { tipoCuenta: 'Cuenta de ahorro' }),
     aceptada: okApi,
+    esperada:
+      'Fuente única: el tipo de cuenta del empleado se edita en RRHH y Banco; erp-node responde 400',
   },
   {
     nombre: 'empleado: número de cuenta',
@@ -214,8 +225,10 @@ const OPS: Op[] = [
       metodo: 'actualizar',
       cuerpo: { rowid: 135, elementId: 'account_number', value: '0012345678' },
     }),
-    erp: () => configuracion.actualizarBanco(admin, 135, { numeroCuenta: '0012345678' }),
+    erp: () => configuracion.actualizarCuentaEmpresa(admin, 135, { numeroCuenta: '0012345678' }),
     aceptada: okApi,
+    esperada:
+      'Fuente única: el número de cuenta del empleado se edita en RRHH y Banco; erp-node responde 400',
   },
   {
     nombre: 'bonos: nuevo con concepto nuevo',

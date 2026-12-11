@@ -61,6 +61,11 @@ export interface DatosProducto {
   descripcion: string | null;
   /** 0 producto, 1 servicio. */
   tipo: 0 | 1;
+  /**
+   * Duración del servicio: número + unidad ('8h', '30mn', '2d'); null sin duración. Sin enviarla se
+   * conserva la que tiene. Solo servicios.
+   */
+  duracion?: string | null;
   enVenta: boolean;
   enCompra: boolean;
   url: string | null;

@@ -35,4 +35,24 @@ describe('Menú', () => {
       expect.arrayContaining(['nomina.liquidador.read', 'nomina.turnos.read', 'admin']),
     );
   });
+
+  it('Listas de materiales va en Productos e inventario con el permiso bom.read', () => {
+    const grupo = MENU.find((g) => g.titulo === 'Productos e inventario')!.modulos;
+    expect(grupo.find((m) => m.clave === 'listas-materiales')).toMatchObject({
+      titulo: 'Listas de materiales',
+      permiso: 'bom.read',
+      dolibarr: 'BOM',
+    });
+  });
+
+  it('Puestos de trabajo va junto a Listas de materiales con workstation.workstation.read', () => {
+    const grupo = MENU.find((g) => g.titulo === 'Productos e inventario')!.modulos;
+    const i = grupo.findIndex((m) => m.clave === 'listas-materiales');
+    expect(grupo[i + 1]).toMatchObject({
+      clave: 'puestos-trabajo',
+      titulo: 'Puestos de trabajo',
+      permiso: 'workstation.workstation.read',
+      dolibarr: 'WORKSTATION',
+    });
+  });
 });

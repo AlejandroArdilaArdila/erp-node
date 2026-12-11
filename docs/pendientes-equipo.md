@@ -3636,6 +3636,40 @@ mercaboy): 21 de 26 casos iguales, los otros 5 son correcciones esperadas.
   - `YearHolidays` llama al servicio externo date.nager.at.
   - `eraseAll*` son borrados masivos por GET.
 
+### Nómina: cuenta bancaria del empleado con una sola fuente (2026-12-10)
+
+Decisión del usuario: la cuenta a la que se le paga al empleado sale **solo** de su cuenta
+predeterminada en **RRHH y Banco** (`llx_user_rib` con `default_rib = 1` y
+`llx_user_rib_extrafields`: banco ACH, código y tipo S/D). Punto único en erp-node:
+`CuentaPagoEmpleadoService` (`libs/domain/src/nomina/perfil/cuenta-pago-empleado*.ts`).
+
+- **Regla**: la predeterminada (si quedaron varias, la de mayor id); si no hay, la única cuenta; si no
+  tiene cuentas (o tiene varias y ninguna predeterminada), los campos viejos
+  `llx_user_extrafields.account_number` / `account_type`, marcada "sin cuenta en RRHH" para que la web
+  lo avise.
+- **Configuración de nómina → Empleados**: ya no guarda número ni tipo de cuenta (la API responde 400
+  si llegan); muestra la cuenta de pago, deja elegir la predeterminada (la misma operación del perfil,
+  con candado y transacción) y abre RRHH y Banco del usuario. `llx_user_extrafields.fk_bank` es la
+  **cuenta de la empresa** desde la que se paga (`llx_bank_account`): sigue aparte, con ese nombre
+  ("Cuenta de la empresa para pagar"; ruta `PUT …/empleados/:id/cuenta-empresa`, antes `…/banco`).
+- **Compatibilidad con el ERP clásico (temporal)**: cada vez que se crea, edita o elimina una cuenta
+  en RRHH y Banco o cambia la predeterminada (RRHH y Banco, perfil de nómina o configuración), en la
+  **misma transacción** se copia la cuenta que manda a `llx_user_extrafields.account_number` y
+  `account_type` ("Cuenta de ahorro" / "Cuenta corriente", los textos de `html.bankInfo.php` y
+  `api_configuracion`), que es lo que lee el liquidador PHP (`liquidador.class.php`,
+  `api_nomina.class.php`). Si el empleado no tiene cuenta en RRHH y Banco no se toca nada.
+  **Quitar esta copia (`sincronizarClasico`) cuando se apague el ERP clásico.**
+- **Datos de mercaboy (2026-12-10, solo lectura)**: de 67 empleados activos del grupo NOMINA, los 67
+  tienen cuenta en RRHH y Banco; 60 coinciden con los campos viejos, **3 difieren** (en los tres el
+  número viejo perdió los ceros a la izquierda: el campo de Dolibarr era `type="number"`) y **4 no
+  tienen** número en los campos viejos. Ninguno depende solo de los campos viejos. Propuesta: no hace
+  falta tocarlos a mano; un script SQL revisado que copie la predeterminada de RRHH y Banco a
+  `account_number` / `account_type` de esos 7 (o volver a elegir su predeterminada en la
+  configuración, que hace la copia) deja al liquidador PHP igual que erp-node. Sin aplicar.
+- **Comparadores**: `comparar-nomina-perfil.mts` marca ESPERADA la copia a `account_number` /
+  `account_type` (Dolibarr no la hace); `comparar-nomina-configuracion.mts` marca ESPERADA el 400 al
+  mandar número o tipo de cuenta.
+
 ### Concurrencia (ADR 0004)
 
 | #   | Endpoint                                                                                                       | En apipos                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | En erp-node                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -5930,6 +5964,114 @@ Pendiente:
   contabilización automática encendida la API responde 409 en lugar de mover).
 - Las pantallas web (configuración, ficha y entregas) no hacen parte de esta entrega.
 
+## Product Manager, fase 1: servicios en el listado y la ficha de productos (2026-12-10)
+
+Plan del área en `docs/product-manager.md`. Sin tocar stock ni contratos del POS.
+
+- Listado: columna y filtro "Tipo" (Producto/Servicio); el Stock de un servicio sale vacío (la venta
+  POS les descuenta stock y quedan en negativo: 11 servicios en la copia mercavil031126).
+- Ficha: campo Duración (`llx_product.duration`, número entero + unidad, p. ej. `8h`, `30mn`), solo
+  en servicios; en productos la columna no se toca.
+
+Corrige Dolibarr:
+
+- Convertir en servicio un producto con existencias distintas de cero en `llx_product_stock`: el
+  clásico lo cambia sin revisar (`setValueFrom`) y el inventario queda por fuera de existencias y
+  tomas físicas (que solo cuentan productos). Ahora 409 con las bodegas y cantidades: hay que llevar
+  el inventario a cero antes.
+
+Mismo comportamiento que el clásico (antes la web no lo aplicaba):
+
+- Un servicio exige además `service.lire` (ver la ficha, precios, notas, documentos, eventos),
+  `service.creer` (crear, editar, cambiar precio, notas, documentos, convertir en servicio) y
+  `service.supprimer` (eliminar). En mercaboy hay grupos con `produit.creer` sin `service.creer`:
+  esos usuarios ya no pueden editar servicios en la web (tampoco en el clásico).
+
+Pendiente:
+
+- Un usuario con solo `service.*` (sin `produit.lire`) no entra al área de productos en la web.
+- La lista de cambios de precio no revisa `service.*` (usa el permiso de Precios).
+
+## Product Manager, fase 2a: listas de materiales en solo lectura (2026-12-10)
+
+Listado y ficha (productos, servicios y costo) de `llx_bom_bom`, permiso `bom.read`. No escribe en
+la base. Costo: port de `Bom::calculateCosts` probado con vectores del PHP real
+(`sql/diagnostico/generar-vectores-costo-lista.php`).
+
+Corrige Dolibarr (el costo puede diferir del clásico solo en estos casos; la línea lleva aviso):
+
+- Línea de servicio sin unidad: el clásico toma la escala de la primera fila de `llx_c_units`
+  (tonelada) y calcula horas sin sentido; aquí la línea no tiene horas (con puesto o duración, 0).
+- Unidad que no es de tiempo en un servicio: el clásico usa su escala como segundos (gramos dan
+  costo negativo); aquí no tiene horas.
+- Puesto de trabajo o lista hija inexistente: el clásico corta el cálculo (total parcial, costo
+  unitario 0); aquí la línea vale 0 y se suman las demás.
+- Producto inexistente: el clásico lo calcula con el tipo del producto de la línea anterior; aquí es
+  producto. Sublistas en ciclo (el clásico no termina) y eficiencia 0 (el clásico falla): línea en 0.
+
+Pendiente:
+
+- La ficha de integros no muestra las líneas cuyo producto ya no existe (en mercavil, 2 por lista);
+  la web sí, con "Producto no encontrado". Conviene limpiar esas líneas en la fase 2b.
+- Sin permiso de exportación propio del módulo: quien ve las listas puede exportar la grilla.
+
+## Product Manager, fase 3: puestos de trabajo (2026-12-10)
+
+Listado y ficha con edición de `llx_workstation_workstation` (con sus grupos de usuarios y
+máquinas): crear, editar, activar/desactivar y eliminar, permisos `workstation.workstation.read`,
+`.write` y `.delete`. Escrituras: `sql/2026-12-10_fabricacion-web.sql` (sección fase 3).
+Comparador contra el clásico listo pero sin correr: `sql/diagnostico/comparar-puestos-trabajo.mts`
+(ver `docs/product-manager.md`).
+
+Corrige Dolibarr:
+
+- Ref repetida: la tabla no tiene índice único y el clásico la acepta (409). Ref vacía al editar: el
+  clásico la guarda (400); al crear, vacía toma la siguiente `WKSTATION-NNNN`.
+- La siguiente ref se calcula al guardar y bajo candado; el clásico la calcula al abrir el
+  formulario y dos personas creando a la vez obtienen la misma.
+- Tarifas por hora negativas o no numéricas y operarios negativos o con decimales: 400 (el clásico
+  los guarda tal cual con `price2num`).
+- Grupos de usuarios o recursos inexistentes: 400 (el clásico guarda el id).
+- Eliminar revisa productos, líneas de listas de materiales y de órdenes de fabricación aunque el
+  módulo BOM o MRP esté apagado, y explica quién lo usa (el clásico dice `ErrorRecordHasChildren`).
+
+Pendiente:
+
+- Clonar puesto, pestañas Notas y Documentos: no se migraron (en mercavil hay 1 puesto, sin notas
+  ni documentos).
+- Puesto por defecto de un servicio (`llx_product.fk_default_workstation`): sigue solo en el
+  clásico; la web lo respeta al eliminar.
+
+## Product Manager, fase 2b: edición de listas de materiales (2026-12-10)
+
+Crear, modificar cabecera y líneas, validar (ref `BOMyymm-nnnn`), volver a borrador, desactivar,
+reabrir, clonar y eliminar listas de materiales desde la web, con `bom.write` / `bom.delete`, eventos
+de agenda y auditoría de integros como el clásico. Escrituras: `sql/2026-12-10_fabricacion-web.sql`
+(sección fase 2b). Detalle en `docs/product-manager.md`.
+
+Corrige Dolibarr:
+
+- Cantidades 0, negativas o no numéricas (cabecera y líneas): 400; el clásico las guarda.
+- Eficiencia de línea fuera de (0, 1]: 400; el clásico la cambia por 1 sin avisar.
+- Producto, bodega, unidad, puesto y lista hija deben existir; el producto a fabricar no puede ser
+  materia prima ni una línea de su propia lista; la lista hija no puede ser la misma lista ni una
+  que ya la contiene (ciclo).
+- Eliminar una línea solo en borrador (el clásico solo revisa `status < 0`).
+- Eliminar una lista usada como hija o con órdenes de fabricación: 409 con el detalle (el clásico
+  la borra y deja referencias rotas).
+- Clonar no copia fecha ni usuario de validación del original.
+- La ref definitiva se calcula bajo candado al validar.
+
+Pendiente:
+
+- Ejecutar los GRANT de la fase 2b antes de publicar.
+- Pestañas Notas, Documentos y Agenda de la lista; generar el PDF al validar (la carpeta de
+  documentos sí se renombra a la ref definitiva).
+- Validar con una numeración distinta de `mod_bom_standard`: solo en el clásico.
+- Comparador contra el clásico sin escribir.
+- Las líneas cuyo producto ya no existe (2 por lista en mercavil, fase 2a) ya se pueden eliminar
+  desde la web con la lista en borrador.
+
 ## Gastos y viáticos GV1: listado, resumen y ficha de consulta (custom/gastosviaticos)
 
 erp-node muestra el listado (`viaticos_list.php`), las tarjetas de resumen y la ficha
@@ -5954,6 +6096,7 @@ newViatico, updateViatico, deleteViatico). Comparador:
 Permiso nuevo: `sql/2026-12-10_viaticos-solicitudes.sql`.
 
 Correcciones (las esperadas del comparador van primero):
+
 - **Anular un viático sin desembolsar era imposible:** `actualizarViatico` rechazaba todo estado
   ≥ 3 («Para desembolsar usa el botón…») y el anulado es 5. erp-node lo anula, con la fecha de
   cierre de hoy (el PHP además la dejaba vacía: la ponía y la borraba después).
@@ -5985,6 +6128,7 @@ los ven. Comparador: `sql/diagnostico/comparar-viaticos-gastos.mts` (12 iguales,
 PHP no recibe archivos desde la consola). Permiso nuevo: `sql/2026-12-10_viaticos-gastos.sql`.
 
 Correcciones (las esperadas del comparador van primero):
+
 - **Editar un gasto lo marcaba «sin soporte»:** `updateGasto` ponía `gastos_sin_soporte`, la
   ubicación, el centro de costos y el responsable en 1 cuando no llegaban (el formulario no los
   manda), y la revisión para legalizar contaba todo gasto editado como «sin soporte». erp-node
@@ -6017,6 +6161,7 @@ que cambia el viático y deja el historial. Comparador: `sql/diagnostico/compara
 mueve el banco, la anulación y el historial). Permiso nuevo: `sql/2026-12-10_viaticos-desembolso.sql`.
 
 Correcciones:
+
 - **Texto del historial del desembolso** (la esperada del comparador): el PHP escribe el valor con
   `price()` («$300 000»); erp-node como el resto del módulo («$ 300.000»).
 - **Hora de entrega del dinero:** era la UTC del servidor (`date('H:i:s')`); ahora la de Colombia.
@@ -6044,6 +6189,7 @@ entra al banco con su enlace, la auditoría del recibo, la anulación y el histo
 permisos de producción: no hace falta script nuevo.
 
 Correcciones:
+
 - **Tercero del asiento del recibo** (esperada del comparador): integros escribe `tipo_tercero = 2`
   (proveedor) con el id del usuario en `fk_tercero`, es decir, el asiento queda a nombre de la
   sociedad que tenga ese mismo id. erp-node lo escribe como usuario (`tipo_tercero = 3`), como ya

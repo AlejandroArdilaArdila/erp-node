@@ -12,6 +12,10 @@ import {
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 import {
+  COLUMNAS_CUENTA_PAGO,
+  unirCuentaPago,
+} from '../perfil/cuenta-pago-empleado.repositorio.js';
+import {
   type CambioAuditoria,
   dineroNomina,
   fechaNomina,
@@ -36,9 +40,15 @@ export const CODIGOS_SEGURIDAD_SOCIAL = ['EPS', 'ARL', 'AFP', 'CAJA', 'CESANTIAS
 export const CAMPOS_EMPLEADOS = {
   nombre: { sql: "CONCAT(u.firstname, ' ', u.lastname)", tipo: 'texto' },
   cedula: { sql: 'ue.cedula', tipo: 'texto' },
-  banco: { sql: "CONCAT(COALESCE(ba.label, ''), ' ', COALESCE(ba.bank, ''))", tipo: 'texto' },
-  tipoCuenta: { sql: 'ue.account_type', tipo: 'texto' },
-  numeroCuenta: { sql: 'ue.account_number', tipo: 'texto' },
+  // Cuenta del empleado: la de RRHH y Banco (misma regla que CuentaPagoEmpleadoService).
+  banco: { sql: COLUMNAS_CUENTA_PAGO.banco, tipo: 'texto' },
+  tipoCuenta: { sql: COLUMNAS_CUENTA_PAGO.tipoCuenta, tipo: 'texto' },
+  numeroCuenta: { sql: COLUMNAS_CUENTA_PAGO.numeroCuenta, tipo: 'texto' },
+  // Cuenta de la empresa desde la que se le paga (llx_user_extrafields.fk_bank).
+  cuentaEmpresa: {
+    sql: "CONCAT(COALESCE(ba.label, ''), ' ', COALESCE(ba.bank, ''))",
+    tipo: 'texto',
+  },
 } satisfies Record<string, CampoGrilla>;
 export type CampoEmpleado = keyof typeof CAMPOS_EMPLEADOS;
 
@@ -67,10 +77,9 @@ export interface EmpleadoNomina {
   /** Archivo de la foto del perfil (documents/users/<id>/), o null. */
   foto: string | null;
   cedula: string | null;
-  idBanco: string | null;
-  banco: string;
-  tipoCuenta: string | null;
-  numeroCuenta: string | null;
+  /** Cuenta de la empresa desde la que se le paga (llx_bank_account; texto, columna fk_bank). */
+  idCuentaEmpresa: string | null;
+  cuentaEmpresa: string;
 }
 
 export interface RolNomina {
@@ -171,11 +180,17 @@ export class NominaConfiguracionRepositorio {
 
   // ------------------------------------------------------------------ empleados y su banco
 
-  /** Empleados activos de la entidad que están en el grupo de nómina (`idGrupo`). */
-  private desdeEmpleados(idGrupo: number, entidad: number): SQL {
+  /**
+   * Empleados activos de la entidad que están en el grupo de nómina (`idGrupo`); con `cuentas`, la
+   * cuenta de la empresa y la cuenta de pago (para filtrar y ordenar la grilla).
+   */
+  private desdeEmpleados(idGrupo: number, entidad: number, cuentas = false): SQL {
+    const unir = cuentas
+      ? sql`LEFT JOIN ${t('bank_account')} ba ON ba.rowid = ue.fk_bank ${unirCuentaPago(sql`u.rowid`)}`
+      : sql``;
     return sql`${t('user')} u
       INNER JOIN ${t('user_extrafields')} ue ON ue.fk_object = u.rowid
-      LEFT JOIN ${t('bank_account')} ba ON ba.rowid = ue.fk_bank
+      ${unir}
       WHERE u.statut = 1 AND u.entity IN (${entidad})
         AND EXISTS (SELECT 1 FROM ${t('usergroup_user')} ugu
                     WHERE ugu.fk_user = u.rowid AND ugu.fk_usergroup = ${idGrupo})`;
@@ -186,14 +201,13 @@ export class NominaConfiguracionRepositorio {
     entidad: number,
     c: ConsultaGrilla<CampoEmpleado>,
   ): Promise<{ filas: EmpleadoNomina[]; total: number }> {
-    const desde = this.desdeEmpleados(idGrupo, entidad);
+    const desde = this.desdeEmpleados(idGrupo, entidad, true);
     const where = condicionesGrilla(CAMPOS_EMPLEADOS, c.filtros);
     const [conteo, filas] = await Promise.all([
       this.filas(sql`SELECT COUNT(*) AS total FROM ${desde} AND ${where}`),
       this.filas(sql`
         SELECT u.rowid, u.firstname, u.lastname, u.login, u.email, u.statut, u.gender, u.photo,
-               ue.fk_bank, ue.cedula, ue.account_type, ue.account_number,
-               ba.label AS bank_label, ba.bank AS bank_name
+               ue.fk_bank, ue.cedula, ba.label AS bank_label, ba.bank AS bank_name
           FROM ${desde} AND ${where}
          ORDER BY ${ordenGrilla(CAMPOS_EMPLEADOS, c.orden, sql`u.lastname ASC, u.firstname ASC, u.rowid`, 'u.rowid')}
          LIMIT ${c.cantidad} OFFSET ${c.desde}`),
@@ -211,10 +225,8 @@ export class NominaConfiguracionRepositorio {
         genero: nulo(o.gender),
         foto: o.photo ? texto(o.photo) : null,
         cedula: nulo(o.cedula),
-        idBanco: nulo(o.fk_bank),
-        banco: texto(o.bank_label) + (o.bank_name ? ` - ${texto(o.bank_name)}` : ''),
-        tipoCuenta: nulo(o.account_type),
-        numeroCuenta: nulo(o.account_number),
+        idCuentaEmpresa: nulo(o.fk_bank),
+        cuentaEmpresa: texto(o.bank_label) + (o.bank_name ? ` - ${texto(o.bank_name)}` : ''),
       })),
     };
   }
@@ -227,7 +239,7 @@ export class NominaConfiguracionRepositorio {
     return !!o;
   }
 
-  /** Cuentas bancarias abiertas de la entidad (lista para elegir el banco del empleado). */
+  /** Cuentas bancarias abiertas de la empresa (para elegir desde cuál se le paga al empleado). */
   async bancosAbiertos(entidad: number): Promise<Array<{ id: number; label: string }>> {
     const f = await this.filas(
       sql`SELECT rowid, label, bank FROM ${t('bank_account')} WHERE entity IN (${entidad}) AND clos = 0`,
@@ -238,21 +250,15 @@ export class NominaConfiguracionRepositorio {
     }));
   }
 
-  async actualizarBanco(
+  /** Cuenta de la empresa desde la que se le paga al empleado (llx_user_extrafields.fk_bank). */
+  async actualizarCuentaEmpresa(
     tx: LegacyEjecutor,
     idUsuario: number,
-    cambios: Array<{
-      columna: 'fk_bank' | 'account_type' | 'account_number';
-      valor: string | null;
-    }>,
+    idCuenta: number | null,
   ): Promise<void> {
-    if (cambios.length === 0) return;
-    const sets = sql.join(
-      cambios.map((c) => sql`${sql.raw(c.columna)} = ${c.valor}`),
-      sql`, `,
-    );
     await tx.execute(
-      sql`UPDATE ${t('user_extrafields')} SET ${sets} WHERE fk_object = ${idUsuario}`,
+      sql`UPDATE ${t('user_extrafields')} SET fk_bank = ${idCuenta === null ? null : String(idCuenta)}
+           WHERE fk_object = ${idUsuario}`,
     );
   }
 
@@ -719,7 +725,10 @@ export class NominaConfiguracionRepositorio {
     }
   }
 
-  /** nominaViaticosFotoEmpleado(id, 'configuracion'): banco, tipo y número de cuenta, bonos y deducciones. */
+  /**
+   * nominaViaticosFotoEmpleado(id, 'configuracion'): cuenta de la empresa, tipo y número de cuenta
+   * (la copia para el ERP clásico), bonos y deducciones.
+   */
   async fotoEmpleado(ej: LegacyEjecutor, id: number): Promise<Foto> {
     const f: Foto = new Map();
     const [e] = await this.filas(
@@ -732,7 +741,7 @@ export class NominaConfiguracionRepositorio {
       poner(
         f,
         'fk_bank',
-        'Banco',
+        'Cuenta de la empresa para pagar',
         e.label ? texto(e.label) + (e.bank ? ` - ${texto(e.bank)}` : '') : texto(e.fk_bank),
       );
       poner(f, 'account_type', 'Tipo de cuenta', nulo(e.account_type));

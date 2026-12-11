@@ -35,25 +35,52 @@ export class NominaConfiguracionWebController {
   @HttpCode(200)
   @ApiOperation({
     summary:
-      'Empleados del grupo NOMINA con su cuenta bancaria (paginados), bancos y tipos de cuenta',
+      'Empleados del grupo NOMINA (paginados) con su cuenta de pago (la de RRHH y Banco), la cuenta de la empresa para pagar y las cuentas de la empresa abiertas',
   })
   @ApiResponse({ status: 400, description: '{ error } consulta inválida' })
   empleados(@Body() cuerpo: unknown) {
     return this.configuracion.empleados(cuerpo);
   }
 
-  @Put('empleados/:id/banco')
-  @ApiOperation({ summary: 'Banco, tipo y número de cuenta del empleado (los campos que lleguen)' })
-  @ApiBody({
-    schema: { example: { idBanco: 3, tipoCuenta: 'Cuenta de ahorro', numeroCuenta: '123' } },
+  @Put('empleados/:id/cuenta-empresa')
+  @ApiOperation({ summary: 'Cuenta de la empresa desde la que se le paga al empleado' })
+  @ApiBody({ schema: { example: { idCuentaEmpresa: 3 } } })
+  @ApiResponse({
+    status: 400,
+    description: '{ error } cuenta cerrada o inexistente, o se mandó número o tipo de cuenta',
   })
   @ApiResponse({ status: 404, description: '{ error } no es empleado de nómina' })
-  banco(
+  cuentaEmpresa(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
     @Body() cuerpo: unknown,
   ) {
-    return this.configuracion.actualizarBanco(actor, id, cuerpo);
+    return this.configuracion.actualizarCuentaEmpresa(actor, id, cuerpo);
+  }
+
+  @Get('empleados/:id/cuentas')
+  @ApiOperation({
+    summary:
+      'Cuenta de pago del empleado y sus cuentas de RRHH y Banco (para elegir la predeterminada)',
+  })
+  @ApiResponse({ status: 404, description: '{ error } no es empleado de nómina' })
+  cuentasEmpleado(@Param('id', ParseIntPipe) id: number) {
+    return this.configuracion.cuentasEmpleado(id);
+  }
+
+  @Put('empleados/:id/cuenta-predeterminada')
+  @ApiOperation({
+    summary:
+      'Elegir la cuenta predeterminada (de pago) del empleado entre las de RRHH y Banco; la copia al ERP clásico',
+  })
+  @ApiBody({ schema: { example: { idCuenta: 11 } } })
+  @ApiResponse({ status: 404, description: '{ error } no es empleado o la cuenta no es suya' })
+  cuentaPredeterminada(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.configuracion.elegirCuentaPredeterminada(actor, id, cuerpo);
   }
 
   @Get('empleados/:id/bonos')

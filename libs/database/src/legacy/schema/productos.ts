@@ -24,6 +24,12 @@ export const productos = tablaLegado('product', {
   description: text('description'),
   barcode: varchar('barcode', { length: 180 }),
   stock: double('stock'),
+  /** Precio de costo (NULL = sin precio de costo: cuenta el PMP). Leer con CAST a DECIMAL. */
+  costPrice: double('cost_price', { precision: 24, scale: 8 }),
+  /** Precio medio ponderado. Leer con CAST a DECIMAL. */
+  pmp: double('pmp', { precision: 24, scale: 8 }),
+  /** Duración de un servicio: número + unidad ('8h', '30mn'). */
+  duration: varchar('duration', { length: 6 }),
 });
 
 /** llx_product_barcode: códigos de barras adicionales del producto. */

@@ -16,13 +16,23 @@ export type {
   OpcionLista,
 } from './perfil/perfil-nomina.repositorio.js';
 export type { BancoAch, CuentaUsuario } from './perfil/cuentas-usuario.repositorio.js';
+// Cuenta de pago del empleado: punto único (su cuenta de RRHH y Banco).
+export { CuentaPagoEmpleadoService } from './perfil/cuenta-pago-empleado.service.js';
+export {
+  type CuentaPagoEmpleado,
+  type OrigenCuentaPago,
+  type TipoCuentaAch,
+  tipoCuentaClasico,
+} from './perfil/cuenta-pago-empleado.js';
 // Configuración de nómina, ajustes del módulo y valores anuales (configuracion.php, admin/setup.php,
 // diccionario Nomina Año Fiscal).
 export {
   type BonoAsignado,
   type ConceptoNomina,
+  type CuentasEmpleadoNomina,
   type CuentasRol,
   type DeduccionAsignada,
+  type EmpleadoConCuenta,
   type EmpleadoNomina,
   type EntidadSeguridadSocial,
   NominaAjustesService,
@@ -32,7 +42,6 @@ export {
   type PantallaEmpleados,
   type RolNomina,
   SECCIONES_AJUSTES,
-  TIPOS_CUENTA,
   type ValoresAnio,
 } from './configuracion/index.js';
 // Etapa 2: jornada horaria (api_jornada) y aprobación de horas extra (api_aprobacionhoras).

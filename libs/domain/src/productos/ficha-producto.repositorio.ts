@@ -9,6 +9,15 @@ const texto = (v: unknown): string | null =>
 const n = (v: unknown) => Number(v ?? 0);
 const nOnulo = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
 const si = (v: unknown) => n(v) === 1;
+/**
+ * llx_product.duration → '8h' (como Product::fetch: preg_match('/([\d.]+)(\w+)/')). Sin número o en
+ * cero ('h', '0s', '0', vacío: lo que deja el ERP clásico al guardar sin duración) → null.
+ */
+export function leerDuracion(v: unknown): string | null {
+  const m = /^(\d+(?:\.\d+)?)([a-z]+)$/.exec(texto(v)?.trim() ?? '');
+  if (!m || !(Number(m[1]) > 0)) return null;
+  return `${Number(m[1])}${m[2]}`;
+}
 const aCategoria = (f: Fila) => ({
   id: n(f.id),
   texto: texto(f.label) ?? '',
@@ -23,6 +32,11 @@ export interface DatosProducto {
   descripcion: string | null;
   /** 0 producto, 1 servicio. */
   tipo: 0 | 1;
+  /**
+   * Duración del servicio (llx_product.duration), formato del ERP clásico: número + unidad de
+   * llx_c_units tipo time ('8h', '30mn', '2d'). Solo servicios; en productos siempre null.
+   */
+  duracion: string | null;
   enVenta: boolean;
   enCompra: boolean;
   url: string | null;
@@ -79,6 +93,7 @@ export const ETIQUETAS_PRODUCTO: Record<keyof DatosProducto, string> = {
   nombre: 'Etiqueta',
   descripcion: 'Descripción',
   tipo: 'Tipo',
+  duracion: 'Duración',
   enVenta: 'En venta',
   enCompra: 'En compra',
   url: 'URL pública',
@@ -166,7 +181,7 @@ export class FichaProductoRepositorio {
   async ficha(ej: LegacyEjecutor, id: number, entity: number): Promise<ProductoFicha | null> {
     const [f] = await this.filas(
       ej,
-      sql`SELECT p.rowid, p.ref, p.label, p.description, p.fk_product_type, p.tosell, p.tobuy,
+      sql`SELECT p.rowid, p.ref, p.label, p.description, p.fk_product_type, p.duration, p.tosell, p.tobuy,
                  p.url, p.fk_default_warehouse,
                  CAST(p.seuil_stock_alerte AS DECIMAL(24,2)) AS alerta,
                  CAST(p.desiredstock AS DECIMAL(24,2)) AS deseado,
@@ -219,6 +234,7 @@ export class FichaProductoRepositorio {
       nombre: texto(f.label) ?? '',
       descripcion: texto(f.description),
       tipo: n(f.fk_product_type) === 1 ? 1 : 0,
+      duracion: n(f.fk_product_type) === 1 ? leerDuracion(f.duration) : null,
       enVenta: si(f.tosell),
       enCompra: si(f.tobuy),
       url: texto(f.url),
@@ -303,7 +319,27 @@ export class FichaProductoRepositorio {
       fk_product_type = ${d.tipo}, tosell = ${d.enVenta ? 1 : 0}, tobuy = ${d.enCompra ? 1 : 0},
       url = ${d.url}, fk_default_warehouse = ${d.idBodega},
       seuil_stock_alerte = ${d.stockAlerta}, desiredstock = ${d.stockDeseado},
-      fk_user_modif = ${idAutor}`;
+      fk_user_modif = ${idAutor}
+      ${d.tipo === 1 ? sql`, duration = ${d.duracion ?? ''}` : sql``}`;
+  }
+
+  /**
+   * Bodegas donde el producto tiene existencias distintas de cero (llx_product_stock.reel), para no
+   * convertir en servicio un producto con inventario. Dentro de la transacción, con el producto ya
+   * bloqueado.
+   */
+  async existenciasDistintasDeCero(
+    ej: LegacyEjecutor,
+    id: number,
+  ): Promise<Array<{ bodega: string; cantidad: string }>> {
+    const filas = await this.filas(
+      ej,
+      sql`SELECT COALESCE(e.ref, CONCAT('#', ps.fk_entrepot)) AS ref,
+                 CAST(ps.reel AS DECIMAL(24,4)) AS reel
+          FROM ${t('product_stock')} ps LEFT JOIN ${t('entrepot')} e ON e.rowid = ps.fk_entrepot
+          WHERE ps.fk_product = ${id} AND ps.reel <> 0 ORDER BY ref`,
+    );
+    return filas.map((f) => ({ bodega: texto(f.ref) ?? '', cantidad: texto(f.reel) ?? '0' }));
   }
 
   async crear(

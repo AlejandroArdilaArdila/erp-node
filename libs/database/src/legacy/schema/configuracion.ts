@@ -54,6 +54,8 @@ export const unidadesMedida = tablaLegado('c_units', {
   rowid: int('rowid').primaryKey().autoincrement(),
   scale: int('scale'),
   shortLabel: varchar('short_label', { length: 5 }),
+  /** Clave de traducción ('hour', 'WeightUnitkg') o texto propio ('unidades'). */
+  label: varchar('label', { length: 128 }),
   unitType: varchar('unit_type', { length: 10 }),
 });
 

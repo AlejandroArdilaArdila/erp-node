@@ -2,14 +2,17 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   input,
   output,
   signal,
+  untracked,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
-import { MatTabsModule } from '@angular/material/tabs';
+import { MatTab, MatTabsModule } from '@angular/material/tabs';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
 import { SesionService } from '../../nucleo/sesion.service';
 import { EditorPermisos, type FuentePermisos } from './editor-permisos';
@@ -22,12 +25,16 @@ import { PerfilNominaUsuario } from '../nomina/perfil-nomina-usuario';
 import { TerminalUsuarioComponente } from './terminal-usuario';
 import { nombreUsuario, PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
 
+/** Pestañas que se pueden abrir de entrada (`?pestana=` de la ventana del usuario). */
+const PESTANAS_INICIALES: Record<string, string> = { banco: 'RRHH y Banco' };
+
 /**
  * Ficha de usuario con las pestañas de Dolibarr (user/card.php y su cabecera user_prepare_head):
  * Usuario, Permisos, Grupos, Notas, Documentos, Eventos, Tokens API y Terminal POS; Perfil de
  * Nómina y RRHH y Banco con la nómina encendida (NOMINA_WEB) y si no "en migración". Configuración de
  * interfaz y Sitios de agenda externos solo afectan a Dolibarr: se omiten (decisión del equipo).
- * Cada pestaña carga sus datos al abrirla.
+ * Cada pestaña carga sus datos al abrirla. `pestanaInicial` abre una pestaña al entrar (hoy 'banco':
+ * RRHH y Banco, el enlace de la configuración de nómina).
  */
 @Component({
   selector: 'erp-ficha-usuario-pestanas',
@@ -163,6 +170,8 @@ export class FichaUsuarioPestanas {
 
   /** Número del usuario o 'nuevo' (solo la pestaña Usuario). */
   readonly id = input.required<number | 'nuevo'>();
+  /** Pestaña que se abre al entrar ('banco' = RRHH y Banco). */
+  readonly pestanaInicial = input<string | undefined>(undefined);
   readonly cambiado = output<UsuarioFicha>();
   readonly creado = output<UsuarioFicha>();
   readonly eliminado = output<number>();
@@ -183,6 +192,22 @@ export class FichaUsuarioPestanas {
     { valor: 'sobre', texto: 'Cambios en el usuario' },
   ];
   private readonly ficha = viewChild(FichaUsuario);
+  private readonly pestanas = viewChildren(MatTab);
+  private pestanaAplicada = false;
+
+  constructor() {
+    // Las pestañas dependen de los permisos de la sesión: se elige cuando aparezca la pedida.
+    effect(() => {
+      const etiqueta = PESTANAS_INICIALES[this.pestanaInicial() ?? ''];
+      const pestanas = this.pestanas();
+      if (!etiqueta || this.pestanaAplicada) return;
+      const i = pestanas.findIndex((p) => p.textLabel === etiqueta);
+      if (i >= 0) {
+        this.pestanaAplicada = true;
+        untracked(() => this.pestana.set(i));
+      }
+    });
+  }
 
   protected readonly idNumero = computed(() => {
     const id = this.id();

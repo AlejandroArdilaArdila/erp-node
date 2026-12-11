@@ -17,6 +17,11 @@ import {
   type PrecioProducto,
   type ProductoFicha,
 } from './ficha-producto.repositorio.js';
+import {
+  exigirPermisoServicio,
+  puedeConServicio,
+  type TienePermisoProducto,
+} from './permisos-servicio.js';
 
 /** Pestaña Precios: precio vigente, base del margen, reglas e historial. */
 export interface PreciosProducto {
@@ -73,8 +78,10 @@ export interface CategoriaCatalogo {
  * Lo que llega a crear y editar: las categorías de proveedor pueden no venir (null), y entonces se
  * conservan las que tiene (al crear, ninguna).
  */
-export type EntradaProducto = Omit<DatosProducto, 'idsCategoriasProveedor'> & {
+export type EntradaProducto = Omit<DatosProducto, 'idsCategoriasProveedor' | 'duracion'> & {
   idsCategoriasProveedor: number[] | null;
+  /** Sin enviarla (undefined) se conserva la que tiene; null la borra. */
+  duracion?: string | null;
 };
 
 export interface EliminableProducto {
@@ -105,6 +112,31 @@ const NOMBRE_TABLA: Record<string, string> = {
 };
 
 const DECIMAL = /^\d{1,15}(\.\d{1,8})?$/;
+/**
+ * Duración de un servicio: entero + unidad, como la guarda el ERP clásico (product/card.php:
+ * duration_value entero y duration_unit de llx_c_units tipo time). Además de las de llx_c_units
+ * (s, mn, h, d, w, m, y) se aceptan i y min, que Product::getProductDurationHours entiende.
+ */
+const DURACION = /^[1-9]\d{0,5}(s|i|mn|min|h|d|w|m|y)$/;
+const UNIDADES_DURACION: Record<string, [string, string]> = {
+  s: ['segundo', 'segundos'],
+  i: ['minuto', 'minutos'],
+  mn: ['minuto', 'minutos'],
+  min: ['minuto', 'minutos'],
+  h: ['hora', 'horas'],
+  d: ['día', 'días'],
+  w: ['semana', 'semanas'],
+  m: ['mes', 'meses'],
+  y: ['año', 'años'],
+};
+
+/** '8h' → '8 horas' (auditoría). */
+export function textoDuracion(d: string | null): string {
+  const m = /^(\d+(?:\.\d+)?)([a-z]+)$/.exec(d ?? '');
+  if (!m) return d ?? '';
+  const u = UNIDADES_DURACION[m[2] ?? ''];
+  return u ? `${m[1]} ${Number(m[1]) === 1 ? u[0] : u[1]}` : (d ?? '');
+}
 const decimal = (etiqueta: string) =>
   z
     .union([z.string(), z.number()])
@@ -129,6 +161,16 @@ const esquemaDatos = z
     nombre: z.string().trim().min(1, 'La etiqueta es obligatoria').max(255),
     descripcion: opcional(65_000, 'Descripción'),
     tipo: z.union([z.literal(0), z.literal(1)]).default(0),
+    duracion: z
+      .string()
+      .trim()
+      .transform((v) => v.toLowerCase() || null)
+      .refine(
+        (v) => v === null || DURACION.test(v),
+        'Duración inválida: un número entero mayor que 0 y la unidad (p. ej. 8h, 30mn, 2d)',
+      )
+      .nullable()
+      .optional(),
     enVenta: z.boolean().default(true),
     enCompra: z.boolean().default(true),
     url: opcional(255, 'URL'),
@@ -285,7 +327,8 @@ export function precioDesdeConIva(
  * editar y eliminar. Mismos efectos que Product::create/update/delete y sus triggers: evento
  * AC_PRODUCT_*, detalle en la auditoría de integros, cola de la tienda en línea
  * (integrosecommerce) y aviso `ProductoCambiado` a los POS. Permisos: produit.lire / creer /
- * supprimer (los exige el controlador).
+ * supprimer (los exige el controlador) y, para un servicio, además service.lire / creer / supprimer
+ * como el ERP clásico (permisos-servicio.ts).
  *
  * Corrige la ficha de integros (ver docs/pendientes-equipo.md):
  *  - el IVA sale de la plantilla contable en el servidor (antes lo mandaba el navegador: se podía
@@ -297,6 +340,7 @@ export function precioDesdeConIva(
  *  - una sola fuente de los códigos (llx_product_barcode); los campos adicionales que la ficha no
  *    edita (impuestos especiales, unidades…) se conservan;
  *  - eliminar explica por qué no se puede; el historial de precios ya no impide eliminar.
+ *  - no se convierte en servicio un producto con existencias (el clásico lo permite).
  */
 @Injectable()
 export class FichaProductoService {
@@ -322,16 +366,33 @@ export class FichaProductoService {
     };
   }
 
-  async ficha(actor: UsuarioAutenticado, id: number): Promise<ProductoFicha> {
+  /** Ficha del producto; la de un servicio exige además service.lire. */
+  async ficha(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoProducto,
+  ): Promise<ProductoFicha> {
+    const f = await this.leer(actor, id);
+    exigirPermisoServicio(f.tipo, 'lire', tiene);
+    return f;
+  }
+
+  private async leer(actor: UsuarioAutenticado, id: number): Promise<ProductoFicha> {
     const f = await this.repositorio.ficha(this.repositorio.ejecutorLectura(), id, actor.entity);
     if (!f) throw new NotFoundException({ error: 'El producto no existe.' });
     return f;
   }
 
-  async crear(actor: UsuarioAutenticado, entrada: unknown): Promise<ProductoFicha> {
+  async crear(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoProducto,
+  ): Promise<ProductoFicha> {
     const { precioVenta, precioMinimo, ...resto } = validar(esquemaNuevo, entrada);
+    exigirPermisoServicio(resto.tipo, 'creer', tiene);
     const datos: DatosProducto = {
       ...resto,
+      duracion: resto.tipo === 1 ? (resto.duracion ?? null) : null,
       idsCategoriasProveedor: resto.idsCategoriasProveedor ?? [],
     };
     const c = await this.validarCatalogos(actor, datos);
@@ -382,13 +443,19 @@ export class FichaProductoService {
       return nuevo;
     });
     this.avisarPos('create', id, datos.ref, datos.nombre, actor.entity);
-    return this.ficha(actor, id);
+    return this.leer(actor, id);
   }
 
+  /**
+   * Editar. Un servicio (antes o después) exige service.creer. Corrige Dolibarr: no se puede
+   * convertir en servicio un producto con existencias distintas de cero (el clásico lo cambia sin
+   * revisar y el inventario queda fuera de las tomas y existencias, que solo cuentan productos).
+   */
   async actualizar(
     actor: UsuarioAutenticado,
     id: number,
     entrada: unknown,
+    tiene: TienePermisoProducto,
   ): Promise<ProductoFicha> {
     const recibido = validar(esquemaDatos, entrada);
     const c = await this.validarCatalogos(actor, recibido);
@@ -399,8 +466,29 @@ export class FichaProductoService {
       await this.repositorio.bloquear(tx, id);
       const antes = await this.repositorio.ficha(tx, id, actor.entity);
       if (!antes) throw new NotFoundException({ error: 'El producto no existe.' });
+      exigirPermisoServicio(antes.tipo, 'creer', tiene);
+      exigirPermisoServicio(recibido.tipo, 'creer', tiene);
+      if (antes.tipo === 0 && recibido.tipo === 1) {
+        const existencias = await this.repositorio.existenciasDistintasDeCero(tx, id);
+        if (existencias.length > 0) {
+          throw new ConflictException({
+            error:
+              'No se puede convertir en servicio: tiene existencias en ' +
+              existencias
+                .map((e) => `${e.bodega} (${Decimal.desdeTexto(e.cantidad).toString()})`)
+                .join(', ') +
+              '. Lleve el inventario a cero antes de cambiar el tipo.',
+          });
+        }
+      }
       const datos: DatosProducto = {
         ...recibido,
+        duracion:
+          recibido.tipo === 1
+            ? recibido.duracion === undefined
+              ? antes.duracion
+              : recibido.duracion
+            : null,
         idsCategoriasProveedor: recibido.idsCategoriasProveedor ?? antes.idsCategoriasProveedor,
       };
       await this.validarUnicos(tx, datos, actor.entity, id);
@@ -477,11 +565,17 @@ export class FichaProductoService {
         recibido.nombre,
         actor.entity,
       );
-    return this.ficha(actor, id);
+    return this.leer(actor, id);
   }
 
-  async eliminable(actor: UsuarioAutenticado, id: number): Promise<EliminableProducto> {
-    await this.ficha(actor, id);
+  /** Un servicio exige además service.supprimer. */
+  async eliminable(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoProducto,
+  ): Promise<EliminableProducto> {
+    const f = await this.leer(actor, id);
+    exigirPermisoServicio(f.tipo, 'supprimer', tiene);
     const { tablas, sinRevisar } = await this.repositorio.registrosDe(id);
     const motivos = tablas.map((t) => NOMBRE_TABLA[t] ?? t);
     if (await this.repositorio.enEcommerce(this.repositorio.ejecutorLectura(), id)) {
@@ -493,8 +587,12 @@ export class FichaProductoService {
     return { eliminable: motivos.length === 0, motivos: [...new Set(motivos)] };
   }
 
-  async eliminar(actor: UsuarioAutenticado, id: number): Promise<void> {
-    const { eliminable, motivos } = await this.eliminable(actor, id);
+  async eliminar(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoProducto,
+  ): Promise<void> {
+    const { eliminable, motivos } = await this.eliminable(actor, id, tiene);
     if (!eliminable) {
       throw new ConflictException({
         error: `Se usa en: ${motivos.join(', ')}. Déjelo fuera de venta y compra en su lugar.`,
@@ -506,6 +604,7 @@ export class FichaProductoService {
       await this.repositorio.bloquear(tx, id);
       const f = await this.repositorio.ficha(tx, id, actor.entity);
       if (!f) throw new NotFoundException({ error: 'El producto no existe.' });
+      exigirPermisoServicio(f.tipo, 'supprimer', tiene);
       await this.repositorio.eliminar(tx, id);
       if (agenda.has('DELETE')) {
         await this.repositorio.registrarEvento(tx, {
@@ -562,9 +661,10 @@ export class FichaProductoService {
     actor: UsuarioAutenticado,
     id: number,
     consulta: { desde?: string; cantidad?: string },
-    puedeEditar: boolean,
+    tiene: TienePermisoProducto,
   ): Promise<PreciosProducto> {
-    const f = await this.ficha(actor, id);
+    const f = await this.ficha(actor, id, tiene);
+    const puedeEditar = tiene('produit.creer') && puedeConServicio(f.tipo, 'creer', tiene);
     const desde = Math.max(0, Number.parseInt(consulta.desde ?? '0', 10) || 0);
     const cantidad = Math.min(
       100,
@@ -605,9 +705,16 @@ export class FichaProductoService {
     actor: UsuarioAutenticado,
     id: number,
     entrada: unknown,
+    tiene: TienePermisoProducto,
   ): Promise<ProductoFicha> {
-    await this.aplicarPrecio(actor, id, validar(esquemaPrecio, entrada), {});
-    return this.ficha(actor, id);
+    const d = validar(esquemaPrecio, entrada);
+    await this.aplicarPrecio(actor, id, d, {
+      antes: async (tx) => {
+        const f = await this.repositorio.ficha(tx, id, actor.entity);
+        if (f) exigirPermisoServicio(f.tipo, 'creer', tiene);
+      },
+    });
+    return this.leer(actor, id);
   }
 
   /**
@@ -876,6 +983,7 @@ export function diferencias(
     if (campo === 'idsCategoriasProveedor')
       return x.idsCategoriasProveedor.map((c) => e.categoriasProveedor.get(c) ?? c).join(', ');
     if (campo === 'tipo') return x.tipo === 1 ? 'Servicio' : 'Producto';
+    if (campo === 'duracion') return textoDuracion(x.duracion);
     if (campo === 'stockAlerta' || campo === 'stockDeseado' || campo === 'descuentoGlobal') {
       const s = valor as string | null;
       return s === null ? '' : Decimal.desdeTexto(s).toString();
@@ -886,6 +994,8 @@ export function diferencias(
   };
   const cambios: Array<{ campo: string; etiqueta: string; antes: string; despues: string }> = [];
   for (const campo of Object.keys(ETIQUETAS_PRODUCTO) as Array<keyof DatosProducto>) {
+    // En un producto la duración no se guarda (la columna se conserva).
+    if (campo === 'duracion' && d.tipo === 0) continue;
     const a = v(campo, antes);
     const b = v(campo, d);
     if (a.trim() !== b.trim()) {

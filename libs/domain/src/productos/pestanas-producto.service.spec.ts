@@ -9,7 +9,7 @@ const con =
     p.includes(x);
 const arg = (fn: { mock: { calls: unknown[][] } }, i: number): unknown => fn.mock.calls[0]?.[i];
 
-function crear(producto: { ecommerce?: boolean; publicado?: boolean } = {}) {
+function crear(producto: { ecommerce?: boolean; publicado?: boolean; tipo?: number } = {}) {
   const productos = {
     ejecutorLectura: () => 'DB',
     ficha: vi.fn(async (_e: unknown, id: number) =>
@@ -60,6 +60,29 @@ function crear(producto: { ecommerce?: boolean; publicado?: boolean } = {}) {
 const foto = { originalname: 'frente.JPG', buffer: Buffer.from('x'), size: 1 };
 
 describe('PestanasProductoService', () => {
+  it('servicio: ver exige service.lire y editar notas o documentos service.creer', async () => {
+    const { servicio, productos, documentos } = crear({ tipo: 1 });
+    await expect(servicio.notas(ana, 10, con('produit.lire'))).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(
+      servicio.abrirDocumento(ana, 10, 'frente.jpg', con('produit.lire')),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const lector = con('produit.lire', 'produit.creer', 'service.lire');
+    expect((await servicio.notas(ana, 10, lector)).editable).toBe(false);
+    expect((await servicio.listarDocumentos(ana, 10, lector)).editable).toBe(false);
+    await expect(servicio.guardarNotas(ana, 10, { publica: 'x' }, lector)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(servicio.subirDocumento(ana, 10, foto, lector)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(productos.guardarNotas).not.toHaveBeenCalled();
+    expect(documentos.subir).not.toHaveBeenCalled();
+    const editor = con('produit.lire', 'produit.creer', 'service.lire', 'service.creer');
+    expect((await servicio.notas(ana, 10, editor)).editable).toBe(true);
+  });
+
   it('notas: editables solo con produit.creer; producto inexistente 404', async () => {
     const { servicio } = crear();
     expect((await servicio.notas(ana, 10, nada)).editable).toBe(false);

@@ -36,14 +36,16 @@ function crear() {
     foto: vi.fn(async () => new Map()),
     registrar: vi.fn(async () => []),
   };
+  const cuentaPago = { sincronizarClasico: vi.fn(async () => undefined) };
   const servicio = new CuentasUsuarioService(
     repo as never,
     perfil as never,
     auditoria as never,
     { ejecutar: (fn: (tx: unknown) => unknown) => fn({}) } as never,
     { ahora: () => new Date(2026, 11, 8, 10, 0, 0) },
+    cuentaPago as never,
   );
-  return { servicio, repo, auditoria };
+  return { servicio, repo, auditoria, cuentaPago };
 }
 
 describe('CuentasUsuarioService', () => {
@@ -74,7 +76,7 @@ describe('CuentasUsuarioService', () => {
   });
 
   it('crear: queda como la única predeterminada, con banco ACH y tipo (S si no es D)', async () => {
-    const { servicio, repo, auditoria } = crear();
+    const { servicio, repo, auditoria, cuentaPago } = crear();
     await expect(
       servicio.guardar(
         usuario(8),
@@ -100,6 +102,23 @@ describe('CuentasUsuarioService', () => {
       {},
       expect.objectContaining({ pestana: 'banco', idUsuario: 3, idAutor: 8 }),
     );
+    // Copia al ERP clásico en la misma transacción.
+    expect(cuentaPago.sincronizarClasico).toHaveBeenCalledWith({}, 3);
+  });
+
+  it('editar y eliminar también copian la cuenta de pago al ERP clásico (misma transacción)', async () => {
+    const { servicio, cuentaPago } = crear();
+    const todo = () => true;
+    await servicio.guardar(usuario(1, true), 3, 4, { number: '0123' }, todo);
+    expect(cuentaPago.sincronizarClasico).toHaveBeenCalledTimes(1);
+    await servicio.eliminar(usuario(1, true), 3, 4, todo);
+    expect(cuentaPago.sincronizarClasico).toHaveBeenCalledTimes(2);
+    expect(cuentaPago.sincronizarClasico).toHaveBeenLastCalledWith({}, 3);
+    // Si la cuenta no es del usuario no se llega a copiar nada.
+    await expect(servicio.eliminar(usuario(1, true), 3, 9, todo)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(cuentaPago.sincronizarClasico).toHaveBeenCalledTimes(2);
   });
 
   it('Corrige Dolibarr: editar o eliminar una cuenta de otro usuario → 404', async () => {

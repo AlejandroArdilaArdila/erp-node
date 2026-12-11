@@ -41,12 +41,14 @@ import {
   ProductosApi,
   type ProductoFicha,
 } from './productos-api';
+import { partirDuracion, UNIDADES_DURACION, unirDuracion } from './duracion-servicio';
 import { plantillaPorIva } from './plantilla-por-iva';
 
 const DECIMAL = /^\d{1,15}([.,]\d{1,8})?$/;
 const REF = /^[^\s,;'"`<>\\]+$/;
 const CODIGO_BARRAS = /^[0-9A-Za-z-]{1,20}$/;
 const WEB = /^(https?:\/\/)?[^\s/$.?#][^\s]*\.[^\s]{2,}$/i;
+const VALOR_DURACION = /^[1-9]\d{0,5}$/;
 
 /** El precio mínimo no puede superar el de venta (solo al crear; ambos con IVA). */
 function minimoValido(g: AbstractControl): ValidationErrors | null {
@@ -148,11 +150,36 @@ function conRutas(
               <mat-button-toggle [value]="0"
                 ><mat-icon>inventory_2</mat-icon> Producto</mat-button-toggle
               >
-              <mat-button-toggle [value]="1"
+              <mat-button-toggle [value]="1" [disabled]="!puedeServicios()"
                 ><mat-icon>design_services</mat-icon> Servicio</mat-button-toggle
               >
             </mat-button-toggle-group>
           </div>
+          @if (conExistencias()) {
+            <p class="error-campo" role="alert">
+              Tiene existencias en bodega: no se puede convertir en servicio hasta llevar el
+              inventario a cero.
+            </p>
+          }
+          @if (valorTipo() === 1) {
+            <div class="fila">
+              <mat-form-field class="corto">
+                <mat-label>Duración</mat-label>
+                <input matInput formControlName="duracionValor" inputmode="numeric" />
+                @if (form.controls.duracionValor.hasError('pattern')) {
+                  <mat-error>Número entero mayor que 0</mat-error>
+                }
+              </mat-form-field>
+              <mat-form-field class="corto">
+                <mat-label>Unidad</mat-label>
+                <mat-select formControlName="duracionUnidad">
+                  @for (u of unidadesDuracion; track u.valor) {
+                    <mat-option [value]="u.valor">{{ u.texto }}</mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
+            </div>
+          }
           <div class="fila">
             <mat-form-field class="corto">
               <mat-label>Referencia</mat-label>
@@ -615,12 +642,28 @@ export class FichaProducto {
   protected readonly error = signal<string | null>(null);
   protected readonly errorCodigo = signal<string | null>(null);
   protected readonly esNuevo = computed(() => this.id() === 'nuevo');
-  protected readonly puedeEditar = computed(() => this.sesion.tiene('produit.creer'));
-  protected readonly puedeEliminar = computed(() => this.sesion.tiene('produit.supprimer'));
+  /** Como el ERP clásico: un servicio pide además service.creer / service.supprimer. */
+  protected readonly puedeServicios = computed(() => this.sesion.tiene('service.creer'));
+  protected readonly puedeEditar = computed(
+    () =>
+      this.sesion.tiene('produit.creer') &&
+      (this.producto()?.tipo !== 1 || this.puedeServicios()),
+  );
+  protected readonly puedeEliminar = computed(
+    () =>
+      this.sesion.tiene('produit.supprimer') &&
+      (this.producto()?.tipo !== 1 || this.sesion.tiene('service.supprimer')),
+  );
+  protected readonly unidadesDuracion = UNIDADES_DURACION;
 
   protected readonly form = new FormGroup(
     {
       tipo: new FormControl<0 | 1>(0, { nonNullable: true }),
+      duracionValor: new FormControl('', {
+        nonNullable: true,
+        validators: [Validators.pattern(VALOR_DURACION)],
+      }),
+      duracionUnidad: new FormControl('h', { nonNullable: true }),
       ref: new FormControl('', {
         nonNullable: true,
         validators: [Validators.required, Validators.maxLength(128), Validators.pattern(REF)],
@@ -679,6 +722,13 @@ export class FichaProducto {
   protected readonly valorTipo = toSignal(this.form.controls.tipo.valueChanges, {
     initialValue: 0 as 0 | 1,
   });
+  /** Producto guardado con existencias que se quiere cambiar a servicio (el servidor lo rechaza). */
+  protected readonly conExistencias = computed(
+    () =>
+      this.valorTipo() === 1 &&
+      this.producto()?.tipo === 0 &&
+      (this.producto()?.stockPorBodega ?? []).some((b) => Number(b.cantidad) !== 0),
+  );
   protected readonly valorPuntos = toSignal(this.form.controls.productoPuntos.valueChanges, {
     initialValue: false,
   });
@@ -802,8 +852,11 @@ export class FichaProducto {
 
   private llenar(p: ProductoFicha | null): void {
     this.errorCodigo.set(null);
+    const duracion = partirDuracion(p?.duracion);
     this.form.reset({
       tipo: p?.tipo ?? 0,
+      duracionValor: duracion.valor,
+      duracionUnidad: duracion.unidad,
       ref: p?.ref ?? '',
       nombre: p?.nombre ?? '',
       descripcion: p?.descripcion ?? '',
@@ -859,6 +912,7 @@ export class FichaProducto {
     const dec = (s: string) => o(s)?.replace(',', '.') ?? null;
     return {
       tipo: v.tipo,
+      duracion: v.tipo === 1 ? unirDuracion(v.duracionValor, v.duracionUnidad) : null,
       ref: v.ref.trim(),
       nombre: v.nombre.trim(),
       descripcion: o(v.descripcion),

@@ -70,6 +70,12 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   promociones: () =>
     import('./paginas/promociones/listado-promociones').then((m) => m.ListadoPromociones),
   stock: () => import('./paginas/stock/stock').then((m) => m.StockPagina),
+  'listas-materiales': () =>
+    import('./paginas/fabricacion/listado-listas-materiales').then(
+      (m) => m.ListadoListasMateriales,
+    ),
+  'puestos-trabajo': () =>
+    import('./paginas/fabricacion/listado-puestos-trabajo').then((m) => m.ListadoPuestosTrabajo),
   categorias: () => import('./paginas/categorias/categorias').then((m) => m.CategoriasPagina),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
   grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
@@ -215,6 +221,26 @@ export const routes: Routes = [
         canActivate: [permisoGuard],
         data: { permiso: 'stock.lire', tipo: 'traslado' },
         loadComponent: () => import('./paginas/stock/ventana-stock').then((m) => m.VentanaStock),
+      },
+      {
+        path: 'listas-materiales/:id',
+        title: 'Lista de materiales · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'bom.read' },
+        loadComponent: () =>
+          import('./paginas/fabricacion/ventana-lista-materiales').then(
+            (m) => m.VentanaListaMateriales,
+          ),
+      },
+      {
+        path: 'puestos-trabajo/:id',
+        title: 'Puesto de trabajo · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'workstation.workstation.read' },
+        loadComponent: () =>
+          import('./paginas/fabricacion/ventana-puesto-trabajo').then(
+            (m) => m.VentanaPuestoTrabajo,
+          ),
       },
       {
         path: 'categorias/:id',

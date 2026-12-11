@@ -12,9 +12,10 @@ export {
   SECCIONES_AJUSTES,
 } from './nomina-ajustes.service.js';
 export {
+  type CuentasEmpleadoNomina,
+  type EmpleadoConCuenta,
   NominaConfiguracionService,
   type PantallaEmpleados,
-  TIPOS_CUENTA,
 } from './nomina-configuracion.service.js';
 export { NominaValoresAnualesService } from './nomina-valores-anuales.service.js';
 export type { ValoresAnio } from './nomina-valores-anuales.repositorio.js';

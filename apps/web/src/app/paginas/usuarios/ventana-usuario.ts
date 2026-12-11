@@ -4,7 +4,8 @@ import { FichaUsuarioPestanas } from './ficha-usuario-pestanas';
 
 /**
  * Ficha de usuario sola, sin menú (/v/usuarios/:id): la que abre "Abrir en una ventana nueva" del
- * panel lateral. Exige sesión y el permiso de ver usuarios, igual que el listado.
+ * panel lateral (y el enlace "Abrir RRHH y Banco" de la configuración de nómina, con
+ * ?pestana=banco). Exige sesión y el permiso de ver usuarios, igual que el listado.
  */
 @Component({
   selector: 'erp-ventana-usuario',
@@ -17,7 +18,11 @@ import { FichaUsuarioPestanas } from './ficha-usuario-pestanas';
     </header>
     <main>
       @if (idNumero(); as n) {
-        <erp-ficha-usuario-pestanas [id]="n" (eliminado)="cerrarVentana()" />
+        <erp-ficha-usuario-pestanas
+          [id]="n"
+          [pestanaInicial]="pestana()"
+          (eliminado)="cerrarVentana()"
+        />
       } @else {
         <p>Usuario no válido.</p>
       }
@@ -51,6 +56,8 @@ import { FichaUsuarioPestanas } from './ficha-usuario-pestanas';
 export class VentanaUsuario {
   /** :id de la ruta (withComponentInputBinding). */
   readonly id = input.required<string>();
+  /** ?pestana= (p. ej. 'banco': RRHH y Banco, desde la configuración de nómina). */
+  readonly pestana = input<string | undefined>(undefined);
   protected readonly idNumero = computed(() => {
     const n = Number(this.id());
     return Number.isInteger(n) && n > 0 ? n : null;

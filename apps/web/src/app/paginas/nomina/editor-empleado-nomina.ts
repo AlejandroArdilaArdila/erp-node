@@ -19,7 +19,13 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { InputMoneda } from '../../nucleo/moneda/input-moneda';
 import { mensajeDeError } from '../../nucleo/sesion.service';
-import { type Asignacion, type EmpleadoNomina, NominaApi, type Opcion } from './nomina-api';
+import {
+  type Asignacion,
+  type CuentasEmpleadoNomina,
+  type EmpleadoNomina,
+  NominaApi,
+  type Opcion,
+} from './nomina-api';
 
 /** Fila editable de un bono o una deducción (concepto del catálogo o uno nuevo por nombre). */
 interface FilaAsignacion extends Asignacion {
@@ -41,10 +47,15 @@ const nueva = (): FilaAsignacion => ({
 
 /**
  * Configuración de nómina de un empleado (pestañas "Bonos y Deducciones" e "Información bancaria
- * básica" de custom/nomina/configuracion.php): cuenta de nómina, bonos recurrentes y deducciones
- * con su vigencia. Se muestra en el panel lateral del listado de empleados.
+ * básica" de custom/nomina/configuracion.php): cuenta a la que se le paga, cuenta de la empresa
+ * para pagar, bonos recurrentes y deducciones con su vigencia. Se muestra en el panel lateral del
+ * listado de empleados.
  *
- * Atajos: B banco, A agregar bono, D agregar deducción; Ctrl+S guarda todo lo cambiado.
+ * La cuenta del empleado es la predeterminada de RRHH y Banco (fuente única): aquí solo se ve y se
+ * elige cuál de sus cuentas es la predeterminada; agregarlas o editarlas es en RRHH y Banco.
+ *
+ * Atajos: P cuenta predeterminada, R abrir RRHH y Banco, B cuenta de la empresa, A agregar bono,
+ * D agregar deducción; Ctrl+S guarda todo lo cambiado.
  */
 @Component({
   selector: 'erp-editor-empleado-nomina',
@@ -70,35 +81,86 @@ const nueva = (): FilaAsignacion => ({
       <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
     }
     <section class="tarjeta">
-      <h3>Información bancaria</h3>
+      <div class="titulo-seccion">
+        <h3>Información bancaria</h3>
+        <span class="botones">
+          <button
+            mat-icon-button
+            type="button"
+            matTooltip="Volver a leer las cuentas"
+            [disabled]="ocupado()"
+            (click)="recargarCuentas()"
+          >
+            <mat-icon>refresh</mat-icon>
+          </button>
+          <a
+            mat-stroked-button
+            erpAtajo="R"
+            [href]="'/v/usuarios/' + empleado().id + '?pestana=banco'"
+            target="_blank"
+            rel="noopener"
+          >
+            <mat-icon>open_in_new</mat-icon> Abrir RRHH y Banco
+          </a>
+        </span>
+      </div>
+      @if (cuentas(); as k) {
+        @if (k.cuentaPago.aviso; as aviso) {
+          <p class="aviso" role="status"><mat-icon>warning</mat-icon> {{ aviso }}</p>
+        }
+        <dl class="cuenta">
+          <div>
+            <dt>Banco</dt>
+            <dd>{{ k.cuentaPago.banco || '—' }}</dd>
+          </div>
+          <div>
+            <dt>Código ACH</dt>
+            <dd>{{ k.cuentaPago.codigoBanco || '—' }}</dd>
+          </div>
+          <div>
+            <dt>Tipo de cuenta</dt>
+            <dd>{{ k.cuentaPago.tipoCuentaTexto || '—' }}</dd>
+          </div>
+          <div>
+            <dt>N° de cuenta</dt>
+            <dd>{{ k.cuentaPago.numero || '—' }}</dd>
+          </div>
+        </dl>
+        @if (k.cuentas.length > 0) {
+          <div class="fila">
+            <mat-form-field class="largo">
+              <mat-label>Cuenta a la que se le paga (predeterminada)</mat-label>
+              <mat-select
+                erpAtajo="P"
+                name="predeterminada"
+                [value]="idPredeterminada()"
+                [disabled]="ocupado()"
+                (selectionChange)="elegirPredeterminada($event.value)"
+              >
+                @for (c of k.cuentas; track c.id) {
+                  <mat-option [value]="c.id">{{ c.etiqueta }}</mat-option>
+                }
+              </mat-select>
+              <mat-hint>Se guarda al elegirla. Las cuentas se agregan y editan en RRHH y Banco.</mat-hint>
+            </mat-form-field>
+          </div>
+        }
+      }
       <div class="fila">
         <mat-form-field class="largo">
-          <mat-label>Banco</mat-label>
-          <mat-select erpAtajo="B" [(ngModel)]="idBanco" name="banco" (selectionChange)="tocarBanco()">
-            <mat-option [value]="null">Sin banco</mat-option>
-            @for (b of bancos(); track b.id) {
+          <mat-label>Cuenta de la empresa para pagar</mat-label>
+          <mat-select
+            erpAtajo="B"
+            [(ngModel)]="idCuentaEmpresa"
+            name="cuentaEmpresa"
+            (selectionChange)="tocar('cuentaEmpresa')"
+          >
+            <mat-option [value]="null">Sin cuenta</mat-option>
+            @for (b of cuentasEmpresa(); track b.id) {
               <mat-option [value]="b.id">{{ b.label }}</mat-option>
             }
           </mat-select>
-        </mat-form-field>
-        <mat-form-field>
-          <mat-label>Tipo de cuenta</mat-label>
-          <mat-select [(ngModel)]="tipoCuenta" name="tipo" (selectionChange)="tocarBanco()">
-            <mat-option [value]="null">Sin tipo</mat-option>
-            @for (t of tiposCuenta(); track t) {
-              <mat-option [value]="t">{{ t }}</mat-option>
-            }
-          </mat-select>
-        </mat-form-field>
-        <mat-form-field>
-          <mat-label>N° de cuenta</mat-label>
-          <input
-            matInput
-            name="numero"
-            maxlength="100"
-            [(ngModel)]="numeroCuenta"
-            (ngModelChange)="tocarBanco()"
-          />
+          <mat-hint>La cuenta bancaria de la empresa desde la que sale el pago.</mat-hint>
         </mat-form-field>
       </div>
     </section>
@@ -305,6 +367,32 @@ const nueva = (): FilaAsignacion => ({
     .titulo-seccion h3 {
       margin: 0;
     }
+    .botones {
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+    .aviso {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+      color: var(--mat-sys-error);
+      margin: 0 0 0.75rem;
+    }
+    .cuenta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.5rem;
+      margin: 0 0 0.75rem;
+    }
+    .cuenta dt {
+      font-size: 0.75rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .cuenta dd {
+      margin: 0;
+      font-weight: 500;
+    }
     .fila {
       display: flex;
       flex-wrap: wrap;
@@ -340,8 +428,8 @@ export class EditorEmpleadoNomina implements OnInit {
   private readonly aviso = inject(MatSnackBar);
 
   readonly empleado = input.required<EmpleadoNomina>();
-  readonly bancos = input.required<Opcion[]>();
-  readonly tiposCuenta = input.required<string[]>();
+  /** Cuentas abiertas de la empresa (desde cuál se le paga). */
+  readonly cuentasEmpresa = input.required<Opcion[]>();
   /** Se guardó algo: el listado se recarga. */
   readonly guardado = output<void>();
 
@@ -351,19 +439,20 @@ export class EditorEmpleadoNomina implements OnInit {
   protected readonly deducciones = signal<FilaAsignacion[]>([]);
   protected readonly catalogoBonos = signal<Opcion[]>([]);
   protected readonly catalogoDeducciones = signal<Array<Opcion & { valor: string }>>([]);
-  private readonly cambiados = signal(new Set<'banco' | 'bonos' | 'deducciones'>());
+  /** Cuenta de pago del empleado y sus cuentas de RRHH y Banco. */
+  protected readonly cuentas = signal<CuentasEmpleadoNomina | null>(null);
+  protected readonly idPredeterminada = () =>
+    this.cuentas()?.cuentas.find((c) => c.predeterminada)?.id ?? null;
+  private readonly cambiados = signal(new Set<'cuentaEmpresa' | 'bonos' | 'deducciones'>());
   protected readonly hayCambios = () => this.cambiados().size > 0;
   private eliminados = { bonos: [] as number[], deducciones: [] as number[] };
 
-  protected idBanco: number | null = null;
-  protected tipoCuenta: string | null = null;
-  protected numeroCuenta = '';
+  protected idCuentaEmpresa: number | null = null;
 
   async ngOnInit(): Promise<void> {
     const e = this.empleado();
-    this.idBanco = e.idBanco ? Number(e.idBanco) : null;
-    this.tipoCuenta = e.tipoCuenta || null;
-    this.numeroCuenta = e.numeroCuenta ?? '';
+    this.idCuentaEmpresa = e.idCuentaEmpresa ? Number(e.idCuentaEmpresa) : null;
+    this.cuentas.set({ cuentaPago: e.cuentaPago, cuentas: [] });
     await this.cargar();
   }
 
@@ -371,7 +460,12 @@ export class EditorEmpleadoNomina implements OnInit {
     this.ocupado.set(true);
     try {
       const id = this.empleado().id;
-      const [b, d] = await Promise.all([this.api.bonos(id), this.api.deducciones(id)]);
+      const [b, d, k] = await Promise.all([
+        this.api.bonos(id),
+        this.api.deducciones(id),
+        this.api.cuentasEmpleado(id),
+      ]);
+      this.cuentas.set(k);
       this.bonos.set(b.asignados.map(aFila));
       this.catalogoBonos.set(b.catalogo);
       this.deducciones.set(d.asignados.map(aFila));
@@ -385,11 +479,39 @@ export class EditorEmpleadoNomina implements OnInit {
     }
   }
 
-  protected tocarBanco(): void {
-    this.tocar('banco');
+  /** Después de agregar o editar cuentas en RRHH y Banco (otra ventana). */
+  protected async recargarCuentas(): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      this.cuentas.set(await this.api.cuentasEmpleado(this.empleado().id));
+      this.guardado.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
-  protected tocar(que: 'banco' | 'bonos' | 'deducciones'): void {
+  /** Cambia la predeterminada al momento (transacción en el servidor, como en RRHH y Banco). */
+  protected async elegirPredeterminada(idCuenta: number): Promise<void> {
+    if (idCuenta === this.idPredeterminada()) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      this.cuentas.set(await this.api.elegirCuentaPredeterminada(this.empleado().id, idCuenta));
+      this.aviso.open('Cuenta predeterminada actualizada', 'Cerrar', { duration: 4000 });
+      this.guardado.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+      // El select vuelve a mostrar la que sigue siendo la predeterminada.
+      this.cuentas.update((k) => (k ? { ...k } : k));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected tocar(que: 'cuentaEmpresa' | 'bonos' | 'deducciones'): void {
     this.cambiados.update((s) => new Set(s).add(que));
   }
 
@@ -424,12 +546,8 @@ export class EditorEmpleadoNomina implements OnInit {
     this.ocupado.set(true);
     this.error.set(null);
     try {
-      if (cambiados.has('banco')) {
-        await this.api.guardarBanco(id, {
-          idBanco: this.idBanco,
-          tipoCuenta: this.tipoCuenta,
-          numeroCuenta: this.numeroCuenta.trim() || null,
-        });
+      if (cambiados.has('cuentaEmpresa')) {
+        await this.api.guardarCuentaEmpresa(id, this.idCuentaEmpresa);
       }
       if (cambiados.has('bonos')) {
         await this.api.guardarBonos(id, this.bonos(), this.eliminados.bonos);

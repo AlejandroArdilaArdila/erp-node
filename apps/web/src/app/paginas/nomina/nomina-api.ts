@@ -21,19 +21,44 @@ export interface EmpleadoNomina {
   email: string | null;
   estado: number;
   cedula: string | null;
-  /** Texto (columna de llx_user_extrafields). */
-  idBanco: string | null;
-  banco: string;
-  tipoCuenta: string | null;
-  numeroCuenta: string | null;
+  /** Cuenta de la empresa desde la que se le paga (texto: columna fk_bank). */
+  idCuentaEmpresa: string | null;
+  cuentaEmpresa: string;
+  /** Cuenta a la que se le paga: la de RRHH y Banco (o el respaldo de la configuración anterior). */
+  cuentaPago: CuentaPagoEmpleado;
 }
-export const ORDENABLES_EMPLEADOS = ['nombre', 'cedula', 'banco', 'tipoCuenta', 'numeroCuenta'];
+export const ORDENABLES_EMPLEADOS = [
+  'nombre',
+  'cedula',
+  'banco',
+  'tipoCuenta',
+  'numeroCuenta',
+  'cuentaEmpresa',
+];
+
+export interface CuentaPagoEmpleado {
+  origen: 'predeterminada' | 'unica' | 'clasico' | 'ninguna';
+  sinCuentaRrhh: boolean;
+  aviso: string | null;
+  idCuenta: number | null;
+  banco: string;
+  idBancoAch: number | null;
+  codigoBanco: string;
+  tipoCuenta: 'S' | 'D' | null;
+  tipoCuentaTexto: string;
+  numero: string;
+}
+
+export interface CuentasEmpleadoNomina {
+  cuentaPago: CuentaPagoEmpleado;
+  cuentas: Array<{ id: number; etiqueta: string; predeterminada: boolean }>;
+}
 
 export interface PantallaEmpleados {
   filas: EmpleadoNomina[];
   total: number;
-  bancos: Opcion[];
-  tiposCuenta: string[];
+  /** Cuentas abiertas de la empresa, para elegir desde cuál se le paga. */
+  cuentasEmpresa: Opcion[];
 }
 
 export interface Asignacion {
@@ -1810,11 +1835,22 @@ export class NominaApi {
   empleados(q: ConsultaServidor): Promise<PantallaEmpleados> {
     return firstValueFrom(this.http.post<PantallaEmpleados>(`${CONF}/empleados/consulta`, q));
   }
-  guardarBanco(
-    id: number,
-    datos: { idBanco: number | null; tipoCuenta: string | null; numeroCuenta: string | null },
-  ): Promise<unknown> {
-    return firstValueFrom(this.http.put(`${CONF}/empleados/${id}/banco`, datos));
+  guardarCuentaEmpresa(id: number, idCuentaEmpresa: number | null): Promise<unknown> {
+    return firstValueFrom(
+      this.http.put(`${CONF}/empleados/${id}/cuenta-empresa`, { idCuentaEmpresa }),
+    );
+  }
+  cuentasEmpleado(id: number): Promise<CuentasEmpleadoNomina> {
+    return firstValueFrom(
+      this.http.get<CuentasEmpleadoNomina>(`${CONF}/empleados/${id}/cuentas`),
+    );
+  }
+  elegirCuentaPredeterminada(id: number, idCuenta: number): Promise<CuentasEmpleadoNomina> {
+    return firstValueFrom(
+      this.http.put<CuentasEmpleadoNomina>(`${CONF}/empleados/${id}/cuenta-predeterminada`, {
+        idCuenta,
+      }),
+    );
   }
   bonos(id: number): Promise<{ asignados: Asignacion[]; catalogo: Opcion[] }> {
     return firstValueFrom(
