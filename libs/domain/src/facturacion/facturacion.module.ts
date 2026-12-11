@@ -27,6 +27,7 @@ import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { CorreoModule } from '@erp/domain/correo';
 import { FacturasCorreoService } from './facturas-correo.service.js';
+import { RecibosCajaDocumentoService } from './recibos-caja-documento.service.js';
 import { DocumentoDianRepositorio } from './documento-dian.repositorio.js';
 import { DocumentoDianService } from './documento-dian.service.js';
 import { EnvioFacturaService } from './envio-factura.service.js';
@@ -101,6 +102,7 @@ import { VentaPosService } from './venta-pos.service.js';
     FacturasWebRepositorio,
     FacturasWebService,
     FacturasCorreoService,
+    RecibosCajaDocumentoService,
     FacturaContableWebService,
     FacturaContableWebRepositorio,
     FacturaContableWebService,
@@ -133,6 +135,7 @@ import { VentaPosService } from './venta-pos.service.js';
   exports: [
     FacturasWebService,
     FacturasCorreoService,
+    RecibosCajaDocumentoService,
     FacturaContableWebService,
     ResolucionesWebService,
     CostosFacturaWebService,

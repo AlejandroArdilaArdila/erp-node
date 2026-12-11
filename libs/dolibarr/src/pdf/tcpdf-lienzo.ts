@@ -115,6 +115,8 @@ export function lineasTcpdf(
 export interface LineaHtmlTcpdf {
   texto: string;
   negrita: boolean;
+  /** Después de la negrita sigue texto normal en la misma línea (p. ej. «a <b>b</b> c»). */
+  sigueNormal?: boolean;
 }
 
 const ENTIDADES: Record<string, string> = {
@@ -149,13 +151,15 @@ export function lineasHtmlTcpdf(
   const logicas: LineaHtmlTcpdf[] = [];
   let actual = '';
   let negrita = false;
+  let sigueNormal = false;
   let enNegrita = 0;
   let parrafoPendiente = false;
   let ultimaFueBr = false;
   const cerrar = () => {
-    logicas.push({ texto: actual.trim(), negrita });
+    logicas.push({ texto: actual.trim(), negrita, ...(sigueNormal ? { sigueNormal } : {}) });
     actual = '';
     negrita = false;
+    sigueNormal = false;
   };
   const parrafo = () => {
     if (actual.trim() !== '') cerrar();
@@ -192,24 +196,36 @@ export function lineasHtmlTcpdf(
     if (parrafoPendiente) parrafo();
     actual += actual === '' ? texto.replace(/^ +/, '') : texto;
     if (enNegrita > 0) negrita = true;
+    else if (negrita) sigueNormal = true;
   }
   if (parrafoPendiente) parrafo();
   // Un <br> al final deja una línea vacía.
   if (actual.trim() !== '' || ultimaFueBr || logicas.length === 0) cerrar();
-  return logicas.flatMap((l) =>
-    lineasTcpdf(l.texto, ancho, fuente, puntos).map((t) => ({ texto: t, negrita: l.negrita })),
-  );
+  return logicas.flatMap((l) => {
+    const partes = lineasTcpdf(l.texto, ancho, fuente, puntos);
+    return partes.map((t, i) => ({
+      texto: t,
+      negrita: l.negrita,
+      ...(l.sigueNormal && i === partes.length - 1 ? { sigueNormal: true } : {}),
+    }));
+  });
 }
 
-/** Alto de una celda HTML de TCPDF: líneas, 0.1 mm de relleno y 0.0395 mm por línea en negrita que no es la última. */
+/**
+ * Alto de una celda HTML de TCPDF: líneas, 0.1 mm de relleno y 0.0395 mm por línea en negrita que
+ * no es la última o tras cuya negrita sigue texto normal (medido con TCPDF real).
+ */
 export function altoHtmlTcpdf(lineas: LineaHtmlTcpdf[], puntos: number): number {
-  const negritas = lineas.slice(0, -1).filter((l) => l.negrita).length;
+  const negritas = lineas.filter(
+    (l, i) => l.negrita && (i < lineas.length - 1 || l.sigueNormal === true),
+  ).length;
   return lineas.length * altoLineaTcpdf(puntos) + 0.1 + negritas * 0.039511;
 }
 
 /** Una celda dibujada (lo que el comparador confronta con TCPDF). */
 export interface CeldaTcpdf {
-  tipo: 'Cell' | 'MultiCell' | 'HTML' | 'Image';
+  /** 'Rect': solo el marco (TCPDF Rect; el comparador no lo anota). */
+  tipo: 'Cell' | 'MultiCell' | 'HTML' | 'Image' | 'Rect';
   pagina: number;
   x: number;
   y: number;
@@ -363,6 +379,46 @@ export class LienzoTcpdf {
   }
 
   /**
+   * MultiCell sin marco en (x, y) con el texto arriba (valign 'T'), ln = 1: el alto es el mayor
+   * entre `h` y el de sus líneas; deja el cursor en el margen izquierdo, debajo.
+   */
+  multiCellArriba(w: number, h: number, texto: string, alinea: 'L' | 'R', x: number, y: number) {
+    const lineas = lineasTcpdf(texto, w, this.fuente, this.puntos);
+    const alto = Math.max(h, lineas.length * altoLineaTcpdf(this.puntos));
+    this.anotar({
+      tipo: 'MultiCell',
+      x,
+      y,
+      w,
+      h,
+      texto,
+      borde: '0',
+      alinea,
+      relleno: false,
+      lineas,
+      alMedio: false,
+    });
+    this.ultimoAlto = alto;
+    this.x = this.margenIzq;
+    this.y = y + alto;
+  }
+
+  /** Rect de TCPDF: un marco, sin texto ni cursor. */
+  rect(x: number, y: number, w: number, h: number): void {
+    this.anotar({
+      tipo: 'Rect',
+      x,
+      y,
+      w,
+      h,
+      texto: '',
+      borde: '1',
+      alinea: '',
+      relleno: false,
+    });
+  }
+
+  /**
    * writeHTMLCell con marco, en la posición actual: el alto sale de las líneas del HTML
    * (lineasHtmlTcpdf).
    */
@@ -478,7 +534,8 @@ export function pintarLienzoTcpdf(
       const linea = altoLineaTcpdf(c.puntos);
       const lineas = (c.lineas ?? [c.texto]).map((l) => l.replace(/\s+$/u, ''));
       const altoTexto = lineas.length * linea;
-      let y = c.tipo === 'HTML' ? c.y : c.y + Math.max(0, (c.h - altoTexto) / 2);
+      let y =
+        c.tipo === 'HTML' || c.alMedio === false ? c.y : c.y + Math.max(0, (c.h - altoTexto) / 2);
       for (const l of lineas) {
         const ancho = c.w - 2;
         // Base de la línea como TCPDF: el texto ocupa el alto de línea con su ascenso centrado.

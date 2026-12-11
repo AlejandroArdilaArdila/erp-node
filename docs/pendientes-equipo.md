@@ -6733,3 +6733,15 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Si el facturador no entrega el ZIP, el envío se rechaza con su mensaje y no se encola nada (no se envía a medias). | Hecho |
 | El envío del POS (`enviarFactura`, contrato apipos) sigue saliendo por la configuración de correo del ERP clásico y de forma inmediata: pasarlo a la cola cambiaría su respuesta (hoy confirma que salió). Se decide con el equipo del POS. | Pendiente |
 | Sugerir también los correos de los contactos del tercero (están en el dominio terceros, que depende de facturación). | Pendiente |
+
+## Correo CO4b: PDF y envío de recibos de caja y egresos (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| PDF del recibo de caja y del comprobante de egreso (`dowloadPdf` tipos 2 y 1 de integros) portado a erp-node: `GET /api/web/recibos/:id/pdf` y `/api/web/egresos/:id/pdf` con las opciones del diálogo (carta u oficio, 1 o 2 copias, detalle, columna cuenta y, en egresos, la referencia interna, externa o ambas). Comparador `sql/diagnostico/comparar-comprobante-pdf.mts`: 13 casos, cero diferencias, 1 esperada. | Hecho |
+| Ficha del recibo y del egreso: botones «PDF» (D, abre el diálogo de opciones) y «Enviar» (M, panel de correo con la plantilla sugerida o la elegida y el PDF adjunto). Solo en documentos validados. | Hecho |
+| Corrige integros: el asiento del PDF se buscaba solo por `doc_ref`, sin orden; con otro documento de la misma ref (p. ej. una factura) mezclaba sus líneas. erp-node lo busca por `doc_type` y `piece_num` y ordena por `rowid`. | Hecho |
+| Corrige integros: el valor en letras de ICU deja un guion suave invisible en «nove­cientos» (se nota al copiar o buscar el texto del PDF). erp-node lo quita. | Hecho |
+| El correo solo se envía para recibos y egresos validados (409 en borradores y anulados), igual que las facturas. El PDF sí sale para cualquier estado, como en integros. | Decisión |
+| Con 2 copias por hoja y un asiento largo, la segunda copia pasa de la hoja y las firmas quedan una en cada página siguiente (igual que integros). No se cambió para no apartarse del formato; si molesta, conviene pasar la segunda copia completa a otra hoja. | Pendiente |
+| Medición de celdas HTML: una línea con negrita seguida de texto normal suma 0,0395 mm aunque sea la última (medido con TCPDF real); aplica también al PDF de notas contables. | Hecho |

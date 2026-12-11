@@ -1,5 +1,6 @@
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { FacturasCorreoService, fechaCorreo, pesosCorreo } from './facturas-correo.service.js';
+import { fechaCorreo, pesosCorreo } from '@erp/domain/correo';
+import { FacturasCorreoService } from './facturas-correo.service.js';
 
 const ACTOR: UsuarioAutenticado = {
   id: 7,

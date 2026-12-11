@@ -38,3 +38,5 @@ export {
   PlantillasCorreoService,
 } from './plantillas-correo.service.js';
 export { aplicarVariables, type VariableCorreo, variablesDe } from './variables-correo.js';
+export { type ComprobanteParaCorreo, documentoCorreoComprobante } from './comprobante-correo.js';
+export { fechaCorreo, pesosCorreo } from './formatos-correo.js';

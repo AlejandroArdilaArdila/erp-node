@@ -32,6 +32,7 @@ import { DepreciacionesService } from './depreciaciones.service.js';
 import { NotasContablesRepositorio } from './notas-contables.repositorio.js';
 import { NotasContablesService } from './notas-contables.service.js';
 import { NotaContablePdfService } from './nota-contable-pdf.service.js';
+import { ComprobantePdfService } from './comprobante-pdf.service.js';
 import { NotasGeneradasService } from './notas-generadas.service.js';
 import { PucImportacionRepositorio } from './puc-importacion.repositorio.js';
 import { PucImportacionService } from './puc-importacion.service.js';
@@ -84,6 +85,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     NotasContablesRepositorio,
     NotasContablesService,
     NotaContablePdfService,
+    ComprobantePdfService,
     NotasGeneradasService,
     CierreFiscalRepositorio,
     CierreFiscalService,
@@ -117,6 +119,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
     NotasContablesService,
     NotasGeneradasService,
     NotaContablePdfService,
+    ComprobantePdfService,
     PucService,
     PucImportacionService,
     PlantillasContablesService,

@@ -11,6 +11,8 @@ export interface DatosOpcionesPdfNota {
   titulo: string;
   /** Las columnas Detalle y Cuenta (el diálogo de las notas; el del cierre no las trae). */
   columnas: boolean;
+  /** La referencia de los documentos en la tabla (interna, externa o ambas): egresos. */
+  referencia?: boolean;
 }
 
 /** Lo que va en la consulta de `GET …/:id/pdf`. */
@@ -19,6 +21,7 @@ export interface EleccionPdfNota {
   copias: '1' | '2';
   detalle: '0' | '1';
   cuenta: '0' | '1';
+  referencia?: 'interna' | 'externa' | 'ambas';
 }
 
 /** La URL del PDF con sus opciones. */
@@ -26,8 +29,8 @@ export const urlPdfNota = (base: string, o: EleccionPdfNota) =>
   `${base}?${new URLSearchParams({ ...o }).toString()}`;
 
 /**
- * Opciones del PDF de una nota contable o del cierre fiscal (el diálogo «Descargar PDF» de
- * integros): tipo de documento (carta u oficio), copias por página y, en las notas, la columna
+ * Opciones del PDF de una nota contable, del cierre fiscal, del recibo de caja o del egreso (el
+ * diálogo «Descargar PDF» de integros): tipo de documento (carta u oficio), copias por página y, en las notas, la columna
  * Detalle (descripción de las líneas libres) y la columna Cuenta.
  *
  * Atajos: G (o Ctrl+S) abre el PDF.
@@ -78,6 +81,16 @@ export const urlPdfNota = (base: string, o: EleccionPdfNota) =>
           </mat-select>
         </mat-form-field>
       }
+      @if (d.referencia) {
+        <mat-form-field>
+          <mat-label>Referencia de los documentos</mat-label>
+          <mat-select [ngModel]="referencia()" (ngModelChange)="referencia.set($event)">
+            <mat-option value="externa">Externa (la del proveedor)</mat-option>
+            <mat-option value="interna">Interna (la del ERP)</mat-option>
+            <mat-option value="ambas">Ambas</mat-option>
+          </mat-select>
+        </mat-form-field>
+      }
     </mat-dialog-content>
     <mat-dialog-actions align="end">
       <button mat-button mat-dialog-close>Cancelar</button>
@@ -106,6 +119,7 @@ export class OpcionesPdfNota {
   protected readonly copias = signal<'1' | '2'>('1');
   protected readonly detalle = signal<'0' | '1'>('0');
   protected readonly cuenta = signal<'0' | '1'>('1');
+  protected readonly referencia = signal<'interna' | 'externa' | 'ambas'>('externa');
 
   protected guardar(e: Event): void {
     e.preventDefault();
@@ -118,6 +132,7 @@ export class OpcionesPdfNota {
       copias: this.copias(),
       detalle: this.detalle(),
       cuenta: this.cuenta(),
+      ...(this.d.referencia ? { referencia: this.referencia() } : {}),
     } satisfies EleccionPdfNota);
   }
 }

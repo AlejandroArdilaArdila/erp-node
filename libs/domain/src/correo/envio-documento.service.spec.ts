@@ -28,18 +28,16 @@ function crear(opciones: { cuenta?: boolean; adjuntar?: boolean; email?: string 
     encolar: vi.fn().mockResolvedValue({ id: 99, remitente: 'f@empresa.com', mensaje: 'ok' }),
   };
   const cuentas = {
-    cuentaPara: vi
-      .fn()
-      .mockResolvedValue(
-        opciones.cuenta === false
-          ? null
-          : {
-              nombre: 'Facturación',
-              proveedor: 'smtp',
-              remitente: 'f@empresa.com',
-              responderA: '',
-            },
-      ),
+    cuentaPara: vi.fn().mockResolvedValue(
+      opciones.cuenta === false
+        ? null
+        : {
+            nombre: 'Facturación',
+            proveedor: 'smtp',
+            remitente: 'f@empresa.com',
+            responderA: '',
+          },
+    ),
   };
   const plantillas = {
     plantillasPara: vi.fn().mockResolvedValue([
@@ -59,22 +57,20 @@ function crear(opciones: { cuenta?: boolean; adjuntar?: boolean; email?: string 
       ),
   };
   const usuarios = {
-    nombresPorIds: vi
-      .fn()
-      .mockResolvedValue(
-        new Map([
-          [
-            7,
-            {
-              id: 7,
-              login: 'laura',
-              nombre: 'Laura',
-              apellido: 'Gómez',
-              email: opciones.email ?? 'laura@empresa.com',
-            },
-          ],
-        ]),
-      ),
+    nombresPorIds: vi.fn().mockResolvedValue(
+      new Map([
+        [
+          7,
+          {
+            id: 7,
+            login: 'laura',
+            nombre: 'Laura',
+            apellido: 'Gómez',
+            email: opciones.email ?? 'laura@empresa.com',
+          },
+        ],
+      ]),
+    ),
   };
   const s = new EnvioDocumentoService(
     correo as never,

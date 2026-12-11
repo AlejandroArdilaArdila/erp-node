@@ -53,6 +53,7 @@ export {
 export type { EgresoAnulado } from './egresos-comun.js';
 export type { EgresoFila, LineaAsientoEgreso } from './egresos-listado.repositorio.js';
 export { type EgresoFicha, EgresosListadoService } from './egresos-listado.service.js';
+export { EgresosDocumentoService } from './egresos-documento.service.js';
 export { type EgresoRegistrado, EgresosProveedorService } from './egresos-proveedor.service.js';
 export {
   FacturasProveedorValidacionService,
