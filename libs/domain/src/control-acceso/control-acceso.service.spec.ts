@@ -62,12 +62,7 @@ function crear(
   const transacciones = { ejecutar: (fn: (t: unknown) => unknown) => fn({}) };
   const reloj = { ahora: () => new Date(2026, 11, 11, 8, 30, 0) };
   return {
-    s: new ControlAccesoService(
-      repo as never,
-      constantes as never,
-      transacciones as never,
-      reloj,
-    ),
+    s: new ControlAccesoService(repo as never, constantes as never, transacciones as never, reloj),
     repo,
     constantes,
   };

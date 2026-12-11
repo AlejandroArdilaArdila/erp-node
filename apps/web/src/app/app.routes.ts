@@ -46,6 +46,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   agenda: () => import('./paginas/agenda/agenda').then((m) => m.Agenda),
   'control-acceso': () =>
     import('./paginas/control-acceso/control-acceso').then((m) => m.ControlAcceso),
+  'control-acceso-horarios': () =>
+    import('./paginas/control-acceso/perfiles-horario').then((m) => m.PerfilesHorario),
   'control-acceso-registro': () =>
     import('./paginas/control-acceso/registro-accesos').then((m) => m.RegistroAccesos),
   'bodega-cargar-remisiones': () =>

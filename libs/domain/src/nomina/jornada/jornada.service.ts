@@ -69,6 +69,14 @@ export class JornadaService {
     private readonly reloj: Reloj,
   ) {}
 
+  /**
+   * Empleados cuya jornada de nómina usa ese perfil de horario: Control de acceso no deja borrar
+   * un perfil en uso.
+   */
+  usosPerfilHorario(idPerfil: number): Promise<number> {
+    return this.repositorio.usosPerfilHorario(idPerfil);
+  }
+
   private noExiste(): never {
     throw new NotFoundException({ error: 'Usuario no encontrado' });
   }

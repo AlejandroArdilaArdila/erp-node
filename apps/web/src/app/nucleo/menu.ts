@@ -441,6 +441,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'INTEGROSAC',
       },
       {
+        clave: 'control-acceso-horarios',
+        titulo: 'Perfiles de horario',
+        icono: 'event_available',
+        permiso: 'admin',
+        dolibarr: 'INTEGROSAC',
+      },
+      {
         clave: 'control-acceso-registro',
         titulo: 'Registro de accesos',
         icono: 'manage_search',

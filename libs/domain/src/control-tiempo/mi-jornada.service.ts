@@ -162,6 +162,14 @@ export class MiJornadaService {
     private readonly turnos: TurnosService,
   ) {}
 
+  /**
+   * Tipos de marcación activos y visibles, en orden (getTiposMarcacion de integrosac): los usa
+   * Control de acceso para armar las marcaciones de cada franja de un perfil de horario.
+   */
+  async tiposMarcacion(): Promise<TipoMarcacionReglas[]> {
+    return (await this.repo.tipos()).filter((t) => t.visible);
+  }
+
   // ── Estado del día ───────────────────────────────────────────────────────────────────────
 
   async estado(usuario: UsuarioAutenticado, puedeEscribir: boolean): Promise<EstadoMiJornada> {

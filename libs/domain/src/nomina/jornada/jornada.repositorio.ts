@@ -69,6 +69,16 @@ export class JornadaRepositorio {
     return (await this.base.tablasExistentes(tablas, ej)).size === tablas.length;
   }
 
+  /** Jornadas de nómina que usan ese perfil de horario (0 si la tabla no existe). */
+  async usosPerfilHorario(idPerfil: number): Promise<number> {
+    if (!(await this.base.tablaExiste('nomina_jornada', this.db))) return 0;
+    const [f] = await this.filas(
+      this.db,
+      sql`SELECT COUNT(*) AS n FROM ${t('nomina_jornada')} WHERE fk_iac_profile = ${idPerfil}`,
+    );
+    return Number(f?.n ?? 0);
+  }
+
   async jornada(
     ej: LegacyEjecutor,
     idUsuario: number,

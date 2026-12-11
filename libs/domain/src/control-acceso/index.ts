@@ -12,3 +12,12 @@ export type {
   UsuarioAccesoFila,
 } from './control-acceso.repositorio.js';
 export { ipAutorizada, normalizarIp, revisarReglaIp } from './ip.js';
+export {
+  type DetallePerfil,
+  type DiaPerfil,
+  type MarcacionDia,
+  PerfilesHorarioService,
+  type TipoMarcacionPerfil,
+} from './perfiles-horario.service.js';
+export type { FranjaFila, PerfilHorarioFila } from './perfiles-horario.repositorio.js';
+export { DIAS_SEMANA, ORDEN_DIAS } from './perfiles-horario.js';

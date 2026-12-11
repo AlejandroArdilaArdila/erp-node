@@ -55,3 +55,4 @@ export {
   LectorConfigService,
   MODOS_VERIFICACION,
 } from './lector-config.service.js';
+export type { TipoMarcacionReglas } from './reglas-marcacion.js';

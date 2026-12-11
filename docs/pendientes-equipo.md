@@ -6639,3 +6639,19 @@ al iniciar sesión en la web. Necesita `sql/2026-12-11_control-acceso.sql` (crea
 
 Pendiente para las etapas siguientes: perfiles de horario, usuarios y horarios, «Mi horario», el
 bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 horas».
+
+## Control de acceso · IA2 Perfiles de horario (custom/integrosac/admin/schedules.php)
+
+Nuevo en erp-node: Administración → Perfiles de horario, con la semana de cada perfil y la
+franja de cada día (marcaciones esperadas de Control de tiempo). Usa las tablas de IA1.
+
+| Comportamiento del ERP clásico | erp-node |
+| --- | --- |
+| Guardar un día borraba sus franjas y las creaba con varias peticiones sueltas: un error a la mitad dejaba el día vacío | Todo el día (o los días elegidos) se guarda en una transacción |
+| Solo se editaba un día a la vez | Se puede guardar la misma franja para varios días (p. ej. lunes a viernes) |
+| Entrada/salida obligatorias, descansos en pareja y marcaciones dentro de la franja solo se revisaban en el navegador | Se revisan también en el servidor (también entrada antes de salida y tolerancias 0–600 enteras) |
+| Eliminaba perfiles con usuarios asignados (quedaban sin horario y, con el control por horario encendido, sin poder entrar) o usados por jornadas de nómina | No deja eliminarlos; pide reasignar primero |
+| No había cómo cambiar el nombre ni la descripción del perfil | Se cambian desde la pantalla |
+| Nombres de perfil repetidos | No se repiten |
+| La fecha de creación quedaba en la hora de la base (UTC) | Hora local |
+| Emitía el evento `CambioHorario` por WebSocket | No hay quién lo escuche en erp-node; queda pendiente si se necesita |
