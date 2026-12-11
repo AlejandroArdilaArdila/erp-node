@@ -111,6 +111,24 @@ export class ConsultaStockService {
     return new Map((await this.repositorio.lotesPorIds(lista)).map((f) => [f.id, f.lote]));
   }
 
+  /** Productos para la línea de un documento, por texto (mínimo 2 caracteres). */
+  buscarParaDocumento(entity: number, buscar: string) {
+    const q = buscar.trim().slice(0, 100);
+    return q.length < 2
+      ? Promise.resolve([])
+      : this.repositorio.productosParaDocumento({ buscar: q }, entity);
+  }
+
+  /** El producto para la línea de un documento, o null si no es de la entidad. */
+  async productoParaDocumento(entity: number, id: number) {
+    return (await this.repositorio.productosParaDocumento({ id }, entity))[0] ?? null;
+  }
+
+  /** Lotes con existencia del producto en la entidad, los que vencen primero arriba. */
+  lotesDeProducto(idProducto: number, entity: number) {
+    return this.repositorio.lotesDeProducto(idProducto, entity);
+  }
+
   /** Ficha corta (ref, nombre, tipo, lotes) de los productos de la entidad. */
   productosPorIds(ids: readonly number[], entity: number) {
     const lista = [...new Set(ids)].filter((p) => p > 0);

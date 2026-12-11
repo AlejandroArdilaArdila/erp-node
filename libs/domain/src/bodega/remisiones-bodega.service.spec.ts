@@ -30,11 +30,14 @@ const rem = (o: Partial<RemisionFila>): RemisionFila => ({
   idValidador: null,
   notaPublica: '',
   notaPrivada: '',
+  idCondicion: 1,
+  idModo: null,
   ...o,
 });
 
 const LINEA: LineaRemisionFila = {
   id: 5,
+  refExterna: '',
   idProducto: 101,
   etiqueta: 'Arroz',
   descripcion: '',

@@ -14,7 +14,7 @@ $copia = getenv('COPIA');
 if (!$copia || strpos($copia, 'prueba') === false) { fwrite(STDERR, "COPIA debe ser una base de prueba\n"); exit(1); }
 $p = json_decode((string) getenv('PETICION'), true);
 if (!is_array($p)) { fwrite(STDERR, "PETICION debe ser un JSON\n"); exit(1); }
-$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'remision:getRemisiones', 'remision:getRemisionDetalles', 'remisionFourn:getRemisionesFourn', 'remisionFourn:getRemisionDetalles', 'clase:validar', 'clase:eliminar', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
+$funciones = array('api:setMercanciaRecibida', 'api:setMercanciaAlmacenada', 'api:setMercanciaDespachada', 'api:getRemisiones', 'api:listExistencias', 'api:listMovimientos', 'remision:getRemisiones', 'remision:getRemisionDetalles', 'remisionFourn:getRemisionesFourn', 'remisionFourn:getRemisionDetalles', 'clase:validar', 'clase:eliminar', 'clase:crear', 'clase:eliminarLinea', 'remision:postSaveProducto', 'remisionFourn:postSaveProducto', 'sendDataAisleCode', 'updateAisleCodeEdit', 'editAction', 'deletePasillo', 'saveconfiguracion', 'listDatapasillos');
 $funcion = (string) ($p['funcion'] ?? '');
 if (!in_array($funcion, $funciones, true)) { fwrite(STDERR, "Función no permitida\n"); exit(1); }
 
@@ -56,7 +56,36 @@ if (strpos($funcion, 'clase:') === 0) {
 	$entrada = ($datos['tipo'] ?? '') === 'entrada';
 	require_once $raiz.'custom/integrosewm/class/'.($entrada ? 'remision_fourn' : 'remision').'.class.php';
 	$obj = $entrada ? new RemisionFourn($db) : new Remision($db);
+	if (substr($funcion, 6) === 'crear') {
+		// card.php, action add: lo que asigna cada ficha antes de create().
+		$obj->socid = (int) $datos['socid'];
+		$obj->date = dol_mktime(0, 0, 0, (int) substr($datos['fecha'], 5, 2), (int) substr($datos['fecha'], 8, 2), (int) substr($datos['fecha'], 0, 4), 'tzserver');
+		if ($entrada) {
+			$obj->ref_supplier = (string) ($datos['ref'] ?? '');
+		} else {
+			$obj->ref_client = $obj->ref_customer = (string) ($datos['ref'] ?? '');
+			$obj->note_public = (string) ($datos['notaPublica'] ?? '');
+			$obj->note_private = (string) ($datos['notaPrivada'] ?? '');
+			$obj->cond_reglement_id = (int) ($datos['cond'] ?? 0);
+			$obj->mode_reglement_id = getDolGlobalInt('PREDEFINED_PAYMENT_MODE');
+			$obj->multicurrency_code = '';
+			$obj->date_echeance = $obj->calculate_date_lim_reglement();
+		}
+		$obj->fetch_thirdparty();
+		$r = $obj->create($user);
+		ob_end_clean();
+		echo json_encode(array('salida' => array('resultado' => $r, 'error' => $obj->error))), "\n";
+		exit(0);
+	}
 	$obj->fetch((int) $datos['id']);
+	if (substr($funcion, 6) === 'eliminarLinea') {
+		// card.php, confirm_deleteline: deleteLine y line_order.
+		$r = $obj->deleteLine((int) $datos['linea']);
+		if ($r > 0) $obj->line_order(true);
+		ob_end_clean();
+		echo json_encode(array('salida' => array('resultado' => $r, 'error' => $obj->error))), "\n";
+		exit(0);
+	}
 	$obj->fetch_thirdparty();
 	$r = substr($funcion, 6) === 'validar' ? $obj->validate($user, '', 0) : $obj->delete($user);
 	ob_end_clean();

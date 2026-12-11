@@ -51,3 +51,9 @@ export {
 } from './remisiones-bodega.service.js';
 export { type TipoRemision } from './remisiones.repositorio.js';
 export { MASCARA_REMISION, RemisionesAccionesService } from './remisiones-acciones.service.js';
+export {
+  calcularLineaRemision,
+  type ImportesLineaRemision,
+  RemisionesEdicionService,
+} from './remisiones-edicion.service.js';
+export type { CondicionRemision } from './remisiones.repositorio.js';

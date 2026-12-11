@@ -6324,3 +6324,34 @@ Corrige integros (`class/remision.class.php` y `remision_fourn.class.php`, copia
 - La remisión de **entrada** marcaba al **proveedor como cliente** (`setAsCustomer`). erp-node no.
 - Sin máscara de numeración (`INTEGROSEWM_REMISIONES_SALIDA_MASCARA` / `…_ENTRADA_MASCARA`) el ERP
   clásico fallaba sin mensaje; erp-node pide configurarla.
+
+## Bodega (EWM) · EW4b2 crear y editar remisiones
+
+erp-node: **Nueva remisión** (N) en Remisiones de salida y de entrada (tercero, fecha, ref., condición
+y modo de pago, notas) y, en la ficha del borrador, **Editar** (M) la cabecera, **Agregar producto**
+(A) y cambiar o quitar cada línea (cantidad, precio con o sin IVA, IVA, descuento por unidad en % o en
+pesos, descripción, ref. del proveedor en entrada y el reparto en lotes). Exige «Crear remisiones de
+salida/entrada». Comparador: `sql/diagnostico/comparar-bodega-remisiones-edicion.mts` (13 iguales, 0
+diferencias, 4 esperadas). Permiso nuevo: `sql/2026-12-11_bodega-remisiones-edicion.sql`.
+
+Corrige integros (`src/remisiones*/card.php`, `class/api_remision*.class.php` saveNewLine):
+
+- **Crear una remisión de entrada siempre falla** en el ERP clásico: `RemisionFourn::create` recalcula
+  los totales con `update_price`, que escribe la columna `tva` (la tabla no la tiene) y deshace todo
+  («FailedToUpdatePrice»). Además la ficha de entrada exige el modo de pago pero no lo guarda, ni la
+  condición ni las notas. erp-node la crea con todos sus datos.
+- **saveNewLine no revisa permisos ni el estado**: agrega y cambia líneas en remisiones ya validadas
+  (comprobado). Arma el SQL con los valores del formulario sin escapar (`idprod`, `qty`, `rowid`…).
+  erp-node exige el permiso y el borrador, y usa parámetros.
+- **Totales de la cabecera descuadrados al editar una línea**: resta `$objDet->tva`, un campo que no
+  existe, así que el IVA de la cabecera crece en cada edición (en el comparador: 1.710,72 contra
+  1.197,45 reales). erp-node recalcula los totales sumando las líneas.
+- **Toda línea queda como producto** (`product_type` 0), también los servicios. erp-node guarda el
+  tipo del producto.
+- **Lotes solo revisados en el navegador**: el servidor no comprobaba que los lotes fueran del
+  producto, que sumaran la cantidad ni (en salida) la existencia del lote. erp-node lo revisa.
+- Dinero con `float`; erp-node calcula igual (precio sin IVA, descuento por unidad redondeado a 2, IVA
+  por unidad redondeado a 2, × cantidad) con aritmética exacta.
+- La ficha mostraba «Modificada» (tms) en la hora de MySQL (UTC); erp-node la muestra en hora local.
+- Sin cambio: en salida, sin modo de pago elegido toma `PREDEFINED_PAYMENT_MODE` como la ficha (que lo
+  imponía aunque se eligiera otro; erp-node respeta el elegido).

@@ -13,6 +13,7 @@ import { ConteoBodegaService } from './conteo-bodega.service.js';
 import { InformesBodegaService } from './informes-bodega.service.js';
 import { RemisionesAccionesService } from './remisiones-acciones.service.js';
 import { RemisionesBodegaService } from './remisiones-bodega.service.js';
+import { RemisionesEdicionService } from './remisiones-edicion.service.js';
 import { RemisionesRepositorio } from './remisiones.repositorio.js';
 import { RecepcionesBodegaService } from './recepciones-bodega.service.js';
 import { SalidasBodegaService } from './salidas-bodega.service.js';
@@ -41,6 +42,7 @@ import { UbicacionesRepositorio } from './ubicaciones.repositorio.js';
     RemisionesRepositorio,
     RemisionesBodegaService,
     RemisionesAccionesService,
+    RemisionesEdicionService,
   ],
   exports: [
     BodegaService,
@@ -51,6 +53,7 @@ import { UbicacionesRepositorio } from './ubicaciones.repositorio.js';
     ConteoBodegaService,
     RemisionesBodegaService,
     RemisionesAccionesService,
+    RemisionesEdicionService,
   ],
 })
 export class BodegaModule {}

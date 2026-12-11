@@ -205,6 +205,29 @@ export interface ExistenciaFila {
 }
 
 /** Consultas de Stock y almacenes de la aplicación web (grillas). Solo lectura. */
+export interface ProductoParaDocumento {
+  id: number;
+  ref: string;
+  nombre: string;
+  descripcion: string;
+  servicio: boolean;
+  /** llx_product.tobatch: 0 sin lote, 1 lotes, 2 serie única. */
+  porLotes: number;
+  base: 'HT' | 'TTC';
+  iva: string;
+  precio: string;
+  precioConIva: string;
+  stock: string;
+}
+
+export interface LoteDisponible {
+  id: number;
+  lote: string;
+  cantidad: string;
+  vence: string | null;
+  almacen: string;
+}
+
 @Injectable()
 export class ConsultaStockRepositorio {
   constructor(@Inject(LEGACY_DB) private readonly db: LegacyDb) {}
@@ -493,6 +516,71 @@ export class ConsultaStockRepositorio {
       nombre: texto(f.label) ?? '',
       tipo: n(f.fk_product_type),
       porLotes: n(f.tobatch) > 0,
+    }));
+  }
+
+  /**
+   * Productos para la línea de un documento (remisiones): por ref, nombre o código de barras
+   * (`buscar`), o el producto `id`. Precio, IVA, si va por lotes (tobatch) y existencia total.
+   */
+  async productosParaDocumento(
+    filtro: { buscar: string } | { id: number },
+    entity: number,
+  ): Promise<ProductoParaDocumento[]> {
+    const condicion =
+      'id' in filtro
+        ? sql`p.rowid = ${filtro.id}`
+        : (() => {
+            const patron = `%${filtro.buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+            return sql`(p.ref LIKE ${patron} OR p.label LIKE ${patron} OR p.barcode LIKE ${patron})`;
+          })();
+    const filas = await this.filas(
+      sql`SELECT p.rowid, p.ref, p.label, p.description, p.fk_product_type, p.tobatch,
+                 p.price_base_type, CAST(COALESCE(p.tva_tx, 0) AS DECIMAL(10,4)) AS tva_tx,
+                 CAST(COALESCE(p.price, 0) AS DECIMAL(24,8)) AS price,
+                 CAST(COALESCE(p.price_ttc, 0) AS DECIMAL(24,8)) AS price_ttc,
+                 CAST(COALESCE(p.stock, 0) AS DECIMAL(24,8)) AS stock
+          FROM ${sql.raw(`${P}product`)} p
+          WHERE p.entity IN (0, ${entity}) AND ${condicion}
+          ORDER BY p.ref LIMIT 30`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      ref: texto(f.ref) ?? '',
+      nombre: texto(f.label) ?? '',
+      descripcion: texto(f.description) ?? '',
+      servicio: n(f.fk_product_type) === 1,
+      porLotes: n(f.tobatch),
+      base: texto(f.price_base_type) === 'TTC' ? 'TTC' : 'HT',
+      iva: texto(f.tva_tx) ?? '0',
+      precio: texto(f.price) ?? '0',
+      precioConIva: texto(f.price_ttc) ?? '0',
+      stock: texto(f.stock) ?? '0',
+    }));
+  }
+
+  /**
+   * Lotes con existencia del producto en los almacenes de la entidad (llx_product_batch), los
+   * que vencen primero arriba, como getLotesProducto de integros.
+   */
+  async lotesDeProducto(idProducto: number, entity: number): Promise<LoteDisponible[]> {
+    const filas = await this.filas(
+      sql`SELECT pb.rowid, pb.batch, CAST(pb.qty AS DECIMAL(24,8)) AS qty,
+                 DATE_FORMAT(pl.eatby, '%Y-%m-%d') AS vence, e.ref AS almacen
+          FROM ${sql.raw(`${P}product_batch`)} pb
+          JOIN ${sql.raw(`${P}product_stock`)} ps ON ps.rowid = pb.fk_product_stock
+          JOIN ${sql.raw(`${P}entrepot`)} e ON e.rowid = ps.fk_entrepot AND e.entity = ${entity}
+          LEFT JOIN ${sql.raw(`${P}product_lot`)} pl
+            ON pl.fk_product = ps.fk_product AND pl.batch = pb.batch
+          WHERE ps.fk_product = ${idProducto} AND pb.qty > 0
+          ORDER BY pl.eatby IS NULL, pl.eatby, pb.rowid`,
+    );
+    return filas.map((f) => ({
+      id: n(f.rowid),
+      lote: texto(f.batch) ?? '',
+      cantidad: texto(f.qty) ?? '0',
+      vence: texto(f.vence),
+      almacen: texto(f.almacen) ?? '',
     }));
   }
 

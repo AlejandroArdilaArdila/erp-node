@@ -28,6 +28,7 @@ import {
   RecepcionesBodegaService,
   RemisionesAccionesService,
   RemisionesBodegaService,
+  RemisionesEdicionService,
   SalidasBodegaService,
   type TienePermisoBodega,
   type TipoRemision,
@@ -62,6 +63,7 @@ export class BodegaWebController {
     private readonly conteo: ConteoBodegaService,
     private readonly remisiones: RemisionesBodegaService,
     private readonly accionesRemision: RemisionesAccionesService,
+    private readonly edicionRemision: RemisionesEdicionService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -293,6 +295,131 @@ export class BodegaWebController {
     @Query('hasta') hasta?: string,
   ) {
     return this.remisiones.listado(actor, await this.tiene(actor), tipo, desde, hasta);
+  }
+
+  @Get('remisiones/:tipo/opciones')
+  @ApiOperation({ summary: 'Condiciones y modos de pago activos para crear o editar remisiones' })
+  async opcionesRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+  ) {
+    return this.edicionRemision.opciones(actor, await this.tiene(actor), tipo);
+  }
+
+  @Get('remisiones/:tipo/terceros')
+  @ApiOperation({
+    summary: 'Clientes (salida) o proveedores (entrada) activos por nombre o documento',
+  })
+  async tercerosRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Query('q') q?: string,
+  ) {
+    return this.edicionRemision.buscarTerceros(actor, await this.tiene(actor), tipo, q);
+  }
+
+  @Get('remisiones/:tipo/productos')
+  @ApiOperation({ summary: 'Productos por ref, nombre o código de barras para una línea' })
+  async productosRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Query('q') q?: string,
+  ) {
+    return this.edicionRemision.buscarProductos(actor, await this.tiene(actor), tipo, q);
+  }
+
+  @Get('remisiones/:tipo/productos/:idProducto/lotes')
+  @ApiOperation({ summary: 'Lotes con existencia del producto, los que vencen primero arriba' })
+  async lotesRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('idProducto', ParseIntPipe) idProducto: number,
+  ) {
+    return this.edicionRemision.lotes(actor, await this.tiene(actor), tipo, idProducto);
+  }
+
+  @Post('remisiones/:tipo')
+  @ApiOperation({ summary: 'Crea una remisión en borrador «(PROVn)»' })
+  @ApiBody({
+    schema: {
+      example: {
+        idTercero: 2,
+        fecha: '2026-12-10',
+        refTercero: 'OC-1',
+        idCondicion: 2,
+        idModo: 4,
+        notaPublica: '',
+        notaPrivada: '',
+      },
+    },
+  })
+  async crearRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicionRemision.crear(actor, await this.tiene(actor), tipo, cuerpo);
+  }
+
+  @Put('remisiones/:tipo/:id')
+  @ApiOperation({ summary: 'Cambia la cabecera de una remisión en borrador' })
+  async cambiarRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    await this.edicionRemision.cambiarCabecera(actor, await this.tiene(actor), tipo, id, cuerpo);
+    return { ok: true };
+  }
+
+  @Post('remisiones/:tipo/:id/lineas')
+  @ApiOperation({ summary: 'Agrega un producto a la remisión en borrador' })
+  @ApiBody({
+    schema: {
+      example: {
+        idProducto: 101,
+        cantidad: '3',
+        precio: '1000',
+        iva: '19',
+        descuento: '10',
+        lotes: [{ idLote: 40, cantidad: '3' }],
+      },
+    },
+  })
+  async agregarLineaRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicionRemision.agregarLinea(actor, await this.tiene(actor), tipo, id, cuerpo);
+  }
+
+  @Put('remisiones/:tipo/:id/lineas/:idLinea')
+  @ApiOperation({ summary: 'Cambia una línea de la remisión en borrador' })
+  async cambiarLineaRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+    @Body() cuerpo: unknown,
+  ) {
+    const tiene = await this.tiene(actor);
+    await this.edicionRemision.cambiarLinea(actor, tiene, tipo, id, idLinea, cuerpo);
+    return { ok: true };
+  }
+
+  @Delete('remisiones/:tipo/:id/lineas/:idLinea')
+  @ApiOperation({ summary: 'Quita una línea de la remisión en borrador' })
+  async eliminarLineaRemision(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo', new ParseEnumPipe(['salida', 'entrada'])) tipo: TipoRemision,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+  ) {
+    await this.edicionRemision.eliminarLinea(actor, await this.tiene(actor), tipo, id, idLinea);
+    return { ok: true };
   }
 
   @Get('remisiones/:tipo/:id')

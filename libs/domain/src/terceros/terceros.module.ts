@@ -46,6 +46,24 @@ export class TercerosService {
     return this.repositorio.marcarCliente(tx, idTercero, conservarProspecto);
   }
 
+  /** Clientes o proveedores activos para un documento (búsqueda de al menos 2 caracteres). */
+  buscarParaDocumento(buscar: string, tipo: 'cliente' | 'proveedor', entity: number) {
+    const q = buscar.trim().slice(0, 100);
+    return q.length < 2
+      ? Promise.resolve([])
+      : this.repositorio.paraDocumento({ buscar: q }, tipo, entity);
+  }
+
+  /** El cliente o proveedor activo de la entidad, o null (dentro de la transacción si se da). */
+  async paraDocumento(
+    id: number,
+    tipo: 'cliente' | 'proveedor',
+    entity: number,
+    tx?: LegacyEjecutor,
+  ) {
+    return (await this.repositorio.paraDocumento({ id }, tipo, entity, tx))[0] ?? null;
+  }
+
   /** Tercero para un pedido (por id o documento), o null. */
   paraPedido(filtro: { id: number } | { siren: string }) {
     return this.repositorio.paraPedido(filtro);

@@ -2,12 +2,21 @@ import { Inject, Injectable } from '@nestjs/common';
 import {
   contactos,
   LEGACY_DB,
+  PREFIJO_LEGADO,
   type LegacyDb,
   type LegacyEjecutor,
   terceros,
   tercerosComerciales,
 } from '@erp/database';
 import { and, asc, eq, inArray, like, or, sql } from 'drizzle-orm';
+
+export interface TerceroParaDocumento {
+  id: number;
+  nombre: string;
+  documento: string | null;
+  idCondicion: number | null;
+  idModo: number | null;
+}
 
 export interface ProveedorAsignado {
   id: number;
@@ -28,6 +37,44 @@ export class TercerosRepositorio {
         client: conservarProspecto ? sql`CASE WHEN client IN (2, 3) THEN 3 ELSE 1 END` : 1,
       })
       .where(eq(terceros.rowid, idTercero));
+  }
+
+  /**
+   * Terceros activos de la entidad para un documento: clientes (client 1 o 3) o proveedores
+   * (fournisseur 1), por nombre, alias o documento, o el tercero `id`. Con la condición y el
+   * modo de pago que tiene para ventas o para compras.
+   */
+  async paraDocumento(
+    filtro: { buscar: string } | { id: number },
+    tipo: 'cliente' | 'proveedor',
+    entity: number,
+    tx?: LegacyEjecutor,
+  ): Promise<TerceroParaDocumento[]> {
+    const T = (t: string) => sql.raw(`${PREFIJO_LEGADO}${t}`);
+    const condicion =
+      'id' in filtro
+        ? sql`s.rowid = ${filtro.id}`
+        : (() => {
+            const p = `%${filtro.buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+            return sql`(s.nom LIKE ${p} OR s.name_alias LIKE ${p} OR s.siren LIKE ${p})`;
+          })();
+    const rol = tipo === 'cliente' ? sql`s.client IN (1, 3)` : sql`s.fournisseur = 1`;
+    const pago =
+      tipo === 'cliente'
+        ? sql`s.cond_reglement AS cond, s.mode_reglement AS modo`
+        : sql`s.cond_reglement_supplier AS cond, s.mode_reglement_supplier AS modo`;
+    const [filas] = (await (tx ?? this.db).execute(
+      sql`SELECT s.rowid, s.nom, s.siren, ${pago} FROM ${T('societe')} s
+          WHERE s.status = 1 AND s.entity IN (0, ${entity}) AND ${rol} AND ${condicion}
+          ORDER BY s.nom LIMIT 30`,
+    )) as unknown as [Array<Record<string, unknown>>];
+    return filas.map((f) => ({
+      id: Number(f.rowid),
+      nombre: typeof f.nom === 'string' ? f.nom : '',
+      documento: typeof f.siren === 'string' && f.siren !== '' ? f.siren : null,
+      idCondicion: Number(f.cond) > 0 ? Number(f.cond) : null,
+      idModo: Number(f.modo) > 0 ? Number(f.modo) : null,
+    }));
   }
 
   /** Proveedores (fournisseur = 1) donde el usuario figura como vendedor. */

@@ -36,6 +36,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { formatoPesos } from '../terceros/formato-tercero';
+import { FormCabeceraRemision, FormLineaRemision } from './formularios-remision';
 import {
   type FichaRemision,
   type LineaRemision,
@@ -46,10 +47,23 @@ import {
 
 const pesos = (v: string | number): string => formatoPesos(String(v));
 
-/** Ficha de consulta de una remisión: datos, líneas con sus lotes, totales y notas. */
+/**
+ * Ficha de una remisión: datos, líneas con sus lotes, totales y notas. En borrador, con «Crear
+ * remisiones…»: A agregar producto, M editar la cabecera, cambiar o quitar cada línea, D validar y
+ * X eliminar.
+ */
 @Component({
   selector: 'erp-ficha-remision',
-  imports: [Atajo, BarraGrilla, GridModule, MatButtonModule, MatIconModule, VistaGrilla],
+  imports: [
+    Atajo,
+    BarraGrilla,
+    FormCabeceraRemision,
+    FormLineaRemision,
+    GridModule,
+    MatButtonModule,
+    MatIconModule,
+    VistaGrilla,
+  ],
   providers: [SortService, FilterService, ToolbarService, ResizeService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -57,8 +71,30 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
     @if (ficha(); as r) {
-      @if (r.puedeCambiar && r.fkStatut === 0) {
+      @if (modo() === 'cabecera') {
+        <erp-form-cabecera-remision
+          [tipo]="tipo()"
+          [ficha]="r"
+          (guardada)="trasGuardar('Cabecera guardada.')"
+          (cancelada)="modo.set('ver')"
+        />
+      } @else if (modo() === 'linea') {
+        <erp-form-linea-remision
+          [tipo]="tipo()"
+          [idRemision]="r.id"
+          [linea]="lineaEnEdicion()"
+          (guardada)="trasGuardar(lineaEnEdicion() ? 'Línea guardada.' : 'Producto agregado.')"
+          (cancelada)="modo.set('ver')"
+        />
+      } @else {
+      @if (editable()) {
         <div class="acciones">
+          <button mat-stroked-button erpAtajo="A" (click)="agregar()" [disabled]="ocupado()">
+            <mat-icon>add_shopping_cart</mat-icon> Agregar producto
+          </button>
+          <button mat-stroked-button erpAtajo="M" (click)="modo.set('cabecera')" [disabled]="ocupado()">
+            <mat-icon>edit</mat-icon> Editar
+          </button>
           @if (r.lineas.length > 0) {
             <button mat-flat-button erpAtajo="D" (click)="validar(r)" [disabled]="ocupado()">
               <mat-icon>check</mat-icon> Validar
@@ -146,6 +182,31 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
           <e-column field="total" headerText="Total" width="140" textAlign="Right">
             <ng-template #template let-l>{{ pesos(l.total) }}</ng-template>
           </e-column>
+          @if (editable()) {
+            <e-column headerText="" width="96" textAlign="Center">
+              <ng-template #template let-l>
+                <button
+                  mat-icon-button
+                  type="button"
+                  [attr.aria-label]="'Cambiar ' + l.producto"
+                  (click)="cambiarLinea(l)"
+                  [disabled]="ocupado()"
+                >
+                  <mat-icon>edit</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  type="button"
+                  class="peligro"
+                  [attr.aria-label]="'Quitar ' + l.producto"
+                  (click)="quitarLinea(l)"
+                  [disabled]="ocupado()"
+                >
+                  <mat-icon>delete</mat-icon>
+                </button>
+              </ng-template>
+            </e-column>
+          }
         </e-columns>
       </ejs-grid>
 
@@ -170,9 +231,7 @@ const pesos = (v: string | number): string => formatoPesos(String(v));
           }
         </dl>
       }
-      <p class="aviso">
-        <mat-icon>info</mat-icon> Crear y editar remisiones y sus líneas sigue en el ERP clásico.
-      </p>
+      }
     } @else if (!error()) {
       <p class="aviso">Cargando…</p>
     }
@@ -241,13 +300,19 @@ export class FichaRemisionBodega {
 
   readonly tipo = input.required<TipoRemision>();
   readonly id = input.required<number>();
-  /** Se validó: la grilla recarga. */
+  /** Se validó o se cambió: la grilla recarga. */
   readonly cambiada = output<{ ref: string }>();
   /** Se eliminó: la grilla recarga y el panel se cierra. */
   readonly eliminada = output<void>();
 
   protected readonly ocupado = signal(false);
+  protected readonly modo = signal<'ver' | 'cabecera' | 'linea'>('ver');
+  protected readonly lineaEnEdicion = signal<LineaRemision | null>(null);
   protected readonly ficha = signal<FichaRemision | null>(null);
+  protected readonly editable = computed(() => {
+    const r = this.ficha();
+    return !!r && r.puedeCambiar && r.fkStatut === 0;
+  });
   protected readonly error = signal<string | null>(null);
   protected readonly pesos = pesos;
   protected readonly conteo = computed(() => {
@@ -259,7 +324,10 @@ export class FichaRemisionBodega {
     effect(() => {
       this.tipo();
       this.id();
-      untracked(() => void this.cargar());
+      untracked(() => {
+        this.modo.set('ver');
+        void this.cargar();
+      });
     });
   }
 
@@ -304,6 +372,44 @@ export class FichaRemisionBodega {
       this.aviso.open(res.mensaje, 'Cerrar', { duration: 5000 });
       this.eliminada.emit();
     });
+  }
+
+  protected agregar(): void {
+    this.lineaEnEdicion.set(null);
+    this.modo.set('linea');
+  }
+
+  protected cambiarLinea(l: LineaRemision): void {
+    this.lineaEnEdicion.set(l);
+    this.modo.set('linea');
+  }
+
+  protected async quitarLinea(l: LineaRemision): Promise<void> {
+    const r = this.ficha();
+    if (!r) return;
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Quitar la línea',
+      mensaje: `Se quita ${l.ref ? l.ref + ' · ' : ''}${l.producto} (${l.cantidad}) de ${r.ref}.`,
+      aceptar: 'Quitar',
+      peligro: true,
+      icono: 'delete',
+    });
+    if (!ok) return;
+    await this.accion(async () => {
+      await this.api.eliminarLinea(this.tipo(), r.id, l.id);
+      this.aviso.open('Línea quitada.', 'Cerrar', { duration: 4000 });
+      this.cambiada.emit({ ref: r.ref });
+      await this.cargar();
+    });
+  }
+
+  protected async trasGuardar(mensaje: string): Promise<void> {
+    this.modo.set('ver');
+    this.lineaEnEdicion.set(null);
+    this.aviso.open(mensaje, 'Cerrar', { duration: 4000 });
+    await this.cargar();
+    const r = this.ficha();
+    if (r) this.cambiada.emit({ ref: r.ref });
   }
 
   private async accion(trabajo: () => Promise<void>): Promise<void> {
@@ -355,6 +461,11 @@ const PLANTILLA = `
     <button mat-flat-button type="button" erpAtajo="B" [disabled]="ocupado()" (click)="cargar()">
       <mat-icon>search</mat-icon> Consultar
     </button>
+    @if (puedeCrear()) {
+      <button mat-stroked-button type="button" erpAtajo="N" (click)="nuevo()">
+        <mat-icon>add</mat-icon> Nueva remisión
+      </button>
+    }
     <div class="tarjetas" aria-label="Resumen de remisiones">
       <div class="tarjeta"><span>Remisiones</span><strong>{{ totales().cantidad | number }}</strong></div>
       @if (tipo === 'salida') {
@@ -431,6 +542,15 @@ const PLANTILLA = `
     </ejs-grid>
   </div>
 
+  @if (creando()) {
+    <erp-panel-lateral
+      [titulo]="tipo === 'salida' ? 'Nueva remisión de salida' : 'Nueva remisión de entrada'"
+      [subtitulo]="titulo"
+      (cerrar)="creando.set(false)"
+    >
+      <erp-form-cabecera-remision [tipo]="tipo" (guardada)="creada($event)" />
+    </erp-panel-lateral>
+  }
   @if (abierta(); as a) {
     <erp-panel-lateral
       [titulo]="a.ref + (a.tercero ? ' · ' + a.tercero : '')"
@@ -483,6 +603,7 @@ const IMPORTS = [
   ClicFila,
   DecimalPipe,
   FichaRemisionBodega,
+  FormCabeceraRemision,
   FormsModule,
   GridModule,
   MatButtonModule,
@@ -498,10 +619,10 @@ type FilaRemision = RemisionListado & { despachoTexto: string };
 /**
  * Bodega (EWM) · Remisiones (reemplaza custom/integrosewm/src/remisiones/list.php y
  * src/remisionesFourn/list.php): remisiones del rango de fechas (por defecto, el mes actual)
- * con sus totales; clic o Enter abre la ficha de consulta en el panel.
- * Ver exige «Ver remisiones de salida/entrada»; exportar, «Exportar remisiones…».
+ * con sus totales; clic o Enter abre la ficha en el panel. Ver exige «Ver remisiones de
+ * salida/entrada»; exportar, «Exportar remisiones…»; crear y editar, «Crear remisiones…».
  *
- * Atajos: D desde, H hasta, B consultar (también Enter en las fechas).
+ * Atajos: D desde, H hasta, B consultar (también Enter en las fechas), N nueva remisión.
  */
 @Directive()
 abstract class RemisionesBodegaBase implements OnInit {
@@ -518,6 +639,8 @@ abstract class RemisionesBodegaBase implements OnInit {
   protected readonly filas = signal<FilaRemision[]>([]);
   protected readonly truncado = signal(false);
   protected readonly puedeExportar = signal(false);
+  protected readonly puedeCrear = signal(false);
+  protected readonly creando = signal(false);
   protected readonly totales = signal({
     cantidad: 0,
     totalSinIva: '0',
@@ -561,11 +684,24 @@ abstract class RemisionesBodegaBase implements OnInit {
       this.totales.set(r.totales);
       this.truncado.set(r.truncado);
       this.puedeExportar.set(r.puedeExportar);
+      this.puedeCrear.set(r.puedeCrear);
     } catch (e) {
       this.error.set(mensajeDeError(e));
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  protected nuevo(): void {
+    this.abierta.set(null);
+    this.creando.set(true);
+  }
+
+  /** El borrador nuevo se abre en el panel para agregarle productos. */
+  protected creada(r: { id: number; ref: string }): void {
+    this.creando.set(false);
+    this.abierta.set({ id: r.id, ref: r.ref, tercero: '' });
+    void this.cargar();
   }
 
   protected abrir(e: RecordClickEventArgs): void {

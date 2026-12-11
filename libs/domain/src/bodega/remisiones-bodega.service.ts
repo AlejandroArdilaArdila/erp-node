@@ -64,7 +64,9 @@ export interface LineaRemision {
   totalSinIva: string;
   total: string;
   esServicio: boolean;
-  lotes: Array<{ lote: string; cantidad: string }>;
+  lotes: Array<{ idLote: number; lote: string; cantidad: string }>;
+  /** Remisión de entrada: la ref. del proveedor (ref_ext). */
+  refProveedor: string;
 }
 
 export interface FichaRemision extends RemisionListado {
@@ -74,6 +76,8 @@ export interface FichaRemision extends RemisionListado {
   validadaPor: string;
   notaPublica: string;
   notaPrivada: string;
+  idCondicion: number | null;
+  idModo: number | null;
   lineas: LineaRemision[];
   /** «Crear remisiones de …»: puede validar o eliminar el borrador. */
   puedeCambiar: boolean;
@@ -189,6 +193,7 @@ export class RemisionesBodegaService {
       hasta: fin,
       truncado,
       puedeExportar: this.puede(actor, tiene, `export_remisiones_${tipo}`),
+      puedeCrear: this.puede(actor, tiene, `create_remisiones_${tipo}`),
       totales: {
         cantidad: remisiones.length,
         totalSinIva: suma('totalSinIva'),
@@ -221,6 +226,8 @@ export class RemisionesBodegaService {
       validadaPor: n.usuario(cabecera.idValidador),
       notaPublica: cabecera.notaPublica,
       notaPrivada: cabecera.notaPrivada,
+      idCondicion: cabecera.idCondicion,
+      idModo: cabecera.idModo,
       lineas: await this.lineasConNombres(lineas),
       puedeCambiar: this.puede(actor, tiene, `create_remisiones_${tipo}`),
     };
@@ -249,7 +256,9 @@ export class RemisionesBodegaService {
         totalSinIva: dec(l.totalSinIva),
         total: dec(l.total),
         esServicio: l.esServicio,
+        refProveedor: l.refExterna,
         lotes: lotesDe[i].map((x) => ({
+          idLote: x.id,
           lote: lotes.get(x.id) ?? `#${x.id}`,
           cantidad: x.cantidad,
         })),

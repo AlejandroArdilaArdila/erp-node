@@ -499,7 +499,8 @@ export interface LineaRemision {
   totalSinIva: string;
   total: string;
   esServicio: boolean;
-  lotes: Array<{ lote: string; cantidad: string }>;
+  lotes: Array<{ idLote: number; lote: string; cantidad: string }>;
+  refProveedor: string;
 }
 
 export interface FichaRemision extends RemisionListado {
@@ -509,8 +510,69 @@ export interface FichaRemision extends RemisionListado {
   validadaPor: string;
   notaPublica: string;
   notaPrivada: string;
+  idCondicion: number | null;
+  idModo: number | null;
   lineas: LineaRemision[];
   puedeCambiar: boolean;
+}
+
+export interface OpcionesRemision {
+  condiciones: Array<{ id: number; nombre: string }>;
+  modos: Array<{ id: number; nombre: string }>;
+}
+
+export interface TerceroRemision {
+  id: number;
+  nombre: string;
+  documento: string | null;
+  idCondicion: number | null;
+  idModo: number | null;
+}
+
+export interface ProductoRemision {
+  id: number;
+  ref: string;
+  nombre: string;
+  descripcion: string;
+  servicio: boolean;
+  /** 0 sin lote, 1 lotes, 2 serie única. */
+  porLotes: number;
+  base: 'HT' | 'TTC';
+  iva: string;
+  precio: string;
+  precioConIva: string;
+  stock: string;
+}
+
+export interface LoteRemision {
+  id: number;
+  lote: string;
+  cantidad: string;
+  vence: string | null;
+  almacen: string;
+}
+
+export interface CabeceraRemision {
+  idTercero: number;
+  fecha: string;
+  refTercero: string;
+  idCondicion: number | null;
+  idModo: number | null;
+  notaPublica: string;
+  notaPrivada: string;
+}
+
+export interface DatosLineaRemision {
+  idProducto?: number;
+  cantidad: string;
+  precio: string;
+  precioIncluyeIva: boolean;
+  iva: string;
+  descuento: string;
+  descuentoEnPesos: boolean;
+  descripcion: string;
+  refProveedor?: string;
+  lotes: Array<{ idLote: number; cantidad: string }>;
 }
 
 export interface ListadoRemisiones {
@@ -518,6 +580,7 @@ export interface ListadoRemisiones {
   hasta: string;
   truncado: boolean;
   puedeExportar: boolean;
+  puedeCrear: boolean;
   totales: { cantidad: number; totalSinIva: string; iva: string; impoconsumo: string; total: string };
   remisiones: RemisionListado[];
 }
@@ -552,5 +615,54 @@ export class RemisionesBodegaApi {
 
   eliminar(tipo: TipoRemision, id: number): Promise<{ mensaje: string }> {
     return firstValueFrom(this.http.delete<{ mensaje: string }>(`${this.base}/${tipo}/${id}`));
+  }
+
+  opciones(tipo: TipoRemision): Promise<OpcionesRemision> {
+    return firstValueFrom(this.http.get<OpcionesRemision>(`${this.base}/${tipo}/opciones`));
+  }
+
+  terceros(tipo: TipoRemision, q: string): Promise<TerceroRemision[]> {
+    return firstValueFrom(
+      this.http.get<TerceroRemision[]>(`${this.base}/${tipo}/terceros`, { params: { q } }),
+    );
+  }
+
+  productos(tipo: TipoRemision, q: string): Promise<ProductoRemision[]> {
+    return firstValueFrom(
+      this.http.get<ProductoRemision[]>(`${this.base}/${tipo}/productos`, { params: { q } }),
+    );
+  }
+
+  lotes(tipo: TipoRemision, idProducto: number): Promise<LoteRemision[]> {
+    return firstValueFrom(
+      this.http.get<LoteRemision[]>(`${this.base}/${tipo}/productos/${idProducto}/lotes`),
+    );
+  }
+
+  crear(tipo: TipoRemision, datos: CabeceraRemision): Promise<{ id: number; ref: string }> {
+    return firstValueFrom(
+      this.http.post<{ id: number; ref: string }>(`${this.base}/${tipo}`, datos),
+    );
+  }
+
+  cambiar(tipo: TipoRemision, id: number, datos: CabeceraRemision): Promise<unknown> {
+    return firstValueFrom(this.http.put(`${this.base}/${tipo}/${id}`, datos));
+  }
+
+  agregarLinea(tipo: TipoRemision, id: number, datos: DatosLineaRemision): Promise<unknown> {
+    return firstValueFrom(this.http.post(`${this.base}/${tipo}/${id}/lineas`, datos));
+  }
+
+  cambiarLinea(
+    tipo: TipoRemision,
+    id: number,
+    idLinea: number,
+    datos: DatosLineaRemision,
+  ): Promise<unknown> {
+    return firstValueFrom(this.http.put(`${this.base}/${tipo}/${id}/lineas/${idLinea}`, datos));
+  }
+
+  eliminarLinea(tipo: TipoRemision, id: number, idLinea: number): Promise<unknown> {
+    return firstValueFrom(this.http.delete(`${this.base}/${tipo}/${id}/lineas/${idLinea}`));
   }
 }
