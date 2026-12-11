@@ -2,6 +2,10 @@ import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { ConstantesService } from '@erp/domain/configuracion';
 import { RecalculoProvisionNomina } from '../liquidacion/recalculo-provision.js';
+import type { PagosEntidadesRepositorio } from './pagos-entidades.repositorio.js';
+import { ProvisionesCalculoService } from './provisiones-calculo.service.js';
+import { ProvisionesConsultaService } from './provisiones-consulta.service.js';
+import { ProvisionesEntidadesService } from './provisiones-entidades.service.js';
 import type { ProvisionesRepositorio } from './provisiones.repositorio.js';
 import { ProvisionesService } from './provisiones.service.js';
 
@@ -96,11 +100,16 @@ function crear(sobre: Record<string, unknown> = {}) {
         ]),
     ),
   } as unknown as ConstantesService;
+  // El mismo fake hace de repositorio de provisiones y de pago a entidades.
+  const r = repo as unknown as ProvisionesRepositorio;
+  const pagos = repo as unknown as PagosEntidadesRepositorio;
+  const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
+  const calculo = new ProvisionesCalculoService(r, transacciones, constantes, reloj);
+  const entidades = new ProvisionesEntidadesService(r, pagos);
   const servicio = new ProvisionesService(
-    repo as unknown as ProvisionesRepositorio,
-    transacciones,
-    constantes,
-    { ahora: () => new Date(2026, 11, 8, 9, 30, 0) },
+    calculo,
+    new ProvisionesConsultaService(r, calculo, entidades, reloj),
+    entidades,
   );
   return { repo, servicio, transacciones };
 }

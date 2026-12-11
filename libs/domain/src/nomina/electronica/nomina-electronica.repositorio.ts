@@ -4,7 +4,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import { EGRESO_VALIDADO } from '../cesantias/cesantias.js';
 import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import { diaSql, listaIds } from '../comun/sql.js';
-import { rangoMes } from '../provisiones/provisiones.repositorio.js';
+import { rangoMes } from '../provisiones/provisiones.sql.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 export type Fila = Record<string, unknown>;

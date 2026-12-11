@@ -6,7 +6,8 @@ import { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import { entero, texto } from '../comun/valores.js';
 import { dv, nitSinDv } from '../pila/pila-formato.js';
 import { CERO } from '../prestaciones/redondeo.js';
-import { ProvisionesRepositorio, rangoMes } from '../provisiones/provisiones.repositorio.js';
+import { ProvisionesRepositorio } from '../provisiones/provisiones.repositorio.js';
+import { rangoMes } from '../provisiones/provisiones.sql.js';
 import {
   armarDocumento,
   type ClaveHora,

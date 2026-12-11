@@ -3,6 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { Decimal } from '@erp/shared';
 import { type EntidadMes, type LineaEntidad, precioDolibarr, repartir } from './pagos-entidades.js';
+import { PagosEntidadesCierreService } from './pagos-entidades-cierre.service.js';
+import { PagosEntidadesCuentasService } from './pagos-entidades-cuentas.service.js';
+import { PagosEntidadesPilaService } from './pagos-entidades-pila.service.js';
 import { PagosEntidadesService } from './pagos-entidades.service.js';
 
 const D = (v: string) => Decimal.desdeTexto(v);
@@ -143,18 +146,31 @@ function armar(
     ),
   };
   const reloj = { ahora: () => new Date('2026-02-10T15:00:00Z') };
-  const s = new PagosEntidadesService(
+  // El mismo fake hace de repositorio de provisiones y de pago a entidades.
+  const cuentas = new PagosEntidadesCuentasService(
     provisiones as never,
+    repo as never,
+    repo as never,
+    constantes as never,
+  );
+  const s = new PagosEntidadesService(
+    repo as never,
     repo as never,
     libres as never,
     egresos as never,
     reloj,
-    constantes as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
-    {} as never,
+    cuentas,
+    new PagosEntidadesCierreService(
+      cuentas,
+      repo as never,
+      repo as never,
+      reloj,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    ),
+    new PagosEntidadesPilaService(cuentas, provisiones as never, repo as never, {} as never),
   );
   return { s, libres, egresos, registros, guardadas };
 }

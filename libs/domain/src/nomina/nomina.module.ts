@@ -22,7 +22,14 @@ import { BaseNominaRepositorio } from './comun/base-nomina.repositorio.js';
 import { ParametrosNominaService } from './comun/parametros-nomina.service.js';
 import { LiquidacionContratoRepositorio } from './liquidacion-contrato/liquidacion-contrato.repositorio.js';
 import { LiquidacionContratoService } from './liquidacion-contrato/liquidacion-contrato.service.js';
+import { PagosEntidadesRepositorio } from './provisiones/pagos-entidades.repositorio.js';
+import { ProvisionesCalculoService } from './provisiones/provisiones-calculo.service.js';
+import { ProvisionesConsultaService } from './provisiones/provisiones-consulta.service.js';
+import { ProvisionesEntidadesService } from './provisiones/provisiones-entidades.service.js';
 import { ProvisionesRepositorio } from './provisiones/provisiones.repositorio.js';
+import { PagosEntidadesCierreService } from './provisiones/pagos-entidades-cierre.service.js';
+import { PagosEntidadesCuentasService } from './provisiones/pagos-entidades-cuentas.service.js';
+import { PagosEntidadesPilaService } from './provisiones/pagos-entidades-pila.service.js';
 import { PagosEntidadesService } from './provisiones/pagos-entidades.service.js';
 import { ProvisionesService } from './provisiones/provisiones.service.js';
 import { Certificado220Repositorio } from './certificado220/certificado220.repositorio.js';
@@ -168,7 +175,14 @@ const PRESTACIONES = [
   LiquidacionContratoRepositorio,
   LiquidacionContratoService,
   ProvisionesRepositorio,
+  PagosEntidadesRepositorio,
+  ProvisionesCalculoService,
+  ProvisionesEntidadesService,
+  ProvisionesConsultaService,
   ProvisionesService,
+  PagosEntidadesCuentasService,
+  PagosEntidadesCierreService,
+  PagosEntidadesPilaService,
   PagosEntidadesService,
 ];
 
