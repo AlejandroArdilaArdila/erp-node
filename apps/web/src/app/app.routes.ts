@@ -52,7 +52,7 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/control-acceso/horarios-usuarios').then((m) => m.HorariosUsuarios),
   'mi-horario': () => import('./paginas/control-acceso/mi-horario').then((m) => m.MiHorario),
   'mis-vacaciones': () =>
-    import('./paginas/nomina/mis-vacaciones').then((m) => m.MisVacaciones),
+    import('./paginas/nomina/libro-vacaciones/mis-vacaciones').then((m) => m.MisVacaciones),
   correo: () => import('./paginas/correo/cuentas-correo').then((m) => m.CuentasCorreo),
   'correo-plantillas': () =>
     import('./paginas/correo/plantillas-correo').then((m) => m.PlantillasCorreo),

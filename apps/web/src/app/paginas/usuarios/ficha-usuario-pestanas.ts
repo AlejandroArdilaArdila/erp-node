@@ -20,8 +20,8 @@ import { FichaUsuario } from './ficha-usuario';
 import { GruposUsuario, TokensUsuario } from './pestanas-usuario';
 import { DocumentosFicha, EventosFicha, NotasFicha } from '../../nucleo/pestanas-ficha';
 import { PestanaEnMigracion } from '../../nucleo/pestana-en-migracion';
-import { CuentasEmpleado } from '../nomina/cuentas-empleado';
-import { PerfilNominaUsuario } from '../nomina/perfil-nomina-usuario';
+import { CuentasEmpleado } from '../nomina/perfil/cuentas-empleado';
+import { PerfilNominaUsuario } from '../nomina/perfil/perfil-nomina-usuario';
 import { TerminalUsuarioComponente } from './terminal-usuario';
 import { nombreUsuario, PestanasUsuarioApi, type UsuarioFicha } from './usuarios-api';
 
