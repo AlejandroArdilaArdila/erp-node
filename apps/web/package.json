@@ -10,9 +10,10 @@
     "format": "prettier --write \"src/**/*.{ts,html,scss,json}\"",
     "format:check": "prettier --check \"src/**/*.{ts,html,scss,json}\"",
     "licencias": "node scripts/licencias.mjs",
-    "prestart": "node scripts/licencias.mjs",
-    "prebuild": "node scripts/licencias.mjs",
-    "pretest": "node scripts/licencias.mjs"
+    "version-erp": "node scripts/version.mjs",
+    "prestart": "node scripts/licencias.mjs && node scripts/version.mjs",
+    "prebuild": "node scripts/licencias.mjs && node scripts/version.mjs",
+    "pretest": "node scripts/licencias.mjs && node scripts/version.mjs"
   },
   "private": true,
   "packageManager": "npm@11.19.1",

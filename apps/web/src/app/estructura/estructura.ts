@@ -15,6 +15,7 @@ import { AvisoHorario } from '../nucleo/aviso-horario';
 import { confirmar } from '../nucleo/confirmacion';
 import { type GrupoMenu, MENU, type ModuloMenu } from '../nucleo/menu';
 import { SesionService } from '../nucleo/sesion.service';
+import { COMMIT_ERP, FECHA_COMPILACION, VERSION_ERP } from '../nucleo/version.generado';
 
 const CLAVE_CONTRAIDO = 'erp.menu.contraido';
 
@@ -96,97 +97,127 @@ function leerContraido(): boolean {
         class="lateral"
         [class.riel]="riel()"
       >
-        <nav aria-label="Menú principal">
-          <a
-            class="item inicio"
-            routerLink="/"
-            [class.activo]="rutaActual() === '/'"
-            [attr.aria-current]="rutaActual() === '/' ? 'page' : null"
-            [matTooltip]="riel() ? 'Inicio' : ''"
-            matTooltipPosition="right"
-            (click)="menuAbierto.set(false)"
-          >
-            <mat-icon>home</mat-icon>
-            @if (!riel()) {
-              <span>Inicio</span>
-            }
-          </a>
+        <div class="columna-menu">
+          <nav aria-label="Menú principal">
+            <a
+              class="item inicio"
+              routerLink="/"
+              [class.activo]="rutaActual() === '/'"
+              [attr.aria-current]="rutaActual() === '/' ? 'page' : null"
+              [matTooltip]="riel() ? 'Inicio' : ''"
+              matTooltipPosition="right"
+              (click)="menuAbierto.set(false)"
+            >
+              <mat-icon>home</mat-icon>
+              @if (!riel()) {
+                <span>Inicio</span>
+              }
+            </a>
 
-          @for (g of menu(); track g.titulo) {
-            @let enUso = g.titulo === grupoActual();
-            @if (riel()) {
-              <button
-                class="item grupo"
-                [class.en-uso]="enUso"
-                [matMenuTriggerFor]="submenu"
-                [matTooltip]="g.titulo"
-                matTooltipPosition="right"
-                [attr.aria-label]="g.titulo"
-              >
-                <mat-icon>{{ g.icono }}</mat-icon>
-              </button>
-              <mat-menu #submenu="matMenu" xPosition="after" class="menu-flotante">
-                <div class="titulo-flotante">{{ g.titulo }}</div>
-                @for (m of g.modulos; track $index) {
-                  @if (m.seccion && m.seccion !== g.modulos[$index - 1]?.seccion) {
-                    <div class="seccion-flotante">{{ m.seccion }}</div>
-                  }
-                  <a
-                    mat-menu-item
-                    [routerLink]="['/m', m.clave]"
-                    [queryParams]="m.consulta ?? null"
-                    [class.activo]="activo(m)"
-                  >
-                    <mat-icon>{{ m.icono }}</mat-icon>
-                    <span>{{ m.titulo }}</span>
-                  </a>
-                }
-              </mat-menu>
-            } @else {
-              <button
-                class="item grupo"
-                [class.en-uso]="enUso"
-                [attr.aria-expanded]="abierto() === g.titulo"
-                [attr.aria-controls]="'grupo-' + $index"
-                (click)="alternarGrupo(g.titulo)"
-              >
-                <mat-icon>{{ g.icono }}</mat-icon>
-                <span>{{ g.titulo }}</span>
-                <mat-icon class="flecha" [class.girada]="abierto() === g.titulo"
-                  >expand_more</mat-icon
+            @for (g of menu(); track g.titulo) {
+              @let enUso = g.titulo === grupoActual();
+              @if (riel()) {
+                <button
+                  class="item grupo"
+                  [class.en-uso]="enUso"
+                  [matMenuTriggerFor]="submenu"
+                  [matTooltip]="g.titulo"
+                  matTooltipPosition="right"
+                  [attr.aria-label]="g.titulo"
                 >
-              </button>
-              <div
-                class="modulos"
-                [id]="'grupo-' + $index"
-                [class.abierto]="abierto() === g.titulo"
-                role="group"
-                [attr.aria-label]="g.titulo"
-              >
-                <div class="modulos-interior">
+                  <mat-icon>{{ g.icono }}</mat-icon>
+                </button>
+                <mat-menu #submenu="matMenu" xPosition="after" class="menu-flotante">
+                  <div class="titulo-flotante">{{ g.titulo }}</div>
                   @for (m of g.modulos; track $index) {
                     @if (m.seccion && m.seccion !== g.modulos[$index - 1]?.seccion) {
-                      <div class="seccion">{{ m.seccion }}</div>
+                      <div class="seccion-flotante">{{ m.seccion }}</div>
                     }
                     <a
-                      class="item modulo"
-                      [class.en-seccion]="!!m.seccion"
+                      mat-menu-item
                       [routerLink]="['/m', m.clave]"
                       [queryParams]="m.consulta ?? null"
                       [class.activo]="activo(m)"
-                      [attr.aria-current]="activo(m) ? 'page' : null"
-                      [attr.tabindex]="abierto() === g.titulo ? null : -1"
-                      (click)="menuAbierto.set(false)"
                     >
                       <mat-icon>{{ m.icono }}</mat-icon>
                       <span>{{ m.titulo }}</span>
                     </a>
                   }
+                </mat-menu>
+              } @else {
+                <button
+                  class="item grupo"
+                  [class.en-uso]="enUso"
+                  [attr.aria-expanded]="abierto() === g.titulo"
+                  [attr.aria-controls]="'grupo-' + $index"
+                  (click)="alternarGrupo(g.titulo)"
+                >
+                  <mat-icon>{{ g.icono }}</mat-icon>
+                  <span>{{ g.titulo }}</span>
+                  <mat-icon class="flecha" [class.girada]="abierto() === g.titulo"
+                    >expand_more</mat-icon
+                  >
+                </button>
+                <div
+                  class="modulos"
+                  [id]="'grupo-' + $index"
+                  [class.abierto]="abierto() === g.titulo"
+                  role="group"
+                  [attr.aria-label]="g.titulo"
+                >
+                  <div class="modulos-interior">
+                    @for (m of g.modulos; track $index) {
+                      @if (m.seccion && m.seccion !== g.modulos[$index - 1]?.seccion) {
+                        <div class="seccion">{{ m.seccion }}</div>
+                      }
+                      <a
+                        class="item modulo"
+                        [class.en-seccion]="!!m.seccion"
+                        [routerLink]="['/m', m.clave]"
+                        [queryParams]="m.consulta ?? null"
+                        [class.activo]="activo(m)"
+                        [attr.aria-current]="activo(m) ? 'page' : null"
+                        [attr.tabindex]="abierto() === g.titulo ? null : -1"
+                        (click)="menuAbierto.set(false)"
+                      >
+                        <mat-icon>{{ m.icono }}</mat-icon>
+                        <span>{{ m.titulo }}</span>
+                      </a>
+                    }
+                  </div>
                 </div>
-              </div>
+              }
             }
-          }
-        </nav>
+          </nav>
+          <footer class="pie-menu" [class.angosto]="riel()">
+            @if (!riel()) {
+              <small class="powered">Powered by</small>
+            }
+            <a
+              class="logo-integros"
+              href="https://www.integros365.com"
+              target="_blank"
+              rel="noopener"
+              matTooltip="Integros 365 · Soluciones Especializadas Empresariales"
+              matTooltipPosition="right"
+            >
+              @if (riel()) {
+                <img
+                  class="icono"
+                  src="integros365-icono.png"
+                  alt="Integros 365"
+                  width="96"
+                  height="90"
+                />
+              } @else {
+                <img src="integros365.png" alt="Integros 365" width="360" height="138" />
+              }
+            </a>
+            <small class="version" [matTooltip]="detalleVersion" matTooltipPosition="right"
+              >v{{ version }}</small
+            >
+          </footer>
+        </div>
       </mat-sidenav>
       <mat-sidenav-content class="contenido">
         <router-outlet />
@@ -264,6 +295,56 @@ function leerContraido(): boolean {
     }
     .lateral.riel {
       width: 4.25rem;
+    }
+    .columna-menu {
+      display: flex;
+      flex-direction: column;
+      min-height: 100%;
+    }
+    .columna-menu nav {
+      flex: 1;
+    }
+    /* Pie del menú: Powered by Integros 365 (enlace a su sitio) y la versión del software. */
+    .pie-menu {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.2rem;
+      padding: 0.75rem 0.5rem 0.6rem;
+      border-top: 1px solid var(--erp-menu-borde, var(--mat-sys-outline-variant));
+      color: var(--erp-menu-tenue, var(--mat-sys-on-surface-variant));
+    }
+    .pie-menu .powered {
+      font-size: 0.68rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      opacity: 0.8;
+    }
+    .logo-integros {
+      display: block;
+      line-height: 0;
+      opacity: 0.9;
+      transition: opacity 150ms;
+    }
+    .logo-integros:hover,
+    .logo-integros:focus-visible {
+      opacity: 1;
+    }
+    .logo-integros:focus-visible {
+      outline: 2px solid var(--erp-menu-acento, var(--mat-sys-primary));
+      outline-offset: 2px;
+    }
+    .logo-integros img {
+      width: 7.5rem;
+      height: auto;
+    }
+    .pie-menu.angosto .logo-integros img.icono {
+      width: 2rem;
+    }
+    .pie-menu .version {
+      font-size: 0.7rem;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.8;
     }
     nav {
       display: flex;
@@ -420,6 +501,9 @@ function leerContraido(): boolean {
 })
 export class Estructura {
   protected readonly sesion = inject(SesionService);
+  /** Versión del software al pie del menú (la genera scripts/version.mjs al compilar). */
+  protected readonly version = VERSION_ERP;
+  protected readonly detalleVersion = `Versión ${VERSION_ERP}${COMMIT_ERP ? ` (${COMMIT_ERP})` : ''} · compilada el ${FECHA_COMPILACION.split('-').reverse().join('/')}`;
   private readonly router = inject(Router);
   private readonly dialogo = inject(MatDialog);
   private readonly apariencia = inject(AparienciaService);

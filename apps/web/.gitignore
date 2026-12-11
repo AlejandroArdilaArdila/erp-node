@@ -46,3 +46,6 @@ Thumbs.db
 # Claves de licencia de componentes (scripts/licencias.mjs)
 /.licencias.json
 /src/app/nucleo/licencias.generado.ts
+
+# Versión del software al pie del menú (scripts/version.mjs)
+/src/app/nucleo/version.generado.ts
