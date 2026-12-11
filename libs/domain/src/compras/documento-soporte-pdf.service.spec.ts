@@ -60,21 +60,27 @@ function crear(o: { estado?: string; tipo?: string; envio?: Error; agenda?: bool
   const constantes = {
     valores: vi.fn(async (c: string[]) => new Map(c.map((k) => [k, valores[k] ?? '']))),
   };
-  const sendMail = vi.fn(async () => {
-    if (o.envio) throw o.envio;
-  });
-  const correo = { transporte: vi.fn(() => ({ sendMail })) };
+  const envio = {
+    preparar: vi.fn(async (_a: unknown, doc: unknown) => ({ doc })),
+    enviar: vi.fn(
+      async (_a: unknown, _d: unknown, _e: unknown, archivos: (c: string) => Promise<unknown>) => {
+        if (o.envio) throw o.envio;
+        await archivos('pdf');
+        return { id: 31, remitente: 'compras@empresa.co', mensaje: 'En cola' };
+      },
+    ),
+  };
   const servicio = new DocumentoSoportePdfService(
     facturas as never,
     consulta as never,
     edicion as never,
     transacciones as never,
     constantes as never,
-    correo as never,
+    envio as never,
     { dolibarrDocumentsRoot: '' } as never,
     { ahora: () => new Date(2026, 11, 6, 9, 0, 0) },
   );
-  return { servicio, sendMail, edicion };
+  return { servicio, envio, edicion };
 }
 
 describe('DocumentoSoportePdfService', () => {
@@ -88,57 +94,78 @@ describe('DocumentoSoportePdfService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('correo: propone el del proveedor; envía con el PDF y después deja el evento de la agenda', async () => {
-    const { servicio, sendMail, edicion } = crear();
-    await expect(servicio.propuestaCorreo(USUARIO, 90, TODOS)).resolves.toEqual({
-      para: 'juan@correo.co',
-      asunto: 'Mercaboy · Documento soporte DS12',
+  it('correo: propone el proveedor y sus variables; encola con el PDF y deja el evento', async () => {
+    const { servicio, envio, edicion } = crear();
+    const pdf = vi.spyOn(servicio, 'pdf').mockResolvedValue({
+      nombre: 'DS12.pdf',
+      contenido: Buffer.from('%PDF'),
+      datos: {} as never,
     });
-    await expect(
-      servicio.enviarCorreo(USUARIO, 90, { para: 'juan@correo.co; otro@correo.co' }, TODOS),
-    ).resolves.toEqual({ ok: true, para: 'juan@correo.co, otro@correo.co' });
-    expect(sendMail).toHaveBeenCalledWith(
+    await servicio.prepararCorreo(USUARIO, 90, TODOS, null);
+    expect(envio.preparar).toHaveBeenCalledWith(
+      USUARIO,
       expect.objectContaining({
-        to: ['juan@correo.co', 'otro@correo.co'],
-        subject: 'Mercaboy · Documento soporte DS12',
-        attachments: [expect.objectContaining({ filename: 'DS12.pdf' })],
+        tipo: 'documento_soporte',
+        refDocumento: 'DS12',
+        para: ['juan@correo.co'],
+        valores: expect.objectContaining({
+          EMPRESA: 'Mercaboy',
+          TERCERO: 'Juan',
+          FECHA: '02/12/2026',
+          CUFE: 'cuds1',
+        }),
+        adjuntos: [{ clave: 'pdf', nombre: 'DS12.pdf', marcado: true }],
       }),
+      null,
     );
+    await expect(
+      servicio.enviarCorreo(
+        USUARIO,
+        90,
+        {
+          para: ['juan@correo.co'],
+          asunto: 'Soporte DS12',
+          html: '<p>Hola</p>',
+          adjuntos: ['pdf'],
+        },
+        TODOS,
+      ),
+    ).resolves.toEqual({ id: 31, remitente: 'compras@empresa.co', mensaje: 'En cola' });
+    expect(pdf).toHaveBeenCalled();
     expect(edicion.registrarEvento).toHaveBeenCalledWith(
       'TX',
       expect.objectContaining({
         codigo: 'AC_BILL_SUPPLIER_SENTBYMAIL',
-        idFactura: 90,
+        etiqueta: 'Factura de proveedor DS12 enviada por e-mail',
+        nota: 'Autor: c\nDestinatario: juan@correo.co\nAsunto: Soporte DS12\nCuerpo:\nHola\nAdjunto: DS12.pdf',
         idTercero: 136,
         ahora: '2026-12-06 09:00:00',
-        correo: {
-          de: 'facturas@mercaboy.com',
-          para: 'juan@correo.co, otro@correo.co',
-          asunto: 'Mercaboy · Documento soporte DS12',
-        },
+        correo: { de: 'compras@empresa.co', para: 'juan@correo.co', asunto: 'Soporte DS12' },
       }),
     );
-    expect(sendMail.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(envio.enviar.mock.invocationCallOrder[0]).toBeLessThan(
       edicion.registrarEvento.mock.invocationCallOrder[0],
     );
   });
 
-  it('correo: en borrador, destinatario inválido, sin permiso o si falla el envío no deja evento', async () => {
+  it('correo: en borrador, sin permiso o si falla el encolado no deja evento', async () => {
     await expect(
-      crear({ estado: 'borrador' }).servicio.enviarCorreo(USUARIO, 90, { para: 'a@b.co' }, TODOS),
+      crear({ estado: 'borrador' }).servicio.prepararCorreo(USUARIO, 90, TODOS, null),
     ).rejects.toMatchObject(error(/en borrador/));
-    await expect(
-      crear().servicio.enviarCorreo(USUARIO, 90, { para: 'no-es-correo' }, TODOS),
-    ).rejects.toMatchObject(error(/no es un correo válido/));
     await expect(
       crear().servicio.enviarCorreo(USUARIO, 90, { para: 'a@b.co' }, () => false),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    const falla = crear({ envio: new Error('smtp') });
+    const falla = crear({ envio: new ConflictException({ error: 'Sin cuenta de correo' }) });
     await expect(
       falla.servicio.enviarCorreo(USUARIO, 90, { para: 'a@b.co' }, TODOS),
-    ).rejects.toMatchObject(error(/No se pudo enviar el correo/));
+    ).rejects.toMatchObject(error(/Sin cuenta/));
     expect(falla.edicion.registrarEvento).not.toHaveBeenCalled();
     const sinAgenda = crear({ agenda: false });
+    vi.spyOn(sinAgenda.servicio, 'pdf').mockResolvedValue({
+      nombre: 'DS12.pdf',
+      contenido: Buffer.from('%PDF'),
+      datos: {} as never,
+    });
     await sinAgenda.servicio.enviarCorreo(USUARIO, 90, { para: 'a@b.co' }, TODOS);
     expect(sinAgenda.edicion.registrarEvento).not.toHaveBeenCalled();
   });

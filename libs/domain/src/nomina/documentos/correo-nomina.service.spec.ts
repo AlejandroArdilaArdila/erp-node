@@ -19,7 +19,7 @@ const nomina = {
   pago: '2026-02-28',
 };
 
-function crear(estado = 2) {
+function crear(estado = 2, conCuenta = true) {
   const enviados: Array<Record<string, unknown>> = [];
   const historial: unknown[] = [];
   const repo = {
@@ -60,7 +60,18 @@ function crear(estado = 2) {
       registrarHistorial: (_tx: unknown, d: unknown) => (historial.push(d), Promise.resolve(1)),
     } as never,
     { valores: () => Promise.resolve(valores) } as never,
-    { enviar: (m: Record<string, unknown>) => (enviados.push(m), Promise.resolve()) } as never,
+    {
+      encolar: (m: Record<string, unknown>) => (
+        enviados.push(m),
+        Promise.resolve({ id: 1, remitente: 'nomina@empresa.co', mensaje: 'En cola' })
+      ),
+    } as never,
+    {
+      cuentaPara: () =>
+        Promise.resolve(
+          conCuenta ? { remitente: 'nomina@empresa.co', nombreRemitente: 'Nómina' } : null,
+        ),
+    } as never,
     { ejecutar: (fn: (tx: unknown) => unknown) => fn({}) } as never,
     { ahora: () => new Date('2026-03-01T10:00:00') },
   );
@@ -87,38 +98,47 @@ describe('CorreoNominaService', () => {
     });
   });
 
-  it('datos: remitentes, plantilla predeterminada y empleados', async () => {
+  it('datos: la cuenta de nómina como remitente, plantilla predeterminada y empleados', async () => {
     const r = await c.s.datos(actor, 6);
     expect(r.status).toBe(1);
     if (r.status !== 1) return;
-    expect(r.remitentes.map((x) => x.id)).toEqual(['user', 'company']);
+    expect(r.remitentes).toEqual([{ id: 'cuenta', texto: 'Nómina <nomina@empresa.co>' }]);
     expect(r.plantilla).toBe(45);
     expect(r.empleados[0]).toMatchObject({ email: 'ana@empresa.co', emailValido: true });
   });
 
-  it('envío directo: plantilla, variables, adjunto e historial', async () => {
+  it('envío directo: a la cola con plantilla, variables, adjunto, lote e historial', async () => {
     const r = await c.s.enviar(actor, 6, { fk_user: 140, directo: 1 });
-    expect(r).toEqual({ status: 1, msg: 'Enviado', email: 'ana@empresa.co' });
+    expect(r).toEqual({ status: 1, msg: 'En cola', email: 'ana@empresa.co' });
     expect(c.enviados[0]).toMatchObject({
-      to: 'ana@empresa.co',
-      subject: 'Pago NOM-2026-2-II',
-      html: 'Hola Ana Pérez',
+      tipo: 'nomina',
+      para: ['ana@empresa.co'],
+      cc: [],
+      asunto: 'Pago NOM-2026-2-II',
+      // La plantilla en texto plano pasa a HTML.
+      html: '<p>Hola Ana Pérez</p>',
+      lote: 'desprendibles-6',
     });
-    expect((c.enviados[0].attachments as Array<{ filename: string }>)[0].filename).toBe(
+    expect((c.enviados[0].adjuntos as Array<{ nombre: string }>)[0].nombre).toBe(
       'Desprendible NOM-2026-2-II Ana Perez.pdf',
     );
     expect(c.historial).toHaveLength(1);
   });
 
-  it('rechaza remitente inexistente y copia inválida', async () => {
-    expect((await c.s.enviar(actor, 6, { fk_user: 140, fromtype: 'otro', subject: 'x' })).msg).toBe(
-      'Elige quién envía el correo.',
-    );
+  it('sin cuenta de correo para nómina no encola ni registra', async () => {
+    const t = crear(2, false);
+    const r = await t.s.enviar(actor, 6, { fk_user: 140, directo: 1 });
+    expect(r).toMatchObject({ status: 0, msg: expect.stringContaining('Administración › Correo') });
+    expect(t.enviados).toHaveLength(0);
+    expect(t.historial).toHaveLength(0);
+  });
+
+  it('rechaza una copia inválida', async () => {
     expect(
       (
         await c.s.enviar(actor, 6, {
           fk_user: 140,
-          fromtype: 'user',
+          fromtype: 'cuenta',
           subject: 'x',
           sendtocc: 'mal',
         })

@@ -28,8 +28,9 @@ const presupuesto = (estado: number) => ({
   lineas: [],
 });
 
-function armar(opciones: { estado?: number; avanzados?: boolean; falla?: boolean } = {}) {
-  const enviados: Array<Record<string, unknown>> = [];
+function armar(
+  opciones: { estado?: number; avanzados?: boolean; externos?: number[]; falla?: boolean } = {},
+) {
   const registrarEnvio = vi.fn(() => Promise.resolve());
   const constantes = {
     valores: (claves: string[]) =>
@@ -43,11 +44,23 @@ function armar(opciones: { estado?: number; avanzados?: boolean; falla?: boolean
                 : '0'
               : k === 'MAIN_INFO_SOCIETE_NOM'
                 ? 'Empresa'
-                : '',
+                : k === 'MAIN_MAIL_AUTOCOPY_PROPOSAL_TO'
+                  ? 'archivo@x.co'
+                  : '',
           ]),
         ),
       ),
     descifrar: (v: string) => v,
+  };
+  const envio = {
+    preparar: vi.fn((_a: unknown, doc: unknown) => Promise.resolve(doc)),
+    enviar: vi.fn(
+      async (_a: unknown, _d: unknown, _e: unknown, archivos: (c: string) => Promise<unknown>) => {
+        if (opciones.falla) throw new Error('No se pudo generar el PDF.');
+        await archivos('pdf');
+        return { id: 4, remitente: 'Ventas <ventas@x.co>', mensaje: 'En cola' };
+      },
+    ),
   };
   const servicio = new PresupuestosDocumentoService(
     { ficha: () => Promise.resolve({}) } as never,
@@ -61,80 +74,116 @@ function armar(opciones: { estado?: number; avanzados?: boolean; falla?: boolean
           correo: 'ana@x.co',
           celular: '',
           telefono: '',
-          firma: '',
+          firma: 'Ana Gómez\nVentas',
         }),
       contactosCliente: () =>
         Promise.resolve([{ id: 5, nombre: 'Luis', apellido: 'Paz', correo: 'luis@x.co' }]),
-      contactosPresupuesto: () => Promise.resolve([]),
-      plantillas: () => Promise.resolve([]),
+      contactosPresupuesto: () => Promise.resolve(opciones.externos ?? []),
       comercial: () => Promise.resolve(null),
     } as never,
     { registrarEnvio } as never,
     constantes as never,
-    {
-      transporte: () => ({
-        sendMail: (m: Record<string, unknown>) => {
-          if (opciones.falla) return Promise.reject(new Error('smtp: clave inválida'));
-          enviados.push(m);
-          return Promise.resolve({});
-        },
-      }),
-    } as never,
+    envio as never,
     { dolibarrUrlPublica: '', dolibarrInstanceKey: 'k', dolibarrDocumentsRoot: '' } as never,
   );
-  return { servicio, enviados, registrarEnvio };
+  vi.spyOn(servicio, 'pdf').mockResolvedValue({
+    nombre: 'PR2612-0007.pdf',
+    contenido: Buffer.from('%PDF'),
+  });
+  return { servicio, envio, registrarEnvio };
 }
 const actor = { id: 1, login: 'ana', nombre: 'Ana', admin: false, entity: 1 } as never;
 const todo = () => true;
-const entrada = {
-  remitente: 'user',
-  destinatarios: ['thirdparty', 5],
-  asunto: 'Propuesta',
-  mensaje: '<p>Hola</p>',
-  adjuntar: false,
-};
 
-describe('PresupuestosDocumentoService.enviarCorreo', () => {
-  it('envía al cliente y a su contacto y después registra el evento', async () => {
-    const { servicio, enviados, registrarEnvio } = armar();
-    const r = await servicio.enviarCorreo(actor, 7, entrada, todo);
-    expect(r.para).toBe('Cliente  SA <cliente@x.co>,Luis Paz <luis@x.co>');
-    expect(enviados[0]).toMatchObject({ from: 'Ana Gómez <ana@x.co>', subject: 'Propuesta' });
+describe('PresupuestosDocumentoService: correo por la cola', () => {
+  it('propone el cliente, las variables del ERP clásico y el PDF', async () => {
+    const { servicio, envio } = armar();
+    await servicio.prepararCorreo(actor, 7, todo, 12);
+    const [, doc, plantilla] = envio.preparar.mock.calls[0] as unknown as [
+      unknown,
+      { para: string[]; valores: Record<string, string>; adjuntos: unknown },
+      number,
+    ];
+    expect(plantilla).toBe(12);
+    expect(doc.para).toEqual(['cliente@x.co']);
+    expect(doc.valores).toMatchObject({
+      REF: 'PR2612-0007',
+      TERCERO: 'Cliente, SA',
+      TERCERO_NIT: '9',
+      FECHA: '07/12/2026',
+      TOTAL: '$ 1.190',
+      EMPRESA: 'Empresa',
+      // Sin URL pública no hay enlace de firma: la variable queda vacía.
+      ONLINE_SIGN_BUTTON: '',
+      // La firma en texto plano pasa a HTML.
+      USER_SIGNATURE: '<p>Ana Gómez<br>Ventas</p>',
+    });
+    expect(doc.valores).toHaveProperty('PROPAL_LINES_TABLE');
+    expect(doc.adjuntos).toEqual([{ clave: 'pdf', nombre: 'PR2612-0007.pdf', marcado: true }]);
+  });
+
+  it('con contactos externos en el presupuesto, ellos son los destinatarios', async () => {
+    const { servicio, envio } = armar({ externos: [5] });
+    await servicio.prepararCorreo(actor, 7, todo, null);
+    expect((envio.preparar.mock.calls[0][1] as { para: string[] }).para).toEqual(['luis@x.co']);
+  });
+
+  it('encola con la copia oculta automática y registra el evento con el contacto', async () => {
+    const { servicio, envio, registrarEnvio } = armar();
+    const r = await servicio.enviarCorreo(
+      actor,
+      7,
+      {
+        para: ['cliente@x.co', 'luis@x.co'],
+        asunto: 'Propuesta',
+        html: '<p>Hola</p>',
+        adjuntos: ['pdf'],
+      },
+      todo,
+    );
+    expect(r).toEqual({ id: 4, remitente: 'Ventas <ventas@x.co>', mensaje: 'En cola' });
+    expect(envio.enviar.mock.calls[0][2]).toMatchObject({ cco: ['archivo@x.co'] });
     expect(registrarEnvio).toHaveBeenCalledWith(
       actor,
       7,
       expect.objectContaining({
-        etiqueta: 'Correo electrónico enviado por Ana Gómez a Cliente  SA...',
-        correo: expect.objectContaining({ contactos: [5] }) as unknown,
+        etiqueta: 'Correo electrónico enviado por Ventas a cliente@x.co...',
+        idTercero: 3,
+        correo: expect.objectContaining({
+          de: 'Ventas <ventas@x.co>',
+          copiaOculta: 'archivo@x.co',
+          contactos: [5],
+        }) as unknown,
       }),
     );
+    expect(
+      (registrarEnvio.mock.calls[0] as unknown as [unknown, unknown, { nota: string }])[2].nota,
+    ).toContain('Archivos y documentos adjuntos: PR2612-0007.pdf');
   });
 
-  it('Corrige integros: rechaza un contacto que no es del cliente', async () => {
-    const { servicio, enviados } = armar();
-    await expect(
-      servicio.enviarCorreo(actor, 7, { ...entrada, destinatarios: [99] }, todo),
-    ).rejects.toMatchObject({ status: 400 });
-    expect(enviados).toHaveLength(0);
-  });
-
-  it('si el correo falla no registra nada ni muestra el error interno', async () => {
+  it('si no se pudo encolar no registra el evento', async () => {
     const { servicio, registrarEnvio } = armar({ falla: true });
-    const e = await servicio.enviarCorreo(actor, 7, entrada, todo).catch((x: unknown) => x);
-    expect(JSON.stringify((e as { response: unknown }).response)).not.toContain('smtp');
+    await expect(
+      servicio.enviarCorreo(
+        actor,
+        7,
+        { para: ['a@x.co'], html: '<p>x</p>', adjuntos: ['pdf'] },
+        todo,
+      ),
+    ).rejects.toThrow();
     expect(registrarEnvio).not.toHaveBeenCalled();
   });
 
   it('en borrador no se envía', async () => {
     const { servicio } = armar({ estado: 0 });
-    await expect(servicio.enviarCorreo(actor, 7, entrada, todo)).rejects.toMatchObject({
+    await expect(servicio.prepararCorreo(actor, 7, todo, null)).rejects.toMatchObject({
       status: 409,
     });
   });
 
   it('con permisos avanzados exige «enviar presupuestos»', async () => {
     const { servicio } = armar({ avanzados: true });
-    await expect(servicio.enviarCorreo(actor, 7, entrada, () => false)).rejects.toMatchObject({
+    await expect(servicio.enviarCorreo(actor, 7, {}, () => false)).rejects.toMatchObject({
       status: 403,
     });
   });

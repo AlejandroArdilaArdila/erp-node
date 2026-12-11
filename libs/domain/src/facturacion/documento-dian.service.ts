@@ -197,6 +197,13 @@ export class DocumentoDianService {
     return this.repositorio.idTerceroDeFactura(id);
   }
 
+  /** Correo del tercero (para sugerirlo al enviar un documento); vacío si no tiene. */
+  async correoTercero(idTercero: number): Promise<string> {
+    const c = await this.repositorio.cliente(idTercero);
+    const email = c?.email;
+    return typeof email === 'string' ? email.trim() : '';
+  }
+
   /** armarDocumento de apipos: mismas fuentes y reglas que el PDF de la card del ERP. */
   async armarDocumento(id: number): Promise<DocumentoDian> {
     const f = await this.repositorio.factura(id);

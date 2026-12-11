@@ -409,7 +409,7 @@ export class DotacionEntregasService {
     const nueva = await this.entregaCompleta(this.lectura(), idEntrega, actor.entity);
     if (nueva.estado === 'ENTREGADO' && antes.estado !== 'ENTREGADO') {
       const p = await this.periodo(actor.entity, nueva.fk_periodo);
-      await this.avisos.entregaRegistrada(cfg, nueva, p?.label ?? '');
+      await this.avisos.entregaRegistrada(cfg, actor.entity, nueva, p?.label ?? '');
     }
     return nueva;
   }

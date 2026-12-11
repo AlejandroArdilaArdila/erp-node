@@ -42,7 +42,7 @@ const desprendibles = {
     contenido: ZIP,
   })),
   correoDatos: vi.fn(async () => ({ status: 1, empleados: [] })),
-  enviarCorreo: vi.fn(async () => ({ status: 1, msg: 'Enviado', email: 'ana@x.co' })),
+  enviarCorreo: vi.fn(async () => ({ status: 1, msg: 'En cola', email: 'ana@x.co' })),
   listarDocumentos: vi.fn(async () => ({ documentos: [], maximoBytes: 1, editable: false })),
   abrirDocumento: vi.fn(async () => ({
     flujo: Readable.from([Buffer.from('hola')]),
@@ -127,7 +127,7 @@ describe('Desprendibles de nómina web (e2e)', () => {
     expect(desprendibles.enviarCorreo).not.toHaveBeenCalled();
     await con(http().post('/api/web/nomina/desprendibles/nominas/12/correo'), EDITOR)
       .send(envio)
-      .expect(200, { status: 1, msg: 'Enviado', email: 'ana@x.co' });
+      .expect(200, { status: 1, msg: 'En cola', email: 'ana@x.co' });
     expect(desprendibles.enviarCorreo).toHaveBeenCalledWith(quien(5), 12, envio);
   });
 

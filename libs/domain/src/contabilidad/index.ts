@@ -86,6 +86,16 @@ export {
 } from './notas-generadas.service.js';
 export { NotaContablePdfService } from './nota-contable-pdf.service.js';
 export {
+  ComprobantePdfService,
+  type OpcionesDescargaComprobante,
+} from './comprobante-pdf.service.js';
+export {
+  type DatosComprobantePdf,
+  maquetarComprobante,
+  type TipoComprobantePdf,
+} from './comprobante-pdf.js';
+export { type FilaAsientoPdf, tablaAsientosPdf } from './nota-contable-pdf.js';
+export {
   CierreFiscalService,
   type CuentaResultado,
   type VistaPreviaCierre,

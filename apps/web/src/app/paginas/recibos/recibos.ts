@@ -36,6 +36,8 @@ import type { PagoRegistrado } from '../facturas/facturas-api';
 import { CobroACliente } from './cobro-a-cliente';
 import { ESTADOS_RECIBO as ESTADOS, FichaRecibo, TIPOS_RECIBO as TIPOS } from './ficha-recibo';
 import { ORDENABLES_RECIBO, type ReciboFicha, type ReciboFila, RecibosApi } from './recibos-api';
+import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 
 const TIPOS_FILTRO: OpcionFiltro[] = [
   { valor: '1', texto: 'Abono' },
@@ -75,6 +77,8 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
 @Component({
   selector: 'erp-recibos',
   imports: [
+    BotonEnvioMasivo,
+    EnvioMasivo,
     Atajo,
     BarraGrilla,
     CobroACliente,
@@ -113,6 +117,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
     >
       <ejs-grid
         #grilla
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
         erpVistaGrilla="recibos-caja"
         #vista="vistaGrilla"
         [dataSource]="c.datos()"
@@ -146,9 +151,17 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
             (csv)="exportar('csv')"
             (recargar)="c.cargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            <erp-boton-envio-masivo
+              [grilla]="grilla"
+              nombre="recibos de caja"
+              (abrir)="masivo.set($event)"
+            />
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
+          <e-column type="checkbox" width="46" />
+          <e-column field="id" [isPrimaryKey]="true" headerText="Id" [visible]="false" />
           <e-column field="ref" headerText="Referencia" width="160">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
@@ -249,6 +262,14 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
           />
         </erp-panel-lateral>
       }
+    }
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/recibos"
+        nombre="recibos de caja"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
     }
   `,
   styles: `
@@ -389,6 +410,14 @@ export class RecibosPagina {
   private readonly sesion = inject(SesionService);
   private readonly aviso = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  /** Envío masivo por correo de los elegidos (CO5). */
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    void this.c.cargar();
+  }
   private readonly vista = viewChild<VistaGrilla>('vista');
 
   protected readonly pesos = formatoPesos;

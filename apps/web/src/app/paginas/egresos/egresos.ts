@@ -43,6 +43,8 @@ import {
   EgresosApi,
   ORDENABLES_EGRESO,
 } from './egresos-api';
+import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 
 const TIPOS_FILTRO: OpcionFiltro[] = [
   { valor: '1', texto: 'Pago' },
@@ -81,6 +83,8 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
 @Component({
   selector: 'erp-egresos',
   imports: [
+    BotonEnvioMasivo,
+    EnvioMasivo,
     AnticipoForm,
     Atajo,
     BarraGrilla,
@@ -132,6 +136,7 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
     >
       <ejs-grid
         #grilla
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
         erpVistaGrilla="egresos"
         #vista="vistaGrilla"
         [dataSource]="c.datos()"
@@ -165,9 +170,17 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
             (csv)="exportar('csv')"
             (recargar)="c.cargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            <erp-boton-envio-masivo
+              [grilla]="grilla"
+              nombre="egresos"
+              (abrir)="masivo.set($event)"
+            />
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
+          <e-column type="checkbox" width="46" />
+          <e-column field="id" [isPrimaryKey]="true" headerText="Id" [visible]="false" />
           <e-column field="ref" headerText="Referencia" width="160">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
@@ -283,6 +296,14 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
           />
         </erp-panel-lateral>
       }
+    }
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/egresos"
+        nombre="egresos"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
     }
   `,
   styles: `
@@ -423,6 +444,14 @@ export class EgresosPagina {
   private readonly sesion = inject(SesionService);
   private readonly aviso = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  /** Envío masivo por correo de los elegidos (CO5). */
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    void this.c.cargar();
+  }
   private readonly vista = viewChild<VistaGrilla>('vista');
 
   protected readonly pesos = formatoPesos;

@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -16,7 +17,8 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { RecibosCajaService } from '@erp/domain/facturacion';
+import type { CorreoEncolado, PreparacionCorreo } from '@erp/domain/correo';
+import { RecibosCajaDocumentoService, RecibosCajaService } from '@erp/domain/facturacion';
 
 /**
  * Recibos de caja de la aplicación web: listado, ficha, clientes para cobrar y anular borradores.
@@ -28,7 +30,10 @@ import { RecibosCajaService } from '@erp/domain/facturacion';
 @UseGuards(SesionWebGuard)
 @PermisoWeb('integros.recibos.write')
 export class RecibosCajaWebController {
-  constructor(private readonly recibos: RecibosCajaService) {}
+  constructor(
+    private readonly recibos: RecibosCajaService,
+    private readonly documento: RecibosCajaDocumentoService,
+  ) {}
 
   @Post('consulta')
   @HttpCode(200)
@@ -47,6 +52,48 @@ export class RecibosCajaWebController {
   @ApiOperation({ summary: 'Recibos de caja que abonan una factura de venta (con lo aplicado)' })
   deFactura(@Param('id', ParseIntPipe) id: number) {
     return this.recibos.deFactura(id);
+  }
+
+  @Get(':id/pdf')
+  @ApiOperation({
+    summary: 'PDF del recibo de caja (papel LETTER|LEGAL, copias 1|2, cuenta 0|1, detalle 0|1)',
+  })
+  async pdf(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query() consulta: Record<string, unknown>,
+  ): Promise<StreamableFile> {
+    const r = await this.documento.pdf(actor, id, consulta);
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
+  }
+
+  @Get(':id/correo')
+  @ApiOperation({ summary: 'Panel «Enviar por correo» del recibo de caja' })
+  prepararCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('plantilla') plantilla?: string,
+  ): Promise<PreparacionCorreo> {
+    const p = Number(plantilla);
+    return this.documento.prepararCorreo(
+      actor,
+      id,
+      plantilla && Number.isInteger(p) && p > 0 ? p : null,
+    );
+  }
+
+  @Post(':id/correo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Deja el recibo de caja en la cola de correo con su PDF' })
+  enviarCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<CorreoEncolado> {
+    return this.documento.enviarCorreo(actor, id, cuerpo);
   }
 
   @Get(':id')

@@ -164,35 +164,58 @@ export function anchosColumnasAsientos(
   return ordenados;
 }
 
-/** imprimirAsientosContables con tipoDocumento «Notas Contables». Devuelve la y siguiente. */
-function tablaAsientos(
+/** Un movimiento del asiento en la tabla del PDF. */
+export interface FilaAsientoPdf {
+  cuenta: string;
+  /** Nombre de la cuenta en el PUC; null: «SIN CUENTA». */
+  nombreCuenta: string | null;
+  tercero: string;
+  /** Facturas (o documentos) que cruza la línea; vacío en la nota contable. */
+  facturas: string;
+  /** label_operation de las líneas libres (sin documento amarrado). */
+  detalle: string;
+  debito: number;
+  credito: number;
+}
+
+/**
+ * imprimirAsientosContables de integros. `titulo` («Notas Contables») va encima de la tabla; la
+ * columna Tercero solo en la nota contable, y la cuenta mide 20 en la nota y 22 en recibos y
+ * egresos. Devuelve la y siguiente.
+ */
+export function tablaAsientosPdf(
   pdf: LienzoTcpdf,
-  d: DatosNotaContablePdf,
-  op: OpcionesNotaContablePdf,
+  movimientos: FilaAsientoPdf[],
+  op: { mostrarCuenta: boolean; mostrarDetalle: boolean },
   y0: number,
+  titulo: string | null,
 ): number {
+  const esNota = titulo === 'Notas Contables';
   let y = y0;
-  pdf.setFont('helveticaB', 9);
-  pdf.setY(y);
-  pdf.x = 10;
-  pdf.cell(195, 6, 'Notas Contables', 0, 1, 'C');
-  y += 8;
+  if (titulo) {
+    pdf.setFont('helveticaB', 9);
+    pdf.setY(y);
+    pdf.x = 10;
+    pdf.cell(195, 6, titulo, 0, 1, 'C');
+    y += 8;
+  }
   pdf.setFont('helvetica', 8);
 
-  const filas = d.movimientos.map((m) => ({
+  const filas = movimientos.map((m) => ({
     cuenta: m.cuenta,
     nombre: phpTrim(m.nombreCuenta ?? '') || 'SIN CUENTA',
-    tercero: m.tercero,
-    // La consulta de la nota no trae facturas: la columna sale vacía (como en integros).
-    facturas: '',
+    tercero: esNota ? m.tercero : '',
+    facturas: phpTrim(m.facturas),
     detalle: phpTrim(m.detalle),
     debito: m.debito,
     credito: m.credito,
   }));
   const defs: Partial<Record<Clave, DefColumna>> = {};
-  if (op.mostrarCuenta) defs.cuenta = { titulo: 'Cuenta', fijo: 20, peso: 0, tope: 0 };
+  if (op.mostrarCuenta) {
+    defs.cuenta = { titulo: 'Cuenta', fijo: esNota ? 20 : 22, peso: 0, tope: 0 };
+  }
   defs.nombre = { titulo: 'Nombre', fijo: null, peso: 4, tope: 80 };
-  defs.tercero = { titulo: 'Tercero', fijo: null, peso: 3, tope: 60 };
+  if (esNota) defs.tercero = { titulo: 'Tercero', fijo: null, peso: 3, tope: 60 };
   defs.facturas = { titulo: 'Facturas', fijo: null, peso: 2, tope: 50 };
   if (op.mostrarDetalle) defs.detalle = { titulo: 'Detalle', fijo: null, peso: 4, tope: 90 };
   defs.debito = { titulo: 'Débito', fijo: 25, minimo: 20, peso: 0, tope: 0 };
@@ -340,7 +363,14 @@ export function maquetarNotaContable(
     pdf.cell(23, 4, d.fecha, 1, 0, 'C');
     y += 4;
     pdf.setY(y);
-    y = tablaAsientos(pdf, d, op, y);
+    // La consulta de la nota no trae facturas: la columna sale vacía (como en integros).
+    y = tablaAsientosPdf(
+      pdf,
+      d.movimientos.map((m) => ({ ...m, facturas: '' })),
+      op,
+      y,
+      'Notas Contables',
+    );
     pdf.setFont('helvetica', 8);
     y += 5;
     pdf.setY(y);

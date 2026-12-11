@@ -10,6 +10,7 @@ import {
   PREFIJO_LEGADO,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
+import { DOC_TYPE_RECIBO } from './motor-recibos-caja.repositorio.js';
 
 const P = PREFIJO_LEGADO;
 const t = (nombre: string) => sql.raw(`${P}${nombre}`);
@@ -325,5 +326,65 @@ export class RecibosCajaRepositorio {
           VALUES ('recibos_caja', '/custom/integros/src/contabilidad/contabilidad_list.php#recibos',
             'integros_recibo_caja', ${a.idRecibo}, NULL, ${a.idUsuario}, ${a.ahora}, ${JSON.stringify(a.cambios)})`,
     );
+  }
+
+  /**
+   * Datos del PDF del recibo (Documentos::descargarDocumento tipo 2 de integros): cabecera con el
+   * cliente y su ciudad, medios de pago y el asiento. Corrige integros: el asiento se busca por su
+   * tipo y número de documento (integros lo buscaba por la ref, que otro documento puede repetir),
+   * en orden de registro, y solo recibos de la entidad.
+   */
+  async datosPdf(id: number, entidad: number) {
+    const [r] = await this.filas(
+      sql`SELECT irc.ref, irc.estado, DATE_FORMAT(irc.fecha_recibido, '%Y-%m-%d') AS fecha, irc.amount,
+                 irc.observacion, s.nom, s.siren, s.phone, s.address, s.email, ccf.ciudad
+          FROM ${t('integros_recibo_caja')} irc
+          LEFT JOIN ${t('societe')} s ON s.rowid = irc.fk_soc
+          LEFT JOIN ${t('c_ciudades_fe')} ccf ON ccf.code = s.zip
+          WHERE irc.rowid = ${id} AND irc.entity = ${entidad}`,
+    );
+    if (!r) return null;
+    const [medios, movimientos] = await Promise.all([
+      this.filas(
+        sql`SELECT ba.label FROM ${t('integros_recibo_caja_metodos_pago')} mp
+            LEFT JOIN ${t('bank_account')} ba ON ba.rowid = mp.fk_metodo_pago
+            WHERE mp.fk_recibo_caja = ${id} ORDER BY mp.rowid`,
+      ),
+      this.filas(
+        sql`SELECT iab.numero_compte, cc.nombre AS nombre_cuenta, iab.doc_amarre_ref,
+                   CASE WHEN COALESCE(iab.doc_amarre_ref, '') = '' THEN iab.label_operation ELSE '' END AS detalle,
+                   iab.debit, iab.credit
+            FROM ${t('integros_accounting_bookkeeping')} iab
+            LEFT JOIN ${t('cuentas_contables')} cc ON cc.codigo COLLATE utf8mb4_general_ci = iab.numero_compte
+            WHERE iab.doc_type = ${DOC_TYPE_RECIBO} AND iab.piece_num = ${id}
+            ORDER BY iab.rowid`,
+      ),
+    ]);
+    return {
+      ref: texto(r.ref),
+      /** estado 10: validado (los borradores y anulados no se envían por correo). */
+      validado: Number(r.estado) === 10,
+      fecha: texto(r.fecha),
+      valor: texto(r.amount) || '0',
+      observacion: nulo(r.observacion),
+      email: texto(r.email),
+      tercero: {
+        nombre: texto(r.nom),
+        nit: texto(r.siren),
+        telefono: texto(r.phone),
+        direccion: texto(r.address),
+        ciudad: texto(r.ciudad),
+      },
+      mediosPago: medios.map((m) => texto(m.label)),
+      movimientos: movimientos.map((m) => ({
+        cuenta: texto(m.numero_compte),
+        nombreCuenta: nulo(m.nombre_cuenta),
+        tercero: '',
+        facturas: texto(m.doc_amarre_ref),
+        detalle: texto(m.detalle),
+        debito: n(m.debit),
+        credito: n(m.credit),
+      })),
+    };
   }
 }

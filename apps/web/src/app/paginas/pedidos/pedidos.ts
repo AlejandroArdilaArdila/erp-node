@@ -42,6 +42,8 @@ import {
   PedidosApi,
   textoEstadoPedido,
 } from './pedidos-api';
+import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 
 type FilaGrilla = Omit<PedidoFila, 'totalSinIva' | 'iva' | 'total'> & {
   totalSinIva: number;
@@ -70,6 +72,8 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
 @Component({
   selector: 'erp-pedidos',
   imports: [
+    BotonEnvioMasivo,
+    EnvioMasivo,
     Atajo,
     BarraGrilla,
     ClicFila,
@@ -101,6 +105,7 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid
         #grilla
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
         erpVistaGrilla="pedidos"
         #vista="vistaGrilla"
         [dataSource]="c.datos()"
@@ -134,9 +139,16 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
             (csv)="exportar('csv')"
             (recargar)="c.cargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            <erp-boton-envio-masivo
+              [grilla]="grilla"
+              nombre="pedidos"
+              (abrir)="masivo.set($event)"
+            />
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
+          <e-column type="checkbox" width="46" />
           <e-column
             field="id"
             [isPrimaryKey]="true"
@@ -261,6 +273,14 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
         }
       </erp-panel-lateral>
     }
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/pedidos"
+        nombre="pedidos"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
+    }
   `,
   styles: `
     :host {
@@ -323,6 +343,14 @@ export class PedidosPagina {
   private readonly dialogo = inject(MatDialog);
   private readonly formulario = viewChild(NuevoPedido);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  /** Envío masivo por correo de los elegidos (CO5). */
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    void this.c.cargar();
+  }
   private readonly vista = viewChild<VistaGrilla>('vista');
 
   protected readonly pesos = (v: string | number): string => formatoPesos(String(v));

@@ -61,6 +61,8 @@ const PROPIAS: Record<TipoCorreo, VariableCorreo[]> = {
   presupuesto: [
     ...DOCUMENTO,
     v('VALIDA_HASTA', 'Válido hasta', '26/12/2026'),
+    v('REF_CLIENTE', 'Referencia del cliente', 'COT-552'),
+    v('FECHA_ENTREGA', 'Fecha de entrega', '18/12/2026'),
     v(
       'PROPAL_LINES_TABLE',
       'Tabla con el detalle',
@@ -69,10 +71,12 @@ const PROPIAS: Record<TipoCorreo, VariableCorreo[]> = {
     ),
     v(
       'ONLINE_SIGN_BUTTON',
-      'Botón para aprobar en línea',
+      'Botón para aprobar en línea (vacío si no hay enlace)',
       '<a href="#" style="background:#0f5fa6;color:#fff;padding:12px 28px;text-decoration:none;font-weight:700">Aprobar o rechazar</a>',
       true,
     ),
+    v('ONLINE_SIGN_URL', 'Enlace para aprobar en línea', 'https://erp.ejemplo.com/firma'),
+    v('USER_SIGNATURE', 'Firma de quien envía', '<p>Laura Gómez<br>Ventas</p>', true),
   ],
   nomina: [
     v('NOMINA_REF', 'Referencia de la nómina', 'NOM-2026-23'),
@@ -99,6 +103,8 @@ const ALIAS: Record<string, string> = {
   TOTAL_TTC: 'TOTAL_NUMERO',
   TOTAL_TTC_FMT: 'TOTAL_NUMERO',
   REF_CLIENT: 'REF_CLIENTE',
+  DATE_DELIVERY: 'FECHA_ENTREGA',
+  SENDEREMAIL_SIGNATURE: 'USER_SIGNATURE',
   EMPRESA_NOMBRE: 'EMPRESA',
   // Plantilla PLANTILLA_FACTURA de integros (con un solo guion bajo).
   _EMISOR_: 'EMPRESA',

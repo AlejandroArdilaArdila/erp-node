@@ -7,6 +7,7 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -17,7 +18,9 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
+import type { CorreoEncolado, PreparacionCorreo } from '@erp/domain/correo';
 import {
+  EgresosDocumentoService,
   EgresosLibresService,
   EgresosListadoService,
   type TienePermisoCompras,
@@ -37,6 +40,7 @@ export class EgresosWebController {
     private readonly libres: EgresosLibresService,
     private readonly listado: EgresosListadoService,
     private readonly sesiones: SesionWebService,
+    private readonly documento: EgresosDocumentoService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoCompras> {
@@ -165,6 +169,49 @@ export class EgresosWebController {
     @Param('idEgreso', ParseIntPipe) idEgreso: number,
   ) {
     return this.libres.anular(actor, idEgreso, await this.tiene(actor));
+  }
+
+  @Get(':idEgreso/pdf')
+  @ApiOperation({
+    summary:
+      'PDF del comprobante de egreso (papel LETTER|LEGAL, copias 1|2, cuenta 0|1, detalle 0|1, referencia interna|externa|ambas)',
+  })
+  async pdf(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idEgreso', ParseIntPipe) id: number,
+    @Query() consulta: Record<string, unknown>,
+  ): Promise<StreamableFile> {
+    const r = await this.documento.pdf(actor, id, consulta);
+    return new StreamableFile(r.contenido, {
+      type: 'application/pdf',
+      disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
+    });
+  }
+
+  @Get(':idEgreso/correo')
+  @ApiOperation({ summary: 'Panel «Enviar por correo» del comprobante de egreso' })
+  prepararCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idEgreso', ParseIntPipe) id: number,
+    @Query('plantilla') plantilla?: string,
+  ): Promise<PreparacionCorreo> {
+    const p = Number(plantilla);
+    return this.documento.prepararCorreo(
+      actor,
+      id,
+      plantilla && Number.isInteger(p) && p > 0 ? p : null,
+    );
+  }
+
+  @Post(':idEgreso/correo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Deja el comprobante de egreso en la cola de correo con su PDF' })
+  enviarCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idEgreso', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<CorreoEncolado> {
+    return this.documento.enviarCorreo(actor, id, cuerpo);
   }
 
   /** Al final: las rutas fijas (terceros, cuentas, anticipos…) se declaran antes. */

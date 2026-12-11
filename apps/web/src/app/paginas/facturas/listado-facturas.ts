@@ -25,6 +25,8 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { AparienciaService } from '../../nucleo/apariencia/apariencia.service';
@@ -99,6 +101,8 @@ const opciones = (m: Record<string | number, string>) =>
     PanelLateral,
     FichaFacturaComponente,
     MetodosPagoCelda,
+    BotonEnvioMasivo,
+    EnvioMasivo,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -120,242 +124,266 @@ const opciones = (m: Record<string | number, string>) =>
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       @if (columnasListas()) {
-      <ejs-grid
-        #grilla
-        erpVistaGrilla="facturas"
-        #vista="vistaGrilla"
-        [dataSource]="c.datos()"
-        locale="es"
-        height="100%"
-        [allowPaging]="true"
-        [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 200, 500] }"
-        [allowSorting]="true"
-        [allowMultiSorting]="false"
-        [allowFiltering]="true"
-        [filterSettings]="{
-          type: 'FilterBar',
-          showFilterBarOperator: false,
-          showFilterBarStatus: false,
-        }"
-        [allowResizing]="true"
-        [allowReordering]="true"
-        [showColumnChooser]="true"
-        gridLines="Both"
-        [enableHover]="true"
-        (dataStateChange)="c.cargar($event)"
-        [urlFila]="urlFila"
-        (clicFila)="seleccionar($event)"
-      >
-        <ng-template #toolbarTemplate>
-          <erp-barra-grilla
-            [vista]="vista"
-            [filtrosActivos]="c.filtros.filtros().size"
-            [exportable]="puedeExportar()"
-            [ocupado]="c.exportando()"
-            (excel)="exportar('excel')"
-            (csv)="exportar('csv')"
-            (recargar)="c.cargar()"
-            (quitarFiltros)="c.filtros.limpiar()"
-          />
-        </ng-template>
-        <e-columns>
-          <e-column field="ref" headerText="Ref." width="140">
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column field="refCliente" headerText="Ref. cliente" width="140" [visible]="false">
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="refCliente" tipo="texto" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column
-            field="fecha"
-            headerText="Fecha"
-            type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy' }"
-            width="140"
-            textAlign="Right"
-          >
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column
-            field="vencimiento"
-            headerText="Vencimiento"
-            type="date"
-            [format]="{ type: 'date', format: 'dd/MM/yyyy' }"
-            width="140"
-            textAlign="Right"
-            [visible]="false"
-          >
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="vencimiento" tipo="fecha" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column field="tercero" headerText="Tercero" width="240">
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column field="documento" headerText="Documento" width="140" [visible]="false">
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="documento" tipo="texto" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column field="tipo" headerText="Tipo" width="130">
-            <ng-template #template let-fila
-              ><span class="erp-tipo-doc" [attr.data-doc]="tipoDoc(fila.tipo)">{{
-                tipos[fila.tipo] ?? fila.tipo
-              }}</span></ng-template
+        <ejs-grid
+          #grilla
+          erpVistaGrilla="facturas"
+          #vista="vistaGrilla"
+          [dataSource]="c.datos()"
+          locale="es"
+          height="100%"
+          [allowPaging]="true"
+          [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 200, 500] }"
+          [allowSorting]="true"
+          [allowMultiSorting]="false"
+          [allowFiltering]="true"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
+          [allowResizing]="true"
+          [allowReordering]="true"
+          [showColumnChooser]="true"
+          gridLines="Both"
+          [enableHover]="true"
+          (dataStateChange)="c.cargar($event)"
+          [urlFila]="urlFila"
+          (clicFila)="seleccionar($event)"
+          [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
+        >
+          <ng-template #toolbarTemplate>
+            <erp-barra-grilla
+              [vista]="vista"
+              [filtrosActivos]="c.filtros.filtros().size"
+              [exportable]="puedeExportar()"
+              [ocupado]="c.exportando()"
+              (excel)="exportar('excel')"
+              (csv)="exportar('csv')"
+              (recargar)="c.cargar()"
+              (quitarFiltros)="c.filtros.limpiar()"
             >
-            <ng-template #filterTemplate>
-              <erp-filtro-columna
-                campo="tipo"
-                tipo="lista"
-                [filtros]="c.filtros"
-                [opciones]="opcionesTipo"
+              <erp-boton-envio-masivo
+                [grilla]="grilla"
+                nombre="facturas"
+                (abrir)="masivo.set($event)"
               />
-            </ng-template>
-          </e-column>
-          <e-column field="tipoFacturacion" headerText="Facturación" width="140" [visible]="false">
-            <ng-template #template let-fila>{{
-              facturacion[fila.tipoFacturacion ?? '']
-            }}</ng-template>
-            <ng-template #filterTemplate>
-              <erp-filtro-columna
-                campo="tipoFacturacion"
-                tipo="lista"
-                [filtros]="c.filtros"
-                [opciones]="opcionesFacturacion"
-              />
-            </ng-template>
-          </e-column>
-          <e-column
-            field="subtotal"
-            headerText="Subtotal"
-            width="140"
-            textAlign="Right"
-            format="N2"
-            [visible]="false"
-          >
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="subtotal" tipo="numero" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column
-            field="iva"
-            headerText="IVA"
-            width="130"
-            textAlign="Right"
-            format="N2"
-            [visible]="false"
-          >
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="iva" tipo="numero" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column field="total" headerText="Total" width="150" textAlign="Right" format="N2">
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="total" tipo="numero" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column
-            field="pagado"
-            headerText="Pagado"
-            width="140"
-            textAlign="Right"
-            format="N2"
-            [visible]="false"
-          >
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="pagado" tipo="numero" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column
-            field="pendiente"
-            headerText="Pendiente"
-            width="140"
-            textAlign="Right"
-            format="N2"
-          >
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="pendiente" tipo="numero" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column field="estado" headerText="Estado" width="170" textAlign="Center">
-            <ng-template #template let-fila>
-              <span class="estado" [attr.data-estado]="fila.estado">{{
-                nombreEstado(fila.estado)
-              }}</span>
-            </ng-template>
-            <ng-template #filterTemplate>
-              <erp-filtro-columna
-                campo="estado"
-                tipo="lista"
-                [filtros]="c.filtros"
-                [opciones]="opcionesEstado"
-              />
-            </ng-template>
-          </e-column>
-          <e-column field="estadoDian" headerText="DIAN" width="130" textAlign="Center">
-            <ng-template #template let-fila>
-              <span class="estado" [attr.data-dian]="fila.estadoDian">{{
-                nombreDian(fila.estadoDian)
-              }}</span>
-            </ng-template>
-            <ng-template #filterTemplate>
-              <erp-filtro-columna
-                campo="estadoDian"
-                tipo="lista"
-                [filtros]="c.filtros"
-                [opciones]="opcionesDian"
-              />
-            </ng-template>
-          </e-column>
-          <e-column field="modoPago" headerText="Modo de pago" width="150" [visible]="false">
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="modoPago" tipo="texto" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <e-column field="usuario" headerText="Usuario" width="130" [visible]="false">
-            <ng-template #filterTemplate>
-              <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="c.filtros" />
-            </ng-template>
-          </e-column>
-          <!-- Las demás columnas de Dolibarr y los campos extra de la factura (del servidor). -->
-          @for (col of columnas(); track col.campo) {
-            <e-column
-              [field]="col.campo"
-              [headerText]="col.etiqueta"
-              [visible]="col.visible"
-              [width]="col.tipo === 'texto' ? 180 : 150"
-              [textAlign]="col.tipo === 'numero' || col.tipo === 'fecha' ? 'Right' : 'Left'"
-              [allowSorting]="ordenable(col.campo)"
-            >
-              <ng-template #template let-fila>
-                @if (col.campo === 'ex_metodoPago') {
-                  <erp-metodos-pago-celda [resumen]="fila.resumenPago" />
-                } @else {
-                  <span [class.moneda]="col.tipo === 'numero'">{{ valor(col, fila[col.campo]) }}</span>
-                }
+            </erp-barra-grilla>
+          </ng-template>
+          <e-columns>
+            <e-column type="checkbox" width="46" />
+            <e-column field="id" [isPrimaryKey]="true" headerText="Id" [visible]="false" />
+            <e-column field="ref" headerText="Ref." width="140">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
               </ng-template>
+            </e-column>
+            <e-column field="refCliente" headerText="Ref. cliente" width="140" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="refCliente" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="fecha"
+              headerText="Fecha"
+              type="date"
+              [format]="{ type: 'date', format: 'dd/MM/yyyy' }"
+              width="140"
+              textAlign="Right"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="fecha" tipo="fecha" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="vencimiento"
+              headerText="Vencimiento"
+              type="date"
+              [format]="{ type: 'date', format: 'dd/MM/yyyy' }"
+              width="140"
+              textAlign="Right"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="vencimiento" tipo="fecha" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="tercero" headerText="Tercero" width="240">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="tercero" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="documento" headerText="Documento" width="140" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="documento" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="tipo" headerText="Tipo" width="130">
+              <ng-template #template let-fila
+                ><span class="erp-tipo-doc" [attr.data-doc]="tipoDoc(fila.tipo)">{{
+                  tipos[fila.tipo] ?? fila.tipo
+                }}</span></ng-template
+              >
               <ng-template #filterTemplate>
                 <erp-filtro-columna
-                  [campo]="col.campo"
-                  [tipo]="col.tipo"
+                  campo="tipo"
+                  tipo="lista"
                   [filtros]="c.filtros"
-                  [opciones]="col.opciones ?? []"
+                  [opciones]="opcionesTipo"
                 />
               </ng-template>
             </e-column>
-          }
-        </e-columns>
-      </ejs-grid>
+            <e-column
+              field="tipoFacturacion"
+              headerText="Facturación"
+              width="140"
+              [visible]="false"
+            >
+              <ng-template #template let-fila>{{
+                facturacion[fila.tipoFacturacion ?? '']
+              }}</ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="tipoFacturacion"
+                  tipo="lista"
+                  [filtros]="c.filtros"
+                  [opciones]="opcionesFacturacion"
+                />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="subtotal"
+              headerText="Subtotal"
+              width="140"
+              textAlign="Right"
+              format="N2"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="subtotal" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="iva"
+              headerText="IVA"
+              width="130"
+              textAlign="Right"
+              format="N2"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="iva" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="total" headerText="Total" width="150" textAlign="Right" format="N2">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="total" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="pagado"
+              headerText="Pagado"
+              width="140"
+              textAlign="Right"
+              format="N2"
+              [visible]="false"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="pagado" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column
+              field="pendiente"
+              headerText="Pendiente"
+              width="140"
+              textAlign="Right"
+              format="N2"
+            >
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="pendiente" tipo="numero" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="estado" headerText="Estado" width="170" textAlign="Center">
+              <ng-template #template let-fila>
+                <span class="estado" [attr.data-estado]="fila.estado">{{
+                  nombreEstado(fila.estado)
+                }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="estado"
+                  tipo="lista"
+                  [filtros]="c.filtros"
+                  [opciones]="opcionesEstado"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="estadoDian" headerText="DIAN" width="130" textAlign="Center">
+              <ng-template #template let-fila>
+                <span class="estado" [attr.data-dian]="fila.estadoDian">{{
+                  nombreDian(fila.estadoDian)
+                }}</span>
+              </ng-template>
+              <ng-template #filterTemplate>
+                <erp-filtro-columna
+                  campo="estadoDian"
+                  tipo="lista"
+                  [filtros]="c.filtros"
+                  [opciones]="opcionesDian"
+                />
+              </ng-template>
+            </e-column>
+            <e-column field="modoPago" headerText="Modo de pago" width="150" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="modoPago" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <e-column field="usuario" headerText="Usuario" width="130" [visible]="false">
+              <ng-template #filterTemplate>
+                <erp-filtro-columna campo="usuario" tipo="texto" [filtros]="c.filtros" />
+              </ng-template>
+            </e-column>
+            <!-- Las demás columnas de Dolibarr y los campos extra de la factura (del servidor). -->
+            @for (col of columnas(); track col.campo) {
+              <e-column
+                [field]="col.campo"
+                [headerText]="col.etiqueta"
+                [visible]="col.visible"
+                [width]="col.tipo === 'texto' ? 180 : 150"
+                [textAlign]="col.tipo === 'numero' || col.tipo === 'fecha' ? 'Right' : 'Left'"
+                [allowSorting]="ordenable(col.campo)"
+              >
+                <ng-template #template let-fila>
+                  @if (col.campo === 'ex_metodoPago') {
+                    <erp-metodos-pago-celda [resumen]="fila.resumenPago" />
+                  } @else {
+                    <span [class.moneda]="col.tipo === 'numero'">{{
+                      valor(col, fila[col.campo])
+                    }}</span>
+                  }
+                </ng-template>
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna
+                    [campo]="col.campo"
+                    [tipo]="col.tipo"
+                    [filtros]="c.filtros"
+                    [opciones]="col.opciones ?? []"
+                  />
+                </ng-template>
+              </e-column>
+            }
+          </e-columns>
+        </ejs-grid>
       }
     </div>
 
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/facturas"
+        nombre="facturas"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
+    }
     @if (ficha(); as f) {
       <erp-panel-lateral
         [titulo]="titulo()"
@@ -517,9 +545,7 @@ export class ListadoFacturas implements OnInit {
   private readonly apariencia = inject(AparienciaService);
   /** KPI encendidos para este listado (Administración › Apariencia). */
   protected readonly kpisActivos = computed(() => this.apariencia.kpiActivo('facturas-venta'));
-  protected readonly resumen = new ResumenListado<ResumenFacturasVenta>((q) =>
-    this.api.resumen(q),
-  );
+  protected readonly resumen = new ResumenListado<ResumenFacturasVenta>((q) => this.api.resumen(q));
   protected readonly indicadores = computed<Indicador[]>(() => {
     const r = this.resumen.datos();
     const vacio = '—';
@@ -634,6 +660,14 @@ export class ListadoFacturas implements OnInit {
 
   /** Doble clic: el elemento en una pestaña independiente. */
   protected readonly urlFila = (f: Fila): string | null => '/v/facturas/' + f.id;
+  /** Envío masivo de las facturas elegidas (CO5). */
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    this.c.cargar();
+  }
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;

@@ -44,6 +44,8 @@ import {
 } from './compras-api';
 import { FichaOrdenCompraComponente } from './ficha-orden-compra';
 import { NuevaOrdenCompra } from './nueva-orden-compra';
+import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 
 type Fila = Omit<
   OrdenCompraFila,
@@ -81,6 +83,8 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-ordenes-compra',
   imports: [
+    BotonEnvioMasivo,
+    EnvioMasivo,
     Atajo,
     GridModule,
     ClicFila,
@@ -113,6 +117,7 @@ const opciones = (m: Record<string | number, string>) =>
       @if (columnasListas()) {
         <ejs-grid
           #grilla
+          [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
           erpVistaGrilla="ordenes-compra"
           #vista="vistaGrilla"
           [dataSource]="c.datos()"
@@ -147,9 +152,17 @@ const opciones = (m: Record<string | number, string>) =>
               (csv)="exportar('csv')"
               (recargar)="c.cargar()"
               (quitarFiltros)="c.filtros.limpiar()"
-            />
+            >
+              <erp-boton-envio-masivo
+                [grilla]="grilla"
+                nombre="órdenes de compra"
+                (abrir)="masivo.set($event)"
+              />
+            </erp-barra-grilla>
           </ng-template>
           <e-columns>
+            <e-column type="checkbox" width="46" />
+            <e-column field="id" [isPrimaryKey]="true" headerText="Id" [visible]="false" />
             <e-column field="ref" headerText="Ref." width="140">
               <ng-template #filterTemplate>
                 <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
@@ -359,6 +372,14 @@ const opciones = (m: Record<string | number, string>) =>
         }
       </erp-panel-lateral>
     }
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/compras/ordenes"
+        nombre="órdenes de compra"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
+    }
   `,
   styles: `
     :host {
@@ -450,6 +471,14 @@ export class ListadoOrdenesCompra implements OnInit {
   private readonly router = inject(Router);
   private readonly dialogo = inject(MatDialog);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  /** Envío masivo por correo de los elegidos (CO5). */
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    void this.c.cargar();
+  }
   private readonly nueva = viewChild(NuevaOrdenCompra);
   private readonly vista = viewChild(VistaGrilla);
   /** La ficha abierta en el panel: sus pestañas van junto al título. */

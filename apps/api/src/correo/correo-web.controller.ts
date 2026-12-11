@@ -118,6 +118,14 @@ export class CorreoWebController {
     });
   }
 
+  @Get('lotes/:lote')
+  @ApiOperation({
+    summary: 'Avance de un envío masivo: sus correos y cuántos hay en cada estado',
+  })
+  avanceLote(@UsuarioActual() actor: UsuarioAutenticado, @Param('lote') lote: string) {
+    return this.correo.avanceLote(actor, lote);
+  }
+
   @Post('envios')
   @ApiOperation({ summary: 'Encola un correo escrito a mano (tipo «otros avisos»)' })
   @ApiBody({

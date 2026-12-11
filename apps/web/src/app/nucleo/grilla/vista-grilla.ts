@@ -418,8 +418,14 @@ export class VistaGrilla implements OnInit {
         ordenadas.push(c);
         porCampo.delete(g.campo);
       }
-      const resto = actuales.filter((c) => !c.field || porCampo.has(c.field));
-      this.grid.columns = [...ordenadas, ...resto];
+      // La casilla de selección va siempre primero (fija si la primera columna lo está); las demás
+      // sin campo y las nuevas, al final.
+      const casillas = actuales.filter((c) => c.type === 'checkbox');
+      if (ordenadas[0]?.freeze === 'Left') for (const c of casillas) c.freeze = 'Left';
+      const resto = actuales.filter(
+        (c) => c.type !== 'checkbox' && (!c.field || porCampo.has(c.field)),
+      );
+      this.grid.columns = [...casillas, ...ordenadas, ...resto];
       if (config.tamanoPagina && this.grid.pageSettings) {
         this.grid.pageSettings.pageSize = config.tamanoPagina;
       }

@@ -12,7 +12,14 @@ import {
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { logoEmpresaPdf } from '@erp/domain/compras';
 import type { ArchivoGenerado } from '@erp/domain/contabilidad';
-import { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
+import { ConstantesService } from '@erp/domain/configuracion';
+import {
+  CorreoService,
+  CuentasCorreoService,
+  separarCorreos,
+  textoAHtml,
+} from '@erp/domain/correo';
+import { esHtml } from '@erp/dolibarr';
 import { DocumentosService, nombreArchivoSeguro } from '@erp/domain/documentos';
 import { AppConfig, crearZip } from '@erp/shared';
 import { texto } from '../comun/valores.js';
@@ -30,8 +37,6 @@ import {
   MENSAJE_DEFECTO,
   NOMINA_LIQUIDADA,
   predeterminados,
-  remitentes,
-  resolverRemitente,
   sustituir,
   VARIABLES_CORREO,
 } from './desprendible.js';
@@ -100,7 +105,8 @@ export class DesprendiblesService {
   constructor(
     private readonly repo: DesprendiblesRepositorio,
     private readonly constantes: ConstantesService,
-    private readonly correo: CorreoDolibarrService,
+    private readonly correo: CorreoService,
+    private readonly cuentas: CuentasCorreoService,
     private readonly documentos: DocumentosService,
     private readonly nominas: NominasService,
     private readonly config: AppConfig,
@@ -287,7 +293,7 @@ export class DesprendiblesService {
     actor: UsuarioAutenticado,
     idNomina: number,
     cuerpo: EnvioDesprendible,
-  ): Promise<{ status: 1; msg: 'Enviado'; email: string }> {
+  ): Promise<{ status: 1; msg: 'En cola'; email: string }> {
     const nomina = await this.nominaLiquidada(idNomina);
     const idUsuario = Number(cuerpo.fk_user) || 0;
     const [empleado] = idUsuario > 0 ? await this.empleadosCorreo(idNomina, idUsuario) : [];
@@ -338,10 +344,11 @@ export class DesprendiblesService {
         });
       }
     }
-    const de = resolverRemitente(lista, datos.fromtype);
-    if (de === '') {
+    // CO4d: sale la cuenta de correo de nómina (Administración › Correo), no el remitente elegido.
+    if (lista.length === 0) {
       throw new UnprocessableEntityException({
-        error: 'Elige quién envía el correo.',
+        error:
+          'No hay una cuenta de correo activa para nómina: configúrela en Administración › Correo.',
         email: para,
       });
     }
@@ -373,25 +380,22 @@ export class DesprendiblesService {
     };
     const adjunto =
       nombreArchivoSeguro(`Desprendible ${nomina.ref} ${empleado.nombre}`) ?? 'Desprendible';
-    try {
-      await this.correo.enviar({
-        from: de,
-        to: para,
-        ...(datos.sendtocc.trim() !== '' ? { cc: datos.sendtocc.trim() } : {}),
-        subject: sustituir(datos.subject.trim(), valores),
-        html: sustituir(datos.message, valores),
-        attachments: [
-          { filename: `${adjunto}.pdf`, content: pdf.contenido, contentType: 'application/pdf' },
-        ],
-      });
-    } catch (e) {
-      // El detalle técnico (SMTP…) queda en el log, no en pantalla.
-      this.log.error(`Desprendible ${idNomina}/${idUsuario}: ${(e as Error).message}`);
-      throw new ServiceUnavailableException({
-        error: 'No se pudo enviar el correo. Revisa la configuración de correo saliente.',
-        email: para,
-      });
-    }
+    const mensaje = sustituir(datos.message, valores);
+    // A la cola del módulo de correo: los avisos del módulo (sin cuenta, adjunto grande…) salen tal
+    // cual como error de la petición.
+    await this.correo.encolar({
+      entidad: actor.entity,
+      idUsuario: actor.id,
+      tipo: 'nomina',
+      idDocumento: empleado.rowid,
+      refDocumento: `${nomina.ref} · ${empleado.nombre}`.slice(0, 120),
+      para: separarCorreos(para),
+      cc: separarCorreos(datos.sendtocc),
+      asunto: sustituir(datos.subject.trim(), valores),
+      html: esHtml(mensaje) ? mensaje : textoAHtml(mensaje),
+      adjuntos: [{ nombre: `${adjunto}.pdf`, contenido: pdf.contenido, tipo: 'application/pdf' }],
+      lote: `desprendibles-${nomina.id}`,
+    });
     await this.nominas.registrarAccion(actor.id, {
       accion: 'correo',
       idLiquidacion: nomina.id,
@@ -400,23 +404,20 @@ export class DesprendiblesService {
       fin: nomina.fin,
       descripcion: `${empleado.nombre} <${para}>`,
     });
-    return { status: 1, msg: 'Enviado', email: para };
+    return { status: 1, msg: 'En cola', email: para };
   }
 
-  private async remitentes(actor: UsuarioAutenticado, v: Map<string, string>) {
-    const [usuario, perfiles] = await Promise.all([
-      this.repo.usuario(actor.id),
-      this.repo.perfilesRemitente(actor.id),
-    ]);
-    return remitentes({
-      usuario,
-      empresa: {
-        nombre: v.get('MAIN_INFO_SOCIETE_NOM') ?? '',
-        email: v.get('MAIN_INFO_SOCIETE_MAIL') ?? '',
-        alias: v.get('MAIN_INFO_SOCIETE_MAIL_ALIASES') ?? '',
+  /** Quién envía: la cuenta de correo de nómina (CO4d), con el formato de la lista del diálogo. */
+  private async remitentes(actor: UsuarioAutenticado, _v: Map<string, string>) {
+    const cuenta = await this.cuentas.cuentaPara(actor.entity, 'nomina').catch(() => null);
+    if (!cuenta) return [];
+    const nombre = cuenta.nombreRemitente.trim();
+    return [
+      {
+        id: 'cuenta',
+        texto: nombre ? `${nombre} <${cuenta.remitente}>` : cuenta.remitente,
       },
-      perfiles,
-    });
+    ];
   }
 
   /** Empleados de la nómina con su correo y si sirve (formato y registro MX del dominio). */

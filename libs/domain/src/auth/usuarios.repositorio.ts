@@ -24,6 +24,8 @@ export interface NombreUsuario {
   login: string;
   nombre: string | null;
   apellido: string | null;
+  /** Solo en nombresPorIds (para firmar correos). */
+  email?: string | null;
 }
 
 /** Usuario con los datos que necesita el login (incluye credenciales: NO exponer). */
@@ -145,6 +147,7 @@ export class UsuariosRepositorio {
         login: usuarios.login,
         firstname: usuarios.firstname,
         lastname: usuarios.lastname,
+        email: usuarios.email,
       })
       .from(usuarios)
       .where(inArray(usuarios.rowid, ids));
@@ -153,6 +156,7 @@ export class UsuariosRepositorio {
       login: f.login,
       nombre: f.firstname,
       apellido: f.lastname,
+      email: f.email,
     }));
   }
 

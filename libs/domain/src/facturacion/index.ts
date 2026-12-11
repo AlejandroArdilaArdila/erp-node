@@ -70,6 +70,8 @@ export {
   FacturasWebService,
   type TienePermisoFactura,
 } from './facturas-web.service.js';
+export { FacturasCorreoService } from './facturas-correo.service.js';
+export { RecibosCajaDocumentoService } from './recibos-caja-documento.service.js';
 // Motor de recibos de caja libres para otros dominios (viáticos), dentro de su transacción.
 export { MotorRecibosCajaModule } from './motor-recibos-caja.module.js';
 export {
@@ -132,7 +134,6 @@ export {
   valoresLinea,
 } from './presupuestos-edicion.service.js';
 export {
-  type FormularioCorreoPresupuesto,
   PresupuestosDocumentoService,
 } from './presupuestos-documento.service.js';
 export {

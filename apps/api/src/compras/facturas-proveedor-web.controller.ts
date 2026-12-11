@@ -41,6 +41,7 @@ import {
   esDocumentoSoporte,
   ImportacionXmlCompraService,
 } from '@erp/domain/compras';
+import type { CorreoEncolado, PreparacionCorreo } from '@erp/domain/correo';
 import { MAX_BYTES_SUBIDA } from '@erp/domain/documentos';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
@@ -662,27 +663,36 @@ export class FacturasProveedorWebController {
     });
   }
 
-  @Get(':id/correo-soporte')
-  @ApiOperation({ summary: 'Destinatario (correo del proveedor) y asunto propuestos' })
-  async propuestaCorreoSoporte(
+  @Get(':id/correo')
+  @ApiOperation({
+    summary: 'Panel «Enviar por correo» del documento soporte o de su nota de ajuste (validados)',
+  })
+  @ApiResponse({ status: 409, description: '{ error } borrador o no es documento soporte' })
+  async prepararCorreo(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
-  ) {
-    return this.pdfSoporte.propuestaCorreo(actor, id, await this.tiene(actor));
+    @Query('plantilla') plantilla?: string,
+  ): Promise<PreparacionCorreo> {
+    const p = Number(plantilla);
+    return this.pdfSoporte.prepararCorreo(
+      actor,
+      id,
+      await this.tiene(actor),
+      plantilla && Number.isInteger(p) && p > 0 ? p : null,
+    );
   }
 
-  @Post(':id/correo-soporte')
+  @Post(':id/correo')
   @HttpCode(200)
   @ApiOperation({
-    summary: 'Enviar por correo el documento soporte validado (o su nota de ajuste) con el PDF',
+    summary: 'Deja el documento soporte (o la nota de ajuste) en la cola de correo con su PDF',
   })
-  @ApiBody({ schema: { example: { para: 'proveedor@correo.com', asunto: '', mensaje: '' } } })
-  @ApiResponse({ status: 409, description: '{ error } borrador, correo inválido o sin configurar' })
-  async correoSoporte(
+  @ApiResponse({ status: 409, description: '{ error } borrador o no es documento soporte' })
+  async enviarCorreo(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
     @Body() cuerpo: unknown,
-  ) {
+  ): Promise<CorreoEncolado> {
     return this.pdfSoporte.enviarCorreo(actor, id, cuerpo, await this.tiene(actor));
   }
 

@@ -2,7 +2,14 @@ import { resolveMx } from 'node:dns/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
+import { ConstantesService } from '@erp/domain/configuracion';
+import {
+  CorreoService,
+  CuentasCorreoService,
+  separarCorreos,
+  textoAHtml,
+} from '@erp/domain/correo';
+import { esHtml } from '@erp/dolibarr';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { LiquidacionRepositorio } from '../liquidacion/liquidacion.repositorio.js';
 import { descripcionHistorial, textoLogAccion } from '../liquidacion/liquidacion.js';
@@ -28,6 +35,8 @@ export const VARIABLES_CORREO: Record<string, string> = {
   __USER_SIGNATURE__: 'Tu firma',
 };
 
+/** La única opción de remitente: la cuenta de correo de nómina. */
+const CUENTA = 'cuenta';
 const CORREO = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 const fecha = (iso: string) =>
   iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '';
@@ -70,7 +79,8 @@ export class CorreoNominaService {
     private readonly documentos: DocumentosNominaService,
     private readonly liquidaciones: LiquidacionRepositorio,
     private readonly constantes: ConstantesService,
-    private readonly correo: CorreoDolibarrService,
+    private readonly correo: CorreoService,
+    private readonly cuentas: CuentasCorreoService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
   ) {}
@@ -111,38 +121,16 @@ export class CorreoNominaService {
     };
   }
 
-  /** Remitentes como en el envío de facturas: usuario, empresa, alias y perfiles de envío. */
+  /**
+   * Quién envía: la cuenta de correo asignada a nómina en Administración › Correo (o la
+   * predeterminada). CO4d: ya no se elige entre usuario, empresa, alias y perfiles de envío del ERP
+   * clásico; la lista queda con una sola opción (o vacía sin cuenta) para la misma pantalla.
+   */
   async remitentes(actor: UsuarioAutenticado): Promise<Remitente[]> {
-    const [u, c, perfiles] = await Promise.all([
-      this.repo.usuario(actor.id),
-      this.constantes.valores([
-        'MAIN_INFO_SOCIETE_NOM',
-        'MAIN_INFO_SOCIETE_MAIL',
-        'MAIN_INFO_SOCIETE_MAIL_ALIASES',
-      ]),
-      this.repo.perfilesEnvio(actor.id),
-    ]);
-    const lista: Remitente[] = [];
-    if (u.email) lista.push({ id: 'user', texto: `${u.nombre} <${u.email}>` });
-    const correoEmpresa = c.get('MAIN_INFO_SOCIETE_MAIL') ?? '';
-    if (correoEmpresa) {
-      lista.push({
-        id: 'company',
-        texto: `${c.get('MAIN_INFO_SOCIETE_NOM') ?? ''} <${correoEmpresa}>`,
-      });
-    }
-    for (const [tipo, valor] of [
-      ['user_aliases', u.alias],
-      ['global_aliases', c.get('MAIN_INFO_SOCIETE_MAIL_ALIASES') ?? ''],
-    ] as const) {
-      valor.split(',').forEach((a, i) => {
-        if (a.trim()) lista.push({ id: `${tipo}_${i + 1}`, texto: a.trim() });
-      });
-    }
-    for (const p of perfiles) {
-      lista.push({ id: `senderprofile_${p.id}_1`, texto: `${p.nombre} <${p.email}>` });
-    }
-    return lista;
+    const cuenta = await this.cuentas.cuentaPara(actor.entity, 'nomina').catch(() => null);
+    if (!cuenta) return [];
+    const nombre = cuenta.nombreRemitente.trim();
+    return [{ id: CUENTA, texto: nombre ? `${nombre} <${cuenta.remitente}>` : cuenta.remitente }];
   }
 
   /** Lo que abre "Enviar desprendibles": remitentes, plantillas, valores por defecto y empleados. */
@@ -263,12 +251,13 @@ export class CorreoNominaService {
       if (!CORREO.test(dir))
         return { status: 0, msg: `El correo "${dir}" no es válido.`, email: para };
     }
-    const elegido = remitentes.find((r) => r.id === datos.fromtype);
-    if (!elegido) return { status: 0, msg: 'Elige quién envía el correo.', email: para };
-    const m = /^(.*)<([^>]+)>\s*$/.exec(elegido.texto);
-    const de = m
-      ? { name: m[1].replace(/[,"]/g, ' ').trim(), address: m[2].trim() }
-      : elegido.texto;
+    if (remitentes.length === 0) {
+      return {
+        status: 0,
+        msg: 'No hay una cuenta de correo activa para nómina: configúrela en Administración › Correo.',
+        email: para,
+      };
+    }
     if (!datos.subject.trim())
       return { status: 0, msg: 'Escribe el asunto del correo.', email: para };
 
@@ -307,23 +296,32 @@ export class CorreoNominaService {
       .normalize('NFD')
       .replace(/[̀-ͯ]/g, '')
       .replace(/[^A-Za-z0-9._ -]/g, '');
+    // A la cola del módulo de correo (CO4d): reintentos e historial en Administración › Correo.
+    const mensaje = sustituir(datos.message);
     try {
-      await this.correo.enviar({
-        from: de,
-        to: para,
-        ...(copia ? { cc: copia } : {}),
-        subject: sustituir(datos.subject),
-        html: sustituir(datos.message),
-        attachments: [
-          { filename: `${nombreArchivo}.pdf`, content: pdf, contentType: 'application/pdf' },
-        ],
+      await this.correo.encolar({
+        entidad: actor.entity,
+        idUsuario: actor.id,
+        tipo: 'nomina',
+        idDocumento: empleado.rowid,
+        refDocumento: `${nomina.ref} · ${empleado.nombre}`.slice(0, 120),
+        para: separarCorreos(para),
+        cc: separarCorreos(copia),
+        asunto: sustituir(datos.subject),
+        html: esHtml(mensaje) ? mensaje : textoAHtml(mensaje),
+        adjuntos: [{ nombre: `${nombreArchivo}.pdf`, contenido: pdf, tipo: 'application/pdf' }],
+        lote: `desprendibles-${nomina.id}`,
       });
     } catch (e) {
-      // El detalle técnico (SMTP) queda en el log, no en pantalla.
-      this.log.error(`Desprendible ${idNomina}/${idUsuario} por correo: ${(e as Error).message}`);
+      // Los avisos del módulo de correo (sin cuenta, adjunto muy grande…) se muestran tal cual;
+      // otro error queda en el log.
+      const r = (e as { response?: { error?: unknown } }).response;
+      if (typeof r?.error !== 'string') {
+        this.log.error(`Desprendible ${idNomina}/${idUsuario} a la cola: ${(e as Error).message}`);
+      }
       return {
         status: 0,
-        msg: 'No se pudo enviar el correo. Revisa la configuración de correo saliente.',
+        msg: typeof r?.error === 'string' ? r.error : 'No se pudo dejar el correo en la cola.',
         email: para,
       };
     }
@@ -341,6 +339,6 @@ export class CorreoNominaService {
         textoLog: textoLogAccion('correo', nomina.ref, nomina.id, descripcion),
       }),
     );
-    return { status: 1, msg: 'Enviado', email: para };
+    return { status: 1, msg: 'En cola', email: para };
   }
 }

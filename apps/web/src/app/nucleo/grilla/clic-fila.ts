@@ -7,7 +7,9 @@ import {
 
 /** Clic o tecla dentro de un control de la fila (un campo editable): no abre el elemento. */
 const enControl = (t: EventTarget | null | undefined): boolean =>
-  !!(t as HTMLElement | null)?.closest?.('input, textarea, select, button, a[href]');
+  !!(t as HTMLElement | null)?.closest?.(
+    'input, textarea, select, button, a[href], .e-checkbox-wrapper, .e-gridchkbox',
+  );
 
 /** Espera tras un clic antes de abrir el panel (si llega el segundo clic, es doble clic). */
 export const ESPERA_DOBLE_CLIC_MS = 250;

@@ -262,4 +262,97 @@ export class EgresosListadoRepositorio {
       })),
     };
   }
+
+  /**
+   * Datos del PDF del comprobante de egreso (Documentos::descargarDocumento tipo 1 de integros):
+   * el tercero (proveedor o cliente, o el empleado con su tercero relacionado), medios de pago y el
+   * asiento con la referencia de cada línea: `interna` (la ref del documento cruzado), `externa`
+   * (la del proveedor, o el detalle de la nota contable; la de siempre) o `ambas`. Corrige
+   * integros: el asiento se busca por su tipo y número de documento (no por la ref) y en orden.
+   */
+  async datosPdf(id: number, entidad: number, referencia: 'interna' | 'externa' | 'ambas') {
+    const [e] = await this.filas(
+      sql`SELECT e.ref, e.estado, DATE_FORMAT(e.fecha_recibido, '%Y-%m-%d') AS fecha, e.amount, e.observacion,
+                 COALESCE(s.nom, COALESCE(NULLIF(srel.nom, ''), CONCAT(u.firstname, ' ', u.lastname))) AS nom,
+                 COALESCE(s.siren, COALESCE(NULLIF(srel.siren, ''), ue_u.cedula), '') AS siren,
+                 COALESCE(s.phone, srel.phone, u.office_phone, '') AS phone,
+                 COALESCE(s.address, srel.address, u.address, '') AS address,
+                 COALESCE(s.email, srel.email, u.email, '') AS email,
+                 ccf.ciudad
+          FROM ${t('integros_comprobantes_egresos')} e
+          LEFT JOIN ${t('societe')} s ON s.rowid = e.fk_soc AND (e.tipo_fk_soc IN (1, 2) OR e.tipo_fk_soc IS NULL)
+          LEFT JOIN ${t('user')} u ON u.rowid = e.fk_soc AND e.tipo_fk_soc = 3
+          LEFT JOIN ${t('user_extrafields')} ue_u ON ue_u.fk_object = u.rowid
+          LEFT JOIN ${t('societe')} srel ON srel.rowid = ue_u.fk_societe AND ue_u.fk_societe > 0
+          LEFT JOIN ${t('c_ciudades_fe')} ccf ON ccf.code = COALESCE(s.zip, '')
+          WHERE e.rowid = ${id} AND e.entity = ${entidad}`,
+    );
+    if (!e) return null;
+    const columna =
+      referencia === 'interna'
+        ? sql.raw('iab.doc_amarre_ref')
+        : referencia === 'ambas'
+          ? sql.raw(`CASE
+              WHEN iab.doc_amarre_type = 'nota_contable' AND ncd.detalle IS NOT NULL
+                THEN CONCAT(iab.doc_amarre_ref, ' - ', ncd.detalle)
+              WHEN COALESCE(iab.doc_amarre_type, '') != 'nota_contable' AND ff.ref_supplier IS NOT NULL AND ff.ref_supplier != ''
+                THEN CONCAT(iab.doc_amarre_ref, ' - ', ff.ref_supplier)
+              ELSE iab.doc_amarre_ref END`)
+          : sql.raw(
+              `CASE WHEN iab.doc_amarre_type = 'nota_contable' THEN ncd.detalle ELSE ff.ref_supplier END`,
+            );
+    const [medios, movimientos] = await Promise.all([
+      this.filas(
+        sql`SELECT ba.label FROM ${t('integros_comprobantes_egresos_metodos_pago')} mp
+            LEFT JOIN ${t('bank_account')} ba ON ba.rowid = mp.fk_metodo_pago
+            WHERE mp.fk_egreso = ${id} ORDER BY mp.rowid`,
+      ),
+      this.filas(
+        sql`SELECT iab.numero_compte, cc.nombre AS nombre_cuenta, ${columna} AS facturas,
+                   CASE WHEN COALESCE(iab.doc_amarre_ref, '') = '' THEN iab.label_operation ELSE '' END AS detalle,
+                   iab.debit, iab.credit
+            FROM ${t('integros_accounting_bookkeeping')} iab
+            LEFT JOIN ${t('cuentas_contables')} cc ON cc.codigo COLLATE utf8mb4_general_ci = iab.numero_compte
+            LEFT JOIN ${t('facture_fourn')} ff ON ff.ref COLLATE utf8mb4_general_ci = iab.doc_amarre_ref AND ff.entity = iab.entity
+            LEFT JOIN (
+              SELECT ced.fk_nota_contable, ced.fk_cuenta_contable,
+                     GROUP_CONCAT(DISTINCT NULLIF(ncm.detalle, '') SEPARATOR ', ') AS detalle
+                FROM ${t('integros_comprobantes_egresos_detail')} ced
+                JOIN ${t('integros_nota_contable_movimientos')} ncm ON ncm.rowid = ced.fk_ncm_mov
+               WHERE ced.fk_egreso = ${id} AND ced.fk_nota_contable IS NOT NULL
+               GROUP BY ced.fk_nota_contable, ced.fk_cuenta_contable
+            ) ncd ON iab.doc_amarre_type = 'nota_contable'
+                 AND ncd.fk_nota_contable = iab.fk_doc
+                 AND ncd.fk_cuenta_contable = iab.numero_compte
+            WHERE iab.doc_type = 'certificado_egreso' AND iab.piece_num = ${id}
+            ORDER BY iab.rowid`,
+      ),
+    ]);
+    return {
+      ref: texto(e.ref),
+      /** estado 10: validado (los borradores y anulados no se envían por correo). */
+      validado: Number(e.estado) === 10,
+      fecha: texto(e.fecha),
+      valor: texto(e.amount) || '0',
+      observacion: nulo(e.observacion),
+      email: texto(e.email),
+      tercero: {
+        nombre: texto(e.nom),
+        nit: texto(e.siren),
+        telefono: texto(e.phone),
+        direccion: texto(e.address),
+        ciudad: texto(e.ciudad),
+      },
+      mediosPago: medios.map((m) => texto(m.label)),
+      movimientos: movimientos.map((m) => ({
+        cuenta: texto(m.numero_compte),
+        nombreCuenta: nulo(m.nombre_cuenta),
+        tercero: '',
+        facturas: texto(m.facturas),
+        detalle: texto(m.detalle),
+        debito: n(m.debit),
+        credito: n(m.credit),
+      })),
+    };
+  }
 }

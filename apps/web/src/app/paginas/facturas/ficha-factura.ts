@@ -10,6 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { EnviarCorreo } from '../correo/enviar-correo';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
@@ -130,6 +131,7 @@ const IMPUESTOS_LINEA = [
     RegistrarPago,
     MetodosPagoCelda,
     EnviosDian,
+    EnviarCorreo,
     NotaCreditoFactura,
     FichaRecibo,
     forwardRef(() => FichaFacturaComponente),
@@ -191,6 +193,14 @@ const IMPUESTOS_LINEA = [
             </button>
           }
           @if (f.estado !== 'borrador') {
+            <button
+              mat-stroked-button
+              erpAtajo="M"
+              [erpAtajoEtiqueta]="correoAbierto() ? 'Ir al correo' : 'Enviar por correo'"
+              (click)="abrirCorreo()"
+            >
+              <mat-icon>forward_to_inbox</mat-icon> Enviar
+            </button>
             <a
               mat-flat-button
               [href]="'/api/web/facturas/' + f.id + '/pdf'"
@@ -667,6 +677,23 @@ const IMPUESTOS_LINEA = [
           />
         </div>
       }
+      @if (correoAbierto()) {
+        <div class="vista-doc vista-pago" [class.oculta]="vista() !== 'correo-nuevo'">
+          <header class="encabezado-pago">
+            <mat-icon>forward_to_inbox</mat-icon>
+            <div>
+              <span class="tipo">Enviar por correo</span>
+              <strong>{{ f.tipo === 2 ? 'Nota crédito' : 'Factura' }} {{ f.ref }}</strong>
+            </div>
+          </header>
+          <erp-enviar-correo
+            [incrustado]="true"
+            [url]="'/api/web/facturas/' + f.id + '/correo'"
+            [documento]="f.ref"
+            (cerrar)="cerrarCorreo()"
+          />
+        </div>
+      }
       @if (documentoVisto(); as d) {
         <div class="vista-doc documento">
           @if (d.tipo === 'nota') {
@@ -987,6 +1014,8 @@ export class FichaFacturaComponente {
   readonly notaAbierta = signal(false);
   /** Pago (recibo de caja) en creación, también en su pestaña. */
   readonly pagoAbierto = signal(false);
+  /** Correo en preparación (CO4a), también en su pestaña. */
+  readonly correoAbierto = signal(false);
   /**
    * Lo que se ve a todo el espacio de la ficha: la factura, un documento en creación
    * ('nota-nueva', 'pago-nuevo') o uno ya creado ('nota-<id>', 'recibo-<id>').
@@ -1003,6 +1032,9 @@ export class FichaFacturaComponente {
         : []),
       ...(this.pagoAbierto()
         ? [{ id: 'pago-nuevo', texto: 'Registrar pago', icono: 'payments', cerrable: true }]
+        : []),
+      ...(this.correoAbierto()
+        ? [{ id: 'correo-nuevo', texto: 'Correo', icono: 'forward_to_inbox', cerrable: true }]
         : []),
       ...(f?.relacionadas ?? [])
         .filter((r) => r.tipo === 2)
@@ -1224,6 +1256,16 @@ export class FichaFacturaComponente {
     this.vista.set('pago-nuevo');
   }
 
+  protected abrirCorreo(): void {
+    this.correoAbierto.set(true);
+    this.vista.set('correo-nuevo');
+  }
+
+  cerrarCorreo(): void {
+    this.correoAbierto.set(false);
+    if (this.vista() === 'correo-nuevo') this.vista.set('factura');
+  }
+
   /** Pestaña elegida junto al título: `null` es la factura. */
   elegirPestana(id: string | null): void {
     this.vista.set(id !== null && this.pestanasTitulo().some((p) => p.id === id) ? id : 'factura');
@@ -1233,6 +1275,7 @@ export class FichaFacturaComponente {
   cerrarPestana(id: string): void {
     if (id === 'nota-nueva') this.cerrarNota();
     if (id === 'pago-nuevo') this.cerrarPago();
+    if (id === 'correo-nuevo') this.cerrarCorreo();
   }
 
   cerrarNota(): void {

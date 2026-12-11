@@ -500,7 +500,6 @@ export const ESTADOS_FACTURA_PROVEEDOR: Record<EstadoFacturaProveedor, string> =
   abandonada: 'Abandonada',
 };
 
-
 /** Producto emparejado con una línea del XML de la DIAN y de dónde salió. */
 export interface ProductoEmparejadoXml {
   id: number;
@@ -626,7 +625,9 @@ export class ComprasApi {
   }
 
   proveedores(q: string): Promise<ProveedorCompra[]> {
-    return firstValueFrom(this.http.get<ProveedorCompra[]>(`${BASE}/proveedores`, { params: { q } }));
+    return firstValueFrom(
+      this.http.get<ProveedorCompra[]>(`${BASE}/proveedores`, { params: { q } }),
+    );
   }
 
   nueva(idProveedor: number): Promise<PropuestaFacturaSinOrden> {
@@ -778,31 +779,11 @@ export class ComprasApi {
   }
 
   enviarDian(id: number): Promise<ResultadoEnvioSoporte> {
-    return firstValueFrom(
-      this.http.post<ResultadoEnvioSoporte>(`${BASE}/${id}/enviar-dian`, {}),
-    );
-  }
-
-  /** Destinatario (correo del proveedor) y asunto propuestos para el correo del documento soporte. */
-  propuestaCorreoSoporte(id: number): Promise<{ para: string; asunto: string }> {
-    return firstValueFrom(
-      this.http.get<{ para: string; asunto: string }>(`${BASE}/${id}/correo-soporte`),
-    );
-  }
-
-  enviarCorreoSoporte(
-    id: number,
-    correo: { para: string; asunto: string; mensaje: string },
-  ): Promise<{ ok: true; para: string }> {
-    return firstValueFrom(
-      this.http.post<{ ok: true; para: string }>(`${BASE}/${id}/correo-soporte`, correo),
-    );
+    return firstValueFrom(this.http.post<ResultadoEnvioSoporte>(`${BASE}/${id}/enviar-dian`, {}));
   }
 
   resolucionesSoporte(id: number): Promise<ResolucionSoporte[]> {
-    return firstValueFrom(
-      this.http.get<ResolucionSoporte[]>(`${BASE}/${id}/resoluciones-soporte`),
-    );
+    return firstValueFrom(this.http.get<ResolucionSoporte[]>(`${BASE}/${id}/resoluciones-soporte`));
   }
 
   opcionesPagoEgreso(idProveedor: number): Promise<OpcionesPagoEgreso> {

@@ -1567,3 +1567,41 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Correo CO2 cola e historial publicada (2026-12-11):** con la autorización del usuario, build de
   API y web y reload de `erp-node-mercaboy`; `/api/health` ok, rutas de envíos 401/403 sin sesión,
   sin errores al arrancar. Cola de correo encendida (`CORREO_COLA` por defecto true).
+
+- **Correo CO3 plantillas publicada (2026-12-11):** el usuario corrió
+  `sql/2026-12-11_correo-plantillas.sql` (GRANT verificado). Build de API y web y reload de
+  `erp-node-mercaboy`; `/api/health` ok, rutas de plantillas 401/403 sin sesión.
+
+- **Correo CO4a facturas y notas crédito publicada (2026-12-11):** con la autorización del usuario, API y web compiladas y erp-node-mercaboy recargado. `/api/health` ok; sin sesión `GET /api/web/facturas/:id/correo` 401 y `POST` 403; sin errores en pm2. No necesita GRANT. Commit b0502d2.
+
+- **Correo CO4b recibos y egresos publicada (2026-12-11):** con la autorización del usuario, API y web compiladas y erp-node-mercaboy recargado. /api/health ok; sin sesión las rutas pdf/correo de recibos y egresos responden 401/403; la web trae los botones PDF y Enviar. No necesita GRANT.
+
+- **Correo CO4c1 órdenes de compra, pedidos y documento soporte publicada (2026-12-11):** con la
+  autorización del usuario se compiló la API y la web y se recargó erp-node-mercaboy. Health ok;
+  sin sesión las rutas `:id/correo` de órdenes, pedidos y facturas de proveedor responden 401 (GET)
+  y 403 (POST); la web trae el botón «Enviar». Sin GRANT nuevo.
+
+- **Correo CO4c2 presupuestos publicada (2026-12-11):** con la autorización del usuario se compiló
+  la API y la web y se recargó erp-node-mercaboy. Health ok; sin sesión `GET/POST
+  /api/web/presupuestos/:id/correo` responden 401 y 403; la ficha del presupuesto usa el panel
+  común de correo. Sin GRANT nuevo.
+
+- **Correo CO4d nómina publicada (2026-12-11):** con la autorización del usuario, desprendibles y
+  avisos de dotación por la cola de correo (d4d83fb, mezcla ba88860). Health ok; rutas de correo de
+  desprendibles 401/403 sin sesión; la web trae el panel nuevo; sin errores en pm2. Sin GRANT.
+
+- **Correo CO5a envío masivo de facturas publicada (2026-12-11):** con la autorización del
+  usuario (d49bd0f). Health ok; `GET /api/web/correo/lotes/:lote` 401 sin sesión; la web trae el
+  panel `erp-envio-masivo`; sin errores en pm2. Sin GRANT.
+
+- **Correo CO5b envío masivo en el resto de listados publicada (2026-12-11):** con la
+  autorización del usuario (ae3e4b4). Health ok; el botón común está en los 7 listados de la web;
+  sin errores en pm2. Sin GRANT. Plan de correo CO1–CO5 completo.
+
+- **Pie del menú publicado (2026-12-11):** con la autorización del usuario, Powered by Integros 365
+  con enlace a integros365.com y versión v0.1.0 (d936033) y favicon.png (1c9c03a). El sitio sirve
+  integros365.png, integros365-icono.png y favicon.png (200); index.html pide favicon.png.
+
+- **Ajuste del pie del menú publicado (2026-12-11):** con la autorización del usuario, logo más
+  pequeño, pie siempre visible y desplazamiento solo de la lista (11e2823). Health ok; la web
+  publicada trae el estilo nuevo; versión compilada con el commit 11e2823.

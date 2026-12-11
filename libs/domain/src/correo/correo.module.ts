@@ -5,6 +5,7 @@ import { ColaCorreoService } from './cola-correo.service.js';
 import { CorreoService } from './correo.service.js';
 import { CuentasCorreoRepositorio } from './cuentas-correo.repositorio.js';
 import { CuentasCorreoService } from './cuentas-correo.service.js';
+import { EnvioDocumentoService } from './envio-documento.service.js';
 import { EnviosCorreoRepositorio } from './envios-correo.repositorio.js';
 import { PlantillasCorreoRepositorio } from './plantillas-correo.repositorio.js';
 import { PlantillasCorreoService } from './plantillas-correo.service.js';
@@ -21,11 +22,12 @@ import { ProveedoresCorreo } from './proveedores/proveedores.js';
     CuentasCorreoRepositorio,
     CuentasCorreoService,
     EnviosCorreoRepositorio,
+    EnvioDocumentoService,
     HttpCorreo,
     PlantillasCorreoRepositorio,
     PlantillasCorreoService,
     ProveedoresCorreo,
   ],
-  exports: [CorreoService, CuentasCorreoService, PlantillasCorreoService],
+  exports: [CorreoService, CuentasCorreoService, EnvioDocumentoService, PlantillasCorreoService],
 })
 export class CorreoModule {}

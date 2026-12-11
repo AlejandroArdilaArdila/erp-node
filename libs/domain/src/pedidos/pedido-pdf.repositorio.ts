@@ -20,6 +20,8 @@ export interface CodigoEtiquetaPedido {
 /** Lo que el PDF necesita del pedido, como lo carga Commande::fetch. */
 export interface PedidoParaPdf {
   ref: string;
+  /** fk_statut (0 borrador, 1 validado, 2 en proceso, 3 entregado, -1 cancelado). */
+  estado?: number;
   refCliente: string | null;
   fecha: string | null;
   creacion: string | null;
@@ -43,6 +45,8 @@ export interface PedidoParaPdf {
     ciudad: string | null;
     paisCodigo: string | null;
     pais: string | null;
+    /** Correo del cliente (destinatario propuesto al enviar el pedido). */
+    correo?: string;
   };
   lineas: Array<{
     ref: string | null;
@@ -77,7 +81,7 @@ export class PedidoPdfRepositorio {
 
   async pedido(id: number, entity: number): Promise<PedidoParaPdf | null> {
     const [f] = await this.filas(
-      sql`SELECT c.ref, c.ref_client, c.total_ht, c.total_ttc, c.multicurrency_code, c.note_public,
+      sql`SELECT c.ref, c.fk_statut, c.ref_client, c.total_ht, c.total_ttc, c.multicurrency_code, c.note_public,
                  DATE_FORMAT(c.date_commande, '%Y-%m-%d') AS fecha,
                  DATE_FORMAT(c.date_creation, '%Y-%m-%d %H:%i:%s') AS creacion,
                  DATE_FORMAT(c.date_livraison, '%Y-%m-%d') AS entrega,
@@ -90,7 +94,7 @@ export class PedidoPdfRepositorio {
                  pj.ref AS proyecto_ref, pj.title AS proyecto_titulo,
                  ba.rowid AS cuenta_id, ba.bank AS cuenta_banco, ba.label AS cuenta_label,
                  ba.number AS cuenta_numero,
-                 s.nom, s.siren, s.phone, s.address,
+                 s.nom, s.siren, s.phone, s.address, s.email,
                  CASE WHEN s.town REGEXP '^[0-9]+$' AND s.town > 0 THEN COALESCE(cf.ciudad, s.town)
                       ELSE s.town END AS ciudad,
                  co.code AS pais_codigo, co.label AS pais
@@ -117,6 +121,7 @@ export class PedidoPdfRepositorio {
     );
     return {
       ref: texto(f.ref),
+      estado: Number(f.fk_statut ?? 0),
       refCliente: nulo(f.ref_client),
       fecha: nulo(f.fecha),
       creacion: nulo(f.creacion),
@@ -149,6 +154,7 @@ export class PedidoPdfRepositorio {
         ciudad: nulo(f.ciudad),
         paisCodigo: nulo(f.pais_codigo),
         pais: nulo(f.pais),
+        correo: texto(f.email),
       },
       lineas: lineas.map((l) => ({
         ref: nulo(l.ref),

@@ -34,8 +34,8 @@ const sesiones = {
 };
 const pdfSoporte = {
   pdf: vi.fn(async () => ({ nombre: 'DS 12.pdf', contenido: Buffer.from('%PDF-1.3 prueba') })),
-  propuestaCorreo: vi.fn(async () => ({ para: 'p@x.co', asunto: 'Documento soporte DS12' })),
-  enviarCorreo: vi.fn(async () => ({ ok: true, para: 'p@x.co' })),
+  prepararCorreo: vi.fn(async () => ({ para: ['p@x.co'], asunto: 'Documento soporte DS12' })),
+  enviarCorreo: vi.fn(async () => ({ id: 9, remitente: 'compras@x.co', mensaje: 'En cola' })),
 };
 const facturas = {
   consultar: vi.fn(async () => ({ filas: [], total: 0 })),
@@ -397,23 +397,29 @@ describe('Facturas de proveedor web (e2e)', () => {
     );
     await con(http().get('/api/web/compras/facturas/pago/descuento?factura=x'), LECTOR).expect(400);
   });
-  it('documento soporte: PDF en línea, propuesta y envío por correo con el permiso de la sesión', async () => {
+  it('documento soporte: PDF en línea, correo preparado y encolado con el permiso de la sesión', async () => {
     const pdf = await con(http().get('/api/web/compras/facturas/12/pdf-soporte'), LECTOR).expect(
       200,
     );
     expect(pdf.headers['content-type']).toBe('application/pdf');
     expect(pdf.headers['content-disposition']).toBe("inline; filename*=UTF-8''DS%2012.pdf");
-    await con(http().get('/api/web/compras/facturas/12/correo-soporte'), LECTOR)
+    await con(http().get('/api/web/compras/facturas/12/correo?plantilla=3'), LECTOR)
       .expect(200)
-      .expect({ para: 'p@x.co', asunto: 'Documento soporte DS12' });
-    await con(http().post('/api/web/compras/facturas/12/correo-soporte'), LECTOR)
-      .send({ para: 'p@x.co' })
+      .expect({ para: ['p@x.co'], asunto: 'Documento soporte DS12' });
+    expect(pdfSoporte.prepararCorreo).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5 }),
+      12,
+      expect.any(Function),
+      3,
+    );
+    await con(http().post('/api/web/compras/facturas/12/correo'), LECTOR)
+      .send({ para: ['p@x.co'] })
       .expect(200)
-      .expect({ ok: true, para: 'p@x.co' });
+      .expect({ id: 9, remitente: 'compras@x.co', mensaje: 'En cola' });
     expect(pdfSoporte.enviarCorreo).toHaveBeenCalledWith(
       expect.objectContaining({ id: 5 }),
       12,
-      { para: 'p@x.co' },
+      { para: ['p@x.co'] },
       expect.any(Function),
     );
     await con(http().get('/api/web/compras/facturas/12/pdf-soporte'), SIN).expect(403);

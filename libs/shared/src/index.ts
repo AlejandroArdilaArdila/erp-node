@@ -27,3 +27,4 @@ export * from './php/texto.js';
 export * from './php/validacion-laravel.js';
 export * from './tiempo/reloj.js';
 export * from './seguridad/acceso-usuario.js';
+export * from './php/numero-en-letras.js';
