@@ -17,6 +17,7 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTabsModule } from '@angular/material/tabs';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
 import { ResumenFicha } from '../../nucleo/resumen-ficha';
@@ -128,7 +129,7 @@ const ACCIONES: Record<
         }
       </erp-resumen-ficha>
 
-      @if (puedeEscribir() || puedeEliminar()) {
+      @if (puedeEscribir() || puedeEliminar() || puedeCrearOrden()) {
         <div class="acciones">
           @if (puedeEscribir()) {
             @if (l.estado === 0) {
@@ -178,6 +179,11 @@ const ACCIONES: Record<
             }
             <button mat-stroked-button (click)="clonar(l)" [disabled]="ocupado()">
               <mat-icon>content_copy</mat-icon> Clonar
+            </button>
+          }
+          @if (puedeCrearOrden() && l.estado === 1) {
+            <button mat-stroked-button (click)="crearOrden(l)" [disabled]="ocupado()">
+              <mat-icon>factory</mat-icon> Crear orden de fabricación
             </button>
           }
           @if (puedeEliminar()) {
@@ -490,6 +496,7 @@ export class FichaListaMateriales {
   private readonly sesion = inject(SesionService);
   private readonly dialogo = inject(MatDialog);
   private readonly aviso = inject(MatSnackBar);
+  private readonly router = inject(Router);
 
   /** Número de la lista o 'nuevo'. */
   readonly id = input.required<number | 'nuevo'>();
@@ -520,6 +527,8 @@ export class FichaListaMateriales {
       this.sesion.tiene('bom.delete') ||
       (this.puedeEscribir() && this.lista()?.estado === 0),
   );
+  /** Órdenes de fabricación desde una lista validada (botón de bom_card.php). */
+  protected readonly puedeCrearOrden = computed(() => this.sesion.tiene('mrp.write'));
   /** Líneas editables: borrador y permiso de escribir. */
   protected readonly editable = computed(
     () => this.puedeEscribir() && this.lista()?.estado === 0 && this.opciones() !== null,
@@ -659,6 +668,13 @@ export class FichaListaMateriales {
       await this.api.eliminar(l.id);
       this.aviso.open(`Lista ${l.ref} eliminada.`, 'Cerrar', { duration: 4000 });
       this.eliminado.emit(l.id);
+    });
+  }
+
+  /** Abre Órdenes de fabricación con una orden nueva de esta lista. */
+  protected crearOrden(l: Ficha): void {
+    void this.router.navigate(['/m/ordenes-fabricacion'], {
+      queryParams: { ficha: 'nuevo', lista: l.id },
     });
   }
 

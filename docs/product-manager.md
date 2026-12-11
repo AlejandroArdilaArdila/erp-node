@@ -4,20 +4,20 @@ Plan por fases para llevar a la aplicación web lo que hoy se hace en el ERP cl�
 Productos/Servicios, BOM (listas de materiales), Workstation (puestos de trabajo) y MRP (órdenes de
 fabricación). Rama de trabajo: `feat/product-manager`.
 
-Estado: fases 0, 1, 2a, 3 y 2b hechas (2026-12-10). Las demás, pendientes.
+Estado: fases 0, 1, 2a, 3, 2b, 4a (2026-12-10) y 4b (2026-12-11) hechas. La 5, aplazada.
 
 ## Fases
 
-| Fase | Qué                                                                                                                                                                                                                                                                                                                                                                                                                                      | Escribe stock |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| 0    | Preparación, sin lógica de negocio: este documento, esquema `libs/database/src/legacy/schema/fabricacion.ts`, `sql/2026-12-10_fabricacion-web.sql` (SELECT; escrituras comentadas por fase) y línea base `sql/diagnostico/linea-base-pm.sql`.                                                                                                                                                                                            | No            |
-| 1    | Servicios en el listado y la ficha de productos: columna y filtro Tipo, stock vacío para servicios, campo Duración (solo servicios), no convertir en servicio un producto con existencias, permisos `service.*` por tipo.                                                                                                                                                                                                                | No            |
-| 2a   | Hecha. Listas de materiales, solo lectura: listado, ficha con líneas y costo (port de `Bom::calculateCosts`: componentes a `cost_price`/PMP, sublistas recursivas, servicios de mano de obra por duración × tarifa del puesto).                                                                                                                                                                                                          | No            |
-| 3    | Hecha. Puestos de trabajo: listado y ficha con edición (tipo, operarios, tarifas hora operario/máquina, grupos de usuarios, máquinas), activar/desactivar y eliminar si no se usa.                                                                                                                                                                                                                                                       | No            |
-| 2b   | Hecha. Edición de listas de materiales: crear, editar cabecera y líneas (cantidad, congelada, eficiencia, unidad, puesto, posición), validar, volver a borrador, desactivar, reabrir, clonar y eliminar.                                                                                                                                                                                                                                 | No            |
-| 4a   | Órdenes de fabricación sin stock: crear desde una lista (líneas `toconsume`/`toproduce`), editar en borrador, validar, cancelar. Ref única por entidad con consecutivo bloqueado al final de la transacción.                                                                                                                                                                                                                             | No            |
-| 4b   | Consumir y producir: movimientos con `MovimientosStockService.registrar` (sin cambiar su firma), candado por OF, productos bloqueados `FOR UPDATE` ordenados por id, y las protecciones de `custom/integros/class/integros_mrp_proteccion.class.php` (no volver a borrador con movimientos, no duplicar un producto ya consumido, no editar un consumo registrado sin ajustar stock, no borrar una producción, revertir con una salida). | Sí            |
-| 5    | Variantes de producto: **aplazada**. Las variantes viven en el contrato del POS (catálogo, códigos, venta) y no se tocan hasta tener un plan acordado con el equipo del POS.                                                                                                                                                                                                                                                             | —             |
+| Fase | Qué                                                                                                                                                                                                                                                                                                                                                                                                                                             | Escribe stock |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| 0    | Preparación, sin lógica de negocio: este documento, esquema `libs/database/src/legacy/schema/fabricacion.ts`, `sql/2026-12-10_fabricacion-web.sql` (SELECT; escrituras comentadas por fase) y línea base `sql/diagnostico/linea-base-pm.sql`.                                                                                                                                                                                                   | No            |
+| 1    | Servicios en el listado y la ficha de productos: columna y filtro Tipo, stock vacío para servicios, campo Duración (solo servicios), no convertir en servicio un producto con existencias, permisos `service.*` por tipo.                                                                                                                                                                                                                       | No            |
+| 2a   | Hecha. Listas de materiales, solo lectura: listado, ficha con líneas y costo (port de `Bom::calculateCosts`: componentes a `cost_price`/PMP, sublistas recursivas, servicios de mano de obra por duración × tarifa del puesto).                                                                                                                                                                                                                 | No            |
+| 3    | Hecha. Puestos de trabajo: listado y ficha con edición (tipo, operarios, tarifas hora operario/máquina, grupos de usuarios, máquinas), activar/desactivar y eliminar si no se usa.                                                                                                                                                                                                                                                              | No            |
+| 2b   | Hecha. Edición de listas de materiales: crear, editar cabecera y líneas (cantidad, congelada, eficiencia, unidad, puesto, posición), validar, volver a borrador, desactivar, reabrir, clonar y eliminar.                                                                                                                                                                                                                                        | No            |
+| 4a   | Hecha. Órdenes de fabricación sin stock: crear desde una lista (líneas `toconsume`/`toproduce`), editar en borrador, validar, cancelar. Ref única por entidad con consecutivo bloqueado al final de la transacción.                                                                                                                                                                                                                             | No            |
+| 4b   | Hecha. Consumir y producir: movimientos con `MovimientosStockService.registrar` (sin cambiar su firma), candado por OF, productos bloqueados `FOR UPDATE` ordenados por id, y las protecciones de `custom/integros/class/integros_mrp_proteccion.class.php` (no volver a borrador con movimientos, no duplicar un producto ya consumido, no editar un consumo registrado sin ajustar stock, no borrar una producción, revertir con una salida). | Sí            |
+| 5    | Variantes de producto: **aplazada**. Las variantes viven en el contrato del POS (catálogo, códigos, venta) y no se tocan hasta tener un plan acordado con el equipo del POS.                                                                                                                                                                                                                                                                    | —             |
 
 Orden de publicación: 0 → 1 → 2a → 3 → 2b → 4a → 4b. Cada fase lleva sus GRANT en
 `sql/2026-12-10_fabricacion-web.sql` (o un script nuevo con fecha) y sus pruebas.
@@ -41,6 +41,8 @@ Contratos de los POS y escritores de stock que ya funcionan en producción:
 1. **Contabilidad de la mano de obra** (fase 4b): ¿la producción genera asiento (consumo de
    materiales contra inventario de producto terminado, mano de obra contra un pasivo o gasto)? El
    ERP clásico no contabiliza la OF; si no se decide, 4b solo mueve stock y costo como el clásico.
+   **4b se hizo así** (sin asiento); el punto para agregarlo queda marcado en
+   `orden-fabricacion-produccion-reglas.ts` (`OperacionProduccion`).
 2. **Apagar las OF en el ERP clásico al publicar 4b**: dos sistemas moviendo stock de la misma OF
    rompen las protecciones (el candado de erp-node no lo ve el PHP). Propuesta: al publicar 4b,
    quitar el permiso `mrp` de escritura en el ERP clásico o ocultar los botones de producir.
@@ -289,6 +291,117 @@ auditoría sí se registra); árbol de necesidades; selector de puesto por defec
 servicios (se usa el que ya tenga). Comparador contra el ERP clásico: no se escribió (las reglas
 quedan cubiertas por las pruebas unitarias y e2e); conviene uno, como el de puestos, antes de
 publicar si se quiere validar la numeración y los eventos contra el PHP real.
+
+## Fase 4a: decisiones (órdenes de fabricación, sin stock)
+
+- API `/api/web/fabricacion/ordenes-fabricacion` (`apps/api/src/fabricacion/ordenes-fabricacion-web.controller.ts`):
+  `POST consulta` (grilla), `GET opciones`, `POST productos` y `POST terceros` (buscadores), `GET :id`
+  (ficha con líneas a consumir / a producir y, en solo lectura, lo consumido y producido), `POST`
+  (crear desde una lista validada), `PUT :id` (cabecera, solo borrador), `POST :id/regenerar`,
+  `POST/PUT/DELETE :id/lineas`, `POST :id/validar | borrador | cancelar | reabrir | clonar` y
+  `DELETE :id`. Permisos `mrp.read`, `mrp.write` y `mrp.delete` (en borrador basta `mrp.write`).
+- Dominio en `libs/domain/src/fabricacion/` (`orden-fabricacion-reglas.ts`, servicio y repositorio):
+  líneas generadas como `Mo::createProduction` (escala por cantidad, sublistas, desmontaje), ref
+  provisional `(PROVn)` y definitiva `MOaamm-nnnn` bajo candado al validar, evento de agenda y
+  auditoría de integros como el clásico.
+- Web: menú "Productos e inventario -> Órdenes de fabricación" (`/m/ordenes-fabricacion`, módulo
+  `MRP`), ficha en panel lateral y en ventana (`/v/ordenes-fabricacion/:id`). La ficha de una lista
+  validada tiene "Crear orden de fabricación" (`?ficha=nuevo&lista=<id>`).
+- No mueve stock: consumir y producir (fase 4b) quedan fuera; reabrir una orden con consumos la deja
+  en curso. Volver a borrador y eliminar se rechazan si ya tiene consumos o producción.
+- Pruebas: `orden-fabricacion-reglas.spec.ts`, `apps/api/test/ordenes-fabricacion-web.e2e-spec.ts`,
+  `textos-orden-fabricacion.spec.ts` y el vector de `generar-vectores-orden-fabricacion.php`.
+
+## Fase 4b: decisiones (consumir y producir, mueve stock)
+
+- API (`ordenes-fabricacion-web.controller.ts`, mismo controlador de 4a):
+  `GET :id/produccion` (panel: pendiente, bodega y costo sugeridos por línea; el costo solo con
+  `bom.read`), `POST :id/produccion` (consumir y producir; "consumir y producir todo" es el mismo
+  POST con lo pendiente), `POST :id/produccion/lineas` (agregar línea a una orden validada o en
+  curso), `DELETE :id/produccion/lineas/:idLinea` (eliminar línea sin registros, `mrp.delete`),
+  `DELETE :id/produccion/registros/:idLinea` (papelera de un consumo o producción, `mrp.delete`),
+  `POST :id/cerrar` (producida, si ya produjo algo) y `POST :id/produccion/cancelar` (cancelar
+  devolviendo el stock, el "anular consumos y producción" del clásico). Escribir con `mrp.write`.
+- Dominio: `orden-fabricacion-produccion-reglas.ts` (sin base de datos),
+  `ordenes-fabricacion-produccion.service.ts` y su repositorio. El stock lo escribe SOLO
+  `MovimientosStockService.registrar`, con su firma sin cambiar: recibe `number`, así que la
+  cantidad y el costo se validan y calculan en `Decimal` y se convierten justo al llamarla (hasta
+  8 decimales; las cantidades de `llx_mrp_production` se escriben como texto decimal).
+- Movimientos como `mo_production.php`: consumo = salida tipo 2 (o entrada tipo 3 si la cantidad es
+  negativa: devolver material), producción = entrada tipo 3 con el costo unitario escrito (PMP
+  recalculado por `registrar` como `_create`, redondeado a `MAIN_MAX_DECIMALS_UNIT`), origen `mo`,
+  sin causa de integros (como los movimientos de OF del clásico), etiqueta "Producción de <ref>" y
+  código AAAAMMDD-HHMMSS por defecto. Sin `bom.read` el costo va en 0 (el PMP no cambia), como el
+  clásico. Servicios y líneas "sin movimiento de stock": solo la fila, sin movimiento.
+- Estado: en curso (2) tras registrar; producida (3) si se marcó "cerrar automáticamente" y todas
+  las líneas (de productos con `stockable_product`) alcanzaron su cantidad. Evento
+  `MRP_MO_PRODUCED` en ambos casos, como el clásico. Anular no cambia el estado.
+- Reversa (papelera y cancelar devolviendo): movimiento contrario por lo que movió el movimiento
+  original (`value`, ya redondeado por los triggers de integros): consumo → entrada tipo 3,
+  producción → **salida** tipo 2 (como `IntegrosMrpProteccion::revertirProduccion`), precio 0
+  (el PMP no cambia), etiqueta "Cancelación de decremento de stock de producto para producto
+  <ref>". Con `STOCK_DISALLOW_NEGATIVE_TRANSFER` no se saca más de lo que hay.
+- Protecciones de integros replicadas: no se agrega un producto que ya está en la orden con el
+  mismo rol (409, `IntegrosMoErrorProductoRepetido`); los consumos y producciones registrados no
+  se editan (no hay ruta; solo papelera); una línea a producir con producción no se elimina
+  (`IntegrosMoErrorBorrarLineaProducida`) y tampoco una a consumir con consumos (el clásico no
+  muestra la papelera en ese caso); la producción se revierte con una salida; no se vuelve a
+  borrador ni se elimina una orden con consumos o producción (4a). Además, como
+  `mo_production.php`: solo se borran líneas a producir agregadas a mano, y con
+  `MRP_NEVER_CONSUME_MORE_THAN_EXPECTED` no se consume una línea ya completa.
+- No soportado (409 con mensaje claro, "regístrelo en el ERP clásico"): productos por lotes o series
+  (con el módulo de lotes activo, o un movimiento con lote al anular), kits con
+  `PRODUIT_SOUSPRODUITS` y servicios con `STOCK_SUPPORTS_SERVICES`. En mercavil031126 ningún
+  producto va por lotes y esas constantes están apagadas.
+- Costo sugerido: el de `mo_production.php` (lo consumido según `cost_price` o PMP ÷ cantidad de la
+  orden; si da 0, el costo de la lista; si no, `cost_price` y luego PMP del producto de la línea).
+  No busca precio de proveedor ni convierte horas de servicios (el clásico sí): queda el costo de
+  la lista como respaldo. Es solo sugerencia; el usuario lo cambia.
+- **Concurrencia.** Cada acción es una transacción: candado con nombre por orden
+  (`orden-fabricacion:<id>`, `ejecutarConBloqueo`, READ COMMITTED) → fila de la orden `FOR UPDATE`
+  → existencias (`llx_product_stock … FOR UPDATE`) de todos los productos que se moverán, en orden
+  ascendente de id → filas de `llx_product FOR UPDATE`, también ascendentes → y solo entonces los
+  INSERT/UPDATE. `registrar` vuelve a pedir producto y existencias, ya bloqueados por la misma
+  transacción, así que no cambia el orden. Agregar línea desde la producción usa el mismo candado.
+- **Orden de bloqueos frente al POS** (definición de `sp_pos_crear_ticket_v1` leída con SELECT en
+  `information_schema.routines` de mercavil031126 y mercaboy_erp_24, iguales, 47.235 bytes): el
+  procedimiento no hace `SELECT … FOR UPDATE` de productos (el script ordenado de
+  `sql/propuestas-apipos/` no está aplicado). Bloquea así: INSERT en `llx_stock_mouvement` (filas
+  nuevas, sin conflicto), luego `INSERT … ON DUPLICATE KEY UPDATE llx_product_stock` agregando por
+  producto desde una tabla temporal con PK (ascendente por id) y después `UPDATE llx_product JOIN`
+  esa tabla (ascendente). Es decir: **existencias primero, productos después, ambos ascendentes**,
+  el mismo orden de 4b, así que una venta POS y una producción sobre los mismos productos esperan
+  una a la otra pero no forman ciclo. Los triggers de integros sobre esas tablas solo redondean
+  (no bloquean nada más). Riesgo conocido: los demás escritores de erp-node (traslados, toma
+  física, recepciones) bloquean por producto "producto → existencias"; contra ellos puede haber un
+  deadlock, que InnoDB corta y `TransaccionesLegado` reintenta; no se cambió `registrar` (está en
+  "No tocar").
+- Web: en la ficha de una orden validada o en curso, pestaña **Consumir y producir**
+  (`panel-produccion-orden.ts`): cantidad por línea (por defecto lo pendiente), bodega (la de la
+  orden, la predeterminada del producto o la única abierta) con su stock, costo unitario (con
+  `bom.read`), etiqueta, código y "cerrar automáticamente"; botones Consumir y producir / Consumir y
+  producir todo / Restablecer. "Agregar línea" en A consumir y A producir; papelera en Movimientos
+  (anular) y en las líneas sin registros (eliminar), con `mrp.delete`; botones Cerrar y "Cancelar y
+  devolver el stock".
+- **Antes de publicar 4b en producción: apagar las acciones de escritura de OF en el ERP clásico**
+  (decisión pendiente 2: quitar el permiso `mrp` de escritura o los botones de producir). El
+  candado de erp-node no lo ve el PHP: los dos sistemas moviendo stock de la misma orden rompen
+  las protecciones. Ejecutar antes los GRANT de la sección "Fase 4b" de
+  `sql/2026-12-10_fabricacion-web.sql` y volver a correr `sql/diagnostico/linea-base-pm.sql`
+  (mercavil031126 ya tiene 8 órdenes, 13 consumos y 14 producciones hechas en el clásico).
+- Pruebas: `orden-fabricacion-produccion-reglas.spec.ts`, `ordenes-fabricacion-produccion.service.spec.ts`
+  (orden de bloqueos, reversas, cancelar devolviendo) y
+  `apps/api/test/ordenes-fabricacion-produccion-web.e2e-spec.ts`. Sin comparador contra el PHP.
+
+Corrige Dolibarr (ver `docs/pendientes-equipo.md`):
+
+1. Producción en negativo: 400 (el clásico hace una "recepción" negativa que baja el stock con
+   tipo entrada). Para deshacer, la papelera.
+2. Costo unitario negativo o no numérico: 400 (el clásico lo pasa a `price2num` sin validar).
+3. Enviar con todo en 0: 400 (el clásico solo cambia la orden a "en curso" sin registrar nada).
+4. La bodega debe existir en la entidad (el clásico usa el id que llegue).
+5. Todo en una transacción bajo candado por orden: dos envíos simultáneos no consumen doble (el
+   clásico no bloquea la orden y puede registrar dos veces lo pendiente).
 
 ## Línea base (mercavil031126, solo lectura, 2026-12-10)
 

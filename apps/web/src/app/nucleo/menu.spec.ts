@@ -71,4 +71,15 @@ describe('Menú', () => {
       dolibarr: 'WORKSTATION',
     });
   });
+
+  it('Órdenes de fabricación va después de Puestos de trabajo con mrp.read', () => {
+    const grupo = MENU.find((g) => g.titulo === 'Productos e inventario')!.modulos;
+    const i = grupo.findIndex((m) => m.clave === 'puestos-trabajo');
+    expect(grupo[i + 1]).toMatchObject({
+      clave: 'ordenes-fabricacion',
+      titulo: 'Órdenes de fabricación',
+      permiso: 'mrp.read',
+      dolibarr: 'MRP',
+    });
+  });
 });

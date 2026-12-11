@@ -6090,6 +6090,59 @@ Pendiente:
 - Las líneas cuyo producto ya no existe (2 por lista en mercavil, fase 2a) ya se pueden eliminar
   desde la web con la lista en borrador.
 
+## Product Manager, fase 4a: órdenes de fabricación sin stock (2026-12-11)
+
+Listado, ficha, crear desde una lista validada, editar cabecera y líneas en borrador, regenerar,
+validar (ref `MOaamm-nnnn`), volver a borrador, cancelar, reabrir, clonar y eliminar desde la web,
+con `mrp.read` / `mrp.write` / `mrp.delete`. Escrituras: `sql/2026-12-10_fabricacion-web.sql`
+(sección fase 4a). Detalle en `docs/product-manager.md`.
+
+Corrige Dolibarr:
+
+- Cantidades 0, negativas o no numéricas: 400; el clásico las guarda.
+- Listas o sublistas con cantidad 0, que no existen o con ciclo: error claro; el clásico falla o se cuelga.
+- Al cambiar la lista, el producto o el tipo, las líneas se generan de nuevo (el clásico deja las anteriores).
+- Producto, bodega, tercero y proyecto deben existir; el fin previsto no puede ser anterior al inicio.
+- Reabrir con consumos o producción deja la orden en curso, no validada.
+- Clonar toma la fecha de hoy y no copia fecha de validación ni usuario que modificó.
+- Eliminar: 409 si tiene consumos, producción u órdenes hijas (el clásico la borra y deja el stock movido).
+- La cantidad escrita en líneas de servicio no se reemplaza por la duración.
+
+Pendiente:
+
+- Ejecutar los GRANT de la fase 4a antes de publicar.
+- ~~Consumir y producir (fase 4b, mueve stock)~~: hecho en la fase 4b.
+- Pestañas Notas, Documentos y Agenda de la orden; PDF de la orden.
+- Si mercavil crea `llx_categorie_mo`, descomentar su GRANT (hoy el clásico no puede eliminar órdenes).
+
+## Product Manager, fase 4b: consumir y producir en órdenes de fabricación (2026-12-11)
+
+En la ficha de una orden validada o en curso, pestaña "Consumir y producir": consumir y producir
+por línea (o todo lo pendiente), agregar líneas, anular un consumo o una producción (devuelve el
+stock), eliminar líneas sin registros, cerrar y cancelar devolviendo el stock. Mueve stock con
+`MovimientosStockService.registrar`; sin asiento contable (como el clásico). Escrituras:
+`sql/2026-12-10_fabricacion-web.sql` (sección fase 4b). Detalle y análisis de bloqueos frente a
+`sp_pos_crear_ticket_v1` en `docs/product-manager.md`.
+
+Corrige Dolibarr:
+
+- Producción en negativo: 400; el clásico hace una "recepción" negativa que baja el stock con tipo entrada.
+- Costo unitario negativo o no numérico: 400; el clásico lo acepta.
+- Enviar con todas las cantidades en 0: 400; el clásico deja la orden "en curso" sin registrar nada.
+- La bodega debe existir en la entidad.
+- Candado por orden y bloqueo de existencias y productos: dos envíos simultáneos no consumen doble.
+
+Pendiente:
+
+- **Antes de publicar: apagar las acciones de escritura de órdenes de fabricación en el ERP
+  clásico** (permiso `mrp` de escritura o botones de producir) y ejecutar los GRANT de la fase 4b.
+- Productos por lotes o series, kits con `PRODUIT_SOUSPRODUITS` y servicios con
+  `STOCK_SUPPORTS_SERVICES`: hoy 409 ("regístrelo en el ERP clásico"); en mercavil no se usan.
+- Costo sugerido sin precio de proveedor ni conversión de horas de servicios (el clásico sí).
+- Asiento contable de la producción (decisión pendiente 1 de `docs/product-manager.md`).
+- Los demás escritores de stock de erp-node bloquean "producto → existencias" y el POS y la 4b
+  "existencias → producto": unificar el orden si aparecen deadlocks (se reintentan).
+
 ## Gastos y viáticos GV1: listado, resumen y ficha de consulta (custom/gastosviaticos)
 
 erp-node muestra el listado (`viaticos_list.php`), las tarjetas de resumen y la ficha
