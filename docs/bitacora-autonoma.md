@@ -1549,3 +1549,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Control de acceso IA2 perfiles de horario publicada (2026-12-11):** con la autorización del
   usuario, API y web compiladas y erp-node-mercaboy recargado (8ae1cc6). Health ok; sin sesión las
   rutas de perfiles responden 401/403. Sin GRANT nuevo (usa el de IA1).
+
+- **Control de acceso IA3a horarios de usuarios y Mi horario publicada (2026-12-11):** con la
+  autorización del usuario, API y web compiladas y erp-node-mercaboy recargado (ed64a0e). Health
+  ok; sin sesión las rutas responden 401/403. Sin GRANT nuevo. Nada se bloquea todavía (IA3b).
