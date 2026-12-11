@@ -80,7 +80,8 @@ export class SesionWebController {
     if (!r.ok) throw new HttpException({ error: r.error }, r.status);
     res.cookie(COOKIE_SESION_WEB, r.token, {
       ...this.opcionesCookie(),
-      maxAge: HORAS_SESION * 3_600_000,
+      // Hasta que vence la sesión (antes de HORAS_SESION si termina el horario de acceso).
+      maxAge: Math.max(60_000, Math.min(HORAS_SESION * 3_600_000, r.vence.getTime() - Date.now())),
     });
     return { usuario: r.usuario };
   }
@@ -99,6 +100,61 @@ export class SesionWebController {
     // Funciones que el cliente enciende por entorno: el menú web solo muestra sus pantallas si lo están.
     const funciones = this.config.nominaWeb ? ['nomina'] : [];
     return { ...perfil, funciones };
+  }
+
+  @Get('horario')
+  @UseGuards(SesionWebGuard)
+  @ApiOperation({
+    summary:
+      'Revisa la sesión contra el horario de acceso (check_session.php): si terminó, la cierra; si no, dice cuándo vence y con cuántos minutos avisar',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      '{ cerrada: false, vence: "2026-12-11T22:30:00.000Z" | null, porHorario, avisoMinutos, ahora } o { cerrada: true, mensaje }',
+  })
+  async horario(
+    @UsuarioActual() usuario: UsuarioAutenticado,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<
+    | {
+        cerrada: false;
+        vence: string | null;
+        porHorario: boolean;
+        avisoMinutos: number;
+        ahora: string;
+      }
+    | { cerrada: true; mensaje: string }
+  > {
+    const token = leerCookie(req.headers.cookie, COOKIE_SESION_WEB) ?? '';
+    const sesion = await this.sesiones.usuarioDeToken(token);
+    const r = await this.acceso.revisarSesion(
+      usuario,
+      req.ip ?? null,
+      req.headers['user-agent'] ?? '',
+    );
+    if (!r.ok) {
+      if (token) await this.sesiones.cerrar(token);
+      res.clearCookie(COOKIE_SESION_WEB, this.opcionesCookie());
+      return { cerrada: true, mensaje: r.error };
+    }
+    // Con control por horario, la sesión termina con la franja: se avisa antes del cierre aunque
+    // la sesión venza primero (p. ej. le alargaron el horario después de entrar).
+    const porHorario = r.vence !== null;
+    let vence = sesion?.vence ?? null;
+    if (r.vence && (vence === null || r.vence < vence)) {
+      // Le cambiaron el horario a uno que termina antes: la sesión se acorta.
+      if (sesion) await this.sesiones.acortar(sesion.idToken, r.vence);
+      vence = r.vence;
+    }
+    return {
+      cerrada: false,
+      vence: vence ? vence.toISOString() : null,
+      porHorario,
+      avisoMinutos: r.avisoMinutos,
+      ahora: new Date().toISOString(),
+    };
   }
 
   @Delete()

@@ -11,6 +11,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
 import { AparienciaService, URL_LOGO_CUADRADO } from '../nucleo/apariencia/apariencia.service';
+import { AvisoHorario } from '../nucleo/aviso-horario';
 import { confirmar } from '../nucleo/confirmacion';
 import { type GrupoMenu, MENU, type ModuloMenu } from '../nucleo/menu';
 import { SesionService } from '../nucleo/sesion.service';
@@ -36,6 +37,7 @@ function leerContraido(): boolean {
 @Component({
   selector: 'erp-estructura',
   imports: [
+    AvisoHorario,
     RouterOutlet,
     RouterLink,
     MatButtonModule,
@@ -190,6 +192,7 @@ function leerContraido(): boolean {
         <router-outlet />
       </mat-sidenav-content>
     </mat-sidenav-container>
+    <erp-aviso-horario />
   `,
   styles: `
     :host {

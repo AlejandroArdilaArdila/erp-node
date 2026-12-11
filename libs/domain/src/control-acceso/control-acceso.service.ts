@@ -17,6 +17,7 @@ import {
   type RegistroAccesoFila,
   type UsuarioAccesoFila,
 } from './control-acceso.repositorio.js';
+import { ControlHorarioService } from './control-horario.service.js';
 import { ipAutorizada, normalizarIp, revisarReglaIp } from './ip.js';
 
 /** Constantes del módulo (modIntegrosac::const). */
@@ -53,7 +54,8 @@ export interface RegistrosAcceso {
   limite: number;
 }
 
-export type VerificacionInicio = { ok: true } | { ok: false; error: string };
+export type VerificacionInicio =
+  { ok: true; venceAntes?: Date | null } | { ok: false; error: string };
 
 const esquemaConfig = z.object({
   activo: z.boolean(),
@@ -98,6 +100,7 @@ export class ControlAccesoService {
     private readonly repo: ControlAccesoRepositorio,
     private readonly constantes: ConstantesService,
     private readonly transacciones: TransaccionesLegado,
+    private readonly horario: ControlHorarioService,
     private readonly reloj: Reloj,
   ) {}
 
@@ -306,10 +309,25 @@ export class ControlAccesoService {
     };
   }
 
+  private async anotarIntento(registrar: boolean, i: Omit<IntentoAcceso, 'fecha'>): Promise<void> {
+    if (!registrar) return;
+    try {
+      await this.repo.registrar({ ...i, fecha: formatearFechaHora(this.reloj.ahora()) });
+    } catch (e) {
+      // El registro no debe impedir ni permitir el ingreso.
+      this.logger.warn({ err: e }, 'No se pudo guardar el registro de acceso');
+    }
+  }
+
   /**
    * Revisión al iniciar sesión en la web (afterLogin del ERP clásico), después de comprobar la
-   * clave: los administradores y quien puede entrar desde cualquier IP pasan; los demás, solo
-   * desde una IP o un rango autorizado. Con el control apagado no hace nada.
+   * clave. Dos controles independientes:
+   * - IP (IAC_ENABLED): los administradores y quien puede entrar desde cualquier IP pasan; los
+   *   demás, solo desde una IP o un rango autorizado.
+   * - Horario (IAC_SCHEDULE_ENABLED): los que no son administradores, solo dentro de su horario;
+   *   la sesión vence al terminar la franja (`venceAntes`).
+   * Corrige el ERP clásico: el horario solo se revisaba con el control por IP encendido, y
+   * «cualquier IP» saltaba también el horario.
    */
   async verificarInicio(
     usuario: { id: number; login: string; admin: boolean },
@@ -317,42 +335,70 @@ export class ControlAccesoService {
     navegador: string,
   ): Promise<VerificacionInicio> {
     const c = await this.valores();
-    if (!c.activo) return { ok: true };
     const ip = normalizarIp(ipCruda) || '0.0.0.0';
-    if (!(await this.repo.instalado())) {
-      // Encendido sin tablas solo pasa si alguien borró las tablas: no se deja a todos por fuera.
-      this.logger.warn('Control de acceso encendido sin sus tablas: no se revisa la IP');
-      return { ok: true };
-    }
-    const anotar = async (resultado: IntentoAcceso['resultado'], motivo: string | null) => {
-      if (!c.registrar) return;
-      try {
-        await this.repo.registrar({
-          fecha: formatearFechaHora(this.reloj.ahora()),
-          ip,
-          login: usuario.login,
-          resultado,
-          motivo,
-          navegador,
-        });
-      } catch (e) {
-        // El registro no debe impedir ni permitir el ingreso.
-        this.logger.warn({ err: e }, 'No se pudo guardar el registro de acceso');
+    const base = { ip, login: usuario.login, navegador };
+    let bypass = usuario.admin;
+    if (c.activo) {
+      if (!(await this.repo.instalado())) {
+        // Encendido sin tablas solo pasa si alguien borró las tablas: no se deja a todos por fuera.
+        this.logger.warn('Control de acceso encendido sin sus tablas: no se revisa la IP');
+      } else {
+        bypass = bypass || (await this.repo.tieneCualquierIp(usuario.id));
+        if (!bypass && !ipAutorizada(ip, await this.repo.reglasActivas())) {
+          await this.anotarIntento(c.registrar, {
+            ...base,
+            resultado: 'BLOCKED',
+            motivo: 'IP_BLOCKED',
+          });
+          return {
+            ok: false,
+            // Corrige el ERP clásico: guardaba IAC_BLOCK_MESSAGE pero nunca lo mostraba.
+            error: c.mensaje || `Tu dirección IP (${ip}) no está autorizada para acceder.`,
+          };
+        }
       }
-    };
-    if (usuario.admin || (await this.repo.tieneCualquierIp(usuario.id))) {
-      await anotar('BYPASS', null);
-      return { ok: true };
     }
-    if (!ipAutorizada(ip, await this.repo.reglasActivas())) {
-      await anotar('BLOCKED', 'IP_BLOCKED');
-      return {
-        ok: false,
-        // Corrige el ERP clásico: guardaba IAC_BLOCK_MESSAGE pero nunca lo mostraba.
-        error: c.mensaje || `Tu dirección IP (${ip}) no está autorizada para acceder.`,
-      };
+    const h = await this.horario.revisar(usuario, true);
+    if (!h.ok) {
+      await this.anotarIntento(c.registrar, { ...base, resultado: 'BLOCKED', motivo: h.motivo });
+      return { ok: false, error: h.error };
     }
-    await anotar('ALLOWED', null);
-    return { ok: true };
+    if (c.activo || h.controlado) {
+      await this.anotarIntento(c.registrar, {
+        ...base,
+        resultado: bypass ? 'BYPASS' : 'ALLOWED',
+        motivo: null,
+      });
+    }
+    return { ok: true, venceAntes: h.vence };
+  }
+
+  /**
+   * Revisión periódica de la sesión abierta (check_session.php del ERP clásico): si el usuario
+   * salió de su horario, la sesión se cierra; si no, dice cuándo vence y con cuántos minutos avisar.
+   */
+  async revisarSesion(
+    usuario: { id: number; login: string; admin: boolean },
+    ipCruda: string | null,
+    navegador: string,
+  ): Promise<
+    { ok: true; vence: Date | null; avisoMinutos: number } | { ok: false; error: string }
+  > {
+    const [h, aviso] = await Promise.all([
+      this.horario.revisar(usuario, false),
+      this.horario.aviso(),
+    ]);
+    if (!h.ok) {
+      const c = await this.valores();
+      await this.anotarIntento(c.registrar, {
+        ip: normalizarIp(ipCruda) || '0.0.0.0',
+        login: usuario.login,
+        navegador,
+        resultado: 'FORCED_LOGOUT',
+        motivo: h.motivo,
+      });
+      return { ok: false, error: h.error };
+    }
+    return { ok: true, vence: h.vence, avisoMinutos: aviso.avisoMinutos };
   }
 }

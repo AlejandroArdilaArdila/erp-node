@@ -48,6 +48,9 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     import('./paginas/control-acceso/control-acceso').then((m) => m.ControlAcceso),
   'control-acceso-horarios': () =>
     import('./paginas/control-acceso/perfiles-horario').then((m) => m.PerfilesHorario),
+  'control-acceso-usuarios': () =>
+    import('./paginas/control-acceso/horarios-usuarios').then((m) => m.HorariosUsuarios),
+  'mi-horario': () => import('./paginas/control-acceso/mi-horario').then((m) => m.MiHorario),
   'control-acceso-registro': () =>
     import('./paginas/control-acceso/registro-accesos').then((m) => m.RegistroAccesos),
   'bodega-cargar-remisiones': () =>

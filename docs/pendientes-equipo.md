@@ -6687,3 +6687,38 @@ franja de cada día (marcaciones esperadas de Control de tiempo). Usa las tablas
 | Nombres de perfil repetidos                                                                                                                                | No se repiten                                                                                   |
 | La fecha de creación quedaba en la hora de la base (UTC)                                                                                                   | Hora local                                                                                      |
 | Emitía el evento `CambioHorario` por WebSocket                                                                                                             | No hay quién lo escuche en erp-node; queda pendiente si se necesita                             |
+
+## Control de acceso · IA3a Horarios de usuarios y «Mi horario» (users_schedule.php, my_schedule.php)
+
+Nuevo en erp-node: Administración → Horarios de usuarios (perfil, horario propio, sin horario,
+encender/apagar) y Personas → Mi horario (cada usuario ve su semana y si está dentro ahora).
+El bloqueo por horario al entrar, el aviso antes del cierre y las opciones de 24 horas van en IA3b.
+
+| Comportamiento del ERP clásico                                                                                   | erp-node                                                                            |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Revisaba el horario con la hora de la base (UTC en este servidor): dejaba entrar o bloqueaba cinco horas corrido | Hora local                                                                          |
+| Guardaba franjas propias a quien tenía perfil; no se usaban y no avisaba                                         | Pide pasar a horario propio primero                                                 |
+| Franjas propias encimadas (08–13 y 12–15)                                                                        | Se rechazan; se guardan varias franjas y varios días de una vez, en una transacción |
+| La fecha del horario quedaba en la hora de la base                                                               | Hora local                                                                          |
+| Listaba también usuarios inactivos                                                                               | Solo usuarios activos de la entidad                                                 |
+
+## Control de acceso · IA3b Bloqueo por horario, aviso y cierre de la sesión (afterLogin, check_session.php, setup.php)
+
+Nuevo en erp-node: en Horarios de usuarios, el bloque «Control por horario» (encender, minutos de
+aviso, «Acceso 24 horas» para quien no tenga horario y «Todos con 24 horas»). Al entrar se revisa
+el horario; la sesión vence al terminar la franja, la web avisa los últimos minutos con cuenta
+regresiva y al llegar a cero lleva al ingreso con el motivo. Todo apagado hasta que el
+administrador lo encienda.
+
+| Comportamiento del ERP clásico                                                | erp-node                                                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| El horario solo se revisaba si el control por IP estaba encendido             | Son independientes: cada uno con su interruptor                                            |
+| «Cualquier IP» saltaba también el horario                                     | Solo salta la revisión de IP                                                               |
+| Un horario apagado bloqueaba al usuario (no encontraba franjas activas)       | Apagado = sin restricción de horario, como dice la pantalla                                |
+| Dejaba encender el control con usuarios sin horario: quedaban por fuera       | No deja, salvo con «Acceso 24 horas» para quien no tenga horario (se les asigna al entrar) |
+| «Todos con 24 horas» era una opción guardada que se aplicaba en cada guardado | Es una acción con confirmación; la opción queda en 0                                       |
+| La revisión de la sesión usaba la hora de la base (UTC)                       | Hora local; la cuenta regresiva usa el reloj del servidor                                  |
+| Si el usuario solo tenía acceso un día y ya pasó, no decía el próximo         | «Próximo acceso: el próximo viernes de 06:00 a 08:00»                                      |
+
+Pendiente menor: alargar o apagar el horario de alguien con la sesión abierta no alarga su
+sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortarlo sí la acorta.

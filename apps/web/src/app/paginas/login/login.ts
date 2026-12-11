@@ -7,9 +7,16 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AparienciaService, URL_LOGO_CUADRADO } from '../../nucleo/apariencia/apariencia.service';
+import { CLAVE_MENSAJE_CIERRE } from '../../nucleo/aviso-horario';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 
 /** Inicio de sesión con el usuario y la clave de siempre (los de Dolibarr). */
+function leerMensajeCierre(): string | null {
+  const estado = (globalThis.history?.state ?? null) as Record<string, unknown> | null;
+  const m = estado?.[CLAVE_MENSAJE_CIERRE];
+  return typeof m === 'string' && m.length <= 300 ? m : null;
+}
+
 @Component({
   selector: 'erp-login',
   imports: [
@@ -67,6 +74,9 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
             </button>
           </mat-form-field>
 
+          @if (cierre(); as c) {
+            <p class="cierre" role="status"><mat-icon>schedule</mat-icon> {{ c }}</p>
+          }
           @if (error()) {
             <p class="error" role="alert"><mat-icon>error</mat-icon> {{ error() }}</p>
           }
@@ -126,6 +136,17 @@ import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
       display: grid;
       gap: 0.25rem;
     }
+    .cierre {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.4rem;
+      margin: 0;
+      padding: 0.6rem 0.8rem;
+      border-left: 4px solid #f57f17;
+      background: #fff8e1;
+      color: #4e3500;
+      font-size: 0.9rem;
+    }
     .error {
       display: flex;
       gap: 0.5rem;
@@ -156,6 +177,8 @@ export class Login {
   protected readonly enviando = signal(false);
   protected readonly verClave = signal(false);
   protected readonly error = signal<string | null>(null);
+  /** Por qué se cerró la sesión (fin del horario de acceso), si se llegó por eso. */
+  protected readonly cierre = signal<string | null>(leerMensajeCierre());
 
   protected async ingresar(): Promise<void> {
     if (this.formulario.invalid) {
@@ -165,6 +188,7 @@ export class Login {
     }
     this.enviando.set(true);
     this.error.set(null);
+    this.cierre.set(null);
     try {
       const { usuario, clave } = this.formulario.getRawValue();
       await this.sesion.iniciar(usuario.trim(), clave);

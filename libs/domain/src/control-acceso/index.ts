@@ -21,3 +21,18 @@ export {
 } from './perfiles-horario.service.js';
 export type { FranjaFila, PerfilHorarioFila } from './perfiles-horario.repositorio.js';
 export { DIAS_SEMANA, ORDEN_DIAS } from './perfiles-horario.js';
+export {
+  type DetalleHorarioUsuario,
+  type DiaSemanaAcceso,
+  type EstadoAhora,
+  HorariosUsuarioService,
+  type MiHorario,
+  type ModoHorario,
+  type UsuarioHorario,
+} from './horarios-usuario.service.js';
+export { estadoHorario, type FranjaAcceso } from './horario-acceso.js';
+export {
+  type ConfiguracionHorario,
+  ControlHorarioService,
+  IAC_HORARIO,
+} from './control-horario.service.js';

@@ -193,4 +193,21 @@ describe('leerCookie', () => {
     await servicio.iniciar('cajero1', 'otra', '8.8.8.8', malaClave);
     expect(malaClave).not.toHaveBeenCalled();
   });
+
+  it('con horario de acceso la sesión vence al terminar la franja si es antes', async () => {
+    const { servicio, tokens } = crear();
+    const fin = new Date('2026-11-30T17:00:00Z');
+    const r = await servicio.iniciar('cajero1', 'Secreta#2026', null, () =>
+      Promise.resolve({ ok: true, venceAntes: fin }),
+    );
+    expect(r).toMatchObject({ ok: true, vence: fin });
+    expect(tokens[0]?.expiresAt).toBe(tokens[0]?.refreshExpiresAt);
+    const tarde = await servicio.iniciar('cajero1', 'Secreta#2026', null, () =>
+      Promise.resolve({ ok: true, venceAntes: new Date('2026-12-05T00:00:00Z') }),
+    );
+    // Nunca más allá de las horas normales de la sesión.
+    expect(tarde.ok && tarde.vence.getTime()).toBe(
+      new Date('2026-11-30T15:00:00Z').getTime() + 12 * 3_600_000,
+    );
+  });
 });

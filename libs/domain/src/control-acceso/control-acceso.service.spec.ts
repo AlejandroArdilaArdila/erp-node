@@ -7,7 +7,13 @@ const e = (texto: string) => ({ response: { error: expect.stringContaining(texto
 
 function crear(
   cfg: Record<string, string> = {},
-  opciones: { instalado?: boolean; activas?: number } = {},
+  opciones: {
+    instalado?: boolean;
+    activas?: number;
+    horario?:
+      | { ok: true; vence: Date | null; controlado: boolean }
+      | { ok: false; error: string; motivo: string };
+  } = {},
 ) {
   const valores = new Map(Object.entries(cfg));
   const repo = {
@@ -61,8 +67,21 @@ function crear(
   };
   const transacciones = { ejecutar: (fn: (t: unknown) => unknown) => fn({}) };
   const reloj = { ahora: () => new Date(2026, 11, 11, 8, 30, 0) };
+  const horario = {
+    revisar: vi
+      .fn()
+      .mockResolvedValue(opciones.horario ?? { ok: true, vence: null, controlado: false }),
+    aviso: vi.fn().mockResolvedValue({ activo: true, avisoMinutos: 10 }),
+  };
   return {
-    s: new ControlAccesoService(repo as never, constantes as never, transacciones as never, reloj),
+    s: new ControlAccesoService(
+      repo as never,
+      constantes as never,
+      transacciones as never,
+      horario as never,
+      reloj,
+    ),
+    horario,
     repo,
     constantes,
   };
@@ -201,14 +220,17 @@ describe('control de acceso: al iniciar sesión', () => {
 
   it('apagado no revisa nada', async () => {
     const { s, repo } = crear();
-    expect(await s.verificarInicio(cajero, '8.8.8.8', 'x')).toEqual({ ok: true });
+    expect(await s.verificarInicio(cajero, '8.8.8.8', 'x')).toEqual({ ok: true, venceAntes: null });
     expect(repo.instalado).not.toHaveBeenCalled();
     expect(repo.registrar).not.toHaveBeenCalled();
   });
 
   it('desde una IP autorizada entra y queda registrado en hora local', async () => {
     const { s, repo } = crear({ IAC_ENABLED: '1' });
-    expect(await s.verificarInicio(cajero, '::ffff:190.25.10.4', 'Firefox')).toEqual({ ok: true });
+    expect(await s.verificarInicio(cajero, '::ffff:190.25.10.4', 'Firefox')).toEqual({
+      ok: true,
+      venceAntes: null,
+    });
     expect(repo.registrar).toHaveBeenCalledWith({
       fecha: '2026-12-11 08:30:00',
       ip: '190.25.10.4',
@@ -242,9 +264,10 @@ describe('control de acceso: al iniciar sesión', () => {
     const { s, repo } = crear({ IAC_ENABLED: '1' });
     expect(await s.verificarInicio({ ...cajero, admin: true }, '8.8.8.8', '')).toEqual({
       ok: true,
+      venceAntes: null,
     });
     repo.tieneCualquierIp.mockResolvedValue(true);
-    expect(await s.verificarInicio(cajero, '8.8.8.8', '')).toEqual({ ok: true });
+    expect(await s.verificarInicio(cajero, '8.8.8.8', '')).toEqual({ ok: true, venceAntes: null });
     expect(
       repo.registrar.mock.calls.map((c: unknown[]) => (c[0] as { resultado: string }).resultado),
     ).toEqual(['BYPASS', 'BYPASS']);
@@ -258,6 +281,62 @@ describe('control de acceso: al iniciar sesión', () => {
 
   it('encendido sin las tablas no deja a nadie por fuera', async () => {
     const { s } = crear({ IAC_ENABLED: '1' }, { instalado: false });
-    expect(await s.verificarInicio(cajero, '8.8.8.8', '')).toEqual({ ok: true });
+    expect(await s.verificarInicio(cajero, '8.8.8.8', '')).toEqual({ ok: true, venceAntes: null });
+  });
+});
+
+describe('control de acceso: horario al entrar y durante la sesión', () => {
+  const cajero = { id: 7, login: 'cajero', admin: false };
+  const vence = new Date(2026, 11, 11, 17, 30, 0);
+
+  it('con el control por IP apagado igual revisa el horario y lo registra', async () => {
+    const { s, repo, horario } = crear({}, { horario: { ok: true, vence, controlado: true } });
+    expect(await s.verificarInicio(cajero, '8.8.8.8', 'x')).toEqual({
+      ok: true,
+      venceAntes: vence,
+    });
+    expect(horario.revisar).toHaveBeenCalledWith(cajero, true);
+    expect(repo.registrar).toHaveBeenCalledWith(expect.objectContaining({ resultado: 'ALLOWED' }));
+  });
+
+  it('fuera de horario no entra, aunque pueda entrar desde cualquier IP', async () => {
+    const { s, repo } = crear(
+      { IAC_ENABLED: '1' },
+      { horario: { ok: false, error: 'Estás fuera de tu horario.', motivo: 'SCHEDULE_BLOCKED' } },
+    );
+    repo.tieneCualquierIp.mockResolvedValue(true);
+    expect(await s.verificarInicio(cajero, '8.8.8.8', '')).toEqual({
+      ok: false,
+      error: 'Estás fuera de tu horario.',
+    });
+    expect(repo.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ resultado: 'BLOCKED', motivo: 'SCHEDULE_BLOCKED' }),
+    );
+  });
+
+  it('la IP se revisa antes que el horario', async () => {
+    const { s, horario } = crear({ IAC_ENABLED: '1' });
+    expect(await s.verificarInicio(cajero, '8.8.8.8', '')).toMatchObject({ ok: false });
+    expect(horario.revisar).not.toHaveBeenCalled();
+  });
+
+  it('la sesión abierta fuera de horario se cierra y queda FORCED_LOGOUT', async () => {
+    const { s, repo } = crear(
+      {},
+      { horario: { ok: false, error: 'Terminó tu horario.', motivo: 'SESSION_EXPIRED' } },
+    );
+    expect(await s.revisarSesion(cajero, '190.25.10.4', '')).toEqual({
+      ok: false,
+      error: 'Terminó tu horario.',
+    });
+    expect(repo.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({ resultado: 'FORCED_LOGOUT', motivo: 'SESSION_EXPIRED' }),
+    );
+  });
+
+  it('dentro de horario dice cuándo vence y con cuántos minutos avisar', async () => {
+    const { s, horario } = crear({}, { horario: { ok: true, vence, controlado: true } });
+    expect(await s.revisarSesion(cajero, null, '')).toEqual({ ok: true, vence, avisoMinutos: 10 });
+    expect(horario.revisar).toHaveBeenCalledWith(cajero, false);
   });
 });
