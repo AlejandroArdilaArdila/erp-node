@@ -1528,3 +1528,9 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   `sql/2026-12-10_fabricacion-web.sql` (verificado con SHOW GRANTS). Las de puestos de trabajo no se
   corren: las tablas `llx_workstation_*` no existen en mercaboy (módulo apagado). API y web
   compiladas, `erp-node-mercaboy` recargado; `/api/health` ok.
+
+- **Tienda en línea EN1 motor de envío (productos) publicada (2026-12-11):** con la autorización
+  del usuario, API y web compiladas y `erp-node-mercaboy` recargado (28666d0). Health ok; sin
+  sesión `enviar-pendientes` y `enviar` responden 403. El envío automático sigue apagado
+  (`TIENDA_ENVIO_COLA` no está en `tenants/mercaboy.env`); los botones de la pantalla envían a la
+  tienda real.
