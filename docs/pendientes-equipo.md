@@ -6690,3 +6690,13 @@ administrador lo encienda.
 
 Pendiente menor: alargar o apagar el horario de alguien con la sesión abierta no alarga su
 sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortarlo sí la acorta.
+
+## Correo CO1: cuentas y proveedores (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| Módulo nuevo de cuentas de correo (SMTP, Microsoft 365 Graph y Google Workspace con cuenta de servicio), tablas propias `llx_erp_correo_*` (script `sql/2026-12-11_correo.sql`). | Hecho |
+| Los secretos (clave SMTP, secreto de la aplicación, llave de la cuenta de servicio) se guardan cifrados con la llave de la instancia y nunca vuelven al navegador. | Hecho |
+| Asignación de la cuenta de envío por tipo de documento, con cuenta por defecto. | Hecho |
+| Los 9 envíos existentes (facturas, presupuestos, retenciones, documento soporte, nómina, desprendibles, dotación, pedidos a terceros) siguen usando `CorreoDolibarrService` (constantes MAIN_MAIL_*) hasta CO4. | Pendiente CO4 |
+| Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5). | Pendiente |
