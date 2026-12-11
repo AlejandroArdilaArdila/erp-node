@@ -126,6 +126,15 @@ export class AppConfig {
     return this.get('TIENDA_ENVIO_COLA');
   }
 
+  /** Cola de envío de correos (CORREO_COLA). */
+  get correoCola(): boolean {
+    return this.get('CORREO_COLA');
+  }
+
+  get correoColaIntervaloSegundos(): number {
+    return this.get('CORREO_COLA_INTERVALO_SEGUNDOS');
+  }
+
   get tiendaEnvioIntervaloSegundos(): number {
     return this.get('TIENDA_ENVIO_INTERVALO_SEGUNDOS');
   }

@@ -477,6 +477,27 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'INTEGROSAC',
       },
       {
+        clave: 'correo',
+        titulo: 'Correo',
+        icono: 'forward_to_inbox',
+        permiso: 'admin',
+        dolibarr: 'GENERAL',
+      },
+      {
+        clave: 'correo-plantillas',
+        titulo: 'Plantillas de correo',
+        icono: 'auto_awesome_mosaic',
+        permiso: 'admin',
+        dolibarr: 'GENERAL',
+      },
+      {
+        clave: 'correo-envios',
+        titulo: 'Envíos de correo',
+        icono: 'outgoing_mail',
+        permiso: 'admin',
+        dolibarr: 'GENERAL',
+      },
+      {
         clave: 'apariencia',
         titulo: 'Apariencia',
         icono: 'palette',
