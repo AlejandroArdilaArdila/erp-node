@@ -17,13 +17,14 @@ const ESCRIBIR = 'nomina.liquidador.write';
 const ORIGEN = {
   name: 'origen',
   enum: [...ORIGENES_PAGO],
-  description: 'anticipo-vacaciones (id de la vacación) o cesantias-fondo (id de la cesantía)',
+  description:
+    'anticipo-vacaciones (id de la vacación), cesantias-fondo (id de la cesantía) o prima (id de llx_prima, la prima creada en Crear Primas)',
 };
 
 /**
  * Orquestador único de pagos de nómina en la aplicación web (docs/nomina-pagos.md). Reemplaza
  * registrarEgresoVacaciones / anularAnticipoVacaciones (api_vacaciones) y registrarEgresoCesantias
- * (api_cesantias) de custom/nomina. El monto lo calcula el servidor: los medios deben sumar el neto.
+ * (api_cesantias) y registrarEgresoPrima (api_primas) de custom/nomina. El monto lo calcula el servidor: los medios deben sumar el neto.
  */
 @ApiTags('Web: nómina')
 @Controller('web/nomina/pagos')

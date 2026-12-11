@@ -66,6 +66,7 @@ import { LiquidacionDatosRepositorio } from './liquidacion-datos/liquidacion-dat
 import { LiquidacionDatosService } from './liquidacion-datos/liquidacion-datos.service.js';
 import { OrigenAnticipoVacaciones } from './pagos/origen-anticipo-vacaciones.js';
 import { OrigenCesantiasFondo } from './pagos/origen-cesantias-fondo.js';
+import { OrigenPrima } from './pagos/origen-prima.js';
 import { PagosNominaRepositorio } from './pagos/pagos-nomina.repositorio.js';
 import { PagosNominaService } from './pagos/pagos-nomina.service.js';
 import { NovedadesRepositorio } from './novedades/novedades.repositorio.js';
@@ -187,6 +188,7 @@ const PAGOS = [
   PagosNominaRepositorio,
   OrigenAnticipoVacaciones,
   OrigenCesantiasFondo,
+  OrigenPrima,
   PagosNominaService,
 ];
 

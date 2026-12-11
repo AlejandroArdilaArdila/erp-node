@@ -9,8 +9,8 @@ import { z } from 'zod';
  * dice qué fila bloquea, cuánto se paga (recalculado en el servidor) y cómo queda vinculado.
  */
 
-/** Orígenes de pago de nómina con orquestador (fase 1). */
-export const ORIGENES_PAGO = ['anticipo-vacaciones', 'cesantias-fondo'] as const;
+/** Orígenes de pago de nómina con orquestador (fase 1 y la prima creada en "Crear Primas"). */
+export const ORIGENES_PAGO = ['anticipo-vacaciones', 'cesantias-fondo', 'prima'] as const;
 export type OrigenPago = (typeof ORIGENES_PAGO)[number];
 
 export const esOrigenPago = (v: string): v is OrigenPago =>

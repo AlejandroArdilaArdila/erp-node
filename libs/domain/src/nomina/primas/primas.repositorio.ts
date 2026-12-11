@@ -76,6 +76,18 @@ export interface PrimaHistorialFila {
   semestre: number;
 }
 
+/** Prima creada en "Crear Primas" con lo necesario para pagarla con egreso. */
+export interface PrimaCreadaFila {
+  id: number;
+  valor: Decimal;
+  dias: number;
+  /** Tiene egreso validado. */
+  pagada: boolean;
+  refEgreso: string | null;
+  /** Nóminas del semestre (no anuladas) que ya la incluyen. */
+  enNomina: number;
+}
+
 /** Anticipo de prima registrado. */
 export interface AnticipoFila {
   id: number;
@@ -385,6 +397,47 @@ export class PrimasRepositorio {
       ej,
     );
     return new Set(f.map((o) => entero(o.fk_user)));
+  }
+
+  /**
+   * Prima creada en "Crear Primas" de cada empleado en el semestre, con su egreso y cuántas nóminas
+   * del semestre (no anuladas) ya la incluyen (anticiposPrima, 31d7b63). La primera por empleado.
+   */
+  async primasCreadas(
+    ids: readonly number[],
+    anio: number,
+    semestre: number,
+  ): Promise<Map<number, PrimaCreadaFila>> {
+    const out = new Map<number, PrimaCreadaFila>();
+    if (ids.length === 0) return out;
+    const conEgresos = (await this.opcionales()).has(EGRESOS);
+    const { desde, hasta } =
+      semestre === 1
+        ? { desde: `${anio}-01-01`, hasta: `${anio}-06-30` }
+        : { desde: `${anio}-07-01`, hasta: `${anio}-12-31` };
+    for (const o of await this.filas(
+      sql`SELECT p.rowid, p.fk_user, p.valor_prima, p.dias_trabajados,
+                 ${conEgresos ? sql`ce.estado AS egreso_estado, ce.ref AS egreso_ref` : sql`NULL AS egreso_estado, NULL AS egreso_ref`},
+                 (SELECT COUNT(*) FROM ${t('nomina_liquidador')} nl
+                   WHERE nl.fk_user = p.fk_user AND nl.status <> 3 AND nl.valor_prima_periodo > 0
+                     AND nl.periodo_inicio BETWEEN ${desde} AND ${`${hasta} 23:59:59`}) AS en_nomina
+          FROM ${t('prima')} p
+          ${conEgresos ? sql`LEFT JOIN ${t(EGRESOS)} ce ON ce.rowid = p.fk_egreso` : sql``}
+          WHERE p.fk_user IN (${lista(ids)}) AND YEAR(p.fecha) = ${anio} AND p.semestre = ${semestre}
+          ORDER BY p.rowid`,
+    )) {
+      const id = entero(o.fk_user);
+      if (out.has(id)) continue;
+      out.set(id, {
+        id: entero(o.rowid),
+        valor: dinero(o.valor_prima),
+        dias: entero(o.dias_trabajados),
+        pagada: entero(o.egreso_estado) === EGRESO_VALIDADO,
+        refEgreso: texto(o.egreso_ref),
+        enNomina: entero(o.en_nomina),
+      });
+    }
+    return out;
   }
 
   /** Bloquea los empleados (serializa el registro de primas de los mismos empleados). */

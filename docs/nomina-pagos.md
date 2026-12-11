@@ -6,7 +6,8 @@ solo servicio: `PagosNominaService` (`libs/domain/src/nomina/pagos/`). En Doliba
 armaba su egreso a mano (`ContabilidadPagos::guardarPago` + `ContabilidadApi::validarPago`), con
 el total que mandaba el navegador y sin una forma común de anular.
 
-Fase 1 (esta): **anticipo de vacaciones** y **cesantías al fondo**, registrar y anular.
+Fase 1: **anticipo de vacaciones** y **cesantías al fondo**, registrar y anular. Después: la
+**prima creada en "Crear Primas" y sin pagar** (solo registrar; ver abajo).
 
 ## Rutas
 
@@ -19,8 +20,8 @@ nómina: primas, provisiones, liquidación):
 | `POST /api/web/nomina/pagos/:origen/:id`        | Pagar: `{ fecha?, medios: [{ idCuenta, valor }], retencion? }` |
 | `POST /api/web/nomina/pagos/:origen/:id/anular` | Anular el pago vigente                                         |
 
-`origen`: `anticipo-vacaciones` (`id` = rowid de `llx_vacaciones`) o `cesantias-fondo` (`id` =
-rowid de `llx_cesantias`). `totalNeto` se acepta y se ignora. Los errores son `{ error }` (400 datos,
+`origen`: `anticipo-vacaciones` (`id` = rowid de `llx_vacaciones`), `cesantias-fondo` (`id` =
+rowid de `llx_cesantias`) o `prima` (`id` = rowid de `llx_prima`). `totalNeto` se acepta y se ignora. Los errores son `{ error }` (400 datos,
 404 origen o fila inexistente, 409 regla de negocio, 503 candado ocupado).
 
 ## Flujo de un pago
@@ -107,6 +108,29 @@ registrada. Egreso a nombre del fondo del empleado (tercero de su entidad en
 por lo provisionado hasta la fecha de corte (sin anulados) y la diferencia contra el gasto. Requiere
 las columnas de tercero en las líneas del egreso (integros reinicializado). Anular es nuevo.
 
+### Prima creada y sin pagar (`prima`, ERP clásico 31d7b63)
+
+Reemplaza `registrarEgresoPrima` (api_primas). En la web: Nómina › Primas › vista **Anticipos**, ícono
+**Pagar con egreso** en la fila del empleado cuya prima del semestre ya se creó en "Crear Primas"
+(`prima_creada.pagable` de `anticiposPrima`). Paga la prima completa **menos lo anticipado** en el
+semestre.
+
+- No paga dos veces: rechaza (409) si la prima ya tiene egreso validado o si ya entró en una nómina
+  del semestre (también en borrador; `status <> 3` y `valor_prima_periodo > 0`). La fila de la
+  prima se bloquea con `FOR UPDATE`.
+- Nota de causación: débito a la provisión del empleado, primero la cuenta **crédito de Prima**
+  (donde la nómina la acumula) y, si es otra cuenta, la **débito de Primas consolidadas**, cada una
+  hasta su saldo (al peso; un saldo negativo no se usa) y hasta el valor a pagar; el faltante va al
+  **gasto** (débito de Prima). Crédito a salarios por pagar por el neto. Todo a nombre del empleado.
+- Egreso: débito a salarios por pagar por el neto. Vínculo: `prima.fk_egreso` y `prima.fk_nota`.
+- Con el egreso validado, la nómina ya no toma la prima (`primasSinPagar`) y las nóminas que llegan
+  a la fecha del egreso ya no la provisionan (c48079b, `docs/nomina.md`).
+- Anular: no se ofrece (el ERP clásico tampoco); responde 409.
+
+Ejemplo: prima $ 1.500.000, anticipado $ 300.000 → se pagan $ 1.200.000. Con saldo $ 700.000 en la
+crédito de Prima y $ 900.000 en Primas consolidadas, la nota debita $ 700.000 y $ 500.000 y no va
+nada al gasto. Con solo $ 400.000 de provisión, $ 1.100.000 van al gasto.
+
 ## Pago a entidades desde Provisiones (fuera del orquestador)
 
 `PagosEntidadesService` (rutas `/api/web/nomina/provisiones/pago-entidades/*`) paga a cada entidad
@@ -131,7 +155,7 @@ en `provisiones/pagos-entidades.ts`, con dinero en `Decimal`):
 
 - Neto de la nómina (`liquidaciones_totales` / `nomina_liquidador.fk_egreso`), con la validación de
   la nómina (etapa 5 contable).
-- Prima de servicios y su anticipo (`prima.fk_egreso`, `nomina_prima_anticipos.fk_egreso`).
+- Anticipo de prima (`nomina_prima_anticipos.fk_egreso`). La prima creada ya está (`prima`).
 - Pagos a entidades de seguridad social (`nomina_provisiones_pagos`).
 - Liquidación de contrato (`user_extrafields.liquidation_fk_egreso`).
 - Pago (no anticipado) de vacaciones dentro de la nómina.

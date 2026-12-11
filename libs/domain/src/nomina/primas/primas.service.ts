@@ -36,8 +36,10 @@ import {
   liquidarAnticipo,
   miles,
   notasPrima,
+  notaPrimaCreada,
   periodoPrima,
   primaConBase,
+  primaCreada,
   type RangoPrima,
   refAnticipo,
   refPrima,
@@ -560,10 +562,11 @@ export class PrimasService {
     if (!idGrupo) return { rowData: [], count: 0, corte };
     const { filas, total } = await this.repo.empleadosAnticipos(idGrupo, corte, g);
     const ids = filas.map((e) => e.id);
-    const [vigentes, liquidadas, anticipos] = await Promise.all([
+    const [vigentes, liquidadas, anticipos, creadas] = await Promise.all([
       this.repo.anticiposVigentes(anio, semestre, ids),
       this.repo.conPrimaRegistrada(ids, anio, semestre),
       this.repo.anticipos(ids, anio, semestre),
+      this.repo.primasCreadas(ids, anio, semestre),
     ]);
     const rowData = [];
     for (const e of filas) {
@@ -572,7 +575,12 @@ export class PrimasService {
       const anticipado = aPesos(vigentes.get(e.id) ?? CERO);
       const liquidada = liquidadas.has(e.id);
       const disponible = causado.restar(anticipado);
+      // Prima creada en "Crear Primas": se paga aquí con egreso si no está pagada ni en una nómina
+      // (31d7b63; el pago es el origen `prima` del orquestador de pagos).
+      const p = liquidada ? creadas.get(e.id) : undefined;
+      const creada = p ? primaCreada(p, anticipado) : null;
       rowData.push({
+        prima_creada: creada,
         fk_user: e.id,
         fullname: e.nombre,
         cedula: e.cedula,
@@ -584,11 +592,13 @@ export class PrimasService {
         anticipado: anticipado.toString(),
         disponible: liquidada || !disponible.mayorQue(CERO) ? '0' : disponible.toString(),
         liquidada,
-        nota: liquidada
-          ? 'Prima del semestre ya liquidada: se paga en la nómina.'
-          : causa.status === 0
-            ? causa.msg
-            : '',
+        nota: p
+          ? notaPrimaCreada(p, Decimal.desdeTexto(creada?.saldo ?? '0'))
+          : liquidada
+            ? 'Prima del semestre ya liquidada: se paga en la nómina.'
+            : causa.status === 0
+              ? causa.msg
+              : '',
         anticipos: (anticipos.get(e.id) ?? []).map((a) => ({
           id: a.id,
           ref: refAnticipo(a.id),

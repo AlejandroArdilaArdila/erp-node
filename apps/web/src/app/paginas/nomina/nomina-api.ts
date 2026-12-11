@@ -1129,7 +1129,7 @@ export interface PazYSalvoDotacion {
   listas: Array<{ claves: string[]; filas: Array<Record<string, string>> }>;
 }
 
-export type OrigenPagoNomina = 'anticipo-vacaciones' | 'cesantias-fondo';
+export type OrigenPagoNomina = 'anticipo-vacaciones' | 'cesantias-fondo' | 'prima';
 export interface PagoNominaRegistrado {
   idEgreso: number;
   refEgreso: string;
@@ -1277,6 +1277,15 @@ export interface AnticipoPrimaEmpleado {
   disponible: string;
   liquidada: boolean;
   nota: string;
+  /** Prima creada en "Crear Primas": se paga con egreso si `pagable` (origen `prima`). */
+  prima_creada: {
+    id: number;
+    ref: string;
+    valor: string;
+    dias: number;
+    saldo: string;
+    pagable: boolean;
+  } | null;
   anticipos: Array<{
     id: number;
     ref: string;

@@ -40,6 +40,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import { ESTILOS_GRILLA } from '../stock/estilos-grilla';
+import { PagoNomina } from './pago-nomina';
 import {
   type AnticipoPrimaEmpleado,
   type EstadisticasPrimas,
@@ -126,6 +127,8 @@ interface FilaAnticipo {
   disponible: number;
   liquidada: boolean;
   nota: string;
+  /** Prima creada sin pagar que se puede pagar aquí con egreso (id de llx_prima y saldo). */
+  primaPagable: { id: number; ref: string; saldo: string; dias: number } | null;
 }
 
 const refPrima = (id: number) => `PRI-${String(id).padStart(5, '0')}`;
@@ -164,6 +167,14 @@ const aAnticipo = (a: AnticipoPrimaEmpleado): FilaAnticipo => ({
   disponible: n(a.disponible),
   liquidada: a.liquidada,
   nota: a.nota,
+  primaPagable: a.prima_creada?.pagable
+    ? {
+        id: a.prima_creada.id,
+        ref: a.prima_creada.ref,
+        saldo: a.prima_creada.saldo,
+        dias: a.prima_creada.dias,
+      }
+    : null,
 });
 
 const hoy = () => {
@@ -188,8 +199,8 @@ const FILAS_LIQUIDACION: Array<[keyof LiquidacionAnticipoPrima, string, boolean?
  * Primas de servicios (el menú "Liquidar Prima" de custom/nomina): primas del semestre por
  * registrar (el servidor recalcula días y valor; aquí solo se puede cambiar la base a mano),
  * historial por semestre con su detalle y eliminar, pendientes de pago y anticipos (cuánto se puede
- * anticipar y cómo se contabilizaría). Pagar con egreso y registrar anticipos siguen en el ERP
- * actual.
+ * anticipar y cómo se contabilizaría; la prima creada y sin pagar se paga con egreso desde aquí).
+ * Registrar anticipos sigue en el ERP actual.
  *
  * Atajos: G registrar primas; en los paneles, B base y A aplicar / calcular.
  */
@@ -211,6 +222,7 @@ const FILAS_LIQUIDACION: Array<[keyof LiquidacionAnticipoPrima, string, boolean?
     MatProgressBarModule,
     MatSelectModule,
     MatTooltipModule,
+    PagoNomina,
     PanelLateral,
     VistaGrilla,
   ],
@@ -489,8 +501,8 @@ const FILAS_LIQUIDACION: Array<[keyof LiquidacionAnticipoPrima, string, boolean?
       }
       @case ('pendientes') {
         <p class="ayuda">
-          Primas registradas sin egreso validado; el valor es el saldo después de los anticipos. Pagarlas
-          con egreso sigue en el ERP actual.
+          Primas registradas sin egreso validado; el valor es el saldo después de los anticipos. Se pagan
+          con egreso en la vista Anticipos (eligiendo su semestre) o en la nómina.
         </p>
         @if (cP.error(); as e) {
           <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -564,7 +576,8 @@ const FILAS_LIQUIDACION: Array<[keyof LiquidacionAnticipoPrima, string, boolean?
       @case ('anticipos') {
         <p class="ayuda">
           Prima causada al {{ corte() }} (o al cierre del semestre), lo ya anticipado y lo que se puede
-          anticipar. Registrar el anticipo (egreso) sigue en el ERP actual.
+          anticipar. La prima ya creada en "Crear Primas" y sin pagar se paga aquí con egreso. Registrar
+          el anticipo (egreso) sigue en el ERP actual.
         </p>
         @if (cA.error(); as e) {
           <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -621,6 +634,17 @@ const FILAS_LIQUIDACION: Array<[keyof LiquidacionAnticipoPrima, string, boolean?
               <e-column field="nota" headerText="Nota" width="260" [allowSorting]="false" [allowFiltering]="false" />
               <e-column headerText="Acciones" width="100" [allowFiltering]="false" [allowSorting]="false">
                 <ng-template #template let-f>
+                  @if (f.primaPagable && puedeRegistrar()) {
+                    <button
+                      mat-icon-button
+                      type="button"
+                      matTooltip="Pagar con egreso"
+                      [attr.aria-label]="'Pagar con egreso la prima de ' + f.fullname"
+                      (click)="$event.stopPropagation(); aPagar.set(f)"
+                    >
+                      <mat-icon>payments</mat-icon>
+                    </button>
+                  }
                   @if (f.disponible > 0) {
                     <button
                       mat-icon-button
@@ -738,6 +762,21 @@ const FILAS_LIQUIDACION: Array<[keyof LiquidacionAnticipoPrima, string, boolean?
           </ejs-grid>
         </div>
       </erp-panel-lateral>
+    }
+
+    @if (aPagar(); as f) {
+      @if (f.primaPagable; as p) {
+        <erp-panel-lateral [titulo]="p.ref + ' · ' + f.fullname" subtitulo="Pagar la prima con egreso" (cerrar)="aPagar.set(null)">
+          <div class="formulario">
+            <p class="ayuda">
+              Prima creada en "Crear Primas" ({{ p.dias }} días) menos lo anticipado en el semestre
+              ({{ pesos(f.anticipado) }}). La nota de causación toma la provisión del empleado hasta el
+              valor a pagar y el faltante va al gasto de prima. Con el egreso, la nómina ya no la paga.
+            </p>
+            <erp-pago-nomina origen="prima" [id]="p.id" titulo="Pagar la prima" [neto]="p.saldo" (pagado)="primaPagada($event)" />
+          </div>
+        </erp-panel-lateral>
+      }
     }
 
     @if (anticipo(); as a) {
@@ -1166,6 +1205,15 @@ export class PrimasNomina {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  /** Prima creada que se está pagando con egreso (panel lateral). */
+  protected readonly aPagar = signal<FilaAnticipo | null>(null);
+
+  protected primaPagada(r: { mensaje: string }): void {
+    this.aPagar.set(null);
+    this.snack.open(r.mensaje, 'Cerrar', { duration: 6000 });
+    this.recargar();
   }
 
   protected abrirAnticipo(f: FilaAnticipo): void {

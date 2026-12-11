@@ -463,3 +463,45 @@ export function decimalDe(v: unknown): Decimal | null {
   if (typeof v === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(v)) return Decimal.desdeTexto(v.trim());
   return null;
 }
+
+/** Datos de la prima creada que se puede pagar con egreso (fila de anticipos, `prima_creada`). */
+export interface PrimaCreadaPagable {
+  id: number;
+  ref: string;
+  valor: string;
+  dias: number;
+  /** Prima menos lo anticipado en el semestre (al peso, nunca negativo). */
+  saldo: string;
+  /** Sin egreso validado, sin nómina que la incluya y con saldo. */
+  pagable: boolean;
+}
+
+/** `prima_creada` de anticiposPrima (31d7b63). */
+export function primaCreada(
+  p: { id: number; valor: Decimal; dias: number; pagada: boolean; enNomina: number },
+  anticipado: Decimal,
+): PrimaCreadaPagable {
+  const resto = aPesos(p.valor).restar(anticipado);
+  const saldo = resto.mayorQue(CERO) ? resto : CERO;
+  return {
+    id: p.id,
+    ref: refPrima(p.id),
+    valor: p.valor.toString(),
+    dias: p.dias,
+    saldo: saldo.toString(),
+    pagable: !p.pagada && p.enNomina === 0 && saldo.mayorQue(CERO),
+  };
+}
+
+/** Nota de la fila de anticipos cuando la prima del semestre ya está creada (31d7b63). */
+export function notaPrimaCreada(
+  p: { pagada: boolean; enNomina: number; refEgreso: string | null },
+  saldo: Decimal,
+): string {
+  if (p.pagada) return `Prima del semestre pagada con el egreso ${p.refEgreso ?? ''}.`;
+  if (p.enNomina > 0) return 'Prima del semestre incluida en la nómina.';
+  if (saldo.mayorQue(CERO)) {
+    return 'Prima creada en "Crear Primas" sin pagar: págala aquí con egreso o en la nómina.';
+  }
+  return 'Prima del semestre ya liquidada: se paga en la nómina.';
+}

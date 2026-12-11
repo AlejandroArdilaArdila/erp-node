@@ -166,3 +166,85 @@ export function lineasCesantiasFondo(e: {
   }
   return lineas;
 }
+
+/** Resultado de las líneas del pago de la prima creada (`lineasPagoPrima`). */
+export interface LineasPagoPrima {
+  nota: LineaPago[];
+  egreso: LineaPago[];
+  /** Provisión que consume el pago (suma de las líneas de provisión). */
+  provisionUsada: Decimal;
+  /** Lo que la provisión no alcanzó a cubrir: va al gasto de prima. */
+  gasto: Decimal;
+}
+
+/**
+ * Líneas del pago con egreso de la prima creada en "Crear Primas" (api_primas registrarEgresoPrima,
+ * 31d7b63). Nota de causación: débito a cada cuenta de provisión del empleado (primero la crédito
+ * del concepto "Prima", donde la nómina la acumula; luego la débito de "Primas consolidadas" si es
+ * otra) por su saldo, hasta cubrir el valor a pagar (un saldo negativo no se usa); el faltante,
+ * débito al gasto (débito de "Prima"); y el crédito a salarios por pagar por el neto. El egreso
+ * solo paga ese pasivo. Todo a nombre del empleado (tipo 3). Los saldos ya vienen al peso.
+ */
+export function lineasPagoPrima(e: {
+  neto: Decimal;
+  provisiones: ReadonlyArray<{ cuenta: string; saldo: Decimal }>;
+  cuentaGasto: string;
+  cuentaPorPagar: string;
+  idUsuario: number;
+  centroCostos: number | null;
+  observacion: string;
+}): LineasPagoPrima {
+  const base = {
+    descripcion: e.observacion,
+    tercero: { tipo: 3 as const, id: e.idUsuario },
+    centroCostos: e.centroCostos,
+  };
+  const nota: LineaPago[] = [];
+  let porCubrir = e.neto;
+  for (const p of e.provisiones) {
+    if (!porCubrir.mayorQue(CERO)) break;
+    const disponible = p.saldo.mayorQue(CERO) ? p.saldo : CERO;
+    const usar = disponible.mayorQue(porCubrir) ? porCubrir : disponible;
+    if (!usar.mayorQue(CERO)) continue;
+    nota.push({
+      ...base,
+      cuenta: p.cuenta,
+      detalle: 'Prima de Servicios - provisión acumulada',
+      debito: usar,
+      credito: CERO,
+    });
+    porCubrir = porCubrir.restar(usar);
+  }
+  const provisionUsada = e.neto.restar(porCubrir);
+  if (porCubrir.mayorQue(CERO)) {
+    nota.push({
+      ...base,
+      cuenta: e.cuentaGasto,
+      detalle: 'Prima de Servicios - gasto no provisionado',
+      debito: porCubrir,
+      credito: CERO,
+    });
+  }
+  nota.push({
+    ...base,
+    cuenta: e.cuentaPorPagar,
+    detalle: 'Prima de Servicios - neto por pagar',
+    debito: CERO,
+    credito: e.neto,
+  });
+  const egreso: LineaPago[] = [
+    {
+      ...base,
+      cuenta: e.cuentaPorPagar,
+      detalle: 'Pago prima de servicios',
+      debito: e.neto,
+      credito: CERO,
+    },
+  ];
+  return {
+    nota,
+    egreso,
+    provisionUsada,
+    gasto: porCubrir.mayorQue(CERO) ? porCubrir : CERO,
+  };
+}

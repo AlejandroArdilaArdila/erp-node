@@ -84,6 +84,10 @@ describe('Pagos de nómina web (e2e)', () => {
       .send(cuerpo)
       .expect(200);
     expect(pagos.pagar).toHaveBeenLastCalledWith(quien(6), 'cesantias-fondo', 4, cuerpo);
+    // Prima creada en "Crear Primas" (registrarEgresoPrima): id de llx_prima
+    await con(http().post('/api/web/nomina/pagos/prima/12'), ESCRITOR).send(cuerpo).expect(200);
+    expect(pagos.pagar).toHaveBeenLastCalledWith(quien(6), 'prima', 12, cuerpo);
+    await con(http().post('/api/web/nomina/pagos/prima/12'), LECTOR).send(cuerpo).expect(403);
   });
 
   it('anular con nomina.liquidador.write', async () => {

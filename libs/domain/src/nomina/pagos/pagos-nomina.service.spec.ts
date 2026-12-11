@@ -1,7 +1,9 @@
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { Decimal } from '@erp/shared';
 import { MotorEgresosService } from '@erp/domain/compras';
 import { OrigenAnticipoVacaciones } from './origen-anticipo-vacaciones.js';
 import { OrigenCesantiasFondo } from './origen-cesantias-fondo.js';
+import { OrigenPrima } from './origen-prima.js';
 import { calculoAnticipoEjemplo } from './pagos-nomina.ejemplo.js';
 import { MENSAJE_PERIODO_CERRADO, PagosNominaService } from './pagos-nomina.service.js';
 
@@ -22,6 +24,7 @@ const PUC = [
   '250505',
   '261010',
   '510530',
+  '510536',
 ];
 
 type Sobre = {
@@ -33,6 +36,10 @@ type Sobre = {
   saldoPasivo?: string;
   sinColumnaTercero?: boolean;
   calculo?: ReturnType<typeof calculoAnticipoEjemplo>;
+  primaPagada?: boolean;
+  primaEnNomina?: number;
+  anticipadoPrima?: string;
+  saldosPrima?: Record<string, string>;
 };
 
 function crear(o: Sobre = {}) {
@@ -217,10 +224,32 @@ function crear(o: Sobre = {}) {
     })),
     saldoPasivoCesantias: vi.fn(async () => o.saldoPasivo ?? '900000'),
     vincularCesantia: vi.fn(async () => orden.push('vincularCesantia')),
+    primaParaPago: vi.fn(async () => ({
+      id: 12,
+      idUsuario: 3,
+      nombre: 'Ana Pérez',
+      anio: 2026,
+      semestre: 2,
+      valor: '1500000',
+      idEgreso: o.primaPagada ? 302 : 0,
+      estadoEgreso: o.primaPagada ? 10 : null,
+      refEgreso: o.primaPagada ? 'CE1226-0000003' : null,
+    })),
+    nominasConPrima: vi.fn(async () => o.primaEnNomina ?? 0),
+    saldoProvisionEmpleado: vi.fn(
+      async (_tx: unknown, cuenta: string) => (o.saldosPrima ?? {})[cuenta] ?? '0',
+    ),
+    vincularPrima: vi.fn(async () => orden.push('vincularPrima')),
+  };
+  const repoPrimas = {
+    anticiposVigentes: vi.fn(
+      async () => new Map([[3, Decimal.desdeTexto(o.anticipadoPrima ?? '0')]]),
+    ),
   };
   const servicio = new PagosNominaService(
     new OrigenAnticipoVacaciones(vacaciones as never, repoVacaciones as never, repo as never),
     new OrigenCesantiasFondo(cesantias as never, repo as never),
+    new OrigenPrima(repoPrimas as never, repo as never),
     motor,
     generadas as never,
     notas as never,
@@ -359,7 +388,7 @@ describe('PagosNominaService: anticipo de vacaciones', () => {
 
   it('origen desconocido → 404; id inválido → 400', async () => {
     const { servicio } = crear();
-    await expect(servicio.pagar(ACTOR, 'prima', 1, MEDIOS_VAC)).rejects.toMatchObject({
+    await expect(servicio.pagar(ACTOR, 'nomina-completa', 1, MEDIOS_VAC)).rejects.toMatchObject({
       status: 404,
     });
     await expect(servicio.anular(ACTOR, 'anticipo-vacaciones', 0)).rejects.toMatchObject({
@@ -524,5 +553,102 @@ describe('PagosNominaService: cesantías al fondo', () => {
         4,
       ),
     ).rejects.toMatchObject({ response: { error: MENSAJE_PERIODO_CERRADO } });
+  });
+});
+
+describe('Pago de la prima creada (registrarEgresoPrima, 31d7b63)', () => {
+  /** Cuentas del rol: provisión en la crédito de Prima (261005) y en Primas consolidadas (261010). */
+  const cuentasPrima = (codigo: string) =>
+    codigo === 'prima'
+      ? { debito: '510536', credito: '261005', centroCostos: 7 }
+      : codigo === 'primas_consolidadas'
+        ? { debito: '261010', credito: '', centroCostos: 8 }
+        : codigo === 'salarios_por_pagar'
+          ? { debito: '', credito: '250505', centroCostos: 7 }
+          : null;
+  const MEDIOS = (valor: string) => ({ fecha: '2026-12-11', medios: [{ idCuenta: 3, valor }] });
+
+  function crearPrima(o: Sobre = {}) {
+    const c = crear(o);
+    c.repo.cuentasConceptoEmpleado.mockImplementation(
+      async (_tx: unknown, _u: number, codigo: string) => cuentasPrima(codigo) as never,
+    );
+    return c;
+  }
+
+  it('prima $ 1.500.000 con $ 300.000 anticipados: paga $ 1.200.000, provisión de las dos cuentas', async () => {
+    const { servicio, generadas, repo, orden } = crearPrima({
+      anticipadoPrima: '300000',
+      saldosPrima: { '261005': '700000.4', '261010': '900000' },
+    });
+    const r = await servicio.pagar(ACTOR, 'prima', 12, MEDIOS('1200000'));
+    expect(r).toMatchObject({ idEgreso: 300, idNota: 55, neto: '1200000' });
+    expect(r.mensaje).toBe('Nota de causación y egreso generados con éxito.');
+    const nota = generadas.crearValidada.mock.calls[0]?.[2] as unknown as {
+      observacion: string;
+      lineas: Array<{ cuenta: string; debito: string; credito: string; idTercero: number }>;
+    };
+    expect(nota.observacion).toBe('Causación de pago prima de servicios - PRI-00012');
+    // Primero la crédito de Prima (al peso: 700.000) y lo que falta de Primas consolidadas
+    expect(nota.lineas.map((l) => [l.cuenta, l.debito, l.credito])).toEqual([
+      ['261005', '700000', '0'],
+      ['261010', '500000', '0'],
+      ['250505', '0', '1200000'],
+    ]);
+    expect(nota.lineas.every((l) => l.idTercero === 3)).toBe(true);
+    expect(repo.vincularPrima).toHaveBeenCalledWith('TX', 12, 300, 55);
+    expect(orden).toEqual(['nota', 'egreso', 'vincularPrima']);
+  });
+
+  it('sin provisión suficiente el faltante va al gasto de Prima; un saldo negativo no se usa', async () => {
+    const { servicio, generadas } = crearPrima({
+      saldosPrima: { '261005': '-50000', '261010': '400000' },
+    });
+    await servicio.pagar(ACTOR, 'prima', 12, MEDIOS('1500000'));
+    const nota = generadas.crearValidada.mock.calls[0]?.[2] as unknown as {
+      lineas: Array<{ cuenta: string; debito: string; credito: string }>;
+    };
+    expect(nota.lineas.map((l) => [l.cuenta, l.debito, l.credito])).toEqual([
+      ['261010', '400000', '0'],
+      ['510536', '1100000', '0'],
+      ['250505', '0', '1500000'],
+    ]);
+  });
+
+  it('los medios deben sumar el saldo del servidor (el totalNeto del navegador se ignora)', async () => {
+    const { servicio } = crearPrima({ anticipadoPrima: '300000' });
+    await expect(
+      servicio.pagar(ACTOR, 'prima', 12, { ...MEDIOS('1500000'), totalNeto: 1500000 }),
+    ).rejects.toMatchObject(error(/neto a pagar es \$ 1\.200\.000/));
+  });
+
+  it('no paga dos veces: egreso validado o prima ya en una nómina del semestre', async () => {
+    await expect(
+      crearPrima({ primaPagada: true }).servicio.pagar(ACTOR, 'prima', 12, MEDIOS('1500000')),
+    ).rejects.toMatchObject(error(/ya tiene un egreso validado \(CE1226-0000003\)/));
+    const c = crearPrima({ primaEnNomina: 1 });
+    await expect(c.servicio.pagar(ACTOR, 'prima', 12, MEDIOS('1500000'))).rejects.toMatchObject(
+      error(/incluida en una nómina del semestre: se paga allí/),
+    );
+    expect(c.repo.nominasConPrima).toHaveBeenCalledWith('TX', 3, '2026-07-01', '2026-12-31');
+  });
+
+  it('todo anticipado: no hay saldo; sin cuentas del rol: el mensaje del PHP', async () => {
+    await expect(
+      crearPrima({ anticipadoPrima: '1500000' }).servicio.pagar(ACTOR, 'prima', 12, MEDIOS('1')),
+    ).rejects.toMatchObject(error(/PRI-00012 no tiene saldo por pagar/));
+    const c = crear();
+    c.repo.cuentasConceptoEmpleado.mockImplementation(async () => null as never);
+    await expect(c.servicio.pagar(ACTOR, 'prima', 12, MEDIOS('1500000'))).rejects.toMatchObject(
+      error(
+        /rol de nómina "Operativo" \(de Ana Pérez\) no tiene cuenta crédito para el concepto "Prima"/,
+      ),
+    );
+  });
+
+  it('anular no se ofrece (el ERP clásico tampoco lo permite)', async () => {
+    await expect(crearPrima().servicio.anular(ACTOR, 'prima', 12)).rejects.toMatchObject(
+      error(/no se anula desde Nómina/),
+    );
   });
 });
