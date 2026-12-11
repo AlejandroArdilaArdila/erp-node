@@ -8,3 +8,4 @@ export * from './empleado.js';
 export * from './novedades.js';
 export * from './horas-extra.js';
 export * from './retencion.js';
+export * from './explicar-horas-extra.js';

@@ -47,6 +47,7 @@ function crear(constantes: Record<string, string> = {}, sobre: Record<string, un
     ),
     diasHorario: vi.fn(async () => new Map()),
     laborablesTurnos: vi.fn(async () => new Map()),
+    nombresTurnos: vi.fn(async () => new Map()),
     horasManuales: vi.fn(async () => [
       {
         idUsuario: 2,

@@ -249,9 +249,12 @@ export class CalculoTurnosService {
       this.repo.diasHorario(ej, ids, entorno.perfilesHorario),
     ]);
     const rotativos = ids.filter((i) => empleados.get(i)?.esRotativo);
-    const turnosDia = await this.base.laborablesTurnos(rotativos, inicio, fin, false, ej);
+    const [turnosDia, turnoNombre] = await Promise.all([
+      this.base.laborablesTurnos(rotativos, inicio, fin, false, ej),
+      this.base.nombresTurnos(rotativos, inicio, fin, ej),
+    ]);
     const fechas = fechasEntre(inicio, fin).slice(0, MAX_DIAS_RANGO);
-    return dominicalesEnJornada(ids, empleados, horario, turnosDia, fechas, festivos);
+    return dominicalesEnJornada(ids, empleados, horario, turnosDia, fechas, festivos, turnoNombre);
   }
 
   /**

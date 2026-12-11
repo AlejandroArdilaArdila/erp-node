@@ -770,6 +770,8 @@ export interface DominicalJornada {
   defecto: boolean;
   fuente: string;
   dias: Record<string, boolean>;
+  /** Por qué cada domingo o festivo es (o no) de su jornada, para explicárselo al usuario. */
+  motivos: Record<string, string>;
 }
 
 const NOMBRES_DIA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -786,6 +788,8 @@ export function dominicalesEnJornada(
   turnosDia: ReadonlyMap<number, ReadonlyMap<string, boolean>>,
   fechas: readonly string[],
   festivos: Festivos,
+  /** Código y nombre del turno asignado por empleado y día ("F - Descanso"). */
+  turnoNombre: ReadonlyMap<number, ReadonlyMap<string, string>> = new Map(),
 ): Map<number, DominicalJornada> {
   const domFest = fechas.filter((f) => festivos.esFestivoODomingo(f));
   const out = new Map<number, DominicalJornada>();
@@ -824,14 +828,31 @@ export function dominicalesEnJornada(
           : 'Jornada de lunes a sábado: el domingo es su descanso';
     }
     const porDia: Record<string, boolean> = {};
+    const motivos: Record<string, string> = {};
     const turnos = turnosDia.get(id);
+    const nombres = turnoNombre.get(id);
     for (const f of domFest) {
       const t = turnos?.get(f);
-      if (t !== undefined) porDia[f] = t;
-      else if (diaSemana(f) === 0) porDia[f] = domingo;
-      else porDia[f] = sh === 4;
+      if (t !== undefined) {
+        porDia[f] = t;
+        const nom = nombres?.get(f) ?? '';
+        motivos[f] =
+          'tiene asignado el turno ' +
+          (nom !== '' ? `"${nom}"` : '') +
+          (t ? ', que es laborable' : ', que es de descanso (no laborable)');
+      } else if (diaSemana(f) === 0) {
+        porDia[f] = domingo;
+        motivos[f] =
+          o?.esRotativo && !(dias && dias.size > 0)
+            ? 'es rotativo y ese día no tiene turno asignado; se toma como parte de su jornada'
+            : fuente.charAt(0).toLowerCase() + fuente.slice(1);
+      } else {
+        porDia[f] = sh === 4;
+        motivos[f] =
+          sh === 4 ? 'su jornada incluye los festivos' : 'su jornada no incluye los festivos';
+      }
     }
-    out.set(id, { defecto: domingo, fuente, dias: porDia });
+    out.set(id, { defecto: domingo, fuente, dias: porDia, motivos });
   }
   return out;
 }

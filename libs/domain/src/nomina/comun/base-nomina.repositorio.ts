@@ -162,6 +162,39 @@ export class BaseNominaRepositorio {
     return out;
   }
 
+  /**
+   * Código y nombre del turno asignado por empleado y día ("F - Descanso"), para explicar por qué un
+   * domingo o festivo se paga como descanso o dentro de la jornada (getDominicalesEnJornada).
+   */
+  async nombresTurnos(
+    ids: readonly number[],
+    inicio: string,
+    fin: string,
+    ej: LegacyEjecutor = this.db,
+  ): Promise<Map<number, Map<string, string>>> {
+    const out = new Map<number, Map<string, string>>();
+    if (ids.length === 0) return out;
+    const r = await this.filas(
+      ej,
+      sql`SELECT a.fk_user, ${diaSql(sql`a.fecha`)} AS fecha, t.codigo, t.descripcion
+          FROM ${t('nomina_turnos_asignacion')} a
+          INNER JOIN ${t('nomina_turnos_tipo')} t ON t.rowid = a.fk_turno_tipo
+          WHERE a.active = 1 AND a.fk_user IN (${listaIds(ids)})
+            AND a.fecha BETWEEN ${inicio.slice(0, 10)} AND ${fin.slice(0, 10)}`,
+    );
+    for (const f of r) {
+      const id = entero(f.fk_user);
+      let m = out.get(id);
+      if (!m) out.set(id, (m = new Map<string, string>()));
+      const desc = texto(f.descripcion);
+      m.set(
+        texto(f.fecha) ?? '',
+        `${texto(f.codigo) ?? ''}${desc !== null && desc !== '' ? ` - ${desc}` : ''}`.trim(),
+      );
+    }
+    return out;
+  }
+
   /** Novedades que tocan el período, por empleado (para el desglose día a día). */
   async novedadesPeriodo(
     ids: readonly number[],

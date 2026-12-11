@@ -198,3 +198,18 @@ administradores). El acta se descarga si Dolibarr ya la generó; generarla y uni
   concepto no tiene cuenta, la validación lo dice. Antes el asiento quedaba descuadrado.
 - **Advertencia de pasivos a nombre del empleado como tercero.** El NIT se compara sin puntos, sin
   espacios y sin dígito de verificación.
+
+## Horas extra por días: cómo se paga cada día (ERP clásico db608bd y f305b31)
+
+- `dominicalesEnJornada` (getDominicalesEnJornada) devuelve también `motivos`: por qué cada domingo
+  o festivo es de la jornada o de descanso. Ejemplos: «tiene asignado el turno "F - Descanso", que
+  es de descanso (no laborable)», «es rotativo y ese día no tiene turno asignado…», «su jornada no
+  incluye los festivos». Llega en `recargos-rotativos` (`dominicalJornada.motivos`).
+- `calculo/explicar-horas-extra.ts` (`infoDiaHorasExtra`, `explicarDiaHorasExtra`) es el port de
+  `_heInfoDia` y `_heExplicarDia`. Dice si el día es de descanso (hora + recargo) o de la jornada
+  (solo el recargo), con la cuenta y el valor en `Decimal`. Marca error si se usa una columna «Dom.»
+  en un día normal o una normal en domingo o festivo. Un día con horas y sin tipo «no se cuenta».
+  Los pesos se muestran como «$ 35.000» (el ERP clásico usaba «$35,000»).
+- Falta la tabla por días en la web: casillas de un solo tipo por día, botón para limpiar el día y
+  la etiqueta «Cómo se paga». Hoy el liquidador web digita horas por tipo, y la jornada por día
+  (turnos, `prefetchRecargosRotativos`) aún no entra al cálculo (pendiente N3d).

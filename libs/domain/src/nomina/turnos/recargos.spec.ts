@@ -473,13 +473,43 @@ describe('Turnos: domingos en la jornada (getDominicalesEnJornada)', () => {
       defecto: false,
       fuente: 'Su horario laboral no incluye el domingo',
       dias: { '2026-12-06': false, '2026-12-08': false },
+      motivos: {
+        '2026-12-06': 'su horario laboral no incluye el domingo',
+        '2026-12-08': 'su jornada no incluye los festivos',
+      },
     });
     expect(r.get(2)).toMatchObject({
       defecto: true,
       dias: { '2026-12-06': true, '2026-12-08': false },
+      motivos: {
+        '2026-12-06': 'tiene asignado el turno , que es laborable',
+        '2026-12-08': 'su jornada no incluye los festivos',
+      },
     });
     expect(r.get(3)?.fuente).toBe('Jornada de lunes a domingo con descanso el domingo');
     expect(r.get(4)?.dias).toEqual({ '2026-12-06': true, '2026-12-08': true });
     expect(r.get(5)?.fuente).toBe('Jornada de lunes a sábado: el domingo es su descanso');
+  });
+
+  it('motivo de cada día con el turno asignado (nombre del turno)', () => {
+    const r = dominicalesEnJornada(
+      [2, 6],
+      new Map([
+        [2, { semanaHabil: null, diaDescanso: null, esRotativo: true }],
+        [6, { semanaHabil: null, diaDescanso: null, esRotativo: true }],
+      ]),
+      new Map(),
+      new Map([[2, new Map([['2026-12-06', false]])]]),
+      ['2026-12-06', '2026-12-08'],
+      festivos,
+      new Map([[2, new Map([['2026-12-06', 'F - Descanso']])]]),
+    );
+    expect(r.get(2)?.motivos).toEqual({
+      '2026-12-06': 'tiene asignado el turno "F - Descanso", que es de descanso (no laborable)',
+      '2026-12-08': 'su jornada no incluye los festivos',
+    });
+    expect(r.get(6)?.motivos['2026-12-06']).toBe(
+      'es rotativo y ese día no tiene turno asignado; se toma como parte de su jornada',
+    );
   });
 });
