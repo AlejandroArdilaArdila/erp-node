@@ -1155,6 +1155,15 @@ export interface EmpleadoVacaciones {
   diasCausadosExactos: string;
   diasTomados: string;
   diasDisponibles: number;
+  /** Solicitud aprobada en el Libro de vacaciones sin registrar (precarga Programar). */
+  solicitud?: SolicitudAprobadaLibro | null;
+}
+export interface SolicitudAprobadaLibro {
+  id: number;
+  inicio: string;
+  dias: number;
+  fin: string;
+  regreso: string | null;
 }
 export interface RegistroVacaciones {
   rowid: number;
@@ -2486,6 +2495,8 @@ export class NominaApi {
       dias: number;
       diasAnteriores: number;
       vacations_worked: boolean;
+      /** Solicitud aprobada del Libro de vacaciones que queda liquidada con este registro. */
+      fk_solicitud?: number | null;
     }>,
   ): Promise<{ status: number; message: string }> {
     return firstValueFrom(

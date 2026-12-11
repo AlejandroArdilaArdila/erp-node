@@ -49,8 +49,10 @@ import {
   ORDENABLES_EMPLEADOS_VACACIONES,
   ORDENABLES_REGISTROS_VACACIONES,
   type RegistroVacaciones,
+  type SolicitudAprobadaLibro,
   type VacacionPendientePago,
 } from './nomina-api';
+import { fechaCorta } from './libro-vacaciones-api';
 
 type Vista = 'empleados' | 'historial' | 'pendientes';
 
@@ -63,6 +65,7 @@ interface FilaEmpleado {
   diasCausados: number;
   diasTomados: number;
   diasDisponibles: number;
+  solicitud: SolicitudAprobadaLibro | null;
 }
 
 interface FilaRegistro {
@@ -104,6 +107,7 @@ const aEmpleado = (e: EmpleadoVacaciones): FilaEmpleado => ({
   diasCausados: n(e.diasCausadosExactos),
   diasTomados: n(e.diasTomados),
   diasDisponibles: e.diasDisponibles,
+  solicitud: e.solicitud ?? null,
 });
 
 const aRegistro = (r: RegistroVacaciones): FilaRegistro => ({
@@ -247,6 +251,16 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
             </ng-template>
             <e-columns>
               <e-column field="fullname" headerText="Empleado" width="220">
+                <ng-template #template let-f>
+                  {{ f.fullname }}
+                  @if (f.solicitud) {
+                    <span
+                      class="libro"
+                      [matTooltip]="'Solicitud aprobada en el Libro de vacaciones: ' + f.solicitud.dias + ' días desde ' + fechaCorta(f.solicitud.inicio) + '. Al programar ya vienen cargados.'"
+                      ><mat-icon inline>menu_book</mat-icon> Libro: aprobada</span
+                    >
+                  }
+                </ng-template>
                 <ng-template #filterTemplate>
                   <erp-filtro-columna campo="fullname" tipo="texto" [filtros]="cE.filtros" />
                 </ng-template>
@@ -510,6 +524,15 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
             Disponibles: <strong>{{ f.diasDisponibles }}</strong> días · causados {{ f.diasCausados }} ·
             tomados {{ f.diasTomados }}
           </p>
+          @if (f.solicitud; as sol) {
+            <mat-checkbox name="liquidarSolicitud" [(ngModel)]="liquidarSolicitud" (ngModelChange)="usarSolicitud(f)">
+              Registrar la solicitud {{ refSolicitud(sol.id) }} aprobada en el Libro de vacaciones ({{ sol.dias }} días desde
+              {{ fechaCorta(sol.inicio) }})
+            </mat-checkbox>
+            <p class="ayuda">
+              Si la desmarcas, la solicitud queda aprobada en el libro y estas vacaciones se registran aparte.
+            </p>
+          }
           <mat-form-field>
             <mat-label>Inicio</mat-label>
             <input matInput type="date" erpAtajo="I" name="inicio" [(ngModel)]="inicio" />
@@ -596,6 +619,15 @@ const FILAS_ANTICIPO: Array<[keyof AnticipoVacacionesWeb, string, boolean?]> = [
   styles:
     ESTILOS_GRILLA +
     `
+    .libro {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      margin-left: 0.35rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--mat-sys-primary);
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -724,6 +756,9 @@ export class VacacionesNomina implements OnInit {
   protected dias = 15;
   protected anteriores = 0;
   protected trabajadas = false;
+  protected liquidarSolicitud = false;
+  protected readonly fechaCorta = fechaCorta;
+  protected readonly refSolicitud = (id: number) => `SV-${String(id).padStart(5, '0')}`;
 
   protected readonly cE = new CargadorGrilla<EmpleadoVacaciones, FilaEmpleado>(
     (q) => this.api.empleadosVacaciones(q),
@@ -793,8 +828,19 @@ export class VacacionesNomina implements OnInit {
     this.dias = Math.max(1, Math.min(15, f.diasDisponibles || 15));
     this.anteriores = 0;
     this.trabajadas = false;
+    // Libro de vacaciones: la aprobada sin registrar precarga inicio y días (vacaciones.js).
+    this.liquidarSolicitud = f.solicitud !== null;
+    this.usarSolicitud(f);
     this.errorPanel.set(null);
     this.aProgramar.set(f);
+  }
+
+  /** Con la solicitud marcada, inicio y días son los aprobados en el libro. */
+  protected usarSolicitud(f: FilaEmpleado): void {
+    if (this.liquidarSolicitud && f.solicitud) {
+      this.inicio = f.solicitud.inicio;
+      this.dias = f.solicitud.dias;
+    }
   }
 
   protected async guardar(f: FilaEmpleado): Promise<void> {
@@ -808,6 +854,7 @@ export class VacacionesNomina implements OnInit {
           dias: Number(this.dias),
           diasAnteriores: Number(this.anteriores) || 0,
           vacations_worked: this.trabajadas,
+          fk_solicitud: this.liquidarSolicitud && f.solicitud ? f.solicitud.id : null,
         },
       ]);
       this.snack.open(r.message, 'Cerrar', { duration: 6000 });
