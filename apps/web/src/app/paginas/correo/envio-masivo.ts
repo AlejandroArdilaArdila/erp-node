@@ -149,7 +149,14 @@ const nuevoLote = () =>
             <div class="copias">
               <mat-form-field subscriptSizing="dynamic">
                 <mat-label>Copia (CC) en todos</mat-label>
-                <input matInput name="cc" [(ngModel)]="cc" autocomplete="off" erpAtajo="K" erpAtajoEtiqueta="Copia" />
+                <input
+                  matInput
+                  name="cc"
+                  [(ngModel)]="cc"
+                  autocomplete="off"
+                  erpAtajo="K"
+                  erpAtajoEtiqueta="Copia"
+                />
               </mat-form-field>
               <mat-form-field subscriptSizing="dynamic">
                 <mat-label>Copia oculta (CCO) en todos</mat-label>
@@ -166,9 +173,19 @@ const nuevoLote = () =>
                       (change)="alternar(a.clave)"
                     />
                     <mat-icon class="tipo">{{
-                      a.clave === 'zip' ? 'folder_zip' : a.clave === 'pdf' ? 'picture_as_pdf' : 'description'
+                      a.clave === 'zip'
+                        ? 'folder_zip'
+                        : a.clave === 'pdf'
+                          ? 'picture_as_pdf'
+                          : 'description'
                     }}</mat-icon>
-                    <strong>{{ a.clave === 'zip' ? 'ZIP de la DIAN' : a.clave === 'pdf' ? 'PDF del documento' : a.nombre }}</strong>
+                    <strong>{{
+                      a.clave === 'zip'
+                        ? 'ZIP de la DIAN'
+                        : a.clave === 'pdf'
+                          ? 'PDF del documento'
+                          : a.nombre
+                    }}</strong>
                   </label>
                 }
               </div>
@@ -177,15 +194,26 @@ const nuevoLote = () =>
                 aceptó el documento).</small
               >
             }
-            <h3><mat-icon>drafts</mat-icon> Así queda el primero ({{ d.para.join(', ') || 'sin correo' }})</h3>
+            <h3>
+              <mat-icon>drafts</mat-icon> Así queda el primero ({{
+                d.para.join(', ') || 'sin correo'
+              }})
+            </h3>
             <div class="asunto"><small>Asunto</small> {{ d.asunto }}</div>
-            <iframe class="vista" sandbox="" title="Vista previa del correo" [srcdoc]="d.html"></iframe>
+            <iframe
+              class="vista"
+              sandbox=""
+              title="Vista previa del correo"
+              [srcdoc]="d.html"
+            ></iframe>
             <div class="acciones">
               <button
                 mat-flat-button
                 type="submit"
                 erpAtajo="G"
-                [disabled]="!d.disponible || documentos().length === 0 || documentos().length > maximo"
+                [disabled]="
+                  !d.disponible || documentos().length === 0 || documentos().length > maximo
+                "
               >
                 <mat-icon>send</mat-icon> Enviar {{ documentos().length }} correos
               </button>
@@ -196,10 +224,15 @@ const nuevoLote = () =>
           <section class="avance">
             <div class="tarjetas">
               <div class="tarjeta">
-                <small>En cola</small><strong>{{ cuenta('pendiente') + cuenta('enviando') }}</strong>
+                <small>En cola</small
+                ><strong>{{ cuenta('pendiente') + cuenta('enviando') }}</strong>
               </div>
-              <div class="tarjeta bien"><small>Enviados</small><strong>{{ cuenta('enviado') }}</strong></div>
-              <div class="tarjeta malo"><small>Fallidos</small><strong>{{ cuenta('fallido') }}</strong></div>
+              <div class="tarjeta bien">
+                <small>Enviados</small><strong>{{ cuenta('enviado') }}</strong>
+              </div>
+              <div class="tarjeta malo">
+                <small>Fallidos</small><strong>{{ cuenta('fallido') }}</strong>
+              </div>
               <div class="tarjeta">
                 <small>Omitidos o con error</small><strong>{{ omitidos() }}</strong>
               </div>
@@ -547,11 +580,7 @@ export class EnvioMasivo implements OnInit {
         ultimoError = e;
       }
     }
-    this.error.set(
-      ultimoError
-        ? mensajeDeError(ultimoError)
-        : 'No hay documentos para enviar.',
-    );
+    this.error.set(ultimoError ? mensajeDeError(ultimoError) : 'No hay documentos para enviar.');
     this.cargando.set(false);
   }
 

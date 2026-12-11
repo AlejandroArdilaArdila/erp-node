@@ -42,6 +42,8 @@ import {
   type PresupuestoFila,
   PresupuestosApi,
 } from './presupuestos-api';
+import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 
 type FilaGrilla = Omit<PresupuestoFila, 'totalSinIva' | 'iva' | 'total'> & {
   totalSinIva: number;
@@ -67,6 +69,8 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
 @Component({
   selector: 'erp-presupuestos',
   imports: [
+    BotonEnvioMasivo,
+    EnvioMasivo,
     Atajo,
     BarraGrilla,
     ClicFila,
@@ -98,6 +102,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid
         #grilla
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
         erpVistaGrilla="presupuestos"
         #vista="vistaGrilla"
         [dataSource]="c.datos()"
@@ -132,9 +137,16 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
             (csv)="exportar('csv')"
             (recargar)="c.cargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            <erp-boton-envio-masivo
+              [grilla]="grilla"
+              nombre="presupuestos"
+              (abrir)="masivo.set($event)"
+            />
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
+          <e-column type="checkbox" width="46" />
           <e-column
             field="id"
             [isPrimaryKey]="true"
@@ -252,6 +264,14 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
         }
       </erp-panel-lateral>
     }
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/presupuestos"
+        nombre="presupuestos"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
+    }
   `,
   styles: `
     :host {
@@ -317,6 +337,14 @@ export class PresupuestosPagina {
   private readonly dialogo = inject(MatDialog);
   private readonly formulario = viewChild(NuevoPresupuesto);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  /** Envío masivo por correo de los elegidos (CO5). */
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    void this.c.cargar();
+  }
   private readonly vista = viewChild<VistaGrilla>('vista');
 
   protected readonly pesos = (v: string | number): string => formatoPesos(String(v));

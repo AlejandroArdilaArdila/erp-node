@@ -23,7 +23,7 @@ usan 9 funciones. En mercaboy no hay correo configurado (remitente robot@domain.
 | CO2 | Cola e historial: `CorreoService.encolar()` guarda el envío y copia los adjuntos (se reintenta con el mismo contenido); la cola envía cada 30 s con reintentos (1, 5, 30 min, 2 h; máx. 5). Pantalla Envíos (filtros, detalle, reenviar, cancelar). |
 | CO3 | Plantillas por tipo de documento sobre `llx_c_email_templates` (compatible con el ERP clásico), variables por documento y vista previa. |
 | CO4 | Panel común «Enviar por correo» (para, cc, cco, plantilla, adjuntos, cuenta) e integración: CO4a facturas y notas (PDF + ZIP DIAN), CO4b recibos de caja y egresos, CO4c1 órdenes de compra, pedidos y documento soporte, CO4c2 presupuestos (hecho), CO4d nómina: desprendibles y avisos de dotación (hecho). Las 9 funciones que usan `CorreoDolibarrService` pasan al módulo nuevo. |
-| CO5 | Envío masivo desde los listados (un lote en la cola, con su avance): CO5a motor, panel común y facturas de venta (hecho); CO5b recibos, egresos, órdenes de compra, documento soporte, pedidos y presupuestos. |
+| CO5 | Envío masivo desde los listados (un lote en la cola, con su avance): CO5a motor, panel común y facturas de venta (hecho); CO5b recibos, egresos, órdenes de compra, documento soporte, pedidos y presupuestos (hecho). |
 
 Límites de tamaño: Graph con MIME admite unos 3 MB de adjuntos por mensaje (más requiere sesión
 de carga: pendiente si hace falta); Gmail hasta 35 MB; SMTP según el servidor.

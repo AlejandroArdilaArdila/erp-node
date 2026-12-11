@@ -6787,4 +6787,5 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Máximo 200 documentos por envío (cada uno genera su PDF). El envío corre en el navegador: si se cierra el panel a mitad, se detiene; lo ya encolado sigue saliendo. | Decisión |
 | ZIP de la DIAN en el masivo: solo en los documentos que la DIAN ya aceptó (igual que en el envío uno por uno). | Decisión |
 | Vista guardada de grillas: la columna de casillas de selección quedaba al final (fuera de la vista) en las grillas con vista guardada; ahora va siempre primero. El clic en la casilla ya no abre la ficha. Aplica a todos los listados. | Corrección |
-| Falta (CO5b): el mismo botón en recibos de caja, egresos, órdenes de compra, documento soporte, pedidos y presupuestos. | Pendiente |
+| CO5b: el mismo envío masivo en recibos de caja, egresos, órdenes de compra, documento soporte (listado de facturas de proveedor), pedidos y presupuestos. La casilla y el botón son un componente común (`erp-boton-envio-masivo`), según la regla de componentes compartidos. | Hecho |
+| En el listado de facturas de proveedor solo se envían los documentos soporte; si se eligen facturas normales, el panel lo avisa con el mensaje de la ruta («… no es un documento soporte»). Lo mismo con presupuestos en borrador. | Decisión |

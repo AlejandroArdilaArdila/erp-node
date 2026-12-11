@@ -58,6 +58,8 @@ import {
 import { crearNotaDeFactura, DialogoFacturaSinOrden } from './dialogos-factura-proveedor';
 import { FichaFacturaProveedorComponente, type PestanaFactura } from './ficha-factura-proveedor';
 import { PagoAProveedor } from './pago-a-proveedor';
+import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 
 type Fila = Omit<
   FacturaProveedorFila,
@@ -99,6 +101,8 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-facturas-proveedor',
   imports: [
+    BotonEnvioMasivo,
+    EnvioMasivo,
     GridModule,
     ClicFila,
     Atajo,
@@ -167,6 +171,7 @@ const opciones = (m: Record<string | number, string>) =>
       @if (columnasListas()) {
         <ejs-grid
           #grilla
+          [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
           erpVistaGrilla="facturas-proveedor"
           #vista="vistaGrilla"
           [dataSource]="c.datos()"
@@ -201,9 +206,17 @@ const opciones = (m: Record<string | number, string>) =>
               (csv)="exportar('csv')"
               (recargar)="c.cargar()"
               (quitarFiltros)="c.filtros.limpiar()"
-            />
+            >
+              <erp-boton-envio-masivo
+                [grilla]="grilla"
+                nombre="documentos soporte"
+                (abrir)="masivo.set($event)"
+              />
+            </erp-barra-grilla>
           </ng-template>
           <e-columns>
+            <e-column type="checkbox" width="46" />
+            <e-column field="id" [isPrimaryKey]="true" headerText="Id" [visible]="false" />
             <e-column field="ref" headerText="Ref." width="140">
               <ng-template #filterTemplate>
                 <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
@@ -251,10 +264,10 @@ const opciones = (m: Record<string | number, string>) =>
             </e-column>
             <e-column field="tipo" headerText="Tipo" width="150">
               <ng-template #template let-fila
-              ><span class="erp-tipo-doc" [attr.data-doc]="tipoDoc(fila.tipo)">{{
-                tipos[fila.tipo] ?? fila.tipo
-              }}</span></ng-template
-            >
+                ><span class="erp-tipo-doc" [attr.data-doc]="tipoDoc(fila.tipo)">{{
+                  tipos[fila.tipo] ?? fila.tipo
+                }}</span></ng-template
+              >
               <ng-template #filterTemplate>
                 <erp-filtro-columna
                   campo="tipo"
@@ -421,6 +434,14 @@ const opciones = (m: Record<string | number, string>) =>
         />
       </erp-panel-lateral>
     }
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/compras/facturas"
+        nombre="documentos soporte"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
+    }
   `,
   styles: `
     :host {
@@ -498,6 +519,14 @@ export class ListadoFacturasProveedor implements OnInit {
   private readonly ruta = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly grilla = viewChild<GridComponent>('grilla');
+  /** Envío masivo por correo de los elegidos (CO5). */
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    void this.c.cargar();
+  }
   private readonly vista = viewChild(VistaGrilla);
 
   protected readonly tipos: Record<string, string> = TIPOS_FACTURA_PROVEEDOR;
@@ -561,9 +590,7 @@ export class ListadoFacturasProveedor implements OnInit {
 
   private readonly apariencia = inject(AparienciaService);
   /** KPI encendidos para este listado (Administración › Apariencia). */
-  protected readonly kpisActivos = computed(() =>
-    this.apariencia.kpiActivo('facturas-proveedor'),
-  );
+  protected readonly kpisActivos = computed(() => this.apariencia.kpiActivo('facturas-proveedor'));
   protected readonly resumen = new ResumenListado<ResumenFacturasProveedor>((q) =>
     this.api.resumen(q),
   );
@@ -711,10 +738,7 @@ export class ListadoFacturasProveedor implements OnInit {
           DialogoFacturaSinOrden,
           { notaCredito: boolean },
           FacturaSinOrden | { idOrigen: number }
-        >(
-          DialogoFacturaSinOrden,
-          { data: { notaCredito }, width: '46rem', maxWidth: '95vw' },
-        )
+        >(DialogoFacturaSinOrden, { data: { notaCredito }, width: '46rem', maxWidth: '95vw' })
         .afterClosed(),
     );
     if (!datos) return;
