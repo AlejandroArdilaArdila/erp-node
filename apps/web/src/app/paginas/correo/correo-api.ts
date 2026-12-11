@@ -42,6 +42,46 @@ export interface EstadoCorreo {
 
 type Mensaje = { mensaje: string };
 
+export type EstadoEnvio = 'pendiente' | 'enviando' | 'enviado' | 'fallido' | 'cancelado';
+
+export interface EnvioCorreo {
+  id: number;
+  tipo: string;
+  tipoNombre: string;
+  idDocumento: number | null;
+  refDocumento: string;
+  remitente: string;
+  para: string;
+  cc: string;
+  cco: string;
+  asunto: string;
+  adjuntos: Array<{ nombre: string; bytes: number }>;
+  estado: EstadoEnvio;
+  intentos: number;
+  proximoIntento: string | null;
+  ultimoError: string;
+  lote: string;
+  usuario: string;
+  creado: string;
+  enviado: string | null;
+}
+
+export interface ListadoEnvios {
+  instalado: boolean;
+  filas: EnvioCorreo[];
+  conteos: Record<string, number>;
+  total: number;
+  tipos: Array<{ tipo: string; nombre: string }>;
+}
+
+export const ESTADOS_ENVIO: Record<EstadoEnvio, string> = {
+  pendiente: 'En cola',
+  enviando: 'Enviando',
+  enviado: 'Enviado',
+  fallido: 'Falló',
+  cancelado: 'Cancelado',
+};
+
 /** Administración → Correo (/api/web/correo). */
 @Injectable({ providedIn: 'root' })
 export class CorreoApi {
@@ -76,5 +116,36 @@ export class CorreoApi {
 
   asignarUso(tipo: string, idCuenta: number | null): Promise<Mensaje> {
     return firstValueFrom(this.http.put<Mensaje>(`${this.base}/usos`, { tipo, idCuenta }));
+  }
+
+  envios(f: { desde: string; hasta: string; estado: string; tipo: string }): Promise<ListadoEnvios> {
+    const params: Record<string, string> = { desde: f.desde, hasta: f.hasta };
+    if (f.estado) params['estado'] = f.estado;
+    if (f.tipo) params['tipo'] = f.tipo;
+    return firstValueFrom(this.http.get<ListadoEnvios>(`${this.base}/envios`, { params }));
+  }
+
+  envio(id: number): Promise<EnvioCorreo & { html: string }> {
+    return firstValueFrom(this.http.get<EnvioCorreo & { html: string }>(`${this.base}/envios/${id}`));
+  }
+
+  urlAdjunto(id: number, indice: number): string {
+    return `${this.base}/envios/${id}/adjuntos/${indice}`;
+  }
+
+  adjunto(id: number, indice: number): Promise<Blob> {
+    return firstValueFrom(this.http.get(this.urlAdjunto(id, indice), { responseType: 'blob' }));
+  }
+
+  nuevoEnvio(d: { para: string; cc: string; asunto: string; mensaje: string }): Promise<Mensaje & { id: number }> {
+    return firstValueFrom(this.http.post<Mensaje & { id: number }>(`${this.base}/envios`, d));
+  }
+
+  reenviar(id: number): Promise<Mensaje & { id: number }> {
+    return firstValueFrom(this.http.post<Mensaje & { id: number }>(`${this.base}/envios/${id}/reenviar`, {}));
+  }
+
+  cancelar(id: number): Promise<Mensaje> {
+    return firstValueFrom(this.http.post<Mensaje>(`${this.base}/envios/${id}/cancelar`, {}));
   }
 }

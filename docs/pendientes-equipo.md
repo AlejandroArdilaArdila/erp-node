@@ -6700,3 +6700,13 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Asignación de la cuenta de envío por tipo de documento, con cuenta por defecto. | Hecho |
 | Los 9 envíos existentes (facturas, presupuestos, retenciones, documento soporte, nómina, desprendibles, dotación, pedidos a terceros) siguen usando `CorreoDolibarrService` (constantes MAIN_MAIL_*) hasta CO4. | Pendiente CO4 |
 | Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5). | Pendiente |
+
+## Correo CO2: cola e historial (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| `CorreoService.encolar()` (API pública del dominio correo): valida destinatarios y tamaño de adjuntos según el proveedor, copia los adjuntos en `DOL_DATA_ROOT/erp_correo/AAAA/MM/<uuid>/` y guarda el envío en `llx_erp_correo_envio`. | Hecho |
+| Cola (`CORREO_COLA`, encendida; cada `CORREO_COLA_INTERVALO_SEGUNDOS`=30 s y al encolar): toma cada envío con un UPDATE condicionado (dos instancias no lo mandan dos veces), reintenta los errores temporales a 1, 5, 30 min y 2 h; al quinto intento o con un error permanente queda «Falló». Un envío «enviando» por más de 10 min vuelve a la cola. | Hecho |
+| Administración › Envíos de correo: historial por fechas, tipo y estado, detalle con el mensaje tal como salió (iframe con sandbox) y descarga de adjuntos, reenviar (crea un envío nuevo) y cancelar pendientes; «Nuevo correo» escrito a mano. | Hecho |
+| Limpieza de adjuntos viejos de `erp_correo` (no se borran por ahora). | Pendiente |
+| Historial en la ficha de cada documento (`CorreoService.deDocumento`) se conecta en CO4. | Pendiente CO4 |

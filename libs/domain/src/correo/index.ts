@@ -1,5 +1,15 @@
 export { CorreoModule } from './correo.module.js';
 export {
+  type CorreoEncolado,
+  CorreoService,
+  type EnvioCorreo,
+  type ListadoEnvios,
+  type NuevoCorreo,
+  separarCorreos,
+  textoAHtml,
+} from './correo.service.js';
+export { ESTADOS_ENVIO, type EstadoEnvio } from './envios-correo.repositorio.js';
+export {
   type ConexionVisible,
   type CuentaCorreo,
   CuentasCorreoService,

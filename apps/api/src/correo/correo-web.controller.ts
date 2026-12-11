@@ -7,11 +7,13 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
-import { CuentasCorreoService } from '@erp/domain/correo';
+import { CorreoService, CuentasCorreoService } from '@erp/domain/correo';
 
 /**
  * Administración · Correo: cuentas de envío (SMTP, Microsoft 365 Graph, Google Workspace), cuenta
@@ -22,7 +24,10 @@ import { CuentasCorreoService } from '@erp/domain/correo';
 @Controller('web/correo')
 @UseGuards(SesionWebGuard)
 export class CorreoWebController {
-  constructor(private readonly cuentas: CuentasCorreoService) {}
+  constructor(
+    private readonly cuentas: CuentasCorreoService,
+    private readonly correo: CorreoService,
+  ) {}
 
   @Get('cuentas')
   @ApiOperation({ summary: 'Cuentas (sin secretos), tipos de documento con su cuenta y límites' })
@@ -91,5 +96,68 @@ export class CorreoWebController {
   @ApiBody({ schema: { example: { tipo: 'factura', idCuenta: 2 } } })
   asignarUso(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
     return this.cuentas.asignarUso(actor, cuerpo);
+  }
+
+  // ── Envíos (cola e historial) ──
+
+  @Get('envios')
+  @ApiOperation({ summary: 'Envíos entre dos fechas, con conteo por estado (máx. 5.000)' })
+  listar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Query('desde') desde: string,
+    @Query('hasta') hasta: string,
+    @Query('estado') estado?: string,
+    @Query('tipo') tipo?: string,
+  ) {
+    return this.correo.listar(actor, {
+      desde,
+      hasta,
+      estado: estado || null,
+      tipo: tipo || null,
+    });
+  }
+
+  @Post('envios')
+  @ApiOperation({ summary: 'Encola un correo escrito a mano (tipo «otros avisos»)' })
+  @ApiBody({
+    schema: {
+      example: { para: 'cliente@correo.com', cc: '', asunto: 'Aviso', mensaje: 'Texto del correo' },
+    },
+  })
+  encolar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.correo.encolarManual(actor, cuerpo);
+  }
+
+  @Get('envios/:id')
+  @ApiOperation({ summary: 'Un envío con su cuerpo HTML' })
+  detalle(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.correo.detalle(actor, id);
+  }
+
+  @Get('envios/:id/adjuntos/:indice')
+  @ApiOperation({ summary: 'Descarga un adjunto del envío' })
+  async adjunto(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('indice', ParseIntPipe) indice: number,
+  ) {
+    const a = await this.correo.adjunto(actor, id, indice);
+    return new StreamableFile(a.contenido, {
+      type: a.tipo ?? 'application/octet-stream',
+      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(a.nombre)}`,
+      length: a.contenido.length,
+    });
+  }
+
+  @Post('envios/:id/reenviar')
+  @ApiOperation({ summary: 'Vuelve a encolar el mismo correo (queda como un envío nuevo)' })
+  reenviar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.correo.reenviar(actor, id);
+  }
+
+  @Post('envios/:id/cancelar')
+  @ApiOperation({ summary: 'Cancela un envío pendiente' })
+  cancelar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
+    return this.correo.cancelar(actor, id);
   }
 }

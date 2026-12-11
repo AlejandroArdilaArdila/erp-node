@@ -100,6 +100,10 @@ export const esquemaEnv = z
     // encenderlo, la tarea del ERP clásico (cron sync_pendientes.php) debe quedar apagada.
     TIENDA_ENVIO_COLA: z.stringbool().default(false),
     TIENDA_ENVIO_INTERVALO_SEGUNDOS: z.coerce.number().int().min(60).max(3600).default(300),
+    // Cola de correo (Administración › Correo): envía los correos encolados por las funciones del
+    // ERP, con reintentos. Encendida: solo manda lo que un usuario pidió enviar.
+    CORREO_COLA: z.stringbool().default(true),
+    CORREO_COLA_INTERVALO_SEGUNDOS: z.coerce.number().int().min(10).max(600).default(30),
   })
   .superRefine((env, ctx) => {
     // Swagger nunca queda expuesto sin credenciales fuertes.
