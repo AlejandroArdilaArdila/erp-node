@@ -6383,3 +6383,19 @@ Corrige integros (`class/procesar_remision_xlsx.php`):
   desde la ficha») si el producto tiene lotes con existencia.
 - La fecha podía ser futura; la revisión marcaba como error el nombre, la dirección, la ciudad y el
   teléfono del contacto (no se usan); no había límite de filas (erp-node: 500, como la ficha).
+
+## Agenda · AG1 calendario y ficha (consulta)
+
+Reemplaza `comm/action/index.php` (calendario) y `comm/action/list.php` en la web: vistas de mes,
+semana, día y lista, mes pequeño, pendientes del usuario (vencidos, hoy, próximos 7 días),
+categorías con color que se pueden ocultar y ficha del evento en panel lateral.
+
+- Mismas reglas de acceso que `list.php`: sin «Ver todos los eventos» solo los asignados al usuario
+  (`fk_user_action` o recurso); sin «ver todos los clientes» solo eventos sin tercero o de sus clientes.
+- Los eventos automáticos (facturas validadas, productos creados…, el 95 % de la tabla) se muestran
+  resumidos por día y categoría; un clic abre la lista de ese día. El ERP clásico los pinta uno a uno
+  y el mes se vuelve ilegible.
+- Rango máximo de una consulta: 62 días y 3.000 eventos manuales (la pantalla avisa si se recorta).
+- Pendiente general, no solo de la agenda: «Modificó» sale de `tms` (TIMESTAMP) y la conexión no fija
+  la zona de la sesión MySQL, así que puede verse en UTC, igual que en usuarios, grupos y contactos.
+- Sigue en el ERP clásico: crear, editar, mover, marcar hecho y eliminar (AG2).

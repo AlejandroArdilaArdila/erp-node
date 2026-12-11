@@ -72,6 +72,12 @@ export class TercerosService {
       : this.repositorio.paraDocumento({ documento: d }, tipo, entity);
   }
 
+  /** Nombre de cada contacto pedido; los que no existen no aparecen. */
+  async nombresContactosPorIds(ids: number[]): Promise<Map<number, string>> {
+    const filas = await this.repositorio.nombresContactos([...new Set(ids)]);
+    return new Map(filas.map((f) => [f.id, f.nombre]));
+  }
+
   /** Tercero para un pedido (por id o documento), o null. */
   paraPedido(filtro: { id: number } | { siren: string }) {
     return this.repositorio.paraPedido(filtro);

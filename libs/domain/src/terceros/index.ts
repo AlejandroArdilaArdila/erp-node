@@ -55,3 +55,4 @@ export type { CuentaTercero, DatosCuenta } from './cuentas-tercero.repositorio.j
 export { CuentasTerceroService } from './cuentas-tercero.service.js';
 // Qué terceros ve cada usuario (societe.client.voir / comerciales).
 export { AccesoTercerosService } from './acceso-terceros.service.js';
+export { soloTercerosDelComercial } from './acceso-terceros.repositorio.js';

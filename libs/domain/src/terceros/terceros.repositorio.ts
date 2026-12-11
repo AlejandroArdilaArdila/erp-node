@@ -143,6 +143,23 @@ export class TercerosRepositorio {
       .where(inArray(terceros.rowid, ids));
   }
 
+  /** Nombre (nombre y apellido) de los contactos (llx_socpeople) con esos ids. */
+  async nombresContactos(ids: number[]): Promise<Array<{ id: number; nombre: string }>> {
+    if (ids.length === 0) return [];
+    const [filas] = (await this.db.execute(
+      sql`SELECT rowid, TRIM(CONCAT_WS(' ', firstname, lastname)) AS nombre
+          FROM ${sql.raw(`${PREFIJO_LEGADO}socpeople`)}
+          WHERE rowid IN (${sql.join(
+            ids.map((x) => sql`${x}`),
+            sql`, `,
+          )})`,
+    )) as unknown as [Array<Record<string, unknown>>];
+    return filas.map((f) => ({
+      id: Number(f.rowid),
+      nombre: typeof f.nombre === 'string' ? f.nombre : '',
+    }));
+  }
+
   /** nom y siren de los terceros con esos ids. */
   async basicosPorIds(
     ids: number[],
