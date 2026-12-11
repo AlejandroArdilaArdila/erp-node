@@ -26,6 +26,7 @@ import {
   type AccionesRecepcionOrden,
   FacturasProveedorEdicionService,
   type FichaOrdenCompraWeb,
+  OrdenesCompraCorreoService,
   OrdenesCompraEdicionService,
   OrdenesCompraLineaService,
   OrdenesCompraPdfService,
@@ -35,6 +36,7 @@ import {
   type ResultadoRecepcion,
   type TienePermisoCompras,
 } from '@erp/domain/compras';
+import type { CorreoEncolado, PreparacionCorreo } from '@erp/domain/correo';
 import { archivoDocumento } from '../comun/archivo-documento.js';
 
 /**
@@ -53,6 +55,7 @@ export class OrdenesCompraWebController {
     private readonly recepcion: OrdenesCompraRecepcionService,
     private readonly porLinea: OrdenesCompraLineaService,
     private readonly pdfs: OrdenesCompraPdfService,
+    private readonly correo: OrdenesCompraCorreoService,
     private readonly facturas: FacturasProveedorEdicionService,
     private readonly sesiones: SesionWebService,
   ) {}
@@ -205,6 +208,34 @@ export class OrdenesCompraWebController {
       type: 'application/pdf',
       disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
     });
+  }
+
+  @Get(':id/correo')
+  @ApiOperation({ summary: 'Panel «Enviar por correo» de la orden de compra (solo validadas)' })
+  @ApiResponse({ status: 409, description: '{ error } orden en borrador o cancelada' })
+  async prepararCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('plantilla') plantilla?: string,
+  ): Promise<PreparacionCorreo> {
+    const p = Number(plantilla);
+    return this.correo.preparar(
+      actor,
+      id,
+      await this.tiene(actor),
+      plantilla && Number.isInteger(p) && p > 0 ? p : null,
+    );
+  }
+
+  @Post(':id/correo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Deja la orden de compra en la cola de correo con su PDF' })
+  async enviarCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<CorreoEncolado> {
+    return this.correo.enviar(actor, id, await this.tiene(actor), cuerpo);
   }
 
   @Get(':id/pedido-linea')

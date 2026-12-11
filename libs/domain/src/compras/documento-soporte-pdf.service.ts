@@ -1,16 +1,22 @@
-import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
+import { ConstantesService } from '@erp/domain/configuracion';
+import {
+  type CorreoEncolado,
+  type DocumentoCorreo,
+  EnvioDocumentoService,
+  fechaCorreo,
+  pesosCorreo,
+  type PreparacionCorreo,
+} from '@erp/domain/correo';
 import { traduccionDolibarr } from '@erp/domain/facturacion';
-import { AppConfig, formatearFechaHora, phpNumberFormat, Reloj } from '@erp/shared';
-import { z } from 'zod';
+import { AppConfig, formatearFechaHora, Reloj } from '@erp/shared';
 import type { TienePermisoCompras } from './alcance-compras.service.js';
 import {
   contenidoDocumentoSoporte,
   type DatosDocumentoSoportePdf,
   dibujarDocumentoSoporte,
-  urlCatalogoDian,
 } from './documento-soporte-pdf.js';
 import { FacturasProveedorEdicionRepositorio } from './facturas-proveedor-edicion.repositorio.js';
 import { FacturasProveedorRepositorio } from './facturas-proveedor.repositorio.js';
@@ -18,16 +24,17 @@ import { esDocumentoSoporte, FacturasProveedorService } from './facturas-proveed
 import { logoEmpresaPdf } from './logo-empresa-pdf.js';
 
 const activa = (v: string | undefined) => !!v && v.trim() !== '' && v.trim() !== '0';
-const escapar = (t: string) =>
-  t
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#039;');
-/** filter_var(FILTER_VALIDATE_EMAIL), suficiente para un destinatario. */
-const correoValido = (c: string) =>
-  /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[A-Za-z]{2,}$/.test(c);
+
+/** Texto plano del cuerpo HTML, para la nota del evento de la agenda. */
+const htmlATexto = (html: string) =>
+  html
+    .replace(/<(br|\/p|\/div|\/tr|\/h\d)[^>]*>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n\s*\n+/g, '\n')
+    .trim();
 
 /** Traducción de Dolibarr (PaymentType<código>, PaymentCondition<código>) o el respaldo. */
 function traducir(prefijo: string, codigo: string | null, respaldo: string | null): string | null {
@@ -35,33 +42,24 @@ function traducir(prefijo: string, codigo: string | null, respaldo: string | nul
   return traduccionDolibarr(`${prefijo}${codigo}`) ?? (respaldo || codigo);
 }
 
-const ENTRADA_CORREO = z
-  .object({
-    para: z.string().trim().min(1).max(500),
-    asunto: z.string().trim().max(255).optional(),
-    mensaje: z.string().max(20000).optional(),
-  })
-  .strict();
-
 /**
  * PDF del documento soporte y de su nota de ajuste (pdf_wapp_documento_soporte de integros) y su
- * envío por correo (el "Enviar correo" de la ficha de Dolibarr con el PDF adjunto, que deja el
- * evento AC_BILL_SUPPLIER_SENTBYMAIL). El PDF se genera al pedirlo y no se guarda.
+ * envío por correo por la cola del módulo de correo (el "Enviar correo" de la ficha de Dolibarr
+ * con el PDF adjunto, que deja el evento AC_BILL_SUPPLIER_SENTBYMAIL). El PDF se genera al
+ * pedirlo y no se guarda.
  *
  * Corrige integros: el correo solo sale con el documento validado (en borrador no tiene número
  * de la DIAN); el envío va antes de registrar el evento, fuera de la transacción.
  */
 @Injectable()
 export class DocumentoSoportePdfService {
-  private readonly logger = new Logger(DocumentoSoportePdfService.name);
-
   constructor(
     private readonly facturas: FacturasProveedorService,
     private readonly consulta: FacturasProveedorRepositorio,
     private readonly edicion: FacturasProveedorEdicionRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly constantes: ConstantesService,
-    private readonly correo: CorreoDolibarrService,
+    private readonly envio: EnvioDocumentoService,
     private readonly config: AppConfig,
     private readonly reloj: Reloj,
   ) {}
@@ -172,128 +170,111 @@ export class DocumentoSoportePdfService {
     return { nombre: `${f.ref.replace(/[^\w.()-]+/g, '_')}.pdf`, contenido, datos };
   }
 
-  /** Destinatario propuesto: el correo del proveedor. */
-  async propuestaCorreo(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
-    const f = await this.facturas.factura(actor, id, tiene);
-    const extra = await this.consulta.datosPdfSoporte(id);
-    const nota = f.tipo === 'nota_ajuste';
-    const empresa = (await this.constantes.valores(['MAIN_INFO_SOCIETE_NOM'])).get(
-      'MAIN_INFO_SOCIETE_NOM',
-    );
-    return {
-      para: extra?.proveedor.correo ?? '',
-      asunto: `${empresa ? `${empresa} · ` : ''}${nota ? 'Nota de ajuste' : 'Documento soporte'} ${f.ref}`,
-    };
-  }
-
-  async enviarCorreo(
+  /** El correo del documento: el proveedor, sus variables y el PDF adjunto (solo validados). */
+  private async documentoCorreo(
     actor: UsuarioAutenticado,
     id: number,
-    entrada: unknown,
     tiene: TienePermisoCompras,
-  ): Promise<{ ok: true; para: string }> {
+  ): Promise<DocumentoCorreo> {
     if (!actor.admin && !tiene('fournisseur.facture.creer') && !tiene('supplier_invoice.creer')) {
       throw new ForbiddenException({
         error: 'No tiene permiso para enviar documentos de proveedor por correo.',
       });
     }
-    const r = ENTRADA_CORREO.safeParse(entrada);
-    if (!r.success) {
-      throw new ConflictException({ error: 'Escriba el correo del destinatario.' });
-    }
-    const para = r.data.para
-      .split(/[,;]/)
-      .map((x) => x.trim())
-      .filter((x) => x !== '');
-    if (para.length === 0 || para.some((x) => !correoValido(x))) {
-      throw new ConflictException({ error: `"${r.data.para}" no es un correo válido.` });
-    }
-    const { nombre, contenido, datos } = await this.pdf(actor, id, tiene);
-    if (datos.borrador) {
+    const f = await this.facturas.ficha(actor, id, tiene);
+    if (!esDocumentoSoporte(f.tipo)) {
       throw new ConflictException({
-        error: `${datos.ref} está en borrador: se envía por correo después de validarlo.`,
+        error: `${f.ref} no es un documento soporte: se envía por correo desde el ERP clásico.`,
       });
     }
+    if (f.estado === 'borrador') {
+      throw new ConflictException({
+        error: `${f.ref} está en borrador: se envía por correo después de validarlo.`,
+      });
+    }
+    const [extra, v] = await Promise.all([
+      this.consulta.datosPdfSoporte(id),
+      this.constantes.valores(['MAIN_INFO_SOCIETE_NOM']),
+    ]);
+    if (!extra) throw new ConflictException({ error: 'La factura de proveedor no existe.' });
+    return {
+      tipo: 'documento_soporte',
+      idDocumento: id,
+      refDocumento: f.ref,
+      para: extra.proveedor.correo ? [extra.proveedor.correo] : [],
+      valores: {
+        EMPRESA: v.get('MAIN_INFO_SOCIETE_NOM') ?? '',
+        REF: f.ref,
+        TERCERO: extra.proveedor.nombre,
+        TERCERO_NIT: extra.proveedor.nit ?? '',
+        FECHA: fechaCorreo(f.fecha),
+        TOTAL: pesosCorreo(f.total),
+        CUFE: extra.dian?.cuds ?? '',
+      },
+      adjuntos: [
+        { clave: 'pdf', nombre: `${f.ref.replace(/[^\w.()-]+/g, '_')}.pdf`, marcado: true },
+      ],
+    };
+  }
+
+  /** El panel «Enviar por correo» del documento soporte o de su nota de ajuste. */
+  async prepararCorreo(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoCompras,
+    idPlantilla: number | null,
+  ): Promise<PreparacionCorreo> {
+    return this.envio.preparar(actor, await this.documentoCorreo(actor, id, tiene), idPlantilla);
+  }
+
+  /**
+   * Deja el correo en la cola del módulo de correo (con la cuenta asignada a documentos soporte)
+   * y registra el evento AC_BILL_SUPPLIER_SENTBYMAIL de la agenda, como el «Enviar correo» de
+   * Dolibarr. El evento queda al encolarlo: el estado real del envío está en el historial.
+   */
+  async enviarCorreo(
+    actor: UsuarioAutenticado,
+    id: number,
+    cuerpo: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<CorreoEncolado> {
+    const doc = await this.documentoCorreo(actor, id, tiene);
+    const entrada = EnvioDocumentoService.leerEntrada(cuerpo);
+    const r = await this.envio.enviar(actor, doc, entrada, async () => {
+      const p = await this.pdf(actor, id, tiene);
+      return { nombre: p.nombre, contenido: p.contenido, tipo: 'application/pdf' };
+    });
     const c = await this.constantes.valores([
-      'MAIN_MAIL_EMAIL_FROM',
-      'MAIN_INFO_SOCIETE_MAIL',
-      'MAIN_MAIL_SENDMODE',
-      'MAIN_MAIL_SMTP_SERVER',
-      'MAIN_MAIL_SMTP_PORT',
-      'MAIN_MAIL_SMTPS_ID',
-      'MAIN_MAIL_SMTPS_PW',
-      'MAIN_MAIL_EMAIL_TLS',
       'MAIN_MODULE_AGENDA',
       'MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_SENTBYMAIL',
     ]);
-    const de = (c.get('MAIN_MAIL_EMAIL_FROM') ?? '').trim();
-    if (!correoValido(de)) {
-      throw new ConflictException({
-        error:
-          'La empresa no tiene configurado el correo de envío. Revise la configuración de correo del ERP.',
-      });
-    }
-    const empresa = datos.empresa.nombre;
-    const documento = datos.nota ? 'la nota de ajuste' : 'el documento soporte';
-    const asunto =
-      r.data.asunto ||
-      `${empresa ? `${empresa} · ` : ''}${datos.nota ? 'Nota de ajuste' : 'Documento soporte'} ${datos.ref}`;
-    const texto =
-      r.data.mensaje?.trim() ||
-      `Le enviamos ${documento} ${datos.ref} por $ ${phpNumberFormat(Math.abs(Number(datos.total)), 0, ',', '.')}; lo encuentra adjunto en este correo.`;
-    const cuds = datos.dian?.cuds;
-    const cuerpo =
-      '<div style="font-family:Arial,sans-serif;font-size:14px;color:#222;line-height:1.5">' +
-      escapar(texto)
-        .split('\n')
-        .map((l) => `<p>${l}</p>`)
-        .join('') +
-      (cuds
-        ? `<p>Consúltelo en la DIAN: <a href="${escapar(urlCatalogoDian(cuds))}">${escapar(cuds)}</a></p>`
-        : '') +
-      `<p>${escapar(empresa)}</p></div>`;
-    try {
-      const responder = (c.get('MAIN_INFO_SOCIETE_MAIL') ?? '').trim();
-      await this.correo.transporte(c).sendMail({
-        from: { name: empresa, address: de },
-        to: para,
-        subject: asunto,
-        html: cuerpo,
-        attachments: [{ filename: nombre, content: contenido, contentType: 'application/pdf' }],
-        ...(correoValido(responder) && responder.toLowerCase() !== de.toLowerCase()
-          ? { replyTo: { name: empresa, address: responder } }
-          : {}),
-      });
-    } catch (e) {
-      this.logger.warn(`Correo del documento soporte ${id}: ${(e as Error).name}`);
-      throw new ConflictException({
-        error:
-          'No se pudo enviar el correo. Intente de nuevo; si sigue fallando, revise la configuración de correo de la empresa.',
-      });
-    }
-    // Después del envío: el evento de la agenda, como el "Enviar correo" de Dolibarr.
     if (
       activa(c.get('MAIN_MODULE_AGENDA')) &&
       activa(c.get('MAIN_AGENDA_ACTIONAUTO_BILL_SUPPLIER_SENTBYMAIL'))
     ) {
       const ahora = formatearFechaHora(this.reloj.ahora());
       const f = await this.facturas.factura(actor, id, tiene);
+      const para = [...entrada.para, ...entrada.cc].join(', ');
+      const adjuntos = doc.adjuntos
+        .filter((a) => entrada.adjuntos.includes(a.clave))
+        .map((a) => a.nombre)
+        .join(', ');
       await this.transacciones.ejecutar((tx) =>
         this.edicion.registrarEvento(tx, {
           codigo: 'AC_BILL_SUPPLIER_SENTBYMAIL',
-          etiqueta: `Factura de proveedor ${datos.ref} enviada por e-mail`,
+          etiqueta: `Factura de proveedor ${doc.refDocumento} enviada por e-mail`,
           nota:
-            `Autor: ${actor.login}\nDestinatario: ${para.join(', ')}\nAsunto: ${asunto}\n` +
-            `Cuerpo:\n${texto}\nAdjunto: ${nombre}`,
+            `Autor: ${actor.login}\nDestinatario: ${para}\nAsunto: ${entrada.asunto}\n` +
+            `Cuerpo:\n${htmlATexto(entrada.html)}\nAdjunto: ${adjuntos}`,
           idFactura: id,
           idTercero: f.idTercero,
           idUsuario: actor.id,
           entidad: actor.entity,
           ahora,
-          correo: { de, para: para.join(', '), asunto },
+          correo: { de: r.remitente, para, asunto: entrada.asunto },
         }),
       );
     }
-    return { ok: true, para: para.join(', ') };
+    return r;
   }
 }

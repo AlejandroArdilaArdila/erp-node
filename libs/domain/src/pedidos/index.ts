@@ -20,6 +20,7 @@ export {
   PedidosEdicionService,
   type ResultadoPedido,
 } from './pedidos-edicion.service.js';
+export { PedidosCorreoService } from './pedidos-correo.service.js';
 export { PedidosPdfService } from './pedidos-pdf.service.js';
 export { PedidosCabeceraService } from './pedidos-cabecera.service.js';
 export { PedidosLineasService } from './pedidos-lineas.service.js';

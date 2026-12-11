@@ -369,12 +369,15 @@ export class OrdenesCompraRepositorio {
     banco: string | null;
     numeroCuenta: string | null;
     moneda: string | null;
+    /** Correo del proveedor (destinatario propuesto al enviar la orden). */
+    correo: string;
   } | null> {
     const [f] = await this.filas(
-      sql`SELECT cpt.code AS codigo_condicion, cpt.libelle AS condicion, cpt.libelle_facture AS condicion_doc,
+      sql`SELECT s.email AS correo, cpt.code AS codigo_condicion, cpt.libelle AS condicion, cpt.libelle_facture AS condicion_doc,
                  cp.code AS codigo_modo, cp.libelle AS modo, DATE_FORMAT(o.date_creation, '%Y-%m-%d') AS creada,
                  COALESCE(NULLIF(ba.bank, ''), ba.label) AS banco, ba.number AS numero_cuenta, o.multicurrency_code
           FROM ${t('commande_fournisseur')} o
+          LEFT JOIN ${t('societe')} s ON s.rowid = o.fk_soc
           LEFT JOIN ${t('c_payment_term')} cpt ON cpt.rowid = o.fk_cond_reglement
           LEFT JOIN ${t('c_paiement')} cp ON cp.id = o.fk_mode_reglement
           LEFT JOIN ${t('bank_account')} ba ON ba.rowid = o.fk_account
@@ -391,6 +394,7 @@ export class OrdenesCompraRepositorio {
       banco: texto(f.banco),
       numeroCuenta: texto(f.numero_cuenta),
       moneda: texto(f.multicurrency_code),
+      correo: texto(f.correo) ?? '',
     };
   }
 

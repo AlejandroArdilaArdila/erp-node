@@ -23,12 +23,14 @@ import {
 import { FacturaDesdePedidoService } from '@erp/domain/facturacion';
 import {
   PedidosCabeceraService,
+  PedidosCorreoService,
   PedidosEdicionService,
   PedidosLineasService,
   PedidosPdfService,
   PedidosWebService,
   type TienePermisoPedido,
 } from '@erp/domain/pedidos';
+import type { CorreoEncolado, PreparacionCorreo } from '@erp/domain/correo';
 
 /**
  * Pedidos de venta de la aplicación web: listado, ficha (PD1), cambios de estado (PD2) y la
@@ -47,6 +49,7 @@ export class PedidosWebController {
     private readonly factura: FacturaDesdePedidoService,
     private readonly sesiones: SesionWebService,
     private readonly documento: PedidosPdfService,
+    private readonly correo: PedidosCorreoService,
     private readonly cabecera: PedidosCabeceraService,
     private readonly lineas: PedidosLineasService,
   ) {}
@@ -170,6 +173,34 @@ export class PedidosWebController {
       type: 'application/pdf',
       disposition: `inline; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
     });
+  }
+
+  @Get(':id/correo')
+  @ApiOperation({ summary: 'Panel «Enviar por correo» del pedido (solo validados)' })
+  @ApiResponse({ status: 409, description: '{ error } pedido en borrador o cancelado' })
+  async prepararCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('plantilla') plantilla?: string,
+  ): Promise<PreparacionCorreo> {
+    const p = Number(plantilla);
+    return this.correo.preparar(
+      actor,
+      id,
+      await this.tiene(actor),
+      plantilla && Number.isInteger(p) && p > 0 ? p : null,
+    );
+  }
+
+  @Post(':id/correo')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Deja el pedido en la cola de correo con su PDF' })
+  async enviarCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<CorreoEncolado> {
+    return this.correo.enviar(actor, id, await this.tiene(actor), cuerpo);
   }
 
   @Post(':id/validar')

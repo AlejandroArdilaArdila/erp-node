@@ -80,21 +80,11 @@ import {
 } from '../facturas/documentos-relacionados';
 import type { EgresoRegistrado, ResolucionSoporte } from './compras-api';
 import { type DatosValidarSoporte, ValidarDocumentoSoporte } from './validar-documento-soporte';
-import {
-  CorreoDocumentoSoporte,
-  type CorreoSoporte,
-  type DatosCorreoSoporte,
-} from './correo-documento-soporte';
+import { EnviarCorreo } from '../correo/enviar-correo';
 import { CeldaProducto } from '../../nucleo/celda-producto';
 
 export type PestanaFactura =
-  | 'factura'
-  | 'informacion'
-  | 'productos'
-  | 'movimientos'
-  | 'dian'
-  | 'documentos'
-  | 'eventos';
+  'factura' | 'informacion' | 'productos' | 'movimientos' | 'dian' | 'documentos' | 'eventos';
 type Linea = FichaFacturaProveedor['lineas'][number];
 
 /** "el documento soporte" o "la nota de ajuste", para los mensajes. */
@@ -140,6 +130,7 @@ const IMPUESTOS_LINEA = [
   selector: 'erp-ficha-factura-proveedor',
   imports: [
     CeldaProducto,
+    EnviarCorreo,
     BarraGrilla,
     ClicFila,
     DocumentosRelacionados,
@@ -195,828 +186,850 @@ const IMPUESTOS_LINEA = [
       }
       <!-- La factura; con otra pestaña del título abierta queda oculta (conserva su estado). -->
       <div class="vista-factura" [class.oculta]="vista() !== 'factura'">
-      <erp-resumen-ficha
-        [titulo]="tipos[f.tipo] + ' ' + f.ref"
-        [detalle]="'Creada por ' + (f.usuario ?? '—') + ' el ' + fecha(f.creada)"
-        icono="request_page"
-        [tipoDocumento]="tipoDoc(f.tipo)"
-        [inactivo]="f.estado === 'abandonada' || f.estado === 'borrador'"
-      >
-        <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
-        @if (f.soporte; as s) {
-          <span class="chip" [attr.data-dian]="s.estado">DIAN: {{ estadoDian[s.estado] }}</span>
-        }
-        @if (f.radian) {
-          <span class="chip" data-dian="aceptado">En RADIAN</span>
-        }
-        @if (
-          f.acciones.editar ||
-          f.acciones.eliminar ||
-          f.acciones.validar ||
-          f.acciones.enviarDian ||
-          f.acciones.pagar ||
-          f.acciones.notaCredito ||
-          f.acciones.anularConNota ||
-          f.acciones.anularNota ||
-          f.acciones.abandonar ||
-          f.acciones.reabrir ||
-          f.tipo === 'soporte' ||
-          f.tipo === 'nota_ajuste' ||
-          verCambiosPrecio(f)
-        ) {
-          <div acciones style="display: flex; gap: 0.5rem">
-            @if (verCambiosPrecio(f)) {
-              <a
-                mat-stroked-button
-                erpAtajo="R"
-                erpAtajoEtiqueta="Cambios de precio de esta compra"
-                [href]="'/m/precios?factura=' + f.id"
-                target="_blank"
-                rel="noopener"
-              >
-                <mat-icon>price_change</mat-icon> Cambios de precio
-              </a>
-            }
-            @if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
-              <a
-                mat-stroked-button
-                erpAtajo="I"
-                erpAtajoEtiqueta="PDF del documento (imprimir)"
-                [href]="'/api/web/compras/facturas/' + f.id + '/pdf-soporte'"
-                target="_blank"
-                rel="noopener"
-              >
-                <mat-icon>picture_as_pdf</mat-icon> PDF
-              </a>
-              @if (f.estado !== 'borrador' && f.estado !== 'abandonada') {
+        <erp-resumen-ficha
+          [titulo]="tipos[f.tipo] + ' ' + f.ref"
+          [detalle]="'Creada por ' + (f.usuario ?? '—') + ' el ' + fecha(f.creada)"
+          icono="request_page"
+          [tipoDocumento]="tipoDoc(f.tipo)"
+          [inactivo]="f.estado === 'abandonada' || f.estado === 'borrador'"
+        >
+          <span class="chip" [attr.data-estado]="f.estado">{{ estados[f.estado] }}</span>
+          @if (f.soporte; as s) {
+            <span class="chip" [attr.data-dian]="s.estado">DIAN: {{ estadoDian[s.estado] }}</span>
+          }
+          @if (f.radian) {
+            <span class="chip" data-dian="aceptado">En RADIAN</span>
+          }
+          @if (
+            f.acciones.editar ||
+            f.acciones.eliminar ||
+            f.acciones.validar ||
+            f.acciones.enviarDian ||
+            f.acciones.pagar ||
+            f.acciones.notaCredito ||
+            f.acciones.anularConNota ||
+            f.acciones.anularNota ||
+            f.acciones.abandonar ||
+            f.acciones.reabrir ||
+            f.tipo === 'soporte' ||
+            f.tipo === 'nota_ajuste' ||
+            verCambiosPrecio(f)
+          ) {
+            <div acciones style="display: flex; gap: 0.5rem">
+              @if (verCambiosPrecio(f)) {
+                <a
+                  mat-stroked-button
+                  erpAtajo="R"
+                  erpAtajoEtiqueta="Cambios de precio de esta compra"
+                  [href]="'/m/precios?factura=' + f.id"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  <mat-icon>price_change</mat-icon> Cambios de precio
+                </a>
+              }
+              @if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
+                <a
+                  mat-stroked-button
+                  erpAtajo="I"
+                  erpAtajoEtiqueta="PDF del documento (imprimir)"
+                  [href]="'/api/web/compras/facturas/' + f.id + '/pdf-soporte'"
+                  target="_blank"
+                  rel="noopener"
+                >
+                  <mat-icon>picture_as_pdf</mat-icon> PDF
+                </a>
+                @if (f.estado !== 'borrador' && f.estado !== 'abandonada') {
+                  <button
+                    mat-stroked-button
+                    erpAtajo="C"
+                    [erpAtajoEtiqueta]="
+                      correoAbierto() ? 'Ir al correo' : 'Enviar el documento por correo'
+                    "
+                    (click)="abrirCorreo()"
+                    [disabled]="ocupado()"
+                  >
+                    <mat-icon>forward_to_inbox</mat-icon> Correo
+                  </button>
+                }
+              }
+              @if (f.acciones.notaCredito) {
                 <button
                   mat-stroked-button
-                  erpAtajo="C"
-                  erpAtajoEtiqueta="Enviar el documento por correo"
-                  (click)="enviarCorreo(f)"
+                  erpAtajo="D"
+                  [erpAtajoEtiqueta]="
+                    notaAbierta()
+                      ? 'Ir a la nota'
+                      : f.tipo === 'soporte'
+                        ? 'Nota de ajuste del documento soporte'
+                        : 'Nota crédito de la factura'
+                  "
+                  (click)="abrirNota()"
                   [disabled]="ocupado()"
                 >
-                  <mat-icon>mail</mat-icon> Correo
+                  <mat-icon>undo</mat-icon>
+                  {{ f.tipo === 'soporte' ? 'Nota de ajuste' : 'Nota crédito' }}
                 </button>
               }
-            }
-            @if (f.acciones.notaCredito) {
-              <button
-                mat-stroked-button
-                erpAtajo="D"
-                [erpAtajoEtiqueta]="
-                  notaAbierta()
-                    ? 'Ir a la nota'
-                    : f.tipo === 'soporte'
-                      ? 'Nota de ajuste del documento soporte'
-                      : 'Nota crédito de la factura'
-                "
-                (click)="abrirNota()"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>undo</mat-icon>
-                {{ f.tipo === 'soporte' ? 'Nota de ajuste' : 'Nota crédito' }}
-              </button>
-            }
-            @if (f.acciones.anularConNota) {
-              <button
-                mat-stroked-button
-                erpAtajo="X"
-                erpAtajoEtiqueta="Anular con nota crédito"
-                (click)="anularConNota(f)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>cancel</mat-icon> Anular con nota crédito
-              </button>
-            }
-            @if (f.acciones.anularNota) {
-              <button
-                mat-stroked-button
-                style="color: var(--mat-sys-error)"
-                erpAtajo="X"
-                erpAtajoEtiqueta="Anular la nota crédito"
-                (click)="anularNota(f)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>cancel</mat-icon> Anular nota crédito
-              </button>
-            }
-            @if (f.acciones.abandonar) {
-              <button
-                mat-stroked-button
-                erpAtajo="B"
-                erpAtajoEtiqueta="Abandonar la factura"
-                (click)="abandonar(f)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>block</mat-icon> Abandonar
-              </button>
-            }
-            @if (f.acciones.reabrir) {
-              <button
-                mat-flat-button
-                erpAtajo="E"
-                erpAtajoEtiqueta="Reabrir la factura"
-                (click)="reabrir(f)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>restore</mat-icon> Reabrir
-              </button>
-            }
-            @if (f.acciones.pagar) {
-              <button
-                mat-flat-button
-                erpAtajo="P"
-                [erpAtajoEtiqueta]="pagoAbierto() ? 'Ir al pago' : 'Pagar con comprobante de egreso'"
-                (click)="abrirPago()"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>payments</mat-icon> Pagar
-              </button>
-            }
-            @if (f.acciones.validar) {
-              <button
-                mat-flat-button
-                erpAtajo="V"
-                erpAtajoEtiqueta="Validar"
-                (click)="validar(f)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>check_circle</mat-icon> Validar
-              </button>
-            }
-            @if (f.acciones.enviarDian) {
-              <button
-                mat-flat-button
-                erpAtajo="T"
-                erpAtajoEtiqueta="Transmitir el documento a la DIAN"
-                (click)="enviarDian(f)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>send</mat-icon> Enviar a la DIAN
-              </button>
-            }
-            @if (f.acciones.editar) {
-              <button mat-stroked-button (click)="editarCabecera(f)" [disabled]="ocupado()">
-                <mat-icon>edit</mat-icon> Editar
-              </button>
-            }
-            @if (f.acciones.eliminar) {
-              <button
-                mat-stroked-button
-                style="color: var(--mat-sys-error)"
-                (click)="eliminar(f)"
-                [disabled]="ocupado()"
-              >
-                <mat-icon>delete</mat-icon> Eliminar
-              </button>
-            }
-          </div>
-        }
-      </erp-resumen-ficha>
-
-      <div class="cabecera">
-        <div class="izquierda">
-          <div class="proveedor">
-            @if (f.idTercero) {
-              <a [href]="'/v/terceros/' + f.idTercero" target="_blank" rel="noopener">{{
-                f.tercero
-              }}</a>
-            } @else {
-              <span>{{ f.tercero ?? '—' }}</span>
-            }
-            @if (f.documento) {
-              <small>NIT {{ f.documento }}</small>
-            }
-            @if (f.refProveedor) {
-              <small
-                >· Ref. proveedor <strong>{{ f.refProveedor }}</strong></small
-              >
-            }
-          </div>
-          <!-- Solo los datos con valor, en una fila: la ficha ocupa menos alto. -->
-          <dl class="datos">
-            @if (f.fecha) {
-              <div>
-                <dt>Fecha</dt>
-                <dd>{{ fecha(f.fecha) }}</dd>
-              </div>
-            }
-            @if (f.vencimiento) {
-              <div>
-                <dt>Pago debido en</dt>
-                <dd [class.negativo]="vencida(f)">{{ fecha(f.vencimiento) }}</dd>
-              </div>
-            }
-            @if (f.condicionPago || f.modoPago) {
-              <div>
-                <dt>Pago</dt>
-                <dd>
-                  {{ f.condicionPago ?? '' }}{{ f.condicionPago && f.modoPago ? ' · ' : ''
-                  }}{{ f.modoPago ?? '' }}
-                </dd>
-              </div>
-            }
-            @if (f.cuentaBancaria) {
-              <div>
-                <dt>Cuenta</dt>
-                <dd>{{ f.cuentaBancaria }}</dd>
-              </div>
-            }
-            @if (f.almacen) {
-              <div>
-                <dt>Almacén</dt>
-                <dd>{{ f.almacen }}</dd>
-              </div>
-            }
-            @if (f.centroCostos) {
-              <div>
-                <dt>Centro de costos</dt>
-                <dd>{{ f.centroCostos }}</dd>
-              </div>
-            }
-            @if (f.proyecto) {
-              <div>
-                <dt>Proyecto</dt>
-                <dd>{{ f.proyectoRef }} {{ f.proyecto }}</dd>
-              </div>
-            }
-            @if (f.moneda && f.tasaMoneda && +f.tasaMoneda !== 1) {
-              <div>
-                <dt>Moneda</dt>
-                <dd>{{ f.moneda }} · TRM {{ numero(f.tasaMoneda) }}</dd>
-              </div>
-            }
-            @if (f.facturaOrigen) {
-              <div>
-                <dt>Factura origen</dt>
-                <dd>
-                  <a
-                    [href]="'/v/facturas-proveedor/' + f.idFacturaOrigen"
-                    target="_blank"
-                    rel="noopener"
-                    >{{ f.facturaOrigen }}</a
-                  >
-                </dd>
-              </div>
-            }
-            @if (f.etiqueta) {
-              <div>
-                <dt>Etiqueta</dt>
-                <dd>{{ f.etiqueta }}</dd>
-              </div>
-            }
-          </dl>
-          <!-- Pestañas dentro del resumen (sin fila propia): más alto para el contenido. -->
-          <nav mat-tab-nav-bar mat-stretch-tabs="false" class="pestanas" [tabPanel]="panel">
-            @for (p of pestanas(); track p.id) {
-              <button
-                type="button"
-                mat-tab-link
-                [active]="pestana() === p.id"
-                (click)="pestana.set(p.id)"
-              >
-                {{ p.texto }}
-              </button>
-            }
-          </nav>
-        </div>
-        <div class="importes">
-          <div class="total">
-            <span>Total</span><strong class="moneda">{{ pesos(f.total) }}</strong>
-            @if (totalConLoEscrito(); as v) {
-              <small
-                class="virtual moneda"
-                matTooltip="Total aproximado con IVA si se guarda lo escrito en la grilla de productos"
-                >Con lo escrito: {{ pesos(v + '') }}</small
-              >
-            }
-          </div>
-          <div class="fila-importe">
-            <span>Pagado</span><strong class="moneda">{{ pesos(f.pagado) }}</strong>
-          </div>
-          <div class="fila-importe">
-            <span>Pendiente</span
-            ><strong class="moneda" [class.negativo]="+f.pendiente > 0">{{
-              pesos(f.pendiente)
-            }}</strong>
-          </div>
-          <div
-            class="barra"
-            role="progressbar"
-            [attr.aria-valuenow]="avance(f)"
-            aria-valuemin="0"
-            aria-valuemax="100"
-            [attr.aria-label]="'Pagado ' + avance(f) + ' %'"
-          >
-            <span [style.width.%]="avance(f)"></span>
-          </div>
-        </div>
-      </div>
-
-      <mat-tab-nav-panel #panel class="panel">
-        @switch (pestana()) {
-          @case ('factura') {
-            <!-- Productos y totales llenan lo visible: la grilla es lo único que se desplaza. -->
-            <div class="zona-lineas">
-            @if (f.acciones.lineas) {
-              <div class="agregar">
-                <mat-form-field class="buscador">
-                  <mat-label>Agregar producto</mat-label>
-                  <mat-icon matIconPrefix>add</mat-icon>
-                  <input
-                    matInput
-                    [ngModel]="buscar()"
-                    (ngModelChange)="buscarProductos($event, f.id)"
-                    [matAutocomplete]="autoProducto"
-                    [disabled]="ocupado()"
-                    placeholder="Referencia, nombre, código de barras o ref. del proveedor"
-                    autocomplete="off"
-                  />
-                  <mat-autocomplete
-                    #autoProducto="matAutocomplete"
-                    [displayWith]="sinTexto"
-                    (optionSelected)="agregarProducto(f, $event)"
-                  >
-                    @for (p of candidatos(); track p.id) {
-                      <mat-option [value]="p">
-                        <span class="opcion">
-                          <span>{{ p.ref }} · {{ p.nombre }}</span>
-                          <small>
-                            @if (p.tarifa; as t) {
-                              Lista del proveedor: {{ pesos(t.precio)
-                              }}{{ +t.descuento ? ' − ' + numero(t.descuento) + ' %' : '' }}
-                            } @else {
-                              Sin precio del proveedor
-                            }
-                            · IVA {{ numero(p.iva) }} %
-                          </small>
-                        </span>
-                      </mat-option>
-                    } @empty {
-                      @if (buscar().trim().length >= 2) {
-                        <mat-option disabled>Sin productos para comprar con ese texto</mat-option>
-                      }
-                    }
-                  </mat-autocomplete>
-                </mat-form-field>
-                <button mat-stroked-button (click)="agregarLibre(f)" [disabled]="ocupado()">
-                  <mat-icon>notes</mat-icon> Línea libre
-                </button>
+              @if (f.acciones.anularConNota) {
                 <button
                   mat-stroked-button
-                  (click)="recalcularRetenciones(f)"
+                  erpAtajo="X"
+                  erpAtajoEtiqueta="Anular con nota crédito"
+                  (click)="anularConNota(f)"
                   [disabled]="ocupado()"
-                  matTooltip="Vuelve a calcular retefuente, reteIVA y reteICA con la configuración actual del proveedor"
                 >
-                  <mat-icon>calculate</mat-icon> Recalcular retenciones
+                  <mat-icon>cancel</mat-icon> Anular con nota crédito
                 </button>
-              </div>
-            }
-            <div class="grilla-lineas">
-            <ejs-grid
-              erpVistaGrilla="compras-ficha-factura-lineas"
-              #vistaL="vistaGrilla"
-              [dataSource]="filasLineas()"
-              locale="es"
-              height="100%"
-              [allowPaging]="f.lineas.length > 500"
-              [pageSettings]="{ pageSize: 500, pageSizes: [100, 500, 1000] }"
-              [allowSorting]="true"
-              [allowFiltering]="true"
-              [filterSettings]="{
-                type: 'FilterBar',
-                showFilterBarOperator: false,
-                showFilterBarStatus: false,
-              }"
-              [allowResizing]="true"
-              [allowReordering]="true"
-              [showColumnChooser]="true"
-              gridLines="Both"
-              [enableHover]="true"
-              [urlFila]="urlProducto"
-            >
-              <ng-template #toolbarTemplate>
-                <erp-barra-grilla
-                  [vista]="vistaL"
-                  [filtrosActivos]="filtrosL.filtros().size"
-                  [exportable]="true"
-                  [ocupado]="ocupado()"
-                  (excel)="exportarLineas(vistaL, 'excel')"
-                  (csv)="exportarLineas(vistaL, 'csv')"
-                  (recargar)="recargarFicha()"
-                  (quitarFiltros)="filtrosL.limpiar()"
+              }
+              @if (f.acciones.anularNota) {
+                <button
+                  mat-stroked-button
+                  style="color: var(--mat-sys-error)"
+                  erpAtajo="X"
+                  erpAtajoEtiqueta="Anular la nota crédito"
+                  (click)="anularNota(f)"
+                  [disabled]="ocupado()"
                 >
-                  <span class="conteo">{{ conteoLineas(f) }}</span>
-                </erp-barra-grilla>
-              </ng-template>
-              <e-columns>
-                <e-column field="producto" headerText="Producto" width="320">
-                  <ng-template #template let-l>
-                    <erp-celda-producto
-                      [nombre]="l.nombre ?? l.descripcion"
-                      [ref]="l.ref"
-                      [idProducto]="l.idProducto"
-                      [codigoBarras]="l.codigoBarras"
-                    >
-                      @if (l.regalo) {
-                        <span class="chip">Regalo</span>
-                      }
-                      @if (l.centroCostos) {
-                        <span class="pista">Centro de costos: {{ l.centroCostos }}</span>
-                      }
-                    </erp-celda-producto>
-                  </ng-template>
-                  <ng-template #filterTemplate>
-                    <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosL" />
-                  </ng-template>
-                </e-column>
-                <e-column
-                  field="cantidadN"
-                  headerText="Cant."
-                  width="90"
-                  textAlign="Right"
-                  type="number"
+                  <mat-icon>cancel</mat-icon> Anular nota crédito
+                </button>
+              }
+              @if (f.acciones.abandonar) {
+                <button
+                  mat-stroked-button
+                  erpAtajo="B"
+                  erpAtajoEtiqueta="Abandonar la factura"
+                  (click)="abandonar(f)"
+                  [disabled]="ocupado()"
                 >
-                  <ng-template #template let-l>{{ numero(l.cantidad) }}</ng-template>
-                  <ng-template #filterTemplate>
-                    <erp-filtro-columna campo="cantidadN" tipo="numero" [filtros]="filtrosL" />
-                  </ng-template>
-                </e-column>
-                <e-column
-                  field="precioN"
-                  headerText="Precio"
-                  width="150"
-                  textAlign="Right"
-                  type="number"
+                  <mat-icon>block</mat-icon> Abandonar
+                </button>
+              }
+              @if (f.acciones.reabrir) {
+                <button
+                  mat-flat-button
+                  erpAtajo="E"
+                  erpAtajoEtiqueta="Reabrir la factura"
+                  (click)="reabrir(f)"
+                  [disabled]="ocupado()"
                 >
-                  <ng-template #template let-l>
-                    {{ pesos(l.precio) }}
-                    @if (l.precioAnterior; as pa) {
-                      <span
-                        class="pista"
-                        [matTooltip]="'Precio unitario de la compra anterior: ' + pesos(pa)"
-                        >Antes {{ pesos(pa) }}</span
-                      >
-                    }
-                  </ng-template>
-                  <ng-template #filterTemplate>
-                    <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtrosL" />
-                  </ng-template>
-                </e-column>
-                <e-column field="descuentoTexto" headerText="Desc." width="110" textAlign="Right">
-                  <ng-template #template let-l>
-                    {{
-                      l.descuentoMonto
-                        ? pesos(l.descuentoMonto)
-                        : +l.descuento
-                          ? numero(l.descuento) + ' %'
-                          : ''
-                    }}
-                  </ng-template>
-                  <ng-template #filterTemplate>
-                    <erp-filtro-columna campo="descuentoTexto" tipo="texto" [filtros]="filtrosL" />
-                  </ng-template>
-                </e-column>
-                <e-column
-                  field="ivaN"
-                  headerText="IVA %"
-                  width="80"
-                  textAlign="Right"
-                  type="number"
+                  <mat-icon>restore</mat-icon> Reabrir
+                </button>
+              }
+              @if (f.acciones.pagar) {
+                <button
+                  mat-flat-button
+                  erpAtajo="P"
+                  [erpAtajoEtiqueta]="
+                    pagoAbierto() ? 'Ir al pago' : 'Pagar con comprobante de egreso'
+                  "
+                  (click)="abrirPago()"
+                  [disabled]="ocupado()"
                 >
-                  <ng-template #template let-l>{{ numero(l.iva) }}</ng-template>
-                  <ng-template #filterTemplate>
-                    <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtrosL" />
-                  </ng-template>
-                </e-column>
-                @for (c of impuestosLineas(); track c[0]) {
-                  <e-column
-                    [field]="c[0] + 'N'"
-                    [headerText]="c[1]"
-                    [allowFiltering]="false"
-                    width="120"
-                    textAlign="Right"
-                    type="number"
-                  >
-                    <ng-template #template let-l>{{ l[c[0]] ? pesos(l[c[0]]) : '' }}</ng-template>
-                  </e-column>
-                }
-                <e-column
-                  field="totalN"
-                  headerText="Total"
-                  width="140"
-                  textAlign="Right"
-                  type="number"
+                  <mat-icon>payments</mat-icon> Pagar
+                </button>
+              }
+              @if (f.acciones.validar) {
+                <button
+                  mat-flat-button
+                  erpAtajo="V"
+                  erpAtajoEtiqueta="Validar"
+                  (click)="validar(f)"
+                  [disabled]="ocupado()"
                 >
-                  <ng-template #template let-l>{{ pesos(l.total) }}</ng-template>
-                  <ng-template #filterTemplate>
-                    <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosL" />
-                  </ng-template>
-                </e-column>
-                @if (f.acciones.lineas) {
-                  <e-column
-                    field="acciones"
-                    headerText="Acciones"
-                    width="110"
-                    textAlign="Center"
-                    [allowFiltering]="false"
-                    [allowSorting]="false"
-                  >
-                    <ng-template #template let-l>
-                      <button
-                        mat-icon-button
-                        (click)="editarLinea(f, l.original)"
-                        (keydown)="$event.stopPropagation()"
-                        [disabled]="ocupado()"
-                        [attr.aria-label]="'Cambiar ' + (l.ref ?? 'la línea')"
-                        matTooltip="Cambiar"
-                      >
-                        <mat-icon>edit</mat-icon>
-                      </button>
-                      <button
-                        mat-icon-button
-                        (click)="quitarLinea(f, l.original)"
-                        (keydown)="$event.stopPropagation()"
-                        [disabled]="ocupado()"
-                        [attr.aria-label]="'Quitar ' + (l.ref ?? 'la línea')"
-                        matTooltip="Quitar"
-                      >
-                        <mat-icon>close</mat-icon>
-                      </button>
-                    </ng-template>
-                  </e-column>
-                }
-              </e-columns>
-            </ejs-grid>
-            </div>
-
-            <div class="totales">
-              <dl>
-                <dt>Subtotal</dt>
-                <dd class="moneda">{{ pesos(f.subtotal) }}</dd>
-                <dt>IVA</dt>
-                <dd class="moneda">{{ pesos(f.iva) }}</dd>
-                @if (+f.inc) {
-                  <dt>INC</dt>
-                  <dd class="moneda">{{ pesos(f.inc) }}</dd>
-                }
-                @for (x of extrasValor(f); track x.etiqueta) {
-                  <dt>{{ x.etiqueta }}</dt>
-                  <dd class="moneda">{{ x.resta ? '−' : '' }}{{ pesos(x.valor) }}</dd>
-                }
-                <dt class="fuerte">Total</dt>
-                <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
-              </dl>
-            </div>
+                  <mat-icon>check_circle</mat-icon> Validar
+                </button>
+              }
+              @if (f.acciones.enviarDian) {
+                <button
+                  mat-flat-button
+                  erpAtajo="T"
+                  erpAtajoEtiqueta="Transmitir el documento a la DIAN"
+                  (click)="enviarDian(f)"
+                  [disabled]="ocupado()"
+                >
+                  <mat-icon>send</mat-icon> Enviar a la DIAN
+                </button>
+              }
+              @if (f.acciones.editar) {
+                <button mat-stroked-button (click)="editarCabecera(f)" [disabled]="ocupado()">
+                  <mat-icon>edit</mat-icon> Editar
+                </button>
+              }
+              @if (f.acciones.eliminar) {
+                <button
+                  mat-stroked-button
+                  style="color: var(--mat-sys-error)"
+                  (click)="eliminar(f)"
+                  [disabled]="ocupado()"
+                >
+                  <mat-icon>delete</mat-icon> Eliminar
+                </button>
+              }
             </div>
           }
-          @case ('informacion') {
-            <h3 class="primero">Pagos (comprobantes de egreso)</h3>
-            @if (f.egresos.length === 0 && f.creditos.length === 0) {
-              <p class="vacio">Sin pagos registrados.</p>
-            } @else {
-              <!-- Pocos registros: grilla sin barra, filtros ni exportar. -->
-              <ejs-grid
-                [dataSource]="filasPagos()"
-                locale="es"
-                [allowSorting]="true"
-                [allowResizing]="true"
-                gridLines="Both"
-                [enableHover]="true"
-                (rowDataBound)="marcarAnulado($event)"
-              >
-                <e-columns>
-                  <e-column field="fecha" headerText="Fecha" width="150">
-                    <ng-template #template let-p>{{ p.egreso ? fecha(p.fecha) : '' }}</ng-template>
-                  </e-column>
-                  <e-column field="comprobante" headerText="Comprobante" width="260">
-                    <ng-template #template let-p>
-                      @if (p.egreso; as e) {
-                        <a
-                          href=""
-                          class="enlace"
-                          (click)="$event.preventDefault(); verEgreso(e.id)"
-                          [title]="'Abrir el comprobante de egreso ' + e.ref"
-                          >{{ e.ref }}</a
-                        >
-                        @if (e.observacion) {
-                          <span class="pista">{{ e.observacion }}</span>
-                        }
-                      } @else if (p.credito; as c) {
-                        {{ c.descripcion ?? 'Descuento aplicado' }}
-                        @if (c.origen) {
-                          (<a
-                            [href]="'/v/facturas-proveedor/' + c.idOrigen"
-                            target="_blank"
-                            rel="noopener"
-                            >{{ c.origen }}</a
-                          >)
-                        }
-                      }
-                    </ng-template>
-                  </e-column>
-                  <e-column field="estado" headerText="Estado" width="120">
-                    <ng-template #template let-p>
-                      @if (p.egreso; as e) {
-                        <span class="chip" [attr.data-dian]="e.estado">{{
-                          estadoEgreso[e.estado]
-                        }}</span>
-                      }
-                    </ng-template>
-                  </e-column>
-                  <e-column field="medios" headerText="Medio de pago" width="180">
-                  </e-column>
-                  <e-column
-                    field="valorN"
-                    headerText="Valor"
-                    width="160"
-                    textAlign="Right"
-                    type="number"
-                  >
-                    <ng-template #template let-p>
-                      {{ pesos(p.valor) }}
-                      @if (p.egreso && p.egreso.totalEgreso !== p.egreso.valor) {
-                        <span class="pista">de {{ pesos(p.egreso.totalEgreso) }}</span>
-                      }
-                    </ng-template>
-                  </e-column>
-                  @if (f.acciones.anularEgreso) {
-                    <e-column
-                      field="acciones"
-                      headerText="Anular"
-                      width="130"
-                      textAlign="Center"
-                      [allowFiltering]="false"
-                      [allowSorting]="false"
+        </erp-resumen-ficha>
+
+        <div class="cabecera">
+          <div class="izquierda">
+            <div class="proveedor">
+              @if (f.idTercero) {
+                <a [href]="'/v/terceros/' + f.idTercero" target="_blank" rel="noopener">{{
+                  f.tercero
+                }}</a>
+              } @else {
+                <span>{{ f.tercero ?? '—' }}</span>
+              }
+              @if (f.documento) {
+                <small>NIT {{ f.documento }}</small>
+              }
+              @if (f.refProveedor) {
+                <small
+                  >· Ref. proveedor <strong>{{ f.refProveedor }}</strong></small
+                >
+              }
+            </div>
+            <!-- Solo los datos con valor, en una fila: la ficha ocupa menos alto. -->
+            <dl class="datos">
+              @if (f.fecha) {
+                <div>
+                  <dt>Fecha</dt>
+                  <dd>{{ fecha(f.fecha) }}</dd>
+                </div>
+              }
+              @if (f.vencimiento) {
+                <div>
+                  <dt>Pago debido en</dt>
+                  <dd [class.negativo]="vencida(f)">{{ fecha(f.vencimiento) }}</dd>
+                </div>
+              }
+              @if (f.condicionPago || f.modoPago) {
+                <div>
+                  <dt>Pago</dt>
+                  <dd>
+                    {{ f.condicionPago ?? '' }}{{ f.condicionPago && f.modoPago ? ' · ' : ''
+                    }}{{ f.modoPago ?? '' }}
+                  </dd>
+                </div>
+              }
+              @if (f.cuentaBancaria) {
+                <div>
+                  <dt>Cuenta</dt>
+                  <dd>{{ f.cuentaBancaria }}</dd>
+                </div>
+              }
+              @if (f.almacen) {
+                <div>
+                  <dt>Almacén</dt>
+                  <dd>{{ f.almacen }}</dd>
+                </div>
+              }
+              @if (f.centroCostos) {
+                <div>
+                  <dt>Centro de costos</dt>
+                  <dd>{{ f.centroCostos }}</dd>
+                </div>
+              }
+              @if (f.proyecto) {
+                <div>
+                  <dt>Proyecto</dt>
+                  <dd>{{ f.proyectoRef }} {{ f.proyecto }}</dd>
+                </div>
+              }
+              @if (f.moneda && f.tasaMoneda && +f.tasaMoneda !== 1) {
+                <div>
+                  <dt>Moneda</dt>
+                  <dd>{{ f.moneda }} · TRM {{ numero(f.tasaMoneda) }}</dd>
+                </div>
+              }
+              @if (f.facturaOrigen) {
+                <div>
+                  <dt>Factura origen</dt>
+                  <dd>
+                    <a
+                      [href]="'/v/facturas-proveedor/' + f.idFacturaOrigen"
+                      target="_blank"
+                      rel="noopener"
+                      >{{ f.facturaOrigen }}</a
                     >
+                  </dd>
+                </div>
+              }
+              @if (f.etiqueta) {
+                <div>
+                  <dt>Etiqueta</dt>
+                  <dd>{{ f.etiqueta }}</dd>
+                </div>
+              }
+            </dl>
+            <!-- Pestañas dentro del resumen (sin fila propia): más alto para el contenido. -->
+            <nav mat-tab-nav-bar mat-stretch-tabs="false" class="pestanas" [tabPanel]="panel">
+              @for (p of pestanas(); track p.id) {
+                <button
+                  type="button"
+                  mat-tab-link
+                  [active]="pestana() === p.id"
+                  (click)="pestana.set(p.id)"
+                >
+                  {{ p.texto }}
+                </button>
+              }
+            </nav>
+          </div>
+          <div class="importes">
+            <div class="total">
+              <span>Total</span><strong class="moneda">{{ pesos(f.total) }}</strong>
+              @if (totalConLoEscrito(); as v) {
+                <small
+                  class="virtual moneda"
+                  matTooltip="Total aproximado con IVA si se guarda lo escrito en la grilla de productos"
+                  >Con lo escrito: {{ pesos(v + '') }}</small
+                >
+              }
+            </div>
+            <div class="fila-importe">
+              <span>Pagado</span><strong class="moneda">{{ pesos(f.pagado) }}</strong>
+            </div>
+            <div class="fila-importe">
+              <span>Pendiente</span
+              ><strong class="moneda" [class.negativo]="+f.pendiente > 0">{{
+                pesos(f.pendiente)
+              }}</strong>
+            </div>
+            <div
+              class="barra"
+              role="progressbar"
+              [attr.aria-valuenow]="avance(f)"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              [attr.aria-label]="'Pagado ' + avance(f) + ' %'"
+            >
+              <span [style.width.%]="avance(f)"></span>
+            </div>
+          </div>
+        </div>
+
+        <mat-tab-nav-panel #panel class="panel">
+          @switch (pestana()) {
+            @case ('factura') {
+              <!-- Productos y totales llenan lo visible: la grilla es lo único que se desplaza. -->
+              <div class="zona-lineas">
+                @if (f.acciones.lineas) {
+                  <div class="agregar">
+                    <mat-form-field class="buscador">
+                      <mat-label>Agregar producto</mat-label>
+                      <mat-icon matIconPrefix>add</mat-icon>
+                      <input
+                        matInput
+                        [ngModel]="buscar()"
+                        (ngModelChange)="buscarProductos($event, f.id)"
+                        [matAutocomplete]="autoProducto"
+                        [disabled]="ocupado()"
+                        placeholder="Referencia, nombre, código de barras o ref. del proveedor"
+                        autocomplete="off"
+                      />
+                      <mat-autocomplete
+                        #autoProducto="matAutocomplete"
+                        [displayWith]="sinTexto"
+                        (optionSelected)="agregarProducto(f, $event)"
+                      >
+                        @for (p of candidatos(); track p.id) {
+                          <mat-option [value]="p">
+                            <span class="opcion">
+                              <span>{{ p.ref }} · {{ p.nombre }}</span>
+                              <small>
+                                @if (p.tarifa; as t) {
+                                  Lista del proveedor: {{ pesos(t.precio)
+                                  }}{{ +t.descuento ? ' − ' + numero(t.descuento) + ' %' : '' }}
+                                } @else {
+                                  Sin precio del proveedor
+                                }
+                                · IVA {{ numero(p.iva) }} %
+                              </small>
+                            </span>
+                          </mat-option>
+                        } @empty {
+                          @if (buscar().trim().length >= 2) {
+                            <mat-option disabled
+                              >Sin productos para comprar con ese texto</mat-option
+                            >
+                          }
+                        }
+                      </mat-autocomplete>
+                    </mat-form-field>
+                    <button mat-stroked-button (click)="agregarLibre(f)" [disabled]="ocupado()">
+                      <mat-icon>notes</mat-icon> Línea libre
+                    </button>
+                    <button
+                      mat-stroked-button
+                      (click)="recalcularRetenciones(f)"
+                      [disabled]="ocupado()"
+                      matTooltip="Vuelve a calcular retefuente, reteIVA y reteICA con la configuración actual del proveedor"
+                    >
+                      <mat-icon>calculate</mat-icon> Recalcular retenciones
+                    </button>
+                  </div>
+                }
+                <div class="grilla-lineas">
+                  <ejs-grid
+                    erpVistaGrilla="compras-ficha-factura-lineas"
+                    #vistaL="vistaGrilla"
+                    [dataSource]="filasLineas()"
+                    locale="es"
+                    height="100%"
+                    [allowPaging]="f.lineas.length > 500"
+                    [pageSettings]="{ pageSize: 500, pageSizes: [100, 500, 1000] }"
+                    [allowSorting]="true"
+                    [allowFiltering]="true"
+                    [filterSettings]="{
+                      type: 'FilterBar',
+                      showFilterBarOperator: false,
+                      showFilterBarStatus: false,
+                    }"
+                    [allowResizing]="true"
+                    [allowReordering]="true"
+                    [showColumnChooser]="true"
+                    gridLines="Both"
+                    [enableHover]="true"
+                    [urlFila]="urlProducto"
+                  >
+                    <ng-template #toolbarTemplate>
+                      <erp-barra-grilla
+                        [vista]="vistaL"
+                        [filtrosActivos]="filtrosL.filtros().size"
+                        [exportable]="true"
+                        [ocupado]="ocupado()"
+                        (excel)="exportarLineas(vistaL, 'excel')"
+                        (csv)="exportarLineas(vistaL, 'csv')"
+                        (recargar)="recargarFicha()"
+                        (quitarFiltros)="filtrosL.limpiar()"
+                      >
+                        <span class="conteo">{{ conteoLineas(f) }}</span>
+                      </erp-barra-grilla>
+                    </ng-template>
+                    <e-columns>
+                      <e-column field="producto" headerText="Producto" width="320">
+                        <ng-template #template let-l>
+                          <erp-celda-producto
+                            [nombre]="l.nombre ?? l.descripcion"
+                            [ref]="l.ref"
+                            [idProducto]="l.idProducto"
+                            [codigoBarras]="l.codigoBarras"
+                          >
+                            @if (l.regalo) {
+                              <span class="chip">Regalo</span>
+                            }
+                            @if (l.centroCostos) {
+                              <span class="pista">Centro de costos: {{ l.centroCostos }}</span>
+                            }
+                          </erp-celda-producto>
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="producto" tipo="texto" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column
+                        field="cantidadN"
+                        headerText="Cant."
+                        width="90"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-l>{{ numero(l.cantidad) }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna
+                            campo="cantidadN"
+                            tipo="numero"
+                            [filtros]="filtrosL"
+                          />
+                        </ng-template>
+                      </e-column>
+                      <e-column
+                        field="precioN"
+                        headerText="Precio"
+                        width="150"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-l>
+                          {{ pesos(l.precio) }}
+                          @if (l.precioAnterior; as pa) {
+                            <span
+                              class="pista"
+                              [matTooltip]="'Precio unitario de la compra anterior: ' + pesos(pa)"
+                              >Antes {{ pesos(pa) }}</span
+                            >
+                          }
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="precioN" tipo="numero" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      <e-column
+                        field="descuentoTexto"
+                        headerText="Desc."
+                        width="110"
+                        textAlign="Right"
+                      >
+                        <ng-template #template let-l>
+                          {{
+                            l.descuentoMonto
+                              ? pesos(l.descuentoMonto)
+                              : +l.descuento
+                                ? numero(l.descuento) + ' %'
+                                : ''
+                          }}
+                        </ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna
+                            campo="descuentoTexto"
+                            tipo="texto"
+                            [filtros]="filtrosL"
+                          />
+                        </ng-template>
+                      </e-column>
+                      <e-column
+                        field="ivaN"
+                        headerText="IVA %"
+                        width="80"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-l>{{ numero(l.iva) }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="ivaN" tipo="numero" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      @for (c of impuestosLineas(); track c[0]) {
+                        <e-column
+                          [field]="c[0] + 'N'"
+                          [headerText]="c[1]"
+                          [allowFiltering]="false"
+                          width="120"
+                          textAlign="Right"
+                          type="number"
+                        >
+                          <ng-template #template let-l>{{
+                            l[c[0]] ? pesos(l[c[0]]) : ''
+                          }}</ng-template>
+                        </e-column>
+                      }
+                      <e-column
+                        field="totalN"
+                        headerText="Total"
+                        width="140"
+                        textAlign="Right"
+                        type="number"
+                      >
+                        <ng-template #template let-l>{{ pesos(l.total) }}</ng-template>
+                        <ng-template #filterTemplate>
+                          <erp-filtro-columna campo="totalN" tipo="numero" [filtros]="filtrosL" />
+                        </ng-template>
+                      </e-column>
+                      @if (f.acciones.lineas) {
+                        <e-column
+                          field="acciones"
+                          headerText="Acciones"
+                          width="110"
+                          textAlign="Center"
+                          [allowFiltering]="false"
+                          [allowSorting]="false"
+                        >
+                          <ng-template #template let-l>
+                            <button
+                              mat-icon-button
+                              (click)="editarLinea(f, l.original)"
+                              (keydown)="$event.stopPropagation()"
+                              [disabled]="ocupado()"
+                              [attr.aria-label]="'Cambiar ' + (l.ref ?? 'la línea')"
+                              matTooltip="Cambiar"
+                            >
+                              <mat-icon>edit</mat-icon>
+                            </button>
+                            <button
+                              mat-icon-button
+                              (click)="quitarLinea(f, l.original)"
+                              (keydown)="$event.stopPropagation()"
+                              [disabled]="ocupado()"
+                              [attr.aria-label]="'Quitar ' + (l.ref ?? 'la línea')"
+                              matTooltip="Quitar"
+                            >
+                              <mat-icon>close</mat-icon>
+                            </button>
+                          </ng-template>
+                        </e-column>
+                      }
+                    </e-columns>
+                  </ejs-grid>
+                </div>
+
+                <div class="totales">
+                  <dl>
+                    <dt>Subtotal</dt>
+                    <dd class="moneda">{{ pesos(f.subtotal) }}</dd>
+                    <dt>IVA</dt>
+                    <dd class="moneda">{{ pesos(f.iva) }}</dd>
+                    @if (+f.inc) {
+                      <dt>INC</dt>
+                      <dd class="moneda">{{ pesos(f.inc) }}</dd>
+                    }
+                    @for (x of extrasValor(f); track x.etiqueta) {
+                      <dt>{{ x.etiqueta }}</dt>
+                      <dd class="moneda">{{ x.resta ? '−' : '' }}{{ pesos(x.valor) }}</dd>
+                    }
+                    <dt class="fuerte">Total</dt>
+                    <dd class="fuerte moneda">{{ pesos(f.total) }}</dd>
+                  </dl>
+                </div>
+              </div>
+            }
+            @case ('informacion') {
+              <h3 class="primero">Pagos (comprobantes de egreso)</h3>
+              @if (f.egresos.length === 0 && f.creditos.length === 0) {
+                <p class="vacio">Sin pagos registrados.</p>
+              } @else {
+                <!-- Pocos registros: grilla sin barra, filtros ni exportar. -->
+                <ejs-grid
+                  [dataSource]="filasPagos()"
+                  locale="es"
+                  [allowSorting]="true"
+                  [allowResizing]="true"
+                  gridLines="Both"
+                  [enableHover]="true"
+                  (rowDataBound)="marcarAnulado($event)"
+                >
+                  <e-columns>
+                    <e-column field="fecha" headerText="Fecha" width="150">
+                      <ng-template #template let-p>{{
+                        p.egreso ? fecha(p.fecha) : ''
+                      }}</ng-template>
+                    </e-column>
+                    <e-column field="comprobante" headerText="Comprobante" width="260">
                       <ng-template #template let-p>
-                        @if (p.egreso?.estado === 'validado') {
-                          @if (p.egreso.id === ultimoEgresoValidado(f)) {
-                            <button
-                              mat-stroked-button
-                              style="color: var(--mat-sys-error)"
-                              erpAtajo="U"
-                              erpAtajoEtiqueta="Anular el último comprobante de egreso"
-                              (click)="anularEgreso(f, p.egreso)"
-                              (keydown)="$event.stopPropagation()"
-                              [disabled]="ocupado()"
-                            >
-                              <mat-icon>block</mat-icon> Anular
-                            </button>
-                          } @else {
-                            <button
-                              mat-stroked-button
-                              style="color: var(--mat-sys-error)"
-                              (click)="anularEgreso(f, p.egreso)"
-                              (keydown)="$event.stopPropagation()"
-                              [disabled]="ocupado()"
-                            >
-                              <mat-icon>block</mat-icon> Anular
-                            </button>
+                        @if (p.egreso; as e) {
+                          <a
+                            href=""
+                            class="enlace"
+                            (click)="$event.preventDefault(); verEgreso(e.id)"
+                            [title]="'Abrir el comprobante de egreso ' + e.ref"
+                            >{{ e.ref }}</a
+                          >
+                          @if (e.observacion) {
+                            <span class="pista">{{ e.observacion }}</span>
+                          }
+                        } @else if (p.credito; as c) {
+                          {{ c.descripcion ?? 'Descuento aplicado' }}
+                          @if (c.origen) {
+                            (<a
+                              [href]="'/v/facturas-proveedor/' + c.idOrigen"
+                              target="_blank"
+                              rel="noopener"
+                              >{{ c.origen }}</a
+                            >)
                           }
                         }
                       </ng-template>
                     </e-column>
-                  }
-                </e-columns>
-              </ejs-grid>
-              @if (hayNoValidados(f)) {
-                <p class="vacio">Solo los egresos validados cuentan como pagado.</p>
+                    <e-column field="estado" headerText="Estado" width="120">
+                      <ng-template #template let-p>
+                        @if (p.egreso; as e) {
+                          <span class="chip" [attr.data-dian]="e.estado">{{
+                            estadoEgreso[e.estado]
+                          }}</span>
+                        }
+                      </ng-template>
+                    </e-column>
+                    <e-column field="medios" headerText="Medio de pago" width="180"> </e-column>
+                    <e-column
+                      field="valorN"
+                      headerText="Valor"
+                      width="160"
+                      textAlign="Right"
+                      type="number"
+                    >
+                      <ng-template #template let-p>
+                        {{ pesos(p.valor) }}
+                        @if (p.egreso && p.egreso.totalEgreso !== p.egreso.valor) {
+                          <span class="pista">de {{ pesos(p.egreso.totalEgreso) }}</span>
+                        }
+                      </ng-template>
+                    </e-column>
+                    @if (f.acciones.anularEgreso) {
+                      <e-column
+                        field="acciones"
+                        headerText="Anular"
+                        width="130"
+                        textAlign="Center"
+                        [allowFiltering]="false"
+                        [allowSorting]="false"
+                      >
+                        <ng-template #template let-p>
+                          @if (p.egreso?.estado === 'validado') {
+                            @if (p.egreso.id === ultimoEgresoValidado(f)) {
+                              <button
+                                mat-stroked-button
+                                style="color: var(--mat-sys-error)"
+                                erpAtajo="U"
+                                erpAtajoEtiqueta="Anular el último comprobante de egreso"
+                                (click)="anularEgreso(f, p.egreso)"
+                                (keydown)="$event.stopPropagation()"
+                                [disabled]="ocupado()"
+                              >
+                                <mat-icon>block</mat-icon> Anular
+                              </button>
+                            } @else {
+                              <button
+                                mat-stroked-button
+                                style="color: var(--mat-sys-error)"
+                                (click)="anularEgreso(f, p.egreso)"
+                                (keydown)="$event.stopPropagation()"
+                                [disabled]="ocupado()"
+                              >
+                                <mat-icon>block</mat-icon> Anular
+                              </button>
+                            }
+                          }
+                        </ng-template>
+                      </e-column>
+                    }
+                  </e-columns>
+                </ejs-grid>
+                @if (hayNoValidados(f)) {
+                  <p class="vacio">Solo los egresos validados cuentan como pagado.</p>
+                }
               }
-            }
 
-            @if (f.relacionadas.length > 0 || f.ordenes.length > 0) {
-              <h3>Documentos relacionados</h3>
-              <erp-documentos-relacionados
-                clave="compras-ficha-factura-relacionadas"
-                [documentos]="relacionadas()"
+              @if (f.relacionadas.length > 0 || f.ordenes.length > 0) {
+                <h3>Documentos relacionados</h3>
+                <erp-documentos-relacionados
+                  clave="compras-ficha-factura-relacionadas"
+                  [documentos]="relacionadas()"
+                />
+              }
+
+              <h3>Información</h3>
+              <dl class="info">
+                <dt>Creada por</dt>
+                <dd>{{ f.usuario ?? '—' }} · {{ fecha(f.creada) }}</dd>
+                @if (f.validada) {
+                  <dt>Validada</dt>
+                  <dd>{{ fecha(f.validada) }}{{ f.validadaPor ? ' por ' + f.validadaPor : '' }}</dd>
+                }
+                @if (f.cierre) {
+                  <dt>Cerrada</dt>
+                  <dd>{{ fecha(f.cierre) }}</dd>
+                }
+                @if (f.flete) {
+                  <dt>Flete</dt>
+                  <dd>{{ pesos(f.flete) }}</dd>
+                }
+                @if (f.ciiu) {
+                  <dt>CIIU aplicado</dt>
+                  <dd>{{ f.ciiu }}</dd>
+                }
+                @if (f.notaPublica) {
+                  <dt>Nota pública</dt>
+                  <dd class="nota">{{ sinHtml(f.notaPublica) }}</dd>
+                }
+                @if (f.notaPrivada) {
+                  <dt>Nota privada</dt>
+                  <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
+                }
+              </dl>
+            }
+            @case ('productos') {
+              <erp-pedido-linea-orden
+                documento="factura"
+                [id]="f.id"
+                [idProveedor]="f.idTercero"
+                (guardado)="alGuardarGrilla(f.id)"
+                (totalVirtual)="totalVirtual.set($event)"
               />
             }
-
-            <h3>Información</h3>
-            <dl class="info">
-              <dt>Creada por</dt>
-              <dd>{{ f.usuario ?? '—' }} · {{ fecha(f.creada) }}</dd>
-              @if (f.validada) {
-                <dt>Validada</dt>
-                <dd>{{ fecha(f.validada) }}{{ f.validadaPor ? ' por ' + f.validadaPor : '' }}</dd>
-              }
-              @if (f.cierre) {
-                <dt>Cerrada</dt>
-                <dd>{{ fecha(f.cierre) }}</dd>
-              }
-              @if (f.flete) {
-                <dt>Flete</dt>
-                <dd>{{ pesos(f.flete) }}</dd>
-              }
-              @if (f.ciiu) {
-                <dt>CIIU aplicado</dt>
-                <dd>{{ f.ciiu }}</dd>
-              }
-              @if (f.notaPublica) {
-                <dt>Nota pública</dt>
-                <dd class="nota">{{ sinHtml(f.notaPublica) }}</dd>
-              }
-              @if (f.notaPrivada) {
-                <dt>Nota privada</dt>
-                <dd class="nota">{{ sinHtml(f.notaPrivada) }}</dd>
-              }
-            </dl>
-          }
-          @case ('productos') {
-            <erp-pedido-linea-orden
-              documento="factura"
-              [id]="f.id"
-              [idProveedor]="f.idTercero"
-              (guardado)="alGuardarGrilla(f.id)"
-              (totalVirtual)="totalVirtual.set($event)"
-            />
-          }
-          @case ('movimientos') {
-            <erp-movimientos-factura-proveedor [idFactura]="f.id" />
-          }
-          @case ('dian') {
-            @if (f.soporte; as d) {
-              <div class="dian" [attr.data-dian]="d.estado">
-                <mat-icon>{{
-                  d.estado === 'aceptado'
-                    ? 'verified'
-                    : d.estado === 'rechazado'
-                      ? 'cancel'
-                      : 'schedule'
-                }}</mat-icon>
-                <div>
-                  <strong
-                    >{{ f.tipo === 'nota_ajuste' ? 'Nota de ajuste' : 'Documento soporte' }}
-                    {{ estadoDian[d.estado].toLowerCase() }}</strong
-                  >
-                  @if (d.mensaje || d.descripcion) {
-                    <span>{{ d.mensaje ?? d.descripcion }}</span>
-                  }
-                </div>
-              </div>
-              <dl class="info">
-                <dt>CUDS</dt>
-                <dd class="codigo">{{ d.cufe ?? '—' }}</dd>
-                @if (d.archivo) {
-                  <dt>Archivo</dt>
-                  <dd>{{ d.archivo }}</dd>
-                }
-                <dt>Registrado</dt>
-                <dd>{{ fecha(d.fecha) }}</dd>
-              </dl>
-              <erp-envios-dian [base]="'/api/web/compras/facturas/' + f.id" clave="CUDS" />
-            } @else if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
-              <p class="vacio">
-                {{ f.tipo === 'nota_ajuste' ? 'La nota de ajuste' : 'El documento soporte' }}
-                todavía no se ha enviado a la DIAN.
-              </p>
-              <erp-envios-dian [base]="'/api/web/compras/facturas/' + f.id" clave="CUDS" />
-            } @else {
-              @if (f.radian; as r) {
-                <div class="dian" data-dian="aceptado">
-                  <mat-icon>verified</mat-icon>
+            @case ('movimientos') {
+              <erp-movimientos-factura-proveedor [idFactura]="f.id" />
+            }
+            @case ('dian') {
+              @if (f.soporte; as d) {
+                <div class="dian" [attr.data-dian]="d.estado">
+                  <mat-icon>{{
+                    d.estado === 'aceptado'
+                      ? 'verified'
+                      : d.estado === 'rechazado'
+                        ? 'cancel'
+                        : 'schedule'
+                  }}</mat-icon>
                   <div>
-                    <strong>La factura está en el listado de la DIAN (RADIAN)</strong>
-                    <span
-                      >{{ r.prefijo }}{{ r.folio }} de {{ r.emisor }} del {{ fecha(r.fecha) }} por
-                      {{ pesos(r.total) }}</span
+                    <strong
+                      >{{ f.tipo === 'nota_ajuste' ? 'Nota de ajuste' : 'Documento soporte' }}
+                      {{ estadoDian[d.estado].toLowerCase() }}</strong
                     >
+                    @if (d.mensaje || d.descripcion) {
+                      <span>{{ d.mensaje ?? d.descripcion }}</span>
+                    }
                   </div>
                 </div>
                 <dl class="info">
-                  <dt>CUFE</dt>
-                  <dd class="codigo">{{ r.cufe }}</dd>
-                  <dt>Estado DIAN</dt>
-                  <dd>{{ r.estadoDian }}</dd>
-                  @if (r.revisado) {
-                    <dt>Marcado</dt>
-                    <dd>No se causa{{ r.motivoRevision ? ': ' + r.motivoRevision : '' }}</dd>
+                  <dt>CUDS</dt>
+                  <dd class="codigo">{{ d.cufe ?? '—' }}</dd>
+                  @if (d.archivo) {
+                    <dt>Archivo</dt>
+                    <dd>{{ d.archivo }}</dd>
                   }
+                  <dt>Registrado</dt>
+                  <dd>{{ fecha(d.fecha) }}</dd>
                 </dl>
-              } @else {
+                <erp-envios-dian [base]="'/api/web/compras/facturas/' + f.id" clave="CUDS" />
+              } @else if (f.tipo === 'soporte' || f.tipo === 'nota_ajuste') {
                 <p class="vacio">
-                  No se encontró en el listado de la DIAN (RADIAN) cargado, ni por CUFE ni por NIT y
-                  número.
+                  {{ f.tipo === 'nota_ajuste' ? 'La nota de ajuste' : 'El documento soporte' }}
+                  todavía no se ha enviado a la DIAN.
                 </p>
-              }
-              @if (f.cufe && !f.radian) {
-                <dl class="info">
-                  <dt>CUFE registrado</dt>
-                  <dd class="codigo">{{ f.cufe }}</dd>
-                </dl>
+                <erp-envios-dian [base]="'/api/web/compras/facturas/' + f.id" clave="CUDS" />
+              } @else {
+                @if (f.radian; as r) {
+                  <div class="dian" data-dian="aceptado">
+                    <mat-icon>verified</mat-icon>
+                    <div>
+                      <strong>La factura está en el listado de la DIAN (RADIAN)</strong>
+                      <span
+                        >{{ r.prefijo }}{{ r.folio }} de {{ r.emisor }} del {{ fecha(r.fecha) }} por
+                        {{ pesos(r.total) }}</span
+                      >
+                    </div>
+                  </div>
+                  <dl class="info">
+                    <dt>CUFE</dt>
+                    <dd class="codigo">{{ r.cufe }}</dd>
+                    <dt>Estado DIAN</dt>
+                    <dd>{{ r.estadoDian }}</dd>
+                    @if (r.revisado) {
+                      <dt>Marcado</dt>
+                      <dd>No se causa{{ r.motivoRevision ? ': ' + r.motivoRevision : '' }}</dd>
+                    }
+                  </dl>
+                } @else {
+                  <p class="vacio">
+                    No se encontró en el listado de la DIAN (RADIAN) cargado, ni por CUFE ni por NIT
+                    y número.
+                  </p>
+                }
+                @if (f.cufe && !f.radian) {
+                  <dl class="info">
+                    <dt>CUFE registrado</dt>
+                    <dd class="codigo">{{ f.cufe }}</dd>
+                  </dl>
+                }
               }
             }
+            @case ('documentos') {
+              <erp-documentos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
+            }
+            @case ('eventos') {
+              <erp-eventos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
+            }
           }
-          @case ('documentos') {
-            <erp-documentos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
-          }
-          @case ('eventos') {
-            <erp-eventos-ficha [base]="'/api/web/compras/facturas/' + f.id" />
-          }
-        }
-      </mat-tab-nav-panel>
+        </mat-tab-nav-panel>
       </div>
       <!-- Documentos en pestañas junto al título: los que se crean (se conservan al cambiar de
            pestaña) y los ya creados (notas crédito y comprobantes de egreso), solo el que se mira. -->
@@ -1028,6 +1041,17 @@ const IMPUESTOS_LINEA = [
           (creada)="notaCreada($event)"
           (cancelar)="cerrarNota()"
         />
+      }
+      @if (correoAbierto()) {
+        <div class="vista-doc vista-correo" [class.oculta]="vista() !== 'correo-nuevo'">
+          <erp-enviar-correo
+            [incrustado]="true"
+            [url]="'/api/web/compras/facturas/' + f.id + '/correo'"
+            [documento]="nombreDocumento(f)"
+            (cerrar)="cerrarCorreo()"
+            (enviado)="alEnviarCorreo()"
+          />
+        </div>
       }
       @if (pagoAbierto() && f.idTercero) {
         <div class="vista-doc vista-pago" [class.oculta]="vista() !== 'pago-nuevo'">
@@ -1081,6 +1105,12 @@ const IMPUESTOS_LINEA = [
     }
     .vista-doc.documento {
       padding: 0.5rem 0;
+    }
+    .vista-correo {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: auto;
     }
     .vista-pago {
       padding: 0.75rem 1rem;
@@ -1418,6 +1448,8 @@ export class FichaFacturaProveedorComponente {
   readonly notaAbierta = signal(false);
   /** Pago con comprobante de egreso en creación, también en su pestaña. */
   readonly pagoAbierto = signal(false);
+  /** Correo del documento soporte en preparación, también en su pestaña. */
+  readonly correoAbierto = signal(false);
   /**
    * Lo que se ve a todo el espacio de la ficha: la factura, un documento en creación
    * ('nota-nueva', 'pago-nuevo') o uno ya creado ('nota-<id>', 'egreso-<id>').
@@ -1433,6 +1465,9 @@ export class FichaFacturaProveedorComponente {
         : []),
       ...(this.pagoAbierto()
         ? [{ id: 'pago-nuevo', texto: 'Pagar', icono: 'payments', cerrable: true }]
+        : []),
+      ...(this.correoAbierto()
+        ? [{ id: 'correo-nuevo', texto: 'Correo', icono: 'forward_to_inbox', cerrable: true }]
         : []),
       // Las notas crédito de la factura (tipo 2 de Dolibarr); en una nota, su factura no.
       ...(f?.relacionadas ?? [])
@@ -1616,6 +1651,7 @@ export class FichaFacturaProveedorComponente {
         this.pestana.set(this.pestanaInicial() ?? 'factura');
         this.notaAbierta.set(false);
         this.pagoAbierto.set(false);
+        this.correoAbierto.set(false);
         this.vista.set('factura');
         this.totalVirtual.set(null);
         void this.cargar(id);
@@ -1649,6 +1685,26 @@ export class FichaFacturaProveedorComponente {
   cerrarPestana(id: string): void {
     if (id === 'nota-nueva') this.cerrarNota();
     if (id === 'pago-nuevo') this.cerrarPago();
+    if (id === 'correo-nuevo') this.cerrarCorreo();
+  }
+
+  protected abrirCorreo(): void {
+    this.correoAbierto.set(true);
+    this.vista.set('correo-nuevo');
+  }
+
+  cerrarCorreo(): void {
+    this.correoAbierto.set(false);
+    if (this.vista() === 'correo-nuevo') this.vista.set('factura');
+  }
+
+  /** El correo quedó en la cola: su pestaña sigue abierta con el historial del documento. */
+  protected alEnviarCorreo(): void {
+    this.cambiada.emit();
+  }
+
+  protected nombreDocumento(f: FichaFacturaProveedor): string {
+    return `${nombreSoporte(f)} ${f.ref}`;
   }
 
   cerrarNota(): void {
@@ -2046,36 +2102,6 @@ export class FichaFacturaProveedorComponente {
     }
   }
 
-  /** Enviar por correo el documento soporte (o su nota de ajuste) con su PDF. */
-  protected async enviarCorreo(f: FichaFacturaProveedor): Promise<void> {
-    this.error.set(null);
-    let propuesta: { para: string; asunto: string };
-    try {
-      propuesta = await this.api.propuestaCorreoSoporte(f.id);
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-      return;
-    }
-    const datos = await firstValueFrom(
-      this.dialogo
-        .open<CorreoDocumentoSoporte, DatosCorreoSoporte, CorreoSoporte>(CorreoDocumentoSoporte, {
-          data: { documento: `${nombreSoporte(f)} ${f.ref}`, ...propuesta },
-        })
-        .afterClosed(),
-    );
-    if (!datos) return;
-    this.ocupado.set(true);
-    try {
-      const r = await this.api.enviarCorreoSoporte(f.id, datos);
-      this.aviso.open(`Correo enviado a ${r.para}.`, 'Cerrar', { duration: 6000 });
-      await this.cargar(f.id);
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-    } finally {
-      this.ocupado.set(false);
-    }
-  }
-
   /**
    * Validar un documento soporte: se elige la resolución de la DIAN (con la ref que dará cada una);
    * sin ninguna vigente no se puede (la empresa no está habilitada o la resolución venció).
@@ -2235,6 +2261,7 @@ export class FichaFacturaProveedorComponente {
       if (this.f()?.id !== f.id) {
         this.notaAbierta.set(false);
         this.pagoAbierto.set(false);
+        this.correoAbierto.set(false);
         this.vista.set('factura');
       }
       this.f.set(f);

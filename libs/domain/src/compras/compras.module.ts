@@ -21,6 +21,7 @@ import { EgresosLibresRepositorio } from './egresos-libres.repositorio.js';
 import { EgresosListadoRepositorio } from './egresos-listado.repositorio.js';
 import { EgresosListadoService } from './egresos-listado.service.js';
 import { EgresosDocumentoService } from './egresos-documento.service.js';
+import { OrdenesCompraCorreoService } from './ordenes-compra-correo.service.js';
 import { CorreoModule } from '@erp/domain/correo';
 import { EgresosLibresService } from './egresos-libres.service.js';
 import { EgresosProveedorRepositorio } from './egresos-proveedor.repositorio.js';
@@ -105,6 +106,7 @@ import { MotorEgresosModule } from './motor-egresos.module.js';
     EgresosListadoRepositorio,
     EgresosListadoService,
     EgresosDocumentoService,
+    OrdenesCompraCorreoService,
     FacturasProveedorRepositorio,
     FacturasProveedorService,
     OrdenesCompraEdicionRepositorio,
@@ -140,6 +142,7 @@ import { MotorEgresosModule } from './motor-egresos.module.js';
     EgresosLibresService,
     EgresosListadoService,
     EgresosDocumentoService,
+    OrdenesCompraCorreoService,
     OrdenesCompraEdicionService,
     OrdenesCompraLineaService,
     OrdenesCompraPdfService,

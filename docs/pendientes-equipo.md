@@ -6745,3 +6745,14 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | El correo solo se envía para recibos y egresos validados (409 en borradores y anulados), igual que las facturas. El PDF sí sale para cualquier estado, como en integros. | Decisión |
 | Con 2 copias por hoja y un asiento largo, la segunda copia pasa de la hoja y las firmas quedan una en cada página siguiente (igual que integros). No se cambió para no apartarse del formato; si molesta, conviene pasar la segunda copia completa a otra hoja. | Pendiente |
 | Medición de celdas HTML: una línea con negrita seguida de texto normal suma 0,0395 mm aunque sea la última (medido con TCPDF real); aplica también al PDF de notas contables. | Hecho |
+
+## Correo CO4c1: órdenes de compra, pedidos de venta y documento soporte (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| Orden de compra: botón «Enviar» (M) en la ficha, con el correo en su pestaña junto al título (`GET/POST /api/web/compras/ordenes/:id/correo`). Propone el correo del proveedor, la plantilla `order_supplier_send` (o la sugerida) y el PDF de la orden. | Hecho |
+| Pedido de venta: botón «Enviar» (E) en la ficha (`GET/POST /api/web/pedidos/:id/correo`), con el correo del cliente, la plantilla `order_send` y el PDF del pedido. | Hecho |
+| Documento soporte y nota de ajuste: el envío pasa de la configuración de correo del ERP clásico (`CorreoDolibarrService`, diálogo con para/asunto/mensaje) a la cola del módulo de correo: cuenta por documento, plantillas `invoice_supplier_send`, CC/CCO, historial y reintentos. Rutas `GET/POST /api/web/compras/facturas/:id/correo` (reemplazan `correo-soporte`). El evento de agenda AC_BILL_SUPPLIER_SENTBYMAIL se registra al encolar, con el remitente de la cuenta. | Hecho |
+| Borradores y documentos cancelados o anulados no se envían por correo (409), igual que facturas, recibos y egresos. | Decisión |
+| Si la orden o el pedido no tienen fecha de entrega, la fila «Entrega esperada» de la plantilla sugerida queda vacía. | Pendiente menor |
+| Presupuestos (CO4c2): su envío actual tiene más funciones (contactos del tercero, tabla de líneas `PROPAL_LINES_TABLE`, enlace de firma en línea, evento y auditoría); se pasa a la cola en una etapa aparte. | Pendiente |

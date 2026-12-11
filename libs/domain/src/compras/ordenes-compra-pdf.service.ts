@@ -46,6 +46,15 @@ export class OrdenesCompraPdfService {
     return { nombre: `${datos.ref.replace(/[^\w.()-]+/g, '_')}.pdf`, contenido };
   }
 
+  /** Los datos del PDF y el correo del proveedor, para enviarla por correo. */
+  async paraCorreo(actor: UsuarioAutenticado, id: number, tiene: TienePermisoCompras) {
+    const [{ datos }, extra] = await Promise.all([
+      this.datos(actor, id, tiene),
+      this.repositorio.datosPdf(id),
+    ]);
+    return { datos, correo: extra?.correo ?? '' };
+  }
+
   /** Datos del PDF y opciones de dibujo (papel, logo, marca de agua). */
   async datos(
     actor: UsuarioAutenticado,

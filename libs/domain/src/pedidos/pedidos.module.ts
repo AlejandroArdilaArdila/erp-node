@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { CorreoModule } from '@erp/domain/correo';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { ProductosModule } from '@erp/domain/productos';
 import { TercerosModule } from '@erp/domain/terceros';
@@ -12,6 +13,7 @@ import { PedidosEdicionService } from './pedidos-edicion.service.js';
 import { PedidosLineasRepositorio } from './pedidos-lineas.repositorio.js';
 import { PedidosLineasService } from './pedidos-lineas.service.js';
 import { PedidoPdfRepositorio } from './pedido-pdf.repositorio.js';
+import { PedidosCorreoService } from './pedidos-correo.service.js';
 import { PedidosPdfService } from './pedidos-pdf.service.js';
 import { PedidosRepositorio } from './pedidos.repositorio.js';
 import { PedidosService } from './pedidos.service.js';
@@ -23,7 +25,7 @@ import { PedidosWebService } from './pedidos-web.service.js';
  * desde un presupuesto firmado.
  */
 @Module({
-  imports: [ConfiguracionModule, DocumentosModule, ProductosModule, TercerosModule],
+  imports: [ConfiguracionModule, CorreoModule, DocumentosModule, ProductosModule, TercerosModule],
   providers: [
     PedidosRepositorio,
     PedidosService,
@@ -35,6 +37,7 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidosEdicionService,
     PedidoPdfRepositorio,
     PedidosPdfService,
+    PedidosCorreoService,
     PedidosCabeceraRepositorio,
     PedidosCabeceraService,
     PedidosLineasRepositorio,
@@ -46,6 +49,7 @@ import { PedidosWebService } from './pedidos-web.service.js';
     PedidosWebService,
     PedidosEdicionService,
     PedidosPdfService,
+    PedidosCorreoService,
     PedidosCabeceraService,
     PedidosLineasService,
   ],
