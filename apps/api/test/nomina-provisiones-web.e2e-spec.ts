@@ -36,6 +36,7 @@ const provisiones = {
 const pagos = {
   pagar: vi.fn(async () => ({ status: 1, msg: 'Egreso CE-1 generado a SURA.', idEgreso: 1 })),
   anular: vi.fn(async () => ({ status: 1, msg: 'Egreso CE-1 anulado.' })),
+  configAjustes: vi.fn(async () => ({ margen: '1000' })),
 };
 
 describe('Provisiones de nómina web (e2e)', () => {
