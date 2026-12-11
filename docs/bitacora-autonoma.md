@@ -1571,3 +1571,5 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Correo CO3 plantillas publicada (2026-12-11):** el usuario corrió
   `sql/2026-12-11_correo-plantillas.sql` (GRANT verificado). Build de API y web y reload de
   `erp-node-mercaboy`; `/api/health` ok, rutas de plantillas 401/403 sin sesión.
+
+- **Correo CO4a facturas y notas crédito publicada (2026-12-11):** con la autorización del usuario, API y web compiladas y erp-node-mercaboy recargado. `/api/health` ok; sin sesión `GET /api/web/facturas/:id/correo` 401 y `POST` 403; sin errores en pm2. No necesita GRANT. Commit b0502d2.
