@@ -6710,3 +6710,13 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Administración › Envíos de correo: historial por fechas, tipo y estado, detalle con el mensaje tal como salió (iframe con sandbox) y descarga de adjuntos, reenviar (crea un envío nuevo) y cancelar pendientes; «Nuevo correo» escrito a mano. | Hecho |
 | Limpieza de adjuntos viejos de `erp_correo` (no se borran por ahora). | Pendiente |
 | Historial en la ficha de cada documento (`CorreoService.deDocumento`) se conecta en CO4. | Pendiente CO4 |
+
+## Correo CO3: plantillas (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| Administración › Plantillas de correo sobre `llx_c_email_templates` (las mismas del ERP clásico): por tipo de documento, predeterminada única por tipo, activa, privada («solo para mí»), adjuntar el documento; editor HTML con formato, variables y vista previa con datos de ejemplo. Script `sql/2026-12-11_correo-plantillas.sql` (GRANT). | Hecho |
+| Tipos nuevos de plantilla propios del ERP: `erp_nota_credito_send`, `erp_recibo_caja_send`, `erp_egreso_send`, `erp_general_send`; los demás usan los de Dolibarr (`facture_send`, `propal_send`, `order_send`, `order_supplier_send`, `invoice_supplier_send`, `nomina_send`, `all`). | Hecho |
+| Variables compatibles con las plantillas del ERP clásico: las de Dolibarr (`__THIRDPARTY_NAME__`, `__[MAIN_INFO_SOCIETE_NOM]__`, `__TOTAL_TTC_FMT__`…) y las de la PLANTILLA_FACTURA de integros (`_EMISOR_`, `_VALOR_`…). Los valores se escapan en el HTML (el ERP clásico no los escapaba). | Hecho |
+| Las plantillas de fábrica de Dolibarr (entity 0, nombre «(Clave)», con textos `__(Traducción)__`) no se muestran. | Decisión |
+| Si un tipo no tiene plantilla, `componer` usa una sugerida (diseño propio por tipo). Los envíos reales la usarán desde CO4. | Pendiente CO4 |

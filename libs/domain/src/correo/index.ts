@@ -25,3 +25,10 @@ export {
   TIPOS_CORREO,
   type TipoCorreo,
 } from './tipos-correo.js';
+export {
+  type CorreoCompuesto,
+  type EstadoPlantillas,
+  type PlantillaCorreo,
+  PlantillasCorreoService,
+} from './plantillas-correo.service.js';
+export { aplicarVariables, type VariableCorreo, variablesDe } from './variables-correo.js';

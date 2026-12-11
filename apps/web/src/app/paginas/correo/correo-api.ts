@@ -42,6 +42,61 @@ export interface EstadoCorreo {
 
 type Mensaje = { mensaje: string };
 
+export interface VariableCorreo {
+  clave: string;
+  descripcion: string;
+  ejemplo: string;
+  html?: boolean;
+}
+
+export interface PlantillaCorreo {
+  id: number;
+  tipo: string;
+  nombre: string;
+  asunto: string;
+  contenido: string;
+  adjuntar: boolean;
+  predeterminada: boolean;
+  activa: boolean;
+  privada: boolean;
+  global: boolean;
+}
+
+export interface EstadoPlantillas {
+  tipos: Array<{
+    tipo: string;
+    nombre: string;
+    plantillas: Array<PlantillaCorreo & { previa: string }>;
+    variables: VariableCorreo[];
+  }>;
+}
+
+export interface DatosPlantilla {
+  tipo: string;
+  nombre: string;
+  asunto: string;
+  contenido: string;
+  adjuntar: boolean;
+  activa: boolean;
+  privada: boolean;
+  predeterminada: boolean;
+}
+
+/** Íconos de cada tipo de documento (los mismos en cuentas, envíos y plantillas). */
+export const ICONOS_TIPO: Record<string, string> = {
+  factura: 'receipt_long',
+  nota_credito: 'assignment_return',
+  recibo_caja: 'point_of_sale',
+  egreso: 'payments',
+  orden_compra: 'shopping_cart',
+  documento_soporte: 'description',
+  pedido: 'inventory_2',
+  presupuesto: 'request_quote',
+  nomina: 'badge',
+  general: 'campaign',
+  todos: 'select_all',
+};
+
 export type EstadoEnvio = 'pendiente' | 'enviando' | 'enviado' | 'fallido' | 'cancelado';
 
 export interface EnvioCorreo {
@@ -147,5 +202,42 @@ export class CorreoApi {
 
   cancelar(id: number): Promise<Mensaje> {
     return firstValueFrom(this.http.post<Mensaje>(`${this.base}/envios/${id}/cancelar`, {}));
+  }
+
+  plantillas(): Promise<EstadoPlantillas> {
+    return firstValueFrom(this.http.get<EstadoPlantillas>(`${this.base}/plantillas`));
+  }
+
+  sugerida(tipo: string): Promise<{ nombre: string; asunto: string; contenido: string; adjuntar: boolean }> {
+    return firstValueFrom(
+      this.http.get<{ nombre: string; asunto: string; contenido: string; adjuntar: boolean }>(
+        `${this.base}/plantillas/sugerida/${tipo}`,
+      ),
+    );
+  }
+
+  vistaPrevia(d: {
+    tipo: string;
+    asunto: string;
+    contenido: string;
+  }): Promise<{ asunto: string; html: string; desconocidas: string[] }> {
+    return firstValueFrom(
+      this.http.post<{ asunto: string; html: string; desconocidas: string[] }>(
+        `${this.base}/plantillas/vista-previa`,
+        d,
+      ),
+    );
+  }
+
+  crearPlantilla(d: DatosPlantilla): Promise<Mensaje & { id: number }> {
+    return firstValueFrom(this.http.post<Mensaje & { id: number }>(`${this.base}/plantillas`, d));
+  }
+
+  editarPlantilla(id: number, d: DatosPlantilla): Promise<Mensaje> {
+    return firstValueFrom(this.http.put<Mensaje>(`${this.base}/plantillas/${id}`, d));
+  }
+
+  eliminarPlantilla(id: number): Promise<Mensaje> {
+    return firstValueFrom(this.http.delete<Mensaje>(`${this.base}/plantillas/${id}`));
   }
 }

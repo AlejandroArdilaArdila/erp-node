@@ -477,6 +477,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'GENERAL',
       },
       {
+        clave: 'correo-plantillas',
+        titulo: 'Plantillas de correo',
+        icono: 'auto_awesome_mosaic',
+        permiso: 'admin',
+        dolibarr: 'GENERAL',
+      },
+      {
         clave: 'correo-envios',
         titulo: 'Envíos de correo',
         icono: 'outgoing_mail',

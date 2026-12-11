@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
-import { CorreoService, CuentasCorreoService } from '@erp/domain/correo';
+import { CorreoService, CuentasCorreoService, PlantillasCorreoService } from '@erp/domain/correo';
 
 /**
  * Administración · Correo: cuentas de envío (SMTP, Microsoft 365 Graph, Google Workspace), cuenta
@@ -27,6 +27,7 @@ export class CorreoWebController {
   constructor(
     private readonly cuentas: CuentasCorreoService,
     private readonly correo: CorreoService,
+    private readonly plantillas: PlantillasCorreoService,
   ) {}
 
   @Get('cuentas')
@@ -159,5 +160,70 @@ export class CorreoWebController {
   @ApiOperation({ summary: 'Cancela un envío pendiente' })
   cancelar(@UsuarioActual() actor: UsuarioAutenticado, @Param('id', ParseIntPipe) id: number) {
     return this.correo.cancelar(actor, id);
+  }
+
+  // ── Plantillas ──
+
+  @Get('plantillas')
+  @ApiOperation({ summary: 'Plantillas por tipo de documento, con sus variables' })
+  estadoPlantillas(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.plantillas.estado(actor);
+  }
+
+  @Get('plantillas/sugerida/:tipo')
+  @ApiOperation({ summary: 'La plantilla sugerida de un tipo de documento' })
+  sugerida(@UsuarioActual() actor: UsuarioAutenticado, @Param('tipo') tipo: string) {
+    return this.plantillas.sugerida(actor, tipo);
+  }
+
+  @Post('plantillas/vista-previa')
+  @ApiOperation({ summary: 'Asunto y contenido con valores de ejemplo' })
+  @ApiBody({
+    schema: {
+      example: { tipo: 'factura', asunto: 'Factura __REF__', contenido: '<p>Hola __TERCERO__</p>' },
+    },
+  })
+  vistaPrevia(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.plantillas.vistaPrevia(actor, cuerpo);
+  }
+
+  @Post('plantillas')
+  @ApiOperation({ summary: 'Crea una plantilla' })
+  @ApiBody({
+    schema: {
+      example: {
+        tipo: 'factura',
+        nombre: 'Factura electrónica',
+        asunto: 'Factura __REF__ de __EMPRESA__',
+        contenido: '<p>Hola __TERCERO__</p>',
+        adjuntar: true,
+        activa: true,
+        privada: false,
+        predeterminada: true,
+        posicion: 100,
+      },
+    },
+  })
+  crearPlantilla(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.plantillas.crear(actor, cuerpo);
+  }
+
+  @Put('plantillas/:id')
+  @ApiOperation({ summary: 'Edita una plantilla' })
+  editarPlantilla(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.plantillas.editar(actor, id, cuerpo);
+  }
+
+  @Delete('plantillas/:id')
+  @ApiOperation({ summary: 'Elimina una plantilla' })
+  eliminarPlantilla(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.plantillas.eliminar(actor, id);
   }
 }
