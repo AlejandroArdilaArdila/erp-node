@@ -255,6 +255,17 @@ export class EnviosCorreoRepositorio {
     };
   }
 
+  /** Envíos de un lote (envío masivo), en el orden en que se encolaron; los de un usuario o todos. */
+  async porLote(entidad: number, lote: string, idUsuario: number | null): Promise<EnvioFila[]> {
+    const filas = await this.filas(
+      sql`SELECT ${COLUMNAS} FROM ${t('erp_correo_envio')}
+          WHERE entity = ${entidad} AND lote = ${lote}
+          ${idUsuario === null ? sql`` : sql`AND fk_user = ${idUsuario}`}
+          ORDER BY rowid LIMIT 2000`,
+    );
+    return filas.map((x) => this.aEnvio(x));
+  }
+
   /** Envíos de un documento, el más reciente primero. */
   async porDocumento(entidad: number, tipo: string, idDocumento: number): Promise<EnvioFila[]> {
     const filas = await this.filas(

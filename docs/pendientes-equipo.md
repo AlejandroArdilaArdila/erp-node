@@ -6777,3 +6777,14 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | La respuesta por empleado pasa de «Enviado» a «En cola»: el resultado final (enviado o fallido, con reintentos) se ve en Administración › Correo. El historial de la liquidación se registra al encolar. | Decisión |
 | Las rutas duplicadas de desprendibles (`/api/web/nomina/desprendibles/nominas/:id/correo`, de la mezcla de Yeison, que la web no usa) cambian igual para no dejar dos caminos de correo. | Hecho |
 | Los avisos de entrega de dotación también salen por la cola (tipo «Nómina»). | Hecho |
+
+## Correo CO5a: envío masivo (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| Envío masivo desde el listado de facturas de venta: casillas de selección y «Enviar por correo» (M) abren un panel común (`erp-envio-masivo`) con cuenta, plantilla, CC/CCO para todos y adjuntos; cada factura sale a su cliente con sus propios datos, en un lote de la cola (`lote` en `llx_erp_correo_envio`). Usa las rutas de cada documento (`GET/POST <ruta>/:id/correo`), con sus permisos y reglas. | Hecho |
+| Avance del lote: `GET /api/web/correo/lotes/:lote` (cada usuario ve sus correos; el administrador, todos) con conteo por estado; la pantalla lo sigue hasta que no queda nada en cola. Los documentos sin correo se omiten y se muestran como tales. | Hecho |
+| Máximo 200 documentos por envío (cada uno genera su PDF). El envío corre en el navegador: si se cierra el panel a mitad, se detiene; lo ya encolado sigue saliendo. | Decisión |
+| ZIP de la DIAN en el masivo: solo en los documentos que la DIAN ya aceptó (igual que en el envío uno por uno). | Decisión |
+| Vista guardada de grillas: la columna de casillas de selección quedaba al final (fuera de la vista) en las grillas con vista guardada; ahora va siempre primero. El clic en la casilla ya no abre la ficha. Aplica a todos los listados. | Corrección |
+| Falta (CO5b): el mismo botón en recibos de caja, egresos, órdenes de compra, documento soporte, pedidos y presupuestos. | Pendiente |

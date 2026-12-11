@@ -3,6 +3,7 @@ import { DirectorioUsuariosService, type UsuarioAutenticado } from '@erp/domain/
 import {
   type CorreoEncolado,
   CorreoService,
+  LOTE_VALIDO,
   type EnvioCorreo,
   separarCorreos,
 } from './correo.service.js';
@@ -48,6 +49,8 @@ export interface EnvioDocumentoEntrada {
   asunto: string;
   html: string;
   adjuntos: string[];
+  /** Envío masivo: el lote que agrupa los correos (lo genera la pantalla). */
+  lote: string | null;
 }
 
 const textoLista = (v: unknown): string[] =>
@@ -83,6 +86,7 @@ export class EnvioDocumentoService {
       adjuntos: Array.isArray(c.adjuntos)
         ? c.adjuntos.filter((x): x is string => typeof x === 'string')
         : [],
+      lote: typeof c.lote === 'string' && LOTE_VALIDO.test(c.lote) ? c.lote : null,
     };
   }
 
@@ -172,6 +176,7 @@ export class EnvioDocumentoService {
       asunto: entrada.asunto,
       html: entrada.html,
       adjuntos,
+      lote: entrada.lote,
     });
   }
 }

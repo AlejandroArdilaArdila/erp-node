@@ -109,6 +109,15 @@ function crear(o: { cuenta?: CuentaCorreoFila | null; instalado?: boolean } = {}
     listos: vi.fn().mockResolvedValue([]),
     listar: vi.fn(),
     porDocumento: vi.fn(),
+    porLote: vi
+      .fn()
+      .mockImplementation((_e: number, lote: string, idUsuario: number | null) =>
+        Promise.resolve(
+          [...filas.values()].filter(
+            (f) => f.lote === lote && (idUsuario === null || f.idUsuario === idUsuario),
+          ),
+        ),
+      ),
   };
   const c = o.cuenta === undefined ? cuenta() : o.cuenta;
   const cuentasRepo = {
@@ -282,6 +291,21 @@ describe('correo: cola y reintentos', () => {
     await t.s.encolar(base);
     t.cuentasRepo.cuentaPara.mockResolvedValue(null);
     expect(await t.s.enviarUno(11)).toBe('fallido');
+  });
+});
+
+describe('correo: envío masivo', () => {
+  it('el avance del lote cuenta por estado; cada usuario ve solo sus correos', async () => {
+    const t = crear();
+    await t.s.encolar({ ...base, idUsuario: CAJERO.id, lote: 'lote-0001abcd' });
+    await t.s.encolar({ ...base, idUsuario: CAJERO.id, idDocumento: 56, lote: 'lote-0001abcd' });
+    await t.s.encolar({ ...base, idUsuario: ADMIN.id, idDocumento: 57, lote: 'lote-0001abcd' });
+    await t.s.enviarUno(10);
+    const delCajero = await t.s.avanceLote(CAJERO, 'lote-0001abcd');
+    expect(delCajero.total).toBe(2);
+    expect(delCajero.conteos).toEqual({ enviado: 1, pendiente: 1 });
+    expect((await t.s.avanceLote(ADMIN, 'lote-0001abcd')).total).toBe(3);
+    await expect(t.s.avanceLote(CAJERO, "x' OR 1")).rejects.toMatchObject(e('Lote no válido'));
   });
 });
 

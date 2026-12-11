@@ -12,7 +12,9 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
 import {
   FilterService,
@@ -24,7 +26,9 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { map } from 'rxjs';
+import { Atajo } from '../../nucleo/atajos/atajo';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
+import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { AparienciaService } from '../../nucleo/apariencia/apariencia.service';
@@ -99,6 +103,10 @@ const opciones = (m: Record<string | number, string>) =>
     PanelLateral,
     FichaFacturaComponente,
     MetodosPagoCelda,
+    Atajo,
+    MatButtonModule,
+    MatTooltipModule,
+    EnvioMasivo,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -145,6 +153,9 @@ const opciones = (m: Record<string | number, string>) =>
         (dataStateChange)="c.cargar($event)"
         [urlFila]="urlFila"
         (clicFila)="seleccionar($event)"
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
+        (rowSelected)="contarSeleccion()"
+        (rowDeselected)="contarSeleccion()"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -156,9 +167,25 @@ const opciones = (m: Record<string | number, string>) =>
             (csv)="exportar('csv')"
             (recargar)="c.cargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            @if (elegidas() > 0) {
+              <span class="seleccion">{{ elegidas() }} elegidas</span>
+            }
+            <button
+              mat-button
+              type="button"
+              erpAtajo="M"
+              [disabled]="elegidas() === 0"
+              (click)="abrirMasivo()"
+              matTooltip="Envía por correo las facturas elegidas con las casillas, cada una a su cliente"
+            >
+              <mat-icon>forward_to_inbox</mat-icon> Enviar por correo
+            </button>
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
+          <e-column type="checkbox" width="46" />
+          <e-column field="id" [isPrimaryKey]="true" headerText="Id" [visible]="false" />
           <e-column field="ref" headerText="Ref." width="140">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="ref" tipo="texto" [filtros]="c.filtros" />
@@ -356,6 +383,14 @@ const opciones = (m: Record<string | number, string>) =>
       }
     </div>
 
+    @if (masivo(); as docs) {
+      <erp-envio-masivo
+        url="/api/web/facturas"
+        nombre="facturas"
+        [documentos]="docs"
+        (cerrar)="cerrarMasivo()"
+      />
+    }
     @if (ficha(); as f) {
       <erp-panel-lateral
         [titulo]="titulo()"
@@ -377,6 +412,11 @@ const opciones = (m: Record<string | number, string>) =>
     }
   `,
   styles: `
+    .seleccion {
+      margin-right: 0.5rem;
+      color: var(--mat-sys-on-surface-variant);
+      font-size: 0.85rem;
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -634,6 +674,25 @@ export class ListadoFacturas implements OnInit {
 
   /** Doble clic: el elemento en una pestaña independiente. */
   protected readonly urlFila = (f: Fila): string | null => '/v/facturas/' + f.id;
+  protected readonly elegidas = signal(0);
+  protected readonly masivo = signal<DocumentoMasivo[] | null>(null);
+
+  protected contarSeleccion(): void {
+    this.elegidas.set(this.grilla()?.getSelectedRecords().length ?? 0);
+  }
+
+  /** Envío masivo de las facturas elegidas (CO5). */
+  protected abrirMasivo(): void {
+    const filas = (this.grilla()?.getSelectedRecords() ?? []) as Fila[];
+    if (filas.length) this.masivo.set(filas.map((f) => ({ id: f.id, ref: f.ref })));
+  }
+
+  protected cerrarMasivo(): void {
+    this.masivo.set(null);
+    this.grilla()?.clearSelection();
+    this.elegidas.set(0);
+    this.c.cargar();
+  }
 
   protected seleccionar(e: RecordClickEventArgs): void {
     const f = e.rowData as Fila | undefined;

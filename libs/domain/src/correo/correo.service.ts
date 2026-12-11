@@ -89,6 +89,17 @@ export interface ListadoEnvios {
   tipos: Array<{ tipo: string; nombre: string }>;
 }
 
+/** Avance de un envío masivo: sus correos y cuántos hay en cada estado. */
+export interface AvanceLote {
+  lote: string;
+  total: number;
+  conteos: Record<string, number>;
+  filas: EnvioCorreo[];
+}
+
+/** Identificador de un lote de envío masivo (lo genera la pantalla al empezar). */
+export const LOTE_VALIDO = /^[A-Za-z0-9-]{8,64}$/;
+
 const NOMBRE_TIPO = new Map<string, string>(TIPOS_CORREO.map((x) => [x.tipo, x.nombre]));
 
 const lista = (v: string[] | undefined) => [
@@ -481,6 +492,18 @@ export class CorreoService {
   }
 
   /** Envíos de un documento (para el historial en su ficha; quien llama revisa el permiso). */
+  /**
+   * Avance de un envío masivo (CO5). Cada usuario ve sus lotes; el administrador, los de todos.
+   */
+  async avanceLote(actor: UsuarioAutenticado, lote: string): Promise<AvanceLote> {
+    if (!LOTE_VALIDO.test(lote)) throw new BadRequestException({ error: 'Lote no válido.' });
+    if (!(await this.cuentasRepo.instalado())) return { lote, total: 0, conteos: {}, filas: [] };
+    const filas = await this.envios.porLote(actor.entity, lote, actor.admin ? null : actor.id);
+    const conteos: Record<string, number> = {};
+    for (const f of filas) conteos[f.estado] = (conteos[f.estado] ?? 0) + 1;
+    return { lote, total: filas.length, conteos, filas: await this.aPantalla(filas) };
+  }
+
   async deDocumento(
     entidad: number,
     tipo: TipoCorreo,

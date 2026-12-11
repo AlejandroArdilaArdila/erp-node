@@ -139,14 +139,39 @@ describe('EnvioDocumentoService.enviar', () => {
         refDocumento: 'FE-10',
         para: ['a@b.co', 'c@d.co'],
         adjuntos: [{ nombre: 'FE-10.pdf', contenido: Buffer.from('x') }],
+        lote: null,
       }),
     );
+  });
+
+  it('el envío masivo agrupa los correos en su lote; un lote mal formado se ignora', async () => {
+    const { s, correo } = crear();
+    const archivos = vi.fn();
+    const datos = { para: 'a@b.co', asunto: 'x', html: '<p>x</p>', adjuntos: [] };
+    await s.enviar(
+      ACTOR,
+      DOC,
+      EnvioDocumentoService.leerEntrada({ ...datos, lote: 'lote-a1b2c3d4' }),
+      archivos,
+    );
+    expect(correo.encolar).toHaveBeenLastCalledWith(
+      expect.objectContaining({ lote: 'lote-a1b2c3d4' }),
+    );
+    expect(EnvioDocumentoService.leerEntrada({ ...datos, lote: "x' OR 1=1" }).lote).toBeNull();
+    expect(EnvioDocumentoService.leerEntrada({ ...datos, lote: 'corto' }).lote).toBeNull();
   });
 
   it('rechaza un adjunto que el documento no ofrece y un mensaje vacío, sin generar nada', async () => {
     const { s, correo } = crear();
     const archivos = vi.fn();
-    const base = { para: ['a@b.co'], cc: [], cco: [], asunto: 'x', html: '<p>x</p>' };
+    const base = {
+      para: ['a@b.co'],
+      cc: [],
+      cco: [],
+      asunto: 'x',
+      html: '<p>x</p>',
+      lote: null,
+    };
     await expect(
       s.enviar(ACTOR, DOC, { ...base, adjuntos: ['xml'] }, archivos),
     ).rejects.toMatchObject(e('Adjunto desconocido'));
