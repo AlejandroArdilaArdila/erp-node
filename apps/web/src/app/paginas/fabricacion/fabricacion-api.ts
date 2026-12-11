@@ -527,6 +527,55 @@ export interface DatosLineaOrdenEditada {
 
 export type AccionEstadoOrden = 'validar' | 'borrador' | 'cancelar' | 'reabrir';
 
+/** Línea del panel de producción (contrato de `GET /api/web/fabricacion/ordenes/:id/produccion`). */
+export interface LineaPanelProduccion {
+  idLinea: number;
+  idProducto: number;
+  refProducto: string | null;
+  nombreProducto: string | null;
+  servicio: boolean;
+  /** No mueve stock (servicio o "sin movimiento de stock"): sin bodega. */
+  sinStock: boolean;
+  /** Texto decimal. */
+  cantidad: string;
+  hecho: string;
+  pendiente: string;
+  idBodegaSugerida: number | null;
+  existencias: Array<{ idBodega: number; bodega: string; cantidad: string }>;
+  /** Solo a producir y con bom.read: costo unitario propuesto. */
+  costoSugerido: string | null;
+}
+
+export interface PanelProduccion {
+  id: number;
+  ref: string;
+  estado: number;
+  puedeProducir: boolean;
+  etiquetaSugerida: string;
+  codigoSugerido: string;
+  bodegas: Array<{ id: number; nombre: string }>;
+  aConsumir: LineaPanelProduccion[];
+  aProducir: LineaPanelProduccion[];
+}
+
+/** Cantidad a consumir o producir en una línea planeada. */
+export interface ItemProduccion {
+  idLinea: number;
+  cantidad: string;
+  idBodega: number | null;
+  /** Solo producción: costo unitario. */
+  precio?: string | null;
+}
+
+/** Cuerpo de `POST /api/web/fabricacion/ordenes/:id/produccion`. */
+export interface DatosProducir {
+  consumos: ItemProduccion[];
+  producciones: ItemProduccion[];
+  etiqueta?: string | null;
+  codigo?: string | null;
+  cerrarAutomaticamente: boolean;
+}
+
 const ORDENES = '/api/web/fabricacion/ordenes';
 
 /** Producto o servicio para una línea libre. */
@@ -601,6 +650,48 @@ export class OrdenesFabricacionApi {
 
   cambiarEstado(id: number, accion: AccionEstadoOrden): Promise<FichaOrdenFabricacion> {
     return firstValueFrom(this.http.post<FichaOrdenFabricacion>(`${ORDENES}/${id}/${accion}`, {}));
+  }
+
+  panelProduccion(id: number): Promise<PanelProduccion> {
+    return firstValueFrom(this.http.get<PanelProduccion>(`${ORDENES}/${id}/produccion`));
+  }
+
+  /** Consumir y producir (mueve stock). */
+  producir(id: number, d: DatosProducir): Promise<FichaOrdenFabricacion> {
+    return firstValueFrom(
+      this.http.post<FichaOrdenFabricacion>(`${ORDENES}/${id}/produccion`, d),
+    );
+  }
+
+  /** Línea a consumir o a producir en una orden validada o en curso. */
+  agregarLineaProduccion(id: number, d: DatosLineaOrdenNueva): Promise<FichaOrdenFabricacion> {
+    return firstValueFrom(
+      this.http.post<FichaOrdenFabricacion>(`${ORDENES}/${id}/produccion/lineas`, d),
+    );
+  }
+
+  eliminarLineaProduccion(id: number, idLinea: number): Promise<FichaOrdenFabricacion> {
+    return firstValueFrom(
+      this.http.delete<FichaOrdenFabricacion>(`${ORDENES}/${id}/produccion/lineas/${idLinea}`),
+    );
+  }
+
+  /** Anula un consumo o una producción registrados (devuelve el stock). */
+  anular(id: number, idLinea: number): Promise<FichaOrdenFabricacion> {
+    return firstValueFrom(
+      this.http.delete<FichaOrdenFabricacion>(`${ORDENES}/${id}/produccion/registros/${idLinea}`),
+    );
+  }
+
+  cerrar(id: number): Promise<FichaOrdenFabricacion> {
+    return firstValueFrom(this.http.post<FichaOrdenFabricacion>(`${ORDENES}/${id}/cerrar`, {}));
+  }
+
+  /** Cancela la orden revirtiendo cada consumo y producción (devuelve el stock). */
+  cancelarDevolviendo(id: number): Promise<FichaOrdenFabricacion> {
+    return firstValueFrom(
+      this.http.post<FichaOrdenFabricacion>(`${ORDENES}/${id}/produccion/cancelar`, {}),
+    );
   }
 
   clonar(id: number): Promise<FichaOrdenFabricacion> {

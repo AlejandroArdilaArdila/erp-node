@@ -42,3 +42,41 @@ const ORIGENES: Record<LineaOrden['origen'], string> = {
   libre: 'Agregada a mano',
 };
 export const textoOrigenLinea = (o: LineaOrden['origen']) => ORIGENES[o];
+
+/** Cantidad a consumir o producir: número con signo, hasta 8 decimales ('.' o ','). */
+export function cantidadProduccionValida(t: string): boolean {
+  return /^-?\d{1,15}([.,]\d{1,8})?$/.test(t.trim());
+}
+
+/** Costo unitario: número de 0 en adelante, hasta 8 decimales; vacío vale. */
+export function costoProduccionValido(t: string): boolean {
+  const s = t.trim();
+  return s === '' || /^\d{1,15}([.,]\d{1,8})?$/.test(s);
+}
+
+/** La cantidad escrita es 0 (el servidor la ignora, como el ERP clásico). */
+export function esCantidadCero(t: string): boolean {
+  const s = t.trim();
+  return s === '' || (cantidadProduccionValida(s) && /^-?0*([.,]0*)?$/.test(s));
+}
+
+/**
+ * Qué falta antes de enviar una fila: null si está bien (o en 0). Una línea que mueve stock con
+ * cantidad pide bodega.
+ */
+export function problemaFilaProduccion(f: {
+  cantidad: string;
+  idBodega: number | null;
+  sinStock: boolean;
+  aProducir: boolean;
+  costo?: string;
+}): string | null {
+  if (esCantidadCero(f.cantidad)) return null;
+  if (!cantidadProduccionValida(f.cantidad)) return 'Cantidad: número con hasta 8 decimales';
+  if (f.aProducir && f.cantidad.trim().startsWith('-')) {
+    return 'La producción no puede ser negativa: para deshacerla use la papelera de la producción';
+  }
+  if (!f.sinStock && !f.idBodega) return 'Elija la bodega';
+  if (f.aProducir && !costoProduccionValido(f.costo ?? '')) return 'Costo: número de 0 en adelante';
+  return null;
+}

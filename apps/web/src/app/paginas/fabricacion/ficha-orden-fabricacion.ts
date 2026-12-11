@@ -35,8 +35,10 @@ import {
   OrdenesFabricacionApi,
 } from './fabricacion-api';
 import { FormularioOrdenFabricacion } from './formulario-orden-fabricacion';
+import { PanelProduccionOrden } from './panel-produccion-orden';
 import { textoProducto, textoTipo } from './textos-lista-materiales';
 import {
+  esCantidadCero,
   numeroLegible,
   textoAvance,
   textoEstadoOrden,
@@ -66,7 +68,7 @@ const ACCIONES: Record<
     boton: 'Cancelar orden',
     icono: 'block',
     mensaje:
-      'La orden queda cancelada. Lo ya consumido o producido no se devuelve al stock. Se puede reabrir.',
+      'La orden queda cancelada. Lo ya consumido o producido no se devuelve al stock (para eso use «Cancelar y devolver el stock»). Se puede reabrir.',
     hecho: 'Orden cancelada',
   },
   reabrir: {
@@ -84,7 +86,9 @@ const ACCIONES: Record<
  * con lo ya consumido y producido. Con mrp.write: crear (`id` = 'nuevo') desde una lista de
  * materiales, modificar la cabecera y las líneas en borrador, regenerar las líneas, validar,
  * volver a borrador, cancelar, reabrir y clonar; eliminar con mrp.delete o, en borrador, con
- * mrp.write. Consumir y producir (mover stock) sigue en el ERP clásico.
+ * mrp.write. Fase 4b, con la orden validada o en curso: pestaña Consumir y producir (mueve stock),
+ * agregar líneas, cerrar y cancelar devolviendo el stock con mrp.write; anular un consumo o una
+ * producción (papelera en Movimientos) y eliminar líneas sin registros con mrp.delete.
  */
 @Component({
   selector: 'erp-ficha-orden-fabricacion',
@@ -96,6 +100,7 @@ const ACCIONES: Record<
     MatTabsModule,
     MatTooltipModule,
     FormularioOrdenFabricacion,
+    PanelProduccionOrden,
     ResumenFicha,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -201,6 +206,19 @@ const ACCIONES: Record<
               </span>
             }
             @if (o.estado === 1 || o.estado === 2) {
+              <span
+                [matTooltip]="
+                  produjo(o) ? '' : 'Registre primero la producción en Consumir y producir.'
+                "
+              >
+                <button
+                  mat-stroked-button
+                  (click)="cerrar(o)"
+                  [disabled]="ocupado() || !produjo(o)"
+                >
+                  <mat-icon>task_alt</mat-icon> Cerrar
+                </button>
+              </span>
               <button
                 mat-stroked-button
                 (click)="cambiarEstado(o, 'cancelar')"
@@ -208,6 +226,17 @@ const ACCIONES: Record<
               >
                 <mat-icon>block</mat-icon> Cancelar orden
               </button>
+              @if (o.tieneMovimientos) {
+                <button
+                  mat-stroked-button
+                  class="peligro"
+                  (click)="cancelarDevolviendo(o)"
+                  [disabled]="ocupado()"
+                  matTooltip="Cancela la orden y devuelve al stock lo consumido y saca lo producido"
+                >
+                  <mat-icon>undo</mat-icon> Cancelar y devolver el stock
+                </button>
+              }
             }
             @if (o.estado === 3 || o.estado === 9) {
               <button mat-stroked-button (click)="cambiarEstado(o, 'reabrir')" [disabled]="ocupado()">
@@ -295,12 +324,6 @@ const ACCIONES: Record<
           <dd>{{ fecha(o.validado) }}{{ o.validadoPor ? ' · ' + o.validadoPor : '' }}</dd>
         }
       </dl>
-      @if (o.estado === 1 || o.estado === 2) {
-        <p class="aviso">
-          <mat-icon>info</mat-icon> Consumir y producir (movimientos de stock) se registran por
-          ahora en el ERP clásico.
-        </p>
-      }
 
       <mat-tab-group
         mat-stretch-tabs="false"
@@ -309,6 +332,17 @@ const ACCIONES: Record<
         [selectedIndex]="pestana()"
         (selectedIndexChange)="pestana.set($event)"
       >
+        @if (enProduccion()) {
+          <mat-tab label="Consumir y producir">
+            <ng-template matTabContent>
+              <erp-panel-produccion-orden
+                [id]="o.id"
+                [version]="o"
+                (producido)="producida($event)"
+              />
+            </ng-template>
+          </mat-tab>
+        }
         <mat-tab [label]="'A consumir (' + o.aConsumir.length + ')'">
           <ng-container
             *ngTemplateOutlet="tabla; context: { $implicit: o.aConsumir, rol: 'toconsume' }"
@@ -336,6 +370,9 @@ const ACCIONES: Record<
                     <th>Bodega</th>
                     <th>Lote</th>
                     <th>Usuario</th>
+                    @if (puedeAnular()) {
+                      <th class="acciones-linea"></th>
+                    }
                   </tr>
                 </thead>
                 <tbody>
@@ -348,6 +385,26 @@ const ACCIONES: Record<
                       <td>{{ m.bodega ?? '—' }}</td>
                       <td>{{ m.lote ?? '—' }}</td>
                       <td>{{ m.usuario ?? '—' }}</td>
+                      @if (puedeAnular()) {
+                        <td class="acciones-linea">
+                          <button
+                            mat-icon-button
+                            (click)="anular(o, m)"
+                            [disabled]="ocupado()"
+                            [attr.aria-label]="
+                              (m.rol === 'consumed' ? 'Anular consumo de ' : 'Anular producción de ') +
+                              productoMov(m)
+                            "
+                            [matTooltip]="
+                              m.rol === 'consumed'
+                                ? 'Anular el consumo (devuelve el stock)'
+                                : 'Anular la producción (saca el stock)'
+                            "
+                          >
+                            <mat-icon>delete</mat-icon>
+                          </button>
+                        </td>
+                      }
                     </tr>
                   }
                 </tbody>
@@ -358,7 +415,7 @@ const ACCIONES: Record<
       </mat-tab-group>
 
       <ng-template #tabla let-lineas let-rol="rol">
-        @if (editable()) {
+        @if (editable() || (enProduccion() && opciones())) {
           <div class="agregar">
             <button mat-stroked-button (click)="linea(o, rol)" [disabled]="ocupado()">
               <mat-icon>add</mat-icon> Agregar línea
@@ -380,7 +437,7 @@ const ACCIONES: Record<
                 }
                 <th>Puesto</th>
                 <th>Notas</th>
-                @if (editable()) {
+                @if (editable() || borraEnProduccion()) {
                   <th class="acciones-linea"></th>
                 }
               </tr>
@@ -427,6 +484,20 @@ const ACCIONES: Record<
                       >
                         <mat-icon>delete</mat-icon>
                       </button>
+                    </td>
+                  } @else if (borraEnProduccion()) {
+                    <td class="acciones-linea">
+                      @if (esCantidadCero(l.hecho) && (rol === 'toconsume' || l.origen === 'libre')) {
+                        <button
+                          mat-icon-button
+                          (click)="eliminarLinea(o, l)"
+                          [disabled]="ocupado()"
+                          aria-label="Eliminar línea"
+                          matTooltip="Eliminar"
+                        >
+                          <mat-icon>delete</mat-icon>
+                        </button>
+                      }
                     </td>
                   }
                 </tr>
@@ -582,6 +653,19 @@ export class FichaOrdenFabricacion {
     () => this.puedeEscribir() && this.orden()?.estado === 0 && this.opciones() !== null,
   );
 
+  /** Validada o en curso con mrp.write: se consume, produce y agregan líneas (fase 4b). */
+  protected readonly enProduccion = computed(() => {
+    const e = this.orden()?.estado;
+    return this.puedeEscribir() && (e === 1 || e === 2);
+  });
+  /** Papelera de consumos y producción, y eliminar líneas desde la producción: mrp.delete. */
+  protected readonly puedeAnular = computed(() => this.sesion.tiene('mrp.delete'));
+  protected readonly borraEnProduccion = computed(() => {
+    const e = this.orden()?.estado;
+    return this.puedeAnular() && (e === 1 || e === 2);
+  });
+  protected readonly esCantidadCero = esCantidadCero;
+
   protected readonly estado = textoEstadoOrden;
   protected readonly tipo = textoTipo;
   protected readonly origen = textoOrigenLinea;
@@ -639,7 +723,13 @@ export class FichaOrdenFabricacion {
   ): Promise<void> {
     const opciones = this.opciones();
     if (!opciones) return;
-    const datos: DatosDialogoLineaOrden = { orden: o, rol, opciones, linea };
+    const datos: DatosDialogoLineaOrden = {
+      orden: o,
+      rol,
+      opciones,
+      linea,
+      enProduccion: o.estado === 1 || o.estado === 2,
+    };
     const ref = this.dialogo.open<DialogoLineaOrdenFabricacion, DatosDialogoLineaOrden, Ficha>(
       DialogoLineaOrdenFabricacion,
       { data: datos, autoFocus: 'first-tabbable', maxWidth: '36rem' },
@@ -658,7 +748,73 @@ export class FichaOrdenFabricacion {
     });
     if (!ok) return;
     await this.ejecutar(async () =>
-      this.actualizada(await this.api.eliminarLinea(o.id, l.id), 'Línea eliminada.'),
+      this.actualizada(
+        o.estado === 0
+          ? await this.api.eliminarLinea(o.id, l.id)
+          : await this.api.eliminarLineaProduccion(o.id, l.id),
+        'Línea eliminada.',
+      ),
+    );
+  }
+
+  /** Ya hay producción registrada (el clásico solo deja cerrar así). */
+  protected produjo(o: Ficha): boolean {
+    return o.movimientos.some((m) => m.rol === 'produced' && !esCantidadCero(m.cantidad));
+  }
+
+  /** El panel registró consumos o producción (ya avisó): solo se actualiza la ficha. */
+  protected producida(o: Ficha): void {
+    this.orden.set(o);
+    this.cambiado.emit(o);
+    this.cargada.emit(o);
+  }
+
+  protected async anular(o: Ficha, m: MovimientoOrden): Promise<void> {
+    const consumo = m.rol === 'consumed';
+    const ok = await confirmar(this.dialogo, {
+      titulo: consumo ? 'Anular consumo' : 'Anular producción',
+      mensaje: consumo
+        ? `Se devolverán ${numeroLegible(m.cantidad)} de ${this.productoMov(m)} a la bodega ${m.bodega ?? ''} con un movimiento de entrada y se borrará el consumo.`
+        : `Se sacarán ${numeroLegible(m.cantidad)} de ${this.productoMov(m)} de la bodega ${m.bodega ?? ''} con un movimiento de salida y se borrará la producción.`,
+      aceptar: 'Anular',
+      icono: 'delete',
+      peligro: true,
+    });
+    if (!ok) return;
+    await this.ejecutar(async () =>
+      this.actualizada(
+        await this.api.anular(o.id, m.id),
+        consumo ? 'Consumo anulado: el stock volvió a la bodega.' : 'Producción anulada.',
+      ),
+    );
+  }
+
+  protected async cerrar(o: Ficha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: `Cerrar ${o.ref}`,
+      mensaje:
+        'La orden queda producida aunque no se hayan alcanzado todas las cantidades. Se puede reabrir.',
+      aceptar: 'Cerrar',
+      icono: 'task_alt',
+    });
+    if (!ok) return;
+    await this.ejecutar(async () =>
+      this.actualizada(await this.api.cerrar(o.id), 'La orden quedó producida.'),
+    );
+  }
+
+  protected async cancelarDevolviendo(o: Ficha): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: `Cancelar ${o.ref} y devolver el stock`,
+      mensaje:
+        'Cada consumo vuelve a su bodega (entrada) y cada producción sale de la suya (salida), sin cambiar el costo promedio. Se borran esos registros y la orden queda cancelada.',
+      aceptar: 'Cancelar y devolver',
+      icono: 'undo',
+      peligro: true,
+    });
+    if (!ok) return;
+    await this.ejecutar(async () =>
+      this.actualizada(await this.api.cancelarDevolviendo(o.id), 'Orden cancelada; el stock se devolvió.'),
     );
   }
 

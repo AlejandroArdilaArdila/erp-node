@@ -28,6 +28,8 @@ export interface DatosDialogoLineaOrden {
   opciones: OpcionesOrdenFabricacion;
   /** Línea a editar; sin ella, línea nueva (libre). */
   linea?: LineaOrden;
+  /** Orden validada o en curso (pestaña Producción): agrega con la ruta de producción. */
+  enProduccion?: boolean;
 }
 
 /**
@@ -275,19 +277,22 @@ export class DialogoLineaOrdenFabricacion {
     const conPuesto = this.servicio() && this.d.opciones.puestosActivos;
     try {
       const l = this.d.linea;
+      const nueva = {
+        rol: this.d.rol,
+        idProducto: this.elegido()!.id,
+        ...(texto ? { cantidad: texto } : {}),
+        ...(this.d.rol === 'toproduce' ? { idBodega: this.idBodega() } : {}),
+        ...(conPuesto ? { idPuesto: this.idPuesto() } : {}),
+      };
       const ficha = l
         ? await this.api.editarLinea(this.d.orden.id, l.id, {
             cantidad: texto,
             ...(this.d.rol === 'toproduce' ? { idBodega: this.idBodega() } : {}),
             ...(conPuesto ? { idPuesto: this.idPuesto() } : {}),
           })
-        : await this.api.agregarLinea(this.d.orden.id, {
-            rol: this.d.rol,
-            idProducto: this.elegido()!.id,
-            ...(texto ? { cantidad: texto } : {}),
-            ...(this.d.rol === 'toproduce' ? { idBodega: this.idBodega() } : {}),
-            ...(conPuesto ? { idPuesto: this.idPuesto() } : {}),
-          });
+        : this.d.enProduccion
+          ? await this.api.agregarLineaProduccion(this.d.orden.id, nueva)
+          : await this.api.agregarLinea(this.d.orden.id, nueva);
       this.ref.close(ficha);
     } catch (e) {
       this.error.set(mensajeDeError(e));
