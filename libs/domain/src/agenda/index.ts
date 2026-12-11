@@ -1,5 +1,6 @@
 /** API pública del dominio agenda (llx_actioncomm). */
 export { AgendaModule } from './agenda.module.js';
+export { AgendaEdicionService, type OpcionesEvento } from './agenda-edicion.service.js';
 export {
   AgendaService,
   type CategoriaAgenda,

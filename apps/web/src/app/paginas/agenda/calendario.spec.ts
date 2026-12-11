@@ -4,6 +4,7 @@ import {
   moverPeriodo,
   rangoVista,
   semanasMes,
+  sumarMinutos,
   tituloPeriodo,
   tocaDia,
 } from './calendario';
@@ -59,5 +60,10 @@ describe('calendario de la agenda', () => {
       [570, 660, 1, 2],
       [720, 740, 0, 1],
     ]);
+  });
+
+  it('sumar minutos cruza días y meses', () => {
+    expect(sumarMinutos('2026-12-31 23:30:00', 45)).toBe('2027-01-01 00:15:00');
+    expect(sumarMinutos('2026-03-01 00:10:00', -20)).toBe('2026-02-28 23:50:00');
   });
 });

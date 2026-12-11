@@ -72,6 +72,24 @@ export class TercerosService {
       : this.repositorio.paraDocumento({ documento: d }, tipo, entity);
   }
 
+  /** Terceros activos (cualquier rol) que coinciden con el texto; con `comercial`, solo los suyos. */
+  buscarParaAgenda(buscar: string, entity: number, comercial: number | null) {
+    const q = buscar.trim().slice(0, 100);
+    return q.length < 2
+      ? Promise.resolve([])
+      : this.repositorio.paraAgenda({ buscar: q }, entity, comercial);
+  }
+
+  /** El tercero activo, si quien pregunta lo puede usar; si no, null. */
+  async paraAgenda(id: number, entity: number, comercial: number | null) {
+    return (await this.repositorio.paraAgenda({ id }, entity, comercial))[0] ?? null;
+  }
+
+  /** Contactos activos del tercero. */
+  contactosActivos(idTercero: number) {
+    return this.repositorio.contactosActivos(idTercero);
+  }
+
   /** Nombre de cada contacto pedido; los que no existen no aparecen. */
   async nombresContactosPorIds(ids: number[]): Promise<Map<number, string>> {
     const filas = await this.repositorio.nombresContactos([...new Set(ids)]);

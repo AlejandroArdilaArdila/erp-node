@@ -33,6 +33,7 @@ import {
   type AutomaticosDia,
   type CategoriaAgenda,
   type EventoAgenda,
+  type FichaEvento,
   type VistaAgenda,
 } from './agenda-api';
 import {
@@ -44,6 +45,7 @@ import {
   rangoVista,
   semanasMes,
   sumarDias,
+  sumarMinutos,
   inicioSemana,
   tituloPeriodo,
   tocaDia,
@@ -52,6 +54,7 @@ import {
 } from './calendario';
 import { colorCategoria, iconoCategoria, textoEstado } from './colores-agenda';
 import { FichaEventoAgenda } from './ficha-evento';
+import { FormEvento, type PrevioEvento } from './form-evento';
 import { RielAgenda } from './riel-agenda';
 
 const ALTO_HORA = 44;
@@ -86,6 +89,7 @@ interface FilaLista {
     BarraGrilla,
     DecimalPipe,
     FichaEventoAgenda,
+    FormEvento,
     GridModule,
     MatButtonModule,
     MatButtonToggleModule,
@@ -126,6 +130,11 @@ interface FilaLista {
         <h2 class="periodo">{{ titulo() }}</h2>
       </div>
       <div class="acciones">
+        @if (puedeCrear()) {
+          <button mat-flat-button type="button" erpAtajo="N" (click)="nuevo()">
+            <mat-icon>add</mat-icon> Nuevo evento
+          </button>
+        }
         @if (datos()?.puedeVerTodos) {
           <mat-form-field class="usuario" subscriptSizing="dynamic">
             <mat-label>Ver</mat-label>
@@ -217,6 +226,11 @@ interface FilaLista {
                       [class.fuera]="d.slice(0, 7) !== fecha().slice(0, 7)"
                       [class.hoy]="d === hoy()"
                       [class.finde]="esFinde(d)"
+                      [class.destino]="destino() === d"
+                      (dragover)="sobreDia($event, d)"
+                      (dragleave)="destino.set(null)"
+                      (drop)="soltarEnDia($event, d)"
+                      (dblclick)="nuevoEnDia($event, d)"
                     >
                       <button type="button" class="numero" (click)="irA(d, 'dia')">
                         {{ +d.slice(8) }}
@@ -229,6 +243,9 @@ interface FilaLista {
                           [class.vencido]="e.vencido"
                           [style.--color]="color(e.categoria)"
                           [matTooltip]="descripcion(e)"
+                          [draggable]="e.editable"
+                          (dragstart)="tomar($event, e)"
+                          (dragend)="destino.set(null)"
                           (click)="abrir(e)"
                         >
                           @if (!esDeDiaCompleto(e)) {
@@ -344,13 +361,23 @@ interface FilaLista {
               <div class="todo-el-dia">
                 <span class="canal">Todo el día</span>
                 @for (d of diasVista(); track d) {
-                  <div class="franja">
+                  <div
+                    class="franja"
+                    [class.destino]="destino() === d"
+                    (dragover)="sobreDia($event, d)"
+                    (dragleave)="destino.set(null)"
+                    (drop)="soltarEnDia($event, d)"
+                    (dblclick)="nuevoEnDia($event, d, true)"
+                  >
                     @for (e of diaCompleto(d); track e.id) {
                       <button
                         type="button"
                         class="pastilla"
                         [style.--color]="color(e.categoria)"
                         [matTooltip]="descripcion(e)"
+                        [draggable]="e.editable"
+                        (dragstart)="tomar($event, e)"
+                        (dragend)="destino.set(null)"
                         (click)="abrir(e)"
                       >
                         {{ e.titulo }}
@@ -386,7 +413,12 @@ interface FilaLista {
                     }
                   </div>
                   @for (d of diasVista(); track d) {
-                    <div class="columna" [class.hoy]="d === hoy()" [class.finde]="esFinde(d)">
+                    <div
+                      class="columna"
+                      [class.hoy]="d === hoy()"
+                      [class.finde]="esFinde(d)"
+                      (dblclick)="nuevoEnHora($event, d)"
+                    >
                       @for (u of conHora(d); track u.evento.id) {
                         <button
                           type="button"
@@ -394,18 +426,32 @@ interface FilaLista {
                           [class.corto]="u.hasta - u.desde < 45"
                           [class.hecho]="u.evento.estado === 'hecho'"
                           [class.vencido]="u.evento.vencido"
+                          [class.movible]="u.evento.editable"
+                          [class.arrastrando]="arrastre()?.evento?.id === u.evento.id"
                           [style.--color]="color(u.evento.categoria)"
-                          [style.top.px]="(u.desde / 60) * altoHora"
-                          [style.height.px]="((u.hasta - u.desde) / 60) * altoHora - 2"
+                          [style.top.px]="(u.desde / 60) * altoHora + desplazamiento(u, 'arriba')"
+                          [style.height.px]="
+                            ((u.hasta - u.desde) / 60) * altoHora - 2 + desplazamiento(u, 'alto')
+                          "
                           [style.left]="(u.columna / u.columnas) * 100 + '%'"
                           [style.width]="'calc(' + 100 / u.columnas + '% - 4px)'"
+                          [style.translate]="desplazamiento(u, 'lado') + 'px 0'"
                           [matTooltip]="descripcion(u.evento)"
-                          (click)="abrir(u.evento)"
+                          [matTooltipDisabled]="!!arrastre()"
+                          (pointerdown)="empezarArrastre($event, u, 'mover')"
+                          (click)="clicBloque(u.evento)"
                         >
                           <b>{{ hora(u.evento.inicio) }}</b>
                           <span>{{ u.evento.titulo }}</span>
                           @if (u.hasta - u.desde >= 50 && u.evento.tercero) {
                             <small>{{ u.evento.tercero.nombre }}</small>
+                          }
+                          @if (u.evento.editable && u.evento.fin !== u.evento.inicio) {
+                            <span
+                              class="redim"
+                              aria-hidden="true"
+                              (pointerdown)="empezarArrastre($event, u, 'fin')"
+                            ></span>
                           }
                         </button>
                       }
@@ -424,9 +470,27 @@ interface FilaLista {
       </main>
     </div>
 
-    @if (abierto(); as a) {
+    @if (formulario(); as fm) {
+      <erp-panel-lateral
+        [titulo]="fm.evento ? 'Editar evento' : 'Nuevo evento'"
+        [subtitulo]="fm.evento ? fm.evento.titulo : 'Agenda'"
+        (cerrar)="formulario.set(null)"
+      >
+        <erp-form-evento
+          [evento]="fm.evento"
+          [previo]="fm.previo"
+          (guardado)="guardado($event)"
+          (cancelado)="formulario.set(null)"
+        />
+      </erp-panel-lateral>
+    } @else if (abierto(); as a) {
       <erp-panel-lateral [titulo]="a.titulo" subtitulo="Agenda" (cerrar)="abierto.set(null)">
-        <erp-ficha-evento [id]="a.id" />
+        <erp-ficha-evento
+          [id]="a.id"
+          (editar)="formulario.set({ evento: $event, previo: null })"
+          (cambiado)="cargar()"
+          (eliminado)="abierto.set(null); cargar()"
+        />
       </erp-panel-lateral>
     }
   `,
@@ -802,6 +866,28 @@ interface FilaLista {
     .bloque small {
       color: var(--mat-sys-on-surface-variant);
     }
+    .destino {
+      outline: 2px dashed var(--mat-sys-primary);
+      outline-offset: -2px;
+    }
+    .movible {
+      cursor: grab;
+      touch-action: none;
+    }
+    .arrastrando {
+      z-index: 3;
+      opacity: 0.85;
+      cursor: grabbing;
+      box-shadow: 0 6px 16px rgb(0 0 0 / 25%);
+    }
+    .redim {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 6px;
+      cursor: ns-resize;
+    }
     .ahora {
       position: absolute;
       left: 0;
@@ -878,6 +964,17 @@ export class Agenda implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly datos = signal<VistaAgenda | null>(null);
   protected readonly abierto = signal<{ id: number; titulo: string } | null>(null);
+  protected readonly formulario = signal<{
+    evento: FichaEvento | null;
+    previo: PrevioEvento | null;
+  } | null>(null);
+  protected readonly puedeCrear = signal(false);
+  /** Día sobre el que se arrastra un evento (mes y franja de todo el día). */
+  protected readonly destino = signal<string | null>(null);
+  /** Evento que se arrastra o se estira en la rejilla de horas. */
+  protected readonly arrastre = signal<Arrastre | null>(null);
+  private arrastrado: EventoAgenda | null = null;
+  private ignorarClic = false;
   /** Lista abierta desde un resumen de automáticos (un día y una categoría). */
   protected readonly listaAutomaticos = signal<
     (AutomaticosDia & { eventos: EventoAgenda[] }) | null
@@ -976,6 +1073,181 @@ export class Agenda implements OnInit {
 
   ngOnInit(): void {
     void this.cargar();
+    this.api.opciones().then(
+      (o) => this.puedeCrear.set(o.puedeCrear),
+      () => this.puedeCrear.set(false),
+    );
+  }
+
+  // ── Crear ────────────────────────────────────────────────────────────────────────────────
+
+  protected nuevo(previo: PrevioEvento | null = null): void {
+    if (!this.puedeCrear()) return;
+    this.abierto.set(null);
+    this.formulario.set({ evento: null, previo });
+  }
+
+  /** Doble clic en un día del mes (o en la franja de todo el día). */
+  protected nuevoEnDia(ev: MouseEvent, d: string, todoElDia = false): void {
+    if ((ev.target as HTMLElement).closest('button')) return;
+    this.nuevo(
+      todoElDia
+        ? { inicio: d, fin: d, todoElDia: true }
+        : { inicio: `${d} 09:00`, fin: `${d} 10:00`, todoElDia: false },
+    );
+  }
+
+  /** Doble clic en la rejilla de horas: un evento de una hora desde la media hora más cercana. */
+  protected nuevoEnHora(ev: MouseEvent, d: string): void {
+    if ((ev.target as HTMLElement).closest('.bloque')) return;
+    const caja = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const minuto = Math.min(
+      23 * 60,
+      Math.max(0, Math.floor((((ev.clientY - caja.top) / ALTO_HORA) * 60) / 30) * 30),
+    );
+    const inicio = `${d} ${horaTexto(minuto)}`;
+    this.nuevo({
+      inicio,
+      fin: `${d} ${horaTexto(Math.min(minuto + 60, 23 * 60 + 59))}`,
+      todoElDia: false,
+    });
+  }
+
+  protected async guardado(id: number): Promise<void> {
+    this.formulario.set(null);
+    await this.cargar();
+    const e = this.datos()?.eventos.find((x) => x.id === id);
+    this.abierto.set({ id, titulo: e ? (e.ref ? `${e.ref} · ${e.titulo}` : e.titulo) : 'Evento' });
+  }
+
+  // ── Arrastrar en el mes y en la franja de todo el día (arrastrar y soltar del navegador) ──
+
+  protected tomar(ev: DragEvent, e: EventoAgenda): void {
+    if (!e.editable) {
+      ev.preventDefault();
+      return;
+    }
+    this.arrastrado = e;
+    ev.dataTransfer?.setData('text/plain', String(e.id));
+    if (ev.dataTransfer) ev.dataTransfer.effectAllowed = 'move';
+  }
+
+  protected sobreDia(ev: DragEvent, d: string): void {
+    if (!this.arrastrado) return;
+    ev.preventDefault();
+    if (this.destino() !== d) this.destino.set(d);
+  }
+
+  protected soltarEnDia(ev: DragEvent, d: string): void {
+    ev.preventDefault();
+    const e = this.arrastrado;
+    this.arrastrado = null;
+    this.destino.set(null);
+    if (!e) return;
+    const dias = Math.round(
+      (Date.parse(`${d}T00:00:00Z`) - Date.parse(`${e.inicio.slice(0, 10)}T00:00:00Z`)) /
+        86_400_000,
+    );
+    if (dias !== 0) void this.guardarFechas(e, dias * 1440, dias * 1440);
+  }
+
+  // ── Arrastrar y estirar en la rejilla de horas (semana y día) ────────────────────────────
+
+  protected empezarArrastre(
+    ev: PointerEvent,
+    u: Ubicado<EventoAgenda>,
+    modo: 'mover' | 'fin',
+  ): void {
+    if (!u.evento.editable || ev.button !== 0 || this.arrastre()) return;
+    if (modo === 'fin') ev.stopPropagation();
+    ev.preventDefault();
+    const columna = (ev.currentTarget as HTMLElement).closest('.columna');
+    const dia = this.diasVista().findIndex((d) => tocaDia(u.evento, d));
+    const a: Arrastre = {
+      evento: u.evento,
+      modo,
+      x0: ev.clientX,
+      y0: ev.clientY,
+      ancho: columna?.getBoundingClientRect().width ?? 1,
+      dia: Math.max(0, dia),
+      duracion: u.hasta - u.desde,
+      minutos: 0,
+      dias: 0,
+      movido: false,
+    };
+    this.arrastre.set(a);
+    const mover = (m: PointerEvent) => this.moverArrastre(m);
+    const soltar = () => {
+      removeEventListener('pointermove', mover);
+      removeEventListener('pointerup', soltar);
+      removeEventListener('pointercancel', soltar);
+      void this.soltarArrastre();
+    };
+    addEventListener('pointermove', mover);
+    addEventListener('pointerup', soltar);
+    addEventListener('pointercancel', soltar);
+  }
+
+  private moverArrastre(m: PointerEvent): void {
+    const a = this.arrastre();
+    if (!a) return;
+    const dx = m.clientX - a.x0;
+    const dy = m.clientY - a.y0;
+    if (!a.movido && Math.abs(dx) + Math.abs(dy) < 5) return;
+    let minutos = Math.round(((dy / ALTO_HORA) * 60) / 15) * 15;
+    let dias = 0;
+    if (a.modo === 'fin') {
+      minutos = Math.max(minutos, 15 - a.duracion);
+    } else if (this.vista() === 'semana') {
+      dias = Math.min(6 - a.dia, Math.max(-a.dia, Math.round(dx / a.ancho)));
+    }
+    if (a.movido && minutos === a.minutos && dias === a.dias) return;
+    this.arrastre.set({ ...a, minutos, dias, movido: true });
+  }
+
+  private async soltarArrastre(): Promise<void> {
+    const a = this.arrastre();
+    if (!a) return;
+    if (!a.movido || (a.minutos === 0 && a.dias === 0)) {
+      this.arrastre.set(null);
+      return;
+    }
+    this.ignorarClic = true;
+    setTimeout(() => (this.ignorarClic = false));
+    const delta = a.minutos + a.dias * 1440;
+    await (a.modo === 'fin'
+      ? this.guardarFechas(a.evento, 0, a.minutos)
+      : this.guardarFechas(a.evento, delta, delta));
+    this.arrastre.set(null);
+  }
+
+  /** Corrimiento visual del bloque que se arrastra: px hacia abajo, de alto o al costado. */
+  protected desplazamiento(u: Ubicado<EventoAgenda>, que: 'arriba' | 'alto' | 'lado'): number {
+    const a = this.arrastre();
+    if (!a || a.evento.id !== u.evento.id || !a.movido) return 0;
+    const px = (a.minutos / 60) * ALTO_HORA;
+    if (que === 'lado') return a.modo === 'mover' ? a.dias * a.ancho : 0;
+    if (que === 'arriba') return a.modo === 'mover' ? px : 0;
+    return a.modo === 'fin' ? px : 0;
+  }
+
+  protected clicBloque(e: EventoAgenda): void {
+    if (this.ignorarClic) return;
+    this.abrir(e);
+  }
+
+  /** Corre el inicio y el fin (en minutos) y guarda; un evento sin fin conserva su fin vacío. */
+  private async guardarFechas(e: EventoAgenda, alInicio: number, alFin: number): Promise<void> {
+    const sinFin = e.fin === e.inicio;
+    const inicio = sumarMinutos(e.inicio, alInicio);
+    const fin = sinFin ? null : sumarMinutos(e.fin, alFin);
+    this.error.set(null);
+    try {
+      await this.api.mover(e.id, inicio, fin);
+      await this.cargar();
+    } catch (err) {
+      this.error.set(mensajeDeError(err));
+    }
   }
 
   protected async cargar(): Promise<void> {
@@ -1133,6 +1405,26 @@ export class Agenda implements OnInit {
       caja.scrollTop = (minuto / 60) * ALTO_HORA;
     });
   }
+}
+
+interface Arrastre {
+  evento: EventoAgenda;
+  modo: 'mover' | 'fin';
+  x0: number;
+  y0: number;
+  /** Ancho de una columna de día, en px. */
+  ancho: number;
+  /** Columna del día donde empieza (0 = lunes en la semana). */
+  dia: number;
+  /** Minutos que dura (como se pinta). */
+  duracion: number;
+  minutos: number;
+  dias: number;
+  movido: boolean;
+}
+
+function horaTexto(minuto: number): string {
+  return `${String(Math.floor(minuto / 60)).padStart(2, '0')}:${String(minuto % 60).padStart(2, '0')}`;
 }
 
 function minutosAhora(): number {

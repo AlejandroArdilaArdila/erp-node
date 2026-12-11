@@ -28,6 +28,8 @@ export interface EventoAgenda {
   /** Nombre del tipo: «Reunión», «Llamada»… o la categoría del automático. */
   tipo: string;
   automatico: boolean;
+  /** Quien consulta lo puede modificar (y arrastrar). */
+  editable: boolean;
   inicio: string;
   fin: string;
   todoElDia: boolean;
@@ -50,6 +52,12 @@ export interface FichaEvento extends EventoAgenda {
   modifico: string | null;
   modificado: string | null;
   correo: { asunto: string | null; de: string | null; para: string | null } | null;
+  /** Código del tipo (AC_RDV…), para editar. */
+  codigoTipo: string | null;
+  /** Sin hora de fin guardada. */
+  sinFin: boolean;
+  idsAsignados: number[];
+  puedeEliminar: boolean;
 }
 
 export interface CategoriaAgenda {
@@ -210,7 +218,21 @@ export class AgendaService {
     return { desde: d, hasta: h };
   }
 
-  private async enriquecer(filas: EventoFila[]): Promise<EventoAgenda[]> {
+  /** card.php $usercancreate / $usercandelete para un evento. */
+  private permisoSobre(
+    actor: UsuarioAutenticado,
+    tiene: TienePermisoAgenda,
+    accion: 'create' | 'delete',
+  ): (f: EventoFila) => boolean {
+    const todos = actor.admin || tiene(`agenda.allactions.${accion}`);
+    const propios = actor.admin || tiene(`agenda.myactions.${accion}`);
+    return (f) => todos || (propios && (f.idAutor === actor.id || f.idAsignado === actor.id));
+  }
+
+  private async enriquecer(
+    filas: EventoFila[],
+    puedeEditar: (f: EventoFila) => boolean = () => false,
+  ): Promise<EventoAgenda[]> {
     const [usuarios, terceros] = await Promise.all([
       this.usuarios.nombresPorIds(filas.flatMap((f) => (f.idAsignado ? [f.idAsignado] : []))),
       this.terceros.nombresPorIds(filas.flatMap((f) => (f.idTercero ? [f.idTercero] : []))),
@@ -228,6 +250,7 @@ export class AgendaService {
         categoria: c.clave,
         tipo: c.nombre,
         automatico: c.automatica,
+        editable: !c.automatica && puedeEditar(f),
         inicio: f.inicio,
         fin: f.fin < f.inicio ? f.inicio : f.fin,
         todoElDia: f.todoElDia,
@@ -302,7 +325,10 @@ export class AgendaService {
     return {
       desde,
       hasta,
-      eventos: await this.enriquecer(filas.slice(0, MAX_EVENTOS)),
+      eventos: await this.enriquecer(
+        filas.slice(0, MAX_EVENTOS),
+        this.permisoSobre(actor, tiene, 'create'),
+      ),
       automaticos: [...agrupados.values()].sort(
         (a, b) => a.dia.localeCompare(b.dia) || b.cantidad - a.cantidad,
       ),
@@ -368,7 +394,7 @@ export class AgendaService {
     const { alcance } = this.alcance(actor, tiene, 'todos');
     const d = await this.repositorio.detalle(alcance, id);
     if (!d) throw new NotFoundException({ error: 'El evento no existe o no lo puede ver.' });
-    const [base] = await this.enriquecer([d]);
+    const [base] = await this.enriquecer([d], this.permisoSobre(actor, tiene, 'create'));
     const idsUsuarios = [
       ...d.asignados,
       ...(d.idAutor ? [d.idAutor] : []),
@@ -396,6 +422,10 @@ export class AgendaService {
       modifico: nombre(d.idModifico),
       modificado: d.modificado,
       correo: d.correo,
+      codigoTipo: d.codigoTipo,
+      sinFin: d.sinFin,
+      idsAsignados: d.asignados,
+      puedeEliminar: this.permisoSobre(actor, tiene, 'delete')(d),
     };
   }
 }

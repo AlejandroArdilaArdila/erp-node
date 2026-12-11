@@ -6398,4 +6398,23 @@ categorías con color que se pueden ocultar y ficha del evento en panel lateral.
 - Rango máximo de una consulta: 62 días y 3.000 eventos manuales (la pantalla avisa si se recorta).
 - Pendiente general, no solo de la agenda: «Modificó» sale de `tms` (TIMESTAMP) y la conexión no fija
   la zona de la sesión MySQL, así que puede verse en UTC, igual que en usuarios, grupos y contactos.
-- Sigue en el ERP clásico: crear, editar, mover, marcar hecho y eliminar (AG2).
+- Crear, editar, mover, marcar hecho y eliminar: AG2.
+
+## Agenda · AG2 crear, editar, mover, marcar hecho y eliminar
+
+Reemplaza las acciones de `comm/action/card.php` y el arrastre de `comm/action/index.php`
+(`mupdate`) para los eventos manuales. Deja la misma auditoría de integros (`agenda_eventos`) que la
+ficha del ERP clásico. Comparador: `sql/diagnostico/comparar-agenda-edicion.mts` (23 iguales,
+0 diferencias, 2 esperadas).
+
+- **Fin antes del inicio** (esperada): `ActionComm::create`/`update` igualaban el fin al inicio sin
+  avisar; erp-node lo rechaza.
+- **Tercero, contacto y usuarios** (esperada): el ERP clásico guardaba cualquier id que llegara.
+  erp-node exige un tercero activo de la entidad (y del comercial si no ve todos los clientes), un
+  contacto activo de ese tercero y usuarios asignados activos.
+- **Eventos automáticos**: la ficha dejaba cambiar título, tercero y estado de los eventos que crea
+  el sistema (factura validada, producto creado…). erp-node no los modifica ni los mueve.
+- **Bloqueo**: la edición bloquea solo la fila del evento (`FOR UPDATE OF a`); al eliminar se borran
+  también categorías y recordatorios del evento, como `ActionComm::delete`.
+- Siguen en el ERP clásico: proyecto y tarea del evento, recordatorios, eventos recurrentes,
+  enviar el evento por correo y adjuntos.

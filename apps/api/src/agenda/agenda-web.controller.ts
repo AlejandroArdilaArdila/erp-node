@@ -1,4 +1,17 @@
-import { Controller, Get, Param, ParseIntPipe, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   PermisoWeb,
@@ -7,7 +20,7 @@ import {
   UsuarioActual,
   type UsuarioAutenticado,
 } from '@erp/domain/auth';
-import { AgendaService, type TienePermisoAgenda } from '@erp/domain/agenda';
+import { AgendaEdicionService, AgendaService, type TienePermisoAgenda } from '@erp/domain/agenda';
 
 /**
  * Agenda de la aplicación web (reemplaza comm/action/index.php y list.php, consulta): calendario
@@ -21,6 +34,7 @@ import { AgendaService, type TienePermisoAgenda } from '@erp/domain/agenda';
 export class AgendaWebController {
   constructor(
     private readonly agenda: AgendaService,
+    private readonly edicion: AgendaEdicionService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -64,6 +78,80 @@ export class AgendaWebController {
       tercero,
       categoria,
     });
+  }
+
+  @Get('opciones')
+  @ApiOperation({ summary: 'Tipos de evento, usuarios activos y si puede crear' })
+  async opciones(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.edicion.opciones(actor, await this.tiene(actor));
+  }
+
+  @Get('terceros')
+  @ApiOperation({ summary: 'Buscar terceros activos para el evento (q, mínimo 2 letras)' })
+  async terceros(@UsuarioActual() actor: UsuarioAutenticado, @Query('q') q?: string) {
+    return this.edicion.buscarTerceros(actor, await this.tiene(actor), q);
+  }
+
+  @Get('terceros/:id/contactos')
+  @ApiOperation({ summary: 'Contactos activos del tercero' })
+  async contactos(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.contactos(actor, await this.tiene(actor), id);
+  }
+
+  @Post()
+  @ApiOperation({
+    summary:
+      'Crear un evento: tipo, titulo, todoElDia, inicio, fin, porcentaje, prioridad, lugar, ' +
+      'idTercero, idContacto, asignados (el primero es el propietario), nota',
+  })
+  @ApiResponse({ status: 400, description: '{ error } datos inválidos' })
+  @ApiResponse({ status: 403, description: '{ error } sin permiso de crear eventos' })
+  async crear(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.edicion.crear(actor, await this.tiene(actor), cuerpo);
+  }
+
+  @Put(':id')
+  @ApiOperation({ summary: 'Modificar un evento (mismos campos que crear)' })
+  @ApiResponse({ status: 409, description: '{ error } evento automático' })
+  async editar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicion.editar(actor, await this.tiene(actor), id, cuerpo);
+  }
+
+  @Patch(':id/fechas')
+  @ApiOperation({ summary: 'Mover el evento (arrastrar en el calendario): inicio y fin' })
+  async mover(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicion.mover(actor, await this.tiene(actor), id, cuerpo);
+  }
+
+  @Patch(':id/hecho')
+  @ApiOperation({ summary: 'Marcar hecho ({ hecho: true }, 100 %) o por hacer ({ hecho: false })' })
+  async hecho(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ) {
+    return this.edicion.marcarHecho(actor, await this.tiene(actor), id, cuerpo);
+  }
+
+  @Delete(':id')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Eliminar un evento' })
+  async eliminar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.edicion.eliminar(actor, await this.tiene(actor), id);
   }
 
   @Get(':id')

@@ -13,101 +13,100 @@ import { colorCategoria } from './colores-agenda';
   imports: [Atajo, DecimalPipe, MatButtonModule, MatIconModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-        <section class="mini" aria-label="Mes">
-          <div class="mini-cabecera">
-            <button mat-icon-button type="button" aria-label="Mes anterior" (click)="moverMes.emit(-1)">
-              <mat-icon>chevron_left</mat-icon>
-            </button>
-            <strong>{{ titulo() }}</strong>
-            <button mat-icon-button type="button" aria-label="Mes siguiente" (click)="moverMes.emit(1)">
-              <mat-icon>chevron_right</mat-icon>
-            </button>
-          </div>
-          <div class="mini-grilla">
-            @for (n of nombresDias; track n) {
-              <span class="mini-nombre">{{ n[0] }}</span>
-            }
-            @for (semana of semanas(); track semana[0]) {
-              @for (d of semana; track d) {
-                <button
-                  type="button"
-                  class="mini-dia"
-                  [class.fuera]="d.slice(0, 7) !== mes().slice(0, 7)"
-                  [class.hoy]="d === hoy()"
-                  [class.elegido]="enPeriodo(d)"
-                  [attr.aria-label]="d"
-                  (click)="elegirDia.emit(d)"
-                >
-                  {{ +d.slice(8) }}
-                  @if (diasConEventos().has(d)) {
-                    <i class="punto"></i>
-                  }
-                </button>
+    <section class="mini" aria-label="Mes">
+      <div class="mini-cabecera">
+        <button mat-icon-button type="button" aria-label="Mes anterior" (click)="moverMes.emit(-1)">
+          <mat-icon>chevron_left</mat-icon>
+        </button>
+        <strong>{{ titulo() }}</strong>
+        <button mat-icon-button type="button" aria-label="Mes siguiente" (click)="moverMes.emit(1)">
+          <mat-icon>chevron_right</mat-icon>
+        </button>
+      </div>
+      <div class="mini-grilla">
+        @for (n of nombresDias; track n) {
+          <span class="mini-nombre">{{ n[0] }}</span>
+        }
+        @for (semana of semanas(); track semana[0]) {
+          @for (d of semana; track d) {
+            <button
+              type="button"
+              class="mini-dia"
+              [class.fuera]="d.slice(0, 7) !== mes().slice(0, 7)"
+              [class.hoy]="d === hoy()"
+              [class.elegido]="enPeriodo(d)"
+              [attr.aria-label]="d"
+              (click)="elegirDia.emit(d)"
+            >
+              {{ +d.slice(8) }}
+              @if (diasConEventos().has(d)) {
+                <i class="punto"></i>
               }
-            }
-          </div>
-        </section>
-
-        <section class="pendientes" aria-label="Pendientes">
-          <h3>Mis pendientes</h3>
-          <div class="pendiente vencidos">
-            <mat-icon>warning</mat-icon>
-            <span>Vencidos</span><strong>{{ pendientes().vencidos | number }}</strong>
-          </div>
-          <div class="pendiente hoy">
-            <mat-icon>today</mat-icon>
-            <span>Hoy</span><strong>{{ pendientes().hoy | number }}</strong>
-          </div>
-          <div class="pendiente proximos">
-            <mat-icon>date_range</mat-icon>
-            <span>Próximos 7 días</span
-            ><strong>{{ pendientes().proximos | number }}</strong>
-          </div>
-        </section>
-
-        <section class="leyenda" aria-label="Categorías">
-          <h3>Eventos</h3>
-          @for (c of categoriasManuales(); track c.clave) {
-            <button
-              type="button"
-              class="categoria"
-              [class.apagada]="ocultas().has(c.clave)"
-              [style.--color]="color(c.clave)"
-              (click)="alternar.emit(c.clave)"
-            >
-              <i class="muestra"></i>
-              <span>{{ c.nombre }}</span>
-              <small>{{ conteo().get(c.clave) ?? 0 }}</small>
             </button>
           }
-          <h3 class="con-interruptor">
-            Automáticos
-            <button
-              mat-button
-              type="button"
-              erpAtajo="A"
-              erpAtajoEtiqueta="Automáticos"
-              (click)="alternarAutomaticos.emit()"
-            >
-              {{ verAutomaticos() ? 'Ocultar' : 'Mostrar' }}
-            </button>
-          </h3>
-          @if (verAutomaticos()) {
-            @for (c of categoriasAutomaticas(); track c.clave) {
-              <button
-                type="button"
-                class="categoria"
-                [class.apagada]="ocultas().has(c.clave)"
-                [style.--color]="color(c.clave)"
-                (click)="alternar.emit(c.clave)"
-              >
-                <i class="muestra"></i>
-                <span>{{ c.nombre }}</span>
-                <small>{{ conteo().get(c.clave) ?? 0 | number }}</small>
-              </button>
-            }
-          }
-        </section>
+        }
+      </div>
+    </section>
+
+    <section class="pendientes" aria-label="Pendientes">
+      <h3>Mis pendientes</h3>
+      <div class="pendiente vencidos">
+        <mat-icon>warning</mat-icon>
+        <span>Vencidos</span><strong>{{ pendientes().vencidos | number }}</strong>
+      </div>
+      <div class="pendiente hoy">
+        <mat-icon>today</mat-icon>
+        <span>Hoy</span><strong>{{ pendientes().hoy | number }}</strong>
+      </div>
+      <div class="pendiente proximos">
+        <mat-icon>date_range</mat-icon>
+        <span>Próximos 7 días</span><strong>{{ pendientes().proximos | number }}</strong>
+      </div>
+    </section>
+
+    <section class="leyenda" aria-label="Categorías">
+      <h3>Eventos</h3>
+      @for (c of categoriasManuales(); track c.clave) {
+        <button
+          type="button"
+          class="categoria"
+          [class.apagada]="ocultas().has(c.clave)"
+          [style.--color]="color(c.clave)"
+          (click)="alternar.emit(c.clave)"
+        >
+          <i class="muestra"></i>
+          <span>{{ c.nombre }}</span>
+          <small>{{ conteo().get(c.clave) ?? 0 }}</small>
+        </button>
+      }
+      <h3 class="con-interruptor">
+        Automáticos
+        <button
+          mat-button
+          type="button"
+          erpAtajo="A"
+          erpAtajoEtiqueta="Automáticos"
+          (click)="alternarAutomaticos.emit()"
+        >
+          {{ verAutomaticos() ? 'Ocultar' : 'Mostrar' }}
+        </button>
+      </h3>
+      @if (verAutomaticos()) {
+        @for (c of categoriasAutomaticas(); track c.clave) {
+          <button
+            type="button"
+            class="categoria"
+            [class.apagada]="ocultas().has(c.clave)"
+            [style.--color]="color(c.clave)"
+            (click)="alternar.emit(c.clave)"
+          >
+            <i class="muestra"></i>
+            <span>{{ c.nombre }}</span>
+            <small>{{ conteo().get(c.clave) ?? 0 | number }}</small>
+          </button>
+        }
+      }
+    </section>
   `,
   styles: `
     :host {

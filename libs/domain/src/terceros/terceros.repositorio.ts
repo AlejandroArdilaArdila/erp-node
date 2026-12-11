@@ -1,3 +1,4 @@
+import { soloTercerosDelComercial } from './acceso-terceros.repositorio.js';
 import { Inject, Injectable } from '@nestjs/common';
 import {
   contactos,
@@ -144,6 +145,50 @@ export class TercerosRepositorio {
   }
 
   /** Nombre (nombre y apellido) de los contactos (llx_socpeople) con esos ids. */
+  /**
+   * Terceros activos de la empresa (cualquier rol) para la agenda: por texto o por id. Con
+   * `comercial`, solo aquellos de los que ese usuario es comercial.
+   */
+  async paraAgenda(
+    filtro: { buscar: string } | { id: number },
+    entity: number,
+    comercial: number | null,
+  ): Promise<Array<{ id: number; nombre: string; documento: string | null }>> {
+    const T = (x: string) => sql.raw(`${PREFIJO_LEGADO}${x}`);
+    const condicion =
+      'id' in filtro
+        ? sql`s.rowid = ${filtro.id}`
+        : (() => {
+            const p = `%${filtro.buscar.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+            return sql`(s.nom LIKE ${p} OR s.name_alias LIKE ${p} OR s.siren LIKE ${p})`;
+          })();
+    const acceso = comercial === null ? sql`1 = 1` : soloTercerosDelComercial('s.rowid', comercial);
+    const [filas] = (await this.db.execute(
+      sql`SELECT s.rowid, s.nom, s.siren FROM ${T('societe')} s
+          WHERE s.status = 1 AND s.entity IN (0, ${entity}) AND ${condicion} AND ${acceso}
+          ORDER BY s.nom LIMIT 30`,
+    )) as unknown as [Array<Record<string, unknown>>];
+    return filas.map((f) => ({
+      id: Number(f.rowid),
+      nombre: typeof f.nom === 'string' ? f.nom : '',
+      documento: typeof f.siren === 'string' && f.siren !== '' ? f.siren : null,
+    }));
+  }
+
+  /** Contactos activos de un tercero (id y nombre), por nombre. */
+  async contactosActivos(idTercero: number): Promise<Array<{ id: number; nombre: string }>> {
+    const [filas] = (await this.db.execute(
+      sql`SELECT rowid, TRIM(CONCAT_WS(' ', firstname, lastname)) AS nombre
+          FROM ${sql.raw(`${PREFIJO_LEGADO}socpeople`)}
+          WHERE fk_soc = ${idTercero} AND statut = 1
+          ORDER BY lastname, firstname, rowid`,
+    )) as unknown as [Array<Record<string, unknown>>];
+    return filas.map((f) => ({
+      id: Number(f.rowid),
+      nombre: typeof f.nombre === 'string' ? f.nombre : '',
+    }));
+  }
+
   async nombresContactos(ids: number[]): Promise<Array<{ id: number; nombre: string }>> {
     if (ids.length === 0) return [];
     const [filas] = (await this.db.execute(

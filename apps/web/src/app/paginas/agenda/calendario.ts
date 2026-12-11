@@ -163,3 +163,9 @@ export function acomodarDia<T extends { inicio: string; fin: string }>(
   if (grupo.length) cerrar();
   return ubicados;
 }
+
+/** Suma minutos a 'AAAA-MM-DD HH:MM:SS' (sin zona: aritmética de reloj de pared). */
+export function sumarMinutos(fechaHora: string, minutosASumar: number): string {
+  const base = Date.parse(`${fechaHora.slice(0, 19).replace(' ', 'T')}Z`);
+  return new Date(base + minutosASumar * 60_000).toISOString().slice(0, 19).replace('T', ' ');
+}

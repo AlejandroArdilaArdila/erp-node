@@ -39,6 +39,8 @@ export interface EventoFila {
   idAutor: number | null;
   elemento: string | null;
   idElemento: number | null;
+  /** datep2 vacío (evento sin hora de fin). */
+  sinFin: boolean;
 }
 
 export interface EventoDetalle extends EventoFila {
@@ -96,12 +98,14 @@ export class AgendaRepositorio {
       idAutor: n(f.fk_user_author) > 0 ? n(f.fk_user_author) : null,
       elemento: texto(f.elementtype) || null,
       idElemento: n(f.fk_element) > 0 ? n(f.fk_element) : null,
+      sinFin: n(f.sin_fin) === 1,
     };
   }
 
   private readonly columnas = sql`a.id, a.ref, a.code, c.code AS tipo_codigo, c.type AS clase,
     c.libelle, a.label, DATE_FORMAT(a.datep, ${FECHA}) AS inicio,
-    DATE_FORMAT(COALESCE(a.datep2, a.datep), ${FECHA}) AS fin, a.fulldayevent, a.percent,
+    DATE_FORMAT(COALESCE(a.datep2, a.datep), ${FECHA}) AS fin, a.datep2 IS NULL AS sin_fin,
+    a.fulldayevent, a.percent,
     a.location, a.priority, a.fk_soc, a.fk_contact, a.fk_user_action, a.fk_user_author,
     a.elementtype, a.fk_element`;
 

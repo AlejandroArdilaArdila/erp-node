@@ -5,10 +5,14 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { AgendaApi, type FichaEvento } from './agenda-api';
 import { colorCategoria, iconoCategoria, textoEstado } from './colores-agenda';
@@ -16,7 +20,7 @@ import { colorCategoria, iconoCategoria, textoEstado } from './colores-agenda';
 /** Contenido del panel lateral con la ficha de un evento de la agenda (solo consulta). */
 @Component({
   selector: 'erp-ficha-evento',
-  imports: [MatButtonModule, MatIconModule],
+  imports: [Atajo, MatButtonModule, MatIconModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error(); as e) {
@@ -43,6 +47,57 @@ import { colorCategoria, iconoCategoria, textoEstado } from './colores-agenda';
           </div>
         </div>
       </section>
+      @if (f.editable || f.puedeEliminar) {
+        <div class="acciones">
+          @if (f.editable) {
+            <button
+              mat-stroked-button
+              type="button"
+              erpAtajo="M"
+              [disabled]="ocupado()"
+              (click)="editar.emit(f)"
+            >
+              <mat-icon>edit</mat-icon> Editar
+            </button>
+            @if (f.estado !== 'hecho') {
+              <button
+                mat-flat-button
+                type="button"
+                erpAtajo="C"
+                erpAtajoEtiqueta="Marcar hecho"
+                [disabled]="ocupado()"
+                (click)="marcar(f, true)"
+              >
+                <mat-icon>task_alt</mat-icon> Marcar hecho
+              </button>
+            } @else {
+              <button
+                mat-stroked-button
+                type="button"
+                erpAtajo="C"
+                erpAtajoEtiqueta="Volver a por hacer"
+                [disabled]="ocupado()"
+                (click)="marcar(f, false)"
+              >
+                <mat-icon>undo</mat-icon> Volver a por hacer
+              </button>
+            }
+          }
+          @if (f.puedeEliminar) {
+            <button
+              mat-button
+              type="button"
+              class="peligro"
+              erpAtajo="X"
+              erpAtajoEtiqueta="Eliminar"
+              [disabled]="ocupado()"
+              (click)="eliminar(f)"
+            >
+              <mat-icon>delete</mat-icon> Eliminar
+            </button>
+          }
+        </div>
+      }
       @if (!f.automatico && f.porcentaje >= 0) {
         <div class="progreso" [attr.aria-label]="'Avance ' + f.porcentaje + ' %'">
           <div class="barra" [style.width.%]="f.porcentaje" [style.background]="color()"></div>
@@ -197,6 +252,16 @@ import { colorCategoria, iconoCategoria, textoEstado } from './colores-agenda';
     .chip.ref {
       font-family: monospace;
     }
+    .acciones {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      padding: 0.75rem 0 0.25rem;
+    }
+    .peligro {
+      color: var(--mat-sys-error);
+      margin-left: auto;
+    }
     .progreso {
       height: 4px;
       background: var(--mat-sys-surface-container-high);
@@ -281,7 +346,15 @@ import { colorCategoria, iconoCategoria, textoEstado } from './colores-agenda';
 export class FichaEventoAgenda {
   private readonly api = inject(AgendaApi);
 
+  private readonly dialogo = inject(MatDialog);
+
   readonly id = input.required<number>();
+  readonly editar = output<FichaEvento>();
+  /** Cambió (hecho / por hacer): el calendario se recarga. */
+  readonly cambiado = output<void>();
+  readonly eliminado = output<void>();
+
+  protected readonly ocupado = signal(false);
 
   protected readonly ficha = signal<FichaEvento | null>(null);
   protected readonly error = signal<string | null>(null);
@@ -323,6 +396,41 @@ export class FichaEventoAgenda {
         (e: unknown) => this.error.set(mensajeDeError(e)),
       );
     });
+  }
+
+  protected async marcar(f: FichaEvento, hecho: boolean): Promise<void> {
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.hecho(f.id, hecho);
+      this.ficha.set(await this.api.ficha(f.id));
+      this.cambiado.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async eliminar(f: FichaEvento): Promise<void> {
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Eliminar el evento',
+      mensaje: `Se elimina «${f.titulo}» de la agenda. No se puede deshacer.`,
+      aceptar: 'Eliminar',
+      peligro: true,
+      icono: 'delete',
+    });
+    if (!ok) return;
+    this.ocupado.set(true);
+    this.error.set(null);
+    try {
+      await this.api.eliminar(f.id);
+      this.eliminado.emit();
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   protected iniciales(nombre: string): string {

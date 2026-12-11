@@ -11,6 +11,8 @@ export interface EventoAgenda {
   categoria: string;
   tipo: string;
   automatico: boolean;
+  /** Quien consulta lo puede modificar (y arrastrar). */
+  editable: boolean;
   inicio: string;
   fin: string;
   todoElDia: boolean;
@@ -33,6 +35,38 @@ export interface FichaEvento extends EventoAgenda {
   modifico: string | null;
   modificado: string | null;
   correo: { asunto: string | null; de: string | null; para: string | null } | null;
+  codigoTipo: string | null;
+  sinFin: boolean;
+  idsAsignados: number[];
+  puedeEliminar: boolean;
+}
+
+export interface OpcionesEvento {
+  tipos: Array<{ codigo: string; nombre: string }>;
+  usuarios: Array<{ id: number; nombre: string }>;
+  puedeCrear: boolean;
+}
+
+export interface TerceroAgenda {
+  id: number;
+  nombre: string;
+  documento: string | null;
+}
+
+/** Lo que se envía al crear o modificar un evento. */
+export interface EntradaEvento {
+  tipo: string;
+  titulo: string;
+  todoElDia: boolean;
+  inicio: string;
+  fin: string | null;
+  porcentaje: number;
+  prioridad: number;
+  lugar: string;
+  idTercero: number | null;
+  idContacto: number | null;
+  asignados: number[];
+  nota: string;
 }
 
 export interface CategoriaAgenda {
@@ -88,5 +122,45 @@ export class AgendaApi {
 
   ficha(id: number): Promise<FichaEvento> {
     return firstValueFrom(this.http.get<FichaEvento>(`${this.base}/${id}`));
+  }
+
+  opciones(): Promise<OpcionesEvento> {
+    return firstValueFrom(this.http.get<OpcionesEvento>(`${this.base}/opciones`));
+  }
+
+  terceros(q: string): Promise<TerceroAgenda[]> {
+    return firstValueFrom(
+      this.http.get<TerceroAgenda[]>(`${this.base}/terceros`, { params: { q } }),
+    );
+  }
+
+  contactos(idTercero: number): Promise<Array<{ id: number; nombre: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ id: number; nombre: string }>>(
+        `${this.base}/terceros/${idTercero}/contactos`,
+      ),
+    );
+  }
+
+  crear(e: EntradaEvento): Promise<{ id: number }> {
+    return firstValueFrom(this.http.post<{ id: number }>(this.base, e));
+  }
+
+  editar(id: number, e: EntradaEvento): Promise<{ id: number }> {
+    return firstValueFrom(this.http.put<{ id: number }>(`${this.base}/${id}`, e));
+  }
+
+  mover(id: number, inicio: string, fin: string | null): Promise<{ id: number }> {
+    return firstValueFrom(
+      this.http.patch<{ id: number }>(`${this.base}/${id}/fechas`, { inicio, fin }),
+    );
+  }
+
+  hecho(id: number, hecho: boolean): Promise<{ id: number }> {
+    return firstValueFrom(this.http.patch<{ id: number }>(`${this.base}/${id}/hecho`, { hecho }));
+  }
+
+  eliminar(id: number): Promise<{ id: number }> {
+    return firstValueFrom(this.http.delete<{ id: number }>(`${this.base}/${id}`));
   }
 }
