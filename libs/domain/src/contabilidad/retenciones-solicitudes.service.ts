@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
+import { CorreoService } from '@erp/domain/correo';
 import { Decimal, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { dosDecimales } from './notas-contables.reglas.js';
@@ -24,7 +25,8 @@ const ESQUEMA = z
     claves: z.array(z.string().max(100)).max(5000).default([]),
     asunto: z.string().trim().max(255).default(''),
     mensaje: z.string().trim().max(10000).default(''),
-    remitente: z.enum(['empresa', 'usuario']).default('empresa'),
+    /** Ya no se usa (sale la cuenta de «Otros avisos» o el de la empresa). Se acepta y se ignora. */
+    remitente: z.enum(['empresa', 'usuario']).optional(),
     correos: z.record(z.string(), z.string().trim().max(255)).default({}),
   })
   .strict();
@@ -77,8 +79,11 @@ export interface AgenteSolicitud {
  * llx_integros_ret_solicitud (enviado o error), que la conciliación muestra como «certificado pedido».
  *
  * Corrige integros: montos exactos (integros sumaba en float y mostraba sin centavos); un correo
- * cambiado a mano se valida igual que el del tercero; si se elige «mi correo» y el usuario no tiene
- * correo se avisa (integros mandaba en silencio desde el de la empresa).
+ * cambiado a mano se valida igual que el del tercero.
+ *
+ * Si hay cuenta de «Otros avisos» en Administración › Correo, los correos van a la cola del módulo
+ * (reintentos e historial; «enviado» significa que quedó en la cola). Si no, salen como antes por el
+ * correo de la empresa del ERP clásico. Ya no se elige «mi correo».
  */
 @Injectable()
 export class RetencionesSolicitudesService {
@@ -88,7 +93,8 @@ export class RetencionesSolicitudesService {
     private readonly repositorio: RetencionesRecibidasRepositorio,
     private readonly conciliacion: RetencionesRecibidasService,
     private readonly constantes: ConstantesService,
-    private readonly correo: CorreoDolibarrService,
+    private readonly correo: CorreoService,
+    private readonly correoClasico: CorreoDolibarrService,
     private readonly reloj: Reloj,
   ) {}
 
@@ -169,27 +175,12 @@ export class RetencionesSolicitudesService {
     return { agentes, ...this.textos(d.anio, await this.empresa()) };
   }
 
-  /** Remitente del correo: el de la empresa (MAIN_MAIL_EMAIL_FROM) o el del usuario. */
-  private async remitente(
-    actor: UsuarioAutenticado,
-    tipo: 'empresa' | 'usuario',
-    empresa: string,
-  ): Promise<{ name: string; address: string }> {
-    if (tipo === 'usuario') {
-      const u = await this.repositorio.usuarioCorreo(actor.id);
-      if (!u || !correoValido(u.email)) {
-        throw new BadRequestException({
-          error:
-            'Su usuario no tiene un correo válido: elija enviar desde el correo de la empresa.',
-        });
-      }
-      return { name: u.nombre, address: u.email };
-    }
-    const de = (await this.correo.remitente()).trim();
+  /** Sin cuenta en el módulo de correo: el de la empresa del ERP clásico (MAIN_MAIL_EMAIL_FROM). */
+  private async remitenteEmpresa(empresa: string): Promise<{ name: string; address: string }> {
+    const de = (await this.correoClasico.remitente()).trim();
     if (!correoValido(de)) {
       throw new BadRequestException({
-        error:
-          'No hay correo de envío configurado: elija enviar desde su correo o configure el correo saliente.',
+        error: 'No hay correo de envío configurado: cree una cuenta en Administración › Correo.',
       });
     }
     return { name: empresa, address: de };
@@ -199,7 +190,7 @@ export class RetencionesSolicitudesService {
   async enviar(
     actor: UsuarioAutenticado,
     entrada: unknown,
-  ): Promise<{ enviados: number; errores: string[] }> {
+  ): Promise<{ enviados: number; errores: string[]; enCola: boolean }> {
     const d = validar(entrada);
     const apagado = await this.constantes.valores(['MAIN_DISABLE_ALL_MAILS']);
     if ((Number.parseInt(apagado.get('MAIN_DISABLE_ALL_MAILS') ?? '', 10) || 0) !== 0) {
@@ -210,11 +201,12 @@ export class RetencionesSolicitudesService {
     const porAgente = await this.porAgente(actor, d);
     const agentes = await this.agentes(porAgente, d.correos);
     const empresa = await this.empresa();
-    const from = await this.remitente(actor, d.remitente, empresa.nombre);
+    const cola = await this.correo.hayCuenta(actor.entity, 'general');
+    const from = cola ? null : await this.remitenteEmpresa(empresa.nombre);
     const def = this.textos(d.anio, empresa);
     const asunto = d.asunto || def.asunto;
     const mensaje = d.mensaje || def.mensaje;
-    const resultado = { enviados: 0, errores: [] as string[] };
+    const resultado = { enviados: 0, errores: [] as string[], enCola: cola };
     for (const a of agentes) {
       const filas = porAgente.get(a.idTercero) ?? [];
       let estado: 'enviado' | 'error' = 'enviado';
@@ -224,12 +216,20 @@ export class RetencionesSolicitudesService {
         error = 'Sin correo válido';
       } else {
         try {
-          await this.correo.enviar({
-            from,
-            to: a.email,
-            subject: asunto,
-            html: cuerpoSolicitud(mensaje, filas),
-          });
+          const html = cuerpoSolicitud(mensaje, filas);
+          if (from) {
+            await this.correoClasico.enviar({ from, to: a.email, subject: asunto, html });
+          } else {
+            await this.correo.encolar({
+              entidad: actor.entity,
+              idUsuario: actor.id,
+              tipo: 'general',
+              refDocumento: `Certificados ${d.anio} · ${a.tercero}`,
+              para: [a.email],
+              asunto,
+              html,
+            });
+          }
         } catch (err) {
           this.log.warn(
             `Solicitud de certificados al tercero ${a.idTercero}: ${(err as Error).message}`,

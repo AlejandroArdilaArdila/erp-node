@@ -189,6 +189,12 @@ describe('correo: encolar', () => {
     );
   });
 
+  it('hayCuenta: solo con tablas y cuenta activa (los envíos viejos pasan a la cola con ella)', async () => {
+    expect(await crear().s.hayCuenta(1, 'general')).toBe(true);
+    expect(await crear({ cuenta: null }).s.hayCuenta(1, 'general')).toBe(false);
+    expect(await crear({ instalado: false }).s.hayCuenta(1, 'general')).toBe(false);
+  });
+
   it('rechaza adjuntos sobre el límite del proveedor (Graph 3 MB) sin guardar nada', async () => {
     const t = crear();
     await expect(

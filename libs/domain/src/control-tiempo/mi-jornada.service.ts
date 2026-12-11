@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { type LegacyEjecutor, type LegacyTx, TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
+import { CorreoService } from '@erp/domain/correo';
 import { TurnosService } from '@erp/domain/nomina';
 import { formatearFecha, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
@@ -158,7 +159,8 @@ export class MiJornadaService {
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
     private readonly constantes: ConstantesService,
-    private readonly correo: CorreoDolibarrService,
+    private readonly correo: CorreoService,
+    private readonly correoClasico: CorreoDolibarrService,
     private readonly turnos: TurnosService,
   ) {}
 
@@ -369,10 +371,10 @@ export class MiJornadaService {
 
     const porId = new Map(tipos.map((t) => [t.id, t]));
     if (resultado.tipo === 'rechazo') {
-      void this.correoFallo(usuario.id, resultado.tipoMarca, resultado.mensaje, ahora, porId);
+      void this.correoFallo(usuario, resultado.tipoMarca, resultado.mensaje, ahora, porId);
       throw malo(resultado.mensaje);
     }
-    void this.correoExito(usuario.id, resultado, ahora, porId);
+    void this.correoExito(usuario, resultado, ahora, porId);
     const despues = await this.contexto(null, usuario.id, tipos, false);
     return {
       id: resultado.id,
@@ -627,7 +629,7 @@ export class MiJornadaService {
   // ── Correos (después del commit, si están activados) ────────────────────────────────────
 
   private async correoExito(
-    idUsuario: number,
+    usuario: UsuarioAutenticado,
     r: Extract<Resultado, { tipo: 'ok' }>,
     ahora: string,
     porId: Map<number, TipoMarcacionReglas>,
@@ -635,7 +637,7 @@ export class MiJornadaService {
     if ((await this.constanteEntera(CONSTANTE_CORREO_EXITO)) === 0) return;
     const intro = `Se registró tu marcación de ${porId.get(r.tipoMarca)?.descripcion || 'Marcación'} el ${this.fechaHoraTexto(ahora)}.`;
     await (r.alerta
-      ? this.enviarTarjeta(idUsuario, {
+      ? this.enviarTarjeta(usuario, {
           emoji: '⚠️',
           fondo: '#fff3e0',
           borde: '#ef6c00',
@@ -644,7 +646,7 @@ export class MiJornadaService {
           mensaje: r.motivo || 'Esta marcación quedó fuera del horario esperado.',
           cierre: 'Un pequeño ajuste en tu horario marca la diferencia. ¡Tú puedes lograrlo!',
         })
-      : this.enviarTarjeta(idUsuario, {
+      : this.enviarTarjeta(usuario, {
           emoji: '✅',
           fondo: '#e8f5e9',
           borde: '#2e7d32',
@@ -656,7 +658,7 @@ export class MiJornadaService {
   }
 
   private async correoFallo(
-    idUsuario: number,
+    usuario: UsuarioAutenticado,
     tipo: number | null,
     mensaje: string,
     ahora: string,
@@ -664,7 +666,7 @@ export class MiJornadaService {
   ): Promise<void> {
     if ((await this.constanteEntera(CONSTANTE_CORREO_FALLO)) === 0) return;
     const etiqueta = (tipo !== null ? porId.get(tipo)?.descripcion : '') || 'una marcación';
-    await this.enviarTarjeta(idUsuario, {
+    await this.enviarTarjeta(usuario, {
       emoji: '❌',
       fondo: '#fdecea',
       borde: '#c62828',
@@ -680,9 +682,13 @@ export class MiJornadaService {
     return `${fechaHora.slice(8, 10)}/${fechaHora.slice(5, 7)}/${fechaHora.slice(0, 4)} ${fechaHora.slice(11, 16)}`;
   }
 
-  /** Tarjeta de resultado (enviarCorreoResultadoMarcacion). Nunca falla la marcación. */
+  /**
+   * Tarjeta de resultado (enviarCorreoResultadoMarcacion). Nunca falla la marcación. Con cuenta de
+   * «Otros avisos» en Administración › Correo va a la cola (reintentos e historial); sin ella sale
+   * como antes por el correo del ERP clásico.
+   */
   private async enviarTarjeta(
-    idUsuario: number,
+    usuario: UsuarioAutenticado,
     c: {
       emoji: string;
       fondo: string;
@@ -694,9 +700,7 @@ export class MiJornadaService {
     },
   ): Promise<void> {
     try {
-      const remitente = await this.correo.remitente();
-      if (!remitente) return;
-      const empleado = await this.repo.datosEmpleado(null, idUsuario);
+      const empleado = await this.repo.datosEmpleado(null, usuario.id);
       if (!empleado.email) return;
       const nombre = empleado.nombre || 'Empleado';
       const html = `
@@ -710,10 +714,25 @@ export class MiJornadaService {
                     <p style="font-size:14px;color:#666;margin:0;">${escaparHtml(c.cierre)}</p>
                 </div>
             </div>`;
-      await this.correo.enviar({
+      const asunto = `${c.emoji} ${c.titulo} - ${nombre}`;
+      if (await this.correo.hayCuenta(usuario.entity, 'general')) {
+        await this.correo.encolar({
+          entidad: usuario.entity,
+          idUsuario: null,
+          tipo: 'general',
+          refDocumento: `Mi jornada · ${nombre}`,
+          para: [empleado.email],
+          asunto,
+          html,
+        });
+        return;
+      }
+      const remitente = await this.correoClasico.remitente();
+      if (!remitente) return;
+      await this.correoClasico.enviar({
         from: remitente,
         to: empleado.email,
-        subject: `${c.emoji} ${c.titulo} - ${nombre}`,
+        subject: asunto,
         html,
       });
     } catch (e) {

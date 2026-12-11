@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { CorreoModule } from '@erp/domain/correo';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { InformesModule } from '@erp/domain/informes';
 import { ActaCierreService } from './acta-cierre.service.js';
@@ -56,7 +57,7 @@ import { TrabajosBloqueosService } from './trabajos-bloqueos.service.js';
  * se cuentan sus controles (triggers) y se lee para las fotos y la revisión del cierre.
  */
 @Module({
-  imports: [AuthModule, ConfiguracionModule, DocumentosModule, InformesModule],
+  imports: [AuthModule, ConfiguracionModule, CorreoModule, DocumentosModule, InformesModule],
   providers: [
     BloqueosPeriodosRepositorio,
     BloqueosPeriodosService,

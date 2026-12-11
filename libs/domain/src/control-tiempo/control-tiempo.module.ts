@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { CorreoModule } from '@erp/domain/correo';
 import { NominaModule } from '@erp/domain/nomina';
 import { HorasExtraJornadaRepositorio } from './horas-extra-jornada.repositorio.js';
 import { HorasExtraJornadaService } from './horas-extra-jornada.service.js';
@@ -16,7 +17,7 @@ import { RegistrosTiempoService } from './registros-tiempo.service.js';
 
 /** Dominio Control de tiempo (módulo integrostime de Dolibarr). */
 @Module({
-  imports: [ConfiguracionModule, NominaModule],
+  imports: [ConfiguracionModule, CorreoModule, NominaModule],
   providers: [
     RegistrosTiempoRepositorio,
     RegistrosTiempoService,

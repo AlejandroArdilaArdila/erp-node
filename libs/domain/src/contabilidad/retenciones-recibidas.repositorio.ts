@@ -460,16 +460,6 @@ export class RetencionesRecibidasRepositorio {
     return salida;
   }
 
-  /** Nombre y correo del usuario (remitente «mi correo»). */
-  async usuarioCorreo(id: number): Promise<{ nombre: string; email: string } | null> {
-    const [o] = await this.filas(
-      sql`SELECT firstname, lastname, login, email FROM ${t('user')} WHERE rowid = ${id}`,
-    );
-    if (!o) return null;
-    const nombre = `${texto(o.firstname)} ${texto(o.lastname)}`.trim() || texto(o.login);
-    return { nombre, email: texto(o.email).trim() };
-  }
-
   async insertarSolicitud(s: {
     entidad: number;
     idTercero: number;

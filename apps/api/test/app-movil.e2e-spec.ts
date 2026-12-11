@@ -1,7 +1,9 @@
+import { BadRequestException } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { cifrarApiKeyDolibarr } from '@erp/dolibarr';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { CorreoDolibarrService } from '@erp/domain/configuracion';
+import { CorreoService } from '@erp/domain/correo';
 import { Reloj } from '@erp/shared';
 import request from 'supertest';
 // Solo en tests se importan archivos internos, para reemplazar el acceso a la base.
@@ -184,6 +186,17 @@ const correoFalso = {
     ruta === 'facture/FA7/FA7.pdf' ? Buffer.from('%PDF-1.4') : null,
   ),
 };
+/** Módulo de correo: sin cuenta, el mensaje sale por el correo del ERP clásico (como antes). */
+const colaFalsa = {
+  alEncolar: vi.fn(),
+  listos: vi.fn(async () => []),
+  hayCuenta: vi.fn(async () => false),
+  encolar: vi.fn(async (_m: Record<string, unknown>) => ({
+    id: 1,
+    remitente: 'avisos@prueba.test',
+    mensaje: 'En cola',
+  })),
+};
 const tercerosFalso = {
   paraMensaje: vi.fn(async (id: number) =>
     id === 10 ? { nombre: 'Tienda', email: 'tienda@prueba.test' } : null,
@@ -220,6 +233,7 @@ describe('contrato apipos: clientesCompletos, configuracionUsuario y enviarMensa
         [ConfiguracionUsuarioRepositorio, configUsuarioFalso],
         [ConfiguracionApkRepositorio, apkFalso],
         [CorreoDolibarrService, correoFalso],
+        [CorreoService, colaFalsa],
         [TercerosRepositorio, tercerosFalso],
         [FacturasPosRepositorio, facturasFalso],
         [Reloj, { ahora: () => new Date(2026, 10, 29, 20, 30, 0) }],
@@ -462,6 +476,39 @@ describe('contrato apipos: clientesCompletos, configuracionUsuario y enviarMensa
         adjunto_pdf: false,
       });
     expect(correoFalso.archivoDeDocumentos).toHaveBeenCalledTimes(1);
+  });
+
+  it('enviarMensajePedido con cuenta de correo: va a la cola con la misma respuesta', async () => {
+    colaFalsa.hayCuenta.mockResolvedValue(true);
+    try {
+      await mensaje({
+        id_cliente: 10,
+        asunto: 'Pedido',
+        cuerpo: 'Hola\nGracias',
+        enviar_pdf: true,
+        id_factura: 7,
+      })
+        .expect(200)
+        .expect({ ok: true, to: 'tienda@prueba.test', cliente: 'Tienda', adjunto_pdf: true });
+      expect(correoFalso.enviar).not.toHaveBeenCalled();
+      expect(colaFalsa.hayCuenta).toHaveBeenCalledWith(1, 'general');
+      expect(colaFalsa.encolar.mock.calls[0]?.[0]).toMatchObject({
+        entidad: 1,
+        tipo: 'general',
+        para: ['tienda@prueba.test'],
+        asunto: 'Pedido',
+        html: '<p>Hola<br>Gracias</p>',
+        adjuntos: [{ nombre: 'FA7.pdf', tipo: 'application/pdf' }],
+      });
+      colaFalsa.encolar.mockRejectedValueOnce(
+        new BadRequestException({ error: '«x@» no es un correo válido.' }),
+      );
+      await mensaje({ id_cliente: 10, email: 'x@', asunto: 'A', cuerpo: 'C' })
+        .expect(401)
+        .expect({ ok: false, error: '«x@» no es un correo válido.' });
+    } finally {
+      colaFalsa.hayCuenta.mockResolvedValue(false);
+    }
   });
 
   it('enviarMensajePedido con DOLAPIKEY de proveedor: solo a correos del cliente (S17)', async () => {

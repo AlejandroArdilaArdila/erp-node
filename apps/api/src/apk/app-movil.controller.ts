@@ -70,7 +70,7 @@ export class AppMovilController {
     @Body() c: unknown,
     @Res() res: Response,
   ): Promise<void> {
-    const r = await this.mensajes.enviar(entradaLaravel(q, c), usuario === null);
+    const r = await this.mensajes.enviar(entradaLaravel(q, c), usuario);
     responderJsonPhp(res, r.cuerpo, r.status);
   }
 }

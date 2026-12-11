@@ -6789,3 +6789,12 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Vista guardada de grillas: la columna de casillas de selección quedaba al final (fuera de la vista) en las grillas con vista guardada; ahora va siempre primero. El clic en la casilla ya no abre la ficha. Aplica a todos los listados. | Corrección |
 | CO5b: el mismo envío masivo en recibos de caja, egresos, órdenes de compra, documento soporte (listado de facturas de proveedor), pedidos y presupuestos. La casilla y el botón son un componente común (`erp-boton-envio-masivo`), según la regla de componentes compartidos. | Hecho |
 | En el listado de facturas de proveedor solo se envían los documentos soporte; si se eligen facturas normales, el panel lo avisa con el mensaje de la ruta («… no es un documento soporte»). Lo mismo con presupuestos en borrador. | Decisión |
+
+## Correo: envíos restantes a la cola (2026-12-11)
+
+| Qué | Estado |
+| --- | --- |
+| Mensaje de pedido a terceros (app móvil, `enviarMensajePedido`), solicitudes de certificados de retención y avisos de Mi jornada: si hay cuenta de «Otros avisos» en Administración › Correo, van a la cola del módulo (reintentos e historial); si no, salen como antes por el correo del ERP clásico. Convivencia porque producción todavía no tiene cuentas: pasarlos a la cola sin más habría dejado sin correo a la app y a Mi jornada. | Hecho |
+| Mensaje de pedido: la respuesta a la app es la misma en los dos caminos (contrato). Con la cola, `ok: true` significa que quedó en la cola, no que salió; un correo de destino inválido ahora responde su motivo («… no es un correo válido») en vez del error genérico del servidor de correo. | Decisión |
+| Solicitudes de certificados: se quitó «Enviar desde: mi correo». La cola sale siempre por la cuenta configurada; sin cuenta, por el correo de la empresa. Si se necesita que respondan al usuario, se configura «Responder a» en la cuenta de «Otros avisos». El campo `remitente` se acepta y se ignora. | Decisión |
+| Envío de facturas desde el POS (`envio-factura`): sigue por el correo del ERP clásico; pendiente decidir con el usuario. | Pendiente |
