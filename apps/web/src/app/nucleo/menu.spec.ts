@@ -36,6 +36,22 @@ describe('Menú', () => {
     );
   });
 
+  it('Mis vacaciones en Personas para todos; el Libro de vacaciones con nomina.vacaciones.aprobar', () => {
+    const personas = MENU.find((g) => g.titulo === 'Personas')!.modulos;
+    expect(personas.find((m) => m.clave === 'mis-vacaciones')).toMatchObject({
+      titulo: 'Mis vacaciones',
+      permiso: '',
+    });
+    const nomina = MENU.find((g) => g.titulo === 'Nómina')!.modulos;
+    expect(nomina.find((m) => m.consulta?.['vista'] === 'libro-vacaciones')).toMatchObject({
+      titulo: 'Libro de vacaciones',
+      permiso: 'nomina.vacaciones.aprobar',
+    });
+    expect(MODULOS.find((m) => m.clave === 'nomina')!.permiso.split('|')).toContain(
+      'nomina.vacaciones.aprobar',
+    );
+  });
+
   it('Listas de materiales va en Productos e inventario con el permiso bom.read', () => {
     const grupo = MENU.find((g) => g.titulo === 'Productos e inventario')!.modulos;
     expect(grupo.find((m) => m.clave === 'listas-materiales')).toMatchObject({

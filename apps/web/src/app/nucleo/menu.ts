@@ -401,6 +401,14 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'INTEGROSAC',
       },
       {
+        clave: 'mis-vacaciones',
+        titulo: 'Mis vacaciones',
+        icono: 'beach_access',
+        // Cada empleado pide las suyas (Libro de vacaciones; aprobar está en Nómina).
+        permiso: '',
+        dolibarr: 'NOMINA',
+      },
+      {
         clave: 'agenda',
         titulo: 'Agenda',
         icono: 'calendar_month',

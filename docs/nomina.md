@@ -267,5 +267,25 @@ ERP clásico: `llx_nomina_vacaciones_solicitud` y su historial `llx_nomina_vacac
   (`saldoVacaciones`: base 360 menos no computables). El PHP contaba días calendario y decía que
   era «el mismo criterio que la grilla», pero no lo era. Además, las solicitudes se filtran por la
   entidad del usuario.
+- Pantallas:
+  - **Personas › Mis vacaciones** (`/m/mis-vacaciones`, cualquier usuario): saldo, pedir fechas con
+    el último día y el regreso calculados al digitar, avisos, sus solicitudes con las acciones de
+    cada estado e historial.
+  - **Nómina › Libro de vacaciones** (`nomina.vacaciones.aprobar`):
+    - Por aprobar: contadores y cruces del centro de costo. Aprobar una sugerida pregunta qué fechas
+      se aprueban: las pedidas (`aprobar`) o las sugeridas (`aceptar`).
+    - Calendario del equipo: por mes y centro de costo, con colores por estado.
+    - Historial.
+    - Registrar por un empleado.
+
+    El nombre del empleado abre su perfil de nómina en la pestaña Vacaciones
+    (`/v/usuarios/:id?pestana=vacaciones`).
+
+  - **Perfil de Nómina › Vacaciones** (ficha del usuario): el mismo libro del empleado. La ve el
+    propio empleado o quien puede aprobar, y la pestaña Perfil de Nómina sigue pidiendo
+    `nomina.liquidador.write`.
+  - **Vacaciones › Programar**: la fila lleva «Libro: aprobada». Al programar, inicio y días vienen
+    de la solicitud con la casilla «Registrar la solicitud SV-…» marcada. Si se desmarca, la
+    solicitud sigue aprobada.
 - Permisos de base: `sql/2026-12-11_nomina-prima-egreso-libro-vacaciones.sql` (INSERT/UPDATE en la
   solicitud, INSERT en el historial).
