@@ -166,3 +166,35 @@ Pantallas web (`apps/web/src/app/paginas/nomina/dotacion*.ts`): pestaña **Dotac
 Nómina (ficha y, con `nomina.dotacion.read`, lo recibido para el paz y salvo), **Entregas de
 dotación** (Prestaciones y novedades) y **Configuración de dotación** (Configuración, solo
 administradores). El acta se descarga si Dolibarr ya la generó; generarla y unir varias sigue allá.
+
+## Asiento de la nómina: incapacidades, prórrogas y devengos (ERP clásico 84a8402, 4e6f3d5, 5abee80)
+
+- **Incapacidad EPS/ARL según la cuenta crédito del concepto.** La cuenta débito siempre es la cuenta
+  por cobrar a la entidad (clase 1). Con crédito clase 4 (ingreso por recuperación) el asiento no
+  cambia. Con crédito clase 5 (gasto de incapacidades) se registra en bruto:
+  - Sueldos va sin la incapacidad (EPS: días 1-2 de la empresa + EPS; ARL: todo), con piso en 0.
+  - Débito al gasto de incapacidades por toda la incapacidad, a nombre del empleado.
+  - Débito a la cuenta por cobrar por lo que reconoce la entidad, a nombre de la entidad.
+  - Crédito al gasto como "menor valor del gasto por reconocimiento", a nombre del empleado.
+
+  Ejemplo: devengado $ 1.000.000, días de la empresa $ 66.667 y EPS $ 177.778. El asiento queda así:
+
+  | Cuenta                     |    Débito |   Crédito |
+  | -------------------------- | --------: | --------: |
+  | Sueldos                    | $ 755.555 |           |
+  | Gasto de incapacidades     | $ 244.445 | $ 177.778 |
+  | Cuenta por cobrar a la EPS | $ 177.778 |           |
+
+  Las cuentas al revés (débito clase 5, crédito clase 1) se rechazan con un mensaje que dice cómo
+  arreglarlas.
+
+- **Prórrogas.** Los días 1-2 de la incapacidad común son de la empresa solo en el período donde la
+  incapacidad empieza. `ausenciasEnPeriodo` devuelve `diasIncapacidadEmpresa`, y `calcularEmpleado`
+  lo usa (si no llega, son 2 días como antes). En una incapacidad pagada al 100 %, esos días no
+  cuentan en `diasIncapacidad100`.
+- **Devengos de `llx_devengos_nomina`** (auxilios, dotación, apoyo de sostenimiento, teletrabajo,
+  bonificación, indemnización, reintegro, viáticos y anticipos; se toma la última fila de cada
+  liquidación). Cada uno va al débito de la cuenta de su concepto por rol. Si tiene valor y el
+  concepto no tiene cuenta, la validación lo dice. Antes el asiento quedaba descuadrado.
+- **Advertencia de pasivos a nombre del empleado como tercero.** El NIT se compara sin puntos, sin
+  espacios y sin dígito de verificación.

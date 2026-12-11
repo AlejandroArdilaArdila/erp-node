@@ -289,6 +289,8 @@ export interface AusenciasEmpleado {
   diasIncapacidad: string;
   diasInasistenciaRem: string;
   diasIncapacidad100?: string;
+  /** Días 1-2 de la incapacidad común a cargo de la empresa en este período (prórrogas: 0). */
+  diasIncapacidadEmpresa?: string;
   origenIncapacidad?: number;
   user: number;
 }
@@ -299,7 +301,9 @@ export interface AusenciasEmpleado {
  *    cruce (sin pasar de los registrados) → diasInasistenciaRem;
  *  - inasistencia no remunerada: días calendario del cruce → dias y diasInasistencia;
  *  - incapacidad: los días registrados en proporción al cruce, con 2 decimales → dias y
- *    diasIncapacidad (y diasIncapacidad100 si es común y la empresa la paga al 100 %).
+ *    diasIncapacidad; si es común, diasIncapacidadEmpresa = los días 1-2 solo cuando la incapacidad
+ *    EMPIEZA en el período (una prórroga que viene del anterior es toda de la EPS), y
+ *    diasIncapacidad100 = el resto si la empresa la paga al 100 %.
  */
 export function ausenciasEnPeriodo(
   periodo: Periodo,
@@ -315,6 +319,7 @@ export function ausenciasEnPeriodo(
       inc: Decimal;
       rem: Decimal;
       inc100: Decimal | null;
+      incEmpresa: Decimal | null;
       origen: number | null;
     }
   >();
@@ -327,6 +332,7 @@ export function ausenciasEnPeriodo(
         inc: Decimal.CERO,
         rem: Decimal.CERO,
         inc100: conIncapacidad ? Decimal.CERO : null,
+        incEmpresa: null,
         origen: conIncapacidad ? conIncapacidad.origen : null,
       };
       acc.set(id, a);
@@ -364,7 +370,21 @@ export function ausenciasEnPeriodo(
     a.dias = a.dias.sumar(dias);
     a.inc = a.inc.sumar(dias);
     a.origen = i.origen;
-    if (i.origen === 1 && i.pagoCompleto) a.inc100 = (a.inc100 ?? Decimal.CERO).sumar(dias);
+    // Días 1-2 de la empresa solo en el período donde EMPIEZA la incapacidad común.
+    const dosDias = Decimal.desdeTexto('2');
+    const empresa =
+      i.origen === 1 && i.inicio >= periodo.inicio
+        ? dias.mayorQue(dosDias)
+          ? dosDias
+          : dias
+        : Decimal.CERO;
+    a.incEmpresa = (a.incEmpresa ?? Decimal.CERO).sumar(empresa);
+    if (i.origen === 1 && i.pagoCompleto) {
+      const resto = dias.restar(empresa);
+      a.inc100 = (a.inc100 ?? Decimal.CERO).sumar(
+        resto.mayorQue(Decimal.CERO) ? resto : Decimal.CERO,
+      );
+    }
   }
 
   const salida: Record<number, AusenciasEmpleado> = {};
@@ -375,6 +395,7 @@ export function ausenciasEnPeriodo(
       diasIncapacidad: a.inc.toString(),
       diasInasistenciaRem: a.rem.toString(),
       ...(a.inc100 !== null ? { diasIncapacidad100: a.inc100.toString() } : {}),
+      ...(a.incEmpresa !== null ? { diasIncapacidadEmpresa: a.incEmpresa.toString() } : {}),
       ...(a.origen !== null ? { origenIncapacidad: a.origen } : {}),
       user: id,
     };

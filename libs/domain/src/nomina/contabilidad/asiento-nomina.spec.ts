@@ -109,6 +109,8 @@ function fila(extra: Partial<FilaContable> = {}): FilaContable {
     incapacidadEps: C,
     incapacidadArl: C,
     incapacidad100: C,
+    incapacidadEmpresa: C,
+    devengos: {},
     salud: d(40000),
     pension: d(40000),
     fondoSolidaridad: C,
@@ -190,7 +192,17 @@ describe('asientoNomina: validación de la configuración', () => {
     if (r.ok) throw new Error('debía fallar');
     expect(r.errores.map((e) => e.detalle)).toEqual([
       "La cuenta de débito de 'Incapacidad EPS' (510506) debe ser una cuenta por cobrar (clase 1) para que la EPS quede como tercero y el recobro cruce bien. Rol 'Operativo'.",
-      "La cuenta de crédito de 'Incapacidad EPS' (250505) debe ser una cuenta de ingreso/recuperación (clase 4). Rol 'Operativo'.",
+      "La cuenta de crédito de 'Incapacidad EPS' (250505) debe ser de ingreso por recuperación (clase 4) o de gasto de incapacidades (clase 5). Rol 'Operativo'.",
+    ]);
+  });
+
+  it('incapacidad EPS con las cuentas al revés (débito gasto, crédito CxC)', () => {
+    const mal = new Map(CONCEPTOS);
+    mal.set('incapacidad_eps', concepto('Incapacidad EPS', 'DC', '519545', '138020'));
+    const r = asientoNomina(datos([fila({ incapacidadEps: d(50000) })], mal));
+    if (r.ok) throw new Error('debía fallar');
+    expect(r.errores.map((e) => e.detalle)).toEqual([
+      "Las cuentas de 'Incapacidad EPS' están al revés: débito 519545 (gasto) y crédito 138020 (cuenta por cobrar). En DÉBITO va la cuenta por cobrar a la EPS (clase 1) y en CRÉDITO el gasto de incapacidades (clase 5) o el ingreso por recuperación (clase 4). Rol 'Operativo'.",
     ]);
   });
 
@@ -325,6 +337,55 @@ describe('asientoNomina: movimientos', () => {
       'D 138020 100',
       'C 425050 100',
     ]);
+  });
+
+  it('incapacidad EPS con crédito clase 5: asiento en bruto contra el gasto de incapacidades', () => {
+    // Vector del PHP (NominaContable, 4e6f3d5): devengado 1.000.000 con 66.667 de los días 1-2 y
+    // 177.778 de la EPS → Sueldos max(0, 1000000 - 177778 - 66667) = 755.555; gasto de
+    // incapacidades 244.445 (empleado); CxC 177.778 (EPS); crédito al gasto 177.778 (empleado).
+    const gasto = new Map(CONCEPTOS);
+    gasto.set('incapacidad_eps', concepto('Incapacidad EPS', 'DC', '138020', '519545'));
+    const m = movimientos(fila({ incapacidadEps: d(177778), incapacidadEmpresa: d(66667) }), gasto);
+    const r = m.map(
+      (x) => `${x.naturaleza} ${x.cuenta} ${x.valor.toString()} ${x.idTercero} ${x.label}`,
+    );
+    expect(r).toContain('D 510506 755555 null Sueldos');
+    expect(r).toContain('D 138020 177778 100 Anticipo incapacidad EPS: Nueva EPS');
+    expect(r).toContain('D 519545 244445 null Incapacidad EPS: Nueva EPS');
+    expect(r).toContain(
+      'C 519545 177778 null Incapacidad EPS - menor valor del gasto por reconocimiento de la EPS',
+    );
+    expect(r.filter((x) => x.includes('Anticipo incapacidad EPS'))).toHaveLength(1);
+    const deb = m.filter((x) => x.naturaleza === 'D').reduce((a, x) => a.sumar(x.valor), C);
+    const cre = m.filter((x) => x.naturaleza === 'C').reduce((a, x) => a.sumar(x.valor), C);
+    expect(deb.toString()).toBe(cre.toString());
+  });
+
+  it('devengos (dotación, viáticos...) al gasto de su concepto', () => {
+    const con = new Map(CONCEPTOS);
+    con.set('dotacion', concepto('Dotación', 'D', '510551', null));
+    const m = movimientos(fila({ devengos: { dotacion: d(50000) }, totalNeto: d(970000) }), con);
+    expect(resumen(m)).toContain('D 510551 50000 Dotación');
+    const deb = m.filter((x) => x.naturaleza === 'D').reduce((a, x) => a.sumar(x.valor), C);
+    const cre = m.filter((x) => x.naturaleza === 'C').reduce((a, x) => a.sumar(x.valor), C);
+    expect(deb.toString()).toBe(cre.toString());
+  });
+
+  it('devengo con valor y sin cuenta de su concepto: error con empleado y concepto', () => {
+    const r = asientoNomina(
+      datos([fila({ devengos: { viaticos_ns: d(1234567.5) }, totalNeto: d(2154567.5) })]),
+    );
+    if (r.ok) throw new Error('debía fallar');
+    expect(r.errores.map((e) => `${e.entidad}|${e.detalle}`)).toEqual([
+      "Viáticos no salariales|La liquidación tiene Viáticos no salariales por $1.234.568 pero el concepto no tiene cuenta de Débito para el rol 'Operativo'.",
+    ]);
+  });
+
+  it('incapacidad EPS con crédito clase 4: Sueldos completo, igual que antes', () => {
+    const m = movimientos(fila({ incapacidadEps: d(177778), incapacidadEmpresa: d(66667) }));
+    const r = resumen(m);
+    expect(r).toContain('D 510506 1000000 Sueldos');
+    expect(r.some((x) => x.includes('menor valor'))).toBe(false);
   });
 });
 

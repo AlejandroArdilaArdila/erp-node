@@ -56,6 +56,33 @@ describe('calcularEmpleado (calcNetPay)', () => {
     );
     expect(n(arl.sueldoIncapacidadARL)).toBe(500000);
   });
+  it('incapacidad común: los días de la empresa vienen del servidor (prórroga = 0)', () => {
+    // calcEarnedSalary (84a8402): diasEmp = min(diasInc, diasIncapacidadEmpresa ?? 2)
+    const prorroga = calcularEmpleado(
+      {
+        salary: 3000000,
+        diasTrabajados: 10,
+        disability: 5,
+        origenIncapacidad: 1,
+        diasIncapacidadEmpresa: '0',
+      },
+      P,
+    );
+    expect(n(prorroga.sueldoIncapacidadEmpresa)).toBe(0);
+    expect(n(prorroga.sueldoIncapacidadEPS)).toBe(333350); // 5 × 100.000 × 0,6667
+    const inicio = calcularEmpleado(
+      {
+        salary: 3000000,
+        diasTrabajados: 10,
+        disability: 5,
+        origenIncapacidad: 1,
+        diasIncapacidadEmpresa: '2',
+      },
+      P,
+    );
+    expect(n(inicio.sueldoIncapacidadEmpresa)).toBe(200000);
+    expect(n(inicio.sueldoIncapacidadEPS)).toBe(200010);
+  });
   it('fondo de solidaridad quincenal: la mitad sobre el salario del mes, redondeado a decenas', () => {
     const r = calcularEmpleado({ salary: 8000000, diasTrabajados: 15 }, P);
     expect(n(r.fondoSolidaridad)).toBe(40000);

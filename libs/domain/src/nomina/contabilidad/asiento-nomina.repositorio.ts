@@ -3,6 +3,7 @@ import { type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
 import { Decimal } from '@erp/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import { entero, enteroONulo, texto } from '../comun/valores.js';
+import { type ColumnaDevengo, COLUMNAS_DEVENGO } from './asiento-nomina.js';
 import type {
   ConceptoRol,
   CuentasEntidad,
@@ -55,6 +56,10 @@ export interface FilaNominaContable {
   incapacidadEps: Decimal;
   incapacidadArl: Decimal;
   incapacidad100: Decimal;
+  /** Días 1-2 de la incapacidad común a cargo de la empresa (sueldo_incapacidad_empresa). */
+  incapacidadEmpresa: Decimal;
+  /** Devengos de llx_devengos_nomina (la última fila de la liquidación), por columna. */
+  devengos: Partial<Record<ColumnaDevengo, Decimal>>;
   salud: Decimal;
   pension: Decimal;
   fondoSolidaridad: Decimal;
@@ -187,10 +192,16 @@ export class AsientoNominaRepositorio {
               + COALESCE(nl.horas_nocturnas, 0) + COALESCE(nl.horas_festivas, 0)
               + COALESCE(nl.horas_festivas_nocturnas, 0) AS horas_extras,
             nl.sueldo_incapacidad_eps, nl.sueldo_incapacidad_arl, nl.sueldo_incapacidad_100,
-            nl.salud, nl.pension, nl.fondo_solidaridad, nl.retencion, nl.retencion_ica,
+            nl.sueldo_incapacidad_empresa, nl.salud, nl.pension, nl.fondo_solidaridad, nl.retencion, nl.retencion_ica,
             nl.total_deducido, nl.total_neto, nl.arl, nl.valor_vacaciones_periodo,
             nl.valor_licencia_periodo, nl.valor_prima_periodo, nl.intereses_cesantias,
             dn.anticipos, dn.sancion_publica, dn.sancion_privada,
+            dv.auxilios_s AS dev_auxilios_s, dv.auxilios_ns AS dev_auxilios_ns,
+            dv.dotacion AS dev_dotacion, dv.apoyo_sostenimiento AS dev_apoyo_sostenimiento,
+            dv.teletrabajo AS dev_teletrabajo, dv.bonificacion AS dev_bonificacion,
+            dv.indemnizacion AS dev_indemnizacion, dv.reintegro AS dev_reintegro,
+            dv.viaticos AS dev_viaticos, dv.viaticos_ns AS dev_viaticos_ns,
+            dv.anticipos AS dev_anticipos,
             ue.rol_nomina, ue.fk_centro_costo, ue.pensionado,
             ue.eps AS id_eps, s_eps.rowid AS t_eps, eps.descripcion AS d_eps, eps.code AS c_eps,
             ue.arl AS id_arl, s_arl.rowid AS t_arl, arl.descripcion AS d_arl, arl.code AS c_arl,
@@ -201,6 +212,8 @@ export class AsientoNominaRepositorio {
           INNER JOIN ${t('user')} u ON u.rowid = nl.fk_user
           INNER JOIN ${t('user_extrafields')} ue ON ue.fk_object = u.rowid
           LEFT JOIN ${t('deducciones_nomina')} dn ON dn.fk_nomina = nl.rowid
+          LEFT JOIN ${t('devengos_nomina')} dv ON dv.rowid = (
+            SELECT MAX(dv2.rowid) FROM ${t('devengos_nomina')} dv2 WHERE dv2.fk_nomina = nl.rowid)
           LEFT JOIN ${ss} arl ON arl.rowid = ue.arl
           LEFT JOIN ${ss} eps ON eps.rowid = ue.eps
           LEFT JOIN ${ss} caja ON caja.rowid = ue.caja
@@ -244,6 +257,8 @@ export class AsientoNominaRepositorio {
         incapacidadEps: dinero(f.sueldo_incapacidad_eps),
         incapacidadArl: dinero(f.sueldo_incapacidad_arl),
         incapacidad100: dinero(f.sueldo_incapacidad_100),
+        incapacidadEmpresa: dinero(f.sueldo_incapacidad_empresa),
+        devengos: Object.fromEntries(COLUMNAS_DEVENGO.map((c) => [c, dinero(f[`dev_${c}`])])),
         salud: dinero(f.salud),
         pension: dinero(f.pension),
         fondoSolidaridad: dinero(f.fondo_solidaridad),
@@ -682,7 +697,8 @@ export class AsientoNominaRepositorio {
     if (cuentas.length === 0) return [];
     const tercero =
       'cedula' in filtro
-        ? sql`INNER JOIN ${t('societe')} s ON s.rowid = b.fk_tercero AND s.siren = ${filtro.cedula}`
+        ? sql`INNER JOIN ${t('societe')} s ON s.rowid = b.fk_tercero
+            AND SUBSTRING_INDEX(REPLACE(REPLACE(TRIM(s.siren), '.', ''), ' ', ''), '-', 1) = ${filtro.cedula}`
         : sql`INNER JOIN ${t('societe')} s ON s.rowid = b.fk_tercero`;
     const condicion = 'idTercero' in filtro ? sql`AND b.fk_tercero = ${filtro.idTercero}` : sql``;
     const r = await filas(

@@ -9,6 +9,27 @@ import { Decimal } from '@erp/shared';
  * provisión los trae el servicio.
  */
 
+/**
+ * Devengos de llx_devengos_nomina que suman al total devengado (calcTotalEarned de nomina2.js).
+ * Cada uno va al gasto con la cuenta débito de su concepto por rol; sin ella el asiento quedaría
+ * descuadrado por ese valor. columna → [código del concepto, etiqueta] (DEVENGOS_CONCEPTO).
+ */
+export const DEVENGOS_CONCEPTO = {
+  auxilios_s: ['auxilios_salariales', 'Auxilios salariales'],
+  auxilios_ns: ['auxilios_no_salariales', 'Auxilios no salariales'],
+  dotacion: ['dotacion', 'Dotación'],
+  apoyo_sostenimiento: ['apoyo_sostenimiento', 'Apoyo de sostenimiento'],
+  teletrabajo: ['teletrabajo', 'Auxilio de teletrabajo'],
+  bonificacion: ['bonificaciones', 'Bonificaciones'],
+  indemnizacion: ['indemnizaciones', 'Indemnizaciones'],
+  reintegro: ['reintegros', 'Reintegros'],
+  viaticos: ['viaticos_salariales', 'Viáticos salariales'],
+  viaticos_ns: ['viaticos_no_salariales', 'Viáticos no salariales'],
+  anticipos: ['anticipos_nomina', 'Anticipos de nómina'],
+} as const satisfies Record<string, readonly [string, string]>;
+export type ColumnaDevengo = keyof typeof DEVENGOS_CONCEPTO;
+export const COLUMNAS_DEVENGO = Object.keys(DEVENGOS_CONCEPTO) as ColumnaDevengo[];
+
 /** Cuentas de un concepto de nómina para un rol (c_nomina_config_contable). */
 export interface ConceptoRol {
   debito: string | null;
@@ -79,6 +100,10 @@ export interface FilaContable {
   incapacidadEps: Decimal;
   incapacidadArl: Decimal;
   incapacidad100: Decimal;
+  /** Días 1-2 de la incapacidad común a cargo de la empresa (sueldo_incapacidad_empresa). */
+  incapacidadEmpresa: Decimal;
+  /** Devengos de llx_devengos_nomina (la última fila de la liquidación), por columna. */
+  devengos: Partial<Record<ColumnaDevengo, Decimal>>;
   salud: Decimal;
   pension: Decimal;
   fondoSolidaridad: Decimal;
@@ -344,6 +369,21 @@ function validarFila(f: FilaContable, d: DatosAsientoNomina, errores: ErrorAsien
       );
     }
   }
+  // Devengos (auxilios, dotación, viáticos...): suman al devengado y al neto, así que sin cuenta de
+  // gasto el asiento no cuadra. Solo se exige si el empleado tiene valor.
+  for (const col of COLUMNAS_DEVENGO) {
+    const valor = f.devengos[col] ?? CERO;
+    if (!positivo(valor)) continue;
+    const [cod, etiqueta] = DEVENGOS_CONCEPTO[col];
+    const m = mapeoRol.get(cod);
+    if (!m || !['D', 'DC'].includes(m.tipo) || vacio(m.debito)) {
+      const e = m?.label ?? etiqueta;
+      concepto(
+        e,
+        `La liquidación tiene ${e} por $${pesos(valor)} pero el concepto no tiene cuenta de Débito para el rol '${nombreRol}'.`,
+      );
+    }
+  }
   for (const [c, e] of CONCEPTOS_A_VALIDAR) {
     const m = mapeoRol.get(c);
     if (!m) {
@@ -359,8 +399,8 @@ function validarFila(f: FilaContable, d: DatosAsientoNomina, errores: ErrorAsien
     }
   }
 
-  // Incapacidades: cuentas por cobrar a la entidad (1) e ingreso/recuperación (4); al 100 % gasto
-  // (5) y por pagar al empleado (2).
+  // Incapacidades: débito a la cuenta por cobrar a la entidad (1); crédito al ingreso por
+  // recuperación (4) o al gasto de incapacidades (5); al 100 % gasto (5) y por pagar al empleado (2).
   const reglas: Array<
     [string, string, string, keyof ConceptoRol, keyof ConceptoRol, string, string]
   > = [];
@@ -390,15 +430,23 @@ function validarFila(f: FilaContable, d: DatosAsientoNomina, errores: ErrorAsien
       continue;
     }
     if (claseD === '1') {
+      // Configuración al revés (débito gasto, crédito cuenta por cobrar): se rechaza y explica.
+      if (cd[0] === '5' && cc[0] === '1') {
+        concepto(
+          label,
+          `Las cuentas de '${label}' están al revés: débito ${cd} (gasto) y crédito ${cc} (cuenta por cobrar). En DÉBITO va la cuenta por cobrar a la ${entidad} (clase 1) y en CRÉDITO el gasto de incapacidades (clase 5) o el ingreso por recuperación (clase 4). Rol '${nombreRol}'.`,
+        );
+        continue;
+      }
       if (cd[0] !== '1')
         concepto(
           label,
           `La cuenta de débito de '${label}' (${cd}) debe ser una cuenta por cobrar (clase 1) para que la ${entidad} quede como tercero y el recobro cruce bien. Rol '${nombreRol}'.`,
         );
-      if (cc[0] !== '4')
+      if (cc[0] !== '4' && cc[0] !== '5')
         concepto(
           label,
-          `La cuenta de crédito de '${label}' (${cc}) debe ser una cuenta de ingreso/recuperación (clase 4). Rol '${nombreRol}'.`,
+          `La cuenta de crédito de '${label}' (${cc}) debe ser de ingreso por recuperación (clase 4) o de gasto de incapacidades (clase 5). Rol '${nombreRol}'.`,
         );
     } else {
       if (cd[0] !== '5')
@@ -515,9 +563,25 @@ function movimientosFila(f: FilaContable, d: DatosAsientoNomina): MovimientoNomi
   const sumaDed = f.deduccionesConCuenta.reduce((a, b) => a.sumar(b.valor), CERO);
   const sumaLib = f.libranzas.reduce((a, b) => a.sumar(b.valor), CERO);
 
+  // Esquema de incapacidades según la cuenta crédito del concepto:
+  //  - clase 4 (ingreso por recuperación): el sueldo completo en Sueldos, CxC (entidad) contra el
+  //    ingreso (entidad). Igual que siempre.
+  //  - clase 5 (gasto de incapacidades): Sueldos sin los días de incapacidad; débito al gasto de
+  //    incapacidades por toda la incapacidad (empleado), débito a la CxC por lo que reconoce la
+  //    entidad (entidad) y crédito al mismo gasto por ese valor como menor valor (empleado).
+  const incEps = mapeo.get('incapacidad_eps');
+  const incArl = mapeo.get('incapacidad_arl');
+  const esGasto = (c: ConceptoRol | undefined) => (c?.credito ?? '').trim().startsWith('5');
+  const epsComoGasto = esGasto(incEps);
+  const arlComoGasto = esGasto(incArl);
+  let sueldoGasto = f.salarioDevengado;
+  if (epsComoGasto) sueldoGasto = sueldoGasto.restar(f.incapacidadEps.sumar(f.incapacidadEmpresa));
+  if (arlComoGasto) sueldoGasto = sueldoGasto.restar(f.incapacidadArl);
+  sueldoGasto = max0(sueldoGasto);
+
   // ── Débitos ──
   const debito: Array<[string, Decimal]> = [
-    ['sueldo', f.salarioDevengado],
+    ['sueldo', sueldoGasto],
     ['horas_extras', f.horasExtras],
     ['auxilio_transporte', f.auxilioTransporte],
     ['bonificaciones', max0(f.bonoOcasional.sumar(f.bono).restar(sumaBono))],
@@ -569,8 +633,6 @@ function movimientosFila(f: FilaContable, d: DatosAsientoNomina): MovimientoNomi
     }
     debito[8] = ['vacaciones_consolidadas', CERO];
   }
-  const incEps = mapeo.get('incapacidad_eps');
-  const incArl = mapeo.get('incapacidad_arl');
   if (positivo(f.incapacidadEps) && incEps && !vacio(incEps.debito)) {
     mov(
       incEps.debito,
@@ -589,6 +651,15 @@ function movimientosFila(f: FilaContable, d: DatosAsientoNomina): MovimientoNomi
       terceroIncapacidad(incArl.debito, f.arl.idTercero),
     );
   }
+  // Esquema de gasto (clase 5): toda la incapacidad al gasto de incapacidades, a nombre del
+  // empleado (EPS: días 1-2 de la empresa + lo de la EPS; ARL: todo desde el día 1).
+  const totalEps = f.incapacidadEmpresa.sumar(f.incapacidadEps);
+  if (epsComoGasto && incEps && positivo(totalEps)) {
+    mov(incEps.credito ?? '', totalEps, 'D', `Incapacidad EPS: ${f.eps.nombre ?? ''}`);
+  }
+  if (arlComoGasto && incArl && positivo(f.incapacidadArl)) {
+    mov(incArl.credito ?? '', f.incapacidadArl, 'D', `Incapacidad ARL: ${f.arl.nombre ?? ''}`);
+  }
   if (positivo(f.incapacidad100) && !vacio(incEps?.debito100)) {
     mov(
       incEps?.debito100 as string,
@@ -605,6 +676,15 @@ function movimientosFila(f: FilaContable, d: DatosAsientoNomina): MovimientoNomi
     }
   }
   for (const b of f.bonosConCuenta) mov(b.cuenta, b.valor, 'D', b.label);
+  // Devengos de la liquidación, cada uno al gasto de su concepto (validado arriba).
+  for (const col of COLUMNAS_DEVENGO) {
+    const valor = f.devengos[col] ?? CERO;
+    const [cod, etiqueta] = DEVENGOS_CONCEPTO[col];
+    const m = mapeo.get(cod);
+    if (positivo(valor) && m && !vacio(m.debito)) {
+      mov(m.debito, valor, 'D', m.label || etiqueta);
+    }
+  }
   const cArl = ent(f.arl);
   const cAfp = ent(f.afp);
   const cCaja = ent(f.caja);
@@ -650,7 +730,26 @@ function movimientosFila(f: FilaContable, d: DatosAsientoNomina): MovimientoNomi
   }
 
   // ── Créditos ──
-  if (positivo(f.incapacidadEps) && incEps && !vacio(incEps.credito)) {
+  // Esquema de gasto (clase 5): lo que reconoce la entidad disminuye el gasto de incapacidades (a
+  // nombre del empleado); la CxC a la entidad ya va en los débitos.
+  if (positivo(f.incapacidadEps) && epsComoGasto && incEps) {
+    mov(
+      incEps.credito ?? '',
+      f.incapacidadEps,
+      'C',
+      'Incapacidad EPS - menor valor del gasto por reconocimiento de la EPS',
+    );
+  }
+  if (positivo(f.incapacidadArl) && arlComoGasto && incArl) {
+    mov(
+      incArl.credito ?? '',
+      f.incapacidadArl,
+      'C',
+      'Incapacidad ARL - menor valor del gasto por reconocimiento de la ARL',
+    );
+  }
+  // Esquema de ingreso (clase 4): CxC contra el ingreso por recuperación, a nombre de la entidad.
+  if (positivo(f.incapacidadEps) && !epsComoGasto && incEps && !vacio(incEps.credito)) {
     mov(
       incEps.credito,
       f.incapacidadEps,
@@ -659,7 +758,7 @@ function movimientosFila(f: FilaContable, d: DatosAsientoNomina): MovimientoNomi
       terceroIncapacidad(incEps.credito, f.eps.idTercero),
     );
   }
-  if (positivo(f.incapacidadArl) && incArl && !vacio(incArl.credito)) {
+  if (positivo(f.incapacidadArl) && !arlComoGasto && incArl && !vacio(incArl.credito)) {
     mov(
       incArl.credito,
       f.incapacidadArl,

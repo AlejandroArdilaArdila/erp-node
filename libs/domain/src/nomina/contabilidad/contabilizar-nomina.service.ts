@@ -300,7 +300,8 @@ export class ContabilizarNominaService {
     for (const e of await this.repo.empleadosPasivos(tx, id)) {
       const cuentas = porRol.get(e.rol);
       if (!cuentas) continue;
-      const cedula = e.cedula.trim();
+      // Solo los dígitos: el NIT del tercero se compara sin puntos, espacios ni dígito de verificación.
+      const cedula = e.cedula.replace(/\D/g, '');
       if (cedula !== '') {
         for (const s of await this.repo.saldosTercero(tx, [...cuentas.keys()], { cedula })) {
           out.push(
