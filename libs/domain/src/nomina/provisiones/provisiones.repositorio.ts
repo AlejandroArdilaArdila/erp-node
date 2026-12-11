@@ -210,6 +210,38 @@ export class ProvisionesRepositorio {
   }
 
   /**
+   * Fecha del primer egreso validado (estado 10) con que se pagó la prima de "Crear Primas" de cada
+   * empleado y semestre (NominaContable::primaSemestrePagadaConEgreso). Clave `fk_user-año-semestre`;
+   * sin egresos instalados, vacío.
+   */
+  async pagosPrimaConEgreso(
+    ej: LegacyEjecutor,
+    claves: ReadonlyArray<{ idUsuario: number; anio: number; semestre: number }>,
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (claves.length === 0) return out;
+    const tablas = await this.tablas([TABLAS_PROVISIONES.egresos], ej);
+    if (!tablas.has(TABLAS_PROVISIONES.egresos)) return out;
+    const ids = [...new Set(claves.map((c) => c.idUsuario))];
+    const anios = [...new Set(claves.map((c) => c.anio))];
+    const filas = await this.filas(
+      ej,
+      sql`SELECT p.fk_user, YEAR(p.fecha) AS anio, p.semestre,
+                 ${diaSql(sql`MIN(ce.fecha_recibido)`)} AS fecha
+          FROM ${t('prima')} p
+          INNER JOIN ${t('integros_comprobantes_egresos')} ce
+            ON ce.rowid = p.fk_egreso AND ce.estado = 10
+          WHERE p.fk_user IN (${listaIds(ids)}) AND YEAR(p.fecha) IN (${listaIds(anios)})
+          GROUP BY p.fk_user, YEAR(p.fecha), p.semestre`,
+    );
+    for (const f of filas) {
+      const fecha = texto(f.fecha);
+      if (fecha) out.set(`${entero(f.fk_user)}-${entero(f.anio)}-${entero(f.semestre)}`, fecha);
+    }
+    return out;
+  }
+
+  /**
    * Vacaciones compensadas en dinero (vacaciones_trabajadas = 1) de los empleados que inician en
    * el rango, sin las que ya se pagaron por anticipado (anticipo vigente con egreso validado).
    */

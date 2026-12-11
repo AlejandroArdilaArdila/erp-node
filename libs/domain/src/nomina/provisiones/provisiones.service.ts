@@ -40,8 +40,10 @@ import {
   type Guardado,
   hayMovimiento,
   type LiquidacionContratoFila,
+  primaPagadaConEgreso,
   provisionDeFila,
   refProvision,
+  semestrePrimaDeNomina,
   totalesTexto,
   txt,
 } from './provisiones.js';
@@ -182,6 +184,13 @@ export class ProvisionesService {
         );
       }
     }
+    // La prima del semestre ya pagada con egreso no se provisiona en las nóminas que llegan a la
+    // fecha del pago (calcularProvisionesEmpleado).
+    const claves = crudas.flatMap((f) => {
+      const s = semestrePrimaDeNomina(texto(f.periodo_inicio) ?? '');
+      return s ? [{ idUsuario: entero(f.fk_user), ...s }] : [];
+    });
+    const pagosPrima = await this.repo.pagosPrimaConEgreso(ej, claves);
     return crudas.map((f): FilaNominaMes => {
       const vac = flotante(f.valor_vacaciones_periodo);
       const u = entero(f.fk_user);
@@ -205,6 +214,12 @@ export class ProvisionesService {
         totalDevengado: flotante(f.total_devengado),
         auxilioTransporte: flotante(f.auxilio_transporte),
         primaPagada: flotante(f.valor_prima_periodo),
+        primaPagadaConEgreso: (() => {
+          const s = semestrePrimaDeNomina(ini);
+          return s
+            ? primaPagadaConEgreso(ini, fin, pagosPrima.get(`${u}-${s.anio}-${s.semestre}`) ?? null)
+            : false;
+        })(),
         vacacionesPagadas: vac,
         vacacionesCompensadas: comp,
         interesesPagados: flotante(f.intereses_cesantias),

@@ -16,7 +16,9 @@ import {
   fmtPesos,
   hayMovimiento,
   type LiquidacionContratoFila,
+  primaPagadaConEgreso,
   refProvision,
+  semestrePrimaDeNomina,
   totalesVacios,
 } from './provisiones.js';
 
@@ -117,6 +119,37 @@ describe('Provisiones: lo esperado del mes (calcularEsperado)', () => {
     expect(x?.riesgos_laborales?.formula).toBe('ARL = Clase I 0,522% × $900.000 = $4.698');
     expect(x?.riesgos_laborales?.motivo_codigo).toBeNull();
     expect(hayMovimiento(e)).toBe(true);
+  });
+
+  it('prima del semestre pagada con egreso: $0 con su explicación (primaSemestrePagadaConEgreso)', () => {
+    const e = esperadoMes({
+      filas: [fila({ primaPagadaConEgreso: true }), fila({})],
+      liquidaciones: LIQS,
+      liquidacionesContrato: [],
+      retiradosAntes: [],
+      config: cfg,
+      explicar: true,
+    });
+    const [a, b] = e.empleados;
+    expect(a?.valores.prima_servicios.toString()).toBe('0');
+    expect(a?.explicacion?.prima_servicios?.motivo_codigo).toBe('PRIMA_PAGADA');
+    expect(a?.explicacion?.prima_servicios?.motivo_texto).toBe(
+      'La prima del semestre ya se pagó completa con egreso: no se provisiona.',
+    );
+    // La base de prestaciones no cambia (la prima no se pagó en esta nómina)
+    expect(a?.base_prestaciones.toString()).toBe(b?.base_prestaciones.toString());
+    expect(b?.valores.prima_servicios.mayorQue(d(0))).toBe(true);
+  });
+
+  it('primaPagadaConEgreso: solo nóminas que terminan el día del pago o después', () => {
+    expect(semestrePrimaDeNomina('2026-06-30')).toEqual({ anio: 2026, semestre: 1 });
+    expect(semestrePrimaDeNomina('2026-07-01 00:00:00')).toEqual({ anio: 2026, semestre: 2 });
+    expect(semestrePrimaDeNomina('')).toBeNull();
+    expect(primaPagadaConEgreso('2026-12-01', '2026-12-15', '2026-12-10')).toBe(true);
+    expect(primaPagadaConEgreso('2026-12-01', '2026-12-15', '2026-12-15')).toBe(true);
+    expect(primaPagadaConEgreso('2026-11-16', '2026-11-30', '2026-12-10')).toBe(false);
+    expect(primaPagadaConEgreso('2026-12-01', '', '2026-12-01')).toBe(true);
+    expect(primaPagadaConEgreso('2026-12-01', '2026-12-15', null)).toBe(false);
   });
 
   it('prima e intereses pagados no se provisionan; menos de $1 de intereses no cuenta', () => {

@@ -213,3 +213,21 @@ administradores). El acta se descarga si Dolibarr ya la generó; generarla y uni
 - Falta la tabla por días en la web: casillas de un solo tipo por día, botón para limpiar el día y
   la etiqueta «Cómo se paga». Hoy el liquidador web digita horas por tipo, y la jornada por día
   (turnos, `prefetchRecargosRotativos`) aún no entra al cálculo (pendiente N3d).
+
+## Provisión de la prima ya pagada con egreso (ERP clásico c48079b)
+
+Si la prima de "Crear Primas" (que cubre hasta el cierre del semestre) se pagó con un egreso
+validado, las nóminas que **terminan el día del pago o después** ya no la provisionan: la nota de
+causación de ese pago llevó al gasto lo que faltaba. Las nóminas que terminaron antes sí provisionan
+(esa provisión es la que consume el pago). Los anticipos de prima no cuentan: solo pagan lo causado.
+
+- Regla pura: `primaPagadaConEgreso(periodoInicio, periodoFin, fechaPago)` y
+  `semestrePrimaDeNomina` en `provisiones/provisiones.ts`; `provisionFila` recibe
+  `primaPagadaConEgreso` (prestaciones).
+- La fecha del pago es el primer `fecha_recibido` de los egresos validados (estado 10) enlazados a
+  `llx_prima.fk_egreso` del empleado, año y semestre (`pagosPrimaConEgreso`).
+- Aplica igual en el asiento de la nómina, en Provisiones (fila APR) y en la explicación de cada
+  valor (`PRIMA_PAGADA`: «La prima del semestre ya se pagó completa con egreso: no se provisiona.»).
+
+Ejemplo: prima del 2.º semestre pagada con egreso el 10/12/2026. La quincena del 16 al 30/11 provisiona
+$ 83.300 (base $ 1.000.000 × 8,33 %); la del 1 al 15/12 provisiona $ 0.

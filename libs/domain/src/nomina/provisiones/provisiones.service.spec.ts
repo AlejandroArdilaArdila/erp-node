@@ -39,6 +39,7 @@ function crear(sobre: Record<string, unknown> = {}) {
     tablas: vi.fn(async (n: string[]) => new Set(n)),
     liquidacionesMes: vi.fn(async () => [{ rowid: 10, ref: 'LIQ-1', status: 2 }]),
     filasNomina: vi.fn(async () => [filaNomina]),
+    pagosPrimaConEgreso: vi.fn(async () => new Map<string, string>()),
     vacacionesCompensadas: vi.fn(async () => [
       { fk_user: 3, inicia: '2026-12-05', valor_vacaciones: '100000' },
       { fk_user: 3, inicia: '2026-12-20', valor_vacaciones: '999' }, // fuera del período
@@ -278,5 +279,27 @@ describe('ProvisionesService (ProvisionesNomina / api_provisiones)', () => {
       status: false,
       msg: 'No se pudo recalcular la provisión de 2026-01: recalcúlela desde Provisiones.',
     });
+  });
+  it('prima del semestre pagada con egreso: no se provisiona desde la nómina que llega a la fecha del pago', async () => {
+    const nov = {
+      ...filaNomina,
+      rowid: 2,
+      periodo_inicio: '2026-11-16',
+      periodo_fin: '2026-11-30',
+    };
+    const { servicio, repo } = crear({
+      filasNomina: vi.fn(async () => [nov, filaNomina]),
+      // Pagada con el egreso del 2026-12-10 (NominaContable::primaSemestrePagadaConEgreso)
+      pagosPrimaConEgreso: vi.fn(async () => new Map([['3-2026-2', '2026-12-10']])),
+    });
+    const p = await servicio.provisionesLiquidacion('tx' as never, 10);
+    expect(repo.pagosPrimaConEgreso).toHaveBeenCalledWith('tx', [
+      { idUsuario: 3, anio: 2026, semestre: 2 },
+      { idUsuario: 3, anio: 2026, semestre: 2 },
+    ]);
+    // Antes del pago sí provisiona (base prestaciones 1.000.000 × 8,33 %)
+    expect(p.get(2)?.prima.toString()).toBe('83300');
+    // La quincena que termina el 15/12 ya alcanza el pago: $0
+    expect(p.get(1)?.prima.toString()).toBe('0');
   });
 });

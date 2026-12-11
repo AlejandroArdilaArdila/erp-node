@@ -134,6 +134,8 @@ export interface FilaNominaMes {
   totalDevengado: Decimal;
   auxilioTransporte: Decimal;
   primaPagada: Decimal;
+  /** La prima del semestre ya se pagó con egreso hasta el fin de esta nómina (`primaPagadaConEgreso`). */
+  primaPagadaConEgreso?: boolean;
   vacacionesPagadas: Decimal;
   /** Vacaciones compensadas en dinero incluidas en `vacacionesPagadas` (vacacionesCompensadasFila). */
   vacacionesCompensadas: Decimal;
@@ -220,6 +222,35 @@ export interface EsperadoMes {
   avisos: string[];
 }
 
+/**
+ * Año y semestre de la prima que cubre una nómina, por el mes de su inicio
+ * (NominaContable::primaSemestrePagadaConEgreso). null si la fecha no es válida.
+ */
+export function semestrePrimaDeNomina(
+  periodoInicio: string,
+): { anio: number; semestre: 1 | 2 } | null {
+  const m = /^(\d{4})-(\d{2})-\d{2}/.exec(periodoInicio);
+  if (!m) return null;
+  return { anio: Number(m[1]), semestre: Number(m[2]) <= 6 ? 1 : 2 };
+}
+
+/**
+ * ¿La prima del semestre (Crear Primas, que cubre hasta el cierre) ya se pagó con un egreso
+ * validado en una fecha que esta nómina alcanza? Solo las nóminas que terminan el día del pago o
+ * después dejan de provisionarla: las anteriores sí provisionan (es la provisión que consume el
+ * pago). `fechaPago` es la del primer egreso validado de esa prima (null = sin pagar con egreso).
+ * Los anticipos no cuentan: pagan solo lo causado.
+ */
+export function primaPagadaConEgreso(
+  periodoInicio: string,
+  periodoFin: string,
+  fechaPago: string | null,
+): boolean {
+  if (!fechaPago || !semestrePrimaDeNomina(periodoInicio)) return false;
+  const fin = (periodoFin || periodoInicio).slice(0, 10);
+  return fin >= fechaPago.slice(0, 10);
+}
+
 /** Valores de la fila APR que aporta una fila de nómina. */
 function valoresFila(p: ProvisionFila, totalDevengado: Decimal): Totales {
   return {
@@ -248,6 +279,7 @@ export function provisionDeFila(f: FilaNominaMes, cfg: ConfigProvisiones): Provi
       totalDevengado: f.totalDevengado,
       auxilioTransporte: f.auxilioTransporte,
       primaPagada: f.primaPagada,
+      primaPagadaConEgreso: f.primaPagadaConEgreso === true,
       vacacionesPagadas: f.vacacionesPagadas,
       vacacionesCompensadas: f.vacacionesCompensadas,
       interesesPagados: interesesPagados(f) ? f.interesesPagados : CERO,
@@ -438,13 +470,23 @@ export function explicarFila(
         'PRIMA_PAGADA',
         `La prima se pagó en esta liquidación (${P(f.primaPagada)}): no se provisiona y se cancela la provisión acumulada.`,
       )
-    : ex(
-        c.prima,
-        c.basePrestaciones,
-        'Base prestaciones',
-        t.prima,
-        `Prima = Base prestaciones ${P(c.basePrestaciones)} × ${fmtPct(t.prima)} = ${P(c.prima)}`,
-      );
+    : f.primaPagadaConEgreso === true
+      ? ex(
+          CERO,
+          c.basePrestaciones,
+          'Base prestaciones',
+          t.prima,
+          'Prima = $0',
+          'PRIMA_PAGADA',
+          'La prima del semestre ya se pagó completa con egreso: no se provisiona.',
+        )
+      : ex(
+          c.prima,
+          c.basePrestaciones,
+          'Base prestaciones',
+          t.prima,
+          `Prima = Base prestaciones ${P(c.basePrestaciones)} × ${fmtPct(t.prima)} = ${P(c.prima)}`,
+        );
 
   const tomo = vacPagadas.mayorQue(CERO);
   out.provision_vacaciones = ex(
