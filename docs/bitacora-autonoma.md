@@ -1585,3 +1585,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   la API y la web y se recargó erp-node-mercaboy. Health ok; sin sesión `GET/POST
   /api/web/presupuestos/:id/correo` responden 401 y 403; la ficha del presupuesto usa el panel
   común de correo. Sin GRANT nuevo.
+
+- **Correo CO4d nómina publicada (2026-12-11):** con la autorización del usuario, desprendibles y
+  avisos de dotación por la cola de correo (d4d83fb, mezcla ba88860). Health ok; rutas de correo de
+  desprendibles 401/403 sin sesión; la web trae el panel nuevo; sin errores en pm2. Sin GRANT.
