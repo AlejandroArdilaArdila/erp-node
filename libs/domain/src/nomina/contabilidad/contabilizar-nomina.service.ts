@@ -13,7 +13,6 @@ import { ProvisionesService } from '../provisiones/provisiones.service.js';
 import {
   advertenciaFondo,
   advertenciaTerceroEmpleado,
-  asientoNomina,
   descuadresPorEmpleado,
   type ErrorAsiento,
   errorPartidaDobleNomina,
@@ -22,6 +21,7 @@ import {
   ordenLibro,
   semestrePrimaAlValidar,
 } from './asiento-nomina.js';
+import { asientoNomina } from './asiento-nomina-movimientos.reglas.js';
 import { AsientoNominaRepositorio, type CabeceraNomina } from './asiento-nomina.repositorio.js';
 
 const DOC_TYPE = 'nomina';

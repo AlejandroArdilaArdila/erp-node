@@ -3,14 +3,15 @@ import { type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
 import { Decimal } from '@erp/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import { entero, enteroONulo, texto } from '../comun/valores.js';
-import { type ColumnaDevengo, COLUMNAS_DEVENGO } from './asiento-nomina.js';
-import type {
-  ConceptoRol,
-  CuentasEntidad,
-  EntidadEmpleado,
-  LibranzaPagada,
-  LineaConCuenta,
-  MovimientoNomina,
+import {
+  type ColumnaDevengo,
+  COLUMNAS_DEVENGO,
+  type ConceptoRol,
+  type CuentasEntidad,
+  type EntidadEmpleado,
+  type LibranzaPagada,
+  type LineaConCuenta,
+  type MovimientoNomina,
 } from './asiento-nomina.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
