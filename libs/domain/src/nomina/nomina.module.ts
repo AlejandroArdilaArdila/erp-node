@@ -75,6 +75,9 @@ import { NominasConsultasService } from './liquidacion/nominas-consultas.service
 import { NominasService } from './liquidacion/nominas.service.js';
 import { RecalculoProvisionNomina } from './liquidacion/recalculo-provision.js';
 import { LiquidacionDatosRepositorio } from './liquidacion-datos/liquidacion-datos.repositorio.js';
+import { LiquidacionDatosBorradorService } from './liquidacion-datos/liquidacion-datos-borrador.service.js';
+import { LiquidacionDatosPeriodoService } from './liquidacion-datos/liquidacion-datos-periodo.service.js';
+import { LiquidacionDatosRecurrentesService } from './liquidacion-datos/liquidacion-datos-recurrentes.service.js';
 import { LiquidacionDatosService } from './liquidacion-datos/liquidacion-datos.service.js';
 import { OrigenAnticipoVacaciones } from './pagos/origen-anticipo-vacaciones.js';
 import { OrigenCesantiasFondo } from './pagos/origen-cesantias-fondo.js';
@@ -140,6 +143,9 @@ const ASISTENCIA = [
 /** Etapa 4: datos de la pantalla de liquidación, guardar y gestionar nóminas, conceptos. */
 const LIQUIDACION = [
   LiquidacionDatosRepositorio,
+  LiquidacionDatosRecurrentesService,
+  LiquidacionDatosBorradorService,
+  LiquidacionDatosPeriodoService,
   LiquidacionDatosService,
   LiquidacionRepositorio,
   LiquidacionDetalleRepositorio,
