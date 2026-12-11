@@ -1597,3 +1597,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Correo CO5b envío masivo en el resto de listados publicada (2026-12-11):** con la
   autorización del usuario (ae3e4b4). Health ok; el botón común está en los 7 listados de la web;
   sin errores en pm2. Sin GRANT. Plan de correo CO1–CO5 completo.
+
+- **Pie del menú publicado (2026-12-11):** con la autorización del usuario, Powered by Integros 365
+  con enlace a integros365.com y versión v0.1.0 (d936033) y favicon.png (1c9c03a). El sitio sirve
+  integros365.png, integros365-icono.png y favicon.png (200); index.html pide favicon.png.
