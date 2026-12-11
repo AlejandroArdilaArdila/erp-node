@@ -1,24 +1,28 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import {
-  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
-import { ConstantesService, CorreoDolibarrService } from '@erp/domain/configuracion';
+import { ConstantesService } from '@erp/domain/configuracion';
+import {
+  type CorreoEncolado,
+  type DocumentoCorreo,
+  EnvioDocumentoService,
+  fechaCorreo,
+  pesosCorreo,
+  type PreparacionCorreo,
+  textoAHtml,
+} from '@erp/domain/correo';
 import { dolConcatDesc, esHtml, logoEmpresaPdf } from '@erp/dolibarr';
 import { AppConfig } from '@erp/shared';
-import { z } from 'zod';
 import type { TienePermisoFactura } from './facturas-web.service.js';
 import {
   type ConfigCorreoPresupuesto,
   type DatosCorreoPresupuesto,
-  sustituirCorreo,
   urlFirmaPresupuesto,
   variablesCorreo,
 } from './presupuesto-correo.js';
@@ -43,8 +47,6 @@ const activa = (v: string | undefined) => !!v && v.trim() !== '' && v.trim() !==
 /** filter_var(FILTER_VALIDATE_EMAIL), suficiente para un destinatario. */
 const correoValido = (c: string) =>
   /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[A-Za-z]{2,}$/.test(c);
-/** dol_string_nospecial($nombre, ' ', array(',')): la coma separa direcciones. */
-const sinComas = (t: string) => t.replace(/,/g, ' ');
 /** dolGetFirstLastname con MAIN_FIRSTNAME_NAME_POSITION = 0: «nombre apellido». */
 const nombreCompleto = (nombre: string, apellido: string) =>
   `${nombre.trim()}${nombre.trim() && apellido.trim() ? ' ' : ''}${apellido.trim()}`;
@@ -114,55 +116,24 @@ export function variablesPresupuesto(p: PresupuestoDocumento): VariablesPresupue
   };
 }
 
-const DESTINATARIO = z.union([z.literal('thirdparty'), z.number().int().positive()]);
-const ENTRADA_CORREO = z
-  .object({
-    remitente: z.enum(['user', 'company', 'robot']),
-    destinatarios: z.array(DESTINATARIO).max(50).default([]),
-    paraLibre: z.string().trim().max(1000).default(''),
-    copia: z.string().trim().max(1000).default(''),
-    asunto: z.string().trim().min(1, 'Escriba el asunto.').max(255),
-    mensaje: z.string().max(500_000),
-    adjuntar: z.boolean().default(true),
-    plantilla: z.number().int().positive().nullish(),
-  })
-  .strict();
-
-/** Formulario del correo (presend de la ficha de cotizaciones). */
-export interface FormularioCorreoPresupuesto {
-  remitentes: Array<{ tipo: 'user' | 'company' | 'robot'; etiqueta: string }>;
-  remitente: 'user' | 'company' | 'robot' | null;
-  destinatarios: Array<{ id: 'thirdparty' | number; etiqueta: string }>;
-  seleccionados: Array<'thirdparty' | number>;
-  plantillas: Array<{ id: number; etiqueta: string }>;
-  plantilla: number | null;
-  asunto: string;
-  mensaje: string;
-  adjunto: string | null;
-  /** Variables que quedaron sin reemplazar en el asunto o el mensaje. */
-  sinReemplazar: string[];
-}
-
 /**
  * PDF del presupuesto (formato cotizacion_simple de integros) y su envío por correo (el
  * «Enviar correo» de la ficha de cotizaciones: plantilla propal_send, destinatarios del cliente,
  * el PDF adjunto, el evento AC_PROPAL_SENTBYMAIL y la auditoría). El PDF se genera al pedirlo y
  * no se guarda en los documentos del presupuesto.
  *
- * Corrige integros: los destinatarios elegidos solo pueden ser el cliente y sus contactos (la
- * ficha aceptaba el id de cualquier contacto); el correo sale antes de registrar el evento, fuera
- * de la transacción (como Dolibarr), y un fallo del proveedor de correo no muestra su texto interno.
+ * El correo va a la cola del módulo de correo (CO4c2): cuenta del tipo de documento, plantillas,
+ * historial y reintentos; el evento y la auditoría se registran al encolar, fuera de cualquier
+ * transacción con el proveedor de correo.
  */
 @Injectable()
 export class PresupuestosDocumentoService {
-  private readonly logger = new Logger(PresupuestosDocumentoService.name);
-
   constructor(
     private readonly presupuestos: PresupuestosService,
     private readonly repositorio: PresupuestosDocumentoRepositorio,
     private readonly edicion: PresupuestosEdicionService,
     private readonly constantes: ConstantesService,
-    private readonly correo: CorreoDolibarrService,
+    private readonly envio: EnvioDocumentoService,
     private readonly config: AppConfig,
   ) {}
 
@@ -289,213 +260,124 @@ export class PresupuestosDocumentoService {
   // ── Correo ───────────────────────────────────────────────────────────────────────────────
 
   /**
-   * El formulario del correo como lo abre la ficha (action=presend&mode=init): remitentes,
-   * destinatarios (el cliente y sus contactos; preseleccionados los contactos externos del
-   * presupuesto o, si no hay, el cliente), la plantilla por defecto (o la elegida) con sus
-   * variables reemplazadas y el PDF adjunto si la plantilla lo pide.
+   * El correo del presupuesto para el panel «Enviar por correo» (CO4c2): plantilla propal_send
+   * (o la sugerida) con las variables del ERP clásico (__PROPAL_LINES_TABLE__, enlace de firma en
+   * línea…), los contactos externos del presupuesto (o el cliente) como destinatarios y el PDF.
    */
-  async formularioCorreo(
+  async prepararCorreo(
     actor: UsuarioAutenticado,
     id: number,
-    plantillaElegida: number | null,
     tiene: TienePermisoFactura,
-  ): Promise<FormularioCorreoPresupuesto> {
-    const { p, u, cfg, url } = await this.previoCorreo(actor, id, tiene);
-    const plantillas = await this.repositorio.plantillas(actor.id, actor.entity);
-    // null: la predeterminada (defaultfortype); 0: ninguna, con los textos de Dolibarr.
-    const plantilla =
-      plantillaElegida === null
-        ? plantillas.find((x) => x.predeterminada)
-        : plantillas.find((x) => x.id === plantillaElegida);
-    if (plantillaElegida !== null && plantillaElegida !== 0 && !plantilla) {
-      throw new NotFoundException({ error: 'La plantilla de correo no existe.' });
-    }
-    // Sin plantilla: los textos de Dolibarr (SendPropalRef y PredefinedMailContentSendProposal).
-    const asuntoBase = plantilla?.asunto || 'Presentación de propuesta comercial __REF__';
-    const mensajeBase =
-      plantilla?.contenido ||
-      'Hola\n\nEn el archivo adjunto encontrará la propuesta comercial __REF__\n\nAtentamente\n\n__SENDEREMAIL_SIGNATURE__';
-    const valores = variablesCorreo(await this.datosCorreo(p, u, url), configCorreo(cfg));
-    const asunto = sustituirCorreo(asuntoBase, valores);
-    const mensaje = sustituirCorreo(mensajeBase, valores);
-
-    const remitentes = this.remitentes(u, cfg);
-    const porDefecto = (cfg.get('MAIN_MAIL_DEFAULT_FROMTYPE') || 'user') as
-      'user' | 'company' | 'robot';
-    const contactos = await this.repositorio.contactosCliente(p.cliente.id);
-    const destinatarios: FormularioCorreoPresupuesto['destinatarios'] = [];
-    if (p.cliente.correo) {
-      destinatarios.push({
-        id: 'thirdparty',
-        etiqueta: `${p.cliente.nombre} <${p.cliente.correo}>`,
-      });
-    }
-    for (const c of contactos) {
-      destinatarios.push({
-        id: c.id,
-        etiqueta: `${nombreCompleto(c.nombre, c.apellido)} <${c.correo}>`,
-      });
-    }
-    const externos = new Set(await this.repositorio.contactosPresupuesto(id));
-    let seleccionados: Array<'thirdparty' | number> = contactos
-      .filter((c) => externos.has(c.id))
-      .map((c) => c.id);
-    if (seleccionados.length === 0 && p.cliente.correo) seleccionados = ['thirdparty'];
-    const adjuntar = plantilla ? plantilla.adjuntar : true;
-    return {
-      remitentes,
-      remitente: remitentes.some((r) => r.tipo === porDefecto)
-        ? porDefecto
-        : (remitentes[0]?.tipo ?? null),
-      destinatarios,
-      seleccionados,
-      plantillas: plantillas.map((x) => ({ id: x.id, etiqueta: x.etiqueta })),
-      plantilla: plantilla?.id ?? null,
-      asunto: asunto.texto,
-      mensaje: mensaje.texto,
-      adjunto: adjuntar ? nombreArchivo(p.ref) : null,
-      sinReemplazar: [...new Set([...asunto.sinReemplazar, ...mensaje.sinReemplazar])],
-    };
+    idPlantilla: number | null,
+  ): Promise<PreparacionCorreo> {
+    const { doc } = await this.documentoCorreo(actor, id, tiene);
+    return this.envio.preparar(actor, doc, idPlantilla);
   }
 
-  /** action=send: envía el correo y después registra el evento y la auditoría. */
+  /**
+   * Deja el correo en la cola (con la copia oculta automática MAIN_MAIL_AUTOCOPY_PROPOSAL_TO) y
+   * registra el evento AC_PROPAL_SENTBYMAIL y la auditoría al encolar; el historial del correo
+   * dice si salió.
+   */
   async enviarCorreo(
     actor: UsuarioAutenticado,
     id: number,
-    entrada: unknown,
+    cuerpo: unknown,
     tiene: TienePermisoFactura,
-  ): Promise<{ ok: true; para: string }> {
-    const r = ENTRADA_CORREO.safeParse(entrada);
-    if (!r.success) {
-      throw new BadRequestException({
-        error: r.error.issues[0]?.message ?? 'Datos del correo inválidos.',
-      });
-    }
-    const e = r.data;
-    const { p, u, cfg, url } = await this.previoCorreo(actor, id, tiene);
-
-    // Destinatarios (actions_sendmails.inc.php): lo escrito, luego los elegidos.
-    const para: string[] = [];
-    const contactosEnvio: number[] = [];
-    for (const libre of [e.paraLibre]) {
-      if (libre === '') continue;
-      for (const x of libre
-        .split(/[,;]/)
-        .map((s) => s.trim())
-        .filter((s) => s !== '')) {
-        if (!correoValido(direccion(x))) {
-          throw new BadRequestException({ error: `"${x}" no es un correo válido.` });
-        }
-        para.push(x);
-      }
-    }
-    const contactos = new Map(
-      (await this.repositorio.contactosCliente(p.cliente.id)).map((c) => [c.id, c]),
-    );
-    for (const d of e.destinatarios) {
-      if (d === 'thirdparty') {
-        if (p.cliente.correo) para.push(`${sinComas(p.cliente.nombre)} <${p.cliente.correo}>`);
-        continue;
-      }
-      // Corrige integros: solo contactos del cliente del presupuesto.
-      const c = contactos.get(d);
-      if (!c) {
-        throw new BadRequestException({
-          error: 'Uno de los destinatarios no es contacto del cliente del presupuesto.',
-        });
-      }
-      para.push(`${sinComas(nombreCompleto(c.nombre, c.apellido))} <${c.correo}>`);
-      contactosEnvio.push(c.id);
-    }
-    if (para.length === 0) {
-      throw new BadRequestException({ error: 'Escriba o elija al menos un destinatario.' });
-    }
-    const copia: string[] = [];
-    for (const x of e.copia
+  ): Promise<CorreoEncolado> {
+    const { doc, p, cfg } = await this.documentoCorreo(actor, id, tiene);
+    const entrada = EnvioDocumentoService.leerEntrada(cuerpo);
+    const automatica = (cfg.get('MAIN_MAIL_AUTOCOPY_PROPOSAL_TO') ?? '')
       .split(/[,;]/)
-      .map((s) => s.trim())
-      .filter((s) => s !== '')) {
-      if (!correoValido(direccion(x))) {
-        throw new BadRequestException({ error: `"${x}" no es un correo válido.` });
-      }
-      copia.push(x);
-    }
-    const copiaOculta = (cfg.get('MAIN_MAIL_AUTOCOPY_PROPOSAL_TO') ?? '').trim();
-
-    const remitente = this.remitentes(u, cfg).find((x) => x.tipo === e.remitente);
-    if (!remitente) {
-      throw new ConflictException({
-        error:
-          e.remitente === 'user'
-            ? 'Su usuario no tiene correo: elija otro remitente o agréguelo en su ficha.'
-            : 'Ese remitente no tiene correo configurado. Revise la configuración de correo del ERP.',
-      });
-    }
-    const de = remitente.etiqueta;
-
-    // Las variables que queden (el formulario ya las reemplazó) se reemplazan al enviar.
-    const valores = variablesCorreo(await this.datosCorreo(p, u, url), configCorreo(cfg));
-    valores.set('__EMAIL__', para.join(','));
-    const asunto = sustituirCorreo(e.asunto, valores).texto;
-    const mensaje = sustituirCorreo(e.mensaje, valores).texto;
-
-    const adjuntos: Array<{ filename: string; content: Buffer; contentType: string }> = [];
-    if (e.adjuntar) {
+      .map((x) => x.trim())
+      .filter((x) => correoValido(direccion(x)));
+    const cco = [...new Set([...entrada.cco, ...automatica])];
+    const r = await this.envio.enviar(actor, doc, { ...entrada, cco }, async () => {
       const pdf = await this.pdf(actor, id, tiene);
-      adjuntos.push({
-        filename: pdf.nombre,
-        content: pdf.contenido,
-        contentType: 'application/pdf',
-      });
-    }
+      return { nombre: pdf.nombre, contenido: pdf.contenido, tipo: 'application/pdf' };
+    });
 
-    const msgid = idMensaje(cfg, `pro${id}`, this.config.dolibarrInstanceKey);
-    try {
-      await this.correo.transporte(cfg).sendMail({
-        from: de,
-        to: para.join(','),
-        ...(copia.length ? { cc: copia.join(',') } : {}),
-        ...(copiaOculta ? { bcc: copiaOculta } : {}),
-        subject: asunto,
-        // CMailFile (msgishtml -1): dol_textishtml decide si va como HTML o texto plano.
-        ...(esHtml(mensaje) ? { html: mensaje } : { text: mensaje }),
-        messageId: `<${msgid}>`,
-        attachments: adjuntos,
-      });
-    } catch (err) {
-      this.logger.warn(`Correo del presupuesto ${id}: ${(err as Error).name}`);
-      throw new ConflictException({
-        error:
-          'No se pudo enviar el correo. Intente de nuevo; si sigue fallando, revise la configuración de correo de la empresa.',
-      });
-    }
-
-    const paraTexto = para.join(',');
+    // Contactos del cliente a los que se envió (actioncomm_resources y fk_contact del evento).
+    const destinos = new Set(entrada.para.map((x) => direccion(x).toLowerCase()));
+    const contactos = (await this.repositorio.contactosCliente(p.cliente.id))
+      .filter((c) => destinos.has(c.correo.trim().toLowerCase()))
+      .map((c) => c.id);
+    const paraTexto = entrada.para.join(',');
     const etiqueta = activa(cfg.get('MAIN_MAIL_REPLACE_EVENT_TITLE_BY_EMAIL_SUBJECT'))
-      ? asunto
-      : `Correo electrónico enviado por ${nombreDireccion(de)} a ${nombreDireccion(paraTexto, 1)}`;
+      ? entrada.asunto
+      : `Correo electrónico enviado por ${nombreDireccion(r.remitente)} a ${nombreDireccion(paraTexto, 1)}`;
+    const adjuntos = doc.adjuntos
+      .filter((a) => entrada.adjuntos.includes(a.clave))
+      .map((a) => a.nombre);
     const nota =
       adjuntos.length > 0
-        ? dolConcatDesc(
-            mensaje,
-            `\nArchivos y documentos adjuntos: ${adjuntos.map((a) => a.filename).join(';')}`,
-          )
-        : mensaje;
+        ? dolConcatDesc(entrada.html, `\nArchivos y documentos adjuntos: ${adjuntos.join(';')}`)
+        : entrada.html;
     await this.edicion.registrarEnvio(actor, id, {
       etiqueta,
       nota,
       idTercero: p.cliente.id,
       correo: {
-        msgid,
-        de,
+        // El Message-ID lo pone la cola al enviar.
+        msgid: '',
+        de: r.remitente,
         para: paraTexto,
-        copia: copia.join(','),
-        copiaOculta,
-        asunto,
-        contactos: contactosEnvio,
+        copia: entrada.cc.join(','),
+        copiaOculta: cco.join(','),
+        asunto: entrada.asunto,
+        contactos,
       },
     });
-    return { ok: true, para: paraTexto };
+    return r;
+  }
+
+  private async documentoCorreo(
+    actor: UsuarioAutenticado,
+    id: number,
+    tiene: TienePermisoFactura,
+  ): Promise<{ doc: DocumentoCorreo; p: PresupuestoDocumento; cfg: Map<string, string> }> {
+    const { p, u, cfg, url } = await this.previoCorreo(actor, id, tiene);
+    // Las variables del ERP clásico (sin los __) y después las del módulo de correo.
+    const clasicas: Record<string, string> = {};
+    for (const [k, v] of variablesCorreo(await this.datosCorreo(p, u, url), configCorreo(cfg))) {
+      clasicas[k.slice(2, -2)] = v;
+    }
+    const firma = clasicas['USER_SIGNATURE'] ?? '';
+    const valores: Record<string, string> = {
+      ...clasicas,
+      EMPRESA: cfg.get('MAIN_INFO_SOCIETE_NOM') ?? '',
+      REF: p.ref,
+      REF_CLIENTE: p.refCliente ?? '',
+      TERCERO: p.cliente.nombre,
+      TERCERO_NIT: p.cliente.nit ?? '',
+      FECHA: fechaCorreo(p.fecha),
+      TOTAL: pesosCorreo(p.total),
+      TOTAL_NUMERO: clasicas['TOTAL_TTC_FMT'] ?? '',
+      VALIDA_HASTA: fechaCorreo(p.finValidez),
+      FECHA_ENTREGA: fechaCorreo(p.entrega),
+      USER_SIGNATURE: firma === '' || esHtml(firma) ? firma : textoAHtml(firma),
+      // Sin URL pública del ERP clásico no hay enlace: la variable queda vacía, no en el correo.
+      ONLINE_SIGN_URL: clasicas['ONLINE_SIGN_URL'] ?? '',
+      ONLINE_SIGN_BUTTON: clasicas['ONLINE_SIGN_BUTTON'] ?? '',
+    };
+    // Destinatarios: los contactos externos del presupuesto o, si no hay, el cliente (presend).
+    const externos = new Set(await this.repositorio.contactosPresupuesto(id));
+    const elegidos = (await this.repositorio.contactosCliente(p.cliente.id))
+      .filter((c) => externos.has(c.id))
+      .map((c) => c.correo);
+    const para = elegidos.length > 0 ? elegidos : p.cliente.correo ? [p.cliente.correo] : [];
+    return {
+      doc: {
+        tipo: 'presupuesto',
+        idDocumento: id,
+        refDocumento: p.ref,
+        para,
+        valores,
+        adjuntos: [{ clave: 'pdf', nombre: nombreArchivo(p.ref), marcado: true }],
+      },
+      p,
+      cfg,
+    };
   }
 
   /** Permiso, estado y datos comunes del formulario y del envío. */
@@ -557,27 +439,6 @@ export class PresupuestosDocumentoService {
       });
     }
     return { p, u, cfg, url };
-  }
-
-  /** Remitentes con correo: el usuario, la empresa y el robot (fromtype de FormMail). */
-  private remitentes(u: UsuarioCorreo, cfg: Map<string, string>) {
-    const r: FormularioCorreoPresupuesto['remitentes'] = [];
-    if (correoValido(u.correo.trim())) {
-      r.push({
-        tipo: 'user',
-        etiqueta: `${sinComas(nombreCompleto(u.nombre, u.apellido))} <${u.correo.trim()}>`,
-      });
-    }
-    const empresa = (cfg.get('MAIN_INFO_SOCIETE_MAIL') ?? '').trim();
-    if (correoValido(empresa)) {
-      r.push({
-        tipo: 'company',
-        etiqueta: `${sinComas(cfg.get('MAIN_INFO_SOCIETE_NOM') ?? '')} <${empresa}>`,
-      });
-    }
-    const robot = (cfg.get('MAIN_MAIL_EMAIL_FROM') ?? '').trim();
-    if (correoValido(robot)) r.push({ tipo: 'robot', etiqueta: `${sinComas(robot)} <${robot}>` });
-    return r;
   }
 
   private async datosCorreo(
@@ -642,23 +503,6 @@ function nombreDireccion(lista: string, max = 0): string {
     }
   }
   return salida;
-}
-
-/**
- * Message-ID como CMailFile: uniqid('', true).'.<modo>-dolibarr-<trackid>@'.dol_getprefix('email')
- * (MAIL_PREFIX_FOR_EMAIL_ID o sha1('dolibarr'.instancia)). El trackid permite ligar las respuestas.
- */
-function idMensaje(cfg: Map<string, string>, trackid: string, instancia: string): string {
-  const modo = cfg.get('MAIN_MAIL_SENDMODE') ?? 'mail';
-  const tipo = modo === 'smtps' ? 'SMTPs' : modo === 'swiftmailer' ? 'swiftmailer' : 'phpmail';
-  const prefijo =
-    cfg.get('MAIL_PREFIX_FOR_EMAIL_ID') && cfg.get('MAIL_PREFIX_FOR_EMAIL_ID') !== 'SERVER_NAME'
-      ? (cfg.get('MAIL_PREFIX_FOR_EMAIL_ID') ?? '')
-      : createHash('sha1').update(`dolibarr${instancia}`).digest('hex');
-  const ahora = Date.now() * 1000;
-  const uniq = `${Math.floor(ahora / 1e6).toString(16)}${(ahora % 1e6).toString(16).padStart(5, '0')}`;
-  const extra = (randomBytes(4).readUInt32BE() / 0xffffffff) * 10;
-  return `${uniq}${extra.toFixed(8)}.${tipo}-dolibarr-${trackid}@${prefijo}`;
 }
 
 function configCorreo(cfg: Map<string, string>): ConfigCorreoPresupuesto {

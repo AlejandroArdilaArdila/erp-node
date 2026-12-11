@@ -177,4 +177,24 @@ describe('plantillas de correo', () => {
     });
     expect(sinNinguna.html).toContain('<strong>Andina</strong>');
   });
+
+  it('componer: una plantilla del ERP clásico en texto plano pasa a párrafos, con la firma HTML', async () => {
+    const t = crear([
+      fila({
+        id: 4,
+        tipoPlantilla: 'propal_send',
+        asunto: 'Propuesta __REF__',
+        contenido:
+          'Hola __THIRDPARTY_NAME__\n\nAdjunto la propuesta __REF__\n\n__SENDEREMAIL_SIGNATURE__',
+      }),
+    ]);
+    const r = await t.s.componer(1, 1, 'presupuesto', 4, {
+      REF: 'PR-1',
+      TERCERO: 'A & B',
+      USER_SIGNATURE: '<p>Ana<br>Ventas</p>',
+    });
+    expect(r.html).toBe(
+      '<p>Hola A &amp; B</p>\n<p>Adjunto la propuesta PR-1</p>\n<p><p>Ana<br>Ventas</p></p>',
+    );
+  });
 });

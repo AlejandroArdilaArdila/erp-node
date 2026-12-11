@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { esHtml } from '@erp/dolibarr';
 import { formatearFecha, formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import {
@@ -14,6 +15,7 @@ import {
   type PlantillaFila,
   PlantillasCorreoRepositorio,
 } from './plantillas-correo.repositorio.js';
+import { textoAHtml } from './correo.service.js';
 import { plantillaSugerida } from './plantillas-sugeridas.js';
 import { TIPOS_CORREO, type TipoCorreo } from './tipos-correo.js';
 import {
@@ -325,9 +327,11 @@ export class PlantillasCorreoService {
     if (todos['TOTAL'] && todos['TOTAL_NUMERO'] === undefined) {
       todos['TOTAL_NUMERO'] = todos['TOTAL'].replace(/^\$\s*/, '');
     }
+    // Una plantilla del ERP clásico en texto plano (dol_textishtml) pasa a párrafos HTML.
+    const contenido = esHtml(p.contenido) ? p.contenido : textoAHtml(p.contenido);
     return {
       asunto: aplicarVariables(p.asunto, todos, 'texto').trim(),
-      html: aplicarVariables(p.contenido, todos, 'html'),
+      html: aplicarVariables(contenido, todos, 'html'),
       adjuntar: p.adjuntar,
       idPlantilla: p.id,
     };

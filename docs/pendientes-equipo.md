@@ -6756,3 +6756,14 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Borradores y documentos cancelados o anulados no se envían por correo (409), igual que facturas, recibos y egresos. | Decisión |
 | Si la orden o el pedido no tienen fecha de entrega, la fila «Entrega esperada» de la plantilla sugerida queda vacía. | Pendiente menor |
 | Presupuestos (CO4c2): su envío actual tiene más funciones (contactos del tercero, tabla de líneas `PROPAL_LINES_TABLE`, enlace de firma en línea, evento y auditoría); se pasa a la cola en una etapa aparte. | Pendiente |
+
+## Correo CO4c2: presupuestos por la cola (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| El envío del presupuesto deja la configuración de correo del ERP clásico (`CorreoDolibarrService`, diálogo propio con remitente usuario/empresa/robot) y pasa al panel común y a la cola: cuenta del tipo «Presupuestos», plantillas `propal_send`, CC/CCO, historial y reintentos. Rutas `GET/POST /api/web/presupuestos/:id/correo` con el contrato del módulo de correo. | Hecho |
+| Se conservan las variables del ERP clásico (`__PROPAL_LINES_TABLE__`, `__ONLINE_SIGN_BUTTON__`, `__ONLINE_SIGN_URL__`, `__TOTAL_TTC_FMT__`, `__SENDEREMAIL_SIGNATURE__`…), los destinatarios por defecto (contactos externos del presupuesto o, si no hay, el cliente), la copia oculta automática `MAIN_MAIL_AUTOCOPY_PROPOSAL_TO`, el evento AC_PROPAL_SENTBYMAIL con sus contactos y la auditoría. | Hecho |
+| Sin URL pública del ERP clásico, el botón y el enlace de firma en línea quedan vacíos (antes la variable podía quedar escrita en el correo). | Corrección |
+| Plantillas del ERP clásico en texto plano (sin HTML): ahora pasan a párrafos HTML al componer el correo (antes perdían los saltos de línea en la cola). Aplica a todos los documentos. | Corrección |
+| El remitente ya no se elige entre usuario, empresa y robot: sale la cuenta asignada a presupuestos en Administración › Correo (o la predeterminada). El evento de agenda muestra esa dirección como remitente. | Decisión |
+| El evento y la auditoría se registran al encolar; si el proveedor rechaza el correo, el historial del panel lo muestra como fallido y se puede reenviar. | Decisión |

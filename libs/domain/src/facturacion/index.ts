@@ -134,7 +134,6 @@ export {
   valoresLinea,
 } from './presupuestos-edicion.service.js';
 export {
-  type FormularioCorreoPresupuesto,
   PresupuestosDocumentoService,
 } from './presupuestos-documento.service.js';
 export {

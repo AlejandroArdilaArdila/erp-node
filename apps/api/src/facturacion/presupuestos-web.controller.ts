@@ -27,6 +27,7 @@ import {
   PresupuestosService,
   type TienePermisoFactura,
 } from '@erp/domain/facturacion';
+import type { CorreoEncolado, PreparacionCorreo } from '@erp/domain/correo';
 import { PedidoDesdePresupuestoService } from '@erp/domain/pedidos';
 
 /**
@@ -214,30 +215,32 @@ export class PresupuestosWebController {
   @Get(':id/correo')
   @ApiOperation({
     summary:
-      'Formulario del correo: remitentes, destinatarios, plantilla (la por defecto o ?plantilla=id) con sus variables reemplazadas',
+      'Correo del presupuesto para el panel «Enviar por correo»: cuenta, destinatarios, plantilla (la predeterminada o ?plantilla=id) con sus variables, PDF e historial',
   })
-  async formularioCorreo(
+  async prepararCorreo(
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
     @Query('plantilla') plantilla?: string,
-  ) {
+  ): Promise<PreparacionCorreo> {
     const elegida = plantilla && /^\d+$/.test(plantilla) ? Number(plantilla) : null;
-    return this.documento.formularioCorreo(actor, id, elegida, await this.tiene(actor));
+    return this.documento.prepararCorreo(actor, id, await this.tiene(actor), elegida);
   }
 
   @Post(':id/correo')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Enviar el presupuesto por correo (con el PDF si se pide)' })
+  @ApiOperation({
+    summary:
+      'Dejar el correo del presupuesto en la cola (con el PDF si se elige) y registrar el evento',
+  })
   @ApiBody({
     schema: {
       example: {
-        remitente: 'user',
-        destinatarios: ['thirdparty', 12],
-        paraLibre: '',
-        copia: '',
+        para: ['cliente@ejemplo.com'],
+        cc: [],
+        cco: [],
         asunto: 'Propuesta comercial PR2612-0001',
-        mensaje: '<p>…</p>',
-        adjuntar: true,
+        html: '<p>…</p>',
+        adjuntos: ['pdf'],
       },
     },
   })
@@ -245,7 +248,7 @@ export class PresupuestosWebController {
     @UsuarioActual() actor: UsuarioAutenticado,
     @Param('id', ParseIntPipe) id: number,
     @Body() cuerpo: unknown,
-  ) {
+  ): Promise<CorreoEncolado> {
     return this.documento.enviarCorreo(actor, id, cuerpo, await this.tiene(actor));
   }
 
