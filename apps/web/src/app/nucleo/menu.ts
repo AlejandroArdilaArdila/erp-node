@@ -126,6 +126,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'WORKSTATION',
       },
       {
+        clave: 'ordenes-fabricacion',
+        titulo: 'Órdenes de fabricación',
+        icono: 'factory',
+        permiso: 'mrp.read',
+        dolibarr: 'MRP',
+      },
+      {
         clave: 'categorias',
         titulo: 'Categorías',
         icono: 'category',

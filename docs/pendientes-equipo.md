@@ -6072,6 +6072,31 @@ Pendiente:
 - Las líneas cuyo producto ya no existe (2 por lista en mercavil, fase 2a) ya se pueden eliminar
   desde la web con la lista en borrador.
 
+## Product Manager, fase 4a: órdenes de fabricación sin stock (2026-12-11)
+
+Listado, ficha, crear desde una lista validada, editar cabecera y líneas en borrador, regenerar,
+validar (ref `MOaamm-nnnn`), volver a borrador, cancelar, reabrir, clonar y eliminar desde la web,
+con `mrp.read` / `mrp.write` / `mrp.delete`. Escrituras: `sql/2026-12-10_fabricacion-web.sql`
+(sección fase 4a). Detalle en `docs/product-manager.md`.
+
+Corrige Dolibarr:
+
+- Cantidades 0, negativas o no numéricas: 400; el clásico las guarda.
+- Listas o sublistas con cantidad 0, que no existen o con ciclo: error claro; el clásico falla o se cuelga.
+- Al cambiar la lista, el producto o el tipo, las líneas se generan de nuevo (el clásico deja las anteriores).
+- Producto, bodega, tercero y proyecto deben existir; el fin previsto no puede ser anterior al inicio.
+- Reabrir con consumos o producción deja la orden en curso, no validada.
+- Clonar toma la fecha de hoy y no copia fecha de validación ni usuario que modificó.
+- Eliminar: 409 si tiene consumos, producción u órdenes hijas (el clásico la borra y deja el stock movido).
+- La cantidad escrita en líneas de servicio no se reemplaza por la duración.
+
+Pendiente:
+
+- Ejecutar los GRANT de la fase 4a antes de publicar.
+- Consumir y producir (fase 4b, mueve stock): hoy solo se ven en solo lectura.
+- Pestañas Notas, Documentos y Agenda de la orden; PDF de la orden.
+- Si mercavil crea `llx_categorie_mo`, descomentar su GRANT (hoy el clásico no puede eliminar órdenes).
+
 ## Gastos y viáticos GV1: listado, resumen y ficha de consulta (custom/gastosviaticos)
 
 erp-node muestra el listado (`viaticos_list.php`), las tarjetas de resumen y la ficha
@@ -6221,6 +6246,7 @@ coinciden el viático, la nota con sus movimientos y el asiento, la anulación a
 historial). Corrió con los permisos de producción: no hace falta script nuevo.
 
 Correcciones:
+
 - **Cuenta de anticipos de Contabilidad:** si la cuenta de anticipos de viáticos (o la de un gasto)
   es la de anticipos de clientes o proveedores de Integros › Contabilidad
   (`INTEGROS_CUENTA_ANTICIPO_RECIBOCAJA` / `_EGRESO`), la validación de la nota exige un proveedor
@@ -6237,6 +6263,7 @@ Correcciones:
 - **Entidad:** el viático de otra entidad se podía legalizar o revertir.
 
 Diferencias aceptadas:
+
 - La auditoría de la nota: el PHP la crea en borrador y audita solo la validación; el motor de
   erp-node la audita completa como creada y validada.
 - Un viático no desembolsado responde solo «No se puede legalizar: Solo se legaliza un viático
@@ -6258,6 +6285,7 @@ nómina validada sembrada que ya descontó una cuota). Los permisos sobre las ta
 están en `sql/2026-12-08_nomina-escrituras.sql`: no hace falta script nuevo.
 
 Correcciones:
+
 - **Tipo de nómina por defecto:** sin `TIPO_NOMINA` configurado, el PHP programaba las cuotas por
   quincenas, pero la liquidación de nómina toma mensual por defecto, así que una cuota quincenal
   podía no caer en ninguna nómina o caer dos en la misma. erp-node usa el mismo tipo que la
@@ -6279,6 +6307,7 @@ Comparador: `sql/diagnostico/comparar-viaticos-config.mts` contra las páginas r
 mensajes y la tabla de permisos). No hace falta script de permisos.
 
 Correcciones:
+
 - **Guardado a medias:** con los días de alerta fuera de rango, setup.php ya había guardado las
   cuentas y luego mostraba el error. erp-node revisa todo antes y no guarda nada.
 - **Cuentas que no sirven:** setup.php guardaba cuentas inexistentes, inactivas o con subcuentas y
@@ -6300,6 +6329,7 @@ compra. Comparador: `sql/diagnostico/comparar-bodega-diseno.mts` contra las func
 `sql/2026-12-10_bodega-diseno.sql`.
 
 Correcciones:
+
 - **Código repetido:** el pasillo se identifica por una letra, pero el PHP solo revisaba en el
   navegador que no se repitiera en el almacén; erp-node lo revisa en el servidor.
 - **Quitar un lado con producto:** la revisión de `updateAisleCodeEdit` unía `ubicacion_id` (el
@@ -6333,6 +6363,7 @@ estiba) de un rack del pasillo, y se guarda. Pide «Recepciones». Comparador:
 Decisión del usuario (2026-12-10): en erp-node EWM solo ubica.
 
 Correcciones:
+
 - **Stock contado dos veces:** recibir sumaba la cantidad directo a `llx_product_stock`,
   `llx_product.stock` y `llx_product_batch`, sin movimiento de inventario (sin rastro ni costo
   promedio), aunque en mercaboy el stock ya entra con la recepción de la orden de compra. erp-node
@@ -6363,6 +6394,7 @@ bodegas» o «Almacenados»; mover, «Almacenados». Comparador:
 0 diferencias, 3 esperadas). No hace falta script de permisos (usa el de EW2a).
 
 Correcciones:
+
 - **Mover a otro almacén:** el ERP clásico dejaba mover a un pasillo de otro almacén, con lo que el
   producto quedaba ubicado en un almacén distinto del que tiene su stock. erp-node lo rechaza y pide
   un traslado de inventario.
@@ -6626,16 +6658,16 @@ Nuevo en erp-node: Administración → Control de acceso y Registro de accesos, 
 al iniciar sesión en la web. Necesita `sql/2026-12-11_control-acceso.sql` (crea las tablas
 `llx_iac_*`, la columna `llx_user.ip_bypass` y los GRANT). Todo queda apagado hasta encenderlo.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Tomaba la IP de cabeceras que manda el navegador (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`): cualquiera podía decir que venía de una IP autorizada | Usa la IP que entrega Apache (proxy de confianza solo en el mismo servidor) |
-| Aceptaba máscaras de rango inválidas (`/99`, `/-1`) | Exige 0–32 (IPv4) o 0–128 (IPv6) |
-| «Entrar desde cualquier IP» (`ip_bypass`) solo se podía marcar a administradores, que nunca se bloquean: no servía | Se marca a cualquier usuario |
-| Guardaba `IAC_BLOCK_MESSAGE` pero nunca lo mostraba | Se muestra al bloquear; vacío, el mensaje con la IP |
-| Dejaba encender el control sin ninguna IP, o quitar/desactivar la última, y todos quedaban por fuera | No deja encenderlo sin una IP activa ni quitar la última mientras está encendido |
-| El registro guardaba la hora de la base (UTC en este servidor) | Hora local |
-| «Vaciar registro» borraba todo (TRUNCATE) | «Borrar anteriores al Desde» conserva lo reciente |
-| Revocaba el acceso con el campo adicional `acceso` del usuario | No existe en mercaboy; queda pendiente si se necesita |
+| Comportamiento del ERP clásico                                                                                                                               | erp-node                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Tomaba la IP de cabeceras que manda el navegador (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`): cualquiera podía decir que venía de una IP autorizada | Usa la IP que entrega Apache (proxy de confianza solo en el mismo servidor)      |
+| Aceptaba máscaras de rango inválidas (`/99`, `/-1`)                                                                                                          | Exige 0–32 (IPv4) o 0–128 (IPv6)                                                 |
+| «Entrar desde cualquier IP» (`ip_bypass`) solo se podía marcar a administradores, que nunca se bloquean: no servía                                           | Se marca a cualquier usuario                                                     |
+| Guardaba `IAC_BLOCK_MESSAGE` pero nunca lo mostraba                                                                                                          | Se muestra al bloquear; vacío, el mensaje con la IP                              |
+| Dejaba encender el control sin ninguna IP, o quitar/desactivar la última, y todos quedaban por fuera                                                         | No deja encenderlo sin una IP activa ni quitar la última mientras está encendido |
+| El registro guardaba la hora de la base (UTC en este servidor)                                                                                               | Hora local                                                                       |
+| «Vaciar registro» borraba todo (TRUNCATE)                                                                                                                    | «Borrar anteriores al Desde» conserva lo reciente                                |
+| Revocaba el acceso con el campo adicional `acceso` del usuario                                                                                               | No existe en mercaboy; queda pendiente si se necesita                            |
 
 Pendiente para las etapas siguientes: perfiles de horario, usuarios y horarios, «Mi horario», el
 bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 horas».
@@ -6645,13 +6677,13 @@ bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 hora
 Nuevo en erp-node: Administración → Perfiles de horario, con la semana de cada perfil y la
 franja de cada día (marcaciones esperadas de Control de tiempo). Usa las tablas de IA1.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Guardar un día borraba sus franjas y las creaba con varias peticiones sueltas: un error a la mitad dejaba el día vacío | Todo el día (o los días elegidos) se guarda en una transacción |
-| Solo se editaba un día a la vez | Se puede guardar la misma franja para varios días (p. ej. lunes a viernes) |
-| Entrada/salida obligatorias, descansos en pareja y marcaciones dentro de la franja solo se revisaban en el navegador | Se revisan también en el servidor (también entrada antes de salida y tolerancias 0–600 enteras) |
-| Eliminaba perfiles con usuarios asignados (quedaban sin horario y, con el control por horario encendido, sin poder entrar) o usados por jornadas de nómina | No deja eliminarlos; pide reasignar primero |
-| No había cómo cambiar el nombre ni la descripción del perfil | Se cambian desde la pantalla |
-| Nombres de perfil repetidos | No se repiten |
-| La fecha de creación quedaba en la hora de la base (UTC) | Hora local |
-| Emitía el evento `CambioHorario` por WebSocket | No hay quién lo escuche en erp-node; queda pendiente si se necesita |
+| Comportamiento del ERP clásico                                                                                                                             | erp-node                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Guardar un día borraba sus franjas y las creaba con varias peticiones sueltas: un error a la mitad dejaba el día vacío                                     | Todo el día (o los días elegidos) se guarda en una transacción                                  |
+| Solo se editaba un día a la vez                                                                                                                            | Se puede guardar la misma franja para varios días (p. ej. lunes a viernes)                      |
+| Entrada/salida obligatorias, descansos en pareja y marcaciones dentro de la franja solo se revisaban en el navegador                                       | Se revisan también en el servidor (también entrada antes de salida y tolerancias 0–600 enteras) |
+| Eliminaba perfiles con usuarios asignados (quedaban sin horario y, con el control por horario encendido, sin poder entrar) o usados por jornadas de nómina | No deja eliminarlos; pide reasignar primero                                                     |
+| No había cómo cambiar el nombre ni la descripción del perfil                                                                                               | Se cambian desde la pantalla                                                                    |
+| Nombres de perfil repetidos                                                                                                                                | No se repiten                                                                                   |
+| La fecha de creación quedaba en la hora de la base (UTC)                                                                                                   | Hora local                                                                                      |
+| Emitía el evento `CambioHorario` por WebSocket                                                                                                             | No hay quién lo escuche en erp-node; queda pendiente si se necesita                             |

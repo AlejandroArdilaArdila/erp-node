@@ -82,6 +82,10 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     ),
   'puestos-trabajo': () =>
     import('./paginas/fabricacion/listado-puestos-trabajo').then((m) => m.ListadoPuestosTrabajo),
+  'ordenes-fabricacion': () =>
+    import('./paginas/fabricacion/listado-ordenes-fabricacion').then(
+      (m) => m.ListadoOrdenesFabricacion,
+    ),
   categorias: () => import('./paginas/categorias/categorias').then((m) => m.CategoriasPagina),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
   grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
@@ -246,6 +250,16 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./paginas/fabricacion/ventana-puesto-trabajo').then(
             (m) => m.VentanaPuestoTrabajo,
+          ),
+      },
+      {
+        path: 'ordenes-fabricacion/:id',
+        title: 'Orden de fabricación · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'mrp.read' },
+        loadComponent: () =>
+          import('./paginas/fabricacion/ventana-orden-fabricacion').then(
+            (m) => m.VentanaOrdenFabricacion,
           ),
       },
       {

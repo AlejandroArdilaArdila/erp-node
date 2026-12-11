@@ -4,7 +4,7 @@ Plan por fases para llevar a la aplicación web lo que hoy se hace en el ERP cl�
 Productos/Servicios, BOM (listas de materiales), Workstation (puestos de trabajo) y MRP (órdenes de
 fabricación). Rama de trabajo: `feat/product-manager`.
 
-Estado: fases 0, 1, 2a, 3 y 2b hechas (2026-12-10). Las demás, pendientes.
+Estado: fases 0, 1, 2a, 3, 2b y 4a hechas (2026-12-10). Las demás, pendientes.
 
 ## Fases
 
@@ -15,7 +15,7 @@ Estado: fases 0, 1, 2a, 3 y 2b hechas (2026-12-10). Las demás, pendientes.
 | 2a   | Hecha. Listas de materiales, solo lectura: listado, ficha con líneas y costo (port de `Bom::calculateCosts`: componentes a `cost_price`/PMP, sublistas recursivas, servicios de mano de obra por duración × tarifa del puesto).                                                                                                                                                                                                          | No            |
 | 3    | Hecha. Puestos de trabajo: listado y ficha con edición (tipo, operarios, tarifas hora operario/máquina, grupos de usuarios, máquinas), activar/desactivar y eliminar si no se usa.                                                                                                                                                                                                                                                       | No            |
 | 2b   | Hecha. Edición de listas de materiales: crear, editar cabecera y líneas (cantidad, congelada, eficiencia, unidad, puesto, posición), validar, volver a borrador, desactivar, reabrir, clonar y eliminar.                                                                                                                                                                                                                                 | No            |
-| 4a   | Órdenes de fabricación sin stock: crear desde una lista (líneas `toconsume`/`toproduce`), editar en borrador, validar, cancelar. Ref única por entidad con consecutivo bloqueado al final de la transacción.                                                                                                                                                                                                                             | No            |
+| 4a   | Hecha. Órdenes de fabricación sin stock: crear desde una lista (líneas `toconsume`/`toproduce`), editar en borrador, validar, cancelar. Ref única por entidad con consecutivo bloqueado al final de la transacción.                                                                                                                                                                                                                      | No            |
 | 4b   | Consumir y producir: movimientos con `MovimientosStockService.registrar` (sin cambiar su firma), candado por OF, productos bloqueados `FOR UPDATE` ordenados por id, y las protecciones de `custom/integros/class/integros_mrp_proteccion.class.php` (no volver a borrador con movimientos, no duplicar un producto ya consumido, no editar un consumo registrado sin ajustar stock, no borrar una producción, revertir con una salida). | Sí            |
 | 5    | Variantes de producto: **aplazada**. Las variantes viven en el contrato del POS (catálogo, códigos, venta) y no se tocan hasta tener un plan acordado con el equipo del POS.                                                                                                                                                                                                                                                             | —             |
 
@@ -289,6 +289,26 @@ auditoría sí se registra); árbol de necesidades; selector de puesto por defec
 servicios (se usa el que ya tenga). Comparador contra el ERP clásico: no se escribió (las reglas
 quedan cubiertas por las pruebas unitarias y e2e); conviene uno, como el de puestos, antes de
 publicar si se quiere validar la numeración y los eventos contra el PHP real.
+
+## Fase 4a: decisiones (órdenes de fabricación, sin stock)
+
+- API `/api/web/fabricacion/ordenes-fabricacion` (`apps/api/src/fabricacion/ordenes-fabricacion-web.controller.ts`):
+  `POST consulta` (grilla), `GET opciones`, `POST productos` y `POST terceros` (buscadores), `GET :id`
+  (ficha con líneas a consumir / a producir y, en solo lectura, lo consumido y producido), `POST`
+  (crear desde una lista validada), `PUT :id` (cabecera, solo borrador), `POST :id/regenerar`,
+  `POST/PUT/DELETE :id/lineas`, `POST :id/validar | borrador | cancelar | reabrir | clonar` y
+  `DELETE :id`. Permisos `mrp.read`, `mrp.write` y `mrp.delete` (en borrador basta `mrp.write`).
+- Dominio en `libs/domain/src/fabricacion/` (`orden-fabricacion-reglas.ts`, servicio y repositorio):
+  líneas generadas como `Mo::createProduction` (escala por cantidad, sublistas, desmontaje), ref
+  provisional `(PROVn)` y definitiva `MOaamm-nnnn` bajo candado al validar, evento de agenda y
+  auditoría de integros como el clásico.
+- Web: menú "Productos e inventario -> Órdenes de fabricación" (`/m/ordenes-fabricacion`, módulo
+  `MRP`), ficha en panel lateral y en ventana (`/v/ordenes-fabricacion/:id`). La ficha de una lista
+  validada tiene "Crear orden de fabricación" (`?ficha=nuevo&lista=<id>`).
+- No mueve stock: consumir y producir (fase 4b) quedan fuera; reabrir una orden con consumos la deja
+  en curso. Volver a borrador y eliminar se rechazan si ya tiene consumos o producción.
+- Pruebas: `orden-fabricacion-reglas.spec.ts`, `apps/api/test/ordenes-fabricacion-web.e2e-spec.ts`,
+  `textos-orden-fabricacion.spec.ts` y el vector de `generar-vectores-orden-fabricacion.php`.
 
 ## Línea base (mercavil031126, solo lectura, 2026-12-10)
 
