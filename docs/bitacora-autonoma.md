@@ -1540,3 +1540,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
   y `erp-node-mercaboy` recargado (7f7d958). Health ok; sin sesión las rutas de envío de clientes y
   promociones responden 403. El envío automático sigue apagado (`TIENDA_ENVIO_COLA` sin definir en
   `tenants/mercaboy.env`).
+
+- **Control de acceso IA1 publicada (2026-12-11):** el usuario corrió
+  `sql/2026-12-11_control-acceso.sql` (8 tablas `llx_iac_*`, `llx_user.ip_bypass` y GRANT,
+  verificados). Compilada la API y la web y recargado erp-node-mercaboy: health ok, rutas
+  401/403 sin sesión, login responde 400 sin datos. El control queda apagado (sin IAC_ENABLED).
