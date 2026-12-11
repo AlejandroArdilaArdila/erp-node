@@ -1517,3 +1517,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Agenda AG1 calendario publicada (2026-12-11):** con la autorización del usuario, API y web
   compiladas y `erp-node-mercaboy` recargado. Health ok; sin sesión `GET agenda`, `agenda/automaticos`
   y `agenda/:id` responden 401. Solo lee, sin GRANT. Commit 45a2f94.
+
+- **Agenda AG2 publicada (2026-12-11):** el usuario corrió `sql/2026-12-11_agenda-edicion.sql`
+  (verificado con SHOW GRANTS). API y web compiladas, `erp-node-mercaboy` recargado; `/api/health`
+  ok; sin sesión opciones responde 401 y crear/editar/mover/hecho/eliminar 403. Commit 509024d.
