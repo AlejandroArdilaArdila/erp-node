@@ -6592,3 +6592,30 @@ mismo contrato hacia la tienda (`/api/integracion/v1`: búsquedas, `POST /produc
   100 s), «Enviar ahora» (N) y «Reenviar imágenes» (M) de los elegidos (máximo 200), con el
   resultado en la pantalla. «Encolar todos» pasa del atajo T al O: la T es de «Vista» en la barra de
   la grilla.
+
+## Tienda en línea · EN2 envío de clientes y promociones
+
+Porta `syncCustomer`, `syncPendingCustomers`, `syncPromotion`, `syncChangedPromotions` y
+`deletePromotion` de `EcommerceSync` (módulo integrosecommerce). El envío de pendientes (automático
+o «Enviar pendientes ahora») manda productos, luego clientes y luego promociones, como `syncPending`.
+Comparador: `sql/diagnostico/comparar-tienda-envio.mts` (22 iguales, 0 diferencias, 7 esperadas,
+contando las de EN1). Permiso nuevo: `sql/2026-12-11_tienda-envio-promociones.sql`.
+
+- **Cliente marcado durante el envío** (esperada): el ERP clásico lo dejaba como enviado aunque se
+  volviera a marcar mientras se enviaba; erp-node lo deja pendiente.
+- **Tercero inactivo** (esperada): el ERP clásico lo enviaba (solo revisaba el estado de los
+  contactos); erp-node lo omite con «El tercero está inactivo.».
+- **Promoción que falló y se corrigió** (esperada): el ERP clásico solo reenviaba las que ya
+  tenían id de la tienda, así que una promoción cuyo primer envío falló (p. ej. sin productos) no
+  se volvía a enviar aunque se corrigiera. erp-node la reenvía cuando cambia.
+- **Promoción que termina hoy** (esperada en la noche): el ERP clásico comparaba con `CURDATE()`
+  de la base, que es UTC: desde las 7 p. m. ya es mañana y las que terminan hoy no se enviaban.
+  erp-node usa la fecha de Colombia (también en la pantalla).
+- **Borrar de la tienda** (esperada): el ERP clásico quitaba la fila de la cola y, si la promoción
+  seguía activa, el siguiente envío automático la volvía a subir. erp-node la deja como «Borrada de
+  la tienda» y solo la vuelve a enviar si la promoción cambia en el ERP.
+- Pantallas: Clientes con «Enviar pendientes ahora» (A) y «Enviar ahora» (N) de los elegidos
+  (máximo 50); «Encolar todos los marcados» pasa de T a O (la T es de «Vista»). Promociones con
+  casillas, «Enviar las activas ahora» (A), «Enviar ahora» (N) y «Borrar de la tienda» (B).
+- Pendiente menor (no se cambió): en Clientes los botones «Terceros» (R) y «Contactos» (C) usan
+  letras de la barra de la grilla (Recargar y Columnas).

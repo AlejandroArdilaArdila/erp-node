@@ -45,5 +45,10 @@ export {
   CategoriasTiendaService,
   type PantallaCategoriasTienda,
 } from './categorias-tienda.service.js';
-export { ColaTiendaService } from './cola-tienda.service.js';
+export { ColaTiendaService, type ResumenClientesAhora } from './cola-tienda.service.js';
+export {
+  type ResultadoEnvioCliente,
+  type ResumenClientesEnviados,
+  type ResumenPromocionesEnviadas,
+} from './envio-clientes-tienda.service.js';
 export { type ResumenEnvioTienda } from './envio-tienda.service.js';

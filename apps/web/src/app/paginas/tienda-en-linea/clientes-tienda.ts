@@ -37,6 +37,7 @@ import {
   ClientesTiendaApi,
   ESTADOS_CLIENTE_TIENDA,
   ORDENABLES_CLIENTE_TIENDA,
+  type ResumenClientesEnviados,
   type ResumenClientesTienda,
   type TipoClienteTienda,
 } from './tienda-api';
@@ -62,9 +63,9 @@ const aFila = (f: ClienteTiendaFila): Fila => ({
 });
 
 /**
- * Tienda en línea · Clientes (reemplaza custom/integrosecommerce/clientes.php salvo el envío
- * inmediato): terceros o contactos con "Sincronizar a Ecommerce", su estado en la cola, marcar
- * pendientes y encolar todos los marcados. La tarea programada del ERP actual los envía.
+ * Tienda en línea · Clientes (reemplaza custom/integrosecommerce/clientes.php): terceros o
+ * contactos con "Sincronizar a Ecommerce", su estado en la cola, marcar pendientes, encolar todos
+ * los marcados y enviar ya a la tienda.
  */
 @Component({
   selector: 'erp-clientes-tienda',
@@ -109,21 +110,48 @@ const aFila = (f: ClienteTiendaFila): Fila => ({
       @if (puedeSincronizar()) {
         <button
           mat-stroked-button
-          erpAtajo="T"
+          erpAtajo="O"
           [disabled]="ocupado()"
           (click)="encolarTodos()"
           matTooltip="Deja pendientes todos los marcados con Sincronizar a Ecommerce"
         >
           <mat-icon>playlist_add</mat-icon> Encolar todos los marcados
         </button>
+        <button
+          mat-flat-button
+          erpAtajo="A"
+          [disabled]="ocupado()"
+          (click)="enviarPendientes()"
+          matTooltip="Envía ya a la tienda los terceros y contactos pendientes"
+        >
+          <mat-icon>cloud_upload</mat-icon> Enviar pendientes ahora
+        </button>
       }
     </header>
     <p class="nota">
       <mat-icon>info</mat-icon>
       Se envían los terceros con "Sincronizar a Ecommerce" y los contactos con "Sincronizar como
-      cliente a Ecommerce", con correo válido: solos al guardarlos o con la tarea programada del ERP
-      actual. Enviar uno ya sigue en el ERP actual (Tienda en línea → Clientes).
+      cliente a Ecommerce", con correo válido: los pendientes salen solos cada pocos minutos, o ya con
+      «Enviar pendientes ahora» o «Enviar ahora».
     </p>
+    @if (resultado(); as r) {
+      <div class="resumen" role="status" [class.con-error]="r.errores > 0">
+        <mat-icon>{{ r.errores > 0 ? 'warning' : 'cloud_done' }}</mat-icon>
+        <div>
+          <strong>Enviados {{ r.enviados }}, omitidos {{ r.omitidos }}, con error {{ r.errores }}.</strong>
+          @if (r.detalle?.length) {
+            <ul>
+              @for (d of r.detalle; track $index) {
+                <li>{{ d }}</li>
+              }
+            </ul>
+          }
+        </div>
+        <button mat-icon-button erpAtajo="X" matTooltip="Cerrar el resultado" (click)="resultado.set(null)">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    }
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -170,9 +198,18 @@ const aFila = (f: ClienteTiendaFila): Fila => ({
                   erpAtajo="P"
                   [disabled]="seleccionados() === 0 || ocupado()"
                   (click)="marcarPendientes()"
-                  matTooltip="Quedan pendientes: la tarea programada los envía"
+                  matTooltip="Quedan pendientes: salen en el próximo envío automático"
                 >
                   <mat-icon>sync</mat-icon> Marcar pendientes
+                </button>
+                <button
+                  mat-button
+                  erpAtajo="N"
+                  [disabled]="seleccionados() === 0 || ocupado()"
+                  (click)="enviar()"
+                  matTooltip="Envía ya a la tienda los elegidos (máximo 50)"
+                >
+                  <mat-icon>send</mat-icon> Enviar ahora
                 </button>
               }
             </erp-barra-grilla>
@@ -333,6 +370,28 @@ const aFila = (f: ClienteTiendaFila): Fila => ({
     .contenedor-grilla.cargando {
       opacity: 0.6;
     }
+    .resumen {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      padding: 8px 12px;
+      margin: 0 0 8px;
+      border-left: 4px solid var(--mat-sys-primary);
+      background: var(--mat-sys-surface-container);
+    }
+    .resumen.con-error {
+      border-left-color: var(--mat-sys-error);
+    }
+    .resumen > div {
+      flex: 1;
+    }
+    .resumen ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      max-height: 140px;
+      overflow: auto;
+      font-size: 0.85rem;
+    }
     .seleccion {
       margin-right: 0.5rem;
       color: var(--mat-sys-on-surface-variant);
@@ -396,6 +455,7 @@ export class ClientesTienda {
   protected readonly resumen = signal<ResumenClientesTienda | null>(null);
   protected readonly ocupado = signal(false);
   protected readonly seleccionados = signal(0);
+  protected readonly resultado = signal<ResumenClientesEnviados | null>(null);
   protected readonly puedeSincronizar = computed(() =>
     this.sesion.tiene('integrosecommerce.sync'),
   );
@@ -467,12 +527,42 @@ export class ClientesTienda {
     return this.ejecutar(() => this.api.marcarPendientes(tipo, ids), 'marcados como pendientes');
   }
 
+  private async enviarYMostrar(envio: () => Promise<ResumenClientesEnviados>): Promise<void> {
+    this.ocupado.set(true);
+    this.resultado.set(null);
+    try {
+      this.resultado.set(await envio());
+      this.grilla()?.clearSelection();
+      await this.recargar();
+    } catch (e) {
+      // 409: ya hay un envío a la tienda en curso.
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected enviar(): Promise<void> {
+    const ids = ((this.grilla()?.getSelectedRecords() ?? []) as Fila[]).map((f) => f.id);
+    if (ids.length > 50) {
+      this.aviso.open('Elija máximo 50 clientes para enviar ahora.', 'Cerrar', { duration: 5000 });
+      return Promise.resolve();
+    }
+    const tipo = this.tipo();
+    return this.enviarYMostrar(() => this.api.enviar(tipo, ids));
+  }
+
+  protected enviarPendientes(): Promise<void> {
+    const tipo = this.tipo();
+    return this.enviarYMostrar(() => this.api.enviarPendientes(tipo));
+  }
+
   protected async encolarTodos(): Promise<void> {
     const tipo = this.tipo();
     const n = this.resumen()?.marcados ?? 0;
     const ok = await confirmar(this.dialogo, {
       titulo: 'Encolar todos los marcados',
-      mensaje: `Quedarán pendientes los ${n} ${tipo === 'societe' ? 'terceros' : 'contactos'} con "Sincronizar a Ecommerce". La tarea programada los enviará.`,
+      mensaje: `Quedarán pendientes los ${n} ${tipo === 'societe' ? 'terceros' : 'contactos'} con "Sincronizar a Ecommerce". Salen en el próximo envío automático.`,
       aceptar: 'Encolar todos',
       icono: 'playlist_add',
     });

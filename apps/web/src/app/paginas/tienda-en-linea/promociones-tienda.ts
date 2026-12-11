@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   type OnInit,
@@ -9,7 +10,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipModule } from '@angular/material/tooltip';
 import {
   FilterService,
   type GridComponent,
@@ -18,18 +23,21 @@ import {
   SortService,
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
+import { Atajo } from '../../nucleo/atajos/atajo';
+import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
-import { mensajeDeError } from '../../nucleo/sesion.service';
+import { mensajeDeError, SesionService } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
   ESTADOS_PROMOCION_TIENDA,
   ORDENABLES_PROMOCION_TIENDA,
   type PromocionTiendaFila,
   PromocionesTiendaApi,
+  type ResumenPromocionesEnviadas,
   type ResumenPromocionesTienda,
 } from './tienda-api';
 
@@ -56,19 +64,22 @@ const siNo = [
 /**
  * Tienda en línea · Promociones (reemplaza la consulta de custom/integrosecommerce/promociones.php):
  * las promociones de integros, si se envían (solo descuento porcentual), si están pendientes de
- * envío (mismo criterio de la tarea programada) y su estado en la tienda. Enviarlas ya o borrarlas
- * de la tienda sigue en el ERP actual.
+ * envío (mismo criterio de la tarea de envío) y su estado en la tienda; enviarlas ya o borrarlas
+ * de la tienda.
  */
 @Component({
   selector: 'erp-promociones-tienda',
   imports: [
+    Atajo,
     BarraGrilla,
     ClicFila,
     DatePipe,
     DecimalPipe,
     FiltroColumnaComponente,
     GridModule,
+    MatButtonModule,
     MatIconModule,
+    MatTooltipModule,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
@@ -89,18 +100,46 @@ const siNo = [
           </div>
         </div>
       }
+      @if (puedeSincronizar()) {
+        <button
+          mat-flat-button
+          erpAtajo="A"
+          [disabled]="ocupado()"
+          (click)="enviarActivas()"
+          matTooltip="Envía ya las activas de descuento porcentual vigentes"
+        >
+          <mat-icon>cloud_upload</mat-icon> Enviar las activas ahora
+        </button>
+      }
     </header>
     <p class="nota">
       <mat-icon>info</mat-icon>
       Se envían las promociones de descuento porcentual con sus productos y vigencia; en la tienda
       quedan como descuentos para todos los clientes.
       @if (resumen()?.envioManual) {
-        La tarea programada no las envía (envío manual configurado):
+        El envío automático no las envía (envío manual configurado): use «Enviar ahora».
       } @else {
-        La tarea programada envía las activas nuevas y las que cambian;
+        El envío automático manda las activas nuevas y las que cambian.
       }
-      enviarlas ya o borrarlas de la tienda sigue en el ERP actual (Tienda en línea → Promociones).
     </p>
+    @if (resultado(); as r) {
+      <div class="resumen" role="status" [class.con-error]="r.errores > 0">
+        <mat-icon>{{ r.errores > 0 ? 'warning' : 'cloud_done' }}</mat-icon>
+        <div>
+          <strong>{{ r.titulo }}</strong>
+          @if (r.detalle.length) {
+            <ul>
+              @for (d of r.detalle; track $index) {
+                <li>{{ d }}</li>
+              }
+            </ul>
+          }
+        </div>
+        <button mat-icon-button erpAtajo="X" matTooltip="Cerrar el resultado" (click)="resultado.set(null)">
+          <mat-icon>close</mat-icon>
+        </button>
+      </div>
+    }
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -121,10 +160,14 @@ const siNo = [
         [allowResizing]="true"
         [allowReordering]="true"
         [showColumnChooser]="true"
+        [selectionSettings]="{ type: 'Multiple', checkboxOnly: true, persistSelection: true }"
         gridLines="Both"
         [enableHover]="true"
         (dataStateChange)="c.cargar($event)"
         [urlFila]="urlFila"
+        (rowSelected)="contarSeleccion()"
+        (rowDeselected)="contarSeleccion()"
+        (dataBound)="contarSeleccion()"
       >
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
@@ -133,9 +176,33 @@ const siNo = [
             [exportable]="false"
             (recargar)="recargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            @if (puedeSincronizar()) {
+              <span class="seleccion">{{ seleccionados() }} seleccionadas</span>
+              <button
+                mat-button
+                erpAtajo="N"
+                [disabled]="seleccionados() === 0 || ocupado()"
+                (click)="enviar()"
+                matTooltip="Envía ya a la tienda las elegidas (máximo 50); las inactivas se pausan"
+              >
+                <mat-icon>send</mat-icon> Enviar ahora
+              </button>
+              <button
+                mat-button
+                erpAtajo="B"
+                [disabled]="seleccionados() === 0 || ocupado()"
+                (click)="borrar()"
+                matTooltip="Las borra de la tienda (los precios se recalculan solos)"
+              >
+                <mat-icon>delete_sweep</mat-icon> Borrar de la tienda
+              </button>
+            }
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
+          <e-column type="checkbox" width="50" [visible]="puedeSincronizar()" />
+          <e-column field="id" [isPrimaryKey]="true" headerText="Id" width="90" textAlign="Right" [visible]="false" />
           <e-column field="codigo" headerText="Código" width="160">
             <ng-template #filterTemplate>
               <erp-filtro-columna campo="codigo" tipo="texto" [filtros]="c.filtros" />
@@ -224,6 +291,33 @@ const siNo = [
     </div>
   `,
   styles: `
+    .seleccion {
+      margin: 0 8px;
+      font-size: 0.85rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .resumen {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      padding: 8px 12px;
+      margin: 0 0 8px;
+      border-left: 4px solid var(--mat-sys-primary);
+      background: var(--mat-sys-surface-container);
+    }
+    .resumen.con-error {
+      border-left-color: var(--mat-sys-error);
+    }
+    .resumen > div {
+      flex: 1;
+    }
+    .resumen ul {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      max-height: 140px;
+      overflow: auto;
+      font-size: 0.85rem;
+    }
     :host {
       display: flex;
       flex-direction: column;
@@ -343,6 +437,9 @@ const siNo = [
 })
 export class PromocionesTienda implements OnInit {
   private readonly api = inject(PromocionesTiendaApi);
+  private readonly sesion = inject(SesionService);
+  private readonly dialogo = inject(MatDialog);
+  private readonly aviso = inject(MatSnackBar);
   private readonly grilla = viewChild<GridComponent>('grilla');
 
   protected readonly siNo = siNo;
@@ -355,6 +452,16 @@ export class PromocionesTienda implements OnInit {
     ORDENABLES_PROMOCION_TIENDA,
   );
   protected readonly resumen = signal<ResumenPromocionesTienda | null>(null);
+  protected readonly ocupado = signal(false);
+  protected readonly seleccionados = signal(0);
+  protected readonly resultado = signal<{
+    titulo: string;
+    errores: number;
+    detalle: string[];
+  } | null>(null);
+  protected readonly puedeSincronizar = computed(() =>
+    this.sesion.tiene('integrosecommerce.sync'),
+  );
 
   constructor() {
     inject(Syncfusion).preparar();
@@ -391,4 +498,77 @@ export class PromocionesTienda implements OnInit {
 
   /** Doble clic: la promoción en una pestaña independiente. */
   protected readonly urlFila = (f: Fila): string | null => '/v/promociones/' + f.id;
+
+  protected contarSeleccion(): void {
+    this.seleccionados.set(this.grilla()?.getSelectedRecords().length ?? 0);
+  }
+
+  private elegidas(): Fila[] {
+    return (this.grilla()?.getSelectedRecords() ?? []) as Fila[];
+  }
+
+  private async conResultado(
+    trabajo: () => Promise<{ titulo: string; errores: number; detalle: string[] }>,
+  ): Promise<void> {
+    this.ocupado.set(true);
+    this.resultado.set(null);
+    try {
+      this.resultado.set(await trabajo());
+      this.grilla()?.clearSelection();
+      await this.recargar();
+    } catch (e) {
+      // 409: ya hay un envío a la tienda en curso.
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 6000 });
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  private static enviadas(r: ResumenPromocionesEnviadas) {
+    return {
+      titulo: `Enviadas ${r.enviadas}, con error ${r.errores}.`,
+      errores: r.errores,
+      detalle: r.detalle,
+    };
+  }
+
+  protected enviar(): Promise<void> {
+    const ids = this.elegidas().map((f) => f.id);
+    if (ids.length > 50) {
+      this.aviso.open('Elija máximo 50 promociones.', 'Cerrar', { duration: 5000 });
+      return Promise.resolve();
+    }
+    return this.conResultado(async () => PromocionesTienda.enviadas(await this.api.enviar(ids)));
+  }
+
+  protected enviarActivas(): Promise<void> {
+    return this.conResultado(async () =>
+      PromocionesTienda.enviadas(await this.api.enviarActivas()),
+    );
+  }
+
+  protected async borrar(): Promise<void> {
+    const filas = this.elegidas();
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Borrar de la tienda',
+      mensaje: `Se borrarán de la tienda ${filas.length} promociones (siguen en el ERP). Los precios de la tienda se recalculan solos.`,
+      aceptar: 'Borrar de la tienda',
+      icono: 'delete_sweep',
+    });
+    if (!ok) return;
+    await this.conResultado(async () => {
+      let borradas = 0;
+      const detalle: string[] = [];
+      for (const f of filas) {
+        const r = await this.api.borrar(f.id);
+        if (r.ok) borradas++;
+        else detalle.push(`${f.codigo ?? f.id}: ${r.error}`);
+      }
+      return {
+        titulo: `Borradas de la tienda ${borradas}, con error ${detalle.length}.`,
+        errores: detalle.length,
+        detalle,
+      };
+    });
+  }
 }

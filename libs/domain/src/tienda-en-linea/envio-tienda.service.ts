@@ -6,6 +6,11 @@ import { TransaccionesLegado } from '@erp/database';
 import { AppConfig } from '@erp/shared';
 import { ClienteTienda, errorTienda, type RespuestaEnvioTienda } from './cliente-tienda.js';
 import {
+  EnvioClientesTiendaService,
+  type ResumenClientesEnviados,
+  type ResumenPromocionesEnviadas,
+} from './envio-clientes-tienda.service.js';
+import {
   armarProducto,
   carpetaReferencia,
   CONSTANTES_ENVIO_TIENDA,
@@ -39,6 +44,9 @@ export interface ResumenEnvioTienda {
   detalle: string[];
   /** Error general (tienda sin configurar, sin conexión…). */
   error: string | null;
+  /** Solo al enviar los pendientes: clientes y promociones de la misma pasada. */
+  clientes?: ResumenClientesEnviados;
+  promociones?: ResumenPromocionesEnviadas | null;
 }
 
 const vacio = (): ResumenEnvioTienda => ({
@@ -85,6 +93,7 @@ export class EnvioTiendaService {
     private readonly cliente: ClienteTienda,
     private readonly app: AppConfig,
     private readonly transacciones: TransaccionesLegado,
+    private readonly clientesEnvio: EnvioClientesTiendaService,
   ) {}
 
   /** Configuración del envío y la conexión guardada. */
@@ -97,7 +106,7 @@ export class EnvioTiendaService {
   }
 
   /**
-   * Envía los productos pendientes (syncPending, solo productos) durante `maxSegundos` como mucho y
+   * Envía los productos, clientes y promociones pendientes (syncPending) durante `maxSegundos` como mucho y
    * guarda el resumen de la última ejecución.
    */
   async enviarPendientes(entity: number, maxSegundos = 240): Promise<ResumenEnvioTienda> {
@@ -126,6 +135,16 @@ export class EnvioTiendaService {
       sumar(total, r);
       if (r.error) break;
     }
+    // Después de los productos, los clientes y las promociones (syncPending del ERP clásico).
+    const restante = maxSegundos - (Date.now() - inicio) / 1000;
+    total.clientes = await this.clientesEnvio.enviarPendientes(
+      conexion,
+      cfg.contactoDocTercero,
+      Math.max(30, restante),
+    );
+    total.promociones = cfg.promocionesManual
+      ? null
+      : await this.clientesEnvio.enviarCambiadas(conexion);
     const json = JSON.stringify({
       fecha: Math.floor(Date.now() / 1000),
       total: total.total,
@@ -134,7 +153,7 @@ export class EnvioTiendaService {
       retirados: total.retirados,
       omitidos: total.omitidos,
       errores: total.errores,
-      clientes: null,
+      clientes: total.clientes,
     });
     await this.transacciones.ejecutar((tx) => this.repositorio.guardarUltimaEjecucion(tx, json));
     return total;

@@ -6,10 +6,14 @@
  *   GET  /productos?externalId=…|sku=…   200 {producto:{id}} si existe, si no 404
  *   POST /productos                      crea o actualiza; activo=false de uno que no existe → 422
  *   POST /productos/lote {items}         207 {resultados:[{indice, ok, status, accion, producto}]}
- *   cualquier otra ruta                  200 {ok:true} (clientes y promociones del ERP clásico)
+ *   GET  /clientes?externalId=…|correo=… 200 {cliente:{id}} si existe, si no 404
+ *   POST /clientes                       {accion: creado|actualizado, cliente:{id}}
+ *   POST /promociones                    {accion: creado|actualizado, promocion:{id}}
+ *   DELETE /promociones/:externalId      200 si existe, si no 404
+ *   cualquier otra ruta                  200 {ok:true}
  *
- * EXISTENTES: archivo JSON con [[externalId, sku, id], …] de lo que ya está en la tienda.
- * FALLA: sku que responde 503 (para probar los reintentos por red).
+ * EXISTENTES: archivo JSON con [[externalId, sku o correo, id], …] de lo que ya está en la tienda.
+ * FALLA: sku o correo que responde 503 (para probar los reintentos por red).
  *
  *   PUERTO=4397 REGISTRO=/tmp/x.jsonl EXISTENTES=/tmp/e.json node sql/diagnostico/tienda-falsa-envio.mjs
  */
@@ -20,6 +24,7 @@ import http from 'node:http';
 const puerto = Number(process.env.PUERTO ?? 4397);
 const registro = process.env.REGISTRO;
 const falla = process.env.FALLA ?? '';
+const fallaCorreo = process.env.FALLA_CORREO ?? '';
 const porExterno = new Map();
 const porSku = new Map();
 for (const [ext, sku, id] of JSON.parse(readFileSync(process.env.EXISTENTES, 'utf8'))) {
@@ -112,6 +117,40 @@ http
       if (req.method === 'POST' && ruta === '/productos/lote') {
         const resultados = datos.items.map((p, indice) => ({ indice, ...producto(p) }));
         return responder(207, { ok: true, resultados });
+      }
+      if (req.method === 'GET' && ruta === '/clientes') {
+        const ext = url.searchParams.get('externalId');
+        const id = ext !== null ? porExterno.get(ext) : porSku.get(url.searchParams.get('correo'));
+        return id === undefined
+          ? responder(404, { ok: false, error: 'No existe' })
+          : responder(200, { ok: true, cliente: { id } });
+      }
+      const crear = (base, clave) => {
+        const existe = porExterno.get(datos.externalId) ?? (clave ? porSku.get(clave) : undefined);
+        const id = existe ?? base + Number(String(datos.externalId).split('-').pop());
+        porExterno.set(datos.externalId, id);
+        if (clave) porSku.set(clave, id);
+        return { accion: existe === undefined ? 'creado' : 'actualizado', id };
+      };
+      if (req.method === 'POST' && ruta === '/clientes') {
+        if (datos.correo === fallaCorreo)
+          return responder(503, { ok: false, error: 'Servicio no disponible' });
+        const r = crear(700000, datos.correo);
+        return responder(r.accion === 'creado' ? 201 : 200, {
+          ok: true,
+          accion: r.accion,
+          cliente: { id: r.id },
+        });
+      }
+      if (req.method === 'POST' && ruta === '/promociones') {
+        const r = crear(800000, null);
+        return responder(200, { ok: true, accion: r.accion, promocion: { id: r.id } });
+      }
+      if (req.method === 'DELETE' && ruta.startsWith('/promociones/')) {
+        const ext = decodeURIComponent(ruta.slice('/promociones/'.length));
+        if (!porExterno.has(ext)) return responder(404, { ok: false, error: 'No existe' });
+        porExterno.delete(ext);
+        return responder(200, { ok: true });
       }
       return responder(200, { ok: true });
     });

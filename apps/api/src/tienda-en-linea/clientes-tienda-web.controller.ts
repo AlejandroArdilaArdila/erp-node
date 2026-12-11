@@ -9,6 +9,9 @@ import {
 import {
   type ClienteTiendaFila,
   ClientesTiendaService,
+  ColaTiendaService,
+  type ResumenClientesAhora,
+  type ResumenClientesEnviados,
   type ResumenClientesTienda,
   tipoCliente,
 } from '@erp/domain/tienda-en-linea';
@@ -17,8 +20,8 @@ import {
 const SINCRONIZAR = 'integrosecommerce.sync';
 
 /**
- * Tienda en línea, clientes (reemplaza custom/integrosecommerce/clientes.php salvo el envío
- * inmediato a la tienda, que sigue en el ERP actual). `:tipo` = societe (terceros) o contact.
+ * Tienda en línea, clientes (reemplaza custom/integrosecommerce/clientes.php).
+ * `:tipo` = societe (terceros) o contact.
  */
 @ApiTags('Web: tienda en línea')
 @Controller('web/tienda-en-linea/clientes/:tipo')
@@ -26,7 +29,10 @@ const SINCRONIZAR = 'integrosecommerce.sync';
 @PermisoWeb('integrosecommerce.read')
 @ApiParam({ name: 'tipo', enum: ['societe', 'contact'] })
 export class ClientesTiendaWebController {
-  constructor(private readonly clientes: ClientesTiendaService) {}
+  constructor(
+    private readonly clientes: ClientesTiendaService,
+    private readonly cola: ColaTiendaService,
+  ) {}
 
   @Get('resumen')
   @ApiOperation({ summary: 'Totales: marcados, en la tienda, pendientes y con error' })
@@ -77,5 +83,31 @@ export class ClientesTiendaWebController {
   @ApiOperation({ summary: 'Encolar todos los marcados "Sincronizar a Ecommerce"' })
   encolarTodos(@UsuarioActual() actor: UsuarioAutenticado, @Param('tipo') tipo: string) {
     return this.clientes.encolarTodos(tipoCliente(tipo), actor.entity);
+  }
+
+  @Post('enviar')
+  @HttpCode(200)
+  @PermisoWeb(SINCRONIZAR)
+  @ApiOperation({ summary: 'Enviar ya a la tienda los elegidos (máximo 50)' })
+  @ApiBody({ schema: { example: { ids: [12, 40] } } })
+  @ApiResponse({ status: 409, description: '{ error } ya hay un envío a la tienda en curso' })
+  async enviar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('tipo') tipo: string,
+    @Body() cuerpo: unknown,
+  ): Promise<ResumenClientesAhora> {
+    const t = tipoCliente(tipo);
+    const ids = await this.clientes.paraEnviar(t, actor.entity, cuerpo);
+    return this.cola.enviarClientesAhora(t, ids);
+  }
+
+  @Post('enviar-pendientes')
+  @HttpCode(200)
+  @PermisoWeb(SINCRONIZAR)
+  @ApiOperation({ summary: 'Enviar ya los clientes pendientes (terceros y contactos)' })
+  @ApiResponse({ status: 409, description: '{ error } ya hay un envío a la tienda en curso' })
+  enviarPendientes(@Param('tipo') tipo: string): Promise<ResumenClientesEnviados> {
+    tipoCliente(tipo);
+    return this.cola.enviarClientesPendientesAhora();
   }
 }

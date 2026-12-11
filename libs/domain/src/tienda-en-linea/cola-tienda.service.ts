@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -7,6 +8,13 @@ import {
 } from '@nestjs/common';
 import { ConsultasPdoLegado } from '@erp/database';
 import { AppConfig } from '@erp/shared';
+import type { ElementoCliente } from './envio-clientes-tienda.js';
+import {
+  EnvioClientesTiendaService,
+  type ResultadoEnvioCliente,
+  type ResumenClientesEnviados,
+  type ResumenPromocionesEnviadas,
+} from './envio-clientes-tienda.service.js';
 import { EnvioTiendaService, type ResumenEnvioTienda } from './envio-tienda.service.js';
 
 /** Un solo envío a la vez, entre todas las instancias y la pantalla (GET_LOCK). */
@@ -30,6 +38,7 @@ export class ColaTiendaService implements OnApplicationBootstrap, OnApplicationS
     private readonly consultas: ConsultasPdoLegado,
     private readonly envio: EnvioTiendaService,
     private readonly config: AppConfig,
+    private readonly clientes: EnvioClientesTiendaService,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -69,9 +78,12 @@ export class ColaTiendaService implements OnApplicationBootstrap, OnApplicationS
     // Deja tiempo antes de la siguiente vuelta (como los 240 s del cron de 5 minutos).
     const max = Math.max(30, Math.floor(this.config.tiendaEnvioIntervaloSegundos * 0.8));
     const r = await this.conCandado(() => this.envio.enviarPendientes(ENTIDAD, max));
-    if (r === null || r.total === 0) return;
+    if (r === null) return;
+    const c = r.clientes;
+    const p = r.promociones;
+    if (r.total === 0 && !c?.enviados && !c?.errores && !p?.enviadas && !p?.errores) return;
     this.logger.log(
-      `Productos: ${r.total} (creados ${r.creados}, actualizados ${r.actualizados}, retirados ${r.retirados}, omitidos ${r.omitidos}, errores ${r.errores})`,
+      `Productos: ${r.total} (creados ${r.creados}, actualizados ${r.actualizados}, retirados ${r.retirados}, omitidos ${r.omitidos}, errores ${r.errores}). Clientes: ${c?.enviados ?? 0} enviados, ${c?.errores ?? 0} errores. Promociones: ${p?.enviadas ?? 0} enviadas, ${p?.errores ?? 0} errores.`,
     );
     if (r.error) this.logger.warn(r.error);
   }
@@ -90,6 +102,58 @@ export class ColaTiendaService implements OnApplicationBootstrap, OnApplicationS
     return r;
   }
 
+  /** Con la conexión guardada, o el error si la tienda no está configurada. */
+  private async conConexion<T>(
+    trabajo: (con: { url: string; clave: string }, docTercero: boolean) => Promise<T>,
+  ): Promise<T> {
+    const r = await this.conCandado(async () => {
+      const { cfg, conexion } = await this.envio.preparar();
+      if (conexion.url === '') {
+        throw new BadRequestException({
+          error: 'La tienda no está configurada (URL o clave de API).',
+        });
+      }
+      return trabajo(conexion, cfg.contactoDocTercero);
+    });
+    if (r === null) throw ocupado();
+    return r;
+  }
+
+  /** "Sincronizar" de los terceros o contactos elegidos (clientes.php, de a uno). */
+  enviarClientesAhora(elemento: ElementoCliente, ids: number[]): Promise<ResumenClientesAhora> {
+    return this.conConexion(async (con, doc) => {
+      const out: ResumenClientesAhora = { enviados: 0, omitidos: 0, errores: 0, detalle: [] };
+      for (const id of ids) {
+        const r = await this.clientes.enviarCliente(con, elemento, id, doc);
+        if (r.accion === 'omitido') out.omitidos++;
+        else if (r.ok) out.enviados++;
+        else out.errores++;
+        out.detalle.push(`${id}: ${r.accion}${r.error ? ` (${r.error})` : ''}`);
+      }
+      return out;
+    });
+  }
+
+  /** "Enviar pendientes" de clientes (syncPendingCustomers(120)). */
+  enviarClientesPendientesAhora(): Promise<ResumenClientesEnviados> {
+    return this.conConexion((con, doc) => this.clientes.enviarPendientes(con, doc, 100));
+  }
+
+  /** "Sincronizar" de las promociones elegidas. */
+  enviarPromocionesAhora(ids: number[]): Promise<ResumenPromocionesEnviadas> {
+    return this.conConexion((con) => this.clientes.enviarVarias(con, ids));
+  }
+
+  /** "Enviar las activas" de promociones.php. */
+  enviarPromocionesActivasAhora(): Promise<ResumenPromocionesEnviadas> {
+    return this.conConexion((con) => this.clientes.enviarActivas(con));
+  }
+
+  /** "Borrar de la tienda" de una promoción. */
+  borrarPromocionAhora(id: number): Promise<ResultadoEnvioCliente> {
+    return this.conConexion((con) => this.clientes.borrarPromocion(con, id));
+  }
+
   /** Ejecuta con el candado; null si otro envío está en curso. */
   private conCandado<T>(trabajo: () => Promise<T>): Promise<T | null> {
     return this.consultas.sesion(async (s) => {
@@ -105,6 +169,11 @@ export class ColaTiendaService implements OnApplicationBootstrap, OnApplicationS
       }
     });
   }
+}
+
+/** Resultado de enviar ya unos clientes, con el detalle por id. */
+export interface ResumenClientesAhora extends ResumenClientesEnviados {
+  detalle: string[];
 }
 
 const ocupado = () =>

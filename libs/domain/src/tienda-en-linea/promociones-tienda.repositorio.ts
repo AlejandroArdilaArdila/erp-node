@@ -18,13 +18,26 @@ const n = (v: unknown) => Number(v ?? 0);
 const texto = (v: unknown): string | null =>
   v === null || v === undefined || v === '' ? null : typeof v === 'string' ? v : `${v as number}`;
 
+/** La fecha de hoy en hora local (CURDATE() de la base es UTC: desde las 7 p. m. ya es mañana). */
+const HOY = `DATE(${local('UTC_TIMESTAMP()')})`;
+
 /**
- * La tarea programada envía (EcommerceSync::syncChangedPromotions, mismo SQL): las activas de
- * descuento porcentual vigentes que nunca se enviaron, y las ya enviadas que cambiaron después.
+ * Las que envía la tarea (EcommerceSync::syncChangedPromotions): las activas de descuento
+ * porcentual vigentes que nunca se enviaron, y las que cambiaron después de su último envío.
+ * Corrige el ERP clásico: comparaba con CURDATE() (UTC) y no volvía a intentar una promoción cuyo
+ * primer envío falló aunque se corrigiera (solo miraba las que ya tenían id de la tienda).
  */
 const PENDIENTE = `((s.rowid IS NULL AND pr.status = 2 AND pr.discount_type = 1
-  AND (pr.date_end IS NULL OR DATE(pr.date_end) >= CURDATE()))
-  OR (s.store_id IS NOT NULL AND pr.tms > s.tms))`;
+  AND (pr.date_end IS NULL OR DATE(pr.date_end) >= ${HOY}))
+  OR (s.rowid IS NOT NULL AND pr.tms > s.tms))`;
+
+/** Condición de promoción pendiente (alias pr de la promoción y s de su fila en la cola). */
+export const pendientePromocion = () => sql.raw(PENDIENTE);
+
+/** Activa de descuento porcentual vigente (alias pr). */
+export const activaPorcentaje = () =>
+  sql.raw(`(pr.status = 2 AND pr.discount_type = 1
+    AND (pr.date_end IS NULL OR DATE(pr.date_end) >= ${HOY}))`);
 
 /** Situación de la promoción frente a la tienda. */
 export const ESTADOS_PROMOCION_TIENDA = [
@@ -33,12 +46,14 @@ export const ESTADOS_PROMOCION_TIENDA = [
   'error',
   'noSeEnvia',
   'sinEnviar',
+  'borrada',
 ] as const;
 export type EstadoPromocionTienda = (typeof ESTADOS_PROMOCION_TIENDA)[number];
 
 const CASO = `(CASE WHEN ${PENDIENTE} THEN 'pendiente'
   WHEN s.last_error IS NOT NULL THEN 'error'
   WHEN s.store_id IS NOT NULL THEN 'enviada'
+  WHEN s.last_action = 'borrado' THEN 'borrada'
   WHEN pr.discount_type <> 1 THEN 'noSeEnvia' ELSE 'sinEnviar' END)`;
 
 export const CAMPOS_PROMOCION_TIENDA = {
@@ -160,8 +175,7 @@ export class PromocionesTiendaRepositorio {
     const [f] = await this.filas(
       sql`SELECT SUM(${sql.raw(PENDIENTE)}) AS pendientes,
                  SUM(s.store_id IS NOT NULL) AS enviadas, SUM(s.last_error IS NOT NULL) AS errores,
-                 SUM(pr.status = 2 AND pr.discount_type = 1
-                     AND (pr.date_end IS NULL OR DATE(pr.date_end) >= CURDATE())) AS activas
+                 SUM(${activaPorcentaje()}) AS activas
           ${this.desde}`,
     );
     return {
@@ -170,6 +184,18 @@ export class PromocionesTiendaRepositorio {
       errores: n(f?.errores),
       activasPorcentaje: n(f?.activas),
     };
+  }
+
+  /** Cuántas de esas promociones existen. */
+  async existentes(ids: number[]): Promise<number> {
+    const [f] = await this.filas(
+      sql`SELECT COUNT(*) AS n FROM ${t('integros_promociones')}
+           WHERE rowid IN (${sql.join(
+             ids.map((i) => sql`${i}`),
+             sql`, `,
+           )})`,
+    );
+    return n(f?.n);
   }
 
   /** INTEGROSECOMMERCE_PROMOCIONES_MANUAL: la tarea programada no envía promociones. */

@@ -185,6 +185,21 @@ export interface ResumenClientesTienda {
 
 const CLIENTES = '/api/web/tienda-en-linea/clientes';
 
+/** Resultado de enviar clientes a la tienda (`detalle` solo al enviar los elegidos). */
+export interface ResumenClientesEnviados {
+  enviados: number;
+  omitidos: number;
+  errores: number;
+  detalle?: string[];
+}
+
+/** Resultado de enviar promociones a la tienda. */
+export interface ResumenPromocionesEnviadas {
+  enviadas: number;
+  errores: number;
+  detalle: string[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class ClientesTiendaApi {
   private readonly http = inject(HttpClient);
@@ -211,6 +226,20 @@ export class ClientesTiendaApi {
     );
   }
 
+  /** Envía ya los elegidos (máximo 50). */
+  enviar(tipo: TipoClienteTienda, ids: number[]): Promise<ResumenClientesEnviados> {
+    return firstValueFrom(
+      this.http.post<ResumenClientesEnviados>(`${CLIENTES}/${tipo}/enviar`, { ids }),
+    );
+  }
+
+  /** Envía ya los clientes pendientes (terceros y contactos). */
+  enviarPendientes(tipo: TipoClienteTienda): Promise<ResumenClientesEnviados> {
+    return firstValueFrom(
+      this.http.post<ResumenClientesEnviados>(`${CLIENTES}/${tipo}/enviar-pendientes`, {}),
+    );
+  }
+
   encolarTodos(tipo: TipoClienteTienda): Promise<{ clientes: number }> {
     return firstValueFrom(
       this.http.post<{ clientes: number }>(`${CLIENTES}/${tipo}/encolar-todos`, {}),
@@ -225,6 +254,7 @@ export const ESTADOS_PROMOCION_TIENDA: Record<string, string> = {
   error: 'Con error',
   noSeEnvia: 'No se envía',
   sinEnviar: 'Sin enviar',
+  borrada: 'Borrada de la tienda',
 };
 
 export const ORDENABLES_PROMOCION_TIENDA = [
@@ -276,6 +306,29 @@ export class PromocionesTiendaApi {
 
   resumen(): Promise<ResumenPromocionesTienda> {
     return firstValueFrom(this.http.get<ResumenPromocionesTienda>(`${PROMOCIONES}/resumen`));
+  }
+
+  /** Envía ya las elegidas (máximo 50). */
+  enviar(ids: number[]): Promise<ResumenPromocionesEnviadas> {
+    return firstValueFrom(
+      this.http.post<ResumenPromocionesEnviadas>(`${PROMOCIONES}/enviar`, { ids }),
+    );
+  }
+
+  /** Envía ya las activas de descuento porcentual vigentes. */
+  enviarActivas(): Promise<ResumenPromocionesEnviadas> {
+    return firstValueFrom(
+      this.http.post<ResumenPromocionesEnviadas>(`${PROMOCIONES}/enviar-activas`, {}),
+    );
+  }
+
+  /** Borra la promoción de la tienda. */
+  borrar(id: number): Promise<{ ok: boolean; accion: string; error: string }> {
+    return firstValueFrom(
+      this.http.delete<{ ok: boolean; accion: string; error: string }>(
+        `${PROMOCIONES}/${id}/tienda`,
+      ),
+    );
   }
 
   consultar(c: ConsultaServidor): Promise<{ filas: PromocionTiendaFila[]; total: number }> {

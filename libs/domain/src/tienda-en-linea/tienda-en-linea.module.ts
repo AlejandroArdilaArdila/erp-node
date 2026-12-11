@@ -4,6 +4,8 @@ import { CategoriasTiendaRepositorio } from './categorias-tienda.repositorio.js'
 import { CategoriasTiendaService } from './categorias-tienda.service.js';
 import { ClienteTienda } from './cliente-tienda.js';
 import { ColaTiendaService } from './cola-tienda.service.js';
+import { EnvioClientesTiendaRepositorio } from './envio-clientes-tienda.repositorio.js';
+import { EnvioClientesTiendaService } from './envio-clientes-tienda.service.js';
 import { EnvioTiendaRepositorio } from './envio-tienda.repositorio.js';
 import { EnvioTiendaService } from './envio-tienda.service.js';
 import { ClientesTiendaRepositorio } from './clientes-tienda.repositorio.js';
@@ -31,6 +33,8 @@ import { TiendaConfigService } from './tienda-config.service.js';
     CategoriasTiendaRepositorio,
     CategoriasTiendaService,
     EnvioTiendaRepositorio,
+    EnvioClientesTiendaRepositorio,
+    EnvioClientesTiendaService,
     EnvioTiendaService,
     ColaTiendaService,
   ],

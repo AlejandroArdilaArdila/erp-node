@@ -1,11 +1,11 @@
 /**
- * Comparador del envío a la tienda en línea (EN1, productos): el motor real del ERP clásico
- * (EcommerceSync::syncPending y syncProducts, php/tienda-envio-copia.php) contra
- * EnvioTiendaService de erp-node, cada uno con su copia y su tienda falsa
+ * Comparador del envío a la tienda en línea (EN1 productos, EN2 clientes y promociones): el motor
+ * real del ERP clásico (EcommerceSync, php/tienda-envio-copia.php) contra EnvioTiendaService y
+ * EnvioClientesTiendaService de erp-node, cada uno con su copia y su tienda falsa
  * (tienda-falsa-envio.mjs en 127.0.0.1: nada habla con la tienda real).
  *
- * Compara las peticiones que recibe cada tienda (en orden, con las imágenes como md5) y cómo queda
- * la cola llx_integrosecommerce_product.
+ * Compara las peticiones que recibe cada tienda (en orden, con las imágenes como md5) y cómo quedan
+ * las colas de productos, clientes y promociones.
  *
  *   COMPARADOR_ORIGEN=mercaboy_prueba_capturas \
  *     npx tsx --tsconfig tsconfig.json sql/diagnostico/comparar-tienda-envio.mts
@@ -27,6 +27,10 @@ const { EnvioTiendaService } =
 const { ProductosTiendaRepositorio } =
   await import('../../libs/domain/src/tienda-en-linea/productos-tienda.repositorio.js');
 const { ClienteTienda } = await import('../../libs/domain/src/tienda-en-linea/cliente-tienda.js');
+const { EnvioClientesTiendaRepositorio } =
+  await import('../../libs/domain/src/tienda-en-linea/envio-clientes-tienda.repositorio.js');
+const { EnvioClientesTiendaService } =
+  await import('../../libs/domain/src/tienda-en-linea/envio-clientes-tienda.service.js');
 
 const env = process.env;
 const P = 'mercaboy_prueba_envio_php';
@@ -147,6 +151,115 @@ await db0.query(
    VALUES ('x1', 'x', 1, 'produit/16585', 'b.JPG', 'product', 1, '', 'uploaded', NOW()),
           ('x2', 'y', 1, 'produit/16585', 'a.png', 'product', 2, '', 'uploaded', NOW())`,
 );
+// ── Clientes: terceros y contactos marcados, en la cola desde hace un minuto ──
+await db0.query('UPDATE llx_integrosecommerce_customer SET pending = 0');
+const terceros = (
+  await q(
+    db0,
+    `SELECT rowid FROM llx_societe WHERE client IN (1, 3) AND status = 1 AND entity = 1
+      ORDER BY rowid LIMIT 6`,
+  )
+).map((f) => Number(f.rowid));
+// El banco no tiene contactos: se crean tres del primer tercero.
+const contactos: number[] = [];
+for (let i = 0; i < 3; i++) {
+  const [r] = (await db0.query(
+    `INSERT INTO llx_socpeople (entity, fk_soc, lastname, firstname, statut, datec, fk_user_creat)
+     SELECT 1, rowid, 'Contacto', 'Prueba', 1, NOW(), 1 FROM llx_societe WHERE rowid = ?`,
+    [terceros[0]],
+  )) as unknown as [{ insertId: number }];
+  contactos.push(r.insertId);
+}
+if (terceros.length < 6 || contactos.length < 3) throw new Error('Faltan terceros o contactos');
+const [S1, S2, S3, S4, S5, S6] = terceros as [number, number, number, number, number, number];
+const [C1, C2, C3] = contactos as [number, number, number];
+const tercero = async (id: number, correo: string, extra = '') =>
+  db0.query(
+    `UPDATE llx_societe SET email = ?, phone_mobile = '+57 310 555 1234', phone = '601 555 0000',
+       siret = 'NIT', siren = '900123456-7', address = 'Calle 1 # 2-3' ${extra} WHERE rowid = ?`,
+    [correo, id],
+  );
+await tercero(S1, 'Uno@Ejemplo.CO');
+await tercero(S2, 'dos@ejemplo.co');
+await tercero(S3, 'sin-correo');
+await tercero(S4, 'falla@ejemplo.co');
+await tercero(S5, 'cinco@ejemplo.co', ', client = 2');
+await tercero(S6, 'seis@ejemplo.co', ', status = 0');
+await db0.query(
+  `UPDATE llx_socpeople SET email = 'contacto@ejemplo.co', phone_mobile = '3201112233',
+     statut = 1, address = '' WHERE rowid IN (?, ?, ?)`,
+  [C1, C2, C3],
+);
+await db0.query(`UPDATE llx_socpeople SET firstname = '', lastname = '' WHERE rowid = ?`, [C1]);
+await db0.query(`UPDATE llx_socpeople SET firstname = 'Ana', lastname = 'Ruiz' WHERE rowid = ?`, [
+  C2,
+]);
+await db0.query(`UPDATE llx_socpeople SET statut = 0 WHERE rowid = ?`, [C3]);
+for (const id of terceros) {
+  await db0.query(
+    `INSERT INTO llx_societe_extrafields (fk_object, sync_ecommerce) VALUES (?, 1)
+     ON DUPLICATE KEY UPDATE sync_ecommerce = 1`,
+    [id],
+  );
+}
+for (const id of contactos) {
+  await db0.query(
+    `INSERT INTO llx_socpeople_extrafields (fk_object, sync_ecommerce) VALUES (?, 1)
+     ON DUPLICATE KEY UPDATE sync_ecommerce = 1`,
+    [id],
+  );
+}
+const encolar = async (elemento: string, id: number, minutos = -1) =>
+  db0.query(
+    `INSERT INTO llx_integrosecommerce_customer (element, fk_object, pending, date_change)
+     VALUES (?, ?, 1, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE))
+     ON DUPLICATE KEY UPDATE pending = 1, error_type = NULL,
+       date_change = DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? MINUTE)`,
+    [elemento, id, minutos, minutos],
+  );
+for (const id of [S1, S2, S3, S4, S5]) await encolar('societe', id);
+await encolar('contact', C1);
+await encolar('contact', C2, 10); // se volvió a marcar mientras se enviaba
+await encolar('contact', C3);
+
+// ── Promociones (descuento porcentual) ──
+const promocion = async (codigo: string, estado: number, fin: string | null) => {
+  const [r] = (await db0.query(
+    `INSERT INTO llx_integros_promociones (description, entity, status, code, discount_type,
+       date_start, date_end, product_number, applies_to, selected_suppliers, selected_customers,
+       purchasing_customers, product_count, applied_discounts, discount)
+     VALUES (?, 1, ?, ?, 1, '2026-12-01 00:00:00', ?, 0, 0, 0, 0, 0, 0, 0, 12.5)`,
+    [`Promo ${codigo}`, estado, codigo, fin],
+  )) as unknown as [{ insertId: number }];
+  return r.insertId;
+};
+const conProductos = async (id: number) =>
+  db0.query(
+    `INSERT INTO llx_integros_promociones_products (fk_prom, fk_product) VALUES (?, 5374), (?, 6317)`,
+    [id, id],
+  );
+const PA = await promocion('CMP-A', 2, '2027-12-31 00:00:00'); // nueva: se crea
+await conProductos(PA);
+const PB = await promocion('CMP-B', 2, null); // sin productos: error
+const PD = await promocion('CMP-D', 2, null); // falló antes y se corrigió
+await conProductos(PD);
+const PE = await promocion('CMP-E', 1, null); // estaba en la tienda y se desactivó: se pausa
+await conProductos(PE);
+// Termina hoy (hora local): CURDATE() de la base es UTC.
+const hoyLocal = new Date(Date.now() - 5 * 3600 * 1000).toISOString().slice(0, 10);
+const utcOtroDia = new Date().toISOString().slice(0, 10) !== hoyLocal;
+const PH = await promocion('CMP-H', 2, `${hoyLocal} 12:00:00`);
+await conProductos(PH);
+await db0.query(
+  `INSERT INTO llx_integrosecommerce_promotion (fk_prom, store_id, external_id, date_sync,
+     last_action, last_error, date_error, tms)
+   VALUES (?, NULL, NULL, NULL, NULL, 'La promoción no tiene productos.',
+           DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY), DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY)),
+          (?, 55, ?, DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY), 'creado', NULL, NULL,
+           DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 DAY))`,
+  [PD, PE, `PROM-${PE}`],
+);
+
 // Lo que ya está en la tienda (para la tienda falsa).
 const prefijo = 'ERP';
 const existentes = (
@@ -157,6 +270,7 @@ const existentes = (
       WHERE s.store_id IS NOT NULL`,
   )
 ).map((f) => [`${prefijo}-${String(f.fk_product)}`, String(f.ref), Number(f.store_id)]);
+existentes.push([`SOC-${S2}`, 'dos@ejemplo.co', 7002], [`PROM-${PE}`, `PROM-${PE}`, 55]);
 writeFileSync(join(tmp, 'existentes.json'), JSON.stringify(existentes));
 await db0.end();
 copiar(P, E);
@@ -179,6 +293,7 @@ const arrancar = async (puerto: number, registro: string) => {
       REGISTRO: registro,
       EXISTENTES: join(tmp, 'existentes.json'),
       FALLA: '8067',
+      FALLA_CORREO: 'falla@ejemplo.co',
     },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -193,10 +308,17 @@ await arrancar(PUERTO_E, REG_E);
 const dbP = pool(P);
 const dbE = pool(E);
 const { usuarioLimitado, borrarUsuarioLimitado } = await import('./usuario-limitado.mjs');
-const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, E, []);
+const limitado = usuarioLimitado(mysqlArgs, mysqlEnv, E, [
+  'sql/2026-12-11_tienda-envio-promociones.sql',
+]);
 borrarLimitado = () => borrarUsuarioLimitado(mysqlArgs, mysqlEnv, limitado.usuario);
 const dbServicios = pool(E, limitado.usuario, limitado.clave);
 const dbErp = drizzle({ client: dbServicios, schema: esquema, mode: 'default' }) as never;
+const clientesErp = new EnvioClientesTiendaService(
+  new EnvioClientesTiendaRepositorio(dbErp),
+  new ClienteTienda(),
+);
+const conexionE = { url: `http://127.0.0.1:${PUERTO_E}`, clave: 'i365_comparador' };
 const servicio = new EnvioTiendaService(
   new EnvioTiendaRepositorio(dbErp),
   new ProductosTiendaRepositorio(dbErp),
@@ -209,6 +331,7 @@ const servicio = new EnvioTiendaService(
   new ClienteTienda(),
   { dolibarrDocumentsRoot: DOCS } as never,
   new TransaccionesLegado(dbErp, dbServicios as never),
+  clientesErp,
 );
 
 const php = (peticion: Record<string, unknown>) => {
@@ -250,15 +373,53 @@ const comparar = (nombre: string, a: unknown, b: unknown, esperada?: string) => 
     console.log(`  ✗ ${nombre}\n      PHP ${ja.slice(0, 3000)}\n      ERP ${jb.slice(0, 3000)}`);
   }
 };
-const peticiones = (archivo: string) =>
+const peticiones = (archivo: string, prefijoRuta = '/productos') =>
   existsSync(archivo)
     ? readFileSync(archivo, 'utf8')
         .trim()
         .split('\n')
         .filter(Boolean)
-        .map((l) => JSON.parse(l) as { ruta: string })
-        .filter((x) => x.ruta.startsWith('/productos'))
+        .map((l) => JSON.parse(l) as { ruta: string; consulta: string; cuerpo: unknown })
+        .filter((x) => x.ruta.startsWith(prefijoRuta))
     : [];
+/** Las peticiones de un externalId (en el cuerpo, la consulta o la ruta). */
+const de = (ps: ReturnType<typeof peticiones>, ext: string) =>
+  ps.filter(
+    (x) =>
+      JSON.stringify(x).includes(`"${ext}"`) ||
+      x.consulta.includes(`=${ext}`) ||
+      x.ruta.endsWith(`/${ext}`),
+  );
+const sin = (ps: ReturnType<typeof peticiones>, exts: string[]) =>
+  ps.filter((x) => !exts.some((e) => de([x], e).length > 0));
+const colaClientes = async (d: Pool) =>
+  (
+    await q(
+      d,
+      `SELECT element, fk_object, pending, store_id, external_id, last_action, last_error, error_type,
+              date_sync IS NOT NULL AS enviado, date_error IS NOT NULL AS con_error
+         FROM llx_integrosecommerce_customer ORDER BY element, fk_object`,
+    )
+  ).map((f) => Object.values(f));
+const colaPromociones = async (d: Pool, excluir: number[] = []) =>
+  (
+    await q(
+      d,
+      `SELECT fk_prom, store_id, external_id, last_action, last_error,
+              date_sync IS NOT NULL AS enviada, date_error IS NOT NULL AS con_error
+         FROM llx_integrosecommerce_promotion ORDER BY fk_prom`,
+    )
+  )
+    .filter((f) => !excluir.includes(Number(f.fk_prom)))
+    .map((f) => Object.values(f));
+const filaPromocion = async (d: Pool, id: number) =>
+  (
+    await q(
+      d,
+      `SELECT store_id, last_action, last_error FROM llx_integrosecommerce_promotion WHERE fk_prom = ?`,
+      [id],
+    )
+  ).map((f) => Object.values(f));
 const cola = async (d: Pool) =>
   (
     await q(
@@ -311,11 +472,51 @@ const ultima = async (d: Pool) => {
   delete v.fecha;
   return v;
 };
+comparar('última ejecución', await ultima(dbP), await ultima(dbE));
+const cp = peticiones(REG_P, '/clientes');
+const ce = peticiones(REG_E, '/clientes');
+comparar('peticiones a /clientes', cp, ce);
 comparar(
-  'última ejecución',
-  await ultima(dbP),
-  await ultima(dbE),
-  'EN1 solo envía productos: los clientes van en EN2 (null)',
+  'cola de clientes (sin el contacto que se volvió a marcar)',
+  (await colaClientes(dbP)).filter((f) => !(f[0] === 'contact' && f[1] === C2)),
+  (await colaClientes(dbE)).filter((f) => !(f[0] === 'contact' && f[1] === C2)),
+);
+const pendienteC2 = async (d: Pool) =>
+  (
+    await q(
+      d,
+      `SELECT pending FROM llx_integrosecommerce_customer WHERE element = 'contact' AND fk_object = ?`,
+      [C2],
+    )
+  )[0]?.pending;
+comparar(
+  'contacto marcado de nuevo durante el envío',
+  await pendienteC2(dbP),
+  await pendienteC2(dbE),
+  'el ERP clásico lo dejaba como enviado y ese cambio no llegaba a la tienda; erp-node lo deja pendiente',
+);
+const prp = peticiones(REG_P, '/promociones');
+const pre = peticiones(REG_E, '/promociones');
+const raras = [`PROM-${PD}`, `PROM-${PH}`];
+comparar('peticiones a /promociones', sin(prp, raras), sin(pre, raras));
+comparar(
+  'cola de promociones',
+  await colaPromociones(dbP, [PD, PH]),
+  await colaPromociones(dbE, [PD, PH]),
+);
+comparar(
+  'promoción que falló y se corrigió',
+  [de(prp, `PROM-${PD}`), await filaPromocion(dbP, PD)],
+  [de(pre, `PROM-${PD}`), await filaPromocion(dbE, PD)],
+  'el ERP clásico no la volvía a enviar aunque se corrigiera; erp-node la envía',
+);
+comparar(
+  'promoción que termina hoy (hora local)',
+  [de(prp, `PROM-${PH}`), await filaPromocion(dbP, PH)],
+  [de(pre, `PROM-${PH}`), await filaPromocion(dbE, PH)],
+  utcOtroDia
+    ? 'en la noche CURDATE() (UTC) ya es mañana y el ERP clásico no la enviaba; erp-node usa la fecha local'
+    : undefined,
 );
 
 console.log('\n2. Sincronizar un producto, reenviando imágenes');
@@ -326,6 +527,64 @@ const b2 = await servicio.enviarProductos([6874], true);
 comparar('resumen', resumen(a2.resumen), resumen(b2 as never));
 comparar('peticiones', peticiones(REG_P), peticiones(REG_E));
 comparar('cola', await cola(dbP), await cola(dbE));
+
+console.log('\n3. Envíos manuales de clientes y promociones');
+writeFileSync(REG_P, '');
+writeFileSync(REG_E, '');
+const a3 = php({ funcion: 'cliente', elemento: 'societe', id: S1 });
+const b3 = await clientesErp.enviarCliente(conexionE, 'societe', S1, false);
+comparar('tercero ya enviado (actualizado)', a3.resumen, b3);
+const a4 = php({ funcion: 'cliente', elemento: 'societe', id: S6 });
+const b4 = await clientesErp.enviarCliente(conexionE, 'societe', S6, false);
+comparar(
+  'tercero inactivo',
+  [a4.resumen, peticiones(REG_P, '/clientes').length],
+  [b4, peticiones(REG_E, '/clientes').length],
+  'el ERP clásico enviaba el tercero inactivo; erp-node lo omite',
+);
+writeFileSync(REG_P, '');
+writeFileSync(REG_E, '');
+const a5 = php({ funcion: 'promociones', ids: [PA, PB] });
+const b5 = [
+  await clientesErp.enviarPromocion(conexionE, PA),
+  await clientesErp.enviarPromocion(conexionE, PB),
+];
+comparar('enviar promociones elegidas', Object.values(a5.resumen), b5);
+comparar('peticiones', peticiones(REG_P, '/promociones'), peticiones(REG_E, '/promociones'));
+const a6 = php({ funcion: 'borrar', id: PA });
+const b6 = await clientesErp.borrarPromocion(conexionE, PA);
+comparar('borrar de la tienda', a6.resumen, b6);
+const a7 = php({ funcion: 'borrar', id: PA });
+const b7 = await clientesErp.borrarPromocion(conexionE, PA);
+comparar('borrar una que ya no está (404)', a7.resumen, b7);
+comparar(
+  'cola de promociones (sin las de la sección 1 ya esperadas ni la borrada)',
+  await colaPromociones(dbP, [PD, PH, PA]),
+  await colaPromociones(dbE, [PD, PH, PA]),
+);
+comparar(
+  'promoción borrada de la tienda',
+  await filaPromocion(dbP, PA),
+  await filaPromocion(dbE, PA),
+  'el ERP clásico quitaba la fila y el envío automático la volvía a subir; erp-node la deja como «borrado»',
+);
+const pendienteBorrada = async (d: Pool) =>
+  (
+    await q(
+      d,
+      `SELECT COUNT(*) AS n FROM llx_integros_promociones pr
+         LEFT JOIN llx_integrosecommerce_promotion s ON s.fk_prom = pr.rowid
+        WHERE pr.rowid = ? AND ((s.rowid IS NULL AND pr.status = 2) OR (s.rowid IS NOT NULL AND pr.tms > s.tms))`,
+      [PA],
+    )
+  )[0]?.n;
+comparar('la borrada ya no queda pendiente de envío', 0, Number(await pendienteBorrada(dbE)));
+comparar(
+  'cola de clientes',
+  await colaClientes(dbP),
+  await colaClientes(dbE),
+  'el contacto marcado durante el envío y el tercero inactivo',
+);
 
 console.log(`\n${iguales} iguales, ${diferencias} diferencias, ${esperadas} esperadas`);
 await dbP.end();
