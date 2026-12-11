@@ -19,6 +19,7 @@ import {
   cambiosOrden,
   type CodigoEventoOrden,
   type DatosFotoOrden,
+  EN_CURSO,
   ERROR_VOLVER_BORRADOR,
   ErrorGenerarLineas,
   escalarCantidades,
@@ -35,7 +36,9 @@ import {
   siguienteRefOrden,
   TITULOS_EVENTO,
   TRANSICIONES,
+  VALIDADA,
 } from './orden-fabricacion-reglas.js';
+import { candadoOrden } from './orden-fabricacion-produccion-reglas.js';
 import {
   CAMPOS_ORDEN_FABRICACION,
   type CabeceraOrden,
@@ -246,7 +249,7 @@ export interface PermisosEliminarOrden {
   eliminar: boolean;
 }
 
-interface Configuracion {
+export interface Configuracion {
   agenda: boolean;
   eventos: Set<string>;
   puestos: boolean;
@@ -489,17 +492,24 @@ export class OrdenesFabricacionService {
     actor: UsuarioAutenticado,
     id: number,
     entrada: unknown,
+    /** Fase 4b: la pestaña Producción también agrega líneas a una orden validada o en curso. */
+    enProduccion = false,
   ): Promise<FichaOrdenFabricacion> {
     const d = validar(esquemaLineaNueva, entrada);
     const [config, ahora] = [await this.configuracion(), this.ahora()];
-    await this.transacciones.ejecutar(async (tx) => {
-      const orden = await this.bloquearBorrador(tx, id, actor.entity, 'agregar líneas a');
+    const trabajo = async (tx: LegacyTx) => {
+      const orden = enProduccion
+        ? await this.bloquearEnCurso(tx, id, actor.entity, 'agregar líneas a')
+        : await this.bloquearBorrador(tx, id, actor.entity, 'agregar líneas a');
       const producto = await this.repositorio.producto(tx, d.idProducto, actor.entity);
       if (!producto) throw new BadRequestException({ error: 'El producto no existe.' });
       const lineas = await this.repositorio.lineas(tx, id);
       if (lineas.some((l) => l.rol === d.rol && l.idProducto === producto.id)) {
+        // IntegrosMoErrorProductoRepetido.
         throw new ConflictException({
-          error: `El producto ${producto.ref} ya está en la orden como línea ${ROLES[d.rol]}; agregarlo otra vez lo consumiría o produciría doble. Si falta cantidad, modifique la línea existente.`,
+          error: enProduccion
+            ? `El producto ${producto.ref} ya está en la orden como línea ${ROLES[d.rol]}; agregarlo otra vez lo consumiría o produciría doble. Si falta cantidad, regístrela en la línea existente. Si la cantidad estaba errada, anule su consumo con la papelera (devuelve el stock), elimine la línea y agréguela de nuevo.`
+            : `El producto ${producto.ref} ya está en la orden como línea ${ROLES[d.rol]}; agregarlo otra vez lo consumiría o produciría doble. Si falta cantidad, modifique la línea existente.`,
         });
       }
       const servicio = producto.tipo === 1;
@@ -560,7 +570,10 @@ export class OrdenesFabricacionService {
         'produccion',
         ahora,
       );
-    });
+    };
+    // Desde la producción, con el candado de la orden como consumir y producir.
+    if (enProduccion) await this.transacciones.ejecutarConBloqueo(candadoOrden(id), trabajo);
+    else await this.transacciones.ejecutar(trabajo);
     return this.ficha(actor.entity, id);
   }
 
@@ -821,11 +834,11 @@ export class OrdenesFabricacionService {
 
   // ── Apoyo ─────────────────────────────────────────────────────────────────────────────────
 
-  private ahora(): string {
+  ahora(): string {
     return formatearFechaHora(this.reloj.ahora());
   }
 
-  private async configuracion(): Promise<Configuracion> {
+  async configuracion(): Promise<Configuracion> {
     const codigos = [...Object.keys(TITULOS_EVENTO), 'MRP_MO_MODIFY'].map(
       (c) => `MAIN_AGENDA_ACTIONAUTO_${c}`,
     );
@@ -860,7 +873,7 @@ export class OrdenesFabricacionService {
   }
 
   /** Datos de la cabecera bloqueada (para el evento: tercero y proyecto). */
-  private datosDe(o: OrdenBloqueada): DatosCabeceraOrden {
+  datosDe(o: OrdenBloqueada): DatosCabeceraOrden {
     return {
       etiqueta: o.etiqueta,
       tipo: o.tipo === 1 ? 1 : 0,
@@ -998,7 +1011,8 @@ export class OrdenesFabricacionService {
    * propio de la acción, la auditoría usa uno "modificada" si la agenda registra MRP_MO_MODIFY
    * (integrosAuditoriaTabsEvento), o queda sin evento.
    */
-  private async registrar(
+  /** Evento de la agenda y auditoría de integros de una acción (también la usa la fase 4b). */
+  async registrar(
     tx: LegacyTx,
     config: Configuracion,
     actor: UsuarioAutenticado,
@@ -1065,6 +1079,23 @@ export class OrdenesFabricacionService {
     if (orden.estado !== BORRADOR) {
       throw new ConflictException({
         error: `Solo se pueden ${accion} órdenes en borrador: vuelva la orden a borrador primero.`,
+      });
+    }
+    return orden;
+  }
+
+  /** Orden validada o en curso (la pestaña Producción del clásico no agrega líneas a otra). */
+  private async bloquearEnCurso(
+    tx: LegacyTx,
+    id: number,
+    entity: number,
+    accion: string,
+  ): Promise<OrdenBloqueada> {
+    const orden = await this.repositorio.bloquear(tx, id, entity);
+    if (!orden) throw noExiste();
+    if (orden.estado !== VALIDADA && orden.estado !== EN_CURSO) {
+      throw new ConflictException({
+        error: `Solo se pueden ${accion} órdenes validadas o en curso desde la producción: en borrador use la ficha.`,
       });
     }
     return orden;

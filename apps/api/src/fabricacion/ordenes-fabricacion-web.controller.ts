@@ -23,7 +23,9 @@ import {
   type FichaOrdenFabricacion,
   type OpcionesOrdenFabricacion,
   type OrdenFabricacionFila,
+  OrdenesFabricacionProduccionService,
   OrdenesFabricacionService,
+  type PanelProduccion,
 } from '@erp/domain/fabricacion';
 
 const CABECERA = {
@@ -48,7 +50,9 @@ const ERROR_BORRADOR = {
  * Órdenes de fabricación de la aplicación web, fase 4a (área Product Manager; reemplaza mrp/mo_list,
  * mo_card y la parte sin stock de mo_production del ERP clásico). Ver con mrp.read; crear,
  * editar, cambiar de estado y clonar con mrp.write; eliminar con mrp.delete o, en borrador, con
- * mrp.write. Sin consumir ni producir (fase 4b): no mueve stock.
+ * mrp.write. Fase 4b: consumir y producir (mueve stock) con mrp.write; anular un consumo o una
+ * producción (devuelve el stock) y eliminar líneas desde la producción con mrp.delete, como el
+ * ERP clásico. El costo de lo producido solo se acepta con bom.read.
  */
 @ApiTags('Web: fabricación')
 @Controller('web/fabricacion/ordenes')
@@ -57,6 +61,7 @@ const ERROR_BORRADOR = {
 export class OrdenesFabricacionWebController {
   constructor(
     private readonly ordenes: OrdenesFabricacionService,
+    private readonly produccion: OrdenesFabricacionProduccionService,
     private readonly sesiones: SesionWebService,
   ) {}
 
@@ -225,6 +230,134 @@ export class OrdenesFabricacionWebController {
     @Param('idLinea', ParseIntPipe) idLinea: number,
   ): Promise<FichaOrdenFabricacion> {
     return this.ordenes.eliminarLinea(actor, id, idLinea);
+  }
+
+  // ── Fase 4b: consumir y producir ────────────────────────────────────────────────────────────
+
+  @Get(':id/produccion')
+  @PermisoWeb('mrp.write')
+  @ApiOperation({
+    summary: 'Panel de producción: pendiente, bodega y costo propuestos por línea',
+    description:
+      'Con la orden validada o en curso se puede consumir y producir (puedeProducir). El costo ' +
+      'propuesto solo viene con bom.read.',
+  })
+  async panel(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<PanelProduccion> {
+    return this.produccion.panel(
+      actor.entity,
+      id,
+      await this.sesiones.tienePermiso(actor, 'bom.read'),
+    );
+  }
+
+  @Post(':id/produccion')
+  @HttpCode(200)
+  @PermisoWeb('mrp.write')
+  @ApiOperation({
+    summary: 'Consumir y producir (mueve stock)',
+    description:
+      'Un movimiento de stock por cantidad (consumo: salida; producción: entrada con costo) y la ' +
+      'orden queda en curso, o producida si cerrarAutomaticamente y todo alcanzó su cantidad. ' +
+      '"Consumir y producir todo" son las cantidades pendientes de cada línea. Todo en una ' +
+      'transacción. 409 si la orden no está validada ni en curso, falta stock configurado como ' +
+      'obligatorio o el producto va por lotes.',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        consumos: [{ idLinea: 41, cantidad: '20', idBodega: 6 }],
+        producciones: [{ idLinea: 40, cantidad: '10', idBodega: 6, precio: '83200' }],
+        etiqueta: 'Producción de MO2612-0007',
+        cerrarAutomaticamente: true,
+      },
+    },
+  })
+  async consumirYProducir(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<FichaOrdenFabricacion> {
+    return this.produccion.consumirYProducir(
+      actor,
+      id,
+      cuerpo,
+      await this.sesiones.tienePermiso(actor, 'bom.read'),
+    );
+  }
+
+  @Post(':id/produccion/lineas')
+  @PermisoWeb('mrp.write')
+  @ApiOperation({
+    summary: 'Agregar una línea a consumir o a producir a una orden validada o en curso',
+    description: '409 si el producto ya está en la orden con el mismo rol (se consumiría doble).',
+  })
+  @ApiBody({ schema: { example: { rol: 'toconsume', idProducto: 6834, cantidad: '2' } } })
+  agregarLineaProduccion(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<FichaOrdenFabricacion> {
+    return this.ordenes.agregarLinea(actor, id, cuerpo, true);
+  }
+
+  @Delete(':id/produccion/lineas/:idLinea')
+  @PermisoWeb('mrp.delete')
+  @ApiOperation({
+    summary: 'Eliminar una línea a consumir o a producir sin consumos ni producción',
+    description: '409 si ya tiene consumos o producción: anúlelos primero.',
+  })
+  eliminarLineaPlaneada(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+  ): Promise<FichaOrdenFabricacion> {
+    return this.produccion.eliminarLineaPlaneada(actor, id, idLinea);
+  }
+
+  @Delete(':id/produccion/registros/:idLinea')
+  @PermisoWeb('mrp.delete')
+  @ApiOperation({
+    summary: 'Anular un consumo o una producción registrados (devuelve el stock)',
+    description:
+      'Un consumo se revierte con una entrada y una producción con una salida, a precio 0 (el PMP ' +
+      'no cambia). El estado de la orden no cambia.',
+  })
+  anular(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Param('idLinea', ParseIntPipe) idLinea: number,
+  ): Promise<FichaOrdenFabricacion> {
+    return this.produccion.anular(actor, id, idLinea);
+  }
+
+  @Post(':id/cerrar')
+  @HttpCode(200)
+  @PermisoWeb('mrp.write')
+  @ApiOperation({ summary: 'Cerrar (producida) una orden validada o en curso que ya produjo' })
+  cerrar(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<FichaOrdenFabricacion> {
+    return this.produccion.cerrar(actor, id);
+  }
+
+  @Post(':id/produccion/cancelar')
+  @HttpCode(200)
+  @PermisoWeb('mrp.write')
+  @ApiOperation({
+    summary: 'Cancelar la orden devolviendo el stock de lo consumido y producido',
+    description:
+      'Como "anular consumos y producción" al cancelar en el ERP clásico: revierte cada consumo ' +
+      '(entrada) y producción (salida) a precio 0, borra esas filas y deja la orden cancelada.',
+  })
+  cancelarDevolviendo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<FichaOrdenFabricacion> {
+    return this.produccion.cancelarDevolviendo(actor, id);
   }
 
   @Post(':id/validar')

@@ -72,6 +72,24 @@ GRANT SELECT, DELETE ON `mercaboy`.`llx_element_element` TO 'erp_node'@'127.0.0.
 -- Solo si la base tiene llx_categorie_mo (mercavil no la tiene: el servicio la salta):
 -- GRANT SELECT, DELETE ON `mercaboy`.`llx_categorie_mo` TO 'erp_node'@'127.0.0.1';
 
--- ── PENDIENTE: escrituras, se agregan (y se descomentan) en la fase que las use ─────────────
--- Fase 4b (consumir/producir): llx_stock_mouvement y llx_product_stock ya los da la toma física
--- y los traslados; revisar al publicar 4b si falta alguno (p. ej. llx_product_lot si hay lotes).
+-- ── Fase 4b: consumir y producir (mueve stock) ───────────────────────────────────────────────
+-- Consumir / producir: una fila consumed / produced en llx_mrp_production (INSERT, concedido en
+-- 4a) y, si el producto mueve stock, un movimiento con MovimientosStockService.registrar:
+-- llx_stock_mouvement (INSERT), llx_product_stock (INSERT / UPDATE / DELETE de la fila en 0),
+-- llx_product (UPDATE de pmp y stock) y la cola de la tienda llx_integrosecommerce_product. Esos
+-- permisos ya los dan sql/2026-11-29_productos-pos.sql y sql/2026-12-01_ficha-productos-web.sql
+-- (toma física, traslados, compras); se repiten por si se ejecuta solo este script.
+-- Anular un consumo o producción, eliminar líneas desde la producción y cancelar devolviendo el
+-- stock: movimiento contrario con registrar y DELETE en llx_mrp_production (+ _extrafields,
+-- concedidos en 4a). Cambio de estado (en curso / producida / cancelada): UPDATE llx_mrp_mo (4a).
+-- Evento de agenda y auditoría de integros: concedidos en la fase 2b.
+-- Sin contabilidad (como el ERP clásico) y sin lotes: no escribe llx_product_lot ni
+-- llx_product_batch (los productos por lotes se rechazan con 409).
+-- Solo se leen: llx_stock_mouvement (para revertir), llx_product_association (kits),
+-- llx_entrepot y llx_const (cubiertos por el SELECT general). El candado con nombre (GET_LOCK)
+-- no necesita permiso.
+GRANT INSERT ON `mercaboy`.`llx_stock_mouvement` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, UPDATE ON `mercaboy`.`llx_stock_mouvement_extrafields` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_product_stock` TO 'erp_node'@'127.0.0.1';
+GRANT UPDATE ON `mercaboy`.`llx_product` TO 'erp_node'@'127.0.0.1';
+GRANT INSERT, UPDATE, DELETE ON `mercaboy`.`llx_integrosecommerce_product` TO 'erp_node'@'127.0.0.1';

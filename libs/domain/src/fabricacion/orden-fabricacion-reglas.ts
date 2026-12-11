@@ -40,6 +40,7 @@ export type CodigoEventoOrden =
   | 'MRP_MO_UNVALIDATE'
   | 'MRP_MO_CANCEL'
   | 'MRP_MO_REOPEN'
+  | 'MRP_MO_PRODUCED'
   | 'MO_CREATE'
   | 'MO_DELETE';
 
@@ -101,6 +102,7 @@ export const TITULOS_EVENTO: Record<CodigoEventoOrden, string> = {
   MRP_MO_UNVALIDATE: 'MO establecido en estado de borrador',
   MRP_MO_CANCEL: 'MO cancelado',
   MRP_MO_REOPEN: 'MO reabierto',
+  MRP_MO_PRODUCED: 'MO producido',
   MO_CREATE: 'MO creado',
   MO_DELETE: 'MO eliminado',
 };
