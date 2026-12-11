@@ -1,6 +1,8 @@
 /** Configuración de nómina, ajustes del módulo y valores anuales (parte de la API pública de nómina). */
 import { NominaAjustesRepositorio } from './nomina-ajustes.repositorio.js';
 import { NominaAjustesService } from './nomina-ajustes.service.js';
+import { NominaConfiguracionAuditoriaRepositorio } from './nomina-configuracion-auditoria.repositorio.js';
+import { NominaConfiguracionRecurrentesRepositorio } from './nomina-configuracion-recurrentes.repositorio.js';
 import { NominaConfiguracionRepositorio } from './nomina-configuracion.repositorio.js';
 import { NominaConfiguracionService } from './nomina-configuracion.service.js';
 import { NominaValoresAnualesRepositorio } from './nomina-valores-anuales.repositorio.js';
@@ -27,11 +29,13 @@ export type {
   EmpleadoNomina,
   EntidadSeguridadSocial,
   RolNomina,
-} from './nomina-configuracion.repositorio.js';
+} from './nomina-configuracion.tipos.js';
 
 /** Proveedores de esta parte (los registra NominaModule). */
 export const PROVEEDORES_CONFIGURACION_NOMINA = [
   NominaConfiguracionRepositorio,
+  NominaConfiguracionRecurrentesRepositorio,
+  NominaConfiguracionAuditoriaRepositorio,
   NominaConfiguracionService,
   NominaAjustesRepositorio,
   NominaAjustesService,

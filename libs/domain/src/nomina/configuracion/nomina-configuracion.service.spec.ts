@@ -8,6 +8,8 @@ import type { PerfilNominaService } from '../perfil/perfil-nomina.service.js';
 import type { Foto } from './auditoria-nomina.js';
 import type { NominaConfiguracionRepositorio } from './nomina-configuracion.repositorio.js';
 import { NominaConfiguracionService } from './nomina-configuracion.service.js';
+import type { NominaConfiguracionAuditoriaRepositorio } from './nomina-configuracion-auditoria.repositorio.js';
+import type { NominaConfiguracionRecurrentesRepositorio } from './nomina-configuracion-recurrentes.repositorio.js';
 
 const actor = { id: 7, login: 'ana', admin: false, entity: 1 } as unknown as UsuarioAutenticado;
 const foto = (valor: string): Foto => new Map([['x', { etiqueta: 'X', valor }]]);
@@ -79,6 +81,8 @@ function crear(sobre: Record<string, unknown> = {}) {
   const perfil = { elegirCuentaPredeterminada: vi.fn(async () => ({ msg: 'ok' })) };
   const servicio = new NominaConfiguracionService(
     repo as unknown as NominaConfiguracionRepositorio,
+    repo as unknown as NominaConfiguracionRecurrentesRepositorio,
+    repo as unknown as NominaConfiguracionAuditoriaRepositorio,
     transacciones,
     reloj,
     { idGrupoNomina: vi.fn(async () => 5) } as unknown as ParametrosNominaService,
