@@ -1563,3 +1563,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Correo CO1 cuentas y proveedores publicada (2026-12-11):** el usuario corrió
   `sql/2026-12-11_correo.sql` (tablas `llx_erp_correo_*` y GRANT, verificados). Build de API y
   web y reload de `erp-node-mercaboy`; `/api/health` ok, rutas de correo 401/403 sin sesión.
+
+- **Correo CO2 cola e historial publicada (2026-12-11):** con la autorización del usuario, build de
+  API y web y reload de `erp-node-mercaboy`; `/api/health` ok, rutas de envíos 401/403 sin sesión,
+  sin errores al arrancar. Cola de correo encendida (`CORREO_COLA` por defecto true).
