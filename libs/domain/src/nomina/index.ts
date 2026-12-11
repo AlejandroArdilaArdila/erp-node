@@ -126,6 +126,12 @@ export {
   type EmpleadoVacacionesGrilla,
   VacacionesService,
 } from './vacaciones/vacaciones.service.js';
+// Libro de vacaciones: solicitudes, aprobación y calendario del equipo.
+export {
+  LibroVacacionesService,
+  PERMISO_APROBAR_VACACIONES,
+  type SolicitudVista,
+} from './libro-vacaciones/libro-vacaciones.service.js';
 // Etapa 4: primas de servicios.
 export { type PrimaCausada, type PrimaPendiente, PrimasService } from './primas/primas.service.js';
 // Etapa 4: liquidación de contrato (retiro del empleado).

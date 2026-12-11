@@ -231,3 +231,41 @@ causación de ese pago llevó al gasto lo que faltaba. Las nóminas que terminar
 
 Ejemplo: prima del 2.º semestre pagada con egreso el 10/12/2026. La quincena del 16 al 30/11 provisiona
 $ 83.300 (base $ 1.000.000 × 8,33 %); la del 1 al 15/12 provisiona $ 0.
+
+## Libro de vacaciones (ERP clásico 5b835d4, 93bcadc y ccb7658)
+
+Cada empleado pide sus vacaciones y RR. HH. las aprueba, sugiere otra fecha o rechaza. Tablas del
+ERP clásico: `llx_nomina_vacaciones_solicitud` y su historial `llx_nomina_vacaciones_solicitud_log`
+(las crea el ERP clásico al actualizar el módulo; si faltan, la API responde 503).
+
+- API: `web/nomina/libro-vacaciones/*` (`LibroVacacionesService`, `SolicitudesVacacionesRepositorio`,
+  reglas puras en `libro-vacaciones/libro-vacaciones.ts`). Mismos campos JSON del PHP (`mapear`).
+- Permisos, como `LibrovacacionesApi`: con sesión cada usuario ve y maneja **sus** solicitudes
+  (crear, cambiar fechas, aceptar la sugerida, cancelar, historial). Con `nomina.vacaciones.aprobar`
+  (derecho 600015 del ERP clásico): ver todas, registrar a nombre de otro (paso
+  `creada_por_rrhh`), aprobar, sugerir otra fecha, rechazar (con motivo), bandeja, calendario del
+  equipo y lista de empleados. El empleado no pide con inicio anterior a hoy; RR. HH. sí. Una fecha
+  sugerida nunca puede ser pasada.
+- Estados: pendiente → aprobada | sugerida | rechazada | cancelada; sugerida → aprobada (aceptar o
+  aprobar), pendiente (contrapropuesta) o cancelada; aprobada → liquidada al registrarla.
+- Fechas: el último día y el regreso salen de `VacacionesService.programar`, el mismo cálculo de
+  Crear vacaciones (semana hábil, día de descanso, festivos, turnos y licencias). Así lo aprobado es
+  lo que se liquida. Se rechazan cruces con vacaciones registradas o con otra solicitud abierta.
+- Avisos que no bloquean: días pedidos por encima de lo disponible (vacaciones anticipadas) y
+  compañeros del mismo centro de costo que salen en esas fechas.
+- **Aprobar no crea la vacación** (igual que el ERP clásico). La aprobada queda precargada en Crear
+  vacaciones (`solicitud` en la grilla). Al registrarla con `fk_solicitud`, en la misma transacción
+  se inserta `llx_vacaciones` y la solicitud pasa a `liquidada` con su `fk_vacacion`
+  (`marcarLiquidada`, paso `liquidada`). Si después se elimina ese registro de vacaciones, la
+  solicitud vuelve a `aprobada` sin `fk_vacacion` (paso `liquidacion_eliminada`).
+- Concurrencia: cada cambio corre en `TransaccionesLegado.ejecutar`. Bloquea al empleado
+  (`llx_user` FOR UPDATE) y luego la solicitud (FOR UPDATE), en ese orden, el mismo de Crear
+  vacaciones. El estado se revisa con la fila bloqueada. Si dos personas aprueban a la vez, la
+  segunda recibe «No se puede aprobar una solicitud en estado "Aprobada".». El UPDATE además exige
+  el estado de origen: si no cambia ninguna fila responde 409.
+- Corrige Dolibarr: el saldo disponible usa el mismo cálculo de la grilla de Crear vacaciones
+  (`saldoVacaciones`: base 360 menos no computables). El PHP contaba días calendario y decía que
+  era «el mismo criterio que la grilla», pero no lo era. Además, las solicitudes se filtran por la
+  entidad del usuario.
+- Permisos de base: `sql/2026-12-11_nomina-prima-egreso-libro-vacaciones.sql` (INSERT/UPDATE en la
+  solicitud, INSERT en el historial).

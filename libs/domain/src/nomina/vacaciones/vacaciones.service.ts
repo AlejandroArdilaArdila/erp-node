@@ -24,11 +24,16 @@ import {
   saldoVacaciones,
   valorVacaciones,
 } from '../prestaciones/index.js';
+import {
+  type SolicitudAprobada,
+  SolicitudesVacacionesRepositorio,
+} from '../libro-vacaciones/solicitudes-vacaciones.repositorio.js';
 import { TurnosService } from '../turnos/turnos.service.js';
 import {
   avisoBorrador,
   decimalDe,
   diasDescansoVacacion,
+  type DisfruteProgramado,
   type EstadoPago,
   liquidarAnticipo,
   type LiquidacionAnticipo,
@@ -41,6 +46,7 @@ import {
   CAMPOS_EMPLEADOS,
   type CuentasContables,
   type EmpleadoAnticipoFila,
+  type EmpleadoVacaciones,
   type RegistroVacacion,
   type VacacionGuardada,
   VacacionesRepositorio,
@@ -76,6 +82,8 @@ export interface EmpleadoVacacionesGrilla {
   diasTomados: string;
   /** Días pendientes enteros (floor). */
   diasDisponibles: number;
+  /** Libro de vacaciones: solicitud aprobada sin liquidar (precarga inicio y días). */
+  solicitud: SolicitudAprobada | null;
 }
 
 /** Registro de vacaciones de las grillas con la foto del empleado. */
@@ -182,7 +190,77 @@ export class VacacionesService {
     private readonly constantes: ConstantesService,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
+    private readonly solicitudes: SolicitudesVacacionesRepositorio,
   ) {}
+
+  /**
+   * Último día y regreso de `dias` hábiles desde `inicio` con la jornada del empleado (o su turno si
+   * es rotativo), festivos y licencias (calcularFinVacacion). Lo usan Crear vacaciones y el Libro de
+   * vacaciones: lo que se aprueba es exactamente lo que se liquida. null si la jornada no está
+   * configurada.
+   */
+  async programar(
+    ej: LegacyEjecutor,
+    emp: EmpleadoVacaciones,
+    inicio: string,
+    dias: number,
+  ): Promise<DisfruteProgramado | null> {
+    if (!emp.esRotativo && emp.semanaHabil === null && emp.diaDescanso === null) return null;
+    const buffer = masDias(inicio, Math.max(dias * 4 + 60, 120));
+    const [festivos, licencias, turnos] = await Promise.all([
+      this.parametros.festivosEntre(inicio, buffer, ej),
+      this.repo.diasLicencia(ej, emp.id, inicio, buffer),
+      emp.esRotativo
+        ? this.base.laborablesTurnos([emp.id], inicio, buffer, true, ej)
+        : Promise.resolve(new Map<number, Map<string, boolean>>()),
+    ]);
+    const laborable = reglaDiaLaborable(
+      {
+        semanaHabil: emp.semanaHabil ?? 1,
+        diaDescanso: emp.diaDescanso,
+        esRotativo: emp.esRotativo,
+      },
+      festivos,
+      turnos.get(emp.id) ?? new Map(),
+    );
+    return programarDisfrute({ inicio, dias, laborable, licencias });
+  }
+
+  /** Empleado de la empresa para programar vacaciones (null si no existe). */
+  empleadoParaProgramar(
+    ej: LegacyEjecutor,
+    idUsuario: number,
+    entidad: number,
+  ): Promise<EmpleadoVacaciones | null> {
+    return this.repo.empleado(ej, idUsuario, entidad);
+  }
+
+  /**
+   * Saldo de vacaciones a hoy con el criterio de la grilla Crear vacaciones (`saldoVacaciones`: días
+   * 360 desde el ingreso menos novedades no computables, × 15 / 360, menos lo tomado). Días causados
+   * enteros (como `diasCausados` de la grilla).
+   */
+  async saldoA(
+    ej: LegacyEjecutor,
+    idUsuario: number,
+    fechaIngreso: string,
+  ): Promise<{ causados: number; tomados: number }> {
+    const hoy = this.hoy();
+    const [tomados, novedades] = await Promise.all([
+      this.repo.tomados([idUsuario], ej),
+      this.novedadesDe(ej, idUsuario, fechaIngreso, hoy),
+    ]);
+    const s = saldoVacaciones({
+      fechaBase: fechaIngreso,
+      corte: hoy,
+      tomados: decimalDe(tomados.get(idUsuario)),
+      novedades,
+    });
+    return {
+      causados: Math.floor(Number(s.causados.toString())),
+      tomados: Number(s.tomados.toString()),
+    };
+  }
 
   private hoy(): string {
     return formatearFecha(this.reloj.ahora());
@@ -223,11 +301,13 @@ export class VacacionesService {
     const ids = filas.map((f) => f.id);
     const hoy = this.hoy();
     const ingresoMinimo = filas.reduce((m, f) => (f.fechaIngreso < m ? f.fechaIngreso : m), hoy);
-    const [tomados, novedades, fotos, turnos] = await Promise.all([
+    const [tomados, novedades, fotos, turnos, aprobadas] = await Promise.all([
       this.repo.tomados(ids),
       this.repo.noComputables(ids, ingresoMinimo, hoy),
       this.fotos(ids),
       this.turnosRotativos(filas.filter((f) => f.esRotativo).map((f) => f.id)),
+      // Libro de vacaciones: la solicitud aprobada sin liquidar precarga la fila (listVacaciones).
+      this.solicitudes.aprobadasPorLiquidar(ids),
     ]);
     const rowData = filas.map((f): EmpleadoVacacionesGrilla => {
       const s = saldoVacaciones({
@@ -254,6 +334,7 @@ export class VacacionesService {
         diasCausadosExactos: s.causados.toString(),
         diasTomados: s.tomados.toString(),
         diasDisponibles: s.pendientesEnteros,
+        solicitud: aprobadas.get(f.id) ?? null,
       };
     });
     return { rowData, count: total };
@@ -302,29 +383,12 @@ export class VacacionesService {
         if (dias > MAX_DIAS) {
           throw new BadRequestException({ error: `Demasiados días de vacaciones para ${nombre}.` });
         }
-        if (!emp.esRotativo && emp.semanaHabil === null && emp.diaDescanso === null) {
+        const disfrute = await this.programar(tx, emp, inicio, dias);
+        if (!disfrute) {
           throw new BadRequestException({
             error: `${nombre} no tiene configurado el tipo de semana laboral. Configúralo en su perfil antes de crear vacaciones.`,
           });
         }
-        const buffer = masDias(inicio, Math.max(dias * 4 + 60, 120));
-        const [festivos, licencias, turnos] = await Promise.all([
-          this.parametros.festivosEntre(inicio, buffer, tx),
-          this.repo.diasLicencia(tx, emp.id, inicio, buffer),
-          emp.esRotativo
-            ? this.base.laborablesTurnos([emp.id], inicio, buffer, true, tx)
-            : Promise.resolve(new Map<number, Map<string, boolean>>()),
-        ]);
-        const laborable = reglaDiaLaborable(
-          {
-            semanaHabil: emp.semanaHabil ?? 1,
-            diaDescanso: emp.diaDescanso,
-            esRotativo: emp.esRotativo,
-          },
-          festivos,
-          turnos.get(emp.id) ?? new Map(),
-        );
-        const disfrute = programarDisfrute({ inicio, dias, laborable, licencias });
         if (await this.repo.haySolapada(tx, emp.id, inicio, disfrute.ultimoDia)) {
           throw new ConflictException({
             error: `${nombre} ya tiene vacaciones registradas entre ${inicio} y ${disfrute.ultimoDia}.`,
@@ -358,6 +422,20 @@ export class VacacionesService {
           diasAnteriores: Math.max(0, Math.trunc(Number(fila.diasAnteriores ?? 0)) || 0),
           valor: valorVacaciones(base.base, dias).toString(),
         });
+        // Libro de vacaciones: la solicitud aprobada que precargó la fila queda liquidada con este
+        // registro, en la misma transacción (setUserVacations → marcarLiquidada).
+        const idSolicitud = enteroPositivo(fila.fk_solicitud);
+        if (idSolicitud) {
+          await this.solicitudes.marcarLiquidada(tx, {
+            idSolicitud,
+            idVacacion: id,
+            idUsuario: emp.id,
+            idActor: actor.id,
+            ahora,
+            inicio,
+            dias,
+          });
+        }
         // Corrige Dolibarr: el PHP no pintaba la V en Turnos al crear (solo al reabrir el período).
         await this.turnos.sincronizarNovedad(tx, 'fk_vacacion', id, actor.id);
         if (disfrute.diasCorridosLicencia > 0) {
@@ -400,6 +478,13 @@ export class VacacionesService {
       }
       await this.repo.borrar(tx, id);
       await this.turnos.liberarNovedad(tx, 'fk_vacacion', id, actor.id);
+      // Libro de vacaciones: su solicitud vuelve a quedar aprobada por liquidar (liberarLiquidacion).
+      await this.solicitudes.liberarLiquidacion(
+        tx,
+        id,
+        actor.id,
+        formatearFechaHora(this.reloj.ahora()),
+      );
       return nominasEnBorrador(pagos);
     });
     return {

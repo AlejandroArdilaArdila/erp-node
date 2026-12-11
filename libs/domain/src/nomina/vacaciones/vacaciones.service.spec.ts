@@ -6,6 +6,7 @@ import { Festivos } from '../comun/calendario.js';
 import type { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import type { SoportesNovedadService } from '../novedades/soportes-novedad.js';
 import type { TurnosService } from '../turnos/turnos.service.js';
+import type { SolicitudesVacacionesRepositorio } from '../libro-vacaciones/solicitudes-vacaciones.repositorio.js';
 import type { VacacionesRepositorio } from './vacaciones.repositorio.js';
 import { VacacionesService } from './vacaciones.service.js';
 
@@ -121,6 +122,16 @@ function crear(sobre: Record<string, unknown> = {}, sobreBase: Record<string, un
   const transacciones = {
     ejecutar: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn('tx')),
   } as unknown as TransaccionesLegado;
+  const solicitudes = {
+    aprobadasPorLiquidar: vi.fn(
+      async () =>
+        new Map([
+          [3, { id: 4, inicio: '2026-12-14', dias: 10, fin: '2026-12-28', regreso: '2026-12-29' }],
+        ]),
+    ),
+    marcarLiquidada: vi.fn(async () => undefined),
+    liberarLiquidacion: vi.fn(async () => undefined),
+  };
   const servicio = new VacacionesService(
     repo as unknown as VacacionesRepositorio,
     base as unknown as BaseNominaRepositorio,
@@ -130,8 +141,9 @@ function crear(sobre: Record<string, unknown> = {}, sobreBase: Record<string, un
     constantes as unknown as ConstantesService,
     transacciones,
     { ahora: () => new Date(2026, 11, 8, 9, 30, 0) },
+    solicitudes as unknown as SolicitudesVacacionesRepositorio,
   );
-  return { repo, base, parametros, turnos, servicio };
+  return { repo, base, parametros, turnos, servicio, solicitudes };
 }
 
 const error = async (p: Promise<unknown>) =>
@@ -158,6 +170,8 @@ describe('VacacionesService (api_vacaciones)', () => {
     expect(r.rowData[0]).toMatchObject({
       u_rowid: 3,
       photo_name: 'u3_mini.jpg',
+      // Libro de vacaciones: la solicitud aprobada sin liquidar precarga la fila
+      solicitud: { id: 4, inicio: '2026-12-14', dias: 10 },
       sinceDate: '2025-12-08',
       dias_trabajados: 356,
       diasCausados: 14,
@@ -204,6 +218,27 @@ describe('VacacionesService (api_vacaciones)', () => {
       valor: '500000',
     });
     expect(turnos.sincronizarNovedad).toHaveBeenCalledWith('tx', 'fk_vacacion', 21, 5);
+  });
+
+  it('guardar con fk_solicitud: la solicitud del libro queda liquidada en la misma transacción', async () => {
+    const { servicio, solicitudes } = crear();
+    await servicio.guardar(actor, {
+      rows: [{ fk_user: 3, inicioVacaciones: '2026-12-14', dias: 10, fk_solicitud: 4 }],
+    });
+    expect(solicitudes.marcarLiquidada).toHaveBeenCalledWith('tx', {
+      idSolicitud: 4,
+      idVacacion: 21,
+      idUsuario: 3,
+      idActor: 5,
+      ahora: '2026-12-08 09:30:00',
+      inicio: '2026-12-14',
+      dias: 10,
+    });
+    const otro = crear();
+    await otro.servicio.guardar(actor, {
+      rows: [{ fk_user: 3, inicioVacaciones: '2026-12-14', dias: 10, fk_solicitud: null }],
+    });
+    expect(otro.solicitudes.marcarLiquidada).not.toHaveBeenCalled();
   });
 
   it('guardar: aviso de la licencia que corre el fin', async () => {
@@ -259,7 +294,7 @@ describe('VacacionesService (api_vacaciones)', () => {
   });
 
   it('eliminar: libera Turnos y avisa la nómina en borrador', async () => {
-    const { servicio, repo, turnos } = crear({
+    const { servicio, repo, turnos, solicitudes } = crear({
       pagosNomina: vi.fn(async () => [{ ref: 'NOM-7', status: 1, dias: '3' }]),
     });
     expect(await servicio.eliminar(actor, 8)).toEqual({
@@ -270,6 +305,8 @@ describe('VacacionesService (api_vacaciones)', () => {
     expect(repo.vacacion).toHaveBeenCalledWith('tx', 8, true);
     expect(repo.borrar).toHaveBeenCalledWith('tx', 8);
     expect(turnos.liberarNovedad).toHaveBeenCalledWith('tx', 'fk_vacacion', 8, 5);
+    // Su solicitud del libro vuelve a quedar aprobada por liquidar
+    expect(solicitudes.liberarLiquidacion).toHaveBeenCalledWith('tx', 8, 5, '2026-12-08 09:30:00');
   });
 
   it('eliminar: no existe 404; anticipo o nómina validada 409', async () => {

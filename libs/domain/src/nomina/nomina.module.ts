@@ -34,6 +34,8 @@ import { PrimasRepositorio } from './primas/primas.repositorio.js';
 import { PrimasService } from './primas/primas.service.js';
 import { VacacionesRepositorio } from './vacaciones/vacaciones.repositorio.js';
 import { VacacionesService } from './vacaciones/vacaciones.service.js';
+import { LibroVacacionesService } from './libro-vacaciones/libro-vacaciones.service.js';
+import { SolicitudesVacacionesRepositorio } from './libro-vacaciones/solicitudes-vacaciones.repositorio.js';
 import { CesantiasRepositorio } from './cesantias/cesantias.repositorio.js';
 import { CesantiasService } from './cesantias/cesantias.service.js';
 import { ConceptosRepositorio } from './conceptos/conceptos.repositorio.js';
@@ -142,6 +144,8 @@ const PRESTACIONES = [
   CesantiasService,
   VacacionesRepositorio,
   VacacionesService,
+  SolicitudesVacacionesRepositorio,
+  LibroVacacionesService,
   PrimasRepositorio,
   PrimasService,
   LiquidacionContratoRepositorio,
@@ -243,6 +247,7 @@ const PAGOS = [
     ConceptosService,
     CesantiasService,
     VacacionesService,
+    LibroVacacionesService,
     PrimasService,
     LiquidacionContratoService,
     ProvisionesService,

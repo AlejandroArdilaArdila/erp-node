@@ -6781,3 +6781,14 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Anular el pago de la prima: el ERP clásico no lo permite y aquí tampoco (409). Si se anula el egreso, la prima queda con `fk_egreso` y la nómina no la vuelve a tomar (`primasSinPagar`). ¿Se ofrece anular y se libera? | Abierto: decisión del equipo |
 | La pestaña Pendientes de Pago sigue sin botón de pago (en el ERP clásico se quitó el 30/06): se paga desde Anticipos.                                                                                                    | Hecho                        |
 | Script de permisos: `sql/2026-12-11_nomina-prima-egreso-libro-vacaciones.sql` (UPDATE en `llx_prima`).                                                                                                                   | Pendiente de aplicar         |
+
+## Nómina: libro de vacaciones (2026-12-11, port de 5b835d4, 93bcadc y ccb7658)
+
+| Tema                                                                                                                                      | Estado                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| Solicitudes, bandeja de aprobación, calendario del equipo, pestaña Vacaciones del perfil y enlace al perfil. Detalle en `docs/nomina.md`. | Hecho                        |
+| Aprobar no crea la vacación: queda precargada en Crear vacaciones y al registrarla pasa a liquidada (igual que el ERP clásico).           | Hecho                        |
+| Corrige Dolibarr: el saldo disponible usa el cálculo de Crear vacaciones (base 360 menos no computables); el PHP contaba días calendario. | Hecho                        |
+| Corrige Dolibarr: las solicitudes se filtran por la entidad del usuario (el PHP no filtraba).                                             | Hecho                        |
+| Avisos al empleado o a RR. HH. (correo o notificación) al crear, aprobar, sugerir o rechazar: el ERP clásico no los tiene.                | Abierto: decisión del equipo |
+| Script de permisos: `sql/2026-12-11_nomina-prima-egreso-libro-vacaciones.sql` (INSERT/UPDATE en la solicitud, INSERT en su historial).    | Pendiente de aplicar         |
