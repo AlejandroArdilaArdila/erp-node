@@ -36,6 +36,14 @@ export type ResultadoInicio =
   | { ok: true; token: string; vence: Date; usuario: UsuarioWeb }
   | { ok: false; status: 400 | 401 | 403 | 429; error: string };
 
+/**
+ * Revisión extra antes de crear la sesión (control de acceso por IP), con el usuario ya
+ * autenticado. La pone el controlador para que `auth` no dependa del dominio que la implementa.
+ */
+export type RevisionInicio = (
+  usuario: UsuarioWeb,
+) => Promise<{ ok: true } | { ok: false; error: string }>;
+
 const sha256 = (texto: string) => createHash('sha256').update(texto).digest('hex');
 const aUsuarioWeb = (u: UsuarioAutenticado): UsuarioWeb => ({
   id: u.id,
@@ -58,7 +66,12 @@ export class SesionWebService {
     private readonly reloj: Reloj,
   ) {}
 
-  async iniciar(login: unknown, clave: unknown, ip: string | null): Promise<ResultadoInicio> {
+  async iniciar(
+    login: unknown,
+    clave: unknown,
+    ip: string | null,
+    revisar?: RevisionInicio,
+  ): Promise<ResultadoInicio> {
     if (
       typeof login !== 'string' ||
       typeof clave !== 'string' ||
@@ -90,6 +103,16 @@ export class SesionWebService {
       return { ok: false, status: 403, error: 'El usuario está inactivo.' };
     }
     this.fallos.delete(clavelimite);
+    if (revisar) {
+      const r = await revisar(aUsuarioWeb(usuario));
+      if (!r.ok) {
+        this.logger.warn(
+          { idUsuario: usuario.id, ip },
+          'Login web rechazado por el control de acceso',
+        );
+        return { ok: false, status: 403, error: r.error };
+      }
+    }
 
     const token = randomBytes(32).toString('hex');
     const vence = new Date(ahora.getTime() + HORAS_SESION * 3_600_000);

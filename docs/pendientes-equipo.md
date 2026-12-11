@@ -6619,3 +6619,23 @@ contando las de EN1). Permiso nuevo: `sql/2026-12-11_tienda-envio-promociones.sq
   casillas, «Enviar las activas ahora» (A), «Enviar ahora» (N) y «Borrar de la tienda» (B).
 - Pendiente menor (no se cambió): en Clientes los botones «Terceros» (R) y «Contactos» (C) usan
   letras de la barra de la grilla (Recargar y Columnas).
+
+## Control de acceso · IA1 IPs autorizadas y registro (custom/integrosac)
+
+Nuevo en erp-node: Administración → Control de acceso y Registro de accesos, y la revisión de IP
+al iniciar sesión en la web. Necesita `sql/2026-12-11_control-acceso.sql` (crea las tablas
+`llx_iac_*`, la columna `llx_user.ip_bypass` y los GRANT). Todo queda apagado hasta encenderlo.
+
+| Comportamiento del ERP clásico | erp-node |
+| --- | --- |
+| Tomaba la IP de cabeceras que manda el navegador (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`): cualquiera podía decir que venía de una IP autorizada | Usa la IP que entrega Apache (proxy de confianza solo en el mismo servidor) |
+| Aceptaba máscaras de rango inválidas (`/99`, `/-1`) | Exige 0–32 (IPv4) o 0–128 (IPv6) |
+| «Entrar desde cualquier IP» (`ip_bypass`) solo se podía marcar a administradores, que nunca se bloquean: no servía | Se marca a cualquier usuario |
+| Guardaba `IAC_BLOCK_MESSAGE` pero nunca lo mostraba | Se muestra al bloquear; vacío, el mensaje con la IP |
+| Dejaba encender el control sin ninguna IP, o quitar/desactivar la última, y todos quedaban por fuera | No deja encenderlo sin una IP activa ni quitar la última mientras está encendido |
+| El registro guardaba la hora de la base (UTC en este servidor) | Hora local |
+| «Vaciar registro» borraba todo (TRUNCATE) | «Borrar anteriores al Desde» conserva lo reciente |
+| Revocaba el acceso con el campo adicional `acceso` del usuario | No existe en mercaboy; queda pendiente si se necesita |
+
+Pendiente para las etapas siguientes: perfiles de horario, usuarios y horarios, «Mi horario», el
+bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 horas».

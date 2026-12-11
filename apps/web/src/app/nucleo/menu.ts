@@ -434,6 +434,20 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'USER',
       },
       {
+        clave: 'control-acceso',
+        titulo: 'Control de acceso',
+        icono: 'admin_panel_settings',
+        permiso: 'admin',
+        dolibarr: 'INTEGROSAC',
+      },
+      {
+        clave: 'control-acceso-registro',
+        titulo: 'Registro de accesos',
+        icono: 'manage_search',
+        permiso: 'admin',
+        dolibarr: 'INTEGROSAC',
+      },
+      {
         clave: 'apariencia',
         titulo: 'Apariencia',
         icono: 'palette',

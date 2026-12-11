@@ -39,6 +39,7 @@ export {
 export {
   HORAS_SESION,
   type ResultadoInicio,
+  type RevisionInicio,
   SesionWebService,
   type UsuarioWeb,
 } from './sesion-web.service.js';

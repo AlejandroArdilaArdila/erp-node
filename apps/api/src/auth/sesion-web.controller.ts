@@ -24,6 +24,7 @@ import {
   type UsuarioAutenticado,
   type UsuarioWeb,
 } from '@erp/domain/auth';
+import { ControlAccesoService } from '@erp/domain/control-acceso';
 import { AppConfig, LimiteSolicitudes, LimiteSolicitudesGuard } from '@erp/shared';
 import type { CookieOptions, Request, Response } from 'express';
 
@@ -38,6 +39,7 @@ export class SesionWebController {
   constructor(
     private readonly sesiones: SesionWebService,
     private readonly config: AppConfig,
+    private readonly acceso: ControlAccesoService,
   ) {}
 
   private opcionesCookie(): CookieOptions {
@@ -57,6 +59,11 @@ export class SesionWebController {
   @ApiBody({ schema: { example: { usuario: 'cajero1', clave: '********' } } })
   @ApiResponse({ status: 200, description: '{ usuario: { id, login, nombre, admin } } + cookie' })
   @ApiResponse({ status: 401, description: '{ error: "Usuario o clave incorrectos." }' })
+  @ApiResponse({
+    status: 403,
+    description:
+      '{ error: "Tu dirección IP (…) no está autorizada para acceder." } (control de acceso)',
+  })
   @ApiResponse({ status: 429, description: 'Demasiados intentos' })
   async iniciar(
     @Body() cuerpo: { usuario?: unknown; clave?: unknown } | undefined,
@@ -65,7 +72,11 @@ export class SesionWebController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ usuario: UsuarioWeb }> {
     if (cabecera !== '1') throw new ForbiddenException({ error: 'Petición no permitida.' });
-    const r = await this.sesiones.iniciar(cuerpo?.usuario, cuerpo?.clave, req.ip ?? null);
+    const ip = req.ip ?? null;
+    const navegador = req.headers['user-agent'] ?? '';
+    const r = await this.sesiones.iniciar(cuerpo?.usuario, cuerpo?.clave, ip, (u) =>
+      this.acceso.verificarInicio(u, ip, navegador),
+    );
     if (!r.ok) throw new HttpException({ error: r.error }, r.status);
     res.cookie(COOKIE_SESION_WEB, r.token, {
       ...this.opcionesCookie(),

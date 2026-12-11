@@ -179,4 +179,18 @@ describe('leerCookie', () => {
     expect(leerCookie(undefined, 'erp_sesion')).toBeNull();
     expect(leerCookie('erp_sesion=%E0%A4%A', 'erp_sesion')).toBeNull();
   });
+
+  it('la revisión de acceso puede rechazar después de la clave, sin crear la sesión', async () => {
+    const { servicio } = crear();
+    const revisar = vi.fn().mockResolvedValue({ ok: false, error: 'IP no autorizada.' });
+    expect(await servicio.iniciar('cajero1', 'Secreta#2026', '8.8.8.8', revisar)).toEqual({
+      ok: false,
+      status: 403,
+      error: 'IP no autorizada.',
+    });
+    expect(revisar).toHaveBeenCalledWith(expect.objectContaining({ login: 'cajero1' }));
+    const malaClave = vi.fn();
+    await servicio.iniciar('cajero1', 'otra', '8.8.8.8', malaClave);
+    expect(malaClave).not.toHaveBeenCalled();
+  });
 });
