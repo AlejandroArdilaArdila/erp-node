@@ -1,3 +1,4 @@
+import { ControlHorarioService } from './control-horario.service.js';
 import { Module } from '@nestjs/common';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
 import { ControlTiempoModule } from '@erp/domain/control-tiempo';
@@ -15,11 +16,17 @@ import { PerfilesHorarioService } from './perfiles-horario.service.js';
   providers: [
     ControlAccesoRepositorio,
     ControlAccesoService,
+    ControlHorarioService,
     PerfilesHorarioRepositorio,
     PerfilesHorarioService,
     HorariosUsuarioRepositorio,
     HorariosUsuarioService,
   ],
-  exports: [ControlAccesoService, PerfilesHorarioService, HorariosUsuarioService],
+  exports: [
+    ControlAccesoService,
+    ControlHorarioService,
+    PerfilesHorarioService,
+    HorariosUsuarioService,
+  ],
 })
 export class ControlAccesoModule {}

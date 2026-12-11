@@ -42,7 +42,7 @@ export type ResultadoInicio =
  */
 export type RevisionInicio = (
   usuario: UsuarioWeb,
-) => Promise<{ ok: true } | { ok: false; error: string }>;
+) => Promise<{ ok: true; venceAntes?: Date | null } | { ok: false; error: string }>;
 
 const sha256 = (texto: string) => createHash('sha256').update(texto).digest('hex');
 const aUsuarioWeb = (u: UsuarioAutenticado): UsuarioWeb => ({
@@ -103,6 +103,7 @@ export class SesionWebService {
       return { ok: false, status: 403, error: 'El usuario está inactivo.' };
     }
     this.fallos.delete(clavelimite);
+    let venceAntes: Date | null = null;
     if (revisar) {
       const r = await revisar(aUsuarioWeb(usuario));
       if (!r.ok) {
@@ -112,10 +113,13 @@ export class SesionWebService {
         );
         return { ok: false, status: 403, error: r.error };
       }
+      venceAntes = r.venceAntes ?? null;
     }
 
     const token = randomBytes(32).toString('hex');
-    const vence = new Date(ahora.getTime() + HORAS_SESION * 3_600_000);
+    const normal = new Date(ahora.getTime() + HORAS_SESION * 3_600_000);
+    // Con control por horario la sesión vence al terminar el horario si es antes.
+    const vence = venceAntes && venceAntes < normal ? venceAntes : normal;
     await this.transacciones.ejecutar((tx) =>
       this.tokens.crear(tx, {
         idUsuario: usuario.id,
@@ -135,7 +139,7 @@ export class SesionWebService {
   /** Usuario de una cookie de sesión válida y vigente, o null. */
   async usuarioDeToken(
     token: string,
-  ): Promise<{ usuario: UsuarioAutenticado; idToken: number } | null> {
+  ): Promise<{ usuario: UsuarioAutenticado; idToken: number; vence: Date | null } | null> {
     if (!/^[0-9a-f]{64}$/.test(token)) return null;
     const fila = await this.tokens.buscarPorHashAcceso(sha256(token));
     const ahora = this.reloj.ahora();
@@ -144,7 +148,16 @@ export class SesionWebService {
     const usuario = await this.usuarios.buscarPorId(fila.idUsuario);
     if (!usuario || usuario.statut !== 1) return null;
     await this.tokens.marcarUso(fila.id, formatearFechaHora(ahora));
-    return { usuario, idToken: fila.id };
+    return {
+      usuario,
+      idToken: fila.id,
+      vence: fila.expiresAt ? leerFechaHora(fila.expiresAt) : null,
+    };
+  }
+
+  /** Adelanta el vencimiento de la sesión (p. ej. porque terminó el horario de acceso). */
+  async acortar(idToken: number, vence: Date): Promise<void> {
+    await this.tokens.acortarVencimiento(idToken, formatearFechaHora(vence));
   }
 
   /** Cierra la sesión de esa cookie (si existe). */

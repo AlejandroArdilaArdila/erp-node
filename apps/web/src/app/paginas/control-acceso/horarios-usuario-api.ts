@@ -66,11 +66,28 @@ export function textoEstado(e: EstadoAhora | null): string {
   }
   if (!e.proxima) return 'Fuera de horario: no tiene ningún día con acceso';
   const p = e.proxima;
-  const cuando = p.enDias === 0 ? 'hoy' : p.enDias === 1 ? 'mañana' : p.dia.toLowerCase();
+  const cuando =
+    p.enDias === 0
+      ? 'hoy'
+      : p.enDias === 1
+        ? 'mañana'
+        : p.enDias === 7
+          ? `el próximo ${p.dia.toLowerCase()}`
+          : p.dia.toLowerCase();
   return `Fuera de horario · próximo acceso ${cuando} de ${p.inicio} a ${p.fin}`;
 }
 
 type Mensaje = { mensaje: string };
+
+export interface ConfiguracionHorario {
+  instalado: boolean;
+  activo: boolean;
+  avisoMinutos: number;
+  nuevos24h: boolean;
+  idPerfil24h: number | null;
+  sinHorario: number;
+  fueraDe24h: number;
+}
 
 /** Horarios de usuarios y «Mi horario» (/api/web/control-acceso). */
 @Injectable({ providedIn: 'root' })
@@ -111,5 +128,17 @@ export class HorariosUsuarioApi {
 
   quitarDias(id: number, dias: number[]): Promise<Mensaje> {
     return firstValueFrom(this.http.post<Mensaje>(`${this.base}/usuarios/${id}/dias/quitar`, { dias }));
+  }
+
+  configuracion(): Promise<ConfiguracionHorario> {
+    return firstValueFrom(this.http.get<ConfiguracionHorario>(`${this.base}/horario`));
+  }
+
+  guardarConfiguracion(d: { activo: boolean; avisoMinutos: number; nuevos24h: boolean }): Promise<Mensaje> {
+    return firstValueFrom(this.http.put<Mensaje>(`${this.base}/horario`, d));
+  }
+
+  pasarTodosA24h(): Promise<Mensaje> {
+    return firstValueFrom(this.http.post<Mensaje>(`${this.base}/horario/acceso-24h`, {}));
   }
 }

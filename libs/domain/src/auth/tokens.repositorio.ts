@@ -1,6 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LEGACY_DB, type LegacyDb, type LegacyEjecutor, tokensAcceso } from '@erp/database';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt } from 'drizzle-orm';
 
 /**
  * Valor de `tokenable_type` que usa Sanctum en apipos. Debe ser idéntico para
@@ -106,5 +106,13 @@ export class TokensRepositorio {
   /** Igual que Sanctum: registra el último uso del token. */
   async marcarUso(id: number, ahora: string): Promise<void> {
     await this.db.update(tokensAcceso).set({ lastUsedAt: ahora }).where(eq(tokensAcceso.id, id));
+  }
+
+  /** Adelanta el vencimiento del token (nunca lo alarga). */
+  async acortarVencimiento(id: number, vence: string): Promise<void> {
+    await this.db
+      .update(tokensAcceso)
+      .set({ expiresAt: vence, refreshExpiresAt: vence })
+      .where(and(eq(tokensAcceso.id, id), gt(tokensAcceso.expiresAt, vence)));
   }
 }

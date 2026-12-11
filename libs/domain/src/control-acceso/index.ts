@@ -31,3 +31,8 @@ export {
   type UsuarioHorario,
 } from './horarios-usuario.service.js';
 export { estadoHorario, type FranjaAcceso } from './horario-acceso.js';
+export {
+  type ConfiguracionHorario,
+  ControlHorarioService,
+  IAC_HORARIO,
+} from './control-horario.service.js';

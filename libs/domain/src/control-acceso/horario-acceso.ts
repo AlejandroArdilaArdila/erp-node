@@ -62,7 +62,8 @@ export function estadoHorario(franjas: FranjaAcceso[], ahora: Date): EstadoHorar
     }
     return { dentro: true, termina: enFecha(ahora, dias, fin), proxima: null };
   }
-  for (let d = 0; d < 7; d++) {
+  // Hasta 7 días: si solo tiene acceso hoy y ya pasó, el próximo es el mismo día de la otra semana.
+  for (let d = 0; d <= 7; d++) {
     const dia = (hoy + d) % 7;
     const f = delDia(franjas, dia).find((x) => d > 0 || conSegundos(x.inicio) > hora);
     if (f) {

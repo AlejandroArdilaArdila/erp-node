@@ -12,6 +12,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatCheckboxModule } from '@angular/material/checkbox';
 import { MatDialog } from '@angular/material/dialog';
+import { MatInputModule } from '@angular/material/input';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectModule } from '@angular/material/select';
@@ -34,6 +35,7 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import { Syncfusion } from '../../nucleo/syncfusion';
 import {
+  type ConfiguracionHorario,
   type DetalleHorarioUsuario,
   HorariosUsuarioApi,
   MODOS_HORARIO,
@@ -53,7 +55,12 @@ interface FilaFranja {
  * a cada usuario se le asigna un perfil de horario o su propio horario (franjas por día, sin
  * marcaciones), y se puede apagar sin perderlo. Los administradores nunca se bloquean.
  *
- * Atajos: B buscar en la grilla, Enter abrir el usuario elegido; en el panel G (o Ctrl+S)
+ * Arriba, el control por horario (antes en setup.php): encenderlo, minutos de aviso antes del
+ * cierre de la sesión y «Acceso 24 horas» para quien no tenga horario.
+ *
+ * Atajos: A encender/apagar el control, M minutos de aviso, V «Acceso 24 horas» para quien no
+ * tenga horario, J aplicar la configuración (o Ctrl+S sin el panel abierto), H pasar a todos a
+ * 24 horas; B buscar en la grilla, Enter abrir el usuario elegido; en el panel G (o Ctrl+S)
  * guardar, Q dejar sin acceso los días elegidos, L lunes a viernes, F agregar franja.
  */
 @Component({
@@ -68,6 +75,7 @@ interface FilaFranja {
     MatCheckboxModule,
     MatFormFieldModule,
     MatIconModule,
+    MatInputModule,
     MatSelectModule,
     MatSlideToggleModule,
     PanelLateral,
@@ -80,7 +88,52 @@ interface FilaFranja {
   template: `
     <header class="cabecera">
       <h1><mat-icon>manage_accounts</mat-icon> Horarios de usuarios</h1>
+      @if (control(); as c) {
+        <span class="estado-control" [class.encendido]="c.activo">
+          <mat-icon>{{ c.activo ? 'schedule' : 'history_toggle_off' }}</mat-icon>
+          {{ c.activo ? 'Control por horario encendido' : 'Control por horario apagado' }}
+        </span>
+      }
     </header>
+
+    @if (control(); as c) {
+      @if (c.instalado) {
+        <section class="control" [class.encendido]="activoCtl">
+          <mat-slide-toggle erpAtajo="A" [(ngModel)]="activoCtl" name="activoCtl">
+            <strong>Control por horario</strong>
+            <small>{{ activoCtl ? 'Solo se entra dentro del horario; la sesión se cierra al terminar' : 'Apagado: nadie se bloquea por horario' }}</small>
+          </mat-slide-toggle>
+          <mat-form-field subscriptSizing="dynamic" class="minutos">
+            <mat-label>Avisar antes del cierre</mat-label>
+            <input matInput erpAtajo="M" type="number" min="1" max="60" name="avisoMinutos" [(ngModel)]="avisoMinutos" />
+            <span matTextSuffix>min</span>
+          </mat-form-field>
+          <mat-checkbox erpAtajo="V" [(ngModel)]="nuevos24h" name="nuevos24h">
+            «Acceso 24 horas» para quien no tenga horario
+          </mat-checkbox>
+          <div class="acciones-control">
+            @if (c.sinHorario > 0) {
+              <span class="alerta-sin" [class.riesgo]="activoCtl && !nuevos24h">
+                <mat-icon>{{ activoCtl && !nuevos24h ? 'warning' : 'info' }}</mat-icon>
+                {{ c.sinHorario }} {{ c.sinHorario === 1 ? 'usuario sin horario' : 'usuarios sin horario' }}
+              </span>
+            }
+            <button mat-stroked-button type="button" erpAtajo="H" [disabled]="ocupado()" (click)="todos24h()">
+              <mat-icon>all_inclusive</mat-icon> Todos con 24 horas
+            </button>
+            <button
+              mat-flat-button
+              type="button"
+              erpAtajo="J"
+              [disabled]="ocupado() || !cambiosControl()"
+              (click)="guardarControl()"
+            >
+              <mat-icon>save</mat-icon> Aplicar
+            </button>
+          </div>
+        </section>
+      }
+    }
 
     @if (error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -329,6 +382,59 @@ interface FilaFranja {
     .admin {
       --color: #6a1b9a;
     }
+    .estado-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.2rem 0.6rem;
+      font-size: 0.85rem;
+      background: var(--mat-sys-surface-container-high);
+    }
+    .estado-control.encendido {
+      background: #e3f2e7;
+      color: #14662f;
+    }
+    .control {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem 1.5rem;
+      padding: 0.7rem 1rem;
+      border: 1px solid var(--mat-sys-outline-variant);
+      border-left: 4px solid var(--mat-sys-outline-variant);
+      background: var(--mat-sys-surface-container-low);
+    }
+    .control.encendido {
+      border-left-color: #1b7f3b;
+    }
+    .control mat-slide-toggle strong,
+    .control mat-slide-toggle small {
+      display: block;
+    }
+    .control mat-slide-toggle small {
+      font-size: 0.78rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .minutos {
+      width: 11rem;
+    }
+    .acciones-control {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-left: auto;
+    }
+    .alerta-sin {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.85rem;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .alerta-sin.riesgo {
+      color: #8a5200;
+      font-weight: 600;
+    }
     .grilla {
       flex: 1;
       min-height: 18rem;
@@ -467,6 +573,11 @@ export class HorariosUsuarios implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected idPerfil: number | null = null;
 
+  protected readonly control = signal<ConfiguracionHorario | null>(null);
+  protected activoCtl = false;
+  protected avisoMinutos = 10;
+  protected nuevos24h = false;
+
   protected readonly editor = signal(false);
   protected readonly diasElegidos = signal<number[]>([]);
   protected readonly franjas = signal<FilaFranja[]>([]);
@@ -531,13 +642,63 @@ export class HorariosUsuarios implements OnInit {
     this.filtroModo.update((m) => (m === modo ? null : modo));
   }
 
+  protected cambiosControl(): boolean {
+    const c = this.control();
+    return (
+      !!c &&
+      (c.activo !== this.activoCtl ||
+        c.avisoMinutos !== Number(this.avisoMinutos) ||
+        c.nuevos24h !== this.nuevos24h)
+    );
+  }
+
+  protected async guardarControl(): Promise<void> {
+    if (!this.cambiosControl()) return;
+    await this.accionControl(() =>
+      this.api.guardarConfiguracion({
+        activo: this.activoCtl,
+        avisoMinutos: Number(this.avisoMinutos),
+        nuevos24h: this.nuevos24h,
+      }),
+    );
+  }
+
+  protected async todos24h(): Promise<void> {
+    const c = this.control();
+    if (!c) return;
+    const ok = await confirmar(this.dialogo, {
+      titulo: 'Todos con «Acceso 24 horas»',
+      mensaje: `${c.fueraDe24h} ${c.fueraDe24h === 1 ? 'usuario pasa' : 'usuarios pasan'} al perfil «Acceso 24 horas» y pierden el horario que tenían. No se puede deshacer.`,
+      aceptar: 'Pasar a todos',
+    });
+    if (ok) await this.accionControl(() => this.api.pasarTodosA24h());
+  }
+
+  private async accionControl(fn: () => Promise<{ mensaje: string }>): Promise<void> {
+    this.ocupado.set(true);
+    try {
+      const r = await fn();
+      this.aviso.open(r.mensaje, undefined, { duration: 4000 });
+      this.ocupado.set(false);
+      await this.cargar();
+    } catch (e) {
+      this.aviso.open(mensajeDeError(e), 'Cerrar', { duration: 8000 });
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
   protected async cargar(): Promise<void> {
     this.ocupado.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.listar();
+      const [r, c] = await Promise.all([this.api.listar(), this.api.configuracion()]);
       this.usuarios.set(r.usuarios);
       this.perfiles.set(r.perfiles);
+      this.control.set(c);
+      this.activoCtl = c.activo;
+      this.avisoMinutos = c.avisoMinutos;
+      this.nuevos24h = c.nuevos24h;
     } catch (e) {
       this.error.set(mensajeDeError(e));
     } finally {
@@ -578,7 +739,11 @@ export class HorariosUsuarios implements OnInit {
 
   protected atajoGuardar(e: Event): void {
     e.preventDefault();
-    if (this.ocupado() || !this.detalle()) return;
+    if (this.ocupado()) return;
+    if (!this.detalle()) {
+      void this.guardarControl();
+      return;
+    }
     if (this.editor()) void this.guardarDias();
     else if (this.cambioModo()) void this.asignar();
   }

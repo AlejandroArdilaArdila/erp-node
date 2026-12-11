@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBody, ApiOperation, ApiQuery, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { SesionWebGuard, UsuarioActual, type UsuarioAutenticado } from '@erp/domain/auth';
-import { ControlAccesoService } from '@erp/domain/control-acceso';
+import { ControlAccesoService, ControlHorarioService } from '@erp/domain/control-acceso';
 import type { Request } from 'express';
 
 /**
@@ -25,7 +25,38 @@ import type { Request } from 'express';
 @Controller('web/control-acceso')
 @UseGuards(SesionWebGuard)
 export class ControlAccesoWebController {
-  constructor(private readonly acceso: ControlAccesoService) {}
+  constructor(
+    private readonly acceso: ControlAccesoService,
+    private readonly horario: ControlHorarioService,
+  ) {}
+
+  @Get('horario')
+  @ApiOperation({
+    summary:
+      'Control por horario: interruptor, minutos de aviso antes del cierre, «Acceso 24 horas» para quien no tenga horario y cuántos usuarios no tienen horario',
+  })
+  leerHorario(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.horario.leer(actor);
+  }
+
+  @Put('horario')
+  @ApiOperation({ summary: 'Guarda la configuración del control por horario' })
+  @ApiBody({ schema: { example: { activo: true, avisoMinutos: 10, nuevos24h: true } } })
+  @ApiResponse({
+    status: 400,
+    description: '{ error: "2 usuarios no tienen horario y no podrían entrar…" }',
+  })
+  guardarHorario(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.horario.guardar(actor, cuerpo);
+  }
+
+  @Post('horario/acceso-24h')
+  @ApiOperation({
+    summary: 'Pasa a todos los usuarios activos (sin administración) al perfil «Acceso 24 horas»',
+  })
+  pasarTodosA24h(@UsuarioActual() actor: UsuarioAutenticado) {
+    return this.horario.pasarTodosA24h(actor);
+  }
 
   @Get()
   @ApiOperation({

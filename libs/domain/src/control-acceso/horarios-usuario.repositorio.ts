@@ -166,4 +166,54 @@ export class HorariosUsuarioRepositorio {
       }
     }
   }
+
+  /** Fila del horario del usuario (sin importar la entidad), o null si no tiene. */
+  async horarioDe(idUsuario: number): Promise<{ activo: boolean; idPerfil: number | null } | null> {
+    const [f] = await this.filas(
+      sql`SELECT active, fk_profile FROM ${t('iac_user_schedule')} WHERE fk_user = ${idUsuario}`,
+    );
+    if (!f) return null;
+    return {
+      activo: n(f.active) === 1,
+      idPerfil: f.fk_profile === null || f.fk_profile === undefined ? null : n(f.fk_profile),
+    };
+  }
+
+  /** Usuarios activos de la entidad, sin administración, que no tienen horario. */
+  async contarSinHorario(entidad: number): Promise<number> {
+    const [f] = await this.filas(
+      sql`SELECT COUNT(*) AS n FROM ${t('user')} u
+          LEFT JOIN ${t('iac_user_schedule')} us ON us.fk_user = u.rowid
+          WHERE u.statut = 1 AND u.admin = 0 AND u.entity IN (0, ${entidad}) AND us.rowid IS NULL`,
+    );
+    return n(f?.n);
+  }
+
+  /** Usuarios activos de la entidad que no tienen ese perfil encendido. */
+  async contarFueraDePerfil(entidad: number, idPerfil: number): Promise<number> {
+    const [f] = await this.filas(
+      sql`SELECT COUNT(*) AS n FROM ${t('user')} u
+          LEFT JOIN ${t('iac_user_schedule')} us ON us.fk_user = u.rowid
+          WHERE u.statut = 1 AND u.admin = 0 AND u.entity IN (0, ${entidad})
+            AND (us.rowid IS NULL OR us.active = 0 OR us.fk_profile IS NULL OR us.fk_profile <> ${idPerfil})`,
+    );
+    return n(f?.n);
+  }
+
+  /** Pasa a todos los usuarios activos de la entidad al perfil, encendido (aplicarPerfil24hATodos). */
+  async aplicarPerfilATodos(
+    ej: LegacyEjecutor,
+    entidad: number,
+    idPerfil: number,
+    ahora: string,
+  ): Promise<number> {
+    const [r] = await ej.execute(
+      sql`INSERT INTO ${t('iac_user_schedule')} (fk_user, fk_profile, active, date_created)
+          SELECT u.rowid, ${idPerfil}, 1, ${ahora} FROM ${t('user')} u
+          WHERE u.statut = 1 AND u.admin = 0 AND u.entity IN (0, ${entidad})
+          ORDER BY u.rowid
+          ON DUPLICATE KEY UPDATE fk_profile = VALUES(fk_profile), active = 1`,
+    );
+    return (r as unknown as { affectedRows: number }).affectedRows;
+  }
 }
