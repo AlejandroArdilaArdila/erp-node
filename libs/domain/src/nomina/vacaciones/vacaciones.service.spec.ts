@@ -9,6 +9,8 @@ import type { TurnosService } from '../turnos/turnos.service.js';
 import type { SolicitudesVacacionesRepositorio } from '../libro-vacaciones/solicitudes-vacaciones.repositorio.js';
 import type { VacacionesRepositorio } from './vacaciones.repositorio.js';
 import { VacacionesService } from './vacaciones.service.js';
+import type { VacacionesAnticipoRepositorio } from './vacaciones-anticipo.repositorio.js';
+import type { VacacionesRegistrosRepositorio } from './vacaciones-registros.repositorio.js';
 
 const actor = { id: 5, login: 'nomina', admin: false, entity: 1 } as unknown as UsuarioAutenticado;
 
@@ -134,6 +136,8 @@ function crear(sobre: Record<string, unknown> = {}, sobreBase: Record<string, un
   };
   const servicio = new VacacionesService(
     repo as unknown as VacacionesRepositorio,
+    repo as unknown as VacacionesRegistrosRepositorio,
+    repo as unknown as VacacionesAnticipoRepositorio,
     base as unknown as BaseNominaRepositorio,
     parametros as unknown as ParametrosNominaService,
     turnos as unknown as TurnosService,

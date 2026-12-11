@@ -42,15 +42,17 @@ import {
   programarDisfrute,
   TEXTO_ESTADO_PAGO,
 } from './vacaciones.js';
+import { VacacionesRepositorio } from './vacaciones.repositorio.js';
 import {
-  CAMPOS_EMPLEADOS,
   type CuentasContables,
   type EmpleadoAnticipoFila,
   type EmpleadoVacaciones,
   type RegistroVacacion,
   type VacacionGuardada,
-  VacacionesRepositorio,
-} from './vacaciones.repositorio.js';
+} from './vacaciones.tipos.js';
+import { CAMPOS_EMPLEADOS } from './vacaciones.sql.js';
+import { VacacionesAnticipoRepositorio } from './vacaciones-anticipo.repositorio.js';
+import { VacacionesRegistrosRepositorio } from './vacaciones-registros.repositorio.js';
 
 /** Respuesta de guardar o borrar (la del PHP en el caso de éxito). */
 export interface ResultadoVacaciones {
@@ -183,6 +185,8 @@ const msgNominaValidada = (ref: string) =>
 export class VacacionesService {
   constructor(
     private readonly repo: VacacionesRepositorio,
+    private readonly registros: VacacionesRegistrosRepositorio,
+    private readonly anticipos: VacacionesAnticipoRepositorio,
     private readonly base: BaseNominaRepositorio,
     private readonly parametros: ParametrosNominaService,
     private readonly turnos: TurnosService,
@@ -521,7 +525,7 @@ export class VacacionesService {
       throw new NotFoundException({ error: 'Usuario no encontrado' });
     }
     const filas = await this.conFotos(
-      await this.repo.deEmpleado(idUsuario, actor.entity, textoEstado),
+      await this.registros.deEmpleado(idUsuario, actor.entity, textoEstado),
       false,
     );
     return { rowData: filas, count: filas.length };
@@ -532,9 +536,9 @@ export class VacacionesService {
     actor: UsuarioAutenticado,
     consulta: unknown,
   ): Promise<{ rowData: RegistroVacacionGrilla[]; count: number }> {
-    const campos = await this.repo.camposRegistros();
+    const campos = await this.registros.camposRegistros();
     const c = validarConsulta(campos, consulta);
-    const { filas, total } = await this.repo.historial(campos, c, actor.entity, textoEstado);
+    const { filas, total } = await this.registros.historial(campos, c, actor.entity, textoEstado);
     return { rowData: await this.conFotos(filas, true), count: total };
   }
 
@@ -543,9 +547,9 @@ export class VacacionesService {
     actor: UsuarioAutenticado,
     consulta: unknown,
   ): Promise<{ rowData: PendientePago[]; count: number }> {
-    const campos = await this.repo.camposRegistros();
+    const campos = await this.registros.camposRegistros();
     const c = validarConsulta(campos, consulta);
-    const { filas, total } = await this.repo.pendientesPago(campos, c, actor.entity);
+    const { filas, total } = await this.registros.pendientesPago(campos, c, actor.entity);
     const [fotos, borradores] = await Promise.all([
       this.fotos(filas.map((f) => f.idUsuario)),
       this.repo.borradoresDe(filas.map((f) => f.id)),
@@ -603,9 +607,9 @@ export class VacacionesService {
     const v = await this.repo.vacacion(ej, id);
     const emp = v ? await this.repo.empleado(ej, v.idUsuario, actor.entity) : null;
     if (!v || !emp) throw new NotFoundException({ error: 'La vacación no existe.' });
-    const ref = await this.repo.nominaValidadaSolapada(ej, v.idUsuario, v.inicio, v.fin);
+    const ref = await this.anticipos.nominaValidadaSolapada(ej, v.idUsuario, v.inicio, v.fin);
     if (ref) throw new ConflictException({ error: msgNominaValidada(ref) });
-    const datos = await this.repo.empleadoAnticipo(ej, v.idUsuario);
+    const datos = await this.anticipos.empleadoAnticipo(ej, v.idUsuario);
     if (!datos) throw new NotFoundException({ error: 'No se encontró el empleado.' });
 
     const retencionBruta = objeto(cuerpo).retencion;
@@ -639,8 +643,8 @@ export class VacacionesService {
 
     // ── Cuentas de la contabilidad del rol (las mismas validaciones del PHP) ──
     const rol = datos.rol ?? 0;
-    const concepto = (codigo: string) => this.repo.cuentasConcepto(ej, rol, codigo);
-    const entidad = (idEnt: number | null) => this.repo.cuentasEntidad(ej, rol, idEnt);
+    const concepto = (codigo: string) => this.anticipos.cuentasConcepto(ej, rol, codigo);
+    const entidad = (idEnt: number | null) => this.anticipos.cuentasEntidad(ej, rol, idEnt);
     const errores: string[] = [];
     const cVac = await concepto('vacaciones');
     let cuentaProv = cVac?.credito ?? null;
@@ -696,7 +700,7 @@ export class VacacionesService {
     // Provisión hasta su saldo y el faltante al gasto (sin cuenta de gasto, todo a la provisión)
     const saldo =
       cuentaProv && cuentaGasto
-        ? aPesos(decimalDe(await this.repo.saldoProvision(ej, cuentaProv, v.idUsuario)))
+        ? aPesos(decimalDe(await this.anticipos.saldoProvision(ej, cuentaProv, v.idUsuario)))
         : liq.valor;
     const saldoPositivo = saldo.mayorQue(CERO) ? saldo : CERO;
     const provisionUsada = minimo(liq.valor, saldoPositivo);
@@ -746,7 +750,7 @@ export class VacacionesService {
 
   /** getHolidays: festivos de cada año guardado (año → { fecha: nombre }). */
   async festivos(): Promise<Record<string, Record<string, string>>> {
-    const anios = await this.repo.aniosFestivos();
+    const anios = await this.registros.aniosFestivos();
     const f = await this.base.festivos(anios);
     return Object.fromEntries(anios.map((a) => [String(a), f.delAnio(a)]));
   }
@@ -761,7 +765,7 @@ export class VacacionesService {
     const idGrupo = await this.parametros.idGrupoNomina(actor.entity);
     const [empleados, t] = await Promise.all([
       idGrupo ? this.repo.totalEmpleados(actor.entity, idGrupo) : Promise.resolve(0),
-      this.repo.totalesRegistros(actor.entity),
+      this.registros.totalesRegistros(actor.entity),
     ]);
     return {
       empleados,
