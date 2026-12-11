@@ -1593,3 +1593,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Correo CO5a envío masivo de facturas publicada (2026-12-11):** con la autorización del
   usuario (d49bd0f). Health ok; `GET /api/web/correo/lotes/:lote` 401 sin sesión; la web trae el
   panel `erp-envio-masivo`; sin errores en pm2. Sin GRANT.
+
+- **Correo CO5b envío masivo en el resto de listados publicada (2026-12-11):** con la
+  autorización del usuario (ae3e4b4). Health ok; el botón común está en los 7 listados de la web;
+  sin errores en pm2. Sin GRANT. Plan de correo CO1–CO5 completo.
