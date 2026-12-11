@@ -84,6 +84,12 @@ import { CuentasUsuarioService } from './perfil/cuentas-usuario.service.js';
 import { PerfilNominaRepositorio } from './perfil/perfil-nomina.repositorio.js';
 import { PerfilNominaService } from './perfil/perfil-nomina.service.js';
 import { CalculoTurnosService } from './turnos/calculo-turnos.service.js';
+import { TurnosAsignacionRepositorio } from './turnos/turnos-asignacion.repositorio.js';
+import { TurnosCatalogoService } from './turnos/turnos-catalogo.service.js';
+import { TurnosCeldasService } from './turnos/turnos-celdas.service.js';
+import { TurnosFichajeService } from './turnos/turnos-fichaje.service.js';
+import { TurnosPeriodoRepositorio } from './turnos/turnos-periodo.repositorio.js';
+import { TurnosPeriodoService } from './turnos/turnos-periodo.service.js';
 import { TurnosRepositorio } from './turnos/turnos.repositorio.js';
 import { TurnosService } from './turnos/turnos.service.js';
 
@@ -109,7 +115,13 @@ const ASISTENCIA = [
   HorasExtraRepositorio,
   HorasExtraService,
   TurnosRepositorio,
+  TurnosAsignacionRepositorio,
+  TurnosPeriodoRepositorio,
   CalculoTurnosService,
+  TurnosCatalogoService,
+  TurnosPeriodoService,
+  TurnosCeldasService,
+  TurnosFichajeService,
   TurnosService,
   NovedadesRepositorio,
   SoportesNovedadService,

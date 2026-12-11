@@ -2,7 +2,7 @@ import { Decimal } from '@erp/shared';
 import type { Festivos } from '../comun/calendario.js';
 import { diasEntre, fechaMayor, fechaMenor, masDias } from '../comun/fechas.js';
 import { diasHabiles } from '../comun/jornada-laboral.js';
-import type { ColumnaNovedad } from '../turnos/turnos.repositorio.js';
+import type { ColumnaNovedad } from '../turnos/turnos.tipos.js';
 
 /**
  * Reglas de las novedades de nómina (incapacidades, licencias e inasistencias), sin base de datos:

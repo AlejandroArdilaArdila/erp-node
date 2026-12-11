@@ -3,9 +3,18 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { CalculoTurnosService, EntornoTurnos } from './calculo-turnos.service.js';
 import { Festivos } from '../comun/calendario.js';
 import { NovedadesPorDia } from '../comun/novedades-dia.js';
-import { excesoSemanal, normasFijas } from './recargos.js';
-import type { Concepto, TurnosRepositorio } from './turnos.repositorio.js';
-import { conceptosDelRol, normalizarColor, TurnosService } from './turnos.service.js';
+import { normasFijas } from './recargos.js';
+import { excesoSemanal } from './exceso-semanal.reglas.js';
+import type { TurnosAsignacionRepositorio } from './turnos-asignacion.repositorio.js';
+import { TurnosCatalogoService } from './turnos-catalogo.service.js';
+import { TurnosCeldasService } from './turnos-celdas.service.js';
+import { TurnosFichajeService } from './turnos-fichaje.service.js';
+import type { TurnosPeriodoRepositorio } from './turnos-periodo.repositorio.js';
+import { TurnosPeriodoService } from './turnos-periodo.service.js';
+import type { TurnosRepositorio } from './turnos.repositorio.js';
+import type { Concepto } from './turnos.tipos.js';
+import { TurnosService } from './turnos.service.js';
+import { conceptosDelRol, normalizarColor } from './turnos.reglas.js';
 
 const actor = { id: 7, login: 'coord', admin: false, entity: 1 } as unknown as UsuarioAutenticado;
 const festivos = Festivos.desdeJson(['{"2026-12-08":"Inmaculada Concepción"}']);
@@ -147,11 +156,17 @@ function crear(sobre: Record<string, unknown> = {}, calc: Record<string, unknown
   const transacciones = {
     ejecutar: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn('tx')),
   } as unknown as TransaccionesLegado;
+  // El mismo fake hace de repositorio de turnos, de asignaciones y de período.
+  const r = repo as unknown as TurnosRepositorio;
+  const asignaciones = repo as unknown as TurnosAsignacionRepositorio;
+  const periodos = repo as unknown as TurnosPeriodoRepositorio;
+  const c = calculo as unknown as CalculoTurnosService;
+  const reloj = { ahora: () => new Date(2026, 11, 2, 9, 30, 0) };
   const servicio = new TurnosService(
-    repo as unknown as TurnosRepositorio,
-    calculo as unknown as CalculoTurnosService,
-    transacciones,
-    { ahora: () => new Date(2026, 11, 2, 9, 30, 0) },
+    new TurnosCatalogoService(r, transacciones),
+    new TurnosPeriodoService(r, asignaciones, periodos, c, transacciones, reloj),
+    new TurnosCeldasService(r, asignaciones, periodos, c, transacciones, reloj),
+    new TurnosFichajeService(r, periodos, c, transacciones, reloj),
   );
   return { repo, calculo, servicio, transacciones };
 }

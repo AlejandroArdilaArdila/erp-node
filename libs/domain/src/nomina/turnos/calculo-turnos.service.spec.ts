@@ -4,6 +4,7 @@ import { Festivos } from '../comun/calendario.js';
 import { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import { CalculoTurnosService } from './calculo-turnos.service.js';
 import type { TurnosRepositorio } from './turnos.repositorio.js';
+import type { TurnosPeriodoRepositorio } from './turnos-periodo.repositorio.js';
 
 const sinNovedades = { inasistencias: [], incapacidades: [], vacaciones: [], licencias: [] };
 
@@ -71,6 +72,7 @@ function crear(constantes: Record<string, string> = {}, sobre: Record<string, un
   const base = repo as unknown as BaseNominaRepositorio;
   const servicio = new CalculoTurnosService(
     repo as unknown as TurnosRepositorio,
+    repo as unknown as TurnosPeriodoRepositorio,
     base,
     new ParametrosNominaService(valores as unknown as ConstantesService, base),
   );

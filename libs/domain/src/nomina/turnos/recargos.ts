@@ -1,12 +1,11 @@
 import { Decimal } from '@erp/shared';
 import type { Festivos } from '../comun/calendario.js';
-import { ddmm, diaSemana, masDias } from '../comun/fechas.js';
+import { diaSemana } from '../comun/fechas.js';
 import type { JornadaEmpleado } from '../comun/jornada-laboral.js';
 import type { NovedadesPorDia } from '../comun/novedades-dia.js';
 import {
   type ContextoClasificacion,
   clasificarIntervalo,
-  diaNumero,
   horasPorCategoria,
   intervaloAbs,
   type ModoHora,
@@ -16,7 +15,7 @@ import {
   type VentanaNocturna,
 } from '../recargos/index.js';
 import type { Categoria } from '../recargos/tipos.js';
-import { horasDe, hhmm, minutosDeHoras, rango, restar, sumaMin, type Tramo } from './horas.js';
+import { restar, sumaMin, type Tramo } from './horas.js';
 
 /**
  * Horas que Turnos le pasa al liquidador (recargos-rotativos): recargo nocturno/dominical del
@@ -35,7 +34,7 @@ import { horasDe, hhmm, minutosDeHoras, rango, restar, sumaMin, type Tramo } fro
  * toma la de la ley de cada semana (`recargos.jornadaSemanalLegal`).
  */
 export const LIMITE_HORAS_SEMANAL = 42;
-const TOLERANCIA = Decimal.desdeTexto('0.001');
+export const TOLERANCIA = Decimal.desdeTexto('0.001');
 
 /** Las 6 categorías de horas que no son recargo nocturno ordinario (vocabulario de nomina/recargos). */
 export type TipoHora = Exclude<Categoria, 'nocturna'>;
@@ -92,22 +91,22 @@ export function normasFijas(
   };
 }
 
-const cero = () => Decimal.CERO;
-const maxCero = (d: Decimal) => (Decimal.CERO.mayorQue(d) ? Decimal.CERO : d);
-const minimo = (a: Decimal, b: Decimal) => (a.mayorQue(b) ? b : a);
-const sumar = (m: HorasPorTipo, tipo: TipoHora, h: Decimal) => {
+export const cero = () => Decimal.CERO;
+export const maxCero = (d: Decimal) => (Decimal.CERO.mayorQue(d) ? Decimal.CERO : d);
+export const minimo = (a: Decimal, b: Decimal) => (a.mayorQue(b) ? b : a);
+export const sumar = (m: HorasPorTipo, tipo: TipoHora, h: Decimal) => {
   m[tipo] = (m[tipo] ?? Decimal.CERO).sumar(h);
 };
-const clave = (idUsuario: number, fecha: string) => `${idUsuario}|${fecha}`;
+export const clave = (idUsuario: number, fecha: string) => `${idUsuario}|${fecha}`;
 
-const contexto = (festivos: Festivos, normas: NormasTurnos): ContextoClasificacion => ({
+export const contexto = (festivos: Festivos, normas: NormasTurnos): ContextoClasificacion => ({
   calendario: festivos,
   nocheEn: normas.nocheEn,
   cortePorDia: normas.cortePorDia,
 });
 
 /** Horas por categoría de unos segmentos (cada categoría redondeada una vez). */
-function porCategoria(
+export function porCategoria(
   segmentos: readonly Segmento[],
   horasPagadas?: Decimal,
   incluir: (s: { modo: ModoHora }) => boolean = () => true,
@@ -303,463 +302,6 @@ export function clasificarExtraAprobada(
     for (const [cat, v] of Object.entries(h) as Array<[Categoria, Decimal]>) {
       if (cat !== 'nocturna') sumar(m, cat, v);
     }
-  }
-  return out;
-}
-
-// ── Exceso semanal (más de 42 h) ─────────────────────────────────────────────────────────
-
-export interface DiaTrabajado {
-  fecha: string;
-  horas: Decimal;
-  hora_inicio: string | null;
-  hora_fin: string | null;
-}
-
-export interface ConfirmacionExceso {
-  idUsuario: number;
-  semana: string;
-  horas: string;
-  horasCalculadas: string;
-  nota: string | null;
-  usuario: string;
-  fecha: string | null;
-}
-
-export interface SemanaExceso {
-  semana_fin: string;
-  programadas: Decimal;
-  trabajadas: Decimal;
-  exceso: Decimal;
-  diasNoCuentan: Array<{ fecha: string; motivo: string }>;
-  confirmado: {
-    horas: Decimal;
-    horas_calculadas: Decimal;
-    nota: string | null;
-    usuario: string;
-    fecha: string | null;
-  } | null;
-  cambio: boolean;
-  dias: DiaTrabajado[];
-}
-
-/**
- * Exceso semanal por empleado y semana (getExcesoSemanal). `filas`: turnos laborables con horas,
- * ordenados por empleado y fecha. Un día cuenta como trabajado si no tiene novedad y, con
- * integrostime activo, fichó completo o se confirmó a mano.
- */
-export function excesoSemanal(
-  filas: readonly DiaTurno[],
-  novedades: NovedadesPorDia,
-  exigirFicho: boolean,
-  confirmaciones: readonly ConfirmacionExceso[],
-  limiteSemanalEn: (lunes: string) => number = () => LIMITE_HORAS_SEMANAL,
-): Map<number, Map<string, SemanaExceso>> {
-  const out = new Map<number, Map<string, SemanaExceso>>();
-  for (const o of filas) {
-    const sem = masDias(o.fecha, 1 - (diaSemana(o.fecha) || 7));
-    let semanas = out.get(o.idUsuario);
-    if (!semanas) {
-      semanas = new Map();
-      out.set(o.idUsuario, semanas);
-    }
-    let s = semanas.get(sem);
-    if (!s) {
-      s = {
-        semana_fin: masDias(sem, 6),
-        programadas: cero(),
-        trabajadas: cero(),
-        exceso: cero(),
-        diasNoCuentan: [],
-        confirmado: null,
-        cambio: false,
-        dias: [],
-      };
-      semanas.set(sem, s);
-    }
-    const horas = Decimal.desdeTexto(o.horas);
-    s.programadas = s.programadas.sumar(horas);
-    const novedad = novedades.noTrabajado(o.idUsuario, o.fecha)
-      ? novedades.novedad(o.idUsuario, o.fecha)
-      : null;
-    if (novedad) {
-      s.diasNoCuentan.push({ fecha: o.fecha, motivo: novedad.replaceAll('_', ' ') });
-    } else if (exigirFicho && o.marcas < 2 && !o.confirmadoSinFichaje) {
-      s.diasNoCuentan.push({ fecha: o.fecha, motivo: 'sin entrada y salida marcadas' });
-    } else {
-      s.trabajadas = s.trabajadas.sumar(horas);
-      s.dias.push({
-        fecha: o.fecha,
-        horas,
-        hora_inicio: o.horaInicio?.slice(0, 5) ?? null,
-        hora_fin: o.horaFin?.slice(0, 5) ?? null,
-      });
-    }
-    s.exceso = maxCero(
-      s.trabajadas.restar(Decimal.desdeTexto(String(limiteSemanalEn(sem)))),
-    ).redondear(2);
-  }
-  for (const c of confirmaciones) {
-    const s = out.get(c.idUsuario)?.get(c.semana);
-    if (!s) continue; // ya no hay turnos esa semana: no se muestra
-    const calculadas = Decimal.desdeTexto(c.horasCalculadas);
-    s.confirmado = {
-      horas: Decimal.desdeTexto(c.horas),
-      horas_calculadas: calculadas,
-      nota: c.nota,
-      usuario: c.usuario,
-      fecha: c.fecha,
-    };
-    s.cambio = calculadas.restar(s.exceso).absoluto().mayorQue(TOLERANCIA);
-  }
-  return out;
-}
-
-export interface TramoExceso {
-  fecha: string;
-  desde: string | null;
-  hasta: string | null;
-  horas: Decimal;
-  tipos: HorasPorTipo;
-}
-
-/**
- * Reparte las horas confirmadas desde el final del último turno de la semana hacia atrás, y
- * clasifica cada tramo por cuándo cayó: diurna/nocturna, dominical si es domingo o festivo
- * (_repartirExceso).
- */
-export function repartirExceso(
-  dias: readonly DiaTrabajado[],
-  horas: Decimal,
-  festivos: Festivos,
-  normas: NormasTurnos,
-): TramoExceso[] {
-  const clas = contexto(festivos, normas);
-  let restan = minutosDeHoras(horas);
-  const out: TramoExceso[] = [];
-  for (const d of [...dias].reverse()) {
-    if (restan <= 0) break;
-    const min = Math.min(restan, minutosDeHoras(d.horas));
-    restan -= min;
-    const item: TramoExceso = {
-      fecha: d.fecha,
-      desde: null,
-      hasta: null,
-      horas: horasDe(min),
-      tipos: {},
-    };
-    if (d.hora_inicio !== null && d.hora_fin !== null) {
-      const [, b] = rango(d.hora_inicio, d.hora_fin);
-      item.desde = hhmm(b - min);
-      item.hasta = hhmm(b);
-      const base = diaNumero(d.fecha) * 1440;
-      const h = porCategoria(
-        clasificarIntervalo(base + b - min, base + b, d.fecha, 'suplementaria', clas),
-      );
-      for (const [cat, v] of Object.entries(h) as Array<[Categoria, Decimal]>) {
-        if (cat !== 'nocturna') item.tipos[cat] = v;
-      }
-    } else if (min > 0) {
-      // Sin horario no se sabe a qué hora fue: todo diurno
-      item.tipos[festivos.esFestivoODomingo(d.fecha) ? 'dominicalExtra' : 'diurna'] = horasDe(min);
-    }
-    out.unshift(item);
-  }
-  return out;
-}
-
-/** El detalle como lo guarda el PHP en llx_nomina_turnos_exceso_semana.detalle (json_encode). */
-export function detalleAJson(detalle: readonly TramoExceso[]): string {
-  return JSON.stringify(
-    detalle.map((d) => ({
-      fecha: d.fecha,
-      desde: d.desde,
-      hasta: d.hasta,
-      horas: d.horas.aNumero(),
-      tipos: Object.fromEntries(Object.entries(d.tipos).map(([k, v]) => [k, v.aNumero()])),
-    })),
-  );
-}
-
-const TIPOS: ReadonlySet<string> = new Set([
-  'diurna',
-  'extraNocturna',
-  'dominical',
-  'dominicalNocturna',
-  'dominicalExtra',
-  'dominicalExtraNocturna',
-]);
-
-/** Lee el detalle guardado (lo que no se entienda se ignora). */
-export function detalleDeJson(json: string | null): TramoExceso[] {
-  let v: unknown;
-  try {
-    v = JSON.parse(json ?? '');
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(v)) return [];
-  const out: TramoExceso[] = [];
-  for (const x of v as Array<Record<string, unknown>>) {
-    if (!x || typeof x !== 'object' || typeof x.fecha !== 'string') continue;
-    const tipos: HorasPorTipo = {};
-    if (x.tipos && typeof x.tipos === 'object') {
-      for (const [k, h] of Object.entries(x.tipos as Record<string, unknown>)) {
-        if (TIPOS.has(k)) tipos[k as TipoHora] = Decimal.desdeValorPhp(h);
-      }
-    }
-    out.push({
-      fecha: x.fecha,
-      desde: typeof x.desde === 'string' ? x.desde : null,
-      hasta: typeof x.hasta === 'string' ? x.hasta : null,
-      horas: Decimal.desdeValorPhp(x.horas),
-      tipos,
-    });
-  }
-  return out;
-}
-
-export interface ExcesoGuardado {
-  idUsuario: number;
-  semana: string;
-  horas: string;
-  horasCalculadas: string;
-  detalle: string | null;
-  nota: string | null;
-}
-
-export interface TramoExcesoConfirmado extends TramoExceso {
-  semana_inicio: string;
-  nota: string | null;
-  cambio: boolean;
-}
-
-/**
- * Exceso confirmado que cae en [inicio, fin], por empleado y día (getExcesoConfirmadoPorDia). Si
- * los turnos cambiaron después de confirmar, nunca se paga más de lo que hoy pasa de 42 h.
- */
-export function excesoConfirmadoPorDia(
-  guardados: readonly ExcesoGuardado[],
-  actual: ReadonlyMap<number, ReadonlyMap<string, SemanaExceso>>,
-  inicio: string,
-  fin: string,
-  festivos: Festivos,
-  normas: NormasTurnos,
-): Map<number, TramoExcesoConfirmado[]> {
-  const out = new Map<number, TramoExcesoConfirmado[]>();
-  for (const o of guardados) {
-    const s = actual.get(o.idUsuario)?.get(o.semana);
-    if (!s || !s.exceso.mayorQue(Decimal.CERO)) continue;
-    const cambio = Decimal.desdeTexto(o.horasCalculadas)
-      .restar(s.exceso)
-      .absoluto()
-      .mayorQue(TOLERANCIA);
-    const detalle = cambio
-      ? repartirExceso(s.dias, minimo(Decimal.desdeTexto(o.horas), s.exceso), festivos, normas)
-      : detalleDeJson(o.detalle);
-    for (const d of detalle) {
-      if (d.fecha < inicio || d.fecha > fin) continue;
-      const lista = out.get(o.idUsuario) ?? [];
-      out.set(o.idUsuario, lista);
-      lista.push({ ...d, semana_inicio: o.semana, nota: o.nota, cambio });
-    }
-  }
-  return out;
-}
-
-/** Exceso confirmado por empleado|fecha, para descontarlo del recargo del turno. */
-export function excesoPorDia(
-  porUsuario: ReadonlyMap<number, readonly TramoExcesoConfirmado[]>,
-): Map<string, HorasPorTipo> {
-  const out = new Map<string, HorasPorTipo>();
-  for (const [id, dias] of porUsuario) {
-    for (const d of dias) out.set(clave(id, d.fecha), d.tipos);
-  }
-  return out;
-}
-
-// ── Horas manuales de la matriz (getHorasManualesClasificadas) ─────────────────────────────
-
-export interface DiaManual {
-  idUsuario: number;
-  fecha: string;
-  manualInicio: string;
-  manualFin: string;
-  codigo: string;
-  esLaborable: boolean;
-  /** Horas del concepto, texto decimal. */
-  horas: string;
-  horaInicio: string | null;
-  horaFin: string | null;
-  diaDescanso: number | null;
-}
-
-export interface DetalleManual {
-  fecha: string;
-  codigo: string;
-  desde: string;
-  hasta: string;
-  horas: Decimal;
-  tipos: HorasPorTipo;
-  notas: string[];
-}
-
-export interface ManualesEmpleado {
-  horas: Record<TipoHora, Decimal>;
-  detalle: DetalleManual[];
-  cubiertasPorExtra: Decimal;
-}
-
-const vacio = (): Record<TipoHora, Decimal> => ({
-  diurna: cero(),
-  extraNocturna: cero(),
-  dominical: cero(),
-  dominicalNocturna: cero(),
-  dominicalExtra: cero(),
-  dominicalExtraNocturna: cero(),
-});
-
-/**
- * Horas manuales clasificadas para nómina, sin pagar dos veces: en un turno laborable solo es
- * extra lo que cae fuera del turno (o lo que pasa de sus horas si no tiene horario); un descanso
- * en domingo, festivo o en su día de descanso pactado paga dominical hasta la jornada diaria y lo
- * demás extra dominical; otro descanso es todo trabajo suplementario. Lo que se cruce con una
- * hora extra aprobada se descuenta. Se suma el exceso semanal confirmado.
- */
-export function clasificarHorasManuales(
-  filas: readonly DiaManual[],
-  aprobadas: ReadonlyArray<{ idUsuario: number; fecha: string; desde: string; hasta: string }>,
-  excesos: ReadonlyMap<number, readonly TramoExcesoConfirmado[]>,
-  ctx: { festivos: Festivos; normas: NormasTurnos },
-): Map<number, ManualesEmpleado> {
-  const clas = contexto(ctx.festivos, ctx.normas);
-  const out = new Map<number, ManualesEmpleado>();
-  if (filas.length === 0 && excesos.size === 0) return out;
-  const de = (id: number) => {
-    let e = out.get(id);
-    if (!e) {
-      e = { horas: vacio(), detalle: [], cubiertasPorExtra: cero() };
-      out.set(id, e);
-    }
-    return e;
-  };
-  const aprobadasPorDia = new Map<string, Tramo[]>();
-  for (const a of aprobadas) {
-    const k = clave(a.idUsuario, a.fecha);
-    aprobadasPorDia.set(k, [...(aprobadasPorDia.get(k) ?? []), rango(a.desde, a.hasta)]);
-  }
-
-  for (const o of filas) {
-    const e = de(o.idUsuario);
-    let tramos: Tramo[] = [rango(o.manualInicio, o.manualFin)];
-    const dia: DetalleManual = {
-      fecha: o.fecha,
-      codigo: o.codigo,
-      desde: o.manualInicio.slice(0, 5),
-      hasta: o.manualFin.slice(0, 5),
-      horas: horasDe(sumaMin(tramos)),
-      tipos: {},
-      notas: [],
-    };
-
-    const antes = sumaMin(tramos);
-    for (const [f, offset] of [
-      [o.fecha, 0],
-      [masDias(o.fecha, 1), 1440],
-    ] as const) {
-      for (const [a, b] of aprobadasPorDia.get(clave(o.idUsuario, f)) ?? []) {
-        tramos = restar(tramos, a + offset, b + offset);
-      }
-    }
-    const cubiertas = horasDe(antes - sumaMin(tramos));
-    if (cubiertas.mayorQue(Decimal.CERO)) {
-      e.cubiertasPorExtra = e.cubiertasPorExtra.sumar(cubiertas);
-      dia.notas.push(`${cubiertas.toString()} h ya se pagan como hora extra aprobada`);
-    }
-
-    // Las primeras `ordinario` horas del día van con `modoInicial` (ordinarias de un turno sin
-    // horario: no se pagan aparte; descanso trabajado: dominical hora + recargo) y el resto es
-    // trabajo suplementario. Las categorías las pone nomina/recargos.
-    const domFest = ctx.festivos.esFestivoODomingo(o.fecha);
-    const pactado = o.diaDescanso !== null && o.diaDescanso === diaSemana(o.fecha);
-    let ordinario = 0;
-    let modoInicial: ModoHora = 'ordinaria';
-    let diaDescanso = false;
-    if (o.esLaborable) {
-      if (o.horaInicio !== null && o.horaFin !== null) {
-        const [ti, tf] = rango(o.horaInicio, o.horaFin);
-        const previo = sumaMin(tramos);
-        tramos = restar(tramos, ti, tf);
-        if (previo > sumaMin(tramos)) {
-          dia.notas.push(
-            `las horas dentro del turno (${o.horaInicio.slice(0, 5)}–${o.horaFin.slice(0, 5)}) ya las paga el salario`,
-          );
-        }
-      } else {
-        const h = Decimal.desdeTexto(o.horas);
-        ordinario = minutosDeHoras(h);
-        dia.notas.push(`las primeras ${h.toString()} h son la jornada del turno`);
-      }
-    } else if (domFest || pactado) {
-      ordinario = ctx.normas.jornadaDiariaMinEn(o.fecha);
-      modoInicial = 'descanso';
-      diaDescanso = pactado;
-    } else {
-      dia.notas.push(
-        'día de descanso que no es domingo, festivo ni su descanso pactado: trabajo suplementario',
-      );
-    }
-
-    tramos.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
-    const base = diaNumero(o.fecha) * 1440;
-    let usado = 0;
-    for (const [a, b] of tramos) {
-      const iniciales = Math.max(0, ordinario - usado);
-      const h = porCategoria(
-        clasificarIntervalo(base + a, base + b, o.fecha, 'suplementaria', clas, {
-          ...(iniciales > 0 ? { iniciales: { modo: modoInicial, minutos: iniciales } } : {}),
-          ...(diaDescanso ? { diaDescanso: true } : {}),
-        }),
-        undefined,
-        // Las horas ordinarias de un turno laborable no se pagan aparte
-        (x) => x.modo !== 'ordinaria',
-      );
-      for (const [cat, v] of Object.entries(h) as Array<[Categoria, Decimal]>) {
-        if (cat === 'nocturna') continue;
-        e.horas[cat] = e.horas[cat].sumar(v);
-        sumar(dia.tipos, cat, v);
-      }
-      usado += b - a;
-    }
-    e.detalle.push(dia);
-  }
-
-  for (const [id, dias] of excesos) {
-    const e = de(id);
-    for (const d of dias) {
-      for (const [tipo, h] of Object.entries(d.tipos) as Array<[TipoHora, Decimal]>) {
-        e.horas[tipo] = e.horas[tipo].sumar(h);
-      }
-      const notas = [
-        `semana del ${ddmm(d.semana_inicio)}: pasó de ${ctx.normas.limiteSemanalEn(d.semana_inicio)} h, confirmado en Turnos`,
-      ];
-      if (d.cambio) {
-        notas.push(
-          `los turnos cambiaron después de confirmar: se pagan solo las horas que hoy pasan de ${ctx.normas.limiteSemanalEn(d.semana_inicio)} h; vuelve a confirmar en Turnos`,
-        );
-      }
-      if (d.nota) notas.push(d.nota);
-      e.detalle.push({
-        fecha: d.fecha,
-        codigo: 'Exceso semanal',
-        desde: d.desde ?? '',
-        hasta: d.hasta ?? '',
-        horas: d.horas,
-        tipos: d.tipos,
-        notas,
-      });
-    }
-    e.detalle.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0));
   }
   return out;
 }

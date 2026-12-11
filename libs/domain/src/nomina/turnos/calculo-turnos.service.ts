@@ -14,25 +14,27 @@ import {
 } from '../recargos/normas.js';
 import {
   clasificarExtraAprobada,
-  clasificarHorasManuales,
   type DominicalJornada,
   dominicalesEnJornada,
-  excesoConfirmadoPorDia,
-  excesoPorDia,
-  excesoSemanal,
   type HorasPorTipo,
   LIMITE_HORAS_SEMANAL,
-  type ManualesEmpleado,
   type NormasTurnos,
   OPCIONES_RECARGOS_LEGADO,
   type OpcionesRecargos,
   rangosTurnoTrabajado,
   recargosTurnos,
-  type SemanaExceso,
   type TipoHora,
-  type TramoExcesoConfirmado,
 } from './recargos.js';
+import { clasificarHorasManuales, type ManualesEmpleado } from './horas-manuales.reglas.js';
+import {
+  excesoConfirmadoPorDia,
+  excesoPorDia,
+  excesoSemanal,
+  type SemanaExceso,
+  type TramoExcesoConfirmado,
+} from './exceso-semanal.reglas.js';
 import { TurnosRepositorio } from './turnos.repositorio.js';
+import { TurnosPeriodoRepositorio } from './turnos-periodo.repositorio.js';
 
 /** Configuración de nómina y módulos que usa Turnos. */
 export interface EntornoTurnos {
@@ -131,6 +133,7 @@ export class CalculoTurnosService {
 
   constructor(
     private readonly repo: TurnosRepositorio,
+    private readonly periodos: TurnosPeriodoRepositorio,
     private readonly base: BaseNominaRepositorio,
     private readonly parametros: ParametrosNominaService,
   ) {}
@@ -188,14 +191,14 @@ export class CalculoTurnosService {
     const e = entorno ?? (await this.entorno(ej));
     const lunes = lunesDe(inicio);
     const domingo = masDias(lunesDe(fin), 6);
-    const filas = await this.repo.turnosLaborables(ej, limpios, lunes, domingo, {
+    const filas = await this.periodos.turnosLaborables(ej, limpios, lunes, domingo, {
       conHorario: false,
       conRegistro: e.registro,
     });
     if (filas.length === 0) return new Map();
     const [novedades, confirmaciones] = await Promise.all([
       this.novedades(limpios, lunes, domingo, ej),
-      this.repo.confirmacionesExceso(ej, limpios, lunes, domingo),
+      this.periodos.confirmacionesExceso(ej, limpios, lunes, domingo),
     ]);
     return excesoSemanal(filas, novedades, e.exigirFicho, confirmaciones, e.normas.limiteSemanalEn);
   }
@@ -208,7 +211,7 @@ export class CalculoTurnosService {
     entorno: EntornoTurnos,
     festivos: Festivos,
   ): Promise<Map<number, TramoExcesoConfirmado[]>> {
-    const guardados = await this.repo.excesosConHoras(
+    const guardados = await this.periodos.excesosConHoras(
       this.repo.ejecutorLectura(),
       ids,
       masDias(inicio, -6),
@@ -281,13 +284,13 @@ export class CalculoTurnosService {
 
     const excesos = await this.excesoConfirmadoPorDia(ids, inicio, fin, entorno, festivos);
     const [filas, novedades, extra, dominical, manuales] = await Promise.all([
-      this.repo.turnosLaborables(ej, ids, inicio, fin, {
+      this.periodos.turnosLaborables(ej, ids, inicio, fin, {
         conHorario: true,
         conRegistro: entorno.registro,
       }),
       this.novedades(ids, inicio, fin, ej),
       entorno.horasExtra
-        ? this.repo.extraAprobadas(ej, ids, inicio, fin, true)
+        ? this.periodos.extraAprobadas(ej, ids, inicio, fin, true)
         : Promise.resolve([]),
       this.dominicalesEnJornada(ids, inicio, fin, entorno, festivos),
       this.horasManuales(ids, inicio, fin, entorno, festivos, excesos),
@@ -352,11 +355,11 @@ export class CalculoTurnosService {
     excesos: Map<number, TramoExcesoConfirmado[]>,
   ): Promise<Map<number, ManualesEmpleado>> {
     const ej = this.repo.ejecutorLectura();
-    const filas = await this.repo.horasManuales(ej, ids, inicio, fin);
+    const filas = await this.periodos.horasManuales(ej, ids, inicio, fin);
     // Hasta el día siguiente, por los rangos que cruzan la medianoche
     const aprobadas =
       filas.length > 0 && entorno.horasExtra
-        ? await this.repo.extraAprobadas(ej, ids, inicio, masDias(fin, 1), false)
+        ? await this.periodos.extraAprobadas(ej, ids, inicio, masDias(fin, 1), false)
         : [];
     // Las horas manuales de un festivo de otro año necesitan sus festivos
     const fest = filas.length > 0 ? await this.festivos(inicio, masDias(fin, 1), ej) : festivos;

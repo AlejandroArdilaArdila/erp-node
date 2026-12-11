@@ -5,7 +5,7 @@ export {
   type RecargosEmpleado,
 } from './calculo-turnos.service.js';
 export { TurnosService } from './turnos.service.js';
-export type { ColumnaNovedad } from './turnos.repositorio.js';
+export type { ColumnaNovedad } from './turnos.tipos.js';
 export {
   LIMITE_HORAS_SEMANAL,
   type DominicalJornada,
