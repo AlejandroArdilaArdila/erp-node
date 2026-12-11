@@ -393,6 +393,14 @@ export const MENU: GrupoMenu[] = [
     icono: 'person',
     modulos: [
       {
+        clave: 'mi-horario',
+        titulo: 'Mi horario',
+        icono: 'event_available',
+        // Cada usuario ve el suyo.
+        permiso: '',
+        dolibarr: 'INTEGROSAC',
+      },
+      {
         clave: 'agenda',
         titulo: 'Agenda',
         icono: 'calendar_month',
@@ -444,6 +452,13 @@ export const MENU: GrupoMenu[] = [
         clave: 'control-acceso-horarios',
         titulo: 'Perfiles de horario',
         icono: 'event_available',
+        permiso: 'admin',
+        dolibarr: 'INTEGROSAC',
+      },
+      {
+        clave: 'control-acceso-usuarios',
+        titulo: 'Horarios de usuarios',
+        icono: 'manage_accounts',
         permiso: 'admin',
         dolibarr: 'INTEGROSAC',
       },

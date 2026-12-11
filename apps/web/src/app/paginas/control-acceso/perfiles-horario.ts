@@ -22,30 +22,13 @@ import { PanelLateral } from '../../nucleo/panel-lateral';
 import { mensajeDeError } from '../../nucleo/sesion.service';
 import {
   type DetallePerfil,
-  type DiaPerfil,
-  type MarcacionDia,
   type PerfilHorario,
   PerfilesHorarioApi,
   type TipoMarcacionPerfil,
 } from './perfiles-horario-api';
+import { DIAS_VISTA, SemanaHorario, textoHoras } from './semana-horario';
 
-/** Lunes primero; 0 = domingo como lo guarda el ERP. */
-const DIAS = [
-  { dia: 1, corto: 'Lun', nombre: 'Lunes' },
-  { dia: 2, corto: 'Mar', nombre: 'Martes' },
-  { dia: 3, corto: 'Mié', nombre: 'Miércoles' },
-  { dia: 4, corto: 'Jue', nombre: 'Jueves' },
-  { dia: 5, corto: 'Vie', nombre: 'Viernes' },
-  { dia: 6, corto: 'Sáb', nombre: 'Sábado' },
-  { dia: 0, corto: 'Dom', nombre: 'Domingo' },
-];
-const PARES = [
-  { inicio: 'sal_almuerzo', fin: 'ret_almuerzo', nombre: 'Almuerzo' },
-  { inicio: 'ent_break', fin: 'sal_break', nombre: 'Break' },
-];
-/** Altura de la semana en píxeles para las 24 horas. */
-const ALTO = 480;
-const HORAS_GUIA = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+const DIAS = DIAS_VISTA;
 
 interface FilaTipo {
   tipo: TipoMarcacionPerfil;
@@ -54,20 +37,6 @@ interface FilaTipo {
   alerta: number;
   tolerancia: number;
 }
-
-interface Bloque {
-  arriba: number;
-  alto: number;
-  texto: string;
-  clase: 'trabajo' | 'descanso' | 'acceso';
-}
-
-const minutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
-const horas = (min: number) => {
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return m ? `${h} h ${m} min` : `${h} h`;
-};
 
 /**
  * Administración · Perfiles de horario (reemplaza custom/integrosac/admin/schedules.php): cada
@@ -91,6 +60,7 @@ const horas = (min: number) => {
     MatSlideToggleModule,
     MatTooltipModule,
     PanelLateral,
+    SemanaHorario,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(keydown.control.s)': 'atajoGuardar($event)' },
@@ -207,59 +177,7 @@ const horas = (min: number) => {
             }
           </section>
 
-          <section class="bloque semana" aria-label="Semana">
-            <div class="regla" [style.height.px]="alto">
-              @for (h of horasGuia; track h) {
-                <span [style.top.px]="(h * 60 * alto) / 1440">{{ h }}:00</span>
-              }
-            </div>
-            @for (c of columnas(); track c.dia) {
-              <button
-                type="button"
-                class="dia"
-                [class.hoy]="c.dia === hoy"
-                [attr.aria-label]="'Editar el horario del ' + c.nombre"
-                (click)="editarDia(c.dia)"
-              >
-                <span class="titulo-dia">
-                  <strong>{{ c.corto }}</strong>
-                  <small>{{ c.minutos ? horasTexto(c.minutos) : 'Sin acceso' }}</small>
-                </span>
-                <span class="carril" [class.sin]="c.bloques.length === 0" [style.height.px]="alto">
-                  @for (h of horasGuia; track h) {
-                    <i class="guia" [style.top.px]="(h * 60 * alto) / 1440"></i>
-                  }
-                  @for (b of c.bloques; track $index) {
-                    <span
-                      [class]="'bloque-hora ' + b.clase"
-                      [style.top.px]="b.arriba"
-                      [style.height.px]="b.alto"
-                      [matTooltip]="b.texto"
-                    >
-                      @if (b.alto > 30) {
-                        <em>{{ b.texto }}</em>
-                      }
-                    </span>
-                  }
-                  @for (m of c.puntos; track $index) {
-                    <span
-                      class="punto"
-                      [style.top.px]="m.arriba"
-                      [style.background]="m.color"
-                      [matTooltip]="m.texto"
-                    ></span>
-                  }
-                </span>
-              </button>
-            }
-          </section>
-          <p class="leyenda">
-            <span><i class="muestra trabajo"></i> Trabajo</span>
-            <span><i class="muestra descanso"></i> Almuerzo y break</span>
-            <span><i class="muestra acceso"></i> Solo acceso</span>
-            <span><i class="muestra punto-muestra"></i> Marcación esperada</span>
-            <span class="pista">Clic en un día para cambiar su horario.</span>
-          </p>
+          <erp-semana-horario [dias]="d.dias" [editable]="true" (elegir)="editarDia($event)" />
         } @else if (!ocupado() && perfiles().length) {
           <p class="vacio-lista"><mat-icon>touch_app</mat-icon> Elija un perfil.</p>
         }
@@ -526,155 +444,6 @@ const horas = (min: number) => {
       margin: 0.6rem 0 0;
       color: #185fa5;
     }
-    .semana {
-      display: grid;
-      grid-template-columns: 3rem repeat(7, 1fr);
-      gap: 0.35rem;
-      align-items: end;
-    }
-    .regla {
-      position: relative;
-      font-size: 0.7rem;
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .regla span {
-      position: absolute;
-      right: 0.3rem;
-      transform: translateY(-50%);
-    }
-    .dia {
-      display: flex;
-      flex-direction: column;
-      gap: 0.35rem;
-      padding: 0;
-      border: 0;
-      background: none;
-      font: inherit;
-      color: inherit;
-      cursor: pointer;
-    }
-    .titulo-dia {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 0.3rem 0;
-      border-bottom: 2px solid var(--mat-sys-outline-variant);
-    }
-    .dia.hoy .titulo-dia {
-      border-bottom-color: #185fa5;
-      color: #185fa5;
-    }
-    .titulo-dia small {
-      font-size: 0.75rem;
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .carril {
-      position: relative;
-      display: block;
-      background: var(--mat-sys-surface-container-lowest);
-      border: 1px solid var(--mat-sys-outline-variant);
-      transition: background 0.15s;
-    }
-    .carril.sin {
-      background: repeating-linear-gradient(
-        -45deg,
-        var(--mat-sys-surface-container-low),
-        var(--mat-sys-surface-container-low) 6px,
-        var(--mat-sys-surface-container) 6px,
-        var(--mat-sys-surface-container) 12px
-      );
-    }
-    .dia:hover .carril,
-    .dia:focus-visible .carril {
-      outline: 2px solid #185fa5;
-      outline-offset: -1px;
-    }
-    .guia {
-      position: absolute;
-      left: 0;
-      right: 0;
-      border-top: 1px dashed var(--mat-sys-outline-variant);
-    }
-    .bloque-hora {
-      position: absolute;
-      left: 12%;
-      right: 12%;
-      display: flex;
-      align-items: flex-start;
-      justify-content: center;
-      overflow: hidden;
-      font-size: 0.72rem;
-      color: #fff;
-    }
-    .bloque-hora em {
-      font-style: normal;
-      padding-top: 0.2rem;
-      text-align: center;
-    }
-    .bloque-hora.trabajo {
-      background: linear-gradient(180deg, #2a75c4, #185fa5);
-    }
-    .bloque-hora.descanso {
-      left: 18%;
-      right: 18%;
-      background: #f57f17;
-    }
-    .bloque-hora.acceso {
-      background: repeating-linear-gradient(
-        45deg,
-        #5c8fc6,
-        #5c8fc6 8px,
-        #4f82b9 8px,
-        #4f82b9 16px
-      );
-    }
-    .punto {
-      position: absolute;
-      right: 4%;
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      border: 2px solid #fff;
-      transform: translateY(-50%);
-      box-shadow: 0 0 0 1px rgb(0 0 0 / 25%);
-    }
-    .leyenda {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1.2rem;
-      align-items: center;
-      margin: 0;
-      font-size: 0.8rem;
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .leyenda span {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
-    }
-    .muestra {
-      display: inline-block;
-      width: 14px;
-      height: 10px;
-    }
-    .muestra.trabajo {
-      background: #185fa5;
-    }
-    .muestra.descanso {
-      background: #f57f17;
-    }
-    .muestra.acceso {
-      background: #5c8fc6;
-    }
-    .muestra.punto-muestra {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: #2e7d32;
-    }
-    .pista {
-      margin-left: auto;
-    }
     .editor {
       display: flex;
       flex-direction: column;
@@ -773,9 +542,6 @@ export class PerfilesHorario implements OnInit {
   private readonly aviso = inject(MatSnackBar);
 
   protected readonly dias = DIAS;
-  protected readonly alto = ALTO;
-  protected readonly horasGuia = HORAS_GUIA;
-  protected readonly hoy = new Date().getDay();
 
   protected readonly perfiles = signal<PerfilHorario[]>([]);
   protected readonly tipos = signal<TipoMarcacionPerfil[]>([]);
@@ -805,14 +571,6 @@ export class PerfilesHorario implements OnInit {
       !this.detalle()!.dias.some((d) => d.franjas.some((f) => f.marcaciones.length)),
   );
 
-  protected readonly columnas = computed(() => {
-    const d = this.detalle();
-    return DIAS.map((x) => {
-      const dia = d?.dias.find((y) => y.dia === x.dia);
-      return { ...x, minutos: dia?.minutos ?? 0, ...this.dibujar(dia) };
-    });
-  });
-
   protected readonly textoDias = computed(() => {
     const ds = this.diasElegidos();
     if (ds.length === 0) return '';
@@ -829,47 +587,7 @@ export class PerfilesHorario implements OnInit {
   }
 
   protected horasTexto(min: number): string {
-    return horas(min);
-  }
-
-  /** Bloques y puntos de un día en la semana (0–24 h → 0–ALTO px). */
-  private dibujar(dia: DiaPerfil | undefined): {
-    bloques: Bloque[];
-    puntos: Array<{ arriba: number; color: string; texto: string }>;
-  } {
-    const px = (h: string) => (minutos(h) * ALTO) / 1440;
-    const bloques: Bloque[] = [];
-    const puntos: Array<{ arriba: number; color: string; texto: string }> = [];
-    for (const f of dia?.franjas ?? []) {
-      const acceso = f.marcaciones.length === 0;
-      bloques.push({
-        arriba: px(f.inicio),
-        alto: Math.max(4, px(f.fin) - px(f.inicio)),
-        texto: `${acceso ? 'Acceso' : 'Trabajo'} ${f.inicio}–${f.fin}`,
-        clase: acceso ? 'acceso' : 'trabajo',
-      });
-      for (const par of PARES) {
-        const a = f.marcaciones.find((m) => m.codigo === par.inicio)?.hora;
-        const b = f.marcaciones.find((m) => m.codigo === par.fin)?.hora;
-        if (a && b && b > a) {
-          bloques.push({
-            arriba: px(a),
-            alto: Math.max(3, px(b) - px(a)),
-            texto: `${par.nombre} ${a}–${b}`,
-            clase: 'descanso',
-          });
-        }
-      }
-      for (const m of f.marcaciones) {
-        if (m.hora) puntos.push({ arriba: px(m.hora), color: m.color, texto: this.textoMarcacion(m) });
-      }
-    }
-    return { bloques, puntos };
-  }
-
-  private textoMarcacion(m: MarcacionDia): string {
-    const extra = m.toleranciaMin ? ` · alerta ${m.toleranciaMin} min` : '';
-    return `${m.descripcion} ${m.hora}${extra}`;
+    return textoHoras(min);
   }
 
   protected async cargar(seleccion?: number): Promise<void> {
