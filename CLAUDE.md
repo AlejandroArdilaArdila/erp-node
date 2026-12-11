@@ -37,6 +37,17 @@ Reglas (ESLint hace cumplir varias de ellas):
 - En `libs/database/src/legacy/schema/` se declaran **solo** las columnas que se usan, con `tablaLegado('nombre_sin_prefijo', ...)`.
 - **Dinero y cantidades: nunca `number`/float.** DECIMAL llega como `string`; usar aritmética decimal exacta.
 - Escrituras con más de una sentencia: **siempre** `TransaccionesLegado.ejecutar(tx => ...)`.
+- **Valores siempre como parámetro:** dentro de `` sql`...` `` todo valor va como `${valor}`, nunca
+  concatenado en el texto de la consulta.
+- **`sql.raw` solo con texto fijo del código:** prefijo de tabla, nombres de tabla o columna escritos
+  en el código, o una palabra de una lista cerrada (por ejemplo `ASC`/`DESC`). Si el nombre de
+  columna depende de lo que manda el usuario (ordenar, filtrar o elegir columnas en una grilla), se
+  busca en un mapa fijo `campo → columna` y se rechaza lo que no esté en el mapa. Nunca se pasa a
+  `sql.raw` un texto que venga de la petición, de la base o de un archivo.
+- **Filas tipadas en código nuevo:** cada consulta nueva de un repositorio declara la interfaz de la
+  fila que devuelve y la convierte en un solo lugar, en lugar de leer campos sueltos sin tipo. Así
+  el compilador avisa cuando una columna cambia. El código existente se ajusta cuando se toque, sin
+  reescrituras masivas.
 
 ## Concurrencia (la razón de esta migración; ver docs/adr/0004)
 
