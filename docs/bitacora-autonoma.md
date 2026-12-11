@@ -1575,3 +1575,8 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Correo CO4a facturas y notas crédito publicada (2026-12-11):** con la autorización del usuario, API y web compiladas y erp-node-mercaboy recargado. `/api/health` ok; sin sesión `GET /api/web/facturas/:id/correo` 401 y `POST` 403; sin errores en pm2. No necesita GRANT. Commit b0502d2.
 
 - **Correo CO4b recibos y egresos publicada (2026-12-11):** con la autorización del usuario, API y web compiladas y erp-node-mercaboy recargado. /api/health ok; sin sesión las rutas pdf/correo de recibos y egresos responden 401/403; la web trae los botones PDF y Enviar. No necesita GRANT.
+
+- **Correo CO4c1 órdenes de compra, pedidos y documento soporte publicada (2026-12-11):** con la
+  autorización del usuario se compiló la API y la web y se recargó erp-node-mercaboy. Health ok;
+  sin sesión las rutas `:id/correo` de órdenes, pedidos y facturas de proveedor responden 401 (GET)
+  y 403 (POST); la web trae el botón «Enviar». Sin GRANT nuevo.
