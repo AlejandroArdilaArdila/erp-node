@@ -73,6 +73,22 @@ Reglas (ESLint hace cumplir varias de ellas):
 - ESM: los imports relativos llevan extensión `.js` (`import { x } from './x.js'`).
 - `main.ts`: `import '@erp/shared/cargar-env'` **siempre** como primer import.
 
+## Web (apps/web, Angular)
+
+- **Textos al usuario:** nunca la palabra "Dolibarr". Se dice "ERP clásico".
+- **Componentes compartidos primero:** un control que se repite en varias pantallas (grilla, fecha,
+  selector, barra de acciones…) vive en `apps/web/src/app/nucleo/` y las pantallas lo usan. No se
+  copia su configuración ni sus estilos pantalla por pantalla. Si falta algo, se mejora el componente
+  compartido para todos.
+- **Grillas de listado responsivas en altura:** la grilla principal de un listado ocupa desde su
+  posición hasta el final de la pantalla, con la paginación pegada abajo, sin franja vacía, tenga 5
+  o 500 filas. Se recalcula al cambiar el tamaño de la ventana o el zoom, al abrir o cerrar el panel
+  lateral y al mostrar u ocultar filtros o indicadores de arriba. Tiene un alto mínimo para celular.
+  Lo resuelve una directiva compartida en `nucleo/grilla/`. Las pantallas no fijan el alto de la
+  grilla a mano (`height: calc(100dvh - …)` o similares). Las grillas dentro de fichas y diálogos no
+  se estiran hasta el fondo. _Estado: la directiva está pendiente. Mientras no exista, no agregar
+  más altos fijos nuevos._
+
 ## Entorno del servidor
 
 - El CPU no tiene AVX2: herramientas nativas que lo exijan (p. ej. oxlint) fallan con "Instrucción ilegal". Por eso se usa ESLint.
