@@ -201,12 +201,13 @@ export class NominaProvisionesWebController {
     @Query('year') year?: string,
     @Query('month') month?: string,
   ) {
-    return this.provisiones.pagoEntidades(
+    const datos = await this.provisiones.pagoEntidades(
       actor,
       year,
       month,
       await this.sesiones.tienePermiso(actor, ESCRIBIR),
     );
+    return { ...datos, config: await this.pagos.configAjustes() };
   }
 
   @Get('pago-entidades/consolidado')
@@ -235,12 +236,100 @@ export class NominaProvisionesWebController {
         valor: '',
         fecha: '2026-02-10',
         metodosPago: [{ idCuenta: 1, valor: '1500000' }],
+        concepto: '',
+        mesCorreccion: '',
+        cuentas: { AJUSTE_PESO: '53151006' },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'status 1 = bien, 2 = falta el concepto del excedente, 0 = error con msg',
+  })
+  pagar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.pagos.pagar(actor, cuerpo);
+  }
+
+  @Post('pago-entidades/simular')
+  @HttpCode(200)
+  @PermisoWeb(LEER)
+  @ApiOperation({
+    summary:
+      'Desglose de un pago a entidad sin guardarlo, para confirmarlo (pagoEntidades/simular)',
+  })
+  @ApiBody({
+    schema: {
+      example: { anio: 2026, mes: 1, idTercero: 140, valor: '1500300', concepto: '', cuentas: {} },
+    },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'status 1 = desglose, 2 = falta el concepto, 0 = error',
+  })
+  simular(@Body() cuerpo: unknown) {
+    return this.pagos.simular(cuerpo);
+  }
+
+  @Post('pago-entidades/pila')
+  @HttpCode(200)
+  @PermisoWeb(LEER)
+  @ApiOperation({
+    summary:
+      'Pagar según PILA: valor de cada entidad en la planilla del mes frente a lo pendiente (pagoEntidades/pila)',
+  })
+  @ApiBody({ schema: { example: { anio: 2026, mes: 1 } } })
+  propuestaPila(@Body() cuerpo: unknown) {
+    return this.pagos.propuestaPila(cuerpo);
+  }
+
+  @Get('pago-entidades/cuentas')
+  @PermisoWeb(LEER)
+  @ApiOperation({
+    summary:
+      'Cuentas del plan de cuentas para los ajustes del pago a entidades (pagoEntidades/cuentas)',
+  })
+  @ApiQuery({ name: 'filtro', required: false })
+  cuentas(@Query('filtro') filtro?: string) {
+    return this.pagos.buscarCuentas(filtro ?? '');
+  }
+
+  @Post('pago-entidades/cerrar')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Cierra el saldo pendiente de una entidad en el mes con una nota contable validada (pagoEntidades/cerrar)',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        anio: 2026,
+        mes: 1,
+        idTercero: 140,
+        fecha: '2026-02-10',
+        observacion: 'La planilla salió menor',
+        cuenta: '42505005',
       },
     },
   })
   @ApiResponse({ status: 200, description: 'status 1 = bien, 0 = error con msg' })
-  pagar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
-    return this.pagos.pagar(actor, cuerpo);
+  cerrar(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.pagos.cerrarDiferencia(actor, cuerpo);
+  }
+
+  @Post('pago-entidades/cierre/:idNota/anular')
+  @HttpCode(200)
+  @PermisoWeb(ESCRIBIR)
+  @ApiOperation({
+    summary:
+      'Anula la nota de un cierre de diferencia; el saldo vuelve a pendiente (pagoEntidades/anular con fk_nota)',
+  })
+  @ApiResponse({ status: 200, description: 'status 1 = bien, 0 = error con msg' })
+  anularCierre(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('idNota', ParseIntPipe) idNota: number,
+  ) {
+    return this.pagos.anularCierre(actor, idNota);
   }
 
   @Post('pago-entidades/:idEgreso/anular')

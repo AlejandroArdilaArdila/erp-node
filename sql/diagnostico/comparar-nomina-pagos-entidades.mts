@@ -282,6 +282,15 @@ const pagos = new PagosEntidadesService(
   libres,
   servicio,
   reloj,
+  constantes,
+  // Este comparador cubre pagar y anular (el excedente va al ajuste al peso o al concepto con las
+  // cuentas de las constantes): la planilla, el motor y las notas solo los usan propuestaPila y el
+  // cierre de diferencias, que no se comparan aquí.
+  undefined as never,
+  undefined as never,
+  undefined as never,
+  undefined as never,
+  transacciones,
 );
 void todo;
 const HOY = formatearFechaHora(reloj.ahora()).slice(0, 10);

@@ -107,6 +107,26 @@ registrada. Egreso a nombre del fondo del empleado (tercero de su entidad en
 por lo provisionado hasta la fecha de corte (sin anulados) y la diferencia contra el gasto. Requiere
 las columnas de tercero en las líneas del egreso (integros reinicializado). Anular es nuevo.
 
+## Pago a entidades desde Provisiones (fuera del orquestador)
+
+`PagosEntidadesService` (rutas `/api/web/nomina/provisiones/pago-entidades/*`) paga a cada entidad
+con el egreso libre, no con un `OrigenPagoNomina`. Reglas (port de `armarPago` del PHP, función pura
+en `provisiones/pagos-entidades.ts`, con dinero en `Decimal`):
+
+- Pagar exacto o menos (abono, repartido por cuenta en proporción) = concepto PAGO.
+- Pagar más hasta el margen `NOMINA_PAGO_ENT_MARGEN_AJUSTE` (1000): la diferencia va a
+  `NOMINA_PAGO_ENT_CTA_AJUSTE_PESO` (AJUSTE_PESO). Ej.: pendiente $ 1.000.000, pago $ 1.000.300 →
+  $ 1.000.000 a las cuentas por pagar y $ 300 de ajuste al peso.
+- Pagar más que el margen: responde status 2 y pide el concepto: MORA (`..._CTA_MORA`), CORRECCION
+  (se abona a lo pendiente de otro mes de la misma entidad; el resto hasta el margen es ajuste) o
+  MAYOR_VALOR (`..._CTA_MAYOR_VALOR`). Si falta la cuenta la pide y la recuerda en la constante.
+- Solo PAGO, CORRECCION y CIERRE cuentan como pagado; AJUSTE_PESO, MORA y MAYOR_VALOR no.
+- Cerrar diferencia: nota contable contra `NOMINA_PAGO_ENT_CTA_RECUPERACION` con filas CIERRE
+  (`fk_nota`, `fk_egreso` 0); se anula desde la misma pantalla (Notas contables no la deja tocar).
+- Pagar según PILA: valor liquidado en la PILA del mes por entidad (`ResultadoPila.por_entidad`:
+  pensión con FSP, salud, ARL, caja) contra lo causado y lo pagado.
+- Candados: egresos y luego notas; lo pagado se vuelve a leer dentro de la transacción.
+
 ## Orígenes pendientes (siguientes fases)
 
 - Neto de la nómina (`liquidaciones_totales` / `nomina_liquidador.fk_egreso`), con la validación de

@@ -556,19 +556,54 @@ export class ProvisionesRepositorio {
     );
   }
 
-  /** Lo pagado del mes por línea (egresos no anulados); [] sin la tabla de pagos. */
-  async pagado(anio: number, mes: number): Promise<Fila[]> {
-    const tablas = await this.tablas([
-      TABLAS_PROVISIONES.pagosEntidades,
-      TABLAS_PROVISIONES.egresos,
-    ]);
+  /**
+   * Si llx_nomina_provisiones_pagos ya tiene las columnas de ajustes (concepto, fk_nota, observacion;
+   * Dolibarr e8e951d): sin ellas los pagos siguen como antes y las opciones nuevas quedan apagadas.
+   */
+  async conAjustes(ej: LegacyEjecutor = this.db): Promise<boolean> {
+    if (!(await this.base.tablaExiste(TABLAS_PROVISIONES.pagosEntidades, ej))) return false;
+    return this.base.columnaExiste(TABLAS_PROVISIONES.pagosEntidades, 'fk_nota', ej);
+  }
+
+  /** Egreso y nota de cada fila de pagos (la nota solo existe con las columnas de ajustes). */
+  private joinDocumentos(conAjustes: boolean): SQL {
+    return sql`LEFT JOIN ${t('integros_comprobantes_egresos')} ce ON pp.fk_egreso > 0 AND ce.rowid = pp.fk_egreso
+      ${conAjustes ? sql`LEFT JOIN ${t('integros_notas_contables')} nc ON pp.fk_nota > 0 AND nc.rowid = pp.fk_nota` : sql``}`;
+  }
+
+  /** Fila vigente: su egreso o su nota existe y no está anulado. */
+  private condicionActivo(conAjustes: boolean): SQL {
+    const eg = sql`(ce.rowid IS NOT NULL AND COALESCE(ce.estado, 0) <> 20)`;
+    return conAjustes
+      ? sql`(${eg} OR (nc.rowid IS NOT NULL AND COALESCE(nc.estado, 0) <> 20))`
+      : eg;
+  }
+
+  /** Solo lo que se imputa a la cuenta por pagar (PAGO, CORRECCION y CIERRE). */
+  private condicionPagado(conAjustes: boolean): SQL {
+    return conAjustes
+      ? sql`AND COALESCE(pp.concepto, 'PAGO') IN ('PAGO', 'CORRECCION', 'CIERRE')`
+      : sql``;
+  }
+
+  /**
+   * Lo pagado del mes por línea (pagadoLineas): filas PAGO, CORRECCION y CIERRE cuyo egreso o nota
+   * no está anulado; [] sin la tabla de pagos.
+   */
+  async pagado(anio: number, mes: number, ej: LegacyEjecutor = this.db): Promise<Fila[]> {
+    const tablas = await this.tablas(
+      [TABLAS_PROVISIONES.pagosEntidades, TABLAS_PROVISIONES.egresos],
+      ej,
+    );
     if (tablas.size < 2) return [];
+    const aj = await this.conAjustes(ej);
     return this.filas(
-      this.db,
+      ej,
       sql`SELECT pp.fk_soc, pp.cuenta, pp.fk_centro_costos, SUM(pp.valor) AS valor
           FROM ${t('nomina_provisiones_pagos')} pp
-          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND COALESCE(ce.estado, 0) <> 20
+          ${this.joinDocumentos(aj)}
+          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND ${this.condicionActivo(aj)}
+            ${this.condicionPagado(aj)}
           GROUP BY pp.fk_soc, pp.cuenta, pp.fk_centro_costos`,
     );
   }
@@ -611,28 +646,27 @@ export class ProvisionesRepositorio {
   }
 
   /**
-   * Lo pagado a una entidad en el mes (egresos no anulados), leído en la transacción del pago. No
-   * hace falta FOR UPDATE: el pago corre bajo el candado de los egresos ('egresos-consecutivo'), que
-   * pone en fila los pagos y las anulaciones.
+   * Lo pagado a una entidad (todos los meses: un pago puede imputar una corrección a otro mes), leído
+   * en la transacción del pago o del cierre para ver si otro entró mientras tanto. No hace falta FOR
+   * UPDATE: el pago corre bajo el candado de los egresos y el cierre bajo el de las notas, que ponen
+   * en fila los pagos, los cierres y las anulaciones de la entidad.
    */
-  async pagadoEntidad(
-    tx: LegacyEjecutor,
-    anio: number,
-    mes: number,
-    idTercero: number,
-  ): Promise<Fila[]> {
+  async pagadoEntidad(tx: LegacyEjecutor, idTercero: number): Promise<Fila[]> {
+    const aj = await this.conAjustes(tx);
     return this.filas(
       tx,
-      sql`SELECT pp.cuenta, pp.fk_centro_costos, SUM(pp.valor) AS valor
+      sql`SELECT pp.anio, pp.mes, pp.cuenta, pp.fk_centro_costos, SUM(pp.valor) AS valor
           FROM ${t('nomina_provisiones_pagos')} pp
-          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND pp.fk_soc = ${idTercero}
-            AND COALESCE(ce.estado, 0) <> 20
-          GROUP BY pp.cuenta, pp.fk_centro_costos`,
+          ${this.joinDocumentos(aj)}
+          WHERE pp.fk_soc = ${idTercero} AND ${this.condicionActivo(aj)} ${this.condicionPagado(aj)}
+          GROUP BY pp.anio, pp.mes, pp.cuenta, pp.fk_centro_costos`,
     );
   }
 
-  /** Una línea del pago a una entidad (llx_nomina_provisiones_pagos). */
+  /**
+   * Una fila de llx_nomina_provisiones_pagos (insertarFila): sin las columnas de ajustes solo se
+   * registran pagos.
+   */
   async registrarPagoEntidad(
     tx: LegacyEjecutor,
     p: {
@@ -646,14 +680,29 @@ export class ProvisionesRepositorio {
       idEgreso: number;
       idUsuario: number;
       ahora: string;
+      concepto?: string;
+      idNota?: number;
+      observacion?: string | null;
     },
+    conAjustes: boolean,
   ): Promise<void> {
+    const cc = p.centroCostos && p.centroCostos > 0 ? p.centroCostos : null;
+    if (!conAjustes) {
+      await tx.execute(
+        sql`INSERT INTO ${t('nomina_provisiones_pagos')} (entity, anio, mes, fk_soc, tipo, cuenta,
+              fk_centro_costos, valor, fk_egreso, fk_user_creat, datec)
+            VALUES (1, ${p.anio}, ${p.mes}, ${p.idTercero}, ${p.tipo}, ${p.cuenta}, ${cc}, ${p.valor},
+              ${p.idEgreso}, ${p.idUsuario}, ${p.ahora})`,
+      );
+      return;
+    }
+    const obs = p.observacion ? [...p.observacion].slice(0, 255).join('') : null;
     await tx.execute(
       sql`INSERT INTO ${t('nomina_provisiones_pagos')} (entity, anio, mes, fk_soc, tipo, cuenta,
-            fk_centro_costos, valor, fk_egreso, fk_user_creat, datec)
-          VALUES (1, ${p.anio}, ${p.mes}, ${p.idTercero}, ${p.tipo}, ${p.cuenta},
-            ${p.centroCostos && p.centroCostos > 0 ? p.centroCostos : null}, ${p.valor}, ${p.idEgreso},
-            ${p.idUsuario}, ${p.ahora})`,
+            fk_centro_costos, valor, fk_egreso, fk_user_creat, datec, concepto, fk_nota, observacion)
+          VALUES (1, ${p.anio}, ${p.mes}, ${p.idTercero}, ${p.tipo}, ${p.cuenta}, ${cc}, ${p.valor},
+            ${p.idEgreso}, ${p.idUsuario}, ${p.ahora}, ${p.concepto ?? 'PAGO'},
+            ${p.idNota && p.idNota > 0 ? p.idNota : null}, ${obs})`,
     );
   }
 
@@ -664,27 +713,78 @@ export class ProvisionesRepositorio {
       this.db,
       sql`SELECT ce.estado, ce.ref FROM ${t('nomina_provisiones_pagos')} pp
           INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.fk_egreso = ${idEgreso} LIMIT 1`,
+          WHERE pp.fk_egreso = ${idEgreso} AND pp.fk_egreso > 0 LIMIT 1`,
     );
     return f ? { estado: entero(f.estado), ref: texto(f.ref) ?? '' } : null;
   }
 
-  /** Egresos registrados del mes a las entidades. */
+  /** El cierre de diferencia de una nota: su estado y ref (null si la nota no es de Provisiones). */
+  async cierreDeNota(idNota: number): Promise<{ estado: number; ref: string } | null> {
+    if (!(await this.conAjustes())) return null;
+    const [f] = await this.filas(
+      this.db,
+      sql`SELECT nc.estado, nc.ref FROM ${t('nomina_provisiones_pagos')} pp
+          INNER JOIN ${t('integros_notas_contables')} nc ON nc.rowid = pp.fk_nota
+          WHERE pp.fk_nota = ${idNota} LIMIT 1`,
+    );
+    return f ? { estado: entero(f.estado), ref: texto(f.ref) ?? '' } : null;
+  }
+
+  /**
+   * Egresos y notas de cierre registrados del mes (pagosMes): valor = lo del documento imputado a
+   * este mes (pago + ajustes); conceptos = "CONCEPTO:valor|…" para el detalle de los ajustes.
+   */
   async pagosMes(anio: number, mes: number): Promise<Fila[]> {
     if (!(await this.base.tablaExiste(TABLAS_PROVISIONES.pagosEntidades))) return [];
+    const aj = await this.conAjustes();
     return this.filas(
       this.db,
-      sql`SELECT pp.fk_egreso, ce.ref, ${diaSql(sql`ce.fecha_recibido`)} AS fecha, ce.estado,
+      sql`SELECT pp.fk_egreso, ${aj ? sql`COALESCE(pp.fk_nota, 0)` : sql`0`} AS fk_nota,
+            COALESCE(MAX(ce.ref), ${aj ? sql`MAX(nc.ref)` : sql`NULL`}) AS ref,
+            ${diaSql(sql`COALESCE(MAX(ce.fecha_recibido), ${aj ? sql`MAX(nc.fecha_recibido)` : sql`NULL`})`)} AS fecha,
+            COALESCE(MAX(ce.estado), ${aj ? sql`MAX(nc.estado)` : sql`NULL`}, 0) AS estado,
             pp.fk_soc, s.nom, pp.tipo, SUM(pp.valor) AS valor, MIN(pp.datec) AS datec,
-            MAX(ba.label) AS banco
+            MAX(ba.label) AS banco,
+            ${aj ? sql`GROUP_CONCAT(CONCAT(COALESCE(pp.concepto, 'PAGO'), ':', pp.valor) SEPARATOR '|')` : sql`''`} AS conceptos,
+            ${aj ? sql`MAX(pp.observacion)` : sql`NULL`} AS observacion
           FROM ${t('nomina_provisiones_pagos')} pp
-          LEFT JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
+          ${this.joinDocumentos(aj)}
           LEFT JOIN ${t('societe')} s ON s.rowid = pp.fk_soc
-          LEFT JOIN ${t('integros_comprobantes_egresos_metodos_pago')} mp ON mp.fk_egreso = pp.fk_egreso
+          LEFT JOIN ${t('integros_comprobantes_egresos_metodos_pago')} mp ON pp.fk_egreso > 0 AND mp.fk_egreso = pp.fk_egreso
           LEFT JOIN ${t('bank_account')} ba ON ba.rowid = mp.fk_metodo_pago
           WHERE pp.anio = ${anio} AND pp.mes = ${mes}
-          GROUP BY pp.fk_egreso, ce.ref, ce.fecha_recibido, ce.estado, pp.fk_soc, s.nom, pp.tipo
+          GROUP BY pp.fk_egreso, ${aj ? sql`pp.fk_nota, ` : sql``}pp.fk_soc, s.nom, pp.tipo
           ORDER BY MIN(pp.datec) DESC, pp.fk_egreso DESC`,
+    );
+  }
+
+  /** Nombre de una cuenta activa del plan de cuentas (null si no existe). */
+  async nombreCuenta(cuenta: string, ej: LegacyEjecutor = this.db): Promise<string | null> {
+    if (cuenta === '') return null;
+    const [f] = await this.filas(
+      ej,
+      sql`SELECT nombre FROM ${t('cuentas_contables')} WHERE codigo = ${cuenta} AND estado = 1 LIMIT 1`,
+    );
+    return f ? (texto(f.nombre) ?? '') : null;
+  }
+
+  /** Cuentas activas del plan de cuentas por código (prefijo) o nombre, máximo 40. */
+  async buscarCuentas(filtro: string): Promise<Fila[]> {
+    const f = filtro.trim();
+    return this.filas(
+      this.db,
+      sql`SELECT codigo, nombre FROM ${t('cuentas_contables')} WHERE estado = 1
+          ${f !== '' ? sql`AND (codigo LIKE ${`${f}%`} OR nombre LIKE ${`%${f}%`})` : sql``}
+          ORDER BY codigo LIMIT 40`,
+    );
+  }
+
+  /** Entidad (rowid del diccionario de seguridad social) → tercero. */
+  async tercerosDeEntidades(ids: readonly number[]): Promise<Fila[]> {
+    if (ids.length === 0) return [];
+    return this.filas(
+      this.db,
+      sql`SELECT rowid, valor FROM ${t('c_nomina_configuracion_seguridad_social')} WHERE rowid IN (${listaIds(ids)})`,
     );
   }
 

@@ -654,6 +654,13 @@ export interface EntidadPorPagar {
   pendiente: string | number;
   meses_pendientes?: number;
 }
+/** Margen del ajuste al peso y cuentas sugeridas de cada concepto de ajuste (configAjustes). */
+export interface ConfigAjustesEntidades {
+  margen: string;
+  /** 1 si la tabla de pagos ya tiene las columnas de ajustes (concepto, nota). */
+  ajustes: number;
+  cuentas: Record<string, { label: string; cuenta: string; nombre: string | null; texto: string; ok: number }>;
+}
 export interface PagoEntidadesMes {
   mes: string;
   disponible: number;
@@ -661,8 +668,11 @@ export interface PagoEntidadesMes {
   bancos: Array<{ id: number; text: string }>;
   refs_borrador: string[];
   entidades: EntidadPorPagar[];
+  config?: ConfigAjustesEntidades;
   pagos: Array<{
+    doc?: 'egreso' | 'nota';
     fk_egreso: number;
+    fk_nota?: number;
     fk_soc: number;
     ref: string | null;
     fecha: string;
@@ -671,6 +681,68 @@ export interface PagoEntidadesMes {
     tipo_label: string | null;
     valor: string;
     banco: string | null;
+    detalle?: string;
+  }>;
+}
+/** Opción para el excedente de un pago mayor al margen de ajuste al peso. */
+export interface OpcionExcedente {
+  id: string;
+  label: string;
+  disponible: number;
+  motivo: string;
+  cuenta?: string;
+  cuenta_texto?: string;
+}
+export interface MesCorreccion {
+  anio: number;
+  mes: number;
+  clave: string;
+  label: string;
+  pendiente: string;
+}
+/** Respuesta de simular o pagar a una entidad: 1 bien, 2 falta el concepto del excedente, 0 error. */
+export interface RespuestaPagoEntidad {
+  status: number;
+  msg: string;
+  idEgreso?: number;
+  idNota?: number;
+  ref?: string;
+  valor?: string;
+  pendiente?: string;
+  excedente?: string;
+  margen?: string;
+  queda_pendiente?: string;
+  falta_cuenta?: string;
+  opciones?: OpcionExcedente[];
+  meses_correccion?: MesCorreccion[];
+  desglose?: Array<{ concepto: string; concepto_label: string; cuenta: string; mes_label: string; valor: string }>;
+}
+/** Opciones del excedente al pagar o simular. */
+export interface OpcionesPagoEntidad {
+  concepto?: string;
+  mesCorreccion?: string;
+  cuentas?: Record<string, string>;
+}
+/** "Pagar según PILA": la planilla del mes frente a lo pendiente de cada entidad. */
+export interface PropuestaPilaEntidades {
+  status: number;
+  msg?: string;
+  mes?: string;
+  margen?: string;
+  total_pila?: string;
+  avisos?: string[];
+  entidades?: Array<{
+    fk_soc: number;
+    nombre: string;
+    tipo_label: string;
+    causado: string;
+    pagado: string;
+    pendiente: string;
+    pila: string;
+    a_pagar: string;
+    diferencia: string;
+    tratamiento: 'exacto' | 'ajuste' | 'concepto' | 'menor' | 'sin_pendiente' | 'sin_pila';
+    bloqueo?: string;
   }>;
 }
 export interface ConsolidadoEntidades {
@@ -2245,18 +2317,49 @@ export class NominaApi {
       }),
     );
   }
-  pagarEntidad(cuerpo: {
+  pagarEntidad(
+    cuerpo: {
+      anio: number;
+      mes: number;
+      idTercero: number;
+      valor: string;
+      fecha: string;
+      metodosPago: Array<{ idCuenta: number; valor: string }>;
+    } & OpcionesPagoEntidad,
+  ): Promise<RespuestaPagoEntidad> {
+    return firstValueFrom(
+      this.http.post<RespuestaPagoEntidad>(`${BASE}/provisiones/pago-entidades/pagar`, cuerpo),
+    );
+  }
+  simularPagoEntidad(
+    cuerpo: { anio: number; mes: number; idTercero: number; valor: string } & OpcionesPagoEntidad,
+  ): Promise<RespuestaPagoEntidad> {
+    return firstValueFrom(
+      this.http.post<RespuestaPagoEntidad>(`${BASE}/provisiones/pago-entidades/simular`, cuerpo),
+    );
+  }
+  cerrarDiferenciaEntidad(cuerpo: {
     anio: number;
     mes: number;
     idTercero: number;
-    valor: string;
     fecha: string;
-    metodosPago: Array<{ idCuenta: number; valor: string }>;
-  }): Promise<{ status: number; msg: string; idEgreso?: number; ref?: string }> {
+    observacion: string;
+    cuenta: string;
+  }): Promise<RespuestaPagoEntidad> {
     return firstValueFrom(
-      this.http.post<{ status: number; msg: string; idEgreso?: number; ref?: string }>(
-        `${BASE}/provisiones/pago-entidades/pagar`,
-        cuerpo,
+      this.http.post<RespuestaPagoEntidad>(`${BASE}/provisiones/pago-entidades/cerrar`, cuerpo),
+    );
+  }
+  propuestaPilaEntidades(anio: number, mes: number): Promise<PropuestaPilaEntidades> {
+    return firstValueFrom(
+      this.http.post<PropuestaPilaEntidades>(`${BASE}/provisiones/pago-entidades/pila`, { anio, mes }),
+    );
+  }
+  cuentasPagoEntidades(filtro: string): Promise<Array<{ codigo: string; nombre: string; texto: string }>> {
+    return firstValueFrom(
+      this.http.get<Array<{ codigo: string; nombre: string; texto: string }>>(
+        `${BASE}/provisiones/pago-entidades/cuentas`,
+        { params: { filtro } },
       ),
     );
   }
@@ -2264,6 +2367,14 @@ export class NominaApi {
     return firstValueFrom(
       this.http.post<{ status: number; msg: string }>(
         `${BASE}/provisiones/pago-entidades/${idEgreso}/anular`,
+        {},
+      ),
+    );
+  }
+  anularCierreEntidad(idNota: number): Promise<{ status: number; msg: string }> {
+    return firstValueFrom(
+      this.http.post<{ status: number; msg: string }>(
+        `${BASE}/provisiones/pago-entidades/cierre/${idNota}/anular`,
         {},
       ),
     );

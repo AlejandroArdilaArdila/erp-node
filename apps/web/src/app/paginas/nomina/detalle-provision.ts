@@ -37,6 +37,7 @@ import {
   type ExplicacionProvision,
   NominaApi,
   type PagoEntidadesMes,
+  type PropuestaPilaEntidades,
 } from './nomina-api';
 import { type EntidadAPagar, PagoEntidad } from './pago-entidad';
 
@@ -115,7 +116,10 @@ interface FilaEntidad {
 }
 
 interface FilaPagoEntidad {
+  doc: 'egreso' | 'nota';
   fk_egreso: number;
+  fk_nota: number;
+  detalle: string;
   ref: string;
   fecha: string;
   nombre: string;
@@ -297,9 +301,76 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
             [etiquetaMes]="p.mes"
             [entidad]="e"
             [bancos]="p.bancos"
+            [config]="p.config"
             (pagado)="pagado($event)"
             (cerrar)="aPagar.set(null)"
           />
+        }
+        @if (p.puede_pagar && p.disponible) {
+          <div class="acciones-pila">
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="cargandoPila()"
+              matTooltip="Propone por entidad el valor de la planilla PILA del mes menos lo ya pagado"
+              (click)="verPila()"
+            >
+              <mat-icon>receipt_long</mat-icon> Pagar según PILA
+            </button>
+          </div>
+        }
+        @if (propuestaPila(); as pp) {
+          <section class="pila">
+            <div class="titulo-pila">
+              <h3>Pagar según PILA · {{ pp.mes }} · planilla {{ pesos(pp.total_pila) }}</h3>
+              <button mat-icon-button type="button" matTooltip="Cerrar" (click)="propuestaPila.set(null)">
+                <mat-icon>close</mat-icon>
+              </button>
+            </div>
+            @for (a of pp.avisos ?? []; track a) {
+              <p class="ayuda">{{ a }}</p>
+            }
+            <table class="tabla-pila">
+              <thead>
+                <tr>
+                  <th>Entidad</th>
+                  <th>Tipo</th>
+                  <th class="num">Causado</th>
+                  <th class="num">Pagado</th>
+                  <th class="num">Planilla</th>
+                  <th class="num">A pagar</th>
+                  <th>Diferencia con lo causado</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (e of pp.entidades ?? []; track e.fk_soc) {
+                  <tr>
+                    <td>{{ e.nombre }}</td>
+                    <td>{{ e.tipo_label }}</td>
+                    <td class="num">{{ pesos(e.causado) }}</td>
+                    <td class="num">{{ pesos(e.pagado) }}</td>
+                    <td class="num">{{ pesos(e.pila) }}</td>
+                    <td class="num">{{ pesos(e.a_pagar) }}</td>
+                    <td>{{ e.bloqueo ?? textoTratamiento(e.tratamiento, e.diferencia) }}</td>
+                    <td>
+                      @if (!e.bloqueo && +e.a_pagar > 0.005 && ['exacto', 'ajuste', 'concepto', 'menor'].includes(e.tratamiento)) {
+                        <button
+                          mat-icon-button
+                          type="button"
+                          matTooltip="Pagar el valor de la planilla"
+                          [attr.aria-label]="'Pagar a ' + e.nombre + ' según la planilla'"
+                          (click)="pagarSegunPila(e)"
+                        >
+                          <mat-icon>payments</mat-icon>
+                        </button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </section>
         }
         <ejs-grid
           erpVistaGrilla="nomina-provision-entidades"
@@ -380,7 +451,7 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
           </e-columns>
         </ejs-grid>
         @if (pagosEntidades().length) {
-          <h3 class="seccion">Egresos del mes</h3>
+          <h3 class="seccion">Egresos y notas del mes</h3>
           <ejs-grid
             erpVistaGrilla="nomina-provision-egresos"
             #vistaE2="vistaGrilla"
@@ -408,7 +479,7 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
               />
             </ng-template>
             <e-columns>
-              <e-column field="ref" headerText="Egreso" width="140">
+              <e-column field="ref" headerText="Documento" width="140">
                 <ng-template #filterTemplate>
                   <erp-filtro-columna campo="ref" tipo="texto" [filtros]="filtrosG" />
                 </ng-template>
@@ -441,6 +512,11 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
                   <erp-filtro-columna campo="valor" tipo="numero" [filtros]="filtrosG" />
                 </ng-template>
               </e-column>
+              <e-column field="detalle" headerText="Ajustes" width="220">
+                <ng-template #filterTemplate>
+                  <erp-filtro-columna campo="detalle" tipo="texto" [filtros]="filtrosG" />
+                </ng-template>
+              </e-column>
               <e-column field="estado" headerText="Estado" width="110">
                 <ng-template #filterTemplate>
                   <erp-filtro-columna campo="estado" tipo="texto" [filtros]="filtrosG" />
@@ -453,7 +529,7 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
                       <button
                         mat-icon-button
                         type="button"
-                        matTooltip="Anular el egreso (vuelve a quedar pendiente)"
+                        [matTooltip]="x.doc === 'nota' ? 'Anular la nota del cierre (el saldo vuelve a quedar pendiente)' : 'Anular el egreso (vuelve a quedar pendiente)'"
                         [attr.aria-label]="'Anular ' + x.ref"
                         [disabled]="anulando()"
                         (click)="$event.stopPropagation(); anular(x)"
@@ -478,6 +554,44 @@ const explicar = (e: ExplicacionProvision | undefined, encabezado?: string): str
       display: flex;
       flex-direction: column;
       gap: 0.75rem;
+    }
+    .acciones-pila {
+      display: flex;
+      justify-content: flex-end;
+    }
+    .pila {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      padding: 0.75rem 1rem;
+      background: var(--mat-sys-surface-container-low);
+      border: 1px solid color-mix(in srgb, var(--mat-sys-outline-variant) 45%, transparent);
+    }
+    .titulo-pila {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .titulo-pila h3 {
+      margin: 0;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .tabla-pila {
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    .tabla-pila th,
+    .tabla-pila td {
+      padding: 0.2rem 0.6rem;
+      border-bottom: 1px solid var(--mat-sys-outline-variant);
+      text-align: left;
+    }
+    .tabla-pila .num {
+      text-align: right;
     }
     .error,
     .aviso {
@@ -590,6 +704,8 @@ export class DetalleProvision implements OnInit {
   /** Entidad cuyo pago se está registrando (panel encima de la grilla). */
   protected readonly aPagar = signal<EntidadAPagar | null>(null);
   protected readonly anulando = signal(false);
+  protected readonly propuestaPila = signal<PropuestaPilaEntidades | null>(null);
+  protected readonly cargandoPila = signal(false);
   protected readonly puedeRecalcular = computed(
     () => this.idProvision() !== null && this.sesion.tiene('nomina.liquidador.write'),
   );
@@ -629,7 +745,10 @@ export class DetalleProvision implements OnInit {
 
   protected readonly pagosEntidades = computed<FilaPagoEntidad[]>(() =>
     (this.pago()?.pagos ?? []).map((x) => ({
+      doc: x.doc ?? 'egreso',
       fk_egreso: x.fk_egreso,
+      fk_nota: x.fk_nota ?? 0,
+      detalle: x.detalle ?? '',
       ref: x.ref ?? `#${x.fk_egreso}`,
       fecha: x.fecha,
       nombre: x.nombre ?? '',
@@ -650,23 +769,72 @@ export class DetalleProvision implements OnInit {
 
   protected async pagado(msg: string): Promise<void> {
     this.aPagar.set(null);
+    this.propuestaPila.set(null);
     this.aviso.open(msg, 'Cerrar', { duration: 6000 });
     await this.cargar();
   }
 
-  /** Anula el egreso de un pago a entidad (pagoEntidades/anular). */
+  /** "Pagar según PILA": la planilla del mes frente a lo pendiente de cada entidad. */
+  protected async verPila(): Promise<void> {
+    this.cargandoPila.set(true);
+    this.error.set(null);
+    try {
+      const r = await this.api.propuestaPilaEntidades(this.anio(), this.mes());
+      if (r.status === 1) this.propuestaPila.set(r);
+      else this.error.set(r.msg ?? 'No se pudo armar la planilla del mes.');
+    } catch (e) {
+      this.error.set(mensajeDeError(e));
+    } finally {
+      this.cargandoPila.set(false);
+    }
+  }
+
+  protected textoTratamiento(t: string, diferencia: string): string {
+    const d = pesos(Math.abs(Number(diferencia)));
+    switch (t) {
+      case 'exacto':
+        return 'Igual a lo causado';
+      case 'ajuste':
+        return `${d} de más: ajuste al peso`;
+      case 'concepto':
+        return `${d} de más: al pagar se pide a qué corresponde`;
+      case 'menor':
+        return `${d} de menos: el saldo queda pendiente o se cierra`;
+      case 'sin_pendiente':
+        return 'Sin saldo pendiente';
+      default:
+        return 'No está en la planilla';
+    }
+  }
+
+  protected pagarSegunPila(e: NonNullable<PropuestaPilaEntidades['entidades']>[number]): void {
+    this.aPagar.set({
+      fk_soc: e.fk_soc,
+      nombre: e.nombre,
+      tipo_label: e.tipo_label,
+      pendiente: Number(e.pendiente),
+      valor: Number(e.a_pagar),
+    });
+  }
+
+  /** Anula el egreso de un pago a entidad o la nota de un cierre (pagoEntidades/anular). */
   protected async anular(x: FilaPagoEntidad): Promise<void> {
+    const nota = x.doc === 'nota';
     const si = await confirmar(this.dialogo, {
-      titulo: 'Anular pago a entidad',
-      mensaje: `¿Anular el egreso ${x.ref} a ${x.nombre} por ${pesos(x.valor)}? Se anula con su asiento contrario y su movimiento de banco, y el valor vuelve a quedar pendiente.`,
-      aceptar: 'Anular egreso',
+      titulo: nota ? 'Anular cierre de diferencia' : 'Anular pago a entidad',
+      mensaje: nota
+        ? `¿Anular la nota ${x.ref} que cerró ${pesos(x.valor)} con ${x.nombre}? Se anula con su asiento y el saldo vuelve a quedar pendiente.`
+        : `¿Anular el egreso ${x.ref} a ${x.nombre} por ${pesos(x.valor)}? Se anula con su asiento contrario y su movimiento de banco, y el valor vuelve a quedar pendiente.`,
+      aceptar: nota ? 'Anular nota' : 'Anular egreso',
       peligro: true,
     });
     if (!si) return;
     this.anulando.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.anularPagoEntidad(x.fk_egreso);
+      const r = nota
+        ? await this.api.anularCierreEntidad(x.fk_nota)
+        : await this.api.anularPagoEntidad(x.fk_egreso);
       if (r.status === 1) this.aviso.open(r.msg, 'Cerrar', { duration: 6000 });
       else this.error.set(r.msg);
       await this.cargar();
@@ -680,7 +848,7 @@ export class DetalleProvision implements OnInit {
   protected exportarPagos(vista: VistaGrilla, formato: 'excel' | 'csv'): void {
     void vista.exportar(
       formato,
-      this.pagosFiltrados().map(({ anulado: _a, ...f }) => f),
+      this.pagosFiltrados().map(({ anulado: _a, doc: _d, fk_nota: _n, ...f }) => f),
       `provision-${this.anio()}-${this.mes()}-egresos`,
     );
   }

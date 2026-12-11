@@ -17,6 +17,7 @@ import {
   entidadesMes,
   entidadTexto,
   etiquetaMes,
+  detalleDocumento,
   porPagar,
   resumenMes,
   TIPOS_ENTIDAD,
@@ -696,18 +697,25 @@ export class ProvisionesService {
     const disponible = (await this.repo.tablas([TABLAS_PROVISIONES.pagosEntidades])).has(
       TABLAS_PROVISIONES.pagosEntidades,
     );
-    const pagos = (await this.repo.pagosMes(p.anio, p.mes)).map((o) => ({
-      fk_egreso: entero(o.fk_egreso),
-      ref: texto(o.ref),
-      fecha: texto(o.fecha) ?? '',
-      anulado: entero(o.estado) === 20 ? 1 : 0,
-      fk_soc: entero(o.fk_soc),
-      nombre: texto(o.nom),
-      tipo: texto(o.tipo),
-      tipo_label: TIPOS_ENTIDAD[texto(o.tipo) ?? ''] ?? texto(o.tipo),
-      valor: flotante(o.valor).redondear(2).toString(),
-      banco: texto(o.banco),
-    }));
+    // Egresos y notas de cierre del mes, con los ajustes de cada uno (pagosMes)
+    const pagos = (await this.repo.pagosMes(p.anio, p.mes)).map((o) => {
+      const esNota = entero(o.fk_nota) > 0;
+      return {
+        doc: esNota ? 'nota' : 'egreso',
+        fk_egreso: entero(o.fk_egreso),
+        fk_nota: entero(o.fk_nota),
+        ref: texto(o.ref),
+        fecha: texto(o.fecha) ?? '',
+        anulado: entero(o.estado) === 20 ? 1 : 0,
+        fk_soc: entero(o.fk_soc),
+        nombre: texto(o.nom),
+        tipo: texto(o.tipo),
+        tipo_label: TIPOS_ENTIDAD[texto(o.tipo) ?? ''] ?? texto(o.tipo),
+        valor: flotante(o.valor).redondear(2).toString(),
+        banco: esNota ? 'Nota contable' : texto(o.banco),
+        detalle: detalleDocumento(texto(o.conceptos) ?? '', texto(o.observacion)),
+      };
+    });
     return {
       status: 1,
       disponible: disponible ? 1 : 0,

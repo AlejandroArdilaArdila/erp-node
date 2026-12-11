@@ -60,15 +60,43 @@ describe('Pago a entidades: repartir', () => {
   });
 });
 
-function armar(o: { entidades?: EntidadMes[]; pagadoAhora?: string; disponible?: boolean } = {}) {
+function armar(
+  o: {
+    entidades?: EntidadMes[];
+    pagadoAhora?: string;
+    disponible?: boolean;
+    conAjustes?: boolean;
+    constantes?: Record<string, string>;
+  } = {},
+) {
   const registros: Array<Record<string, unknown>> = [];
+  const guardadas: Array<[string, string]> = [];
+  const plan: Record<string, string> = {
+    '53151006': 'Ajuste',
+    '53052005': 'Mora',
+    '42505005': 'Recup',
+  };
   const repo = {
     tablas: () =>
       Promise.resolve(new Set(o.disponible === false ? [] : ['nomina_provisiones_pagos'])),
-    pagadoEntidad: () =>
+    conAjustes: () => Promise.resolve(o.conAjustes ?? true),
+    ejecutorLectura: () => ({ lectura: true }),
+    pagadoEntidad: (ej: { lectura?: boolean }) =>
       Promise.resolve(
-        o.pagadoAhora ? [{ cuenta: '23803001', fk_centro_costos: null, valor: o.pagadoAhora }] : [],
+        o.pagadoAhora && !ej.lectura
+          ? [
+              {
+                anio: 2026,
+                mes: 1,
+                cuenta: '23803001',
+                fk_centro_costos: null,
+                valor: o.pagadoAhora,
+              },
+            ]
+          : [],
       ),
+    nombreCuenta: (c: string) => Promise.resolve(plan[c] ?? null),
+    mesesConMovimiento: () => Promise.resolve([[2026, 1]]),
     registrarPagoEntidad: (_tx: unknown, p: Record<string, unknown>) => (
       registros.push(p),
       Promise.resolve()
@@ -100,6 +128,20 @@ function armar(o: { entidades?: EntidadMes[]; pagadoAhora?: string; disponible?:
       id === 9 ? Promise.resolve({}) : Promise.reject(new ConflictException({ error: 'Cerrado' })),
     ),
   };
+  const constantes = {
+    valores: (nombres: string[]) =>
+      Promise.resolve(
+        new Map(
+          Object.entries(o.constantes ?? { NOMINA_PAGO_ENT_CTA_AJUSTE_PESO: '53151006' }).filter(
+            ([k]) => nombres.includes(k),
+          ),
+        ),
+      ),
+    guardar: (_tx: unknown, nombre: string, valor: string) => (
+      guardadas.push([nombre, valor]),
+      Promise.resolve()
+    ),
+  };
   const reloj = { ahora: () => new Date('2026-02-10T15:00:00Z') };
   const s = new PagosEntidadesService(
     provisiones as never,
@@ -107,8 +149,14 @@ function armar(o: { entidades?: EntidadMes[]; pagadoAhora?: string; disponible?:
     libres as never,
     egresos as never,
     reloj,
+    constantes as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
   );
-  return { s, libres, egresos, registros };
+  return { s, libres, egresos, registros, guardadas };
 }
 
 const cuerpo = (extra: Record<string, unknown> = {}) => ({
@@ -159,15 +207,112 @@ describe('PagosEntidadesService.pagar', () => {
     expect((await s.pagar(actor, cuerpo({ valor: '0' }))).msg).toBe(
       'El valor a pagar debe ser mayor que cero.',
     );
-    expect((await s.pagar(actor, cuerpo({ valor: '1000001' }))).msg).toBe(
-      'El valor a pagar (1.000.001,00) supera lo pendiente con Protección SA. (1.000.000,00).',
-    );
+    expect((await s.pagar(actor, cuerpo({ valor: '1005000' }))).status).toBe(2);
     expect((await s.pagar(actor, cuerpo({ valor: '500000' }))).msg).toBe(
       'La suma de los medios de pago no coincide con el valor a pagar.',
     );
     expect((await s.pagar(actor, cuerpo({ idTercero: 999 }))).msg).toBe(
-      'Esta entidad no tiene saldo pendiente en el mes.',
+      'Esta entidad no tiene valores causados en el mes.',
     );
+  });
+
+  it('excedente hasta el margen: ajuste al peso en el egreso y en los pagos (concepto)', async () => {
+    const { s, libres, registros, guardadas } = armar();
+    const r = await s.pagar(
+      actor,
+      cuerpo({ valor: '1000300', metodosPago: [{ idCuenta: 1, valor: '1000300' }] }),
+    );
+    expect(r).toMatchObject({
+      status: 1,
+      msg: 'Egreso CE-55 generado a Protección SA (ajuste al peso $ 300).',
+      valor: '1000300',
+    });
+    const entrada = libres.registrar.mock.calls[0]?.[1] as { lineas: unknown[] };
+    expect(entrada.lineas[2]).toEqual({
+      cuenta: '53151006',
+      detalle: 'Ajuste al peso - pago Pensión (AFP) enero 2026',
+      descripcion: 'Pago Pensión (AFP) - enero 2026',
+      debito: '300',
+    });
+    expect(registros.map((p) => [p.cuenta, p.valor, p.concepto])).toEqual([
+      ['23803001', '700000', 'PAGO'],
+      ['23803002', '300000', 'PAGO'],
+      ['53151006', '300', 'AJUSTE_PESO'],
+    ]);
+    // La cuenta ya era la sugerida: no se vuelve a guardar
+    expect(guardadas).toEqual([]);
+  });
+
+  it('excedente mayor al margen sin concepto: status 2 con las opciones', async () => {
+    const { s, libres } = armar();
+    const r = await s.pagar(
+      actor,
+      cuerpo({ valor: '1005000', metodosPago: [{ idCuenta: 1, valor: '1005000' }] }),
+    );
+    expect(r).toMatchObject({ status: 2, requiere_concepto: 1, excedente: '5000', margen: '1000' });
+    expect((r.opciones as Array<{ id: string }>).map((x) => x.id)).toEqual([
+      'MORA',
+      'MAYOR_VALOR',
+      'CORRECCION',
+    ]);
+    expect(libres.registrar).not.toHaveBeenCalled();
+  });
+
+  it('intereses de mora con la cuenta elegida: queda sugerida para el próximo pago', async () => {
+    const { s, registros, guardadas } = armar();
+    const r = await s.pagar(
+      actor,
+      cuerpo({
+        valor: '1005000',
+        metodosPago: [{ idCuenta: 1, valor: '1005000' }],
+        concepto: 'mora',
+        cuentas: { MORA: '53052005' },
+      }),
+    );
+    expect(r.msg).toBe('Egreso CE-55 generado a Protección SA (intereses de mora $ 5.000).');
+    expect(registros.at(-1)).toMatchObject({ cuenta: '53052005', valor: '5000', concepto: 'MORA' });
+    expect(guardadas).toEqual([['NOMINA_PAGO_ENT_CTA_MORA', '53052005']]);
+  });
+
+  it('sin las columnas de ajustes no paga de más (como antes)', async () => {
+    const { s } = armar({ conAjustes: false });
+    const r = await s.pagar(
+      actor,
+      cuerpo({ valor: '1000300', metodosPago: [{ idCuenta: 1, valor: '1000300' }] }),
+    );
+    expect(r.msg).toBe(
+      'El valor a pagar ($ 1.000.300) supera lo pendiente con Protección SA. ($ 1.000.000). Para registrar pagos por encima de lo pendiente falta reinicializar el módulo de Nómina.',
+    );
+  });
+
+  it('simular devuelve el desglose sin guardar', async () => {
+    const { s, libres } = armar();
+    const r = await s.simular({ anio: 2026, mes: 1, idTercero: 140, valor: '1000300' });
+    expect(r).toMatchObject({ status: 1, excedente: '300', queda_pendiente: '0' });
+    expect(r.desglose).toEqual([
+      {
+        concepto: 'PAGO',
+        concepto_label: 'Pago',
+        cuenta: '23803001',
+        mes_label: 'Enero 2026',
+        valor: '700000',
+      },
+      {
+        concepto: 'PAGO',
+        concepto_label: 'Pago',
+        cuenta: '23803002',
+        mes_label: 'Enero 2026',
+        valor: '300000',
+      },
+      {
+        concepto: 'AJUSTE_PESO',
+        concepto_label: 'Ajuste al peso',
+        cuenta: '53151006',
+        mes_label: 'Enero 2026',
+        valor: '300',
+      },
+    ]);
+    expect(libres.registrar).not.toHaveBeenCalled();
   });
 
   it('sin la tabla de pagos no paga', async () => {

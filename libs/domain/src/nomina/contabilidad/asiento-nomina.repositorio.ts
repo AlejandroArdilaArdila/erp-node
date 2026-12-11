@@ -561,15 +561,33 @@ export class AsientoNominaRepositorio {
     return entero(o?.n);
   }
 
-  /** Egresos a entidades del mes en Provisiones que no están anulados (pagosActivosMes). */
+  /**
+   * Egresos a entidades y notas de cierre de diferencias del mes en Provisiones que no están
+   * anulados (pagosActivosMes). Las notas solo existen con las columnas de ajustes (fk_nota).
+   */
   async pagosEntidadesMes(ej: LegacyEjecutor, anio: number, mes: number): Promise<number> {
     if (!(await this.tablaExiste(ej, 'nomina_provisiones_pagos'))) return 0;
+    const [c] = await filas(
+      ej,
+      sql`SELECT 1 FROM information_schema.columns
+          WHERE table_schema = DATABASE() AND table_name = ${`${PREFIJO_LEGADO}nomina_provisiones_pagos`}
+            AND column_name = 'fk_nota'`,
+    );
+    const aj = c !== undefined;
     const [o] = await filas(
       ej,
-      sql`SELECT COUNT(DISTINCT pp.fk_egreso) AS n
-          FROM ${t('nomina_provisiones_pagos')} pp
-          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND COALESCE(ce.estado, 0) <> ${ANULADO}`,
+      aj
+        ? sql`SELECT COUNT(DISTINCT pp.fk_egreso, COALESCE(pp.fk_nota, 0)) AS n
+            FROM ${t('nomina_provisiones_pagos')} pp
+            LEFT JOIN ${t('integros_comprobantes_egresos')} ce ON pp.fk_egreso > 0 AND ce.rowid = pp.fk_egreso
+            LEFT JOIN ${t('integros_notas_contables')} nc ON pp.fk_nota > 0 AND nc.rowid = pp.fk_nota
+            WHERE pp.anio = ${anio} AND pp.mes = ${mes}
+              AND ((ce.rowid IS NOT NULL AND COALESCE(ce.estado, 0) <> ${ANULADO})
+                OR (nc.rowid IS NOT NULL AND COALESCE(nc.estado, 0) <> ${ANULADO}))`
+        : sql`SELECT COUNT(DISTINCT pp.fk_egreso) AS n
+            FROM ${t('nomina_provisiones_pagos')} pp
+            INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
+            WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND COALESCE(ce.estado, 0) <> ${ANULADO}`,
     );
     return entero(o?.n);
   }

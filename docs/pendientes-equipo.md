@@ -5184,6 +5184,24 @@ Correcciones:
 - **Pendiente:** con centros de costo en lo causado no paga y remite a Dolibarr: el egreso libre de
   erp-node aún no lleva el centro de costo por línea (mercaboy no los usa).
 
+#### Pago a entidades: ajuste al peso, mayor valor, cierre de diferencias y PILA (2026-12-11, port de e8e951d)
+
+| Tema                                                                                                                                                                                                                                                                                                                                            | Estado     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `armarPago` (función pura, port fiel del PHP): diferencia hasta `NOMINA_PAGO_ENT_MARGEN_AJUSTE` (1000) = ajuste al peso (cuenta `NOMINA_PAGO_ENT_CTA_AJUSTE_PESO`); mayor diferencia pide el concepto (MORA, CORRECCION de otro mes, MAYOR_VALOR); faltando la cuenta del concepto la pide y la recuerda. Pruebas con vectores sacados del PHP. | Hecho      |
+| Cerrar diferencia: nota contable (cuenta de recuperación `NOMINA_PAGO_ENT_CTA_RECUPERACION`) con filas CIERRE y `fk_nota`; anular el cierre anula la nota.                                                                                                                                                                                      | Hecho      |
+| Pagar según PILA: compara lo causado con lo liquidado en la PILA del mes por entidad (`ResultadoPila.por_entidad`) y propone el valor.                                                                                                                                                                                                          | Hecho      |
+| Rutas nuevas `pago-entidades/simular`, `/pila`, `/cuentas`, `/cerrar`, `/cierre/:idNota/anular`; la grilla del mes muestra egresos y notas con la columna "Ajustes".                                                                                                                                                                            | Hecho      |
+| **Bug corregido:** erp-node contaba AJUSTE_PESO y MORA como pagado e ignoraba los CIERRE. Ahora solo PAGO/CORRECCION/CIERRE (NULL = PAGO), como el PHP. En mercavil031126 ya había filas AJUSTE_PESO, MORA y CIERRE.                                                                                                                            | Hecho      |
+| Corrige Dolibarr: lo pagado de la entidad se vuelve a leer bajo el candado (pago y cierre) y responde 409 si otro pago entró mientras tanto.                                                                                                                                                                                                    | Hecho      |
+| Corrige Dolibarr: la cuenta de recuperación del cierre se valida (existe, activa, de movimiento).                                                                                                                                                                                                                                               | Hecho      |
+| Notas contables no deja editar ni anular las notas que generó Nómina (vacaciones, cierres de entidades): se gestionan desde Nómina.                                                                                                                                                                                                             | Hecho      |
+| Revertir la nómina cuenta también los cierres (notas) activos como pagos a entidades.                                                                                                                                                                                                                                                           | Hecho      |
+| Columnas `concepto`, `fk_nota`, `observacion` de `llx_nomina_provisiones_pagos`: ya existen en mercavil031126 y mercaboy_erp_24; sin ellas el código paga sin ajustes y avisa.                                                                                                                                                                  | Sin script |
+| Editar el margen y las cuentas en la configuración (sigue en el ERP clásico).                                                                                                                                                                                                                                                                   | Pendiente  |
+| Selector de cuentas compartido para la web (hoy autocompletado local en el panel de pago).                                                                                                                                                                                                                                                      | Pendiente  |
+| Comparador `comparar-nomina-pagos-entidades.mts` actualizado al constructor nuevo; no se volvió a correr (copia la base).                                                                                                                                                                                                                       | Pendiente  |
+
 ### Aplicación web: vacaciones (T6a: comparador y pantalla; reemplaza la pantalla "Liquidar Vacaciones")
 
 Pestaña "Vacaciones" en Nómina (`nomina.empleados.read`; registrar y eliminar con
@@ -6221,6 +6239,7 @@ coinciden el viático, la nota con sus movimientos y el asiento, la anulación a
 historial). Corrió con los permisos de producción: no hace falta script nuevo.
 
 Correcciones:
+
 - **Cuenta de anticipos de Contabilidad:** si la cuenta de anticipos de viáticos (o la de un gasto)
   es la de anticipos de clientes o proveedores de Integros › Contabilidad
   (`INTEGROS_CUENTA_ANTICIPO_RECIBOCAJA` / `_EGRESO`), la validación de la nota exige un proveedor
@@ -6237,6 +6256,7 @@ Correcciones:
 - **Entidad:** el viático de otra entidad se podía legalizar o revertir.
 
 Diferencias aceptadas:
+
 - La auditoría de la nota: el PHP la crea en borrador y audita solo la validación; el motor de
   erp-node la audita completa como creada y validada.
 - Un viático no desembolsado responde solo «No se puede legalizar: Solo se legaliza un viático
@@ -6258,6 +6278,7 @@ nómina validada sembrada que ya descontó una cuota). Los permisos sobre las ta
 están en `sql/2026-12-08_nomina-escrituras.sql`: no hace falta script nuevo.
 
 Correcciones:
+
 - **Tipo de nómina por defecto:** sin `TIPO_NOMINA` configurado, el PHP programaba las cuotas por
   quincenas, pero la liquidación de nómina toma mensual por defecto, así que una cuota quincenal
   podía no caer en ninguna nómina o caer dos en la misma. erp-node usa el mismo tipo que la
@@ -6279,6 +6300,7 @@ Comparador: `sql/diagnostico/comparar-viaticos-config.mts` contra las páginas r
 mensajes y la tabla de permisos). No hace falta script de permisos.
 
 Correcciones:
+
 - **Guardado a medias:** con los días de alerta fuera de rango, setup.php ya había guardado las
   cuentas y luego mostraba el error. erp-node revisa todo antes y no guarda nada.
 - **Cuentas que no sirven:** setup.php guardaba cuentas inexistentes, inactivas o con subcuentas y
@@ -6300,6 +6322,7 @@ compra. Comparador: `sql/diagnostico/comparar-bodega-diseno.mts` contra las func
 `sql/2026-12-10_bodega-diseno.sql`.
 
 Correcciones:
+
 - **Código repetido:** el pasillo se identifica por una letra, pero el PHP solo revisaba en el
   navegador que no se repitiera en el almacén; erp-node lo revisa en el servidor.
 - **Quitar un lado con producto:** la revisión de `updateAisleCodeEdit` unía `ubicacion_id` (el
@@ -6333,6 +6356,7 @@ estiba) de un rack del pasillo, y se guarda. Pide «Recepciones». Comparador:
 Decisión del usuario (2026-12-10): en erp-node EWM solo ubica.
 
 Correcciones:
+
 - **Stock contado dos veces:** recibir sumaba la cantidad directo a `llx_product_stock`,
   `llx_product.stock` y `llx_product_batch`, sin movimiento de inventario (sin rastro ni costo
   promedio), aunque en mercaboy el stock ya entra con la recepción de la orden de compra. erp-node
@@ -6363,6 +6387,7 @@ bodegas» o «Almacenados»; mover, «Almacenados». Comparador:
 0 diferencias, 3 esperadas). No hace falta script de permisos (usa el de EW2a).
 
 Correcciones:
+
 - **Mover a otro almacén:** el ERP clásico dejaba mover a un pasillo de otro almacén, con lo que el
   producto quedaba ubicado en un almacén distinto del que tiene su stock. erp-node lo rechaza y pide
   un traslado de inventario.
@@ -6626,16 +6651,16 @@ Nuevo en erp-node: Administración → Control de acceso y Registro de accesos, 
 al iniciar sesión en la web. Necesita `sql/2026-12-11_control-acceso.sql` (crea las tablas
 `llx_iac_*`, la columna `llx_user.ip_bypass` y los GRANT). Todo queda apagado hasta encenderlo.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Tomaba la IP de cabeceras que manda el navegador (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`): cualquiera podía decir que venía de una IP autorizada | Usa la IP que entrega Apache (proxy de confianza solo en el mismo servidor) |
-| Aceptaba máscaras de rango inválidas (`/99`, `/-1`) | Exige 0–32 (IPv4) o 0–128 (IPv6) |
-| «Entrar desde cualquier IP» (`ip_bypass`) solo se podía marcar a administradores, que nunca se bloquean: no servía | Se marca a cualquier usuario |
-| Guardaba `IAC_BLOCK_MESSAGE` pero nunca lo mostraba | Se muestra al bloquear; vacío, el mensaje con la IP |
-| Dejaba encender el control sin ninguna IP, o quitar/desactivar la última, y todos quedaban por fuera | No deja encenderlo sin una IP activa ni quitar la última mientras está encendido |
-| El registro guardaba la hora de la base (UTC en este servidor) | Hora local |
-| «Vaciar registro» borraba todo (TRUNCATE) | «Borrar anteriores al Desde» conserva lo reciente |
-| Revocaba el acceso con el campo adicional `acceso` del usuario | No existe en mercaboy; queda pendiente si se necesita |
+| Comportamiento del ERP clásico                                                                                                                               | erp-node                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Tomaba la IP de cabeceras que manda el navegador (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`): cualquiera podía decir que venía de una IP autorizada | Usa la IP que entrega Apache (proxy de confianza solo en el mismo servidor)      |
+| Aceptaba máscaras de rango inválidas (`/99`, `/-1`)                                                                                                          | Exige 0–32 (IPv4) o 0–128 (IPv6)                                                 |
+| «Entrar desde cualquier IP» (`ip_bypass`) solo se podía marcar a administradores, que nunca se bloquean: no servía                                           | Se marca a cualquier usuario                                                     |
+| Guardaba `IAC_BLOCK_MESSAGE` pero nunca lo mostraba                                                                                                          | Se muestra al bloquear; vacío, el mensaje con la IP                              |
+| Dejaba encender el control sin ninguna IP, o quitar/desactivar la última, y todos quedaban por fuera                                                         | No deja encenderlo sin una IP activa ni quitar la última mientras está encendido |
+| El registro guardaba la hora de la base (UTC en este servidor)                                                                                               | Hora local                                                                       |
+| «Vaciar registro» borraba todo (TRUNCATE)                                                                                                                    | «Borrar anteriores al Desde» conserva lo reciente                                |
+| Revocaba el acceso con el campo adicional `acceso` del usuario                                                                                               | No existe en mercaboy; queda pendiente si se necesita                            |
 
 Pendiente para las etapas siguientes: perfiles de horario, usuarios y horarios, «Mi horario», el
 bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 horas».
@@ -6645,16 +6670,16 @@ bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 hora
 Nuevo en erp-node: Administración → Perfiles de horario, con la semana de cada perfil y la
 franja de cada día (marcaciones esperadas de Control de tiempo). Usa las tablas de IA1.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Guardar un día borraba sus franjas y las creaba con varias peticiones sueltas: un error a la mitad dejaba el día vacío | Todo el día (o los días elegidos) se guarda en una transacción |
-| Solo se editaba un día a la vez | Se puede guardar la misma franja para varios días (p. ej. lunes a viernes) |
-| Entrada/salida obligatorias, descansos en pareja y marcaciones dentro de la franja solo se revisaban en el navegador | Se revisan también en el servidor (también entrada antes de salida y tolerancias 0–600 enteras) |
-| Eliminaba perfiles con usuarios asignados (quedaban sin horario y, con el control por horario encendido, sin poder entrar) o usados por jornadas de nómina | No deja eliminarlos; pide reasignar primero |
-| No había cómo cambiar el nombre ni la descripción del perfil | Se cambian desde la pantalla |
-| Nombres de perfil repetidos | No se repiten |
-| La fecha de creación quedaba en la hora de la base (UTC) | Hora local |
-| Emitía el evento `CambioHorario` por WebSocket | No hay quién lo escuche en erp-node; queda pendiente si se necesita |
+| Comportamiento del ERP clásico                                                                                                                             | erp-node                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Guardar un día borraba sus franjas y las creaba con varias peticiones sueltas: un error a la mitad dejaba el día vacío                                     | Todo el día (o los días elegidos) se guarda en una transacción                                  |
+| Solo se editaba un día a la vez                                                                                                                            | Se puede guardar la misma franja para varios días (p. ej. lunes a viernes)                      |
+| Entrada/salida obligatorias, descansos en pareja y marcaciones dentro de la franja solo se revisaban en el navegador                                       | Se revisan también en el servidor (también entrada antes de salida y tolerancias 0–600 enteras) |
+| Eliminaba perfiles con usuarios asignados (quedaban sin horario y, con el control por horario encendido, sin poder entrar) o usados por jornadas de nómina | No deja eliminarlos; pide reasignar primero                                                     |
+| No había cómo cambiar el nombre ni la descripción del perfil                                                                                               | Se cambian desde la pantalla                                                                    |
+| Nombres de perfil repetidos                                                                                                                                | No se repiten                                                                                   |
+| La fecha de creación quedaba en la hora de la base (UTC)                                                                                                   | Hora local                                                                                      |
+| Emitía el evento `CambioHorario` por WebSocket                                                                                                             | No hay quién lo escuche en erp-node; queda pendiente si se necesita                             |
 
 ## Control de acceso · IA3a Horarios de usuarios y «Mi horario» (users_schedule.php, my_schedule.php)
 
@@ -6662,13 +6687,13 @@ Nuevo en erp-node: Administración → Horarios de usuarios (perfil, horario pro
 encender/apagar) y Personas → Mi horario (cada usuario ve su semana y si está dentro ahora).
 El bloqueo por horario al entrar, el aviso antes del cierre y las opciones de 24 horas van en IA3b.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Revisaba el horario con la hora de la base (UTC en este servidor): dejaba entrar o bloqueaba cinco horas corrido | Hora local |
-| Guardaba franjas propias a quien tenía perfil; no se usaban y no avisaba | Pide pasar a horario propio primero |
-| Franjas propias encimadas (08–13 y 12–15) | Se rechazan; se guardan varias franjas y varios días de una vez, en una transacción |
-| La fecha del horario quedaba en la hora de la base | Hora local |
-| Listaba también usuarios inactivos | Solo usuarios activos de la entidad |
+| Comportamiento del ERP clásico                                                                                   | erp-node                                                                            |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Revisaba el horario con la hora de la base (UTC en este servidor): dejaba entrar o bloqueaba cinco horas corrido | Hora local                                                                          |
+| Guardaba franjas propias a quien tenía perfil; no se usaban y no avisaba                                         | Pide pasar a horario propio primero                                                 |
+| Franjas propias encimadas (08–13 y 12–15)                                                                        | Se rechazan; se guardan varias franjas y varios días de una vez, en una transacción |
+| La fecha del horario quedaba en la hora de la base                                                               | Hora local                                                                          |
+| Listaba también usuarios inactivos                                                                               | Solo usuarios activos de la entidad                                                 |
 
 ## Control de acceso · IA3b Bloqueo por horario, aviso y cierre de la sesión (afterLogin, check_session.php, setup.php)
 
@@ -6678,45 +6703,45 @@ el horario; la sesión vence al terminar la franja, la web avisa los últimos mi
 regresiva y al llegar a cero lleva al ingreso con el motivo. Todo apagado hasta que el
 administrador lo encienda.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| El horario solo se revisaba si el control por IP estaba encendido | Son independientes: cada uno con su interruptor |
-| «Cualquier IP» saltaba también el horario | Solo salta la revisión de IP |
-| Un horario apagado bloqueaba al usuario (no encontraba franjas activas) | Apagado = sin restricción de horario, como dice la pantalla |
-| Dejaba encender el control con usuarios sin horario: quedaban por fuera | No deja, salvo con «Acceso 24 horas» para quien no tenga horario (se les asigna al entrar) |
-| «Todos con 24 horas» era una opción guardada que se aplicaba en cada guardado | Es una acción con confirmación; la opción queda en 0 |
-| La revisión de la sesión usaba la hora de la base (UTC) | Hora local; la cuenta regresiva usa el reloj del servidor |
-| Si el usuario solo tenía acceso un día y ya pasó, no decía el próximo | «Próximo acceso: el próximo viernes de 06:00 a 08:00» |
+| Comportamiento del ERP clásico                                                | erp-node                                                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| El horario solo se revisaba si el control por IP estaba encendido             | Son independientes: cada uno con su interruptor                                            |
+| «Cualquier IP» saltaba también el horario                                     | Solo salta la revisión de IP                                                               |
+| Un horario apagado bloqueaba al usuario (no encontraba franjas activas)       | Apagado = sin restricción de horario, como dice la pantalla                                |
+| Dejaba encender el control con usuarios sin horario: quedaban por fuera       | No deja, salvo con «Acceso 24 horas» para quien no tenga horario (se les asigna al entrar) |
+| «Todos con 24 horas» era una opción guardada que se aplicaba en cada guardado | Es una acción con confirmación; la opción queda en 0                                       |
+| La revisión de la sesión usaba la hora de la base (UTC)                       | Hora local; la cuenta regresiva usa el reloj del servidor                                  |
+| Si el usuario solo tenía acceso un día y ya pasó, no decía el próximo         | «Próximo acceso: el próximo viernes de 06:00 a 08:00»                                      |
 
 Pendiente menor: alargar o apagar el horario de alguien con la sesión abierta no alarga su
 sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortarlo sí la acorta.
 
 ## Correo CO1: cuentas y proveedores (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| Módulo nuevo de cuentas de correo (SMTP, Microsoft 365 Graph y Google Workspace con cuenta de servicio), tablas propias `llx_erp_correo_*` (script `sql/2026-12-11_correo.sql`). | Hecho |
-| Los secretos (clave SMTP, secreto de la aplicación, llave de la cuenta de servicio) se guardan cifrados con la llave de la instancia y nunca vuelven al navegador. | Hecho |
-| Asignación de la cuenta de envío por tipo de documento, con cuenta por defecto. | Hecho |
+| Tema                                                                                                                                                                                                            | Estado        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Módulo nuevo de cuentas de correo (SMTP, Microsoft 365 Graph y Google Workspace con cuenta de servicio), tablas propias `llx_erp_correo_*` (script `sql/2026-12-11_correo.sql`).                                | Hecho         |
+| Los secretos (clave SMTP, secreto de la aplicación, llave de la cuenta de servicio) se guardan cifrados con la llave de la instancia y nunca vuelven al navegador.                                              | Hecho         |
+| Asignación de la cuenta de envío por tipo de documento, con cuenta por defecto.                                                                                                                                 | Hecho         |
 | Los 9 envíos existentes (facturas, presupuestos, retenciones, documento soporte, nómina, desprendibles, dotación, pedidos a terceros) siguen usando `CorreoDolibarrService` (constantes MAIN_MAIL_*) hasta CO4. | Pendiente CO4 |
-| Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5). | Pendiente |
+| Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5).                                                                                                                                    | Pendiente     |
 
 ## Correo CO2: cola e historial (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| `CorreoService.encolar()` (API pública del dominio correo): valida destinatarios y tamaño de adjuntos según el proveedor, copia los adjuntos en `DOL_DATA_ROOT/erp_correo/AAAA/MM/<uuid>/` y guarda el envío en `llx_erp_correo_envio`. | Hecho |
-| Cola (`CORREO_COLA`, encendida; cada `CORREO_COLA_INTERVALO_SEGUNDOS`=30 s y al encolar): toma cada envío con un UPDATE condicionado (dos instancias no lo mandan dos veces), reintenta los errores temporales a 1, 5, 30 min y 2 h; al quinto intento o con un error permanente queda «Falló». Un envío «enviando» por más de 10 min vuelve a la cola. | Hecho |
-| Administración › Envíos de correo: historial por fechas, tipo y estado, detalle con el mensaje tal como salió (iframe con sandbox) y descarga de adjuntos, reenviar (crea un envío nuevo) y cancelar pendientes; «Nuevo correo» escrito a mano. | Hecho |
-| Limpieza de adjuntos viejos de `erp_correo` (no se borran por ahora). | Pendiente |
-| Historial en la ficha de cada documento (`CorreoService.deDocumento`) se conecta en CO4. | Pendiente CO4 |
+| Tema                                                                                                                                                                                                                                                                                                                                                    | Estado        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `CorreoService.encolar()` (API pública del dominio correo): valida destinatarios y tamaño de adjuntos según el proveedor, copia los adjuntos en `DOL_DATA_ROOT/erp_correo/AAAA/MM/<uuid>/` y guarda el envío en `llx_erp_correo_envio`.                                                                                                                 | Hecho         |
+| Cola (`CORREO_COLA`, encendida; cada `CORREO_COLA_INTERVALO_SEGUNDOS`=30 s y al encolar): toma cada envío con un UPDATE condicionado (dos instancias no lo mandan dos veces), reintenta los errores temporales a 1, 5, 30 min y 2 h; al quinto intento o con un error permanente queda «Falló». Un envío «enviando» por más de 10 min vuelve a la cola. | Hecho         |
+| Administración › Envíos de correo: historial por fechas, tipo y estado, detalle con el mensaje tal como salió (iframe con sandbox) y descarga de adjuntos, reenviar (crea un envío nuevo) y cancelar pendientes; «Nuevo correo» escrito a mano.                                                                                                         | Hecho         |
+| Limpieza de adjuntos viejos de `erp_correo` (no se borran por ahora).                                                                                                                                                                                                                                                                                   | Pendiente     |
+| Historial en la ficha de cada documento (`CorreoService.deDocumento`) se conecta en CO4.                                                                                                                                                                                                                                                                | Pendiente CO4 |
 
 ## Correo CO3: plantillas (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| Administración › Plantillas de correo sobre `llx_c_email_templates` (las mismas del ERP clásico): por tipo de documento, predeterminada única por tipo, activa, privada («solo para mí»), adjuntar el documento; editor HTML con formato, variables y vista previa con datos de ejemplo. Script `sql/2026-12-11_correo-plantillas.sql` (GRANT). | Hecho |
-| Tipos nuevos de plantilla propios del ERP: `erp_nota_credito_send`, `erp_recibo_caja_send`, `erp_egreso_send`, `erp_general_send`; los demás usan los de Dolibarr (`facture_send`, `propal_send`, `order_send`, `order_supplier_send`, `invoice_supplier_send`, `nomina_send`, `all`). | Hecho |
-| Variables compatibles con las plantillas del ERP clásico: las de Dolibarr (`__THIRDPARTY_NAME__`, `__[MAIN_INFO_SOCIETE_NOM]__`, `__TOTAL_TTC_FMT__`…) y las de la PLANTILLA_FACTURA de integros (`_EMISOR_`, `_VALOR_`…). Los valores se escapan en el HTML (el ERP clásico no los escapaba). | Hecho |
-| Las plantillas de fábrica de Dolibarr (entity 0, nombre «(Clave)», con textos `__(Traducción)__`) no se muestran. | Decisión |
-| Si un tipo no tiene plantilla, `componer` usa una sugerida (diseño propio por tipo). Los envíos reales la usarán desde CO4. | Pendiente CO4 |
+| Tema                                                                                                                                                                                                                                                                                                                                            | Estado        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Administración › Plantillas de correo sobre `llx_c_email_templates` (las mismas del ERP clásico): por tipo de documento, predeterminada única por tipo, activa, privada («solo para mí»), adjuntar el documento; editor HTML con formato, variables y vista previa con datos de ejemplo. Script `sql/2026-12-11_correo-plantillas.sql` (GRANT). | Hecho         |
+| Tipos nuevos de plantilla propios del ERP: `erp_nota_credito_send`, `erp_recibo_caja_send`, `erp_egreso_send`, `erp_general_send`; los demás usan los de Dolibarr (`facture_send`, `propal_send`, `order_send`, `order_supplier_send`, `invoice_supplier_send`, `nomina_send`, `all`).                                                          | Hecho         |
+| Variables compatibles con las plantillas del ERP clásico: las de Dolibarr (`__THIRDPARTY_NAME__`, `__[MAIN_INFO_SOCIETE_NOM]__`, `__TOTAL_TTC_FMT__`…) y las de la PLANTILLA_FACTURA de integros (`_EMISOR_`, `_VALOR_`…). Los valores se escapan en el HTML (el ERP clásico no los escapaba).                                                  | Hecho         |
+| Las plantillas de fábrica de Dolibarr (entity 0, nombre «(Clave)», con textos `__(Traducción)__`) no se muestran.                                                                                                                                                                                                                               | Decisión      |
+| Si un tipo no tiene plantilla, `componer` usa una sugerida (diseño propio por tipo). Los envíos reales la usarán desde CO4.                                                                                                                                                                                                                     | Pendiente CO4 |
