@@ -1589,3 +1589,7 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Correo CO4d nómina publicada (2026-12-11):** con la autorización del usuario, desprendibles y
   avisos de dotación por la cola de correo (d4d83fb, mezcla ba88860). Health ok; rutas de correo de
   desprendibles 401/403 sin sesión; la web trae el panel nuevo; sin errores en pm2. Sin GRANT.
+
+- **Correo CO5a envío masivo de facturas publicada (2026-12-11):** con la autorización del
+  usuario (d49bd0f). Health ok; `GET /api/web/correo/lotes/:lote` 401 sin sesión; la web trae el
+  panel `erp-envio-masivo`; sin errores en pm2. Sin GRANT.
