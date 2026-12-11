@@ -345,6 +345,17 @@ export class FacturasWebService {
     };
   }
 
+  /** Datos para enviar la factura por correo (FacturasCorreoService): cabecera, CUFE y correo. */
+  async paraCorreo(actor: UsuarioAutenticado, id: number) {
+    const f = await this.factura(actor, id);
+    const [dian, email, empresa] = await Promise.all([
+      this.repositorio.dian(id),
+      this.documentosDian.correoTercero(f.idTercero),
+      this.constantes.valores(['MAIN_INFO_SOCIETE_NOM']),
+    ]);
+    return { factura: f, dian, email, empresa: empresa.get('MAIN_INFO_SOCIETE_NOM') ?? '' };
+  }
+
   // ── DIAN: envíos y ZIP ──────────────────────────────────────────────────────────────────
 
   /** Envíos de la factura al facturador, del más reciente al primero, con la respuesta leída. */

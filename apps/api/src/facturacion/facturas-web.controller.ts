@@ -32,6 +32,7 @@ import {
   CostosFacturaWebService,
   type CostosUtilidadFactura,
   FacturaContableWebService,
+  FacturasCorreoService,
   FacturasWebService,
   type MovimientosFactura,
   type NotaCreditoWebRegistrada,
@@ -42,6 +43,7 @@ import {
   type FichaFacturaWeb,
   type TienePermisoFactura,
 } from '@erp/domain/facturacion';
+import type { CorreoEncolado, PreparacionCorreo } from '@erp/domain/correo';
 
 /** Facturas de venta de la aplicación web (apps/web, ADR 0009). Solo consulta. */
 @ApiTags('Web: facturas de venta')
@@ -56,6 +58,7 @@ export class FacturasWebController {
     private readonly costosEdicion: CostosFacturaWebService,
     private readonly notas: NotasCreditoWebService,
     private readonly sesiones: SesionWebService,
+    private readonly correo: FacturasCorreoService,
   ) {}
 
   private async tiene(actor: UsuarioAutenticado): Promise<TienePermisoFactura> {
@@ -279,6 +282,47 @@ export class FacturasWebController {
       type: 'application/zip',
       disposition: `attachment; filename*=UTF-8''${encodeURIComponent(r.nombre)}`,
     });
+  }
+
+  @Get(':id/correo')
+  @ApiOperation({
+    summary: 'Panel «Enviar por correo»: destinatario, plantilla compuesta, adjuntos e historial',
+  })
+  @ApiResponse({ status: 409, description: '{ error } factura en borrador' })
+  prepararCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Query('plantilla') plantilla?: string,
+  ): Promise<PreparacionCorreo> {
+    const p = Number(plantilla);
+    return this.correo.preparar(actor, id, plantilla && Number.isInteger(p) && p > 0 ? p : null);
+  }
+
+  @Post(':id/correo')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Deja la factura en la cola de correo con el PDF y/o el ZIP de la DIAN',
+  })
+  @ApiBody({
+    schema: {
+      example: {
+        para: ['cliente@ejemplo.com'],
+        cc: [],
+        cco: [],
+        asunto: 'Factura FE-1001',
+        html: '<p>Hola…</p>',
+        adjuntos: ['pdf', 'zip'],
+      },
+    },
+  })
+  @ApiResponse({ status: 400, description: '{ error } destinatario, asunto o cuenta' })
+  @ApiResponse({ status: 502, description: '{ error } el facturador no entregó el ZIP' })
+  enviarCorreo(
+    @UsuarioActual() actor: UsuarioAutenticado,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() cuerpo: unknown,
+  ): Promise<CorreoEncolado> {
+    return this.correo.enviar(actor, id, cuerpo);
   }
 
   @Get(':id/dian/envios')

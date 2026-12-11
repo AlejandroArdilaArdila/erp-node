@@ -6720,3 +6720,16 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Variables compatibles con las plantillas del ERP clásico: las de Dolibarr (`__THIRDPARTY_NAME__`, `__[MAIN_INFO_SOCIETE_NOM]__`, `__TOTAL_TTC_FMT__`…) y las de la PLANTILLA_FACTURA de integros (`_EMISOR_`, `_VALOR_`…). Los valores se escapan en el HTML (el ERP clásico no los escapaba). | Hecho |
 | Las plantillas de fábrica de Dolibarr (entity 0, nombre «(Clave)», con textos `__(Traducción)__`) no se muestran. | Decisión |
 | Si un tipo no tiene plantilla, `componer` usa una sugerida (diseño propio por tipo). Los envíos reales la usarán desde CO4. | Pendiente CO4 |
+
+## Correo CO4a: enviar facturas y notas crédito (2026-12-11)
+
+| Tema | Estado |
+| --- | --- |
+| `EnvioDocumentoService` (dominio correo): servicio común para enviar cualquier documento. El dominio dueño entrega destinatario sugerido, variables y adjuntos posibles; el servicio arma remitente, plantilla (elegida, predeterminada o sugerida), historial del documento y deja el correo en la cola. Panel web reutilizable `erp-enviar-correo` (en panel propio o dentro de la ficha). | Hecho |
+| Ficha de factura y de nota crédito: botón «Enviar» (M) que abre la pestaña «Correo» con Para (correo del tercero), CC/CCO, plantilla, asunto, adjuntos (PDF y ZIP de la DIAN; el ZIP solo se marca si la DIAN la aceptó), mensaje editable con vista previa e historial de envíos. Rutas `GET/POST /api/web/facturas/:id/correo`. | Hecho |
+| Las plantillas de «todos los documentos» (`all`, como la PLANTILLA_FACTURA de integros) se pueden elegir pero no se proponen solas: se propone la del tipo o la sugerida. | Decisión |
+| Una plantilla del ERP clásico sin «adjuntar archivos» deja los adjuntos sin marcar (se pueden marcar a mano). | Decisión |
+| Permiso para enviar: el de ver facturas (`facture.lire`), como Dolibarr sin permisos avanzados. Con `MAIN_USE_ADVANCED_PERMS`, Dolibarr pide `facture.invoice_advance.send`; no se replica todavía. | Pendiente |
+| Si el facturador no entrega el ZIP, el envío se rechaza con su mensaje y no se encola nada (no se envía a medias). | Hecho |
+| El envío del POS (`enviarFactura`, contrato apipos) sigue saliendo por la configuración de correo del ERP clásico y de forma inmediata: pasarlo a la cola cambiaría su respuesta (hoy confirma que salió). Se decide con el equipo del POS. | Pendiente |
+| Sugerir también los correos de los contactos del tercero (están en el dominio terceros, que depende de facturación). | Pendiente |

@@ -8,6 +8,12 @@ export {
   separarCorreos,
   textoAHtml,
 } from './correo.service.js';
+export {
+  type DocumentoCorreo,
+  EnvioDocumentoService,
+  type EnvioDocumentoEntrada,
+  type PreparacionCorreo,
+} from './envio-documento.service.js';
 export { ESTADOS_ENVIO, type EstadoEnvio } from './envios-correo.repositorio.js';
 export {
   type ConexionVisible,
