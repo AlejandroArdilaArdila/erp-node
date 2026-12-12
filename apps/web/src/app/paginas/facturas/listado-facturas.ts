@@ -110,11 +110,11 @@ const opciones = (m: Record<string | number, string>) =>
     <header class="cabecera">
       <h1><mat-icon>receipt</mat-icon> Facturas de venta</h1>
       <span class="total">{{ c.datos().count }} facturas</span>
+      <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
-    <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     @if (kpisActivos()) {
       <erp-indicadores-listado
         [indicadores]="indicadores()"
@@ -414,8 +414,9 @@ const opciones = (m: Record<string | number, string>) =>
     }
     .cabecera {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
+      gap: 0.5rem 1rem;
     }
     h1 {
       display: flex;

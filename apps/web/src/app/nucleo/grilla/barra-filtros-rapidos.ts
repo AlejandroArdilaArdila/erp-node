@@ -57,47 +57,58 @@ import {
     }
   `,
   styles: `
+    /* Controles segmentados compactos: botones pegados, una sola fila cuando cabe. */
     :host {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.5rem 1.25rem;
+      gap: 0.35rem 1rem;
     }
     .grupo {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.3rem;
     }
     .fechas mat-icon {
       color: var(--mat-sys-on-surface-variant);
-      font-size: 1.2rem;
-      width: 1.2rem;
-      height: 1.2rem;
+      font-size: 1.1rem;
+      width: 1.1rem;
+      height: 1.1rem;
+      margin-right: 0.3rem;
     }
     .opcion {
-      padding: 0.3rem 0.75rem;
+      padding: 0.15rem 0.6rem;
       border: 1px solid var(--mat-sys-outline-variant);
       background: var(--mat-sys-surface);
       color: var(--mat-sys-on-surface-variant);
-      font: var(--mat-sys-label-large);
+      font: var(--mat-sys-label-medium);
+      line-height: 1.5rem;
+      white-space: nowrap;
       cursor: pointer;
+    }
+    .opcion + .opcion {
+      margin-left: -1px;
     }
     .opcion:hover {
       background: var(--mat-sys-surface-container-high);
       color: var(--mat-sys-on-surface);
     }
     .opcion:focus-visible {
+      position: relative;
+      z-index: 2;
       outline: 2px solid var(--mat-sys-primary);
       outline-offset: 1px;
     }
     .opcion.activa {
+      position: relative;
+      z-index: 1;
       background: var(--mat-sys-secondary-container);
       border-color: var(--mat-sys-primary);
       color: var(--mat-sys-on-secondary-container);
       font-weight: 600;
     }
     .propio {
+      margin-left: 0.5rem;
       font-size: 0.8rem;
       font-style: italic;
       color: var(--mat-sys-on-surface-variant);
