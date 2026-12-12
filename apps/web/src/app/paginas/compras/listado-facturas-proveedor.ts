@@ -124,42 +124,11 @@ const opciones = (m: Record<string | number, string>) =>
     <header class="cabecera">
       <h1><mat-icon>request_page</mat-icon> Facturas de proveedor</h1>
       <span class="total">{{ c.datos().count }} facturas</span>
-      <span class="espacio"></span>
-      @if (puedeCrear()) {
-        <button
-          mat-stroked-button
-          erpAtajo="A"
-          erpAtajoEtiqueta="Pagar a proveedor"
-          (click)="pagar()"
-        >
-          <mat-icon>payments</mat-icon> Pagar a proveedor
-        </button>
-        <button
-          mat-stroked-button
-          erpAtajo="R"
-          erpAtajoEtiqueta="Nueva nota crédito"
-          (click)="nueva(true)"
-          [disabled]="creando()"
-        >
-          <mat-icon>undo</mat-icon> Nueva nota crédito
-        </button>
-        <button
-          mat-stroked-button
-          erpAtajo="X"
-          erpAtajoEtiqueta="Cargar el XML de la DIAN"
-          (click)="cargarXml()"
-        >
-          <mat-icon>upload_file</mat-icon> Cargar XML
-        </button>
-        <button mat-flat-button erpAtajo="N" (click)="nueva()" [disabled]="creando()">
-          <mat-icon>note_add</mat-icon> Nueva factura
-        </button>
-      }
+      <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
-    <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     @if (kpisActivos()) {
       <erp-indicadores-listado
         [indicadores]="indicadores()"
@@ -212,6 +181,36 @@ const opciones = (m: Record<string | number, string>) =>
                 nombre="documentos soporte"
                 (abrir)="masivo.set($event)"
               />
+              @if (puedeCrear()) {
+                <button
+                  mat-stroked-button
+                  erpAtajo="A"
+                  erpAtajoEtiqueta="Pagar a proveedor"
+                  (click)="pagar()"
+                >
+                  <mat-icon>payments</mat-icon> Pagar a proveedor
+                </button>
+                <button
+                  mat-stroked-button
+                  erpAtajo="D"
+                  erpAtajoEtiqueta="Nueva nota crédito"
+                  (click)="nueva(true)"
+                  [disabled]="creando()"
+                >
+                  <mat-icon>undo</mat-icon> Nueva nota crédito
+                </button>
+                <button
+                  mat-stroked-button
+                  erpAtajo="X"
+                  erpAtajoEtiqueta="Cargar el XML de la DIAN"
+                  (click)="cargarXml()"
+                >
+                  <mat-icon>upload_file</mat-icon> Cargar XML
+                </button>
+                <button mat-flat-button erpAtajo="N" (click)="nueva()" [disabled]="creando()">
+                  <mat-icon>note_add</mat-icon> Nueva factura
+                </button>
+              }
             </erp-barra-grilla>
           </ng-template>
           <e-columns>
@@ -451,10 +450,17 @@ const opciones = (m: Record<string | number, string>) =>
       height: calc(100dvh - var(--alto-barra, 56px) - 1.5rem);
       min-height: 26rem;
     }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button,
+    erp-boton-envio-masivo {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
     .cabecera {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
+      gap: 0.5rem 1rem;
     }
     h1 {
       display: flex;
@@ -468,9 +474,6 @@ const opciones = (m: Record<string | number, string>) =>
     }
     .total {
       color: var(--mat-sys-on-surface-variant);
-    }
-    .espacio {
-      flex: 1;
     }
     .error {
       display: flex;
