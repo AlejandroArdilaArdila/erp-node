@@ -77,7 +77,7 @@ import {
       margin-right: 0.3rem;
     }
     .opcion {
-      padding: 0.15rem 0.6rem;
+      padding: 0.15rem 0.5rem;
       border: 1px solid var(--mat-sys-outline-variant);
       background: var(--mat-sys-surface);
       color: var(--mat-sys-on-surface-variant);

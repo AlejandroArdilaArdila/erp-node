@@ -530,10 +530,6 @@ export class ListadoFacturas implements OnInit {
       filtros: { tipo: { tipo: 'lista', valores: ['2'] }, estado: null },
     },
     {
-      etiqueta: 'Anticipos',
-      filtros: { tipo: { tipo: 'lista', valores: ['3'] }, estado: null },
-    },
-    {
       etiqueta: 'Pendientes de pago',
       filtros: { tipo: null, estado: { tipo: 'lista', valores: ['pendiente', 'parcial'] } },
     },

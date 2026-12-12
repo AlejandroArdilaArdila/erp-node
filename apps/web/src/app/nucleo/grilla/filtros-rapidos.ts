@@ -27,7 +27,6 @@ export const SEGMENTOS_FECHA: ReadonlyArray<{ id: SegmentoFecha; etiqueta: strin
   { id: 'semana', etiqueta: 'Esta semana' },
   { id: 'mes', etiqueta: 'Este mes' },
   { id: 'mes-anterior', etiqueta: 'Mes anterior' },
-  { id: 'trimestre', etiqueta: 'Este trimestre' },
   { id: 'anio', etiqueta: 'Este año' },
 ];
 
