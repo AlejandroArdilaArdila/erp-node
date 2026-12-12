@@ -44,6 +44,7 @@ import {
 } from './pedidos-api';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
+import { Conteo } from '../../nucleo/conteo';
 
 type FilaGrilla = Omit<PedidoFila, 'totalSinIva' | 'iva' | 'total'> & {
   totalSinIva: number;
@@ -72,6 +73,7 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
 @Component({
   selector: 'erp-pedidos',
   imports: [
+    Conteo,
     BotonEnvioMasivo,
     EnvioMasivo,
     Atajo,
@@ -91,7 +93,7 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
   template: `
     <header class="cabecera">
       <h1><mat-icon>inbox</mat-icon> Pedidos</h1>
-      <span class="total">{{ c.datos().count }} pedidos</span>
+      <span class="total">{{ c.datos().count | conteo: 'pedido' : 'pedidos' }}</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
         <button mat-flat-button erpAtajo="N" (click)="nuevo()">

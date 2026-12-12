@@ -77,6 +77,7 @@ import {
 } from './pedido-sugeridas';
 import { celdaDestino, esTeclaDeNavegacion } from './navegacion-celdas';
 import { CeldaProducto } from '../../nucleo/celda-producto';
+import { Conteo } from '../../nucleo/conteo';
 
 const NUMEROS = [
   'precioMostrado',
@@ -134,6 +135,7 @@ const cantidad = (n: number | null | undefined) =>
 @Component({
   selector: 'erp-compras-sugeridas',
   imports: [
+    Conteo,
     CeldaProducto,
     GridModule,
     Atajo,
@@ -161,7 +163,7 @@ const cantidad = (n: number | null | undefined) =>
   template: `
     <header class="cabecera">
       <h1><mat-icon>tips_and_updates</mat-icon> Compras sugeridas</h1>
-      <span class="total">{{ c.datos().count }} productos</span>
+      <span class="total">{{ c.datos().count | conteo: 'producto' : 'productos' }}</span>
       <span class="espacio"></span>
       @if (op(); as o) {
         <span

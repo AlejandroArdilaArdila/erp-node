@@ -43,6 +43,7 @@ import {
   type TerceroFicha,
   type TerceroFila,
 } from './terceros-api';
+import { Conteo } from '../../nucleo/conteo';
 
 /**
  * Listado de terceros (reemplaza societe/list.php y list_societeAG.php de integros). Grilla de
@@ -52,6 +53,7 @@ import {
 @Component({
   selector: 'erp-listado-terceros',
   imports: [
+    Conteo,
     Atajo,
     GridModule,
     ClicFila,
@@ -69,7 +71,7 @@ import {
   template: `
     <header class="cabecera">
       <h1><mat-icon>badge</mat-icon> Clientes y proveedores</h1>
-      <span class="total">{{ datos().count }} terceros</span>
+      <span class="total">{{ datos().count | conteo: 'tercero' : 'terceros' }}</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
         <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">

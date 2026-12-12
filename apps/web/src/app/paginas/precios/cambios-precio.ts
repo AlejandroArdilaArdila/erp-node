@@ -47,6 +47,7 @@ import {
   PreciosApi,
 } from './precios-api';
 import { CeldaProducto } from '../../nucleo/celda-producto';
+import { Conteo } from '../../nucleo/conteo';
 
 type FilaGrilla = Omit<
   CambioPrecioFila,
@@ -84,6 +85,7 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
 @Component({
   selector: 'erp-cambios-precio',
   imports: [
+    Conteo,
     CeldaProducto,
     Atajo,
     BarraGrilla,
@@ -333,7 +335,7 @@ const numero = (t: string | null): number | null => (t === null || t === '' ? nu
         </e-columns>
       </ejs-grid>
     </div>
-    <p class="pie">{{ c.datos().count }} cambios de precio</p>
+    <p class="pie">{{ c.datos().count | conteo: 'cambio de precio' : 'cambios de precio' }}</p>
 
     @if (abierto(); as f) {
       <erp-panel-lateral

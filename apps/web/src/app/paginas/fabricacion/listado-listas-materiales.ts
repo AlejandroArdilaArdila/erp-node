@@ -49,6 +49,7 @@ import {
   textoTipo,
   TIPOS_LISTA,
 } from './textos-lista-materiales';
+import { Conteo } from '../../nucleo/conteo';
 
 /** Fila de la grilla: cantidad como número y fechas como Date (solo para mostrarlas). */
 type Fila = Omit<ListaMaterialesFila, 'cantidad' | 'creado' | 'validado' | 'modificado'> & {
@@ -75,6 +76,7 @@ const aFila = (f: ListaMaterialesFila): Fila => ({
 @Component({
   selector: 'erp-listado-listas-materiales',
   imports: [
+    Conteo,
     Atajo,
     GridModule,
     ClicFila,
@@ -91,7 +93,7 @@ const aFila = (f: ListaMaterialesFila): Fila => ({
   template: `
     <header class="cabecera">
       <h1><mat-icon>account_tree</mat-icon> Listas de materiales</h1>
-      <span class="total">{{ c.datos().count }} listas</span>
+      <span class="total">{{ c.datos().count | conteo: 'lista' : 'listas' }}</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
         <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">

@@ -54,6 +54,7 @@ import {
 } from './facturas-api';
 import { FichaFacturaComponente } from './ficha-factura';
 import { MetodosPagoCelda } from './metodos-pago-celda';
+import { Conteo } from '../../nucleo/conteo';
 
 type Fila = Omit<
   FacturaFila,
@@ -90,6 +91,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-facturas',
   imports: [
+    Conteo,
     GridModule,
     ClicFila,
     MatIconModule,
@@ -109,7 +111,7 @@ const opciones = (m: Record<string | number, string>) =>
   template: `
     <header class="cabecera">
       <h1><mat-icon>receipt</mat-icon> Facturas de venta</h1>
-      <span class="total">{{ c.datos().count }} facturas</span>
+      <span class="total">{{ c.datos().count | conteo: 'factura' : 'facturas' }}</span>
       <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {

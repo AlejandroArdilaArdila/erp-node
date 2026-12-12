@@ -44,6 +44,7 @@ import {
 } from './presupuestos-api';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
+import { Conteo } from '../../nucleo/conteo';
 
 type FilaGrilla = Omit<PresupuestoFila, 'totalSinIva' | 'iva' | 'total'> & {
   totalSinIva: number;
@@ -69,6 +70,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
 @Component({
   selector: 'erp-presupuestos',
   imports: [
+    Conteo,
     BotonEnvioMasivo,
     EnvioMasivo,
     Atajo,
@@ -88,7 +90,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
   template: `
     <header class="cabecera">
       <h1><mat-icon>request_quote</mat-icon> Presupuestos</h1>
-      <span class="total">{{ c.datos().count }} presupuestos</span>
+      <span class="total">{{ c.datos().count | conteo: 'presupuesto' : 'presupuestos' }}</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
         <button mat-flat-button erpAtajo="N" (click)="nuevo()">

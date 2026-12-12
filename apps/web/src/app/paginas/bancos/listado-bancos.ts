@@ -42,6 +42,7 @@ import { FichaCuentaComponente } from './ficha-cuenta';
 import { FormularioCuenta } from './formulario-cuenta';
 import { MatButtonModule } from '@angular/material/button';
 import { SesionService } from '../../nucleo/sesion.service';
+import { Conteo } from '../../nucleo/conteo';
 
 type Fila = Omit<CuentaFila, 'saldo'> & { saldo: number };
 const aFila = (f: CuentaFila): Fila => ({ ...f, saldo: Number(f.saldo) });
@@ -55,6 +56,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-bancos',
   imports: [
+    Conteo,
     Atajo,
     GridModule,
     ClicFila,
@@ -72,7 +74,7 @@ const opciones = (m: Record<string | number, string>) =>
   template: `
     <header class="cabecera">
       <h1><mat-icon>account_balance</mat-icon> Bancos y cajas</h1>
-      <span class="total">{{ c.datos().count }} cuentas</span>
+      <span class="total">{{ c.datos().count | conteo: 'cuenta' : 'cuentas' }}</span>
       <span class="espacio"></span>
       @if (puedeConfigurar()) {
         <button mat-flat-button erpAtajo="N" (click)="nueva()"><mat-icon>add</mat-icon> Nueva cuenta</button>

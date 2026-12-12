@@ -48,6 +48,7 @@ import {
   textoTipoPuesto,
   TIPOS_PUESTO,
 } from './textos-puesto-trabajo';
+import { Conteo } from '../../nucleo/conteo';
 
 /** Fila de la grilla: tarifas como número y fechas como Date (solo para mostrarlas). */
 type Fila = Omit<PuestoTrabajoFila, 'tarifaOperario' | 'tarifaMaquina' | 'creado' | 'modificado'> & {
@@ -72,6 +73,7 @@ const aFila = (f: PuestoTrabajoFila): Fila => ({
 @Component({
   selector: 'erp-listado-puestos-trabajo',
   imports: [
+    Conteo,
     Atajo,
     GridModule,
     ClicFila,
@@ -88,7 +90,7 @@ const aFila = (f: PuestoTrabajoFila): Fila => ({
   template: `
     <header class="cabecera">
       <h1><mat-icon>precision_manufacturing</mat-icon> Puestos de trabajo</h1>
-      <span class="total">{{ c.datos().count }} puestos</span>
+      <span class="total">{{ c.datos().count | conteo: 'puesto' : 'puestos' }}</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
         <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">

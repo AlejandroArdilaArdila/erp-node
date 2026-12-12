@@ -45,6 +45,7 @@ import {
 } from './egresos-api';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
+import { Conteo } from '../../nucleo/conteo';
 
 const TIPOS_FILTRO: OpcionFiltro[] = [
   { valor: '1', texto: 'Pago' },
@@ -83,6 +84,7 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
 @Component({
   selector: 'erp-egresos',
   imports: [
+    Conteo,
     BotonEnvioMasivo,
     EnvioMasivo,
     AnticipoForm,
@@ -256,7 +258,7 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
       </ejs-grid>
     </div>
     <p class="pie">
-      Total de lo filtrado ({{ c.datos().count }} egresos):
+      Total de lo filtrado ({{ c.datos().count | conteo: 'egreso' : 'egresos' }}):
       <strong>{{ pesos(valorTotal()) }}</strong>
     </p>
 

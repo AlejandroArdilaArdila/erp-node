@@ -43,6 +43,7 @@ import {
   type ProductoFicha,
   type ProductoFila,
 } from './productos-api';
+import { Conteo } from '../../nucleo/conteo';
 
 /** Fila de la grilla: montos y cantidades como número (solo para mostrarlos con formato). */
 type FilaGrilla = Omit<
@@ -78,6 +79,7 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
 @Component({
   selector: 'erp-listado-productos',
   imports: [
+    Conteo,
     Atajo,
     GridModule,
     ClicFila,
@@ -95,7 +97,7 @@ const aNumero = (t: string | null) => (t === null ? null : Number(t));
   template: `
     <header class="cabecera">
       <h1><mat-icon>sell</mat-icon> Productos y servicios</h1>
-      <span class="total">{{ datos().count }} productos</span>
+      <span class="total">{{ datos().count | conteo: 'producto' : 'productos' }}</span>
       <span class="espacio"></span>
       @if (puedeCrear()) {
         <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">

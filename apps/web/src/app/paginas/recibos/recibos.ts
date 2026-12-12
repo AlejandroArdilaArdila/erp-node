@@ -38,6 +38,7 @@ import { ESTADOS_RECIBO as ESTADOS, FichaRecibo, TIPOS_RECIBO as TIPOS } from '.
 import { ORDENABLES_RECIBO, type ReciboFicha, type ReciboFila, RecibosApi } from './recibos-api';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
+import { Conteo } from '../../nucleo/conteo';
 
 const TIPOS_FILTRO: OpcionFiltro[] = [
   { valor: '1', texto: 'Abono' },
@@ -77,6 +78,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
 @Component({
   selector: 'erp-recibos',
   imports: [
+    Conteo,
     BotonEnvioMasivo,
     EnvioMasivo,
     Atajo,
@@ -234,7 +236,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
       </ejs-grid>
     </div>
     <p class="pie">
-      Total de lo filtrado ({{ c.datos().count }} recibos):
+      Total de lo filtrado ({{ c.datos().count | conteo: 'recibo' : 'recibos' }}):
       <strong>{{ pesos(valorTotal()) }}</strong>
     </p>
 

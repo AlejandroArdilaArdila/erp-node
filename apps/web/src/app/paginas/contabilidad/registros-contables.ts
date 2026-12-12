@@ -38,6 +38,7 @@ import {
   type TotalesLibro,
 } from './contabilidad-api';
 import { MovimientosLibro } from './movimientos-libro';
+import { Conteo } from '../../nucleo/conteo';
 
 type FilaCuenta = Omit<CuentaLibro, 'debito' | 'credito' | 'saldo'> & {
   debito: number;
@@ -59,6 +60,7 @@ const aFilaCuenta = (f: CuentaLibro): FilaCuenta => ({
 @Component({
   selector: 'erp-registros-contables',
   imports: [
+    Conteo,
     Atajo,
     FormsModule,
     MatButtonToggleModule,
@@ -173,7 +175,7 @@ const aFilaCuenta = (f: CuentaLibro): FilaCuenta => ({
         </ejs-grid>
       </div>
       <footer class="totales" aria-label="Totales de lo filtrado">
-        <span>{{ c.datos().count }} cuentas</span>
+        <span>{{ c.datos().count | conteo: 'cuenta' : 'cuentas' }}</span>
         <span class="espacio"></span>
         <span>Débito <strong>{{ pesos(totales().debito) }}</strong></span>
         <span>Crédito <strong>{{ pesos(totales().credito) }}</strong></span>

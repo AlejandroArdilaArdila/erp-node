@@ -45,6 +45,7 @@ import {
   PROVEEDORES_PROMOCION,
   TIPOS_PROMOCION,
 } from './promociones-api';
+import { Conteo } from '../../nucleo/conteo';
 
 type Fila = Omit<PromocionFila, 'inicio' | 'fin'> & { inicio: Date | null; fin: Date | null };
 const aFila = (f: PromocionFila): Fila => ({ ...f, inicio: aFecha(f.inicio), fin: aFecha(f.fin) });
@@ -60,6 +61,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-promociones',
   imports: [
+    Conteo,
     Atajo,
     GridModule,
     ClicFila,
@@ -77,7 +79,7 @@ const opciones = (m: Record<string | number, string>) =>
   template: `
     <header class="cabecera">
       <h1><mat-icon>local_offer</mat-icon> Promociones</h1>
-      <span class="total">{{ c.datos().count }} promociones</span>
+      <span class="total">{{ c.datos().count | conteo: 'promoción' : 'promociones' }}</span>
       @if (puedeCrear()) {
         <button mat-flat-button erpAtajo="N" (click)="nueva()"><mat-icon>add</mat-icon> Nueva promoción</button>
       }

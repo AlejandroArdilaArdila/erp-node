@@ -31,6 +31,7 @@ import {
   type TotalesLibro,
   urlDocumentoLibro,
 } from './contabilidad-api';
+import { Conteo } from '../../nucleo/conteo';
 
 type Fila = Omit<RegistroContable, 'debito' | 'credito'> & { debito: number; credito: number };
 const aFila = (f: RegistroContable): Fila => ({
@@ -47,7 +48,7 @@ const nombreTipo = (t: string | null) => (t ? (TIPOS_DOCUMENTO_LIBRO[t] ?? t) : 
  */
 @Component({
   selector: 'erp-movimientos-libro',
-  imports: [GridModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
+  imports: [Conteo, GridModule, BarraGrilla, FiltroColumnaComponente, VistaGrilla],
   providers: [PageService, SortService, FilterService, ToolbarService, ResizeService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -192,7 +193,7 @@ const nombreTipo = (t: string | null) => (t ? (TIPOS_DOCUMENTO_LIBRO[t] ?? t) : 
       </ejs-grid>
     </div>
     <footer class="totales" aria-label="Totales de lo filtrado">
-      <span>{{ c.datos().count }} movimientos</span>
+      <span>{{ c.datos().count | conteo: 'movimiento' : 'movimientos' }}</span>
       <span class="espacio"></span>
       <span>Débito <strong>{{ pesos(totales().debito) }}</strong></span>
       <span>Crédito <strong>{{ pesos(totales().credito) }}</strong></span>

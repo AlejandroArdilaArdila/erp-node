@@ -60,6 +60,7 @@ import { FichaFacturaProveedorComponente, type PestanaFactura } from './ficha-fa
 import { PagoAProveedor } from './pago-a-proveedor';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
+import { Conteo } from '../../nucleo/conteo';
 
 type Fila = Omit<
   FacturaProveedorFila,
@@ -101,6 +102,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-facturas-proveedor',
   imports: [
+    Conteo,
     BotonEnvioMasivo,
     EnvioMasivo,
     GridModule,
@@ -123,7 +125,7 @@ const opciones = (m: Record<string | number, string>) =>
   template: `
     <header class="cabecera">
       <h1><mat-icon>request_page</mat-icon> Compras</h1>
-      <span class="total">{{ c.datos().count }} facturas</span>
+      <span class="total">{{ c.datos().count | conteo: 'factura' : 'facturas' }}</span>
       <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {

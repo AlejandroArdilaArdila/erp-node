@@ -48,6 +48,7 @@ import { FichaOrdenCompraComponente } from './ficha-orden-compra';
 import { NuevaOrdenCompra } from './nueva-orden-compra';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
+import { Conteo } from '../../nucleo/conteo';
 
 type Fila = Omit<
   OrdenCompraFila,
@@ -85,6 +86,7 @@ const opciones = (m: Record<string | number, string>) =>
 @Component({
   selector: 'erp-listado-ordenes-compra',
   imports: [
+    Conteo,
     BotonEnvioMasivo,
     EnvioMasivo,
     Atajo,
@@ -105,7 +107,7 @@ const opciones = (m: Record<string | number, string>) =>
   template: `
     <header class="cabecera">
       <h1><mat-icon>shopping_bag</mat-icon> Órdenes de compra</h1>
-      <span class="total">{{ c.datos().count }} órdenes</span>
+      <span class="total">{{ c.datos().count | conteo: 'orden' : 'órdenes' }}</span>
       <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {

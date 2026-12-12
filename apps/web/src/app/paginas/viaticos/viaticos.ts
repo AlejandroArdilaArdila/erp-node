@@ -44,6 +44,7 @@ import {
   type ViaticoFila,
   ViaticosApi,
 } from './viaticos-api';
+import { Conteo } from '../../nucleo/conteo';
 
 type FilaGrilla = Omit<
   ViaticoFila,
@@ -70,6 +71,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
 @Component({
   selector: 'erp-viaticos',
   imports: [
+    Conteo,
     Atajo,
     BarraGrilla,
     ClicFila,
@@ -87,7 +89,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
   template: `
     <header class="cabecera">
       <h1><mat-icon>receipt_long</mat-icon> Gastos y viáticos</h1>
-      <span class="total">{{ c.datos().count }} viáticos</span>
+      <span class="total">{{ c.datos().count | conteo: 'viático' : 'viáticos' }}</span>
       @if (resumen(); as r) {
         <div class="tarjetas" aria-label="Resumen de viáticos">
           <div class="tarjeta" matTooltip="Solicitados que esperan aprobación">
