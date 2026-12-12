@@ -26,6 +26,8 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
@@ -74,6 +76,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
     Conteo,
     Atajo,
     BarraGrilla,
+    BarraFiltrosRapidos,
     ClicFila,
     FichaViatico,
     FiltroColumnaComponente,
@@ -114,12 +117,12 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
           </div>
         </div>
       }
-      @if (puedeCrear()) {
-        <button mat-flat-button erpAtajo="N" [disabled]="creando()" (click)="nuevo()">
-          <mat-icon>add</mat-icon> Nuevo viático
-        </button>
-      }
     </header>
+    <erp-barra-filtros-rapidos
+      [filtros]="c.filtros"
+      [opciones]="rapidas"
+      campoFecha="fechaSolicitud"
+    />
     @if (c.error() ?? errorResumen(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
@@ -159,7 +162,13 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
             (csv)="exportar('csv')"
             (recargar)="recargar()"
             (quitarFiltros)="c.filtros.limpiar()"
-          />
+          >
+            @if (puedeCrear()) {
+              <button mat-flat-button erpAtajo="N" [disabled]="creando()" (click)="nuevo()">
+                <mat-icon>add</mat-icon> Nuevo viático
+              </button>
+            }
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
           <e-column
@@ -296,6 +305,11 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
       align-items: center;
       gap: 0.75rem;
     }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
     .cabecera h1 {
       display: flex;
       align-items: center;
@@ -363,6 +377,16 @@ export class ViaticosPagina {
 
   protected readonly pesos = (v: string | number): string => formatoPesos(String(v));
   protected readonly estadosFiltro = ESTADOS_FILTRO;
+  /** Filtros rápidos por etapa del viático (el mismo filtro de la columna Estado). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todos', filtros: { estado: null } },
+    { etiqueta: 'Borradores', filtros: { estado: { tipo: 'lista', valores: ['0'] } } },
+    { etiqueta: 'Por aprobar', filtros: { estado: { tipo: 'lista', valores: ['1'] } } },
+    { etiqueta: 'Por desembolsar', filtros: { estado: { tipo: 'lista', valores: ['2'] } } },
+    { etiqueta: 'Sin legalizar', filtros: { estado: { tipo: 'lista', valores: ['3'] } } },
+    { etiqueta: 'Legalizados', filtros: { estado: { tipo: 'lista', valores: ['4'] } } },
+    { etiqueta: 'Anulados', filtros: { estado: { tipo: 'lista', valores: ['5'] } } },
+  ];
   protected readonly resumen = signal<ResumenViaticos | null>(null);
   protected readonly errorResumen = signal<string | null>(null);
   protected readonly diasAlerta = signal(15);
