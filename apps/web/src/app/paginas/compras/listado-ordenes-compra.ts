@@ -29,6 +29,8 @@ import { map } from 'rxjs';
 import { confirmar } from '../../nucleo/confirmacion';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -91,6 +93,7 @@ const opciones = (m: Record<string | number, string>) =>
     MatButtonModule,
     MatIconModule,
     BarraGrilla,
+    BarraFiltrosRapidos,
     FiltroColumnaComponente,
     VistaGrilla,
     PanelLateral,
@@ -103,12 +106,7 @@ const opciones = (m: Record<string | number, string>) =>
     <header class="cabecera">
       <h1><mat-icon>shopping_bag</mat-icon> Órdenes de compra</h1>
       <span class="total">{{ c.datos().count }} órdenes</span>
-      <span class="espacio"></span>
-      @if (puedeCrear()) {
-        <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
-          <mat-icon>add_shopping_cart</mat-icon> Nueva orden
-        </button>
-      }
+      <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -158,6 +156,11 @@ const opciones = (m: Record<string | number, string>) =>
                 nombre="órdenes de compra"
                 (abrir)="masivo.set($event)"
               />
+              @if (puedeCrear()) {
+                <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
+                  <mat-icon>add_shopping_cart</mat-icon> Nueva orden
+                </button>
+              }
             </erp-barra-grilla>
           </ng-template>
           <e-columns>
@@ -389,10 +392,17 @@ const opciones = (m: Record<string | number, string>) =>
       height: calc(100dvh - var(--alto-barra, 56px) - 1.5rem);
       min-height: 26rem;
     }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button,
+    erp-boton-envio-masivo {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
     .cabecera {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
+      gap: 0.5rem 1rem;
     }
     h1 {
       display: flex;
@@ -406,9 +416,6 @@ const opciones = (m: Record<string | number, string>) =>
     }
     .total {
       color: var(--mat-sys-on-surface-variant);
-    }
-    .espacio {
-      flex: 1;
     }
     .error {
       display: flex;
@@ -485,6 +492,36 @@ export class ListadoOrdenesCompra implements OnInit {
   protected readonly fichaOrden = viewChild(FichaOrdenCompraComponente);
 
   protected readonly opcionesEstado = opciones(ESTADOS_ORDEN_COMPRA);
+  /** Filtros rápidos por etapa de la orden (los mismos filtros de las columnas Estado y Facturada). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todas', filtros: { estado: null, facturada: null } },
+    {
+      etiqueta: 'Borradores',
+      filtros: { estado: { tipo: 'lista', valores: ['borrador'] }, facturada: null },
+    },
+    {
+      etiqueta: 'Por aprobar',
+      filtros: { estado: { tipo: 'lista', valores: ['validada'] }, facturada: null },
+    },
+    {
+      etiqueta: 'Por recibir',
+      filtros: {
+        estado: { tipo: 'lista', valores: ['aprobada', 'pedida', 'recibida_parcial'] },
+        facturada: null,
+      },
+    },
+    {
+      etiqueta: 'Recibidas',
+      filtros: { estado: { tipo: 'lista', valores: ['recibida'] }, facturada: null },
+    },
+    {
+      etiqueta: 'Por facturar',
+      filtros: {
+        estado: { tipo: 'lista', valores: ['recibida_parcial', 'recibida'] },
+        facturada: { tipo: 'lista', valores: ['0'] },
+      },
+    },
+  ];
   protected readonly opcionesFacturada = [
     { valor: '1', texto: 'Sí' },
     { valor: '0', texto: 'No' },

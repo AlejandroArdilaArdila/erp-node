@@ -105,7 +105,8 @@ import {
       background: var(--mat-sys-secondary-container);
       border-color: var(--mat-sys-primary);
       color: var(--mat-sys-on-secondary-container);
-      font-weight: 600;
+      /* Negrita simulada: font-weight cambiaría el ancho y la barra saltaría de línea. */
+      text-shadow: 0.4px 0 0 currentColor;
     }
     .propio {
       margin-left: 0.5rem;
