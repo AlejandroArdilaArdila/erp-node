@@ -29,6 +29,8 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -64,6 +66,7 @@ import { Conteo } from '../../nucleo/conteo';
     FichaTerceroPestanas,
     FiltroColumnaComponente,
     BarraGrilla,
+    BarraFiltrosRapidos,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
@@ -72,12 +75,7 @@ import { Conteo } from '../../nucleo/conteo';
     <header class="cabecera">
       <h1><mat-icon>badge</mat-icon> Clientes y proveedores</h1>
       <span class="total">{{ datos().count | conteo: 'tercero' : 'terceros' }}</span>
-      <span class="espacio"></span>
-      @if (puedeCrear()) {
-        <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
-          <mat-icon>add_business</mat-icon> Nuevo tercero
-        </button>
-      }
+      <erp-barra-filtros-rapidos [filtros]="filtros" [opciones]="rapidas" />
     </header>
 
     @if (error(); as e) {
@@ -121,7 +119,13 @@ import { Conteo } from '../../nucleo/conteo';
             (csv)="exportar('csv')"
             (recargar)="cargar(ultimoEstado)"
             (quitarFiltros)="filtros.limpiar()"
-          />
+          >
+            @if (puedeCrear()) {
+              <button mat-flat-button erpAtajo="N" (click)="abrir('nuevo')">
+                <mat-icon>add_business</mat-icon> Nuevo tercero
+              </button>
+            }
+          </erp-barra-grilla>
         </ng-template>
         <e-columns>
           <e-column
@@ -285,8 +289,13 @@ import { Conteo } from '../../nucleo/conteo';
     .cabecera {
       display: flex;
       align-items: center;
-      gap: 1rem;
+      gap: 0.5rem 1rem;
       flex-wrap: wrap;
+    }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button {
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     h1 {
       display: flex;
@@ -306,9 +315,6 @@ import { Conteo } from '../../nucleo/conteo';
       align-items: center;
       gap: 0.75rem;
       flex-wrap: wrap;
-    }
-    .espacio {
-      flex: 1;
     }
     .error {
       display: flex;
@@ -415,6 +421,26 @@ export class ListadoTerceros implements OnInit {
   protected readonly opcionesEstado = [
     { valor: '1', texto: 'Activo' },
     { valor: '0', texto: 'Inactivo' },
+  ];
+  /** Filtros rápidos por naturaleza y estado (los mismos filtros de esas columnas). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todos', filtros: { naturaleza: null, estado: null } },
+    {
+      etiqueta: 'Clientes',
+      filtros: { naturaleza: { tipo: 'lista', valores: ['cliente'] }, estado: null },
+    },
+    {
+      etiqueta: 'Proveedores',
+      filtros: { naturaleza: { tipo: 'lista', valores: ['proveedor'] }, estado: null },
+    },
+    {
+      etiqueta: 'Prospectos',
+      filtros: { naturaleza: { tipo: 'lista', valores: ['prospecto'] }, estado: null },
+    },
+    {
+      etiqueta: 'Inactivos',
+      filtros: { estado: { tipo: 'lista', valores: ['0'] }, naturaleza: null },
+    },
   ];
 
   /** Último estado de la grilla (página, orden, filtros), para recargar y para los filtros fijos. */
