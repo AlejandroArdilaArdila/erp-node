@@ -13,6 +13,8 @@ export interface ColumnaGuardada {
 export interface ConfigGrilla {
   columnas: ColumnaGuardada[];
   tamanoPagina: number | null;
+  /** ¿Ver los indicadores (KPI) del listado? null o ausente = sí. */
+  indicadores?: boolean | null;
 }
 
 export interface VistaConfigGrilla {

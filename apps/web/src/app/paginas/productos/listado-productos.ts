@@ -29,6 +29,7 @@ import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { bloquesExportacion } from '../../nucleo/grilla/cargador-grilla';
 import { aConsultaServidor, type EstadoPagina } from '../../nucleo/grilla/consulta-servidor';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
@@ -515,38 +516,30 @@ export class ListadoProductos implements OnInit {
     }
   }
 
-  /** Exporta todas las filas que cumplen los filtros (por páginas de 500), con el orden actual. */
-  protected async exportar(formato: 'excel' | 'csv'): Promise<void> {
+  /** Exporta en segundo plano todas las filas que cumplen los filtros, con el orden actual. */
+  protected exportar(formato: 'excel' | 'csv'): void {
     const vista = this.vistaGrilla();
     if (!vista) return;
-    this.exportando.set(true);
     this.error.set(null);
-    try {
-      const filas: ProductoFila[] = [];
-      for (let desde = 0; ; desde += 500) {
-        const r = await this.api.consultar(
-          this.consulta({ ...this.ultimoEstado, skip: desde, take: 500 }),
-        );
-        filas.push(...r.filas);
-        if (filas.length >= r.total || r.filas.length === 0 || filas.length >= 50_000) break;
-      }
-      await vista.exportar(
-        formato,
-        filas.map((f) => ({
+    const estado = { ...this.ultimoEstado };
+    const filtros = this.filtros.aApi();
+    const consulta = (desde: number, take: number) =>
+      aConsultaServidor({ ...estado, skip: desde, take }, filtros, ORDENABLES_PRODUCTO);
+    vista.exportarPorPaginas(
+      formato,
+      'productos',
+      bloquesExportacion(
+        (desde, take) => this.api.consultar(consulta(desde, take)),
+        (f: ProductoFila) => ({
           ...aFila(f),
           tipo: f.tipo === 1 ? 'Servicio' : 'Producto',
           publicado: f.publicado ? 'Sí' : 'No',
           ecommerce: f.ecommerce ? 'Sí' : 'No',
           enVenta: f.enVenta ? 'Sí' : 'No',
           enCompra: f.enCompra ? 'Sí' : 'No',
-        })),
-        'productos',
-      );
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-    } finally {
-      this.exportando.set(false);
-    }
+        }),
+      ),
+    );
   }
 
   /** Doble clic: el elemento en una pestaña independiente. */

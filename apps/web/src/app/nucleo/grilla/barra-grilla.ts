@@ -25,51 +25,79 @@ import type { VistaGrilla } from './vista-grilla';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ng-content />
-    <span class="espacio"></span>
-    <erp-botones-grilla
-      [filtrosActivos]="filtrosActivos()"
-      [exportable]="exportable()"
-      [conCsv]="conCsv()"
-      [conPdf]="conPdf()"
-      [ayudaExcel]="ayudaExcel()"
-      [ocupado]="ocupado()"
-      (excel)="excel.emit()"
-      (csv)="csv.emit()"
-      (pdf)="pdf.emit()"
-      (recargar)="recargar.emit()"
-      (quitarFiltros)="quitarFiltros.emit()"
-    />
-    <span class="separador"></span>
-    <button
-      mat-button
-      type="button"
-      erpAtajo="C"
-      (click)="vista().abrirSelectorColumnas($any($event.currentTarget))"
-    >
-      <mat-icon>view_week</mat-icon> Columnas
-    </button>
-    <button
-      mat-button
-      type="button"
-      erpAtajo="T"
-      erpAtajoEtiqueta="Vista (configurar columnas fijas y orden)"
-      (click)="configurar()"
-      matTooltip="Columnas fijas, orden y vista predeterminada"
-    >
-      <mat-icon>tune</mat-icon> Vista
-    </button>
+    <!-- Grupo de la derecha: nunca se encoge; si no cabe junto a las acciones, baja entero. -->
+    <div class="derecha">
+      <erp-botones-grilla
+        [filtrosActivos]="filtrosActivos()"
+        [exportable]="exportable()"
+        [conCsv]="conCsv()"
+        [conPdf]="conPdf()"
+        [ayudaExcel]="ayudaExcel()"
+        [ocupado]="ocupado()"
+        (excel)="excel.emit()"
+        (csv)="csv.emit()"
+        (pdf)="pdf.emit()"
+        (recargar)="recargar.emit()"
+        (quitarFiltros)="quitarFiltros.emit()"
+      />
+      <span class="separador"></span>
+      @if (indicadores()) {
+        <button
+          mat-button
+          type="button"
+          class="indicadores"
+          erpAtajo="I"
+          erpAtajoEtiqueta="Mostrar u ocultar los indicadores"
+          [class.activo]="vista().indicadores()"
+          [attr.aria-pressed]="vista().indicadores()"
+          (click)="vista().alternarIndicadores()"
+          [matTooltip]="vista().indicadores() ? 'Ocultar los indicadores' : 'Mostrar los indicadores'"
+        >
+          <mat-icon>insights</mat-icon> Indicadores
+        </button>
+      }
+      <button
+        mat-button
+        type="button"
+        erpAtajo="C"
+        (click)="vista().abrirSelectorColumnas($any($event.currentTarget))"
+      >
+        <mat-icon>view_week</mat-icon> Columnas
+      </button>
+      <button
+        mat-button
+        type="button"
+        erpAtajo="T"
+        erpAtajoEtiqueta="Vista (configurar columnas fijas y orden)"
+        (click)="configurar()"
+        matTooltip="Columnas fijas, orden y vista predeterminada"
+      >
+        <mat-icon>tune</mat-icon> Vista
+      </button>
+    </div>
   `,
   styles: `
     :host {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 0.5rem;
       width: 100%;
       padding: 0.4rem 0.5rem;
       box-sizing: border-box;
     }
-    .espacio {
-      flex: 1;
+    .derecha {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+    .indicadores:not(.activo) {
+      color: var(--mat-sys-on-surface-variant);
+    }
+    .indicadores.activo {
+      background: var(--mat-sys-secondary-container);
     }
     .separador {
       width: 1px;
@@ -91,6 +119,8 @@ export class BarraGrilla {
   readonly conPdf = input(false);
   readonly ayudaExcel = input('Exportar a Excel (con los filtros aplicados)');
   readonly ocupado = input(false);
+  /** El listado tiene indicadores (KPI): muestra el botón para verlos u ocultarlos. */
+  readonly indicadores = input(false);
   readonly excel = output();
   readonly csv = output();
   readonly pdf = output();

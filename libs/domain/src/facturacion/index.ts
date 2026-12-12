@@ -133,9 +133,7 @@ export {
   revisarPrecioMinimo,
   valoresLinea,
 } from './presupuestos-edicion.service.js';
-export {
-  PresupuestosDocumentoService,
-} from './presupuestos-documento.service.js';
+export { PresupuestosDocumentoService } from './presupuestos-documento.service.js';
 export {
   FacturaDesdePresupuestoService,
   type FormularioFacturaPresupuesto,

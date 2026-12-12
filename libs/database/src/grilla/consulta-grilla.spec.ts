@@ -44,7 +44,7 @@ describe('consulta de grilla genérica', () => {
       { filtros: [{ campo: 'creado', operador: 'igual', valores: ['30/11/2026'] }] },
       { filtros: [{ campo: 'nada', operador: 'igual', valores: ['1'] }] },
       { orden: { campo: 'venta', descendente: false } },
-      { cantidad: 5000 },
+      { cantidad: 5001 },
     ]) {
       expect(() => validarConsulta(CAMPOS, malo)).toThrow(BadRequestException);
     }

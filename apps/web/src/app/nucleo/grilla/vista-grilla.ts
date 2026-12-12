@@ -17,13 +17,18 @@ import {
   type Column,
   ColumnChooserService,
   ContextMenuService,
-  ExcelExportService,
   FreezeService,
   GridComponent,
   ReorderService,
   ResizeService,
 } from '@syncfusion/ej2-angular-grids';
 import { AtajosService } from '../atajos/atajos.service';
+import {
+  type ColumnaOrigen,
+  ExportacionesService,
+  type PedidoExportacion,
+} from '../exportacion/exportaciones.service';
+import type { TipoColumnaExportacion } from '../exportacion/escritor-exportacion';
 import { mensajeDeError } from '../sesion.service';
 import { enCampoEditable } from './campo-editable';
 import { type ColumnaGuardada, type ConfigGrilla, GrillasApi } from './grillas-api';
@@ -92,6 +97,7 @@ export class VistaGrilla implements OnInit {
   private readonly aviso = inject(MatSnackBar);
   private readonly destruir = inject(DestroyRef);
   private readonly atajos = inject(AtajosService);
+  private readonly exportaciones = inject(ExportacionesService);
   private readonly elemento = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** Clave de la grilla (`terceros`, `usuarios`…): una vista por clave y usuario. */
@@ -112,6 +118,14 @@ export class VistaGrilla implements OnInit {
   readonly puedeAdministrar = signal(false);
   readonly tienePredeterminada = signal(false);
   readonly tienePropia = signal(false);
+  /** El usuario quiere ver los indicadores (KPI) del listado; se guarda con su vista. */
+  readonly indicadores = signal(true);
+
+  /** Muestra u oculta los indicadores del listado y lo guarda en la vista del usuario. */
+  alternarIndicadores(): void {
+    this.indicadores.update((v) => !v);
+    this.cambio();
+  }
 
   ngOnInit(): void {
     this.grid.contextMenuItems = MENU;
@@ -287,18 +301,44 @@ export class VistaGrilla implements OnInit {
 
   /**
    * Exporta a Excel o CSV las columnas visibles, en el orden de la vista, con las filas dadas
-   * (todas las que cumplen los filtros, no solo la página).
+   * (todas las que cumplen los filtros, no solo la página). Corre en segundo plano: el avance se ve
+   * en el panel de exportaciones y el archivo se descarga solo al terminar.
    */
   async exportar(formato: 'excel' | 'csv', filas: object[], nombre = this.clave()): Promise<void> {
+    this.exportarPorPaginas(formato, nombre, async function* () {
+      yield { filas, total: filas.length };
+    });
+  }
+
+  /**
+   * Como `exportar`, pero con las filas por bloques (listados grandes: se piden al servidor a medida
+   * que se escriben, con el avance real en el panel).
+   */
+  exportarPorPaginas(
+    formato: 'excel' | 'csv',
+    nombre: string,
+    paginas: PedidoExportacion['paginas'],
+  ): void {
     const dos = (n: number) => String(n).padStart(2, '0');
     const d = new Date();
-    const archivo = `${nombre}-${d.getFullYear()}${dos(d.getMonth() + 1)}${dos(d.getDate())}`;
-    const propiedades = {
-      dataSource: filas,
-      fileName: `${archivo}.${formato === 'excel' ? 'xlsx' : 'csv'}`,
-    };
-    if (formato === 'excel') await this.grid.excelExport(propiedades);
-    else await this.grid.csvExport(propiedades);
+    this.exportaciones.iniciar({
+      archivo: `${nombre}-${d.getFullYear()}${dos(d.getMonth() + 1)}${dos(d.getDate())}`,
+      titulo: document.title.split(' · ')[0] || nombre,
+      formato,
+      columnas: this.columnasExportacion(),
+      paginas,
+    });
+  }
+
+  /** Columnas visibles con campo, en el orden de la vista, como columnas de exportación. */
+  private columnasExportacion(): ColumnaOrigen[] {
+    return (this.grid.getColumns() as Column[])
+      .filter((c) => !!c.field && c.visible !== false && c.type !== 'checkbox')
+      .map((c) => ({
+        titulo: c.headerText || c.field,
+        tipo: tipoExportacion(c),
+        valor: (fila: object) => valorDeCampo(fila, c.field),
+      }));
   }
 
   /** Columnas de la vista actual con su título (para la ventana de configurar vista). */
@@ -311,6 +351,7 @@ export class VistaGrilla implements OnInit {
 
   /** Aplica una configuración elegida en la ventana y la guarda (para el usuario o para todos). */
   async aplicarConfiguracion(config: ConfigGrilla, paraTodos: boolean): Promise<void> {
+    config = { ...config, indicadores: config.indicadores ?? this.indicadores() };
     this.aplicar(config);
     try {
       if (paraTodos) {
@@ -398,12 +439,17 @@ export class VistaGrilla implements OnInit {
         ancho: ancho(c.width),
         fijar: deFreeze(c.freeze),
       }));
-    return { columnas, tamanoPagina: this.grid.pageSettings?.pageSize ?? null };
+    return {
+      columnas,
+      tamanoPagina: this.grid.pageSettings?.pageSize ?? null,
+      indicadores: this.indicadores(),
+    };
   }
 
   /** Configuración → columnas (las que no están en ella conservan su lugar al final). */
   private aplicar(config: ConfigGrilla | null): void {
     if (!config) return;
+    this.indicadores.set(config.indicadores ?? true);
     this.aplicando = true;
     try {
       const actuales = this.grid.columns as Column[];
@@ -494,4 +540,13 @@ export class VistaGrilla implements OnInit {
     this.grid.refreshColumns();
     this.cambio();
   }
+}
+
+/** Tipo de la columna para el archivo: números como números y fechas como fechas de Excel. */
+function tipoExportacion(c: Column): TipoColumnaExportacion {
+  const formato = typeof c.format === 'string' ? c.format : (c.format as { type?: string })?.type;
+  if (c.type === 'number' || /^[NCP]\d*$/.test(formato ?? '')) return 'numero';
+  if (c.type === 'date' || formato === 'date') return 'fecha';
+  if (c.type === 'datetime' || formato === 'dateTime') return 'fechaHora';
+  return 'texto';
 }

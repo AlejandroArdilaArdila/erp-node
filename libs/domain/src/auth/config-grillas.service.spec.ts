@@ -45,6 +45,17 @@ describe('ConfigGrillasService', () => {
     expect(v).toMatchObject({ predeterminada: CONFIG, usuario: null, puedeAdministrar: false });
   });
 
+  it('guarda si el usuario quiere ver los indicadores; las vistas viejas siguen valiendo', async () => {
+    const { servicio, guardado } = crear();
+    const sinKpi = { ...CONFIG, indicadores: false };
+    expect((await servicio.guardarUsuario(ana, 'pedidos', sinKpi)).usuario).toEqual(sinKpi);
+    guardado.set('4|ERP_WEB_GRILLA_PEDIDOS', JSON.stringify(CONFIG));
+    expect((await servicio.leer(ana, 'pedidos')).usuario).toEqual(CONFIG);
+    await expect(
+      servicio.guardarUsuario(ana, 'pedidos', { ...CONFIG, indicadores: 'no' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('rechaza claves y configuraciones inválidas; ignora lo guardado dañado', async () => {
     const { servicio, guardado } = crear();
     await expect(servicio.leer(ana, '../x')).rejects.toBeInstanceOf(BadRequestException);

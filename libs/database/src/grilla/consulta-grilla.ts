@@ -53,8 +53,8 @@ export interface ConsultaGrilla<C extends string = string> {
   filtros: Array<FiltroGrilla<C>>;
 }
 
-/** Máximo de filas por página (la grilla ofrece hasta 500, como la de Dolibarr). */
-export const MAX_FILAS_GRILLA = 500;
+/** Filas por petición: 500 en pantalla; hasta 5.000 por bloque al exportar. */
+export const MAX_FILAS_GRILLA = 5000;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Texto para LIKE: `%`, `_` y `\` del usuario son literales. */

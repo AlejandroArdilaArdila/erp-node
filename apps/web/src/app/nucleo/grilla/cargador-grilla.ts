@@ -73,6 +73,11 @@ export class CargadorGrilla<F, G> {
     return { filas, total };
   }
 
+  /**
+   * Exporta todas las filas que cumplen los filtros (en el orden actual) en segundo plano: las pide
+   * al servidor por bloques de 5.000 a medida que se escribe el archivo, sin límite de filas. El
+   * avance se ve en el panel de exportaciones.
+   */
   async exportar(
     vista: VistaGrilla | undefined,
     formato: 'excel' | 'csv',
@@ -80,17 +85,52 @@ export class CargadorGrilla<F, G> {
     aExportar: (f: F) => object,
   ): Promise<void> {
     if (!vista) return;
-    this.exportando.set(true);
     this.error.set(null);
-    try {
-      const { filas } = await this.todasLasFilas(50_000);
-      await vista.exportar(formato, filas.map(aExportar), nombre);
-    } catch (e) {
-      this.error.set(mensajeDeError(e));
-    } finally {
-      this.exportando.set(false);
-    }
+    // Los filtros y el orden de este momento, aunque el usuario siga trabajando en la grilla.
+    const estado = { ...this.ultimoEstado };
+    const filtros = this.filtros.aApi();
+    const consulta = (skip: number, take: number) =>
+      aConsultaServidor({ ...estado, skip, take }, filtros, this.ordenables);
+    vista.exportarPorPaginas(
+      formato,
+      nombre,
+      bloquesExportacion((desde, take) => this.pedir(consulta(desde, take)), aExportar),
+    );
   }
+}
+
+/** Filas por petición al exportar (el servidor acepta hasta MAX_FILAS_GRILLA). */
+const BLOQUE_EXPORTAR = 5000;
+const BLOQUE_MINIMO = 500;
+const esPeticionInvalida = (e: unknown) =>
+  typeof e === 'object' && e !== null && (e as { status?: number }).status === 400;
+
+/**
+ * Las filas de una consulta por bloques para exportar (VistaGrilla.exportarPorPaginas): bloques de
+ * 5.000; si el servidor no acepta bloques tan grandes, sigue de a 500. Se detiene al cancelar.
+ */
+export function bloquesExportacion<F>(
+  pedir: (desde: number, cantidad: number) => Promise<{ filas: F[]; total: number }>,
+  aExportar: (f: F) => object,
+): (senal: AbortSignal) => AsyncIterable<{ filas: object[]; total: number }> {
+  return async function* (senal) {
+    let bloque = BLOQUE_EXPORTAR;
+    for (let desde = 0; !senal.aborted; ) {
+      let r: { filas: F[]; total: number };
+      try {
+        r = await pedir(desde, bloque);
+      } catch (e) {
+        if (bloque > BLOQUE_MINIMO && esPeticionInvalida(e)) {
+          bloque = BLOQUE_MINIMO;
+          continue;
+        }
+        throw e;
+      }
+      yield { filas: r.filas.map(aExportar), total: r.total };
+      desde += r.filas.length;
+      if (r.filas.length === 0 || desde >= r.total) break;
+    }
+  };
 }
 
 export const aFecha = (t: string | null) => (t ? new Date(t.replace(' ', 'T')) : null);

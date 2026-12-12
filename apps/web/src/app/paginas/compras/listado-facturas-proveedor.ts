@@ -170,6 +170,7 @@ const opciones = (m: Record<string | number, string>) =>
           <ng-template #toolbarTemplate>
             <erp-barra-grilla
               [vista]="vista"
+              [indicadores]="kpisPermitidos()"
               [filtrosActivos]="c.filtros.filtros().size"
               [exportable]="puedeExportar()"
               [ocupado]="c.exportando()"
@@ -595,7 +596,12 @@ export class ListadoFacturasProveedor implements OnInit {
 
   private readonly apariencia = inject(AparienciaService);
   /** KPI encendidos para este listado (Administración › Apariencia). */
-  protected readonly kpisActivos = computed(() => this.apariencia.kpiActivo('facturas-proveedor'));
+  /** El administrador no los apagó (Apariencia): el listado ofrece sus indicadores. */
+  protected readonly kpisPermitidos = computed(() => this.apariencia.kpiActivo('facturas-proveedor'));
+  /** Permitidos y el usuario quiere verlos (botón Indicadores, guardado en su vista). */
+  protected readonly kpisActivos = computed(
+    () => this.kpisPermitidos() && (this.vista()?.indicadores() ?? true),
+  );
   protected readonly resumen = new ResumenListado<ResumenFacturasProveedor>((q) =>
     this.api.resumen(q),
   );

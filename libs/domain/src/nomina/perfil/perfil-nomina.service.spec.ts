@@ -240,7 +240,7 @@ describe('PerfilNominaService', () => {
       3,
       expect.objectContaining({ desde: 0, cantidad: 20, filtros: [] }),
     );
-    await expect(servicio.liquidaciones(actor, 3, { cantidad: 5000 })).rejects.toBeInstanceOf(
+    await expect(servicio.liquidaciones(actor, 3, { cantidad: 5001 })).rejects.toBeInstanceOf(
       BadRequestException,
     );
     await expect(servicio.liquidaciones(actor, 99, {})).rejects.toBeInstanceOf(NotFoundException);

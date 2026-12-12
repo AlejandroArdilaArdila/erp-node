@@ -73,7 +73,7 @@ describe('ListadoTercerosService (validación de la consulta)', () => {
   });
 
   it.each([
-    [{ cantidad: 501 }, 'más de 500 filas'],
+    [{ cantidad: 5001 }, 'más de 5.000 filas'],
     [{ desde: -1 }, 'desde negativo'],
     [{ orden: { campo: 's.nom; DROP TABLE x' } }, 'columna de orden fuera de la lista'],
     [{ orden: { campo: 'naturaleza' } }, 'orden por naturaleza'],

@@ -16,6 +16,8 @@ export interface ConfigGrilla {
   columnas: ColumnaGrilla[];
   /** null = el del código. */
   tamanoPagina: number | null;
+  /** ¿Ver los indicadores (KPI) del listado? null o ausente = sí (lo del código). */
+  indicadores?: boolean | null;
 }
 
 export interface VistaConfigGrilla {
@@ -44,6 +46,7 @@ const esquema = z
       )
       .max(100),
     tamanoPagina: z.number().int().min(5).max(1000).nullable(),
+    indicadores: z.boolean().nullable().optional(),
   })
   .strict();
 
