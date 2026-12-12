@@ -24,6 +24,8 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
@@ -90,6 +92,7 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
     AnticipoForm,
     Atajo,
     BarraGrilla,
+    BarraFiltrosRapidos,
     EgresoLibreForm,
     FichaEgreso,
     FiltroColumnaComponente,
@@ -105,28 +108,7 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
   template: `
     <header class="cabecera">
       <h1><mat-icon>outbox</mat-icon> Comprobantes de egreso</h1>
-      <span class="espacio"></span>
-      @if (puedePagar()) {
-        <button
-          mat-stroked-button
-          erpAtajo="P"
-          erpAtajoEtiqueta="Pago a proveedor"
-          (click)="nuevo('pago')"
-        >
-          <mat-icon>payments</mat-icon> Pago a proveedor
-        </button>
-      }
-      <button
-        mat-stroked-button
-        erpAtajo="T"
-        erpAtajoEtiqueta="Nuevo anticipo"
-        (click)="nuevo('anticipo')"
-      >
-        <mat-icon>savings</mat-icon> Nuevo anticipo
-      </button>
-      <button mat-flat-button erpAtajo="N" (click)="nuevo('libre')">
-        <mat-icon>add</mat-icon> Nuevo egreso libre
-      </button>
+      <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -178,6 +160,27 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
               nombre="egresos"
               (abrir)="masivo.set($event)"
             />
+            @if (puedePagar()) {
+              <button
+                mat-stroked-button
+                erpAtajo="P"
+                erpAtajoEtiqueta="Pago a proveedor"
+                (click)="nuevo('pago')"
+              >
+                <mat-icon>payments</mat-icon> Pago a proveedor
+              </button>
+            }
+            <button
+              mat-stroked-button
+              erpAtajo="A"
+              erpAtajoEtiqueta="Nuevo anticipo"
+              (click)="nuevo('anticipo')"
+            >
+              <mat-icon>savings</mat-icon> Nuevo anticipo
+            </button>
+            <button mat-flat-button erpAtajo="N" (click)="nuevo('libre')">
+              <mat-icon>add</mat-icon> Nuevo egreso libre
+            </button>
           </erp-barra-grilla>
         </ng-template>
         <e-columns>
@@ -325,15 +328,21 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
       gap: 0.5rem;
       flex-wrap: wrap;
     }
+    .cabecera {
+      gap: 0.5rem 1rem;
+    }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button,
+    erp-boton-envio-masivo {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
     .cabecera h1 {
       display: flex;
       align-items: center;
       gap: 0.5rem;
       margin: 0;
       font-size: 1.4rem;
-    }
-    .espacio {
-      flex: 1;
     }
     .contenedor-grilla {
       flex: 1;
@@ -459,6 +468,30 @@ export class EgresosPagina {
   protected readonly pesos = formatoPesos;
   protected readonly tiposFiltro = TIPOS_FILTRO;
   protected readonly estadosFiltro = ESTADOS_FILTRO;
+  /** Filtros rápidos por tipo y estado (los mismos filtros de las columnas Tipo y Estado). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todos', filtros: { tipo: null, estado: null } },
+    {
+      etiqueta: 'Pagos',
+      filtros: { tipo: { tipo: 'lista', valores: ['1'] }, estado: null },
+    },
+    {
+      etiqueta: 'Anticipos',
+      filtros: { tipo: { tipo: 'lista', valores: ['2'] }, estado: null },
+    },
+    {
+      etiqueta: 'Libres',
+      filtros: { tipo: { tipo: 'lista', valores: ['3'] }, estado: null },
+    },
+    {
+      etiqueta: 'Borradores',
+      filtros: { estado: { tipo: 'lista', valores: ['0'] }, tipo: null },
+    },
+    {
+      etiqueta: 'Anulados',
+      filtros: { estado: { tipo: 'lista', valores: ['20'] }, tipo: null },
+    },
+  ];
   protected readonly tituloNuevo = {
     libre: 'Nuevo egreso libre',
     anticipo: 'Nuevo anticipo',

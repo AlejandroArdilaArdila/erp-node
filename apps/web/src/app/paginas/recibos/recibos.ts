@@ -24,6 +24,8 @@ import {
 } from '@syncfusion/ej2-angular-grids';
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
 import { FiltrosGrilla } from '../../nucleo/grilla/filtros';
@@ -83,6 +85,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
     EnvioMasivo,
     Atajo,
     BarraGrilla,
+    BarraFiltrosRapidos,
     CobroACliente,
     FichaRecibo,
     FiltroColumnaComponente,
@@ -97,17 +100,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
   template: `
     <header class="cabecera">
       <h1><mat-icon>move_to_inbox</mat-icon> Recibos de caja</h1>
-      <span class="espacio"></span>
-      @if (puedeCobrar()) {
-        <button
-          mat-flat-button
-          erpAtajo="N"
-          erpAtajoEtiqueta="Cobrar a un cliente"
-          (click)="cobrar()"
-        >
-          <mat-icon>add</mat-icon> Cobrar a un cliente
-        </button>
-      }
+      <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -159,6 +152,16 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
               nombre="recibos de caja"
               (abrir)="masivo.set($event)"
             />
+            @if (puedeCobrar()) {
+              <button
+                mat-flat-button
+                erpAtajo="N"
+                erpAtajoEtiqueta="Cobrar a un cliente"
+                (click)="cobrar()"
+              >
+                <mat-icon>add</mat-icon> Cobrar a un cliente
+              </button>
+            }
           </erp-barra-grilla>
         </ng-template>
         <e-columns>
@@ -291,15 +294,21 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
       gap: 0.5rem;
       flex-wrap: wrap;
     }
+    .cabecera {
+      gap: 0.5rem 1rem;
+    }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button,
+    erp-boton-envio-masivo {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
     .cabecera h1 {
       display: flex;
       align-items: center;
       gap: 0.5rem;
       margin: 0;
       font-size: 1.4rem;
-    }
-    .espacio {
-      flex: 1;
     }
     .contenedor-grilla {
       flex: 1;
@@ -427,6 +436,30 @@ export class RecibosPagina {
   protected readonly estados = ESTADOS;
   protected readonly tiposFiltro = TIPOS_FILTRO;
   protected readonly estadosFiltro = ESTADOS_FILTRO;
+  /** Filtros rápidos por tipo y estado (los mismos filtros de las columnas Tipo y Estado). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todos', filtros: { tipo: null, estado: null } },
+    {
+      etiqueta: 'Abonos',
+      filtros: { tipo: { tipo: 'lista', valores: ['1'] }, estado: null },
+    },
+    {
+      etiqueta: 'Anticipos',
+      filtros: { tipo: { tipo: 'lista', valores: ['2'] }, estado: null },
+    },
+    {
+      etiqueta: 'Libres',
+      filtros: { tipo: { tipo: 'lista', valores: ['3'] }, estado: null },
+    },
+    {
+      etiqueta: 'Borradores',
+      filtros: { estado: { tipo: 'lista', valores: ['0'] }, tipo: null },
+    },
+    {
+      etiqueta: 'Anulados',
+      filtros: { estado: { tipo: 'lista', valores: ['20'] }, tipo: null },
+    },
+  ];
   protected readonly valorTotal = signal('0');
   protected readonly c = new CargadorGrilla<ReciboFila, FilaGrilla>(
     async (q) => {
