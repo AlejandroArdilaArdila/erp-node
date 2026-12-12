@@ -24,6 +24,8 @@ import {
 import { Atajo } from '../../nucleo/atajos/atajo';
 import { confirmar } from '../../nucleo/confirmacion';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
@@ -78,6 +80,7 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
     EnvioMasivo,
     Atajo,
     BarraGrilla,
+    BarraFiltrosRapidos,
     ClicFila,
     FichaPedido,
     FiltroColumnaComponente,
@@ -94,12 +97,7 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
     <header class="cabecera">
       <h1><mat-icon>inbox</mat-icon> Pedidos</h1>
       <span class="total">{{ c.datos().count | conteo: 'pedido' : 'pedidos' }}</span>
-      <span class="espacio"></span>
-      @if (puedeCrear()) {
-        <button mat-flat-button erpAtajo="N" (click)="nuevo()">
-          <mat-icon>add</mat-icon> Nuevo pedido
-        </button>
-      }
+      <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -147,6 +145,11 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
               nombre="pedidos"
               (abrir)="masivo.set($event)"
             />
+            @if (puedeCrear()) {
+              <button mat-flat-button erpAtajo="N" (click)="nuevo()">
+                <mat-icon>add</mat-icon> Nuevo pedido
+              </button>
+            }
           </erp-barra-grilla>
         </ng-template>
         <e-columns>
@@ -293,10 +296,17 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
       height: calc(100vh - 6rem);
       box-sizing: border-box;
     }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button,
+    erp-boton-envio-masivo {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
     .cabecera {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.5rem 1rem;
     }
     .cabecera h1 {
       display: flex;
@@ -307,9 +317,6 @@ const FACTURADO_FILTRO: OpcionFiltro[] = [
     }
     .total {
       color: var(--mat-sys-on-surface-variant);
-    }
-    .espacio {
-      flex: 1;
     }
     .contenedor-grilla {
       flex: 1;
@@ -357,6 +364,33 @@ export class PedidosPagina {
 
   protected readonly pesos = (v: string | number): string => formatoPesos(String(v));
   protected readonly estadosFiltro = ESTADOS_FILTRO;
+  /** Filtros rápidos por etapa (los mismos filtros de las columnas Estado y Facturado). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todos', filtros: { estado: null, facturado: null } },
+    {
+      etiqueta: 'Borradores',
+      filtros: { estado: { tipo: 'lista', valores: ['0'] }, facturado: null },
+    },
+    {
+      etiqueta: 'Por entregar',
+      filtros: { estado: { tipo: 'lista', valores: ['1', '2'] }, facturado: null },
+    },
+    {
+      etiqueta: 'Entregados',
+      filtros: { estado: { tipo: 'lista', valores: ['3'] }, facturado: null },
+    },
+    {
+      etiqueta: 'Por facturar',
+      filtros: {
+        estado: { tipo: 'lista', valores: ['1', '2', '3'] },
+        facturado: { tipo: 'lista', valores: ['0'] },
+      },
+    },
+    {
+      etiqueta: 'Anulados',
+      filtros: { estado: { tipo: 'lista', valores: ['-1'] }, facturado: null },
+    },
+  ];
   protected readonly facturadoFiltro = FACTURADO_FILTRO;
   protected readonly sinIva = signal('0');
   protected readonly conIva = signal('0');

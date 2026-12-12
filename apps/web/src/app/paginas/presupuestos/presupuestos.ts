@@ -23,6 +23,8 @@ import {
   ToolbarService,
 } from '@syncfusion/ej2-angular-grids';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
+import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
+import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
 import { CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
 import { ClicFila } from '../../nucleo/grilla/clic-fila';
 import { FiltroColumnaComponente, type OpcionFiltro } from '../../nucleo/grilla/filtro-columna';
@@ -75,6 +77,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
     EnvioMasivo,
     Atajo,
     BarraGrilla,
+    BarraFiltrosRapidos,
     ClicFila,
     FichaPresupuesto,
     MatButtonModule,
@@ -91,12 +94,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
     <header class="cabecera">
       <h1><mat-icon>request_quote</mat-icon> Presupuestos</h1>
       <span class="total">{{ c.datos().count | conteo: 'presupuesto' : 'presupuestos' }}</span>
-      <span class="espacio"></span>
-      @if (puedeCrear()) {
-        <button mat-flat-button erpAtajo="N" (click)="nuevo()">
-          <mat-icon>add</mat-icon> Nuevo presupuesto
-        </button>
-      }
+      <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
@@ -145,6 +143,11 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
               nombre="presupuestos"
               (abrir)="masivo.set($event)"
             />
+            @if (puedeCrear()) {
+              <button mat-flat-button erpAtajo="N" (click)="nuevo()">
+                <mat-icon>add</mat-icon> Nuevo presupuesto
+              </button>
+            }
           </erp-barra-grilla>
         </ng-template>
         <e-columns>
@@ -284,10 +287,17 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
       height: calc(100vh - 6rem);
       box-sizing: border-box;
     }
+    /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
+    erp-barra-grilla > button,
+    erp-boton-envio-masivo {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
     .cabecera {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.5rem 1rem;
     }
     .cabecera h1 {
       display: flex;
@@ -298,9 +308,6 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
     }
     .total {
       color: var(--mat-sys-on-surface-variant);
-    }
-    .espacio {
-      flex: 1;
     }
     .contenedor-grilla {
       flex: 1;
@@ -351,6 +358,30 @@ export class PresupuestosPagina {
 
   protected readonly pesos = (v: string | number): string => formatoPesos(String(v));
   protected readonly estadosFiltro = ESTADOS_FILTRO;
+  /** Filtros rápidos por estado del presupuesto (el mismo filtro de la columna Estado). */
+  protected readonly rapidas: OpcionRapida[] = [
+    { etiqueta: 'Todos', filtros: { estado: null } },
+    {
+      etiqueta: 'Borradores',
+      filtros: { estado: { tipo: 'lista', valores: ['0'] } },
+    },
+    {
+      etiqueta: 'Abiertos',
+      filtros: { estado: { tipo: 'lista', valores: ['1'] } },
+    },
+    {
+      etiqueta: 'Firmados',
+      filtros: { estado: { tipo: 'lista', valores: ['2'] } },
+    },
+    {
+      etiqueta: 'No firmados',
+      filtros: { estado: { tipo: 'lista', valores: ['3'] } },
+    },
+    {
+      etiqueta: 'Facturados',
+      filtros: { estado: { tipo: 'lista', valores: ['4'] } },
+    },
+  ];
   protected readonly sinIva = signal('0');
   protected readonly conIva = signal('0');
   protected readonly abierto = signal<{ id: number; ref: string; tercero: string | null } | null>(
