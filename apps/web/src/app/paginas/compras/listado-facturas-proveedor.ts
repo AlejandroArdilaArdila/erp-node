@@ -122,7 +122,7 @@ const opciones = (m: Record<string | number, string>) =>
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="cabecera">
-      <h1><mat-icon>request_page</mat-icon> Facturas de proveedor</h1>
+      <h1><mat-icon>request_page</mat-icon> Compras</h1>
       <span class="total">{{ c.datos().count }} facturas</span>
       <erp-barra-filtros-rapidos [filtros]="c.filtros" [opciones]="rapidas" campoFecha="fecha" />
     </header>
