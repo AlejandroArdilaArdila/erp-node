@@ -1,0 +1,50 @@
+cd /var/www/erp-node
+
+# 1. Compilar la API y la web (la web se escribe directo en dist/apps/web: el sitio publicado)
+npm run build && npm run web:build
+
+# 2. El build de la web modifica angular.json: se descarta ese cambio
+git checkout -- apps/web/angular.json
+
+# 3. SELinux: dejar los archivos nuevos de la web con su contexto correcto
+sudo restorecon -R dist/apps/web
+
+# 4. Recargar la API sin cortar el servicio
+sudo pm2 reload erp-node-mercaboy
+
+# 5. Verificar que quedó arriba (debe responder {"ok":true})
+curl http://127.0.0.1:3100/api/health
+El sitio cambia en el paso 1: apenas termina npm run web:build, quien recargue la página ve la web nueva, y en ese momento la API todavía es la anterior hasta el paso 4. Si el cambio toca API y web a la vez, haz los pasos 2 a 4 de inmediato.
+Si solo cambió la API: basta npm run build y luego los pasos 4 y 5.
+Si solo cambió la web: basta npm run web:build y luego los pasos 2 y 3. No hace falta recargar pm2.
+Si el paso 5 no responde {"ok":true}: revisa el error con sudo pm2 logs erp-node-mercaboy --lines 50.
+Antes de publicar, la suite completa: npm run check, que incluye las pruebas de extremo a extremo. Tarda varios minutos.
+El push a GitHub va aparte: git push. Publicar no lo hace.
+
+
+
+
+
+
+
+
+cd /var/www/erp-node
+
+# 1. Compilar la API y la web (la web queda publicada apenas termina)
+npm run build && npm run web:build
+
+# 2. Descartar el cambio que el build hace en angular.json
+git checkout -- apps/web/angular.json
+
+# 3. SELinux: si no se hace, Apache responde 403
+sudo restorecon -R dist/apps/web
+
+# 4. Recargar la API sin cortar el servicio
+sudo pm2 reload erp-node-mercaboy
+
+# 5. Verificar: debe responder {"ok":true}
+curl http://127.0.0.1:3100/api/health
+Si solo cambió la API, basta con npm run build y los pasos 4 y 5.
+Si solo cambió la web, basta con npm run web:build y los pasos 2 y 3.
+Si el paso 5 falla, mira el error con sudo pm2 logs erp-node-mercaboy --lines 50.
+Para subir los commits a GitHub: git push.
