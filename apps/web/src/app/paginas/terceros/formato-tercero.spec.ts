@@ -19,7 +19,9 @@ describe('formato de la ficha de terceros', () => {
   });
 
   it('pesos colombianos', () => {
-    expect(formatoPesos('1500000.00').replace(/\s/g, ' ')).toBe('$ 1.500.000');
+    expect(formatoPesos('1500000.00').replace(/\s/g, ' ')).toBe('$ 1.500.000,00');
+    expect(formatoPesos('230000.5').replace(/\s/g, ' ')).toBe('$ 230.000,50');
+    expect(formatoPesos('-11972455').replace(/\s/g, ' ')).toBe('-$ 11.972.455,00');
     expect(formatoPesos('x')).toBe('x');
   });
 });

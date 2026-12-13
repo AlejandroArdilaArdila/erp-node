@@ -42,11 +42,11 @@ export function nombrePais(codigo: string | null, etiqueta: string): string {
 const pesos = new Intl.NumberFormat('es-CO', {
   style: 'currency',
   currency: 'COP',
-  minimumFractionDigits: 0,
+  minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
 
-/** Monto (texto decimal de la API) en pesos: "$ 1.500.000". Solo para mostrar. */
+/** Monto (texto decimal de la API) en pesos, siempre con dos decimales: "$ 1.500.000,00". Solo para mostrar. */
 export function formatoPesos(valor: string): string {
   const n = Number(valor);
   return Number.isFinite(n) ? pesos.format(n) : valor;
