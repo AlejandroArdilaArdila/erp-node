@@ -51,7 +51,11 @@ export {
   type TerceroLineaEgreso,
 } from './motor-egresos.service.js';
 export type { EgresoAnulado } from './egresos-comun.js';
-export type { EgresoFila, LineaAsientoEgreso } from './egresos-listado.repositorio.js';
+export type {
+  EgresoFila,
+  LineaAsientoEgreso,
+  ResumenEgresos,
+} from './egresos-listado.repositorio.js';
 export { type EgresoFicha, EgresosListadoService } from './egresos-listado.service.js';
 export { EgresosDocumentoService } from './egresos-documento.service.js';
 export { OrdenesCompraCorreoService } from './ordenes-compra-correo.service.js';

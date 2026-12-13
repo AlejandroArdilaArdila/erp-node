@@ -5,6 +5,7 @@ import {
   type EgresoDetalle,
   type EgresoFila,
   EgresosListadoRepositorio,
+  type ResumenEgresos,
 } from './egresos-listado.repositorio.js';
 import { EgresosLibresRepositorio } from './egresos-libres.repositorio.js';
 
@@ -30,6 +31,11 @@ export class EgresosListadoService {
     entrada: unknown,
   ): Promise<{ filas: EgresoFila[]; total: number; valorTotal: string }> {
     return await this.repositorio.consultar(validarConsulta(CAMPOS_EGRESO, entrada));
+  }
+
+  /** Indicadores (KPI) del listado con los mismos filtros que la grilla; la página y el orden no cuentan. */
+  async resumen(entrada: unknown): Promise<ResumenEgresos> {
+    return await this.repositorio.resumen(validarConsulta(CAMPOS_EGRESO, entrada));
   }
 
   async ficha(id: number): Promise<EgresoFicha> {

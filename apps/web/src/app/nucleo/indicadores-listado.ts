@@ -46,6 +46,7 @@ export interface Indicador {
     }
     .kpi {
       --acento: var(--mat-sys-primary);
+      container-type: inline-size;
       display: flex;
       gap: 0.75rem;
       align-items: flex-start;
@@ -90,6 +91,9 @@ export interface Indicador {
     .valor {
       font: var(--mat-sys-title-large);
       font-weight: 700;
+      /* Montos largos: se achica con el ancho de la tarjeta en vez de cortarse con "…". */
+      font-size: clamp(0.95rem, 7.2cqi, var(--mat-sys-title-large-size, 1.375rem));
+      white-space: nowrap;
       text-align: left;
       overflow: hidden;
       text-overflow: ellipsis;

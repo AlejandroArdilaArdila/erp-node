@@ -60,6 +60,42 @@ export type TipoEgreso = 'pago' | 'anticipo' | 'libre';
 export type EstadoEgreso = 'borrador' | 'validado' | 'anulado';
 export type TipoTerceroListado = 'cliente' | 'proveedor' | 'empleado';
 
+/** Indicadores (KPI) del listado de comprobantes de egreso. Montos: texto decimal. */
+export interface ResumenEgresos {
+  egresos: number;
+  anulados: number;
+  /** Validados: lo pagado. */
+  validados: number;
+  pagado: string;
+  /** Validados que pagan facturas de proveedor. */
+  pagos: number;
+  montoPagos: string;
+  /** Validados entregados como anticipo. */
+  anticipos: number;
+  montoAnticipos: string;
+  /** Borradores, aún sin validar. */
+  borradores: number;
+  montoBorradores: string;
+}
+
+/** Fila cruda del resumen (MySQL devuelve conteos como texto o número y DECIMAL como texto). */
+interface FilaResumenEgresos {
+  egresos?: unknown;
+  anulados?: unknown;
+  validados?: unknown;
+  pagado?: unknown;
+  pagos?: unknown;
+  monto_pagos?: unknown;
+  anticipos?: unknown;
+  monto_anticipos?: unknown;
+  borradores?: unknown;
+  monto_borradores?: unknown;
+}
+
+/** DECIMAL(24,2) de MySQL (llega como texto): se deja tal cual, sin pasar por número. */
+const decimal = (v: unknown): string =>
+  typeof v === 'string' || typeof v === 'number' ? String(v) : '0.00';
+
 export interface EgresoFila {
   id: number;
   ref: string;
@@ -177,6 +213,43 @@ export class EgresosListadoRepositorio {
       total: n(conteo[0]?.total),
       valorTotal: monto(conteo[0]?.valor),
       filas: filas.map(aFila),
+    };
+  }
+
+  /**
+   * Indicadores del listado con los mismos filtros (todas las filas, no solo la página): cuántos
+   * egresos y anulados; lo pagado (validados), separado en pagos de facturas y anticipos; y los
+   * borradores que faltan por validar.
+   */
+  async resumen(c: ConsultaGrilla<CampoEgreso>): Promise<ResumenEgresos> {
+    const where = condicionesGrilla(CAMPOS_EGRESO, c.filtros);
+    const suma = (condicion: SQL) =>
+      sql`CAST(COALESCE(SUM(CASE WHEN ${condicion} THEN ROUND(e.amount, 2) ELSE 0 END), 0) AS DECIMAL(24,2))`;
+    const [r] = await this.filas(
+      sql`SELECT COUNT(*) AS egresos,
+                 COALESCE(SUM(e.estado = 20), 0) AS anulados,
+                 COALESCE(SUM(e.estado = 10), 0) AS validados,
+                 ${suma(sql`e.estado = 10`)} AS pagado,
+                 COALESCE(SUM(e.estado = 10 AND e.tipo = 1), 0) AS pagos,
+                 ${suma(sql`e.estado = 10 AND e.tipo = 1`)} AS monto_pagos,
+                 COALESCE(SUM(e.estado = 10 AND e.tipo = 2), 0) AS anticipos,
+                 ${suma(sql`e.estado = 10 AND e.tipo = 2`)} AS monto_anticipos,
+                 COALESCE(SUM(e.estado = 0), 0) AS borradores,
+                 ${suma(sql`e.estado = 0`)} AS monto_borradores
+          FROM ${DESDE} WHERE ${where}`,
+    );
+    const f = (r ?? {}) as FilaResumenEgresos;
+    return {
+      egresos: n(f.egresos),
+      anulados: n(f.anulados),
+      validados: n(f.validados),
+      pagado: decimal(f.pagado),
+      pagos: n(f.pagos),
+      montoPagos: decimal(f.monto_pagos),
+      anticipos: n(f.anticipos),
+      montoAnticipos: decimal(f.monto_anticipos),
+      borradores: n(f.borradores),
+      montoBorradores: decimal(f.monto_borradores),
     };
   }
 

@@ -40,4 +40,15 @@ describe('EgresosListadoService', () => {
       response: { error: 'El comprobante de egreso no existe.' },
     });
   });
+
+  it('resumen: mismos filtros que el listado; columna desconocida rechazada', async () => {
+    const repo = { resumen: vi.fn().mockResolvedValue({ egresos: 0 }) };
+    const s = new EgresosListadoService(repo as never, {} as never);
+    await s.resumen({ filtros: [{ campo: 'estado', operador: 'igual', valores: ['10'] }] });
+    const [consulta] = repo.resumen.mock.calls[0] as [{ filtros: unknown[] }];
+    expect(consulta.filtros).toHaveLength(1);
+    await expect(
+      s.resumen({ filtros: [{ campo: 'x; DROP', operador: 'igual', valores: ['1'] }] }),
+    ).rejects.toThrow();
+  });
 });

@@ -44,7 +44,11 @@ import {
   type EgresoLibreRegistrado,
   EgresosApi,
   ORDENABLES_EGRESO,
+  type ResumenEgresos,
 } from './egresos-api';
+import { kpisListado } from '../../nucleo/grilla/kpis-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
+import { conteo, formatoMiles } from '../../nucleo/conteo';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 import { Conteo } from '../../nucleo/conteo';
@@ -93,6 +97,7 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
     Atajo,
     BarraGrilla,
     BarraFiltrosRapidos,
+    IndicadoresListado,
     EgresoLibreForm,
     FichaEgreso,
     FiltroColumnaComponente,
@@ -112,6 +117,13 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (kpis.activos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="kpis.resumen.cargando()"
+        [error]="kpis.resumen.error()"
+      />
     }
     <div
       class="contenedor-grilla"
@@ -148,6 +160,7 @@ type Panel = { modo: 'nuevo'; que: 'libre' | 'anticipo' | 'pago' } | { modo: 'fi
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
             [vista]="vista"
+            [indicadores]="kpis.permitidos()"
             [filtrosActivos]="c.filtros.filtros().size"
             [ocupado]="c.exportando()"
             (excel)="exportar('excel')"
@@ -512,6 +525,54 @@ export class EgresosPagina {
     }),
     ORDENABLES_EGRESO,
   );
+
+  protected readonly kpis = kpisListado<ResumenEgresos>({
+    clave: 'egresos',
+    vista: () => this.vista(),
+    datos: () => this.c.datos(),
+    consulta: () => this.c.consultaActual(),
+    pedir: (q) => this.api.resumen(q),
+  });
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.kpis.resumen.datos();
+    const vacio = '—';
+    return [
+      {
+        titulo: 'Egresos',
+        valor: r ? formatoMiles(r.egresos) : vacio,
+        detalle: r ? conteo(r.anulados, 'anulado', 'anulados') : undefined,
+        icono: 'outbox',
+        tono: 'info',
+      },
+      {
+        titulo: 'Total pagado',
+        valor: r ? formatoPesos(r.pagado) : vacio,
+        detalle: r ? conteo(r.validados, 'egreso validado', 'egresos validados') : undefined,
+        icono: 'functions',
+      },
+      {
+        titulo: 'Pagos a facturas',
+        valor: r ? formatoPesos(r.montoPagos) : vacio,
+        detalle: r ? conteo(r.pagos, 'egreso', 'egresos') : undefined,
+        icono: 'price_check',
+        tono: 'exito',
+      },
+      {
+        titulo: 'Anticipos',
+        valor: r ? formatoPesos(r.montoAnticipos) : vacio,
+        detalle: r ? conteo(r.anticipos, 'egreso', 'egresos') : undefined,
+        icono: 'savings',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Por validar',
+        valor: r ? formatoPesos(r.montoBorradores) : vacio,
+        detalle: r ? conteo(r.borradores, 'borrador', 'borradores') : undefined,
+        icono: 'pending_actions',
+        tono: 'alerta',
+      },
+    ];
+  });
 
   /** Pagar facturas de proveedor: el mismo permiso que en la factura (fournisseur.facture.creer). */
   protected readonly puedePagar = computed(

@@ -64,6 +64,15 @@ export class EgresosWebController {
     return this.listado.consultar(cuerpo);
   }
 
+  @Post('consulta/resumen')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Indicadores (KPI) del listado de egresos con los filtros de la grilla',
+  })
+  resumen(@Body() cuerpo: unknown) {
+    return this.listado.resumen(cuerpo);
+  }
+
   @Get('libre/opciones')
   @ApiOperation({
     summary: 'Egreso libre: cuentas bancarias, bancos por cuenta contable y aviso de numeración',

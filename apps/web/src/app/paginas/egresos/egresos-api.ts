@@ -22,6 +22,20 @@ export interface EgresoReciente {
 }
 
 /** Fila del listado (`POST /api/web/egresos/consulta`). */
+/** Indicadores (KPI) del listado (`POST …/consulta/resumen`). Montos: texto decimal. */
+export interface ResumenEgresos {
+  egresos: number;
+  anulados: number;
+  validados: number;
+  pagado: string;
+  pagos: number;
+  montoPagos: string;
+  anticipos: number;
+  montoAnticipos: string;
+  borradores: number;
+  montoBorradores: string;
+}
+
 export interface EgresoFila extends EgresoReciente {
   idTercero: number;
   medioPago: string | null;
@@ -143,6 +157,10 @@ const BASE = '/api/web/egresos';
 @Injectable({ providedIn: 'root' })
 export class EgresosApi {
   private readonly http = inject(HttpClient);
+
+  resumen(c: ConsultaServidor): Promise<ResumenEgresos> {
+    return firstValueFrom(this.http.post<ResumenEgresos>(`${BASE}/consulta/resumen`, c));
+  }
 
   consultar(
     c: ConsultaServidor,
