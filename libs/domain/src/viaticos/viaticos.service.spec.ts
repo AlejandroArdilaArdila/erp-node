@@ -96,9 +96,23 @@ describe('ViaticosService · listado y resumen', () => {
     const { s, repo, constantes } = crear();
     const r = await s.resumen(USUARIO, con(LISTA));
     expect(r).toMatchObject({ anio: 2026, diasAlerta: 15 });
-    expect(repo.resumen).toHaveBeenCalledWith(1, 7, 2026, 15);
+    expect(repo.resumen).toHaveBeenCalledWith(1, 7, 2026, 15, []);
     constantes.valores.mockResolvedValue(new Map([['GASTOSVIATICOS_DIAS_ALERTA_LEGALIZAR', '30']]));
     expect((await s.resumen(USUARIO, con(LISTA))).diasAlerta).toBe(30);
+  });
+
+  it('resumen con la consulta de la grilla: pasa sus filtros; columna desconocida rechazada', async () => {
+    const { s, repo } = crear();
+    await s.resumen(USUARIO, con(LISTA), {
+      filtros: [{ campo: 'estado', operador: 'igual', valores: ['3'] }],
+    });
+    const filtros = repo.resumen.mock.calls[0]?.[4] as unknown[];
+    expect(filtros).toHaveLength(1);
+    await expect(
+      s.resumen(USUARIO, con(LISTA), {
+        filtros: [{ campo: 'x; DROP', operador: 'igual', valores: ['1'] }],
+      }),
+    ).rejects.toThrow();
   });
 });
 

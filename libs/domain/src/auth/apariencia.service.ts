@@ -22,6 +22,7 @@ export const LISTADOS_CON_KPI = [
   'presupuestos',
   'recibos',
   'egresos',
+  'viaticos',
 ] as const;
 const umbral = z
   .number({ message: 'Umbral inválido.' })

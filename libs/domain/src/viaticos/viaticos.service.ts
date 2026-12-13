@@ -207,11 +207,17 @@ export class ViaticosService {
     return v > 0 ? v : 15;
   }
 
+  /**
+   * Tarjetas del listado. Con `entrada` (la consulta de la grilla) solo cuentan los viáticos que
+   * pasan sus filtros; sin ella, todos los que el usuario puede ver.
+   */
   async resumen(
     actor: UsuarioAutenticado,
     tiene: TienePermisoViatico,
+    entrada?: unknown,
   ): Promise<ResumenViaticos & { anio: number; diasAlerta: number }> {
     this.exigir(actor, tiene, 'show_list_viaticos', 'No tienes permiso para ver los viáticos.');
+    const filtros = entrada === undefined ? [] : validarConsulta(CAMPOS_VIATICO, entrada).filtros;
     const anio = this.reloj.ahora().getFullYear();
     const diasAlerta = await this.diasAlerta();
     const r = await this.repositorio.resumen(
@@ -219,6 +225,7 @@ export class ViaticosService {
       this.solicitante(actor, tiene),
       anio,
       diasAlerta,
+      filtros,
     );
     return { anio, diasAlerta, ...r };
   }

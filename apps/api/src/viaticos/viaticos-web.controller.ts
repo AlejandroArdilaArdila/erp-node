@@ -69,6 +69,15 @@ export class ViaticosWebController {
     return this.viaticos.consultar(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post('consulta/resumen')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Indicadores (KPI) del listado de viáticos con los filtros de la grilla',
+  })
+  async resumenFiltrado(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.viaticos.resumen(actor, await this.tiene(actor), cuerpo);
+  }
+
   @Get('resumen')
   @ApiOperation({
     summary: 'Tarjetas: por aprobar, sin legalizar, saldo abierto, vencidos y legalizado del año',

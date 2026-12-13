@@ -12,7 +12,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { firstValueFrom } from 'rxjs';
 import {
   FilterService,
@@ -46,7 +45,9 @@ import {
   type ViaticoFila,
   ViaticosApi,
 } from './viaticos-api';
-import { Conteo } from '../../nucleo/conteo';
+import { Conteo, conteo, formatoMiles } from '../../nucleo/conteo';
+import { kpisListado } from '../../nucleo/grilla/kpis-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
 
 type FilaGrilla = Omit<
   ViaticoFila,
@@ -77,13 +78,13 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
     Atajo,
     BarraGrilla,
     BarraFiltrosRapidos,
+    IndicadoresListado,
     ClicFila,
     FichaViatico,
     FiltroColumnaComponente,
     GridModule,
     MatButtonModule,
     MatIconModule,
-    MatTooltipModule,
     PanelLateral,
     VistaGrilla,
   ],
@@ -93,38 +94,21 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
     <header class="cabecera">
       <h1><mat-icon>receipt_long</mat-icon> Gastos y viáticos</h1>
       <span class="total">{{ c.datos().count | conteo: 'viático' : 'viáticos' }}</span>
-      @if (resumen(); as r) {
-        <div class="tarjetas" aria-label="Resumen de viáticos">
-          <div class="tarjeta" matTooltip="Solicitados que esperan aprobación">
-            <span>Por aprobar ({{ r.porAprobar }})</span>
-            <strong>{{ pesos(r.montoPorAprobar) }}</strong>
-          </div>
-          <div class="tarjeta" matTooltip="Desembolsados que aún no se legalizan">
-            <span>Sin legalizar</span><strong>{{ r.sinLegalizar }}</strong>
-          </div>
-          <div class="tarjeta" matTooltip="Aprobado menos gastado de los desembolsados">
-            <span>Saldo abierto</span><strong>{{ pesos(r.saldoAbierto) }}</strong>
-          </div>
-          <div
-            class="tarjeta"
-            [class.alerta]="r.vencidos > 0"
-            [matTooltip]="'Desembolsados hace más de ' + r.diasAlerta + ' días sin legalizar'"
-          >
-            <span>Vencidos</span><strong>{{ r.vencidos }}</strong>
-          </div>
-          <div class="tarjeta" [matTooltip]="r.cantLegalizadoAnio + ' viáticos legalizados'">
-            <span>Legalizado {{ r.anio }}</span><strong>{{ pesos(r.legalizadoAnio) }}</strong>
-          </div>
-        </div>
-      }
+      <erp-barra-filtros-rapidos
+        [filtros]="c.filtros"
+        [opciones]="rapidas"
+        campoFecha="fechaSolicitud"
+      />
     </header>
-    <erp-barra-filtros-rapidos
-      [filtros]="c.filtros"
-      [opciones]="rapidas"
-      campoFecha="fechaSolicitud"
-    />
-    @if (c.error() ?? errorResumen(); as e) {
+    @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (kpis.activos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="kpis.resumen.cargando()"
+        [error]="kpis.resumen.error()"
+      />
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid
@@ -156,6 +140,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
             [vista]="vista"
+            [indicadores]="kpis.permitidos()"
             [filtrosActivos]="c.filtros.filtros().size"
             [ocupado]="c.exportando()"
             (excel)="exportar('excel')"
@@ -303,7 +288,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.5rem 1rem;
     }
     /* Acciones dentro de la barra de la grilla: sin encogerse ni partir el texto. */
     erp-barra-grilla > button {
@@ -319,32 +304,6 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_VIATICO).map(([val
     }
     .total {
       color: var(--mat-sys-on-surface-variant);
-    }
-    .tarjetas {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-left: auto;
-    }
-    .tarjeta {
-      display: flex;
-      flex-direction: column;
-      padding: 0.35rem 0.75rem;
-      min-width: 7rem;
-      border: 1px solid var(--mat-sys-outline-variant);
-      background: var(--mat-sys-surface-container-low);
-    }
-    .tarjeta.alerta {
-      border-color: var(--mat-sys-error);
-    }
-    .tarjeta span {
-      font-size: 0.75rem;
-      color: var(--mat-sys-on-surface-variant);
-    }
-    .tarjeta strong {
-      font-size: 1.05rem;
-      text-align: right;
-      font-variant-numeric: tabular-nums;
     }
     .contenedor-grilla {
       flex: 1;
@@ -387,9 +346,11 @@ export class ViaticosPagina {
     { etiqueta: 'Legalizados', filtros: { estado: { tipo: 'lista', valores: ['4'] } } },
     { etiqueta: 'Anulados', filtros: { estado: { tipo: 'lista', valores: ['5'] } } },
   ];
-  protected readonly resumen = signal<ResumenViaticos | null>(null);
-  protected readonly errorResumen = signal<string | null>(null);
-  protected readonly diasAlerta = signal(15);
+  /** Días sin legalizar desde los que el viático se marca vencido (configuración del módulo). */
+  private readonly diasConfigurados = signal(15);
+  protected readonly diasAlerta = computed(
+    () => this.kpis.resumen.datos()?.diasAlerta ?? this.diasConfigurados(),
+  );
   protected readonly abierto = signal<{ id: number; ref: string; solicitante: string } | null>(
     null,
   );
@@ -406,6 +367,54 @@ export class ViaticosPagina {
     ORDENABLES_VIATICO,
   );
 
+  protected readonly kpis = kpisListado<ResumenViaticos>({
+    clave: 'viaticos',
+    vista: () => this.vista(),
+    datos: () => this.c.datos(),
+    consulta: () => this.c.consultaActual(),
+    pedir: (q) => this.api.resumenFiltrado(q),
+  });
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.kpis.resumen.datos();
+    const vacio = '—';
+    return [
+      {
+        titulo: 'Por aprobar',
+        valor: r ? formatoPesos(r.montoPorAprobar) : vacio,
+        detalle: r ? conteo(r.porAprobar, 'solicitud', 'solicitudes') : undefined,
+        icono: 'hourglass_top',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Sin legalizar',
+        valor: r ? formatoMiles(r.sinLegalizar) : vacio,
+        detalle: 'Desembolsados sin legalizar',
+        icono: 'pending_actions',
+        tono: 'info',
+      },
+      {
+        titulo: 'Saldo abierto',
+        valor: r ? formatoPesos(r.saldoAbierto) : vacio,
+        detalle: 'Aprobado menos gastado',
+        icono: 'account_balance_wallet',
+      },
+      {
+        titulo: 'Vencidos',
+        valor: r ? formatoMiles(r.vencidos) : vacio,
+        detalle: r ? `Más de ${r.diasAlerta} días sin legalizar` : undefined,
+        icono: 'event_busy',
+        tono: 'alerta',
+      },
+      {
+        titulo: r ? `Legalizado ${r.anio}` : 'Legalizado en el año',
+        valor: r ? formatoPesos(r.legalizadoAnio) : vacio,
+        detalle: r ? conteo(r.cantLegalizadoAnio, 'viático', 'viáticos') : undefined,
+        icono: 'task_alt',
+        tono: 'exito',
+      },
+    ];
+  });
+
   protected readonly creando = signal(false);
   protected readonly puedeCrear = computed(() =>
     this.sesion.tiene('gastosviaticos.solicitudes.create_viatico'),
@@ -419,23 +428,20 @@ export class ViaticosPagina {
       this.c.filtros.filtros();
       untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
     });
-    void this.cargarResumen();
+    void this.cargarDiasAlerta();
   }
 
-  private async cargarResumen(): Promise<void> {
+  /** Para marcar en rojo los días abiertos aunque el usuario tenga ocultos los indicadores. */
+  private async cargarDiasAlerta(): Promise<void> {
     try {
-      const r = await this.api.resumen();
-      this.resumen.set(r);
-      this.diasAlerta.set(r.diasAlerta);
-      this.errorResumen.set(null);
-    } catch (e) {
-      this.errorResumen.set(mensajeDeError(e));
+      this.diasConfigurados.set((await this.api.resumen()).diasAlerta);
+    } catch {
+      // Sin el dato se queda en 15, el valor por defecto del módulo.
     }
   }
 
   protected recargar(): void {
     void this.c.cargar();
-    void this.cargarResumen();
   }
 
   protected abrir(e: RecordClickEventArgs): void {

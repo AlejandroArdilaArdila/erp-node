@@ -285,6 +285,11 @@ export class ViaticosApi {
     return firstValueFrom(this.http.get<ResumenViaticos>(`${BASE}/resumen`));
   }
 
+  /** Las mismas tarjetas, solo con los viáticos que pasan los filtros de la grilla. */
+  resumenFiltrado(c: ConsultaServidor): Promise<ResumenViaticos> {
+    return firstValueFrom(this.http.post<ResumenViaticos>(`${BASE}/consulta/resumen`, c));
+  }
+
   ficha(id: number): Promise<FichaViatico> {
     return firstValueFrom(this.http.get<FichaViatico>(`${BASE}/${id}`));
   }

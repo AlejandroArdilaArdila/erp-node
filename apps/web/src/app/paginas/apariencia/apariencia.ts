@@ -956,6 +956,7 @@ export class AparienciaPagina implements OnDestroy {
     { clave: 'presupuestos', titulo: 'Presupuestos' },
     { clave: 'recibos', titulo: 'Recibos de caja' },
     { clave: 'egresos', titulo: 'Comprobantes de egreso' },
+    { clave: 'viaticos', titulo: 'Gastos y viáticos' },
   ];
   protected readonly sugeridas = signal<PaletaSugerida[]>([]);
   protected readonly urlLogo = `${URL_LOGO}?t=${Date.now()}`;

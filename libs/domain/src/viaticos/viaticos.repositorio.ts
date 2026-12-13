@@ -327,11 +327,16 @@ export class ViaticosRepositorio {
     return { total: n(conteo[0]?.total), filas: filas.map(aFila) };
   }
 
+  /**
+   * Indicadores (KPI) del listado. Con `filtros` cuenta solo los viáticos que pasan los filtros de
+   * la grilla (la página y el orden no cuentan); sin ellos, todos los del alcance del usuario.
+   */
   async resumen(
     entity: number,
     solicitante: number | null,
     anio: number,
     diasAlerta: number,
+    filtros: ConsultaGrilla<CampoViatico>['filtros'] = [],
   ): Promise<ResumenViaticos> {
     const [o] = await this.filas(
       sql`SELECT
@@ -343,7 +348,8 @@ export class ViaticosRepositorio {
             COALESCE(SUM(CASE WHEN t.estado = 4 AND YEAR(t.fecha_cierre) = ${anio}
               THEN t.monto_gastado END), 0) AS legalizado_anio,
             SUM(t.estado = 4 AND YEAR(t.fecha_cierre) = ${anio}) AS cant_legalizado_anio
-          FROM (${BASE}) AS t WHERE ${this.alcance(entity, solicitante)}`,
+          FROM (${BASE}) AS t
+          WHERE ${this.alcance(entity, solicitante)} AND ${condicionesGrilla(CAMPOS_VIATICO, filtros)}`,
     );
     return {
       porAprobar: n(o?.por_aprobar),
