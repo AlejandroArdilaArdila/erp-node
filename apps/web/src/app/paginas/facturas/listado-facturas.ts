@@ -3,7 +3,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   effect,
   inject,
   type OnInit,
@@ -29,11 +28,10 @@ import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 import { BarraGrilla } from '../../nucleo/grilla/barra-grilla';
 import { aFecha, CargadorGrilla } from '../../nucleo/grilla/cargador-grilla';
-import { AparienciaService } from '../../nucleo/apariencia/apariencia.service';
 import { BarraFiltrosRapidos } from '../../nucleo/grilla/barra-filtros-rapidos';
 import { FiltroColumnaComponente } from '../../nucleo/grilla/filtro-columna';
 import type { OpcionRapida } from '../../nucleo/grilla/filtros-rapidos';
-import { ResumenListado } from '../../nucleo/grilla/resumen-listado';
+import { kpisListado } from '../../nucleo/grilla/kpis-listado';
 import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
 import { formatoPesos } from '../terceros/formato-tercero';
 import { VistaGrilla } from '../../nucleo/grilla/vista-grilla';
@@ -117,11 +115,11 @@ const opciones = (m: Record<string | number, string>) =>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
     }
-    @if (kpisActivos()) {
+    @if (kpis.activos()) {
       <erp-indicadores-listado
         [indicadores]="indicadores()"
-        [cargando]="resumen.cargando()"
-        [error]="resumen.error()"
+        [cargando]="kpis.resumen.cargando()"
+        [error]="kpis.resumen.error()"
       />
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
@@ -156,7 +154,7 @@ const opciones = (m: Record<string | number, string>) =>
           <ng-template #toolbarTemplate>
             <erp-barra-grilla
               [vista]="vista"
-              [indicadores]="kpisPermitidos()"
+              [indicadores]="kpis.permitidos()"
               [filtrosActivos]="c.filtros.filtros().size"
               [exportable]="puedeExportar()"
               [ocupado]="c.exportando()"
@@ -542,16 +540,15 @@ export class ListadoFacturas implements OnInit {
     },
   ];
 
-  private readonly apariencia = inject(AparienciaService);
-  /** El administrador no los apagó (Apariencia): el listado ofrece sus indicadores. */
-  protected readonly kpisPermitidos = computed(() => this.apariencia.kpiActivo('facturas-venta'));
-  /** Permitidos y el usuario quiere verlos (botón Indicadores, guardado en su vista). */
-  protected readonly kpisActivos = computed(
-    () => this.kpisPermitidos() && (this.vista()?.indicadores() ?? true),
-  );
-  protected readonly resumen = new ResumenListado<ResumenFacturasVenta>((q) => this.api.resumen(q));
+  protected readonly kpis = kpisListado<ResumenFacturasVenta>({
+    clave: 'facturas-venta',
+    vista: () => this.vista(),
+    datos: () => this.c.datos(),
+    consulta: () => this.c.consultaActual(),
+    pedir: (q) => this.api.resumen(q),
+  });
   protected readonly indicadores = computed<Indicador[]>(() => {
-    const r = this.resumen.datos();
+    const r = this.kpis.resumen.datos();
     const vacio = '—';
     const veces = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
     return [
@@ -603,13 +600,6 @@ export class ListadoFacturas implements OnInit {
       }
       untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
     });
-    // Indicadores: cada vez que la grilla recarga (filtros, guardados…), con la misma consulta.
-    effect(() => {
-      this.c.datos();
-      if (!this.kpisActivos()) return;
-      untracked(() => this.resumen.pedirPronto(this.c.consultaActual()));
-    });
-    inject(DestroyRef).onDestroy(() => this.resumen.detener());
   }
 
   async ngOnInit(): Promise<void> {
