@@ -4,6 +4,20 @@ import { firstValueFrom } from 'rxjs';
 import type { ConsultaServidor } from '../../nucleo/grilla/consulta-servidor';
 
 /** Fila del listado (`POST /api/web/recibos/consulta`). */
+/** Indicadores (KPI) del listado (`POST …/consulta/resumen`). Montos: texto decimal. */
+export interface ResumenRecibos {
+  recibos: number;
+  anulados: number;
+  validados: number;
+  recaudado: string;
+  abonos: number;
+  montoAbonos: string;
+  anticipos: number;
+  montoAnticipos: string;
+  borradores: number;
+  montoBorradores: string;
+}
+
 export interface ReciboFila {
   id: number;
   ref: string;
@@ -81,6 +95,10 @@ const BASE = '/api/web/recibos';
 @Injectable({ providedIn: 'root' })
 export class RecibosApi {
   private readonly http = inject(HttpClient);
+
+  resumen(c: ConsultaServidor): Promise<ResumenRecibos> {
+    return firstValueFrom(this.http.post<ResumenRecibos>(`${BASE}/consulta/resumen`, c));
+  }
 
   consultar(
     c: ConsultaServidor,

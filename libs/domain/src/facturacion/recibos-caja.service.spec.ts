@@ -8,6 +8,7 @@ function crear(recibo: { ref: string; estado: number } | null) {
   const repo = {
     consultar: vi.fn().mockResolvedValue({ filas: [], total: 0, valorTotal: '0.00' }),
     ficha: vi.fn().mockResolvedValue(null),
+    resumen: vi.fn().mockResolvedValue({ recibos: 0 }),
     clientes: vi.fn().mockResolvedValue([]),
     deFactura: vi.fn().mockResolvedValue([{ id: 3, aplicado: '100.00' }]),
     paraAnular: vi.fn().mockResolvedValue(recibo),
@@ -23,6 +24,16 @@ function crear(recibo: { ref: string; estado: number } | null) {
 }
 
 describe('RecibosCajaService', () => {
+  it('resumen: mismos filtros que el listado; columna desconocida rechazada', async () => {
+    const { s, repo } = crear(null);
+    await s.resumen({ filtros: [{ campo: 'estado', operador: 'igual', valores: ['10'] }] });
+    const [consulta] = repo.resumen.mock.calls[0] as [{ filtros: unknown[] }];
+    expect(consulta.filtros).toHaveLength(1);
+    await expect(
+      s.resumen({ filtros: [{ campo: 'x; DROP', operador: 'igual', valores: ['1'] }] }),
+    ).rejects.toThrow();
+  });
+
   it('consulta validada; columna desconocida: 400', async () => {
     const { s, repo } = crear(null);
     await s.consultar({ desde: 0, cantidad: 50, orden: null, filtros: [] });

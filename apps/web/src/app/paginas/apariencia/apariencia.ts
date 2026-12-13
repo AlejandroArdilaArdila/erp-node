@@ -954,6 +954,7 @@ export class AparienciaPagina implements OnDestroy {
     { clave: 'ordenes-compra', titulo: 'Órdenes de compra' },
     { clave: 'pedidos', titulo: 'Pedidos' },
     { clave: 'presupuestos', titulo: 'Presupuestos' },
+    { clave: 'recibos', titulo: 'Recibos de caja' },
   ];
   protected readonly sugeridas = signal<PaletaSugerida[]>([]);
   protected readonly urlLogo = `${URL_LOGO}?t=${Date.now()}`;

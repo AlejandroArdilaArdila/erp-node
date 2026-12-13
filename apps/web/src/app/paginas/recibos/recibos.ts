@@ -37,7 +37,16 @@ import { formatoPesos } from '../terceros/formato-tercero';
 import type { PagoRegistrado } from '../facturas/facturas-api';
 import { CobroACliente } from './cobro-a-cliente';
 import { ESTADOS_RECIBO as ESTADOS, FichaRecibo, TIPOS_RECIBO as TIPOS } from './ficha-recibo';
-import { ORDENABLES_RECIBO, type ReciboFicha, type ReciboFila, RecibosApi } from './recibos-api';
+import {
+  ORDENABLES_RECIBO,
+  type ReciboFicha,
+  type ReciboFila,
+  RecibosApi,
+  type ResumenRecibos,
+} from './recibos-api';
+import { kpisListado } from '../../nucleo/grilla/kpis-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
+import { conteo, formatoMiles } from '../../nucleo/conteo';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 import { Conteo } from '../../nucleo/conteo';
@@ -86,6 +95,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
     Atajo,
     BarraGrilla,
     BarraFiltrosRapidos,
+    IndicadoresListado,
     CobroACliente,
     FichaRecibo,
     FiltroColumnaComponente,
@@ -104,6 +114,13 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (kpis.activos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="kpis.resumen.cargando()"
+        [error]="kpis.resumen.error()"
+      />
     }
     <div
       class="contenedor-grilla"
@@ -140,6 +157,7 @@ type Panel = { modo: 'cobro' } | { modo: 'ficha'; id: number };
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
             [vista]="vista"
+            [indicadores]="kpis.permitidos()"
             [filtrosActivos]="c.filtros.filtros().size"
             [ocupado]="c.exportando()"
             (excel)="exportar('excel')"
@@ -475,6 +493,54 @@ export class RecibosPagina {
     }),
     ORDENABLES_RECIBO,
   );
+
+  protected readonly kpis = kpisListado<ResumenRecibos>({
+    clave: 'recibos',
+    vista: () => this.vista(),
+    datos: () => this.c.datos(),
+    consulta: () => this.c.consultaActual(),
+    pedir: (q) => this.api.resumen(q),
+  });
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.kpis.resumen.datos();
+    const vacio = '—';
+    return [
+      {
+        titulo: 'Recibos',
+        valor: r ? formatoMiles(r.recibos) : vacio,
+        detalle: r ? conteo(r.anulados, 'anulado', 'anulados') : undefined,
+        icono: 'receipt',
+        tono: 'info',
+      },
+      {
+        titulo: 'Total recaudado',
+        valor: r ? formatoPesos(r.recaudado) : vacio,
+        detalle: r ? conteo(r.validados, 'recibo validado', 'recibos validados') : undefined,
+        icono: 'functions',
+      },
+      {
+        titulo: 'Abonos a facturas',
+        valor: r ? formatoPesos(r.montoAbonos) : vacio,
+        detalle: r ? conteo(r.abonos, 'recibo', 'recibos') : undefined,
+        icono: 'price_check',
+        tono: 'exito',
+      },
+      {
+        titulo: 'Anticipos',
+        valor: r ? formatoPesos(r.montoAnticipos) : vacio,
+        detalle: r ? conteo(r.anticipos, 'recibo', 'recibos') : undefined,
+        icono: 'savings',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Por validar',
+        valor: r ? formatoPesos(r.montoBorradores) : vacio,
+        detalle: r ? conteo(r.borradores, 'borrador', 'borradores') : undefined,
+        icono: 'pending_actions',
+        tono: 'alerta',
+      },
+    ];
+  });
 
   /** Cobrar: el mismo permiso que "Registrar pago" en la factura de venta. */
   protected readonly puedeCobrar = computed(

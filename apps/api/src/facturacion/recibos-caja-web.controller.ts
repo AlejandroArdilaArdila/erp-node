@@ -42,6 +42,15 @@ export class RecibosCajaWebController {
     return this.recibos.consultar(cuerpo);
   }
 
+  @Post('consulta/resumen')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Indicadores (KPI) del listado de recibos con los filtros de la grilla',
+  })
+  resumen(@Body() cuerpo: unknown) {
+    return this.recibos.resumen(cuerpo);
+  }
+
   @Get('clientes')
   @ApiOperation({ summary: 'Buscar cliente activo (?q= nombre, NIT o código) para cobrar' })
   clientes(@Query('q') q: string = '') {
