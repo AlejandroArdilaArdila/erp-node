@@ -402,7 +402,11 @@ const AGREGADO = { suma: 'Sum', conteo: 'Count', promedio: 'Average' } as const;
     '(document:keydown)': 'teclaFuncion($event)',
   },
   templateUrl: './generador-informes.html',
-  styleUrl: './generador-informes.scss',
+  styleUrls: [
+    './generador-informes.scss',
+    './generador-informes-paneles.scss',
+    './generador-informes-vistas.scss',
+  ],
 })
 export class GeneradorInformes implements OnInit {
   private readonly api = inject(GeneradorApi);

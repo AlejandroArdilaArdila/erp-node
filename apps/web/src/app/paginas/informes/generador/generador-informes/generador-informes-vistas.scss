@@ -1,0 +1,141 @@
+/* ── Informe y PDF ─────────────────────────────────────────────────────────── */
+.informe {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+.barra-informe {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  .hoja {
+    width: 11rem;
+  }
+  .espacio {
+    flex: 1;
+  }
+}
+.vista-pdf {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.5rem;
+  background: var(--mat-sys-surface-container-high);
+}
+.error-pdf {
+  color: var(--mat-sys-error);
+}
+
+/* ── Gráficas ──────────────────────────────────────────────────────────────── */
+.graficas {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-height: 0;
+}
+.barra-graficas {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.lista-graficas {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+.tarjeta-grafica {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.5rem;
+  background: var(--mat-sys-surface);
+  header {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .titulo-grafica {
+    flex: 1;
+    min-width: 0;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 0.3rem;
+    background: transparent;
+    color: var(--mat-sys-on-surface);
+    font: inherit;
+    font-weight: 600;
+  }
+  .tipo-grafica {
+    width: 9rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 0.3rem;
+  }
+  .activo {
+    color: var(--mat-sys-primary);
+  }
+  .dibujo {
+    height: max(26rem, calc(100dvh - 22rem));
+  }
+}
+.config-grafica {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.4rem;
+  border-radius: 0.4rem;
+  background: var(--mat-sys-surface-container-low);
+  .series {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.25rem;
+  }
+  .etiqueta-series {
+    font-size: 0.8rem;
+    color: var(--mat-sys-on-surface-variant);
+  }
+  .numerica {
+    color: var(--mat-sys-tertiary);
+    font-weight: 700;
+  }
+}
+/* Las gráficas del PDF se dibujan fuera de la vista para capturarlas. */
+.graficas-ocultas {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 900px;
+  erp-grafica {
+    width: 900px;
+    height: 520px;
+  }
+}
+
+/* ── Subconsulta ───────────────────────────────────────────────────────────── */
+.correo {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.subconsulta {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-height: 0;
+  overflow-y: auto;
+}
