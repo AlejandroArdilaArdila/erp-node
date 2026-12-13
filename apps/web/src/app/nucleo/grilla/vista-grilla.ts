@@ -206,6 +206,7 @@ export class VistaGrilla implements OnInit {
    * enfoca nada (la página no salta).
    */
   private alCargarFilas(): void {
+    if (this.recuperarDatosPerdidos()) return;
     const filas = this.grid.getRows();
     const pedido = this.focoAlCargar;
     this.focoAlCargar = null;
@@ -444,6 +445,32 @@ export class VistaGrilla implements OnInit {
       tamanoPagina: this.grid.pageSettings?.pageSize ?? null,
       indicadores: this.indicadores(),
     };
+  }
+
+  /** Reasignaciones seguidas hechas por recuperarDatosPerdidos (tope contra un ciclo). */
+  private recuperaciones = 0;
+
+  /**
+   * Si las filas de una grilla con datos locales llegan mientras se reconstruye por columnas fijadas
+   * (aplicar → refreshColumns), Syncfusion descarta ese cambio y la grilla queda vacía aunque su
+   * dataSource ya las tenga (pasaba en Usuarios y en Aperturas y cierres del POS, a veces sí y a
+   * veces no). Se detecta al terminar de dibujar y se vuelven a asignar los datos. Devuelve si lo hizo.
+   */
+  private recuperarDatosPerdidos(): boolean {
+    const datos: unknown = this.grid.dataSource;
+    const perdidos =
+      Array.isArray(datos) &&
+      datos.length > 0 &&
+      this.grid.getCurrentViewRecords().length === 0 &&
+      !this.grid.filterSettings?.columns?.length &&
+      !this.grid.searchSettings?.key;
+    if (!perdidos || this.recuperaciones >= 2) {
+      if (!perdidos) this.recuperaciones = 0;
+      return false;
+    }
+    this.recuperaciones++;
+    this.grid.dataSource = datos.slice();
+    return true;
   }
 
   /** Configuración → columnas (las que no están en ella conservan su lugar al final). */
