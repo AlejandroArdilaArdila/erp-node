@@ -47,6 +47,39 @@ const ESTADOS: Record<number, EstadoPresupuesto> = {
 };
 
 /** Columnas del listado (comm/propal/list.php). */
+/** Indicadores (KPI) del listado de presupuestos. Montos: texto decimal. */
+export interface ResumenPresupuestos {
+  presupuestos: number;
+  borradores: number;
+  /** Total de los que no son borrador (validados, firmados, no firmados y facturados). */
+  total: string;
+  /** Validados (abiertos, esperando respuesta del cliente). */
+  abiertos: number;
+  montoAbiertos: string;
+  /** Abiertos cuya validez terminó antes de hoy. */
+  vencidos: number;
+  montoVencidos: string;
+  /** Firmados o facturados. */
+  ganados: number;
+  montoGanados: string;
+  /** No firmados (rechazados por el cliente). */
+  perdidos: number;
+}
+
+/** Fila cruda del resumen (MySQL devuelve conteos y montos como texto o número). */
+interface FilaResumenPresupuestos {
+  presupuestos?: unknown;
+  borradores?: unknown;
+  total?: unknown;
+  abiertos?: unknown;
+  monto_abiertos?: unknown;
+  vencidos?: unknown;
+  monto_vencidos?: unknown;
+  ganados?: unknown;
+  monto_ganados?: unknown;
+  perdidos?: unknown;
+}
+
 export const CAMPOS_PRESUPUESTO = {
   id: { sql: 'p.rowid', tipo: 'numero' },
   ref: { sql: 'p.ref', tipo: 'texto' },
@@ -202,6 +235,48 @@ export class PresupuestosRepositorio {
       sinIva: monto(conteo[0]?.sin_iva),
       conIva: monto(conteo[0]?.con_iva),
       filas: filas.map(aFila),
+    };
+  }
+
+  /**
+   * Indicadores del listado con los mismos filtros (todas las filas, no solo la página): cuántos
+   * presupuestos y borradores; el total de los que no son borrador; los abiertos y cuántos de ellos
+   * vencieron antes de `hoy`; y los ganados (firmados o facturados) contra los perdidos (no
+   * firmados), para la tasa de cierre.
+   */
+  async resumen(
+    c: ConsultaGrilla<CampoPresupuesto>,
+    entity: number,
+    comercial: number | null,
+    hoy: string,
+  ): Promise<ResumenPresupuestos> {
+    const where = sql`${this.alcance(entity, comercial)} AND ${condicionesGrilla(CAMPOS_PRESUPUESTO, c.filtros)}`;
+    const vencido = sql`p.fk_statut = 1 AND p.fin_validite IS NOT NULL AND DATE(p.fin_validite) < ${hoy}`;
+    const [r] = await this.filas(
+      sql`SELECT COUNT(*) AS presupuestos,
+                 COALESCE(SUM(p.fk_statut = 0), 0) AS borradores,
+                 CAST(COALESCE(SUM(CASE WHEN p.fk_statut IN (1, 2, 3, 4) THEN p.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS total,
+                 COALESCE(SUM(p.fk_statut = 1), 0) AS abiertos,
+                 CAST(COALESCE(SUM(CASE WHEN p.fk_statut = 1 THEN p.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_abiertos,
+                 COALESCE(SUM(${vencido}), 0) AS vencidos,
+                 CAST(COALESCE(SUM(CASE WHEN ${vencido} THEN p.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_vencidos,
+                 COALESCE(SUM(p.fk_statut IN (2, 4)), 0) AS ganados,
+                 CAST(COALESCE(SUM(CASE WHEN p.fk_statut IN (2, 4) THEN p.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_ganados,
+                 COALESCE(SUM(p.fk_statut = 3), 0) AS perdidos
+          FROM ${DESDE} WHERE ${where}`,
+    );
+    const f = (r ?? {}) as FilaResumenPresupuestos;
+    return {
+      presupuestos: n(f.presupuestos),
+      borradores: n(f.borradores),
+      total: monto(f.total),
+      abiertos: n(f.abiertos),
+      montoAbiertos: monto(f.monto_abiertos),
+      vencidos: n(f.vencidos),
+      montoVencidos: monto(f.monto_vencidos),
+      ganados: n(f.ganados),
+      montoGanados: monto(f.monto_ganados),
+      perdidos: n(f.perdidos),
     };
   }
 

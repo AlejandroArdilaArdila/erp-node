@@ -1,12 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
+import { formatearFecha, Reloj } from '@erp/shared';
 import type { TienePermisoFactura } from './facturas-web.service.js';
 import {
   CAMPOS_PRESUPUESTO,
   type PresupuestoDetalle,
   type PresupuestoFila,
   PresupuestosRepositorio,
+  type ResumenPresupuestos,
 } from './presupuestos.repositorio.js';
 
 /**
@@ -19,7 +21,27 @@ import {
  */
 @Injectable()
 export class PresupuestosService {
-  constructor(private readonly repositorio: PresupuestosRepositorio) {}
+  constructor(
+    private readonly repositorio: PresupuestosRepositorio,
+    private readonly reloj: Reloj = new Reloj(),
+  ) {}
+
+  /**
+   * Indicadores (KPI) del listado con los mismos filtros y el mismo alcance que la grilla; la
+   * página y el orden no cuentan. "Vencido" es contra hoy en hora local.
+   */
+  async resumen(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoFactura,
+  ): Promise<ResumenPresupuestos> {
+    return await this.repositorio.resumen(
+      validarConsulta(CAMPOS_PRESUPUESTO, entrada),
+      actor.entity,
+      this.comercial(actor, tiene),
+      formatearFecha(this.reloj.ahora()),
+    );
+  }
 
   private comercial(actor: UsuarioAutenticado, tiene: TienePermisoFactura): number | null {
     return actor.admin || tiene('societe.client.voir') ? null : actor.id;

@@ -25,6 +25,24 @@ export const CODIGO_ESTADO: Record<EstadoPresupuesto, string> = {
 };
 
 /** Fila de `POST /api/web/presupuestos/consulta`. Montos: texto decimal. */
+/** Indicadores (KPI) del listado (`POST …/consulta/resumen`). Montos: texto decimal. */
+export interface ResumenPresupuestos {
+  presupuestos: number;
+  borradores: number;
+  /** Total de los que no son borrador. */
+  total: string;
+  abiertos: number;
+  montoAbiertos: string;
+  /** Abiertos con la validez terminada antes de hoy. */
+  vencidos: number;
+  montoVencidos: string;
+  /** Firmados o facturados. */
+  ganados: number;
+  montoGanados: string;
+  /** No firmados. */
+  perdidos: number;
+}
+
 export interface PresupuestoFila {
   id: number;
   ref: string;
@@ -211,6 +229,10 @@ export const ORDENABLES_PRESUPUESTO = [
 @Injectable({ providedIn: 'root' })
 export class PresupuestosApi {
   private readonly http = inject(HttpClient);
+
+  resumen(c: ConsultaServidor): Promise<ResumenPresupuestos> {
+    return firstValueFrom(this.http.post<ResumenPresupuestos>(`${BASE}/consulta/resumen`, c));
+  }
 
   consultar(
     c: ConsultaServidor,

@@ -43,7 +43,11 @@ import {
   ORDENABLES_PRESUPUESTO,
   type PresupuestoFila,
   PresupuestosApi,
+  type ResumenPresupuestos,
 } from './presupuestos-api';
+import { kpisListado } from '../../nucleo/grilla/kpis-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
+import { conteo, formatoMiles } from '../../nucleo/conteo';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
 import { type DocumentoMasivo, EnvioMasivo } from '../correo/envio-masivo';
 import { Conteo } from '../../nucleo/conteo';
@@ -78,6 +82,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
     Atajo,
     BarraGrilla,
     BarraFiltrosRapidos,
+    IndicadoresListado,
     ClicFila,
     FichaPresupuesto,
     MatButtonModule,
@@ -98,6 +103,13 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (kpis.activos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="kpis.resumen.cargando()"
+        [error]="kpis.resumen.error()"
+      />
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       <ejs-grid
@@ -131,6 +143,7 @@ const ESTADOS_FILTRO: OpcionFiltro[] = Object.entries(ESTADOS_PRESUPUESTO).map((
         <ng-template #toolbarTemplate>
           <erp-barra-grilla
             [vista]="vista"
+            [indicadores]="kpis.permitidos()"
             [filtrosActivos]="c.filtros.filtros().size"
             [ocupado]="c.exportando()"
             (excel)="exportar('excel')"
@@ -404,6 +417,57 @@ export class PresupuestosPagina {
     }),
     ORDENABLES_PRESUPUESTO,
   );
+
+  protected readonly kpis = kpisListado<ResumenPresupuestos>({
+    clave: 'presupuestos',
+    vista: () => this.vista(),
+    datos: () => this.c.datos(),
+    consulta: () => this.c.consultaActual(),
+    pedir: (q) => this.api.resumen(q),
+  });
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.kpis.resumen.datos();
+    const vacio = '—';
+    const cerrados = r ? r.ganados + r.perdidos : 0;
+    return [
+      {
+        titulo: 'Presupuestos',
+        valor: r ? formatoMiles(r.presupuestos) : vacio,
+        detalle: r ? conteo(r.borradores, 'borrador', 'borradores') : undefined,
+        icono: 'request_quote',
+        tono: 'info',
+      },
+      {
+        titulo: 'Total presupuestado',
+        valor: r ? formatoPesos(r.total) : vacio,
+        detalle: 'Sin contar borradores',
+        icono: 'functions',
+      },
+      {
+        titulo: 'Abiertos',
+        valor: r ? formatoPesos(r.montoAbiertos) : vacio,
+        detalle: r ? conteo(r.abiertos, 'presupuesto', 'presupuestos') : undefined,
+        icono: 'hourglass_top',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Vencidos sin respuesta',
+        valor: r ? formatoPesos(r.montoVencidos) : vacio,
+        detalle: r ? conteo(r.vencidos, 'presupuesto', 'presupuestos') : undefined,
+        icono: 'event_busy',
+        tono: 'alerta',
+      },
+      {
+        titulo: 'Tasa de cierre',
+        valor: r ? (cerrados ? `${Math.round((r.ganados * 100) / cerrados)} %` : vacio) : vacio,
+        detalle: r
+          ? `${conteo(r.ganados, 'ganado', 'ganados')} (${formatoPesos(r.montoGanados)}) · ${conteo(r.perdidos, 'perdido', 'perdidos')}`
+          : undefined,
+        icono: 'handshake',
+        tono: 'exito',
+      },
+    ];
+  });
 
   protected readonly puedeCrear = computed(() => this.sesion.tiene('propale.creer'));
 

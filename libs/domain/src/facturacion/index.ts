@@ -122,6 +122,7 @@ export type {
   LineaPresupuesto,
   PresupuestoDetalle,
   PresupuestoFila,
+  ResumenPresupuestos,
 } from './presupuestos.repositorio.js';
 export { PresupuestosService } from './presupuestos.service.js';
 export {

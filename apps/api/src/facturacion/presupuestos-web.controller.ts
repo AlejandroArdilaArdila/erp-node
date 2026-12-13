@@ -64,6 +64,15 @@ export class PresupuestosWebController {
     return this.presupuestos.consultar(actor, cuerpo, await this.tiene(actor));
   }
 
+  @Post('consulta/resumen')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Indicadores (KPI) del listado de presupuestos con los filtros de la grilla',
+  })
+  async resumen(@UsuarioActual() actor: UsuarioAutenticado, @Body() cuerpo: unknown) {
+    return this.presupuestos.resumen(actor, cuerpo, await this.tiene(actor));
+  }
+
   @Get('opciones')
   @ApiOperation({ summary: 'Condiciones y modos de pago, y días de validez por defecto' })
   async opciones(@UsuarioActual() actor: UsuarioAutenticado) {
