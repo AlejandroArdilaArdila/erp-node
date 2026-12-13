@@ -446,7 +446,6 @@ export interface PedidoSolicitud {
   claves: string[];
   asunto?: string;
   mensaje?: string;
-  remitente?: 'empresa' | 'usuario';
   /** Correo por id de agente (el escrito a mano reemplaza al del tercero). */
   correos?: Record<string, string>;
 }
@@ -513,9 +512,14 @@ export class RetencionesGestionApi {
     );
   }
 
-  enviarSolicitud(p: PedidoSolicitud): Promise<{ enviados: number; errores: string[] }> {
+  enviarSolicitud(
+    p: PedidoSolicitud,
+  ): Promise<{ enviados: number; errores: string[]; enCola: boolean }> {
     return firstValueFrom(
-      this.http.post<{ enviados: number; errores: string[] }>(`${BASE}/solicitudes`, p),
+      this.http.post<{ enviados: number; errores: string[]; enCola: boolean }>(
+        `${BASE}/solicitudes`,
+        p,
+      ),
     );
   }
 

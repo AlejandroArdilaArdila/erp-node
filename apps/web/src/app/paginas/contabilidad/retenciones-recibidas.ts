@@ -1299,11 +1299,18 @@ export class RetencionesRecibidas implements OnInit {
     this.panel.set({ modo: 'solicitud' });
   }
 
-  protected async solicitudEnviada(r: { enviados: number; errores: string[] }): Promise<void> {
+  protected async solicitudEnviada(r: {
+    enviados: number;
+    errores: string[];
+    enCola: boolean;
+  }): Promise<void> {
     const errores = r.errores.length
       ? ` No se enviaron ${r.errores.length}: ${r.errores.join('; ')}.`
       : '';
-    this.aviso.set(`Se enviaron ${r.enviados} correo${r.enviados === 1 ? '' : 's'}.${errores}`);
+    const n = `${r.enviados} correo${r.enviados === 1 ? '' : 's'}`;
+    this.aviso.set(
+      (r.enCola ? `${n} en la cola de envío (Envíos de correo).` : `Se enviaron ${n}.`) + errores,
+    );
     this.panel.set(null);
     await this.cargar();
     this.pestana.set(3);

@@ -186,6 +186,26 @@ export class CorreoService {
     }
   }
 
+  /** Cuenta con la que saldría un correo de ese tipo; BadRequest si no hay ninguna activa. */
+  private async cuentaActiva(entidad: number, tipo: TipoCorreo): Promise<CuentaCorreoFila> {
+    const cuenta = await this.cuentasRepo.cuentaPara(entidad, tipo);
+    if (!cuenta) {
+      throw new BadRequestException({
+        error: `No hay una cuenta de correo activa para «${NOMBRE_TIPO.get(tipo) ?? tipo}»: configúrela en Administración › Correo.`,
+      });
+    }
+    return cuenta;
+  }
+
+  /**
+   * ¿Hay cuenta activa para el tipo? Los envíos que antes salían por el correo del ERP clásico lo
+   * usan para pasar a la cola solo cuando ya hay una cuenta configurada (convivencia).
+   */
+  async hayCuenta(entidad: number, tipo: TipoCorreo): Promise<boolean> {
+    if (!(await this.cuentasRepo.instalado())) return false;
+    return (await this.cuentasRepo.cuentaPara(entidad, tipo)) !== null;
+  }
+
   /**
    * Encola un correo con la cuenta del tipo de documento (o la por defecto) y copia los adjuntos.
    * Lanza BadRequest si no hay cuenta, si faltan destinatarios o si los adjuntos pasan del límite.
@@ -211,12 +231,7 @@ export class CorreoService {
     if (asunto.length > 255) {
       throw new BadRequestException({ error: 'El asunto pasa de 255 caracteres.' });
     }
-    const cuenta = await this.cuentasRepo.cuentaPara(c.entidad, c.tipo);
-    if (!cuenta) {
-      throw new BadRequestException({
-        error: `No hay una cuenta de correo activa para «${NOMBRE_TIPO.get(c.tipo) ?? c.tipo}»: configúrela en Administración › Correo.`,
-      });
-    }
+    const cuenta = await this.cuentaActiva(c.entidad, c.tipo);
     const adjuntos = c.adjuntos ?? [];
     const limite = LIMITE_BYTES[cuenta.proveedor];
     if (adjuntos.reduce((t, a) => t + a.contenido.length, 0) > limite) {

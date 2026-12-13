@@ -26,8 +26,16 @@ const fila = (o: Partial<FilaConciliacion>): FilaConciliacion =>
     ...o,
   }) as FilaConciliacion;
 
-function crear(o: { constantes?: Record<string, string>; falla?: string } = {}) {
-  const enviados: Array<{ to: string; html: string; from: unknown }> = [];
+function crear(
+  o: {
+    constantes?: Record<string, string>;
+    falla?: string;
+    sinCuenta?: boolean;
+    sinDe?: boolean;
+  } = {},
+) {
+  const clasicos: Array<{ to: string; from: unknown }> = [];
+  const enviados: Array<Record<string, unknown> & { para: string[]; html: string }> = [];
   const insertadas: Array<Record<string, unknown>> = [];
   const repositorio = {
     correosTerceros: vi.fn().mockResolvedValue(
@@ -36,7 +44,6 @@ function crear(o: { constantes?: Record<string, string>; falla?: string } = {}) 
         [6, { tercero: '', contactos: [] }],
       ]),
     ),
-    usuarioCorreo: vi.fn().mockResolvedValue({ nombre: 'Ana', email: '' }),
     insertarSolicitud: vi.fn(async (s: Record<string, unknown>) => {
       insertadas.push(s);
     }),
@@ -72,10 +79,17 @@ function crear(o: { constantes?: Record<string, string>; falla?: string } = {}) 
     ),
   };
   const correo = {
-    remitente: vi.fn().mockResolvedValue('facturas@empresa.co'),
-    enviar: vi.fn(async (m: { to: string; html: string; from: unknown }) => {
-      if (m.to === o.falla) throw new Error('SMTP caído');
+    hayCuenta: vi.fn(async () => !o.sinCuenta),
+    encolar: vi.fn(async (m: Record<string, unknown> & { para: string[]; html: string }) => {
+      if (m.para[0] === o.falla) throw new Error('Tablas caídas');
       enviados.push(m);
+      return { id: enviados.length, remitente: 'avisos@empresa.co', mensaje: 'En cola' };
+    }),
+  };
+  const correoClasico = {
+    remitente: vi.fn().mockResolvedValue(o.sinDe ? '' : 'facturas@empresa.co'),
+    enviar: vi.fn(async (m: { to: string; from: unknown }) => {
+      clasicos.push(m);
     }),
   };
   const s = new RetencionesSolicitudesService(
@@ -83,9 +97,10 @@ function crear(o: { constantes?: Record<string, string>; falla?: string } = {}) 
     conciliacion as never,
     constantes as never,
     correo as never,
+    correoClasico as never,
     { ahora: () => new Date(2026, 11, 7, 9, 30, 0) },
   );
-  return { s, enviados, insertadas, correo };
+  return { s, enviados, insertadas, correo, clasicos };
 }
 
 const ENTRADA = {
@@ -138,9 +153,15 @@ describe('RetencionesSolicitudesService', () => {
       correos: { '6': 'banco@banco.co' },
       asunto: 'Pedido',
     });
-    expect(r).toEqual({ enviados: 2, errores: [] });
-    expect(enviados.map((e) => e.to).sort()).toEqual(['banco@banco.co', 'conta@cliente.co']);
-    expect(enviados[0]?.from).toEqual({ name: 'Mi Empresa', address: 'facturas@empresa.co' });
+    expect(r).toEqual({ enviados: 2, errores: [], enCola: true });
+    expect(enviados.map((e) => e.para[0]).sort()).toEqual(['banco@banco.co', 'conta@cliente.co']);
+    expect(enviados[0]).toMatchObject({
+      entidad: 1,
+      idUsuario: 7,
+      tipo: 'general',
+      asunto: 'Pedido',
+      refDocumento: expect.stringMatching(/^Certificados 2026 · /) as unknown,
+    });
     expect(insertadas.find((i) => i.idTercero === 5)).toMatchObject({
       claves: '["5|iva|0|2026-B1","5|iva|0|2026-B2"]',
       total: '1001.00',
@@ -158,13 +179,25 @@ describe('RetencionesSolicitudesService', () => {
     expect(f.insertadas.map((i) => i.estado)).toEqual(['error', 'error']);
   });
 
-  it('correos apagados, sin remitente o sin filas', async () => {
+  it('correos apagados, sin cuenta de correo o sin filas', async () => {
     await expect(
       crear({ constantes: { MAIN_DISABLE_ALL_MAILS: '1' } }).s.enviar(actor, ENTRADA),
     ).rejects.toMatchObject(error(/desactivado/));
-    await expect(
-      crear().s.enviar(actor, { ...ENTRADA, remitente: 'usuario' }),
-    ).rejects.toMatchObject(error(/no tiene un correo/));
+    // Sin cuenta en el módulo de correo: sale como antes por el correo de la empresa.
+    const sin = crear({ sinCuenta: true });
+    expect((await sin.s.enviar(actor, ENTRADA)).enviados).toBe(1);
+    expect(sin.enviados).toEqual([]);
+    expect(sin.clasicos[0]).toMatchObject({
+      to: 'conta@cliente.co',
+      from: { name: 'Mi Empresa', address: 'facturas@empresa.co' },
+    });
+    const nada = crear({ sinCuenta: true, sinDe: true });
+    await expect(nada.s.enviar(actor, ENTRADA)).rejects.toMatchObject(
+      error(/Administración › Correo/),
+    );
+    expect(nada.insertadas).toEqual([]);
+    // «remitente» de clientes viejos se acepta y se ignora: sale la cuenta de «Otros avisos».
+    expect((await crear().s.enviar(actor, { ...ENTRADA, remitente: 'usuario' })).enviados).toBe(1);
     await expect(crear().s.vistaPrevia(actor, { ...ENTRADA, claves: [] })).rejects.toMatchObject(
       error(/Elija las filas/),
     );

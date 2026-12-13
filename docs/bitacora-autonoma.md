@@ -1605,3 +1605,5 @@ erp-node-mercaboy`. Salud `{"ok":true}`; sin sesión familia 401, pagos 403, egr
 - **Ajuste del pie del menú publicado (2026-12-11):** con la autorización del usuario, logo más
   pequeño, pie siempre visible y desplazamiento solo de la lista (11e2823). Health ok; la web
   publicada trae el estilo nuevo; versión compilada con el commit 11e2823.
+
+- **Correo: mensaje de pedido, certificados de retención y Mi jornada publicados (2026-12-11):** con la autorización del usuario se publicó 55e275d (API y web, reload de erp-node-mercaboy). /api/health ok; sin sesión enviarMensajePedido 401, solicitudes 403/401 y marcar 403. Van a la cola solo con cuenta de «Otros avisos»; producción aún no tiene cuentas, así que siguen saliendo por el correo del ERP clásico. Se mezcló además el commit de Yeison 1831ee6 (reglas de acceso a datos en CLAUDE.md).

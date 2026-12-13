@@ -1,6 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { CorreoDolibarrService } from '@erp/domain/configuracion';
+import { CorreoService, textoAHtml } from '@erp/domain/correo';
 import { FacturasPosService } from '@erp/domain/facturacion';
+import { esHtml } from '@erp/dolibarr';
 import {
   phpBooleano,
   phpEnteroDeEntrada,
@@ -18,10 +21,22 @@ export interface RespuestaMensaje {
 
 const falla = (error: string): RespuestaMensaje => ({ status: 401, cuerpo: { ok: false, error } });
 
+const ok = (
+  destinatarios: string[],
+  cliente: string | null,
+  conPdf: boolean,
+): RespuestaMensaje => ({
+  status: 200,
+  cuerpo: { ok: true, to: destinatarios.join(', '), cliente, adjunto_pdf: conPdf },
+});
+
 /**
  * POST integrosapk/app/enviarMensajePedido (CorreoController + CorreoService
- * de apipos): correo al cliente con el SMTP de Dolibarr y, si se pide, el PDF
- * de la factura adjunto.
+ * de apipos): correo al cliente y, si se pide, el PDF de la factura adjunto.
+ *
+ * Si hay cuenta de «Otros avisos» en Administración › Correo, el correo va a la cola del módulo
+ * (reintentos e historial) y `ok: true` significa que quedó en la cola; si no, sale como antes por
+ * el correo del ERP clásico. La respuesta es la misma en los dos casos (contrato de la app).
  */
 @Injectable()
 export class MensajePedidoService {
@@ -31,6 +46,7 @@ export class MensajePedidoService {
     private readonly terceros: TercerosRepositorio,
     private readonly facturas: FacturasPosService,
     private readonly correo: CorreoDolibarrService,
+    private readonly cola: CorreoService,
   ) {}
 
   /**
@@ -45,7 +61,13 @@ export class MensajePedidoService {
    *   ser el correo del cliente o de uno de sus contactos activos (apipos
    *   dejaba enviar a cualquier dirección desde el remitente de la empresa).
    */
-  async enviar(entrada: Record<string, unknown>, esProveedor = false): Promise<RespuestaMensaje> {
+  async enviar(
+    entrada: Record<string, unknown>,
+    usuario: UsuarioAutenticado | null,
+  ): Promise<RespuestaMensaje> {
+    /** Con la DOLAPIKEY de un proveedor no hay usuario del ERP. */
+    const esProveedor = usuario === null;
+    const entidad = usuario?.entity ?? 1;
     const errores = validarComoLaravel(entrada, {
       id_cliente: ['required', 'integer'],
       id_factura: ['nullable', 'integer'],
@@ -92,6 +114,33 @@ export class MensajePedidoService {
       }
     }
 
+    if (await this.cola.hayCuenta(entidad, 'general')) {
+      const adjunto =
+        enviarPdf && idFactura > 0 ? await this.pdfDeFactura(idFactura, idCliente) : null;
+      try {
+        await this.cola.encolar({
+          entidad,
+          idUsuario: usuario?.id ?? null,
+          tipo: 'general',
+          refDocumento: `Mensaje a ${cliente.nombre ?? idCliente}`,
+          para: destinatarios,
+          asunto,
+          html: esHtml(cuerpo) ? cuerpo : textoAHtml(cuerpo),
+          adjuntos: adjunto
+            ? [{ nombre: adjunto.filename, contenido: adjunto.content, tipo: adjunto.contentType }]
+            : [],
+        });
+      } catch (e) {
+        const error = (e as { response?: { error?: unknown } }).response?.error;
+        if (typeof error === 'string') return falla(error);
+        this.logger.warn(
+          `enviarMensajePedido: no se pudo encolar el correo (${(e as Error).name})`,
+        );
+        return falla('Error enviando correo. Revisa la configuración de correo de la empresa.');
+      }
+      return ok(destinatarios, cliente.nombre, adjunto !== null);
+    }
+
     const de = await this.correo.remitente();
     if (de === '') {
       return falla('No hay remitente de correo configurado en el ERP (MAIN_MAIL_EMAIL_FROM)');
@@ -111,15 +160,7 @@ export class MensajePedidoService {
       this.logger.warn(`enviarMensajePedido: no se pudo enviar el correo (${(e as Error).name})`);
       return falla('Error enviando correo. Revisa la configuración de correo de la empresa.');
     }
-    return {
-      status: 200,
-      cuerpo: {
-        ok: true,
-        to: destinatarios.join(', '),
-        cliente: cliente.nombre,
-        adjunto_pdf: adjunto !== null,
-      },
-    };
+    return ok(destinatarios, cliente.nombre, adjunto !== null);
   }
 
   /** PDF ya generado de la factura (si es de ese cliente), o null. */

@@ -14,7 +14,6 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
-import { MatSelectModule } from '@angular/material/select';
 import {
   FilterService,
   GridModule,
@@ -51,10 +50,11 @@ const CORREO = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 /**
  * Solicitud de certificados de retención por correo (postSolicitarCertificados de integros), en dos
  * pasos: 1) las filas de la conciliación que se piden (por defecto las que no tienen certificado);
- * 2) remitente, asunto, mensaje y el correo de cada agente (se puede cambiar), y enviar.
+ * 2) asunto, mensaje y el correo de cada agente (se puede cambiar), y enviar. Con cuenta de «Otros
+ *    avisos» en Administración › Correo van a la cola; si no, salen por el correo de la empresa.
  *
  * Teclas, paso 1: T marcar todas, L ninguna, V revisar los correos; en «Pedir», ↑/↓ y espacio.
- * Paso 2: R remitente, U asunto, M mensaje, B volver, E o Ctrl+S enviar; en «Correo», ↑/↓ y Enter.
+ * Paso 2: U asunto, M mensaje, B volver, E o Ctrl+S enviar; en «Correo», ↑/↓ y Enter.
  */
 @Component({
   selector: 'erp-solicitud-certificados',
@@ -68,7 +68,6 @@ const CORREO = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
     MatFormFieldModule,
     MatIconModule,
     MatInputModule,
-    MatSelectModule,
     VistaGrilla,
   ],
   providers: [PageService, SortService, FilterService, ToolbarService],
@@ -93,7 +92,11 @@ const CORREO = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
           [pageSettings]="{ pageSize: 100, pageSizes: [50, 100, 500] }"
           [allowSorting]="true"
           [allowFiltering]="true"
-          [filterSettings]="{ type: 'FilterBar', showFilterBarOperator: false, showFilterBarStatus: false }"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
           [allowResizing]="true"
           [allowReordering]="true"
           [showColumnChooser]="true"
@@ -111,7 +114,13 @@ const CORREO = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
             />
           </ng-template>
           <e-columns>
-            <e-column headerText="Pedir" width="80" textAlign="Center" [allowSorting]="false" [allowFiltering]="false">
+            <e-column
+              headerText="Pedir"
+              width="80"
+              textAlign="Center"
+              [allowSorting]="false"
+              [allowFiltering]="false"
+            >
               <ng-template #template let-f>
                 <input
                   class="celda pedir"
@@ -188,13 +197,6 @@ const CORREO = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
         (submit)="$event.preventDefault()"
       >
         <div class="fila">
-          <mat-form-field>
-            <mat-label>Enviar desde</mat-label>
-            <mat-select erpAtajo="R" name="remitente" [(ngModel)]="remitente">
-              <mat-option value="empresa">Correo de la empresa</mat-option>
-              <mat-option value="usuario">Mi correo</mat-option>
-            </mat-select>
-          </mat-form-field>
           <mat-form-field class="ancho">
             <mat-label>Asunto</mat-label>
             <input matInput erpAtajo="U" name="asunto" maxlength="255" [(ngModel)]="asunto" />
@@ -202,7 +204,14 @@ const CORREO = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
         </div>
         <mat-form-field>
           <mat-label>Mensaje</mat-label>
-          <textarea matInput erpAtajo="M" name="mensaje" rows="7" maxlength="10000" [(ngModel)]="mensaje"></textarea>
+          <textarea
+            matInput
+            erpAtajo="M"
+            name="mensaje"
+            rows="7"
+            maxlength="10000"
+            [(ngModel)]="mensaje"
+          ></textarea>
           <mat-hint>__DETALLE__ se reemplaza por la tabla de retenciones de cada agente.</mat-hint>
         </mat-form-field>
       </form>
@@ -215,7 +224,11 @@ const CORREO = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
           height="100%"
           [allowSorting]="true"
           [allowFiltering]="true"
-          [filterSettings]="{ type: 'FilterBar', showFilterBarOperator: false, showFilterBarStatus: false }"
+          [filterSettings]="{
+            type: 'FilterBar',
+            showFilterBarOperator: false,
+            showFilterBarStatus: false,
+          }"
           [allowResizing]="true"
           [allowReordering]="true"
           [showColumnChooser]="true"
@@ -366,7 +379,7 @@ export class SolicitudCertificados implements OnInit {
   readonly filas = input.required<FilaConciliacion[]>();
   readonly anio = input.required<number>();
   readonly agrupar = input.required<Agrupar>();
-  readonly enviado = output<{ enviados: number; errores: string[] }>();
+  readonly enviado = output<{ enviados: number; errores: string[]; enCola: boolean }>();
 
   protected readonly pesos = pesosLibro;
   protected readonly paso = signal<1 | 2>(1);
@@ -380,7 +393,6 @@ export class SolicitudCertificados implements OnInit {
   protected readonly opcionesEstado: OpcionFiltro[] = Object.values(ESTADOS_CONCILIACION).map(
     (t) => ({ valor: t, texto: t }),
   );
-  protected remitente: 'empresa' | 'usuario' = 'empresa';
   protected asunto = '';
   protected mensaje = '';
   protected readonly correoValido = (c: string) => c.length <= 255 && CORREO.test(c.trim());
@@ -475,8 +487,9 @@ export class SolicitudCertificados implements OnInit {
         ...this.pedido(),
         asunto: this.asunto.trim(),
         mensaje: this.mensaje.trim(),
-        remitente: this.remitente,
-        correos: Object.fromEntries(this.agentes().map((a) => [String(a.idTercero), c[a.idTercero] ?? ''])),
+        correos: Object.fromEntries(
+          this.agentes().map((a) => [String(a.idTercero), c[a.idTercero] ?? '']),
+        ),
       });
       this.enviado.emit(r);
     } catch (e) {

@@ -4,6 +4,7 @@ import { Injectable, Module } from '@nestjs/common';
 import type { LegacyEjecutor } from '@erp/database';
 import { AuthModule } from '@erp/domain/auth';
 import { ConfiguracionModule } from '@erp/domain/configuracion';
+import { CorreoModule } from '@erp/domain/correo';
 import { DocumentosModule } from '@erp/domain/documentos';
 import { FacturacionModule } from '@erp/domain/facturacion';
 import { TiempoRealModule } from '@erp/domain/tiempo-real';
@@ -150,7 +151,14 @@ export class TercerosService {
 
 /** Dominio terceros: clientes, proveedores y sus asignaciones. */
 @Module({
-  imports: [AuthModule, ConfiguracionModule, DocumentosModule, FacturacionModule, TiempoRealModule],
+  imports: [
+    AuthModule,
+    ConfiguracionModule,
+    CorreoModule,
+    DocumentosModule,
+    FacturacionModule,
+    TiempoRealModule,
+  ],
   providers: [
     AccesoTercerosRepositorio,
     AccesoTercerosService,
