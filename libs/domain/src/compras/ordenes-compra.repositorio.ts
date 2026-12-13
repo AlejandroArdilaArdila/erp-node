@@ -72,6 +72,35 @@ const RECIBIDO = `COALESCE((SELECT SUM(rb.qty) FROM ${P}receptiondet_batch rb
 /** Porcentaje recibido de las unidades de producto (0 sin productos). */
 const AVANCE_RECEPCION = `(CASE WHEN ${PEDIDO} > 0 THEN LEAST(100, ROUND(${RECIBIDO} * 100 / ${PEDIDO})) ELSE 0 END)`;
 
+/** Indicadores (KPI) del listado de órdenes de compra. Montos: texto decimal. */
+export interface ResumenOrdenesCompra {
+  ordenes: number;
+  borradores: number;
+  /** Total de las validadas a recibidas (sin borradores, canceladas ni rechazadas). */
+  total: string;
+  porAprobar: number;
+  montoPorAprobar: string;
+  /** Aprobadas, pedidas al proveedor o recibidas en parte. */
+  porRecibir: number;
+  montoPorRecibir: string;
+  /** Recibidas (total o parcial) sin facturar; el monto es lo que falta facturar. */
+  porFacturar: number;
+  montoPorFacturar: string;
+}
+
+/** Fila cruda del resumen (MySQL devuelve los conteos y montos como texto o número). */
+interface FilaResumenOrdenes {
+  ordenes?: unknown;
+  borradores?: unknown;
+  total?: unknown;
+  por_aprobar?: unknown;
+  monto_por_aprobar?: unknown;
+  por_recibir?: unknown;
+  monto_por_recibir?: unknown;
+  por_facturar?: unknown;
+  monto_por_facturar?: unknown;
+}
+
 /** Columnas del listado (expresiones fijas: el usuario elige campo, operador y valores). */
 export const CAMPOS_ORDEN_COMPRA = {
   id: { sql: 'o.rowid', tipo: 'numero' },
@@ -293,6 +322,47 @@ export class OrdenesCompraRepositorio {
         for (const k of claves) fila[k] = texto(f[k]);
         return fila;
       }),
+    };
+  }
+
+  /**
+   * Indicadores del listado con los mismos filtros (todas las filas, no solo la página): cuántas
+   * órdenes y borradores; el total de las que siguen en firme (validadas a recibidas: sin
+   * borradores, canceladas ni rechazadas); las que esperan aprobación y las que esperan llegar
+   * (aprobadas, pedidas o recibidas en parte), con su total; y lo que falta facturar de las
+   * recibidas (total o parcial) sin marcar como facturadas. Lo facturado solo se calcula en esas.
+   */
+  async resumen(
+    c: ConsultaGrilla,
+    alcance: AlcanceFacturasProveedor,
+    adicionales: ColumnasListadoOrdenCompra,
+  ): Promise<ResumenOrdenesCompra> {
+    const campos = { ...CAMPOS_ORDEN_COMPRA, ...adicionales.campos };
+    const where = sql`${this.alcance(alcance)} AND ${condicionesGrilla(campos, c.filtros)}`;
+    const [r] = await this.filas(
+      sql`SELECT COUNT(*) AS ordenes,
+                 COALESCE(SUM(o.fk_statut = 0), 0) AS borradores,
+                 CAST(COALESCE(SUM(CASE WHEN o.fk_statut IN (1, 2, 3, 4, 5) THEN o.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS total,
+                 COALESCE(SUM(o.fk_statut = 1), 0) AS por_aprobar,
+                 CAST(COALESCE(SUM(CASE WHEN o.fk_statut = 1 THEN o.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_por_aprobar,
+                 COALESCE(SUM(o.fk_statut IN (2, 3, 4)), 0) AS por_recibir,
+                 CAST(COALESCE(SUM(CASE WHEN o.fk_statut IN (2, 3, 4) THEN o.total_ttc ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_por_recibir,
+                 COALESCE(SUM(o.fk_statut IN (4, 5) AND o.billed = 0), 0) AS por_facturar,
+                 CAST(COALESCE(SUM(CASE WHEN o.fk_statut IN (4, 5) AND o.billed = 0
+                   THEN GREATEST(o.total_ttc - ${sql.raw(FACTURADO)}, 0) ELSE 0 END), 0) AS DECIMAL(24,2)) AS monto_por_facturar
+          FROM ${DESDE} WHERE ${where}`,
+    );
+    const fila = (r ?? {}) as FilaResumenOrdenes;
+    return {
+      ordenes: n(fila.ordenes),
+      borradores: n(fila.borradores),
+      total: texto(fila.total) ?? '0.00',
+      porAprobar: n(fila.por_aprobar),
+      montoPorAprobar: texto(fila.monto_por_aprobar) ?? '0.00',
+      porRecibir: n(fila.por_recibir),
+      montoPorRecibir: texto(fila.monto_por_recibir) ?? '0.00',
+      porFacturar: n(fila.por_facturar),
+      montoPorFacturar: texto(fila.monto_por_facturar) ?? '0.00',
     };
   }
 

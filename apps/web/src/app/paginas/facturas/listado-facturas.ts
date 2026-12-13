@@ -543,7 +543,6 @@ export class ListadoFacturas implements OnInit {
   ];
 
   private readonly apariencia = inject(AparienciaService);
-  /** KPI encendidos para este listado (Administración › Apariencia). */
   /** El administrador no los apagó (Apariencia): el listado ofrece sus indicadores. */
   protected readonly kpisPermitidos = computed(() => this.apariencia.kpiActivo('facturas-venta'));
   /** Permitidos y el usuario quiere verlos (botón Indicadores, guardado en su vista). */

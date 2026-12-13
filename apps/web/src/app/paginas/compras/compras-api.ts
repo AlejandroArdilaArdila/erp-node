@@ -990,6 +990,22 @@ export const ESTADOS_ORDEN_DOLIBARR: Record<number, string> = {
 
 const BASE_ORDENES = '/api/web/compras/ordenes';
 
+/** Indicadores (KPI) del listado de órdenes con los filtros de la grilla. Montos: texto decimal. */
+export interface ResumenOrdenesCompra {
+  ordenes: number;
+  borradores: number;
+  /** Validadas a recibidas (sin borradores, canceladas ni rechazadas). */
+  total: string;
+  porAprobar: number;
+  montoPorAprobar: string;
+  /** Aprobadas, pedidas o recibidas en parte. */
+  porRecibir: number;
+  montoPorRecibir: string;
+  /** Recibidas sin facturar; el monto es lo que falta facturar. */
+  porFacturar: number;
+  montoPorFacturar: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class OrdenesCompraApi {
   private readonly http = inject(HttpClient);
@@ -1001,6 +1017,12 @@ export class OrdenesCompraApi {
   consultar(c: ConsultaServidor): Promise<{ filas: OrdenCompraFila[]; total: number }> {
     return firstValueFrom(
       this.http.post<{ filas: OrdenCompraFila[]; total: number }>(`${BASE_ORDENES}/consulta`, c),
+    );
+  }
+
+  resumen(c: ConsultaServidor): Promise<ResumenOrdenesCompra> {
+    return firstValueFrom(
+      this.http.post<ResumenOrdenesCompra>(`${BASE_ORDENES}/consulta/resumen`, c),
     );
   }
 

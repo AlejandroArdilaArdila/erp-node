@@ -1,4 +1,4 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MySqlDialect } from 'drizzle-orm/mysql-core';
 import { condicionesGrilla } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
@@ -11,6 +11,7 @@ const ALCANCE = { entidad: 1, comercial: 7, almacenes: [5] };
 function crear(ficha: FichaOrdenCompra | null = { id: 1, ref: 'OC1', notaPrivada: 'x' } as never) {
   const repositorio = {
     consultar: vi.fn().mockResolvedValue({ filas: [], total: 0 }),
+    resumen: vi.fn().mockResolvedValue({ ordenes: 0 }),
     ficha: vi.fn().mockResolvedValue(ficha),
     lineas: vi.fn().mockResolvedValue([]),
     recepciones: vi.fn().mockResolvedValue([]),
@@ -59,6 +60,27 @@ describe('OrdenesCompraService', () => {
     expect(alcance).toEqual(ALCANCE);
     expect(definicion.campos).not.toHaveProperty('notaPrivada');
     expect(definicion.campos).toHaveProperty('ordenesVenta');
+  });
+
+  it('resumen con los mismos filtros validados y el mismo alcance que el listado', async () => {
+    const { servicio, repositorio } = crear();
+    const filtros = [{ campo: 'estado', operador: 'igual', valores: ['validada'] }];
+    await servicio.resumen(USUARIO, { filtros }, () => false);
+    const [consulta, alcance, definicion] = repositorio.resumen.mock.calls[0] as [
+      { filtros: unknown[] },
+      unknown,
+      { campos: Record<string, unknown> },
+    ];
+    expect(consulta.filtros).toHaveLength(1);
+    expect(alcance).toEqual(ALCANCE);
+    expect(definicion.campos).not.toHaveProperty('notaPrivada');
+    await expect(
+      servicio.resumen(
+        USUARIO,
+        { filtros: [{ campo: 'x; DROP', operador: 'igual', valores: ['1'] }] },
+        () => false,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('ficha fuera del alcance: 404; la ficha usa el mismo alcance que el listado', async () => {

@@ -72,7 +72,11 @@ export {
   type FichaOrdenCompraWeb,
   OrdenesCompraService,
 } from './ordenes-compra.service.js';
-export type { EstadoOrdenCompra, FilaListadoOrdenCompra } from './ordenes-compra.repositorio.js';
+export type {
+  EstadoOrdenCompra,
+  FilaListadoOrdenCompra,
+  ResumenOrdenesCompra,
+} from './ordenes-compra.repositorio.js';
 export {
   type AccionesOrden,
   OrdenesCompraEdicionService,

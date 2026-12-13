@@ -11,6 +11,7 @@ import {
   type FichaOrdenCompra,
   type FilaListadoOrdenCompra,
   OrdenesCompraRepositorio,
+  type ResumenOrdenesCompra,
   SELECCION_ADICIONAL_ORDEN,
 } from './ordenes-compra.repositorio.js';
 
@@ -115,6 +116,28 @@ export class OrdenesCompraService {
     entrada: unknown,
     tiene: TienePermisoCompras,
   ): Promise<{ filas: FilaListadoOrdenCompra[]; total: number }> {
+    const { consulta, alcance, definicion } = await this.consultaValidada(actor, entrada, tiene);
+    return this.repositorio.consultar(consulta, alcance, definicion);
+  }
+
+  /**
+   * Indicadores (KPI) del listado con los mismos filtros y el mismo alcance que la grilla; la
+   * página y el orden de la consulta no cuentan.
+   */
+  async resumen(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ): Promise<ResumenOrdenesCompra> {
+    const { consulta, alcance, definicion } = await this.consultaValidada(actor, entrada, tiene);
+    return this.repositorio.resumen(consulta, alcance, definicion);
+  }
+
+  private async consultaValidada(
+    actor: UsuarioAutenticado,
+    entrada: unknown,
+    tiene: TienePermisoCompras,
+  ) {
     const [{ definicion }, alcance] = await Promise.all([
       this.columnas(actor, tiene),
       this.alcances.alcance(actor, tiene),
@@ -125,7 +148,7 @@ export class OrdenesCompraService {
         ([k]) => !ocultas.includes(k),
       ),
     ) as Record<string, CampoGrilla>;
-    return this.repositorio.consultar(validarConsulta(campos, entrada), alcance, definicion);
+    return { consulta: validarConsulta(campos, entrada), alcance, definicion };
   }
 
   /** La orden si el usuario puede verla; si no (o no existe), 404 sin decir cuál de los dos. */

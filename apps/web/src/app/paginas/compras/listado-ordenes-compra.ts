@@ -4,6 +4,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   type OnInit,
@@ -43,7 +44,13 @@ import {
   type OrdenCompraFila,
   OrdenesCompraApi,
   ORDENABLES_ORDEN_COMPRA,
+  type ResumenOrdenesCompra,
 } from './compras-api';
+import { AparienciaService } from '../../nucleo/apariencia/apariencia.service';
+import { ResumenListado } from '../../nucleo/grilla/resumen-listado';
+import { type Indicador, IndicadoresListado } from '../../nucleo/indicadores-listado';
+import { conteo, formatoMiles } from '../../nucleo/conteo';
+import { formatoPesos } from '../terceros/formato-tercero';
 import { FichaOrdenCompraComponente } from './ficha-orden-compra';
 import { NuevaOrdenCompra } from './nueva-orden-compra';
 import { BotonEnvioMasivo } from '../correo/boton-envio-masivo';
@@ -96,6 +103,7 @@ const opciones = (m: Record<string | number, string>) =>
     MatIconModule,
     BarraGrilla,
     BarraFiltrosRapidos,
+    IndicadoresListado,
     FiltroColumnaComponente,
     VistaGrilla,
     PanelLateral,
@@ -112,6 +120,13 @@ const opciones = (m: Record<string | number, string>) =>
     </header>
     @if (c.error(); as e) {
       <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (kpisActivos()) {
+      <erp-indicadores-listado
+        [indicadores]="indicadores()"
+        [cargando]="resumen.cargando()"
+        [error]="resumen.error()"
+      />
     }
     <div class="contenedor-grilla" [class.cargando]="c.cargando()">
       @if (columnasListas()) {
@@ -145,6 +160,7 @@ const opciones = (m: Record<string | number, string>) =>
           <ng-template #toolbarTemplate>
             <erp-barra-grilla
               [vista]="vista"
+              [indicadores]="kpisPermitidos()"
               [filtrosActivos]="c.filtros.filtros().size"
               [exportable]="puedeExportar()"
               [ocupado]="c.exportando()"
@@ -539,6 +555,56 @@ export class ListadoOrdenesCompra implements OnInit {
     aFila,
     this.ordenables,
   );
+  private readonly apariencia = inject(AparienciaService);
+  /** El administrador no los apagó (Apariencia): el listado ofrece sus indicadores. */
+  protected readonly kpisPermitidos = computed(() => this.apariencia.kpiActivo('ordenes-compra'));
+  /** Permitidos y el usuario quiere verlos (botón Indicadores, guardado en su vista). */
+  protected readonly kpisActivos = computed(
+    () => this.kpisPermitidos() && (this.vista()?.indicadores() ?? true),
+  );
+  protected readonly resumen = new ResumenListado<ResumenOrdenesCompra>((q) =>
+    this.api.resumen(q),
+  );
+  protected readonly indicadores = computed<Indicador[]>(() => {
+    const r = this.resumen.datos();
+    const vacio = '—';
+    return [
+      {
+        titulo: 'Órdenes',
+        valor: r ? formatoMiles(r.ordenes) : vacio,
+        detalle: r ? conteo(r.borradores, 'borrador', 'borradores') : undefined,
+        icono: 'shopping_bag',
+        tono: 'info',
+      },
+      {
+        titulo: 'Total en órdenes',
+        valor: r ? formatoPesos(r.total) : vacio,
+        detalle: 'Validadas a recibidas',
+        icono: 'functions',
+      },
+      {
+        titulo: 'Por aprobar',
+        valor: r ? formatoPesos(r.montoPorAprobar) : vacio,
+        detalle: r ? conteo(r.porAprobar, 'orden', 'órdenes') : undefined,
+        icono: 'approval',
+        tono: 'aviso',
+      },
+      {
+        titulo: 'Por recibir',
+        valor: r ? formatoPesos(r.montoPorRecibir) : vacio,
+        detalle: r ? conteo(r.porRecibir, 'orden', 'órdenes') : undefined,
+        icono: 'local_shipping',
+        tono: 'info',
+      },
+      {
+        titulo: 'Por facturar',
+        valor: r ? formatoPesos(r.montoPorFacturar) : vacio,
+        detalle: r ? conteo(r.porFacturar, 'orden recibida', 'órdenes recibidas') : undefined,
+        icono: 'receipt_long',
+        tono: 'alerta',
+      },
+    ];
+  });
   /** Columnas además de las de siempre (del servidor). */
   protected readonly columnas = signal<ColumnaListadoCompras[]>([]);
   protected readonly columnasListas = signal(false);
@@ -576,6 +642,13 @@ export class ListadoOrdenesCompra implements OnInit {
       }
       untracked(() => this.c.volverAPrimeraPagina(this.grilla()));
     });
+    // Indicadores: cada vez que la grilla recarga (filtros, guardados…), con la misma consulta.
+    effect(() => {
+      this.c.datos();
+      if (!this.kpisActivos()) return;
+      untracked(() => this.resumen.pedirPronto(this.c.consultaActual()));
+    });
+    inject(DestroyRef).onDestroy(() => this.resumen.detener());
   }
 
   async ngOnInit(): Promise<void> {
