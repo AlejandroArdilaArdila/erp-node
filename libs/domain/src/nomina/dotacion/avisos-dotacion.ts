@@ -2,14 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CorreoService } from '@erp/domain/correo';
 import { NotificacionesService } from '@erp/domain/informes';
 import { Reloj } from '@erp/shared';
+import { type CanalAviso } from './dotacion.js';
 import {
   avisoEntregaRegistrada,
   avisoPeriodoAbierto,
-  type CanalAviso,
-  type ConfigDotacion,
   type Entrega,
   type MensajeAviso,
-} from './dotacion.js';
+} from './dotacion-actas.reglas.js';
+import { type ConfigDotacion } from './dotacion-config.reglas.js';
 import { DotacionRepositorio } from './dotacion.repositorio.js';
 
 /** Pantalla de entregas en Dolibarr (enlace de la campana y del correo). */

@@ -1,3 +1,4 @@
+import type { LiquidacionConsultasRepositorio } from './liquidacion-consultas.repositorio.js';
 import type { LiquidacionRepositorio } from './liquidacion.repositorio.js';
 import { NominasConsultasService } from './nominas-consultas.service.js';
 
@@ -74,7 +75,11 @@ function crear(sobre: Record<string, unknown> = {}) {
     })),
     ...sobre,
   };
-  return { repo, servicio: new NominasConsultasService(repo as unknown as LiquidacionRepositorio) };
+  const servicio = new NominasConsultasService(
+    repo as unknown as LiquidacionRepositorio,
+    repo as unknown as LiquidacionConsultasRepositorio,
+  );
+  return { repo, servicio };
 }
 
 describe('NominasConsultasService (listNominas, detalleNomina, historial, stats)', () => {

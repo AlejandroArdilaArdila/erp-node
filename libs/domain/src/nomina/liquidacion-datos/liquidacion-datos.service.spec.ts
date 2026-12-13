@@ -5,6 +5,9 @@ import { Decimal } from '@erp/shared';
 import { Festivos } from '../comun/calendario.js';
 import type { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import type { LiquidacionDatosRepositorio } from './liquidacion-datos.repositorio.js';
+import { LiquidacionDatosBorradorService } from './liquidacion-datos-borrador.service.js';
+import { LiquidacionDatosPeriodoService } from './liquidacion-datos-periodo.service.js';
+import { LiquidacionDatosRecurrentesService } from './liquidacion-datos-recurrentes.service.js';
 import { LiquidacionDatosService } from './liquidacion-datos.service.js';
 
 const actor = { id: 1, login: 'admin', admin: true, entity: 1 } as unknown as UsuarioAutenticado;
@@ -191,12 +194,22 @@ function crear(sobre: Record<string, unknown> = {}, constantes: Record<string, s
   };
   const cesantias = { interesesRegistrados: vi.fn(async () => ({ 3: '123456.78' })) };
   const c = new Map(Object.entries({ TIPO_NOMINA: '2', SEMANA_HABIL: 'L-V', ...constantes }));
+  const datos = repo as unknown as LiquidacionDatosRepositorio;
+  const base = repo as unknown as BaseNominaRepositorio;
+  const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
   const servicio = new LiquidacionDatosService(
-    repo as unknown as LiquidacionDatosRepositorio,
-    repo as unknown as BaseNominaRepositorio,
+    datos,
+    base,
     { valores: vi.fn(async () => c) } as unknown as ConstantesService,
-    { ahora: () => new Date(2026, 11, 8, 9, 30, 0) },
-    cesantias as unknown as CesantiasService,
+    reloj,
+    new LiquidacionDatosRecurrentesService(datos, base),
+    new LiquidacionDatosBorradorService(datos),
+    new LiquidacionDatosPeriodoService(
+      datos,
+      base,
+      reloj,
+      cesantias as unknown as CesantiasService,
+    ),
   );
   return { repo, servicio, cesantias };
 }

@@ -17,6 +17,7 @@ import {
 import { formatearFecha, Reloj } from '@erp/shared';
 import { OrigenAnticipoVacaciones } from './origen-anticipo-vacaciones.js';
 import { OrigenCesantiasFondo } from './origen-cesantias-fondo.js';
+import { OrigenPrima } from './origen-prima.js';
 import {
   type DocumentosPago,
   errorMediosNeto,
@@ -82,6 +83,7 @@ export class PagosNominaService {
   constructor(
     vacaciones: OrigenAnticipoVacaciones,
     cesantias: OrigenCesantiasFondo,
+    prima: OrigenPrima,
     private readonly motor: MotorEgresosService,
     private readonly generadas: NotasGeneradasService,
     private readonly notas: NotasContablesService,
@@ -91,6 +93,7 @@ export class PagosNominaService {
     this.origenes = new Map<OrigenPago, OrigenPagoNomina>([
       [vacaciones.origen, vacaciones],
       [cesantias.origen, cesantias],
+      [prima.origen, prima],
     ]);
   }
 

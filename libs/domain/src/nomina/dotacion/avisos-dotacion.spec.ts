@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AvisosDotacion } from './avisos-dotacion.js';
-import type { ConfigDotacion } from './dotacion.js';
+import type { ConfigDotacion } from './dotacion-config.reglas.js';
 
 function crear(falla = false) {
   const repo = {

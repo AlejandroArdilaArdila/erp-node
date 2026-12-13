@@ -3,13 +3,15 @@ import { type LegacyEjecutor, PREFIJO_LEGADO } from '@erp/database';
 import { Decimal } from '@erp/shared';
 import { type SQL, sql } from 'drizzle-orm';
 import { entero, enteroONulo, texto } from '../comun/valores.js';
-import type {
-  ConceptoRol,
-  CuentasEntidad,
-  EntidadEmpleado,
-  LibranzaPagada,
-  LineaConCuenta,
-  MovimientoNomina,
+import {
+  type ColumnaDevengo,
+  COLUMNAS_DEVENGO,
+  type ConceptoRol,
+  type CuentasEntidad,
+  type EntidadEmpleado,
+  type LibranzaPagada,
+  type LineaConCuenta,
+  type MovimientoNomina,
 } from './asiento-nomina.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
@@ -55,6 +57,10 @@ export interface FilaNominaContable {
   incapacidadEps: Decimal;
   incapacidadArl: Decimal;
   incapacidad100: Decimal;
+  /** Días 1-2 de la incapacidad común a cargo de la empresa (sueldo_incapacidad_empresa). */
+  incapacidadEmpresa: Decimal;
+  /** Devengos de llx_devengos_nomina (la última fila de la liquidación), por columna. */
+  devengos: Partial<Record<ColumnaDevengo, Decimal>>;
   salud: Decimal;
   pension: Decimal;
   fondoSolidaridad: Decimal;
@@ -187,10 +193,16 @@ export class AsientoNominaRepositorio {
               + COALESCE(nl.horas_nocturnas, 0) + COALESCE(nl.horas_festivas, 0)
               + COALESCE(nl.horas_festivas_nocturnas, 0) AS horas_extras,
             nl.sueldo_incapacidad_eps, nl.sueldo_incapacidad_arl, nl.sueldo_incapacidad_100,
-            nl.salud, nl.pension, nl.fondo_solidaridad, nl.retencion, nl.retencion_ica,
+            nl.sueldo_incapacidad_empresa, nl.salud, nl.pension, nl.fondo_solidaridad, nl.retencion, nl.retencion_ica,
             nl.total_deducido, nl.total_neto, nl.arl, nl.valor_vacaciones_periodo,
             nl.valor_licencia_periodo, nl.valor_prima_periodo, nl.intereses_cesantias,
             dn.anticipos, dn.sancion_publica, dn.sancion_privada,
+            dv.auxilios_s AS dev_auxilios_s, dv.auxilios_ns AS dev_auxilios_ns,
+            dv.dotacion AS dev_dotacion, dv.apoyo_sostenimiento AS dev_apoyo_sostenimiento,
+            dv.teletrabajo AS dev_teletrabajo, dv.bonificacion AS dev_bonificacion,
+            dv.indemnizacion AS dev_indemnizacion, dv.reintegro AS dev_reintegro,
+            dv.viaticos AS dev_viaticos, dv.viaticos_ns AS dev_viaticos_ns,
+            dv.anticipos AS dev_anticipos,
             ue.rol_nomina, ue.fk_centro_costo, ue.pensionado,
             ue.eps AS id_eps, s_eps.rowid AS t_eps, eps.descripcion AS d_eps, eps.code AS c_eps,
             ue.arl AS id_arl, s_arl.rowid AS t_arl, arl.descripcion AS d_arl, arl.code AS c_arl,
@@ -201,6 +213,8 @@ export class AsientoNominaRepositorio {
           INNER JOIN ${t('user')} u ON u.rowid = nl.fk_user
           INNER JOIN ${t('user_extrafields')} ue ON ue.fk_object = u.rowid
           LEFT JOIN ${t('deducciones_nomina')} dn ON dn.fk_nomina = nl.rowid
+          LEFT JOIN ${t('devengos_nomina')} dv ON dv.rowid = (
+            SELECT MAX(dv2.rowid) FROM ${t('devengos_nomina')} dv2 WHERE dv2.fk_nomina = nl.rowid)
           LEFT JOIN ${ss} arl ON arl.rowid = ue.arl
           LEFT JOIN ${ss} eps ON eps.rowid = ue.eps
           LEFT JOIN ${ss} caja ON caja.rowid = ue.caja
@@ -244,6 +258,8 @@ export class AsientoNominaRepositorio {
         incapacidadEps: dinero(f.sueldo_incapacidad_eps),
         incapacidadArl: dinero(f.sueldo_incapacidad_arl),
         incapacidad100: dinero(f.sueldo_incapacidad_100),
+        incapacidadEmpresa: dinero(f.sueldo_incapacidad_empresa),
+        devengos: Object.fromEntries(COLUMNAS_DEVENGO.map((c) => [c, dinero(f[`dev_${c}`])])),
         salud: dinero(f.salud),
         pension: dinero(f.pension),
         fondoSolidaridad: dinero(f.fondo_solidaridad),
@@ -561,15 +577,33 @@ export class AsientoNominaRepositorio {
     return entero(o?.n);
   }
 
-  /** Egresos a entidades del mes en Provisiones que no están anulados (pagosActivosMes). */
+  /**
+   * Egresos a entidades y notas de cierre de diferencias del mes en Provisiones que no están
+   * anulados (pagosActivosMes). Las notas solo existen con las columnas de ajustes (fk_nota).
+   */
   async pagosEntidadesMes(ej: LegacyEjecutor, anio: number, mes: number): Promise<number> {
     if (!(await this.tablaExiste(ej, 'nomina_provisiones_pagos'))) return 0;
+    const [c] = await filas(
+      ej,
+      sql`SELECT 1 FROM information_schema.columns
+          WHERE table_schema = DATABASE() AND table_name = ${`${PREFIJO_LEGADO}nomina_provisiones_pagos`}
+            AND column_name = 'fk_nota'`,
+    );
+    const aj = c !== undefined;
     const [o] = await filas(
       ej,
-      sql`SELECT COUNT(DISTINCT pp.fk_egreso) AS n
-          FROM ${t('nomina_provisiones_pagos')} pp
-          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND COALESCE(ce.estado, 0) <> ${ANULADO}`,
+      aj
+        ? sql`SELECT COUNT(DISTINCT pp.fk_egreso, COALESCE(pp.fk_nota, 0)) AS n
+            FROM ${t('nomina_provisiones_pagos')} pp
+            LEFT JOIN ${t('integros_comprobantes_egresos')} ce ON pp.fk_egreso > 0 AND ce.rowid = pp.fk_egreso
+            LEFT JOIN ${t('integros_notas_contables')} nc ON pp.fk_nota > 0 AND nc.rowid = pp.fk_nota
+            WHERE pp.anio = ${anio} AND pp.mes = ${mes}
+              AND ((ce.rowid IS NOT NULL AND COALESCE(ce.estado, 0) <> ${ANULADO})
+                OR (nc.rowid IS NOT NULL AND COALESCE(nc.estado, 0) <> ${ANULADO}))`
+        : sql`SELECT COUNT(DISTINCT pp.fk_egreso) AS n
+            FROM ${t('nomina_provisiones_pagos')} pp
+            INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
+            WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND COALESCE(ce.estado, 0) <> ${ANULADO}`,
     );
     return entero(o?.n);
   }
@@ -664,7 +698,8 @@ export class AsientoNominaRepositorio {
     if (cuentas.length === 0) return [];
     const tercero =
       'cedula' in filtro
-        ? sql`INNER JOIN ${t('societe')} s ON s.rowid = b.fk_tercero AND s.siren = ${filtro.cedula}`
+        ? sql`INNER JOIN ${t('societe')} s ON s.rowid = b.fk_tercero
+            AND SUBSTRING_INDEX(REPLACE(REPLACE(TRIM(s.siren), '.', ''), ' ', ''), '-', 1) = ${filtro.cedula}`
         : sql`INNER JOIN ${t('societe')} s ON s.rowid = b.fk_tercero`;
     const condicion = 'idTercero' in filtro ? sql`AND b.fk_tercero = ${filtro.idTercero}` : sql``;
     const r = await filas(

@@ -1,0 +1,117 @@
+<h2 mat-dialog-title class="titulo">
+  <mat-icon>list</mat-icon> Opciones de la lista · {{ datos.titulo }}
+</h2>
+<mat-dialog-content>
+  <fieldset [disabled]="!datos.editable">
+    <mat-button-toggle-group
+      class="tipo"
+      hideSingleSelectionIndicator
+      [value]="tipo()"
+      (change)="tipo.set($event.value); muestra.set(null)"
+      [disabled]="!datos.editable"
+      aria-label="De dónde salen las opciones"
+    >
+      <mat-button-toggle value="manual"
+        ><mat-icon>edit_note</mat-icon> Escritas a mano</mat-button-toggle
+      >
+      <mat-button-toggle value="consulta"
+        ><mat-icon>code</mat-icon> Desde una consulta SQL</mat-button-toggle
+      >
+    </mat-button-toggle-group>
+
+    @if (tipo() === 'manual') {
+      <ol class="manual">
+        @for (o of manual(); track $index; let i = $index) {
+          <li>
+            <input
+              type="text"
+              placeholder="Valor (ej: 1)"
+              [value]="o.valor"
+              (input)="cambiar(i, 'valor', $any($event.target).value)"
+              aria-label="Valor"
+            />
+            <input
+              type="text"
+              placeholder="Etiqueta (ej: Activo)"
+              [value]="o.etiqueta"
+              (input)="cambiar(i, 'etiqueta', $any($event.target).value)"
+              aria-label="Etiqueta"
+            />
+            <button
+              mat-icon-button
+              type="button"
+              aria-label="Quitar"
+              matTooltip="Quitar"
+              (click)="quitar(i)"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          </li>
+        } @empty {
+          <li class="vacio">Sin opciones todavía.</li>
+        }
+      </ol>
+      <button mat-stroked-button type="button" (click)="agregar()">
+        <mat-icon>add</mat-icon> Agregar opción
+      </button>
+    } @else {
+      <mat-form-field class="sql" subscriptSizing="dynamic">
+        <mat-label>Consulta SQL (1.ª columna = valor, 2.ª = etiqueta)</mat-label>
+        <textarea
+          matInput
+          rows="6"
+          spellcheck="false"
+          [(ngModel)]="consulta"
+          placeholder="SELECT rowid AS valor, nom AS etiqueta FROM llx_societe ORDER BY nom"
+        ></textarea>
+      </mat-form-field>
+      <div class="busqueda">
+        <span>Buscar por (cuando hay muchas opciones):</span>
+        <mat-radio-group [(ngModel)]="colBusqueda" aria-label="Buscar por">
+          <mat-radio-button [value]="1">1.ª columna (valor)</mat-radio-button>
+          <mat-radio-button [value]="2">2.ª columna (etiqueta)</mat-radio-button>
+        </mat-radio-group>
+      </div>
+    }
+  </fieldset>
+
+  @if (datos.probar) {
+    <div class="probar">
+      <button mat-button type="button" [disabled]="probando()" (click)="probar()">
+        <mat-icon>visibility</mat-icon> Ver opciones
+      </button>
+      @if (error(); as e) {
+        <span class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</span>
+      }
+    </div>
+    @if (muestra(); as m) {
+      <div class="muestra">
+        <strong>{{ m.length }} {{ m.length === 1 ? 'opción' : 'opciones' }}</strong>
+        <table>
+          <thead>
+            <tr>
+              <th>Valor</th>
+              <th>Etiqueta</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (o of m.slice(0, 50); track $index) {
+              <tr>
+                <td>{{ o.valor }}</td>
+                <td>{{ o.etiqueta }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cancelar</button>
+  @if (datos.editable) {
+    <button mat-flat-button type="button" (click)="aceptar()">
+      <mat-icon>check</mat-icon> Aceptar
+    </button>
+  }
+</mat-dialog-actions>

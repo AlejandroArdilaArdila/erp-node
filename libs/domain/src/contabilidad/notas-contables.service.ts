@@ -286,6 +286,13 @@ export class NotasContablesService {
         error: `La nota ${c.ref} la generó ${origenNota(c.origen)}: se gestiona desde allí.`,
       });
     }
+    // Las notas que generó Nómina se gestionan desde Nómina (NominaEgresos::origenNota).
+    const nomina = await this.repositorio.origenNomina(tx, id);
+    if (nomina !== '') {
+      throw new ConflictException({
+        error: `La nota ${c.ref} la generó Nómina (${nomina}): se gestiona desde Nómina, no desde Notas contables.`,
+      });
+    }
     const v = await this.repositorio.vinculos(tx, id);
     const motivos = [
       v.conciliacion > 0 ? 'es de una conciliación bancaria' : null,

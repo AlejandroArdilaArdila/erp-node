@@ -318,3 +318,8 @@ a.erp-enlace:hover,
 .mat-mdc-tab-header .mat-mdc-tab-header-pagination {
   z-index: 0;
 }
+
+/* Todo textarea se puede estirar hacia abajo si el usuario quiere ver más. */
+textarea {
+  resize: vertical;
+}

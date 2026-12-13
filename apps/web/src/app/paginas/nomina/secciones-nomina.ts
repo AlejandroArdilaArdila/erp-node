@@ -21,6 +21,7 @@ export const SECCIONES_NOMINA: SeccionNomina[] = [
   { clave: 'electronica', titulo: 'Nómina electrónica', icono: 'description', permiso: LIQUIDADOR, area: 'Liquidación' },
   { clave: 'novedades', titulo: 'Novedades', icono: 'event_busy', permiso: EMPLEADOS, area: 'Prestaciones y novedades' },
   { clave: 'vacaciones', titulo: 'Vacaciones', icono: 'beach_access', permiso: EMPLEADOS, area: 'Prestaciones y novedades' },
+  { clave: 'libro-vacaciones', titulo: 'Libro de vacaciones', icono: 'menu_book', permiso: 'nomina.vacaciones.aprobar', area: 'Prestaciones y novedades' },
   { clave: 'primas', titulo: 'Primas', icono: 'redeem', permiso: LIQUIDADOR, area: 'Prestaciones y novedades' },
   { clave: 'cesantias', titulo: 'Cesantías', icono: 'account_balance', permiso: EMPLEADOS, area: 'Prestaciones y novedades' },
   { clave: 'dotacion', titulo: 'Entregas de dotación', icono: 'checkroom', permiso: 'nomina.dotacion.read', area: 'Prestaciones y novedades' },

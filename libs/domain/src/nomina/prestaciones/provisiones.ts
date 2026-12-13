@@ -86,6 +86,11 @@ export interface FilaProvision {
   pensionado: boolean;
   /** Salario mensual del empleado (para la exoneración). */
   salarioMensual: Decimal;
+  /**
+   * La prima del semestre (Crear Primas, hasta el cierre) ya se pagó con egreso validado en una
+   * fecha que esta nómina alcanza (`primaPagadaConEgreso`): no se provisiona.
+   */
+  primaPagadaConEgreso?: boolean;
 }
 
 /** Provisiones y aportes de una fila. */
@@ -144,9 +149,12 @@ export function provisionFila(
   const intereses = fila.interesesPagados.mayorQue(CERO)
     ? CERO
     : aPesos(cesantias.multiplicar(tasas.intereses));
-  const prima = fila.primaPagada.mayorQue(CERO)
-    ? CERO
-    : aPesos(basePrestaciones.multiplicar(tasas.prima));
+  // Prima pagada en esta nómina, o la del semestre ya pagada con egreso: su nota llevó al gasto lo
+  // que faltaba por provisionar (NominaContable::calcularProvisionesEmpleado).
+  const prima =
+    fila.primaPagada.mayorQue(CERO) || fila.primaPagadaConEgreso === true
+      ? CERO
+      : aPesos(basePrestaciones.multiplicar(tasas.prima));
   const vacaciones = noNegativo(aPesos(baseVacaciones.multiplicar(tasas.vacaciones)));
 
   const exonerado = exoneradoParafiscales({

@@ -34,6 +34,20 @@ export interface CesantiaParaPago {
   idFondo: number;
 }
 
+/** Prima de "Crear Primas" (llx_prima) bloqueada para pagarla con egreso. */
+export interface PrimaParaPago {
+  id: number;
+  idUsuario: number;
+  nombre: string;
+  anio: number;
+  semestre: number;
+  /** valor_prima (entero en la tabla). */
+  valor: string;
+  idEgreso: number;
+  estadoEgreso: number | null;
+  refEgreso: string | null;
+}
+
 /** Cuentas de un concepto en la contabilidad del rol del empleado, con su centro de costos. */
 export interface CuentasConceptoEmpleado {
   debito: string;
@@ -281,5 +295,95 @@ export class PagosNominaRepositorio {
   /** La cesantía queda con su egreso (cesantias.fk_egreso). */
   async vincularCesantia(tx: LegacyEjecutor, id: number, idEgreso: number): Promise<void> {
     await tx.execute(sql`UPDATE ${t('cesantias')} SET fk_egreso = ${idEgreso} WHERE rowid = ${id}`);
+  }
+  // ── Prima creada en "Crear Primas" ──────────────────────────────────────────────────────────
+
+  /** La prima, bloqueada (FOR UPDATE), con el estado de su egreso. Solo de la empresa del actor. */
+  async primaParaPago(
+    tx: LegacyEjecutor,
+    id: number,
+    entidad: number,
+  ): Promise<PrimaParaPago | null> {
+    const egresos = await this.base.tablaExiste('integros_comprobantes_egresos', tx);
+    const [f] = await this.filas(
+      tx,
+      sql`SELECT p.rowid, p.fk_user, YEAR(p.fecha) AS anio, p.semestre,
+                 CAST(COALESCE(p.valor_prima, 0) AS CHAR) AS valor, COALESCE(p.fk_egreso, 0) AS fk_egreso,
+                 ${egresos ? sql`ce.estado AS egreso_estado, ce.ref AS ref_egreso` : sql`NULL AS egreso_estado, NULL AS ref_egreso`},
+                 TRIM(CONCAT(COALESCE(u.firstname, ''), ' ', COALESCE(u.lastname, ''))) AS nombre
+          FROM ${t('prima')} p
+          INNER JOIN ${t('user')} u ON u.rowid = p.fk_user
+          ${egresos ? sql`LEFT JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = p.fk_egreso` : sql``}
+          WHERE p.rowid = ${id} AND u.entity IN (0, ${entidad})
+          FOR UPDATE`,
+    );
+    if (!f) return null;
+    return {
+      id: entero(f.rowid),
+      idUsuario: entero(f.fk_user),
+      nombre: texto(f.nombre) ?? '',
+      anio: entero(f.anio),
+      semestre: entero(f.semestre),
+      valor: texto(f.valor) ?? '0',
+      idEgreso: entero(f.fk_egreso),
+      estadoEgreso: enteroONulo(f.egreso_estado),
+      refEgreso: texto(f.ref_egreso),
+    };
+  }
+
+  /**
+   * Nóminas del semestre (también en borrador; no las anuladas, status 3) que ya incluyen la prima
+   * del empleado (valor_prima_periodo > 0): en ellas se paga.
+   */
+  async nominasConPrima(
+    tx: LegacyEjecutor,
+    idUsuario: number,
+    desde: string,
+    hasta: string,
+  ): Promise<number> {
+    const [f] = await this.filas(
+      tx,
+      sql`SELECT COUNT(*) AS n FROM ${t('nomina_liquidador')}
+          WHERE fk_user = ${idUsuario} AND status <> 3 AND valor_prima_periodo > 0
+            AND periodo_inicio BETWEEN ${desde} AND ${`${hasta} 23:59:59`}`,
+    );
+    return entero(f?.n);
+  }
+
+  /**
+   * Saldo de una cuenta de provisión del empleado (créditos − débitos, tercero empleado), sin notas
+   * ni egresos anulados (el motor borra el asiento de un egreso anulado; la nota anulada queda).
+   */
+  async saldoProvisionEmpleado(
+    tx: LegacyEjecutor,
+    cuenta: string,
+    idUsuario: number,
+  ): Promise<string> {
+    const [f] = await this.filas(
+      tx,
+      sql`SELECT COALESCE(SUM(b.credit) - SUM(b.debit), 0) AS total
+          FROM ${t('integros_accounting_bookkeeping')} b
+          LEFT JOIN ${t('integros_notas_contables')} nc ON b.doc_type = 'nota_contable' AND nc.rowid = b.fk_doc
+          LEFT JOIN ${t('integros_comprobantes_egresos')} ce ON b.doc_type = 'certificado_egreso' AND ce.rowid = b.fk_doc
+          WHERE b.numero_compte = ${cuenta} AND b.fk_tercero = ${idUsuario} AND b.tipo_tercero = 3
+            AND (b.doc_type <> 'nota_contable' OR COALESCE(nc.estado, 0) <> 20)
+            AND (b.doc_type <> 'certificado_egreso' OR COALESCE(ce.estado, 0) <> 20)`,
+    );
+    return texto(f?.total) ?? '0';
+  }
+
+  /** La prima queda con su egreso y su nota de causación (prima.fk_egreso, fk_nota si existe). */
+  async vincularPrima(
+    tx: LegacyEjecutor,
+    id: number,
+    idEgreso: number,
+    idNota: number | null,
+  ): Promise<void> {
+    const conNota = await this.base.columnaExiste('prima', 'fk_nota', tx);
+    await tx.execute(
+      conNota
+        ? sql`UPDATE ${t('prima')} SET fk_egreso = ${idEgreso}, fk_nota = ${idNota} WHERE rowid = ${id}`
+        : sql`UPDATE ${t('prima')} SET fk_egreso = ${idEgreso} WHERE rowid = ${id}`,
+    );
   }
 }

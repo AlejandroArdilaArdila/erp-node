@@ -37,6 +37,8 @@ export interface EntradaEmpleado {
   /** 1 = enfermedad general (empresa 2 días, EPS el resto); otro valor = ARL. */
   origenIncapacidad?: ValorJs;
   diasIncapacidad100?: ValorJs;
+  /** Días 1-2 a cargo de la empresa en el período (servidor); null/ausente = 2, como antes. */
+  diasIncapacidadEmpresa?: ValorJs | null;
   customAllowance?: ValorJs;
   notlivefar?: ValorJs;
   pensionado?: ValorJs;
@@ -163,8 +165,15 @@ export function calcularEmpleado(e: EntradaEmpleado, p: ParametrosCalculo): Resu
       e.origenIncapacidad === 1 ||
       (e.origenIncapacidad instanceof Decimal && e.origenIncapacidad.toString() === '1')
     ) {
-      incEmp = nrnd(porDias(minimo(diasInc, D('2'))));
-      const diasEPS = maximo(diasInc.restar(D('2')), Decimal.CERO);
+      // Días 1-2 de la empresa solo en el período donde empieza la incapacidad (prórrogas: 0).
+      const diasEmp = minimo(
+        diasInc,
+        e.diasIncapacidadEmpresa === null || e.diasIncapacidadEmpresa === undefined
+          ? D('2')
+          : entero(e.diasIncapacidadEmpresa),
+      );
+      incEmp = nrnd(porDias(diasEmp));
+      const diasEPS = maximo(diasInc.restar(diasEmp), Decimal.CERO);
       const diasEPS100 = minimo(entero(e.diasIncapacidad100), diasEPS);
       incEPS = nrnd(porDias(diasEPS.restar(diasEPS100).multiplicar(tasaEps)));
       inc100 = nrnd(porDias(diasEPS100));

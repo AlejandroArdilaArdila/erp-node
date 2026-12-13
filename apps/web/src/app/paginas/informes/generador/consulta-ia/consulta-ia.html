@@ -1,0 +1,311 @@
+<h2 mat-dialog-title class="titulo">
+  <mat-icon>smart_toy</mat-icon> Consulta Inteligente (IA)
+  @if (info(); as i) {
+    <span class="modelo"
+      ><mat-icon>{{ i.proveedor === 'claude' ? 'auto_awesome' : 'psychology' }}</mat-icon>
+      {{ i.proveedor === 'claude' ? 'Claude' : 'OpenAI' }} · {{ i.modelo }}
+      @if (!i.configurado) {
+        <mat-icon class="alerta" matTooltip="API key no configurada">warning</mat-icon>
+      }
+    </span>
+  }
+</h2>
+<mat-dialog-content>
+  <div class="cuerpo">
+    <!-- ── Pedido y resultado ── -->
+    <section class="izquierda">
+      @if (errorInfo(); as e) {
+        <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+      } @else if (info(); as i) {
+        @if (!i.configurado) {
+          <p class="aviso">
+            <mat-icon>key_off</mat-icon> Falta la API key de
+            {{ i.proveedor === 'claude' ? 'Claude' : 'OpenAI' }}. Pídale a un administrador que la
+            configure.
+          </p>
+        } @else if (i.soloAdmins && !admin()) {
+          <p class="aviso">
+            <mat-icon>lock</mat-icon> La Consulta Inteligente está restringida a administradores.
+          </p>
+        }
+      }
+      <p class="ayuda">
+        <mat-icon>info</mat-icon>
+        <span
+          >Describa la consulta en lenguaje natural: la IA genera el SQL con el diccionario de
+          datos. <em>Ej.: «{{ ejemplo }}».</em></span
+        >
+      </p>
+
+      <div class="pedido">
+        <mat-form-field subscriptSizing="dynamic">
+          <mat-label>¿Qué consulta necesita?</mat-label>
+          <textarea
+            matInput
+            rows="4"
+            maxlength="2000"
+            cdkFocusInitial
+            [disabled]="!disponible()"
+            [ngModel]="pedido()"
+            (ngModelChange)="pedido.set($event)"
+            (keydown)="teclas($event)"
+          ></textarea>
+        </mat-form-field>
+        @if (vozDisponible) {
+          <button
+            mat-mini-fab
+            type="button"
+            class="microfono"
+            [class.escuchando]="escuchando()"
+            [disabled]="!disponible()"
+            [matTooltip]="escuchando() ? 'Detener el dictado' : 'Dictar por voz'"
+            (click)="dictar()"
+          >
+            <mat-icon>{{ escuchando() ? 'stop' : 'mic' }}</mat-icon>
+          </button>
+        }
+      </div>
+      <div class="barra">
+        <button
+          mat-flat-button
+          type="button"
+          [disabled]="!disponible() || !pedido().trim() || generando()"
+          (click)="generar()"
+        >
+          <mat-icon>auto_fix_high</mat-icon> Generar SQL
+        </button>
+        <mat-checkbox
+          [(ngModel)]="sinCache"
+          matTooltip="Pide una respuesta nueva aunque el mismo pedido ya esté en la caché"
+          >Sin caché</mat-checkbox
+        >
+        <span class="nota">Ctrl+Enter · {{ pedido().length }}/2000</span>
+        @if (escuchando()) {
+          <span class="nota escuchando"><mat-icon>graphic_eq</mat-icon> Escuchando…</span>
+        }
+      </div>
+
+      @if (generando()) {
+        <mat-progress-bar mode="indeterminate" />
+        <p class="nota">Generando la consulta… puede tardar unos segundos.</p>
+      }
+      @if (error(); as e) {
+        <p class="error" role="alert">
+          <mat-icon>error</mat-icon> <span class="multilinea">{{ e }}</span>
+        </p>
+      }
+
+      @if (actual(); as a) {
+        <section class="resultado">
+          @if (a.explicacion) {
+            <p class="explicacion"><mat-icon>lightbulb</mat-icon> {{ a.explicacion }}</p>
+          }
+          <div class="marcas">
+            @if (a.desdeCache) {
+              <span class="marca"><mat-icon>bolt</mat-icon> De la caché</span>
+            }
+            @if (a.reintento) {
+              <span class="marca"
+                ><mat-icon>autorenew</mat-icon> La IA corrigió su primera respuesta</span
+              >
+            }
+            @if (a.tokensEntrada + a.tokensSalida > 0) {
+              <span class="marca"
+                >{{ a.tokensEntrada + a.tokensSalida }} tokens · {{ a.modelo }}</span
+              >
+            }
+            @if (editado()) {
+              <span class="marca editado"><mat-icon>edit</mat-icon> SQL editado</span>
+            }
+          </div>
+          <textarea
+            class="sql"
+            rows="8"
+            spellcheck="false"
+            [readOnly]="!admin()"
+            [matTooltip]="admin() ? '' : 'Solo un administrador puede editar el SQL'"
+            [ngModel]="a.sql"
+            (ngModelChange)="editarSql($event)"
+            aria-label="SQL generado"
+          ></textarea>
+          <div class="acciones">
+            @if (admin()) {
+              <button mat-stroked-button type="button" [disabled]="probando()" (click)="probar()">
+                <mat-icon>play_arrow</mat-icon> Probar SQL
+              </button>
+            }
+            <button mat-stroked-button type="button" (click)="copiar()">
+              <mat-icon>content_copy</mat-icon> Copiar
+            </button>
+            @if (gestor()) {
+              <button
+                mat-stroked-button
+                type="button"
+                matTooltip="Agregar a los ejemplos que la IA usa de referencia"
+                (click)="marcarComoEjemplo()"
+              >
+                <mat-icon>star</mat-icon> Marcar como ejemplo
+              </button>
+            }
+            <button
+              mat-stroked-button
+              type="button"
+              [disabled]="a.enHistorial"
+              (click)="guardarEnHistorial()"
+            >
+              <mat-icon>history</mat-icon>
+              {{ a.enHistorial ? 'En el historial' : 'Guardar en historial' }}
+            </button>
+            <button
+              mat-flat-button
+              type="button"
+              [disabled]="!admin()"
+              [matTooltip]="
+                admin()
+                  ? 'Lo guarda en el historial y lo abre en el editor SQL'
+                  : 'Solo un administrador puede editar SQL sin guardarlo'
+              "
+              (click)="abrirEnEditor()"
+            >
+              <mat-icon>code</mat-icon> Usar en el editor
+            </button>
+          </div>
+
+          @if (probando()) {
+            <mat-progress-bar mode="indeterminate" />
+          }
+          @if (errorPrevia(); as ev) {
+            <p class="error"><mat-icon>error</mat-icon> Vista previa: {{ ev }}</p>
+          } @else if (resultado(); as r) {
+            <h3>
+              Vista previa
+              <span class="nota">
+                {{ r.filas.length }} filas{{ r.truncado ? ' (las primeras ' + r.limite + ')' : '' }}
+              </span>
+            </h3>
+            <div class="previa">
+              <table>
+                <thead>
+                  <tr>
+                    @for (c of columnas(); track c) {
+                      <th>{{ c }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (f of r.filas; track $index) {
+                    <tr>
+                      @for (c of columnas(); track c) {
+                        <td>{{ valor(f[c]) }}</td>
+                      }
+                    </tr>
+                  } @empty {
+                    <tr>
+                      <td class="vacio" [attr.colspan]="columnas().length || 1">Sin filas.</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else if (admin()) {
+            <p class="nota">Use «Probar SQL» para ver las primeras filas.</p>
+          }
+        </section>
+      }
+    </section>
+
+    <!-- ── Historial, reglas, ejemplos y relaciones ── -->
+    <erp-configuracion-ia class="derecha" [gestor]="gestor()" [versionEjemplos]="versionEjemplos()">
+      <div historial class="historial">
+        <div class="filtros">
+          <mat-form-field subscriptSizing="dynamic">
+            <mat-icon matPrefix>search</mat-icon>
+            <input
+              matInput
+              placeholder="Buscar en el historial"
+              [ngModel]="filtroHistorial()"
+              (ngModelChange)="filtroHistorial.set($event)"
+            />
+          </mat-form-field>
+          <mat-checkbox [ngModel]="soloMias()" (ngModelChange)="soloMias.set($event)"
+            >Solo mías</mat-checkbox
+          >
+          <button mat-icon-button type="button" matTooltip="Recargar" (click)="cargarHistorial()">
+            <mat-icon>refresh</mat-icon>
+          </button>
+        </div>
+        @if (cargandoHistorial()) {
+          <mat-progress-bar mode="indeterminate" />
+        }
+        <ul>
+          @for (h of historialVisible(); track h.id) {
+            <li [class.con-error]="!!h.error">
+              <div class="meta">
+                <span>{{ h.fecha }}</span>
+                <span>{{ h.propia ? 'Mía' : h.autor }}</span>
+                @if (h.tokensEntrada + h.tokensSalida > 0) {
+                  <span>{{ h.tokensEntrada + h.tokensSalida }} tokens</span>
+                }
+                @if (h.error) {
+                  <span class="etiqueta-error">Error</span>
+                }
+              </div>
+              <strong class="pedido-h">{{ h.pedido }}</strong>
+              @if (h.explicacion) {
+                <span class="explicacion-h">{{ h.explicacion }}</span>
+              }
+              @if (h.error) {
+                <span class="error">{{ h.error }}</span>
+              }
+              @if (h.sql) {
+                <pre>{{ h.sql }}</pre>
+              }
+              <div class="botones">
+                @if (h.sql) {
+                  <button mat-button type="button" (click)="usarDelHistorial(h)">
+                    <mat-icon>reply</mat-icon> Usar
+                  </button>
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Copiar SQL"
+                    (click)="copiar(h.sql)"
+                  >
+                    <mat-icon>content_copy</mat-icon>
+                  </button>
+                  @if (gestor() && !h.error) {
+                    <button
+                      mat-icon-button
+                      type="button"
+                      matTooltip="Marcar como ejemplo"
+                      (click)="marcarComoEjemplo(h)"
+                    >
+                      <mat-icon>star</mat-icon>
+                    </button>
+                  }
+                }
+                @if (h.propia || admin()) {
+                  <button
+                    mat-icon-button
+                    type="button"
+                    matTooltip="Eliminar"
+                    (click)="eliminarDelHistorial(h)"
+                  >
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                }
+              </div>
+            </li>
+          } @empty {
+            @if (!cargandoHistorial()) {
+              <li class="vacio">Sin consultas en el historial.</li>
+            }
+          }
+        </ul>
+      </div>
+    </erp-configuracion-ia>
+  </div>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cerrar</button>
+</mat-dialog-actions>

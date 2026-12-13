@@ -93,15 +93,28 @@ const PROHIBIDAS_SELECT = [
   'ANALYZE',
 ];
 
-/** esSelectSeguro de apipos: la consulta es un SELECT puro, sin escrituras ni varias sentencias. */
+/**
+ * esSelectSeguro de Dolibarr (la versión actual del módulo): un SELECT o un WITH … SELECT (CTE),
+ * sin escrituras ni varias sentencias. Las palabras prohibidas se buscan solo en el código, no
+ * dentro de textos entre comillas ni de nombres entre acentos graves ('En proceso', `Días`).
+ * Corrige apipos: rechazaba las consultas con WITH y las que nombraban p. ej. 'Leído' o 'Do'
+ * dentro de un texto, que Dolibarr ejecuta bien.
+ */
 export function esSelectSeguro(sql: string): boolean {
   const t = phpHtmlEntityDecode(sql).replace(/^[\s]+/, '');
-  if (!/^SELECT\b/i.test(t)) return false;
+  if (!/^(SELECT|WITH)\b/i.test(t)) return false;
   const limpio = t.replace(/[; \t\n\r]+$/, '');
   if (/;\s*\S/i.test(limpio)) return false;
-  if (PROHIBIDAS_SELECT.some((kw) => new RegExp(`\\b${kw}\\b`, 'i').test(t))) return false;
-  if (/\bINTO\s+(OUTFILE|DUMPFILE)\b/i.test(t)) return false;
-  return !/\bSET\s+@/i.test(t);
+  const codigo = t.replace(/'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.)*"|`[^`]*`/gsu, ' ');
+  if (
+    PROHIBIDAS_SELECT.some((kw) =>
+      new RegExp(`(?<![\\p{L}\\p{N}_])${kw}(?![\\p{L}\\p{N}_])`, 'iu').test(codigo),
+    )
+  ) {
+    return false;
+  }
+  if (/\bINTO\s+(OUTFILE|DUMPFILE)\b/iu.test(codigo)) return false;
+  return !/\bSET\s+@/iu.test(codigo);
 }
 
 function valorWhereSeguro(v: unknown): boolean {
@@ -131,6 +144,15 @@ function validarExpresionManual(expresion: string): boolean {
     return false;
   }
   return !/\bINTO\s+(OUTFILE|DUMPFILE)\b/i.test(e);
+}
+
+/**
+ * getEntity('objeto') del modo SQL de Dolibarr (consulta_dinamica_ajax.php lo resuelve antes de
+ * ejecutar). Sin multiempresa es la entidad 1, la de todos los clientes. Corrige apipos: lo dejaba
+ * en el SQL y MySQL fallaba con «FUNCTION getEntity does not exist».
+ */
+export function resolverGetEntity(sql: string): string {
+  return sql.replace(/getEntity\s*\(\s*['"][^'"]*['"][^)]*\)/gi, '1');
 }
 
 export function validarExpresionFiltro(expresion: string): boolean {
@@ -268,7 +290,26 @@ function condicionesASql(items: Json[], sql: string): string {
   for (const w of items) {
     let c: string;
     if (!vacio(w.manual)) {
-      c = `(${w.expresion === undefined || w.expresion === null ? '1=1' : phpString(w.expresion)})`;
+      let exp = w.expresion === undefined || w.expresion === null ? '1=1' : phpString(w.expresion);
+      // Condición manual con Entrada, como condicionesWhereASql de Dolibarr. Corrige apipos: no
+      // los reemplazaba y la consulta fallaba («Unknown column '$_VALOR'»).
+      if (!vacio(w.esEntrada)) {
+        // $_VALOR: la lista de valores elegidos entre paréntesis, para usar con IN.
+        if (/\$_VALOR\b/.test(exp)) {
+          const valores = (Array.isArray(w.valor) ? w.valor : [w.valor])
+            .map((x) => phpTrim(phpString(x ?? '')))
+            .filter((x) => x !== '');
+          const enLista =
+            valores.length > 0 ? `(${valores.map((x) => `'${escapar(x)}'`).join(', ')})` : '(NULL)';
+          exp = exp.replace(/\$_VALOR\b/g, () => enLista);
+        }
+        // $_DESDE / $_HASTA: cada lado del rango de fechas, o NULL si quedó vacío.
+        const lado = (v: unknown) => (vacio(v) ? 'NULL' : `'${escapar(phpString(v))}'`);
+        exp = exp
+          .replace(/\$_DESDE\b/g, () => lado(w.rangoDesde))
+          .replace(/\$_HASTA\b/g, () => lado(w.rangoHasta));
+      }
+      c = `(${exp})`;
     } else {
       if (vacio(w.tabla) || vacio(w.campo)) continue;
       const tabla = phpString(w.tabla);
@@ -379,7 +420,7 @@ export class ConsultasDinamicasService {
 
     try {
       return await this.repositorio.soloLectura(async (c) => {
-        const nombres = (await c.columnas(`SELECT * FROM (${base}) AS _cd_cols LIMIT 0`)).filter(
+        const nombres = (await c.columnas(`SELECT * FROM (${base}\n) AS _cd_cols LIMIT 0`)).filter(
           (n) => n !== '',
         );
         let filtro = '';
@@ -392,10 +433,10 @@ export class ConsultasDinamicasService {
             ? ` ORDER BY \`${ordenarPor.replace(/`/g, '``')}\` ${direccion}`
             : '';
         const [conteo] = await c.filas(
-          `SELECT COUNT(*) AS _cd_total FROM (${base}) AS _cd_count${filtro}`,
+          `SELECT COUNT(*) AS _cd_total FROM (${base}\n) AS _cd_count${filtro}`,
         );
         const filas = await c.filas(
-          `SELECT * FROM (${base}) AS _cd_base${filtro}${orden} LIMIT ${limite} OFFSET ${desplazamiento}`,
+          `SELECT * FROM (${base}\n) AS _cd_base${filtro}${orden} LIMIT ${limite} OFFSET ${desplazamiento}`,
         );
         return {
           consulta: { rowid, nombre: fila.nombre },
@@ -416,6 +457,82 @@ export class ConsultasDinamicasService {
         error: 'Error al ejecutar la consulta.',
       });
     }
+  }
+
+  /**
+   * El SQL de un payload del Generador de informes (con los valores por defecto de sus entradas),
+   * el mismo que arma la App, sin exigir que la consulta esté marcada para ella.
+   */
+  /**
+   * SQL de una consulta del generador. `entradas`: valores de los filtros de Entrada por su
+   * posición en `where` (texto, lista de valores o { desde, hasta }).
+   */
+  sqlDePayload(p: Json, entradas: Record<string, unknown> = {}): Promise<Resultado> {
+    const porNombre: Record<string, unknown> = {};
+    for (const [i, crudo] of pares(p.where)) {
+      const w = obj(crudo);
+      const v = entradas[String(i)];
+      if (!vacio(w.esEntrada) && v !== undefined) {
+        porNombre[nombreEntrada(s(w.entradaTitulo), phpEntero(i)).slice(1)] = v;
+      }
+    }
+    return this.construirSql(p, porNombre);
+  }
+
+  /**
+   * SQL de un nivel de «Subconsulta» (ejecutar_subconsulta + cdEjecutarSubconsultaSql de
+   * Dolibarr): la plantilla se revisa antes de poner los datos de la fila (un cliente llamado
+   * «Grant» no la rechaza); luego `$_WHEREn` con las entradas de la consulta principal y cada
+   * `$_PADRE_<COLUMNA>` con el valor de la fila escapado ('' → NULL). Con LIMIT 2000 si no trae
+   * uno propio al final.
+   */
+  sqlSubconsulta(
+    p: Json,
+    plantilla: string,
+    entradas: Record<string, unknown>,
+    padre: Record<string, string | null>,
+  ): Resultado {
+    let sql = phpTrim(plantilla);
+    if (sql === '') return { error: 'La subconsulta no tiene SQL configurado.' };
+    if (!esSelectSeguro(sql)) {
+      return {
+        error: 'La subconsulta solo puede contener un SELECT (sin INSERT/UPDATE/DELETE/etc).',
+      };
+    }
+    const nombres = Object.keys(padre).filter((n) => /^[A-Z0-9_]+$/.test(n));
+    if (nombres.length > 20)
+      return { error: 'Demasiados parámetros en la subconsulta (máximo 20).' };
+    const porNombre: Record<string, unknown> = {};
+    for (const [i, crudo] of pares(p.where)) {
+      const w = obj(crudo);
+      const v = entradas[String(i)];
+      if (!vacio(w.esEntrada) && v !== undefined) {
+        porNombre[nombreEntrada(s(w.entradaTitulo), phpEntero(i)).slice(1)] = v;
+      }
+    }
+    const activos = this.resolverEntradasSql(lista(p.where).map(obj), porNombre, p.where).filter(
+      (w) => (w.activo ?? true) !== false,
+    );
+    sql = this.sustituirVariables(sql, activos).sql;
+    // El nombre más largo primero: $_PADRE_DIA no se come el prefijo de $_PADRE_DIA_HORA.
+    for (const n of nombres.sort((a, b) => b.length - a.length)) {
+      const v = padre[n];
+      const literal =
+        v === null || v === undefined || v === '' ? 'NULL' : `'${escapar(String(v))}'`;
+      sql = sql.replace(new RegExp(`\\$_PADRE_${n}\\b`, 'g'), () => literal);
+    }
+    const faltante = /\$_PADRE_[A-Z0-9_]+/.exec(sql);
+    if (faltante) {
+      const ayuda = nombres.length
+        ? ` Variables disponibles: ${nombres.map((n) => `$_PADRE_${n}`).join(', ')}.`
+        : ' Revise que esa columna siga existiendo en el resultado.';
+      return { error: `Variable sin valor: ${faltante[0]}.${ayuda}` };
+    }
+    sql = resolverGetEntity(sql);
+    const conLimite = /\bLIMIT\s+\d+(\s*,\s*\d+)?\s*$/i.test(sql.replace(/[;\s]+$/, ''));
+    return {
+      sql: conLimite ? sql.replace(/[;\s]+$/, '') : `${sql.replace(/[;\s]+$/, '')}\nLIMIT 2000`,
+    };
   }
 
   private payload(crudo: unknown): (Json & { para_app?: string }) | null {
@@ -499,6 +616,11 @@ export class ConsultasDinamicasService {
     };
   }
 
+  /** Opciones de una lista de Entrada con SQL (generador): solo lectura, hasta 500. */
+  opcionesDeSql(sql: string): Promise<Array<{ valor: string; etiqueta: string }>> {
+    return this.repositorio.soloLectura((c) => this.opciones(c, resolverGetEntity(phpTrim(sql))));
+  }
+
   /** ejecutarOpcionesSql: [valor, etiqueta] de las 2 primeras columnas, hasta 500. */
   private async opciones(c: Consulta, sql: string) {
     if (!esSelectSeguro(sql)) return [];
@@ -542,6 +664,7 @@ export class ConsultasDinamicasService {
         const sub = this.sustituirVariables(sql, activos);
         sql = inyectarWhere(sub.sql, condicionesASql(sub.resto, sub.sql));
       }
+      sql = resolverGetEntity(sql);
       return esSelectSeguro(sql) ? { sql } : { error: 'El SQL no es un SELECT puro' };
     }
     if (tipo === 'procedimiento') {
@@ -555,7 +678,7 @@ export class ConsultasDinamicasService {
         : { error: 'El procedimiento solo puede contener SELECT' };
     }
     if (!vacio(p.rawSql)) {
-      const sql = phpTrim(s(p.rawSql));
+      const sql = resolverGetEntity(phpTrim(s(p.rawSql)));
       return esSelectSeguro(sql) ? { sql } : { error: 'rawSql no es un SELECT puro' };
     }
 
@@ -571,6 +694,8 @@ export class ConsultasDinamicasService {
     const ordenar = lista(p.orderBy)
       .map(obj)
       .filter((o) => !inactivo(o));
+    // HAVING del generador de Dolibarr (consulta_dinamica_ajax.php): expresiones sobre agregados.
+    const having = lista(p.having).map(obj);
     if (campos.length === 0 || tablas.length === 0) return { error: 'Sin campos o tablas' };
     for (const t of tablas) {
       if (!(await this.identificadorValido(t))) return { error: `Tabla inválida: ${t}` };
@@ -609,7 +734,7 @@ export class ConsultasDinamicasService {
       let progreso = false;
       const quedan: string[] = [];
       for (const t of pendientes) {
-        let union: { src: string; srcCol: string; dstCol: string } | null = null;
+        let union: { src: string; srcCol: string; dstCol: string; extra: string } | null = null;
         for (const j of joins) {
           const [ta, fa, tb, fb] = [s(j.tabla_a), s(j.campo_a), s(j.tabla_b), s(j.campo_b)];
           if (
@@ -618,17 +743,26 @@ export class ConsultasDinamicasService {
           ) {
             continue;
           }
+          const extra = phpTrim(s(j.extra));
           if (tb === t && enFrom.includes(ta)) {
-            union = { src: ta, srcCol: fa, dstCol: fb };
+            union = { src: ta, srcCol: fa, dstCol: fb, extra };
             break;
           }
           if (ta === t && enFrom.includes(tb)) {
-            union = { src: tb, srcCol: fb, dstCol: fa };
+            union = { src: tb, srcCol: fb, dstCol: fa, extra };
             break;
           }
         }
         if (union) {
           desde += ` LEFT JOIN \`${t}\` ON \`${union.src}\`.\`${union.srcCol}\` = \`${t}\`.\`${union.dstCol}\``;
+          // Condición adicional del ON (p. ej. AND t.label = 'X'), como en Dolibarr. Corrige
+          // apipos: la ignoraba y el JOIN traía filas de más.
+          if (union.extra !== '') {
+            if (!validarExpresionFiltro(union.extra)) {
+              return { error: `Condición extra del JOIN rechazada: ${union.extra}` };
+            }
+            desde += ` AND (${union.extra})`;
+          }
           enFrom.push(t);
           progreso = true;
         } else quedan.push(t);
@@ -730,11 +864,26 @@ export class ConsultasDinamicasService {
         return { error: `Campo ORDER inválido: ${t}.${f}` };
       orden.push(`\`${t}\`.\`${f}\` ${dir}`);
     }
+    // HAVING como en Dolibarr. Corrige apipos: lo ignoraba y devolvía filas que la consulta
+    // excluye (p. ej. «HAVING total > 0»).
+    const condicionesHaving: string[] = [];
+    for (const h of having) {
+      const exp = s(h.expresion);
+      if (phpTrim(exp) === '') continue;
+      if (!validarExpresionFiltro(exp)) return { error: `Expresión HAVING rechazada: ${exp}` };
+      let conj = s(h.conj, 'AND').toUpperCase();
+      if (conj !== 'AND' && conj !== 'OR') conj = 'AND';
+      condicionesHaving.push(`${condicionesHaving.length === 0 ? '' : ` ${conj} `}(${exp})`);
+    }
     const sql =
       `SELECT ${select.join(', ')} FROM ${desde}${whereSql}` +
       (grupos.length > 0 ? ` GROUP BY ${grupos.join(', ')}` : '') +
+      (condicionesHaving.length > 0 ? ` HAVING ${condicionesHaving.join('')}` : '') +
       (orden.length > 0 ? ` ORDER BY ${orden.join(', ')}` : '');
-    return esSelectSeguro(sql) ? { sql } : { error: 'SQL generado rechazado por seguridad' };
+    const final = resolverGetEntity(sql);
+    return esSelectSeguro(final)
+      ? { sql: final }
+      : { error: 'SQL generado rechazado por seguridad' };
   }
 
   /** resolverWhereEntradasParaSql de apipos (tipoConsulta "sql"). */
@@ -763,6 +912,15 @@ export class ConsultasDinamicasService {
         } else desde = phpTrim(s(valor));
         if (desde === '' && hasta === '') {
           salida.push({ ...w, activo: false });
+          return;
+        }
+        // Condición manual: $_DESDE/$_HASTA se reemplazan en una sola condición (Dolibarr).
+        if (!vacio(w.manual)) {
+          salida.push({
+            ...w,
+            rangoDesde: desde,
+            rangoHasta: hasta !== '' ? `${hasta} 23:59:59` : '',
+          });
           return;
         }
         if (desde !== '') salida.push({ ...w, operador: '>=', valor: desde });

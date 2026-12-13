@@ -15,19 +15,23 @@ import {
 import { CuentaPagoEmpleadoService } from '../perfil/cuenta-pago-empleado.service.js';
 import { PerfilNominaService } from '../perfil/perfil-nomina.service.js';
 import { diferencias, type Foto } from './auditoria-nomina.js';
+import { NominaConfiguracionRepositorio } from './nomina-configuracion.repositorio.js';
 import {
   type BonoAsignado,
-  CAMPOS_CONCEPTOS,
-  CAMPOS_EMPLEADOS,
-  CAMPOS_SEGURIDAD_SOCIAL,
   type ColumnaCuenta,
   type ConceptoNomina,
   type DeduccionAsignada,
   type EmpleadoNomina,
   type EntidadSeguridadSocial,
-  NominaConfiguracionRepositorio,
   type RolNomina,
-} from './nomina-configuracion.repositorio.js';
+} from './nomina-configuracion.tipos.js';
+import {
+  CAMPOS_CONCEPTOS,
+  CAMPOS_EMPLEADOS,
+  CAMPOS_SEGURIDAD_SOCIAL,
+} from './nomina-configuracion.sql.js';
+import { NominaConfiguracionAuditoriaRepositorio } from './nomina-configuracion-auditoria.repositorio.js';
+import { NominaConfiguracionRecurrentesRepositorio } from './nomina-configuracion-recurrentes.repositorio.js';
 
 /** Entidad de Dolibarr ($conf->entity). */
 const ENTIDAD = 1;
@@ -182,6 +186,8 @@ export interface CuentasEmpleadoNomina {
 export class NominaConfiguracionService {
   constructor(
     private readonly repositorio: NominaConfiguracionRepositorio,
+    private readonly recurrentes: NominaConfiguracionRecurrentesRepositorio,
+    private readonly auditoria: NominaConfiguracionAuditoriaRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
     private readonly parametros: ParametrosNominaService,
@@ -211,7 +217,7 @@ export class NominaConfiguracionService {
       const antes = await a.foto(tx);
       await escribir(tx, ahora);
       const cambios = diferencias(antes, await a.foto(tx));
-      await this.repositorio.registrarAuditoria(tx, {
+      await this.auditoria.registrarAuditoria(tx, {
         modulo: a.modulo,
         card: a.card,
         elementtype: a.elementtype,
@@ -229,7 +235,7 @@ export class NominaConfiguracionService {
       elementtype: 'nomina_empleado',
       idElemento: id,
       card: CARD,
-      foto: (tx: LegacyEjecutor) => this.repositorio.fotoEmpleado(tx, id),
+      foto: (tx: LegacyEjecutor) => this.auditoria.fotoEmpleado(tx, id),
     };
   }
 
@@ -241,8 +247,8 @@ export class NominaConfiguracionService {
       card: `${CARD}#${tab}`,
       foto: (tx: LegacyEjecutor) =>
         tab === 'seguridad_social'
-          ? this.repositorio.fotoSeguridadSocial(tx, ENTIDAD)
-          : this.repositorio.fotoConceptos(tx, ENTIDAD),
+          ? this.auditoria.fotoSeguridadSocial(tx, ENTIDAD)
+          : this.auditoria.fotoConceptos(tx, ENTIDAD),
     };
   }
 
@@ -334,8 +340,8 @@ export class NominaConfiguracionService {
   ): Promise<{ asignados: BonoAsignado[]; catalogo: Array<{ id: number; label: string }> }> {
     await this.exigirEmpleado(idUsuario);
     const [asignados, catalogo] = await Promise.all([
-      this.repositorio.bonos(idUsuario),
-      this.repositorio.catalogoBonos(),
+      this.recurrentes.bonos(idUsuario),
+      this.recurrentes.catalogoBonos(),
     ]);
     return { asignados, catalogo };
   }
@@ -344,18 +350,18 @@ export class NominaConfiguracionService {
     const datos = validar(ESQUEMA_BONOS, entrada);
     await this.exigirEmpleado(idUsuario);
     await this.conAuditoria(actor, this.auditoriaEmpleado(idUsuario), async (tx, ahora) => {
-      await this.repositorio.borrarBonos(tx, idUsuario, datos.eliminados);
+      await this.recurrentes.borrarBonos(tx, idUsuario, datos.eliminados);
       for (const b of datos.bonos) {
         let idConcepto = b.idConcepto;
         const label = b.concepto.trim();
         if (idConcepto === 0 && label !== '') {
-          idConcepto = await this.repositorio.crearConceptoBono(tx, label);
+          idConcepto = await this.recurrentes.crearConceptoBono(tx, label);
         }
         if (idConcepto === 0) continue;
-        if (!(await this.repositorio.existeConceptoBono(tx, idConcepto))) {
+        if (!(await this.recurrentes.existeConceptoBono(tx, idConcepto))) {
           throw new BadRequestException({ error: `El bono #${idConcepto} no existe.` });
         }
-        await this.repositorio.guardarAsignacion(tx, 'user_bonus', {
+        await this.recurrentes.guardarAsignacion(tx, 'user_bonus', {
           id: b.id,
           idUsuario,
           idConcepto,
@@ -377,8 +383,8 @@ export class NominaConfiguracionService {
   }> {
     await this.exigirEmpleado(idUsuario);
     const [filas, catalogo] = await Promise.all([
-      this.repositorio.deducciones(idUsuario),
-      this.repositorio.catalogoDeducciones(),
+      this.recurrentes.deducciones(idUsuario),
+      this.recurrentes.catalogoDeducciones(),
     ]);
     const viaticos = await this.base.deduccionesDeViaticos([
       ...filas.map((f) => f.idConcepto),
@@ -400,7 +406,7 @@ export class NominaConfiguracionService {
     await this.exigirEmpleado(idUsuario);
     await this.conAuditoria(actor, this.auditoriaEmpleado(idUsuario), async (tx, ahora) => {
       // Deducciones de otro módulo (cobro de un viático): no se borran ni se cambian desde aquí.
-      const conceptos = await this.repositorio.conceptosDeAsignaciones(tx, [
+      const conceptos = await this.recurrentes.conceptosDeAsignaciones(tx, [
         ...datos.eliminados,
         ...datos.deducciones.map((d) => d.id),
       ]);
@@ -414,23 +420,23 @@ export class NominaConfiguracionService {
         const ref = viaticos.get(conceptos.get(e) ?? 0);
         if (ref !== undefined) throw new BadRequestException({ error: motivoViatico(ref) });
       }
-      await this.repositorio.borrarDeducciones(tx, idUsuario, datos.eliminados);
+      await this.recurrentes.borrarDeducciones(tx, idUsuario, datos.eliminados);
       for (const d of datos.deducciones) {
         if (viaticos.has(concepto(d))) continue;
         let idConcepto = d.idConcepto;
         const label = d.concepto.trim();
         if (idConcepto === 0 && label !== '') {
-          idConcepto = await this.repositorio.crearConceptoDeduccion(
+          idConcepto = await this.recurrentes.crearConceptoDeduccion(
             tx,
             label,
             valorCatalogo(d.valor),
           );
         }
         if (idConcepto === 0) continue;
-        if (!(await this.repositorio.existeConceptoDeduccion(tx, idConcepto))) {
+        if (!(await this.recurrentes.existeConceptoDeduccion(tx, idConcepto))) {
           throw new BadRequestException({ error: `La deducción #${idConcepto} no existe.` });
         }
-        await this.repositorio.guardarAsignacion(tx, 'user_deductions', {
+        await this.recurrentes.guardarAsignacion(tx, 'user_deductions', {
           id: d.id,
           idUsuario,
           idConcepto,

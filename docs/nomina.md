@@ -166,3 +166,126 @@ Pantallas web (`apps/web/src/app/paginas/nomina/dotacion*.ts`): pestaña **Dotac
 Nómina (ficha y, con `nomina.dotacion.read`, lo recibido para el paz y salvo), **Entregas de
 dotación** (Prestaciones y novedades) y **Configuración de dotación** (Configuración, solo
 administradores). El acta se descarga si Dolibarr ya la generó; generarla y unir varias sigue allá.
+
+## Asiento de la nómina: incapacidades, prórrogas y devengos (ERP clásico 84a8402, 4e6f3d5, 5abee80)
+
+- **Incapacidad EPS/ARL según la cuenta crédito del concepto.** La cuenta débito siempre es la cuenta
+  por cobrar a la entidad (clase 1). Con crédito clase 4 (ingreso por recuperación) el asiento no
+  cambia. Con crédito clase 5 (gasto de incapacidades) se registra en bruto:
+  - Sueldos va sin la incapacidad (EPS: días 1-2 de la empresa + EPS; ARL: todo), con piso en 0.
+  - Débito al gasto de incapacidades por toda la incapacidad, a nombre del empleado.
+  - Débito a la cuenta por cobrar por lo que reconoce la entidad, a nombre de la entidad.
+  - Crédito al gasto como "menor valor del gasto por reconocimiento", a nombre del empleado.
+
+  Ejemplo: devengado $ 1.000.000, días de la empresa $ 66.667 y EPS $ 177.778. El asiento queda así:
+
+  | Cuenta                     |    Débito |   Crédito |
+  | -------------------------- | --------: | --------: |
+  | Sueldos                    | $ 755.555 |           |
+  | Gasto de incapacidades     | $ 244.445 | $ 177.778 |
+  | Cuenta por cobrar a la EPS | $ 177.778 |           |
+
+  Las cuentas al revés (débito clase 5, crédito clase 1) se rechazan con un mensaje que dice cómo
+  arreglarlas.
+
+- **Prórrogas.** Los días 1-2 de la incapacidad común son de la empresa solo en el período donde la
+  incapacidad empieza. `ausenciasEnPeriodo` devuelve `diasIncapacidadEmpresa`, y `calcularEmpleado`
+  lo usa (si no llega, son 2 días como antes). En una incapacidad pagada al 100 %, esos días no
+  cuentan en `diasIncapacidad100`.
+- **Devengos de `llx_devengos_nomina`** (auxilios, dotación, apoyo de sostenimiento, teletrabajo,
+  bonificación, indemnización, reintegro, viáticos y anticipos; se toma la última fila de cada
+  liquidación). Cada uno va al débito de la cuenta de su concepto por rol. Si tiene valor y el
+  concepto no tiene cuenta, la validación lo dice. Antes el asiento quedaba descuadrado.
+- **Advertencia de pasivos a nombre del empleado como tercero.** El NIT se compara sin puntos, sin
+  espacios y sin dígito de verificación.
+
+## Horas extra por días: cómo se paga cada día (ERP clásico db608bd y f305b31)
+
+- `dominicalesEnJornada` (getDominicalesEnJornada) devuelve también `motivos`: por qué cada domingo
+  o festivo es de la jornada o de descanso. Ejemplos: «tiene asignado el turno "F - Descanso", que
+  es de descanso (no laborable)», «es rotativo y ese día no tiene turno asignado…», «su jornada no
+  incluye los festivos». Llega en `recargos-rotativos` (`dominicalJornada.motivos`).
+- `calculo/explicar-horas-extra.ts` (`infoDiaHorasExtra`, `explicarDiaHorasExtra`) es el port de
+  `_heInfoDia` y `_heExplicarDia`. Dice si el día es de descanso (hora + recargo) o de la jornada
+  (solo el recargo), con la cuenta y el valor en `Decimal`. Marca error si se usa una columna «Dom.»
+  en un día normal o una normal en domingo o festivo. Un día con horas y sin tipo «no se cuenta».
+  Los pesos se muestran como «$ 35.000» (el ERP clásico usaba «$35,000»).
+- Falta la tabla por días en la web: casillas de un solo tipo por día, botón para limpiar el día y
+  la etiqueta «Cómo se paga». Hoy el liquidador web digita horas por tipo, y la jornada por día
+  (turnos, `prefetchRecargosRotativos`) aún no entra al cálculo (pendiente N3d).
+
+## Provisión de la prima ya pagada con egreso (ERP clásico c48079b)
+
+Si la prima de "Crear Primas" (que cubre hasta el cierre del semestre) se pagó con un egreso
+validado, las nóminas que **terminan el día del pago o después** ya no la provisionan: la nota de
+causación de ese pago llevó al gasto lo que faltaba. Las nóminas que terminaron antes sí provisionan
+(esa provisión es la que consume el pago). Los anticipos de prima no cuentan: solo pagan lo causado.
+
+- Regla pura: `primaPagadaConEgreso(periodoInicio, periodoFin, fechaPago)` y
+  `semestrePrimaDeNomina` en `provisiones/provisiones.ts`; `provisionFila` recibe
+  `primaPagadaConEgreso` (prestaciones).
+- La fecha del pago es el primer `fecha_recibido` de los egresos validados (estado 10) enlazados a
+  `llx_prima.fk_egreso` del empleado, año y semestre (`pagosPrimaConEgreso`).
+- Aplica igual en el asiento de la nómina, en Provisiones (fila APR) y en la explicación de cada
+  valor (`PRIMA_PAGADA`: «La prima del semestre ya se pagó completa con egreso: no se provisiona.»).
+
+Ejemplo: prima del 2.º semestre pagada con egreso el 10/12/2026. La quincena del 16 al 30/11 provisiona
+$ 83.300 (base $ 1.000.000 × 8,33 %); la del 1 al 15/12 provisiona $ 0.
+
+## Libro de vacaciones (ERP clásico 5b835d4, 93bcadc y ccb7658)
+
+Cada empleado pide sus vacaciones y RR. HH. las aprueba, sugiere otra fecha o rechaza. Tablas del
+ERP clásico: `llx_nomina_vacaciones_solicitud` y su historial `llx_nomina_vacaciones_solicitud_log`
+(las crea el ERP clásico al actualizar el módulo; si faltan, la API responde 503).
+
+- API: `web/nomina/libro-vacaciones/*` (`LibroVacacionesService`, `SolicitudesVacacionesRepositorio`,
+  reglas puras en `libro-vacaciones/libro-vacaciones.ts`). Mismos campos JSON del PHP (`mapear`).
+- Permisos, como `LibrovacacionesApi`: con sesión cada usuario ve y maneja **sus** solicitudes
+  (crear, cambiar fechas, aceptar la sugerida, cancelar, historial). Con `nomina.vacaciones.aprobar`
+  (derecho 600015 del ERP clásico): ver todas, registrar a nombre de otro (paso
+  `creada_por_rrhh`), aprobar, sugerir otra fecha, rechazar (con motivo), bandeja, calendario del
+  equipo y lista de empleados. El empleado no pide con inicio anterior a hoy; RR. HH. sí. Una fecha
+  sugerida nunca puede ser pasada.
+- Estados: pendiente → aprobada | sugerida | rechazada | cancelada; sugerida → aprobada (aceptar o
+  aprobar), pendiente (contrapropuesta) o cancelada; aprobada → liquidada al registrarla.
+- Fechas: el último día y el regreso salen de `VacacionesService.programar`, el mismo cálculo de
+  Crear vacaciones (semana hábil, día de descanso, festivos, turnos y licencias). Así lo aprobado es
+  lo que se liquida. Se rechazan cruces con vacaciones registradas o con otra solicitud abierta.
+- Avisos que no bloquean: días pedidos por encima de lo disponible (vacaciones anticipadas) y
+  compañeros del mismo centro de costo que salen en esas fechas.
+- **Aprobar no crea la vacación** (igual que el ERP clásico). La aprobada queda precargada en Crear
+  vacaciones (`solicitud` en la grilla). Al registrarla con `fk_solicitud`, en la misma transacción
+  se inserta `llx_vacaciones` y la solicitud pasa a `liquidada` con su `fk_vacacion`
+  (`marcarLiquidada`, paso `liquidada`). Si después se elimina ese registro de vacaciones, la
+  solicitud vuelve a `aprobada` sin `fk_vacacion` (paso `liquidacion_eliminada`).
+- Concurrencia: cada cambio corre en `TransaccionesLegado.ejecutar`. Bloquea al empleado
+  (`llx_user` FOR UPDATE) y luego la solicitud (FOR UPDATE), en ese orden, el mismo de Crear
+  vacaciones. El estado se revisa con la fila bloqueada. Si dos personas aprueban a la vez, la
+  segunda recibe «No se puede aprobar una solicitud en estado "Aprobada".». El UPDATE además exige
+  el estado de origen: si no cambia ninguna fila responde 409.
+- Corrige Dolibarr: el saldo disponible usa el mismo cálculo de la grilla de Crear vacaciones
+  (`saldoVacaciones`: base 360 menos no computables). El PHP contaba días calendario y decía que
+  era «el mismo criterio que la grilla», pero no lo era. Además, las solicitudes se filtran por la
+  entidad del usuario.
+- Pantallas:
+  - **Personas › Mis vacaciones** (`/m/mis-vacaciones`, cualquier usuario): saldo, pedir fechas con
+    el último día y el regreso calculados al digitar, avisos, sus solicitudes con las acciones de
+    cada estado e historial.
+  - **Nómina › Libro de vacaciones** (`nomina.vacaciones.aprobar`):
+    - Por aprobar: contadores y cruces del centro de costo. Aprobar una sugerida pregunta qué fechas
+      se aprueban: las pedidas (`aprobar`) o las sugeridas (`aceptar`).
+    - Calendario del equipo: por mes y centro de costo, con colores por estado.
+    - Historial.
+    - Registrar por un empleado.
+
+    El nombre del empleado abre su perfil de nómina en la pestaña Vacaciones
+    (`/v/usuarios/:id?pestana=vacaciones`).
+
+  - **Perfil de Nómina › Vacaciones** (ficha del usuario): el mismo libro del empleado. La ve el
+    propio empleado o quien puede aprobar, y la pestaña Perfil de Nómina sigue pidiendo
+    `nomina.liquidador.write`.
+  - **Vacaciones › Programar**: la fila lleva «Libro: aprobada». Al programar, inicio y días vienen
+    de la solicitud con la casilla «Registrar la solicitud SV-…» marcada. Si se desmarca, la
+    solicitud sigue aprobada.
+- Permisos de base: `sql/2026-12-11_nomina-prima-egreso-libro-vacaciones.sql` (INSERT/UPDATE en la
+  solicitud, INSERT en el historial).

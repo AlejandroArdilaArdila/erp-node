@@ -1,79 +1,25 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
-  type CampoGrilla,
   condicionesGrilla,
   type ConsultaGrilla,
   LEGACY_DB,
   type LegacyDb,
   type LegacyEjecutor,
   ordenGrilla,
-  PREFIJO_LEGADO,
 } from '@erp/database';
 import { type SQL, sql } from 'drizzle-orm';
 import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import { diaSql, listaIds, listaTextos } from '../comun/sql.js';
 import { entero, texto } from '../comun/valores.js';
-
-const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
-export type Fila = Record<string, unknown>;
-
-/** Columnas de la grilla del listado de provisiones (listProvisiones). */
-export const CAMPOS_PROVISIONES = {
-  lpe_ref: { sql: 'lpe.ref', tipo: 'texto' },
-  lpe_fecha: { sql: 'lpe.fecha', tipo: 'fecha' },
-  lpe_rowid: { sql: 'lpe.rowid', tipo: 'numero' },
-  lpe_pension: { sql: 'lpe.pension', tipo: 'numero' },
-  lpe_riesgos_laborales: { sql: 'lpe.riesgos_laborales', tipo: 'numero' },
-  lpe_total_neto: { sql: 'lpe.total_neto', tipo: 'numero' },
-  lpe_provision_vacaciones: { sql: 'lpe.provision_vacaciones', tipo: 'numero' },
-  lpe_sena: { sql: 'lpe.sena', tipo: 'numero' },
-  lpe_icbf: { sql: 'lpe.icbf', tipo: 'numero' },
-  lpe_salud: { sql: 'lpe.salud', tipo: 'numero' },
-  lpe_caja_compensacion: { sql: 'lpe.caja_compensacion', tipo: 'numero' },
-  lpe_prima_servicios: { sql: 'lpe.prima_servicios', tipo: 'numero' },
-  lpe_cesantias: { sql: 'lpe.cesantias', tipo: 'numero' },
-  lpe_interes_cesantias: { sql: 'lpe.interes_cesantias', tipo: 'numero' },
-  lpe_total: { sql: 'lpe.total', tipo: 'numero' },
-  lpe_tms: { sql: 'lpe.tms', tipo: 'fecha' },
-  lpe_fk_user_creat: { sql: 'lpe.fk_user_creat', tipo: 'numero' },
-  lpe_fk_user_modif: { sql: 'lpe.fk_user_modif', tipo: 'numero' },
-} satisfies Record<string, CampoGrilla>;
-export type CampoProvisiones = keyof typeof CAMPOS_PROVISIONES;
-
-/** Conceptos que se guardan en la fila APR (mismo orden que el PHP). */
-const COLUMNAS_APR = [
-  'cesantias',
-  'interes_cesantias',
-  'prima_servicios',
-  'provision_vacaciones',
-  'pension',
-  'caja_compensacion',
-  'riesgos_laborales',
-  'salud',
-  'sena',
-  'icbf',
-  'total',
-  'total_neto',
-] as const;
-
-/** Tablas opcionales (módulo sin reinicializar o sin contabilidad de integros). */
-export const TABLAS_PROVISIONES = {
-  hist: 'provisiones_empleador_hist',
-  contrato: 'nomina_liquidacion_contrato',
-  pagosVacaciones: 'nomina_vacaciones_pagos',
-  pagosEntidades: 'nomina_provisiones_pagos',
-  libro: 'integros_accounting_bookkeeping',
-  notas: 'integros_notas_contables',
-  egresos: 'integros_comprobantes_egresos',
-} as const;
-
-/** Primer día del mes y del mes siguiente (AAAA-MM-DD). */
-export function rangoMes(anio: number, mes: number): { desde: string; hasta: string } {
-  const sig = mes === 12 ? [anio + 1, 1] : [anio, mes + 1];
-  const f = (a: number, m: number) =>
-    `${String(a).padStart(4, '0')}-${String(m).padStart(2, '0')}-01`;
-  return { desde: f(anio, mes), hasta: f(sig[0], sig[1]) };
-}
+import {
+  Fila,
+  CampoProvisiones,
+  CAMPOS_PROVISIONES,
+  t,
+  rangoMes,
+  TABLAS_PROVISIONES,
+  COLUMNAS_APR,
+} from './provisiones.sql.js';
 
 /**
  * SQL de provisiones del empleador (llx_provisiones_empleador y su historial), de las nóminas y
@@ -207,6 +153,38 @@ export class ProvisionesRepositorio {
           WHERE nl.status IN (1, 2) AND nl.fk_liquidaciones_totales IN (${listaIds(idsLiquidaciones)})
           ORDER BY nombre, nl.fk_liquidaciones_totales, nl.rowid`,
     );
+  }
+
+  /**
+   * Fecha del primer egreso validado (estado 10) con que se pagó la prima de "Crear Primas" de cada
+   * empleado y semestre (NominaContable::primaSemestrePagadaConEgreso). Clave `fk_user-año-semestre`;
+   * sin egresos instalados, vacío.
+   */
+  async pagosPrimaConEgreso(
+    ej: LegacyEjecutor,
+    claves: ReadonlyArray<{ idUsuario: number; anio: number; semestre: number }>,
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (claves.length === 0) return out;
+    const tablas = await this.tablas([TABLAS_PROVISIONES.egresos], ej);
+    if (!tablas.has(TABLAS_PROVISIONES.egresos)) return out;
+    const ids = [...new Set(claves.map((c) => c.idUsuario))];
+    const anios = [...new Set(claves.map((c) => c.anio))];
+    const filas = await this.filas(
+      ej,
+      sql`SELECT p.fk_user, YEAR(p.fecha) AS anio, p.semestre,
+                 ${diaSql(sql`MIN(ce.fecha_recibido)`)} AS fecha
+          FROM ${t('prima')} p
+          INNER JOIN ${t('integros_comprobantes_egresos')} ce
+            ON ce.rowid = p.fk_egreso AND ce.estado = 10
+          WHERE p.fk_user IN (${listaIds(ids)}) AND YEAR(p.fecha) IN (${listaIds(anios)})
+          GROUP BY p.fk_user, YEAR(p.fecha), p.semestre`,
+    );
+    for (const f of filas) {
+      const fecha = texto(f.fecha);
+      if (fecha) out.set(`${entero(f.fk_user)}-${entero(f.anio)}-${entero(f.semestre)}`, fecha);
+    }
+    return out;
   }
 
   /**
@@ -467,245 +445,5 @@ export class ProvisionesRepositorio {
             ) AS valor
           FROM (${entidad('afp')} UNION ALL ${entidad('caja')} UNION ALL ${entidad('arl')}) x`,
     );
-  }
-
-  // ─── Pago a entidades (solo lectura) ─────────────────────────────────────
-
-  /** Cuentas crédito del concepto libranzas y de los conceptos / entidades de cesantías. */
-  async cuentasLibranzasYCesantias(): Promise<{ libranzas: string[]; cesantias: string[] }> {
-    const lib = await this.filas(
-      this.db,
-      sql`SELECT DISTINCT cc.cuenta_credito AS cuenta
-          FROM ${t('c_nomina_config_contable')} cc
-          INNER JOIN ${t('c_nomina_conceptos')} c ON c.rowid = cc.fk_concepto
-          WHERE cc.active = 1 AND c.active = 1 AND c.codigo_concepto = 'libranzas'
-            AND cc.cuenta_credito IS NOT NULL AND cc.cuenta_credito <> ''`,
-    );
-    const ces = await this.filas(
-      this.db,
-      sql`SELECT DISTINCT cuenta FROM (
-            SELECT ccss.cuenta_credito AS cuenta FROM ${t('c_nomina_config_contable_ss')} ccss
-            INNER JOIN ${t('c_nomina_configuracion_seguridad_social')} ss ON ss.rowid = ccss.fk_entidad_ss
-            WHERE ccss.active = 1 AND ss.code = 'CESANTIAS'
-            UNION
-            SELECT cc.cuenta_credito FROM ${t('c_nomina_config_contable')} cc
-            INNER JOIN ${t('c_nomina_conceptos')} c ON c.rowid = cc.fk_concepto
-            WHERE cc.active = 1
-              AND c.codigo_concepto IN ('cesantias', 'intereses_cesantias', 'cesantias_consolidadas')
-          ) x WHERE cuenta IS NOT NULL AND cuenta <> ''`,
-    );
-    return {
-      libranzas: lib.map((f) => texto(f.cuenta) ?? ''),
-      cesantias: ces.map((f) => texto(f.cuenta) ?? ''),
-    };
-  }
-
-  /** Tipo de cada tercero según la configuración de entidades. */
-  async tiposPorTercero(): Promise<Fila[]> {
-    return this.filas(
-      this.db,
-      sql`SELECT valor, code FROM ${t('c_nomina_configuracion_seguridad_social')}
-          WHERE code IN ('EPS', 'AFP', 'ARL', 'CAJA') AND valor > 0 ORDER BY rowid`,
-    );
-  }
-
-  /**
-   * Líneas causadas del mes (créditos − débitos) en esas cuentas: nóminas validadas que inician
-   * en el mes + notas de las liquidaciones de contrato (no anuladas) con retiro en el mes.
-   */
-  async causado(anio: number, mes: number, cuentas: readonly string[]): Promise<Fila[]> {
-    if (cuentas.length === 0) return [];
-    if (!(await this.base.tablaExiste(TABLAS_PROVISIONES.libro))) return [];
-    const { desde, hasta } = rangoMes(anio, mes);
-    const liqs = await this.filas(
-      this.db,
-      sql`SELECT rowid FROM ${t('liquidaciones_totales')}
-          WHERE status = 2 AND fechainicio >= ${desde} AND fechainicio < ${hasta}`,
-    );
-    const partes: SQL[] = [];
-    if (liqs.length > 0) {
-      partes.push(
-        sql`(b.doc_type = 'nomina' AND b.piece_num IN (${listaIds(liqs.map((f) => entero(f.rowid)))}))`,
-      );
-    }
-    const tablas = await this.tablas([TABLAS_PROVISIONES.contrato, TABLAS_PROVISIONES.notas]);
-    if (tablas.size === 2) {
-      const notas = await this.filas(
-        this.db,
-        sql`SELECT lc.fk_nota_contable FROM ${t('nomina_liquidacion_contrato')} lc
-            INNER JOIN ${t('integros_notas_contables')} nc ON nc.rowid = lc.fk_nota_contable
-            WHERE lc.anulada = 0 AND lc.fk_nota_contable > 0 AND COALESCE(nc.estado, 0) <> 20
-              AND lc.fecha_retiro >= ${desde} AND lc.fecha_retiro < ${hasta}`,
-      );
-      if (notas.length > 0) {
-        partes.push(
-          sql`(b.doc_type = 'nota_contable' AND b.fk_doc IN (${listaIds(notas.map((f) => entero(f.fk_nota_contable)))}))`,
-        );
-      }
-    }
-    if (partes.length === 0) return [];
-    return this.filas(
-      this.db,
-      sql`SELECT b.fk_tercero, b.numero_compte, b.fk_centro_costos,
-            SUM(b.credit) - SUM(b.debit) AS valor
-          FROM ${t('integros_accounting_bookkeeping')} b
-          WHERE (${sql.join(partes, sql` OR `)})
-            AND b.numero_compte IN (${listaTextos(cuentas)}) AND b.tipo_tercero = 2 AND b.fk_tercero > 0
-          GROUP BY b.fk_tercero, b.numero_compte, b.fk_centro_costos
-          ORDER BY b.fk_tercero, b.numero_compte, b.fk_centro_costos`,
-    );
-  }
-
-  /** Lo pagado del mes por línea (egresos no anulados); [] sin la tabla de pagos. */
-  async pagado(anio: number, mes: number): Promise<Fila[]> {
-    const tablas = await this.tablas([
-      TABLAS_PROVISIONES.pagosEntidades,
-      TABLAS_PROVISIONES.egresos,
-    ]);
-    if (tablas.size < 2) return [];
-    return this.filas(
-      this.db,
-      sql`SELECT pp.fk_soc, pp.cuenta, pp.fk_centro_costos, SUM(pp.valor) AS valor
-          FROM ${t('nomina_provisiones_pagos')} pp
-          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND COALESCE(ce.estado, 0) <> 20
-          GROUP BY pp.fk_soc, pp.cuenta, pp.fk_centro_costos`,
-    );
-  }
-
-  /** Nombre y NIT de los terceros. */
-  async terceros(ids: readonly number[]): Promise<Fila[]> {
-    if (ids.length === 0) return [];
-    return this.filas(
-      this.db,
-      sql`SELECT rowid, nom, siren FROM ${t('societe')} WHERE rowid IN (${listaIds(ids)})`,
-    );
-  }
-
-  /** Meses con nóminas validadas, liquidaciones de contrato o pagos registrados. */
-  async mesesConMovimiento(anio: number | null): Promise<Array<[number, number]>> {
-    const partes: SQL[] = [
-      sql`SELECT fechainicio AS f FROM ${t('liquidaciones_totales')} WHERE status = 2`,
-    ];
-    const tablas = await this.tablas([
-      TABLAS_PROVISIONES.contrato,
-      TABLAS_PROVISIONES.pagosEntidades,
-    ]);
-    if (tablas.has(TABLAS_PROVISIONES.contrato)) {
-      partes.push(
-        sql`SELECT fecha_retiro FROM ${t('nomina_liquidacion_contrato')} WHERE anulada = 0 AND fk_nota_contable > 0`,
-      );
-    }
-    if (tablas.has(TABLAS_PROVISIONES.pagosEntidades)) {
-      partes.push(
-        sql`SELECT STR_TO_DATE(CONCAT(anio, '-', mes, '-01'), '%Y-%m-%d') FROM ${t('nomina_provisiones_pagos')}`,
-      );
-    }
-    const r = await this.filas(
-      this.db,
-      sql`SELECT DISTINCT YEAR(f) AS y, MONTH(f) AS m FROM (${sql.join(partes, sql` UNION ALL `)}) x
-          WHERE f IS NOT NULL ${anio ? sql`AND YEAR(f) = ${anio}` : sql``}
-          ORDER BY y DESC, m DESC`,
-    );
-    return r.map((f) => [entero(f.y), entero(f.m)]);
-  }
-
-  /**
-   * Lo pagado a una entidad en el mes (egresos no anulados), leído en la transacción del pago. No
-   * hace falta FOR UPDATE: el pago corre bajo el candado de los egresos ('egresos-consecutivo'), que
-   * pone en fila los pagos y las anulaciones.
-   */
-  async pagadoEntidad(
-    tx: LegacyEjecutor,
-    anio: number,
-    mes: number,
-    idTercero: number,
-  ): Promise<Fila[]> {
-    return this.filas(
-      tx,
-      sql`SELECT pp.cuenta, pp.fk_centro_costos, SUM(pp.valor) AS valor
-          FROM ${t('nomina_provisiones_pagos')} pp
-          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.anio = ${anio} AND pp.mes = ${mes} AND pp.fk_soc = ${idTercero}
-            AND COALESCE(ce.estado, 0) <> 20
-          GROUP BY pp.cuenta, pp.fk_centro_costos`,
-    );
-  }
-
-  /** Una línea del pago a una entidad (llx_nomina_provisiones_pagos). */
-  async registrarPagoEntidad(
-    tx: LegacyEjecutor,
-    p: {
-      anio: number;
-      mes: number;
-      idTercero: number;
-      tipo: string;
-      cuenta: string;
-      centroCostos: number | null;
-      valor: string;
-      idEgreso: number;
-      idUsuario: number;
-      ahora: string;
-    },
-  ): Promise<void> {
-    await tx.execute(
-      sql`INSERT INTO ${t('nomina_provisiones_pagos')} (entity, anio, mes, fk_soc, tipo, cuenta,
-            fk_centro_costos, valor, fk_egreso, fk_user_creat, datec)
-          VALUES (1, ${p.anio}, ${p.mes}, ${p.idTercero}, ${p.tipo}, ${p.cuenta},
-            ${p.centroCostos && p.centroCostos > 0 ? p.centroCostos : null}, ${p.valor}, ${p.idEgreso},
-            ${p.idUsuario}, ${p.ahora})`,
-    );
-  }
-
-  /** El pago a entidad de un egreso: su estado y ref (null si el egreso no es de Provisiones). */
-  async pagoDeEgreso(idEgreso: number): Promise<{ estado: number; ref: string } | null> {
-    if (!(await this.base.tablaExiste(TABLAS_PROVISIONES.pagosEntidades))) return null;
-    const [f] = await this.filas(
-      this.db,
-      sql`SELECT ce.estado, ce.ref FROM ${t('nomina_provisiones_pagos')} pp
-          INNER JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          WHERE pp.fk_egreso = ${idEgreso} LIMIT 1`,
-    );
-    return f ? { estado: entero(f.estado), ref: texto(f.ref) ?? '' } : null;
-  }
-
-  /** Egresos registrados del mes a las entidades. */
-  async pagosMes(anio: number, mes: number): Promise<Fila[]> {
-    if (!(await this.base.tablaExiste(TABLAS_PROVISIONES.pagosEntidades))) return [];
-    return this.filas(
-      this.db,
-      sql`SELECT pp.fk_egreso, ce.ref, ${diaSql(sql`ce.fecha_recibido`)} AS fecha, ce.estado,
-            pp.fk_soc, s.nom, pp.tipo, SUM(pp.valor) AS valor, MIN(pp.datec) AS datec,
-            MAX(ba.label) AS banco
-          FROM ${t('nomina_provisiones_pagos')} pp
-          LEFT JOIN ${t('integros_comprobantes_egresos')} ce ON ce.rowid = pp.fk_egreso
-          LEFT JOIN ${t('societe')} s ON s.rowid = pp.fk_soc
-          LEFT JOIN ${t('integros_comprobantes_egresos_metodos_pago')} mp ON mp.fk_egreso = pp.fk_egreso
-          LEFT JOIN ${t('bank_account')} ba ON ba.rowid = mp.fk_metodo_pago
-          WHERE pp.anio = ${anio} AND pp.mes = ${mes}
-          GROUP BY pp.fk_egreso, ce.ref, ce.fecha_recibido, ce.estado, pp.fk_soc, s.nom, pp.tipo
-          ORDER BY MIN(pp.datec) DESC, pp.fk_egreso DESC`,
-    );
-  }
-
-  /** Cuentas de banco abiertas de la entidad. */
-  async bancos(entidad: number): Promise<Fila[]> {
-    return this.filas(
-      this.db,
-      sql`SELECT rowid, label FROM ${t('bank_account')}
-          WHERE clos = 0 AND entity = ${entidad} ORDER BY label`,
-    );
-  }
-
-  /** Referencias de las nóminas del mes sin validar (aún no tienen asiento). */
-  async borradoresMes(anio: number, mes: number): Promise<string[]> {
-    const { desde, hasta } = rangoMes(anio, mes);
-    const r = await this.filas(
-      this.db,
-      sql`SELECT ref FROM ${t('liquidaciones_totales')}
-          WHERE status = 1 AND fechainicio >= ${desde} AND fechainicio < ${hasta}
-          ORDER BY fechainicio, rowid`,
-    );
-    return r.map((f) => texto(f.ref) ?? '');
   }
 }

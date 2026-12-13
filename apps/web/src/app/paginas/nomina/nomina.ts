@@ -6,25 +6,26 @@ import { map } from 'rxjs';
 import { type SeccionNomina, SECCIONES_NOMINA } from './secciones-nomina';
 import { SesionService } from '../../nucleo/sesion.service';
 import { EnMigracion } from '../en-migracion/en-migracion';
-import { AjustesNomina } from './ajustes-nomina';
-import { ConceptosNomina } from './conceptos-nomina';
-import { TurnosNomina } from './turnos-nomina';
-import { ElectronicaNomina } from './electronica-nomina';
-import { ContactosNomina } from './contactos-nomina';
-import { DotacionConfig } from './dotacion-config';
-import { DotacionEntregas } from './dotacion-entregas';
-import { EmpleadosNomina } from './empleados-nomina';
-import { HistorialNomina } from './historial-nomina';
-import { HorasExtraNomina } from './horas-extra-nomina';
-import { ListadoNominas } from './listado-nominas';
-import { NovedadesNomina } from './novedades-nomina';
-import { CesantiasNomina } from './cesantias-nomina';
-import { PrimasNomina } from './primas-nomina';
-import { ProvisionesNomina } from './provisiones-nomina';
-import { RetiroNomina } from './retiro-nomina';
-import { SeguridadSocialNomina } from './seguridad-social-nomina';
-import { VacacionesNomina } from './vacaciones-nomina';
-import { ValoresAnualesNomina } from './valores-anuales-nomina';
+import { AjustesNomina } from './configuracion/ajustes-nomina';
+import { ConceptosNomina } from './configuracion/conceptos-nomina';
+import { TurnosNomina } from './turnos/turnos-nomina';
+import { ElectronicaNomina } from './electronica/electronica-nomina';
+import { ContactosNomina } from './familia/contactos-nomina';
+import { DotacionConfig } from './dotacion/dotacion-config';
+import { DotacionEntregas } from './dotacion/dotacion-entregas';
+import { EmpleadosNomina } from './configuracion/empleados-nomina';
+import { HistorialNomina } from './liquidacion/historial-nomina';
+import { HorasExtraNomina } from './horas-extra/horas-extra-nomina';
+import { LibroVacacionesNomina } from './libro-vacaciones/libro-vacaciones-nomina';
+import { ListadoNominas } from './liquidacion/listado-nominas';
+import { NovedadesNomina } from './novedades/novedades-nomina';
+import { CesantiasNomina } from './cesantias/cesantias-nomina';
+import { PrimasNomina } from './primas/primas-nomina';
+import { ProvisionesNomina } from './provisiones/provisiones-nomina';
+import { RetiroNomina } from './liquidacion-contrato/retiro-nomina';
+import { SeguridadSocialNomina } from './configuracion/seguridad-social-nomina';
+import { VacacionesNomina } from './vacaciones/vacaciones-nomina';
+import { ValoresAnualesNomina } from './configuracion/valores-anuales-nomina';
 
 /**
  * Nómina (reemplaza el menú Nómina de custom/nomina): grupo propio del menú lateral, una entrada
@@ -35,7 +36,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
  * (administradores), Provisiones, Novedades, Vacaciones y Cesantías (nomina.empleados.read) y
  * Primas (nomina.liquidador.read), Retiro (los dos permisos) y Horas extra
  * (nomina.horas_extra.read), Turnos (nomina.turnos.read), la vista previa de la nómina
- * electrónica (nomina.liquidador.read), Entregas de dotación (nomina.dotacion.read) y su
+ * electrónica (nomina.liquidador.read), Libro de vacaciones (nomina.vacaciones.aprobar), Entregas de dotación (nomina.dotacion.read) y su
  * configuración (administradores). El PDF y el egreso del retiro y el envío de la nómina
  * electrónica a la DIAN siguen en Dolibarr.
  */
@@ -52,6 +53,7 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
     EnMigracion,
     HistorialNomina,
     HorasExtraNomina,
+    LibroVacacionesNomina,
     ListadoNominas,
     MatIconModule,
     CesantiasNomina,
@@ -101,6 +103,9 @@ import { ValoresAnualesNomina } from './valores-anuales-nomina';
             }
             @case ('vacaciones') {
               <erp-vacaciones-nomina />
+            }
+            @case ('libro-vacaciones') {
+              <erp-libro-vacaciones-nomina />
             }
             @case ('primas') {
               <erp-primas-nomina />

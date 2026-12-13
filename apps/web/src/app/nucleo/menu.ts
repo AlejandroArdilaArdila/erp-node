@@ -126,6 +126,13 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'WORKSTATION',
       },
       {
+        clave: 'ordenes-fabricacion',
+        titulo: 'Órdenes de fabricación',
+        icono: 'factory',
+        permiso: 'mrp.read',
+        dolibarr: 'MRP',
+      },
+      {
         clave: 'categorias',
         titulo: 'Categorías',
         icono: 'category',
@@ -401,6 +408,14 @@ export const MENU: GrupoMenu[] = [
         dolibarr: 'INTEGROSAC',
       },
       {
+        clave: 'mis-vacaciones',
+        titulo: 'Mis vacaciones',
+        icono: 'beach_access',
+        // Cada empleado pide las suyas (Libro de vacaciones; aprobar está en Nómina).
+        permiso: '',
+        dolibarr: 'NOMINA',
+      },
+      {
         clave: 'agenda',
         titulo: 'Agenda',
         icono: 'calendar_month',
@@ -413,15 +428,25 @@ export const MENU: GrupoMenu[] = [
     titulo: 'Informes',
     icono: 'bar_chart',
     // Cada informe es una entrada, por área (los informes de /m/informes, con su permiso).
-    modulos: TODOS_INFORMES.map((d) => ({
-      clave: 'informes',
-      titulo: d.titulo,
-      icono: d.icono,
-      permiso: d.permiso,
-      dolibarr: 'INFORMES',
-      consulta: { informe: d.clave },
-      seccion: d.grupo,
-    })),
+    modulos: [
+      ...TODOS_INFORMES.map((d) => ({
+        clave: 'informes',
+        titulo: d.titulo,
+        icono: d.icono,
+        permiso: d.permiso,
+        dolibarr: 'INFORMES',
+        consulta: { informe: d.clave },
+        seccion: d.grupo,
+      })),
+      {
+        clave: 'generador-informes',
+        titulo: 'Generador de informes',
+        icono: 'construction',
+        permiso: 'informes.informes.ver_consulta_dinamica',
+        dolibarr: 'INFORMES',
+        seccion: 'Informes personalizados',
+      },
+    ],
   },
   {
     titulo: 'Administración',

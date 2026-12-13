@@ -228,14 +228,17 @@ export class VistaGrilla implements OnInit {
     if (this.grid.selectionSettings.checkboxOnly) return;
     const r = (filas[indice] as HTMLElement).getBoundingClientRect();
     if (r.top < 0 || r.bottom > window.innerHeight) return;
-    if (!this.grid.getSelectedRowIndexes().length) this.grid.selectRow(indice);
     const activo = document.activeElement as HTMLElement | null;
+    const escribiendo =
+      !!activo && (/^(INPUT|TEXTAREA|SELECT)$/.test(activo.tagName) || activo.isContentEditable);
+    // Seleccionar enfoca la fila: con alguien escribiendo (p. ej. en un filtro de esta misma
+    // grilla, que al filtrar se vuelve a dibujar) le quitaba el foco a la caja.
+    if (escribiendo) return;
+    if (!this.grid.getSelectedRowIndexes().length) this.grid.selectRow(indice);
     const ocupado =
       !!activo &&
       activo !== document.body &&
-      (/^(INPUT|TEXTAREA|SELECT)$/.test(activo.tagName) ||
-        activo.isContentEditable ||
-        !!activo.closest('erp-panel-lateral, .cdk-overlay-container, .e-grid'));
+      !!activo.closest('erp-panel-lateral, .cdk-overlay-container, .e-grid');
     if (primera && !ocupado) this.enfocarFila(indice, false);
   }
 

@@ -1,7 +1,8 @@
 import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { ConstantesService } from '@erp/domain/configuracion';
-import type { DatosSnapshot } from './liquidacion.js';
+import type { DatosSnapshot } from './liquidacion-historial.reglas.js';
+import type { LiquidacionDetalleRepositorio } from './liquidacion-detalle.repositorio.js';
 import type { LiquidacionRepositorio } from './liquidacion.repositorio.js';
 import { NominasService } from './nominas.service.js';
 
@@ -113,6 +114,7 @@ function crear(sobre: Record<string, unknown> = {}, constantes: Record<string, s
   };
   const servicio = new NominasService(
     repo as unknown as LiquidacionRepositorio,
+    repo as unknown as LiquidacionDetalleRepositorio,
     transacciones as unknown as TransaccionesLegado,
     valores as unknown as ConstantesService,
     provisiones,

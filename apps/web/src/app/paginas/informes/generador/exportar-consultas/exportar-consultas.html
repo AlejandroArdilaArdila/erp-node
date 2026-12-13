@@ -1,0 +1,41 @@
+<h2 mat-dialog-title>Exportar consultas (JSON)</h2>
+<mat-dialog-content>
+  <div class="barra">
+    <mat-form-field subscriptSizing="dynamic" class="buscar">
+      <mat-icon matPrefix>search</mat-icon>
+      <mat-label>Buscar</mat-label>
+      <input matInput [ngModel]="texto()" (ngModelChange)="texto.set($event)" />
+    </mat-form-field>
+    <button mat-button type="button" (click)="marcarTodas(true)">Marcar todas</button>
+    <button mat-button type="button" (click)="marcarTodas(false)">Ninguna</button>
+  </div>
+  @if (ocupado()) {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  @if (error(); as e) {
+    <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+  }
+  <ul>
+    @for (c of visibles(); track c.id) {
+      <li>
+        <label>
+          <input type="checkbox" [checked]="elegidas().has(c.id)" (change)="alternar(c.id)" />
+          <span class="nombre">{{ c.nombre }}</span>
+          <small>{{ c.propia ? 'Mía' : c.autor }}</small>
+        </label>
+      </li>
+    }
+  </ul>
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <span class="contador">{{ elegidas().size }} elegidas</span>
+  <button mat-button type="button" mat-dialog-close>Cancelar</button>
+  <button
+    mat-flat-button
+    type="button"
+    [disabled]="!elegidas().size || ocupado()"
+    (click)="exportar()"
+  >
+    <mat-icon>download</mat-icon> Descargar
+  </button>
+</mat-dialog-actions>

@@ -1,0 +1,62 @@
+@if (cuadros().length === 0) {
+  <p class="vacio">
+    <mat-icon>account_tree</mat-icon>
+    Agregue tablas desde la izquierda y aquí verá sus cuadros con las relaciones.
+  </p>
+} @else {
+  <div class="lienzo" [style.width.px]="tamano().ancho" [style.height.px]="tamano().alto">
+    <svg [attr.width]="tamano().ancho" [attr.height]="tamano().alto" aria-hidden="true">
+      @for (l of lineas(); track $index) {
+        <path [attr.d]="l.d">
+          <title>{{ l.titulo }}</title>
+        </path>
+      }
+    </svg>
+    @for (c of cuadros(); track c.tabla) {
+      <div
+        class="cuadro"
+        [class.suelta]="sueltas().includes(c.tabla)"
+        [style.left.px]="c.x"
+        [style.top.px]="c.y"
+        [style.width.px]="ancho"
+      >
+        <div
+          class="cabecera"
+          [style.height.px]="cabecera"
+          (pointerdown)="empezar($event, c)"
+          (pointermove)="arrastrar($event)"
+          (pointerup)="soltar($event)"
+          (pointercancel)="soltar($event)"
+          (dblclick)="abrir.emit(c.tabla)"
+          [matTooltip]="c.tabla + ' · doble clic para ver sus columnas'"
+        >
+          <mat-icon>table_chart</mat-icon>
+          <span>{{ c.titulo }}</span>
+          <button
+            type="button"
+            [attr.aria-label]="'Quitar ' + c.titulo"
+            (pointerdown)="$event.stopPropagation()"
+            (click)="quitar.emit(c.tabla)"
+          >
+            <mat-icon>close</mat-icon>
+          </button>
+        </div>
+        @for (f of c.campos; track f.nombre) {
+          <div class="campo" [class.estructural]="!f.elegido" [style.height.px]="fila">
+            <mat-icon [class.pk]="f.pk" [class.fk]="f.fk && !f.pk">{{
+              f.pk ? 'key' : f.fk ? 'link' : 'circle'
+            }}</mat-icon>
+            <span class="nombre">{{ f.titulo }}</span>
+            @if (f.titulo !== f.nombre) {
+              <small>{{ f.nombre }}</small>
+            }
+          </div>
+        } @empty {
+          <div class="campo estructural" [style.height.px]="fila">
+            <span class="nombre">Sin columnas elegidas</span>
+          </div>
+        }
+      </div>
+    }
+  </div>
+}

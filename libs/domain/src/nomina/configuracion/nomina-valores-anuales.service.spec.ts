@@ -1,7 +1,7 @@
 import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { Foto } from './auditoria-nomina.js';
-import type { NominaConfiguracionRepositorio } from './nomina-configuracion.repositorio.js';
+import type { NominaConfiguracionAuditoriaRepositorio } from './nomina-configuracion-auditoria.repositorio.js';
 import type { NominaValoresAnualesRepositorio } from './nomina-valores-anuales.repositorio.js';
 import { NominaValoresAnualesService } from './nomina-valores-anuales.service.js';
 
@@ -40,7 +40,7 @@ function crear(sobre: Record<string, unknown> = {}) {
   const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
   const servicio = new NominaValoresAnualesService(
     repo as unknown as NominaValoresAnualesRepositorio,
-    configuracion as unknown as NominaConfiguracionRepositorio,
+    configuracion as unknown as NominaConfiguracionAuditoriaRepositorio,
     transacciones,
     reloj,
   );

@@ -565,6 +565,66 @@ export class NotasContablesRepositorio {
   }
 
   /** Lo que la nota tiene enlazado y que esta aplicación aún no sabe revertir. */
+  /**
+   * Qué proceso de Nómina generó la nota (NominaEgresos::origenNota): la causación de un pago
+   * anticipado de vacaciones o el cierre de diferencia con una entidad en Provisiones. '' si no es de
+   * Nómina. Las columnas fk_nota solo existen con el módulo de nómina al día.
+   */
+  async origenNomina(tx: LegacyEjecutor, id: number): Promise<string> {
+    const [c] = await this.filas(
+      sql`SELECT
+            SUM(table_name = ${`${P}nomina_vacaciones_pagos`}) AS vac,
+            SUM(table_name = ${`${P}nomina_provisiones_pagos`}) AS ent
+          FROM information_schema.columns
+          WHERE table_schema = DATABASE() AND column_name = 'fk_nota'
+            AND table_name IN (${`${P}nomina_vacaciones_pagos`}, ${`${P}nomina_provisiones_pagos`})`,
+      tx,
+    );
+    if (Number(c?.vac ?? 0) > 0) {
+      const [v] = await this.filas(
+        sql`SELECT CONCAT('VAC-', LPAD(fk_vacacion, 5, '0')) AS ref FROM ${t('nomina_vacaciones_pagos')}
+            WHERE fk_nota = ${id} LIMIT 1`,
+        tx,
+      );
+      if (v) return `la causación del pago anticipado de vacaciones ${texto(v.ref)}`;
+    }
+    if (Number(c?.ent ?? 0) > 0) {
+      const [e] = await this.filas(
+        sql`SELECT anio, mes, tipo FROM ${t('nomina_provisiones_pagos')} WHERE fk_nota = ${id} LIMIT 1`,
+        tx,
+      );
+      if (e) {
+        const tipos: Record<string, string> = {
+          EPS: 'Salud (EPS)',
+          AFP: 'Pensión (AFP)',
+          ARL: 'Riesgos laborales (ARL)',
+          CAJA: 'Caja de compensación',
+          LIBRANZA: 'Libranza',
+          OTRO: 'Seguridad social',
+        };
+        const meses = [
+          '',
+          'enero',
+          'febrero',
+          'marzo',
+          'abril',
+          'mayo',
+          'junio',
+          'julio',
+          'agosto',
+          'septiembre',
+          'octubre',
+          'noviembre',
+          'diciembre',
+        ];
+        const tipo = texto(e.tipo);
+        const mes = Number(e.mes);
+        return `el cierre de diferencia de ${tipos[tipo] ?? tipo} de ${meses[mes] ?? String(mes)} ${texto(e.anio)} (Provisiones)`;
+      }
+    }
+    return '';
+  }
+
   async vinculos(tx: LegacyEjecutor, id: number): Promise<VinculosNota> {
     const [f] = await this.filas(
       sql`SELECT

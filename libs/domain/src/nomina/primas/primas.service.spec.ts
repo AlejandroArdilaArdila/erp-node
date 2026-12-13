@@ -3,7 +3,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { Decimal } from '@erp/shared';
 import type { ParametrosNominaService } from '../comun/parametros-nomina.service.js';
 import type { SoportesNovedadService } from '../novedades/soportes-novedad.js';
-import type { EmpleadoPrima, PrimasRepositorio } from './primas.repositorio.js';
+import type { EmpleadoPrima, PrimaCreadaFila, PrimasRepositorio } from './primas.repositorio.js';
 import type { FilaNominaPrima } from './primas.js';
 import { PrimasService } from './primas.service.js';
 
@@ -45,6 +45,7 @@ function crear(sobre: Record<string, unknown> = {}) {
     bonosRecurrentes: vi.fn(async () => new Map()),
     anticiposVigentes: vi.fn(async () => new Map()),
     anticipos: vi.fn(async () => new Map()),
+    primasCreadas: vi.fn(async () => new Map()),
     valoresAnio: vi.fn(async () => ({ smmlv: d(1_750_905), auxilio: d(249_095) })),
     conPrimaRegistrada: vi.fn(async () => new Set<number>()),
     bloquearUsuarios: vi.fn(async () => undefined),
@@ -325,6 +326,40 @@ describe('PrimasService (api_primas)', () => {
       filtros: [],
     });
     expect(r.rowData[0]).toMatchObject({ fk_user: 3, anticipado: '200000', liquidada: false });
+    expect(r.rowData[0]?.prima_creada).toBeNull();
+  });
+
+  it('anticipos: la prima creada y sin pagar se ofrece para pagar con egreso (31d7b63)', async () => {
+    const creada = {
+      id: 12,
+      valor: d(1_500_000),
+      dias: 180,
+      pagada: false,
+      refEgreso: null,
+      enNomina: 0,
+    };
+    const caso = async (p: PrimaCreadaFila) => {
+      const { servicio } = crear({
+        anticiposVigentes: vi.fn(async () => new Map([[3, d(300_000)]])),
+        conPrimaRegistrada: vi.fn(async () => new Set([3])),
+        primasCreadas: vi.fn(async () => new Map([[3, p]])),
+      });
+      return (await servicio.anticipos(actor, { year: 2026, semestre: 2 })).rowData[0];
+    };
+    expect(await caso(creada)).toMatchObject({
+      liquidada: true,
+      disponible: '0',
+      prima_creada: { id: 12, ref: 'PRI-00012', saldo: '1200000', pagable: true },
+      nota: 'Prima creada en "Crear Primas" sin pagar: págala aquí con egreso o en la nómina.',
+    });
+    expect(await caso({ ...creada, pagada: true, refEgreso: 'CE1226-0000003' })).toMatchObject({
+      prima_creada: { pagable: false },
+      nota: 'Prima del semestre pagada con el egreso CE1226-0000003.',
+    });
+    expect(await caso({ ...creada, enNomina: 1 })).toMatchObject({
+      prima_creada: { pagable: false },
+      nota: 'Prima del semestre incluida en la nómina.',
+    });
   });
 
   it('liquidar un anticipo: provisión hasta su saldo, el resto al gasto', async () => {

@@ -198,6 +198,7 @@ describe('Novedades en el período (lo que lee el liquidador)', () => {
       diasInasistencia: '3',
       diasIncapacidad: '1.33',
       diasInasistenciaRem: '2',
+      diasIncapacidadEmpresa: '0',
       origenIncapacidad: 2,
       user: 3,
     });
@@ -207,8 +208,34 @@ describe('Novedades en el período (lo que lee el liquidador)', () => {
       diasIncapacidad: '2',
       diasInasistenciaRem: '0',
       diasIncapacidad100: '2',
+      // Prórroga: empezó en el período anterior, los días 1-2 ya se cobraron allá.
+      diasIncapacidadEmpresa: '0',
       origenIncapacidad: 1,
       user: 4,
+    });
+  });
+
+  it('incapacidad común que empieza en el período: los días 1-2 son de la empresa', () => {
+    const r = ausenciasEnPeriodo(
+      DIC,
+      [],
+      [
+        // 10 al 14 de diciembre, 5 días, pagada al 100 %: 2 de la empresa y 3 al 100 %
+        {
+          idUsuario: 5,
+          inicio: '2026-12-10',
+          regreso: '2026-12-15',
+          dias: 5,
+          origen: 1,
+          pagoCompleto: true,
+        },
+      ],
+      FESTIVOS,
+    );
+    expect(r[5]).toMatchObject({
+      diasIncapacidad: '5',
+      diasIncapacidadEmpresa: '2',
+      diasIncapacidad100: '3',
     });
   });
 

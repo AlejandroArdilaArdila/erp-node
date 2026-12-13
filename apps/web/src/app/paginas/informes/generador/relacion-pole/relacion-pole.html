@@ -1,0 +1,65 @@
+<h2 mat-dialog-title>Relación Pole</h2>
+<mat-dialog-content>
+  <mat-form-field class="buscar" subscriptSizing="dynamic">
+    <mat-icon matPrefix>search</mat-icon>
+    <mat-label>Tabla</mat-label>
+    <input
+      matInput
+      cdkFocusInitial
+      [ngModel]="texto()"
+      (ngModelChange)="texto.set($event)"
+      [matAutocomplete]="lista"
+    />
+    <mat-autocomplete #lista="matAutocomplete" (optionSelected)="elegir($event.option.value)">
+      @for (t of opciones(); track t.nombre) {
+        <mat-option [value]="t.nombre">
+          {{ titulo(t.nombre) }} <small class="tenue">{{ t.nombre }}</small>
+        </mat-option>
+      }
+    </mat-autocomplete>
+  </mat-form-field>
+  @if (cargando()) {
+    <mat-progress-bar mode="indeterminate" />
+  }
+  @if (error(); as e) {
+    <p class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</p>
+  }
+  <div class="diagrama">
+    <erp-diagrama-consulta
+      [tablas]="tablasDiagrama()"
+      [campos]="[]"
+      [joins]="joins()"
+      [columnas]="columnas()"
+      [titulo]="titulo"
+      (quitar)="quitarVecina($event)"
+      (abrir)="elegir($event)"
+    />
+  </div>
+  @if (central() && vecinas().length) {
+    <p class="tenue">
+      {{ vecinas().length }} tablas relacionadas con {{ titulo(central()!) }}. Marque las que quiere
+      agregar a la consulta (doble clic en un cuadro lo pone al centro).
+    </p>
+    <div class="vecinas">
+      @for (t of vecinas(); track t) {
+        <label [class.ya]="d.enConsulta.includes(t)">
+          <input
+            type="checkbox"
+            [disabled]="d.enConsulta.includes(t)"
+            [checked]="elegidas().has(t) || d.enConsulta.includes(t)"
+            (change)="alternar(t)"
+          />
+          {{ titulo(t) }}
+        </label>
+      }
+    </div>
+  } @else if (central() && !cargando()) {
+    <p class="tenue">{{ titulo(central()!) }} no tiene relaciones conocidas.</p>
+  }
+</mat-dialog-content>
+<mat-dialog-actions align="end">
+  <button mat-button type="button" mat-dialog-close>Cerrar</button>
+  <button mat-flat-button type="button" [disabled]="!puedeAgregar()" (click)="agregar()">
+    <mat-icon>add</mat-icon> Agregar a la consulta
+  </button>
+</mat-dialog-actions>

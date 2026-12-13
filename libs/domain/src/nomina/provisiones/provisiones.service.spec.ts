@@ -2,6 +2,10 @@ import type { TransaccionesLegado } from '@erp/database';
 import type { UsuarioAutenticado } from '@erp/domain/auth';
 import type { ConstantesService } from '@erp/domain/configuracion';
 import { RecalculoProvisionNomina } from '../liquidacion/recalculo-provision.js';
+import type { PagosEntidadesRepositorio } from './pagos-entidades.repositorio.js';
+import { ProvisionesCalculoService } from './provisiones-calculo.service.js';
+import { ProvisionesConsultaService } from './provisiones-consulta.service.js';
+import { ProvisionesEntidadesService } from './provisiones-entidades.service.js';
 import type { ProvisionesRepositorio } from './provisiones.repositorio.js';
 import { ProvisionesService } from './provisiones.service.js';
 
@@ -39,6 +43,7 @@ function crear(sobre: Record<string, unknown> = {}) {
     tablas: vi.fn(async (n: string[]) => new Set(n)),
     liquidacionesMes: vi.fn(async () => [{ rowid: 10, ref: 'LIQ-1', status: 2 }]),
     filasNomina: vi.fn(async () => [filaNomina]),
+    pagosPrimaConEgreso: vi.fn(async () => new Map<string, string>()),
     vacacionesCompensadas: vi.fn(async () => [
       { fk_user: 3, inicia: '2026-12-05', valor_vacaciones: '100000' },
       { fk_user: 3, inicia: '2026-12-20', valor_vacaciones: '999' }, // fuera del período
@@ -95,11 +100,16 @@ function crear(sobre: Record<string, unknown> = {}) {
         ]),
     ),
   } as unknown as ConstantesService;
+  // El mismo fake hace de repositorio de provisiones y de pago a entidades.
+  const r = repo as unknown as ProvisionesRepositorio;
+  const pagos = repo as unknown as PagosEntidadesRepositorio;
+  const reloj = { ahora: () => new Date(2026, 11, 8, 9, 30, 0) };
+  const calculo = new ProvisionesCalculoService(r, transacciones, constantes, reloj);
+  const entidades = new ProvisionesEntidadesService(r, pagos);
   const servicio = new ProvisionesService(
-    repo as unknown as ProvisionesRepositorio,
-    transacciones,
-    constantes,
-    { ahora: () => new Date(2026, 11, 8, 9, 30, 0) },
+    calculo,
+    new ProvisionesConsultaService(r, calculo, entidades, reloj),
+    entidades,
   );
   return { repo, servicio, transacciones };
 }
@@ -278,5 +288,27 @@ describe('ProvisionesService (ProvisionesNomina / api_provisiones)', () => {
       status: false,
       msg: 'No se pudo recalcular la provisión de 2026-01: recalcúlela desde Provisiones.',
     });
+  });
+  it('prima del semestre pagada con egreso: no se provisiona desde la nómina que llega a la fecha del pago', async () => {
+    const nov = {
+      ...filaNomina,
+      rowid: 2,
+      periodo_inicio: '2026-11-16',
+      periodo_fin: '2026-11-30',
+    };
+    const { servicio, repo } = crear({
+      filasNomina: vi.fn(async () => [nov, filaNomina]),
+      // Pagada con el egreso del 2026-12-10 (NominaContable::primaSemestrePagadaConEgreso)
+      pagosPrimaConEgreso: vi.fn(async () => new Map([['3-2026-2', '2026-12-10']])),
+    });
+    const p = await servicio.provisionesLiquidacion('tx' as never, 10);
+    expect(repo.pagosPrimaConEgreso).toHaveBeenCalledWith('tx', [
+      { idUsuario: 3, anio: 2026, semestre: 2 },
+      { idUsuario: 3, anio: 2026, semestre: 2 },
+    ]);
+    // Antes del pago sí provisiona (base prestaciones 1.000.000 × 8,33 %)
+    expect(p.get(2)?.prima.toString()).toBe('83300');
+    // La quincena que termina el 15/12 ya alcanza el pago: $0
+    expect(p.get(1)?.prima.toString()).toBe('0');
   });
 });

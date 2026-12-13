@@ -1,0 +1,1429 @@
+<header class="cabecera">
+  <h1>
+    <mat-icon>construction</mat-icon> Generador de informes
+    @if (nombre(); as n) {
+      <span class="actual">· {{ n }}{{ modificado() ? ' *' : '' }}</span>
+    }
+  </h1>
+  <nav class="barra-vistas" aria-label="Secciones del generador">
+    <mat-button-toggle-group
+      class="modo"
+      hideSingleSelectionIndicator
+      [value]="modo()"
+      (change)="cambiarModo($event.value)"
+      (click)="vista.set('consulta')"
+      aria-label="Cómo se arma la consulta"
+    >
+      <mat-button-toggle value="dinamica">
+        <mat-icon>view_column</mat-icon> Constructor
+      </mat-button-toggle>
+      <mat-button-toggle
+        value="sql"
+        [disabled]="!admin() && modo() === 'dinamica'"
+        [matTooltip]="admin() ? 'Escribir la consulta en SQL' : 'Solo administradores'"
+      >
+        <mat-icon>code</mat-icon> SQL
+      </mat-button-toggle>
+    </mat-button-toggle-group>
+    <span class="separador-vistas"></span>
+    <button
+      type="button"
+      class="vista"
+      [class.activa]="vista() === 'resultados'"
+      [attr.aria-current]="vista() === 'resultados' ? 'page' : null"
+      (click)="vista.set('resultados')"
+      matTooltip="Resultados"
+    >
+      <mat-icon>table_view</mat-icon> <span class="texto">Resultados</span>
+      @if (resultado(); as r) {
+        <span class="cuenta"
+          >{{ r.filas.length }} {{ r.filas.length === 1 ? 'fila' : 'filas' }}</span
+        >
+      }
+    </button>
+    @for (v of vistasExtra; track v.clave) {
+      @if (v.separar) {
+        <span class="separador-vistas"></span>
+      }
+      <button
+        type="button"
+        class="vista"
+        [class.activa]="vista() === v.clave"
+        [attr.aria-current]="vista() === v.clave ? 'page' : null"
+        (click)="vista.set(v.clave)"
+        [matTooltip]="v.texto"
+      >
+        <mat-icon>{{ v.icono }}</mat-icon> <span class="texto">{{ v.texto }}</span>
+      </button>
+    }
+  </nav>
+  <span class="acciones-cabecera">
+    <button
+      mat-icon-button
+      type="button"
+      class="grande"
+      matTooltip="Abrir: mis consultas (F8)"
+      aria-label="Abrir"
+      (click)="abrir()"
+    >
+      <mat-icon>folder_open</mat-icon>
+    </button>
+    <button
+      mat-icon-button
+      type="button"
+      class="grande"
+      [disabled]="!puedeGuardar()"
+      matTooltip="Guardar (F9 o Ctrl+S)"
+      aria-label="Guardar"
+      (click)="guardar()"
+    >
+      <mat-icon>save</mat-icon>
+    </button>
+    <button
+      mat-icon-button
+      type="button"
+      class="grande ejecutar"
+      [disabled]="ocupado()"
+      matTooltip="Ejecutar (F10 o Ctrl+Enter)"
+      aria-label="Ejecutar"
+      (click)="ejecutar()"
+    >
+      <mat-icon>play_arrow</mat-icon>
+    </button>
+    <button
+      mat-icon-button
+      type="button"
+      class="grande"
+      matTooltip="Más opciones"
+      aria-label="Más opciones"
+      [matMenuTriggerFor]="menuOpciones"
+    >
+      <mat-icon>more_vert</mat-icon>
+    </button>
+  </span>
+  <mat-menu #menuOpciones="matMenu" xPosition="before" class="menu-generador">
+    @for (o of opciones; track o.clave) {
+      @if (o.separar) {
+        <div class="separador-menu" role="separator"></div>
+      }
+      <button
+        mat-menu-item
+        type="button"
+        class="opcion-generador"
+        [disabled]="!disponible(o)"
+        [matTooltip]="motivo(o)"
+        matTooltipPosition="left"
+        (click)="accion(o.clave)"
+      >
+        <mat-icon>{{ o.icono }}</mat-icon>
+        <span class="texto-opcion">{{ o.texto }}</span>
+        @if (o.pendiente) {
+          <span class="pendiente">Pronto</span>
+        } @else if (o.atajo) {
+          <kbd>{{ o.atajo }}</kbd>
+        }
+      </button>
+    }
+  </mat-menu>
+  <input
+    #archivo
+    type="file"
+    accept=".json,application/json"
+    hidden
+    (change)="importarArchivo($event)"
+  />
+</header>
+@if (descripcion(); as d) {
+  <p class="descripcion">{{ d }}</p>
+}
+
+@if (vista() === 'consulta') {
+  <section class="editor">
+    <aside class="catalogo" aria-label="Tablas">
+      <mat-form-field subscriptSizing="dynamic" class="buscar">
+        <mat-icon matPrefix>search</mat-icon>
+        <mat-label>Agregar tabla</mat-label>
+        <input
+          matInput
+          [ngModel]="busqueda()"
+          (ngModelChange)="busqueda.set($event)"
+          (keydown.enter)="agregarPrimera()"
+          placeholder="factura, tercero, producto…"
+        />
+      </mat-form-field>
+
+      @if (tablasConsulta().length) {
+        <h3>En la consulta</h3>
+        @for (t of tablasConsulta(); track t) {
+          <div class="tabla-elegida" [class.suelta]="modo() === 'dinamica' && !conectadas().has(t)">
+            <button
+              type="button"
+              class="tabla-titulo"
+              [attr.aria-expanded]="abierta() === t"
+              (click)="expandir(t)"
+            >
+              <mat-icon>{{ abierta() === t ? 'expand_more' : 'chevron_right' }}</mat-icon>
+              <span>{{ titulo(t) }}</span>
+              @if (modo() === 'dinamica' && !conectadas().has(t)) {
+                <mat-icon class="alerta" matTooltip="Sin relación con las demás tablas"
+                  >link_off</mat-icon
+                >
+              }
+            </button>
+            <button
+              mat-icon-button
+              type="button"
+              class="pequeno"
+              [attr.aria-label]="'Quitar ' + titulo(t)"
+              matTooltip="Quitar la tabla"
+              (click)="quitar(t)"
+            >
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+          @if (abierta() === t) {
+            <ul class="columnas-tabla">
+              @for (c of columnasDe(t); track c.nombre) {
+                <li>
+                  @if (modo() === 'dinamica') {
+                    <label [matTooltip]="c.descripcion || c.tipo" matTooltipPosition="right">
+                      <input
+                        type="checkbox"
+                        [checked]="tieneCampo(t, c.nombre)"
+                        (change)="alternarCampo(t, c)"
+                      />
+                      <span>{{ c.alias }}</span>
+                      @if (c.alias !== c.nombre) {
+                        <small>{{ c.nombre }}</small>
+                      }
+                    </label>
+                  } @else {
+                    <button
+                      type="button"
+                      class="insertar"
+                      [disabled]="!admin()"
+                      [matTooltip]="
+                        'Insertar `' + t + '`.`' + c.nombre + '` · ' + (c.descripcion || c.tipo)
+                      "
+                      matTooltipPosition="right"
+                      (click)="insertarEnSql('`' + t + '`.`' + c.nombre + '`')"
+                    >
+                      <span>{{ c.alias }}</span>
+                      @if (c.alias !== c.nombre) {
+                        <small>{{ c.nombre }}</small>
+                      }
+                    </button>
+                  }
+                </li>
+              } @empty {
+                <li class="tenue">Cargando columnas…</li>
+              }
+            </ul>
+          }
+        }
+      }
+
+      @if (busqueda().trim() || !tablasConsulta().length) {
+        <h3>Tablas</h3>
+        <ul class="tablas">
+          @for (t of tablasFiltradas(); track t.nombre) {
+            <li>
+              <button
+                type="button"
+                [matTooltip]="t.descripcion || t.nombre"
+                matTooltipPosition="right"
+                (click)="agregarTabla(t.nombre)"
+              >
+                <mat-icon>add</mat-icon>
+                <span>{{ nombreTabla(t.nombre, t.alias) }}</span>
+                @if (t.alias && t.alias !== t.nombre) {
+                  <small>{{ t.nombre }}</small>
+                }
+              </button>
+            </li>
+          } @empty {
+            <li class="tenue">
+              {{ tablas().length ? 'Ninguna tabla coincide.' : 'Cargando…' }}
+            </li>
+          }
+        </ul>
+      }
+    </aside>
+    @if (modo() === 'dinamica') {
+      <div class="pestanas">
+        <mat-tab-group animationDuration="0ms" mat-stretch-tabs="false">
+          <mat-tab label="Diagrama">
+            <erp-diagrama-consulta
+              [tablas]="tablasConsulta()"
+              [campos]="p().campos ?? []"
+              [joins]="p().joins ?? []"
+              [columnas]="columnas()"
+              [titulo]="titulo"
+              [sueltas]="sueltas()"
+              (quitar)="quitar($event)"
+              (abrir)="abierta.set($event)"
+            />
+          </mat-tab>
+          <mat-tab [label]="'Columnas (' + (p().campos?.length ?? 0) + ')'">
+            <div class="panel">
+              @for (c of p().campos ?? []; track $index; let i = $index) {
+                <div class="fila" [class.inactiva]="c.activo === false">
+                  <input
+                    type="checkbox"
+                    [checked]="c.activo !== false"
+                    matTooltip="Incluir en el resultado"
+                    (change)="cambiar('campos', i, { activo: c.activo === false })"
+                  />
+                  <mat-form-field subscriptSizing="dynamic" class="alias">
+                    <mat-label>Título</mat-label>
+                    <input
+                      matInput
+                      [ngModel]="c.alias ?? ''"
+                      (ngModelChange)="cambiarAlias(i, $event)"
+                    />
+                  </mat-form-field>
+                  @if (c.manual) {
+                    <mat-form-field subscriptSizing="dynamic" class="expresion">
+                      <mat-label>Expresión SQL</mat-label>
+                      <input
+                        matInput
+                        [ngModel]="c.expresion ?? ''"
+                        (ngModelChange)="cambiar('campos', i, { expresion: $event })"
+                        placeholder="llx_facture.total_ttc - llx_facture.total_ht"
+                      />
+                    </mat-form-field>
+                  } @else {
+                    <span class="origen" [matTooltip]="c.tabla + '.' + c.campo">{{
+                      etiqueta(c)
+                    }}</span>
+                    <mat-form-field subscriptSizing="dynamic" class="funcion">
+                      <mat-label>Mostrar</mat-label>
+                      <mat-select
+                        [value]="c.funcion ?? ''"
+                        (selectionChange)="cambiar('campos', i, { funcion: $event.value })"
+                      >
+                        @for (f of funciones; track f.valor) {
+                          <mat-option [value]="f.valor">{{ f.texto }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  }
+                  <span class="acciones">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Subir"
+                      (click)="moverEn('campos', i, -1)"
+                    >
+                      <mat-icon>arrow_upward</mat-icon>
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Bajar"
+                      (click)="moverEn('campos', i, 1)"
+                    >
+                      <mat-icon>arrow_downward</mat-icon>
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Quitar"
+                      (click)="quitarDe('campos', i)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </span>
+                </div>
+              } @empty {
+                <p class="tenue">
+                  Agregue una tabla a la izquierda y marque las columnas que quiere ver.
+                </p>
+              }
+              <button mat-button type="button" (click)="agregarCalculado()">
+                <mat-icon>functions</mat-icon> Agregar campo calculado
+              </button>
+            </div>
+          </mat-tab>
+
+          <mat-tab [label]="'Relaciones (' + (p().joins?.length ?? 0) + ')'">
+            <div class="panel">
+              @if (sueltas().length) {
+                <p class="aviso">
+                  <mat-icon>link_off</mat-icon>
+                  {{ sueltas().map(titulo).join(', ') }}: sin relación con
+                  {{ titulo(tablasConsulta()[0] ?? '') }}. Agréguela o use «Sugerir».
+                </p>
+              }
+              @for (j of p().joins ?? []; track $index; let i = $index) {
+                <div class="fila">
+                  <span class="relacion">
+                    {{ titulo(j.tabla_a) }}.<b>{{ j.campo_a }}</b> = {{ titulo(j.tabla_b) }}.<b>{{
+                      j.campo_b
+                    }}</b>
+                  </span>
+                  <mat-form-field subscriptSizing="dynamic" class="extra-join">
+                    <mat-label>y además (opcional)</mat-label>
+                    <input
+                      matInput
+                      class="codigo"
+                      placeholder="`llx_societe`.client = 1"
+                      [ngModel]="j['extra'] ?? ''"
+                      (ngModelChange)="cambiarExtraJoin(i, $event)"
+                      [matTooltip]="'Condición adicional del ON, en SQL'"
+                    />
+                  </mat-form-field>
+                  <span class="acciones">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Quitar"
+                      (click)="quitarDe('joins', i)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </span>
+                </div>
+              }
+              @if (tablasConsulta().length > 1) {
+                <div class="fila nueva-relacion">
+                  <mat-form-field subscriptSizing="dynamic">
+                    <mat-label>Campo</mat-label>
+                    <mat-select [(value)]="nuevaRelacionA">
+                      @for (o of opcionesCampo(); track o.valor) {
+                        <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <span>=</span>
+                  <mat-form-field subscriptSizing="dynamic">
+                    <mat-label>Campo de otra tabla</mat-label>
+                    <mat-select [(value)]="nuevaRelacionB">
+                      @for (o of opcionesCampo(); track o.valor) {
+                        <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+                      }
+                    </mat-select>
+                  </mat-form-field>
+                  <button mat-button type="button" (click)="agregarRelacion()">
+                    <mat-icon>add_link</mat-icon> Agregar
+                  </button>
+                  <button mat-button type="button" (click)="sugerirRelaciones()">
+                    <mat-icon>auto_fix_high</mat-icon> Sugerir
+                  </button>
+                </div>
+              } @else {
+                <p class="tenue">Las relaciones unen dos o más tablas.</p>
+              }
+            </div>
+          </mat-tab>
+
+          <mat-tab [label]="'Filtros (' + (p().where?.length ?? 0) + ')'">
+            <ng-container [ngTemplateOutlet]="plantillaFiltros" />
+          </mat-tab>
+
+          <mat-tab [label]="'Agrupar (' + ((p().groupBy?.length ?? 0) + having().length) + ')'">
+            <div class="panel">
+              <p class="tenue">
+                Agrupe para sumar o contar: las columnas que no se agrupan deben mostrar Suma,
+                Conteo, Promedio, Mínimo o Máximo.
+              </p>
+              @for (g of p().groupBy ?? []; track $index; let i = $index) {
+                <div class="fila">
+                  @if (g.manual) {
+                    <span class="origen">{{ g.expresion }}</span>
+                  } @else {
+                    <mat-form-field subscriptSizing="dynamic" class="campo">
+                      <mat-label>Agrupar por</mat-label>
+                      <mat-select
+                        [value]="valorCampo(g)"
+                        (selectionChange)="cambiarCampoDe('groupBy', i, $event.value)"
+                      >
+                        @for (o of opcionesCampo(); track o.valor) {
+                          <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  }
+                  <span class="acciones">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Quitar"
+                      (click)="quitarDe('groupBy', i)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </span>
+                </div>
+              }
+              <span class="botones">
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="!opcionesCampo().length"
+                  (click)="agregarGrupo()"
+                >
+                  <mat-icon>workspaces</mat-icon> Agregar agrupación
+                </button>
+                <button
+                  mat-button
+                  type="button"
+                  [disabled]="!(p().campos ?? []).length"
+                  matTooltip="Agrupa por todas las columnas que muestran el valor"
+                  (click)="agruparPorValores()"
+                >
+                  <mat-icon>auto_fix_high</mat-icon> Agrupar por las columnas de valor
+                </button>
+              </span>
+
+              <h3 class="subtitulo">Condiciones sobre los totales</h3>
+              <p class="tenue">
+                Filtran después de agrupar (HAVING), p. ej. <code>total_deuda &gt; 0</code> o
+                <code>COUNT(*) &gt; 2</code>.
+              </p>
+              @for (h of having(); track $index; let i = $index) {
+                <div class="fila">
+                  @if (i > 0) {
+                    <mat-form-field subscriptSizing="dynamic" class="conj">
+                      <mat-label>Y / O</mat-label>
+                      <mat-select
+                        [value]="h.conj ?? 'AND'"
+                        (selectionChange)="cambiarHaving(i, { conj: $event.value })"
+                      >
+                        <mat-option value="AND">Y</mat-option>
+                        <mat-option value="OR">O</mat-option>
+                      </mat-select>
+                    </mat-form-field>
+                  }
+                  <mat-form-field subscriptSizing="dynamic" class="expresion">
+                    <mat-label>Condición</mat-label>
+                    <input
+                      matInput
+                      class="codigo"
+                      [ngModel]="h.expresion"
+                      (ngModelChange)="cambiarHaving(i, { expresion: $event })"
+                    />
+                  </mat-form-field>
+                  <span class="acciones">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Quitar"
+                      (click)="quitarDe('having', i)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </span>
+                </div>
+              }
+              <span class="botones">
+                <button mat-button type="button" (click)="agregarHaving()">
+                  <mat-icon>filter_alt</mat-icon> Agregar condición sobre totales
+                </button>
+              </span>
+            </div>
+          </mat-tab>
+
+          <mat-tab [label]="'Ordenar (' + (p().orderBy?.length ?? 0) + ')'">
+            <div class="panel">
+              @for (o of p().orderBy ?? []; track $index; let i = $index) {
+                <div class="fila">
+                  @if (o.manual) {
+                    <span class="origen">{{ o.expresion }}</span>
+                  } @else {
+                    <mat-form-field subscriptSizing="dynamic" class="campo">
+                      <mat-label>Ordenar por</mat-label>
+                      <mat-select
+                        [value]="valorCampo(o)"
+                        (selectionChange)="cambiarCampoDe('orderBy', i, $event.value)"
+                      >
+                        @for (op of opcionesCampo(); track op.valor) {
+                          <mat-option [value]="op.valor">{{ op.texto }}</mat-option>
+                        }
+                      </mat-select>
+                    </mat-form-field>
+                  }
+                  <mat-form-field subscriptSizing="dynamic" class="operador">
+                    <mat-select
+                      [value]="o.dir ?? 'ASC'"
+                      (selectionChange)="cambiar('orderBy', i, { dir: $event.value })"
+                      aria-label="Dirección"
+                    >
+                      <mat-option value="ASC">De menor a mayor</mat-option>
+                      <mat-option value="DESC">De mayor a menor</mat-option>
+                    </mat-select>
+                  </mat-form-field>
+                  <span class="acciones">
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Subir"
+                      (click)="moverEn('orderBy', i, -1)"
+                    >
+                      <mat-icon>arrow_upward</mat-icon>
+                    </button>
+                    <button
+                      mat-icon-button
+                      type="button"
+                      class="pequeno"
+                      aria-label="Quitar"
+                      (click)="quitarDe('orderBy', i)"
+                    >
+                      <mat-icon>delete</mat-icon>
+                    </button>
+                  </span>
+                </div>
+              }
+              <button
+                mat-button
+                type="button"
+                [disabled]="!opcionesCampo().length"
+                (click)="agregarOrden()"
+              >
+                <mat-icon>sort</mat-icon> Agregar orden
+              </button>
+            </div>
+          </mat-tab>
+
+          <mat-tab label="Límite">
+            <div class="panel">
+              <mat-form-field class="limite">
+                <mat-label>Filas como máximo</mat-label>
+                <input
+                  matInput
+                  type="number"
+                  min="1"
+                  [max]="limiteMaximo"
+                  [ngModel]="p().limit ?? limiteInicial"
+                  (ngModelChange)="cambiarLimite($event)"
+                />
+                <mat-hint>Hasta {{ limiteMaximo }} filas por consulta.</mat-hint>
+              </mat-form-field>
+            </div>
+          </mat-tab>
+        </mat-tab-group>
+      </div>
+    } @else {
+      <div class="sql">
+        @if (modo() === 'sql') {
+          <div class="barra-sql">
+            <button
+              mat-button
+              type="button"
+              [matMenuTriggerFor]="menuFunciones"
+              [disabled]="!admin()"
+            >
+              <mat-icon>menu_book</mat-icon> Funciones
+            </button>
+            <button
+              mat-button
+              type="button"
+              [disabled]="!admin()"
+              matTooltip="Describa lo que necesita y la IA escribe el SELECT"
+              (click)="ayudaIaSql()"
+            >
+              <mat-icon>smart_toy</mat-icon> Ayuda IA
+            </button>
+            <button mat-button type="button" (click)="copiarSql()">
+              <mat-icon>content_copy</mat-icon> Copiar SQL
+            </button>
+            <span class="tenue">
+              Clic en una columna de la izquierda para insertarla donde está el cursor.
+            </span>
+          </div>
+          <mat-menu #menuFunciones="matMenu" class="menu-funciones">
+            @for (g of funcionesSql; track g.categoria) {
+              <button mat-menu-item type="button" [matMenuTriggerFor]="sub">
+                <mat-icon>{{ g.icono }}</mat-icon> {{ g.categoria }}
+              </button>
+              <mat-menu #sub="matMenu" class="menu-funciones">
+                @for (fn of g.funciones; track fn.nombre) {
+                  <button
+                    mat-menu-item
+                    type="button"
+                    [matTooltip]="fn.plantilla"
+                    matTooltipPosition="right"
+                    (click)="insertarEnSql(fn.plantilla)"
+                  >
+                    <span class="funcion-nombre">{{ fn.nombre }}</span>
+                    <span class="funcion-desc">{{ fn.descripcion }}</span>
+                  </button>
+                }
+              </mat-menu>
+            }
+          </mat-menu>
+        }
+        <mat-form-field class="editor-sql" subscriptSizing="dynamic">
+          <mat-label>Consulta SQL (solo SELECT)</mat-label>
+          <textarea
+            #editorSql
+            matInput
+            spellcheck="false"
+            [readonly]="!admin()"
+            [ngModel]="p().sqlAvanzado ?? p().rawSql ?? ''"
+            (ngModelChange)="cambiarSql($event)"
+          ></textarea>
+        </mat-form-field>
+        <div class="limite-sql">
+          <mat-form-field subscriptSizing="dynamic" class="limite">
+            <mat-label>Filas como máximo</mat-label>
+            <input
+              matInput
+              type="number"
+              min="1"
+              [max]="limiteMaximo"
+              [ngModel]="p().limit ?? limiteInicial"
+              (ngModelChange)="cambiarLimite($event)"
+            />
+          </mat-form-field>
+          @if (!admin()) {
+            <span class="tenue">Solo un administrador puede cambiar el SQL.</span>
+          }
+        </div>
+        @if (modo() === 'sql') {
+          <erp-columnas-sql
+            [columnas]="columnasSql()"
+            [config]="p().sqlColumnas ?? {}"
+            [editable]="admin()"
+            [obteniendo]="obteniendoColumnas()"
+            (cambio)="cambiarColumnasSql($event)"
+            (obtener)="obtenerColumnasSql()"
+            (titulosDesdeNombre)="titulosSqlDesdeNombre()"
+            (calcularAnchos)="calcularAnchosSql()"
+          />
+        }
+        @if (modo() === 'sql') {
+          <details class="filtros-sql" [open]="(p().where?.length ?? 0) > 0">
+            <summary>
+              <mat-icon>filter_alt</mat-icon> Filtros ({{ p().where?.length ?? 0 }}): se agregan al
+              WHERE del SQL al ejecutar
+            </summary>
+            <fieldset [disabled]="!admin()">
+              <ng-container [ngTemplateOutlet]="plantillaFiltros" />
+            </fieldset>
+          </details>
+        }
+      </div>
+    }
+  </section>
+}
+
+@if (vista() === 'resultados') {
+  <section class="resultado" aria-label="Resultado">
+    @if (entradas().length) {
+      <form class="parametros" aria-label="Parámetros" (ngSubmit)="ejecutar()">
+        <span class="titulo-parametros"><mat-icon>tune</mat-icon> Parámetros</span>
+        @for (e of entradas(); track e.indice) {
+          <div
+            class="parametro"
+            [style.flex-basis]="e.w.entradaAncho ? e.w.entradaAncho + '%' : null"
+            [class.ancho-fijo]="!!e.w.entradaAncho"
+          >
+            @switch (e.w.entradaTipo ?? 'texto') {
+              @case ('fecha_rango') {
+                <span class="rango">
+                  <mat-form-field subscriptSizing="dynamic">
+                    <mat-label
+                      >{{ e.titulo }}: desde{{ e.w.entradaRequerido ? ' *' : '' }}</mat-label
+                    >
+                    <input
+                      matInput
+                      type="date"
+                      [name]="'desde' + e.indice"
+                      [ngModel]="rangoEntrada(e.indice).desde"
+                      (ngModelChange)="ponerLado(e.indice, 'desde', $event)"
+                    />
+                  </mat-form-field>
+                  <mat-form-field subscriptSizing="dynamic">
+                    <mat-label>hasta</mat-label>
+                    <input
+                      matInput
+                      type="date"
+                      [name]="'hasta' + e.indice"
+                      [ngModel]="rangoEntrada(e.indice).hasta"
+                      (ngModelChange)="ponerLado(e.indice, 'hasta', $event)"
+                    />
+                  </mat-form-field>
+                </span>
+              }
+              @case ('select') {
+                <mat-form-field subscriptSizing="dynamic">
+                  <mat-label>{{ e.titulo }}{{ e.w.entradaRequerido ? ' *' : '' }}</mat-label>
+                  <mat-select
+                    [multiple]="!!e.w.entradaMultiple"
+                    [value]="valorEntrada(e.indice) ?? (e.w.entradaMultiple ? [] : '')"
+                    (selectionChange)="ponerEntrada(e.indice, $event.value)"
+                    [placeholder]="
+                      opcionesDeEntrada()[e.indice] === 'cargando' ? 'Cargando…' : 'Todos'
+                    "
+                  >
+                    @if (!e.w.entradaMultiple) {
+                      <mat-option value="">Todos</mat-option>
+                    }
+                    @for (o of opcionesEntrada(e.indice); track o.valor) {
+                      <mat-option [value]="o.valor">{{ o.etiqueta }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+              }
+              @default {
+                <mat-form-field subscriptSizing="dynamic">
+                  <mat-label>{{ e.titulo }}{{ e.w.entradaRequerido ? ' *' : '' }}</mat-label>
+                  <input
+                    matInput
+                    [type]="
+                      e.w.entradaTipo === 'fecha'
+                        ? 'date'
+                        : e.w.entradaTipo === 'numerico'
+                          ? 'number'
+                          : 'text'
+                    "
+                    [name]="'entrada' + e.indice"
+                    [ngModel]="textoEntrada(e.indice)"
+                    (ngModelChange)="ponerEntrada(e.indice, ($event ?? '') + '')"
+                  />
+                </mat-form-field>
+              }
+            }
+          </div>
+        }
+        <span class="acciones-parametros">
+          <button mat-button type="button" (click)="limpiarEntradas()">
+            <mat-icon>backspace</mat-icon> Limpiar
+          </button>
+          <button mat-flat-button type="submit" [disabled]="ocupado()">
+            <mat-icon>play_arrow</mat-icon> Ejecutar
+          </button>
+        </span>
+      </form>
+    }
+    @if (!ocupado() && !error() && !resultado()) {
+      <p class="vacio-vista">
+        <mat-icon>play_circle</mat-icon> Ejecute la consulta (F10) para ver aquí sus resultados.
+      </p>
+    }
+    @if (ocupado()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    @if (error(); as e) {
+      <div class="error" role="alert"><mat-icon>error</mat-icon> {{ e }}</div>
+    }
+    @if (resultado(); as r) {
+      @if (verSql()) {
+        <pre class="sql-generado">{{ r.sql }}</pre>
+      }
+      @for (g of [claveGrilla()]; track g) {
+        <div class="contenedor-grilla">
+          <ejs-grid
+            #grilla
+            [erpVistaGrilla]="'generador-resultado-' + (id() ?? 'nueva')"
+            #vistaResultado="vistaGrilla"
+            [dataSource]="filasVisibles()"
+            [aggregates]="totalesGrilla()"
+            (queryCellInfo)="pintarCelda($event)"
+            locale="es"
+            height="100%"
+            [allowPaging]="true"
+            [pageSettings]="{ pageSize: 50, pageSizes: [50, 100, 500] }"
+            [allowSorting]="true"
+            [allowFiltering]="true"
+            [filterSettings]="{
+              type: 'FilterBar',
+              showFilterBarOperator: false,
+              showFilterBarStatus: false,
+            }"
+            [allowResizing]="true"
+            [allowReordering]="true"
+            [showColumnChooser]="true"
+            [allowExcelExport]="true"
+            gridLines="Both"
+            [enableHover]="true"
+          >
+            <ng-template #toolbarTemplate>
+              <erp-barra-grilla
+                [vista]="vistaResultado"
+                [filtrosActivos]="filtrosResultado.filtros().size"
+                [exportable]="!!r.filas.length"
+                (excel)="exportar('excel')"
+                (csv)="exportar('csv')"
+                (recargar)="ejecutar()"
+                (quitarFiltros)="filtrosResultado.limpiar()"
+              >
+                <strong class="cuenta-filas">
+                  @if (filtrosResultado.filtros().size) {
+                    {{ filasVisibles().length }} de {{ r.filas.length }} filas
+                  } @else {
+                    {{ r.filas.length }} {{ r.filas.length === 1 ? 'fila' : 'filas' }}
+                  }
+                </strong>
+                @if (r.truncado) {
+                  <span
+                    class="aviso-corto"
+                    [matTooltip]="
+                      'Hay más: se muestran las primeras ' +
+                      r.limite +
+                      '. Agregue filtros o suba el límite.'
+                    "
+                  >
+                    <mat-icon>info</mat-icon> Hay más (límite {{ r.limite }})
+                  </span>
+                }
+                @if (r.ocultas.length) {
+                  <span class="aviso-corto" matTooltip="Credenciales y claves no se muestran">
+                    <mat-icon>lock</mat-icon> Ocultas: {{ r.ocultas.join(', ') }}
+                  </span>
+                }
+                <button mat-button type="button" (click)="verSql.set(!verSql())">
+                  <mat-icon>code</mat-icon> {{ verSql() ? 'Ocultar SQL' : 'Ver SQL' }}
+                </button>
+              </erp-barra-grilla>
+            </ng-template>
+            @if (subconsultaRaiz(); as n) {
+              <ng-template #detailTemplate let-fila>
+                <erp-detalle-subconsulta
+                  [nivel]="n"
+                  [fila]="filaOriginal(fila)"
+                  [payload]="p()"
+                  [idConsulta]="id()"
+                  [entradas]="entradasEjecutadas()"
+                />
+              </ng-template>
+            }
+            <e-columns>
+              @for (col of columnasGrilla(); track col.field) {
+                <e-column
+                  [field]="col.field"
+                  [headerText]="col.headerText ?? ''"
+                  [width]="col.width ?? 120"
+                  [textAlign]="col.textAlign ?? 'Left'"
+                  [headerTextAlign]="col.headerTextAlign ?? col.textAlign ?? 'Left'"
+                  [freeze]="col.freeze ?? 'None'"
+                  [disableHtmlEncode]="col.disableHtmlEncode ?? true"
+                  [valueAccessor]="col.valueAccessor"
+                  [allowFiltering]="!!col.filtro"
+                  clipMode="EllipsisWithTooltip"
+                >
+                  <ng-template #filterTemplate>
+                    @if (col.filtro) {
+                      <erp-filtro-columna
+                        [campo]="col.field"
+                        [tipo]="col.filtro"
+                        [filtros]="filtrosResultado"
+                        [opciones]="col.opciones"
+                      />
+                    }
+                  </ng-template>
+                </e-column>
+              }
+            </e-columns>
+          </ejs-grid>
+        </div>
+      }
+    }
+  </section>
+}
+
+@if (vista() === 'informe') {
+  <section class="informe" aria-label="Informe y PDF">
+    <div class="barra-informe">
+      <mat-form-field subscriptSizing="dynamic" class="hoja">
+        <mat-label>Tamaño</mat-label>
+        <mat-select
+          [value]="p().formato?.pagina ?? 'auto'"
+          (selectionChange)="cambiarFormato({ pagina: $event.value })"
+        >
+          <mat-option value="auto">Automático</mat-option>
+          <mat-option value="carta">Carta</mat-option>
+          <mat-option value="a4">A4</mat-option>
+          <mat-option value="oficio">Oficio</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field subscriptSizing="dynamic" class="hoja">
+        <mat-label>Orientación</mat-label>
+        <mat-select
+          [value]="p().formato?.orientacion ?? 'auto'"
+          (selectionChange)="cambiarFormato({ orientacion: $event.value })"
+        >
+          <mat-option value="auto">Automática</mat-option>
+          <mat-option value="vertical">Vertical</mat-option>
+          <mat-option value="horizontal">Horizontal</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <button
+        mat-stroked-button
+        type="button"
+        matTooltip="Encabezado, cuerpo y pie con texto, campos, imágenes, líneas, empresa, tabla y fondo de página"
+        (click)="disenarFormato()"
+      >
+        <mat-icon>design_services</mat-icon> Diseñar formato
+      </button>
+      <span class="aviso-corto">
+        @if (conDiseno()) {
+          <mat-icon>check_circle</mat-icon> Formato propio
+        } @else {
+          <mat-icon>auto_fix_high</mat-icon> Formato estándar
+        }
+      </span>
+      @if (cuerpoPdf() && filtrosResultado.filtros().size) {
+        <span class="aviso-corto">
+          <mat-icon>filter_alt</mat-icon> {{ cuerpoPdf()!.filas.length }} de
+          {{ resultado()?.filas?.length }} filas (filtros de Resultados)
+        </span>
+      }
+      <span class="espacio"></span>
+      <button
+        mat-button
+        type="button"
+        [disabled]="!cuerpoPdf() || generandoPdf()"
+        matTooltip="Volver a generar la vista previa"
+        (click)="generarPdf()"
+      >
+        <mat-icon>refresh</mat-icon> Actualizar
+      </button>
+      <button
+        mat-flat-button
+        type="button"
+        [disabled]="!cuerpoPdf() || generandoPdf()"
+        (click)="descargarPdf()"
+      >
+        <mat-icon>download</mat-icon> Descargar PDF
+      </button>
+    </div>
+    @if (generandoPdf()) {
+      <mat-progress-bar mode="indeterminate" />
+    }
+    @if (errorPdf(); as e) {
+      <p class="aviso error-pdf"><mat-icon>error</mat-icon> {{ e }}</p>
+    }
+    @if (cuerpoPdf() && graficasEnInforme().length) {
+      <div class="graficas-ocultas" aria-hidden="true">
+        @for (g of graficasEnInforme(); track $index) {
+          <erp-grafica #graficaInforme [grafica]="g" [filas]="filasGrafica()" [animar]="false" />
+        }
+      </div>
+    }
+    @if (cuerpoPdf()) {
+      @if (pdfSeguro(); as url) {
+        <iframe class="vista-pdf" [src]="url" title="Vista previa del PDF"></iframe>
+      } @else {
+        <p class="vacio-vista"><mat-icon>hourglass_top</mat-icon> Generando el PDF…</p>
+      }
+    } @else {
+      <p class="vacio-vista">
+        <mat-icon>play_circle</mat-icon> Ejecute la consulta (F10) para ver aquí el PDF.
+      </p>
+    }
+  </section>
+}
+
+@if (vista() === 'correo') {
+  <section class="correo" aria-label="Envío de correo">
+    @if (cuerpoPdf() && correo().enviarPdf && graficasEnInforme().length) {
+      <div class="graficas-ocultas" aria-hidden="true">
+        @for (g of graficasEnInforme(); track $index) {
+          <erp-grafica #graficaInforme [grafica]="g" [filas]="filasGrafica()" [animar]="false" />
+        }
+      </div>
+    }
+    <erp-correo-informe
+      [correo]="correo()"
+      [nombresColumnas]="columnasGrafica()"
+      [filas]="filasGrafica()"
+      [variablesConsulta]="variablesConsulta()"
+      [cuerpoPdf]="cuerpoPdf()"
+      [graficas]="graficasPdf"
+      (cambio)="cambiarCorreo($event)"
+    />
+  </section>
+}
+
+@if (vista() === 'reporteIa') {
+  <section class="correo" aria-label="Reporte IA">
+    @if (cuerpoPdf() && graficasEnInforme().length) {
+      <div class="graficas-ocultas" aria-hidden="true">
+        @for (g of graficasEnInforme(); track $index) {
+          <erp-grafica #graficaInforme [grafica]="g" [filas]="filasGrafica()" [animar]="false" />
+        }
+      </div>
+    }
+    <erp-reporte-ia
+      [payload]="p()"
+      [idConsulta]="id()"
+      [entradas]="entradasEjecutadas()"
+      [titulo]="nombre()"
+      [hayResultado]="!!resultado()?.filas?.length"
+      [graficas]="graficasPdf"
+    />
+  </section>
+}
+
+@if (vista() === 'subconsulta') {
+  <section class="subconsulta" aria-label="Subconsulta">
+    <p class="aviso-corto">
+      <mat-icon>account_tree</mat-icon>
+      Cada fila de Resultados se expande y muestra el resultado de este SQL con los valores de esa
+      fila ($_PADRE_…). Cada nivel puede tener a su vez otra subconsulta.
+      @if (!admin()) {
+        Solo un administrador la cambia.
+      }
+    </p>
+    <erp-editor-subconsulta
+      [nivel]="subconsulta()"
+      [columnasDisponibles]="columnasGrafica()"
+      [editable]="admin()"
+      (cambio)="cambiarSubconsulta($event)"
+    />
+  </section>
+}
+
+@if (vista() === 'graficas') {
+  <section class="graficas" aria-label="Gráficas">
+    <div class="barra-graficas">
+      <button
+        mat-flat-button
+        type="button"
+        [disabled]="!resultado()?.filas?.length"
+        [matTooltip]="resultado()?.filas?.length ? '' : 'Ejecute la consulta (F10) para graficar'"
+        (click)="agregarGrafica()"
+      >
+        <mat-icon>add_chart</mat-icon> Agregar gráfica
+      </button>
+      @if (resultado(); as r) {
+        <span class="aviso-corto">
+          <mat-icon>info</mat-icon>
+          {{ filasGrafica().length }} filas{{
+            filtrosResultado.filtros().size ? ' (con los filtros de Resultados)' : ''
+          }}. Las filas con la misma categoría se suman.
+        </span>
+      } @else {
+        <span class="aviso-corto"
+          ><mat-icon>play_circle</mat-icon> Ejecute la consulta (F10) para ver las gráficas.</span
+        >
+      }
+    </div>
+    @if (graficas().length) {
+      <div class="lista-graficas">
+        @for (g of graficas(); track $index; let i = $index) {
+          <article class="tarjeta-grafica">
+            <header>
+              <input
+                class="titulo-grafica"
+                [ngModel]="g.titulo"
+                (ngModelChange)="cambiarGrafica(i, { titulo: $event })"
+                maxlength="100"
+                aria-label="Título de la gráfica"
+              />
+              <mat-select
+                class="tipo-grafica"
+                [value]="g.tipo"
+                (selectionChange)="cambiarGrafica(i, { tipo: $event.value })"
+                aria-label="Tipo de gráfica"
+              >
+                @for (t of tiposGrafica; track t.valor) {
+                  <mat-option [value]="t.valor">{{ t.texto }}</mat-option>
+                }
+              </mat-select>
+              <button
+                mat-icon-button
+                type="button"
+                matTooltip="Configurar"
+                [class.activo]="graficaAbierta() === i"
+                (click)="graficaAbierta.set(graficaAbierta() === i ? null : i)"
+              >
+                <mat-icon>settings</mat-icon>
+              </button>
+              <button mat-icon-button type="button" matTooltip="Quitar" (click)="quitarGrafica(i)">
+                <mat-icon>close</mat-icon>
+              </button>
+            </header>
+            @if (graficaAbierta() === i) {
+              <div class="config-grafica">
+                <mat-form-field subscriptSizing="dynamic">
+                  <mat-label>Categoría (eje X)</mat-label>
+                  <mat-select
+                    [value]="g.categoria"
+                    (selectionChange)="cambiarGrafica(i, { categoria: $event.value })"
+                  >
+                    <mat-option value="">(una por fila)</mat-option>
+                    @for (c of columnasGrafica(); track c) {
+                      <mat-option [value]="c">{{ c }}</mat-option>
+                    }
+                  </mat-select>
+                </mat-form-field>
+                <div class="series">
+                  <span class="etiqueta-series">Series (eje Y):</span>
+                  @for (c of columnasGrafica(); track c) {
+                    <mat-checkbox
+                      [checked]="g.series.includes(c)"
+                      (change)="alternarSerie(i, c, $event.checked)"
+                    >
+                      {{ c }}
+                      @if (numericasGrafica().has(c)) {
+                        <span class="numerica" matTooltip="Tiene números">•</span>
+                      }
+                    </mat-checkbox>
+                  }
+                </div>
+                <div class="series">
+                  <mat-checkbox
+                    [checked]="g.mostrarValores"
+                    (change)="cambiarGrafica(i, { mostrarValores: $event.checked })"
+                  >
+                    Mostrar valores
+                  </mat-checkbox>
+                  <mat-checkbox
+                    [checked]="g.mostrarEnInforme"
+                    (change)="cambiarGrafica(i, { mostrarEnInforme: $event.checked })"
+                  >
+                    Mostrar en el informe (PDF)
+                  </mat-checkbox>
+                </div>
+              </div>
+            }
+            <erp-grafica class="dibujo" [grafica]="g" [filas]="filasGrafica()" />
+          </article>
+        }
+      </div>
+    } @else {
+      <p class="vacio-vista">
+        <mat-icon>bar_chart</mat-icon> Sin gráficas: use «Agregar gráfica» después de ejecutar la
+        consulta.
+      </p>
+    }
+  </section>
+}
+
+@for (v of vistasExtra; track v.clave) {
+  @if (vista() === v.clave && !v.lista) {
+    <section class="vista-pendiente" [attr.aria-label]="v.texto">
+      <mat-icon>{{ v.icono }}</mat-icon>
+      <h2>{{ v.texto }}</h2>
+      <p>{{ v.descripcion }}</p>
+      <p class="tenue">En construcción: llega en la etapa {{ v.etapa }} de la migración.</p>
+    </section>
+  }
+}
+
+<ng-template #plantillaFiltros>
+  <div class="panel">
+    @for (w of p().where ?? []; track $index; let i = $index) {
+      <div class="fila filtro" [class.inactiva]="w.activo === false">
+        <input
+          type="checkbox"
+          [checked]="w.activo !== false"
+          matTooltip="Incluir en la consulta"
+          aria-label="Incluir en la consulta"
+          (change)="cambiar('where', i, { activo: w.activo === false })"
+        />
+        @if (i > 0) {
+          <mat-form-field subscriptSizing="dynamic" class="conj">
+            <mat-select
+              [value]="w.conj ?? 'AND'"
+              (selectionChange)="cambiar('where', i, { conj: $event.value })"
+              aria-label="Y / O"
+            >
+              <mat-option value="AND">y</mat-option>
+              <mat-option value="OR">o</mat-option>
+            </mat-select>
+          </mat-form-field>
+        } @else {
+          <span class="conj donde">Donde</span>
+        }
+        @if (w.manual) {
+          <mat-form-field subscriptSizing="dynamic" class="expresion">
+            <mat-label>Condición SQL</mat-label>
+            <input
+              matInput
+              [ngModel]="w.expresion ?? ''"
+              (ngModelChange)="cambiar('where', i, { expresion: $event })"
+              placeholder="llx_facture.datef >= '2026-01-01'"
+            />
+          </mat-form-field>
+        } @else {
+          <mat-form-field subscriptSizing="dynamic" class="campo">
+            <mat-label>Campo</mat-label>
+            <mat-select
+              [value]="valorCampo(w)"
+              (selectionChange)="cambiarCampoDe('where', i, $event.value)"
+            >
+              @for (o of opcionesCampo(); track o.valor) {
+                <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <mat-form-field subscriptSizing="dynamic" class="operador">
+            <mat-select
+              [value]="w.operador ?? '='"
+              (selectionChange)="cambiar('where', i, { operador: $event.value })"
+              aria-label="Condición"
+            >
+              @for (o of operadores; track o.valor) {
+                <mat-option [value]="o.valor">{{ o.texto }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          @if (!sinValor(w)) {
+            <mat-form-field subscriptSizing="dynamic" class="valor">
+              <mat-label>Valor</mat-label>
+              <input
+                matInput
+                [ngModel]="textoValor(w.valor)"
+                (ngModelChange)="cambiar('where', i, { valor: $event })"
+              />
+            </mat-form-field>
+          }
+        }
+        @if (modo() === 'sql') {
+          <mat-form-field
+            subscriptSizing="dynamic"
+            class="variables"
+            matTooltip="Dónde se inyecta: sin elegir, en el WHERE principal; con $_WHEREn, donde lo escribió en el SQL (subconsultas, JOIN…). Puede elegir varias."
+          >
+            <mat-label>Dónde</mat-label>
+            <mat-select
+              multiple
+              placeholder="WHERE general"
+              [value]="w.sqlVar ?? []"
+              (selectionChange)="cambiar('where', i, { sqlVar: $event.value })"
+            >
+              @for (v of variablesWhere; track v) {
+                <mat-option [value]="v">{{ v }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+        }
+        <button
+          mat-stroked-button
+          type="button"
+          class="entrada"
+          [class.activa]="w.esEntrada"
+          [attr.aria-pressed]="!!w.esEntrada"
+          matTooltip="Pedir el valor al ejecutar (barra Parámetros, informe y App)"
+          (click)="cambiar('where', i, { esEntrada: !w.esEntrada })"
+        >
+          <mat-icon>keyboard</mat-icon> Entrada
+        </button>
+        <span class="acciones">
+          <button
+            mat-icon-button
+            type="button"
+            class="pequeno"
+            aria-label="Quitar"
+            (click)="quitarDe('where', i)"
+          >
+            <mat-icon>delete</mat-icon>
+          </button>
+        </span>
+        @if (w.esEntrada) {
+          <div class="config-entrada">
+            <mat-icon class="marca">label</mat-icon>
+            <mat-form-field subscriptSizing="dynamic" class="entrada-titulo">
+              <mat-label>Título</mat-label>
+              <input
+                matInput
+                placeholder="Ej: Fecha inicio"
+                [ngModel]="w.entradaTitulo ?? ''"
+                (ngModelChange)="cambiar('where', i, { entradaTitulo: $event })"
+              />
+            </mat-form-field>
+            <mat-form-field subscriptSizing="dynamic" class="entrada-tipo">
+              <mat-label>Tipo</mat-label>
+              <mat-select
+                [value]="w.entradaTipo ?? 'texto'"
+                (selectionChange)="cambiar('where', i, { entradaTipo: $event.value })"
+              >
+                @for (t of tiposEntrada; track t.valor) {
+                  <mat-option [value]="t.valor"
+                    ><mat-icon>{{ t.icono }}</mat-icon> {{ t.texto }}</mat-option
+                  >
+                }
+              </mat-select>
+            </mat-form-field>
+            <mat-form-field
+              subscriptSizing="dynamic"
+              class="entrada-ancho"
+              matTooltip="Ancho del control en la barra Parámetros (% del total). Vacío: automático"
+            >
+              <mat-label>Ancho %</mat-label>
+              <input
+                matInput
+                type="number"
+                min="5"
+                max="100"
+                step="5"
+                placeholder="auto"
+                [ngModel]="w.entradaAncho || null"
+                (ngModelChange)="
+                  cambiar('where', i, { entradaAncho: $event >= 5 && $event <= 100 ? $event : 0 })
+                "
+              />
+            </mat-form-field>
+            <label
+              class="pastilla"
+              [class.activa]="w.entradaRequerido"
+              matTooltip="Sin valor, la consulta no se ejecuta"
+            >
+              <input
+                type="checkbox"
+                [checked]="!!w.entradaRequerido"
+                (change)="cambiar('where', i, { entradaRequerido: !w.entradaRequerido })"
+              />
+              Requerido
+            </label>
+            @if ((w.entradaTipo ?? 'texto') === 'select') {
+              <label
+                class="pastilla"
+                [class.activa]="w.entradaMultiple"
+                matTooltip="Elegir varios valores a la vez (filtra con IN)"
+              >
+                <input
+                  type="checkbox"
+                  [checked]="!!w.entradaMultiple"
+                  (change)="cambiar('where', i, { entradaMultiple: !w.entradaMultiple })"
+                />
+                Múltiple
+              </label>
+              <button
+                mat-stroked-button
+                type="button"
+                [class.configurada]="resumenOpciones(w)"
+                (click)="configurarOpciones(i)"
+              >
+                <mat-icon>{{ resumenOpciones(w) ? 'check_circle' : 'settings' }}</mat-icon>
+                {{ resumenOpciones(w) || 'Configurar opciones' }}
+              </button>
+            }
+            @if (w.manual) {
+              <span
+                class="ayuda-variables"
+                matTooltip="En la condición: $_VALOR = los valores elegidos entre paréntesis (para IN); $_DESDE / $_HASTA = cada lado del rango de fechas (NULL si queda vacío)"
+              >
+                <mat-icon>help</mat-icon> $_VALOR · $_DESDE · $_HASTA
+              </span>
+            }
+          </div>
+        }
+      </div>
+    }
+    <span class="botones">
+      <button
+        mat-button
+        type="button"
+        [disabled]="!opcionesCampo().length"
+        (click)="agregarFiltro()"
+      >
+        <mat-icon>filter_alt</mat-icon> Agregar filtro
+      </button>
+      <button mat-button type="button" (click)="agregarCondicion()">
+        <mat-icon>code</mat-icon> Agregar condición SQL
+      </button>
+    </span>
+  </div>
+</ng-template>

@@ -1,21 +1,16 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CERO, dec } from '../prestaciones/redondeo.js';
+import { armarDocumento, SIN_PAGOS } from './nomina-electronica.js';
+import { xmlNominaIndividual } from './nomina-electronica-xml.reglas.js';
+import { dosDecimales, porcentajeFsp } from './nomina-electronica-conceptos.reglas.js';
 import {
-  armarDocumento,
-  cune,
-  dosDecimales,
+  type LiquidacionNe,
+  type PagosEgresoNe,
   type EmisorNe,
   type EmpleadoNe,
-  escaparXml,
   type NominaNe,
-  type LiquidacionNe,
   type NovedadNe,
-  type PagosEgresoNe,
-  SIN_PAGOS,
-  porcentajeFsp,
-  xmlNominaIndividual,
-} from './nomina-electronica.js';
+} from './nomina-electronica.tipos.js';
 import { generacion, periodoNominaDian } from './nomina-electronica.service.js';
 
 const horas = (): NominaNe['horas'] => ({
@@ -369,29 +364,6 @@ describe('pagos por egreso del mes', () => {
     expect(dosDecimales(d.devengados)).toBe('3656547.00');
     expect(dosDecimales(d.comprobante)).toBe('3586151.00');
     expect(d.listo).toBe(true);
-  });
-});
-
-describe('XML', () => {
-  it('escapa los textos y calcula el CUNE con PIN y ambiente', () => {
-    const d = armar([nomina()]);
-    const xml = xmlNominaIndividual(d, emisor, g);
-    expect(xml).toContain('Direccion="Carrera 8 # 1 &amp; 2"');
-    expect(xml).toContain(
-      'PrimerApellido="Pérez" SegundoApellido="O&apos;Neil" PrimerNombre="Ana" OtrosNombres="María"',
-    );
-    const esperado = createHash('sha384')
-      .update('1312026-03-0210:15:00-05:001004500.0070396.00934104.008300756371032456789102123452')
-      .digest('hex');
-    expect(cune(d, emisor, g)).toBe(esperado);
-    expect(xml).toContain(`CUNE="${esperado}"`);
-    expect(xml).toContain('catalogo-vpfe-hab.dian.gov.co');
-    expect(xml).toContain('<DevengadosTotal>1004500.00</DevengadosTotal>');
-    expect(xml).toContain('<ComprobanteTotal>934104.00</ComprobanteTotal>');
-  });
-
-  it('escaparXml', () => {
-    expect(escaparXml(`a&b<c>"d'`)).toBe('a&amp;b&lt;c&gt;&quot;d&apos;');
   });
 });
 

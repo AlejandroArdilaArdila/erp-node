@@ -5,16 +5,9 @@ import { type SQL, sql } from 'drizzle-orm';
 import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import { listaIds } from '../comun/sql.js';
 import { entero, enteroONulo, texto } from '../comun/valores.js';
-import {
-  type CambiosEntrega,
-  type DetalleEntrega,
-  type Entrega,
-  en,
-  ESTADOS_ENTREGA,
-  FORMAS,
-  type Periodo,
-  TIPOS_MEDIDA,
-} from './dotacion.js';
+import { en, ESTADOS_ENTREGA, FORMAS, TIPOS_MEDIDA } from './dotacion.js';
+import { type DetalleEntrega, type Entrega, type Periodo } from './dotacion-actas.reglas.js';
+import { type CambiosEntrega } from './dotacion-entregas.reglas.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;

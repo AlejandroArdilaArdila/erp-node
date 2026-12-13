@@ -5184,6 +5184,24 @@ Correcciones:
 - **Pendiente:** con centros de costo en lo causado no paga y remite a Dolibarr: el egreso libre de
   erp-node aún no lleva el centro de costo por línea (mercaboy no los usa).
 
+#### Pago a entidades: ajuste al peso, mayor valor, cierre de diferencias y PILA (2026-12-11, port de e8e951d)
+
+| Tema                                                                                                                                                                                                                                                                                                                                            | Estado     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| `armarPago` (función pura, port fiel del PHP): diferencia hasta `NOMINA_PAGO_ENT_MARGEN_AJUSTE` (1000) = ajuste al peso (cuenta `NOMINA_PAGO_ENT_CTA_AJUSTE_PESO`); mayor diferencia pide el concepto (MORA, CORRECCION de otro mes, MAYOR_VALOR); faltando la cuenta del concepto la pide y la recuerda. Pruebas con vectores sacados del PHP. | Hecho      |
+| Cerrar diferencia: nota contable (cuenta de recuperación `NOMINA_PAGO_ENT_CTA_RECUPERACION`) con filas CIERRE y `fk_nota`; anular el cierre anula la nota.                                                                                                                                                                                      | Hecho      |
+| Pagar según PILA: compara lo causado con lo liquidado en la PILA del mes por entidad (`ResultadoPila.por_entidad`) y propone el valor.                                                                                                                                                                                                          | Hecho      |
+| Rutas nuevas `pago-entidades/simular`, `/pila`, `/cuentas`, `/cerrar`, `/cierre/:idNota/anular`; la grilla del mes muestra egresos y notas con la columna "Ajustes".                                                                                                                                                                            | Hecho      |
+| **Bug corregido:** erp-node contaba AJUSTE_PESO y MORA como pagado e ignoraba los CIERRE. Ahora solo PAGO/CORRECCION/CIERRE (NULL = PAGO), como el PHP. En mercavil031126 ya había filas AJUSTE_PESO, MORA y CIERRE.                                                                                                                            | Hecho      |
+| Corrige Dolibarr: lo pagado de la entidad se vuelve a leer bajo el candado (pago y cierre) y responde 409 si otro pago entró mientras tanto.                                                                                                                                                                                                    | Hecho      |
+| Corrige Dolibarr: la cuenta de recuperación del cierre se valida (existe, activa, de movimiento).                                                                                                                                                                                                                                               | Hecho      |
+| Notas contables no deja editar ni anular las notas que generó Nómina (vacaciones, cierres de entidades): se gestionan desde Nómina.                                                                                                                                                                                                             | Hecho      |
+| Revertir la nómina cuenta también los cierres (notas) activos como pagos a entidades.                                                                                                                                                                                                                                                           | Hecho      |
+| Columnas `concepto`, `fk_nota`, `observacion` de `llx_nomina_provisiones_pagos`: ya existen en mercavil031126 y mercaboy_erp_24; sin ellas el código paga sin ajustes y avisa.                                                                                                                                                                  | Sin script |
+| Editar el margen y las cuentas en la configuración (sigue en el ERP clásico).                                                                                                                                                                                                                                                                   | Pendiente  |
+| Selector de cuentas compartido para la web (hoy autocompletado local en el panel de pago).                                                                                                                                                                                                                                                      | Pendiente  |
+| Comparador `comparar-nomina-pagos-entidades.mts` actualizado al constructor nuevo; no se volvió a correr (copia la base).                                                                                                                                                                                                                       | Pendiente  |
+
 ### Aplicación web: vacaciones (T6a: comparador y pantalla; reemplaza la pantalla "Liquidar Vacaciones")
 
 Pestaña "Vacaciones" en Nómina (`nomina.empleados.read`; registrar y eliminar con
@@ -6072,6 +6090,59 @@ Pendiente:
 - Las líneas cuyo producto ya no existe (2 por lista en mercavil, fase 2a) ya se pueden eliminar
   desde la web con la lista en borrador.
 
+## Product Manager, fase 4a: órdenes de fabricación sin stock (2026-12-11)
+
+Listado, ficha, crear desde una lista validada, editar cabecera y líneas en borrador, regenerar,
+validar (ref `MOaamm-nnnn`), volver a borrador, cancelar, reabrir, clonar y eliminar desde la web,
+con `mrp.read` / `mrp.write` / `mrp.delete`. Escrituras: `sql/2026-12-10_fabricacion-web.sql`
+(sección fase 4a). Detalle en `docs/product-manager.md`.
+
+Corrige Dolibarr:
+
+- Cantidades 0, negativas o no numéricas: 400; el clásico las guarda.
+- Listas o sublistas con cantidad 0, que no existen o con ciclo: error claro; el clásico falla o se cuelga.
+- Al cambiar la lista, el producto o el tipo, las líneas se generan de nuevo (el clásico deja las anteriores).
+- Producto, bodega, tercero y proyecto deben existir; el fin previsto no puede ser anterior al inicio.
+- Reabrir con consumos o producción deja la orden en curso, no validada.
+- Clonar toma la fecha de hoy y no copia fecha de validación ni usuario que modificó.
+- Eliminar: 409 si tiene consumos, producción u órdenes hijas (el clásico la borra y deja el stock movido).
+- La cantidad escrita en líneas de servicio no se reemplaza por la duración.
+
+Pendiente:
+
+- Ejecutar los GRANT de la fase 4a antes de publicar.
+- ~~Consumir y producir (fase 4b, mueve stock)~~: hecho en la fase 4b.
+- Pestañas Notas, Documentos y Agenda de la orden; PDF de la orden.
+- Si mercavil crea `llx_categorie_mo`, descomentar su GRANT (hoy el clásico no puede eliminar órdenes).
+
+## Product Manager, fase 4b: consumir y producir en órdenes de fabricación (2026-12-11)
+
+En la ficha de una orden validada o en curso, pestaña "Consumir y producir": consumir y producir
+por línea (o todo lo pendiente), agregar líneas, anular un consumo o una producción (devuelve el
+stock), eliminar líneas sin registros, cerrar y cancelar devolviendo el stock. Mueve stock con
+`MovimientosStockService.registrar`; sin asiento contable (como el clásico). Escrituras:
+`sql/2026-12-10_fabricacion-web.sql` (sección fase 4b). Detalle y análisis de bloqueos frente a
+`sp_pos_crear_ticket_v1` en `docs/product-manager.md`.
+
+Corrige Dolibarr:
+
+- Producción en negativo: 400; el clásico hace una "recepción" negativa que baja el stock con tipo entrada.
+- Costo unitario negativo o no numérico: 400; el clásico lo acepta.
+- Enviar con todas las cantidades en 0: 400; el clásico deja la orden "en curso" sin registrar nada.
+- La bodega debe existir en la entidad.
+- Candado por orden y bloqueo de existencias y productos: dos envíos simultáneos no consumen doble.
+
+Pendiente:
+
+- **Antes de publicar: apagar las acciones de escritura de órdenes de fabricación en el ERP
+  clásico** (permiso `mrp` de escritura o botones de producir) y ejecutar los GRANT de la fase 4b.
+- Productos por lotes o series, kits con `PRODUIT_SOUSPRODUITS` y servicios con
+  `STOCK_SUPPORTS_SERVICES`: hoy 409 ("regístrelo en el ERP clásico"); en mercavil no se usan.
+- Costo sugerido sin precio de proveedor ni conversión de horas de servicios (el clásico sí).
+- Asiento contable de la producción (decisión pendiente 1 de `docs/product-manager.md`).
+- Los demás escritores de stock de erp-node bloquean "producto → existencias" y el POS y la 4b
+  "existencias → producto": unificar el orden si aparecen deadlocks (se reintentan).
+
 ## Gastos y viáticos GV1: listado, resumen y ficha de consulta (custom/gastosviaticos)
 
 erp-node muestra el listado (`viaticos_list.php`), las tarjetas de resumen y la ficha
@@ -6221,6 +6292,7 @@ coinciden el viático, la nota con sus movimientos y el asiento, la anulación a
 historial). Corrió con los permisos de producción: no hace falta script nuevo.
 
 Correcciones:
+
 - **Cuenta de anticipos de Contabilidad:** si la cuenta de anticipos de viáticos (o la de un gasto)
   es la de anticipos de clientes o proveedores de Integros › Contabilidad
   (`INTEGROS_CUENTA_ANTICIPO_RECIBOCAJA` / `_EGRESO`), la validación de la nota exige un proveedor
@@ -6237,6 +6309,7 @@ Correcciones:
 - **Entidad:** el viático de otra entidad se podía legalizar o revertir.
 
 Diferencias aceptadas:
+
 - La auditoría de la nota: el PHP la crea en borrador y audita solo la validación; el motor de
   erp-node la audita completa como creada y validada.
 - Un viático no desembolsado responde solo «No se puede legalizar: Solo se legaliza un viático
@@ -6258,6 +6331,7 @@ nómina validada sembrada que ya descontó una cuota). Los permisos sobre las ta
 están en `sql/2026-12-08_nomina-escrituras.sql`: no hace falta script nuevo.
 
 Correcciones:
+
 - **Tipo de nómina por defecto:** sin `TIPO_NOMINA` configurado, el PHP programaba las cuotas por
   quincenas, pero la liquidación de nómina toma mensual por defecto, así que una cuota quincenal
   podía no caer en ninguna nómina o caer dos en la misma. erp-node usa el mismo tipo que la
@@ -6279,6 +6353,7 @@ Comparador: `sql/diagnostico/comparar-viaticos-config.mts` contra las páginas r
 mensajes y la tabla de permisos). No hace falta script de permisos.
 
 Correcciones:
+
 - **Guardado a medias:** con los días de alerta fuera de rango, setup.php ya había guardado las
   cuentas y luego mostraba el error. erp-node revisa todo antes y no guarda nada.
 - **Cuentas que no sirven:** setup.php guardaba cuentas inexistentes, inactivas o con subcuentas y
@@ -6300,6 +6375,7 @@ compra. Comparador: `sql/diagnostico/comparar-bodega-diseno.mts` contra las func
 `sql/2026-12-10_bodega-diseno.sql`.
 
 Correcciones:
+
 - **Código repetido:** el pasillo se identifica por una letra, pero el PHP solo revisaba en el
   navegador que no se repitiera en el almacén; erp-node lo revisa en el servidor.
 - **Quitar un lado con producto:** la revisión de `updateAisleCodeEdit` unía `ubicacion_id` (el
@@ -6333,6 +6409,7 @@ estiba) de un rack del pasillo, y se guarda. Pide «Recepciones». Comparador:
 Decisión del usuario (2026-12-10): en erp-node EWM solo ubica.
 
 Correcciones:
+
 - **Stock contado dos veces:** recibir sumaba la cantidad directo a `llx_product_stock`,
   `llx_product.stock` y `llx_product_batch`, sin movimiento de inventario (sin rastro ni costo
   promedio), aunque en mercaboy el stock ya entra con la recepción de la orden de compra. erp-node
@@ -6363,6 +6440,7 @@ bodegas» o «Almacenados»; mover, «Almacenados». Comparador:
 0 diferencias, 3 esperadas). No hace falta script de permisos (usa el de EW2a).
 
 Correcciones:
+
 - **Mover a otro almacén:** el ERP clásico dejaba mover a un pasillo de otro almacén, con lo que el
   producto quedaba ubicado en un almacén distinto del que tiene su stock. erp-node lo rechaza y pide
   un traslado de inventario.
@@ -6626,16 +6704,16 @@ Nuevo en erp-node: Administración → Control de acceso y Registro de accesos, 
 al iniciar sesión en la web. Necesita `sql/2026-12-11_control-acceso.sql` (crea las tablas
 `llx_iac_*`, la columna `llx_user.ip_bypass` y los GRANT). Todo queda apagado hasta encenderlo.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Tomaba la IP de cabeceras que manda el navegador (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`): cualquiera podía decir que venía de una IP autorizada | Usa la IP que entrega Apache (proxy de confianza solo en el mismo servidor) |
-| Aceptaba máscaras de rango inválidas (`/99`, `/-1`) | Exige 0–32 (IPv4) o 0–128 (IPv6) |
-| «Entrar desde cualquier IP» (`ip_bypass`) solo se podía marcar a administradores, que nunca se bloquean: no servía | Se marca a cualquier usuario |
-| Guardaba `IAC_BLOCK_MESSAGE` pero nunca lo mostraba | Se muestra al bloquear; vacío, el mensaje con la IP |
-| Dejaba encender el control sin ninguna IP, o quitar/desactivar la última, y todos quedaban por fuera | No deja encenderlo sin una IP activa ni quitar la última mientras está encendido |
-| El registro guardaba la hora de la base (UTC en este servidor) | Hora local |
-| «Vaciar registro» borraba todo (TRUNCATE) | «Borrar anteriores al Desde» conserva lo reciente |
-| Revocaba el acceso con el campo adicional `acceso` del usuario | No existe en mercaboy; queda pendiente si se necesita |
+| Comportamiento del ERP clásico                                                                                                                               | erp-node                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Tomaba la IP de cabeceras que manda el navegador (`CF-Connecting-IP`, `X-Real-IP`, `X-Forwarded-For`): cualquiera podía decir que venía de una IP autorizada | Usa la IP que entrega Apache (proxy de confianza solo en el mismo servidor)      |
+| Aceptaba máscaras de rango inválidas (`/99`, `/-1`)                                                                                                          | Exige 0–32 (IPv4) o 0–128 (IPv6)                                                 |
+| «Entrar desde cualquier IP» (`ip_bypass`) solo se podía marcar a administradores, que nunca se bloquean: no servía                                           | Se marca a cualquier usuario                                                     |
+| Guardaba `IAC_BLOCK_MESSAGE` pero nunca lo mostraba                                                                                                          | Se muestra al bloquear; vacío, el mensaje con la IP                              |
+| Dejaba encender el control sin ninguna IP, o quitar/desactivar la última, y todos quedaban por fuera                                                         | No deja encenderlo sin una IP activa ni quitar la última mientras está encendido |
+| El registro guardaba la hora de la base (UTC en este servidor)                                                                                               | Hora local                                                                       |
+| «Vaciar registro» borraba todo (TRUNCATE)                                                                                                                    | «Borrar anteriores al Desde» conserva lo reciente                                |
+| Revocaba el acceso con el campo adicional `acceso` del usuario                                                                                               | No existe en mercaboy; queda pendiente si se necesita                            |
 
 Pendiente para las etapas siguientes: perfiles de horario, usuarios y horarios, «Mi horario», el
 bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 horas».
@@ -6645,16 +6723,16 @@ bloqueo por horario con aviso y cierre al terminar, y el perfil «Acceso 24 hora
 Nuevo en erp-node: Administración → Perfiles de horario, con la semana de cada perfil y la
 franja de cada día (marcaciones esperadas de Control de tiempo). Usa las tablas de IA1.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Guardar un día borraba sus franjas y las creaba con varias peticiones sueltas: un error a la mitad dejaba el día vacío | Todo el día (o los días elegidos) se guarda en una transacción |
-| Solo se editaba un día a la vez | Se puede guardar la misma franja para varios días (p. ej. lunes a viernes) |
-| Entrada/salida obligatorias, descansos en pareja y marcaciones dentro de la franja solo se revisaban en el navegador | Se revisan también en el servidor (también entrada antes de salida y tolerancias 0–600 enteras) |
-| Eliminaba perfiles con usuarios asignados (quedaban sin horario y, con el control por horario encendido, sin poder entrar) o usados por jornadas de nómina | No deja eliminarlos; pide reasignar primero |
-| No había cómo cambiar el nombre ni la descripción del perfil | Se cambian desde la pantalla |
-| Nombres de perfil repetidos | No se repiten |
-| La fecha de creación quedaba en la hora de la base (UTC) | Hora local |
-| Emitía el evento `CambioHorario` por WebSocket | No hay quién lo escuche en erp-node; queda pendiente si se necesita |
+| Comportamiento del ERP clásico                                                                                                                             | erp-node                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Guardar un día borraba sus franjas y las creaba con varias peticiones sueltas: un error a la mitad dejaba el día vacío                                     | Todo el día (o los días elegidos) se guarda en una transacción                                  |
+| Solo se editaba un día a la vez                                                                                                                            | Se puede guardar la misma franja para varios días (p. ej. lunes a viernes)                      |
+| Entrada/salida obligatorias, descansos en pareja y marcaciones dentro de la franja solo se revisaban en el navegador                                       | Se revisan también en el servidor (también entrada antes de salida y tolerancias 0–600 enteras) |
+| Eliminaba perfiles con usuarios asignados (quedaban sin horario y, con el control por horario encendido, sin poder entrar) o usados por jornadas de nómina | No deja eliminarlos; pide reasignar primero                                                     |
+| No había cómo cambiar el nombre ni la descripción del perfil                                                                                               | Se cambian desde la pantalla                                                                    |
+| Nombres de perfil repetidos                                                                                                                                | No se repiten                                                                                   |
+| La fecha de creación quedaba en la hora de la base (UTC)                                                                                                   | Hora local                                                                                      |
+| Emitía el evento `CambioHorario` por WebSocket                                                                                                             | No hay quién lo escuche en erp-node; queda pendiente si se necesita                             |
 
 ## Control de acceso · IA3a Horarios de usuarios y «Mi horario» (users_schedule.php, my_schedule.php)
 
@@ -6662,13 +6740,13 @@ Nuevo en erp-node: Administración → Horarios de usuarios (perfil, horario pro
 encender/apagar) y Personas → Mi horario (cada usuario ve su semana y si está dentro ahora).
 El bloqueo por horario al entrar, el aviso antes del cierre y las opciones de 24 horas van en IA3b.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| Revisaba el horario con la hora de la base (UTC en este servidor): dejaba entrar o bloqueaba cinco horas corrido | Hora local |
-| Guardaba franjas propias a quien tenía perfil; no se usaban y no avisaba | Pide pasar a horario propio primero |
-| Franjas propias encimadas (08–13 y 12–15) | Se rechazan; se guardan varias franjas y varios días de una vez, en una transacción |
-| La fecha del horario quedaba en la hora de la base | Hora local |
-| Listaba también usuarios inactivos | Solo usuarios activos de la entidad |
+| Comportamiento del ERP clásico                                                                                   | erp-node                                                                            |
+| ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Revisaba el horario con la hora de la base (UTC en este servidor): dejaba entrar o bloqueaba cinco horas corrido | Hora local                                                                          |
+| Guardaba franjas propias a quien tenía perfil; no se usaban y no avisaba                                         | Pide pasar a horario propio primero                                                 |
+| Franjas propias encimadas (08–13 y 12–15)                                                                        | Se rechazan; se guardan varias franjas y varios días de una vez, en una transacción |
+| La fecha del horario quedaba en la hora de la base                                                               | Hora local                                                                          |
+| Listaba también usuarios inactivos                                                                               | Solo usuarios activos de la entidad                                                 |
 
 ## Control de acceso · IA3b Bloqueo por horario, aviso y cierre de la sesión (afterLogin, check_session.php, setup.php)
 
@@ -6678,117 +6756,117 @@ el horario; la sesión vence al terminar la franja, la web avisa los últimos mi
 regresiva y al llegar a cero lleva al ingreso con el motivo. Todo apagado hasta que el
 administrador lo encienda.
 
-| Comportamiento del ERP clásico | erp-node |
-| --- | --- |
-| El horario solo se revisaba si el control por IP estaba encendido | Son independientes: cada uno con su interruptor |
-| «Cualquier IP» saltaba también el horario | Solo salta la revisión de IP |
-| Un horario apagado bloqueaba al usuario (no encontraba franjas activas) | Apagado = sin restricción de horario, como dice la pantalla |
-| Dejaba encender el control con usuarios sin horario: quedaban por fuera | No deja, salvo con «Acceso 24 horas» para quien no tenga horario (se les asigna al entrar) |
-| «Todos con 24 horas» era una opción guardada que se aplicaba en cada guardado | Es una acción con confirmación; la opción queda en 0 |
-| La revisión de la sesión usaba la hora de la base (UTC) | Hora local; la cuenta regresiva usa el reloj del servidor |
-| Si el usuario solo tenía acceso un día y ya pasó, no decía el próximo | «Próximo acceso: el próximo viernes de 06:00 a 08:00» |
+| Comportamiento del ERP clásico                                                | erp-node                                                                                   |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| El horario solo se revisaba si el control por IP estaba encendido             | Son independientes: cada uno con su interruptor                                            |
+| «Cualquier IP» saltaba también el horario                                     | Solo salta la revisión de IP                                                               |
+| Un horario apagado bloqueaba al usuario (no encontraba franjas activas)       | Apagado = sin restricción de horario, como dice la pantalla                                |
+| Dejaba encender el control con usuarios sin horario: quedaban por fuera       | No deja, salvo con «Acceso 24 horas» para quien no tenga horario (se les asigna al entrar) |
+| «Todos con 24 horas» era una opción guardada que se aplicaba en cada guardado | Es una acción con confirmación; la opción queda en 0                                       |
+| La revisión de la sesión usaba la hora de la base (UTC)                       | Hora local; la cuenta regresiva usa el reloj del servidor                                  |
+| Si el usuario solo tenía acceso un día y ya pasó, no decía el próximo         | «Próximo acceso: el próximo viernes de 06:00 a 08:00»                                      |
 
 Pendiente menor: alargar o apagar el horario de alguien con la sesión abierta no alarga su
 sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortarlo sí la acorta.
 
 ## Correo CO1: cuentas y proveedores (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| Módulo nuevo de cuentas de correo (SMTP, Microsoft 365 Graph y Google Workspace con cuenta de servicio), tablas propias `llx_erp_correo_*` (script `sql/2026-12-11_correo.sql`). | Hecho |
-| Los secretos (clave SMTP, secreto de la aplicación, llave de la cuenta de servicio) se guardan cifrados con la llave de la instancia y nunca vuelven al navegador. | Hecho |
-| Asignación de la cuenta de envío por tipo de documento, con cuenta por defecto. | Hecho |
-| Los 9 envíos existentes (facturas, presupuestos, retenciones, documento soporte, nómina, desprendibles, dotación, pedidos a terceros) siguen usando `CorreoDolibarrService` (constantes MAIN_MAIL_*) hasta CO4. | Pendiente CO4 |
-| Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5). | Hecho (CO2, CO3 y CO5) |
+| Tema                                                                                                                                                                                                            | Estado                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Módulo nuevo de cuentas de correo (SMTP, Microsoft 365 Graph y Google Workspace con cuenta de servicio), tablas propias `llx_erp_correo_*` (script `sql/2026-12-11_correo.sql`).                                | Hecho                  |
+| Los secretos (clave SMTP, secreto de la aplicación, llave de la cuenta de servicio) se guardan cifrados con la llave de la instancia y nunca vuelven al navegador.                                              | Hecho                  |
+| Asignación de la cuenta de envío por tipo de documento, con cuenta por defecto.                                                                                                                                 | Hecho                  |
+| Los 9 envíos existentes (facturas, presupuestos, retenciones, documento soporte, nómina, desprendibles, dotación, pedidos a terceros) siguen usando `CorreoDolibarrService` (constantes MAIN_MAIL_*) hasta CO4. | Pendiente CO4          |
+| Cola con reintentos e historial (CO2), plantillas (CO3), envío masivo (CO5).                                                                                                                                    | Hecho (CO2, CO3 y CO5) |
 
 ## Correo CO2: cola e historial (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| `CorreoService.encolar()` (API pública del dominio correo): valida destinatarios y tamaño de adjuntos según el proveedor, copia los adjuntos en `DOL_DATA_ROOT/erp_correo/AAAA/MM/<uuid>/` y guarda el envío en `llx_erp_correo_envio`. | Hecho |
-| Cola (`CORREO_COLA`, encendida; cada `CORREO_COLA_INTERVALO_SEGUNDOS`=30 s y al encolar): toma cada envío con un UPDATE condicionado (dos instancias no lo mandan dos veces), reintenta los errores temporales a 1, 5, 30 min y 2 h; al quinto intento o con un error permanente queda «Falló». Un envío «enviando» por más de 10 min vuelve a la cola. | Hecho |
-| Administración › Envíos de correo: historial por fechas, tipo y estado, detalle con el mensaje tal como salió (iframe con sandbox) y descarga de adjuntos, reenviar (crea un envío nuevo) y cancelar pendientes; «Nuevo correo» escrito a mano. | Hecho |
-| Limpieza de adjuntos viejos de `erp_correo` (no se borran por ahora). | Pendiente |
-| Historial en la ficha de cada documento (`CorreoService.deDocumento`) se conecta en CO4. | Pendiente CO4 |
+| Tema                                                                                                                                                                                                                                                                                                                                                    | Estado        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `CorreoService.encolar()` (API pública del dominio correo): valida destinatarios y tamaño de adjuntos según el proveedor, copia los adjuntos en `DOL_DATA_ROOT/erp_correo/AAAA/MM/<uuid>/` y guarda el envío en `llx_erp_correo_envio`.                                                                                                                 | Hecho         |
+| Cola (`CORREO_COLA`, encendida; cada `CORREO_COLA_INTERVALO_SEGUNDOS`=30 s y al encolar): toma cada envío con un UPDATE condicionado (dos instancias no lo mandan dos veces), reintenta los errores temporales a 1, 5, 30 min y 2 h; al quinto intento o con un error permanente queda «Falló». Un envío «enviando» por más de 10 min vuelve a la cola. | Hecho         |
+| Administración › Envíos de correo: historial por fechas, tipo y estado, detalle con el mensaje tal como salió (iframe con sandbox) y descarga de adjuntos, reenviar (crea un envío nuevo) y cancelar pendientes; «Nuevo correo» escrito a mano.                                                                                                         | Hecho         |
+| Limpieza de adjuntos viejos de `erp_correo` (no se borran por ahora).                                                                                                                                                                                                                                                                                   | Pendiente     |
+| Historial en la ficha de cada documento (`CorreoService.deDocumento`) se conecta en CO4.                                                                                                                                                                                                                                                                | Pendiente CO4 |
 
 ## Correo CO3: plantillas (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| Administración › Plantillas de correo sobre `llx_c_email_templates` (las mismas del ERP clásico): por tipo de documento, predeterminada única por tipo, activa, privada («solo para mí»), adjuntar el documento; editor HTML con formato, variables y vista previa con datos de ejemplo. Script `sql/2026-12-11_correo-plantillas.sql` (GRANT). | Hecho |
-| Tipos nuevos de plantilla propios del ERP: `erp_nota_credito_send`, `erp_recibo_caja_send`, `erp_egreso_send`, `erp_general_send`; los demás usan los de Dolibarr (`facture_send`, `propal_send`, `order_send`, `order_supplier_send`, `invoice_supplier_send`, `nomina_send`, `all`). | Hecho |
-| Variables compatibles con las plantillas del ERP clásico: las de Dolibarr (`__THIRDPARTY_NAME__`, `__[MAIN_INFO_SOCIETE_NOM]__`, `__TOTAL_TTC_FMT__`…) y las de la PLANTILLA_FACTURA de integros (`_EMISOR_`, `_VALOR_`…). Los valores se escapan en el HTML (el ERP clásico no los escapaba). | Hecho |
-| Las plantillas de fábrica de Dolibarr (entity 0, nombre «(Clave)», con textos `__(Traducción)__`) no se muestran. | Decisión |
-| Si un tipo no tiene plantilla, `componer` usa una sugerida (diseño propio por tipo). Los envíos reales la usarán desde CO4. | Pendiente CO4 |
+| Tema                                                                                                                                                                                                                                                                                                                                            | Estado        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| Administración › Plantillas de correo sobre `llx_c_email_templates` (las mismas del ERP clásico): por tipo de documento, predeterminada única por tipo, activa, privada («solo para mí»), adjuntar el documento; editor HTML con formato, variables y vista previa con datos de ejemplo. Script `sql/2026-12-11_correo-plantillas.sql` (GRANT). | Hecho         |
+| Tipos nuevos de plantilla propios del ERP: `erp_nota_credito_send`, `erp_recibo_caja_send`, `erp_egreso_send`, `erp_general_send`; los demás usan los de Dolibarr (`facture_send`, `propal_send`, `order_send`, `order_supplier_send`, `invoice_supplier_send`, `nomina_send`, `all`).                                                          | Hecho         |
+| Variables compatibles con las plantillas del ERP clásico: las de Dolibarr (`__THIRDPARTY_NAME__`, `__[MAIN_INFO_SOCIETE_NOM]__`, `__TOTAL_TTC_FMT__`…) y las de la PLANTILLA_FACTURA de integros (`_EMISOR_`, `_VALOR_`…). Los valores se escapan en el HTML (el ERP clásico no los escapaba).                                                  | Hecho         |
+| Las plantillas de fábrica de Dolibarr (entity 0, nombre «(Clave)», con textos `__(Traducción)__`) no se muestran.                                                                                                                                                                                                                               | Decisión      |
+| Si un tipo no tiene plantilla, `componer` usa una sugerida (diseño propio por tipo). Los envíos reales la usarán desde CO4.                                                                                                                                                                                                                     | Pendiente CO4 |
 
 ## Correo CO4a: enviar facturas y notas crédito (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| `EnvioDocumentoService` (dominio correo): servicio común para enviar cualquier documento. El dominio dueño entrega destinatario sugerido, variables y adjuntos posibles; el servicio arma remitente, plantilla (elegida, predeterminada o sugerida), historial del documento y deja el correo en la cola. Panel web reutilizable `erp-enviar-correo` (en panel propio o dentro de la ficha). | Hecho |
-| Ficha de factura y de nota crédito: botón «Enviar» (M) que abre la pestaña «Correo» con Para (correo del tercero), CC/CCO, plantilla, asunto, adjuntos (PDF y ZIP de la DIAN; el ZIP solo se marca si la DIAN la aceptó), mensaje editable con vista previa e historial de envíos. Rutas `GET/POST /api/web/facturas/:id/correo`. | Hecho |
-| Las plantillas de «todos los documentos» (`all`, como la PLANTILLA_FACTURA de integros) se pueden elegir pero no se proponen solas: se propone la del tipo o la sugerida. | Decisión |
-| Una plantilla del ERP clásico sin «adjuntar archivos» deja los adjuntos sin marcar (se pueden marcar a mano). | Decisión |
-| Permiso para enviar: el de ver facturas (`facture.lire`), como Dolibarr sin permisos avanzados. Con `MAIN_USE_ADVANCED_PERMS`, Dolibarr pide `facture.invoice_advance.send`; no se replica todavía. | Pendiente |
-| Si el facturador no entrega el ZIP, el envío se rechaza con su mensaje y no se encola nada (no se envía a medias). | Hecho |
-| El envío del POS (`enviarFactura`, contrato apipos) sigue saliendo por la configuración de correo del ERP clásico y de forma inmediata: pasarlo a la cola cambiaría su respuesta (hoy confirma que salió). Se decide con el equipo del POS. | Pendiente |
-| Sugerir también los correos de los contactos del tercero (están en el dominio terceros, que depende de facturación). | Pendiente |
+| Tema                                                                                                                                                                                                                                                                                                                                                                                         | Estado    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
+| `EnvioDocumentoService` (dominio correo): servicio común para enviar cualquier documento. El dominio dueño entrega destinatario sugerido, variables y adjuntos posibles; el servicio arma remitente, plantilla (elegida, predeterminada o sugerida), historial del documento y deja el correo en la cola. Panel web reutilizable `erp-enviar-correo` (en panel propio o dentro de la ficha). | Hecho     |
+| Ficha de factura y de nota crédito: botón «Enviar» (M) que abre la pestaña «Correo» con Para (correo del tercero), CC/CCO, plantilla, asunto, adjuntos (PDF y ZIP de la DIAN; el ZIP solo se marca si la DIAN la aceptó), mensaje editable con vista previa e historial de envíos. Rutas `GET/POST /api/web/facturas/:id/correo`.                                                            | Hecho     |
+| Las plantillas de «todos los documentos» (`all`, como la PLANTILLA_FACTURA de integros) se pueden elegir pero no se proponen solas: se propone la del tipo o la sugerida.                                                                                                                                                                                                                    | Decisión  |
+| Una plantilla del ERP clásico sin «adjuntar archivos» deja los adjuntos sin marcar (se pueden marcar a mano).                                                                                                                                                                                                                                                                                | Decisión  |
+| Permiso para enviar: el de ver facturas (`facture.lire`), como Dolibarr sin permisos avanzados. Con `MAIN_USE_ADVANCED_PERMS`, Dolibarr pide `facture.invoice_advance.send`; no se replica todavía.                                                                                                                                                                                          | Pendiente |
+| Si el facturador no entrega el ZIP, el envío se rechaza con su mensaje y no se encola nada (no se envía a medias).                                                                                                                                                                                                                                                                           | Hecho     |
+| El envío del POS (`enviarFactura`, contrato apipos) sigue saliendo por la configuración de correo del ERP clásico y de forma inmediata: pasarlo a la cola cambiaría su respuesta (hoy confirma que salió). Se decide con el equipo del POS.                                                                                                                                                  | Pendiente |
+| Sugerir también los correos de los contactos del tercero (están en el dominio terceros, que depende de facturación).                                                                                                                                                                                                                                                                         | Pendiente |
 
 ## Correo CO4b: PDF y envío de recibos de caja y egresos (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| PDF del recibo de caja y del comprobante de egreso (`dowloadPdf` tipos 2 y 1 de integros) portado a erp-node: `GET /api/web/recibos/:id/pdf` y `/api/web/egresos/:id/pdf` con las opciones del diálogo (carta u oficio, 1 o 2 copias, detalle, columna cuenta y, en egresos, la referencia interna, externa o ambas). Comparador `sql/diagnostico/comparar-comprobante-pdf.mts`: 13 casos, cero diferencias, 1 esperada. | Hecho |
-| Ficha del recibo y del egreso: botones «PDF» (D, abre el diálogo de opciones) y «Enviar» (M, panel de correo con la plantilla sugerida o la elegida y el PDF adjunto). Solo en documentos validados. | Hecho |
-| Corrige integros: el asiento del PDF se buscaba solo por `doc_ref`, sin orden; con otro documento de la misma ref (p. ej. una factura) mezclaba sus líneas. erp-node lo busca por `doc_type` y `piece_num` y ordena por `rowid`. | Hecho |
-| Corrige integros: el valor en letras de ICU deja un guion suave invisible en «nove­cientos» (se nota al copiar o buscar el texto del PDF). erp-node lo quita. | Hecho |
-| El correo solo se envía para recibos y egresos validados (409 en borradores y anulados), igual que las facturas. El PDF sí sale para cualquier estado, como en integros. | Decisión |
-| Con 2 copias por hoja y un asiento largo, la segunda copia pasa de la hoja y las firmas quedan una en cada página siguiente (igual que integros). No se cambió para no apartarse del formato; si molesta, conviene pasar la segunda copia completa a otra hoja. | Pendiente |
-| Medición de celdas HTML: una línea con negrita seguida de texto normal suma 0,0395 mm aunque sea la última (medido con TCPDF real); aplica también al PDF de notas contables. | Hecho |
+| Tema                                                                                                                                                                                                                                                                                                                                                                                                                     | Estado    |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- |
+| PDF del recibo de caja y del comprobante de egreso (`dowloadPdf` tipos 2 y 1 de integros) portado a erp-node: `GET /api/web/recibos/:id/pdf` y `/api/web/egresos/:id/pdf` con las opciones del diálogo (carta u oficio, 1 o 2 copias, detalle, columna cuenta y, en egresos, la referencia interna, externa o ambas). Comparador `sql/diagnostico/comparar-comprobante-pdf.mts`: 13 casos, cero diferencias, 1 esperada. | Hecho     |
+| Ficha del recibo y del egreso: botones «PDF» (D, abre el diálogo de opciones) y «Enviar» (M, panel de correo con la plantilla sugerida o la elegida y el PDF adjunto). Solo en documentos validados.                                                                                                                                                                                                                     | Hecho     |
+| Corrige integros: el asiento del PDF se buscaba solo por `doc_ref`, sin orden; con otro documento de la misma ref (p. ej. una factura) mezclaba sus líneas. erp-node lo busca por `doc_type` y `piece_num` y ordena por `rowid`.                                                                                                                                                                                         | Hecho     |
+| Corrige integros: el valor en letras de ICU deja un guion suave invisible en «nove­cientos» (se nota al copiar o buscar el texto del PDF). erp-node lo quita.                                                                                                                                                                                                                                                            | Hecho     |
+| El correo solo se envía para recibos y egresos validados (409 en borradores y anulados), igual que las facturas. El PDF sí sale para cualquier estado, como en integros.                                                                                                                                                                                                                                                 | Decisión  |
+| Con 2 copias por hoja y un asiento largo, la segunda copia pasa de la hoja y las firmas quedan una en cada página siguiente (igual que integros). No se cambió para no apartarse del formato; si molesta, conviene pasar la segunda copia completa a otra hoja.                                                                                                                                                          | Pendiente |
+| Medición de celdas HTML: una línea con negrita seguida de texto normal suma 0,0395 mm aunque sea la última (medido con TCPDF real); aplica también al PDF de notas contables.                                                                                                                                                                                                                                            | Hecho     |
 
 ## Correo CO4c1: órdenes de compra, pedidos de venta y documento soporte (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| Orden de compra: botón «Enviar» (M) en la ficha, con el correo en su pestaña junto al título (`GET/POST /api/web/compras/ordenes/:id/correo`). Propone el correo del proveedor, la plantilla `order_supplier_send` (o la sugerida) y el PDF de la orden. | Hecho |
-| Pedido de venta: botón «Enviar» (E) en la ficha (`GET/POST /api/web/pedidos/:id/correo`), con el correo del cliente, la plantilla `order_send` y el PDF del pedido. | Hecho |
-| Documento soporte y nota de ajuste: el envío pasa de la configuración de correo del ERP clásico (`CorreoDolibarrService`, diálogo con para/asunto/mensaje) a la cola del módulo de correo: cuenta por documento, plantillas `invoice_supplier_send`, CC/CCO, historial y reintentos. Rutas `GET/POST /api/web/compras/facturas/:id/correo` (reemplazan `correo-soporte`). El evento de agenda AC_BILL_SUPPLIER_SENTBYMAIL se registra al encolar, con el remitente de la cuenta. | Hecho |
-| Borradores y documentos cancelados o anulados no se envían por correo (409), igual que facturas, recibos y egresos. | Decisión |
-| Si la orden o el pedido no tienen fecha de entrega, la fila «Entrega esperada» de la plantilla sugerida queda vacía. | Pendiente menor |
-| Presupuestos (CO4c2): su envío actual tiene más funciones (contactos del tercero, tabla de líneas `PROPAL_LINES_TABLE`, enlace de firma en línea, evento y auditoría); se pasa a la cola en una etapa aparte. | Hecho (CO4c2) |
+| Tema                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | Estado          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| Orden de compra: botón «Enviar» (M) en la ficha, con el correo en su pestaña junto al título (`GET/POST /api/web/compras/ordenes/:id/correo`). Propone el correo del proveedor, la plantilla `order_supplier_send` (o la sugerida) y el PDF de la orden.                                                                                                                                                                                                                         | Hecho           |
+| Pedido de venta: botón «Enviar» (E) en la ficha (`GET/POST /api/web/pedidos/:id/correo`), con el correo del cliente, la plantilla `order_send` y el PDF del pedido.                                                                                                                                                                                                                                                                                                              | Hecho           |
+| Documento soporte y nota de ajuste: el envío pasa de la configuración de correo del ERP clásico (`CorreoDolibarrService`, diálogo con para/asunto/mensaje) a la cola del módulo de correo: cuenta por documento, plantillas `invoice_supplier_send`, CC/CCO, historial y reintentos. Rutas `GET/POST /api/web/compras/facturas/:id/correo` (reemplazan `correo-soporte`). El evento de agenda AC_BILL_SUPPLIER_SENTBYMAIL se registra al encolar, con el remitente de la cuenta. | Hecho           |
+| Borradores y documentos cancelados o anulados no se envían por correo (409), igual que facturas, recibos y egresos.                                                                                                                                                                                                                                                                                                                                                              | Decisión        |
+| Si la orden o el pedido no tienen fecha de entrega, la fila «Entrega esperada» de la plantilla sugerida queda vacía.                                                                                                                                                                                                                                                                                                                                                             | Pendiente menor |
+| Presupuestos (CO4c2): su envío actual tiene más funciones (contactos del tercero, tabla de líneas `PROPAL_LINES_TABLE`, enlace de firma en línea, evento y auditoría); se pasa a la cola en una etapa aparte.                                                                                                                                                                                                                                                                    | Hecho (CO4c2)   |
 
 ## Correo CO4c2: presupuestos por la cola (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| El envío del presupuesto deja la configuración de correo del ERP clásico (`CorreoDolibarrService`, diálogo propio con remitente usuario/empresa/robot) y pasa al panel común y a la cola: cuenta del tipo «Presupuestos», plantillas `propal_send`, CC/CCO, historial y reintentos. Rutas `GET/POST /api/web/presupuestos/:id/correo` con el contrato del módulo de correo. | Hecho |
-| Se conservan las variables del ERP clásico (`__PROPAL_LINES_TABLE__`, `__ONLINE_SIGN_BUTTON__`, `__ONLINE_SIGN_URL__`, `__TOTAL_TTC_FMT__`, `__SENDEREMAIL_SIGNATURE__`…), los destinatarios por defecto (contactos externos del presupuesto o, si no hay, el cliente), la copia oculta automática `MAIN_MAIL_AUTOCOPY_PROPOSAL_TO`, el evento AC_PROPAL_SENTBYMAIL con sus contactos y la auditoría. | Hecho |
-| Sin URL pública del ERP clásico, el botón y el enlace de firma en línea quedan vacíos (antes la variable podía quedar escrita en el correo). | Corrección |
-| Plantillas del ERP clásico en texto plano (sin HTML): ahora pasan a párrafos HTML al componer el correo (antes perdían los saltos de línea en la cola). Aplica a todos los documentos. | Corrección |
-| El remitente ya no se elige entre usuario, empresa y robot: sale la cuenta asignada a presupuestos en Administración › Correo (o la predeterminada). El evento de agenda muestra esa dirección como remitente. | Decisión |
-| El evento y la auditoría se registran al encolar; si el proveedor rechaza el correo, el historial del panel lo muestra como fallido y se puede reenviar. | Decisión |
+| Tema                                                                                                                                                                                                                                                                                                                                                                                                  | Estado     |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| El envío del presupuesto deja la configuración de correo del ERP clásico (`CorreoDolibarrService`, diálogo propio con remitente usuario/empresa/robot) y pasa al panel común y a la cola: cuenta del tipo «Presupuestos», plantillas `propal_send`, CC/CCO, historial y reintentos. Rutas `GET/POST /api/web/presupuestos/:id/correo` con el contrato del módulo de correo.                           | Hecho      |
+| Se conservan las variables del ERP clásico (`__PROPAL_LINES_TABLE__`, `__ONLINE_SIGN_BUTTON__`, `__ONLINE_SIGN_URL__`, `__TOTAL_TTC_FMT__`, `__SENDEREMAIL_SIGNATURE__`…), los destinatarios por defecto (contactos externos del presupuesto o, si no hay, el cliente), la copia oculta automática `MAIN_MAIL_AUTOCOPY_PROPOSAL_TO`, el evento AC_PROPAL_SENTBYMAIL con sus contactos y la auditoría. | Hecho      |
+| Sin URL pública del ERP clásico, el botón y el enlace de firma en línea quedan vacíos (antes la variable podía quedar escrita en el correo).                                                                                                                                                                                                                                                          | Corrección |
+| Plantillas del ERP clásico en texto plano (sin HTML): ahora pasan a párrafos HTML al componer el correo (antes perdían los saltos de línea en la cola). Aplica a todos los documentos.                                                                                                                                                                                                                | Corrección |
+| El remitente ya no se elige entre usuario, empresa y robot: sale la cuenta asignada a presupuestos en Administración › Correo (o la predeterminada). El evento de agenda muestra esa dirección como remitente.                                                                                                                                                                                        | Decisión   |
+| El evento y la auditoría se registran al encolar; si el proveedor rechaza el correo, el historial del panel lo muestra como fallido y se puede reenviar.                                                                                                                                                                                                                                              | Decisión   |
 
 ## Correo CO4d: nómina por la cola (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| Los desprendibles por correo (Nómina › Liquidaciones › Enviar por correo) dejan la configuración de correo del ERP clásico (`CorreoDolibarrService`) y pasan a la cola del módulo de correo: cuenta del tipo «Nómina» de Administración › Correo (o la predeterminada), reintentos e historial; cada envío lleva el lote `desprendibles-<id>`. Se conservan plantillas `nomina_send`, variables, copia y el historial de la liquidación. | Hecho |
-| El selector «Sale desde» ya no ofrece usuario, empresa y robot: muestra la cuenta de nómina. Sin cuenta activa, el envío responde «No hay una cuenta de correo activa para nómina: configúrela en Administración › Correo.». | Decisión |
-| La respuesta por empleado pasa de «Enviado» a «En cola»: el resultado final (enviado o fallido, con reintentos) se ve en Administración › Correo. El historial de la liquidación se registra al encolar. | Decisión |
-| Las rutas duplicadas de desprendibles (`/api/web/nomina/desprendibles/nominas/:id/correo`, de la mezcla de Yeison, que la web no usa) cambian igual para no dejar dos caminos de correo. | Hecho |
-| Los avisos de entrega de dotación también salen por la cola (tipo «Nómina»). | Hecho |
+| Tema                                                                                                                                                                                                                                                                                                                                                                                                                                     | Estado   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| Los desprendibles por correo (Nómina › Liquidaciones › Enviar por correo) dejan la configuración de correo del ERP clásico (`CorreoDolibarrService`) y pasan a la cola del módulo de correo: cuenta del tipo «Nómina» de Administración › Correo (o la predeterminada), reintentos e historial; cada envío lleva el lote `desprendibles-<id>`. Se conservan plantillas `nomina_send`, variables, copia y el historial de la liquidación. | Hecho    |
+| El selector «Sale desde» ya no ofrece usuario, empresa y robot: muestra la cuenta de nómina. Sin cuenta activa, el envío responde «No hay una cuenta de correo activa para nómina: configúrela en Administración › Correo.».                                                                                                                                                                                                             | Decisión |
+| La respuesta por empleado pasa de «Enviado» a «En cola»: el resultado final (enviado o fallido, con reintentos) se ve en Administración › Correo. El historial de la liquidación se registra al encolar.                                                                                                                                                                                                                                 | Decisión |
+| Las rutas duplicadas de desprendibles (`/api/web/nomina/desprendibles/nominas/:id/correo`, de la mezcla de Yeison, que la web no usa) cambian igual para no dejar dos caminos de correo.                                                                                                                                                                                                                                                 | Hecho    |
+| Los avisos de entrega de dotación también salen por la cola (tipo «Nómina»).                                                                                                                                                                                                                                                                                                                                                             | Hecho    |
 
 ## Correo CO5a: envío masivo (2026-12-11)
 
-| Tema | Estado |
-| --- | --- |
-| Envío masivo desde el listado de facturas de venta: casillas de selección y «Enviar por correo» (M) abren un panel común (`erp-envio-masivo`) con cuenta, plantilla, CC/CCO para todos y adjuntos; cada factura sale a su cliente con sus propios datos, en un lote de la cola (`lote` en `llx_erp_correo_envio`). Usa las rutas de cada documento (`GET/POST <ruta>/:id/correo`), con sus permisos y reglas. | Hecho |
-| Avance del lote: `GET /api/web/correo/lotes/:lote` (cada usuario ve sus correos; el administrador, todos) con conteo por estado; la pantalla lo sigue hasta que no queda nada en cola. Los documentos sin correo se omiten y se muestran como tales. | Hecho |
-| Máximo 200 documentos por envío (cada uno genera su PDF). El envío corre en el navegador: si se cierra el panel a mitad, se detiene; lo ya encolado sigue saliendo. | Decisión |
-| ZIP de la DIAN en el masivo: solo en los documentos que la DIAN ya aceptó (igual que en el envío uno por uno). | Decisión |
-| Vista guardada de grillas: la columna de casillas de selección quedaba al final (fuera de la vista) en las grillas con vista guardada; ahora va siempre primero. El clic en la casilla ya no abre la ficha. Aplica a todos los listados. | Corrección |
-| CO5b: el mismo envío masivo en recibos de caja, egresos, órdenes de compra, documento soporte (listado de facturas de proveedor), pedidos y presupuestos. La casilla y el botón son un componente común (`erp-boton-envio-masivo`), según la regla de componentes compartidos. | Hecho |
-| En el listado de facturas de proveedor solo se envían los documentos soporte; si se eligen facturas normales, el panel lo avisa con el mensaje de la ruta («… no es un documento soporte»). Lo mismo con presupuestos en borrador. | Decisión |
+| Tema                                                                                                                                                                                                                                                                                                                                                                                                          | Estado     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| Envío masivo desde el listado de facturas de venta: casillas de selección y «Enviar por correo» (M) abren un panel común (`erp-envio-masivo`) con cuenta, plantilla, CC/CCO para todos y adjuntos; cada factura sale a su cliente con sus propios datos, en un lote de la cola (`lote` en `llx_erp_correo_envio`). Usa las rutas de cada documento (`GET/POST <ruta>/:id/correo`), con sus permisos y reglas. | Hecho      |
+| Avance del lote: `GET /api/web/correo/lotes/:lote` (cada usuario ve sus correos; el administrador, todos) con conteo por estado; la pantalla lo sigue hasta que no queda nada en cola. Los documentos sin correo se omiten y se muestran como tales.                                                                                                                                                          | Hecho      |
+| Máximo 200 documentos por envío (cada uno genera su PDF). El envío corre en el navegador: si se cierra el panel a mitad, se detiene; lo ya encolado sigue saliendo.                                                                                                                                                                                                                                           | Decisión   |
+| ZIP de la DIAN en el masivo: solo en los documentos que la DIAN ya aceptó (igual que en el envío uno por uno).                                                                                                                                                                                                                                                                                                | Decisión   |
+| Vista guardada de grillas: la columna de casillas de selección quedaba al final (fuera de la vista) en las grillas con vista guardada; ahora va siempre primero. El clic en la casilla ya no abre la ficha. Aplica a todos los listados.                                                                                                                                                                      | Corrección |
+| CO5b: el mismo envío masivo en recibos de caja, egresos, órdenes de compra, documento soporte (listado de facturas de proveedor), pedidos y presupuestos. La casilla y el botón son un componente común (`erp-boton-envio-masivo`), según la regla de componentes compartidos.                                                                                                                                | Hecho      |
+| En el listado de facturas de proveedor solo se envían los documentos soporte; si se eligen facturas normales, el panel lo avisa con el mensaje de la ruta («… no es un documento soporte»). Lo mismo con presupuestos en borrador.                                                                                                                                                                            | Decisión   |
 
 ## Correo: envíos restantes a la cola (2026-12-11)
 
@@ -6798,3 +6876,44 @@ sesión (vence en la hora que tenía; se avisa antes y vuelve a entrar). Acortar
 | Mensaje de pedido: la respuesta a la app es la misma en los dos caminos (contrato). Con la cola, `ok: true` significa que quedó en la cola, no que salió; un correo de destino inválido ahora responde su motivo («… no es un correo válido») en vez del error genérico del servidor de correo. | Decisión |
 | Solicitudes de certificados: se quitó «Enviar desde: mi correo». La cola sale siempre por la cuenta configurada; sin cuenta, por el correo de la empresa. Si se necesita que respondan al usuario, se configura «Responder a» en la cuenta de «Otros avisos». El campo `remitente` se acepta y se ignora. | Decisión |
 | Envío de facturas desde el POS (`envio-factura`): sigue por el correo del ERP clásico; pendiente decidir con el usuario. | Pendiente |
+
+## Informes · Generador de informes (custom/informes/consulta_dinamica.php)
+
+Nuevo en erp-node: Informes → Informes personalizados → Generador de informes, con diagrama,
+constructor, editor SQL, consultas guardadas (las mismas de Dolibarr) y las opciones de «Más
+opciones»: Organizar menús, Consulta Inteligente (IA, F7), Consultas predeterminadas (F3) y
+Diccionario (F4).
+
+| Comportamiento del ERP clásico                                                                                    | erp-node                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cualquier usuario del generador cambiaba el diccionario de datos de todos                                         | Solo un administrador o quien tenga «Actualizar todas las consultas»; los demás lo consultan                                                                       |
+| Un campo del diccionario marcado como oculto, sin otros datos, se borraba (y volvía a verse)                      | Se conserva como oculto                                                                                                                                            |
+| Cualquier usuario creaba, renombraba o borraba carpetas del menú Informes                                         | Solo un administrador o quien tenga «Actualizar todas las consultas»; mover una consulta sigue siendo del autor (o de esos usuarios)                               |
+| La IA recibía el diccionario completo y podía generar SQL con credenciales (`pass`, `api_key`, tablas de tokens…) | Tablas y columnas protegidas no se envían al modelo y el SQL que las use se rechaza                                                                                |
+| La IA guardaba caché de respuestas y usaba la biblioteca de ejemplos                                              | Igual: caché (`llx_informes_cd_ia_cache`, se puede saltar con «Sin caché» o vaciar) y hasta 8 ejemplos relevantes; los ejemplos con tablas protegidas no se envían |
+| Cualquier usuario editaba reglas, ejemplos y relaciones de la IA                                                  | Solo un administrador o quien tenga «Actualizar todas las consultas»; el historial lo borra su autor o un administrador                                            |
+| «Probar SQL» ejecutaba el SQL editado a mano                                                                      | Solo administradores (vista previa de solo lectura)                                                                                                                |
+| Reglas de la IA sin límite de largo                                                                               | Hasta 10 000 caracteres (hay reglas reales de 3 606)                                                                                                               |
+| Exportar/importar la configuración de la IA | No migrado |
+| «Generar diccionario con IA» era un lote para todas las tablas que escribía directo en la base | «Completar con IA» por tabla: llena solo lo vacío (o reemplaza si el usuario confirma) y no guarda hasta «Guardar»; solo administradores o «Actualizar todas las consultas» |
+| El SQL de la IA lo ejecutaba el navegador como SQL libre                                                          | Vista previa de solo lectura en el servidor (15 s, 100 filas); abrirlo en el editor SQL es solo de administradores                                                 |
+| Plantillas «desde URL con IA» en Consultas predeterminadas                                                        | No migrado; se listan las plantillas ya guardadas (SQL, para administradores)                                                                                      |
+| Eliminar una consulta con menú la quitaba también del menú                                                        | Hay que sacarla del menú primero («Organizar menús»)                                                                                                               |
+| apipos (y antes erp-node) ignoraba el HAVING y la condición extra del ON de las consultas del constructor: devolvían filas que la consulta excluye, en el generador y en la App | Se aplican como en Dolibarr (validados igual que los filtros manuales). Puede cambiar el resultado en la App de consultas que los usan: ahora coincide con Dolibarr |
+| `getEntity('…')` en el SQL fallaba fuera de Dolibarr («FUNCTION getEntity does not exist») | Se resuelve a la entidad 1 antes de ejecutar, en el generador y en la App |
+| «Usar en el editor» (IA) e «Importar SQL»: convertía al constructor con los alias de tabla sin traducir dentro de las expresiones (fallaba al ejecutar) | Detecta Dinámica o SQL, deja elegir, traduce los alias y el servidor arma la consulta antes de cargarla; si no puede, la abre en SQL |
+| Modo SQL: Procedimiento | No migrado: aquí no se usan procedimientos |
+| apipos (y antes erp-node) rechazaba las consultas SQL que empiezan con `WITH` (CTE) y las que tenían palabras como 'Do' o 'Leído' dentro de un texto: «El SQL no es un SELECT puro» (p. ej. «Nómina: resumen por empleado», «Movimientos diarios», «Anomalías de Stock») | Revisión igual a la de Dolibarr: acepta `WITH … SELECT` y no mira dentro de textos ni nombres. Sigue rechazando escrituras y varias sentencias; además todo corre en una transacción de solo lectura. Afecta también a la App: esas consultas ahora se ejecutan |
+| Filtros de Entrada con condición manual: `$_VALOR`, `$_DESDE` y `$_HASTA` no se reemplazaban (la consulta fallaba) | Se reemplazan como en Dolibarr: `$_VALOR` = lista de valores elegidos para `IN`; `$_DESDE`/`$_HASTA` = cada lado del rango (NULL si queda vacío). También en la App |
+| «Columnas del resultado» con formato «Enlace/HTML»: Dolibarr pintaba el HTML tal cual (un dato con `<img onerror=…>` ejecutaba código) | Se limpia el HTML antes de mostrarlo (los enlaces y el formato se conservan) |
+| El PDF del «Formato PDF» lo armaba TCPDF en Dolibarr; las imágenes y fondos subidos viven en documents/informes/pdf_imagenes y pdf_fondos | El PDF lo arma erp-node (pdfkit) con el mismo formato guardado. Las imágenes/fondos subidos se leen y guardan en la misma carpeta de DOL_DOCUMENTS_ROOT: **en un servidor sin esa carpeta (hoy mercaboy) no aparecen y no se pueden subir**; los tres fondos incluidos sí. Falta: «Subir PDF de fondo» (se sube PNG) |
+| Subconsulta: Dolibarr ejecutaba el SQL de la subconsulta que mandaba el navegador, con los valores de la fila pegados al texto | erp-node arma el SQL en el servidor: con la consulta guardada usa su subconsulta; probar una sin guardar es solo para administradores. Los valores `$_PADRE_…` se escapan. Falta el PDF «con subconsulta» (detalle por fila en el PDF) |
+| Envío de correo: el cuerpo era HTML (CKEditor) y el PDF lo subía el navegador en base64 | El cuerpo es texto (se escapa; los saltos de línea se respetan) y el PDF lo genera el servidor con el «Formato PDF». Máximo 50 destinatarios y 20 en copia; los errores del SMTP no se muestran (quedan en el registro). Los destinatarios salen de una columna de correos del resultado o se escriben; falta tomarlos de los terceros (llx_societe) |
+| Reporte IA: Dolibarr ejecutaba el SQL que mandaba el navegador (`cd_reporte_ia_generar`) y mandaba todas las filas a la IA | erp-node ejecuta la consulta en el servidor con los permisos del usuario (hasta 1000 filas; a la IA van las que caben en ~60.000 caracteres). Respeta «IA solo para administradores». Los tipos «por defecto» solo los cambia un administrador. El historial no guarda las gráficas (el PDF guardado sale sin ellas). **Requiere los GRANT nuevos de `sql/2026-12-11_generador-informes.sql`** (tipos e historial) |
+
+Organizar menús escribe `llx_menu` igual que `Menubase::create` de Dolibarr (mismas columnas,
+`perms` y `enabled`), en una transacción con el cambio de la consulta o la carpeta.
+
+La tabla de caché de la IA no existía en mercaboy: se creó con `sql/2026-12-11_generador-informes.sql`
+(solo el `CREATE TABLE`). En otros clientes hay que correr el script, incluidos los `GRANT` para
+`erp_node` (cambiar el nombre de la base).

@@ -174,6 +174,14 @@ describe('generarPila', () => {
     });
     expect(r.avisos).toEqual([]);
     expect(r.nombre_archivo).toBe('Febrero_2026_JOSEMARIASAS_Pila.txt');
+    // Valor por entidad para "Pagar según PILA": los mismos aportes redondeados del archivo
+    expect(r.por_entidad?.entidades.map((x) => [x.code, x.id, x.valor.toString()])).toEqual([
+      ['AFP', 97, '281600'],
+      ['EPS', 54, '70400'],
+      ['ARL', 7, '9200'],
+      ['CAJA', 37, '70400'],
+    ]);
+    expect(r.por_entidad?.parafiscales.toString()).toBe('0');
   });
 
   it('una incapacidad común sale en su propia línea, sin ARL ni caja, y el ingreso solo en la primera', () => {

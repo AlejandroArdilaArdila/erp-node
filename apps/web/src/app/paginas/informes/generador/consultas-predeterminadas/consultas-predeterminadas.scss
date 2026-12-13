@@ -1,0 +1,71 @@
+.barra {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+  .buscar {
+    width: 20rem;
+  }
+}
+.nota {
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+.tarjetas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.75rem;
+  width: min(64rem, 88vw);
+}
+.tarjeta {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.9rem;
+  text-align: left;
+  font: inherit;
+  color: var(--mat-sys-on-surface);
+  background: var(--mat-sys-surface-container-low);
+  border: 1px solid var(--mat-sys-outline-variant);
+  border-radius: 0.75rem;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+  &:hover:not(:disabled),
+  &:focus-visible {
+    outline: none;
+    border-color: var(--mat-sys-primary);
+    background: var(--mat-sys-surface-container);
+  }
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+.icono {
+  color: var(--mat-sys-primary);
+  flex: none;
+}
+.textos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.descripcion {
+  font-size: 0.85rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+.detalle {
+  font-size: 0.75rem;
+  color: var(--mat-sys-on-surface-variant);
+}
+.vacio {
+  color: var(--mat-sys-on-surface-variant);
+}
+.error {
+  display: flex;
+  gap: 0.4rem;
+  color: var(--mat-sys-error);
+}

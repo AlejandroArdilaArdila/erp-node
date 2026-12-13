@@ -2,15 +2,17 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { validarConsulta } from '@erp/database';
 import { Decimal } from '@erp/shared';
 import { entero, texto } from '../comun/valores.js';
-import { enteroPhp, flotante, miles } from './liquidacion.js';
+import { enteroPhp, flotante } from './liquidacion.js';
+import { miles } from './liquidacion-historial.reglas.js';
+import { LiquidacionConsultasRepositorio } from './liquidacion-consultas.repositorio.js';
+import { LiquidacionRepositorio } from './liquidacion.repositorio.js';
 import {
   CAMPOS_DETALLE,
   CAMPOS_HISTORIAL,
   CAMPOS_HISTORIAL_CAMPOS,
   CAMPOS_LIQUIDACIONES,
   CAMPOS_LOG,
-  LiquidacionRepositorio,
-} from './liquidacion.repositorio.js';
+} from './liquidacion.sql.js';
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj =>
@@ -106,13 +108,16 @@ export function filaDetalleNomina(o: Record<string, unknown>): Record<string, un
  */
 @Injectable()
 export class NominasConsultasService {
-  constructor(private readonly repo: LiquidacionRepositorio) {}
+  constructor(
+    private readonly repo: LiquidacionRepositorio,
+    private readonly consultas: LiquidacionConsultasRepositorio,
+  ) {}
 
   /** listNominas: liquidaciones del año y mes (0 = todos). */
   async liquidaciones(cuerpo: unknown): Promise<PaginaNomina<Record<string, unknown>>> {
     const [p, resto] = partir(cuerpo, ['year', 'month']);
     const c = validarConsulta(CAMPOS_LIQUIDACIONES, resto);
-    const { filas, total } = await this.repo.liquidaciones(
+    const { filas, total } = await this.consultas.liquidaciones(
       enteroPhp(p.year),
       enteroPhp(p.month),
       c,
@@ -172,7 +177,7 @@ export class NominasConsultasService {
     if (id <= 0) throw new BadRequestException({ error: 'idNomina es obligatorio.' });
     const c = validarConsulta(CAMPOS_DETALLE, { cantidad: 100, ...resto });
     const sinEgreso = p.soloSinEgreso === true || p.soloSinEgreso === 1 || p.soloSinEgreso === '1';
-    const { filas, total } = await this.repo.detalle(id, sinEgreso, c);
+    const { filas, total } = await this.consultas.detalle(id, sinEgreso, c);
     const totales = new Map<string, Decimal>(TOTALES_DETALLE.map(([k]) => [k, Decimal.CERO]));
     const rowData = filas.map((o) => {
       for (const [k, col] of TOTALES_DETALLE)
@@ -196,7 +201,7 @@ export class NominasConsultasService {
   } | null> {
     const l = await this.repo.liquidacion(id);
     if (!l) return null;
-    const { filas } = await this.repo.detalle(id, false, null);
+    const { filas } = await this.consultas.detalle(id, false, null);
     return {
       liquidacion: Object.fromEntries(Object.entries(l).map(([k, v]) => [k, texto(v)])),
       filas: filas.map(filaDetalleNomina),
@@ -206,7 +211,7 @@ export class NominasConsultasService {
   /** getLiquidacionHistorial: quién creó, editó o eliminó cada liquidación. */
   async historial(cuerpo: unknown): Promise<PaginaNomina<Record<string, unknown>>> {
     const c = validarConsulta(CAMPOS_HISTORIAL, cuerpo);
-    const { filas, total } = await this.repo.historial(c);
+    const { filas, total } = await this.consultas.historial(c);
     return {
       count: total,
       rowData: filas.map((o) => ({
@@ -229,10 +234,10 @@ export class NominasConsultasService {
     const c = validarConsulta(CAMPOS_HISTORIAL_CAMPOS, resto);
     const idHistorial = Math.max(0, enteroPhp(p.fk_historial));
     const [historial, conFkHistorial] = await Promise.all([
-      idHistorial > 0 ? this.repo.filaHistorial(idHistorial) : Promise.resolve(null),
+      idHistorial > 0 ? this.consultas.filaHistorial(idHistorial) : Promise.resolve(null),
       this.repo.existeColumna('nomina_liquidador_historial_campos', 'fk_historial'),
     ]);
-    const { filas, total } = await this.repo.historialCampos(
+    const { filas, total } = await this.consultas.historialCampos(
       { idLiquidacion: enteroPhp(p.fk_liquidacion), idHistorial, historial, conFkHistorial },
       c,
     );
@@ -252,7 +257,7 @@ export class NominasConsultasService {
   /** logingActions: el log de acciones de los usuarios (llx_user_historial). */
   async logs(cuerpo: unknown): Promise<PaginaNomina<Record<string, unknown>>> {
     const c = validarConsulta(CAMPOS_LOG, cuerpo);
-    const { filas, total } = await this.repo.logs(c);
+    const { filas, total } = await this.consultas.logs(c);
     return {
       count: total,
       rowData: filas.map((o) => ({
@@ -273,7 +278,7 @@ export class NominasConsultasService {
     liquidadas: number;
     neto_liquidado: string;
   }> {
-    const o = await this.repo.estadisticas(anio);
+    const o = await this.consultas.estadisticas(anio);
     return {
       total: entero(o.total),
       borradores: entero(o.borradores),

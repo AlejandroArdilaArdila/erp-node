@@ -175,7 +175,21 @@ export interface ResultadoPila {
   borrador?: boolean;
   aportes_empleador?: { pension: number; caja: number; arl: number };
   aportes_por_empleado?: Record<number, AportesEmpleadoPila>;
+  /**
+   * Valor de la planilla por entidad (rowid del diccionario), ya redondeado como en el archivo:
+   * AFP = pensión + fondo de solidaridad; EPS, ARL y caja su aporte. Lo usa "Pagar según PILA"
+   * (las 'lineas' de PilaArchivo::generar agrupadas por afp/eps/arl/caja). No va en la respuesta.
+   */
+  por_entidad?: AportesPorEntidadPila;
   resumen: ResumenPila | null;
+}
+
+export interface AportesPorEntidadPila {
+  entidades: Array<{ id: number; code: string; nombre: string; valor: Decimal }>;
+  /** Aportes de empleados sin entidad asignada, por tipo. */
+  sinEntidad: Array<{ code: string; valor: Decimal }>;
+  /** SENA + ICBF de la planilla (la nómina no los causa). */
+  parafiscales: Decimal;
 }
 
 const DOCE = dec('0.12');
@@ -302,6 +316,13 @@ export function generarPila(e: EntradaPila): ResultadoPila {
   const usoArl = new Map<string, number>();
   const lineas: LineaPila[] = [];
   const aportes = { pension: CERO, caja: CERO, arl: CERO };
+  const nombresEntidad = new Map(e.entidades.map((x) => [x.id, x.descripcion.trim()]));
+  const porEntidad = new Map<
+    number,
+    { id: number; code: string; nombre: string; valor: Decimal }
+  >();
+  const sinEntidad = new Map<string, Decimal>();
+  let parafiscales = CERO;
   const porEmpleado = new Map<
     number,
     {
@@ -636,6 +657,35 @@ export function generarPila(e: EntradaPila): ResultadoPila {
         horas: t === '' ? Math.round(s.dias * cfg.horasDia) : 0,
         actividad: cfg.actividadArl,
       });
+      // Valor de la planilla por entidad (Pagar según PILA)
+      const ultima = lineas[lineas.length - 1];
+      const porTipo: Array<[string, number, Decimal]> = [
+        [
+          'AFP',
+          pensionado ? 0 : emp.idAfp,
+          ultima.cotizacionPension.sumar(ultima.fspSolidaridad).sumar(ultima.fspSubsistencia),
+        ],
+        ['EPS', emp.idEps, ultima.cotizacionSalud],
+        ['ARL', emp.idArl, ultima.cotizacionArl],
+        ['CAJA', emp.idCaja, ultima.valorCcf],
+      ];
+      for (const [code, id, v] of porTipo) {
+        if (!v.mayorQue(CERO)) continue;
+        if (!(id > 0)) {
+          sinEntidad.set(code, (sinEntidad.get(code) ?? CERO).sumar(v));
+          continue;
+        }
+        const pe = porEntidad.get(id) ?? {
+          id,
+          code,
+          nombre: nombresEntidad.get(id) ?? '',
+          valor: CERO,
+        };
+        pe.code = code;
+        pe.valor = pe.valor.sumar(v);
+        porEntidad.set(id, pe);
+      }
+      parafiscales = parafiscales.sumar(ultima.valorSena).sumar(ultima.valorIcbf);
       // Parte del empleador (sin redondear), para cuadrar contra Provisiones
       const pen = tarPen.mayorQue(CERO) ? ibc.multiplicar(DOCE) : CERO;
       const caja = ibcCcf.multiplicar(tarCcf);
@@ -723,6 +773,11 @@ export function generarPila(e: EntradaPila): ResultadoPila {
         },
       ]),
     ),
+    por_entidad: {
+      entidades: [...porEntidad.values()],
+      sinEntidad: [...sinEntidad].map(([code, valor]) => ({ code, valor })),
+      parafiscales,
+    },
     resumen: {
       cotizantes,
       lineas: lineas.length,

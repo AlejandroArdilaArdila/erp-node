@@ -12,6 +12,7 @@ import { NominaDotacionWebController } from './nomina-dotacion-web.controller.js
 import { NominaFamiliaWebController } from './nomina-familia-web.controller.js';
 import { NominaHorasExtraWebController } from './nomina-horas-extra-web.controller.js';
 import { NominaJornadaWebController } from './nomina-jornada-web.controller.js';
+import { NominaLibroVacacionesWebController } from './nomina-libro-vacaciones-web.controller.js';
 import { NominaLiquidacionContratoWebController } from './nomina-liquidacion-contrato-web.controller.js';
 import { NominaLiquidacionDatosWebController } from './nomina-liquidacion-datos-web.controller.js';
 import { NominaLiquidacionWebController } from './nomina-liquidacion-web.controller.js';
@@ -37,6 +38,7 @@ const CONTROLADORES = [
   NominaConceptosWebController,
   NominaCesantiasWebController,
   NominaVacacionesWebController,
+  NominaLibroVacacionesWebController,
   NominaPrimasWebController,
   NominaLiquidacionContratoWebController,
   NominaProvisionesWebController,

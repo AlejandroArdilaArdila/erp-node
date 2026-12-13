@@ -22,7 +22,14 @@ import { BaseNominaRepositorio } from './comun/base-nomina.repositorio.js';
 import { ParametrosNominaService } from './comun/parametros-nomina.service.js';
 import { LiquidacionContratoRepositorio } from './liquidacion-contrato/liquidacion-contrato.repositorio.js';
 import { LiquidacionContratoService } from './liquidacion-contrato/liquidacion-contrato.service.js';
+import { PagosEntidadesRepositorio } from './provisiones/pagos-entidades.repositorio.js';
+import { ProvisionesCalculoService } from './provisiones/provisiones-calculo.service.js';
+import { ProvisionesConsultaService } from './provisiones/provisiones-consulta.service.js';
+import { ProvisionesEntidadesService } from './provisiones/provisiones-entidades.service.js';
 import { ProvisionesRepositorio } from './provisiones/provisiones.repositorio.js';
+import { PagosEntidadesCierreService } from './provisiones/pagos-entidades-cierre.service.js';
+import { PagosEntidadesCuentasService } from './provisiones/pagos-entidades-cuentas.service.js';
+import { PagosEntidadesPilaService } from './provisiones/pagos-entidades-pila.service.js';
 import { PagosEntidadesService } from './provisiones/pagos-entidades.service.js';
 import { ProvisionesService } from './provisiones/provisiones.service.js';
 import { Certificado220Repositorio } from './certificado220/certificado220.repositorio.js';
@@ -33,8 +40,12 @@ import { PilaRepositorio } from './pila/pila.repositorio.js';
 import { PilaService } from './pila/pila.service.js';
 import { PrimasRepositorio } from './primas/primas.repositorio.js';
 import { PrimasService } from './primas/primas.service.js';
+import { VacacionesAnticipoRepositorio } from './vacaciones/vacaciones-anticipo.repositorio.js';
+import { VacacionesRegistrosRepositorio } from './vacaciones/vacaciones-registros.repositorio.js';
 import { VacacionesRepositorio } from './vacaciones/vacaciones.repositorio.js';
 import { VacacionesService } from './vacaciones/vacaciones.service.js';
+import { LibroVacacionesService } from './libro-vacaciones/libro-vacaciones.service.js';
+import { SolicitudesVacacionesRepositorio } from './libro-vacaciones/solicitudes-vacaciones.repositorio.js';
 import { CesantiasRepositorio } from './cesantias/cesantias.repositorio.js';
 import { CesantiasService } from './cesantias/cesantias.service.js';
 import { ConceptosRepositorio } from './conceptos/conceptos.repositorio.js';
@@ -59,14 +70,20 @@ import { HorasExtraRepositorio } from './horas-extra/horas-extra.repositorio.js'
 import { HorasExtraService } from './horas-extra/horas-extra.service.js';
 import { JornadaRepositorio } from './jornada/jornada.repositorio.js';
 import { JornadaService } from './jornada/jornada.service.js';
+import { LiquidacionConsultasRepositorio } from './liquidacion/liquidacion-consultas.repositorio.js';
+import { LiquidacionDetalleRepositorio } from './liquidacion/liquidacion-detalle.repositorio.js';
 import { LiquidacionRepositorio } from './liquidacion/liquidacion.repositorio.js';
 import { NominasConsultasService } from './liquidacion/nominas-consultas.service.js';
 import { NominasService } from './liquidacion/nominas.service.js';
 import { RecalculoProvisionNomina } from './liquidacion/recalculo-provision.js';
 import { LiquidacionDatosRepositorio } from './liquidacion-datos/liquidacion-datos.repositorio.js';
+import { LiquidacionDatosBorradorService } from './liquidacion-datos/liquidacion-datos-borrador.service.js';
+import { LiquidacionDatosPeriodoService } from './liquidacion-datos/liquidacion-datos-periodo.service.js';
+import { LiquidacionDatosRecurrentesService } from './liquidacion-datos/liquidacion-datos-recurrentes.service.js';
 import { LiquidacionDatosService } from './liquidacion-datos/liquidacion-datos.service.js';
 import { OrigenAnticipoVacaciones } from './pagos/origen-anticipo-vacaciones.js';
 import { OrigenCesantiasFondo } from './pagos/origen-cesantias-fondo.js';
+import { OrigenPrima } from './pagos/origen-prima.js';
 import { PagosNominaRepositorio } from './pagos/pagos-nomina.repositorio.js';
 import { PagosNominaService } from './pagos/pagos-nomina.service.js';
 import { NovedadesRepositorio } from './novedades/novedades.repositorio.js';
@@ -81,6 +98,12 @@ import { CuentasUsuarioService } from './perfil/cuentas-usuario.service.js';
 import { PerfilNominaRepositorio } from './perfil/perfil-nomina.repositorio.js';
 import { PerfilNominaService } from './perfil/perfil-nomina.service.js';
 import { CalculoTurnosService } from './turnos/calculo-turnos.service.js';
+import { TurnosAsignacionRepositorio } from './turnos/turnos-asignacion.repositorio.js';
+import { TurnosCatalogoService } from './turnos/turnos-catalogo.service.js';
+import { TurnosCeldasService } from './turnos/turnos-celdas.service.js';
+import { TurnosFichajeService } from './turnos/turnos-fichaje.service.js';
+import { TurnosPeriodoRepositorio } from './turnos/turnos-periodo.repositorio.js';
+import { TurnosPeriodoService } from './turnos/turnos-periodo.service.js';
 import { TurnosRepositorio } from './turnos/turnos.repositorio.js';
 import { TurnosService } from './turnos/turnos.service.js';
 
@@ -106,7 +129,13 @@ const ASISTENCIA = [
   HorasExtraRepositorio,
   HorasExtraService,
   TurnosRepositorio,
+  TurnosAsignacionRepositorio,
+  TurnosPeriodoRepositorio,
   CalculoTurnosService,
+  TurnosCatalogoService,
+  TurnosPeriodoService,
+  TurnosCeldasService,
+  TurnosFichajeService,
   TurnosService,
   NovedadesRepositorio,
   SoportesNovedadService,
@@ -116,8 +145,13 @@ const ASISTENCIA = [
 /** Etapa 4: datos de la pantalla de liquidación, guardar y gestionar nóminas, conceptos. */
 const LIQUIDACION = [
   LiquidacionDatosRepositorio,
+  LiquidacionDatosRecurrentesService,
+  LiquidacionDatosBorradorService,
+  LiquidacionDatosPeriodoService,
   LiquidacionDatosService,
   LiquidacionRepositorio,
+  LiquidacionDetalleRepositorio,
+  LiquidacionConsultasRepositorio,
   RecalculoProvisionNomina,
   NominasService,
   NominasConsultasService,
@@ -141,13 +175,24 @@ const PRESTACIONES = [
   CesantiasRepositorio,
   CesantiasService,
   VacacionesRepositorio,
+  VacacionesRegistrosRepositorio,
+  VacacionesAnticipoRepositorio,
   VacacionesService,
+  SolicitudesVacacionesRepositorio,
+  LibroVacacionesService,
   PrimasRepositorio,
   PrimasService,
   LiquidacionContratoRepositorio,
   LiquidacionContratoService,
   ProvisionesRepositorio,
+  PagosEntidadesRepositorio,
+  ProvisionesCalculoService,
+  ProvisionesEntidadesService,
+  ProvisionesConsultaService,
   ProvisionesService,
+  PagosEntidadesCuentasService,
+  PagosEntidadesCierreService,
+  PagosEntidadesPilaService,
   PagosEntidadesService,
 ];
 
@@ -188,6 +233,7 @@ const PAGOS = [
   PagosNominaRepositorio,
   OrigenAnticipoVacaciones,
   OrigenCesantiasFondo,
+  OrigenPrima,
   PagosNominaService,
 ];
 
@@ -243,6 +289,7 @@ const PAGOS = [
     ConceptosService,
     CesantiasService,
     VacacionesService,
+    LibroVacacionesService,
     PrimasService,
     LiquidacionContratoService,
     ProvisionesService,

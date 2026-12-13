@@ -1,0 +1,9 @@
+.ancho {
+  width: min(32rem, 80vw);
+  display: block;
+}
+.nota {
+  margin: 0.75rem 0 0;
+  font-size: 0.8rem;
+  color: var(--mat-sys-on-surface-variant);
+}

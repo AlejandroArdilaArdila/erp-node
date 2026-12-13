@@ -7,13 +7,12 @@ import {
   descripcionHistorial,
   resumenEmpleadosNeto,
   textoLogAccion,
-} from '../liquidacion/liquidacion.js';
+} from '../liquidacion/liquidacion-historial.reglas.js';
 import { LiquidacionRepositorio } from '../liquidacion/liquidacion.repositorio.js';
 import { ProvisionesService } from '../provisiones/provisiones.service.js';
 import {
   advertenciaFondo,
   advertenciaTerceroEmpleado,
-  asientoNomina,
   descuadresPorEmpleado,
   type ErrorAsiento,
   errorPartidaDobleNomina,
@@ -22,6 +21,7 @@ import {
   ordenLibro,
   semestrePrimaAlValidar,
 } from './asiento-nomina.js';
+import { asientoNomina } from './asiento-nomina-movimientos.reglas.js';
 import { AsientoNominaRepositorio, type CabeceraNomina } from './asiento-nomina.repositorio.js';
 
 const DOC_TYPE = 'nomina';
@@ -300,7 +300,8 @@ export class ContabilizarNominaService {
     for (const e of await this.repo.empleadosPasivos(tx, id)) {
       const cuentas = porRol.get(e.rol);
       if (!cuentas) continue;
-      const cedula = e.cedula.trim();
+      // Solo los dígitos: el NIT del tercero se compara sin puntos, espacios ni dígito de verificación.
+      const cedula = e.cedula.replace(/\D/g, '');
       if (cedula !== '') {
         for (const s of await this.repo.saldosTercero(tx, [...cuentas.keys()], { cedula })) {
           out.push(

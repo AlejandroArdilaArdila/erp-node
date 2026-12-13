@@ -60,6 +60,8 @@ function filaNomina(extra: Partial<FilaNominaContable> = {}): FilaNominaContable
     incapacidadEps: C,
     incapacidadArl: C,
     incapacidad100: C,
+    incapacidadEmpresa: C,
+    devengos: {},
     salud: d(40000),
     pension: d(40000),
     fondoSolidaridad: C,

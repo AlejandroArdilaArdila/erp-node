@@ -33,10 +33,16 @@ export function configurarApp(app: NestExpressApplication): void {
   // envuelto: si Nest ve en la pila un middleware llamado `jsonParser` no registra el suyo, y el
   // resto de las rutas se quedaría sin cuerpo JSON.
   const jsonPdf = express.json({ limit: '8mb' });
-  app.use(
-    `/${config.http.prefijo}/web/informes/pdf`,
-    (req: Request, res: Response, sig: NextFunction) => jsonPdf(req, res, sig),
-  );
+  for (const ruta of [
+    'web/informes/pdf',
+    'web/informes/generador/pdf',
+    'web/informes/generador/correo',
+    'web/informes/generador/reporte-ia/pdf',
+  ]) {
+    app.use(`/${config.http.prefijo}/${ruta}`, (req: Request, res: Response, sig: NextFunction) =>
+      jsonPdf(req, res, sig),
+    );
+  }
   // La nómina guarda una fila completa por empleado (aPayroll, como Dolibarr) y el liquidador manda lo
   // digitado de todos: con unas decenas de empleados ya pasan los 100 KB por defecto.
   const jsonNomina = express.json({ limit: '4mb' });

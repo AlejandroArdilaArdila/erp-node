@@ -10,7 +10,7 @@ import type { UsuarioAutenticado } from '@erp/domain/auth';
 import { formatearFechaHora, Reloj } from '@erp/shared';
 import { z } from 'zod';
 import { diferencias } from './auditoria-nomina.js';
-import { NominaConfiguracionRepositorio } from './nomina-configuracion.repositorio.js';
+import { NominaConfiguracionAuditoriaRepositorio } from './nomina-configuracion-auditoria.repositorio.js';
 import {
   type DatosAnio,
   NominaValoresAnualesRepositorio,
@@ -60,7 +60,7 @@ const ESQUEMA = z
 export class NominaValoresAnualesService {
   constructor(
     private readonly repositorio: NominaValoresAnualesRepositorio,
-    private readonly configuracion: NominaConfiguracionRepositorio,
+    private readonly configuracion: NominaConfiguracionAuditoriaRepositorio,
     private readonly transacciones: TransaccionesLegado,
     private readonly reloj: Reloj,
   ) {}

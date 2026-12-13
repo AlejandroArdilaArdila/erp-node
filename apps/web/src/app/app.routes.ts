@@ -7,6 +7,10 @@ import { permisoGuard, sesionGuard, sinSesionGuard } from './nucleo/sesion.guard
 const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   terceros: () => import('./paginas/terceros/listado-terceros').then((m) => m.ListadoTerceros),
   informes: () => import('./paginas/informes/informes').then((m) => m.InformesPagina),
+  'generador-informes': () =>
+    import('./paginas/informes/generador/generador-informes/generador-informes').then(
+      (m) => m.GeneradorInformes,
+    ),
   productos: () => import('./paginas/productos/listado-productos').then((m) => m.ListadoProductos),
   facturas: () => import('./paginas/facturas/listado-facturas').then((m) => m.ListadoFacturas),
   'facturas-proveedor': () =>
@@ -51,6 +55,8 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
   'control-acceso-usuarios': () =>
     import('./paginas/control-acceso/horarios-usuarios').then((m) => m.HorariosUsuarios),
   'mi-horario': () => import('./paginas/control-acceso/mi-horario').then((m) => m.MiHorario),
+  'mis-vacaciones': () =>
+    import('./paginas/nomina/libro-vacaciones/mis-vacaciones').then((m) => m.MisVacaciones),
   correo: () => import('./paginas/correo/cuentas-correo').then((m) => m.CuentasCorreo),
   'correo-plantillas': () =>
     import('./paginas/correo/plantillas-correo').then((m) => m.PlantillasCorreo),
@@ -90,6 +96,10 @@ const PANTALLAS: Record<string, () => Promise<Type<unknown>>> = {
     ),
   'puestos-trabajo': () =>
     import('./paginas/fabricacion/listado-puestos-trabajo').then((m) => m.ListadoPuestosTrabajo),
+  'ordenes-fabricacion': () =>
+    import('./paginas/fabricacion/listado-ordenes-fabricacion').then(
+      (m) => m.ListadoOrdenesFabricacion,
+    ),
   categorias: () => import('./paginas/categorias/categorias').then((m) => m.CategoriasPagina),
   usuarios: () => import('./paginas/usuarios/listado-usuarios').then((m) => m.ListadoUsuarios),
   grupos: () => import('./paginas/usuarios/listado-grupos').then((m) => m.ListadoGrupos),
@@ -254,6 +264,16 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./paginas/fabricacion/ventana-puesto-trabajo').then(
             (m) => m.VentanaPuestoTrabajo,
+          ),
+      },
+      {
+        path: 'ordenes-fabricacion/:id',
+        title: 'Orden de fabricación · Integros ERP',
+        canActivate: [permisoGuard],
+        data: { permiso: 'mrp.read' },
+        loadComponent: () =>
+          import('./paginas/fabricacion/ventana-orden-fabricacion').then(
+            (m) => m.VentanaOrdenFabricacion,
           ),
       },
       {

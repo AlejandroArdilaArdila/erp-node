@@ -5,12 +5,12 @@ import { type SQL, sql } from 'drizzle-orm';
 import { BaseNominaRepositorio } from '../comun/base-nomina.repositorio.js';
 import { listaIds, listaTextos } from '../comun/sql.js';
 import { entero, enteroONulo, texto } from '../comun/valores.js';
+import type { ProductoElemento } from './dotacion-entregas.reglas.js';
 import type {
   DatosFichaEmpleado,
   ElementoGrupo,
   EmpleadoBase,
-  ProductoElemento,
-} from './dotacion.js';
+} from './dotacion-empleados.reglas.js';
 
 const t = (nombre: string) => sql.raw(`${PREFIJO_LEGADO}${nombre}`);
 type Fila = Record<string, unknown>;

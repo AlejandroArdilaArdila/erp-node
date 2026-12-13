@@ -11,6 +11,8 @@ const error = (r: RegExp) => ({ response: { error: expect.stringMatching(r) as u
 
 interface Opciones {
   origen?: string | null;
+  /** Proceso de Nómina que generó la nota ('' si ninguno). */
+  nomina?: string;
   vinculos?: Partial<Record<'conciliacion' | 'pagos' | 'anticipos' | 'cruces' | 'banco', number>>;
   periodoCerrado?: boolean;
   mascara?: string;
@@ -126,6 +128,7 @@ function crear(o: Opciones = {}) {
       if (a.ref) refs.push(a.ref);
     }),
     refsNota: vi.fn(async () => refs),
+    origenNomina: vi.fn(async () => o.nomina ?? ''),
     vinculos: vi.fn(async () => ({
       conciliacion: 0,
       pagos: 0,
@@ -291,6 +294,13 @@ describe('NotasContablesService', () => {
     const cierre = crear({ origen: 'cierre_fiscal' });
     const c = await cierre.s.guardar(actor, null, nota());
     await expect(cierre.s.validarNota(actor, c.id)).rejects.toMatchObject(error(/cierre fiscal/));
+    const nomina = crear({
+      nomina: 'el cierre de diferencia de Pensión (AFP) de enero 2026 (Provisiones)',
+    });
+    const m = await nomina.s.guardar(actor, null, nota());
+    await expect(nomina.s.anular(actor, m.id)).rejects.toMatchObject(
+      error(/la generó Nómina \(el cierre de diferencia de Pensión \(AFP\) de enero 2026/),
+    );
   });
 
   it('clona como borrador nuevo con los mismos movimientos', async () => {

@@ -17,6 +17,7 @@ export interface AusenciasPeriodo {
   diasInasistenciaRem?: ValorJs;
   origenIncapacidad?: ValorJs;
   diasIncapacidad100?: ValorJs;
+  diasIncapacidadEmpresa?: ValorJs;
 }
 
 /** licences-without-salary (NovedadesService.licenciasPeriodo) de un empleado. */
@@ -93,6 +94,7 @@ export function aplicarNovedades(
     diasInasistenciaRem: 0,
     origenIncapacidad: 0,
     diasIncapacidad100: 0,
+    diasIncapacidadEmpresa: null,
     licencias: 0,
     valorLicenciaPeriodo: 0,
     valorVacacionesPeriodo: 0,
@@ -116,6 +118,7 @@ export function aplicarNovedades(
     fila.diasInasistenciaRem = oCero(a.diasInasistenciaRem);
     fila.origenIncapacidad = oCero(a.origenIncapacidad);
     fila.diasIncapacidad100 = oCero(a.diasIncapacidad100);
+    fila.diasIncapacidadEmpresa = oCero(a.diasIncapacidadEmpresa);
     fila.hasNovedades = js(a.dias).mayorQue(Decimal.CERO);
   }
 
